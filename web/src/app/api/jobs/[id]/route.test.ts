@@ -250,9 +250,11 @@ describe('PATCH /api/jobs/[id]', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ resultUrl });
     // Both the requested id and authenticated internal user must constrain SQL.
-    const condition = JSON.stringify(where.mock.calls[0][0]);
-    expect(condition).toContain('sync-job');
-    expect(condition).toContain('user_1');
+    // The schema mock uses real drizzle columns, which are circular, so
+    // render the condition through the dialect instead of JSON.stringify.
+    const { params } = new PgDialect().sqlToQuery(where.mock.calls[0][0] as SQL);
+    expect(params).toContain('sync-job');
+    expect(params).toContain('user_1');
   });
 
   it('returns the whole owned row in the list shape, for durable-completion sync (#8892)', async () => {
