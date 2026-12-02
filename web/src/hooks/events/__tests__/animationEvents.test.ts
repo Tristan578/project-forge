@@ -228,6 +228,58 @@ describe('handleAnimationEvent', () => {
     expect(actions.setSkeleton2d).not.toHaveBeenCalled();
   });
 
+  // The engine's one clip per entity, reported on every change including a
+  // scene load, so a reopened project shows (and can edit) what it saved (#10498).
+  it('SKELETAL_ANIMATION2D_UPDATED: mirrors the engine clip without dispatching back', () => {
+    const result = handleAnimationEvent(
+      'SKELETAL_ANIMATION2D_UPDATED',
+      {
+        entityId: 'ent-1',
+        animation: {
+          name: 'walk',
+          duration: 2,
+          looping: true,
+          tracks: { root: [{ time: 0.5, position: [0, 1], rotation: null, scale: null, easing: 'easeInOut' }] },
+        },
+      } as never,
+      mockSetGet.set,
+      mockSetGet.get
+    );
+
+    expect(result).toBe(true);
+    expect(actions.applySkeletalAnimation2dFromEngine).toHaveBeenCalledWith('ent-1', {
+      name: 'walk',
+      duration: 2,
+      looping: true,
+      tracks: { root: [{ time: 0.5, position: [0, 1], rotation: undefined, scale: undefined, easing: 'ease_in_out' }] },
+    });
+    expect(actions.setSkeletalAnimations2d).not.toHaveBeenCalled();
+  });
+
+  it('SKELETAL_ANIMATION2D_UPDATED: drops a payload that is not a clip', () => {
+    const result = handleAnimationEvent(
+      'SKELETAL_ANIMATION2D_UPDATED',
+      { entityId: 'ent-1', animation: { name: 'walk' } } as never,
+      mockSetGet.set,
+      mockSetGet.get
+    );
+
+    expect(result).toBe(true);
+    expect(actions.applySkeletalAnimation2dFromEngine).not.toHaveBeenCalled();
+  });
+
+  it('SKELETAL_ANIMATION2D_REMOVED: drops the mirrored clip', () => {
+    const result = handleAnimationEvent(
+      'SKELETAL_ANIMATION2D_REMOVED',
+      { entityId: 'ent-1' } as never,
+      mockSetGet.set,
+      mockSetGet.get
+    );
+
+    expect(result).toBe(true);
+    expect(actions.applySkeletalAnimation2dRemovedFromEngine).toHaveBeenCalledWith('ent-1');
+  });
+
   it('SKELETAL_ANIMATION2D_PLAYING: returns true (no-op)', () => {
     const result = handleAnimationEvent('SKELETAL_ANIMATION2D_PLAYING', {}, mockSetGet.set, mockSetGet.get);
     expect(result).toBe(true);

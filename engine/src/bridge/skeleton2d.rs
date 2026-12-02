@@ -9,7 +9,7 @@ use crate::core::{
         SkeletonData2d, SkeletonEnabled2d, Bone2dDef, IkConstraint2d, AttachmentData,
         SkinnedMesh2d, BoneWorldTransforms2d, VertexWeights, SkinnedMeshInitialized,
     },
-    skeletal_animation2d::{SkeletalAnimation2d, SkeletalAnimPlayer2d, EasingType2d, BoneKeyframe},
+    skeletal_animation2d::{SkeletalAnimation2d, SkeletalAnimPlayer2d, EasingType2d, BoneKeyframe, insert_keyframe_sorted},
 };
 
 use crate::core::{
@@ -248,7 +248,7 @@ pub(super) fn apply_keyframe2d_adds(
         let keyframe = request.keyframe.clone();
         for (eid, mut anim) in anim_query.iter_mut() {
             if eid.0 == request.entity_id && anim.name == request.animation_name {
-                anim.tracks.entry(bone_name.clone()).or_default().push(keyframe.clone());
+                insert_keyframe_sorted(anim.tracks.entry(bone_name.clone()).or_default(), keyframe.clone());
             }
         }
     }
@@ -1071,6 +1071,38 @@ pub(super) fn solve_ik_constraints_2d(
                 bone2.local_rotation = blended.to_degrees();
             }
         }
+    }
+}
+
+/// Report every changed `SkeletalAnimation2d` to the browser: a create, a keyframe
+/// add, and each clip a scene load or undo restores (an insert counts as a change).
+/// Not limited to the selection, because the assistant edits clips by entity id and
+/// checks the browser's mirror before it does (#10498).
+///
+/// Removals are reported too: Play→Stop removes a clip created during Play, and a
+/// deleted entity takes its clip with it. `RemovedComponents` yields only the
+/// `Entity`, which may already be despawned, so the id is remembered from the
+/// change it was last reported under.
+#[cfg(not(feature = "runtime"))]
+pub(super) fn emit_skeletal_animation2d_changes(
+    query: Query<(Entity, &EntityId, &SkeletalAnimation2d), Changed<SkeletalAnimation2d>>,
+    mut removed: RemovedComponents<SkeletalAnimation2d>,
+    still_present: Query<(), With<SkeletalAnimation2d>>,
+    mut known: Local<HashMap<Entity, String>>,
+) {
+    for entity in removed.read() {
+        // A remove and an insert in the same frame leave a clip in place; the
+        // change arm below reports that one.
+        if still_present.contains(entity) {
+            continue;
+        }
+        if let Some(entity_id) = known.remove(&entity) {
+            events::emit_skeletal_animation2d_removed(&entity_id);
+        }
+    }
+    for (entity, entity_id, animation) in query.iter() {
+        known.insert(entity, entity_id.0.clone());
+        events::emit_skeletal_animation2d_updated(&entity_id.0, animation);
     }
 }
 

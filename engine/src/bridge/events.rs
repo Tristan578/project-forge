@@ -994,6 +994,39 @@ pub fn emit_skeletal_animation2d_playing(entity_id: &str, animation_name: &str) 
     });
 }
 
+/// Emit the skeletal animation 2D clip an entity holds. Sent whenever the
+/// component changes, which includes every clip a loaded scene restores, so the
+/// browser's mirror matches what a save will write (#10498).
+#[cfg(not(feature = "runtime"))]
+pub fn emit_skeletal_animation2d_updated(
+    entity_id: &str,
+    animation: &crate::core::skeletal_animation2d::SkeletalAnimation2d,
+) {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SkeletalAnimation2dUpdatedPayload<'a> {
+        entity_id: &'a str,
+        animation: &'a crate::core::skeletal_animation2d::SkeletalAnimation2d,
+    }
+
+    emit_event("SKELETAL_ANIMATION2D_UPDATED", &SkeletalAnimation2dUpdatedPayload {
+        entity_id,
+        animation,
+    });
+}
+
+/// Emit that an entity no longer holds a skeletal animation 2D clip (#10498).
+#[cfg(not(feature = "runtime"))]
+pub fn emit_skeletal_animation2d_removed(entity_id: &str) {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SkeletalAnimation2dRemovedPayload<'a> {
+        entity_id: &'a str,
+    }
+
+    emit_event("SKELETAL_ANIMATION2D_REMOVED", &SkeletalAnimation2dRemovedPayload { entity_id });
+}
+
 /// Emit a skeleton2d skin changed event.
 pub fn emit_skeleton2d_skin_changed(entity_id: &str, skin_name: &str) {
     #[derive(Serialize)]

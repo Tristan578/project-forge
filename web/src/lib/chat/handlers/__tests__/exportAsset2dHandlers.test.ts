@@ -2296,6 +2296,29 @@ describe('handlers2d skeleton 2D commands', () => {
       expect(arm.length).toBe(0.8);
     });
 
+    it('returns error when the bone name is unknown', async () => {
+      const { result, store } = await invoke2d(
+        'update_bone2d',
+        { entityId: 'ent-1', boneName: 'tail', rotation: 1 },
+        { skeletons2d: { 'ent-1': baseSkeleton }, setSkeleton2d: vi.fn() },
+      );
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('tail');
+      expect(store.setSkeleton2d).not.toHaveBeenCalled();
+    });
+
+    it('updates bone scale (#10498)', async () => {
+      const { result, store } = await invoke2d(
+        'update_bone2d',
+        { entityId: 'ent-1', boneName: 'arm', scale: [2, 0.5] },
+        { skeletons2d: { 'ent-1': baseSkeleton }, setSkeleton2d: vi.fn() },
+      );
+      expect(result.success).toBe(true);
+      const updated = (store.setSkeleton2d as ReturnType<typeof vi.fn>).mock.calls[0][1];
+      const arm = updated.bones.find((b: { name: string }) => b.name === 'arm');
+      expect(arm.localScale).toEqual([2, 0.5]);
+    });
+
     it('returns error when no skeleton for entity', async () => {
       const { result } = await invoke2d(
         'update_bone2d',
@@ -2322,7 +2345,7 @@ describe('handlers2d skeleton 2D commands', () => {
       ]));
     });
 
-    it('appends to existing animations', async () => {
+    it('replaces the existing animation, as the engine does (#10498)', async () => {
       const existing = [{ name: 'idle', duration: 1, looping: true, tracks: {} }];
       const { store } = await invoke2d(
         'create_skeletal_animation2d',
@@ -2330,7 +2353,39 @@ describe('handlers2d skeleton 2D commands', () => {
         { skeletalAnimations2d: { 'ent-1': existing }, setSkeletalAnimations2d: vi.fn() },
       );
       const updated = (store.setSkeletalAnimations2d as ReturnType<typeof vi.fn>).mock.calls[0][1];
-      expect(updated).toHaveLength(2);
+      expect(updated).toHaveLength(1);
+      expect(updated[0].name).toBe('jump');
+    });
+
+    it('creates the clip in the engine so a scene save keeps it (#10498)', async () => {
+      const { dispatch } = await invoke2d(
+        'create_skeletal_animation2d',
+        { entityId: 'ent-1', animName: 'swing', duration: 2.5, looping: false },
+        { skeletalAnimations2d: {}, setSkeletalAnimations2d: vi.fn() },
+      );
+      expect(dispatch).toHaveBeenCalledWith('create_skeletal_animation2d', {
+        entityId: 'ent-1', animationName: 'swing', duration: 2.5, looping: false,
+      });
+    });
+
+    it('keeps the requested duration (#10498)', async () => {
+      const { store } = await invoke2d(
+        'create_skeletal_animation2d',
+        { entityId: 'ent-1', animName: 'swing', duration: 2.5 },
+        { skeletalAnimations2d: {}, setSkeletalAnimations2d: vi.fn() },
+      );
+      const updated = (store.setSkeletalAnimations2d as ReturnType<typeof vi.fn>).mock.calls[0][1];
+      expect(updated[0].duration).toBe(2.5);
+    });
+
+    it('defaults duration to 1 second', async () => {
+      const { store } = await invoke2d(
+        'create_skeletal_animation2d',
+        { entityId: 'ent-1', animName: 'idle' },
+        { skeletalAnimations2d: {}, setSkeletalAnimations2d: vi.fn() },
+      );
+      const updated = (store.setSkeletalAnimations2d as ReturnType<typeof vi.fn>).mock.calls[0][1];
+      expect(updated[0].duration).toBe(1);
     });
 
     it('defaults looping to true', async () => {
@@ -2358,7 +2413,7 @@ describe('handlers2d skeleton 2D commands', () => {
     it('adds a keyframe to an existing animation track', async () => {
       const { result, store } = await invoke2d(
         'add_keyframe2d',
-        { entityId: 'ent-1', animName: 'walk', boneName: 'root', frame: 12, position: [0, 1], rotation: 0.5 },
+        { entityId: 'ent-1', animName: 'walk', boneName: 'root', time: 0.5, position: [0, 1], rotation: 0.5 },
         { skeletalAnimations2d: { 'ent-1': existingAnims }, setSkeletalAnimations2d: vi.fn() },
       );
       expect(result.success).toBe(true);
@@ -2366,13 +2421,96 @@ describe('handlers2d skeleton 2D commands', () => {
       const walk = updated.find((a: { name: string }) => a.name === 'walk');
       expect(walk.tracks).toHaveProperty('root');
       expect(walk.tracks.root).toHaveLength(1);
-      expect(walk.tracks.root[0].time).toBeCloseTo(12 / 24, 5);
+      expect(walk.tracks.root[0].time).toBe(0.5);
+      expect(walk.tracks.root[0].easing).toBe('linear');
+    });
+
+    it('adds the keyframe in the engine, in its spelling (#10498)', async () => {
+      const { dispatch } = await invoke2d(
+        'add_keyframe2d',
+        { entityId: 'ent-1', animName: 'walk', boneName: 'root', time: 0.5, position: [0, 1], rotation: 0.5, easing: 'ease_in_out' },
+        { skeletalAnimations2d: { 'ent-1': existingAnims }, setSkeletalAnimations2d: vi.fn() },
+      );
+      expect(dispatch).toHaveBeenCalledWith('add_keyframe2d', {
+        entityId: 'ent-1',
+        animationName: 'walk',
+        boneName: 'root',
+        time: 0.5,
+        positionX: 0,
+        positionY: 1,
+        rotation: 0.5,
+        easing: 'easeInOut',
+      });
+    });
+
+    it('keeps the track ordered by time and replaces a keyframe at the same time', async () => {
+      const anims = [{
+        name: 'walk', duration: 2, looping: true,
+        tracks: { root: [
+          { time: 0, rotation: 0, easing: 'linear' as const },
+          { time: 1, rotation: 10, easing: 'linear' as const },
+        ] },
+      }];
+      const first = await invoke2d(
+        'add_keyframe2d',
+        { entityId: 'ent-1', animName: 'walk', boneName: 'root', time: 0.5, rotation: 5 },
+        { skeletalAnimations2d: { 'ent-1': anims }, setSkeletalAnimations2d: vi.fn() },
+      );
+      const ordered = (first.store.setSkeletalAnimations2d as ReturnType<typeof vi.fn>).mock.calls[0][1];
+      expect(ordered[0].tracks.root.map((k: { time: number }) => k.time)).toEqual([0, 0.5, 1]);
+
+      const second = await invoke2d(
+        'add_keyframe2d',
+        { entityId: 'ent-1', animName: 'walk', boneName: 'root', time: 1, rotation: 99 },
+        { skeletalAnimations2d: { 'ent-1': anims }, setSkeletalAnimations2d: vi.fn() },
+      );
+      const replaced = (second.store.setSkeletalAnimations2d as ReturnType<typeof vi.fn>).mock.calls[0][1];
+      expect(replaced[0].tracks.root.map((k: { rotation: number }) => k.rotation)).toEqual([0, 99]);
+    });
+
+    it('sends nothing to the engine for an unknown animation', async () => {
+      const { dispatch } = await invoke2d(
+        'add_keyframe2d',
+        { entityId: 'ent-1', animName: 'jump', boneName: 'root', time: 0 },
+        { skeletalAnimations2d: { 'ent-1': existingAnims }, setSkeletalAnimations2d: vi.fn() },
+      );
+      expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it('keeps the requested easing (#10498)', async () => {
+      const { store } = await invoke2d(
+        'add_keyframe2d',
+        { entityId: 'ent-1', animName: 'walk', boneName: 'root', time: 1, easing: 'ease_in_out' },
+        { skeletalAnimations2d: { 'ent-1': existingAnims }, setSkeletalAnimations2d: vi.fn() },
+      );
+      const updated = (store.setSkeletalAnimations2d as ReturnType<typeof vi.fn>).mock.calls[0][1];
+      expect(updated[0].tracks.root[0]).toMatchObject({ time: 1, easing: 'ease_in_out' });
+    });
+
+    it('returns error when the animation name is unknown', async () => {
+      const { result, store } = await invoke2d(
+        'add_keyframe2d',
+        { entityId: 'ent-1', animName: 'jump', boneName: 'root', time: 0 },
+        { skeletalAnimations2d: { 'ent-1': existingAnims }, setSkeletalAnimations2d: vi.fn() },
+      );
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('jump');
+      expect(store.setSkeletalAnimations2d).not.toHaveBeenCalled();
+    });
+
+    it('rejects the old frame index in place of time (#10498)', async () => {
+      const { result } = await invoke2d(
+        'add_keyframe2d',
+        { entityId: 'ent-1', animName: 'walk', boneName: 'root', frame: 12 },
+        { skeletalAnimations2d: { 'ent-1': existingAnims }, setSkeletalAnimations2d: vi.fn() },
+      );
+      expect(result.success).toBe(false);
     });
 
     it('returns error when no skeletal animations for entity', async () => {
       const { result } = await invoke2d(
         'add_keyframe2d',
-        { entityId: 'ent-none', animName: 'walk', boneName: 'root', frame: 0 },
+        { entityId: 'ent-none', animName: 'walk', boneName: 'root', time: 0 },
         { skeletalAnimations2d: {} },
       );
       expect(result.success).toBe(false);
@@ -2380,7 +2518,7 @@ describe('handlers2d skeleton 2D commands', () => {
     });
 
     it('returns error when entityId is missing', async () => {
-      const { result } = await invoke2d('add_keyframe2d', { animName: 'walk', boneName: 'root', frame: 0 });
+      const { result } = await invoke2d('add_keyframe2d', { animName: 'walk', boneName: 'root', time: 0 });
       expect(result.success).toBe(false);
     });
   });
@@ -2389,14 +2527,15 @@ describe('handlers2d skeleton 2D commands', () => {
   // play_skeletal_animation2d
   // -------------------------------------------------------------------------
   describe('play_skeletal_animation2d', () => {
-    it('calls store.playAnimation with entityId and animName', async () => {
-      const { result, store } = await invoke2d(
+    it('plays the clip through the 2D skeletal engine command (#10498)', async () => {
+      const { result, store, dispatch } = await invoke2d(
         'play_skeletal_animation2d',
         { entityId: 'ent-1', animName: 'run' },
-        { playAnimation: vi.fn() },
+        { playAnimation: vi.fn(), skeletalAnimations2d: { 'ent-1': [{ name: 'run', duration: 1, looping: true, tracks: {} }] } },
       );
       expect(result.success).toBe(true);
-      expect(store.playAnimation).toHaveBeenCalledWith('ent-1', 'run');
+      expect(dispatch).toHaveBeenCalledWith('play_skeletal_animation2d', { entityId: 'ent-1', animationName: 'run' });
+      expect(store.playAnimation).not.toHaveBeenCalled();
     });
 
     it('returns error when entityId is missing', async () => {
