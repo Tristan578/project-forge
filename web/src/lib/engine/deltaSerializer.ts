@@ -25,6 +25,15 @@ export interface DeltaPatch {
   isKeyframe: boolean;
 }
 
+/**
+ * A prototype-less map for entity-id-keyed data. A plain `{}` would treat an
+ * id of `__proto__` as a prototype swap (and `constructor` / `prototype` as
+ * inherited members), silently dropping or re-parenting that entity.
+ */
+export function createEntityMap<T>(): Record<string, T> {
+  return Object.create(null) as Record<string, T>;
+}
+
 /** Default keyframe interval — send full state every N frames */
 const DEFAULT_KEYFRAME_INTERVAL = 60;
 
@@ -90,7 +99,7 @@ export class DeltaSerializer {
 
     // Apply changed/added components
     for (const [entityId, components] of Object.entries(delta.changed)) {
-      if (!result[entityId]) {
+      if (!Object.hasOwn(result, entityId)) {
         result[entityId] = {};
       }
       for (const [compName, value] of Object.entries(components)) {
@@ -129,7 +138,7 @@ export class DeltaSerializer {
 // ---------------------------------------------------------------------------
 
 function deepCloneSnapshot(snapshot: SceneSnapshot): SceneSnapshot {
-  const result: SceneSnapshot = {};
+  const result: SceneSnapshot = createEntityMap();
   for (const entityId of Object.keys(snapshot)) {
     const components = snapshot[entityId];
     const cloned: Record<string, unknown> = {};
@@ -157,7 +166,7 @@ function diffSnapshots(
   prev: SceneSnapshot,
   next: SceneSnapshot
 ): DeltaPatch {
-  const changed: Record<string, Record<string, unknown>> = {};
+  const changed: Record<string, Record<string, unknown>> = createEntityMap();
   const removed: string[] = [];
   const added: string[] = [];
 
