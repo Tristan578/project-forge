@@ -197,7 +197,7 @@ async function processEvent(event: Stripe.Event): Promise<void> {
       const customerId = resolveCustomerId(invoice.customer);
       if (!customerId) break;
 
-      // Dahlia and later API versions (the client pins 2026-10-28.endive) nest subscription under
+      // Dahlia and later API versions (the client pins 2026-11-18.endive) nest subscription under
       // invoice.parent; pre-dahlia payloads use top-level invoice.subscription. Webhook payloads follow
       // the Dashboard endpoint's own API version, not the client pin, so keep both reads until that
       // endpoint is confirmed on dahlia or later.
