@@ -11313,11 +11313,11 @@
             "items": {
               "type": "string"
             },
-            "description": "Bone chain, root-first: 2 to 64 bone names. Omit to derive the chain from startBone/endBone"
+            "description": "Bone chain, root-first: 2 to 64 bone names. Send this, or both startBone and endBone"
           },
           "targetEntityId": {
             "type": "string",
-            "description": "Target entity ID (UUID string; empty means no target yet)"
+            "description": "Target entity ID (UUID string). Omit when there is no target yet"
           },
           "bendDirection": {
             "type": "number",
@@ -11337,10 +11337,7 @@
           }
         },
         "required": [
-          "entityId",
-          "name",
-          "bones",
-          "targetEntityId"
+          "entityId"
         ]
       },
       "tokenCost": 15,

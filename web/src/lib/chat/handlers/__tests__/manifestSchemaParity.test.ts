@@ -35,7 +35,7 @@ import { describe, expect, it } from 'vitest';
 
 import manifest from '@/data/commands.json';
 
-import { REQUIRED_CHECKED_IN_CODE, STORE_TRANSLATED_2D_COMMANDS } from './storeTranslated2dCommands';
+import { STORE_TRANSLATED_2D_COMMANDS } from './storeTranslated2dCommands';
 
 const HANDLER_DIR = path.join(process.cwd(), 'src/lib/chat/handlers');
 
@@ -497,7 +497,7 @@ describe('2D commands their chat handler translates match its schema', () => {
     expect(declared).toEqual(validated);
   });
 
-  it.each(names.filter((n) => !(n in REQUIRED_CHECKED_IN_CODE)))(
+  it.each(names)(
     '%s marks exactly the non-optional schema fields as required',
     (name) => {
       const cmd = commands.find((c) => c.name === name);
@@ -508,18 +508,6 @@ describe('2D commands their chat handler translates match its schema', () => {
         .map(([propName]) => propName)
         .sort();
       expect(declared).toEqual(validated);
-    },
-  );
-
-  it.each(Object.keys(REQUIRED_CHECKED_IN_CODE))(
-    '%s requires only manifest properties its handler knows',
-    (name) => {
-      // The flat required list is exempt, but it still may not name a key the
-      // handler would strip.
-      const cmd = commands.find((c) => c.name === name);
-      const schema = schemas.get(name) as ParsedHandler;
-      const unknown = (cmd!.parameters?.required ?? []).filter((r) => !schema.props.has(r));
-      expect(unknown).toEqual([]);
     },
   );
 });

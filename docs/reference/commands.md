@@ -8309,10 +8309,10 @@ Create an IK constraint on a 2D skeleton
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Skeleton entity ID |
-| `name` | string | Yes | IK constraint name. Send this or chainName |
+| `name` | string | No | IK constraint name. Send this or chainName |
 | `chainName` | string | No | Alias of name, for callers that use the auto-rigger vocabulary |
-| `bones` | string[] | Yes | Bone chain, root-first: 2 to 64 bone names. Omit to derive the chain from startBone/endBone |
-| `targetEntityId` | string | Yes | Target entity ID (UUID string; empty means no target yet) |
+| `bones` | string[] | No | Bone chain, root-first: 2 to 64 bone names. Send this, or both startBone and endBone |
+| `targetEntityId` | string | No | Target entity ID (UUID string). Omit when there is no target yet |
 | `bendDirection` | number | No | Bend direction (+1 or -1) |
 | `mix` | number | No | IK/FK blend (0-1) |
 | `startBone` | string | No | Chain root, when bones is omitted |
@@ -8323,12 +8323,7 @@ Create an IK constraint on a 2D skeleton
 {
   "command": "create_ik_chain2d",
   "params": {
-    "entityId": "entity_1",
-    "name": "my_name",
-    "bones": [
-      "entity_1"
-    ],
-    "targetEntityId": "my_targetEntityId"
+    "entityId": "entity_1"
   }
 }
 ```

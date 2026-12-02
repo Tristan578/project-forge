@@ -12,3 +12,4 @@ Five 2D skeleton tools now accept the parameters the MCP manifest publishes, so 
 - `play_skeletal_animation2d` no longer lists `loop`, `speed` and `crossfade`, which it never applied.
 - `create_ik_chain2d` now lists `chainName`, the alias for `name` it already accepted.
 - `add_keyframe2d` and `update_bone2d` now report an error for an animation or bone name that does not exist, instead of reporting success without changing anything.
+- `create_ik_chain2d` now requires only `entityId` in its published schema, so MCP clients can send `chainName` instead of `name`, or `startBone` and `endBone` instead of `bones`. The editor still checks that one of each pair is present.

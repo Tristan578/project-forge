@@ -30,12 +30,3 @@ export const STORE_TRANSLATED_2D_COMMANDS = {
 } as const satisfies Record<string, string>;
 
 export type StoreTranslated2dCommand = keyof typeof STORE_TRANSLATED_2D_COMMANDS;
-
-/**
- * Commands whose handler checks a requirement in code that a flat JSON Schema
- * `required` list cannot express, so only their property names are pinned.
- */
-export const REQUIRED_CHECKED_IN_CODE: Partial<Record<StoreTranslated2dCommand, string>> = {
-  create_ik_chain2d:
-    'needs name or chainName, and bones or both startBone and endBone; the handler checks each pair',
-};
