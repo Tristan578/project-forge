@@ -1686,6 +1686,12 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
       const p = parseArgs(z.object({ entityId: zEntityId, animName: z.string() }), args);
       if (p.error) return p.error;
       const { entityId, animName } = p.data;
+      // The engine ignores a name its clip does not have, so check first and say
+      // so, rather than report a play that never starts.
+      const clips = ownEntry(ctx.store.skeletalAnimations2d, entityId) ?? [];
+      if (!clips.some(anim => anim.name === animName)) {
+        return { success: false, error: `No skeletal animation "${animName}" on entity ${entityId}` };
+      }
       // This used to call the store's `playAnimation`, which sends the 3D glTF
       // `play_animation` command, so a 2D skeletal clip never played (#10498).
       ctx.dispatchCommand('play_skeletal_animation2d', { entityId, animationName: animName });

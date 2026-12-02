@@ -1015,6 +1015,18 @@ pub fn emit_skeletal_animation2d_updated(
     });
 }
 
+/// Emit that an entity no longer holds a skeletal animation 2D clip (#10498).
+#[cfg(not(feature = "runtime"))]
+pub fn emit_skeletal_animation2d_removed(entity_id: &str) {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SkeletalAnimation2dRemovedPayload<'a> {
+        entity_id: &'a str,
+    }
+
+    emit_event("SKELETAL_ANIMATION2D_REMOVED", &SkeletalAnimation2dRemovedPayload { entity_id });
+}
+
 /// Emit a skeleton2d skin changed event.
 pub fn emit_skeleton2d_skin_changed(entity_id: &str, skin_name: &str) {
     #[derive(Serialize)]

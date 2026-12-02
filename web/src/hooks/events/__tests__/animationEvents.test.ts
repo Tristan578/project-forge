@@ -268,6 +268,18 @@ describe('handleAnimationEvent', () => {
     expect(actions.applySkeletalAnimation2dFromEngine).not.toHaveBeenCalled();
   });
 
+  it('SKELETAL_ANIMATION2D_REMOVED: drops the mirrored clip', () => {
+    const result = handleAnimationEvent(
+      'SKELETAL_ANIMATION2D_REMOVED',
+      { entityId: 'ent-1' } as never,
+      mockSetGet.set,
+      mockSetGet.get
+    );
+
+    expect(result).toBe(true);
+    expect(actions.applySkeletalAnimation2dRemovedFromEngine).toHaveBeenCalledWith('ent-1');
+  });
+
   it('SKELETAL_ANIMATION2D_PLAYING: returns true (no-op)', () => {
     const result = handleAnimationEvent('SKELETAL_ANIMATION2D_PLAYING', {}, mockSetGet.set, mockSetGet.get);
     expect(result).toBe(true);

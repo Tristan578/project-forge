@@ -2506,7 +2506,7 @@ describe('handlers2d skeleton 2D commands', () => {
       const { result, store, dispatch } = await invoke2d(
         'play_skeletal_animation2d',
         { entityId: 'ent-1', animName: 'run' },
-        { playAnimation: vi.fn() },
+        { playAnimation: vi.fn(), skeletalAnimations2d: { 'ent-1': [{ name: 'run', duration: 1, looping: true, tracks: {} }] } },
       );
       expect(result.success).toBe(true);
       expect(dispatch).toHaveBeenCalledWith('play_skeletal_animation2d', { entityId: 'ent-1', animationName: 'run' });

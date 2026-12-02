@@ -97,6 +97,7 @@ export function createMockActions() {
     applySkeleton2dFromEngine: vi.fn(),
     applySkeleton2dRemovedFromEngine: vi.fn(),
     applySkeletalAnimation2dFromEngine: vi.fn(),
+    applySkeletalAnimation2dRemovedFromEngine: vi.fn(),
     removeSkeleton2d: vi.fn(),
     // Particle events
     setPrimaryParticle: vi.fn(),

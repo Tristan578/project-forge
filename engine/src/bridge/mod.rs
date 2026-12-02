@@ -940,7 +940,10 @@ impl Plugin for SelectionPlugin {
                 ).chain().in_set(EditorEmitSet))
                 // Not in the selection-emit tuple above: that tuple is one entry
                 // short of Bevy's limit, and this emitter is not selection-scoped.
-                .add_systems(Update, skeleton2d::emit_skeletal_animation2d_changes.in_set(EditorEmitSet))
+                // Not gated on edit mode either: Play→Stop removes clips made
+                // during Play, and `RemovedComponents` only keeps a removal for
+                // a couple of frames, so a gated reader could miss it.
+                .add_systems(Update, skeleton2d::emit_skeletal_animation2d_changes)
                 .add_systems(Update, animation::poll_animation_state.in_set(EditorSystemSet))
                 .add_systems(Update, procedural::apply_csg_requests.in_set(EditorSystemSet))
                 .add_systems(Update, (

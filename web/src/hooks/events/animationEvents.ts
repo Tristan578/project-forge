@@ -107,6 +107,15 @@ export function handleAnimationEvent(
       return true;
     }
 
+    // Play→Stop drops a clip made during Play, and deleting the entity drops its
+    // clip; without this the mirror kept offering a clip the engine no longer had.
+    case 'SKELETAL_ANIMATION2D_REMOVED': {
+      const payload = castPayload<{ entityId?: unknown }>(data);
+      if (typeof payload.entityId !== 'string') return true;
+      useEditorStore.getState().applySkeletalAnimation2dRemovedFromEngine(payload.entityId);
+      return true;
+    }
+
     case 'SKELETAL_ANIMATION2D_PLAYING': {
       // Animation playback state could be tracked here if needed
       return true;

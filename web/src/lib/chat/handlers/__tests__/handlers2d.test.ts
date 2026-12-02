@@ -847,14 +847,26 @@ describe('handlers2d skeleton2d edge cases', () => {
 
   describe('play_skeletal_animation2d', () => {
     it('plays animation by name', async () => {
-      const { result, store, dispatch } = await invoke('play_skeletal_animation2d', {
-        entityId: 'e1',
-        animName: 'walk',
-      });
+      const { result, store, dispatch } = await invoke(
+        'play_skeletal_animation2d',
+        { entityId: 'e1', animName: 'walk' },
+        { skeletalAnimations2d: { e1: [{ name: 'walk', duration: 1, looping: true, tracks: {} }] } },
+      );
       expect(result.success).toBe(true);
       // The 2D skeletal command, not the store's 3D `play_animation` (#10498).
       expect(dispatch).toHaveBeenCalledWith('play_skeletal_animation2d', { entityId: 'e1', animationName: 'walk' });
       expect(store.playAnimation).not.toHaveBeenCalled();
+    });
+
+    it('refuses a clip the entity does not hold, and sends nothing', async () => {
+      const { result, dispatch } = await invoke(
+        'play_skeletal_animation2d',
+        { entityId: 'e1', animName: 'run' },
+        { skeletalAnimations2d: { e1: [{ name: 'walk', duration: 1, looping: true, tracks: {} }] } },
+      );
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('run');
+      expect(dispatch).not.toHaveBeenCalled();
     });
   });
 
