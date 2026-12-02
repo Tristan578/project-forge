@@ -2296,6 +2296,17 @@ describe('handlers2d skeleton 2D commands', () => {
       expect(arm.length).toBe(0.8);
     });
 
+    it('returns error when the bone name is unknown', async () => {
+      const { result, store } = await invoke2d(
+        'update_bone2d',
+        { entityId: 'ent-1', boneName: 'tail', rotation: 1 },
+        { skeletons2d: { 'ent-1': baseSkeleton }, setSkeleton2d: vi.fn() },
+      );
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('tail');
+      expect(store.setSkeleton2d).not.toHaveBeenCalled();
+    });
+
     it('updates bone scale (#10498)', async () => {
       const { result, store } = await invoke2d(
         'update_bone2d',
@@ -2410,6 +2421,17 @@ describe('handlers2d skeleton 2D commands', () => {
       );
       const updated = (store.setSkeletalAnimations2d as ReturnType<typeof vi.fn>).mock.calls[0][1];
       expect(updated[0].tracks.root[0]).toMatchObject({ time: 1, easing: 'ease_in_out' });
+    });
+
+    it('returns error when the animation name is unknown', async () => {
+      const { result, store } = await invoke2d(
+        'add_keyframe2d',
+        { entityId: 'ent-1', animName: 'jump', boneName: 'root', time: 0 },
+        { skeletalAnimations2d: { 'ent-1': existingAnims }, setSkeletalAnimations2d: vi.fn() },
+      );
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('jump');
+      expect(store.setSkeletalAnimations2d).not.toHaveBeenCalled();
     });
 
     it('rejects the old frame index in place of time (#10498)', async () => {

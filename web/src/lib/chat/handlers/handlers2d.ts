@@ -1545,6 +1545,11 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
         return { success: false, error: `No skeleton for entity ${entityId}` };
       }
 
+      // Same silent-success shape as add_keyframe2d: an unknown bone changed nothing.
+      if (!existing.bones.some(b => b.name === boneName)) {
+        return { success: false, error: `No bone "${boneName}" on entity ${entityId}` };
+      }
+
       const bones = existing.bones.map(b => {
         if (b.name !== boneName) return b;
         return {
@@ -1629,6 +1634,12 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
         rotation,
         easing,
       };
+
+      // An unknown animation name used to leave every animation unchanged while
+      // the call reported success, so the caller never learned nothing was added.
+      if (!existing.some(anim => anim.name === animName)) {
+        return { success: false, error: `No skeletal animation "${animName}" on entity ${entityId}` };
+      }
 
       const animations = existing.map(anim => {
         if (anim.name !== animName) return anim;
