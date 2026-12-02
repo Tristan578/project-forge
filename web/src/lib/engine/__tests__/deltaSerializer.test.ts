@@ -706,6 +706,7 @@ describe('DeltaSerializer', () => {
         isKeyframe: false,
       };
       const result = serializer.applyDelta(base, patch);
+      expect(Object.keys(result).sort()).toEqual([...HOSTILE].sort());
       expectOwnEntities(result, 5);
       expectPristine();
     });
@@ -734,6 +735,7 @@ describe('DeltaSerializer', () => {
     it('round-trips a keyframe through applyDelta', () => {
       const patch = serializer.computeDelta(hostileState(7));
       const result = serializer.applyDelta({}, patch);
+      expect(patch.isKeyframe).toBe(true);
       expectOwnEntities(result, 7);
       expectPristine();
     });
