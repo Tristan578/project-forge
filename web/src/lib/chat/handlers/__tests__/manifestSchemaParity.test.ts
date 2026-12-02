@@ -186,6 +186,17 @@ function objectBodyFrom(src: string, marker: number): { body: string; end: numbe
       i = skipString(src, i);
       continue;
     }
+    // Skip comments, so an apostrophe or brace inside one ("the auto-rigger's
+    // own IKChain") is not read as the start of a string or a nested object.
+    if (ch === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '*') {
+      const close = src.indexOf('*/', i + 2);
+      i = close === -1 ? src.length : close + 2;
+      continue;
+    }
     if (ch === '{') depth++;
     if (ch === '}') {
       depth--;
@@ -332,6 +343,18 @@ describe('the schema parser itself', () => {
 
   it('ignores a brace inside a string literal when finding the object body', () => {
     const body = firstZodObjectBody('parseArgs(z.object({ a: z.literal("}") }), args)');
+    expect(body).not.toBeNull();
+    expect(topLevelFields(body as string).map((f) => f.name)).toEqual(['a']);
+  });
+
+  it('ignores an apostrophe inside a comment when finding the object body', () => {
+    const src = [
+      'parseArgs(z.object({',
+      "  // the auto-rigger's own form",
+      '  a: z.string(),',
+      '}), args); return { error: "x" };',
+    ].join('\n');
+    const body = firstZodObjectBody(src);
     expect(body).not.toBeNull();
     expect(topLevelFields(body as string).map((f) => f.name)).toEqual(['a']);
   });
