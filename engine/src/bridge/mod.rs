@@ -985,8 +985,15 @@ impl Plugin for SelectionPlugin {
                     edit_mode::emit_edit_mode_selection,
                 ))
                 .add_systems(Update, (
-                    skeleton2d::apply_skeletal_animation2d_creates,
-                    skeleton2d::apply_keyframe2d_adds,
+                    // Chained: the create inserts the clip through deferred
+                    // Commands, and the keyframe drain looks the clip up. With
+                    // no order, a create and a keyframe sent in the same frame
+                    // dropped the keyframe silently (#10498). `.chain()` also
+                    // adds the sync point that applies the insert in between.
+                    (
+                        skeleton2d::apply_skeletal_animation2d_creates,
+                        skeleton2d::apply_keyframe2d_adds,
+                    ).chain(),
                     skeleton2d::apply_ik_chain2d_creates,
                     skeleton2d::apply_auto_weight_skeleton2d,
                     skeleton2d::apply_add_mesh_attachment_requests,
