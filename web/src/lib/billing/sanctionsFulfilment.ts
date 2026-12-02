@@ -12,9 +12,11 @@
  *    payment is refunded in full;
  *  - subscription (`checkout.session.completed`, mode `subscription`): the
  *    subscription is cancelled and its first invoice's payment refunded;
- *    `customer.subscription.created`, an upgrade in `customer.subscription.updated`
- *    and a non-empty entitlement summary are not applied for a customer whose
- *    saved address is listed.
+ *    `customer.subscription.created` and `invoice.paid` grant nothing when the
+ *    customer's saved address or the subscription's Checkout Session address is
+ *    listed; an upgrade in `customer.subscription.updated` and a non-empty
+ *    entitlement summary are not applied for a customer whose saved address is
+ *    listed.
  *
  * A refund this module issues marks the charge first
  * ({@link SANCTIONS_REFUND_METADATA_KEY}), so the `charge.refunded` it causes
@@ -66,6 +68,31 @@ export async function customerBillingRestriction(
     return findRestrictedSignal([addressSignal('stripe-customer-address', (customer as Stripe.Customer).address)]);
   } catch (err) {
     captureException(err, { route: '/api/stripe/webhook', phase: 'sanctions-customer-lookup' });
+    return null;
+  }
+}
+
+/**
+ * The listed jurisdiction behind a subscription, if any: the customer's saved
+ * billing address, or the address on the Checkout Session that created the
+ * subscription. The session is read as well because Stripe does not order
+ * webhook events: `customer.subscription.created` and the first `invoice.paid`
+ * can arrive before Checkout has saved the address on the customer. Each
+ * lookup fails open (reported to Sentry).
+ */
+export async function subscriptionBillingRestriction(
+  stripe: Stripe,
+  customerId: string,
+  subscriptionId: string | null,
+): Promise<RestrictedMatch | null> {
+  const saved = await customerBillingRestriction(stripe, customerId);
+  if (saved || !subscriptionId) return saved;
+  try {
+    const sessions = await stripe.checkout.sessions.list({ subscription: subscriptionId, limit: 1 });
+    const session = sessions.data[0];
+    return session ? checkoutSessionRestriction(session) : null;
+  } catch (err) {
+    captureException(err, { route: '/api/stripe/webhook', phase: 'sanctions-subscription-session-lookup', subscriptionId });
     return null;
   }
 }

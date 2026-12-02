@@ -33,6 +33,7 @@ import {
 import { customerIdFromSummary, featuresFromSummary } from '@/lib/billing/entitlements';
 import {
   customerBillingRestriction,
+  subscriptionBillingRestriction,
   isSanctionsRefund,
   logRefusedFulfilment,
   refuseRestrictedCheckout,
@@ -142,10 +143,13 @@ async function processEvent(event: Stripe.Event): Promise<void> {
       const tier = priceId ? tierFromPriceId(priceId) : null;
       if (!tier) break;
 
-      // Sanctions (#9331): grant no paid plan to a customer whose saved billing
-      // address is in a listed jurisdiction. `checkout.session.completed`
-      // cancels and refunds the subscription itself.
-      const restricted = await customerBillingRestriction(getStripe(), customerId);
+      // Sanctions (#9331): grant no paid plan when the customer's saved billing
+      // address, or the address on the Checkout Session that created this
+      // subscription, is in a listed jurisdiction. The session is read too
+      // because this event can arrive before Checkout saves the address on the
+      // customer. `checkout.session.completed` cancels and refunds the
+      // subscription itself.
+      const restricted = await subscriptionBillingRestriction(getStripe(), customerId, subscription.id);
       if (restricted) {
         logRefusedFulfilment('subscription.created not granted', restricted, { customerId, subscriptionId: subscription.id });
         break;
@@ -245,6 +249,18 @@ async function processEvent(event: Stripe.Event): Promise<void> {
         typeof subField === 'string'
           ? subField
           : (subField && typeof subField === 'object' && 'id' in subField) ? subField.id : null;
+
+      // Sanctions (#9331): no renewal grant or rollover for a subscription
+      // whose buyer is in a listed jurisdiction. Without this, the first
+      // invoice of a refused subscription would still roll the user's remaining
+      // monthly tokens into the permanent addon balance.
+      if (subscriptionId) {
+        const restricted = await subscriptionBillingRestriction(getStripe(), customerId, subscriptionId);
+        if (restricted) {
+          logRefusedFulfilment('invoice.paid not granted', restricted, { customerId, subscriptionId, invoiceId: invoice.id });
+          break;
+        }
+      }
 
       await handleInvoicePaid(customerId, invoice.id, subscriptionId);
       break;

@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
   subscriptionsRetrieve: vi.fn(),
   subscriptionsCancel: vi.fn(),
   invoicePaymentsList: vi.fn(),
+  checkoutSessionsList: vi.fn(),
+  handleInvoicePaid: vi.fn(),
   claimEvent: vi.fn(),
   releaseEvent: vi.fn(),
   finalizeEvent: vi.fn(),
@@ -41,6 +43,7 @@ vi.mock('stripe', () => {
       refunds: { create: h.refundsCreate },
       subscriptions: { retrieve: h.subscriptionsRetrieve, cancel: h.subscriptionsCancel },
       invoicePayments: { list: h.invoicePaymentsList },
+      checkout: { sessions: { list: h.checkoutSessionsList } },
     };
   }
   return { default: StripeMock };
@@ -72,7 +75,7 @@ vi.mock('@/lib/billing/subscription-lifecycle', () => ({
   handleSubscriptionCreated: h.handleSubscriptionCreated,
   handleSubscriptionUpdated: h.handleSubscriptionUpdated,
   handleSubscriptionDeleted: vi.fn(),
-  handleInvoicePaid: vi.fn(),
+  handleInvoicePaid: h.handleInvoicePaid,
   handleInvoicePaymentFailed: vi.fn(),
   handleChargeRefunded: h.handleChargeRefunded,
   handleEntitlementsUpdated: h.handleEntitlementsUpdated,
@@ -129,6 +132,7 @@ beforeEach(() => {
   h.customersRetrieve.mockResolvedValue({ id: 'cus_1', address: { country: 'US', state: 'NE' } });
   h.subscriptionsRetrieve.mockResolvedValue({ id: 'sub_1', status: 'active' });
   h.subscriptionsCancel.mockResolvedValue({ id: 'sub_1', status: 'canceled' });
+  h.checkoutSessionsList.mockResolvedValue({ data: [] });
   h.invoicePaymentsList.mockResolvedValue({ data: [{ payment: { type: 'payment_intent', payment_intent: 'pi_sub' } }] });
 });
 
@@ -250,6 +254,23 @@ describe('plan grants for a customer with a listed saved address', () => {
     expect(h.handleSubscriptionCreated).toHaveBeenCalledTimes(2);
   });
 
+  it('customer.subscription.created grants no plan when only the Checkout Session address is listed (address not yet saved on the customer)', async () => {
+    h.customersRetrieve.mockResolvedValue({ id: 'cus_1', address: null });
+    h.checkoutSessionsList.mockResolvedValue({ data: [{ id: 'cs_sub', customer_details: { address: { country: 'IR', state: null } } }] });
+    expect((await deliver('customer.subscription.created', sub)).status).toBe(200);
+    expect(h.checkoutSessionsList).toHaveBeenCalledWith({ subscription: 'sub_1', limit: 1 });
+    expect(h.handleSubscriptionCreated).not.toHaveBeenCalled();
+  });
+
+  it('customer.subscription.created grants the plan when the session lookup fails or finds no session', async () => {
+    h.customersRetrieve.mockResolvedValue({ id: 'cus_1', address: null });
+    h.checkoutSessionsList.mockRejectedValue(new Error('stripe down'));
+    await deliver('customer.subscription.created', sub);
+    h.checkoutSessionsList.mockResolvedValue({ data: [] });
+    await deliver('customer.subscription.created', sub);
+    expect(h.handleSubscriptionCreated).toHaveBeenCalledTimes(2);
+  });
+
   it('customer.subscription.updated refuses an upgrade for a listed address', async () => {
     h.customersRetrieve.mockResolvedValue({ id: 'cus_1', address: { country: 'VE', state: null } });
     await deliver('customer.subscription.updated', sub);
@@ -265,6 +286,34 @@ describe('plan grants for a customer with a listed saved address', () => {
     expect(h.handleEntitlementsUpdated).not.toHaveBeenCalled();
     await deliver('entitlements.active_entitlement_summary.updated', { customer: 'cus_1', entitlements: { data: [] } });
     expect(h.handleEntitlementsUpdated).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('invoice.paid (renewal grant and rollover)', () => {
+  const invoice = { id: 'in_1', customer: 'cus_1', parent: { subscription_details: { subscription: 'sub_1' } } };
+
+  it('applies the renewal for an unlisted buyer', async () => {
+    expect((await deliver('invoice.paid', invoice)).status).toBe(200);
+    expect(h.handleInvoicePaid).toHaveBeenCalledWith('cus_1', 'in_1', 'sub_1');
+  });
+
+  it('applies nothing for a listed saved address', async () => {
+    h.customersRetrieve.mockResolvedValue({ id: 'cus_1', address: { country: 'CU', state: null } });
+    expect((await deliver('invoice.paid', invoice)).status).toBe(200);
+    expect(h.handleInvoicePaid).not.toHaveBeenCalled();
+  });
+
+  it('applies nothing when only the Checkout Session address is listed', async () => {
+    h.customersRetrieve.mockResolvedValue({ id: 'cus_1', address: null });
+    h.checkoutSessionsList.mockResolvedValue({ data: [{ id: 'cs_sub', customer_details: { address: { country: 'UA', state: '43' } } }] });
+    expect((await deliver('invoice.paid', invoice)).status).toBe(200);
+    expect(h.handleInvoicePaid).not.toHaveBeenCalled();
+  });
+
+  it('skips the check for an invoice with no subscription', async () => {
+    await deliver('invoice.paid', { id: 'in_2', customer: 'cus_1' });
+    expect(h.customersRetrieve).not.toHaveBeenCalled();
+    expect(h.handleInvoicePaid).toHaveBeenCalledWith('cus_1', 'in_2', null);
   });
 });
 
