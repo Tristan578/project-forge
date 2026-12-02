@@ -34,6 +34,7 @@ import { customerIdFromSummary, featuresFromSummary } from '@/lib/billing/entitl
 import {
   customerBillingRestriction,
   subscriptionBillingRestriction,
+  cancelRestrictedSubscription,
   isSanctionsRefund,
   logRefusedFulfilment,
   refuseRestrictedCheckout,
@@ -182,7 +183,7 @@ async function processEvent(event: Stripe.Event): Promise<void> {
           // portal) is a new sale; refuse it for a listed billing address.
           // Looked up only when the update is an upgrade.
           refuseUpgrade: async () => {
-            const restricted = await customerBillingRestriction(getStripe(), customerId);
+            const restricted = await subscriptionBillingRestriction(getStripe(), customerId, subscription.id);
             if (!restricted) return false;
             // TODO(#9331): refund the proration charged for the refused upgrade.
             logRefusedFulfilment('subscription upgrade not granted', restricted, { customerId, subscriptionId: subscription.id });
@@ -251,13 +252,19 @@ async function processEvent(event: Stripe.Event): Promise<void> {
           : (subField && typeof subField === 'object' && 'id' in subField) ? subField.id : null;
 
       // Sanctions (#9331): no renewal grant or rollover for a subscription
-      // whose buyer is in a listed jurisdiction. Without this, the first
-      // invoice of a refused subscription would still roll the user's remaining
-      // monthly tokens into the permanent addon balance.
+      // whose buyer is in a listed jurisdiction, and no charge kept for it: the
+      // subscription is cancelled and this invoice's payment refunded. This
+      // covers the first invoice of a refused subscription (which would
+      // otherwise roll the user's remaining monthly tokens into the permanent
+      // addon balance) and a renewal after a subscriber's billing address
+      // moves to a listed jurisdiction. A refund/cancel failure throws, so the
+      // event is released and Stripe redelivers it.
       if (subscriptionId) {
-        const restricted = await subscriptionBillingRestriction(getStripe(), customerId, subscriptionId);
+        const stripe = getStripe();
+        const restricted = await subscriptionBillingRestriction(stripe, customerId, subscriptionId);
         if (restricted) {
-          logRefusedFulfilment('invoice.paid not granted', restricted, { customerId, subscriptionId, invoiceId: invoice.id });
+          logRefusedFulfilment('invoice.paid not granted; cancelling and refunding', restricted, { customerId, subscriptionId, invoiceId: invoice.id });
+          await cancelRestrictedSubscription(stripe, subscriptionId, invoice.id, restricted);
           break;
         }
       }

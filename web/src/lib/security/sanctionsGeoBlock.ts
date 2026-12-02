@@ -186,15 +186,15 @@ export interface CountrySignal {
 /**
  * Free-text spellings of the listed Ukrainian regions, for a Stripe address
  * whose `state` is a name rather than an ISO code. Matched as a substring of
- * the lower-cased, letters-only state, so "Respublika Krym", "Sevastopol' city"
- * and "Zaporizhzhia Oblast" all resolve.
+ * the lower-cased, letters-only state, so "Respublika Krym", "Sevastopol' city",
+ * "Zaporizhzhia Oblast" and the ISO romanization "Zaporiz'ka oblast'" all resolve.
  */
 const UA_REGION_NAMES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['40', ['sevastopol', 'sebastopol']],
   ['43', ['crimea', 'krym']],
   ['14', ['donetsk']],
   ['09', ['luhansk', 'lugansk']],
-  ['23', ['zaporizh', 'zaporozh']],
+  ['23', ['zaporiz', 'zaporozh']],
   ['65', ['kherson', 'cherson']],
 ];
 

@@ -271,6 +271,14 @@ describe('plan grants for a customer with a listed saved address', () => {
     expect(h.handleSubscriptionCreated).toHaveBeenCalledTimes(2);
   });
 
+  it('customer.subscription.updated refuses an upgrade when only the Checkout Session address is listed', async () => {
+    h.customersRetrieve.mockResolvedValue({ id: 'cus_1', address: null });
+    h.checkoutSessionsList.mockResolvedValue({ data: [{ id: 'cs_sub', customer_details: { address: { country: 'KP', state: null } } }] });
+    await deliver('customer.subscription.updated', sub);
+    const options = h.handleSubscriptionUpdated.mock.lastCall?.[4] as { refuseUpgrade: () => Promise<boolean> };
+    await expect(options.refuseUpgrade()).resolves.toBe(true);
+  });
+
   it('customer.subscription.updated refuses an upgrade for a listed address', async () => {
     h.customersRetrieve.mockResolvedValue({ id: 'cus_1', address: { country: 'VE', state: null } });
     await deliver('customer.subscription.updated', sub);
@@ -297,9 +305,19 @@ describe('invoice.paid (renewal grant and rollover)', () => {
     expect(h.handleInvoicePaid).toHaveBeenCalledWith('cus_1', 'in_1', 'sub_1');
   });
 
-  it('applies nothing for a listed saved address', async () => {
+  it('applies nothing for a listed saved address, cancels the subscription and refunds the invoice payment', async () => {
     h.customersRetrieve.mockResolvedValue({ id: 'cus_1', address: { country: 'CU', state: null } });
     expect((await deliver('invoice.paid', invoice)).status).toBe(200);
+    expect(h.handleInvoicePaid).not.toHaveBeenCalled();
+    expect(h.subscriptionsCancel).toHaveBeenCalledWith('sub_1', expect.anything());
+    expect(h.invoicePaymentsList).toHaveBeenCalledWith({ invoice: 'in_1', status: 'paid' });
+    expect(h.refundsCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers 500 when the refund fails, so Stripe redelivers', async () => {
+    h.customersRetrieve.mockResolvedValue({ id: 'cus_1', address: { country: 'CU', state: null } });
+    h.refundsCreate.mockRejectedValue(new Error('stripe down'));
+    expect((await deliver('invoice.paid', invoice)).status).toBe(500);
     expect(h.handleInvoicePaid).not.toHaveBeenCalled();
   });
 
