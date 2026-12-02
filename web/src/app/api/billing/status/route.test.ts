@@ -124,7 +124,7 @@ describe('GET /api/billing/status', () => {
     const { GET } = await import('./route');
     await GET(makeReq());
 
-    expect(capturedStripeOpts.value?.apiVersion).toBe('2026-10-28.endive');
+    expect(capturedStripeOpts.value?.apiVersion).toBe('2026-11-18.endive');
   });
 
   it('returns subscriptionStatus from Stripe', async () => {
