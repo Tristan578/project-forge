@@ -11029,7 +11029,7 @@
             "type": "string",
             "description": "Skeleton entity ID"
           },
-          "name": {
+          "boneName": {
             "type": "string",
             "description": "Bone name"
           },
@@ -11057,7 +11057,7 @@
         },
         "required": [
           "entityId",
-          "name"
+          "boneName"
         ]
       },
       "tokenCost": 10,
@@ -11154,27 +11154,22 @@
             "type": "string",
             "description": "Skeleton entity ID"
           },
-          "name": {
+          "animName": {
             "type": "string",
             "description": "Animation name"
           },
           "duration": {
             "type": "number",
-            "description": "Animation duration in seconds"
+            "description": "Animation duration in seconds (default 1)"
           },
           "looping": {
             "type": "boolean",
-            "description": "Whether animation loops"
-          },
-          "tracks": {
-            "type": "object",
-            "description": "Bone name -> keyframes mapping"
+            "description": "Whether animation loops (default true)"
           }
         },
         "required": [
           "entityId",
-          "name",
-          "duration"
+          "animName"
         ]
       },
       "tokenCost": 20,
@@ -11227,7 +11222,7 @@
               "ease_in_out",
               "step"
             ],
-            "description": "Easing function"
+            "description": "Easing function (default linear)"
           }
         },
         "required": [
@@ -11256,18 +11251,6 @@
           "animName": {
             "type": "string",
             "description": "Animation to play"
-          },
-          "loop": {
-            "type": "boolean",
-            "description": "Loop the animation"
-          },
-          "speed": {
-            "type": "number",
-            "description": "Playback speed multiplier"
-          },
-          "crossfade": {
-            "type": "number",
-            "description": "Crossfade duration in seconds"
           }
         },
         "required": [
@@ -11319,7 +11302,11 @@
           },
           "name": {
             "type": "string",
-            "description": "IK constraint name (accepted as chainName)"
+            "description": "IK constraint name. Send this or chainName"
+          },
+          "chainName": {
+            "type": "string",
+            "description": "Alias of name, for callers that use the auto-rigger vocabulary"
           },
           "bones": {
             "type": "array",

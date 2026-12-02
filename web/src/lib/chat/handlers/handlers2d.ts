@@ -1529,13 +1529,16 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
           boneName: z.string(),
           position: zVec2.optional(),
           rotation: z.number().optional(),
+          // Published by the manifest since the tool shipped, but never read here,
+          // so a requested scale was dropped while the call reported success (#10498).
+          scale: zVec2.optional(),
           length: z.number().optional(),
         }),
         args,
       );
       if (p.error) return p.error;
 
-      const { entityId, boneName, position, rotation, length } = p.data;
+      const { entityId, boneName, position, rotation, scale, length } = p.data;
 
       const existing = ownEntry(ctx.store.skeletons2d, entityId);
       if (!existing) {
@@ -1548,6 +1551,7 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
           ...b,
           localPosition: position ?? b.localPosition,
           localRotation: rotation ?? b.localRotation,
+          localScale: scale ?? b.localScale,
           length: length ?? b.length,
         };
       });
@@ -1565,18 +1569,22 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
         z.object({
           entityId: zEntityId,
           animName: z.string(),
+          // The manifest published `duration` (and called this tool's name `name`)
+          // while this handler hardcoded 1 second, so the requested length was
+          // dropped and a call following the schema was rejected (#10498).
+          duration: z.number().positive().optional(),
           looping: z.boolean().optional(),
         }),
         args,
       );
       if (p.error) return p.error;
 
-      const { entityId, animName, looping = true } = p.data;
+      const { entityId, animName, duration = 1, looping = true } = p.data;
 
       const existing = ownEntry(ctx.store.skeletalAnimations2d, entityId) ?? [];
       const anim: SkeletalAnimation2d = {
         name: animName,
-        duration: 1,
+        duration,
         looping,
         tracks: {},
       };
@@ -1595,15 +1603,20 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
           entityId: zEntityId,
           animName: z.string(),
           boneName: z.string(),
-          frame: z.number().int().nonnegative(),
+          // Seconds, as the manifest and the engine both say. This handler used to
+          // require a `frame` index (divided by 24) that the manifest never
+          // published, so a call following the schema was always rejected, and
+          // `easing` was dropped (#10498).
+          time: z.number().nonnegative(),
           position: zVec2.optional(),
           rotation: z.number().optional(),
+          easing: z.enum(['linear', 'ease_in', 'ease_out', 'ease_in_out', 'step']).optional(),
         }),
         args,
       );
       if (p.error) return p.error;
 
-      const { entityId, animName, boneName, frame, position, rotation } = p.data;
+      const { entityId, animName, boneName, time, position, rotation, easing = 'linear' } = p.data;
 
       const existing = ownEntry(ctx.store.skeletalAnimations2d, entityId);
       if (!existing) {
@@ -1611,10 +1624,10 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
       }
 
       const keyframe: BoneKeyframe2d = {
-        time: frame / 24,
+        time,
         position,
         rotation,
-        easing: 'linear',
+        easing,
       };
 
       const animations = existing.map(anim => {
@@ -1627,7 +1640,7 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
       });
 
       ctx.store.setSkeletalAnimations2d(entityId, animations);
-      return { success: true, result: { message: `Added keyframe at frame ${frame} for bone "${boneName}"` } };
+      return { success: true, result: { message: `Added keyframe at ${time}s for bone "${boneName}"` } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to add keyframe 2D' };
     }

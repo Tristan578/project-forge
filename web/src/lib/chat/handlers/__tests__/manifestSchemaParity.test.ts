@@ -35,6 +35,8 @@ import { describe, expect, it } from 'vitest';
 
 import manifest from '@/data/commands.json';
 
+import { REQUIRED_CHECKED_IN_CODE, STORE_TRANSLATED_2D_COMMANDS } from './storeTranslated2dCommands';
+
 const HANDLER_DIR = path.join(process.cwd(), 'src/lib/chat/handlers');
 
 /** Categories whose manifest entries must match their handler schema exactly. */
@@ -443,6 +445,58 @@ describe('manifest parameters match the handler Zod schema', () => {
         .map(([propName]) => propName)
         .sort();
       expect(declared).toEqual(validated);
+    },
+  );
+});
+
+// ---------------------------------------------------------------------------
+// 2D commands translated by their chat handler (#10498)
+// ---------------------------------------------------------------------------
+//
+// These handlers turn the tool arguments into a store action rather than sending
+// them to the engine, so `manifestEngineParams.test.ts` cannot check them against
+// the engine. Their schema here is the contract. Before #10498 five of the
+// skeleton2d ones disagreed with it: add_bone2d's manifest said `name` (handler:
+// `boneName`), create_skeletal_animation2d said `name` and required `duration`
+// (handler: `animName`, duration ignored), add_keyframe2d said `time` (handler:
+// a `frame` index), and `scale`, `easing`, `tracks`, `loop`, `speed` and
+// `crossfade` were published but never read.
+describe('2D commands their chat handler translates match its schema', () => {
+  const names = Object.keys(STORE_TRANSLATED_2D_COMMANDS);
+
+  it.each(names)('%s declares exactly the properties its handler validates', (name) => {
+    const cmd = commands.find((c) => c.name === name);
+    expect(cmd, `${name} missing from manifest`).toBeDefined();
+    const schema = schemas.get(name);
+    expect(schema, `no handler schema found for ${name}`).toBeDefined();
+    const declared = Object.keys(cmd!.parameters?.properties ?? {}).sort();
+    const validated = [...(schema as ParsedHandler).props.keys()].sort();
+    expect(declared).toEqual(validated);
+  });
+
+  it.each(names.filter((n) => !(n in REQUIRED_CHECKED_IN_CODE)))(
+    '%s marks exactly the non-optional schema fields as required',
+    (name) => {
+      const cmd = commands.find((c) => c.name === name);
+      const schema = schemas.get(name) as ParsedHandler;
+      const declared = [...(cmd!.parameters?.required ?? [])].sort();
+      const validated = [...schema.props.entries()]
+        .filter(([, required]) => required)
+        .map(([propName]) => propName)
+        .sort();
+      expect(declared).toEqual(validated);
+    },
+  );
+
+  it.each(Object.keys(REQUIRED_CHECKED_IN_CODE))(
+    '%s requires only manifest properties its handler knows',
+    (name) => {
+      // The flat required list is exempt, but it still may not name a key the
+      // handler would strip.
+      const cmd = commands.find((c) => c.name === name);
+      const schema = schemas.get(name) as ParsedHandler;
+      const unknown = (cmd!.parameters?.required ?? []).filter((r) => !schema.props.has(r));
+      expect(unknown).toEqual([]);
     },
   );
 });

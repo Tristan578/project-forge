@@ -8124,7 +8124,7 @@ Add a bone to a 2D skeleton
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Skeleton entity ID |
-| `name` | string | Yes | Bone name |
+| `boneName` | string | Yes | Bone name |
 | `parentBone` | string | No | Parent bone name (null for root) |
 | `position` | number[2] | No | Local position [x, y] |
 | `rotation` | number | No | Local rotation in degrees |
@@ -8136,7 +8136,7 @@ Add a bone to a 2D skeleton
   "command": "add_bone2d",
   "params": {
     "entityId": "entity_1",
-    "name": "my_name"
+    "boneName": "my_boneName"
   }
 }
 ```
@@ -8204,10 +8204,9 @@ Create a skeletal animation with keyframe tracks
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Skeleton entity ID |
-| `name` | string | Yes | Animation name |
-| `duration` | number | Yes | Animation duration in seconds |
-| `looping` | boolean | No | Whether animation loops |
-| `tracks` | object | No | Bone name -> keyframes mapping |
+| `animName` | string | Yes | Animation name |
+| `duration` | number | No | Animation duration in seconds (default 1) |
+| `looping` | boolean | No | Whether animation loops (default true) |
 
 **Example:**
 ```json
@@ -8215,8 +8214,7 @@ Create a skeletal animation with keyframe tracks
   "command": "create_skeletal_animation2d",
   "params": {
     "entityId": "entity_1",
-    "name": "my_name",
-    "duration": 1
+    "animName": "my_animName"
   }
 }
 ```
@@ -8237,7 +8235,7 @@ Add a keyframe to a bone track in a skeletal animation
 | `time` | number | Yes | Keyframe time in seconds |
 | `position` | number[2] | No | Position value |
 | `rotation` | number | No | Rotation value in degrees |
-| `easing` | `"linear"` \| `"ease_in"` \| `"ease_out"` \| `"ease_in_out"` \| `"step"` | No | Easing function |
+| `easing` | `"linear"` \| `"ease_in"` \| `"ease_out"` \| `"ease_in_out"` \| `"step"` | No | Easing function (default linear) |
 
 **Example:**
 ```json
@@ -8264,9 +8262,6 @@ Play a skeletal animation on an entity
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Skeleton entity ID |
 | `animName` | string | Yes | Animation to play |
-| `loop` | boolean | No | Loop the animation |
-| `speed` | number | No | Playback speed multiplier |
-| `crossfade` | number | No | Crossfade duration in seconds |
 
 **Example:**
 ```json
@@ -8314,7 +8309,8 @@ Create an IK constraint on a 2D skeleton
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Skeleton entity ID |
-| `name` | string | Yes | IK constraint name (accepted as chainName) |
+| `name` | string | Yes | IK constraint name. Send this or chainName |
+| `chainName` | string | No | Alias of name, for callers that use the auto-rigger vocabulary |
 | `bones` | string[] | Yes | Bone chain, root-first: 2 to 64 bone names. Omit to derive the chain from startBone/endBone |
 | `targetEntityId` | string | Yes | Target entity ID (UUID string; empty means no target yet) |
 | `bendDirection` | number | No | Bend direction (+1 or -1) |
