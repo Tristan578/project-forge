@@ -1655,10 +1655,14 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
 
       const animations = existing.map(anim => {
         if (anim.name !== animName) return anim;
-        const track = anim.tracks[boneName] ?? [];
+        // Ordered by time, replacing a keyframe at the same time, as the engine's
+        // `insert_keyframe_sorted` keeps its copy: the player assumes that order.
+        const track = (anim.tracks[boneName] ?? []).filter(k => k.time !== time);
+        const at = track.findIndex(k => k.time > time);
+        const ordered = at === -1 ? [...track, keyframe] : [...track.slice(0, at), keyframe, ...track.slice(at)];
         return {
           ...anim,
-          tracks: { ...anim.tracks, [boneName]: [...track, keyframe] },
+          tracks: { ...anim.tracks, [boneName]: ordered },
         };
       });
 

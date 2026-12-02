@@ -9,7 +9,7 @@ use crate::core::{
         SkeletonData2d, SkeletonEnabled2d, Bone2dDef, IkConstraint2d, AttachmentData,
         SkinnedMesh2d, BoneWorldTransforms2d, VertexWeights, SkinnedMeshInitialized,
     },
-    skeletal_animation2d::{SkeletalAnimation2d, SkeletalAnimPlayer2d, EasingType2d, BoneKeyframe},
+    skeletal_animation2d::{SkeletalAnimation2d, SkeletalAnimPlayer2d, EasingType2d, BoneKeyframe, insert_keyframe_sorted},
 };
 
 use crate::core::{
@@ -248,7 +248,7 @@ pub(super) fn apply_keyframe2d_adds(
         let keyframe = request.keyframe.clone();
         for (eid, mut anim) in anim_query.iter_mut() {
             if eid.0 == request.entity_id && anim.name == request.animation_name {
-                anim.tracks.entry(bone_name.clone()).or_default().push(keyframe.clone());
+                insert_keyframe_sorted(anim.tracks.entry(bone_name.clone()).or_default(), keyframe.clone());
             }
         }
     }

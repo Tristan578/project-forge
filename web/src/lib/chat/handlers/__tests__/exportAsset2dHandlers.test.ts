@@ -2443,6 +2443,31 @@ describe('handlers2d skeleton 2D commands', () => {
       });
     });
 
+    it('keeps the track ordered by time and replaces a keyframe at the same time', async () => {
+      const anims = [{
+        name: 'walk', duration: 2, looping: true,
+        tracks: { root: [
+          { time: 0, rotation: 0, easing: 'linear' as const },
+          { time: 1, rotation: 10, easing: 'linear' as const },
+        ] },
+      }];
+      const first = await invoke2d(
+        'add_keyframe2d',
+        { entityId: 'ent-1', animName: 'walk', boneName: 'root', time: 0.5, rotation: 5 },
+        { skeletalAnimations2d: { 'ent-1': anims }, setSkeletalAnimations2d: vi.fn() },
+      );
+      const ordered = (first.store.setSkeletalAnimations2d as ReturnType<typeof vi.fn>).mock.calls[0][1];
+      expect(ordered[0].tracks.root.map((k: { time: number }) => k.time)).toEqual([0, 0.5, 1]);
+
+      const second = await invoke2d(
+        'add_keyframe2d',
+        { entityId: 'ent-1', animName: 'walk', boneName: 'root', time: 1, rotation: 99 },
+        { skeletalAnimations2d: { 'ent-1': anims }, setSkeletalAnimations2d: vi.fn() },
+      );
+      const replaced = (second.store.setSkeletalAnimations2d as ReturnType<typeof vi.fn>).mock.calls[0][1];
+      expect(replaced[0].tracks.root.map((k: { rotation: number }) => k.rotation)).toEqual([0, 99]);
+    });
+
     it('sends nothing to the engine for an unknown animation', async () => {
       const { dispatch } = await invoke2d(
         'add_keyframe2d',
