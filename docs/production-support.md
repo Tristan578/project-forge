@@ -68,7 +68,11 @@ Vercel Edge (CDN, routing, headers)
   |       +---> Stripe (Payments)      -- subscriptions, webhooks
   |       |       (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET)
   |       |
-  |       +---> Anthropic API          -- AI chat, scene generation
+  |       +---> Vercel AI Gateway      -- AI chat, scene generation (first choice when configured)
+  |       |       (AI_GATEWAY_API_KEY, or the Vercel OIDC token on Vercel deployments)
+  |       |
+  |       +---> Anthropic API          -- direct path: used when the gateway is not configured,
+  |       |                               and by AI routes that call Anthropic directly
   |       |       (ANTHROPIC_API_KEY)
   |       |
   |       +---> Meshy / ElevenLabs         -- AI asset generation (music via ElevenLabs, #9522)

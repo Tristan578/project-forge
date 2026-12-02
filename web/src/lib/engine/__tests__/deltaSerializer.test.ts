@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { DeltaSerializer, type SceneSnapshot, type DeltaPatch } from '../deltaSerializer';
+import { DeltaSerializer, createEntityMap, type SceneSnapshot, type DeltaPatch } from '../deltaSerializer';
 
 describe('DeltaSerializer', () => {
   let serializer: DeltaSerializer;
@@ -639,6 +639,105 @@ describe('DeltaSerializer', () => {
       expect(delta.timestamp).toBe(new Date('2026-01-01T00:00:00Z').getTime());
 
       vi.useRealTimers();
+    });
+  });
+  // -----------------------------------------------------------------------
+  // Hostile entity ids (#10401)
+  // -----------------------------------------------------------------------
+
+  describe('hostile entity ids', () => {
+    const HOSTILE = ['__proto__', 'constructor', 'prototype'];
+
+    function hostileState(x: number): SceneSnapshot {
+      const state = createEntityMap<Record<string, unknown>>();
+      for (const id of HOSTILE) state[id] = { position: [x, 0, 0] };
+      return state;
+    }
+
+    function expectOwnEntities(map: object, x: number) {
+      for (const id of HOSTILE) {
+        expect(Object.hasOwn(map, id)).toBe(true);
+        expect((map as SceneSnapshot)[id]).toEqual({ position: [x, 0, 0] });
+      }
+      expect(Object.getPrototypeOf(map)).toBeNull();
+    }
+
+    function expectPristine() {
+      expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+      expect(Object.hasOwn(Object.prototype, 'position')).toBe(false);
+      expect(({} as Record<string, unknown>).position).toBeUndefined();
+    }
+
+    it('keeps each id as an own key through a keyframe clone', () => {
+      const patch = serializer.computeDelta(hostileState(1));
+      expect(patch.isKeyframe).toBe(true);
+      expect([...patch.added].sort()).toEqual([...HOSTILE].sort());
+      expectOwnEntities(patch.changed, 1);
+      expectOwnEntities(serializer.getLastSnapshot()!, 1);
+      expectPristine();
+    });
+
+    it('keeps each id as an own key through a diff', () => {
+      serializer.computeDelta(hostileState(1));
+      const patch = serializer.computeDelta(hostileState(2));
+      expect(patch.isKeyframe).toBe(false);
+      expectOwnEntities(patch.changed, 2);
+      expectPristine();
+    });
+
+    it('reports hostile ids as added and removed in a diff', () => {
+      serializer.computeDelta({});
+      const added = serializer.computeDelta(hostileState(1));
+      expect([...added.added].sort()).toEqual([...HOSTILE].sort());
+      expectOwnEntities(added.changed, 1);
+
+      const removed = serializer.computeDelta({});
+      expect([...removed.removed].sort()).toEqual([...HOSTILE].sort());
+      expectPristine();
+    });
+
+    it('keeps each id as an own key through applyDelta', () => {
+      const base = hostileState(1);
+      const patch: DeltaPatch = {
+        changed: hostileState(5),
+        removed: [],
+        added: [],
+        timestamp: 0,
+        isKeyframe: false,
+      };
+      const result = serializer.applyDelta(base, patch);
+      expect(Object.keys(result).sort()).toEqual([...HOSTILE].sort());
+      expectOwnEntities(result, 5);
+      expectPristine();
+    });
+
+    it('adds and removes hostile ids through applyDelta on a plain base', () => {
+      const added = serializer.applyDelta({}, {
+        changed: hostileState(3),
+        removed: [],
+        added: [...HOSTILE],
+        timestamp: 0,
+        isKeyframe: false,
+      });
+      expectOwnEntities(added, 3);
+
+      const removed = serializer.applyDelta(added, {
+        changed: {},
+        removed: [...HOSTILE],
+        added: [],
+        timestamp: 0,
+        isKeyframe: false,
+      });
+      expect(Object.keys(removed)).toEqual([]);
+      expectPristine();
+    });
+
+    it('round-trips a keyframe through applyDelta', () => {
+      const patch = serializer.computeDelta(hostileState(7));
+      const result = serializer.applyDelta({}, patch);
+      expect(patch.isKeyframe).toBe(true);
+      expectOwnEntities(result, 7);
+      expectPristine();
     });
   });
 });

@@ -122,3 +122,11 @@ updates:
       # and fail the `gh-aw Lock Sync` gate by design.
       - dependency-name: "github/gh-aw-actions"
       - dependency-name: "github/gh-aw-actions/**"
+    groups:
+      # CodeQL refuses to run when init and analyze come from different
+      # codeql-action versions ("All steps ... must use the same version"),
+      # which is what failed #10508. Bump every codeql-action step together.
+      codeql-action:
+        patterns:
+          - "github/codeql-action"
+          - "github/codeql-action/*"
