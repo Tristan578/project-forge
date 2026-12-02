@@ -1074,6 +1074,19 @@ pub(super) fn solve_ik_constraints_2d(
     }
 }
 
+/// Report every changed `SkeletalAnimation2d` to the browser: a create, a keyframe
+/// add, and each clip a scene load or undo restores (an insert counts as a change).
+/// Not limited to the selection, because the assistant edits clips by entity id and
+/// checks the browser's mirror before it does (#10498).
+#[cfg(not(feature = "runtime"))]
+pub(super) fn emit_skeletal_animation2d_changes(
+    query: Query<(&EntityId, &SkeletalAnimation2d), Changed<SkeletalAnimation2d>>,
+) {
+    for (entity_id, animation) in query.iter() {
+        events::emit_skeletal_animation2d_updated(&entity_id.0, animation);
+    }
+}
+
 /// Emit skeleton2d changed events on selection changes and skeleton2d data changes.
 #[cfg(not(feature = "runtime"))]
 pub(super) fn emit_skeleton2d_on_selection(

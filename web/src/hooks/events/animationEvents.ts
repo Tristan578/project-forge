@@ -4,6 +4,7 @@
 
 import { useEditorStore, type AnimationPlaybackState, type AnimationClipData } from '@/stores/editorStore';
 import { parseSkeletonWire2d } from '@/lib/skeleton2d/skeletonPayload';
+import { parseSkeletalAnimationWire2d } from '@/lib/skeleton2d/skeletalAnimationWire';
 import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
 
@@ -89,6 +90,20 @@ export function handleAnimationEvent(
     case 'SKELETON2D_REMOVED': {
       const payload = castPayload<{ entityId: string }>(data);
       useEditorStore.getState().applySkeleton2dRemovedFromEngine(payload.entityId);
+      return true;
+    }
+
+    // The engine reports its one skeletal clip whenever the component changes:
+    // after a create or keyframe edit, and for every clip a loaded scene restores.
+    // Without this the store only ever held what the assistant wrote this session,
+    // so a reopened project showed no animations and refused keyframes on them
+    // (#10498). State-only: dispatching back would re-create the clip.
+    case 'SKELETAL_ANIMATION2D_UPDATED': {
+      const payload = castPayload<{ entityId?: unknown; animation?: unknown }>(data);
+      if (typeof payload.entityId !== 'string') return true;
+      const animation = parseSkeletalAnimationWire2d(payload.animation);
+      if (!animation) return true;
+      useEditorStore.getState().applySkeletalAnimation2dFromEngine(payload.entityId, animation);
       return true;
     }
 

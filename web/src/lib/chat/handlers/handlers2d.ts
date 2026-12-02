@@ -33,6 +33,7 @@ import type {
   CollisionShape,
 } from '@/stores/slices/types';
 import { TILE_COLLISION_SHAPES } from '@/stores/slices/types';
+import { toEngineEasing2d } from '@/lib/skeleton2d/skeletalAnimationWire';
 import {
   MAX_IK_BONE_CHAIN_2D,
   collectSkeleton2dWarnings,
@@ -1586,7 +1587,14 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
 
       const { entityId, animName, duration = 1, looping = true } = p.data;
 
-      const existing = ownEntry(ctx.store.skeletalAnimations2d, entityId) ?? [];
+      // The engine holds ONE clip per entity (`SkeletalAnimation2d` is a component,
+      // and a scene save writes that one), so a new clip replaces the old one there.
+      // The store used to append instead, which showed clips the next reload would
+      // drop, and none of them reached the engine at all, so nothing was saved
+      // (#10498). The engine is now told, and the store mirrors what it keeps.
+      const replaced = (ownEntry(ctx.store.skeletalAnimations2d, entityId) ?? [])
+        .map(anim => anim.name)
+        .filter(name => name !== animName);
       const anim: SkeletalAnimation2d = {
         name: animName,
         duration,
@@ -1594,8 +1602,12 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
         tracks: {},
       };
 
-      ctx.store.setSkeletalAnimations2d(entityId, [...existing, anim]);
-      return { success: true, result: { message: `Created skeletal animation "${animName}"` } };
+      ctx.dispatchCommand('create_skeletal_animation2d', { entityId, animationName: animName, duration, looping });
+      ctx.store.setSkeletalAnimations2d(entityId, [anim]);
+      const message = replaced.length > 0
+        ? `Created skeletal animation "${animName}". It replaces ${replaced.map(n => `"${n}"`).join(', ')}: an entity holds one skeletal animation.`
+        : `Created skeletal animation "${animName}"`;
+      return { success: true, result: { message } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to create skeletal animation 2D' };
     }
@@ -1650,6 +1662,18 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
         };
       });
 
+      // The engine applies the keyframe to its clip, which is what a scene save
+      // writes; the store copy alone was lost on reload (#10498).
+      ctx.dispatchCommand('add_keyframe2d', {
+        entityId,
+        animationName: animName,
+        boneName,
+        time,
+        positionX: position?.[0],
+        positionY: position?.[1],
+        rotation,
+        easing: toEngineEasing2d(easing),
+      });
       ctx.store.setSkeletalAnimations2d(entityId, animations);
       return { success: true, result: { message: `Added keyframe at ${time}s for bone "${boneName}"` } };
     } catch (err) {
@@ -1662,7 +1686,9 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
       const p = parseArgs(z.object({ entityId: zEntityId, animName: z.string() }), args);
       if (p.error) return p.error;
       const { entityId, animName } = p.data;
-      ctx.store.playAnimation(entityId, animName);
+      // This used to call the store's `playAnimation`, which sends the 3D glTF
+      // `play_animation` command, so a 2D skeletal clip never played (#10498).
+      ctx.dispatchCommand('play_skeletal_animation2d', { entityId, animationName: animName });
       return { success: true, result: { message: `Playing skeletal animation "${animName}"` } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to play skeletal animation 2D' };

@@ -8199,7 +8199,7 @@ Scope: `scene:write` | Token cost: 10
 
 ### `create_skeletal_animation2d`
 
-Create a skeletal animation with keyframe tracks
+Create a skeletal animation on an entity. An entity holds one, so this replaces any it already has. Add keyframes with add_keyframe2d
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

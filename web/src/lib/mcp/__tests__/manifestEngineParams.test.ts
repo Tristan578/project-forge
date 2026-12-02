@@ -76,19 +76,69 @@ describe('manifest parameter names match the engine handler (sprites domain)', (
   }
 });
 
+/**
+ * Top-level keys of the object literal a handler passes as the payload of
+ * `dispatchCommand('<command>', { ... })`, or null when it dispatches no such
+ * literal. Shorthand (`entityId`) and `key: value` entries are both read.
+ */
+function dispatchedKeys(source: string, command: string): string[] | null {
+  const call = new RegExp(`dispatchCommand\\(\\s*['"]${command}['"]\\s*,\\s*\\{`).exec(source);
+  if (!call) return null;
+  const open = call.index + call[0].length - 1;
+  let depth = 0;
+  let end = open;
+  for (let i = open; i < source.length; i++) {
+    if (source[i] === '{' || source[i] === '(' || source[i] === '[') depth++;
+    if (source[i] === '}' || source[i] === ')' || source[i] === ']') depth--;
+    if (depth === 0) { end = i; break; }
+  }
+  const body = source.slice(open + 1, end);
+  const keys: string[] = [];
+  let level = 0;
+  let entry = '';
+  for (const ch of body + ',') {
+    if (ch === '{' || ch === '(' || ch === '[') level++;
+    if (ch === '}' || ch === ')' || ch === ']') level--;
+    if (ch === ',' && level === 0) {
+      const key = /^\s*([A-Za-z_$][\w$]*)\s*(?::|$)/.exec(entry);
+      if (key) keys.push(key[1]);
+      entry = '';
+      continue;
+    }
+    entry += ch;
+  }
+  return keys;
+}
+
 describe('2D commands the chat handler translates instead of forwarding (#10498)', () => {
+  it('reads the keys of a dispatched payload', () => {
+    const source = "ctx.dispatchCommand('demo', { entityId, animationName: animName, x: a?.[0] });";
+    expect(dispatchedKeys(source, 'demo')).toEqual(['entityId', 'animationName', 'x']);
+    expect(dispatchedKeys(source, 'other')).toBeNull();
+  });
+
   it.each(Object.keys(STORE_TRANSLATED_2D_COMMANDS))('%s is still in the manifest', (name) => {
     expect(commands.some((c) => c.name === name)).toBe(true);
   });
 
   it.each(Object.keys(STORE_TRANSLATED_2D_COMMANDS))(
-    '%s has a chat handler that does not forward its arguments to the same engine command',
+    '%s sends the engine only keys its engine handler reads',
     (name) => {
       const source = chatHandlerSource(name);
       expect(source, `no chat handler for ${name} in handlers2d.ts`).not.toBeNull();
-      // A handler that dispatches its own name sends the engine a payload, so the
-      // engine comparison above must apply to it again: take it off the list.
-      expect(source).not.toMatch(new RegExp(`dispatchCommand\\(\\s*['"]${name}['"]`));
+      const sent = dispatchedKeys(source as string, name);
+      // A handler that drives a store action sends nothing under its own name.
+      if (sent === null) return;
+      const read = payloadKeys(name);
+      expect(read, `no engine handler for ${name} in sprites.rs`).not.toBeNull();
+      expect(sent.filter((key) => !(read as Set<string>).has(key))).toEqual([]);
     },
   );
+
+  it('dispatches the three skeletal animation commands to the engine', () => {
+    // The scene save reads the engine's clip, so these must reach it (#10498).
+    for (const name of ['create_skeletal_animation2d', 'add_keyframe2d', 'play_skeletal_animation2d']) {
+      expect(dispatchedKeys(chatHandlerSource(name) as string, name), name).not.toBeNull();
+    }
+  });
 });

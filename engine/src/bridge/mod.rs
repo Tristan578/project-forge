@@ -933,6 +933,9 @@ impl Plugin for SelectionPlugin {
                     sprite::emit_tilemap_on_selection,
                     visibility::sync_visibility,
                 ).chain().in_set(EditorEmitSet))
+                // Not in the selection-emit tuple above: that tuple is one entry
+                // short of Bevy's limit, and this emitter is not selection-scoped.
+                .add_systems(Update, skeleton2d::emit_skeletal_animation2d_changes.in_set(EditorEmitSet))
                 .add_systems(Update, animation::poll_animation_state.in_set(EditorSystemSet))
                 .add_systems(Update, procedural::apply_csg_requests.in_set(EditorSystemSet))
                 .add_systems(Update, (

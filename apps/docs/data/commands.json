@@ -11145,7 +11145,7 @@
     },
     {
       "name": "create_skeletal_animation2d",
-      "description": "Create a skeletal animation with keyframe tracks",
+      "description": "Create a skeletal animation on an entity. An entity holds one, so this replaces any it already has. Add keyframes with add_keyframe2d",
       "category": "skeleton2d",
       "parameters": {
         "type": "object",
