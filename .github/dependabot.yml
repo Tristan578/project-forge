@@ -20,6 +20,18 @@ updates:
         update-types:
           - minor
           - patch
+        # These move with an API/peer contract that must change in the same PR
+        # (stripe pins apiVersion in web/src/lib/billing/stripe-client.ts; Clerk's
+        # nextjs/shared/react must stay in step with the root overrides; Playwright
+        # must resolve a single playwright-core shared with @axe-core/playwright).
+        # Bundled into the group they broke #10511, so Dependabot raises them as
+        # separate PRs instead.
+        exclude-patterns:
+          - "stripe"
+          - "@clerk/*"
+          - "@playwright/test"
+          - "playwright"
+          - "playwright-core"
     ignore:
       # eslint 10 is un-mergeable until the plugin ecosystem catches up.
       # eslint-plugin-react 7.37.5 (latest, 2025-04, peer eslint ^3..^9.7) still
