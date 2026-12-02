@@ -6,14 +6,26 @@ import { authenticateRequest } from '@/lib/auth/api-auth';
 import { getDb } from '@/lib/db/client';
 import { rateLimit } from '@/lib/rateLimit';
 import { captureException } from '@/lib/monitoring/sentry-server';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 vi.mock('@/lib/rateLimit', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/rateLimit')>()), rateLimit: vi.fn() }));
 vi.mock('@/lib/monitoring/sentry-server', () => ({ captureException: vi.fn() }));
 
 vi.mock('@/lib/auth/api-auth');
 vi.mock('@/lib/db/client');
-vi.mock('@/lib/db/schema', () => ({
-  generationJobs: { id: 'id', userId: 'userId' },
-}));
+vi.mock('@/lib/db/schema', async () => {
+  // Real drizzle columns (not bare strings) so the monotonic-status SQL
+  // fragment can be rendered and evaluated in the #10277 tests below.
+  const { pgTable, text, integer } = await import('drizzle-orm/pg-core');
+  return {
+    generationJobs: pgTable('generation_jobs', {
+      id: text('id'),
+      userId: text('user_id'),
+      status: text('status'),
+      progress: integer('progress'),
+    }),
+  };
+});
 
 describe('PATCH /api/jobs/[id]', () => {
   beforeEach(() => {
@@ -307,6 +319,94 @@ describe('PATCH /api/jobs/[id]', () => {
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: 'Failed to fetch saved artifact' });
     expect(captureException).toHaveBeenCalledWith(expect.any(Error), { route: '/api/jobs/[id]', method: 'GET' });
+  });
+
+  describe('monotonic status (#10277)', () => {
+    type Row = { status: string; progress: number; errorMessage?: string | null };
+
+    // In-memory stand-in for the row. It applies each UPDATE's SET the way
+    // Postgres would: plain values assign, and the route's CASE expressions
+    // are rendered with the real drizzle dialect and evaluated from their
+    // bound params (terminal list first, then the incoming value last).
+    function fakeRow(initial: Row) {
+      const row: Row = { ...initial };
+      const dialect = new PgDialect();
+      const set = vi.fn((values: Record<string, unknown>) => ({
+        where: vi.fn(async () => {
+          const before = { ...row };
+          for (const [key, value] of Object.entries(values)) {
+            if (key === 'updatedAt' || key === 'completedAt') continue;
+            if (typeof value === 'object' && value !== null && 'queryChunks' in value) {
+              const { sql: text, params } = dialect.sqlToQuery(value as SQL);
+              expect(text).toContain('CASE WHEN');
+              const incoming = params[params.length - 1];
+              const terminal = params.slice(0, -1);
+              // WHEN row is terminal THEN keep the stored value ELSE incoming.
+              (row as Record<string, unknown>)[key] =
+                key === 'status'
+                  ? (terminal.includes(before.status) ? before.status : incoming)
+                  : (terminal.includes(before.status) ? before.progress : incoming);
+            } else {
+              (row as Record<string, unknown>)[key] = value;
+            }
+          }
+        }),
+      }));
+      vi.mocked(getDb).mockReturnValue({
+        select: vi.fn(() => ({ from: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(), limit: vi.fn().mockResolvedValue([{ id: 'j1' }]) })),
+        update: vi.fn(() => ({ set })),
+      } as never);
+      return { row, set };
+    }
+
+    async function patch(body: Record<string, unknown>) {
+      const { PATCH } = await import('./route');
+      return PATCH(
+        new NextRequest('http://localhost/api/jobs/j1', { method: 'PATCH', body: JSON.stringify(body) }),
+        { params: Promise.resolve({ id: 'j1' }) },
+      );
+    }
+
+    it.each(['completed', 'failed', 'cancelled'])(
+      'ends %s whether the late downloading PATCH lands before or after it',
+      async (terminal) => {
+        // In order: downloading then terminal.
+        const inOrder = fakeRow({ status: 'processing', progress: 40 });
+        expect((await patch({ status: 'downloading', progress: 90 })).status).toBe(200);
+        expect(inOrder.row).toMatchObject({ status: 'downloading', progress: 90 });
+        expect((await patch({ status: terminal, progress: 100 })).status).toBe(200);
+        expect(inOrder.row).toMatchObject({ status: terminal, progress: 100 });
+
+        // Reordered: the stale downloading arrives last and must be a no-op.
+        const reordered = fakeRow({ status: 'processing', progress: 40 });
+        expect((await patch({ status: terminal, progress: 100 })).status).toBe(200);
+        const late = await patch({ status: 'downloading', progress: 90 });
+        expect(late.status).toBe(200);
+        expect(await late.json()).toEqual({ updated: true });
+        expect(reordered.row).toMatchObject({ status: terminal, progress: 100 });
+      },
+    );
+
+    it('refuses every non-terminal status over a terminal row', async () => {
+      for (const stale of ['pending', 'processing', 'downloading']) {
+        const f = fakeRow({ status: 'completed', progress: 100 });
+        expect((await patch({ status: stale })).status).toBe(200);
+        expect(f.row.status).toBe('completed');
+      }
+    });
+
+    it('still applies the safe fields of a stale status PATCH', async () => {
+      const f = fakeRow({ status: 'failed', progress: 100 });
+      expect((await patch({ status: 'downloading', progress: 90, errorMessage: 'provider said no' })).status).toBe(200);
+      expect(f.row).toMatchObject({ status: 'failed', progress: 100, errorMessage: 'provider said no' });
+    });
+
+    it('leaves terminal statuses as plain unconditional writes', async () => {
+      const f = fakeRow({ status: 'processing', progress: 10 });
+      await patch({ status: 'completed' });
+      const set = f.set.mock.calls[0][0] as Record<string, unknown>;
+      expect(set.status).toBe('completed');
+    });
   });
 
 });

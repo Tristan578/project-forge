@@ -3,13 +3,16 @@ import { z } from 'zod';
 import { generationResultUrlSchema } from '@/lib/generation/resultUrl';
 import { getDb, queryWithResilience } from '@/lib/db/client';
 import { generationJobs } from '@/lib/db/schema';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, inArray, sql } from 'drizzle-orm';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 
 export const dynamic = 'force-dynamic';
+
+const TERMINAL_STATUSES = ['completed', 'failed', 'cancelled'] as const;
+const NON_TERMINAL_STATUSES = ['pending', 'processing', 'downloading'] as const;
 
 const patchJobSchema = z.object({
   status: z.enum(['pending', 'processing', 'downloading', 'completed', 'failed', 'cancelled']).optional(),
@@ -26,6 +29,12 @@ const patchJobSchema = z.object({
  * resultUrl is optional/null: HTTP URL at most 2000 chars or non-empty PNG
  * data URL at most 4 MiB characters, sharing initial POST artifact validation.
  * imported only ever latches true -> 1; imported:false is accepted and ignored.
+ * status is monotonic (#10277): a non-terminal status (pending/processing/
+ * downloading) never overwrites a terminal one (completed/failed/cancelled),
+ * and neither does its progress. The check runs inside the UPDATE itself, so
+ * a late, out-of-order sync write is a no-op for those two columns while the
+ * other fields in the request still apply. Such a stale write still returns
+ * 200 {updated:true}; the client treats it as a successful sync.
  * Returns 200 {updated:true}; middleware handles auth/rate/validation errors,
  * a missing or unowned id returns 404, and database failures return fixed 500.
  * Refund ownership remains server-side; refunded is not accepted here.
@@ -62,8 +71,28 @@ async function PATCH_impl(
     // Build update object
     const updates: Record<string, unknown> = { updatedAt: new Date() };
 
-    if (body.status !== undefined) updates.status = body.status;
-    if (body.progress !== undefined) updates.progress = body.progress;
+    // Status is monotonic (#10277). The client fires unawaited, unordered
+    // sync PATCHes, so a late `downloading` can arrive after `completed`; an
+    // unconditional UPDATE then leaves the row non-terminal and the list
+    // route reports it active forever. Decide inside the UPDATE (one atomic
+    // statement, no read-then-write window): when the incoming status is
+    // non-terminal and the stored row is already terminal, keep the stored
+    // status and progress. Terminal incoming statuses always apply, and the
+    // other fields below are independent of the status ordering, so they
+    // still apply either way.
+    const incomingNonTerminal = body.status !== undefined
+      && (NON_TERMINAL_STATUSES as readonly string[]).includes(body.status);
+    const rowIsTerminal = inArray(generationJobs.status, [...TERMINAL_STATUSES]);
+    if (body.status !== undefined) {
+      updates.status = incomingNonTerminal
+        ? sql`CASE WHEN ${rowIsTerminal} THEN ${generationJobs.status} ELSE ${body.status} END`
+        : body.status;
+    }
+    if (body.progress !== undefined) {
+      updates.progress = incomingNonTerminal
+        ? sql`CASE WHEN ${rowIsTerminal} THEN ${generationJobs.progress} ELSE ${body.progress} END`
+        : body.progress;
+    }
     if (body.errorMessage !== undefined) updates.errorMessage = body.errorMessage;
     if (body.resultUrl !== undefined) updates.resultUrl = body.resultUrl;
     if (body.resultMeta !== undefined) updates.resultMeta = body.resultMeta;
