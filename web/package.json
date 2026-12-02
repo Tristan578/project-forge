@@ -103,7 +103,7 @@
     "@electric-sql/pglite": "^0.6.1",
     "@electric-sql/pglite-pgvector": "0.1.1",
     "@next/bundle-analyzer": "^16.4.6",
-    "@playwright/test": "^1.64.1",
+    "@playwright/test": "^1.65.1",
     "@swc/helpers": "^0.5.24",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
