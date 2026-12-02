@@ -171,6 +171,36 @@ describe('findRestrictedSignal and region names from a Stripe address', () => {
     expect(findRestrictedSignal([{ source: 'stripe-checkout-address', country: 'UA', region: state }])).toBeNull();
   });
 
+  it.each([
+    ['Крым', '43'],
+    ['Республика Крым', '43'],
+    ['Автономна Республіка Крим', '43'],
+    ['Севастополь', '40'],
+    ['м. Севастополь', '40'],
+    ['Донецкая область', '14'],
+    ['Донецька область', '14'],
+    ['Луганская область', '09'],
+    ['Луганська область', '09'],
+    ['Запорожская область', '23'],
+    ['Запорізька область', '23'],
+    ['ЗАПОРІЗЬКА ОБЛ.', '23'],
+    ['Херсонская область', '65'],
+    ['Херсонська область', '65'],
+    ["Запоріз\u2019ка", '23'],
+    ['Кры\u0301м'.normalize('NFD'), '43'],
+  ])('reads the Cyrillic state %j as region %s', (state, code) => {
+    expect(normalizeRegion('UA', state)).toBe(code);
+    expect(findRestrictedSignal([{ source: 'stripe-checkout-address', country: 'UA', region: state }])?.jurisdiction.region).toBe(code);
+  });
+
+  it.each(['Київ', 'Львівська область', 'Одеська область', 'Харківська область', 'Київська область', 'Ґанок'])(
+    'does not restrict Ukraine with the Cyrillic state %j',
+    (state) => {
+      expect(normalizeRegion('UA', state)).toBeNull();
+      expect(findRestrictedSignal([{ source: 'stripe-checkout-address', country: 'UA', region: state }])).toBeNull();
+    },
+  );
+
   it('ignores signals with no usable country and returns the first listed one', () => {
     expect(findRestrictedSignal([{ source: 'ip', country: null }, { source: 'stripe-card', country: '' }])).toBeNull();
     expect(findRestrictedSignal([{ source: 'stripe-card', country: 'us' }, { source: 'ip', country: 'cu' }])?.source).toBe('ip');

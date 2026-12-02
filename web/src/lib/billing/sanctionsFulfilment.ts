@@ -27,6 +27,7 @@
  * buyer is still caught there, and a Stripe outage must not strand a lawful
  * buyer's purchase.
  */
+import { randomUUID } from 'node:crypto';
 import type Stripe from 'stripe';
 import { captureException, sentryLogger } from '@/lib/monitoring/sentry-server';
 import {
@@ -146,8 +147,8 @@ function isAlreadyRefunded(err: unknown): boolean {
 
 /**
  * Refund a payment in full: mark its charge, then refund. Idempotent across
- * webhook redeliveries (Stripe idempotency key, and an already-refunded charge
- * counts as done). Throws on any other failure, so the webhook answers 500
+ * webhook redeliveries (an existing live refund is skipped, and an
+ * already-refunded charge counts as done). Throws on any other failure, so the webhook answers 500
  * and Stripe redelivers.
  */
 export async function refundRestrictedPayment(
@@ -165,6 +166,24 @@ export async function refundRestrictedPayment(
       metadata: { [SANCTIONS_REFUND_METADATA_KEY]: match.jurisdiction.country },
     });
   }
+  // Exactly-once without a static idempotency key. A key derived only from the
+  // PaymentIntent (the previous `sanctions-refund:<pi>`) is a trap: Stripe
+  // stores the first result for a key, a 5xx included, for 24 hours and replays
+  // it, so every webhook redelivery after one transient failure would replay
+  // that same failure until the key expired. Do not rely on a key to dedupe;
+  // dedupe on Stripe's own state instead:
+  //   1. If the PaymentIntent already has a refund that is succeeded, pending or
+  //      requires_action, it is done or in flight: skip. (failed and canceled
+  //      refunds do not count, so those are retried.)
+  //   2. Otherwise create the refund under a key that is unique to this
+  //      attempt, so a retry after a retriable failure (5xx, 429, connection
+  //      error) is a new request, while a network-level retry of the SAME
+  //      request inside this call still shares its key.
+  // A second full refund cannot be issued even if two deliveries race past
+  // step 1: the charge is then fully refunded and Stripe answers
+  // `charge_already_refunded`, which is treated as done below.
+  const existing = await stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 });
+  if (existing.data.some((r) => r.status !== 'failed' && r.status !== 'canceled')) return;
   try {
     await stripe.refunds.create(
       {
@@ -172,7 +191,7 @@ export async function refundRestrictedPayment(
         reason: 'requested_by_customer',
         metadata: { [SANCTIONS_REFUND_METADATA_KEY]: match.jurisdiction.country },
       },
-      { idempotencyKey: `sanctions-refund:${paymentIntentId}` },
+      { idempotencyKey: `sanctions-refund:${paymentIntentId}:${randomUUID()}` },
     );
   } catch (err) {
     if (!isAlreadyRefunded(err)) throw err;

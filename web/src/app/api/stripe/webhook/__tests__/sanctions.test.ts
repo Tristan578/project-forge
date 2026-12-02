@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   paymentIntentsRetrieve: vi.fn(),
   chargesUpdate: vi.fn(),
   refundsCreate: vi.fn(),
+  refundsList: vi.fn(),
   subscriptionsRetrieve: vi.fn(),
   subscriptionsCancel: vi.fn(),
   invoicePaymentsList: vi.fn(),
@@ -40,7 +41,7 @@ vi.mock('stripe', () => {
       customers: { retrieve: h.customersRetrieve },
       paymentIntents: { retrieve: h.paymentIntentsRetrieve },
       charges: { update: h.chargesUpdate },
-      refunds: { create: h.refundsCreate },
+      refunds: { create: h.refundsCreate, list: h.refundsList },
       subscriptions: { retrieve: h.subscriptionsRetrieve, cancel: h.subscriptionsCancel },
       invoicePayments: { list: h.invoicePaymentsList },
       checkout: { sessions: { list: h.checkoutSessionsList } },
@@ -129,6 +130,7 @@ beforeEach(() => {
   h.paymentIntentsRetrieve.mockResolvedValue(piWithCard('US'));
   h.chargesUpdate.mockResolvedValue({});
   h.refundsCreate.mockResolvedValue({ id: 're_1' });
+  h.refundsList.mockResolvedValue({ data: [] });
   h.customersRetrieve.mockResolvedValue({ id: 'cus_1', address: { country: 'US', state: 'NE' } });
   h.subscriptionsRetrieve.mockResolvedValue({ id: 'sub_1', status: 'active' });
   h.subscriptionsCancel.mockResolvedValue({ id: 'sub_1', status: 'canceled' });
@@ -152,7 +154,7 @@ describe('token pack (checkout.session.completed, mode payment)', () => {
     expect(h.chargesUpdate).toHaveBeenCalledWith('ch_tok', { metadata: { [SANCTIONS_REFUND_METADATA_KEY]: 'IR' } });
     expect(h.refundsCreate).toHaveBeenCalledWith(
       expect.objectContaining({ payment_intent: 'pi_tok' }),
-      { idempotencyKey: 'sanctions-refund:pi_tok' },
+      { idempotencyKey: expect.stringMatching(/^sanctions-refund:pi_tok:[0-9a-f-]{36}$/) },
     );
     expect(h.chargesUpdate.mock.invocationCallOrder[0]).toBeLessThan(h.refundsCreate.mock.invocationCallOrder[0]);
   });
@@ -193,6 +195,35 @@ describe('token pack (checkout.session.completed, mode payment)', () => {
     expect(h.creditAddonTokens).not.toHaveBeenCalled();
   });
 
+  it('retries after a retriable Stripe failure with a fresh idempotency key', async () => {
+    h.refundsCreate.mockRejectedValueOnce(Object.assign(new Error('api error'), { type: 'StripeAPIError', statusCode: 503 }));
+    const first = await deliver('checkout.session.completed', tokenSession({ country: 'KP', state: null }));
+    expect(first.status).toBe(500);
+    // Redelivery: no refund exists yet, the retry succeeds.
+    const second = await deliver('checkout.session.completed', tokenSession({ country: 'KP', state: null }));
+    expect(second.status).toBe(200);
+    expect(h.refundsCreate).toHaveBeenCalledTimes(2);
+    const keys = h.refundsCreate.mock.calls.map((c) => (c[1] as { idempotencyKey: string }).idempotencyKey);
+    expect(keys[0]).not.toBe(keys[1]);
+    expect(h.creditAddonTokens).not.toHaveBeenCalled();
+  });
+
+  it.each(['succeeded', 'pending', 'requires_action'])('skips the refund when one already exists (%s)', async (status) => {
+    h.refundsList.mockResolvedValue({ data: [{ id: 're_old', status }] });
+    const res = await deliver('checkout.session.completed', tokenSession({ country: 'KP', state: null }));
+    expect(res.status).toBe(200);
+    expect(h.refundsList).toHaveBeenCalledWith(expect.objectContaining({ payment_intent: 'pi_tok' }));
+    expect(h.refundsCreate).not.toHaveBeenCalled();
+    expect(h.creditAddonTokens).not.toHaveBeenCalled();
+  });
+
+  it('refunds again when the only existing refund failed or was canceled', async () => {
+    h.refundsList.mockResolvedValue({ data: [{ id: 're_f', status: 'failed' }, { id: 're_c', status: 'canceled' }] });
+    const res = await deliver('checkout.session.completed', tokenSession({ country: 'KP', state: null }));
+    expect(res.status).toBe(200);
+    expect(h.refundsCreate).toHaveBeenCalledTimes(1);
+  });
+
   it('treats an already-refunded charge as done on redelivery', async () => {
     h.refundsCreate.mockRejectedValue(Object.assign(new Error('already'), { code: 'charge_already_refunded' }));
     const res = await deliver('checkout.session.completed', tokenSession({ country: 'KP', state: null }));
@@ -219,7 +250,7 @@ describe('subscription (checkout.session.completed, mode subscription)', () => {
     expect(h.invoicePaymentsList).toHaveBeenCalledWith({ invoice: 'in_1', status: 'paid' });
     expect(h.refundsCreate).toHaveBeenCalledWith(
       expect.objectContaining({ payment_intent: 'pi_sub' }),
-      { idempotencyKey: 'sanctions-refund:pi_sub' },
+      { idempotencyKey: expect.stringMatching(/^sanctions-refund:pi_sub:[0-9a-f-]{36}$/) },
     );
   });
 

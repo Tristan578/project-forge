@@ -198,6 +198,39 @@ const UA_REGION_NAMES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['65', ['kherson', 'cherson']],
 ];
 
+/**
+ * Cyrillic spellings (Ukrainian and Russian) of the same regions, matched
+ * after {@link foldCyrillic}, so the stems are in the folded alphabet (no soft
+ * or hard signs, no apostrophes, і/ї folded to и). "Крым" and "Крим",
+ * "Донецкая" and "Донецька", "Запорожская" and "Запорізька" (folded
+ * "запоризька" contains `запориз`), "Херсонская" and "Херсонська" all resolve.
+ */
+const UA_REGION_NAMES_CYRILLIC: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ['40', ['севастопол']],
+  ['43', ['крым', 'крим']],
+  ['14', ['донецк']],
+  ['09', ['луганск']],
+  ['23', ['запорож', 'запориз']],
+  ['65', ['херсон']],
+];
+
+/**
+ * NFKC, lower-case, fold the Ukrainian-specific letters to their Russian
+ * counterparts (і and ї to и, є to е, ґ to г, ё to е), then drop everything that
+ * is not a Cyrillic letter. That removes spaces, punctuation and every
+ * apostrophe variant (', ʼ, ’, ʹ); the soft and hard signs are removed too.
+ */
+function foldCyrillic(value: string): string {
+  return value
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[ії]/g, 'и')
+    .replace(/[єё]/g, 'е')
+    .replace(/ґ/g, 'г')
+    .replace(/[^а-я]/g, '')
+    .replace(/[ьъ]/g, '');
+}
+
 function normalizeCountry(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   const v = value.trim().toUpperCase();
@@ -214,9 +247,16 @@ export function normalizeRegion(country: string, value: string | null | undefine
   if (v.startsWith(`${country}-`)) v = v.slice(country.length + 1);
   if (/^[A-Z0-9]{1,3}$/.test(v)) return v;
   if (country === 'UA') {
-    const letters = value.toLowerCase().replace(/[^a-z]/g, '');
+    const letters = value.normalize('NFKC').toLowerCase().replace(/[^a-z]/g, '');
     for (const [code, names] of UA_REGION_NAMES) {
       if (names.some((n) => letters.includes(n))) return code;
+    }
+    // Cyrillic (Ukrainian or Russian) state, e.g. "Крым", "Запорізька область".
+    const cyrillic = foldCyrillic(value);
+    if (cyrillic !== '') {
+      for (const [code, names] of UA_REGION_NAMES_CYRILLIC) {
+        if (names.some((n) => cyrillic.includes(n))) return code;
+      }
     }
   }
   return null;
