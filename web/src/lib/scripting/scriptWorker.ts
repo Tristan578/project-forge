@@ -1619,15 +1619,15 @@ self.onmessage = (e: MessageEvent) => {
         };
         if (delta.isKeyframe) {
           // Keyframe: changed contains the full state
-          newEntities = delta.changed as unknown as Record<string, EntityState>;
+          newEntities = Object.assign(Object.create(null), delta.changed) as Record<string, EntityState>;
         } else {
           // Incremental delta: apply changes to current state
-          newEntities = { ...entityStates };
+          newEntities = Object.assign(Object.create(null), entityStates) as Record<string, EntityState>;
           for (const eid of delta.removed) {
             delete newEntities[eid];
           }
           for (const [eid, components] of Object.entries(delta.changed)) {
-            if (!newEntities[eid]) {
+            if (!Object.hasOwn(newEntities, eid)) {
               newEntities[eid] = { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
             }
             newEntities[eid] = { ...newEntities[eid], ...components } as EntityState;
@@ -1645,14 +1645,14 @@ self.onmessage = (e: MessageEvent) => {
           isKeyframe: boolean;
         };
         if (delta.isKeyframe) {
-          entityInfos = delta.changed as unknown as Record<string, EntityInfo>;
+          entityInfos = Object.assign(Object.create(null), delta.changed) as Record<string, EntityInfo>;
         } else {
-          const updated = { ...entityInfos };
+          const updated = Object.assign(Object.create(null), entityInfos) as Record<string, EntityInfo>;
           for (const eid of delta.removed) {
             delete updated[eid];
           }
           for (const [eid, components] of Object.entries(delta.changed)) {
-            if (!updated[eid]) {
+            if (!Object.hasOwn(updated, eid)) {
               // 0, not a guess: an entity first seen through a delta has no
               // collider information here, and 0 makes `isGrounded` cast from
               // the transform origin rather than from a made-up offset.
@@ -1668,10 +1668,10 @@ self.onmessage = (e: MessageEvent) => {
 
       // Estimate 2D velocities from position deltas when engine doesn't provide them
       if (timeData.delta > 0) {
-        const newVelocities: Record<string, Physics2dVelocityState> = {};
+        const newVelocities: Record<string, Physics2dVelocityState> = Object.create(null);
         const invDt = 1 / timeData.delta;
         for (const [eid, state] of Object.entries(newEntities) as [string, EntityState][]) {
-          const prev = prevEntityStates[eid];
+          const prev = Object.hasOwn(prevEntityStates, eid) ? prevEntityStates[eid] : undefined;
           if (prev) {
             newVelocities[eid] = {
               velocity: [
@@ -1688,7 +1688,7 @@ self.onmessage = (e: MessageEvent) => {
           ? msg.physics2dVelocities
           : newVelocities;
       }
-      prevEntityStates = { ...newEntities };
+      prevEntityStates = Object.assign(Object.create(null), newEntities);
 
       entityStates = newEntities;
       // entityInfos already updated above (delta or full)
