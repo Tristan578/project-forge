@@ -119,7 +119,7 @@ jobs:
 
       - name: Publish and accept baseline
         if: steps.check-token.outputs.available == 'true'
-        uses: chromaui/action@0a7067e5ffc663a631b14db505d8a94b26e1bf2f # v18.15.3
+        uses: chromaui/action@eebcb78905f6b78acdca530daa021bce5502cb90 # v18.19.1
         with:
           projectToken: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
           workingDir: apps/design
