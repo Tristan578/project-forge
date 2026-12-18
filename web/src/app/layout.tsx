@@ -69,35 +69,36 @@ export const metadata: Metadata = {
 // Pricing/Offer markup intentionally lives in `/pricing` only — emitting offers here too would
 // give crawlers two AggregateOffer blocks for the same product and they'd disagree the moment a
 // tier was renamed or repriced. Site-wide layout owns brand metadata; pricing page owns pricing.
-const jsonLdString = JSON.stringify([
-  {
-    "@context": "https://schema.org",
-    "@type": ["WebApplication", "SoftwareApplication"],
-    name: "SpawnForge",
-    url: SITE_URL,
-    description: "AI-Powered Game Creation Platform — build 2D and 3D games in your browser with natural language and a visual editor.",
-    applicationCategory: ["GameApplication", "DeveloperApplication"],
-    operatingSystem: "Web Browser",
-    browserRequirements: "WebGPU or WebGL2 capable browser",
-    featureList: [
-      "AI-powered game creation from natural language prompts",
-      "2D and 3D game engine (Rust/WASM, WebGPU + WebGL2)",
-      "Visual scripting with 73 node types",
-      `${MCP_COMMAND_COUNT} MCP commands for AI-assisted editing`,
-      "One-click browser game publishing",
-      "Real-time physics simulation (Rapier)",
-      "AI asset generation (3D models, textures, audio, music)",
-    ],
-  },
-  {
-    "@context": "https://schema.org",
-    "@type": "Organization",
-    name: "SpawnForge",
-    url: SITE_URL,
-    logo: `${SITE_URL}/favicon.ico`,
-    description: "AI-Powered Game Creation Platform — build 2D and 3D games in your browser with natural language and a visual editor.",
-  },
-]);
+// One object per <script>: Safari's injected page script reads `parsed["@context"]`
+// and throws on a top-level array.
+const appJsonLdString = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": ["WebApplication", "SoftwareApplication"],
+  name: "SpawnForge",
+  url: SITE_URL,
+  description: "AI-Powered Game Creation Platform — build 2D and 3D games in your browser with natural language and a visual editor.",
+  applicationCategory: ["GameApplication", "DeveloperApplication"],
+  operatingSystem: "Web Browser",
+  browserRequirements: "WebGPU or WebGL2 capable browser",
+  featureList: [
+    "AI-powered game creation from natural language prompts",
+    "2D and 3D game engine (Rust/WASM, WebGPU + WebGL2)",
+    "Visual scripting with 73 node types",
+    `${MCP_COMMAND_COUNT} MCP commands for AI-assisted editing`,
+    "One-click browser game publishing",
+    "Real-time physics simulation (Rapier)",
+    "AI asset generation (3D models, textures, audio, music)",
+  ],
+});
+
+const orgJsonLdString = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: "SpawnForge",
+  url: SITE_URL,
+  logo: `${SITE_URL}/favicon.ico`,
+  description: "AI-Powered Game Creation Platform — build 2D and 3D games in your browser with natural language and a visual editor.",
+});
 
 export default function RootLayout({
   children,
@@ -112,11 +113,15 @@ export default function RootLayout({
       {/* JSON-LD structured data injected here; search engines read it from
           body per Schema.org and Google guidelines. Manual <head> tags are
           not permitted in Next.js App Router layouts (metadata export manages
-          all head injection). jsonLdString is JSON.stringify of a static
-          constant — no user input, no XSS risk. */}
+          all head injection). The JSON-LD strings are JSON.stringify of static
+          constants — no user input, no XSS risk. */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLdString }}
+        dangerouslySetInnerHTML={{ __html: appJsonLdString }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: orgJsonLdString }}
       />
       <NextIntlClientProvider locale={defaultLocale} messages={messages}>
         <Suspense>{children}</Suspense>
