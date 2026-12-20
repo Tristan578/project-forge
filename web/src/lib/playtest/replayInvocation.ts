@@ -262,7 +262,8 @@ export function createDomKeyboardEnvironment(config: DomKeyboardEnvironmentConfi
   const observe = (): ReplayObservation | null => {
     const snapshot = getLatestPlayTick();
     if (!snapshot) return null;
-    const entities: ReplayObservation['entities'] = {};
+    // Prototype-less: an entity id of `__proto__` must survive as an own key.
+    const entities: ReplayObservation['entities'] = Object.create(null);
     for (const [id, entity] of Object.entries(snapshot.entities)) {
       if (entity && Array.isArray(entity.position)) {
         entities[id] = { position: entity.position };

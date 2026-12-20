@@ -35,6 +35,8 @@ import { describe, expect, it } from 'vitest';
 
 import manifest from '@/data/commands.json';
 
+import { STORE_TRANSLATED_2D_COMMANDS } from './storeTranslated2dCommands';
+
 const HANDLER_DIR = path.join(process.cwd(), 'src/lib/chat/handlers');
 
 /** Categories whose manifest entries must match their handler schema exactly. */
@@ -182,6 +184,17 @@ function objectBodyFrom(src: string, marker: number): { body: string; end: numbe
     const ch = src[i];
     if (ch === '"' || ch === "'" || ch === '`') {
       i = skipString(src, i);
+      continue;
+    }
+    // Skip comments, so an apostrophe or brace inside one ("the auto-rigger's
+    // own IKChain") is not read as the start of a string or a nested object.
+    if (ch === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '*') {
+      const close = src.indexOf('*/', i + 2);
+      i = close === -1 ? src.length : close + 2;
       continue;
     }
     if (ch === '{') depth++;
@@ -334,6 +347,18 @@ describe('the schema parser itself', () => {
     expect(topLevelFields(body as string).map((f) => f.name)).toEqual(['a']);
   });
 
+  it('ignores an apostrophe inside a comment when finding the object body', () => {
+    const src = [
+      'parseArgs(z.object({',
+      "  // the auto-rigger's own form",
+      '  a: z.string(),',
+      '}), args); return { error: "x" };',
+    ].join('\n');
+    const body = firstZodObjectBody(src);
+    expect(body).not.toBeNull();
+    expect(topLevelFields(body as string).map((f) => f.name)).toEqual(['a']);
+  });
+
   it('ignores keys that appear inside comments', () => {
     const fields = topLevelFields('a: z.string(), /* b: z.string(), */ c: z.string()');
     expect(fields.map((f) => f.name)).toEqual(['a', 'c']);
@@ -438,6 +463,46 @@ describe('manifest parameters match the handler Zod schema', () => {
     (_name, cmd) => {
       const schema = schemas.get(cmd.name) as ParsedHandler;
       const declared = [...(cmd.parameters?.required ?? [])].sort();
+      const validated = [...schema.props.entries()]
+        .filter(([, required]) => required)
+        .map(([propName]) => propName)
+        .sort();
+      expect(declared).toEqual(validated);
+    },
+  );
+});
+
+// ---------------------------------------------------------------------------
+// 2D commands translated by their chat handler (#10498)
+// ---------------------------------------------------------------------------
+//
+// These handlers turn the tool arguments into a store action rather than sending
+// them to the engine, so `manifestEngineParams.test.ts` cannot check them against
+// the engine. Their schema here is the contract. Before #10498 five of the
+// skeleton2d ones disagreed with it: add_bone2d's manifest said `name` (handler:
+// `boneName`), create_skeletal_animation2d said `name` and required `duration`
+// (handler: `animName`, duration ignored), add_keyframe2d said `time` (handler:
+// a `frame` index), and `scale`, `easing`, `tracks`, `loop`, `speed` and
+// `crossfade` were published but never read.
+describe('2D commands their chat handler translates match its schema', () => {
+  const names = Object.keys(STORE_TRANSLATED_2D_COMMANDS);
+
+  it.each(names)('%s declares exactly the properties its handler validates', (name) => {
+    const cmd = commands.find((c) => c.name === name);
+    expect(cmd, `${name} missing from manifest`).toBeDefined();
+    const schema = schemas.get(name);
+    expect(schema, `no handler schema found for ${name}`).toBeDefined();
+    const declared = Object.keys(cmd!.parameters?.properties ?? {}).sort();
+    const validated = [...(schema as ParsedHandler).props.keys()].sort();
+    expect(declared).toEqual(validated);
+  });
+
+  it.each(names)(
+    '%s marks exactly the non-optional schema fields as required',
+    (name) => {
+      const cmd = commands.find((c) => c.name === name);
+      const schema = schemas.get(name) as ParsedHandler;
+      const declared = [...(cmd!.parameters?.required ?? [])].sort();
       const validated = [...schema.props.entries()]
         .filter(([, required]) => required)
         .map(([propName]) => propName)

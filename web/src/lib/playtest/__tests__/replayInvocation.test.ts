@@ -449,4 +449,21 @@ describe('browser replay boundary — clock and runtime mode through the engine 
     expect(env.subscribeEngineMode).toBe(subscribe);
     expect(environment()).not.toHaveProperty('subscribeEngineMode');
   });
+
+  it('observes entities with hostile ids as own keys (#10401)', () => {
+    const ids = ['__proto__', 'constructor', 'prototype'];
+    const entities = Object.create(null);
+    for (const id of ids) entities[id] = { position: [1, 2, 3] };
+    publishPlayTick({ entities, inputState: { pressed: {}, axes: {} }, elapsedMs: 16 });
+
+    const observation = environment().observe();
+    expect(observation).not.toBeNull();
+    for (const id of ids) {
+      expect(Object.hasOwn(observation!.entities, id)).toBe(true);
+      expect(observation!.entities[id]).toEqual({ position: [1, 2, 3] });
+    }
+    expect(Object.getPrototypeOf(observation!.entities)).toBeNull();
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).position).toBeUndefined();
+  });
 });

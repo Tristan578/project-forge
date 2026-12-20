@@ -227,20 +227,26 @@ describe('handlers2d sprite edge cases', () => {
 describe('handlers2d project2d edge cases', () => {
   describe('set_project_type', () => {
     it('sets 2D project type', async () => {
-      const { result, store } = await invoke('set_project_type', { type: '2d' });
+      const { result, store } = await invoke('set_project_type', { projectType: '2d' });
       expect(result.success).toBe(true);
       expect(store.setProjectType).toHaveBeenCalledWith('2d');
     });
 
     it('sets 3D project type', async () => {
-      const { result, store } = await invoke('set_project_type', { type: '3d' });
+      const { result, store } = await invoke('set_project_type', { projectType: '3d' });
       expect(result.success).toBe(true);
       expect(store.setProjectType).toHaveBeenCalledWith('3d');
     });
 
     it('rejects invalid type', async () => {
-      const { result } = await invoke('set_project_type', { type: 'vr' });
+      const { result } = await invoke('set_project_type', { projectType: 'vr' });
       expect(result.success).toBe(false);
+    });
+
+    it('rejects the old project_type spelling, so the manifest and handler must agree (#10357)', async () => {
+      const { result, store } = await invoke('set_project_type', { project_type: '2d' });
+      expect(result.success).toBe(false);
+      expect(store.setProjectType).not.toHaveBeenCalled();
     });
   });
 
@@ -819,29 +825,48 @@ describe('handlers2d skeleton2d edge cases', () => {
       expect(store.setSkeletalAnimations2d).toHaveBeenCalled();
     });
 
-    it('appends to existing animations', async () => {
+    // The engine keeps one clip per entity and a save writes that one, so the
+    // store mirrors it rather than listing a clip the next reload drops (#10498).
+    it('replaces the existing animation and says so', async () => {
       const existing = [{ name: 'idle', duration: 1, looping: true, tracks: {} }];
-      const { result, store } = await invoke(
+      const { result, store, dispatch } = await invoke(
         'create_skeletal_animation2d',
-        { entityId: 'e1', animName: 'run' },
+        { entityId: 'e1', animName: 'run', duration: 2 },
         { skeletalAnimations2d: { e1: existing } },
       );
       expect(result.success).toBe(true);
-      expect(store.setSkeletalAnimations2d).toHaveBeenCalledWith('e1', expect.arrayContaining([
-        expect.objectContaining({ name: 'idle' }),
-        expect.objectContaining({ name: 'run' }),
-      ]));
+      expect(store.setSkeletalAnimations2d).toHaveBeenCalledWith('e1', [
+        { name: 'run', duration: 2, looping: true, tracks: {} },
+      ]);
+      expect((result.result as { message: string }).message).toContain('"idle"');
+      expect(dispatch).toHaveBeenCalledWith('create_skeletal_animation2d', {
+        entityId: 'e1', animationName: 'run', duration: 2, looping: true,
+      });
     });
   });
 
   describe('play_skeletal_animation2d', () => {
     it('plays animation by name', async () => {
-      const { result, store } = await invoke('play_skeletal_animation2d', {
-        entityId: 'e1',
-        animName: 'walk',
-      });
+      const { result, store, dispatch } = await invoke(
+        'play_skeletal_animation2d',
+        { entityId: 'e1', animName: 'walk' },
+        { skeletalAnimations2d: { e1: [{ name: 'walk', duration: 1, looping: true, tracks: {} }] } },
+      );
       expect(result.success).toBe(true);
-      expect(store.playAnimation).toHaveBeenCalledWith('e1', 'walk');
+      // The 2D skeletal command, not the store's 3D `play_animation` (#10498).
+      expect(dispatch).toHaveBeenCalledWith('play_skeletal_animation2d', { entityId: 'e1', animationName: 'walk' });
+      expect(store.playAnimation).not.toHaveBeenCalled();
+    });
+
+    it('refuses a clip the entity does not hold, and sends nothing', async () => {
+      const { result, dispatch } = await invoke(
+        'play_skeletal_animation2d',
+        { entityId: 'e1', animName: 'run' },
+        { skeletalAnimations2d: { e1: [{ name: 'walk', duration: 1, looping: true, tracks: {} }] } },
+      );
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('run');
+      expect(dispatch).not.toHaveBeenCalled();
     });
   });
 

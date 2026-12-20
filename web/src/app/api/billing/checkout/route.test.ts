@@ -212,7 +212,7 @@ describe('POST /api/billing/checkout', () => {
     const { POST } = await import('./route');
     await POST(makeReq({ tier: 'hobbyist' }));
 
-    expect(capturedStripeOpts.value?.apiVersion).toBe('2026-08-26.dahlia');
+    expect(capturedStripeOpts.value?.apiVersion).toBe('2026-10-28.endive');
   });
 
   it('does not enable automatic_tax when STRIPE_TAX_ENABLED is unset (no-op guard)', async () => {
@@ -226,9 +226,12 @@ describe('POST /api/billing/checkout', () => {
     expect(res.status).toBe(200);
     const params = mockCheckoutCreate.mock.calls[0][0];
     expect(params.automatic_tax).toBeUndefined();
-    expect(params.billing_address_collection).toBeUndefined();
-    expect(params.customer_update).toBeUndefined();
     expect(params.tax_id_collection).toBeUndefined();
+    // The billing address is collected and saved whether or not tax is on: the
+    // sanctions check at fulfilment reads it (#9331). Only the tax-only `name`
+    // write-back is absent.
+    expect(params.billing_address_collection).toBe('required');
+    expect(params.customer_update).toEqual({ address: 'auto' });
   });
 
   it('enables automatic_tax + address collection when STRIPE_TAX_ENABLED=true', async () => {
