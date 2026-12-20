@@ -76,3 +76,49 @@ impl Default for EasingType2d {
         Self::Linear
     }
 }
+
+/// Put `keyframe` into a bone track that is kept ordered by `time`, replacing a
+/// keyframe at the same time. The player looks up the pair of keyframes around
+/// the current time assuming that order, so an append out of order made a bone
+/// freeze at an intermediate pose (#10498).
+pub fn insert_keyframe_sorted(track: &mut Vec<BoneKeyframe>, keyframe: BoneKeyframe) {
+    if let Some(existing) = track.iter_mut().find(|k| k.time == keyframe.time) {
+        *existing = keyframe;
+        return;
+    }
+    let index = track.partition_point(|k| k.time < keyframe.time);
+    track.insert(index, keyframe);
+}
+
+#[cfg(test)]
+mod insert_keyframe_sorted_tests {
+    use super::*;
+
+    fn key(time: f32, rotation: f32) -> BoneKeyframe {
+        BoneKeyframe {
+            time,
+            position: None,
+            rotation: Some(rotation),
+            scale: None,
+            easing: EasingType2d::Linear,
+        }
+    }
+
+    #[test]
+    fn keeps_the_track_ordered_when_keyframes_arrive_out_of_order() {
+        let mut track = Vec::new();
+        for (time, rotation) in [(1.0, 10.0), (0.0, 0.0), (0.5, 5.0), (2.0, 20.0)] {
+            insert_keyframe_sorted(&mut track, key(time, rotation));
+        }
+        let times: Vec<f32> = track.iter().map(|k| k.time).collect();
+        assert_eq!(times, vec![0.0, 0.5, 1.0, 2.0]);
+    }
+
+    #[test]
+    fn replaces_a_keyframe_at_the_same_time() {
+        let mut track = vec![key(0.0, 0.0), key(1.0, 10.0)];
+        insert_keyframe_sorted(&mut track, key(1.0, 99.0));
+        assert_eq!(track.len(), 2);
+        assert_eq!(track[1].rotation, Some(99.0));
+    }
+}

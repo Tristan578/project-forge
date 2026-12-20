@@ -81,7 +81,9 @@ const UNDISPATCHED_AT_BASELINE = [
   'list_script_templates', 'apply_script_template', 'query_play_state',
   'export_scene_json', 'import_scene_json', 'list_scene_assets', 'get_sprite',
   'get_camera_2d', 'add_bone2d', 'remove_bone2d', 'update_bone2d',
-  'create_skeletal_animation2d', 'add_keyframe2d', 'play_skeletal_animation2d',
+  // create_skeletal_animation2d, add_keyframe2d and play_skeletal_animation2d
+  // left this list in #10498: the chat handlers dispatch them, so a clip the
+  // assistant authors reaches the engine and the scene save.
   'set_skeleton2d_skin', 'create_ik_chain2d', 'get_skeleton2d',
   'set_sorting_layers', 'get_sprite_sheet_state', 'get_sprite_animator_state',
   'paint_tile', 'erase_tile', 'fill_tiles', 'set_grid_2d', 'resize',

@@ -20,6 +20,7 @@ export function BillingTab() {
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [portalError, setPortalError] = useState<string | null>(null);
+  const [portalNotice, setPortalNotice] = useState<string | null>(null);
 
   const fetchBillingStatus = useCallback(async () => {
     try {
@@ -48,11 +49,27 @@ export function BillingTab() {
 
   const handleManageSubscription = async () => {
     setPortalError(null);
+    setPortalNotice(null);
     try {
-      const res = await fetch('/api/billing/portal', { method: 'POST' });
+      let res = await fetch('/api/billing/portal', { method: 'POST' });
+      let cancelOnly = false;
+      // 451: purchases are refused from this location (sanctions policy, #9331).
+      // The server still opens the portal's cancel flow, so retry there and say
+      // that cancelling is all that is available.
+      if (res.status === 451) {
+        res = await fetch('/api/billing/portal?flow=cancel', { method: 'POST' });
+        cancelOnly = res.ok;
+        if (res.status === 451) {
+          setPortalError('Billing changes are not available in your region.');
+          return;
+        }
+      }
       if (res.ok) {
         const { url } = await res.json();
         window.open(url, '_blank');
+        if (cancelOnly) {
+          setPortalNotice('From your region you can only cancel your subscription. Plan changes are not available.');
+        }
       } else {
         setPortalError('Unable to open the billing portal. Please try again.');
       }
@@ -107,6 +124,11 @@ export function BillingTab() {
       {portalError && (
         <div role="alert" className="mb-4 rounded border border-red-800 bg-red-900/30 px-3 py-2 text-xs text-red-300">
           {portalError}
+        </div>
+      )}
+      {portalNotice && (
+        <div role="status" className="mb-4 rounded border border-amber-800 bg-amber-900/30 px-3 py-2 text-xs text-amber-300">
+          {portalNotice}
         </div>
       )}
       {/* Current Plan */}
