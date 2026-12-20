@@ -47,6 +47,13 @@ export interface AnimationSlice {
   applySkeleton2dRemovedFromEngine: (entityId: string) => void;
   removeSkeleton2d: (entityId: string) => void;
   setSkeletalAnimations2d: (entityId: string, animations: SkeletalAnimation2d[]) => void;
+  /**
+   * State-only mirror of the clip the engine reports (`SKELETAL_ANIMATION2D_UPDATED`).
+   * The engine keeps one clip per entity, so this replaces the entity's list.
+   */
+  applySkeletalAnimation2dFromEngine: (entityId: string, animation: SkeletalAnimation2d) => void;
+  /** State-only: the engine reports the entity no longer holds a clip. */
+  applySkeletalAnimation2dRemovedFromEngine: (entityId: string) => void;
   setSelectedBone: (boneName: string | null) => void;
 }
 
@@ -154,6 +161,16 @@ export const createAnimationSlice: StateCreator<AnimationSlice, [], [], Animatio
   },
   setSkeletalAnimations2d: (entityId, animations) => {
     set(state => ({ skeletalAnimations2d: { ...state.skeletalAnimations2d, [entityId]: animations } }));
+  },
+  applySkeletalAnimation2dFromEngine: (entityId, animation) => {
+    set(state => ({ skeletalAnimations2d: { ...state.skeletalAnimations2d, [entityId]: [animation] } }));
+  },
+  applySkeletalAnimation2dRemovedFromEngine: (entityId) => {
+    set(state => {
+      if (!Object.hasOwn(state.skeletalAnimations2d, entityId)) return {};
+      const { [entityId]: _removed, ...rest } = state.skeletalAnimations2d;
+      return { skeletalAnimations2d: rest };
+    });
   },
   setSelectedBone: (boneName) => set({ selectedBone: boneName }),
 });

@@ -33,6 +33,7 @@ import type {
   CollisionShape,
 } from '@/stores/slices/types';
 import { TILE_COLLISION_SHAPES } from '@/stores/slices/types';
+import { toEngineEasing2d } from '@/lib/skeleton2d/skeletalAnimationWire';
 import {
   MAX_IK_BONE_CHAIN_2D,
   collectSkeleton2dWarnings,
@@ -1529,17 +1530,25 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
           boneName: z.string(),
           position: zVec2.optional(),
           rotation: z.number().optional(),
+          // Published by the manifest since the tool shipped, but never read here,
+          // so a requested scale was dropped while the call reported success (#10498).
+          scale: zVec2.optional(),
           length: z.number().optional(),
         }),
         args,
       );
       if (p.error) return p.error;
 
-      const { entityId, boneName, position, rotation, length } = p.data;
+      const { entityId, boneName, position, rotation, scale, length } = p.data;
 
       const existing = ownEntry(ctx.store.skeletons2d, entityId);
       if (!existing) {
         return { success: false, error: `No skeleton for entity ${entityId}` };
+      }
+
+      // Same silent-success shape as add_keyframe2d: an unknown bone changed nothing.
+      if (!existing.bones.some(b => b.name === boneName)) {
+        return { success: false, error: `No bone "${boneName}" on entity ${entityId}` };
       }
 
       const bones = existing.bones.map(b => {
@@ -1548,6 +1557,7 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
           ...b,
           localPosition: position ?? b.localPosition,
           localRotation: rotation ?? b.localRotation,
+          localScale: scale ?? b.localScale,
           length: length ?? b.length,
         };
       });
@@ -1565,24 +1575,39 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
         z.object({
           entityId: zEntityId,
           animName: z.string(),
+          // The manifest published `duration` (and called this tool's name `name`)
+          // while this handler hardcoded 1 second, so the requested length was
+          // dropped and a call following the schema was rejected (#10498).
+          duration: z.number().positive().optional(),
           looping: z.boolean().optional(),
         }),
         args,
       );
       if (p.error) return p.error;
 
-      const { entityId, animName, looping = true } = p.data;
+      const { entityId, animName, duration = 1, looping = true } = p.data;
 
-      const existing = ownEntry(ctx.store.skeletalAnimations2d, entityId) ?? [];
+      // The engine holds ONE clip per entity (`SkeletalAnimation2d` is a component,
+      // and a scene save writes that one), so a new clip replaces the old one there.
+      // The store used to append instead, which showed clips the next reload would
+      // drop, and none of them reached the engine at all, so nothing was saved
+      // (#10498). The engine is now told, and the store mirrors what it keeps.
+      const replaced = (ownEntry(ctx.store.skeletalAnimations2d, entityId) ?? [])
+        .map(anim => anim.name)
+        .filter(name => name !== animName);
       const anim: SkeletalAnimation2d = {
         name: animName,
-        duration: 1,
+        duration,
         looping,
         tracks: {},
       };
 
-      ctx.store.setSkeletalAnimations2d(entityId, [...existing, anim]);
-      return { success: true, result: { message: `Created skeletal animation "${animName}"` } };
+      ctx.dispatchCommand('create_skeletal_animation2d', { entityId, animationName: animName, duration, looping });
+      ctx.store.setSkeletalAnimations2d(entityId, [anim]);
+      const message = replaced.length > 0
+        ? `Created skeletal animation "${animName}". It replaces ${replaced.map(n => `"${n}"`).join(', ')}: an entity holds one skeletal animation.`
+        : `Created skeletal animation "${animName}"`;
+      return { success: true, result: { message } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to create skeletal animation 2D' };
     }
@@ -1595,15 +1620,20 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
           entityId: zEntityId,
           animName: z.string(),
           boneName: z.string(),
-          frame: z.number().int().nonnegative(),
+          // Seconds, as the manifest and the engine both say. This handler used to
+          // require a `frame` index (divided by 24) that the manifest never
+          // published, so a call following the schema was always rejected, and
+          // `easing` was dropped (#10498).
+          time: z.number().nonnegative(),
           position: zVec2.optional(),
           rotation: z.number().optional(),
+          easing: z.enum(['linear', 'ease_in', 'ease_out', 'ease_in_out', 'step']).optional(),
         }),
         args,
       );
       if (p.error) return p.error;
 
-      const { entityId, animName, boneName, frame, position, rotation } = p.data;
+      const { entityId, animName, boneName, time, position, rotation, easing = 'linear' } = p.data;
 
       const existing = ownEntry(ctx.store.skeletalAnimations2d, entityId);
       if (!existing) {
@@ -1611,23 +1641,45 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
       }
 
       const keyframe: BoneKeyframe2d = {
-        time: frame / 24,
+        time,
         position,
         rotation,
-        easing: 'linear',
+        easing,
       };
+
+      // An unknown animation name used to leave every animation unchanged while
+      // the call reported success, so the caller never learned nothing was added.
+      if (!existing.some(anim => anim.name === animName)) {
+        return { success: false, error: `No skeletal animation "${animName}" on entity ${entityId}` };
+      }
 
       const animations = existing.map(anim => {
         if (anim.name !== animName) return anim;
-        const track = anim.tracks[boneName] ?? [];
+        // Ordered by time, replacing a keyframe at the same time, as the engine's
+        // `insert_keyframe_sorted` keeps its copy: the player assumes that order.
+        const track = (anim.tracks[boneName] ?? []).filter(k => k.time !== time);
+        const at = track.findIndex(k => k.time > time);
+        const ordered = at === -1 ? [...track, keyframe] : [...track.slice(0, at), keyframe, ...track.slice(at)];
         return {
           ...anim,
-          tracks: { ...anim.tracks, [boneName]: [...track, keyframe] },
+          tracks: { ...anim.tracks, [boneName]: ordered },
         };
       });
 
+      // The engine applies the keyframe to its clip, which is what a scene save
+      // writes; the store copy alone was lost on reload (#10498).
+      ctx.dispatchCommand('add_keyframe2d', {
+        entityId,
+        animationName: animName,
+        boneName,
+        time,
+        positionX: position?.[0],
+        positionY: position?.[1],
+        rotation,
+        easing: toEngineEasing2d(easing),
+      });
       ctx.store.setSkeletalAnimations2d(entityId, animations);
-      return { success: true, result: { message: `Added keyframe at frame ${frame} for bone "${boneName}"` } };
+      return { success: true, result: { message: `Added keyframe at ${time}s for bone "${boneName}"` } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to add keyframe 2D' };
     }
@@ -1638,7 +1690,15 @@ const skeleton2dHandlers: Record<string, ToolHandler> = {
       const p = parseArgs(z.object({ entityId: zEntityId, animName: z.string() }), args);
       if (p.error) return p.error;
       const { entityId, animName } = p.data;
-      ctx.store.playAnimation(entityId, animName);
+      // The engine ignores a name its clip does not have, so check first and say
+      // so, rather than report a play that never starts.
+      const clips = ownEntry(ctx.store.skeletalAnimations2d, entityId) ?? [];
+      if (!clips.some(anim => anim.name === animName)) {
+        return { success: false, error: `No skeletal animation "${animName}" on entity ${entityId}` };
+      }
+      // This used to call the store's `playAnimation`, which sends the 3D glTF
+      // `play_animation` command, so a 2D skeletal clip never played (#10498).
+      ctx.dispatchCommand('play_skeletal_animation2d', { entityId, animationName: animName });
       return { success: true, result: { message: `Playing skeletal animation "${animName}"` } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to play skeletal animation 2D' };

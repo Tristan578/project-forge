@@ -86,6 +86,7 @@ export function createMockActions() {
     setSpriteData: vi.fn(),
     setTilemapData: vi.fn(),
     setSkeleton2d: vi.fn(),
+    setSkeletalAnimations2d: vi.fn(),
     // State-only mirrors of engine-reported state. An inbound handler MUST use
     // these, never the dispatching siblings above — those echo a full-replace
     // command straight back at the engine that just described the state.
@@ -95,6 +96,8 @@ export function createMockActions() {
     applyTilemapFromEngine: vi.fn(),
     applySkeleton2dFromEngine: vi.fn(),
     applySkeleton2dRemovedFromEngine: vi.fn(),
+    applySkeletalAnimation2dFromEngine: vi.fn(),
+    applySkeletalAnimation2dRemovedFromEngine: vi.fn(),
     removeSkeleton2d: vi.fn(),
     // Particle events
     setPrimaryParticle: vi.fn(),
