@@ -164,7 +164,8 @@ findings="$(jq -r --slurpfile manifest "$MANIFEST" '
   | ([$problem | capture("^(?<kind>[a-z ]+): (?<spec>[^ ,]+)")?] | first) as $parsed
   | select($parsed == null
            or (($parsed.spec | sub("@[^@]*$"; "")) as $name
-               | (($everywhere | index($name)) == null) and (excused($name) | not)))
+               | (($everywhere | index($name)) == null)
+                 and (($parsed.kind == "invalid" and excused($name)) | not)))
   | $problem
 ' "$consistency_log")"
 jq_status=$?

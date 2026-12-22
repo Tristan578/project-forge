@@ -349,6 +349,16 @@ nested_case "broken for both parents is reported" 1 \
   '{"other": {"dependencies": {"sharp": {"invalid": "\"^1.0.0\" from node_modules/other, \"^0.34.0\" from node_modules/next"}}}, "next": {"dependencies": {"sharp": {"invalid": "\"^1.0.0\" from node_modules/other, \"^0.34.0\" from node_modules/next"}}}}'
 nested_case "a problem npm gives no location for is reported" 1 '{}'
 
+# A nested override forces a version. It never excuses a copy that is not there.
+repo="$(make_repo '{"next": {"sharp": "^0.35.0"}}')"
+stub="$(ls_report_tree "$repo" "$SHARP_UNDER_NEXT" \
+  'invalid: sharp@0.35.3 /r/node_modules/sharp' \
+  'missing: sharp@^1.0.0, required by other@1.0.0')"
+res="$(run_gate "$repo" "true" "$stub")"
+rc="${res%%|*}"; out="${res#*|}"
+if [ "$rc" = "1" ] && grep -q 'missing: sharp' <<<"$out"; then pass "a missing copy is reported beside an excused range"; else fail "a missing copy was excused by a nested override (got $rc)"; fi
+rm -rf "$repo"
+
 # --- 8d. Fail CLOSED on unusable output, and on an unparseable problem -------
 # A consistency command that emits no JSON (npm crashed, wrong flags, empty) is
 # a TOOLING failure, not a pass. Exit 2 distinguishes it from a real finding so
