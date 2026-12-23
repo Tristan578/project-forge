@@ -251,11 +251,11 @@ describe('load_scene', () => {
   it('calls loadScene with provided json and returns success message', async () => {
     const json = JSON.stringify({ entities: [] });
     const { result, store } = await invokeHandler(sceneManagementHandlers, 'load_scene', { json }, {
-      sceneSetOutcome: () => ({ kind: 'joined', added: ['Menu'], twice: ['HUD (from the file)'] }),
+      sceneSetOutcome: () => ({ kind: 'joined', added: ['Menu'], twice: ['HUD (from the file)'], shown: ['Shop'], checkScripts: false }),
     });
     expect(result.success).toBe(true);
     expect((result.result as Record<string, unknown>).message).toBe(
-      'Scene load triggered. Added to the project\'s UI screens and dialogue trees: "Menu". Different versions of the same ones were kept as: "HUD (from the file)".',
+      'Scene load triggered. Added to the project\'s UI screens and dialogue trees: "Menu". Different versions of the same ones were kept as: "HUD (from the file)". The project had these, and they now show in this scene, too: "Shop".',
     );
     // Loading over an intact current scene must not strand the editor (#10056).
     expect(store.loadScene).toHaveBeenCalledWith(json, { rejectionStrandsEditor: false, projectSet: 'both' });
@@ -1190,7 +1190,7 @@ describe('checkpoint shared-action wiring', () => {
     let finish!: (value: boolean) => void;
     const restoreCheckpoint = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
     const pending = invokeHandler(sceneManagementHandlers, 'restore_checkpoint', { checkpointId: 'cp' }, {
-      restoreCheckpoint, sceneSetOutcome: () => ({ kind: 'unchanged', added: [], twice: [] }),
+      restoreCheckpoint, sceneSetOutcome: () => ({ kind: 'unchanged', added: [], twice: [], shown: [], checkScripts: false }),
     });
     expect(restoreCheckpoint).toHaveBeenCalledWith('cp', 'both');
     finish(true);
