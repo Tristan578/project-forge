@@ -4,6 +4,8 @@
  * can post any message it likes.
  */
 
+/** The source of one script. */
+export const MAX_SCRIPT_SOURCE_BYTES = 512 * 1024;
 /** Engine commands, for all scripts together. */
 export const MAX_COMMANDS_PER_FRAME = 100;
 /** Dialogues that scripts may start. Each can run thousands of actions. */

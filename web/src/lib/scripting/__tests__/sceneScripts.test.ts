@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { MAX_SCRIPT_SOURCE_BYTES, readSceneScripts } from '../sceneScripts';
+import { readSceneScripts } from '../sceneScripts';
+import { MAX_SCRIPT_SOURCE_BYTES } from '../scriptLimits';
 
 const on = (source: unknown) => ({ source, enabled: true });
 const read = (...entities: unknown[]) => readSceneScripts({ entities });
@@ -45,11 +44,5 @@ describe('readSceneScripts', () => {
     );
     expect(scripts.map(({ entityId }) => entityId)).toEqual(['fits']);
     expect(tooLarge).toEqual(['long', 'wide']);
-  });
-
-  it('has the same limit as the worker', () => {
-    const worker = readFileSync(path.join(__dirname, '..', 'scriptWorker.ts'), 'utf8');
-    const [, kib] = /^const MAX_SCRIPT_SOURCE_BYTES = (\d+) \* 1024;$/m.exec(worker) ?? [];
-    expect(Number(kib) * 1024).toBe(MAX_SCRIPT_SOURCE_BYTES);
   });
 });

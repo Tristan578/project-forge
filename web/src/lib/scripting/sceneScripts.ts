@@ -2,11 +2,9 @@
  * The scripts of a published game, read from its scene. The engine reports a script only
  * for the selected entity, so a player cannot get them from there.
  *
- * Imports nothing, because the player must not bundle the editor.
+ * It must import nothing of the editor, because the player bundles it.
  */
-
-/** The largest script that `scriptWorker.ts` compiles. A test keeps the two numbers the same. */
-export const MAX_SCRIPT_SOURCE_BYTES = 512 * 1024;
+import { MAX_SCRIPT_SOURCE_BYTES } from './scriptLimits';
 
 export interface SceneScript {
   entityId: string;

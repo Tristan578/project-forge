@@ -31,7 +31,7 @@ const SRC = join(process.cwd(), 'src');
  *
  * The count is the load-bearing half. Accounting per *file* is not enough: a
  * new call added inside a file that is already on this list is invisible to a
- * membership check, which is exactly how `useScriptRunner`'s audio-occlusion
+ * membership check, which is exactly how the script runner's audio-occlusion
  * raycast sat outside the guarded dispatcher without anything noticing. A count
  * makes that a reviewed act too.
  *
@@ -46,7 +46,7 @@ const ACCOUNTED_FOR: Record<string, { calls: number; reason: string }> = {
     calls: 2,
     reason: 'sendCommand / sendCommandBatch, each behind checkCommandPayload / checkCommandBatch',
   },
-  'lib/scripting/useScriptRunner.ts': {
+  'lib/scripting/scriptRunner.ts': {
     calls: 2,
     reason:
       'dispatchCommand, behind checkCommandPayload; plus the audio-occlusion raycast, whose payload is a fixed five-key literal of numbers built in this file',
@@ -176,7 +176,7 @@ describe('engine dispatch chokepoints', () => {
 
   it.each([
     ['hooks/useEngine.ts', ['checkCommandPayload', 'checkCommandBatch']],
-    ['lib/scripting/useScriptRunner.ts', ['checkCommandPayload']],
+    ['lib/scripting/scriptRunner.ts', ['checkCommandPayload']],
   ])('%s still calls the guard', (file, expected) => {
     // The reason above is a claim; this is the check. A refactor that drops the
     // call would otherwise leave the claim standing.

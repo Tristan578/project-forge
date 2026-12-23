@@ -4,7 +4,7 @@
 
 import { injectLoopGuards } from './loopGuards';
 import { SHADOWED_GLOBALS } from './sandboxGlobals';
-import { MAX_COMMANDS_PER_FRAME } from './scriptLimits';
+import { MAX_COMMANDS_PER_FRAME, MAX_SCRIPT_SOURCE_BYTES } from './scriptLimits';
 import { revokeNetworkGlobalsIfWorker } from './revokeNetworkGlobals';
 import { MAX_COMMAND_PAYLOAD_CONTAINERS } from '../engine/commandPayloadGuard';
 import type { LocaleBundle } from '@/lib/i18n/gameLocalization';
@@ -1518,8 +1518,6 @@ function terminateDueToMemory(heapMb: number) {
   removeScripts(scripts.map((script) => script.entityId));
 }
 
-const MAX_SCRIPT_SOURCE_BYTES = 512 * 1024;
-
 // ─── Infinite Loop Watchdog ──────────────────────────────────────
 const DEFAULT_LOOP_ITERATION_LIMIT = 1_000_000;
 let loopIterationLimit = DEFAULT_LOOP_ITERATION_LIMIT;
@@ -1569,7 +1567,7 @@ function compileScript(entityId_: string, source: string): ScriptInstance {
     //   1. global shadowing        — SHADOWED_GLOBALS, sandboxGlobals.ts
     //   2. capability revocation   — revokeNetworkGlobalsIfWorker(), above
     //   3. command allowlist       — scriptAllowlist.ts, enforced main-thread
-    //                                in useScriptRunner.ts
+    //                                in scriptRunner.ts
     //   4. per-frame command cap   — MAX_COMMANDS_PER_FRAME, scriptLimits.ts,
     //                                enforced again main-thread
     //   5. loop watchdog           — injectLoopGuards(), loopGuards.ts
