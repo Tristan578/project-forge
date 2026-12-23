@@ -11,11 +11,12 @@ The Multi-Scene system lets you build a game with multiple distinct levels, menu
 ### Renaming the Current Scene
 1. Click the scene name displayed in the top toolbar (between the undo/redo buttons and the save icons).
 2. The name becomes editable — type a new name and press **Enter** or click away.
-3. An asterisk (*) next to the name indicates unsaved changes.
+3. An asterisk (*) next to the name indicates changes that are not in the cloud yet, in any scene of the project.
 
 ### Saving a Scene
-- Click the **Save** icon (floppy disk) in the toolbar, or press **Ctrl+S**.
-- If your project is saved to the cloud, a cloud icon in the toolbar shows the save status (green = saved, spinning = saving, red = error).
+- Click the **Save** icon (floppy disk) in the toolbar, or press **Ctrl+S** (**Cmd+S** on a Mac). This saves the project with all its scenes to the cloud, not only the open one.
+- A cloud icon in the toolbar shows the save status (green = saved, spinning = saving, red = error).
+- Click **Download as a file** to get the open scene as a `.forge` file. That does not save the project.
 
 ### Loading a Scene
 - Click the **Load** icon (folder) to open a file picker and load a `.forge` scene file.
@@ -74,6 +75,6 @@ During Play, what scripts wrote on a screen, such as a score, stays when the sce
 
 ## Tips
 
-- Save frequently when switching between scenes — each scene is independent, and unsaved work in one is not affected by switching, but will be lost if you close the browser without saving.
+- Save frequently. When you switch scenes, what you changed stays in this browser, and one save stores all of it in the cloud. Until then it is not on your other computers.
 - Do not copy a HUD into each scene: one is enough. For an entity that repeats across levels, use a prefab.
 - Use `forge.scene.getCurrent()` in a save/load script to record which level the player reached, then call `forge.scene.load(savedSceneName)` to restore their progress.

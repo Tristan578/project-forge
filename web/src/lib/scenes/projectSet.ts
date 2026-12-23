@@ -15,6 +15,7 @@ import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import type { GameUIData, UIScreen } from '@/stores/uiBuilderTypes';
 import { showPersistentInfo } from '@/lib/toast';
 import { screensWithoutScene, showsInScene } from '@/lib/ui/screenScenes';
+import { canonical } from '@/lib/utils/canonicalJson';
 import { nestsDeeperThan } from '@/lib/utils/nesting';
 import { readDialogueFromSceneData, withDialogue } from './sceneDialogue';
 import { readGameUiFromSceneData, withGameUi } from './sceneGameUi';
@@ -22,6 +23,7 @@ import {
   generateSceneId, hasStoredProjectScenes, loadProjectScenes, saveOpenedProjectScenes, withEarlierSets,
   type ProjectScenes, type SceneEntry, type SceneFileData,
 } from './sceneManager';
+import { withoutListCheck } from './sceneListTab';
 import { holdSceneMessages } from './sceneMessages';
 import { readSceneId, splitProjectSet, type EarlierSet, type StoredProjectSet } from './sceneSetKeys';
 import { isSceneFileEnvelope } from './sceneValidation';
@@ -114,11 +116,6 @@ export const isSetEditedSinceOpen = (): boolean =>
 // Keeping both
 // ---------------------------------------------------------------------------
 
-/** Text that is the same for the same content, whatever the order of the keys. */
-const canonical = (value: unknown) => JSON.stringify(value, (_key, item: unknown) => (
-  typeof item === 'object' && item !== null && !Array.isArray(item)
-    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)))
-    : item));
 // Neither the name nor the scenes make it another screen.
 const screenContent = (screen: UIScreen) => canonical({ ...screen, id: '', name: '', sceneIds: null, standsFor: undefined });
 const treeContent = (tree: DialogueTree) => canonical({ ...tree, id: '', name: '' });
@@ -455,6 +452,10 @@ function mergeEarlier(earlier: EarlierSet, all: EarlierSet[], { activeSceneId, s
   for (const other of [earlier, ...all]) {
     if (known.has(other.sceneId)) for (const key of readQuietly(other).keys) scenesOf.get(key)?.add(other.sceneId);
   }
+  // Its screens say themselves where they show.
+  if (earlier.ofProject) {
+    return mergeSets(liveSet(), { ui, trees }, { rename: (name) => `${name} (your earlier version)`, standsIn: () => [], showIn: [] });
+  }
   const isGone = !known.has(earlier.sceneId);
   const unchanged = scenesWithProjectSet(all, activeSceneId);
   const screens = ui.screens.map((screen, index) => ({ ...screen, sceneIds: isGone ? null : [...scenesOf.get(keys[index])!] }));
@@ -471,8 +472,10 @@ export interface EarlierOffer {
   names: string[];
   /** Whether a screen would show on top of the project's version of it. */
   overlaps: boolean;
-  /** Whether the scene was deleted. */
+  /** Whether the project does not have the scene, or no longer. */
   isGone: boolean;
+  /** Whether it is an earlier version of the whole project's set, and not of one scene. */
+  ofProject: boolean;
 }
 
 /** What the project does not have of the sets that scenes had, by scene. */
@@ -483,7 +486,9 @@ export function offeredSets(open: OpenScene): EarlierOffer[] {
     const { added, twice, overlaps } = mergeEarlier(earlier, sets, open);
     const names = [...added, ...twice];
     return names.length === 0 ? [] : [{
-      sceneId: earlier.sceneId, sceneName: earlier.sceneName, names, overlaps, isGone: !open.scenes.some(({ id }) => id === earlier.sceneId),
+      sceneId: earlier.sceneId, sceneName: earlier.sceneName, names, overlaps,
+      isGone: !earlier.ofProject && !open.scenes.some(({ id }) => id === earlier.sceneId),
+      ofProject: earlier.ofProject ?? false,
     }];
   });
 }
@@ -509,7 +514,7 @@ function withoutWhatIsSaved(project: ProjectScenes): { project: ProjectScenes; u
     for (const id of treeIds.keys()) missing.trees[id] = value.trees[id];
     const { globalTheme } = missing.ui;
     if (globalTheme !== null && canonical(globalTheme) === canonical(live.ui.globalTheme)) missing.ui.globalTheme = null;
-    return isEmpty(missing) ? [] : [{ sceneId: earlier.sceneId, sceneName: earlier.sceneName, ...(earlier.opened ? { opened: true } : {}), ...storedSet(missing) }];
+    return isEmpty(missing) ? [] : [{ sceneId: earlier.sceneId, sceneName: earlier.sceneName, ...(earlier.opened ? { opened: true } : {}), ...(earlier.ofProject ? { ofProject: true } : {}), ...storedSet(missing) }];
   });
   return { project: { ...project, earlierSets }, unreadable };
 }
@@ -565,7 +570,7 @@ export function addEarlierSet(sceneId: string, projectId: string | null): SetOut
             };
           }
           if (other === earlier) {
-            return projectId === null ? [] : [{ sceneId, sceneName: earlier.sceneName, ...(earlier.opened ? { opened: true } : {}), added: true, ...storedSet(joined) }];
+            return projectId === null ? [] : [{ sceneId, sceneName: earlier.sceneName, ...(earlier.opened ? { opened: true } : {}), ...(earlier.ofProject ? { ofProject: true } : {}), added: true, ...storedSet(joined) }];
           }
           // A copy that cannot be read completely stays as it is.
           if (ids.size === 0 || unchanged.has(other.sceneId) || read.hasProblems) return [other];
@@ -783,6 +788,27 @@ export function withOffersOf(restored: ProjectScenes, projectId: string | null):
   });
   useEarlierSetsStore.setState({ sets: project.earlierSets ?? [], hidden: project.earlierHidden ?? false });
   return project;
+}
+
+/**
+ * Offer a set that the project is about to lose, or has lost to a newer save.
+ * @param lost Leave it out for the live set, which the next opening replaces.
+ * @returns Whether there was anything to keep.
+ * @throws When it cannot be stored.
+ */
+export function keepSetForLater(projectId: string, lost?: StoredProjectSet): boolean {
+  const set = lost ?? storedSet(liveSet());
+  if (Object.keys(set).length === 0) return false;
+  const earlier: EarlierSet = { sceneId: `project:${crypto.randomUUID()}`, sceneName: 'Your earlier version', ofProject: true, ...set };
+  if (lost) {
+    const { added, twice } = mergeEarlier(earlier, [], { activeSceneId: null, scenes: [] });
+    if (added.length + twice.length === 0) return false;
+  }
+  // It replaces nothing, so a tab whose version of the project is an older one can do it, too.
+  withoutListCheck(() => updateList(projectId, (project) => ({
+    ...project, earlierSets: [...(project.earlierSets ?? []), earlier], earlierHidden: false,
+  })));
+  return true;
 }
 
 // ---------------------------------------------------------------------------

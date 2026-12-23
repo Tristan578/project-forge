@@ -334,7 +334,8 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(data.game.slug).toBe('awesome-game');
     expect(data.game.version).toBe(3);
     expect(data.game.creatorName).toBe('GameMaker');
-    expect(data.game.sceneData).toEqual({ ...sceneData, gameUi: JSON.stringify({ screens: [{ id: 'a', sceneIds: null }] }) });
+    // Neither the screens nor the scene's id: the player does not use them yet (#10569).
+    expect(data.game.sceneData).toEqual({ entities: [], metadata: {} });
   });
 
   it('serves scene data from the R2 bundle and does NOT query projects when the read succeeds', async () => {
@@ -406,9 +407,11 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(ctx.slug).toBe('cdn-game');
   });
 
-  it('stays on the Postgres path when the row has no bundle key even if R2 is enabled', async () => {
+  it.each([
+    [200, 'small'], [413, 'x'.repeat(4_400_000)],
+  ])('stays on the Postgres path when the row has no bundle key even if R2 is enabled, and answers %s for its size', async (status, content) => {
     isPublishToR2EnabledMock.mockReturnValue(true);
-    const dbScene = { entities: [] };
+    const dbScene = { entities: [content] };
     const userChain = mockDbChain([{ id: 'db-user-1', displayName: 'GameMaker' }]);
     const gameChain = mockDbChain([{
       id: 'game-1', title: 'Legacy Game', description: 'No bundle',
@@ -428,8 +431,9 @@ describe('GET /api/play/[userId]/[slug]', () => {
     const res = await GET(req, { params: Promise.resolve({ userId: 'clerk_1', slug: 'legacy' }) });
     const data = await res.json();
 
-    expect(res.status).toBe(200);
-    expect(data.game.sceneData).toEqual(dbScene);
+    expect(res.status).toBe(status);
+    if (status === 200) expect(data.game.sceneData).toEqual(dbScene);
+    else expect(data).toEqual({ error: expect.stringContaining('too big to load') });
     expect(readBundleMock).not.toHaveBeenCalled();
     expect(select).toHaveBeenCalledTimes(3);
   });

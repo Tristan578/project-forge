@@ -118,6 +118,8 @@ describe('POST /api/play/[userId]/[slug]/remix', () => {
       formatVersion: 1,
       thumbnail: null,
       theme: null,
+      saveRevision: 0,
+      scenes: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
@@ -186,6 +188,8 @@ describe('POST /api/play/[userId]/[slug]/remix', () => {
       formatVersion: 1,
       thumbnail: null,
       theme: null,
+      saveRevision: 0,
+      scenes: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
@@ -276,6 +280,13 @@ describe('POST /api/play/[userId]/[slug]/remix', () => {
     }), { params: Promise.resolve({ userId: 'user-1', slug: 'my-game' }) });
     return { response, db };
   }
+
+  it('does not copy a game that the editor could not open', async () => {
+    const { response } = await remixFixture({ publishedSceneData: { entities: ['x'.repeat(4_400_000)] } });
+    const { createProject } = await import('@/lib/projects/service');
+    expect(response.status).toBe(413);
+    expect(createProject).not.toHaveBeenCalled();
+  });
 
   it.each(['unpublished', 'flagged'])('refuses a %s publication before reading scene data', async status => {
     const { response, db } = await remixFixture({ status });
