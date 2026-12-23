@@ -45,6 +45,8 @@ describe.skipIf(!process.env.ASSET_R2_ENDPOINT)('files in a local bucket', () =>
     expect((await put(image)).status).toBe(200);
     expect((await put(image)).status).toBe(412);
     expect(await completeAssetUpload(user.id, projectId, uploadId)).toBe('stored');
+    // The empty object keeps its place, so the signed address is of no more use.
+    expect((await put(image)).status).toBe(412);
 
     const [file] = (await listProjectAssets(user.id, projectId))!;
     const got = await fetch(file.url);
