@@ -30,7 +30,7 @@ use crate::core::{
         z_from_sorting, z_from_sorting_with_config,
     },
     engine_mode::EngineMode,
-    sprite_animation::{atlas_grid_fits, set_animation_param, tiles_in_use},
+    sprite_animation::{atlas_grid_fits, set_animation_param, shown_image, tiles_in_use},
     tilemap::{
         apply_tile_collision_shape_edit, tile_flat_index, Grid2dConfig, TilemapData, TilemapEnabled,
         TilemapOrigin, TilemapRenderState,
@@ -221,17 +221,13 @@ pub(super) fn apply_sprite_removals(
 /// Also updates Transform.translation.z based on sorting layer/order.
 /// Preserves the existing texture_atlas if present (set by sprite sheet systems).
 pub(super) fn sync_sprite_rendering(
-    mut query: Query<(Entity, &SpriteData, Option<&mut Sprite>), Changed<SpriteData>>,
+    mut query: Query<(Entity, &SpriteData, Option<&SpriteSheetData>, Option<&mut Sprite>), Changed<SpriteData>>,
     texture_handles: Res<TextureHandleMap>,
     mut commands: Commands,
     mut transform_query: Query<&mut Transform>,
 ) {
-    for (entity, sprite_data, existing_sprite) in query.iter_mut() {
-        // Resolve texture handle from asset ID
-        let image_handle = sprite_data.texture_asset_id.as_ref()
-            .and_then(|asset_id| texture_handles.0.get(asset_id))
-            .cloned()
-            .unwrap_or_default();
+    for (entity, sprite_data, sheet, existing_sprite) in query.iter_mut() {
+        let image_handle = shown_image(sprite_data, sheet, &texture_handles).unwrap_or_default();
 
         // Preserve existing texture_atlas if present (set by sprite sheet slicing)
         let existing_atlas = existing_sprite
@@ -241,7 +237,7 @@ pub(super) fn sync_sprite_rendering(
         // Default sprite size: if no texture and no custom_size, use 64x64
         let effective_custom_size = if sprite_data.custom_size.is_some() {
             sprite_data.custom_size.map(|s| Vec2::new(s[0], s[1]))
-        } else if sprite_data.texture_asset_id.is_none() {
+        } else if sprite_data.texture_asset_id.is_none() && sheet.is_none() {
             Some(Vec2::new(DEFAULT_SPRITE_SIZE, DEFAULT_SPRITE_SIZE))
         } else {
             None
@@ -944,9 +940,10 @@ pub(super) fn apply_set_tile_collision_shape_requests(
 
 /// Tell the person that a sheet was not cut into frames.
 pub(super) fn report_sheet_left_whole(mut left_whole: ResMut<crate::core::sprite_animation::SheetLeftWhole>) {
-    if left_whole.0 {
-        left_whole.0 = false;
-        events::emit_sprite_sheet_left_whole();
+    if !left_whole.0.is_empty() {
+        for name in left_whole.0.drain(..) {
+            events::emit_sprite_sheet_left_whole(&name);
+        }
     }
 }
 

@@ -1,9 +1,6 @@
 //! Tests for `asset_import_guard`, in a sibling file because the guard is
 //! capped at 800 lines by the arch validator (rule 2) and its tests pushed it
-//! to 937. The guard declares this module with a RELATIVE `#[path]`, which is
-//! what lets the probe crate - it `#[path]`-includes the guard by absolute
-//! path and runs these tests natively - find this file next to the guard.
-//! `include_str!` below is relative to this file, so the file must stay in
+//! to 937. `include_str!` below is relative to this file, so the file must stay in
 //! `engine/src/core/`.
 
 // Line-anchored, as in the other sibling test files (`component_carry_tests.rs`,

@@ -16,14 +16,14 @@ use std::collections::{HashMap, HashSet};
 
 use base64::Engine as _;
 use gltf::json::accessor::{ComponentType, Type};
-use gltf::json::animation::{Interpolation, Property};
 use gltf::json::mesh::{Mode, Primitive, Semantic};
 use gltf::json::validation::Checked;
 use gltf::json::{Accessor, Extras, Index, Root};
 
-use super::image_inspect::{inspect_image, refuse, Refusal};
+use super::image_inspect::{bytes_to_read, inspect_image, refuse, Refusal};
 use super::scene_file::MAX_SCENE_ENTITIES;
 
+// `docs/features/asset-pipeline.md` names these limits too.
 /// Objects one model may add: as many as a whole scene.
 pub const MAX_OBJECTS: usize = MAX_SCENE_ENTITIES;
 /// Nodes inside nodes. The loader calls itself for each level.
@@ -35,6 +35,9 @@ pub const MAX_VALUES: u64 = 1 << 24;
 pub const MAX_TEXT: u64 = 1 << 26;
 /// Pixels of all textures, about 512 MB. Each texture decodes its image again.
 pub const MAX_PIXELS: u64 = 1 << 27;
+/// Bytes that are read and unpacked for all textures before their pixels are, a few seconds'
+/// work. Many textures can name one small image that unpacks to 256 MB each time.
+pub const MAX_IMAGE_BYTES: u64 = 1 << 30;
 /// Triangles around one point of a mesh that needs tangents: Bevy calls itself for each.
 pub const MAX_FAN: u32 = 1024;
 /// Shape keys of one mesh. `bevy_mesh::morph::MAX_MORPH_WEIGHTS`.
@@ -188,9 +191,6 @@ fn text_len(name: &Option<String>, extras: &Extras) -> u64 {
 /// The next step for a model that is too large.
 const FEWER: &str = "Join or remove some, or split it into several models";
 
-const ANY_NUMBER: &[ComponentType] =
-    &[ComponentType::F32, ComponentType::I8, ComponentType::U8, ComponentType::I16, ComponentType::U16];
-
 struct Inspector<'a> {
     root: &'a Root,
     names: &'a ExtensionNames,
@@ -289,29 +289,48 @@ impl Inspector<'_> {
     }
 
     /// `load_image` cuts an image out of the data without a check, and decodes it without a
-    /// limit, once for each texture.
+    /// limit, once for each texture. An image that no texture uses is never decoded, so it is
+    /// not looked at.
     fn textures(&self) -> Check {
-        let mut pixels_of = HashMap::new();
-        let mut total = 0;
+        let mut images = HashMap::new();
         for texture in &self.root.textures {
             let index = texture.source.value();
-            let pixels = match pixels_of.get(&index) {
-                Some(pixels) => *pixels,
-                None => self.pixels(&self.root.images[index])?,
-            };
-            pixels_of.insert(index, pixels);
-            total += pixels;
-            if total > MAX_PIXELS {
-                return refuse(
-                    "pixels",
-                    "the textures in the model are too large together. Make them smaller, or use fewer",
-                );
+            if !images.contains_key(&index) {
+                images.insert(index, self.image(index)?);
             }
+        }
+        // Before any image is opened: that already unpacks its colour profile.
+        let of_each_texture = |cost: &dyn Fn(&(Cow<[u8]>, &'static str)) -> u64| {
+            let costs: HashMap<_, _> = images.iter().map(|(index, image)| (index, cost(image))).collect();
+            self.root.textures.iter().map(|texture| costs[&texture.source.value()]).sum::<u64>()
+        };
+        if of_each_texture(&|(bytes, _)| bytes_to_read(bytes)) > MAX_IMAGE_BYTES {
+            return refuse(
+                "image_bytes",
+                "the textures in the model take too long to read. Use fewer, or save their images without colour profiles",
+            );
+        }
+        let mut pixels = HashMap::new();
+        for (index, (bytes, kind)) in &images {
+            let of_image = inspect_image(bytes, kind).map_err(|problem| Refusal {
+                text: problem.text.replacen("an image", &format!("image {} of the model", index + 1), 1),
+                ..problem
+            })?;
+            pixels.insert(index, of_image);
+        }
+        let total: u64 = self.root.textures.iter().map(|texture| pixels[&texture.source.value()]).sum();
+        if total > MAX_PIXELS {
+            return refuse(
+                "pixels",
+                "the textures in the model are too large together. Make them smaller, or use fewer",
+            );
         }
         Ok(())
     }
 
-    fn pixels(&self, image: &gltf::json::Image) -> Result<u64, Refusal> {
+    /// The bytes of an image, and their type.
+    fn image(&self, index: usize) -> Result<(Cow<'_, [u8]>, &'static str), Refusal> {
+        let image = &self.root.images[index];
         let declared = image.mime_type.as_ref().map(|kind| kind.0.clone());
         let (kind, bytes) = match (&image.buffer_view, &image.uri, declared) {
             (Some(view), _, Some(kind)) => {
@@ -327,15 +346,15 @@ impl Inspector<'_> {
             _ => return damaged("image_missing", "an image has no data or no type"),
         };
         let kind = kind.to_ascii_lowercase();
-        if !["image/png", "image/jpeg"].contains(&kind.as_str()) {
+        let Some(known) = ["image/png", "image/jpeg"].into_iter().find(|known| *known == kind) else {
             let shown: String =
                 kind.chars().filter(|c| c.is_ascii_alphanumeric() || "/+-.".contains(*c)).take(40).collect();
             return refuse(
                 "image_type",
-                format!("a texture in the model is of the type {shown}. Use PNG or JPEG textures, and export it again"),
+                format!("image {} of the model is of the type {shown}. Use PNG or JPEG textures, and export it again", index + 1),
             );
-        }
-        inspect_image(&bytes, &kind)
+        };
+        Ok((bytes, known))
     }
 
     /// The accessor holds what the loader will read from it as.
@@ -377,13 +396,6 @@ impl Inspector<'_> {
             }
         }
         Ok(())
-    }
-
-    /// The most shape keys that a part of the mesh has. `load_node` gives each node with
-    /// this mesh as many weights.
-    fn shape_keys(&self, mesh: Index<gltf::json::Mesh>) -> usize {
-        let parts = &self.root.meshes[mesh.value()].primitives;
-        parts.iter().map(|part| part.targets.as_ref().map_or(0, Vec::len)).max().unwrap_or(0)
     }
 
     fn part_text(&self, part: &Primitive) -> u64 {
@@ -591,6 +603,7 @@ impl Inspector<'_> {
         Box::new(accessor.buffer_view.into_iter().flat_map(elements).map(whole_number))
     }
 
+    /// `load_gltf` collects the matrices, and the GPU reads one for each bone.
     fn skins(&mut self) -> Check {
         for skin in &self.root.skins {
             let joints = skin.joints.len() as u64;
@@ -603,110 +616,6 @@ impl Inspector<'_> {
             }
         }
         Ok(())
-    }
-
-    /// The parser does not check where animations point, and `load_gltf` unwraps it.
-    fn animations(&mut self) -> Check {
-        // Only what the parser knows can be loaded; an extension may be the reason.
-        let unknown = || match self.names.blame() {
-            Err(refusal) if refusal.code == "extension" => Err(refusal),
-            _ => damaged("animation", "an animation does not match what it moves"),
-        };
-        let mut values = 0_u64;
-        let mut paths = None;
-        for animation in &self.root.animations {
-            for channel in &animation.channels {
-                let sampler = animation.samplers.get(channel.sampler.value());
-                let (Some(sampler), Checked::Valid(property)) = (sampler, channel.target.path) else {
-                    return unknown();
-                };
-                let (shape, kinds) = match property {
-                    Property::Translation | Property::Scale => (Type::Vec3, &[ComponentType::F32][..]),
-                    Property::Rotation => (Type::Vec4, ANY_NUMBER),
-                    Property::MorphTargetWeights => (Type::Scalar, ANY_NUMBER),
-                };
-                let node = channel.target.node.value();
-                if node >= self.root.nodes.len()
-                    || !self.is(sampler.input, Type::Scalar, &[ComponentType::F32])
-                    || !self.is(sampler.output, shape, kinds)
-                {
-                    return unknown();
-                }
-                if property == Property::MorphTargetWeights {
-                    let paths = paths.get_or_insert_with(|| self.paths());
-                    self.weights(sampler, node, paths)?;
-                }
-                values = values
-                    .saturating_add(self.count(sampler.input))
-                    .saturating_add(self.count(sampler.output));
-            }
-        }
-        self.uses(values)
-    }
-
-    /// Each keyframe holds one weight for each shape key of the node. When two animations
-    /// disagree about how many there are, `WeightsCurveEvaluator::combine` of
-    /// `bevy_animation` panics while they play.
-    fn weights(&self, sampler: &gltf::json::animation::Sampler, node: usize, paths: &Paths) -> Check {
-        let shape_keys = |node: usize| self.root.nodes[node].mesh.map_or(0, |mesh| self.shape_keys(mesh)) as u64;
-        // `WideCubicKeyframeCurve` reads past its values at the end of the animation, in
-        // every file.
-        if sampler.interpolation == Checked::Valid(Interpolation::CubicSpline) {
-            return refuse(
-                "smooth_shape_keys",
-                "the model has a smooth animation of shape keys, which is not supported. \
-                 Export its animations with linear keyframes",
-            );
-        }
-        let own = shape_keys(node);
-        if own == 0 || Some(self.count(sampler.output)) != self.count(sampler.input).checked_mul(own) {
-            return damaged("animated_shape_keys", "an animation does not match the shape keys it moves");
-        }
-        // `ChunkedUnevenCore::new_width_inferred` drops the keyframes whose time it has
-        // already or cannot use, and spreads their weights over the others.
-        let input = &self.root.accessors[sampler.input.value()];
-        if let Some(view) = input.buffer_view {
-            let offset = input.byte_offset.map_or(0, |offset| offset.0);
-            let times = self.elements(view, offset, 4, input.count.0).map(|time| {
-                f32::from_le_bytes([time[0], time[1], time[2], time[3]])
-            });
-            if !times.is_sorted_by(|a, b| a < b && b.is_finite()) {
-                return damaged("key_times", "the keyframes of an animation are not in order");
-            }
-        }
-        // Bevy finds what to move by its name and those of its parents. Where there are no
-        // shape keys, `commit` fails and leaves the weights behind for the next object.
-        let namesakes = paths.of_node.get(&node).map_or(&[][..], |path| &paths.nodes[*path]);
-        if namesakes.iter().any(|other| shape_keys(*other) != own) {
-            return refuse(
-                "same_name",
-                "two objects in the model have the same name and different shape keys. Give them different names",
-            );
-        }
-        Ok(())
-    }
-
-    /// Which nodes have the same names from the root down. `scenes` has checked the trees.
-    fn paths(&self) -> Paths {
-        let mut ids = HashMap::new();
-        let mut paths = Paths::default();
-        for scene in &self.root.scenes {
-            let mut open: Vec<_> = scene.nodes.iter().map(|node| (node.value(), None)).collect();
-            while let Some((index, parent)) = open.pop() {
-                let node = &self.root.nodes[index];
-                // `node_name`.
-                let name = node.name.clone().unwrap_or_else(|| format!("GltfNode{index}"));
-                let next = ids.len();
-                let path = *ids.entry((parent, name)).or_insert(next);
-                if path == paths.nodes.len() {
-                    paths.nodes.push(Vec::new());
-                }
-                paths.nodes[path].push(index);
-                paths.of_node.insert(index, path);
-                open.extend(node.children.iter().flatten().map(|child| (child.value(), Some(path))));
-            }
-        }
-        paths
     }
 
     /// `load_node` spawns every node of a scene, and `load_gltf` looks the bones up among
@@ -764,13 +673,6 @@ impl Inspector<'_> {
     }
 }
 
-#[derive(Default)]
-struct Paths {
-    of_node: HashMap<usize, usize>,
-    /// The nodes at each path.
-    nodes: Vec<Vec<usize>>,
-}
-
 fn data_missing() -> Check {
     damaged("data_missing", "a part of its data is missing")
 }
@@ -786,6 +688,9 @@ fn element_size(accessor: &Accessor) -> u64 {
         _ => u64::MAX,
     }
 }
+
+#[path = "gltf_animations.rs"]
+mod gltf_animations;
 
 #[cfg(test)]
 #[path = "gltf_inspect_tests.rs"]

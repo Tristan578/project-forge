@@ -15,10 +15,11 @@ use std::collections::HashSet;
 
 use super::asset_manager::TextureHandleMap;
 use super::engine_mode::EngineMode;
+use super::entity_id::EntityName;
 use super::finite::DEFAULT_FRAME_SECONDS;
 use super::sprite::{
     AnimParam, AnimationStateMachineData, AnimationStateMachineRuntime, FloatOp, FrameDuration,
-    SliceMode, SpriteAnimationPlayback, SpriteAnimatorData, SpriteSheetData, TransitionCondition,
+    SliceMode, SpriteAnimationPlayback, SpriteAnimatorData, SpriteData, SpriteSheetData, TransitionCondition,
 };
 
 /// The most tiles an atlas grid may have. The layout stores one rectangle for each,
@@ -57,16 +58,30 @@ pub struct AtlasLayoutHandle(#[allow(dead_code)] pub Handle<TextureAtlasLayout>)
 
 /// Whether a sheet was left whole since the bridge last looked, because it or the scene
 /// has too many frames. The command cannot answer with this: it does not see the scene.
+///
+/// Holds the names of the objects.
 #[derive(Resource, Default)]
-pub struct SheetLeftWhole(pub bool);
+pub struct SheetLeftWhole(pub Vec<String>);
+
+/// The image that a sprite shows: its sheet's, when it has one that is here. The frames of
+/// a sheet are places in that image, and mean nothing in another.
+pub fn shown_image(
+    sprite: &SpriteData,
+    sheet: Option<&SpriteSheetData>,
+    textures: &TextureHandleMap,
+) -> Option<Handle<Image>> {
+    let of_sheet = sheet.and_then(|sheet| textures.0.get(&sheet.asset_id));
+    let own = || sprite.texture_asset_id.as_ref().and_then(|id| textures.0.get(id));
+    of_sheet.or_else(own).cloned()
+}
 
 /// Cut each sprite's texture into frames as its sheet says.
 ///
 /// This runs until the atlas exists, not only when the sheet changes: on a loaded or
 /// copied entity the sheet comes first, and the `Sprite` and the texture later.
 fn sync_sprite_sheet_atlas(
-    mut sprites: Query<(Entity, Ref<SpriteSheetData>, &mut Sprite)>,
-    mut without_sheet: Query<&mut Sprite, Without<SpriteSheetData>>,
+    mut sprites: Query<(Entity, Ref<SpriteSheetData>, &mut Sprite, Option<&EntityName>)>,
+    mut without_sheet: Query<(&mut Sprite, Option<&SpriteData>), Without<SpriteSheetData>>,
     mut removed_sheets: RemovedComponents<SpriteSheetData>,
     texture_handles: Res<TextureHandleMap>,
     images: Res<Assets<Image>>,
@@ -78,13 +93,16 @@ fn sync_sprite_sheet_atlas(
     // Counted at most once a frame, however many sheets are waiting.
     let mut in_use: Option<u64> = None;
     for entity in removed_sheets.read() {
-        if let Ok(mut sprite) = without_sheet.get_mut(entity) {
+        if let Ok((mut sprite, data)) = without_sheet.get_mut(entity) {
             sprite.texture_atlas = None;
+            if let Some(data) = data {
+                sprite.image = shown_image(data, None, &texture_handles).unwrap_or_default();
+            }
             commands.entity(entity).remove::<AtlasLayoutHandle>();
         }
     }
 
-    for (entity, sheet, mut sprite) in sprites.iter_mut() {
+    for (entity, sheet, mut sprite, name) in sprites.iter_mut() {
         if !sheet.is_changed() && sprite.texture_atlas.is_some() {
             continue;
         }
@@ -101,7 +119,9 @@ fn sync_sprite_sheet_atlas(
                 let total = in_use.get_or_insert_with(|| tiles_in_use(&atlas_layouts));
                 if !atlas_grid_fits(*columns, *rows, *total) {
                     let is_first = reported.insert(sheet.asset_id.clone());
-                    left_whole.0 |= is_first || sheet.is_changed();
+                    if is_first || sheet.is_changed() {
+                        left_whole.0.push(name.map_or_else(|| "A sprite".to_string(), |name| name.0.clone()));
+                    }
                     if is_first {
                         tracing::warn!(
                             "Sprite sheet '{}' was not sliced: it, or the scene, has too many frames",
@@ -138,6 +158,9 @@ fn sync_sprite_sheet_atlas(
             }
         };
 
+        if sprite.image != *image {
+            sprite.image = image.clone();
+        }
         let layout = atlas_layouts.add(layout);
         commands.entity(entity).insert(AtlasLayoutHandle(layout.clone()));
         sprite.texture_atlas = Some(TextureAtlas { layout, index: 0 });

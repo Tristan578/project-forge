@@ -167,6 +167,12 @@ export function handleTransformEvent(
         payload.undoDescription,
         payload.redoDescription
       );
+      // Something can be undone, so something was edited: this is the only event that
+      // reports a change of a component's values. Opening a scene empties the history.
+      if (payload.canUndo && useEditorStore.getState().engineMode === 'edit') {
+        useEditorStore.setState({ sceneModified: true });
+        scheduleAutoSave();
+      }
       return true;
     }
 

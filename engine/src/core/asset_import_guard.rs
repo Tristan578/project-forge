@@ -33,11 +33,8 @@
 //! the editor side so a refusal reaches a picker or the chat tool before the
 //! command is built; its test pins the two lists together.
 //!
-//! Dependency-free beyond serde/serde_json/base64 on purpose: a probe crate can
-//! `#[path]`-include this file and run its tests natively on a machine where
-//! the full engine does not link. The tests live in
-//! `asset_import_guard_tests.rs`, declared below with a relative `#[path]` so
-//! the probe finds them next to this file.
+//! What is inside a glTF document is checked by `gltf_inspect`, and the size of an image by
+//! `image_inspect`. The tests live in `asset_import_guard_tests.rs`.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -499,9 +496,7 @@ fn percent_decode(uri: &str) -> String {
 }
 
 // The tests and their fixtures, in a sibling file (this one is capped at 800
-// lines by the arch validator). The `#[path]` is RELATIVE on purpose: the
-// probe crate includes this file by absolute path, and a relative path here is
-// what makes it find the tests next to it.
+// lines by the arch validator).
 #[cfg(test)]
 #[path = "asset_import_guard_tests.rs"]
 mod tests;
@@ -509,7 +504,6 @@ mod tests;
 /// Hand-built glTF documents for the command-handler tests in
 /// `core/commands/scene.rs`, re-exported so they keep importing
 /// `asset_import_guard::fixtures` now that the tests live in their own file.
-/// Unused in the probe crate, which compiles this file without `commands/`.
 #[cfg(test)]
 #[allow(unused_imports)]
 pub(crate) use tests::fixtures;

@@ -86,10 +86,10 @@ export function handleMaterialEvent(
 
     case 'MODEL_LOAD_FAILED': {
       // For an import and for a stored model alike. Every object that uses the model
-      // reports it, so the notice is keyed by the model.
+      // reports it, and each import has its own id, so the notice is keyed by the name.
       const payload = castPayload<{ assetId: string; name: string; reason: string }>(data);
       showPersistentError(modelLoadFailureMessage(payload.name, payload.reason), {
-        id: `model-load-failed:${payload.assetId}`,
+        id: `model-load-failed:${payload.name}`,
       });
       restoreFailed(payload.assetId, payload.reason, payload.name);
       return true;
@@ -102,9 +102,10 @@ export function handleMaterialEvent(
     }
 
     case 'SPRITE_SHEET_LEFT_WHOLE': {
+      const { name } = castPayload<{ name: string }>(data);
       showPersistentError(
-        'A sprite sheet was not cut into frames, because it or the scene has too many. Use fewer rows and columns.',
-        { id: 'sprite-sheet-left-whole' },
+        `The sprite sheet of "${boundDisplayName(name)}" was not cut into frames, because it or the scene has too many. Use fewer rows and columns.`,
+        { id: `sprite-sheet-left-whole:${name}` },
       );
       return true;
     }

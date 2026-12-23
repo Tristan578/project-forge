@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import type { StateCreator } from 'zustand';
 import { createSliceStore, createMockDispatch } from './sliceTestTemplate';
 import { createSpriteSlice, setSpriteDispatcher, type SpriteSlice } from '../spriteSlice';
 import type {
@@ -17,7 +18,8 @@ let store: ReturnType<typeof createSliceStore<SpriteSlice>>;
 let mockDispatch: ReturnType<typeof createMockDispatch>;
 
 beforeEach(() => {
-  store = createSliceStore(createSpriteSlice);
+  // The fields of other slices that it reads are set by the tests that need them.
+  store = createSliceStore(createSpriteSlice as StateCreator<SpriteSlice>);
   mockDispatch = createMockDispatch();
   setSpriteDispatcher(mockDispatch);
 });
@@ -971,5 +973,36 @@ describe('spriteSlice', () => {
     expect(setSpriteAnimator('e', { ...animator, speed: 1e39 })).toBe(false);
     expect(setAnimationStateMachine('e', machineWith({ currentState: 'new' }))).toBe(false);
     expect(store.getState()).toBe(before);
+  });
+
+  // The engine sends no event for these, so nothing else marks the scene as changed.
+  describe('edits of sprite animation and tilesets', () => {
+    const animator = { spriteSheetId: 's', currentClip: 'idle', frameIndex: 0, playing: false, speed: 2 } as SpriteAnimatorData;
+    const edits: [string, (s: SpriteSlice) => unknown][] = [
+      ['a sheet', (s) => s.setSpriteSheet('e', sheetNamed('a'))], ['no sheet', (s) => s.removeSpriteSheet('e')],
+      ['the speed', (s) => s.setSpriteAnimator('e', animator)], ['no animator', (s) => s.removeSpriteAnimator('e')],
+      ['a state machine', (s) => s.setAnimationStateMachine('e', machineWith({}))],
+      ['no state machine', (s) => s.removeAnimationStateMachine('e')],
+      ['a parameter', (s) => s.setAnimationParam('hero', 'run', { type: 'bool', value: true })],
+      ['a tileset', (s) => s.setTileset('t', { name: 'Dungeon' } as TilesetData)], ['no tileset', (s) => s.removeTileset('t')],
+      ['the project type', (s) => s.setProjectType('2d')],
+    ];
+    const modified = (engineMode: string, act: (s: SpriteSlice) => unknown) => {
+      const whole = store as unknown as { setState: (s: object) => void; getState: () => { sceneModified: boolean } };
+      whole.setState({ engineMode, sceneModified: false, animationStateMachines: { hero: machineWith({}) } });
+      act(store.getState());
+      return whole.getState().sceneModified;
+    };
+
+    it.each(edits)('mark the scene as changed: %s', (_name, act) => {
+      expect(modified('edit', act)).toBe(true);
+      expect(modified('play', act), 'Stop undoes what a script sets').toBe(false);
+    });
+
+    it('do not when the engine refuses them, or reports what it loaded', () => {
+      mockDispatch.mockReturnValue({ success: false });
+      expect(modified('edit', (s) => s.setSpriteAnimator('e', animator))).toBe(false);
+      expect(modified('edit', (s) => s.applySpriteAnimationFromEngine('e', { sheet: null, animator, machine: null }))).toBe(false);
+    });
   });
 });

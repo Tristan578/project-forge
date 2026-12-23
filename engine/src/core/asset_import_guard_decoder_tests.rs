@@ -12,8 +12,6 @@
 //! allowlist that names a format the build cannot decode is a lie; this file
 //! is what makes that lie fail a build.
 //!
-//! Separate from `asset_import_guard.rs` because that file is `#[path]`-
-//! included by a std-only probe crate, and these tests need `bevy::image`.
 //! The bridge drains themselves are wasm32-only and cannot run here; what
 //! this file proves is the decode each of them performs, with the exact
 //! `ImageType` each passes.

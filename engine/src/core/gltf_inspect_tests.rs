@@ -109,6 +109,7 @@ fn the_limits_are_those_of_the_shared_file() {
             "MAX_PIXELS": MAX_PIXELS, "MAX_IMAGE_SIDE": MAX_IMAGE_SIDE, "MAX_COLOUR_PROFILE": MAX_COLOUR_PROFILE,
             "MAX_JSON_OBJECTS": MAX_JSON_OBJECTS, "MAX_JSON_VALUES": MAX_JSON_VALUES, "MAX_FAN": MAX_FAN,
             "MAX_SHAPE_KEYS": MAX_SHAPE_KEYS,
+            "MAX_IMAGE_BYTES": MAX_IMAGE_BYTES,
         })
     );
     assert_eq!(MAX_SHAPE_KEYS, MAX_MORPH_WEIGHTS);
@@ -172,6 +173,58 @@ fn a_small_file_cannot_become_a_huge_scene() {
     let mut model = base();
     model["accessors"][14]["count"] = json!(MAX_VALUES);
     assert!(verdict(&model).unwrap_err() == "detail");
+    // What the loader makes from them counts too. Each of these is one short of the most
+    // before the last change, which adds nothing to the file.
+    let most = |lists: u64| MAX_VALUES / lists;
+    let detail = |vertices: u64, change: &dyn Fn(&mut Value)| {
+        let zeros = |shape: &str, kind: u64| json!({
+            "componentType": kind, "count": vertices, "type": shape, "min": [0, 0, 0], "max": [0, 0, 0],
+            "sparse": { "count": 1, "indices": { "bufferView": 0, "componentType": 5121 }, "values": { "bufferView": 0 } },
+        });
+        let mut model = json!({
+            "asset": { "version": "2.0" },
+            "nodes": [{ "mesh": 0 }], "scenes": [{ "nodes": [0] }],
+            "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0, "NORMAL": 0 }, "material": 0 }] }],
+            "materials": [{}], "textures": [{ "source": 0 }], "images": [{ "uri": PNG }],
+            "accessors": [zeros("VEC3", 5126), zeros("VEC4", 5126)],
+            "bufferViews": [{ "buffer": 0, "byteLength": 64 }],
+            "buffers": [{ "byteLength": 64, "uri": format!("data:application/octet-stream;base64,{}==", "A".repeat(86)) }],
+        });
+        assert_eq!(verdict(&model), Ok(()), "{vertices}");
+        change(&mut model);
+        verdict(&model)
+    };
+    assert_eq!(detail(most(2), &|model| model["materials"][0]["normalTexture"] = json!({ "index": 0 })).unwrap_err(), "detail");
+    assert_eq!(detail(most(4), &|model| model["meshes"][0]["primitives"][0]["targets"] = json!([{ "POSITION": 0 }])).unwrap_err(), "detail");
+    // Made-up normals store each vertex once for each of its triangles.
+    let mut model = cone(MAX_FAN as usize * 2, true);
+    model["materials"][0] = json!({});
+    model["meshes"][0]["primitives"][0]["attributes"].as_object_mut().unwrap().remove("NORMAL");
+    let corners = MAX_FAN as u64 * 2 * 3;
+    let part = model["meshes"][0]["primitives"][0].clone();
+    // Two lists, the triangles, and three more values for each corner.
+    let of_part = 2 * (MAX_FAN as u64 * 2 + 2) + corners + 3 * corners;
+    let with_parts = |count: u64| {
+        let mut model = model.clone();
+        model["meshes"][0]["primitives"] = vec![part.clone(); count as usize].into();
+        verdict(&model)
+    };
+    assert_eq!(with_parts(MAX_VALUES / of_part), Ok(()));
+    assert_eq!(with_parts(MAX_VALUES / of_part + 1).unwrap_err(), "detail");
+    // The bones of each part with a skeleton.
+    let mut model = base();
+    let bones = 9_000;
+    let first = model["nodes"].as_array().unwrap().len();
+    model["nodes"].as_array_mut().unwrap().extend((0..bones).map(|_| json!({})));
+    model["scenes"][0]["nodes"].as_array_mut().unwrap().extend((first..first + bones).map(Value::from));
+    model["skins"][0] = json!({ "joints": (first..first + bones).collect::<Vec<_>>() });
+    assert_eq!(verdict(&model), Ok(()));
+    let part = model["meshes"][0]["primitives"][0].clone();
+    let parts = MAX_VALUES as usize / bones;
+    model["meshes"][0]["primitives"] = vec![part; parts].into();
+    model["nodes"].as_array_mut().unwrap().truncate(first + bones);
+    let refused = verdict(&model).unwrap_err();
+    assert!(refused == "detail" || refused == "objects", "{refused}");
 
     // A long name is copied to everything below it.
     let mut model = base();
@@ -206,10 +259,14 @@ fn mutations(base: &Value) -> Vec<Value> {
         let old = base.pointer(&pointer).unwrap();
         let mut tries = vec![Value::Null, json!([]), json!({})];
         match old {
-            Value::Number(_) => tries.extend(
-                [0, 1, 2, 3, 4, 5, 9, 100, 5121, 5123, 5125, 5126, u32::MAX as u64, u64::MAX]
-                    .map(Value::from),
-            ),
+            Value::Number(_) => {
+                tries.extend(
+                    [0, 1, 2, 3, 4, 5, 9, 100, 5121, 5123, 5125, 5126, u32::MAX as u64, u64::MAX]
+                        .map(Value::from),
+                );
+                // The first two become infinite.
+                tries.extend([1e39, -1e39, -1.0, 1e-39].map(Value::from));
+            }
             Value::String(_) => tries.extend(
                 ["SCALAR", "VEC3", "VEC4", "MAT4", "translation", "rotation", "weights", "CUBICSPLINE", "point", ""]
                     .map(Value::from),
@@ -236,7 +293,7 @@ fn with_other_data(base: &Value) -> Vec<Value> {
     let data = engine.decode(data).unwrap();
     let mut out = Vec::new();
     for at in (0..data.len() / 4 * 4).step_by(4) {
-        for value in [f32::NAN, f32::INFINITY, -1e30, 1.0] {
+        for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1e30, 1.0] {
             let mut data = data.clone();
             data[at..at + 4].copy_from_slice(&value.to_le_bytes());
             let mut model = base.clone();
@@ -354,7 +411,7 @@ fn use_all(app: &mut App) {
 struct Animations(Handle<AnimationGraph>, Vec<AnimationNodeIndex>);
 
 /// What happens to one model: `panic`, `error`, `plays` when it panics in `use_all`, or
-/// `fine`. On the web a panic ends the engine; here it is caught.
+/// `draws`. On the web a panic ends the engine; here it is caught.
 fn fate(model: &[u8]) -> &'static str {
     let (mut app, results) = load_all(&[model.to_vec()]);
     match results[0].as_str() {
@@ -392,12 +449,11 @@ fn the_loader_survives_every_model_that_is_accepted() {
     let base = base();
     let mut accepted = vec![base.to_string().into_bytes()];
     let mut refused = 0;
-    let cases = file["cases"].as_array().unwrap().iter().map(|case| file_of(&base, case));
+    let cases = file["cases"].as_array().unwrap().iter().filter(|case| case["name"] != "two textures of the largest image")
+        .map(|case| file_of(&base, case));
     let changed = mutations(&base).into_iter().chain(with_other_data(&base)).map(|model| model.to_string().into_bytes());
     for model in cases.chain(changed) {
         match check(model) {
-            // Two textures of 256 MB each.
-            Ok(model) if model.len() > 20_000 && !model.starts_with(b"glTF") => {}
             Ok(model) => accepted.push(model),
             Err(_) => refused += 1,
         }
@@ -482,16 +538,32 @@ fn no_other_place_loads_a_file() {
             }
             files += 1;
             let source = std::fs::read_to_string(&path).unwrap();
-            for forbidden in ["asset_server.load", "server.load(", "load_builder(", "AssetServer::load", "memory://", "Image::from_buffer("] {
-                let is_decoder = name == "asset_restore.rs" && forbidden == "Image::from_buffer(";
-                let allowed = usize::from(is_decoder);
-                let found = source.lines().filter(|line| !line.trim_start().starts_with("//") && line.contains(forbidden)).count();
+            // Without spaces and comments, so that a call on several lines is found.
+            let code: String = source
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("//"))
+                .flat_map(str::split_whitespace)
+                .collect();
+            for forbidden in [
+                "asset_server.load", "server.load(", "load_builder(", "AssetServer::load", "memory://",
+                "Image::from_buffer(", "ImageReader", "image::load", "load_from_memory",
+            ] {
+                let allowed = match (&*name, forbidden) {
+                    ("asset_restore.rs", "Image::from_buffer(") => 1,
+                    // It reads the header only.
+                    ("image_inspect.rs", "ImageReader") => 2,
+                    _ => 0,
+                };
+                let found = code.matches(forbidden).count();
                 assert_eq!(found, allowed, "{name}: {forbidden}");
             }
             loads += source.matches("asset_manager::load_model(&asset_server, ").count();
         }
     }
     assert!(files > 60, "only {files} files were read");
+    // An `image/jpg` model that passed the command must not be dropped by the import.
+    let import = crate::core::parity_util::block_of(include_str!("../bridge/scene_io.rs"), "pub(super) fn apply_gltf_import(");
+    assert!(import.contains("Ok(b) => crate::core::gltf_file::with_known_image_types(b),"));
     assert_eq!(loads, 3);
 }
 
@@ -555,6 +627,26 @@ fn a_point_where_too_many_triangles_meet_is_refused() {
     model["materials"][0] = json!({});
     assert_eq!(verdict(&model), Ok(()));
     assert_eq!(fate(cone(most, true).to_string().as_bytes()), "draws");
+}
+
+/// Many objects of one name, moved by many channels that share their keyframes. The server
+/// took 70 seconds for less, because it compared all of them for each channel.
+#[test]
+fn many_animations_of_one_name_are_checked_at_once() {
+    let mut model = base();
+    let names = 4_900;
+    let first = model["nodes"].as_array().unwrap().len();
+    let mesh = model["meshes"].as_array().unwrap().len();
+    model["meshes"].as_array_mut().unwrap().push(json!({ "primitives": [{
+        "attributes": { "POSITION": 0, "NORMAL": 1 }, "targets": [{ "POSITION": 7 }],
+    }] }));
+    model["nodes"].as_array_mut().unwrap().extend(vec![json!({ "name": "a", "mesh": mesh }); names]);
+    model["scenes"][1]["nodes"].as_array_mut().unwrap().extend((first..first + names).map(Value::from));
+    let channel = json!({ "sampler": 3, "target": { "node": first, "path": "weights" } });
+    model["animations"][0]["channels"] = vec![channel; 200_000].into();
+    let started = std::time::Instant::now();
+    assert_eq!(verdict(&model), Ok(()));
+    assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
 }
 
 /// Without this, 26 MB of empty objects would take several GB before they are counted.

@@ -34,9 +34,16 @@ Imported glTF models spawn as entities with their meshes, materials, and animati
 
 A model is checked before it is imported. It is refused, with the reason, if it is damaged or too large: at most 50 MB, 10,000 objects, 128 levels of nesting, and about 16 million vertices, indices and keyframes. A mesh can have 256 shape keys. Everything must be inside the one file.
 
-Textures must be PNG or JPEG, at most 8,192 pixels on each side. All textures of a model together can have about 134 million pixels, which is two textures of the largest size or eight of 4,096 x 4,096. An image that several textures use counts once for each, and one with 16 bits for each colour counts twice.
+Textures must be PNG or JPEG, at most 8,192 pixels on each side. All textures of a model together can have about 134 million pixels, which is two textures of the largest size or eight of 4,096 x 4,096. Large colour profiles in many textures are refused too. An image that several textures use counts once for each, and one with 16 bits for each colour counts twice.
 
-Cameras in the model are left out, and a notice says so. If the model passes the check and still cannot be loaded, for example because the pixels of a texture are damaged, a notice stays up until you close it. The empty object stays in the scene until you delete it or import another model onto it.
+Cameras in the model are left out, and a notice says so. If the model passes the check and still cannot be loaded, for example because the pixels of a texture are damaged, a notice stays up until you close it. The empty object stays in the scene. Delete it and import the model again, or ask the AI assistant to replace it.
+
+Some valid models are refused because the engine cannot show them:
+- Smooth (cubic spline) animations of shape keys. Export them with linear keyframes.
+- Triangle fans and line loops. Export the mesh as triangles.
+- One mesh used both with a skeleton and without. Give each its own copy.
+- Two objects of the same name under the same parent, with different shape keys that are animated.
+- More than 1,024 triangles around one point of a mesh with a normal map and no tangents.
 
 ### Textures
 1. Select a mesh entity

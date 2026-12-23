@@ -6,7 +6,7 @@ import { StateCreator } from 'zustand';
 import type { CommandResponse } from '@/hooks/useEngine';
 import { buildSetSpriteDataPayload } from '@/lib/sprite/sprite2dPayload';
 import { buildSetAnimationStateMachinePayload, buildSetSpriteSheetPayload, type EntitySpriteAnimation } from '@/lib/sprite/spriteAnimationWire';
-import type { ProjectType, SpriteData, Camera2dData, SortingLayerData, Grid2dSettings, SpriteSheetData, SpriteAnimatorData, AnimationStateMachineData, AnimParamData, TilesetData, TilemapData, CollisionShape } from './types';
+import type { ProjectType, SpriteData, Camera2dData, SortingLayerData, Grid2dSettings, SpriteSheetData, SpriteAnimatorData, AnimationStateMachineData, AnimParamData, TilesetData, TilemapData, CollisionShape, EngineMode } from './types';
 import { applyCollisionShapeToLayers } from '@/lib/tilemap/collisionShapes';
 
 export interface SpriteSlice {
@@ -135,7 +135,18 @@ function withEntry<T>(record: Record<string, T>, id: string, value: T | null): R
   return value === null ? rest : { ...rest, [id]: value };
 }
 
-export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> = (set, get) => ({
+/** Fields of other slices that an edit here touches. */
+type SceneEditState = { sceneModified: boolean; engineMode: EngineMode };
+
+/**
+ * An edit of saved data that the engine reports with no event of its own: without this it
+ * is in no recovery copy, and New Scene drops it without asking. What a script sets during
+ * Play is undone by Stop, so it is not an edit.
+ */
+const edited = ({ engineMode }: SceneEditState): Partial<SceneEditState> =>
+  (engineMode === 'edit' ? { sceneModified: true } : {});
+
+export const createSpriteSlice: StateCreator<SpriteSlice & SceneEditState, [], [], SpriteSlice> = (set, get) => ({
   projectType: '3d',
   sprites: {},
   camera2dData: null,
@@ -157,7 +168,7 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
   tilemapActiveLayerIndex: null,
 
   setProjectType: (type) => {
-    set({ projectType: type });
+    set({ ...edited(get()), projectType: type });
     if (dispatchCommand) dispatchCommand('set_project_type', { projectType: type });
   },
   applyProjectTypeFromEngine: (type) => {
@@ -214,25 +225,25 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
   },
   setSpriteSheet: (entityId, data) => {
     if (dispatchCommand && isRefusal(dispatchCommand('set_sprite_sheet', buildSetSpriteSheetPayload(entityId, data)))) return false;
-    set(state => ({ spriteSheets: { ...state.spriteSheets, [entityId]: data } }));
+    set(state => ({ ...edited(state), spriteSheets: { ...state.spriteSheets, [entityId]: data } }));
     return true;
   },
   removeSpriteSheet: (entityId) => {
     set(state => {
       const { [entityId]: _, ...rest } = state.spriteSheets;
-      return { spriteSheets: rest };
+      return { ...edited(state), spriteSheets: rest };
     });
     if (dispatchCommand) dispatchCommand('remove_sprite_sheet', { entityId });
   },
   setSpriteAnimator: (entityId, data) => {
     if (dispatchCommand && isRefusal(dispatchCommand('set_sprite_animator', { entityId, ...data }))) return false;
-    set(state => ({ spriteAnimators: { ...state.spriteAnimators, [entityId]: data } }));
+    set(state => ({ ...edited(state), spriteAnimators: { ...state.spriteAnimators, [entityId]: data } }));
     return true;
   },
   removeSpriteAnimator: (entityId) => {
     set(state => {
       const { [entityId]: _, ...rest } = state.spriteAnimators;
-      return { spriteAnimators: rest };
+      return { ...edited(state), spriteAnimators: rest };
     });
     if (dispatchCommand) dispatchCommand('remove_sprite_animator', { entityId });
   },
@@ -241,13 +252,13 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
     const parameters = Object.fromEntries(
       Object.entries(data.parameters).map(([name, param]) => [name, authoredParam(param)]),
     );
-    set(state => ({ animationStateMachines: { ...state.animationStateMachines, [entityId]: { ...data, parameters } } }));
+    set(state => ({ ...edited(state), animationStateMachines: { ...state.animationStateMachines, [entityId]: { ...data, parameters } } }));
     return true;
   },
   removeAnimationStateMachine: (entityId) => {
     set(state => {
       const { [entityId]: _, ...rest } = state.animationStateMachines;
-      return { animationStateMachines: rest };
+      return { ...edited(state), animationStateMachines: rest };
     });
     if (dispatchCommand) dispatchCommand('remove_animation_state_machine', { entityId });
   },
@@ -258,7 +269,7 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
     if (isRefusal(response)) return false;
     const machine = machines[entityId];
     const parameters = { ...machine.parameters, [name]: authoredParam(param) };
-    set({ animationStateMachines: { ...machines, [entityId]: { ...machine, parameters } } });
+    set({ ...edited(get()), animationStateMachines: { ...machines, [entityId]: { ...machine, parameters } } });
     return true;
   },
   applySpriteAnimationFromEngine: (entityId, { sheet, animator, machine }) => {
@@ -272,12 +283,13 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
     set(state => ({ tilesetImages: { ...state.tilesetImages, [assetId]: dataUrl } }));
   },
   setTileset: (assetId, data) => {
-    set(state => ({ tilesets: { ...state.tilesets, [assetId]: data } }));
+    set(state => ({ ...edited(state), tilesets: { ...state.tilesets, [assetId]: data } }));
     if (dispatchCommand) dispatchCommand('set_tileset', { ...data, assetId });
   },
   removeTileset: (assetId) => {
     set(state => {
       return {
+        ...edited(state),
         tilesets: withEntry(state.tilesets, assetId, null),
         tilesetImages: withEntry(state.tilesetImages, assetId, null),
       };

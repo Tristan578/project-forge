@@ -7,7 +7,7 @@ use std::time::Duration;
 use bevy::image::TextureAtlasLayout;
 use bevy::prelude::*;
 
-use super::{atlas_grid_fits, set_animation_param, sprite_animation_systems, SheetLeftWhole};
+use super::{atlas_grid_fits, set_animation_param, shown_image, sprite_animation_systems, SheetLeftWhole};
 use crate::core::asset_manager::TextureHandleMap;
 use crate::core::component_resync::{ComponentResync, ResyncReport};
 use crate::core::engine_mode::EngineMode;
@@ -374,6 +374,34 @@ fn a_new_sheet_without_a_texture_does_not_keep_the_old_slicing() {
     assert_eq!(shown_frame(&world, hero), None);
 }
 
+/// `slice_sprite_sheet` can name another image than the sprite has. The frames would be cut
+/// from that one.
+#[test]
+fn a_sheet_is_cut_from_its_own_image() {
+    let mut hero = hero_snapshot();
+    hero.sprite_data.as_mut().unwrap().texture_asset_id = Some("portrait".into());
+    let (mut world, mut schedule) = engine_with(hero);
+    let portrait = world.resource_mut::<Assets<Image>>().add(Image::default());
+    let walk = world.resource::<TextureHandleMap>().0["hero-sheet"].clone();
+    world.resource_mut::<TextureHandleMap>().0.insert("portrait".into(), portrait.clone());
+    let hero = entity(&mut world, HERO);
+    world.entity_mut(hero).insert(Sprite::from_image(portrait.clone()));
+    tick(&mut world, &mut schedule);
+    assert_eq!(world.get::<Sprite>(hero).unwrap().image, walk);
+
+    // Another change of the sprite, such as its colour, keeps it.
+    let data = world.get::<SpriteData>(hero).unwrap();
+    let textures = world.resource::<TextureHandleMap>();
+    assert_eq!(shown_image(data, world.get(hero), textures), Some(walk));
+    let bridge = include_str!("../bridge/sprite.rs");
+    let body = crate::core::parity_util::block_of(bridge, "pub(super) fn sync_sprite_rendering(");
+    assert!(body.contains("let image_handle = shown_image(sprite_data, sheet, &texture_handles)"));
+
+    world.entity_mut(hero).remove::<SpriteSheetData>();
+    tick(&mut world, &mut schedule);
+    assert_eq!(world.get::<Sprite>(hero).unwrap().image, portrait);
+}
+
 #[test]
 fn an_impossible_grid_is_not_built() {
     assert!(atlas_grid_fits(64, 64, 0));
@@ -390,9 +418,9 @@ fn an_impossible_grid_is_not_built() {
     let hero = entity(&mut world, HERO);
     world.entity_mut(hero).insert(Sprite::default());
     tick(&mut world, &mut schedule);
-    assert!(std::mem::take(&mut world.resource_mut::<SheetLeftWhole>().0), "the person is told");
+    assert_eq!(std::mem::take(&mut world.resource_mut::<SheetLeftWhole>().0), ["Hero"], "the person is told");
     tick(&mut world, &mut schedule);
-    assert!(!world.resource::<SheetLeftWhole>().0, "once");
+    assert!(world.resource::<SheetLeftWhole>().0.is_empty(), "once");
     assert_eq!(shown_frame(&world, hero), None);
 }
 
