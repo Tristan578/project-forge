@@ -36,6 +36,7 @@ const FeedbackDialog = lazy(() => import('./FeedbackDialog').then(m => ({ defaul
 // executor all hang off this import, so an ordinary tab never loads them.
 const McpBridgeIndicator = lazy(() => import('./McpBridgeIndicator').then(m => ({ default: m.McpBridgeIndicator })));
 const BehaviorTreePanel = lazy(() => import('./BehaviorTreePanel').then(m => ({ default: m.BehaviorTreePanel })));
+const TemplateStart = lazy(() => import('../onboarding/TemplateStart').then(m => ({ default: m.TemplateStart })));
 const QuickStartDialog = lazy(() => import('../onboarding/QuickStartDialog').then(m => ({ default: m.QuickStartDialog })));
 
 import { WorkspaceProvider } from './WorkspaceProvider';
@@ -65,6 +66,7 @@ import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useGenerationPolling } from '@/hooks/useGenerationPolling';
 import { useProjectStart } from '@/hooks/useProjectStart';
 import { createReplaySessionRegistry } from '@/lib/playtest/replaySessionRegistry';
+import { requestProjectSave } from '@/lib/projects/requestSave';
 import { startAutoSave } from '@/lib/storage/autoSave';
 import { safeGetItem, safeSetItem } from '@/lib/storage/safeLocalStorage';
 import { UserButton } from '@clerk/nextjs';
@@ -387,11 +389,20 @@ export function EditorLayout() {
   const [quickStartOpen, setQuickStartOpen] = useState(false);
   const openQuickStart = useCallback(() => setQuickStartOpen(true), []);
   // What the person chose on the dashboard for this project (#10149).
-  const { holdsWelcome, idea, forgetIdea } = useProjectStart(openQuickStart);
+  const { holdsWelcome, idea, forgetIdea, isOpeningTemplate, templateFailure, dismissTemplateFailure } = useProjectStart(openQuickStart);
   const closeQuickStart = useCallback(() => {
     setQuickStartOpen(false);
     forgetIdea();
   }, [forgetIdea]);
+
+  const templateStart = (
+    <TemplateStart
+      isOpening={isOpeningTemplate}
+      failure={templateFailure}
+      onApplied={requestProjectSave}
+      onClose={dismissTemplateFailure}
+    />
+  );
 
   // Close drawers when switching away from compact mode (prev-value pattern)
   const [prevMode, setPrevMode] = useState(layout.mode);
@@ -714,6 +725,7 @@ export function EditorLayout() {
         <Suspense fallback={null}>
           <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} isHeld={holdsWelcome} />
           <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} idea={idea} />
+          {templateStart}
           <ShaderEditorPanel />
           <KeyboardShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
           <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
@@ -782,6 +794,7 @@ export function EditorLayout() {
       <Suspense fallback={null}>
         <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} isHeld={holdsWelcome} />
         <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} idea={idea} />
+        {templateStart}
         <ShaderEditorPanel />
         <KeyboardShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />

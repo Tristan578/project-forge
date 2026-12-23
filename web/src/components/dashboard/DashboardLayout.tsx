@@ -219,7 +219,7 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
                 </button>
                 <button
                   data-testid="empty-state-other-cta"
-                  onClick={() => openNewDialog('empty')}
+                  onClick={() => openNewDialog('template')}
                   className="rounded-lg bg-zinc-800 px-6 py-3 text-base font-medium text-white hover:bg-zinc-700"
                 >
                   Other ways to start

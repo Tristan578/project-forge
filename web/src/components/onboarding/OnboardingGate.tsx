@@ -2,7 +2,8 @@
 
 /**
  * OnboardingGate — decides which first-run surface a user sees, and is the ONE
- * place that marks onboarding complete (#6831).
+ * place that marks onboarding complete (#6831), except for a template chosen on
+ * the dashboard, which never comes past this gate (`useProjectStart`, #10150).
  *
  * Shows the OnboardingWizard for brand-new users, and falls back to the
  * WelcomeModal for users who completed the legacy quickstart/welcome flow.

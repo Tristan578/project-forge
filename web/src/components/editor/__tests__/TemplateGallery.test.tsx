@@ -230,6 +230,17 @@ describe('TemplateGallery', () => {
     });
   });
 
+  it('says why it was opened until something is chosen, and reports what was opened (#10150)', async () => {
+    const onApplied = vi.fn();
+    mockLoadTemplate.mockResolvedValue({ success: true, entityCount: 1, skippedEntityIds: [] });
+    render(<TemplateGallery isOpen={true} onClose={mockOnClose} onApplied={onApplied} initialError="Your template could not be opened." />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Your template could not be opened.');
+    fireEvent.click(await screen.findByRole('button', { name: /Side-scrolling platformer/ }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await vi.waitFor(() => expect(mockOnClose).toHaveBeenCalledTimes(1));
+    expect(onApplied).toHaveBeenCalledTimes(1);
+  });
+
   it('has role="dialog" on the modal', () => {
     render(<TemplateGallery isOpen={true} onClose={mockOnClose} />);
     expect(screen.getByRole('dialog')).toBeInTheDocument();

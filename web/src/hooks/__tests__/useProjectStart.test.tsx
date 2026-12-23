@@ -4,11 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   _forgetProjectStartsInMemory, readProjectStart, stashProjectStart,
 } from '@/lib/onboarding/projectStart';
-import { useEditorStore } from '@/stores/editorStore';
+import { SAVE_PROJECT_EVENT } from '@/lib/projects/requestSave';
+import { SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
+import { trackEvent } from '@/lib/analytics/posthog';
+import { setCommandDispatcher, useEditorStore } from '@/stores/editorStore';
+import { createFakeEngineDispatcher } from '@/stores/slices/__tests__/sceneSliceTestStore';
 import { useOnboardingAttemptStore } from '@/stores/onboardingAttemptStore';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useUserStore } from '@/stores/userStore';
 import { useProjectStart } from '../useProjectStart';
+
+vi.mock('@/lib/analytics/posthog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/analytics/posthog')>()), trackEvent: vi.fn(),
+}));
 
 const TEXT = 'a space platformer with lasers';
 const openQuickStart = vi.fn();
@@ -120,5 +128,104 @@ describe('useProjectStart with a description (#10149)', () => {
     profile(50);
     expect(start().result.current).toMatchObject({ holdsWelcome: false, idea: null });
     expect(openQuickStart).not.toHaveBeenCalled();
+  });
+});
+
+describe('useProjectStart with a template (#10150)', () => {
+  const onSave = vi.fn();
+  const sceneLoaded = () => act(async () => { window.dispatchEvent(new Event(SCENE_LOADED_EVENT)); });
+  const real = useEditorStore.getState();
+  const loadTemplate = vi.fn(real.loadTemplate);
+  let isAttached = false;
+
+  beforeEach(() => {
+    isAttached = false;
+    window.addEventListener(SAVE_PROJECT_EVENT, onSave);
+    stashProjectStart('p1', { kind: 'template', templateId: 'platformer' });
+    useOnboardingStore.setState({ isNewUser: true, onboardingCompleted: false, onboardingPath: null });
+    loadTemplate.mockReset().mockResolvedValue({ success: true, entityCount: 1, skippedEntityIds: [] });
+    useEditorStore.setState({ loadTemplate, isEngineAttached: () => isAttached, sceneName: 'Star Run' });
+  });
+  afterEach(() => {
+    window.removeEventListener(SAVE_PROJECT_EVENT, onSave);
+    useEditorStore.setState({ loadTemplate: real.loadTemplate, isEngineAttached: real.isEngineAttached });
+  });
+
+  it('waits for the project\'s own scene, and then opens it once and saves it', async () => {
+    const { result } = start();
+    await act(async () => {});
+    expect(loadTemplate).not.toHaveBeenCalled();
+    expect(result.current).toMatchObject({ holdsWelcome: true, isOpeningTemplate: true });
+
+    await sceneLoaded();
+    await waitFor(() => expect(result.current.isOpeningTemplate).toBe(false));
+    await sceneLoaded();
+    expect(loadTemplate).toHaveBeenCalledExactlyOnceWith('platformer');
+    expect(vi.mocked(trackEvent).mock.calls).toEqual([
+      ['template_used', { templateId: 'platformer' }],
+      ['template_applied', { templateId: 'platformer', source: 'dashboard' }],
+    ]);
+    expect(useOnboardingStore.getState()).toMatchObject({ onboardingPath: 'template', onboardingCompleted: true });
+    expect(result.current).toMatchObject({ holdsWelcome: false, templateFailure: null });
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    reload();
+    expect(readProjectStart('p1')).toBeNull();
+  });
+
+  it('puts the template in the project, under the project\'s name', async () => {
+    loadTemplate.mockImplementation(real.loadTemplate);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const engine = createFakeEngineDispatcher(useEditorStore as any);
+    setCommandDispatcher(engine);
+    const { result } = start();
+    await sceneLoaded();
+    await waitFor(() => expect(result.current.isOpeningTemplate).toBe(false));
+    expect(result.current.templateFailure).toBeNull();
+    const { PLATFORMER_TEMPLATE } = await import('@/data/templates/platformer');
+    const { sceneGraph, allScripts } = useEditorStore.getState();
+    expect(Object.keys(sceneGraph.nodes)).toHaveLength(PLATFORMER_TEMPLATE.sceneData.entities.length);
+    expect(Object.keys(allScripts).sort()).toEqual(Object.keys(PLATFORMER_TEMPLATE.scripts).sort());
+    const load = engine.mock.calls.find(([command]) => command === 'load_scene');
+    expect(JSON.parse((load?.[1] as { json: string }).json)).toMatchObject({ metadata: { name: 'Star Run' } });
+  });
+
+  it('does not wait when the engine still runs from the project before', async () => {
+    isAttached = true;
+    start();
+    await waitFor(() => expect(loadTemplate).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(loadTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['is refused', async () => ({ success: false as const, error: 'The engine refused.' }), 'The engine refused.'],
+    ['throws', async () => { throw new Error('x'); }, 'Your template could not be opened. Please try again.'],
+  ])('says why when it %s, and does not try again after a reload', async (_what, load, message) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    loadTemplate.mockImplementation(load);
+    const { result } = start();
+    await sceneLoaded();
+    await waitFor(() => expect(result.current.templateFailure).toBe(message));
+    expect(result.current.holdsWelcome).toBe(true);
+    expect(trackEvent).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(readProjectStart('p1')).toBeNull();
+    act(() => result.current.dismissTemplateFailure());
+    expect(result.current).toMatchObject({ templateFailure: null, holdsWelcome: false });
+    expect(useOnboardingStore.getState().onboardingCompleted).toBe(true);
+  });
+
+  it('is opened again when the page was reloaded meanwhile, but not forever', async () => {
+    loadTemplate.mockReturnValue(new Promise(() => {}));
+    for (let round = 0; round < 2; round += 1) {
+      start();
+      await sceneLoaded();
+      reload();
+    }
+    expect(loadTemplate).toHaveBeenCalledTimes(2);
+    const { result } = start();
+    await sceneLoaded();
+    expect(loadTemplate).toHaveBeenCalledTimes(2);
+    expect(result.current.templateFailure).toContain('could not be opened');
   });
 });

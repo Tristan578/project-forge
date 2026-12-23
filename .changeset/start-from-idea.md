@@ -2,4 +2,6 @@
 "web": minor
 ---
 
-Start a new project from your idea. "Describe your game" on the dashboard takes a description, shows what planning it costs before anything runs, and opens the editor with the plan already being made. Nothing is built until you agree to the plan and its cost. The project gets its name from your description until you write one yourself.
+Start a new project from your idea. "Describe your game" on the dashboard takes a description, shows what planning it costs before anything runs, and opens the editor with the plan already being made. Nothing is built until you agree to the plan and its cost. "Start from a template" opens one of the eleven starter games in your new project, free of charge, and saves it there. The project gets its name from your description or the template until you write one yourself.
+
+A template that is opened in a project no longer gives the project the template's name.

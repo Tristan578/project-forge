@@ -15,7 +15,7 @@ function account(tier: 'starter' | 'hobbyist', spendableTokens: number) {
 const nameField = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Project name' });
 const ideaField = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'What is your game about?' });
 const way = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name });
-const planButton = () => screen.getByRole('button', { name: 'Create and plan my game' });
+const planButton = () => screen.getByRole('button', { name: `Create and plan (${GAME_PLAN_TOKEN_COST} tokens)` });
 
 function open(props: Partial<Parameters<typeof NewProjectDialog>[0]> = {}) {
   const onCreate = vi.fn<Parameters<typeof NewProjectDialog>[0]['onCreate']>(async () => null);
@@ -122,6 +122,26 @@ describe('NewProjectDialog', () => {
     });
   });
 
+  describe('a template (#10150)', () => {
+    it('offers every starter game, with its dimension, and names the project after the one chosen', async () => {
+      const { onCreate } = open({ initialKind: 'template' });
+      const { TEMPLATE_REGISTRY } = await import('@/data/templates');
+      for (const { id } of TEMPLATE_REGISTRY) expect(await screen.findByTestId(`new-project-template-${id}`)).toBeInTheDocument();
+      expect(way('3D Platformer').checked).toBe(true);
+      expect(way('2D Fighter')).toHaveAccessibleDescription(expect.stringMatching(/^2D\. /));
+      await userEvent.click(way('2D Fighter'));
+      expect(nameField().value).toBe('2D Fighter');
+      await userEvent.click(screen.getByRole('button', { name: 'Create from template' }));
+      expect(onCreate).toHaveBeenCalledExactlyOnceWith('2D Fighter', { kind: 'template', templateId: '2d-fighter' });
+    });
+
+    it('needs no tokens', async () => {
+      account('starter', 0);
+      open({ initialKind: 'template' });
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Create from template' })).toBeEnabled());
+    });
+  });
+
   it('creates an empty project from the name with Enter', async () => {
     const { onCreate, onClose } = open({ initialKind: 'empty' });
     await userEvent.clear(nameField());
@@ -139,8 +159,8 @@ describe('NewProjectDialog', () => {
   it('is operated with the arrow keys', async () => {
     open();
     way('Describe your game').focus();
-    await userEvent.keyboard('{ArrowUp}');
-    expect(way('Empty project').checked).toBe(true);
+    await userEvent.keyboard('{ArrowDown}');
+    expect(way('Start from a template').checked).toBe(true);
   });
 
   it('keeps everything that was typed when the project cannot be created', async () => {

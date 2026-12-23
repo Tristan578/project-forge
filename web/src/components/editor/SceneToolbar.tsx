@@ -4,6 +4,7 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
 import { saveSceneToCloud } from '@/lib/projects/cloudSave';
+import { SAVE_PROJECT_EVENT } from '@/lib/projects/requestSave';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
@@ -142,6 +143,12 @@ export function SceneToolbar() {
     stagePrefabInstancesForExport(requestId, loadPrefabInstances());
     saveToCloud(requestId);
   }, [projectId, saveToCloud, sceneLoadError]);
+
+  // A project that was started from a template is saved as soon as it is open (#10150).
+  useEffect(() => {
+    window.addEventListener(SAVE_PROJECT_EVENT, handleCloudSave);
+    return () => window.removeEventListener(SAVE_PROJECT_EVENT, handleCloudSave);
+  }, [handleCloudSave]);
 
   const handleLoad = useCallback(async () => {
     const json = await openSceneFilePicker();

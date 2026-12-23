@@ -31,6 +31,7 @@ vi.mock('../NewProjectDialog', () => ({
       <div data-testid="new-project-dialog" data-kind={initialKind}>
         <button type="button" onClick={() => { void onCreate('Star Run', { kind: 'empty' }); }}>mock-create</button>
         <button type="button" onClick={() => { void onCreate('Star Run', IDEA); }}>mock-describe</button>
+        <button type="button" onClick={() => { void onCreate('Star Run', { kind: 'template', templateId: 'platformer' }); }}>mock-template</button>
       </div>
     ) : null,
 }));
@@ -162,6 +163,14 @@ describe('DashboardLayout', () => {
       expect(readProjectStart('new-id')?.start).toEqual(IDEA);
     });
 
+    it('creates the same empty project for a template, and leaves its id (#10150)', async () => {
+      await create('mock-template');
+      expect(mockPush).toHaveBeenCalledExactlyOnceWith('/editor/new-id');
+      expect(readProjectStart('new-id')?.start).toEqual({ kind: 'template', templateId: 'platformer' });
+      const post = mockFetch.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ name: 'Star Run', sceneData: emptySceneFile('Star Run', '3d') });
+    });
+
     it('leaves nothing for an empty project', async () => {
       await create('mock-create');
       expect(readProjectStart('new-id')).toBeNull();
@@ -175,7 +184,7 @@ describe('DashboardLayout', () => {
       cleanup();
       render(<DashboardLayout />);
       fireEvent.click(await screen.findByRole('button', { name: 'Other ways to start' }));
-      expect(screen.getByTestId('new-project-dialog').dataset.kind).not.toBe('description');
+      expect(screen.getByTestId('new-project-dialog').dataset.kind).toBe('template');
     });
   });
 });

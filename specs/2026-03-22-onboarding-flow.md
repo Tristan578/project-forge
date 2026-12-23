@@ -137,7 +137,7 @@ Implementation: The `PanelsMenu` component reads `featureVisibilityTier` from `o
 
 ---
 
-### Starting from the dashboard (#10149)
+### Starting from the dashboard (#10149, #10150)
 
 The New Project dialog asks how to start. A description is handed to the editor through this tab's `sessionStorage`, under the project's id (`web/src/lib/onboarding/projectStart.ts`). It is never in the address, because page views go to analytics with theirs.
 
@@ -146,6 +146,12 @@ The New Project dialog asks how to start. A description is handed to the editor 
 - The entry is removed when the build starts or the dialog is closed.
 - An account without tokens keeps the description and sees where to get tokens. Nothing is sent.
 - The wizard stays away while this goes on. Onboarding is completed by `OnboardingGate` when the build is, as for the wizard's own AI path.
+
+A template goes the same way, as its id. The project is created empty, because a template's scripts and components are attached through the stores and are not in its scene.
+
+- The editor waits until the project's own empty scene is in the engine, and then calls `loadTemplate` once. The template takes over the project's name.
+- When it is open, onboarding is completed and the project is saved to the cloud, which needs `SceneToolbar`. The compact layout has no toolbar, so nothing is saved there, as with any other work on a phone.
+- If it fails, the template gallery opens with the reason. A reload while it loads begins again, at most once.
 
 ## Technical Implementation
 

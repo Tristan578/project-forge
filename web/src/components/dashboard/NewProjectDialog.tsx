@@ -6,7 +6,9 @@ import { PlanningCost } from '@/components/onboarding/PlanningCost';
 import { useFreshProfile, usePlanningAccess } from '@/hooks/usePlanningAccess';
 import { QUICK_START_PROMPT_MAX } from '@/lib/game-creation/quickStart';
 import { DEFAULT_PROJECT_NAME, nameFromDescription } from '@/lib/onboarding/projectName';
+import { GAME_PLAN_TOKEN_COST } from '@/lib/tokens/pricing';
 import type { ProjectStart } from '@/lib/onboarding/projectStart';
+import type { TemplateRegistryEntry } from '@/data/templates';
 
 export type StartKind = ProjectStart['kind'];
 
@@ -24,7 +26,14 @@ const WAYS: ReadonlyArray<{ kind: StartKind; label: string; description: string;
     kind: 'description',
     label: 'Describe your game',
     description: 'Tell us your idea. AI plans the game, and builds it when you agree.',
-    button: 'Create and plan my game',
+    // The price is part of the button, because on a phone the text about it can be scrolled away.
+    button: `Create and plan (${GAME_PLAN_TOKEN_COST} tokens)`,
+  },
+  {
+    kind: 'template',
+    label: 'Start from a template',
+    description: 'Open a small finished game, and change it. Free, and uses no tokens.',
+    button: 'Create from template',
   },
   { kind: 'empty', label: 'Empty project', description: 'Open the editor with nothing in it, and build everything yourself.', button: 'Create' },
 ];
@@ -84,6 +93,9 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
   const [description, setDescription] = useState('');
   /** `null` until the person writes a name of their own. */
   const [ownName, setOwnName] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<TemplateRegistryEntry[]>([]);
+  const [templatesFailed, setTemplatesFailed] = useState(false);
+  const [templateId, setTemplateId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const id = useId();
@@ -106,13 +118,37 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
     if (isOpen && initialKind === 'description') descriptionRef.current?.focus();
   }, [isOpen, initialKind]);
 
-  const suggestedName = kind === 'description' ? nameFromDescription(description) : DEFAULT_PROJECT_NAME;
-  const name = ownName ?? suggestedName;
+  const loadTemplates = useCallback(async () => {
+    try {
+      const { TEMPLATE_REGISTRY } = await import('@/data/templates');
+      setTemplates(TEMPLATE_REGISTRY);
+      setTemplatesFailed(false);
+    } catch (err) {
+      console.error('Failed to load the templates:', err);
+      setTemplatesFailed(true);
+    }
+  }, []);
+  const needsTemplates = isOpen && kind === 'template' && templates.length === 0;
+  useEffect(() => {
+    if (!needsTemplates) return;
+    void (async () => { await loadTemplates(); })();
+  }, [needsTemplates, loadTemplates]);
+
+  // The first one is chosen until the person chooses.
+  const template = templates.find((entry) => entry.id === templateId) ?? templates.at(0);
+
+  const suggestedNames: Record<StartKind, string> = {
+    description: nameFromDescription(description),
+    template: template?.name ?? DEFAULT_PROJECT_NAME,
+    empty: DEFAULT_PROJECT_NAME,
+  };
+  const name = ownName ?? suggestedNames[kind];
 
   const start: ProjectStart | null =
     kind === 'empty' ? { kind }
       : kind === 'description' && description.trim() !== '' && access !== 'no' ? { kind, text: description.trim() }
-        : null;
+        : kind === 'template' && template ? { kind, templateId: template.id }
+          : null;
   const canCreate = start !== null && name.trim() !== '' && !creating;
 
   const handleClose = useCallback(() => {
@@ -187,7 +223,7 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
 
         {kind === 'description' && (
           <div className="space-y-2">
-            <Label htmlFor={`${id}-description`}>What is your game about?</Label>
+            <Label htmlFor={`${id}-description`} className="block">What is your game about?</Label>
             <Textarea
               ref={descriptionRef}
               id={`${id}-description`}
@@ -207,8 +243,36 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
           </div>
         )}
 
+        {kind === 'template' && (
+          <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-medium text-[var(--sf-text)]">Which game?</legend>
+            {templatesFailed ? (
+              <InlineAlert variant="error">
+                The templates could not be loaded. Check your connection.{' '}
+                <button type="button" className="underline underline-offset-2" onClick={() => void loadTemplates()}>Try again</button>
+              </InlineAlert>
+            ) : templates.length === 0 && (
+              <p role="status" className="text-xs text-[var(--sf-text-secondary)]">Loading templates...</p>
+            )}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {templates.map((entry) => (
+                <Choice
+                  key={entry.id}
+                  name={`${id}-template`}
+                  label={entry.name}
+                  description={`${entry.tags.includes('2d') ? '2D' : '3D'}. ${entry.description}`}
+                  checked={entry.id === template?.id}
+                  disabled={creating}
+                  onChoose={() => setTemplateId(entry.id)}
+                  testId={`new-project-template-${entry.id}`}
+                />
+              ))}
+            </div>
+          </fieldset>
+        )}
+
         <div className="space-y-2">
-          <Label htmlFor={`${id}-name`}>Project name</Label>
+          <Label htmlFor={`${id}-name`} className="block">Project name</Label>
           <Input
             id={`${id}-name`}
             value={name}
