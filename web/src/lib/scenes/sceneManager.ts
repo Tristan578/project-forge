@@ -6,6 +6,7 @@
 import { sanitizeInstanceRecord, type PrefabInstance } from '../prefabs/prefabInstance';
 import { sanitizePrefabDefinition, type Prefab } from '../prefabs/prefabStore';
 import { emptySceneFile, isSceneFileEnvelope, isValidSceneFile } from './sceneValidation';
+import { withDialogueStated } from './sceneDialogueKey';
 import type { SceneProjectType } from './sceneProjectType';
 import type { CompletionMode } from '@/lib/playMode/completionMode';
 
@@ -208,6 +209,8 @@ export function loadProjectScenes(projectId: string | null = null): ProjectScene
         // dimension" into "force 3D" for every legacy empty scene in a 2D
         // project. Absent, the engine leaves its current type alone on load,
         // which is the right outcome for a scene that never stated one.
+        // It does not state that it has no dialogue either (#10562): it is old, so
+        // it gets the dialogue in the browser like any other old scene.
         if (Number.isInteger(data.formatVersion) && (data.formatVersion as number) >= 1 &&
             (data.formatVersion as number) <= 3 && typeof data.sceneName === 'string' &&
             Array.isArray(data.entities) && data.entities.length === 0 &&
@@ -309,7 +312,7 @@ export function createScene(
     id,
     name: name || `Scene ${project.scenes.length + 1}`,
     isStartScene: false,
-    data: emptySceneFile(name, projectType),
+    data: withDialogueStated(emptySceneFile(name, projectType)),
     createdAt: now,
     updatedAt: now,
   };

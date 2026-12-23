@@ -5,6 +5,7 @@ import { NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/auth/api-auth';
 import { rateLimit } from '@/lib/rateLimit';
 import { getDb } from '@/lib/db/client';
+import { NO_DIALOGUE } from '@/lib/scenes/sceneDialogueKey';
 
 vi.mock('@/lib/auth/api-auth');
 vi.mock('@/lib/rateLimit', () => ({
@@ -197,6 +198,8 @@ describe('POST /api/community/games/[id]/fork', () => {
       userId: 'user_1', name: 'Published Game (Fork)', entityCount: 2, formatVersion: 2,
       sceneData: {
         ...source,
+        // The game is older than dialogue in scenes, and so has none (#10562).
+        dialogue: NO_DIALOGUE,
         entities: source.entities.map((entity) => ({
           ...entity, scriptData: { ...entity.scriptData, enabled: false },
         })),

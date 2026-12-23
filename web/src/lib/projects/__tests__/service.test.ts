@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { NO_DIALOGUE } from '@/lib/scenes/sceneDialogueKey';
 
 // ---------- Mocks ----------
 
@@ -207,7 +208,10 @@ describe('createProject', () => {
     const result = await createProject('user-1', 'New Game', { entities: [] });
 
     expect(result).toEqual(newProject);
-    expect(mockDb.insert).toHaveBeenCalled();
+    // It says that it has no dialogue, or it would get old trees from the browser (#10562).
+    expect(mockDb.insert.mock.results[0].value.values).toHaveBeenCalledWith(
+      expect.objectContaining({ sceneData: { entities: [], dialogue: NO_DIALOGUE } }),
+    );
   });
 
   it('throws when project limit exceeded for starter', async () => {

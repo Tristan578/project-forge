@@ -23,6 +23,7 @@ import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sce
 import { CHECKPOINT_EXPORT_PREFIX } from '@/lib/scenes/checkpointRecovery';
 import { createCheckpoint, loadProjectScenes, saveProjectScenes, type SceneFileData } from '@/lib/scenes/sceneManager';
 import { projectFixture, sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
+import { withDialogueStated } from '@/lib/scenes/sceneDialogueKey';
 
 const NEW_SCENE = JSON.stringify({
   formatVersion: 3,
@@ -203,7 +204,7 @@ describe('template load lifecycle through engine events (checkpoint interactions
       success: false, error: 'Another scene was requested before this template finished loading.',
     });
     applyScene(NEW_SCENE);
-    expect(exportedScene(NEW_SCENE)).toEqual(JSON.parse(NEW_SCENE));
+    expect(exportedScene(NEW_SCENE)).toEqual(withDialogueStated(JSON.parse(NEW_SCENE)));
     expect(harness.store.getState().sceneName).toBe('Newer scene');
     expect(harness.setScript).not.toHaveBeenCalled();
     expect(harness.addGameComponent).not.toHaveBeenCalled();
@@ -323,7 +324,7 @@ describe('template load lifecycle through engine events (checkpoint interactions
     }
     applyScene(pendingJson);
     expect(useEditorStore.getState().entityAudio).toEqual({ player: audio });
-    expect(exportedScene(pendingJson)).toEqual(pendingScene);
+    expect(exportedScene(pendingJson)).toEqual(withDialogueStated(pendingScene));
   });
 
   it('does not queue an older template after a new scene is accepted during import', async () => {

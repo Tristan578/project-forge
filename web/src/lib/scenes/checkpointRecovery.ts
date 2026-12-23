@@ -3,6 +3,7 @@
  * wait for SCENE_LOADED, then read the scene back using a correlated export.
  */
 import { newSceneExportRequestId, SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
+import { DIALOGUE_SCENE_KEY } from './sceneDialogueKey';
 import type { SceneFileData } from './sceneManager';
 import { describeSceneRefusal, validateSceneFile } from './sceneValidation';
 
@@ -97,11 +98,12 @@ function matchesExpected(expected: unknown, actual: unknown, path = ''): boolean
       // `completionMode` (#9998) is the same kind of key: frontend-only, never
       // echoed, and carried to the store by the SCENE_LOADED handoff instead.
       // So is `gameUi` (#10557): the engine accepts it and always exports `null`.
+      // And `dialogue` (#10562), which it drops.
       // An explicit `metadata.projectType: null` reads as absence everywhere the file
       // is read (#10358), and the engine's export never writes `null` (it omits the
       // key), so an expected `null` asserts nothing. `"2d"`/`"3d"` stay strict (#10392).
       if (field === 'metadata.projectType' && value === null) return true;
-      return ['metadata.createdAt', 'metadata.modifiedAt', 'sceneName', 'formatVersion', 'prefabInstances', 'prefabDefinitions', 'completionMode', 'gameUi'].includes(field) ||
+      return ['metadata.createdAt', 'metadata.modifiedAt', 'sceneName', 'formatVersion', 'prefabInstances', 'prefabDefinitions', 'completionMode', 'gameUi', DIALOGUE_SCENE_KEY].includes(field) ||
         matchesExpected(value, (actual as Record<string, unknown>)[key], field);
     });
   }

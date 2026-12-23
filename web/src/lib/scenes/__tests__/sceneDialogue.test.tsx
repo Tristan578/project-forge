@@ -1,0 +1,382 @@
+// @vitest-environment jsdom
+/** Dialogue saved with the scene (#10562), through the real export handler and scene loads. */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { DialogueTreeEditor } from '@/components/editor/DialogueTreeEditor';
+import { DialogueOverlay } from '@/components/game/DialogueOverlay';
+import { handleTransformEvent } from '@/hooks/events/transformEvents';
+import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
+import { dialogueHandlers } from '@/lib/chat/handlers/dialogueHandlers';
+import { createCheckpoint, createInitialProject, createScene, saveProjectScenes } from '@/lib/scenes/sceneManager';
+import { recoveryProjectOpening } from '@/lib/storage/autoSave';
+import { dismissToast, showPersistentError } from '@/lib/toast';
+import { useEditorStore } from '@/stores/editorStore';
+import {
+  MAX_CONDITION_DEPTH, useDialogueStore, variablesOf, type Condition, type DialogueNode, type DialogueTree,
+} from '@/stores/dialogueStore';
+import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
+import { createSceneTestStore } from '@/stores/slices/__tests__/sceneSliceTestStore';
+import { foldDialogueIntoSceneJson, readDialogueFromSceneData, withDialogue } from '../sceneDialogue';
+import { NO_DIALOGUE, withDialogueStated } from '../sceneDialogueKey';
+import { attachCheckpointEngine, projectFixture, sceneFixture } from './sceneFixture';
+
+const idb = vi.hoisted(() => vi.fn(async (_key: string, _value: string) => true));
+vi.mock('@/lib/storage/indexedDBFallback', () => ({
+  saveToIndexedDB: idb, loadFromIndexedDB: vi.fn(), deleteFromIndexedDB: vi.fn(),
+}));
+vi.mock('@/lib/toast', async (original) => ({
+  ...(await original<typeof import('@/lib/toast')>()), showPersistentError: vi.fn(), dismissToast: vi.fn(),
+}));
+
+const OLD_KEY = 'forge_dialogue_trees';
+const dialogue = () => useDialogueStore.getState();
+const names = () => Object.values(dialogue().dialogueTrees).map((tree) => tree.name);
+const treeOf = (id: string, nodes: unknown[], extra: object = {}) =>
+  ({ id, name: `Tree ${id}`, startNodeId: 'n', variables: {}, nodes, ...extra }) as unknown as DialogueTree;
+const line = (text: string) => ({ id: 'n', type: 'text', speaker: 'Guard', text, next: null });
+/** A scene that holds `trees`, which need not be valid. */
+const sceneWith = (trees: unknown) => ({ ...sceneFixture('Scene'), dialogue: JSON.stringify({ version: 1, trees }) });
+const putInBrowser = (...trees: DialogueTree[]) =>
+  localStorage.setItem(OLD_KEY, JSON.stringify(Object.fromEntries(trees.map((tree) => [tree.id, tree]))));
+
+/** Send an engine export through the editor's handler and return what the savers receive. */
+function save(name = 'Scene'): string {
+  let json = '';
+  const receive = (event: Event) => { json = (event as CustomEvent<SceneExportedDetail>).detail.json; };
+  window.addEventListener(SCENE_EXPORTED_EVENT, receive);
+  handleTransformEvent('SCENE_EXPORTED', { json: JSON.stringify(sceneFixture(name)), name }, vi.fn(), vi.fn() as never);
+  window.removeEventListener(SCENE_EXPORTED_EVENT, receive);
+  return json;
+}
+const loaded = () => handleTransformEvent('SCENE_LOADED', { name: 'Scene' }, vi.fn(), vi.fn() as never);
+const load = (scene: unknown) => store.getState().loadScene(typeof scene === 'string' ? scene : JSON.stringify(scene));
+
+let store: ReturnType<typeof createSceneTestStore>['store'];
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  sessionStorage.clear();
+  store = createSceneTestStore().store;
+  setSceneDispatcher(() => ({ success: true }));
+  dialogue().loadTrees({});
+});
+afterEach(() => {
+  setSceneDispatcher(null);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('saving and reopening', () => {
+  it('brings back every kind of node, in every copy of the scene', () => {
+    const id = dialogue().addTree('Guard', 'Halt!');
+    const nested: Condition = { type: 'and', conditions: [{ type: 'greater', variable: 'gold', value: 3 }, { type: 'or', conditions: [{ type: 'has_item', itemId: 'key' }] }] };
+    const nodes: DialogueNode[] = [
+      { id: 'pick', type: 'choice', speaker: 'Guard', text: 'Well?', choices: [{ id: 'c', text: 'Pay', nextNodeId: 'act', condition: nested }] },
+      { id: 'if', type: 'condition', condition: nested, onTrue: 'act', onFalse: null },
+      { id: 'act', type: 'action', actions: [{ type: 'set_state', key: 'met', value: { at: [1, 2] } }, { type: 'increment', key: 'gold', amount: -3 }], next: 'end' },
+      { id: 'end', type: 'end', position: { x: 4, y: 5 } },
+    ];
+    for (const node of nodes) dialogue().addNode(id, node);
+    dialogue().updateTree(id, { variables: { gold: 5, constructor: 'mine' } });
+    dialogue().addTree('Second');
+    const before = structuredClone(dialogue().dialogueTrees);
+
+    const json = save();
+    for (const copy of [localStorage.getItem('forge:autosave'), sessionStorage.getItem('forge:scene-last-json')]) {
+      expect(copy).toBe(json);
+    }
+    dialogue().loadTrees({});
+    expect(load(json)).toBe(true);
+
+    expect(dialogue().dialogueTrees).toEqual(before);
+    expect(names()).toEqual(['Guard', 'Second']);
+    expect(localStorage.getItem(OLD_KEY)).toBeNull();
+  });
+
+  it('brings back a tree the AI made', async () => {
+    const run = async (name: string, args: Record<string, unknown>) => {
+      const result = await dialogueHandlers[name](args, {} as never);
+      expect(result).toMatchObject({ success: true });
+      return result.result as { treeId: string };
+    };
+    const { treeId } = await run('create_dialogue_tree', { name: 'By the AI', startText: 'Hi' });
+    await run('add_dialogue_node', { treeId, nodeType: 'choice', text: 'Which?' });
+    const before = structuredClone(dialogue().dialogueTrees);
+    load(save());
+    expect(dialogue().dialogueTrees).toEqual(before);
+  });
+
+  it('gives each scene its own dialogue', () => {
+    dialogue().addTree('Old');
+    load(sceneWith({}));
+    expect(names()).toEqual([]);
+    dialogue().addTree('Old');
+    dialogue().selectTree('x');
+    store.getState().newScene();
+    expect(names()).toEqual([]);
+    expect(dialogue().selectedTreeId).toBeNull();
+  });
+
+  it('keeps the current dialogue when the engine refuses the new scene', () => {
+    dialogue().addTree('Current');
+    setSceneDispatcher(() => ({ success: false, error: 'Refused' }));
+    expect(load(sceneWith({}))).toBe(false);
+    expect(store.getState().newScene()).toBe(false);
+    expect(names()).toEqual(['Current']);
+  });
+
+  it('opens a scene as unchanged, and keeps trees added while the engine was loading', () => {
+    dialogue().addTree('Before');
+    load(sceneWith({ n: treeOf('n', [line('Hi')]) }));
+    loaded();
+    expect(useEditorStore.getState().sceneModified).toBe(false);
+
+    setSceneDispatcher(null);
+    store.getState().loadScene(JSON.stringify(sceneWith({})), { deferUntilEngineAttaches: true });
+    dialogue().addTree('Added while loading');
+    setSceneDispatcher(() => ({ success: true }));
+    loaded();
+    expect(names()).toContain('Added while loading');
+    expect(useEditorStore.getState().sceneModified).toBe(true);
+  });
+
+  it('keeps edits made before the project has settled in the recovery copy', () => {
+    recoveryProjectOpening();
+    useEditorStore.setState({ projectId: 'p1', engineMode: 'edit', sceneModified: true });
+    loaded();
+    dialogue().addTree('Early');
+    useEditorStore.setState({ sceneModified: true });
+    const json = save();
+    useEditorStore.setState({ projectId: null });
+    expect(idb).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(idb.mock.calls[0][1]).sceneJson).toBe(json);
+    expect(json).toContain('Early');
+  });
+
+  it('does not let the dialogue panel replace the scene\'s trees when it opens', () => {
+    putInBrowser(treeOf('old', [line('Old')]));
+    load(sceneWith({ mine: treeOf('mine', [line('Hi')]) }));
+    render(<DialogueTreeEditor />);
+    expect(names()).toEqual(['Tree mine']);
+  });
+});
+
+describe('scenes saved before they held dialogue', () => {
+  const stored = () => localStorage.getItem(OLD_KEY);
+
+  it('take the trees from the browser, once, and leave them there', () => {
+    putInBrowser(treeOf('a', [line('A')]), treeOf('b', [line('B')]));
+    const before = stored();
+    load(sceneFixture('Old'));
+    loaded();
+    expect(names()).toEqual(['Tree a', 'Tree b']);
+    expect(useEditorStore.getState().sceneModified).toBe(false);
+
+    dialogue().removeTree('a');
+    dialogue().removeTree('b');
+    const json = save();
+    load(json);
+    expect(names()).toEqual([]);
+    expect(stored()).toBe(before);
+  });
+
+  it('open without dialogue when the browser has none', () => {
+    dialogue().addTree('Previous scene');
+    load(sceneFixture('Old'));
+    expect(names()).toEqual([]);
+    expect(showPersistentError).not.toHaveBeenCalled();
+  });
+
+  it('say so when the browser\'s trees cannot be read', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    localStorage.setItem(OLD_KEY, '{');
+    load(sceneFixture('Old'));
+    expect(names()).toEqual([]);
+    expect(showPersistentError).toHaveBeenCalledOnce();
+    expect(stored()).toBe('{');
+  });
+
+  it('is not what new scenes, templates and projects are', async () => {
+    putInBrowser(treeOf('a', [line('A')]));
+    const { project, sceneId } = createScene(createInitialProject(), 'New');
+    load(project.scenes.find((scene) => scene.id === sceneId)!.data);
+    expect(names()).toEqual([]);
+
+    dialogue().addTree('Previous scene');
+    void store.getState().loadTemplate('platformer', { timeoutMs: 0 });
+    await vi.waitFor(() => expect(names()).toEqual([]));
+
+    load(withDialogueStated(sceneFixture('New project')));
+    expect(names()).toEqual([]);
+    store.getState().newScene();
+    expect(names()).toEqual([]);
+  });
+});
+
+describe('withDialogueStated', () => {
+  it('only adds the key where it is missing', () => {
+    expect(withDialogueStated({ a: 1 })).toEqual({ a: 1, dialogue: NO_DIALOGUE });
+    const scene = sceneWith({ a: treeOf('a', [line('A')]) });
+    expect(withDialogueStated(scene)).toBe(scene);
+    expect(withDialogueStated(null)).toBeNull();
+    expect(NO_DIALOGUE).toBe(withDialogue({}, {}).dialogue);
+  });
+});
+
+describe('checkpoints', () => {
+  let engine: ReturnType<typeof attachCheckpointEngine>;
+  beforeEach(() => {
+    engine = attachCheckpointEngine();
+    saveProjectScenes(projectFixture('Saved'));
+    // The real engine does not hand back a key it does not know.
+    const { getScene, setScene } = engine;
+    window.addEventListener('forge:scene-loaded', () => {
+      const { dialogue: _dropped, ...scene } = getScene() as unknown as Record<string, unknown>;
+      setScene(scene as never);
+    }, { once: true });
+  });
+
+  it('records the trees and restores them', async () => {
+    dialogue().addTree('In the checkpoint');
+    const checkpoint = await store.getState().createCheckpoint('Before');
+    dialogue().loadTrees({});
+    dialogue().addTree('Made later');
+    await expect(store.getState().restoreCheckpoint(checkpoint!.id)).resolves.toBe(true);
+    expect(names()).toEqual(['In the checkpoint']);
+  });
+
+  it('puts the current trees back when a restore fails after it replaced the scene', async () => {
+    vi.useFakeTimers();
+    dialogue().addTree('Current');
+    const { checkpoint } = createCheckpoint(projectFixture('Other'));
+    engine.setMode('silent');
+    const pending = store.getState().restoreCheckpoint(checkpoint.id);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(pending).resolves.toBe(false);
+    expect(names()).toEqual(['Current']);
+  });
+});
+
+describe('dialogue in Play', () => {
+  it('changes variables for the running game, and never what is saved', () => {
+    const items = ['lamp'];
+    const tree = treeOf('t', [
+      { id: 'n', type: 'action', next: 'if', actions: [
+        { type: 'increment', key: 'visits', amount: 1 }, { type: 'add_item', itemId: 'key' },
+        { type: 'remove_item', itemId: 'lamp' }, { type: 'trigger_event', eventName: 'met' },
+      ] },
+      { id: 'if', type: 'condition', condition: { type: 'equals', variable: 'visits', value: 2 }, onTrue: 'again', onFalse: 'first' },
+      { ...line('Hello'), id: 'first' }, { ...line('You again'), id: 'again' },
+    ], { variables: { visits: 0, items } });
+    dialogue().loadTrees({ t: tree });
+    const before = structuredClone(dialogue().dialogueTrees);
+    const saved = save();
+
+    dialogue().startDialogue('t');
+    expect(dialogue().runtime.displayedText).toBe('Hello');
+    dialogue().endDialogue();
+    dialogue().startDialogue('t');
+    expect(dialogue().runtime.displayedText).toBe('You again');
+    dialogue().setRuntimeVariable('t', 'gold', 9);
+    dialogue().setRuntimeVariable('missing', 'gold', 9);
+    expect(variablesOf(dialogue(), 't', tree)).toEqual({ visits: 2, items: ['key'], _triggeredEvents: ['met', 'met'], gold: 9 });
+
+    expect(dialogue().dialogueTrees).toEqual(before);
+    expect(dialogue().editedSinceLoad()).toBe(false);
+    expect(save()).toBe(saved);
+
+    dialogue().resetRuntime();
+    expect(dialogue().runtime.isActive).toBe(false);
+    dialogue().startDialogue('t');
+    expect(dialogue().runtime.displayedText).toBe('Hello');
+  });
+});
+
+describe('dialogue that cannot be trusted', () => {
+  beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+
+  it.each([
+    ['broken JSON', '{'], ['a list', '[]'], ['no trees', '{}'], ['trees of the wrong type', '{"trees":[]}'], ['a number', 7],
+  ])('opens the scene without it: %s', (_name, value) => {
+    putInBrowser(treeOf('a', [line('A')]));
+    expect(readDialogueFromSceneData({ dialogue: value })).toEqual({});
+    expect(showPersistentError).toHaveBeenCalledOnce();
+    // Opening another scene takes the message back.
+    expect(readDialogueFromSceneData({ dialogue: null })).toEqual({});
+    expect(dismissToast).toHaveBeenCalledExactlyOnceWith('dialogue-unreadable');
+  });
+
+  it('leaves out a tree that could be loaded but never saved, and keeps the others', () => {
+    const deep = (depth: number) => `{"id":"d","name":"D","startNodeId":"n","nodes":[],"variables":{"junk":${'['.repeat(depth)}${']'.repeat(depth)}}}`;
+    const scene = { dialogue: `{"trees":{"deep":${deep(5_000)},"good":${deep(50)}}}` };
+    expect(Object.keys(readDialogueFromSceneData(scene))).toEqual(['good']);
+    expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('deep'), expect.anything());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(dialogue().importTree(deep(5_000))).toBeNull();
+    expect(dialogue().importTree(deep(50))).not.toBeNull();
+  });
+
+  it('keeps the deepest condition that the game can evaluate', () => {
+    let condition: Condition = { type: 'equals', variable: 'a', value: 1 };
+    for (let i = 0; i < MAX_CONDITION_DEPTH; i += 1) condition = { type: 'and', conditions: [condition] };
+    const nodes = [{ id: 'n', type: 'choice', choices: [{ id: 'c', text: 'Go', nextNodeId: null, condition }] }];
+    dialogue().loadTrees({ t: treeOf('t', nodes, { variables: { a: 1 } }) });
+    load(save());
+    dialogue().startDialogue('t');
+    expect(dialogue().runtime.currentChoices).toHaveLength(1);
+  });
+
+  it('gives a tree the id it is stored under', () => {
+    const trees = JSON.parse(`{"a":${JSON.stringify(treeOf('b', [line('A')]))},"__proto__":${JSON.stringify(treeOf('c', [line('B')]))}}`);
+    const read = readDialogueFromSceneData(sceneWith(trees));
+    expect(Object.getPrototypeOf(read)).toBe(Object.prototype);
+    expect(Object.values(read).map((tree) => tree.id)).toEqual(['a', '__proto__']);
+  });
+
+  it('can edit and play trees made to crash the editor', () => {
+    // An object like this throws when it is turned into text, and React throws on any object.
+    const bad = { toString: 1, valueOf: 1 };
+    const nodes = [
+      { id: 'n', type: 'text', speaker: bad, text: bad, next: bad },
+      { id: 'pick', type: 'choice', speaker: bad, text: bad, choices: [{ id: bad, text: bad, nextNodeId: bad }, { text: 'No id' }, null] },
+      { id: 'if', type: 'condition', condition: { type: 'equals', variable: bad, value: bad }, onTrue: bad, onFalse: bad },
+      { id: 'more', type: 'condition', condition: { type: 'and', conditions: [{ type: 'equals', variable: bad }, { type: 'less', variable: 'x', value: bad }] }, onTrue: null, onFalse: 'n' },
+      { id: 'act', type: 'action', actions: [null, { type: 'increment', key: 'x', amount: bad }], next: 'more' },
+      { id: 'odd', type: bad }, { id: 7, type: 'end' },
+    ];
+    load(sceneWith({ t: { ...treeOf('t', nodes), name: bad, variables: { x: 1 } } }));
+    expect(names()).toEqual(['Untitled']);
+    expect(dialogue().dialogueTrees.t.nodes).toHaveLength(6);
+
+    dialogue().selectTree('t');
+    const { container, unmount } = render(<DialogueTreeEditor />);
+    for (const button of container.querySelectorAll('.cursor-pointer > button:first-child')) fireEvent.click(button);
+    expect(screen.getAllByText('Next Node')).toHaveLength(2);
+    unmount();
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    useEditorStore.setState({ engineMode: 'play' });
+    for (const { id } of dialogue().dialogueTrees.t.nodes) {
+      dialogue().updateTree('t', { startNodeId: id });
+      dialogue().startDialogue('t');
+      render(<DialogueOverlay />).unmount();
+    }
+    useEditorStore.setState({ engineMode: 'edit' });
+  });
+
+  it('lets a save go ahead without the trees when they cannot be added, and says so', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const loop: Record<string, unknown> = {};
+    loop.self = loop;
+    const broken = { t: treeOf('t', [], { variables: loop }) };
+    // The key still has to be there, or old trees would come back from the browser.
+    expect(foldDialogueIntoSceneJson('{}', broken)).toBe(JSON.stringify({ dialogue: NO_DIALOGUE }));
+    expect(foldDialogueIntoSceneJson('{broken', broken)).toBe('{broken');
+    expect(foldDialogueIntoSceneJson('[]', broken)).toBe('[]');
+    expect(showPersistentError).toHaveBeenCalledTimes(3);
+    expect(foldDialogueIntoSceneJson('{broken', {})).toBe('{broken');
+    expect(showPersistentError).toHaveBeenCalledTimes(3);
+    foldDialogueIntoSceneJson('{}', {});
+    expect(dismissToast).toHaveBeenCalledWith('dialogue-not-saved');
+  });
+});

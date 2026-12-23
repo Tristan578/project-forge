@@ -77,11 +77,13 @@ function TreeSelector() {
 // ---- Tree Name Editor ----
 
 function TreeNameEditor({ tree }: { tree: DialogueTree }) {
+  const id = useId();
   const updateTree = useDialogueStore((s) => s.updateTree);
   return (
     <div className="mb-3">
-      <label className="mb-1 block text-xs text-zinc-400">Tree Name</label>
+      <label htmlFor={id} className="mb-1 block text-xs text-zinc-400">Tree Name</label>
       <input
+        id={id}
         type="text"
         value={tree.name}
         onChange={(e) => updateTree(tree.id, { name: e.target.value })}
@@ -460,10 +462,6 @@ export function DialogueTreeEditor() {
   const selectedTreeId = useDialogueStore((s) => s.selectedTreeId);
   const selectedNodeId = useDialogueStore((s) => s.selectedNodeId);
   const selectNode = useDialogueStore((s) => s.selectNode);
-  const loadFromLocalStorage = useDialogueStore((s) => s.loadFromLocalStorage);
-
-  // Load on mount
-  useState(() => { loadFromLocalStorage(); });
 
   // `selectTree()` accepts any string, including one that came from an imported
   // project, so this read is not developer-controlled either. `getTree` takes the

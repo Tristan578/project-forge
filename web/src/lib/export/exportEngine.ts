@@ -1,3 +1,4 @@
+import { DIALOGUE_SCENE_KEY } from '@/lib/scenes/sceneDialogueKey';
 import { ARRANGEMENT_SCENE_DATA_KEY } from '@/lib/music/arrangementTypes';
 import { bundleScripts } from './scriptBundler';
 import { generateGameHTML, type GameTemplateOptions, type EmbeddedWasmData } from './gameTemplate';
@@ -162,6 +163,8 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
         delete sceneData.prefabInstances;
         delete sceneData.prefabDefinitions;
         delete sceneData[ARRANGEMENT_SCENE_DATA_KEY];
+        // Exported games cannot play dialogue, so do not ship the text to players (#10562).
+        delete sceneData[DIALOGUE_SCENE_KEY];
         const uiData = injectUIData(sceneData);
         resolve(uiData);
       } catch (err) {

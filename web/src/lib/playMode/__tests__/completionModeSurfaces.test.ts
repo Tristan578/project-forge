@@ -23,6 +23,7 @@ import { verifyExecutor } from '@/lib/game-creation/executors/verifyExecutor';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 import { savePrefabInstancesToStorage } from '@/lib/prefabs/prefabStore';
 import { COMPLETION_MODES, type CompletionMode } from '@/lib/playMode/completionMode';
+import { NO_DIALOGUE } from '@/lib/scenes/sceneDialogueKey';
 import { takeStagedSceneCompletionMode } from '@/lib/scenes/sceneCompletionMode';
 import type { ExecutorContext } from '@/lib/game-creation/types';
 import type { GameComponentData, SceneNode } from '@/stores/slices/types';
@@ -272,8 +273,8 @@ describe('save and reopen', () => {
     seedSceneWithoutGoal();
     expect(pressPlay()).toBe(false);
 
-    // Resaving writes exactly what the engine exported: nothing added, nothing dropped.
-    expect(exportScene(legacy)).toBe(legacy);
+    // Resaving writes what the engine exported and the dialogue, which every save states (#10562).
+    expect(exportScene(legacy)).toBe(JSON.stringify({ ...JSON.parse(legacy), dialogue: NO_DIALOGUE }));
   });
 });
 

@@ -9,6 +9,7 @@ import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
 import { quarantineRemixedScripts } from '@/lib/security/remixSanitizer';
+import { withDialogueStated } from '@/lib/scenes/sceneDialogueKey';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,7 +102,8 @@ async function POST_impl(
       .values({
         userId: mid.userId!,
         name: `${game.title} (Fork)`,
-        sceneData,
+        // The game may be older than dialogue in scenes; do not add the forker's own (#10562).
+        sceneData: withDialogueStated(sceneData),
         entityCount,
         formatVersion,
       })

@@ -7,6 +7,7 @@ import { eq, and, desc, count } from 'drizzle-orm';
 import { getDb, queryWithResilience } from '../db/client';
 import { projects, users, type Project } from '../db/schema';
 import { PROJECT_LIMITS } from './limits';
+import { withDialogueStated } from '@/lib/scenes/sceneDialogueKey';
 
 /**
  * List all projects for a user, ordered by last updated.
@@ -69,14 +70,15 @@ export async function createProject(
     throw error;
   }
 
-  // Create project
+  // Create project. A new project must not get old dialogue from the browser (#10562),
+  // whether it starts empty or as a remix of a game published before scenes held theirs.
   const result = await queryWithResilience(() =>
     getDb()
       .insert(projects)
       .values({
         userId,
         name,
-        sceneData,
+        sceneData: withDialogueStated(sceneData),
         entityCount: 0,
         formatVersion: 1,
       })
