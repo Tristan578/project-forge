@@ -1,0 +1,47 @@
+/**
+ * How much a game's scripts may ask for in one frame. The worker keeps to these limits, and
+ * the main thread enforces them again, because a script that escapes the worker's sandbox
+ * can post any message it likes.
+ */
+
+/** Engine commands, for all scripts together. */
+export const MAX_COMMANDS_PER_FRAME = 100;
+/** Dialogues that scripts may start. Each can run thousands of actions. */
+export const MAX_DIALOGUE_STARTS_PER_FRAME = 10;
+/** All `forge.dialogue` messages, those included. */
+export const MAX_DIALOGUE_MESSAGES_PER_FRAME = 100;
+
+/** A worker this many ticks behind gets no further credit for them. */
+const MAX_WAITING_TICKS = 30;
+
+/** What the main thread still accepts from the worker. */
+export interface FrameAllowance {
+  /** A tick was sent to the worker. */
+  tick: () => void;
+  /** The worker says that it finished one. */
+  tickDone: () => void;
+  /** Take up to `count`. Returns how many are allowed. */
+  take: (count: number) => number;
+}
+
+/**
+ * Allows `perFrame` for each tick sent. A slow worker answers several ticks at once, so
+ * what those were allowed is kept until it has finished them. An idle one saves up nothing
+ * beyond the next frame.
+ */
+export function createFrameAllowance(perFrame: number): FrameAllowance {
+  let left = perFrame;
+  let waiting = 0;
+  return {
+    tick: () => {
+      waiting = Math.min(waiting + 1, MAX_WAITING_TICKS);
+      left = Math.min(left + perFrame, perFrame * (waiting + 1));
+    },
+    tickDone: () => { waiting = Math.max(waiting - 1, 0); },
+    take: (count) => {
+      const allowed = Math.min(count, left);
+      left -= allowed;
+      return allowed;
+    },
+  };
+}

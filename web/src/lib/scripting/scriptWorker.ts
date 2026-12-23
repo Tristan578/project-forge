@@ -4,6 +4,7 @@
 
 import { injectLoopGuards } from './loopGuards';
 import { SHADOWED_GLOBALS } from './sandboxGlobals';
+import { MAX_COMMANDS_PER_FRAME } from './scriptLimits';
 import { revokeNetworkGlobalsIfWorker } from './revokeNetworkGlobals';
 import { MAX_COMMAND_PAYLOAD_CONTAINERS } from '../engine/commandPayloadGuard';
 import type { LocaleBundle } from '@/lib/i18n/gameLocalization';
@@ -313,7 +314,7 @@ const _sharedState: { cameraMode: string; dialogueActive: boolean } = {
 
 /** Each dialogue tree's variables, by tree id. The main thread reports every change. */
 let dialogueVariables: Record<string, Record<string, unknown>> = {};
-// Keyed by script entity id, like `gameWinCallbacks` below.
+// Keyed by script entity id, like `gameWinCallbacks` below, and set through `register`.
 const dialogueStartCallbacks: Map<string, (treeId: string) => void> = new Map();
 const dialogueEndCallbacks: Map<string, () => void> = new Map();
 const dialogueChoiceCallbacks: Map<string, (choiceId: string, choiceText: string) => void> = new Map();
@@ -326,18 +327,6 @@ function resetDialogue(variables: Record<string, Record<string, unknown>> = {}) 
   dialogueChoiceCallbacks.clear();
 }
 
-/** Call every script's callback. One that throws is reported and does not stop the others. */
-function runCallbacks<Args extends unknown[]>(callbacks: Map<string, (...args: Args) => void>, name: string, ...args: Args) {
-  for (const [eid, callback] of callbacks) {
-    try {
-      callback(...args);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      (self as unknown as Worker).postMessage({ type: 'error', entityId: eid, line: 0, message: `${name} callback error: ${message}` });
-    }
-  }
-}
-
 // Collision callback registries
 const collisionEnterCallbacks: Map<string, (otherId: string) => void> = new Map();
 const collisionExitCallbacks: Map<string, (otherId: string) => void> = new Map();
@@ -348,6 +337,72 @@ const gameWinCallbacks: Map<string, () => void> = new Map();
 // Worker-local score, shared across all scripts in this play session. Mirrored to
 // the editor store (for the HUD) whenever a script calls forge.game.setScore().
 let gameScore = 0;
+
+/** The script that registered each callback, which can be for another entity. */
+const callbackOwners = new WeakMap<object, string>();
+/** Scripts that were stopped for good. Their callbacks are not called, and they cannot register more. */
+const removedScripts: Set<string> = new Set();
+
+function own(scriptId: string, callback: object): boolean {
+  if (removedScripts.has(scriptId)) return false;
+  if (typeof callback !== 'function') {
+    (self as unknown as Worker).postMessage({ type: 'error', entityId: scriptId, line: 0, message: 'A callback must be a function' });
+    return false;
+  }
+  callbackOwners.set(callback, scriptId);
+  return true;
+}
+
+function register<T extends object>(scriptId: string, callbacks: Map<string, T>, key: string, callback: T) {
+  if (own(scriptId, callback)) callbacks.set(key, callback);
+}
+
+/** Stop scripts for good. `runCallback` skips their callbacks from now on. */
+function removeScripts(ids: readonly string[]) {
+  scripts = scripts.filter((script) => !ids.includes(script.entityId));
+  for (const id of ids) removedScripts.add(id);
+}
+
+/**
+ * Run one part of a script under the limits. One that throws is reported; one that loops
+ * forever or takes too long is also stopped.
+ * @param name What a report calls it, as in "onUpdate error".
+ * @returns Whether the script has to be removed.
+ */
+function runLimited(entityId: string, name: string, run: () => void): boolean {
+  const post = (message: Record<string, unknown>) => (self as unknown as Worker).postMessage({ entityId, ...message });
+  const started = performance.now();
+  try {
+    run();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.includes('Infinite loop detected')) {
+      post({ type: 'script_timeout', hookName: name, message });
+      return true;
+    }
+    post({ type: 'error', line: 0, message: `${name} error: ${message}` });
+  }
+  const elapsed = performance.now() - started;
+  if (elapsed > frameTimeLimitMs) {
+    post({ type: 'error', line: 0, message: `Script frame time limit exceeded: ${elapsed.toFixed(1)} ms (limit: ${frameTimeLimitMs} ms). Script '${entityId}' terminated.` });
+    return true;
+  }
+  if (elapsed > frameTimeWarnMs) {
+    post({ type: 'log', level: 'warn', message: `Script ${name} took ${elapsed.toFixed(1)} ms (budget: ${frameTimeWarnMs} ms).` });
+  }
+  return false;
+}
+
+/** Run a callback under the same limits as `onUpdate`. */
+function runCallback<Args extends unknown[]>(callback: (...args: Args) => void, name: string, ...args: Args) {
+  const owner = callbackOwners.get(callback) ?? '';
+  if (removedScripts.has(owner)) return;
+  if (runLimited(owner, `${name} callback`, () => callback(...args))) removeScripts([owner]);
+}
+
+function runCallbacks<Args extends unknown[]>(callbacks: Map<string, (...args: Args) => void>, name: string, ...args: Args) {
+  for (const callback of [...callbacks.values()]) runCallback(callback, name, ...args);
+}
 
 /**
  * The next id `forge.spawn` will hand to a script AND put on the wire.
@@ -613,10 +668,10 @@ function buildForgeApi(scriptEntityId: string) {
         return distanceBetween(a.position, b.position);
       },
       onCollisionEnter: (eid: string, callback: (otherId: string) => void) => {
-        collisionEnterCallbacks.set(eid, callback);
+        register(scriptEntityId, collisionEnterCallbacks, eid, callback);
       },
       onCollisionExit: (eid: string, callback: (otherId: string) => void) => {
-        collisionExitCallbacks.set(eid, callback);
+        register(scriptEntityId, collisionExitCallbacks, eid, callback);
       },
       offCollision: (eid: string) => {
         collisionEnterCallbacks.delete(eid);
@@ -734,7 +789,7 @@ function buildForgeApi(scriptEntityId: string) {
       onCollisionEnter: (callback: (event: { entityId: string; otherEntityId: string; otherEntityName: string }) => void) => {
         // Store callback in global array
         const callbacks = ((self as unknown as Record<string, unknown>).__collision2dEnterCallbacks as Array<typeof callback>) || [];
-        callbacks.push(callback);
+        if (own(scriptEntityId, callback)) callbacks.push(callback);
         (self as unknown as Record<string, unknown>).__collision2dEnterCallbacks = callbacks;
         // Return unsubscribe function
         return () => {
@@ -744,7 +799,7 @@ function buildForgeApi(scriptEntityId: string) {
       },
       onCollisionExit: (callback: (event: { entityId: string; otherEntityId: string; otherEntityName: string }) => void) => {
         const callbacks = ((self as unknown as Record<string, unknown>).__collision2dExitCallbacks as Array<typeof callback>) || [];
-        callbacks.push(callback);
+        if (own(scriptEntityId, callback)) callbacks.push(callback);
         (self as unknown as Record<string, unknown>).__collision2dExitCallbacks = callbacks;
         return () => {
           const idx = callbacks.indexOf(callback);
@@ -1197,13 +1252,13 @@ function buildForgeApi(scriptEntityId: string) {
         return Object.hasOwn(variables, key) ? variables[key] : undefined;
       },
       onStart: (callback: (treeId: string) => void) => {
-        dialogueStartCallbacks.set(scriptEntityId, callback);
+        register(scriptEntityId, dialogueStartCallbacks, scriptEntityId, callback);
       },
       onEnd: (callback: () => void) => {
-        dialogueEndCallbacks.set(scriptEntityId, callback);
+        register(scriptEntityId, dialogueEndCallbacks, scriptEntityId, callback);
       },
       onChoice: (callback: (choiceId: string, choiceText: string) => void) => {
-        dialogueChoiceCallbacks.set(scriptEntityId, callback);
+        register(scriptEntityId, dialogueChoiceCallbacks, scriptEntityId, callback);
       },
     },
 
@@ -1222,7 +1277,7 @@ function buildForgeApi(scriptEntityId: string) {
       getScore: () => gameScore,
       /** Register a callback fired once when the game is won (any source). */
       onWin: (callback: () => void) => {
-        gameWinCallbacks.set(scriptEntityId, callback);
+        register(scriptEntityId, gameWinCallbacks, scriptEntityId, callback);
       },
     },
 
@@ -1429,7 +1484,7 @@ function terminateDueToMemory(heapMb: number) {
     line: 0,
     message: `Script memory limit exceeded: ${heapMb.toFixed(1)} MB used (limit: ${memoryLimitMb} MB). Scripts terminated.`,
   });
-  scripts = [];
+  removeScripts(scripts.map((script) => script.entityId));
 }
 
 const MAX_SCRIPT_SOURCE_BYTES = 512 * 1024;
@@ -1518,7 +1573,8 @@ function compileScript(entityId_: string, source: string): ScriptInstance {
   return instance;
 }
 
-const MAX_COMMANDS_PER_FRAME = 100;
+/** Commands sent since the last tick began. All flushes share the limit, callbacks included. */
+let commandsThisTick = 0;
 
 /**
  * Says that a tick returned. The runner arms a 5 s watchdog on every tick and
@@ -1533,12 +1589,14 @@ function postTickDone() {
 }
 
 function flushCommands() {
-  if (pendingCommands.length > MAX_COMMANDS_PER_FRAME) {
+  const left = Math.max(MAX_COMMANDS_PER_FRAME - commandsThisTick, 0);
+  commandsThisTick += pendingCommands.length;
+  if (pendingCommands.length > left) {
     (self as unknown as Worker).postMessage({
       type: 'error', entityId: '', line: 0,
-      message: `Command limit exceeded (${pendingCommands.length}/${MAX_COMMANDS_PER_FRAME} per frame). Extra commands dropped.`,
+      message: `Command limit exceeded (${commandsThisTick}/${MAX_COMMANDS_PER_FRAME} per frame). Extra commands dropped.`,
     });
-    pendingCommands = pendingCommands.slice(0, MAX_COMMANDS_PER_FRAME);
+    pendingCommands = pendingCommands.slice(0, left);
   }
   if (pendingCommands.length > 0) {
     (self as unknown as Worker).postMessage({ type: 'commands', commands: pendingCommands });
@@ -1585,6 +1643,8 @@ self.onmessage = (e: MessageEvent) => {
       uiElements.clear();
       uiDirty = false;
       resetDialogue(msg.dialogueVariables);
+      removedScripts.clear();
+      commandsThisTick = 0;
 
       for (const s of msg.scripts) {
         if (!s.enabled) continue;
@@ -1617,7 +1677,7 @@ self.onmessage = (e: MessageEvent) => {
         }
       }
       if (startScriptsToRemove.length > 0) {
-        scripts = scripts.filter(s => !startScriptsToRemove.includes(s.entityId));
+        removeScripts(startScriptsToRemove);
       }
 
       flushCommands();
@@ -1633,6 +1693,7 @@ self.onmessage = (e: MessageEvent) => {
     }
 
     case 'tick': {
+      commandsThisTick = 0;
       // Process async responses before running scripts (so promises resolve)
       if (msg.asyncResponses) {
         processAsyncResponses(msg.asyncResponses);
@@ -1753,39 +1814,11 @@ self.onmessage = (e: MessageEvent) => {
       const scriptsToRemove: string[] = [];
       for (const script of scripts) {
         if (script.onUpdate) {
-          const frameStart = performance.now();
-          try {
-            script.onUpdate(timeData.delta);
-          } catch (err) {
-            const msg_ = err instanceof Error ? err.message : String(err);
-            if (msg_.includes('Infinite loop detected')) {
-              (self as unknown as Worker).postMessage({ type: 'script_timeout', entityId: script.entityId, hookName: 'onUpdate', message: msg_ });
-              scriptsToRemove.push(script.entityId);
-              continue;
-            }
-            (self as unknown as Worker).postMessage({ type: 'error', entityId: script.entityId, line: 0, message: `onUpdate error: ${msg_}` });
-          }
-          const elapsed = performance.now() - frameStart;
-          if (elapsed > frameTimeLimitMs) {
-            (self as unknown as Worker).postMessage({
-              type: 'error',
-              entityId: script.entityId,
-              line: 0,
-              message: `Script frame time limit exceeded: ${elapsed.toFixed(1)} ms (limit: ${frameTimeLimitMs} ms). Script '${script.entityId}' terminated.`,
-            });
-            scriptsToRemove.push(script.entityId);
-          } else if (elapsed > frameTimeWarnMs) {
-            (self as unknown as Worker).postMessage({
-              type: 'log',
-              level: 'warn',
-              entityId: script.entityId,
-              message: `Script onUpdate took ${elapsed.toFixed(1)} ms (budget: ${frameTimeWarnMs} ms).`,
-            });
-          }
+          if (runLimited(script.entityId, 'onUpdate', () => script.onUpdate!(timeData.delta))) scriptsToRemove.push(script.entityId);
         }
       }
       if (scriptsToRemove.length > 0) {
-        scripts = scripts.filter(s => !scriptsToRemove.includes(s.entityId));
+        removeScripts(scriptsToRemove);
       }
 
       flushCommands();
@@ -1840,24 +1873,10 @@ self.onmessage = (e: MessageEvent) => {
       const callbacks = started ? collisionEnterCallbacks : collisionExitCallbacks;
       // Fire callback for entityA if registered
       const cbA = callbacks.get(entityA);
-      if (cbA) {
-        try {
-          cbA(entityB);
-        } catch (err) {
-          const msg_ = err instanceof Error ? err.message : String(err);
-          (self as unknown as Worker).postMessage({ type: 'error', entityId: entityA, line: 0, message: `Collision callback error: ${msg_}` });
-        }
-      }
+      if (cbA) runCallback(cbA, 'Collision', entityB);
       // Fire callback for entityB if registered
       const cbB = callbacks.get(entityB);
-      if (cbB) {
-        try {
-          cbB(entityA);
-        } catch (err) {
-          const msg_ = err instanceof Error ? err.message : String(err);
-          (self as unknown as Worker).postMessage({ type: 'error', entityId: entityB, line: 0, message: `Collision callback error: ${msg_}` });
-        }
-      }
+      if (cbB) runCallback(cbB, 'Collision', entityA);
 
       // THE 2D CALLBACKS TOO. `forge.physics2d.onCollisionEnter` /
       // `onCollisionExit` push into these global arrays, and nothing read them
@@ -1879,19 +1898,14 @@ self.onmessage = (e: MessageEvent) => {
         // splices the live array, which would skip the next callback mid-loop.
         for (const [selfId, otherId] of [[entityA, entityB], [entityB, entityA]] as const) {
           for (const cb2d of [...cbs2d]) {
-            try {
-              cb2d({
-                entityId: selfId,
-                otherEntityId: otherId,
-                // Resolved from the worker's own snapshot rather than invented.
-                // An entity the worker has not seen yet yields '', which is
-                // honest — the id is always right, the name is best effort.
-                otherEntityName: entityInfos[otherId]?.name ?? '',
-              });
-            } catch (err) {
-              const msg_ = err instanceof Error ? err.message : String(err);
-              (self as unknown as Worker).postMessage({ type: 'error', entityId: selfId, line: 0, message: `Collision callback error: ${msg_}` });
-            }
+            runCallback(cb2d, 'Collision', {
+              entityId: selfId,
+              otherEntityId: otherId,
+              // Resolved from the worker's own snapshot rather than invented.
+              // An entity the worker has not seen yet yields '', which is
+              // honest — the id is always right, the name is best effort.
+              otherEntityName: entityInfos[otherId]?.name ?? '',
+            });
           }
         }
       }

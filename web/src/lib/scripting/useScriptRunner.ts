@@ -1,6 +1,9 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
 import { setDialogueReporter, useDialogueStore } from '@/stores/dialogueStore';
+import {
+  createFrameAllowance, MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME,
+} from './scriptLimits';
 import { connectDialogue, dialogueVariables } from './dialogueBridge';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { audioManager } from '@/lib/audio/audioManager';
@@ -151,6 +154,13 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       message,
       timestamp: Date.now(),
     });
+  }, [addScriptLog]);
+
+  /** Tell the author, once per session, that scripts went over a limit. */
+  const reportLimit = useCallback((limit: string, message: string) => {
+    if (reportedFailuresRef.current.has(`limit:${limit}`)) return;
+    reportedFailuresRef.current.add(`limit:${limit}`);
+    addScriptLog({ entityId: '*', level: 'error', message, timestamp: Date.now() });
   }, [addScriptLog]);
 
   /**
@@ -380,6 +390,18 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
 
       const setHudElements = useEditorStore.getState().setHudElements;
 
+      const allowances = {
+        commands: createFrameAllowance(MAX_COMMANDS_PER_FRAME),
+        dialogue: createFrameAllowance(MAX_DIALOGUE_MESSAGES_PER_FRAME),
+        dialogueStarts: createFrameAllowance(MAX_DIALOGUE_STARTS_PER_FRAME),
+      };
+      /** Whether one more message about dialogue is allowed. A refusal is reported once per session. */
+      const allowDialogue = (type: string): boolean => {
+        if (allowances.dialogue.take(1) === 1 && (type !== 'dialogue_start' || allowances.dialogueStarts.take(1) === 1)) return true;
+        reportLimit('dialogue', 'Scripts used forge.dialogue too often in one frame. Extra calls were ignored.');
+        return false;
+      };
+
       worker.onmessage = async (e) => {
         // Sent before Stop, arrived after it.
         if (workerRef.current !== worker) return;
@@ -389,9 +411,15 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           watchdogRef.current = null;
         }
         const msg = e.data;
+        if (typeof msg.type === 'string' && msg.type.startsWith('dialogue_') && !allowDialogue(msg.type)) return;
         switch (msg.type) {
-          case 'commands':
-            for (const cmd of msg.commands) {
+          case 'commands': {
+            // The worker has the same limit, but a script may have got past the worker.
+            const allowed = allowances.commands.take(msg.commands.length);
+            if (allowed < msg.commands.length) {
+              reportLimit('commands', 'Scripts sent too many commands in one frame. Extra commands were dropped.');
+            }
+            for (const cmd of msg.commands.slice(0, allowed)) {
               const { cmd: cmdName, ...payload } = cmd;
               if (handleLocalScriptCommand(cmdName, payload, () => useEditorStore.getState())) {
                 continue;
@@ -421,6 +449,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
               dispatchCommand(cmdName, payload);
             }
             break;
+          }
           case 'log':
             addScriptLog({
               entityId: msg.entityId,
@@ -434,6 +463,15 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
               entityId: msg.entityId,
               level: 'error',
               message: `[line ${msg.line}] ${msg.message}`,
+              timestamp: Date.now(),
+            });
+            break;
+          case 'script_timeout':
+            // The worker has stopped this script; without this the author is never told.
+            addScriptLog({
+              entityId: msg.entityId,
+              level: 'error',
+              message: `Script stopped in ${msg.hookName}: ${msg.message}`,
               timestamp: Date.now(),
             });
             break;
@@ -569,6 +607,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
             // The worker finished a tick. Its whole job is the watchdog clear
             // above: a script that never calls forge.* posts nothing else, and
             // without this Play stopped after 5 s (#10286).
+            for (const allowance of Object.values(allowances)) allowance.tickDone();
             break;
         }
       };
@@ -802,6 +841,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           ? entityInfoDeltaRef.current.computeDelta(entityInfosSnapshot)
           : null;
 
+        for (const allowance of Object.values(allowances)) allowance.tick();
         worker.postMessage({
           type: 'tick',
           dt,
@@ -881,7 +921,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
     if (engineMode === 'edit' && workerRef.current) {
       endPlaySession();
     }
-  }, [engineMode, wasmModule, dispatchCommand, addScriptLog, reportSandboxRuntimeFailure, endPlaySession]);
+  }, [engineMode, wasmModule, dispatchCommand, addScriptLog, reportSandboxRuntimeFailure, reportLimit, endPlaySession]);
 
   // Export collision callback via module-level variable (not window global)
   useEffect(() => {

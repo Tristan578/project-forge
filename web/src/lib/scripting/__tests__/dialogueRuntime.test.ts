@@ -9,7 +9,8 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { handleGameEvent } from '@/hooks/events/gameEvents';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { getScriptCollisionCallback, useScriptRunner } from '../useScriptRunner';
-import { useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
+import { MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME } from '../scriptLimits';
+import { onDialogueEvent, useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
 
 type Message = Record<string, unknown>;
@@ -19,10 +20,15 @@ let queue: Array<() => void> = [];
 const deliver = () => { while (queue.length > 0) queue.shift()!(); };
 
 class RealWorker {
+  /** The one that was made last. */
+  static worker: RealWorker | null = null;
+  /** Sent before the scripts, because the loop limit is built into them. */
+  static limits: Message = {};
   onmessage: ((event: { data: Message }) => void) | null = null;
   private stopped = false;
   private scope: { onmessage?: (event: { data: Message }) => void; postMessage: (data: unknown) => void };
   constructor() {
+    RealWorker.worker = this;
     this.scope = {
       postMessage: (data) => {
         const copy = structuredClone(data) as Message;
@@ -34,6 +40,7 @@ class RealWorker {
     vi.stubGlobal('self', scope);
     loadWorker();
     vi.stubGlobal('self', window);
+    this.postMessage({ type: 'set_limits', ...RealWorker.limits });
   }
   postMessage(data: unknown) {
     const copy = structuredClone(data) as Message;
@@ -102,6 +109,7 @@ beforeEach(async () => {
   vi.stubGlobal('self', window);
   loadWorker = () => { (self as unknown as { onmessage: unknown }).onmessage = handlers.shift(); };
   vi.stubGlobal('Worker', RealWorker);
+  RealWorker.limits = {};
   useEditorStore.setState({ engineMode: 'edit' });
   useEditorStore.getState().clearScriptLogs();
   useDialogueStore.getState().loadTrees({ gate: GATE, other: tree('other', [text('o', 'Other')]) });
@@ -290,5 +298,102 @@ describe('commands from the other callbacks', () => {
     expect(engine).toHaveBeenCalledWith('update_transform', expect.objectContaining({ entityId: 'flag' }));
     act(() => { getScriptCollisionCallback()!({ entityA: 'e0', entityB: 'wall', started: true }); deliver(); });
     expect(engine).toHaveBeenCalledWith('update_transform', expect.objectContaining({ entityId: 'hit' }));
+  });
+});
+
+describe('limits on scripts', () => {
+  const tick = () => send('PLAY_TICK', { entities: {}, entityInfos: {}, inputState: { pressed: {}, justPressed: {}, justReleased: {}, axes: {} } });
+  const commandsSent = () => engine.mock.calls.filter(([command]) => command === 'update_transform').length;
+  const MOVE = 'function move(n) { for (var i = 0; i < n; i++) forge.setPosition("e" + i, 0, 0, 0); }';
+  const collide = (entityA = 'e0') => act(() => { getScriptCollisionCallback()!({ entityA, entityB: 'wall', started: true }); deliver(); });
+  const win = () => send('GAME_EVENT', { eventName: 'game_win', sourceEntityId: null, targetEntityId: null });
+
+  it('share one command budget between the hooks and the callbacks of a tick', () => {
+    setScripts(`${MOVE}
+      function onStart() {
+        forge.dialogue.onStart(function () { move(40); });
+        forge.game.onWin(function () { move(40); });
+        forge.physics.onCollisionEnter(entityId, function () { move(40); });
+      }
+      function onUpdate() { move(50); }`);
+    mode('play');
+    engine.mockClear();
+    tick();
+    expect(commandsSent()).toBe(50);
+    dialogue(() => useDialogueStore.getState().startDialogue('gate'));
+    win();
+    collide();
+    expect(commandsSent()).toBe(100);
+    expect(logs().join()).toContain('Command limit exceeded');
+    tick();
+    expect(commandsSent()).toBe(150);
+  });
+
+  it('let scripts start a limited number of dialogues in a frame', () => {
+    setScripts('function onStart() { forge.dialogue.onEnd(function () { forge.dialogue.start("gone"); }); forge.dialogue.start("gone"); }');
+    // Ends at once, so each end starts the next.
+    useDialogueStore.getState().loadTrees({ gone: tree('gone', [{ id: 'e', type: 'end' }]) });
+    const starts = vi.fn();
+    const stop = onDialogueEvent((event) => { if (event.type === 'start') starts(); });
+    mode('play');
+    expect(starts).toHaveBeenCalledTimes(MAX_DIALOGUE_STARTS_PER_FRAME);
+    expect(logs().filter((line) => line.includes('forge.dialogue too often'))).toHaveLength(1);
+    // A trigger is not a script, and still works.
+    enterTrigger('gone');
+    expect(starts).toHaveBeenCalledTimes(MAX_DIALOGUE_STARTS_PER_FRAME + 1);
+    stop();
+  });
+
+  it('are enforced on the main thread too', () => {
+    mode('play');
+    engine.mockClear();
+    const { worker } = RealWorker;
+    const flood = (count: number) => Array.from({ length: count }, (_, i) => ({ cmd: 'update_transform', entityId: `e${i}` }));
+    act(() => {
+      worker!.onmessage!({ data: { type: 'commands', commands: flood(80) } });
+      worker!.onmessage!({ data: { type: 'commands', commands: flood(80) } });
+      // Saying that a tick is done earns nothing.
+      for (let i = 0; i < 5; i += 1) worker!.onmessage!({ data: { type: 'tick_done' } });
+      worker!.onmessage!({ data: { type: 'commands', commands: flood(80) } });
+      for (let i = 0; i < 150; i += 1) worker!.onmessage!({ data: { type: 'dialogue_set_variable', treeId: 'gate', key: `k${i}`, value: 1 } });
+    });
+    expect(commandsSent()).toBe(MAX_COMMANDS_PER_FRAME);
+    expect(Object.keys(useDialogueStore.getState().runtimeVariables.gate)).toHaveLength(2 + MAX_DIALOGUE_MESSAGES_PER_FRAME);
+    expect(logs().filter((line) => line.includes('too many commands'))).toHaveLength(1);
+  });
+
+  it.each([
+    ['takes too long', 'var end = Date.now() + 60; while (Date.now() < end) {}', 'frame time limit exceeded'],
+    ['never ends', 'while (true) {}', 'Infinite loop detected'],
+  ])('stop a script whose callback %s, with all its callbacks', (_name, body, reason) => {
+    RealWorker.limits = { frameTimeLimitMs: 40, loopIterationLimit: reason.includes('loop') ? 1000 : 1e9 };
+    setScripts(`function onStart() {
+      forge.dialogue.onStart(function () { ${body} });
+      forge.dialogue.onEnd(function () { forge.log("still here"); });
+      forge.game.onWin(function () { forge.log("still here"); });
+      forge.physics.onCollisionEnter("door", function () { forge.log("still here"); });
+      forge.physics2d.onCollisionEnter(function () { forge.log("still here"); });
+    }
+    function onUpdate() { forge.log("still here"); }`, LOGGER);
+    mode('play');
+    enterTrigger('gate');
+    dialogue(() => useDialogueStore.getState().endDialogue());
+    win();
+    collide('door');
+    tick();
+    expect(logs().join()).toContain(reason);
+    expect(logs()).not.toContain('still here');
+    // The other script goes on.
+    expect(logs()).toContain('end active=false visits=0');
+  });
+
+  it('do not add up the loops of separate callbacks', () => {
+    RealWorker.limits = { loopIterationLimit: 1000 };
+    setScripts('function onStart() { forge.game.onWin(function () { for (var i = 0; i < 600; i++) {} forge.log("won"); }); }');
+    mode('play');
+    win();
+    win();
+    win();
+    expect(logs()).toEqual(['won', 'won', 'won']);
   });
 });
