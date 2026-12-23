@@ -189,3 +189,4 @@ PR 1 and PR 2 can be built at the same time, except that PR 2's check of the pla
 2. **The ZIP, PWA and embed exports contain no game UI.** Only the single-file export includes it (#9883).
 3. **Publishing covers only the open scene.** `forge.scene.load()` cannot work in a published game until every scene is published. PR 3 must make it fail with a reason.
 4. **The leaderboard API needs sign-in** although its design is anonymous. Opening it is a separate decision, because it accepts writes.
+5. **The engine CDN that runs today refuses other sites.** On 2026-12-22 `engine.spawnforge.ai` answered `Access-Control-Allow-Origin` with one of our own addresses only, although `infra/engine-cdn/worker.js` answers `*`. A player on its own domain cannot load the engine until that is changed. The upload in PR 1 checks for it, and `docs/operations/player-host.md` says what to do.
