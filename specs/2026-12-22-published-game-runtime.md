@@ -38,7 +38,7 @@ The export is not a model to copy: it runs scripts unisolated, which is acceptab
 
 1. **The engine reports a script only for the selected entity** (`emit_script_on_selection`), so nothing fills `allScripts` when a scene loads. The player must read scripts from the scene JSON. The editor has the same gap when a project is reopened (§8).
 2. **Imported models, textures and sounds are not in the scene.** It holds their ids, names and sizes; the bytes stay in the browser that imported them (`GltfMemoryDir`, `audioManager`). No player can show or play them until they are stored with the project. This is the largest gap that this spec does not close.
-3. **`/api/play` leaves out the scene's `assets` list** (#10560), because it holds upload names and AI prompts, and empties `assetRef.assetName` for the same reason. When asset bytes are stored, the player needs a separate list with only an id, a type and an address.
+3. **`/api/play` sends only the scene keys in `PLAYER_SCENE_KEYS`**. PR 4 adds the game UI and dialogue to it, and PR 5 the music. It leaves out the `assets` list (#10560), because it holds upload names and AI prompts, and empties `assetRef.assetName` for the same reason. When asset bytes are stored, the player needs a separate list with only an id, a type and an address.
 4. **The runner is tied to the editor.** `useScriptRunner.ts` is a React hook that reads the editor store throughout, and `/play` must not import the editor's code (`loadPlayEngine.ts`).
 
 ## 3. Goals and limits

@@ -1,6 +1,8 @@
 vi.mock('server-only', () => ({}));
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { getDb } from '@/lib/db/client';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
@@ -163,6 +165,10 @@ describe('GET /api/play/[userId]/[slug]', () => {
     async (source) => {
       const scene = {
         formatVersion: 3,
+        // Editor-only data that is saved in the same object.
+        prefabInstances: [{ instanceId: 'i1', prefabId: 'my private prompt', entityId: 'e1' }],
+        prefabDefinitions: [{ id: 'p1', name: 'jane-doe-prefab' }],
+        musicArrangement: { tracks: [], clips: [{ sourceUrl: 'jane-doe-song.mp3' }] },
         // The engine writes the file name to both places when a model is imported.
         entities: [
           { entityId: 'e1', name: 'Hero', assetRef: { assetId: 'a1', assetName: 'jane-doe-scan.glb', assetType: 'gltf_model' } },
@@ -192,6 +198,20 @@ describe('GET /api/play/[userId]/[slug]', () => {
       });
     },
   );
+
+  // A new engine field that is not sent would be missing only in published games.
+  it('sends every field the engine reads, except those left out on purpose', async () => {
+    const rust = readFileSync(path.resolve(process.cwd(), '../engine/src/core/scene_file.rs'), 'utf8');
+    const body = rust.slice(rust.indexOf('pub struct SceneFile {')).split('\n}')[0];
+    const fields = [...body.matchAll(/^\s+pub (\w+):/gm)].map((m) => m[1].replace(/_(\w)/g, (_, c: string) => c.toUpperCase()));
+    expect(fields).toContain('entities');
+    const scene = Object.fromEntries([...fields, 'tilesets', 'editorOnly'].map((key) => [key, key === 'entities' ? [] : {}]));
+    const { res } = await load([[creatorRow], [{ ...publishedRow, publishedSceneData: scene }]]);
+    const sent = Object.keys((await res.json()).game.sceneData);
+    // gameUi: the player does not draw it yet.
+    const withheld = ['assets', 'gameUi'];
+    expect(sent.toSorted()).toEqual([...new Set([...fields, 'tilesets'])].filter((key) => !withheld.includes(key)).toSorted());
+  });
 
   it('returns 404 when user is not found', async () => {
     const userChain = mockDbChain([]);
@@ -436,7 +456,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
 
   it.each(['r2', 'postgres'])('redacts secret-shaped content from the %s snapshot response', async (source) => {
     const secret = 'sk-ant-api03-0123456789abcdefghijKLMNOPQRSTUVWXYZ';
-    const scene = { entities: [], configuration: { diagnostic: secret } };
+    const scene = { entities: [], metadata: { diagnostic: secret } };
     isPublishToR2EnabledMock.mockReturnValue(source === 'r2');
     readBundleMock.mockResolvedValue({ sceneData: scene });
     const select = vi.fn()
@@ -453,7 +473,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
     const payload = await response.text();
     expect(response.status).toBe(200);
     expect(payload).not.toContain(secret);
-    expect(JSON.parse(payload).game.sceneData.configuration.diagnostic).toContain('REDACTED');
+    expect(JSON.parse(payload).game.sceneData.metadata.diagnostic).toContain('REDACTED');
   });
 
   it('checks publication status before touching object storage', async () => {
