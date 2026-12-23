@@ -165,6 +165,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
     async (source) => {
       const scene = {
         formatVersion: 3,
+        tilesets: { t1: { assetId: 't1', name: 'jane-doe-tiles', tiles: [] }, t2: null },
         // Editor-only data that is saved in the same object.
         prefabInstances: [{ instanceId: 'i1', prefabId: 'my private prompt', entityId: 'e1' }],
         prefabDefinitions: [{ id: 'p1', name: 'jane-doe-prefab' }],
@@ -190,6 +191,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
       expect(text).not.toContain('private prompt');
       expect(JSON.parse(text).game.sceneData).toEqual({
         formatVersion: 3,
+        tilesets: { t1: { assetId: 't1', tiles: [] }, t2: null },
         entities: [
           { entityId: 'e1', name: 'Hero', assetRef: { assetId: 'a1', assetName: '', assetType: 'gltf_model' } },
           scene.entities[1],
