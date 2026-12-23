@@ -154,7 +154,9 @@ One file per panel/inspector — `ls web/src/components/editor/` for the current
 - `scripting/` — Web Worker sandbox, forge.* API types, templates. `groundedRegistry.ts` mirrors kinematic ground contact from `CHARACTER_GROUNDED_CHANGED` (a `Map`, because the entity id comes off the engine wire) and backs the synchronous `forge.physics.isGrounded`; `useScriptRunner` ships the snapshot on `init` and every `tick`. NB `forgeTypes.ts` is ONE template literal — a backtick in a doc comment terminates it (PF-1214)
 - `audio/` — Web Audio API manager (spatial, per-entity nodes)
 - `export/` — Export pipeline (scriptBundler, assetPackager, gameTemplate)
-- `projects/` — Cloud project CRUD, tier-based limits
+- `projects/` — Cloud project CRUD, tier-based limits. `deleteProject` also deletes the project's files and published games
+- `projectAssets/` — Server side of the files stored with a project (#10565): `store.ts` (upload, list, release; the rules that keep rows and objects in step) and `inspect.ts` (checks on the bytes). Limits: `config/projectAssets.ts`; on/off switch: `config/projectAssetStorage.ts`
+- `assets/projectAssets.ts` — Editor side: `importProjectFile` makes the asset id, imports, and stores the file; also restores files on open and says what is not stored. `ProjectFilesStatus.tsx` shows it
 - `auth/` — Clerk helpers, user DB sync
 - `tokens/` — Token balance/deduction
 - `keys/` — BYOK key resolution, AES-256-GCM encryption
