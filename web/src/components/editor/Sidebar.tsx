@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { commitPendingEdits } from '@/lib/workspace/commitPendingEdits';
 import { AddEntityMenu, EntityType } from './AddEntityMenu';
 import { spawnEntityWithFeedback } from './spawnFeedback';
 import { SettingsPanel } from '../settings/SettingsPanel';
@@ -73,6 +74,20 @@ export function Sidebar() {
   // Keyboard shortcuts for gizmo modes, delete, duplicate, undo, and redo
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Play/Stop toggle: Ctrl+P, also while typing. In a field it used to open the
+      // browser's print window (#10643).
+      if (e.key === 'p' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
+        e.preventDefault();
+        if (engineMode === 'edit') {
+          commitPendingEdits(() => {
+            if (useEditorStore.getState().engineMode === 'edit') play();
+          });
+        } else {
+          stop();
+        }
+        return;
+      }
+
       // Don't trigger if typing in an input
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
@@ -82,17 +97,6 @@ export function Sidebar() {
       if (e.key === 'I' && (e.ctrlKey || e.metaKey) && e.shiftKey) {
         e.preventDefault();
         setRightPanelTab(rightPanelTab === 'inspector' ? 'chat' : 'inspector');
-        return;
-      }
-
-      // Play/Stop toggle: Ctrl+P
-      if (e.key === 'p' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
-        e.preventDefault();
-        if (engineMode === 'edit') {
-          play();
-        } else {
-          stop();
-        }
         return;
       }
 
