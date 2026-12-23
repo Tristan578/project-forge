@@ -8,7 +8,8 @@
  * scripts/lighthouse-delta.mjs runs lhci collect once per measurement, alternates
  * between the two servers, and compares them. Its command-line flags override the
  * url and numberOfRuns below. See the lighthouse-delta job in
- * .github/workflows/quality-gates.yml.
+ * .github/workflows/quality-gates.yml. That job is paused until #10589, because
+ * both builds behave the same today.
  */
 module.exports = {
   ci: {

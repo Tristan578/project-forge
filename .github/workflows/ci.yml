@@ -1326,6 +1326,11 @@ jobs:
       - name: Verify scheduled hook-test contracts
         run: node --test scripts/__tests__/hook-tests-scheduled.test.mjs
 
+      # Here, not in the lighthouse-delta job: that job is paused (#10589), and a
+      # change to the gate's files always runs this one.
+      - name: Verify the Lighthouse delta gate
+        run: node --test scripts/__tests__/lighthouse-delta.test.mjs
+
       - name: Run ci-success verifier test suite
         run: bash scripts/__tests__/check-ci-success.test.sh
 

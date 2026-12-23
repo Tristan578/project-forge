@@ -247,10 +247,10 @@ else
   lh_block="$(awk '/^  lighthouse-delta:$/{inblk=1; next} inblk && /^  [a-z]/{exit} inblk' "$QG_YML" | grep -v '^[[:space:]]*#')"
   if [ -z "$lh_block" ]; then
     fail "could not cut the lighthouse-delta job out of quality-gates.yml — this assertion cannot be verified (fail closed)"
-  elif ! grep -qx '    if: inputs.web-build-inputs-changed' <<<"$lh_block"; then
-    fail "lighthouse-delta must use exactly inputs.web-build-inputs-changed — event gates skip workflow_dispatch and web-changed misses production build inputs"
+  elif ! grep -qxF '    if: ${{ !inputs.lighthouse-paused && inputs.web-build-inputs-changed }}' <<<"$lh_block"; then
+    fail "lighthouse-delta must be gated by exactly the pause switch (#10589) and inputs.web-build-inputs-changed — event gates skip workflow_dispatch and web-changed misses production build inputs"
   else
-    pass "lighthouse-delta is gated by the shared web-build-inputs signal"
+    pass "lighthouse-delta is gated by the pause switch and the shared web-build-inputs signal"
   fi
 
   pin "ci.yml forwards web-build-inputs into quality-gates" \

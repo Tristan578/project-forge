@@ -3,8 +3,14 @@
  * Lighthouse effects delta gate (#10446). Used by the lighthouse-delta job in
  * .github/workflows/quality-gates.yml.
  *
- *   node scripts/lighthouse-delta.mjs collect <out> <effects-off URL> <effects-on URL>
+ *   node scripts/lighthouse-delta.mjs collect <out> \
+ *     --off <URL> --off-dir <web dir> --off-log <file> \
+ *     --on <URL> --on-dir <web dir> --on-log <file>
  *   node scripts/lighthouse-delta.mjs compare <out>
+ *
+ * PAUSED until #10589: no code reads NEXT_PUBLIC_EFFECTS and the landing page
+ * renders no ambient effects, so both builds behave the same and a red result
+ * can only be noise.
  *
  * Why it does not compare medians of three: on the CI runner the landing page
  * scores in one of two modes, about 20 points apart. Which mode a run gets is
@@ -26,6 +32,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 export const RUNS_PER_SIDE = 11;
 const COMPARED_RANK = 3;
@@ -37,6 +44,10 @@ const SIDES = ['off', 'on'];
 const LHCI_DIR = '.lighthouseci';
 const RUN_TIMEOUT_MS = 120_000;
 const SERVER_TIMEOUT_MS = 60_000;
+// The job has 25 minutes, and installs and builds come first. 24 runs take 3 to
+// 5 minutes; stopping here still leaves time to upload the reports.
+const COLLECT_DEADLINE_MS = 10 * 60_000;
+const LOG_TAIL_LINES = 40;
 
 const isReport = file => file.startsWith('lhr-') && file.endsWith('.json');
 const listReports = dir => (existsSync(dir) ? readdirSync(dir).filter(isReport).sort() : []);
@@ -55,17 +66,19 @@ function describeRun(side, name, { report, score }) {
   const audit = id => report.audits?.[id]?.numericValue;
   const observed = report.audits?.metrics?.details?.items?.[0] ?? {};
   const show = (value, digits = 0) => (Number.isFinite(value) ? value.toFixed(digits) : 'n/a');
+  const ms = value => (Number.isFinite(value) ? `${value.toFixed(0)}ms` : 'n/a');
   // "paint" and "load" are what the browser really did, before Lighthouse
-  // simulates a slow phone. The slow mode shows a late paint next to them.
+  // simulates a slow phone. The slow mode shows a late paint. "cpu" is
+  // Lighthouse's benchmark index of the runner: higher is faster, no unit.
   return [
-    side.padEnd(3), name, `score=${show(score * 100)}`,
-    `FCP=${show(audit('first-contentful-paint'))}`,
-    `LCP=${show(audit('largest-contentful-paint'))}`,
-    `TBT=${show(audit('total-blocking-time'))}`,
+    side.padEnd(3), name, `score=${show(score * 100)}/100`,
+    `FCP=${ms(audit('first-contentful-paint'))}`,
+    `LCP=${ms(audit('largest-contentful-paint'))}`,
+    `TBT=${ms(audit('total-blocking-time'))}`,
     `CLS=${show(audit('cumulative-layout-shift'), 3)}`,
-    `SI=${show(audit('speed-index'))}`,
-    `observed paint=${show(observed.observedFirstContentfulPaint)}`,
-    `load=${show(observed.observedLoad)}`,
+    `SI=${ms(audit('speed-index'))}`,
+    `observed paint=${ms(observed.observedFirstContentfulPaint)}`,
+    `load=${ms(observed.observedLoad)}`,
     `cpu=${show(report.environment?.benchmarkIndex)}`,
   ].join(' ');
 }
@@ -82,15 +95,22 @@ export function takeReport(dir) {
   return readFileSync(join(dir, files[0]), 'utf8');
 }
 
-function measureWithLhci(url) {
+/** Why a spawned lhci failed, or null when it succeeded. */
+export function lhciFailure(result, timeoutMs) {
+  if (result.error?.code === 'ETIMEDOUT') return `timed out after ${Math.round(timeoutMs / 1000)} s`;
+  if (result.error) return result.error.message;
+  if (result.signal) return `was killed by ${result.signal}`;
+  return result.status === 0 ? null : `exited with code ${result.status}`;
+}
+
+function measureWithLhci(url, timeoutMs) {
   rmSync(LHCI_DIR, { recursive: true, force: true });
   const result = spawnSync('lhci', [
     'collect', `--url=${url}`, '--numberOfRuns=1',
     '--settings.chromeFlags=--headless --no-sandbox --disable-gpu',
-  ], { encoding: 'utf8', timeout: RUN_TIMEOUT_MS });
-  if (result.error || result.status !== 0) {
-    throw new Error(`lhci collect failed for ${url} (exit ${result.status}).\n${result.stdout ?? ''}${result.stderr ?? ''}`, { cause: result.error });
-  }
+  ], { encoding: 'utf8', timeout: timeoutMs });
+  const failure = lhciFailure(result, timeoutMs);
+  if (failure) throw new Error(`lhci collect for ${url} ${failure}.\n${result.stdout ?? ''}${result.stderr ?? ''}`);
   return takeReport(LHCI_DIR);
 }
 
@@ -107,16 +127,57 @@ async function waitForServer(url) {
   }
 }
 
-export async function collect({ out, urls, measure = measureWithLhci, waitFor = waitForServer, log = console.log }) {
+function tail(file) {
+  if (!file || !existsSync(file)) return '(no server output)';
+  return readFileSync(file, 'utf8').trimEnd().split('\n').slice(-LOG_TAIL_LINES).join('\n') || '(no server output)';
+}
+
+function readBuildId(dir) {
+  const file = join(dir, '.next', 'BUILD_ID');
+  if (!existsSync(file)) throw new Error(`No Next.js build in ${dir}: ${file} is missing.`);
+  return readFileSync(file, 'utf8').trim();
+}
+
+/** `sides` maps "off" and "on" to { url, dir, log }. */
+export async function collect({
+  out, sides, measure = measureWithLhci, waitFor = waitForServer, log = console.log,
+  now = Date.now, deadlineMs = COLLECT_DEADLINE_MS,
+}) {
+  const deadline = now() + deadlineMs;
   if (existsSync(out) && readdirSync(out).length > 0) throw new Error(`${out} is not empty. Remove the earlier reports first.`);
+  const [offId, onId] = SIDES.map(side => readBuildId(sides[side].dir));
+  if (offId === onId) throw new Error(`Both directories hold the same build, ${offId}.`);
+  log(`Builds: effects off ${offId}, effects on ${onId}`);
   for (const side of SIDES) mkdirSync(join(out, side), { recursive: true });
-  for (const side of SIDES) await waitFor(urls[side]);
+  for (const side of SIDES) {
+    try {
+      await waitFor(sides[side].url);
+    } catch (error) {
+      throw new Error(`${error.message}\nLast output of the effects-${side} server:\n${tail(sides[side].log)}`, { cause: error });
+    }
+  }
+
+  const attempt = side => {
+    const left = deadline - now();
+    if (left <= 0) throw new Error(`Collection passed its deadline of ${deadlineMs / 60_000} minutes.`);
+    return measure(sides[side].url, Math.min(RUN_TIMEOUT_MS, left));
+  };
+  // One retry for a run that lhci could not finish. A finished run is never
+  // repeated, whatever it scored.
+  const run = side => {
+    try {
+      return attempt(side);
+    } catch (error) {
+      log(`Retrying once. Effects-${side}: ${error.message}`);
+      return attempt(side);
+    }
+  };
 
   // The first run on a fresh server is slow far more often than later ones.
-  for (const side of SIDES) log(`warm-up, not counted: ${describeRun(side, '--', parseRun(measure(urls[side]), 'warm-up'))}`);
+  for (const side of SIDES) log(`warm-up, not counted: ${describeRun(side, '--', parseRun(run(side), 'warm-up'))}`);
 
   for (const [i, side] of runOrder(RUNS_PER_SIDE).entries()) {
-    const text = measure(urls[side]);
+    const text = run(side);
     const name = `lhr-${String(i + 1).padStart(2, '0')}.json`;
     // Saved before it is checked, so that a broken report gets uploaded too.
     writeFileSync(join(out, side, name), text);
@@ -137,7 +198,7 @@ function readSide(out, side) {
 }
 
 const COMPARISONS = [
-  [`Run ${COMPARED_RANK} of ${RUNS_PER_SIDE}, best first`, scores => [...scores].sort((a, b) => b - a)[COMPARED_RANK - 1]],
+  [`Third-best of ${RUNS_PER_SIDE} runs`, scores => [...scores].sort((a, b) => b - a)[COMPARED_RANK - 1]],
   [`Mean of ${RUNS_PER_SIDE} runs`, scores => scores.reduce((sum, score) => sum + score, 0) / scores.length],
 ];
 
@@ -159,17 +220,27 @@ export function compare(out) {
       passed = false;
     }
   }
+  if (!passed) console.error('Until #10589, both builds behave the same, so this difference is noise: run this job again.');
   if (passed) console.log('PASS: Effects delta within acceptable range');
   return passed;
 }
 
-async function main([command, out, off, on]) {
-  if (command === 'collect' && out && off && on) return collect({ out, urls: { off, on } });
+const SIDE_OPTIONS = SIDES.flatMap(side => [side, `${side}-dir`, `${side}-log`]);
+
+async function main(args) {
+  const { values, positionals: [command, out] } = parseArgs({
+    args, allowPositionals: true,
+    options: Object.fromEntries(SIDE_OPTIONS.map(name => [name, { type: 'string' }])),
+  });
+  if (command === 'collect' && out && SIDE_OPTIONS.every(name => values[name])) {
+    const sides = Object.fromEntries(SIDES.map(side => [side, { url: values[side], dir: values[`${side}-dir`], log: values[`${side}-log`] }]));
+    return collect({ out, sides });
+  }
   if (command === 'compare' && out) {
     if (!compare(out)) process.exitCode = 1;
     return undefined;
   }
-  throw new Error('Usage: lighthouse-delta.mjs collect <out> <effects-off URL> <effects-on URL> | compare <out>');
+  throw new Error(`Usage: lighthouse-delta.mjs compare <out> | collect <out> ${SIDE_OPTIONS.map(name => `--${name} <value>`).join(' ')}`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
