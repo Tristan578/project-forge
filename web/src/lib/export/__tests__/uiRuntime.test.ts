@@ -391,10 +391,11 @@ describe('generateUIRuntimeCode: which screen a script means', () => {
       sceneId: 's',
       screens: [
         screen('one', 'HUD'), screen('two', 'HUD (from the file)', { standsFor: [{ sceneId: 's', id: 'one', name: 'HUD' }] }),
+        screen('four', 'Moved', { sceneIds: ['other'], standsFor: [{ sceneId: 's', id: 'three', name: 'Menu' }] }),
         screen('three', 'Menu', { standsFor: [{ sceneId: 'other', id: 'one', name: 'HUD' }] }),
       ],
     })))();
-    const shown = () => ['one', 'two', 'three'].filter((id) => document.getElementById(`ui-screen-${id}`)!.style.display === 'block');
+    const shown = () => ['one', 'two', 'three', 'four'].filter((id) => document.getElementById(`ui-screen-${id}`)!.style.display === 'block');
     forge.ui.showScreen('HUD');
     expect(shown()).toEqual(['two']);
     forge.ui.showScreen('Menu');

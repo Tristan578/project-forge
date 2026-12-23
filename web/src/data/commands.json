@@ -2177,7 +2177,7 @@
               "project",
               "incoming"
             ],
-            "description": "What to do with the UI screens and dialogue trees in the file, when they differ from the project's. \"both\" (default) keeps everything, \"project\" leaves out the file's, \"incoming\" replaces the project's for good."
+            "description": "What to do with the UI screens and dialogue trees in the file, when they differ from the project's. \"both\" (default) keeps everything, and the project's own theme, \"project\" leaves out the file's, \"incoming\" replaces the project's for good."
           },
           "json": {
             "type": "string",
@@ -13022,7 +13022,7 @@
               "project",
               "incoming"
             ],
-            "description": "What to do with the UI screens and dialogue trees in the checkpoint, when they differ from the project's. \"both\" (default) keeps everything, \"project\" leaves out the checkpoint's, \"incoming\" replaces the project's for good."
+            "description": "What to do with the UI screens and dialogue trees in the checkpoint, when they differ from the project's. \"both\" (default) keeps everything, and the project's own theme, \"project\" leaves out the checkpoint's, \"incoming\" replaces the project's for good."
           },
           "checkpointId": {
             "type": "string",

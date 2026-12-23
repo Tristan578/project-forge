@@ -77,9 +77,13 @@ There is no question when the project has none yet, or when a file has nothing t
 
 After a crash, the recovery copy brings back the menus and conversations as they were. If you have already changed some since you opened the project, the editor asks the same question.
 
-**Projects from before.** For a short time each scene had a set of its own. Opening a project adds none of them. The UI Builder and the Dialogue Editor list what other scenes in this browser still have and your project does not. **Add to this project** adds a scene's, and its screens show only in that scene. **Not now** hides the list, and nothing is deleted.
+**Projects from before.** For a short time each scene had a set of its own. Opening a project adds none of them. The UI Builder and the Dialogue Editor list what other scenes in this browser still have and your project does not. **Add to this project** adds a scene's. Its screens show only in that scene, and in others that had the same one, or in every scene if its scene was deleted. The copy stays in this browser until the project is saved to the cloud. **Not now** hides the list, and nothing is deleted.
 
-**Who gets them.** A published game, a remix, a fork and an export are one scene. They have only the screens that show in it. They have all conversations of the project, also those of other scenes, because a script can start any of them. Do not keep secrets in a conversation.
+The screens of the scene that was open at the last save are the project's now, so they show in every scene. Change **Show in** for those that should not, such as a main menu.
+
+If the editor cannot tell which of your scenes the one from the cloud is, it adds it to the list as one more, for example "Main (from the cloud)". Compare the two, and delete the one that you do not need.
+
+**Who gets them.** A published game, a remix, a fork and an export are one scene. They have only the screens that show in it. Conversations are not sorted by scene, because a script can start any of them. So people who remix or fork a published game get all conversations of the project, and its data has them, although the game page does not show them yet. HTML and ZIP exports leave them out, because they have no dialogue player yet. Do not keep secrets in a conversation.
 
 **The scene's id.** `sceneId` tells the editor which scene of the project a file is, because a screen can be limited to chosen scenes. The engine ignores it.
 
@@ -95,7 +99,7 @@ What scripts do to the UI during Play (`forge.ui`) is kept apart from what was a
 ### Dialogue
 The dialogue trees are stored in the top-level `dialogue` key, as a JSON string: `{"version":1,"trees":{…}}`, by tree id. The engine ignores the key, so the editor adds the trees to every save and reads them back on every load: the `.forge` download, auto-save, cloud save and checkpoints. A file with no `dialogue` key has none.
 
-**Who can see it.** People who remix or fork a published game get its dialogue with the rest of the scene. People who only play the game do not: the dialogue is not sent to them, because published games have no dialogue player yet. Exported HTML and ZIP games leave it out for the same reason.
+**Who can see it.** See "Who gets them" above.
 
 **Dialogue made before this.** Dialogue used to be stored in the browser, under one key (`forge_dialogue_trees`) shared by every project. It is not added to any project by itself, because it can belong to any of them. While that key holds trees that are not in the open project, the Dialogue Editor says how many "conversations from before" there are and lists them. Pick the ones to add to this project. They keep their ids, so scripts and triggers still find them. The browser key is never changed or removed, so the same tree can be added to any number of projects. **Hide in this project** puts the offer away; while no tree is selected, **Show conversations from before** brings it back.
 

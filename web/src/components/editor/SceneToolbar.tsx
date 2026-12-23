@@ -4,7 +4,7 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
 import { saveSceneToCloud } from '@/lib/projects/cloudSave';
-import { planFileSet, type SetChoice } from '@/lib/scenes/projectSet';
+import { planFileSet, rememberAddedSets, type SetChoice } from '@/lib/scenes/projectSet';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
@@ -100,10 +100,12 @@ export function SceneToolbar() {
         // Persist the music arrangement alongside the scene (#9854) so it
         // survives save → reopen through the same project payload.
         const arrangement = useMusicArrangementStore.getState().serialize();
+        const forgetAdded = rememberAddedSets(projectId);
         void saveSceneToCloud(projectId, name, json, arrangement).then((result) => {
           if (result.ok && result.savedAt) {
             setCloudSaveStatus('saved');
             setLastCloudSave(result.savedAt);
+            forgetAdded();
           } else {
             setCloudSaveStatus('error');
           }

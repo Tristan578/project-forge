@@ -23,6 +23,10 @@ export interface StoredProjectSet {
 export interface EarlierSet extends StoredProjectSet {
   sceneId: string;
   sceneName: string;
+  /** It is in the project, but perhaps not in the cloud yet. */
+  added?: boolean;
+  /** It cannot be read, and the author has been told. */
+  reported?: boolean;
 }
 
 /** Take the project's set, and the id, out of a scene. What is not there is left out. */

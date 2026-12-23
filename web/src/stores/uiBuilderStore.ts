@@ -141,7 +141,8 @@ function nextId(prefix: string): string {
 
 /** A screen by id, or by name with the one that shows in this scene first. */
 function findScreen(screens: UIScreen[], target: string, sceneId: string | null | undefined): UIScreen | undefined {
-  const second = screens.find((s) => s.standsFor?.some((first) =>
+  // Only where it shows: the author can have moved the second version to another scene.
+  const second = screens.find((s) => showsInScene(s, sceneId) && s.standsFor?.some((first) =>
     first.sceneId === (sceneId ?? null) && (first.id === target || first.name === target)));
   if (second) return second;
   const named = screens.filter((s) => s.name === target);

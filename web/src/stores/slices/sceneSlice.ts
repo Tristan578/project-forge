@@ -106,9 +106,10 @@ export interface SceneLoadError {
 const PREFAB_LOAD_REJECTION =
   'This scene could not be opened: its prefab data is invalid or its prefab references form a cycle.';
 
-/** The engine itself answered `{ success: false }` — e.g. the scene JSON is too large. */
+/** The file is no scene, or nests so deeply that reading it is not safe. The engine was not asked. */
 const UNREADABLE_LOAD_REJECTION = 'This scene could not be opened: the file could not be read.';
 
+/** The engine itself answered `{ success: false }` — e.g. the scene JSON is too large. */
 const ENGINE_LOAD_REJECTION =
   'This scene could not be opened: the engine refused to load it.';
 

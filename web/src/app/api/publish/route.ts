@@ -1,4 +1,3 @@
-import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withApiMiddleware } from '@/lib/api/middleware';
@@ -8,6 +7,7 @@ import { eq, ne, and, or, isNotNull, inArray } from 'drizzle-orm';
 import { moderateContent } from '@/lib/moderation/contentFilter';
 import { checkTrademark } from '@/lib/moderation/trademarkFilter';
 import { PUBLISH_LIMITS } from '@/lib/projects/limits';
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { logger } from '@/lib/logging/logger';
 import { extractRequestId } from '@/lib/logging/requestContext';
 import { captureException } from '@/lib/monitoring/sentry-server';
@@ -247,6 +247,7 @@ async function POST_impl(request: NextRequest) {
     return NextResponse.json({ error: 'Project has invalid scene data' }, { status: 422 });
   }
   // The other scenes, and the screens that show only there, are not part of this game.
+  // #10575 adds `toPlayerScene` here. It leaves out other things, so both are needed.
   const publishedScene = withOwnScreensOnly(project.sceneData);
   const previous = existingSlug[0];
   const expectedVersion = previous?.version ?? 0;

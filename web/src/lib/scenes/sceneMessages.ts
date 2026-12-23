@@ -12,10 +12,10 @@ let held: SceneMessage[] | null = null;
 /**
  * Run `read` without showing its messages, for a file that is read before the person has
  * chosen whether to open it.
- * @returns What it returned, and a function that shows the messages now. Showing them also
+ * @returns What it returned, whether there were messages, and a function that shows the messages now. Showing them also
  *   takes back those about what was read before.
  */
-export function holdSceneMessages<T>(read: () => T): { value: T; show: () => void } {
+export function holdSceneMessages<T>(read: () => T): { value: T; hasProblems: boolean; show: () => void } {
   const before = held;
   const messages: SceneMessage[] = [];
   held = messages;
@@ -23,6 +23,7 @@ export function holdSceneMessages<T>(read: () => T): { value: T; show: () => voi
     const value = read();
     return {
       value,
+      hasProblems: messages.length > 0,
       show: () => {
         for (const id of ['game-ui-unreadable', 'dialogue-unreadable']) withdrawSceneMessage(id);
         for (const [id, message] of messages) showSceneMessage(id, message);

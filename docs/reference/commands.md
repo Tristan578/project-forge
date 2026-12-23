@@ -330,7 +330,7 @@ Load a scene from a JSON string (.forge format). Replaces the entire current sce
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `json` | string | Yes | Complete scene JSON in .forge format |
-| `menus` | `"both"` \| `"project"` \| `"incoming"` | No | What to do with the UI screens and dialogue trees in the file, when they differ from the project's. "both" (default) keeps everything, "project" leaves out the file's, "incoming" replaces the project's for good. |
+| `menus` | `"both"` \| `"project"` \| `"incoming"` | No | What to do with the UI screens and dialogue trees in the file, when they differ from the project's. "both" (default) keeps everything, and the project's own theme, "project" leaves out the file's, "incoming" replaces the project's for good. |
 
 **Example:**
 ```json
@@ -715,7 +715,7 @@ Restore a recovery checkpoint by ID, replacing the active project with its snaps
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `checkpointId` | string | Yes | ID of the checkpoint to restore |
-| `menus` | `"both"` \| `"project"` \| `"incoming"` | No | What to do with the UI screens and dialogue trees in the checkpoint, when they differ from the project's. "both" (default) keeps everything, "project" leaves out the checkpoint's, "incoming" replaces the project's for good. |
+| `menus` | `"both"` \| `"project"` \| `"incoming"` | No | What to do with the UI screens and dialogue trees in the checkpoint, when they differ from the project's. "both" (default) keeps everything, and the project's own theme, "project" leaves out the checkpoint's, "incoming" replaces the project's for good. |
 
 **Example:**
 ```json
