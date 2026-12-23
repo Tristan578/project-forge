@@ -1,0 +1,15 @@
+[
+  { "name": "no images", "gltf": { "asset": { "version": "2.0" } }, "engine": true, "stored": true },
+  { "name": "PNG in a data uri", "gltf": { "images": [{ "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAE" }] }, "engine": true, "stored": true },
+  { "name": "KTX2 by type", "gltf": { "images": [{ "mimeType": "image/ktx2", "bufferView": 0 }] }, "engine": false, "stored": false },
+  { "name": "KTX2 by type, other spelling", "gltf": { "images": [{ "mimeType": " IMAGE/KTX2 ; a=b", "bufferView": 0 }] }, "engine": false, "stored": false },
+  { "name": "KTX2 by data uri", "gltf": { "images": [{ "uri": "data:image/ktx2;base64,AAAA" }] }, "engine": false, "stored": false },
+  { "name": "KTX2 by extension", "gltf": { "images": [{ "uri": "wood.ktx2" }] }, "engine": false, "stored": false },
+  { "name": "KTX2 by escaped extension", "gltf": { "images": [{ "uri": "wood%2Ektx2?v=1" }] }, "engine": false, "stored": false },
+  { "name": "Basis Universal used", "gltf": { "extensionsUsed": ["KHR_texture_basisu"] }, "engine": false, "stored": false },
+  { "name": "Basis Universal required, other case", "gltf": { "extensionsRequired": [" khr_TEXTURE_basisu "] }, "engine": false, "stored": false },
+  { "name": "Basis Universal in a texture", "gltf": { "textures": [{ "extensions": { "KHR_texture_basisu": {} } }] }, "engine": false, "stored": false },
+  { "name": "an array", "gltf": [], "engine": false, "stored": false },
+  { "name": "image in another file", "gltf": { "images": [{ "uri": "wood.png" }] }, "engine": true, "stored": false },
+  { "name": "buffer in another file", "gltf": { "buffers": [{ "uri": "https://example.com/model.bin", "byteLength": 4 }] }, "engine": true, "stored": false }
+]

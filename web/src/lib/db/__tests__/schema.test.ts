@@ -10,6 +10,7 @@ const EXPECTED_TABLE_NAMES = [
   'assetPurchases', 'assetReviews', 'sellerProfiles', 'feedback', 'generationJobs',
   'webhookEvents', 'leaderboards', 'leaderboardEntries', 'moderationAppeals',
   'waitlistSignups', 'graphNodes', 'graphEdges', 'providerJobOwners',
+  'assetBlobs', 'projectAssets', 'assetUploads',
 ] as const;
 
 describe('database schema', () => {

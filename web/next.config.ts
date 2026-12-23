@@ -4,6 +4,7 @@ import { withSentryConfig } from "@sentry/nextjs/config";
 import withBundleAnalyzer from "@next/bundle-analyzer";
 import createNextIntlPlugin from "next-intl/plugin";
 import { withBotId } from "botid/next/config";
+import { projectAssetOrigin } from "./src/lib/config/projectAssetStorage";
 import { buildCspRouteRules, playCspOptionsFromEnv } from "./src/lib/security/csp";
 import { assertClerkPublishableKeyShape } from "./src/lib/auth/clerkKey";
 
@@ -38,7 +39,7 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 // Options come from playCspOptionsFromEnv() — the SAME call the proxy makes when
 // it mints the nonce — so the two writers of the /play header differ only in the
 // nonce, and a field added there reaches both writers automatically.
-const cspRouteRules = buildCspRouteRules(playCspOptionsFromEnv());
+const cspRouteRules = buildCspRouteRules({ ...playCspOptionsFromEnv(), assetOrigin: projectAssetOrigin() });
 
 // Non-CSP security headers applied to every route. CSP is intentionally NOT here
 // — it comes from cspRouteRules so the last-writer-wins ordering is explicit and

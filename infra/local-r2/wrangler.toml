@@ -1,0 +1,17 @@
+# A bucket on this machine, for working on project files (#10565).
+# Never deployed. How to use it: docs/operations/project-assets.md
+name = "local-r2"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+
+[dev]
+port = 8799
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "local-assets"
+
+# Not secrets: the endpoint answers on localhost only.
+[r2_buckets.local_dev.experimental_s3_credentials]
+accessKeyId = "local-id"
+secretAccessKey = "local-secret"

@@ -4,7 +4,9 @@
  */
 
 import { eq, and, desc, count } from 'drizzle-orm';
-import { getDb, queryWithResilience } from '../db/client';
+import { getDb, getNeonSql, queryWithResilience } from '../db/client';
+import { deleteUploadObjects, releaseAssetBlobs } from '../projectAssets/store';
+import { deletePublishedGameBundle } from '../storage/publishedGameStorage';
 import { projects, users, type Project } from '../db/schema';
 import { PROJECT_LIMITS } from './limits';
 
@@ -113,18 +115,61 @@ export async function updateProject(
   return result[0] ?? null;
 }
 
-/**
- * Delete a project. Returns true if deleted, false if not found.
- */
-export async function deleteProject(userId: string, projectId: string): Promise<boolean> {
-  const result = await queryWithResilience(() =>
-    getDb()
-      .delete(projects)
-      .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
-      .returning()
-  );
+/** `published`: people can play the project's game, and `deletePublished` was not given. */
+export type DeleteProjectResult = 'deleted' | 'not_found' | 'published';
 
-  return result.length > 0;
+/**
+ * Delete a project, its stored files, and every game published from it.
+ * @param options.deletePublished Go ahead even if a game is public. Without it, such a
+ *   project is left as it is, so that the person can be asked first.
+ */
+export async function deleteProject(
+  userId: string,
+  projectId: string,
+  options: { deletePublished?: boolean } = {},
+): Promise<DeleteProjectResult> {
+  const sql = getNeonSql();
+  const force = options.deletePublished === true;
+  // The same condition guards every statement: this person's project, and no public game
+  // unless they agreed. FOR UPDATE keeps a game from being published in between.
+  const target = sql`
+    SELECT p.id FROM projects p
+    WHERE p.id = ${projectId}::uuid AND p.user_id = ${userId}::uuid
+      AND (${force}::boolean OR NOT EXISTS (
+        SELECT 1 FROM published_games g WHERE g.project_id = p.id AND g.status IN ('published', 'processing')))`;
+  const games = sql`SELECT id FROM published_games WHERE project_id IN (${target})`;
+  const results = await queryWithResilience(() => sql.transaction([
+    sql`SELECT id FROM projects WHERE id = ${projectId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`,
+    sql`SELECT blob_id FROM project_assets WHERE project_id IN (${target})`,
+    sql`SELECT id FROM asset_uploads WHERE project_id IN (${target})`,
+    // None of these cascades from published_games or projects.
+    sql`DELETE FROM game_ratings WHERE game_id IN (${games})`,
+    sql`DELETE FROM game_comments WHERE game_id IN (${games})`,
+    sql`DELETE FROM game_likes WHERE game_id IN (${games})`,
+    sql`DELETE FROM game_tags WHERE game_id IN (${games})`,
+    sql`DELETE FROM game_reports WHERE game_id IN (${games})`,
+    sql`DELETE FROM featured_games WHERE game_id IN (${games})`,
+    sql`DELETE FROM game_forks WHERE original_game_id IN (${games}) OR forked_project_id IN (${target})`,
+    // Kept: an unfinished job may still have tokens to give back.
+    sql`UPDATE generation_jobs SET project_id = NULL WHERE project_id IN (${target})`,
+    // By id, because the condition above looks at the rows that this removes.
+    sql`
+      WITH target AS (${target})
+      DELETE FROM published_games WHERE project_id IN (SELECT id FROM target)
+      RETURNING cdn_bundle_key, slug, (SELECT clerk_id FROM users WHERE id = ${userId}::uuid) AS clerk_id`,
+    sql`DELETE FROM projects WHERE id IN (${target}) RETURNING id`,
+  ]));
+  if (results[0].length === 0) return 'not_found';
+  if (results.at(-1)!.length === 0) return 'published';
+
+  // Storage last: if it fails, the project is gone all the same, and what is left is
+  // marked for a later attempt.
+  await releaseAssetBlobs([...new Set(results[1].map((row) => row.blob_id as string))]);
+  await deleteUploadObjects(results[2].map((row) => row.id as string));
+  for (const game of results.at(-2)!) {
+    await deletePublishedGameBundle(game.cdn_bundle_key as string | null, game.clerk_id as string, game.slug as string);
+  }
+  return 'deleted';
 }
 
 /**

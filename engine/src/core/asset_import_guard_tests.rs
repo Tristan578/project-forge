@@ -359,6 +359,22 @@ fn bytes_that_are_neither_glb_nor_json_are_refused() {
     assert_eq!(inspect_gltf_base64("not base64!"), Err(GltfRefusal::Malformed("base64 could not be decoded")));
 }
 
+/// The server checks an upload with a copy of these rules, tested with the same file.
+#[test]
+fn the_engine_and_the_server_agree_on_gltf_files() {
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../../../web/src/lib/projectAssets/__tests__/gltfCases.json")).unwrap();
+    assert!(cases.len() > 10);
+    for case in cases {
+        let json = case["gltf"].to_string();
+        let accepted = case["engine"].as_bool().unwrap();
+        assert_eq!(inspect_gltf_bytes(json.as_bytes()).is_ok(), accepted, "{}", case["name"]);
+        assert_eq!(inspect_gltf_bytes(&glb(&json, b"")).is_ok(), accepted, "{} as GLB", case["name"]);
+        // The server may be stricter, never less strict.
+        assert!(accepted || !case["stored"].as_bool().unwrap(), "{}", case["name"]);
+    }
+}
+
 #[test]
 fn a_json_gltf_document_is_inspected_whole() {
     let json = r#"{"asset":{"version":"2.0"},"images":[{"uri":"tex.ktx2"}]}"#;
