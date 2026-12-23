@@ -370,8 +370,8 @@ pub(super) fn apply_scene_load(
     // this system is at the cap, so `tilesets` below and `quality` here could
     // not be added flat.
     (mut meshes, mut materials, mut quality): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<QualitySettings>),
-    (mut textures, mut models): (ResMut<TextureHandleMap>, ResMut<GltfMemoryDir>),
-    mut tilesets: ResMut<TilesetRegistry>,
+    // The files of the project, for `forget_files`, are in a tuple for the same reason.
+    (mut textures, mut models, mut tilesets): (ResMut<TextureHandleMap>, ResMut<GltfMemoryDir>, ResMut<TilesetRegistry>),
     mut selection: ResMut<Selection>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
 ) {
