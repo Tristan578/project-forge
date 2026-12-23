@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { readDialogueFromSceneData } from '@/lib/scenes/sceneDialogue';
+import { readBrowserDialogue } from '@/lib/scenes/sceneDialogue';
 import { useDialogueStore, variablesOf } from './dialogueStore';
 import type { TextNode, ChoiceNode, ConditionNode, ActionNode, EndNode } from './dialogueStore';
 
@@ -792,7 +792,7 @@ describe('dialogueStore', () => {
   });
 
   describe('persistence', () => {
-    it('takes the trees of an old scene from the browser, and never writes there', () => {
+    it('reads the trees this browser kept, and never writes there', () => {
       const treeId = useDialogueStore.getState().addTree('Test Tree');
       const { dialogueTrees } = useDialogueStore.getState();
       expect(localStorage.getItem('forge_dialogue_trees')).toBeNull();
@@ -800,7 +800,7 @@ describe('dialogueStore', () => {
       const stored = JSON.stringify(dialogueTrees);
       localStorage.setItem('forge_dialogue_trees', stored);
       useDialogueStore.getState().removeTree(treeId);
-      useDialogueStore.getState().loadTrees(readDialogueFromSceneData({}));
+      useDialogueStore.getState().loadTrees(readBrowserDialogue().trees);
 
       expect(useDialogueStore.getState().dialogueTrees).toEqual(dialogueTrees);
       expect(localStorage.getItem('forge_dialogue_trees')).toBe(stored);

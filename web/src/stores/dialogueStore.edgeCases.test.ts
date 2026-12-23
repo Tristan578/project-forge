@@ -14,7 +14,7 @@
  * - advanceDialogue on a choice node (non-text, non-end)
  * - not_equals with undefined variable
  * - has_item with entirely missing `items` key
- * - An old scene in a browser with no stored trees
+ * - A browser with no stored trees
  * - removeNode on non-existent node id
  * - addNode to tree that already has maximum variation of node types
  * - importTree produces a new name suffix
@@ -22,7 +22,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import { readDialogueFromSceneData } from '@/lib/scenes/sceneDialogue';
+import { readBrowserDialogue } from '@/lib/scenes/sceneDialogue';
 import { useDialogueStore, variablesOf, MAX_DIALOGUE_HOPS, MAX_CONDITION_DEPTH } from './dialogueStore';
 import type {
   Condition,
@@ -62,8 +62,8 @@ const playVariables = (treeId: string) => {
   return variablesOf(state, treeId, state.dialogueTrees[treeId]);
 };
 
-/** Open a scene from before scenes held dialogue: it takes the trees from this browser. */
-const loadOldTrees = () => useDialogueStore.getState().loadTrees(readDialogueFromSceneData({}));
+/** Load the trees this browser kept before scenes held them. */
+const loadOldTrees = () => useDialogueStore.getState().loadTrees(readBrowserDialogue().trees);
 
 function resetStore() {
   useDialogueStore.setState({
@@ -714,13 +714,13 @@ describe('dialogueStore — edge cases (PF-360)', () => {
   // =========================================================================
 
   describe('persistence edge cases', () => {
-    it('an old scene with no stored data is a no-op', () => {
+    it('the browser copy with no stored data is a no-op', () => {
       // localStorage is empty (cleared in beforeEach)
       loadOldTrees();
       expect(Object.keys(useDialogueStore.getState().dialogueTrees)).toHaveLength(0);
     });
 
-    it('an old scene with corrupted JSON does not throw', () => {
+    it('the browser copy with corrupted JSON does not throw', () => {
       localStorage.setItem('forge_dialogue_trees', '{broken json{{{{');
       expect(() => {
         loadOldTrees();
@@ -728,7 +728,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       // Store should remain with whatever was there before (empty)
     });
 
-    it('an old scene with valid empty object sets empty trees', () => {
+    it('the browser copy with valid empty object sets empty trees', () => {
       // Add a tree (this also saves to localStorage)
       useDialogueStore.getState().addTree('Should be cleared');
       expect(Object.keys(useDialogueStore.getState().dialogueTrees)).toHaveLength(1);

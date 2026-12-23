@@ -42,7 +42,6 @@ import {
   buildPhysicsFromPartial,
 } from '@/lib/chat/handlers/helpers';
 import { buildStoreComponent } from '@/lib/engine/gameComponentWire';
-import { DIALOGUE_SCENE_KEY, NO_DIALOGUE } from '@/lib/scenes/sceneDialogueKey';
 import { SCENE_PROJECT_TYPE_KEY } from '@/lib/scenes/sceneProjectType';
 import type { GameComponentData } from '@/stores/slices/types';
 
@@ -252,8 +251,6 @@ export function buildTemplateSceneFile(template: GameTemplate): TemplateSceneFil
     // anything, which is what a new project used to get.
     inputBindings: buildInputBindings(source.inputBindings),
     assets: source.assets ?? {},
-    // A template is new content, so it does not get old dialogue from the browser (#10562).
-    [DIALOGUE_SCENE_KEY]: NO_DIALOGUE,
     entities,
   };
 

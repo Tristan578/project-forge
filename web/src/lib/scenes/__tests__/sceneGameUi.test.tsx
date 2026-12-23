@@ -19,7 +19,6 @@ import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { createSceneTestStore } from '@/stores/slices/__tests__/sceneSliceTestStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import type { ScreenPreset, UITheme, WidgetType } from '@/stores/uiBuilderTypes';
-import { NO_DIALOGUE } from '../sceneDialogueKey';
 import { foldGameUiIntoSceneJson, readGameUiFromSceneData, withGameUi } from '../sceneGameUi';
 import { attachCheckpointEngine, projectFixture, sceneFixture } from './sceneFixture';
 
@@ -260,8 +259,8 @@ describe('saving and reopening', () => {
     });
   });
 
-  it('leaves a scene without game UI as the engine wrote it, but for the dialogue key', () => {
-    expect(save()).toBe(JSON.stringify({ ...engineExport('Scene'), dialogue: NO_DIALOGUE }));
+  it('leaves a scene without game UI exactly as the engine wrote it', () => {
+    expect(save()).toBe(JSON.stringify(engineExport('Scene')));
   });
 
   it('does not keep the last scene\'s UI when the next one has none', () => {

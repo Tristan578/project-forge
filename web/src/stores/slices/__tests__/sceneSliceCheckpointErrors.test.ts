@@ -9,7 +9,6 @@ import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, savePrefabInstancesToStorage } from '@/lib/prefabs/prefabStore';
 import type { PrefabInstance } from '@/lib/prefabs/prefabInstance';
 import { takeStagedSceneCompletionMode } from '@/lib/scenes/sceneCompletionMode';
-import { withDialogueStated } from '@/lib/scenes/sceneDialogueKey';
 
 describe('checkpoint recovery transaction', () => {
   let store: ReturnType<typeof createSceneTestStore>['store'];
@@ -196,9 +195,9 @@ describe('checkpoint recovery transaction', () => {
     await expect(store.getState().restoreCheckpoint(cp.id)).resolves.toBe(false);
     const loads = engine.dispatch.mock.calls.filter(([command]) => command === 'load_scene');
     expect(loads.map(([, payload]) => JSON.parse((payload as { json: string }).json))).toEqual([
-      projectFixture('Recovered').scenes[0].data, withDialogueStated(sceneFixture('Unsaved live work')),
+      projectFixture('Recovered').scenes[0].data, sceneFixture('Unsaved live work'),
     ]);
-    expect(engine.getScene()).toEqual(withDialogueStated(sceneFixture('Unsaved live work')));
+    expect(engine.getScene()).toEqual(sceneFixture('Unsaved live work'));
     expect(localStorage.getItem('forge-project-scenes:v2:unsaved')).toBe(previousSave);
 
     // The recovery re-applied and SCENE_LOADED-confirmed `prior`, but that
@@ -234,9 +233,9 @@ describe('checkpoint recovery transaction', () => {
     const loads = engine.dispatch.mock.calls.filter(([command]) => command === 'load_scene');
     expect(loads.map(([, payload]) => JSON.parse((payload as { json: string }).json))).toEqual([
       projectFixture('Recovered').scenes[0].data,
-      withDialogueStated(sceneFixture('Unsaved live work')),
+      sceneFixture('Unsaved live work'),
     ]);
-    expect(engine.getScene()).toEqual(withDialogueStated(sceneFixture('Unsaved live work')));
+    expect(engine.getScene()).toEqual(sceneFixture('Unsaved live work'));
     expect(localStorage.getItem('forge-project-scenes:v2:unsaved')).toBe(saved);
     expect(store.getState().sceneLoadError).toEqual(lockout);
     store.getState().saveScene('after-repeated-untrusted-recovery');
@@ -298,9 +297,9 @@ describe('checkpoint recovery transaction', () => {
     const loads = engine.dispatch.mock.calls.filter(([command]) => command === 'load_scene');
     expect(loads.map(([, payload]) => JSON.parse((payload as { json: string }).json))).toEqual([
       projectFixture('Recovered').scenes[0].data,
-      withDialogueStated(sceneFixture('Unsaved live work')),
+      sceneFixture('Unsaved live work'),
     ]);
-    expect(engine.getScene()).toEqual(withDialogueStated(sceneFixture('Unsaved live work')));
+    expect(engine.getScene()).toEqual(sceneFixture('Unsaved live work'));
     expect(localStorage.getItem('forge-project-scenes:v2:unsaved')).toBe(saved);
     expect(store.getState().sceneLoadError).toBeNull();
     store.getState().saveScene('after-trusted-prior-recovery');

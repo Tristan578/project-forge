@@ -58,7 +58,6 @@ import {
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
 import { readDialogueFromSceneData, withDialogue } from '@/lib/scenes/sceneDialogue';
-import { withDialogueStated } from '@/lib/scenes/sceneDialogueKey';
 import { readGameUiFromSceneData, withGameUi } from '@/lib/scenes/sceneGameUi';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
@@ -1893,7 +1892,7 @@ export const createSceneSlice: StateCreator<
       ), useDialogueStore.getState().dialogueTrees);
       if (!isCurrent()) throw new Error('The project changed while restoring. Try again in the intended project.');
       const active = result.project.scenes.find((scene) => scene.id === result.project.activeSceneId)!;
-      const activeData = active.data ?? withDialogueStated(emptySceneFile(active.name));
+      const activeData = active.data ?? emptySceneFile(active.name);
       // Install the checkpoint's linked prefab registry (and merge its embedded
       // definitions) BEFORE the load, exactly as `loadScene` does — the engine
       // scene carries none of this, so without it the OUTGOING scene's registry

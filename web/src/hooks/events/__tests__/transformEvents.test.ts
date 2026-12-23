@@ -26,7 +26,6 @@ import * as autoSave from '@/lib/storage/autoSave';
 import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
 import { SCENE_EXPORTED_EVENT } from '@/lib/engine/sceneExportWire';
 import { stageSceneAudio, clearStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
-import { withDialogueStated } from '@/lib/scenes/sceneDialogueKey';
 import { stageSceneCompletionMode, takeStagedSceneCompletionMode } from '@/lib/scenes/sceneCompletionMode';
 import { createSceneTestStore } from '@/stores/slices/__tests__/sceneSliceTestStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
@@ -41,9 +40,6 @@ import {
   stagePrefabInstancesForExport,
   savePrefab,
 } from '@/lib/prefabs/prefabStore';
-
-/** The scene as it is saved: the dialogue key is always written (#10562). */
-const saved = (json: string) => JSON.stringify(withDialogueStated(JSON.parse(json)));
 
 describe('handleTransformEvent', () => {
   let actions: ReturnType<typeof createMockActions>;
@@ -693,7 +689,7 @@ describe('handleTransformEvent', () => {
       expect(dispatchSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'forge:scene-exported',
-          detail: { json: saved('{"entities":[]}'), name: 'MyScene' },
+          detail: { json: '{"entities":[]}', name: 'MyScene' },
         })
       );
 
@@ -716,7 +712,7 @@ describe('handleTransformEvent', () => {
 
       expect(dispatchSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          detail: { json: saved('{"entities":[]}'), name: 'MyScene', requestId: 'req-abc' },
+          detail: { json: '{"entities":[]}', name: 'MyScene', requestId: 'req-abc' },
         })
       );
 
@@ -743,7 +739,7 @@ describe('handleTransformEvent', () => {
         mockSetGet.get
       );
 
-      expect(mockSetItem).toHaveBeenCalledWith('forge:autosave', saved('{"entities":[]}'));
+      expect(mockSetItem).toHaveBeenCalledWith('forge:autosave', '{"entities":[]}');
       expect(useEditorStore.setState).toHaveBeenCalledWith({ sceneModified: false });
 
       Object.defineProperty(globalThis, 'localStorage', {
@@ -788,7 +784,7 @@ describe('handleTransformEvent', () => {
       );
 
       expect(result).toBe(true);
-      expect(mockSetItem).toHaveBeenCalledWith('forge:autosave', saved('{"entities":[]}'));
+      expect(mockSetItem).toHaveBeenCalledWith('forge:autosave', '{"entities":[]}');
       expect(mockSetItem).toHaveBeenCalledWith('forge:autosave:name', 'TestScene');
       expect(mockSetItem).toHaveBeenCalledWith('forge:autosave:time', expect.any(String));
 
@@ -893,7 +889,7 @@ describe('handleTransformEvent', () => {
         dispatchSpy.mockRestore();
       });
 
-      it('adds no prefab keys when the registry is empty', () => {
+      it('leaves the JSON untouched when the registry is empty', () => {
         savePrefabInstancesToStorage([]);
         const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
         const rawJson = '{"formatVersion":1,"sceneName":"S","entities":[]}';
@@ -901,7 +897,7 @@ describe('handleTransformEvent', () => {
         handleTransformEvent('SCENE_EXPORTED', { json: rawJson, name: 'S' }, mockSetGet.set, mockSetGet.get);
 
         const call = dispatchSpy.mock.calls.find((c) => (c[0] as CustomEvent).type === 'forge:scene-exported');
-        expect((call?.[0] as CustomEvent).detail).toMatchObject({ json: saved(rawJson) });
+        expect((call?.[0] as CustomEvent).detail).toMatchObject({ json: rawJson });
 
         dispatchSpy.mockRestore();
       });
@@ -1041,11 +1037,11 @@ describe('handleTransformEvent', () => {
         },
       );
 
-      it('adds no mode to a scene whose mode was never chosen (legacy resave)', () => {
+      it('leaves a scene whose mode was never chosen byte-identical (legacy resave)', () => {
         const { detailJson } = exportWith(undefined);
 
-        expect(detailJson).toBe(saved(RAW));
-        expect(localStorage.getItem('forge:autosave')).toBe(saved(RAW));
+        expect(detailJson).toBe(RAW);
+        expect(localStorage.getItem('forge:autosave')).toBe(RAW);
       });
 
       it('does not touch a checkpoint read-back, which callers compare against the engine', () => {

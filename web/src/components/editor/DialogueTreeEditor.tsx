@@ -19,6 +19,7 @@ import {
   type ConditionNode,
   type ActionNode,
 } from '@/stores/dialogueStore';
+import { BrowserDialogueOffer } from './BrowserDialogueOffer';
 
 // ---- Tree Selector ----
 
@@ -476,6 +477,7 @@ export function DialogueTreeEditor() {
 
       <div className="flex-1 overflow-y-auto px-3 py-2">
         <TreeSelector />
+        <BrowserDialogueOffer />
 
         {tree ? (
           <>

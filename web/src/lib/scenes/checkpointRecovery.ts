@@ -3,7 +3,6 @@
  * wait for SCENE_LOADED, then read the scene back using a correlated export.
  */
 import { newSceneExportRequestId, SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
-import { DIALOGUE_SCENE_KEY } from './sceneDialogueKey';
 import type { SceneFileData } from './sceneManager';
 import { describeSceneRefusal, validateSceneFile } from './sceneValidation';
 
@@ -103,7 +102,7 @@ function matchesExpected(expected: unknown, actual: unknown, path = ''): boolean
       // is read (#10358), and the engine's export never writes `null` (it omits the
       // key), so an expected `null` asserts nothing. `"2d"`/`"3d"` stay strict (#10392).
       if (field === 'metadata.projectType' && value === null) return true;
-      return ['metadata.createdAt', 'metadata.modifiedAt', 'sceneName', 'formatVersion', 'prefabInstances', 'prefabDefinitions', 'completionMode', 'gameUi', DIALOGUE_SCENE_KEY].includes(field) ||
+      return ['metadata.createdAt', 'metadata.modifiedAt', 'sceneName', 'formatVersion', 'prefabInstances', 'prefabDefinitions', 'completionMode', 'gameUi', 'dialogue'].includes(field) ||
         matchesExpected(value, (actual as Record<string, unknown>)[key], field);
     });
   }

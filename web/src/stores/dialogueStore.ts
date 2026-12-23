@@ -148,6 +148,8 @@ interface DialogueStore {
   selectNode: (nodeId: string | null) => void;
 
   // Persistence
+  /** Add trees under their own ids. One whose id is already in use is left out. */
+  addTrees: (trees: DialogueTree[]) => void;
   /** Replace every tree with those of a scene that was just loaded. */
   loadTrees: (trees: Record<string, DialogueTree>) => void;
   /** Whether a tree changed since `loadTrees`. */
@@ -613,6 +615,9 @@ function droppedNodeCount(raw: unknown, repaired: unknown): number {
   return raw.nodes.length - repaired.nodes.length;
 }
 
+/** Every id the editor makes fits this. `__proto__` does not. */
+const PLAIN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
 /** A tree from a file, repaired, or `null` when it cannot be walked or could not be saved again. */
 function readTree(raw: unknown): DialogueTree | null {
   if (nestsDeeperThan(raw, MAX_TREE_DEPTH)) {
@@ -647,11 +652,17 @@ export function readDialogueTrees(value: unknown): { trees: Record<string, Dialo
   const dropped: string[] = [];
   for (const [id, raw] of Object.entries(value)) {
     const tree = readTree(raw);
+    if (!tree) {
+      dropped.push(id);
+      continue;
+    }
+    // Ids reach the AI's instructions and tool calls, where any other text could pose as
+    // an instruction. The tree itself is fine, so it gets a new id.
+    const safeId = PLAIN_ID.test(id) ? id : generateId('tree');
+    if (safeId !== id) console.warn(`[dialogue] a tree had an id that is not a plain identifier; it is now "${safeId}"`);
     // The editor acts on `tree.id`, so an id that is not the tree's key names another tree or none.
-    if (tree) kept.push([id, { ...tree, id }]);
-    else dropped.push(id);
+    kept.push([safeId, { ...tree, id: safeId }]);
   }
-  // `fromEntries`, because assigning to the key `__proto__` would replace the prototype.
   return { trees: Object.fromEntries(kept), dropped };
 }
 
@@ -1145,6 +1156,12 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
   },
 
   // Persistence
+  addTrees: (trees) => set((state) => {
+    const added = trees.filter((tree) => !Object.hasOwn(state.dialogueTrees, tree.id));
+    if (added.length === 0) return state;
+    return { dialogueTrees: { ...state.dialogueTrees, ...Object.fromEntries(added.map((tree) => [tree.id, tree])) } };
+  }),
+
   loadTrees: (trees) => set({
     dialogueTrees: trees,
     loadedTrees: trees,

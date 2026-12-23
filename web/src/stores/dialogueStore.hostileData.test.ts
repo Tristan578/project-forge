@@ -58,8 +58,11 @@ const playVariables = (treeId: string) => {
   return variablesOf(state, treeId, state.dialogueTrees[treeId]);
 };
 
-/** Open a scene from before scenes held dialogue: it takes the trees from this browser. */
-const loadOldTrees = () => useDialogueStore.getState().loadTrees(readDialogueFromSceneData({}));
+/** Open a scene that holds the trees in storage, whatever they are. */
+const loadStoredTrees = () => {
+  const dialogue = `{"trees":${localStorage.getItem('forge_dialogue_trees')}}`;
+  useDialogueStore.getState().loadTrees(readDialogueFromSceneData({ dialogue }));
+};
 
 beforeEach(() => {
   localStorageMock.clear();
@@ -859,7 +862,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
 
     it('a persisted blob that is not an object leaves the runtime idle, not crashed', () => {
       localStorage.setItem('forge_dialogue_trees', 'null');
-      loadOldTrees();
+      loadStoredTrees();
 
       expect(() => useDialogueStore.getState().startDialogue('anything')).not.toThrow();
       expect(useDialogueStore.getState().runtime.isActive).toBe(false);
@@ -872,7 +875,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
       localStorage.setItem('forge_dialogue_trees', JSON.stringify({
         t1: { id: 't1', name: 'T', startNodeId: 's', nodes: [TEXT('s', 'RECOVERED')] },
       }));
-      loadOldTrees();
+      loadStoredTrees();
 
       expect(rawTree('t1').variables).toEqual({});
       useDialogueStore.getState().startDialogue('t1');
@@ -883,7 +886,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
       localStorage.setItem('forge_dialogue_trees', JSON.stringify({
         t1: { id: 't1', name: 'T', startNodeId: 's', variables: {}, nodes: [TEXT('s', 'PERSISTED')] },
       }));
-      loadOldTrees();
+      loadStoredTrees();
 
       useDialogueStore.getState().startDialogue('t1');
       expect(useDialogueStore.getState().runtime.displayedText).toBe('PERSISTED');
@@ -899,7 +902,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
         alsoBad: { id: 'alsoBad', name: 'No nodes', startNodeId: 's', variables: {} },
         good: { id: 'good', name: 'T', startNodeId: 's', variables: {}, nodes: [TEXT('s', 'SURVIVED')] },
       }));
-      loadOldTrees();
+      loadStoredTrees();
 
       expect(Object.keys(useDialogueStore.getState().dialogueTrees)).toEqual(['good']);
       expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('bad, alsoBad'), expect.anything());
@@ -916,7 +919,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
         } as unknown as Record<string, DialogueTree>,
       });
       localStorage.setItem('forge_dialogue_trees', 'null');
-      loadOldTrees();
+      loadStoredTrees();
 
       expect(useDialogueStore.getState().dialogueTrees).toEqual({});
       expect(console.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ message: expect.stringContaining('not an object') }));
@@ -929,7 +932,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
       // is a crash one module over. There is nothing in a non-record container to
       // preserve by assigning it through.
       localStorage.setItem('forge_dialogue_trees', 'null');
-      loadOldTrees();
+      loadStoredTrees();
 
       expect(useDialogueStore.getState().dialogueTrees).toEqual({});
       expect(() => Object.keys(useDialogueStore.getState().dialogueTrees)).not.toThrow();
@@ -1308,7 +1311,7 @@ describe('the last silent way into an unwalkable stored tree is closed', () => {
     const good = rawTree(treeId);
 
     localStorage.setItem('forge_dialogue_trees', JSON.stringify({ [treeId]: good }));
-    loadOldTrees();
+    loadStoredTrees();
 
     expect(showPersistentError).not.toHaveBeenCalled();
   });
@@ -1328,7 +1331,7 @@ describe('a tree dropped on load is reported to the author, not just the console
       JSON.stringify({ broken_a: { id: 'broken_a', name: 'A' }, broken_b: null }),
     );
 
-    loadOldTrees();
+    loadStoredTrees();
 
     expect(useDialogueStore.getState().dialogueTrees).toEqual({});
     expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('broken_a'), expect.anything());
@@ -1345,7 +1348,7 @@ describe('a tree dropped on load is reported to the author, not just the console
       JSON.stringify({ [treeId]: good, broken: 7 }),
     );
 
-    loadOldTrees();
+    loadStoredTrees();
 
     expect(getTree(useDialogueStore.getState().dialogueTrees, treeId)).toBeDefined();
     expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('broken'), expect.anything());
