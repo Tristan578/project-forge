@@ -76,7 +76,7 @@ Apply image textures to material slots:
   "entityId": "entity_1",
   "baseColor": [1.0, 0.0, 0.0, 1.0],
   "metallic": 0.9,
-  "roughness": 0.1,
+  "perceptualRoughness": 0.1,
   "emissive": [0.0, 0.0, 0.0, 0.0]
 }}
 
