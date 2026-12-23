@@ -111,71 +111,62 @@ pub(super) fn apply_csg_requests(
         let entity_b = mesh_query.iter()
             .find(|(_, eid, ..)| eid.0 == request.entity_id_b);
 
+        let refuse = |reason: &str| {
+            tracing::warn!("CSG refused: {}", reason);
+            events::emit_csg_error(reason, request.request_id.as_deref());
+        };
+
         let (Some(a_data), Some(b_data)) = (entity_a, entity_b) else {
-            tracing::warn!("CSG: one or both entities not found");
-            events::emit_csg_error("One or both entities not found");
+            refuse("One of the two objects is not in the scene any more.");
             continue;
         };
+        let (a_entity, a_id, a_name, _, _, _, a_mat, a_mesh3d, _) = a_data;
+        let (b_entity, b_id, b_name, _, _, _, _, b_mesh3d, _) = b_data;
+        if a_id.0 == b_id.0 {
+            refuse("Choose two different objects.");
+            continue;
+        }
 
-        // 2. Get Mesh handles
-        let (a_entity, _, _, _, _, _, a_mat, a_mesh3d, _) = a_data;
-        let (b_entity, _, _, _, _, _, _, b_mesh3d, _) = b_data;
+        // 2. Get the meshes. Lights and imported models have none of their own.
+        let shape = |mesh: Option<&Mesh3d>| {
+            mesh.and_then(|handle| meshes.get(&handle.0))
+                .filter(|mesh| core::procedural_mesh::mesh_geometry(mesh).is_some())
+        };
+        let (a_shape, b_shape) = (shape(a_mesh3d), shape(b_mesh3d));
+        let without_shape: Vec<String> = [(a_shape, a_name), (b_shape, b_name)]
+            .into_iter()
+            .filter(|(shape, _)| shape.is_none())
+            .map(|(_, name)| name.0.clone())
+            .collect();
+        if let Some(reason) = core::mesh_refusals::refuse_cut(&without_shape) {
+            refuse(&reason);
+            continue;
+        }
+        let (Some(a_mesh), Some(b_mesh)) = (a_shape, b_shape) else { continue };
 
-        let Some(a_mesh_handle) = a_mesh3d else {
-            tracing::warn!("CSG: entity A has no Mesh3d component");
-            events::emit_csg_error("Entity A has no mesh");
-            continue;
+        // 3. Convert to csgrs format (world space)
+        let convert = |mesh, entity, name: &EntityName| {
+            core::csg::bevy_mesh_to_csg(mesh, &hierarchy.world_transform(entity))
+                .map_err(|e| format!("The shape of \"{}\" cannot be used: {e}.", name.0))
         };
-        let Some(b_mesh_handle) = b_mesh3d else {
-            tracing::warn!("CSG: entity B has no Mesh3d component");
-            events::emit_csg_error("Entity B has no mesh");
-            continue;
-        };
-
-        // 3. Get actual Mesh assets
-        let Some(a_mesh) = meshes.get(&a_mesh_handle.0) else {
-            tracing::warn!("CSG: could not load mesh asset for entity A");
-            events::emit_csg_error("Could not load mesh for entity A");
-            continue;
-        };
-        let Some(b_mesh) = meshes.get(&b_mesh_handle.0) else {
-            tracing::warn!("CSG: could not load mesh asset for entity B");
-            events::emit_csg_error("Could not load mesh for entity B");
-            continue;
-        };
-
-        // 4. Convert to csgrs format (world space)
-        let csg_a = match core::csg::bevy_mesh_to_csg(a_mesh, &hierarchy.world_transform(a_entity)) {
-            Ok(m) => m,
-            Err(e) => {
-                tracing::warn!("CSG: failed to convert entity A mesh: {}", e);
-                events::emit_csg_error(&format!("Failed to convert mesh A: {}", e));
-                continue;
-            }
-        };
-        let csg_b = match core::csg::bevy_mesh_to_csg(b_mesh, &hierarchy.world_transform(b_entity)) {
-            Ok(m) => m,
-            Err(e) => {
-                tracing::warn!("CSG: failed to convert entity B mesh: {}", e);
-                events::emit_csg_error(&format!("Failed to convert mesh B: {}", e));
+        let (csg_a, csg_b) = match (convert(a_mesh, a_entity, a_name), convert(b_mesh, b_entity, b_name)) {
+            (Ok(a), Ok(b)) => (a, b),
+            (Err(reason), _) | (_, Err(reason)) => {
+                refuse(&reason);
                 continue;
             }
         };
 
-        // 5. Perform CSG operation
+        // 4. Perform CSG operation
         let result_csg = core::csg::perform_csg(&csg_a, &csg_b, operation_name);
 
-        // 6. Convert result back to Bevy Mesh
-        let (result_mesh, mesh_data) = match core::csg::csg_to_bevy_mesh(&result_csg) {
-            Ok(r) => r,
-            Err(e) => {
-                tracing::warn!("CSG: operation produced invalid result: {}", e);
-                events::emit_csg_error(&format!("CSG operation failed: {}", e));
-                continue;
-            }
+        // 5. Convert result back to Bevy Mesh. It fails only when nothing is left.
+        let Ok((result_mesh, mesh_data)) = core::csg::csg_to_bevy_mesh(&result_csg) else {
+            refuse(core::mesh_refusals::empty_result(operation_name));
+            continue;
         };
 
-        // 7. Create result entity
+        // 6. Create result entity
         let result_material = a_mat.cloned().unwrap_or_default();
         let result_entity_id = EntityId::default();
         let result_entity_id_str = result_entity_id.0.clone();
@@ -203,7 +194,7 @@ pub(super) fn apply_csg_requests(
             mesh_data.clone(),  // CsgMeshData component
         )).id();
 
-        // 8. Build helper function for snapshots
+        // 7. Build helper function for snapshots
         let build_snapshot = |eid: &EntityId, ename: &EntityName, etransform: &Transform,
                               evisible: &EntityVisible, etype: Option<&EntityType>,
                               emat: Option<&MaterialData>, easset: Option<&AssetRef>| -> core::history::EntitySnapshot {
@@ -360,13 +351,13 @@ pub(super) fn apply_csg_requests(
             snap
         };
 
-        // 9. Delete the sources, if requested. Their children move to the result.
+        // 8. Delete the sources, if requested. Their children move to the result.
         core::entity_tree::replace_sources(&mut commands, &replaced, result_entity);
 
-        // 10. Push history action
+        // 9. Push history action
         history.push(core::history::UndoableAction::CsgOperation { replaced, result_snapshot });
 
-        // 11. Select the result entity (entity not yet spawned, clear and add ID only)
+        // 10. Select the result entity (entity not yet spawned, clear and add ID only)
         selection.clear();
         selection.entity_ids.insert(result_entity_id_str.clone());
         selection_events.write(SelectionChangedEvent {
@@ -375,8 +366,8 @@ pub(super) fn apply_csg_requests(
             primary_name: Some(result_name.clone()),
         });
 
-        // 12. Emit completion event
-        events::emit_csg_completed(&result_entity_id_str, &result_name, operation_name);
+        // 11. Emit completion event
+        events::emit_csg_completed(&result_entity_id_str, &result_name, operation_name, request.request_id.as_deref());
 
         tracing::info!("CSG operation completed: {}", result_name);
     }

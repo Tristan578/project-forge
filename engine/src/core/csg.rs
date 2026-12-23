@@ -12,7 +12,7 @@ use csgrs::mesh::polygon::Polygon as CsgPolygon;
 use csgrs::mesh::vertex::Vertex as CsgVertex;
 use csgrs::traits::CSG;
 // Use nalgebra types re-exported through csgrs → parry3d to avoid version conflicts
-use csgrs::float_types::parry3d::na::{Point3, Vector3};
+use csgrs::float_types::parry3d::{bounding_volume::BoundingVolume, na::{Point3, Vector3}};
 
 /// Serializable mesh data for CSG results (stored in snapshots for undo/redo).
 #[derive(Debug, Clone, Serialize, Deserialize, Component)]
@@ -212,6 +212,19 @@ pub fn rebuild_mesh_from_data(data: &CsgMeshData) -> Mesh {
     mesh
 }
 
+/// `difference` of csgrs looks only at the faces of B that touch the box around A.
+/// When A is deep inside B there is none, and it returns A whole. The other way to
+/// subtract, A and not B, looks at all faces. It is slower, so it is only for this case.
+fn subtract(mesh_a: &CsgMesh<()>, mesh_b: &CsgMesh<()>) -> CsgMesh<()> {
+    let around_a = mesh_a.bounding_box();
+    let touches = mesh_b.polygons.iter().any(|face| face.bounding_box().intersects(&around_a));
+    if !touches && mesh_b.bounding_box().contains(&around_a) {
+        mesh_a.intersection(&mesh_b.inverse())
+    } else {
+        mesh_a.difference(mesh_b)
+    }
+}
+
 /// Perform a CSG boolean operation on two meshes.
 pub fn perform_csg(
     mesh_a: &CsgMesh<()>,
@@ -220,7 +233,7 @@ pub fn perform_csg(
 ) -> CsgMesh<()> {
     match operation {
         CsgOperation::Union => mesh_a.union(mesh_b),
-        CsgOperation::Subtract => mesh_a.difference(mesh_b),
+        CsgOperation::Subtract => subtract(mesh_a, mesh_b),
         CsgOperation::Intersect => mesh_a.intersection(mesh_b),
     }
 }

@@ -359,11 +359,13 @@ export interface SceneSlice {
   /** Mirror terrain metadata received from the engine. */
   setTerrainData: (entityId: string, data: TerrainDataState) => void;
   /** Dispatch a union of two mesh entities. */
-  csgUnion: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgUnion: (entityIdA: string, entityIdB: string, deleteSources?: boolean, requestId?: string) => boolean;
+  // These four answer whether the engine took the command. Whether it then did it comes
+  // on an event, which echoes `requestId`: see `lib/engine/meshOperations.ts`.
   /** Dispatch subtraction of the second mesh from the first. */
-  csgSubtract: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgSubtract: (entityIdA: string, entityIdB: string, deleteSources?: boolean, requestId?: string) => boolean;
   /** Dispatch intersection of two mesh entities. */
-  csgIntersect: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgIntersect: (entityIdA: string, entityIdB: string, deleteSources?: boolean, requestId?: string) => boolean;
   /** Dispatch extrusion using the supplied shape parameters. */
   extrudeShape: (shape: string, params: Record<string, unknown>) => void;
   /** Dispatch a lathe mesh from the supplied profile. */
@@ -371,7 +373,7 @@ export interface SceneSlice {
   /** Dispatch a procedural array of an entity. */
   arrayEntity: (entityId: string, params: Record<string, unknown>) => void;
   /** Dispatch mesh combination with optional source deletion. */
-  combineMeshes: (entityIds: string[], deleteSources?: boolean, name?: string) => void;
+  combineMeshes: (entityIds: string[], deleteSources?: boolean, name?: string, requestId?: string) => boolean;
   /** Update the export UI progress flag. */
   setExporting: (value: boolean) => void;
   /** Select a project and invalidate old project work. */
@@ -671,6 +673,11 @@ function watchForSceneApplied(
   });
 
   return { applied, abandon: () => finish(false) };
+}
+
+function sendMeshOperation(command: string, payload: object, requestId: string | undefined): boolean {
+  if (!dispatchCommand) return false;
+  return dispatchCommand(command, requestId ? { ...payload, requestId } : payload)?.success !== false;
 }
 
 /**
@@ -1430,15 +1437,12 @@ export const createSceneSlice: StateCreator<
   setTerrainData: (entityId, data) => {
     set(state => ({ terrainData: { ...state.terrainData, [entityId]: data } }));
   },
-  csgUnion: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_union', { entityIdA, entityIdB, deleteSources });
-  },
-  csgSubtract: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_subtract', { entityIdA, entityIdB, deleteSources });
-  },
-  csgIntersect: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_intersect', { entityIdA, entityIdB, deleteSources });
-  },
+  csgUnion: (entityIdA, entityIdB, deleteSources, requestId) =>
+    sendMeshOperation('csg_union', { entityIdA, entityIdB, deleteSources }, requestId),
+  csgSubtract: (entityIdA, entityIdB, deleteSources, requestId) =>
+    sendMeshOperation('csg_subtract', { entityIdA, entityIdB, deleteSources }, requestId),
+  csgIntersect: (entityIdA, entityIdB, deleteSources, requestId) =>
+    sendMeshOperation('csg_intersect', { entityIdA, entityIdB, deleteSources }, requestId),
   extrudeShape: (shape, params) => {
     if (dispatchCommand) dispatchCommand('extrude_shape', { shape, ...params });
   },
@@ -1448,9 +1452,8 @@ export const createSceneSlice: StateCreator<
   arrayEntity: (entityId, params) => {
     if (dispatchCommand) dispatchCommand('array_entity', { entityId, ...params });
   },
-  combineMeshes: (entityIds, deleteSources, name) => {
-    if (dispatchCommand) dispatchCommand('combine_meshes', { entityIds, deleteSources, name });
-  },
+  combineMeshes: (entityIds, deleteSources, name, requestId) =>
+    sendMeshOperation('combine_meshes', { entityIds, deleteSources, name }, requestId),
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;

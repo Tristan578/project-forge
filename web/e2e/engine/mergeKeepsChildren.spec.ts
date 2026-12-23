@@ -131,3 +131,65 @@ for (const merge of ['combine', 'union'] as const) {
     }
   });
 }
+
+/** A real .glb with one triangle: a node, a mesh, a buffer. */
+function triangleGlb(): string {
+  const points = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+  const pad = (data: Buffer, fill: number) => Buffer.concat([data, Buffer.alloc((4 - (data.length % 4)) % 4, fill)]);
+  const json = pad(Buffer.from(JSON.stringify({
+    asset: { version: '2.0' },
+    scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
+    bufferViews: [{ buffer: 0, byteLength: points.length }], buffers: [{ byteLength: points.length }],
+  })), 0x20);
+  const words = (...values: number[]) => Buffer.from(new Uint32Array(values).buffer);
+  return Buffer.concat([
+    words(0x46546c67, 2, 12 + 8 + json.length + 8 + points.length),
+    words(json.length, 0x4e4f534a), json, words(points.length, 0x004e4942), points,
+  ]).toString('base64');
+}
+
+// #10635. A model has no mesh on the object that the author selects: its meshes are on parts below it.
+test('a merge or a cut without two shapes changes nothing and says why @engine-smoke', async ({ page, editor }) => {
+  await editor.load();
+  await page.evaluate((glb) => {
+    const { spawnEntity, importGltf } = (window.__EDITOR_STORE as Store).getState();
+    spawnEntity('cube', 'Box', [1, 0, 0]);
+    spawnEntity('point_light', 'Lamp', [3, 3, 3]);
+    for (const name of ['Robot', 'Car']) {
+      const answer = importGltf(glb, name);
+      if (!answer.success) throw new Error(`The engine refused ${name}: ${answer.error}`);
+    }
+  }, triangleGlb());
+  await expect.poll(() => parents(page), soon).toMatchObject({ Box: null, Lamp: null, Robot: null, Car: null });
+  // The parts of a model come a few frames after the model.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 30; i++) await new Promise((resolve) => { requestAnimationFrame(resolve); });
+  });
+  const before = await parents(page);
+
+  const run = (action: 'combineMeshes' | 'csgUnion' | 'csgSubtract' | 'csgIntersect', a: string, b: string) => page.evaluate(([name, ...wanted]) => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    const [first, second] = wanted.map((one) => {
+      const node = Object.values(state.sceneGraph.nodes).find((n) => n.name === one);
+      if (!node) throw new Error(`No ${one}`);
+      return node.entityId;
+    });
+    if (name === 'combineMeshes') state.combineMeshes([first, second]);
+    else state[name](first, second);
+  }, [action, a, b] as const);
+
+  for (const [action, a, b, reason] of [
+    ['csgUnion', 'Box', 'Lamp', '"Lamp" has no shape of its own.'],
+    ['csgSubtract', 'Box', 'Robot', '"Robot" has no shape of its own.'],
+    ['csgIntersect', 'Robot', 'Car', '"Robot", "Car" have no shape of their own.'],
+    ['combineMeshes', 'Car', 'Robot', '"Car", "Robot" have no shape of their own.'],
+    ['combineMeshes', 'Box', 'Car', '"Car" has no shape of its own.'],
+  ] as const) {
+    await run(action, a, b);
+    await expect(page.getByText(reason, { exact: false }).last(), `${action} ${a} ${b}`).toBeVisible(soon);
+    expect(await parents(page), `${action} ${a} ${b}`).toEqual(before);
+  }
+  expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().undoDescription)).not.toMatch(/Combine|CSG/i);
+});

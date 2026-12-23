@@ -5,7 +5,8 @@
 import { useEditorStore, type MaterialData, type EnvironmentData, type PostProcessingData } from '@/stores/editorStore';
 import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
-import { showInfo, showPersistentError } from '@/lib/toast';
+import { showError, showInfo, showPersistentError } from '@/lib/toast';
+import { answerMeshOperation } from '@/lib/engine/meshOperations';
 import { textureApplyFailureMessage } from '@/lib/engine/textureFormatGuard';
 
 export function handleMaterialEvent(
@@ -67,8 +68,9 @@ export function handleMaterialEvent(
     }
 
     case 'CSG_COMPLETED': {
-      const payload = castPayload<{ entityId: string; name: string; operation: string }>(data);
+      const payload = castPayload<{ entityId: string; name: string; operation: string; requestId?: string | null }>(data);
       console.log(`CSG ${payload.operation} completed: ${payload.name} (${payload.entityId})`);
+      answerMeshOperation(payload.requestId, { status: 'done', name: payload.name, entityId: payload.entityId, leftOut: [] });
       return true;
     }
 
@@ -84,14 +86,20 @@ export function handleMaterialEvent(
     }
 
     case 'CSG_ERROR': {
-      const payload = castPayload<{ message: string }>(data);
-      console.error(`CSG error: ${payload.message}`);
+      const payload = castPayload<{ message: string; requestId?: string | null }>(data);
+      console.warn(`CSG refused: ${payload.message}`);
+      // The author pressed a button and nothing changed, so say why (#10635).
+      showError(payload.message);
+      answerMeshOperation(payload.requestId, { status: 'refused', reason: payload.message });
       return true;
     }
 
     case 'PROCEDURAL_MESH_CREATED': {
-      const payload = castPayload<{ entityId: string; name: string; operation: string; leftOut?: string[] }>(data);
+      const payload = castPayload<{ entityId: string; name: string; operation: string; leftOut?: string[]; requestId?: string | null }>(data);
       console.log(`Procedural mesh ${payload.operation} completed: ${payload.name} (${payload.entityId})`);
+      answerMeshOperation(payload.requestId, {
+        status: 'done', name: payload.name, entityId: payload.entityId, leftOut: payload.leftOut ?? [],
+      });
       if (payload.leftOut?.length) {
         const more = payload.leftOut.length - 3;
         const names = payload.leftOut.slice(0, 3).join(', ') + (more > 0 ? ` and ${more} more` : '');
@@ -101,7 +109,13 @@ export function handleMaterialEvent(
     }
 
     case 'PROCEDURAL_MESH_ERROR': {
-      const payload = castPayload<{ message: string }>(data);
+      const payload = castPayload<{ message: string; operation?: string; requestId?: string | null }>(data);
+      if (payload.operation === 'combine') {
+        console.warn(`Combine refused: ${payload.message}`);
+        showError(payload.message);
+        answerMeshOperation(payload.requestId, { status: 'refused', reason: payload.message });
+        return true;
+      }
       console.error(`Procedural mesh error: ${payload.message}`);
       return true;
     }

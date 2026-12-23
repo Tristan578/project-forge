@@ -77,6 +77,11 @@ const MAX_EXPORT_REQUEST_ID_LEN: usize = 64;
 /// told otherwise waits on an event that will never carry its id, which is a
 /// worse failure than the miswiring it hides.
 fn parse_export_request_id(payload: &serde_json::Value) -> Result<Option<String>, String> {
+    parse_request_id(payload, "export_scene")
+}
+
+/// The `requestId` that `command` echoes back on the event that answers it.
+pub(super) fn parse_request_id(payload: &serde_json::Value, command: &str) -> Result<Option<String>, String> {
     let Some(value) = payload.get("requestId") else {
         return Ok(None);
     };
@@ -88,20 +93,20 @@ fn parse_export_request_id(payload: &serde_json::Value) -> Result<Option<String>
     }
     let id = value
         .as_str()
-        .ok_or("export_scene 'requestId' must be a string")?;
+        .ok_or_else(|| format!("{command} 'requestId' must be a string"))?;
     if id.is_empty() {
-        return Err("export_scene 'requestId' must not be empty".to_string());
+        return Err(format!("{command} 'requestId' must not be empty"));
     }
     if id.len() > MAX_EXPORT_REQUEST_ID_LEN {
         return Err(format!(
-            "export_scene 'requestId' must be at most {MAX_EXPORT_REQUEST_ID_LEN} bytes"
+            "{command} 'requestId' must be at most {MAX_EXPORT_REQUEST_ID_LEN} bytes"
         ));
     }
     // Control characters would be echoed verbatim into the event payload and on
     // into any log line built from it — the same log-injection surface
     // `is_valid_override_id` closes for entity ids.
     if id.chars().any(|c| c.is_control()) {
-        return Err("export_scene 'requestId' must not contain control characters".to_string());
+        return Err(format!("{command} 'requestId' must not contain control characters"));
     }
     Ok(Some(id.to_string()))
 }

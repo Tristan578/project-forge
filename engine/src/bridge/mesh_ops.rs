@@ -207,7 +207,7 @@ pub(super) fn apply_combine_requests(
     mut history: ResMut<HistoryStack>,
 ) {
     use crate::core::history::UndoableAction;
-    use super::events::{emit_meshes_combined, emit_procedural_mesh_error};
+    use super::events::{emit_combine_refused, emit_meshes_combined};
 
     let aux_index = build_aux_index(&aux_queries);
 
@@ -223,7 +223,8 @@ pub(super) fn apply_combine_requests(
         let mut primary_aux: Option<AuxComponentData> = None;
         let mut primary_base: Option<BaseComponentData> = None;
 
-        for entity_id in &request.entity_ids {
+        let mut seen = std::collections::HashSet::new();
+        for entity_id in request.entity_ids.iter().filter(|id| seen.insert(id.as_str())) {
             if let Some((entity, eid, ename, transform, visible, entity_type, mesh_handle, mat_data, light_data, phys_data, phys_enabled, asset_ref)) = query.iter().find(|(_, eid, ..)| &eid.0 == entity_id) {
                 // Lights and imported models have no mesh of their own. They add
                 // nothing to the result, so they stay, and the person is told.
@@ -266,8 +267,8 @@ pub(super) fn apply_combine_requests(
             }
         }
 
-        if mesh_list.is_empty() {
-            emit_procedural_mesh_error("No valid meshes to combine");
+        if let Some(reason) = crate::core::mesh_refusals::refuse_combine(mesh_list.len(), &left_out) {
+            emit_combine_refused(&reason, request.request_id.as_deref());
             continue;
         }
 
@@ -360,7 +361,7 @@ pub(super) fn apply_combine_requests(
             primary_name: Some(name.clone()),
         });
 
-        emit_meshes_combined(&entity_id_str, &name, &left_out);
+        emit_meshes_combined(&entity_id_str, &name, &left_out, request.request_id.as_deref());
     }
 }
 

@@ -12,6 +12,8 @@ pub struct CsgRequest {
     pub operation: crate::core::csg::CsgOperation,
     pub delete_sources: bool,
     pub result_name: Option<String>,
+    /// Echoed on the event that answers this request.
+    pub request_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -85,6 +87,8 @@ pub struct CombineRequest {
     pub entity_ids: Vec<String>,
     pub delete_sources: bool,
     pub name: Option<String>,
+    /// Echoed on the event that answers this request.
+    pub request_id: Option<String>,
 }
 
 // === Queue Methods ===

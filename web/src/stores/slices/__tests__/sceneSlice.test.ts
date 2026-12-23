@@ -1442,6 +1442,16 @@ describe('sceneSlice', () => {
     });
   });
 
+  it('merges and cuts say whether the engine took them, and send a request id only when there is one', () => {
+    const { csgSubtract, combineMeshes } = store.getState();
+    expect(csgSubtract('a', 'b', true, 'id-1')).toBe(true);
+    expect(mockDispatch).toHaveBeenLastCalledWith('csg_subtract', { entityIdA: 'a', entityIdB: 'b', deleteSources: true, requestId: 'id-1' });
+    combineMeshes(['a', 'b']);
+    expect(mockDispatch.mock.lastCall?.[1]).not.toHaveProperty('requestId');
+    mockDispatch.mockReturnValueOnce({ success: false, error: 'no' });
+    expect(combineMeshes(['a', 'b'])).toBe(false);
+  });
+
   describe('procedural modeling', () => {
     it('should dispatch extrude_shape', () => {
       store.getState().extrudeShape('circle', { depth: 2, segments: 16 });

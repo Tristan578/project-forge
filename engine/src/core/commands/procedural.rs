@@ -72,6 +72,7 @@ fn handle_csg(payload: serde_json::Value, operation: CsgOperation) -> super::Com
         operation,
         delete_sources,
         result_name,
+        request_id: super::scene::parse_request_id(&payload, "csg")?,
     };
 
     if queue_csg_from_bridge(request) {
@@ -427,6 +428,7 @@ struct CombineMeshesPayload {
 }
 
 fn handle_combine_meshes(payload: serde_json::Value) -> super::CommandResult {
+    let request_id = super::scene::parse_request_id(&payload, "combine_meshes")?;
     let data: CombineMeshesPayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid combine_meshes payload: {}", e))?;
 
@@ -438,6 +440,7 @@ fn handle_combine_meshes(payload: serde_json::Value) -> super::CommandResult {
         entity_ids: data.entity_ids,
         delete_sources: data.delete_sources.unwrap_or(true),
         name: data.name,
+        request_id,
     };
 
     if queue_combine_from_bridge(request) {
