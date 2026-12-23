@@ -48,8 +48,31 @@ fn a_colour_profile_that_could_fill_the_memory_is_refused() {
     let most = png(1, 1, 8, &profile(MAX_COLOUR_PROFILE));
     assert!(inspect_image(&most, "image/png").is_ok());
     // It is unpacked each time the image is opened.
-    assert_eq!(bytes_to_read(&most), most.len() as u64 + 1032 * u64::from(MAX_COLOUR_PROFILE));
+    // Five chunks: the header, two, the pixels and the end.
+    assert_eq!(bytes_to_read(&most), most.len() as u64 + 1032 * u64::from(MAX_COLOUR_PROFILE) + 5 * PART_COST);
     assert_eq!(bytes_to_read(b"\xff\xd8\xff"), 3);
+}
+
+/// The decoder of 48 MB takes 9 times as long when a PNG holds them in empty chunks, and 17
+/// times when a JPEG does in empty segments.
+#[test]
+fn each_part_of_an_image_costs_something() {
+    let cost = |bytes: &[u8]| bytes_to_read(bytes) - bytes.len() as u64;
+    let empty = chunk(b"tEXt", b"");
+    // The header, the pixels and the end are the others. An `IDAT` can be empty too.
+    assert_eq!(cost(&png(1, 1, 8, &empty.repeat(10))), 13 * PART_COST);
+    assert_eq!(cost(&png(1, 1, 8, &chunk(b"IDAT", b"").repeat(10))), 13 * PART_COST);
+    // A profile after the pixels is not read.
+    assert_eq!(cost(&png(1, 1, 8, &[chunk(b"IDAT", b""), chunk(b"iCCP", b"p\0\0abc")].concat())), 5 * PART_COST);
+
+    let jpeg = |segments: &[u8]| [b"\xff\xd8", segments, b"\xff\xda\0\x02pixels\xff\0\xff\xfe\0\x02"].concat();
+    assert_eq!(cost(&jpeg(b"")), 0);
+    assert_eq!(cost(&jpeg(&b"\xff\xfe\0\x02".repeat(10))), 10 * PART_COST);
+    // With content, one without a length, and one that fills up space.
+    assert_eq!(cost(&jpeg(b"\xff\xfe\0\x05abc\xff\xd0\xff\xff\xfe\0\x02")), 4 * PART_COST);
+    for broken in [&b"\xff\xfe\0\0"[..], b"\xff\xfe\xff\xff", b"\xff\xfe", b"\xff", b"abc"] {
+        assert!(cost(&[b"\xff\xd8", broken].concat()) <= PART_COST);
+    }
 }
 
 #[test]

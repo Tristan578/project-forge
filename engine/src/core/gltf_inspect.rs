@@ -12,7 +12,7 @@
 //! loader; run it after every Bevy upgrade.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{hash_map::Entry, HashMap, HashSet};
 
 use base64::Engine as _;
 use gltf::json::accessor::{ComponentType, Type};
@@ -267,7 +267,9 @@ impl Inspector<'_> {
             }
             if let Some(sparse) = &accessor.sparse {
                 let Checked::Valid(kind) = sparse.indices.component_type else { return data_missing() };
-                fits &= self.fits(sparse.indices.buffer_view, sparse.indices.byte_offset.0, kind.0.size() as u64, sparse.count.0)
+                // More changes than elements would be work that nothing counts.
+                fits &= sparse.count.0 <= accessor.count.0
+                    && self.fits(sparse.indices.buffer_view, sparse.indices.byte_offset.0, kind.0.size() as u64, sparse.count.0)
                     && self.fits(sparse.values.buffer_view, sparse.values.byte_offset.0, size, sparse.count.0);
             }
             if !fits {
@@ -299,27 +301,37 @@ impl Inspector<'_> {
                 images.insert(index, self.image(index)?);
             }
         }
-        // Before any image is opened: that already unpacks its colour profile.
-        let of_each_texture = |cost: &dyn Fn(&(Cow<[u8]>, &'static str)) -> u64| {
-            let costs: HashMap<_, _> = images.iter().map(|(index, image)| (index, cost(image))).collect();
-            self.root.textures.iter().map(|texture| costs[&texture.source.value()]).sum::<u64>()
+        // Each step reads more of the images than the one before, so the limit is checked
+        // before it. Many images can be the same bytes; those are read once in each step.
+        let of_each_texture = |cost: &dyn Fn(usize, &[u8], &'static str) -> Result<u64, Refusal>| {
+            let mut costs = HashMap::new();
+            self.root.textures.iter().try_fold(0_u64, |total, texture| {
+                let index = texture.source.value();
+                let (bytes, kind) = &images[&index];
+                let cost = match costs.entry((bytes.as_ptr(), bytes.len(), *kind)) {
+                    Entry::Occupied(known) => *known.get(),
+                    Entry::Vacant(new) => *new.insert(cost(index, bytes, kind)?),
+                };
+                Ok(total.saturating_add(cost))
+            })
         };
-        if of_each_texture(&|(bytes, _)| bytes_to_read(bytes)) > MAX_IMAGE_BYTES {
-            return refuse(
+        let fits = |total: u64| match total > MAX_IMAGE_BYTES {
+            true => refuse(
                 "image_bytes",
                 "the textures in the model take too long to read. Use fewer, or save their images without colour profiles",
-            );
-        }
-        let mut pixels = HashMap::new();
-        for (index, (bytes, kind)) in &images {
-            let of_image = inspect_image(bytes, kind).map_err(|problem| Refusal {
+            ),
+            false => Ok(()),
+        };
+        fits(of_each_texture(&|_, bytes, _| Ok(bytes.len() as u64))?)?;
+        // Before any image is opened: that already unpacks its colour profile.
+        fits(of_each_texture(&|_, bytes, _| Ok(bytes_to_read(bytes)))?)?;
+        let pixels = of_each_texture(&|index, bytes, kind| {
+            inspect_image(bytes, kind).map_err(|problem| Refusal {
                 text: problem.text.replacen("an image", &format!("image {} of the model", index + 1), 1),
                 ..problem
-            })?;
-            pixels.insert(index, of_image);
-        }
-        let total: u64 = self.root.textures.iter().map(|texture| pixels[&texture.source.value()]).sum();
-        if total > MAX_PIXELS {
+            })
+        })?;
+        if pixels > MAX_PIXELS {
             return refuse(
                 "pixels",
                 "the textures in the model are too large together. Make them smaller, or use fewer",
@@ -551,31 +563,35 @@ impl Inspector<'_> {
 
     /// The bits of each position, so that they can be compared.
     fn points(&self, index: Index<Accessor>) -> Vec<[u32; 3]> {
-        let accessor = &self.root.accessors[index.value()];
         // Minus zero is the same place as zero.
         let number = |bytes: &[u8]| match u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) {
             0x8000_0000 => 0,
             bits => bits,
         };
-        let point = |bytes: &[u8]| [number(bytes), number(&bytes[4..]), number(&bytes[8..])];
+        self.values_of(index, 12, [0; 3], |bytes| [number(bytes), number(&bytes[4..]), number(&bytes[8..])])
+    }
+
+    /// Everything in a list, with the changes of a sparse one.
+    fn values_of<T: Clone>(&self, index: Index<Accessor>, size: usize, zero: T, read: impl Fn(&[u8]) -> T) -> Vec<T> {
+        let accessor = &self.root.accessors[index.value()];
         let offset = accessor.byte_offset.map_or(0, |offset| offset.0);
-        let mut points = match accessor.buffer_view {
-            Some(view) => self.elements(view, offset, 12, accessor.count.0).map(point).collect(),
-            None => vec![[0; 3]; accessor.count.0 as usize],
+        let mut all = match accessor.buffer_view {
+            Some(view) => self.elements(view, offset, size, accessor.count.0).map(&read).collect(),
+            None => vec![zero; accessor.count.0 as usize],
         };
         if let Some(sparse) = &accessor.sparse {
             // `views_and_accessors` has refused any other type.
-            let Checked::Valid(kind) = sparse.indices.component_type else { return points };
+            let Checked::Valid(kind) = sparse.indices.component_type else { return all };
             let count = sparse.count.0;
             let places = self.elements(sparse.indices.buffer_view, sparse.indices.byte_offset.0, kind.0.size(), count);
-            let values = self.elements(sparse.values.buffer_view, sparse.values.byte_offset.0, 12, count);
-            for (place, value) in places.map(whole_number).zip(values.map(point)) {
-                if let Some(changed) = points.get_mut(place as usize) {
+            let values = self.elements(sparse.values.buffer_view, sparse.values.byte_offset.0, size, count);
+            for (place, value) in places.map(whole_number).zip(values.map(&read)) {
+                if let Some(changed) = all.get_mut(place as usize) {
                     *changed = value;
                 }
             }
         }
-        points
+        all
     }
 
     /// `views_and_accessors` has checked that all of this is inside its buffer.
