@@ -83,6 +83,7 @@ With a SpawnForge account, scenes save to the cloud:
 - Auto-save is browser-local — clearing browser data loses auto-saved work
 - Save frequently to `.forge` files for reliable backups
 - All entity state is preserved: transforms, materials, physics config, scripts, audio settings, particle settings, and more
+- A reopened project can be played at once. Nothing has to be selected first for its scripts and win condition to work
 
 ## Related
 - [Export](./export.md) — exporting as a playable game

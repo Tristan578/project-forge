@@ -1,0 +1,305 @@
+// @vitest-environment jsdom
+/**
+ * A reopened project plays without selecting anything first (#10563).
+ *
+ * Everything on the web side is real: the store, the dispatcher and event routing
+ * `useEngineEvents` registers, and the script runner. The stand-in engine sends
+ * what the bridge sends: after a load it reports the scene's name and graph and
+ * nothing per entity, because every `emit_*_on_selection` system needs a selected
+ * entity and `apply_scene_load` spawns with `ResyncReport::Silent`.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { useEngineEvents } from '@/hooks/useEngineEvents';
+import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
+import { createCheckpoint, saveProjectScenes } from '@/lib/scenes/sceneManager';
+import { attachFixtureValidator, projectFixture, sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
+import { quarantineRemixedScripts } from '@/lib/security/remixSanitizer';
+import { useChatStore } from '@/stores/chatStore';
+import { useEditorStore } from '@/stores/editorStore';
+import { cancelDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
+
+type Message = { type: string } & Record<string, unknown>;
+let workerMessages: Message[] = [];
+vi.stubGlobal('Worker', class {
+  onmessage = null;
+  postMessage(message: Message) { workerMessages.push(message); }
+  terminate() {}
+});
+
+function entity(entityId: string, data: Record<string, unknown> = {}) {
+  return {
+    entityId, entityType: 'cube', name: entityId, parentId: null, visible: true,
+    transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    physicsEnabled: false, ...data,
+  };
+}
+const script = (source: string, enabled = true) => ({ scriptData: { source, enabled } });
+const scene = (name: string, entities: unknown[]) =>
+  JSON.stringify({ ...sceneFixture(name), entities });
+
+const PLAYER = { type: 'characterController', speed: 7, jumpHeight: 8, gravityScale: 1, canDoubleJump: false };
+const COIN = { type: 'collectible', value: 1, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 90 };
+const WIN = { type: 'winCondition', conditionType: 'collectAll', targetScore: null, targetEntityId: null };
+const has = (...components: unknown[]) => ({ gameComponents: { components } });
+
+/** A small winnable game, spelled the way the engine writes a scene file. */
+const GAME = scene('Game', [
+  entity('player', { ...script('onUpdate = 1'), ...has(PLAYER) }),
+  entity('coin', { ...script('onStart = 1'), ...has(COIN) }),
+  entity('goal', has(WIN)),
+  entity('camera', {
+    gameCameraData: {
+      mode: { FirstPerson: { eye_height: 1.5, mouse_sensitivity: 0.2, fov: 80, pitch_clamp: [-80, 80] } },
+      target_entity: 'player',
+    },
+    activeGameCamera: true,
+  }),
+  entity('hero2d', {
+    physics2dData: {
+      body_type: 'Dynamic', collider_shape: 'Box', size: [1, 4], radius: 0.5, vertices: [], mass: 1,
+      friction: 0.5, restitution: 0, gravity_scale: 1, is_sensor: false, lock_rotation: true,
+      continuous_detection: false, one_way_platform: false, surface_velocity: [0, 0],
+    },
+    physics2dEnabled: true,
+  }),
+  entity('map', {
+    tilemapData: {
+      tilesetAssetId: 'tiles', tileSize: [16, 16], mapSize: [2, 1], origin: 'TopLeft',
+      layers: [{ name: 'Ground', tiles: [3, null], visible: true, opacity: 1, isCollision: true }],
+    },
+    tilemapEnabled: true,
+  }),
+  entity('rig', {
+    skeleton2dData: {
+      bones: [{
+        name: 'root', parentBone: null, localPosition: [1, 2, 0], localRotation: 0, localScale: [1, 1],
+        length: 5, color: [1, 1, 1, 1],
+      }],
+      slots: [], skins: {}, activeSkin: 'default', ikConstraints: [],
+    },
+    skeleton2dEnabled: true,
+  }),
+]);
+
+function attachEngine() {
+  let emit: (event: unknown) => void = () => {};
+  let current = JSON.parse(scene('Empty', [])) as { metadata: { name: string }; entities: ReturnType<typeof entity>[] };
+  const sent: string[] = [];
+  const frame: (() => void)[] = [];
+  const replies: Record<string, unknown> = {};
+  let corrupt = false;
+  const report = (type: string, payload: unknown) => emit({ type, payload });
+  const adopt = (next: typeof current) => {
+    current = next;
+    report('SELECTION_CHANGED', { selectedIds: [], primaryId: null, primaryName: null });
+    report('SCENE_LOADED', { name: next.metadata.name });
+    report('SCENE_GRAPH_UPDATE', {
+      nodes: Object.fromEntries(next.entities.map(({ entityId, name, parentId, visible }) =>
+        [entityId, { entityId, name, parentId, visible, children: [], components: [] }])),
+      rootIds: next.entities.map(({ entityId }) => entityId),
+    });
+  };
+  const wasm = {
+    set_event_callback: (callback: (event: unknown) => void) => { emit = callback; },
+    handle_command: (command: string, payload: unknown) => {
+      sent.push(command);
+      if (replies[command]) return replies[command];
+      const body = payload as Record<string, string>;
+      if (command === 'load_scene') {
+        const next = JSON.parse(body.json);
+        const wrong = corrupt && next.metadata.name === 'Game';
+        frame.push(() => adopt(wrong ? JSON.parse(scene('Wrong', [])) : next));
+      }
+      if (command === 'new_scene') frame.push(() => adopt(JSON.parse(scene('Untitled', []))));
+      if (command === 'play') frame.push(() => report('ENGINE_MODE_CHANGED', { mode: 'play' }));
+      if (command === 'export_scene') {
+        frame.push(() => report('SCENE_EXPORTED', {
+          json: JSON.stringify(current), name: current.metadata.name, requestId: body.requestId,
+        }));
+      }
+      return { success: true };
+    },
+  };
+  renderHook(() => {
+    useEngineEvents({ wasmModule: wasm as never });
+    useScriptRunner({ wasmModule: wasm });
+  });
+  /** Let the engine run its next frame. */
+  const tick = async () => { await act(async () => { for (const step of frame.splice(0)) step(); }); };
+  /** Accept the checkpoint, then end up holding something else. */
+  const corruptNextRestore = () => { corrupt = true; };
+  return { sent, replies, tick, corruptNextRestore };
+}
+
+const state = () => useEditorStore.getState();
+const holds = () => ({
+  scripts: Object.keys(state().allScripts), components: Object.keys(state().allGameComponents),
+  cameras: Object.keys(state().allGameCameras), activeCamera: state().activeGameCameraId,
+  physics2d: Object.keys(state().physics2d), enabled2d: state().physics2dEnabled,
+  tilemaps: Object.keys(state().tilemaps), skeletons: Object.keys(state().skeletons2d),
+});
+const NOTHING = {
+  scripts: [], components: [], cameras: [], activeCamera: null, physics2d: [], enabled2d: {}, tilemaps: [], skeletons: [],
+};
+const init = () => workerMessages.find((message) => message.type === 'init');
+
+const untouched = useEditorStore.getInitialState();
+beforeEach(() => {
+  localStorage.clear();
+  workerMessages = [];
+  useEditorStore.setState(untouched, true);
+  useChatStore.setState({ messages: [] });
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => {
+  cleanup();
+  cancelDeferredSceneLoad();
+  setSceneDispatcher(null);
+  vi.restoreAllMocks();
+});
+
+describe('reopening a project and pressing Play', () => {
+  it.each(['before the engine starts', 'with the engine running'])('runs every script, opened %s', async (when) => {
+    if (when === 'before the engine starts') state().loadScene(GAME, { deferUntilEngineAttaches: true });
+    const engine = attachEngine();
+    if (when === 'with the engine running') state().loadScene(GAME, { deferUntilEngineAttaches: true });
+    await engine.tick();
+
+    expect(state().play()).toBe(true);
+    await engine.tick();
+
+    expect(init()?.scripts).toEqual([
+      { entityId: 'player', source: 'onUpdate = 1', enabled: true },
+      { entityId: 'coin', source: 'onStart = 1', enabled: true },
+    ]);
+    // The engine already has all of this: only the load and Play went to it.
+    expect(engine.sent.filter((command) => !['load_scene', 'play'].includes(command))).toEqual([]);
+  });
+
+  it('shows the win check the saved components, with their values', async () => {
+    const engine = attachEngine();
+    state().loadScene(scene('No goal', [entity('player', has(PLAYER))]));
+    await engine.tick();
+    expect(state().play()).toBe(false);
+
+    state().loadScene(GAME);
+    await engine.tick();
+    expect(state().play()).toBe(true);
+    expect(state().allGameComponents.player).toEqual([{
+      type: 'characterController',
+      characterController: { speed: 7, jumpHeight: 8, gravityScale: 1, canDoubleJump: false },
+    }]);
+  });
+
+  it('gives scripts the camera, 2D body, tilemap and skeleton they ask about', async () => {
+    const engine = attachEngine();
+    state().loadScene(GAME);
+    await engine.tick();
+    state().play();
+    await engine.tick();
+
+    expect(state().activeGameCameraId).toBe('camera');
+    expect(state().allGameCameras.camera).toMatchObject({
+      mode: 'firstPerson', targetEntity: 'player', firstPersonHeight: 1.5, firstPersonMouseSensitivity: 0.2,
+      engineParams: { fov: 80, pitchClamp: [-80, 80] },
+    });
+    expect(state().physics2d.hero2d).toMatchObject({ bodyType: 'dynamic', colliderShape: 'box', size: [1, 4] });
+    expect(state().physics2dEnabled).toEqual({ hero2d: true });
+    expect(init()?.tilemapStates).toEqual({
+      map: { tileSize: [16, 16], mapSize: [2, 1], layers: [{ tiles: [3, null] }], origin: 'TopLeft' },
+    });
+    expect(init()?.skeletonStates).toMatchObject({ rig: { activeSkin: 'default', bones: [{ name: 'root', length: 5 }] } });
+  });
+
+  it('keeps the scripts of a remix turned off', async () => {
+    const engine = attachEngine();
+    const { sceneData } = quarantineRemixedScripts(JSON.parse(GAME));
+    state().loadScene(JSON.stringify(sceneData));
+    await engine.tick();
+    state().play();
+    await engine.tick();
+    expect((init()?.scripts as { enabled: boolean }[]).map(({ enabled }) => enabled)).toEqual([false, false]);
+  });
+});
+
+describe('the store follows the scene', () => {
+  const OTHER = scene('Other', [entity('npc', script('npc()'))]);
+
+  it('drops everything of the last scene when another one is loaded', async () => {
+    const engine = attachEngine();
+    state().loadScene(GAME);
+    await engine.tick();
+    useEditorStore.setState({ primaryScript: { source: 'old', enabled: true }, primaryGameComponents: [] });
+    state().loadScene(OTHER);
+    await engine.tick();
+    expect(holds()).toEqual({ ...NOTHING, scripts: ['npc'] });
+    expect(state()).toMatchObject({ primaryScript: null, primaryGameComponents: null });
+  });
+
+  it('is empty after a new scene, and keeps what is added to it before the engine applies it', async () => {
+    const engine = attachEngine();
+    state().loadScene(GAME);
+    await engine.tick();
+    state().newScene();
+    expect(holds()).toEqual(NOTHING);
+    state().setScript('fresh', 'fresh()', true);
+    await engine.tick();
+    expect(holds()).toEqual({ ...NOTHING, scripts: ['fresh'] });
+  });
+
+  it('holds only the template after one is loaded', async () => {
+    const engine = attachEngine();
+    state().loadScene(GAME);
+    await engine.tick();
+    const loading = state().loadTemplate('platformer');
+    await vi.waitFor(() => expect(engine.sent.filter((command) => command === 'load_scene')).toHaveLength(2));
+    await engine.tick();
+    expect(await loading).toMatchObject({ success: true });
+    expect(holds()).toMatchObject({ cameras: [], activeCamera: null, skeletons: [] });
+    expect(Object.keys(state().allScripts)).not.toEqual([]);
+    for (const id of [...holds().scripts, ...holds().components]) expect(state().sceneGraph.nodes).toHaveProperty(id);
+  });
+
+  it.each(['load_scene', 'new_scene'])('is unchanged when the engine refuses %s', async (command) => {
+    const engine = attachEngine();
+    state().loadScene(GAME);
+    await engine.tick();
+    const before = holds();
+    engine.replies[command] = { success: false, error: 'Refused' };
+    expect(command === 'load_scene' ? state().loadScene(OTHER) : state().newScene()).toBe(false);
+    expect(holds()).toEqual(before);
+    expect(before.scripts).toEqual(['player', 'coin']);
+  });
+
+  /** Restore a checkpoint of GAME while OTHER is open. */
+  async function restoreGame(engine: ReturnType<typeof attachEngine>) {
+    attachFixtureValidator();
+    const project = projectFixture('Saved');
+    project.scenes[0].data = JSON.parse(GAME);
+    saveProjectScenes(project, null);
+    const { checkpoint } = createCheckpoint(project, 'Before', null);
+    state().setScenes([{ id: 'scene_1', name: 'Saved', isStartScene: true }], 'scene_1');
+    state().loadScene(OTHER);
+    await engine.tick();
+
+    let done = false;
+    const restoring = state().restoreCheckpoint(checkpoint.id).finally(() => { done = true; });
+    for (let i = 0; i < 20 && !done; i += 1) await engine.tick();
+    return restoring;
+  }
+
+  it('follows a restored checkpoint', async () => {
+    expect(await restoreGame(attachEngine())).toBe(true);
+    expect(holds().scripts).toEqual(['player', 'coin']);
+  });
+
+  it('goes back to the open scene when a checkpoint fails after the engine took it', async () => {
+    const engine = attachEngine();
+    engine.corruptNextRestore();
+    expect(await restoreGame(engine)).toBe(false);
+    expect(engine.sent.filter((command) => command === 'load_scene')).toHaveLength(3);
+    expect(holds()).toEqual({ ...NOTHING, scripts: ['npc'] });
+  });
+});
