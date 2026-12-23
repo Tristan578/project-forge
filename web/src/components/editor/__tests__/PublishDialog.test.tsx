@@ -74,7 +74,9 @@ describe('PublishDialog', () => {
   it('names the scene that is published when there are several, and lets the author choose (#10600)', async () => {
     const scenes = [{ id: 'a', name: 'Cave', isStartScene: false }, { id: 'b', name: 'Title', isStartScene: true }];
     setupStore({ scenes });
-    const { unmount } = render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
+    // Opening it fills in the title and the address.
+    const { unmount, rerender } = render(<PublishDialog isOpen={false} onClose={mockOnClose} />);
+    rerender(<PublishDialog isOpen={true} onClose={mockOnClose} />);
     const select = screen.getByLabelText<HTMLSelectElement>('Start scene');
     expect(select.selectedOptions[0].textContent).toBe('Title');
     fireEvent.change(select, { target: { value: 'a' } });
