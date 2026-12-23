@@ -28,8 +28,8 @@ const entitiesOf = (scene: unknown): Entity[] => {
 /**
  * @param json Scene JSON from outside. Text that is not JSON is returned as it is, for
  * `loadScene` to refuse.
- * @returns The JSON to load, and the scripts that were turned off in it. The same text
- * when no script was on.
+ * @returns The JSON to load, and the scripts of objects that were turned off in it. The
+ * same text when no script was on.
  * @throws When the scene cannot be written back without its scripts. It must not be loaded.
  */
 export function turnOffFileScripts(json: string): { json: string; turnedOff: FileScript[] } {
@@ -39,8 +39,9 @@ export function turnOffFileScripts(json: string): { json: string; turnedOff: Fil
   } catch {
     return { json, turnedOff: [] };
   }
-  const { sceneData, quarantined } = quarantineRemixedScripts(scene);
-  if (quarantined === 0) return { json, turnedOff: [] };
+  // It returns its input when it changed nothing. Its count leaves some scripts out.
+  const { sceneData } = quarantineRemixedScripts(scene);
+  if (sceneData === scene) return { json, turnedOff: [] };
 
   const before = entitiesOf(scene);
   const turnedOff = entitiesOf(sceneData).flatMap(({ entityId, scriptData }, index): FileScript[] => {
