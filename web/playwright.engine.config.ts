@@ -101,6 +101,8 @@ export default defineConfig({
   // e2e/engine/gameUiPersistence.spec.ts (#10557) saves a HUD, reloads the page and
   // opens it again: two engine boots, under the default cap. Its second test does the
   // same for a sprite animation and a tileset (#10559).
+  // e2e/engine/modelImport.spec.ts (#10597) imports a model that cannot be shown and
+  // another in its place: one engine boot, under the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,
