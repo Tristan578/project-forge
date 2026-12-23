@@ -682,9 +682,7 @@ impl Plugin for SelectionPlugin {
                 sprite::apply_animation_state_machine_updates,
                 sprite::apply_animation_state_machine_removals,
             ))
-            .add_systems(Update, sprite::sync_sprite_sheet_atlas)
-            .add_systems(Update, sprite::evaluate_animation_state_machine)
-            .add_systems(Update, sprite::animate_sprite_frames)
+            .add_systems(Update, core::sprite_animation::sprite_animation_systems())
             // Tilemap rendering pipeline (always-active): apply updates, build tile sprites
             .add_systems(Update, sprite::apply_tilemap_data_updates)
             .add_systems(Update, sprite::apply_tilemap_data_removals)

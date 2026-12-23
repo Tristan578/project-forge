@@ -1496,6 +1496,15 @@ pub fn spawn_from_snapshot(
         commands.entity(entity).insert(sd.clone());
         commands.entity(entity).insert(super::sprite::SpriteEnabled);
     }
+    if let Some(sheet) = &snapshot.sprite_sheet_data {
+        commands.entity(entity).insert(sheet.clone());
+    }
+    if let Some(animator) = &snapshot.sprite_animator_data {
+        commands.entity(entity).insert(animator.clone());
+    }
+    if let Some(machine) = &snapshot.animation_state_machine_data {
+        commands.entity(entity).insert(machine.clone());
+    }
 
     // Restore 2D physics data if present
     if let Some(pd) = &snapshot.physics2d_data {

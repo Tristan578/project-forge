@@ -16,6 +16,7 @@ use super::input::InputMap;
 use super::post_processing::PostProcessingSettings;
 use super::quality::QualitySettings;
 use super::project_type::ProjectType;
+use super::tileset::TilesetData;
 
 /// Maximum serialized scene size accepted by both preflight and load.
 pub const MAX_SCENE_JSON_BYTES: usize = 50 * 1024 * 1024;
@@ -47,6 +48,10 @@ pub struct SceneFile {
     pub input_bindings: InputMap,
     #[serde(default)]
     pub assets: HashMap<String, AssetMetadata>,
+    /// Tilesets by atlas asset id. A file written before this field has none, so
+    /// no format-version bump is needed.
+    #[serde(default)]
+    pub tilesets: HashMap<String, TilesetData>,
     #[serde(default)]
     pub post_processing: PostProcessingSettings,
     /// Global rendering quality profile (MSAA, shadows, post-processing,
@@ -151,6 +156,7 @@ pub fn build_scene_file(
     ambient: &GlobalAmbientLight,
     input_map: &InputMap,
     assets: HashMap<String, AssetMetadata>,
+    tilesets: HashMap<String, TilesetData>,
     post_processing: &PostProcessingSettings,
     quality: &QualitySettings,
     audio_buses: &AudioBusConfig,
@@ -177,6 +183,7 @@ pub fn build_scene_file(
         },
         input_bindings: input_map.clone(),
         assets,
+        tilesets,
         post_processing: post_processing.clone(),
         quality: quality.clone(),
         audio_buses: audio_buses.clone(),
@@ -269,6 +276,7 @@ pub(crate) fn test_scene_json() -> String {
         &EnvironmentSettings::default(),
         &GlobalAmbientLight::default(),
         &InputMap::default(),
+        HashMap::new(),
         HashMap::new(),
         &PostProcessingSettings::default(),
         &QualitySettings::default(),
@@ -436,6 +444,7 @@ mod validation_tests {
                 &GlobalAmbientLight::default(),
                 &InputMap::default(),
                 HashMap::new(),
+                HashMap::new(),
                 &PostProcessingSettings::default(),
                 &QualitySettings::default(),
                 &AudioBusConfig::default(),
@@ -576,6 +585,7 @@ mod validation_tests {
                 &GlobalAmbientLight::default(),
                 &InputMap::default(),
                 HashMap::new(),
+                HashMap::new(),
                 &PostProcessingSettings::default(),
                 &QualitySettings::default(),
                 &AudioBusConfig::default(),
@@ -697,6 +707,7 @@ mod validation_tests {
                 &GlobalAmbientLight::default(),
                 &InputMap::default(),
                 HashMap::new(),
+                HashMap::new(),
                 &PostProcessingSettings::default(),
                 &QualitySettings::default(),
                 &AudioBusConfig::default(),
@@ -789,6 +800,7 @@ mod animation_round_trip_tests {
             &EnvironmentSettings::default(),
             &GlobalAmbientLight::default(),
             &InputMap::default(),
+            HashMap::new(),
             HashMap::new(),
             &PostProcessingSettings::default(),
             &QualitySettings::default(),
@@ -924,6 +936,7 @@ mod project_type_persistence_tests {
             &EnvironmentSettings::default(),
             &GlobalAmbientLight::default(),
             &InputMap::default(),
+            HashMap::new(),
             HashMap::new(),
             &PostProcessingSettings::default(),
             &QualitySettings::default(),

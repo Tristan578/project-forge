@@ -109,7 +109,7 @@ fn z_layer_base_hardcoded(layer: &str) -> f32 {
 // ========== Sprite Sheet & Animation ==========
 
 /// How a sprite sheet is sliced into frames.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SliceMode {
     /// Grid-based slicing: uniform rows/columns.
@@ -127,7 +127,7 @@ pub enum SliceMode {
 }
 
 /// A rectangular region within a sprite sheet.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FrameRect {
     pub index: usize,
     pub x: f32,
@@ -137,7 +137,7 @@ pub struct FrameRect {
 }
 
 /// Sprite sheet data: describes how a texture is divided into animation frames.
-#[derive(Component, Clone, Debug, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SpriteSheetData {
     /// Asset ID of the sprite sheet texture.
     pub asset_id: String,
@@ -150,7 +150,7 @@ pub struct SpriteSheetData {
 }
 
 /// Frame duration mode for an animation clip.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum FrameDuration {
     /// All frames share the same duration (in seconds).
@@ -160,7 +160,7 @@ pub enum FrameDuration {
 }
 
 /// A named animation clip within a sprite sheet.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SpriteAnimClip {
     /// Clip name.
     pub name: String,
@@ -174,16 +174,21 @@ pub struct SpriteAnimClip {
     pub ping_pong: bool,
 }
 
-/// Sprite animator component: drives frame playback on an entity.
-#[derive(Component, Clone, Debug, Serialize, Deserialize)]
+/// Sprite animator component: what the creator set up for an entity's animation.
+///
+/// Playback never writes here. The frame on screen lives in
+/// [`SpriteAnimationPlayback`], so a scene saved while a clip is previewing holds
+/// the authored values, and loading it and saving it again gives the same file.
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[require(SpriteAnimationPlayback)]
 pub struct SpriteAnimatorData {
     /// The entity_id (or asset_id) of the sprite sheet this animator references.
     pub sprite_sheet_id: String,
-    /// Currently playing clip name (None = stopped).
+    /// Clip to play (None = none).
     pub current_clip: Option<String>,
-    /// Current frame index within the clip's frame list.
+    /// Position in the clip's frame list to start from.
     pub frame_index: usize,
-    /// Whether the animator is playing.
+    /// Whether the clip plays.
     pub playing: bool,
     /// Playback speed multiplier (1.0 = normal).
     pub speed: f32,
@@ -201,11 +206,16 @@ impl Default for SpriteAnimatorData {
     }
 }
 
-/// Runtime animation timer — tracks elapsed time for frame advancement.
-/// This is an internal ECS component, not serialized to the frontend.
-#[derive(Component, Default)]
-pub struct SpriteAnimationTimer {
-    /// Accumulated time since last frame change (in seconds).
+/// Where an animator's playback is now. Runtime only: never saved, and started
+/// again from [`SpriteAnimatorData`] whenever that changes.
+#[derive(Component, Clone, Debug, Default)]
+pub struct SpriteAnimationPlayback {
+    /// Clip being played. A state machine can change it.
+    pub clip: Option<String>,
+    /// Current position in the clip's frame list.
+    pub frame: usize,
+    pub playing: bool,
+    /// Time since the last frame change, in seconds.
     pub elapsed: f32,
     /// Direction for ping-pong: true = forward, false = backward.
     pub forward: bool,
@@ -214,7 +224,7 @@ pub struct SpriteAnimationTimer {
 // ========== Animation State Machine ==========
 
 /// A parameter value for the state machine.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AnimParam {
     Bool { value: bool },
@@ -232,7 +242,7 @@ pub enum FloatOp {
 }
 
 /// Condition for a state transition.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum TransitionCondition {
     /// Always transitions (after clip finishes or immediately).
@@ -246,7 +256,7 @@ pub enum TransitionCondition {
 }
 
 /// A transition between two states in the animation state machine.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StateTransition {
     pub from_state: String,
     pub to_state: String,
@@ -255,14 +265,16 @@ pub struct StateTransition {
     pub duration: f32,
 }
 
-/// Animation state machine component: manages state-based clip selection.
-#[derive(Component, Clone, Debug, Serialize, Deserialize)]
+/// Animation state machine component: the states, transitions and starting values
+/// the creator set up. Running it changes [`AnimationStateMachineRuntime`] only.
+#[derive(Component, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[require(AnimationStateMachineRuntime)]
 pub struct AnimationStateMachineData {
     /// Map of state name -> clip name.
     pub states: HashMap<String, String>,
     /// Transitions between states.
     pub transitions: Vec<StateTransition>,
-    /// Current active state name.
+    /// State the machine starts in.
     pub current_state: String,
     /// Named parameters that drive transitions.
     pub parameters: HashMap<String, AnimParam>,
@@ -277,4 +289,11 @@ impl Default for AnimationStateMachineData {
             parameters: HashMap::new(),
         }
     }
+}
+
+/// Where a state machine is now. Runtime only, like [`SpriteAnimationPlayback`].
+#[derive(Component, Clone, Debug, Default)]
+pub struct AnimationStateMachineRuntime {
+    pub state: String,
+    pub parameters: HashMap<String, AnimParam>,
 }

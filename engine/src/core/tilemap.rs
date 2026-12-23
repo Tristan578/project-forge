@@ -4,8 +4,17 @@ use super::history::{HistoryStack, UndoableAction};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// What a tilemap's tile sprites were last built from. Required by
+/// [`TilemapData`], so a tilemap draws however it was created: by a command, a
+/// scene load, an undo or a duplicate.
+#[derive(Component, Default)]
+pub struct TilemapRenderState {
+    pub last_hash: u64,
+}
+
 /// Tilemap configuration component.
 #[derive(Component, Clone, Debug, Serialize, Deserialize)]
+#[require(TilemapRenderState)]
 #[serde(rename_all = "camelCase")]
 pub struct TilemapData {
     pub tileset_asset_id: String,

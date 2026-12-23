@@ -296,6 +296,18 @@ const FRESH_SPAWN_EXEMPT: &[(&str, &str)] = &[
         "skeletal_animations",
         "no SkeletalAnimation2d is inserted at spawn",
     ),
+    (
+        "sprite_sheet_data",
+        "no SpriteSheetData is inserted at spawn; a sheet is set on the sprite afterwards",
+    ),
+    (
+        "sprite_animator_data",
+        "no SpriteAnimatorData is inserted at spawn",
+    ),
+    (
+        "animation_state_machine_data",
+        "no AnimationStateMachineData is inserted at spawn",
+    ),
     ("lod_data", "no LodData is inserted at spawn"),
 ];
 

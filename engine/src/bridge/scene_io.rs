@@ -62,7 +62,7 @@ use crate::core::{
     shader_effects::ShaderEffectData,
     skeletal_animation2d::SkeletalAnimation2d,
     skeleton2d::{SkeletonData2d, SkeletonEnabled2d},
-    sprite::SpriteData,
+    sprite::{AnimationStateMachineData, SpriteAnimatorData, SpriteData, SpriteSheetData},
     terrain::{TerrainData, TerrainMeshData},
     tilemap::{TilemapData, TilemapEnabled},
 };
@@ -85,7 +85,7 @@ pub(super) fn apply_scene_export(
     // Bundled: this system is at Bevy's 16-parameter cap. The project type is
     // the live resource, written into `metadata.projectType` so the dimension a
     // scene was authored in travels with it (#10227).
-    (custom_wgsl_source, project_type): (Res<CustomWgslSource>, Res<ProjectType>),
+    (custom_wgsl_source, project_type, tilesets): (Res<CustomWgslSource>, Res<ProjectType>, Res<TilesetRegistry>),
     entity_query: Query<(
         Entity,
         &EntityId,
@@ -114,6 +114,9 @@ pub(super) fn apply_scene_export(
         Option<&SpriteData>,
         Option<&Physics2dData>,
         Option<&Physics2dEnabled>,
+        Option<&SpriteSheetData>,
+        Option<&SpriteAnimatorData>,
+        Option<&AnimationStateMachineData>,
     )>,
     audio_2d_query: Query<(
         &EntityId,
@@ -174,9 +177,12 @@ pub(super) fn apply_scene_export(
             sprite_data,
             physics2d_data,
             physics2d_enabled,
+            sprite_sheet_data,
+            sprite_animator_data,
+            animation_state_machine_data,
         ) = script_reverb_anim_query.iter()
             .find(|(script_eid, ..)| script_eid.0 == eid.0)
-            .map(|(_, sd, rzd, rze, acd, spd, p2d, p2e)| (
+            .map(|(_, sd, rzd, rze, acd, spd, p2d, p2e, sheet, animator, machine)| (
                 sd.cloned(),
                 rzd.cloned(),
                 rze.is_some(),
@@ -184,8 +190,11 @@ pub(super) fn apply_scene_export(
                 spd.cloned(),
                 p2d.cloned(),
                 p2e.is_some(),
+                sheet.cloned(),
+                animator.cloned(),
+                machine.cloned(),
             ))
-            .unwrap_or((None, None, false, None, None, None, false));
+            .unwrap_or((None, None, false, None, None, None, false, None, None, None));
 
         // Look up audio + 2D joint + tilemap + skeleton data
         let (
@@ -260,6 +269,9 @@ pub(super) fn apply_scene_export(
         snap.game_camera_data = game_camera_data;
         snap.active_game_camera = active_game_camera;
         snap.sprite_data = sprite_data;
+        snap.sprite_sheet_data = sprite_sheet_data;
+        snap.sprite_animator_data = sprite_animator_data;
+        snap.animation_state_machine_data = animation_state_machine_data;
         snap.physics2d_data = physics2d_data;
         snap.physics2d_enabled = physics2d_enabled;
         snap.joint2d_data = joint2d_data;
@@ -300,6 +312,7 @@ pub(super) fn apply_scene_export(
         &ambient,
         &input_map,
         asset_registry.assets.clone(),
+        tilesets.0.clone(),
         &post_processing_settings,
         &quality,
         &bus_config,
@@ -434,10 +447,9 @@ pub(super) fn apply_scene_load(
     // 6b. Load asset registry
     *asset_registry = AssetRegistry { assets: scene_file.assets };
 
-    // 6c. Drop the outgoing scene's tilesets. They are keyed by asset id and are
-    // not part of the scene file, so a survivor would silently supply the WRONG
-    // grid/spacing to a same-named tileset in the scene being loaded.
-    *tilesets = TilesetRegistry::default();
+    // 6c. Replace the tilesets. One left over from the outgoing scene would
+    // supply the WRONG grid and spacing to a tilemap that names the same asset.
+    *tilesets = TilesetRegistry::from_scene(scene_file.tilesets);
 
     // 7. Spawn entities from snapshots
     // Sort by hierarchy: roots first (no parent_id), then children

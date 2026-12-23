@@ -54,7 +54,10 @@ mod restore_scene_removal_tests {
     use crate::core::shader_effects::ShaderEffectData;
     use crate::core::skeletal_animation2d::SkeletalAnimation2d;
     use crate::core::skeleton2d::{SkeletonData2d, SkeletonEnabled2d};
-    use crate::core::sprite::SpriteData;
+    use crate::core::sprite::{
+        AnimationStateMachineData, AnimationStateMachineRuntime, SpriteAnimationPlayback,
+        SpriteAnimatorData, SpriteData, SpriteSheetData,
+    };
     use crate::core::terrain::{TerrainData, TerrainMeshData};
     use crate::core::tilemap::{TilemapData, TilemapEnabled};
     use bevy::prelude::*;
@@ -105,6 +108,9 @@ mod restore_scene_removal_tests {
             Option<&Physics2dData>,
             Option<&Physics2dEnabled>,
             Option<&PhysicsJoint2d>,
+            Option<&SpriteSheetData>,
+            Option<&SpriteAnimatorData>,
+            Option<&AnimationStateMachineData>,
         )>,
         procedural_joint_gc_camera_query: Query<(
             &EntityId,
@@ -641,6 +647,48 @@ mod restore_scene_removal_tests {
     // by `snapshot_scene` from the same query row as tilemap/skeleton/lod, but
     // `restore_scene` never read them back. Both directions were broken.
     // ---------------------------------------------------------------------
+
+    /// One authored set and one a running script could have written over it.
+    fn sprite_animation(speed: f32) -> (SpriteSheetData, SpriteAnimatorData, AnimationStateMachineData) {
+        (
+            SpriteSheetData {
+                asset_id: format!("sheet-{speed}"),
+                slice_mode: crate::core::sprite::SliceMode::Manual { regions: Vec::new() },
+                frames: Vec::new(),
+                clips: Default::default(),
+            },
+            SpriteAnimatorData { speed, playing: true, ..Default::default() },
+            AnimationStateMachineData { current_state: format!("state-{speed}"), ..Default::default() },
+        )
+    }
+
+    #[test]
+    fn sprite_animation_goes_back_to_what_was_authored_on_stop() {
+        let mut world = test_world();
+        let entity = spawn_bare(&mut world);
+        let authored = sprite_animation(2.5);
+        world.entity_mut(entity).insert(authored.clone());
+        press_play(&mut world);
+        world.entity_mut(entity).insert(sprite_animation(9.0));
+        press_stop(&mut world);
+        assert_eq!(get(&world, entity), Some(authored.0));
+        assert_eq!(get(&world, entity), Some(authored.1));
+        assert_eq!(get(&world, entity), Some(authored.2));
+    }
+
+    #[test]
+    fn sprite_animation_created_during_play_does_not_survive_stop() {
+        let mut world = test_world();
+        let entity = spawn_bare(&mut world);
+        press_play(&mut world);
+        world.entity_mut(entity).insert(sprite_animation(9.0));
+        press_stop(&mut world);
+        assert!(!has::<SpriteSheetData>(&world, entity));
+        assert!(!has::<SpriteAnimatorData>(&world, entity));
+        assert!(!has::<SpriteAnimationPlayback>(&world, entity));
+        assert!(!has::<AnimationStateMachineData>(&world, entity));
+        assert!(!has::<AnimationStateMachineRuntime>(&world, entity));
+    }
 
     #[test]
     fn terrain_created_during_play_does_not_survive_stop() {
