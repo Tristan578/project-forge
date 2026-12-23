@@ -100,6 +100,8 @@ export default defineConfig({
   // and shares a single engine boot for all transitions under the default cap.
   // e2e/engine/gameUiPersistence.spec.ts (#10557) saves a HUD, reloads the page and
   // opens it again: two engine boots, under the default cap.
+  // e2e/engine/openProject.spec.ts (#10659) opens the project page, not /dev: the only spec
+  // here in which a stored scene waits for the engine. Two boots, for the reload.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,
