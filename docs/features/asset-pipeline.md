@@ -32,6 +32,8 @@ The Asset Panel at the bottom of the editor manages imported files. Drag and dro
 ### 3D Models
 Imported glTF models spawn as entities with their meshes, materials, and animations intact.
 
+A model is checked before it is imported. It is refused, with the reason, if it is damaged or too large: at most 50 MB, 10,000 objects, 128 levels of nesting, and about 16 million vertices, indices and keyframes. Everything must be inside the one file. Cameras in the model are left out.
+
 ### Textures
 1. Select a mesh entity
 2. In the Material Inspector, click a texture slot

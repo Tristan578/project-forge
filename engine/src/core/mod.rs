@@ -13,6 +13,7 @@ pub mod asset_import_guard;
 mod asset_import_guard_decoder_tests;
 pub mod asset_manager;
 pub mod asset_restore;
+pub mod gltf_inspect;
 pub mod audio;
 pub mod blend_tree2d;
 pub mod camera;

@@ -106,6 +106,17 @@ impl GltfMemoryDir {
     }
 }
 
+/// Load the model at `path` in [`GltfMemoryDir`]. Every model must be loaded here.
+///
+/// Cameras are left out: one in a model would be a second active camera beside the
+/// editor's, and could take over the view.
+pub fn load_model(asset_server: &AssetServer, path: &str) -> Handle<Gltf> {
+    asset_server
+        .load_builder()
+        .with_settings(|settings: &mut bevy::gltf::GltfLoaderSettings| settings.load_cameras = false)
+        .load(format!("memory://{path}"))
+}
+
 /// Return the decoded byte length of a padded standard-base64 payload without
 /// allocating the decoded bytes. Accepts either raw base64 or a data URL.
 pub fn decoded_base64_size(data: &str) -> Option<u64> {

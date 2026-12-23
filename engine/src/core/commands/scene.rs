@@ -840,7 +840,7 @@ mod tests {
     #[test]
     fn import_gltf_accepts_a_glb_with_a_png_image() {
         let data = glb_base64(
-            r#"{"asset":{"version":"2.0"},"images":[{"mimeType":"image/png","bufferView":0}]}"#,
+            r#"{"asset":{"version":"2.0"},"images":[{"uri":"data:image/png;base64,iVBORw0KGgo="}]}"#,
         );
         let pending = run_with_queue("import_gltf", json!({
             "dataBase64": format!("data:model/gltf-binary;base64,{data}"),

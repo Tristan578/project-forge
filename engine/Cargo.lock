@@ -2721,6 +2721,7 @@ dependencies = [
  "console_error_panic_hook",
  "csgrs",
  "getrandom 0.3.4",
+ "gltf",
  "js-sys",
  "noise",
  "serde",

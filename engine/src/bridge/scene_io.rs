@@ -722,8 +722,7 @@ pub(super) fn apply_gltf_import(
         memory_dir.0.insert_asset(path, bytes);
 
         // Load the glTF asset via AssetServer from the "memory" source
-        let asset_path = format!("memory://{}", memory_path);
-        let gltf_handle: Handle<bevy::gltf::Gltf> = asset_server.load(&asset_path);
+        let gltf_handle = crate::core::asset_manager::load_model(&asset_server, &memory_path);
 
         // Register in asset registry
         asset_registry.assets.insert(asset_id.clone(), AssetMetadata {
@@ -896,7 +895,7 @@ pub(super) fn apply_gltf_scene_spawn(
         }
 
         if let Some(path) = memory_dir.stored_model(&asset_ref.asset_id) {
-            let gltf_handle: Handle<bevy::gltf::Gltf> = asset_server.load(format!("memory://{path}"));
+            let gltf_handle = crate::core::asset_manager::load_model(&asset_server, &path);
             commands.entity(entity).insert(GltfSourceHandle(gltf_handle));
             tracing::info!("Loading glTF asset from memory for entity: {}", eid.0);
         } else {
@@ -995,7 +994,7 @@ pub(super) fn apply_texture_load(
         };
 
         // Determine sRGB based on slot (normal maps, depth maps, and roughness maps are linear)
-        let is_srgb = !matches!(request.slot.as_str(), "normal_map" | "depth_map" | "clearcoat_normal" | "clearcoat_roughness" | "metallic_roughness");
+        let is_srgb = asset_import_guard::texture_slot_holds_colour(&request.slot);
 
         let image = match decode_texture(&bytes, mime_type, is_srgb) {
             Ok(img) => img,
@@ -1122,16 +1121,8 @@ pub(super) fn apply_place_asset(
                     ));
 
                     // Try to load the glTF from the in-memory asset source
-                    let glb_path = std::path::Path::new(&request.asset_id).with_extension("glb");
-                    let gltf_path = std::path::Path::new(&request.asset_id).with_extension("gltf");
-                    if memory_dir.0.get_asset(&glb_path).is_some() {
-                        let asset_path = format!("memory://{}.glb", request.asset_id);
-                        let gltf_handle: Handle<bevy::gltf::Gltf> = asset_server.load(&asset_path);
-                        ec.insert(GltfSourceHandle(gltf_handle));
-                    } else if memory_dir.0.get_asset(&gltf_path).is_some() {
-                        let asset_path = format!("memory://{}.gltf", request.asset_id);
-                        let gltf_handle: Handle<bevy::gltf::Gltf> = asset_server.load(&asset_path);
-                        ec.insert(GltfSourceHandle(gltf_handle));
+                    if let Some(path) = memory_dir.stored_model(&request.asset_id) {
+                        ec.insert(GltfSourceHandle(crate::core::asset_manager::load_model(&asset_server, &path)));
                     }
 
                     tracing::info!("Placed asset: {}", metadata.name);

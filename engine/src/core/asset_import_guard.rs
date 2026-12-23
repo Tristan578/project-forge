@@ -243,6 +243,8 @@ pub enum GltfRefusal {
     Ktx2Image { index: usize, declared_by: &'static str },
     /// The document uses `KHR_texture_basisu`.
     BasisUniversal,
+    /// Bevy's loader would stop the engine on it, or it is too large. A sentence of ours.
+    Unsafe(String),
 }
 
 impl fmt::Display for GltfRefusal {
@@ -254,6 +256,7 @@ impl fmt::Display for GltfRefusal {
                 "image #{index} is a KTX2 texture (declared by its {declared_by}); KTX2 textures \
                  are not supported, convert the model's textures to PNG or JPEG and import again"
             ),
+            GltfRefusal::Unsafe(reason) => f.write_str(reason),
             GltfRefusal::BasisUniversal => write!(
                 f,
                 "the model uses KHR_texture_basisu (Basis Universal textures), which is not \
@@ -294,6 +297,13 @@ pub const MATERIAL_TEXTURE_SLOTS: [&str; 9] = [
     "clearcoat_normal",
 ];
 
+/// Whether the image in `slot` holds colours. The others hold numbers, and decoding those
+/// as colours would change them. The same slots as in Bevy's `StandardMaterial`, which
+/// expects every texture but the base colour and the emissive one to be linear.
+pub fn texture_slot_holds_colour(slot: &str) -> bool {
+    matches!(slot, "sprite" | "base_color" | "emissive")
+}
+
 /// The component a `load_texture` slot writes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextureSlotOwner {
@@ -332,56 +342,20 @@ pub fn gltf_memory_extension(name: &str) -> &'static str {
     if ends_with_gltf { "gltf" } else { "glb" }
 }
 
-/// Inspect an `import_gltf` payload without decoding more of it than needed.
-///
-/// A GLB is sniffed from its first 12 bytes; then only the preamble and the
-/// JSON chunk are decoded, so a 50 MB model costs a JSON parse here, not a
-/// second full base64 decode. A `.gltf` (JSON) document is decoded whole.
+/// Inspect an `import_gltf` payload. The drain decodes and inspects it again, but only an
+/// answer given here reaches the person who imported it.
 pub fn inspect_gltf_base64(data: &str) -> Result<(), GltfRefusal> {
-    const UNDECODABLE: GltfRefusal = GltfRefusal::Malformed("base64 could not be decoded");
-    let body = gltf_payload_base64(data);
-    let engine = &base64::engine::general_purpose::STANDARD;
-
-    // 16 characters decode to the 12-byte GLB header.
-    let head = engine.decode(prefix(body, 16)).map_err(|_| UNDECODABLE)?;
-    if head.len() < 12 || &head[..4] != GLB_MAGIC {
-        // JSON glTF (or something else entirely): the document is the JSON.
-        let bytes = engine.decode(body).map_err(|_| UNDECODABLE)?;
-        return inspect_gltf_bytes(&bytes);
-    }
-
-    // 28 characters decode to 21 bytes: the preamble plus one.
-    let preamble = engine.decode(prefix(body, 28)).map_err(|_| UNDECODABLE)?;
-    if preamble.len() < GLB_PREAMBLE_LEN {
-        return Err(GltfRefusal::Malformed("GLB header is truncated"));
-    }
-    let chunk_len = u32::from_le_bytes([preamble[12], preamble[13], preamble[14], preamble[15]]);
-    // The shortest prefix that holds the whole JSON chunk; the BIN chunk
-    // after it is never decoded. A claim longer than the body just means
-    // the whole body, and the byte-level checks then refuse it as truncated.
-    let needed_chars = glb_json_prefix_chars(chunk_len);
-    let take = if needed_chars >= body.len() as u64 { body.len() } else { needed_chars as usize };
-    let bytes = engine.decode(prefix(body, take)).map_err(|_| UNDECODABLE)?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(gltf_payload_base64(data))
+        .map_err(|_| GltfRefusal::Malformed("base64 could not be decoded"))?;
     inspect_gltf_bytes(&bytes)
 }
 
-/// How many base64 characters hold a GLB's preamble plus a JSON chunk of
-/// `chunk_len` bytes: every 4 characters decode to 3 bytes.
-///
-/// Computed in u64 on purpose. `chunk_len` is whatever the file claims, and
-/// for anything above ~1 GiB the answer exceeds u32::MAX, so on wasm32 the
-/// usize arithmetic this replaced overflowed - a panic in a debug build, a
-/// wrap in release - before the length could be compared with the body.
-fn glb_json_prefix_chars(chunk_len: u32) -> u64 {
-    let needed = GLB_PREAMBLE_LEN as u64 + u64::from(chunk_len);
-    needed.div_ceil(3) * 4
-}
-
-/// Inspect decoded glTF bytes: a GLB (preamble + JSON chunk, possibly
-/// truncated after the JSON chunk) or a JSON glTF document.
+/// Inspect a whole GLB or JSON glTF file.
 pub fn inspect_gltf_bytes(bytes: &[u8]) -> Result<(), GltfRefusal> {
     if bytes.len() < 4 || &bytes[..4] != GLB_MAGIC {
-        return inspect_gltf_json(bytes);
+        inspect_gltf_json(bytes)?;
+        return super::gltf_inspect::inspect(bytes).map_err(GltfRefusal::Unsafe);
     }
     if bytes.len() < GLB_PREAMBLE_LEN {
         return Err(GltfRefusal::Malformed("GLB header is truncated"));
@@ -406,13 +380,8 @@ pub fn inspect_gltf_bytes(bytes: &[u8]) -> Result<(), GltfRefusal> {
     if bytes.len() < end {
         return Err(GltfRefusal::Malformed("GLB JSON chunk is truncated"));
     }
-    inspect_gltf_json(&bytes[GLB_PREAMBLE_LEN..end])
-}
-
-/// The first `n` bytes of `s`, or all of it when shorter or when `n` is not
-/// a char boundary (base64 is ASCII; anything else fails to decode anyway).
-fn prefix(s: &str, n: usize) -> &str {
-    s.get(..n).unwrap_or(s)
+    inspect_gltf_json(&bytes[GLB_PREAMBLE_LEN..end])?;
+    super::gltf_inspect::inspect(bytes).map_err(GltfRefusal::Unsafe)
 }
 
 /// Only the fields the decoder choice depends on; everything else is skipped.
