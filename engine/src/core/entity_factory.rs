@@ -8,7 +8,9 @@ use super::asset_manager::AssetRef;
 use super::audio::{AudioData, AudioEnabled};
 use super::csg;
 use super::entity_id::{EntityId, EntityName, EntityVisible};
-use super::entity_tree::{attach_restored, collect_trees, despawn_recorded, replace_sources};
+use super::entity_tree::{
+    attach_restored, collect_trees, despawn_recorded, replace_sources, snapshot_to_restore, world_transform,
+};
 use super::game_camera::ActiveGameCamera;
 use super::terrain::{self, TerrainEnabled};
 use super::tilemap::TilemapEnabled;
@@ -21,7 +23,6 @@ use super::pending_commands::{EntityType, PendingCommands};
 use super::physics::{JointData, PhysicsData, PhysicsEnabled};
 use super::quality::QualitySettings;
 use super::scripting::ScriptData;
-use super::selection::{Selection, SelectionChangedEvent};
 use super::shader_effects::ShaderEffectData;
 use super::component_resync::{ComponentResync, ResyncReport};
 use super::component_carry::{
@@ -535,8 +536,7 @@ pub fn apply_delete_requests(
     aux_queries: AuxQueries,
     hierarchy: Query<(Option<&ChildOf>, Option<&Children>)>,
     id_query: Query<&EntityId>,
-    mut selection: ResMut<Selection>,
-    mut selection_events: MessageWriter<SelectionChangedEvent>,
+    transforms: Query<&Transform>,
     mut history: ResMut<HistoryStack>,
 ) {
     if pending.delete_requests.is_empty() {
@@ -551,7 +551,6 @@ pub fn apply_delete_requests(
     let aux_index = build_aux_index(&aux_queries);
 
     let empty_aux = AuxComponentData::default();
-    let mut deleted_any = false;
     // Despawning is deferred, so a second request in this frame still finds what
     // the first one deleted.
     let mut already_deleted: HashSet<Entity> = HashSet::new();
@@ -598,36 +597,20 @@ pub fn apply_delete_requests(
                 .map(|id| id.0.clone());
 
             already_deleted.insert(entity);
-            // Children go with their parent, so they leave the selection too.
-            if selection.entity_ids.remove(&eid.0) {
-                selection.entities.remove(&entity);
-                deleted_any = true;
-            }
-            deleted.push(DeletedEntity { snapshot, sibling_index });
+            // Only the objects at the top of a tree have a place among siblings.
+            let world_transform = sibling_index
+                .and_then(|_| {
+                    let parent_of = |e| Some(hierarchy.get(e).ok()?.0?.parent());
+                    world_transform(entity, |e| transforms.get(e).ok().copied(), parent_of)
+                })
+                .map(|pose| TransformSnapshot::from(&pose));
+            deleted.push(DeletedEntity { snapshot, sibling_index, world_transform });
         }
 
         if !deleted.is_empty() {
             despawn_recorded(&mut commands, ids_of(&deleted));
             history.push(UndoableAction::Delete { deleted });
         }
-    }
-
-    // Clear primary selection if it was deleted
-    if deleted_any {
-        if let Some(ref primary_id) = selection.primary_id {
-            if !selection.entity_ids.contains(primary_id) {
-                // Primary was deleted, pick a new one or clear
-                selection.primary = selection.entities.iter().next().copied();
-                selection.primary_id = selection.entity_ids.iter().next().cloned();
-            }
-        }
-
-        // Emit selection changed event
-        selection_events.write(SelectionChangedEvent {
-            selected_ids: selection.selected_ids(),
-            primary_id: selection.primary_id.clone(),
-            primary_name: None, // Will be populated by the event system
-        });
     }
 }
 
@@ -1840,11 +1823,13 @@ fn restore_deleted(
     materials: &mut ResMut<Assets<StandardMaterial>>,
 ) {
     let live: HashMap<&str, Entity> = query.iter().map(|row| (row.1 .0.as_str(), row.0)).collect();
+    let coming_back: HashSet<&str> = deleted.iter().map(|d| d.snapshot.entity_id.as_str()).collect();
     let mut restored: HashMap<&str, Entity> = HashMap::new();
-    for DeletedEntity { snapshot, .. } in deleted {
-        let id = snapshot.entity_id.as_str();
+    for entry in deleted {
+        let id = entry.snapshot.entity_id.as_str();
         if !live.contains_key(id) {
-            restored.insert(id, spawn_from_snapshot(commands, meshes, materials, snapshot, ResyncReport::Each));
+            let snapshot = snapshot_to_restore(entry, |p| live.contains_key(p) || coming_back.contains(p));
+            restored.insert(id, spawn_from_snapshot(commands, meshes, materials, &snapshot, ResyncReport::Each));
         }
     }
     attach_restored(commands, deleted, moved, &restored, |id| live.get(id).copied());
@@ -2388,9 +2373,6 @@ fn execute_undo(
                 }
             }
         }
-        // Global-resource action, handled by `apply_undo_requests` before it
-        // delegates here — `execute_undo` carries no `ResMut<QualitySettings>`.
-        // Present only to keep the match exhaustive.
         UndoableAction::GameCameraChange { entity_id, old_camera, removed_active, .. } => {
             if query.iter().any(|row| &row.1 .0 == entity_id) {
                 let (id, camera, was_active) = (entity_id.clone(), old_camera.clone(), *removed_active);
@@ -2417,6 +2399,9 @@ fn execute_undo(
             commands.queue(move |world: &mut World| super::game_camera::write_active_camera(world, id.as_deref()));
             queue_resync(ComponentResync::ActiveGameCamera { entity_id: old_id.clone() }, "undo");
         }
+        // Global-resource action, handled by `apply_undo_requests` before it
+        // delegates here — `execute_undo` carries no `ResMut<QualitySettings>`.
+        // Present only to keep the match exhaustive.
         UndoableAction::QualityChange { .. } => {}
     }
 }
@@ -2928,7 +2913,6 @@ fn execute_redo(
                 }
             }
         }
-        // See `execute_undo`: applied by `apply_redo_requests`, not here.
         UndoableAction::GameCameraChange { entity_id, new_camera, removed_active, .. } => {
             if query.iter().any(|row| &row.1 .0 == entity_id) {
                 let (id, camera, was_active) = (entity_id.clone(), new_camera.clone(), *removed_active);
@@ -2955,6 +2939,7 @@ fn execute_redo(
             commands.queue(move |world: &mut World| super::game_camera::write_active_camera(world, id.as_deref()));
             queue_resync(ComponentResync::ActiveGameCamera { entity_id: new_id.clone() }, "redo");
         }
+        // See `execute_undo`: applied by `apply_redo_requests`, not here.
         UndoableAction::QualityChange { .. } => {}
     }
 }

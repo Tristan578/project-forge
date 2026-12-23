@@ -100,6 +100,10 @@ export default defineConfig({
   // and shares a single engine boot for all transitions under the default cap.
   // e2e/engine/gameUiPersistence.spec.ts (#10557) saves a HUD, reloads the page and
   // opens it again: two engine boots, under the default cap.
+  // e2e/engine/undoDelete.spec.ts (#10579) deletes an object with children and undoes
+  // it through the real bridge: one engine boot, under the default cap.
+  // e2e/engine/mergeKeepsChildren.spec.ts (#10607) does the same for a combine and a
+  // union: one engine boot each, under the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,

@@ -8,16 +8,20 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use super::entity_id::EntityId;
 use super::history::{DeletedEntity, EntitySnapshot, MovedChild, ReplacedSources, TransformSnapshot};
+use super::selection::{Selection, SelectionChangedEvent};
 
 /// The objects of one delete, parents before their children.
 ///
 /// `requested` that sit under another requested object come with that object.
 /// Only `Children` are followed, in their order, and without recursion: a scene
-/// file can nest deeper than the WASM stack. `is_recordable` says no for what a
+/// file can nest deeper than the WASM stack. A child without an `EntityId` ends
+/// its branch. Only parts of an object lack one (tile sprites, the nodes of an
+/// imported model), and nothing a person made can be put under them. `is_recordable` says no for what a
 /// delete must leave alone; nothing under such an object is collected.
 ///
 /// Returns each entity with its position among its siblings, for the objects at
@@ -72,10 +76,10 @@ impl SourceHierarchy<'_, '_> {
     /// The pose of an object in the world. `Transform` is relative to the parent,
     /// and the geometry of a result is in world space.
     pub fn world_transform(&self, entity: Entity) -> Transform {
-        let local = |e: Entity| self.transforms.get(e).copied().unwrap_or_default();
-        let parent_of = |e: Entity| Some(self.links.get(e).ok()?.0?.parent());
-        std::iter::successors(parent_of(entity), |e| parent_of(*e))
-            .fold(local(entity), |pose, ancestor| local(ancestor).mul_transform(pose))
+        let local = |e| self.transforms.get(e).ok().copied();
+        world_transform(entity, local, |e| Some(self.links.get(e).ok()?.0?.parent()))
+            .or_else(|| local(entity))
+            .unwrap_or_default()
     }
 
     /// Record the sources of a merge or a cut that will be deleted, and the
@@ -92,7 +96,11 @@ impl SourceHierarchy<'_, '_> {
             let place = self.place(entity);
             snapshot.parent_id = place.as_ref().map(|(parent_id, _)| parent_id.clone());
             let parent_id = snapshot.entity_id.clone();
-            out.deleted.push(DeletedEntity { snapshot, sibling_index: place.map(|(_, index)| index) });
+            out.deleted.push(DeletedEntity {
+                snapshot,
+                sibling_index: place.map(|(_, index)| index),
+                world_transform: Some(TransformSnapshot::from(&self.world_transform(entity))),
+            });
 
             let children = self.links.get(entity).ok().and_then(|(_, children)| children);
             for (sibling_index, child) in children.into_iter().flat_map(|c| c.iter()).enumerate() {
@@ -134,7 +142,10 @@ pub fn replace_sources(commands: &mut Commands, replaced: &ReplacedSources, resu
         let entities: HashSet<Entity> = doomed.iter().map(|(entity, _)| *entity).collect();
         for child in doomed.into_iter().flat_map(|(_, children)| children) {
             if world.get::<EntityId>(child).is_some() && !entities.contains(&child) {
-                world.entity_mut(child).set_parent_in_place(result);
+                // The result has no parent and no transform of its own, so a pose at
+                // the top level is the same pose under the result.
+                move_to_top_level(world, child);
+                world.entity_mut(child).insert(ChildOf(result));
             }
         }
     });
@@ -168,7 +179,7 @@ fn moved_links(
 /// position among their siblings, lowest first, so that each position still
 /// means what it meant when it was recorded. Transforms are local, so an object
 /// under its old parent is where it was in the world. A parent that is gone
-/// leaves the object at the top level.
+/// leaves the object at the top level: see [`snapshot_to_restore`].
 pub fn attach_restored(
     commands: &mut Commands,
     deleted: &[DeletedEntity],
@@ -197,7 +208,42 @@ pub fn attach_restored(
     }
 }
 
-/// Despawn exactly the objects with these ids.
+/// The snapshot to respawn `entry` from.
+///
+/// Its transform is relative to its parent. Without that parent it would appear
+/// somewhere else, so it gets its pose in the world instead.
+pub fn snapshot_to_restore(entry: &DeletedEntity, parent_exists: impl Fn(&str) -> bool) -> Cow<'_, EntitySnapshot> {
+    match (&entry.snapshot.parent_id, &entry.world_transform) {
+        (Some(parent_id), Some(world_transform)) if !parent_exists(parent_id) => {
+            let mut snapshot = entry.snapshot.clone();
+            snapshot.transform = world_transform.clone();
+            Cow::Owned(snapshot)
+        }
+        _ => Cow::Borrowed(&entry.snapshot),
+    }
+}
+
+/// The pose of an object in the world, from the transforms of this moment.
+///
+/// `GlobalTransform` is that of the last frame. Returns `None` when the pose has
+/// no transform of its own, as under a parent with a scale of zero: the result
+/// would hold NaN, which JSON writes as null, and the saved scene could not be
+/// opened again.
+pub fn world_transform(
+    entity: Entity,
+    local: impl Fn(Entity) -> Option<Transform>,
+    parent: impl Fn(Entity) -> Option<Entity>,
+) -> Option<Transform> {
+    let mut pose = local(entity)?.to_matrix();
+    let mut current = entity;
+    while let Some(ancestor) = parent(current) {
+        pose = local(ancestor).unwrap_or_default().to_matrix() * pose;
+        current = ancestor;
+    }
+    Some(Transform::from_matrix(pose)).filter(Transform::is_finite)
+}
+
+/// Despawn exactly the objects with these ids, and take them out of the selection.
 ///
 /// Despawning is recursive, and `ids` may not be all there is under them: moving
 /// an object in the hierarchy is not a history step, so the person can have put
@@ -209,24 +255,71 @@ pub fn despawn_recorded(commands: &mut Commands, ids: Vec<String>) {
         let ids: HashSet<String> = ids.into_iter().collect();
         let mut query = world.query::<(Entity, &EntityId, Option<&ChildOf>)>();
         let mut doomed = HashSet::new();
-        let mut children = Vec::new();
+        let mut others = Vec::new();
         for (entity, id, parent) in query.iter(world) {
             if ids.contains(&id.0) {
                 doomed.insert(entity);
             } else if let Some(parent) = parent {
-                children.push((entity, parent.parent()));
+                others.push((entity, parent.parent()));
             }
         }
-        for (child, parent) in children {
+        for (child, parent) in others {
             if doomed.contains(&parent) {
-                world.entity_mut(child).remove_parent_in_place();
+                move_to_top_level(world, child);
             }
         }
-        for entity in doomed {
-            // Already gone when its parent went first.
-            if let Ok(entity) = world.get_entity_mut(entity) {
-                entity.despawn();
+
+        // Children before their parents. Bevy despawns what is left under an
+        // object by recursion, and a scene can nest deeper than the stack.
+        let is_top = |e: &Entity| world.get::<ChildOf>(*e).is_none_or(|parent| !doomed.contains(&parent.parent()));
+        let mut stack: Vec<Entity> = doomed.iter().copied().filter(is_top).collect();
+        let mut order = Vec::with_capacity(doomed.len());
+        while let Some(entity) = stack.pop() {
+            order.push(entity);
+            if let Some(children) = world.get::<Children>(entity) {
+                stack.extend(children.iter().filter(|child| doomed.contains(child)));
             }
         }
+        for entity in order.into_iter().rev() {
+            world.despawn(entity);
+        }
+        deselect(world, &doomed, &ids);
     });
+}
+
+fn move_to_top_level(world: &mut World, entity: Entity) {
+    let pose = world_transform(
+        entity,
+        |e| world.get::<Transform>(e).copied(),
+        |e| world.get::<ChildOf>(e).map(ChildOf::parent),
+    );
+    let mut entity = world.entity_mut(entity);
+    entity.remove::<ChildOf>();
+    if let Some(pose) = pose {
+        entity.insert(pose);
+    }
+}
+
+fn deselect(world: &mut World, entities: &HashSet<Entity>, ids: &HashSet<String>) {
+    let Some(mut selection) = world.get_resource_mut::<Selection>() else { return };
+    if !selection.entity_ids.iter().any(|id| ids.contains(id)) {
+        return;
+    }
+    selection.entity_ids.retain(|id| !ids.contains(id));
+    selection.entities.retain(|entity| !entities.contains(entity));
+    if selection.primary_id.as_ref().is_some_and(|id| ids.contains(id)) {
+        selection.primary = selection.entities.iter().next().copied();
+        selection.primary_id = None;
+        if let Some(primary) = selection.primary {
+            let id = world.get::<EntityId>(primary).map(|id| id.0.clone());
+            world.resource_mut::<Selection>().primary_id = id;
+        }
+    }
+    let selection = world.resource::<Selection>();
+    let event = SelectionChangedEvent {
+        selected_ids: selection.selected_ids(),
+        primary_id: selection.primary_id.clone(),
+        primary_name: None, // Will be populated by the event system
+    };
+    world.write_message(event);
 }

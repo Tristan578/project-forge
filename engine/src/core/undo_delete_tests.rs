@@ -11,7 +11,9 @@ use crate::core::entity_factory::{
     apply_delete_requests, apply_redo_requests, apply_undo_requests, Undeletable,
 };
 use crate::core::entity_id::{EntityId, EntityName, EntityVisible};
-use crate::core::history::{queue_redo_from_bridge, queue_undo_from_bridge, HistoryStack};
+use crate::core::history::{
+    queue_redo_from_bridge, queue_undo_from_bridge, EntitySnapshot, HistoryStack, TransformSnapshot, UndoableAction,
+};
 use crate::core::material::MaterialData;
 use crate::core::pending_commands::{DeleteRequest, EntityType, PendingCommands};
 use crate::core::quality::QualitySettings;
@@ -239,11 +241,13 @@ fn two_deletes_in_one_frame_do_not_record_an_object_twice() {
 #[test]
 fn a_child_returns_as_a_top_level_object_when_its_parent_is_gone() {
     let mut world = furnished();
+    let pose = world_pose(&mut world, "bulb");
     delete(&mut world, &["bulb"]);
     let lamp = find(&mut world, "lamp").unwrap();
     world.entity_mut(lamp).despawn();
     undo(&mut world);
     assert_eq!(parent_of(&mut world, "bulb"), None);
+    assert!(world_pose(&mut world, "bulb").abs_diff_eq(pose, 1e-4), "it came back somewhere else");
 }
 
 #[test]
@@ -267,12 +271,73 @@ fn redo_keeps_an_object_that_was_moved_under_the_tree_after_the_undo() {
     undo(&mut world);
     let (chair, lamp) = (find(&mut world, "chair").unwrap(), find(&mut world, "lamp").unwrap());
     world.entity_mut(chair).insert(ChildOf(lamp));
-    world.entity_mut(chair).insert(GlobalTransform::from_xyz(7.0, 8.0, 9.0));
+    let pose = world_pose(&mut world, "chair");
     redo(&mut world);
     assert_eq!(ids(&mut world), ["chair"]);
     assert_eq!(parent_of(&mut world, "chair"), None);
-    let chair = find(&mut world, "chair").unwrap();
-    assert_eq!(world.get::<Transform>(chair).unwrap().translation, Vec3::new(7.0, 8.0, 9.0));
+    assert!(world_pose(&mut world, "chair").abs_diff_eq(pose, 1e-4));
+}
+
+#[test]
+fn undoing_a_creation_keeps_an_object_that_was_moved_under_it() {
+    let mut world = furnished();
+    let snapshot = EntitySnapshot::new(
+        "table".into(), EntityType::Cube, "table".into(), TransformSnapshot::from(&Transform::default()),
+    );
+    world.resource_mut::<HistoryStack>().push(UndoableAction::Spawn { snapshot });
+    let pose = world_pose(&mut world, "lamp");
+    undo(&mut world);
+    assert_eq!(ids(&mut world), ["book", "bulb", "chair", "lamp", "shade"]);
+    assert_eq!(parent_of(&mut world, "lamp"), None);
+    assert_eq!(children_of(&mut world, "lamp"), ["bulb", "shade"]);
+    assert!(world_pose(&mut world, "lamp").abs_diff_eq(pose, 1e-4));
+}
+
+#[test]
+fn an_object_under_a_scale_of_zero_keeps_a_transform_that_can_be_saved() {
+    let mut world = furnished();
+    let table = find(&mut world, "table").unwrap();
+    world.get_mut::<Transform>(table).unwrap().scale = Vec3::ZERO;
+    let camera = spawn(&mut world, "camera", 9.0, Some("table"));
+    world.entity_mut(camera).insert(Undeletable);
+    let local = *world.get::<Transform>(camera).unwrap();
+    delete(&mut world, &["lamp"]);
+    delete(&mut world, &["table"]);
+    assert_eq!(*world.get::<Transform>(camera).unwrap(), local);
+    undo(&mut world);
+    undo(&mut world);
+    let mut transforms = world.query::<&Transform>();
+    assert!(transforms.iter(&world).all(Transform::is_finite));
+}
+
+#[test]
+fn redo_takes_the_objects_out_of_the_selection() {
+    let mut world = furnished();
+    delete(&mut world, &["table"]);
+    undo(&mut world);
+    let (bulb, chair) = (find(&mut world, "bulb").unwrap(), find(&mut world, "chair").unwrap());
+    world.resource_mut::<Selection>().add(chair, "chair".into());
+    world.resource_mut::<Selection>().add(bulb, "bulb".into());
+    world.resource_mut::<Messages<SelectionChangedEvent>>().clear();
+    redo(&mut world);
+    let selection = world.resource::<Selection>();
+    assert_eq!(selection.selected_ids(), ["chair"]);
+    assert_eq!(selection.entities.iter().copied().collect::<Vec<_>>(), [chair]);
+    assert_eq!((selection.primary, selection.primary_id.as_deref()), (Some(chair), Some("chair")));
+    assert_eq!(world.resource::<Messages<SelectionChangedEvent>>().len(), 1);
+}
+
+#[test]
+fn a_delete_and_its_undo_in_one_frame_leave_the_scene_as_it_was() {
+    let mut world = furnished();
+    world.resource_mut::<PendingCommands>().delete_requests.push(DeleteRequest { entity_ids: vec!["table".into()] });
+    queue_undo_from_bridge();
+    // The order that `bridge/mod.rs` registers, pinned in `schedule_smoke`.
+    run!(&mut world, (apply_undo_requests, apply_delete_requests.before(apply_undo_requests)));
+    assert_eq!(ids(&mut world), ALL);
+    assert!(world.resource::<HistoryStack>().can_redo());
+    redo(&mut world);
+    assert_eq!(ids(&mut world), ["chair"]);
 }
 
 #[test]
@@ -280,8 +345,10 @@ fn deleting_a_parent_keeps_a_child_that_cannot_be_deleted() {
     let mut world = furnished();
     let camera = spawn(&mut world, "camera", 9.0, Some("lamp"));
     world.entity_mut(camera).insert(Undeletable);
+    let pose = world_pose(&mut world, "camera");
     delete(&mut world, &["table"]);
     assert_eq!(ids(&mut world), ["camera", "chair"]);
+    assert!(world_pose(&mut world, "camera").abs_diff_eq(pose, 1e-4));
     undo(&mut world);
     assert_eq!(ids(&mut world), ["book", "bulb", "camera", "chair", "lamp", "shade", "table"]);
 }
@@ -331,7 +398,7 @@ fn a_very_deep_tree_survives_delete_and_undo() {
     let mut world = base_world();
     spawn(&mut world, "0", 0.0, None);
     let mut parent = find(&mut world, "0").unwrap();
-    for i in 1..500 {
+    for i in 1..10_000 {
         let child = spawn(&mut world, &i.to_string(), 0.0, None);
         world.entity_mut(child).insert(ChildOf(parent));
         parent = child;
@@ -339,6 +406,6 @@ fn a_very_deep_tree_survives_delete_and_undo() {
     delete(&mut world, &["0"]);
     assert!(ids(&mut world).is_empty());
     undo(&mut world);
-    assert_eq!(ids(&mut world).len(), 500);
-    assert_eq!(parent_of(&mut world, "499").as_deref(), Some("498"));
+    assert_eq!(ids(&mut world).len(), 10_000);
+    assert_eq!(parent_of(&mut world, "9999").as_deref(), Some("9998"));
 }

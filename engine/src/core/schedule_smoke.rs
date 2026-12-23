@@ -1003,3 +1003,62 @@ fn skybox_appliers_are_chained_with_the_creators_before_the_mutators() {
          mutators left. Found (name, byte offset): {positions:?}",
     );
 }
+
+/// What a script sent in the frame of Stop must not outlive the restore (#10579).
+///
+/// The edge itself is in `GameCameraPlugin`, where native tests run it. These
+/// systems live in or are registered by the wasm32-only bridge, so their
+/// membership can only be read from the source.
+#[test]
+fn script_commands_are_applied_before_the_mode_restore() {
+    let code = bridge_code_without_comments();
+    for system in [
+        "entity_factory::apply_spawn_requests",
+        "entity_factory::apply_delete_requests",
+        "entity_factory::apply_material_updates",
+        "core_systems::apply_pending_transforms",
+        "core_systems::apply_pending_visibility",
+        "audio::apply_audio_updates",
+        "particles::apply_particle_toggles",
+        "particles::apply_particle_preset_requests",
+        "sprite::apply_paint_tile_requests",
+        "sprite::apply_erase_tile_requests",
+        "sprite::apply_fill_tiles_requests",
+        "sprite::apply_set_tile_collision_shape_requests",
+        "skeleton2d::apply_skeleton2d_creates",
+        "skeleton2d::apply_bone2d_adds",
+        "skeleton2d::apply_bone2d_removes",
+        "skeleton2d::apply_bone2d_updates",
+        "skeleton2d::apply_skeletal_animation2d_plays",
+        "skeleton2d::apply_skeleton2d_skin_sets",
+    ] {
+        let registered: Vec<&str> = code
+            .split(".add_systems(")
+            .skip(1)
+            // Not where it only anchors another system.
+            .filter(|group| {
+                let mut parts = group.split(system);
+                let before = parts.next().unwrap_or_default();
+                parts.next().is_some() && !before.ends_with(".before(") && !before.ends_with(".after(")
+            })
+            .collect();
+        assert_eq!(registered.len(), 1, "`{system}` has {} registrations", registered.len());
+        let group = registered[0];
+        let own = format!("{system}.in_set(PlayCommandSet)");
+        let compact: String = group.split_whitespace().collect();
+        assert!(
+            compact.contains(&own) || compact.contains(").in_set(PlayCommandSet)"),
+            "`{system}` is not in `PlayCommandSet`, so a script command that is queued in \
+             the frame of Stop can be applied to the authored scene",
+        );
+    }
+}
+
+/// Undo skips an object that is still there, so a delete must be flushed first.
+#[test]
+fn deletes_are_applied_before_undo() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(
+        "entity_factory::apply_delete_requests.in_set(PlayCommandSet).before(entity_factory::apply_undo_requests)"
+    ));
+}

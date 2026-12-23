@@ -19,6 +19,7 @@
  */
 
 import { useDialogueStore } from '@/stores/dialogueStore';
+import type { EngineMode } from '@/stores/slices/types';
 import type { CommandDispatcher } from './player';
 
 function asRecord(payload: unknown): Record<string, unknown> | null {
@@ -154,5 +155,52 @@ export function createCutsceneDispatcher(engineDispatch: CommandDispatcher): Com
       return;
     }
     engineDispatch(command, payload);
+  };
+}
+
+/** What {@link createPlaybackGate} needs from the editor store. */
+interface ModeSource {
+  getState: () => { engineMode: EngineMode };
+  subscribe: (listener: (state: { engineMode: EngineMode }) => void) => () => void;
+}
+
+/**
+ * Let the commands of a cutscene reach the engine only while it is playing.
+ *
+ * A cutscene previews camera moves on the authored cameras, and Stop reverts them.
+ * Outside Play the same commands are edits: they would stay, and become undo steps
+ * that the author never made (#10579).
+ *
+ * - Before Play has started, commands wait. `play` takes effect on the engine's next
+ *   frame, and a keyframe at 0 can come before that.
+ * - After Play has ended they are dropped, also when the person pressed Stop while the
+ *   cutscene was running.
+ */
+export function createPlaybackGate(
+  dispatch: CommandDispatcher, store: ModeSource,
+): { dispatch: CommandDispatcher; close: () => void } {
+  const waiting: Parameters<CommandDispatcher>[] = [];
+  let phase: 'waiting' | 'open' | 'closed' = 'waiting';
+  const close = () => {
+    phase = 'closed';
+    waiting.length = 0;
+    unsubscribe();
+  };
+  const follow = ({ engineMode }: { engineMode: EngineMode }) => {
+    if (phase === 'waiting' && engineMode !== 'edit') {
+      phase = 'open';
+      for (const args of waiting.splice(0)) dispatch(...args);
+    } else if (phase === 'open' && engineMode === 'edit') {
+      close();
+    }
+  };
+  const unsubscribe = store.subscribe(follow);
+  follow(store.getState());
+  return {
+    dispatch: (...args) => {
+      if (phase === 'open') dispatch(...args);
+      else if (phase === 'waiting') waiting.push(args);
+    },
+    close,
   };
 }
