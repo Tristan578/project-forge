@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useId } from 'react';
 import { X, Globe, Loader2, Check, AlertCircle, Copy, Tag } from 'lucide-react';
 import { usePublishStore } from '@/stores/publishStore';
 import { useEditorStore } from '@/stores/editorStore';
@@ -16,6 +16,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
   const sceneName = useEditorStore((s) => s.sceneName);
   const projectId = useEditorStore((s) => s.projectId);
   const scenes = useEditorStore((s) => s.scenes);
+  const startSceneFieldId = useId();
   const setStartScene = useEditorStore((s) => s.setStartScene);
   const startScene = scenes.length > 1 ? scenes.find(({ isStartScene }) => isStartScene) : undefined;
 
@@ -133,17 +134,17 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
           <div className="space-y-4">
             {startScene && (
               <div>
-                <label htmlFor="publish-start-scene" className="mb-1 block text-xs text-zinc-400">Start scene</label>
+                <label htmlFor={startSceneFieldId} className="mb-1 block text-xs text-zinc-400">Start scene</label>
                 <select
-                  id="publish-start-scene"
+                  id={startSceneFieldId}
                   value={startScene.id}
                   onChange={(e) => setStartScene(e.target.value)}
-                  aria-describedby="publish-start-scene-help"
+                  aria-describedby={`${startSceneFieldId}-help`}
                   className="w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-300 focus:border-blue-500 focus:outline-none"
                 >
                   {scenes.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                 </select>
-                <p id="publish-start-scene-help" className="mt-1 text-[10px] text-zinc-400">
+                <p id={`${startSceneFieldId}-help`} className="mt-1 text-[10px] text-zinc-400">
                   A published game is this one scene, as you last saved it to the cloud.
                 </p>
               </div>
