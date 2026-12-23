@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from 'react';
 import { X, Globe, Loader2, Check, AlertCircle, Copy, Tag } from 'lucide-react';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { usePublishStore } from '@/stores/publishStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { captureCanvasThumbnail } from '@/lib/thumbnail/captureCanvas';
@@ -85,10 +86,11 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
     }
   }, [projectId, title, slug, description, tags, publishGame]);
 
+  const dialogRef = useDialogA11y();
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-labelledby="publish-dialog-title">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-labelledby="publish-dialog-title">
       <div className="w-full max-w-md rounded-lg border border-zinc-700 bg-zinc-900 p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 id="publish-dialog-title" className="flex items-center gap-2 text-lg font-semibold text-zinc-200">

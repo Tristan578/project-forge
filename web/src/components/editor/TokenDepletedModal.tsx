@@ -3,6 +3,7 @@
 import { useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, ArrowUpCircle, CreditCard, Key } from 'lucide-react';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useChatStore } from '@/stores/chatStore';
 import { useUserStore } from '@/stores/userStore';
 import { TIER_DISPLAY_NAMES } from '@/lib/billing/tierPlans';
@@ -48,6 +49,7 @@ export function TokenDepletedModal() {
     router.push(SETTINGS_KEYS_HREF);
   }, [setShowModal, router]);
 
+  const dialogRef = useDialogA11y();
   if (!showModal) return null;
 
   return (
@@ -60,6 +62,8 @@ export function TokenDepletedModal() {
 
       {/* Modal */}
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="token-depleted-title"
