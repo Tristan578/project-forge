@@ -101,6 +101,8 @@ export default defineConfig({
   // e2e/engine/gameUiPersistence.spec.ts (#10557, #10562) saves a HUD, and in a second
   // test a dialogue tree, reloads the page and opens it again: two engine boots for each,
   // under the default cap.
+  // e2e/engine/openProject.spec.ts (#10659) opens the project page, not /dev: the only spec
+  // here in which a stored scene waits for the engine. Two boots, for the reload.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,
