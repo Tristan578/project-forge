@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 /** Sprite animation and tilesets shown after a scene load (#10559), through the real store. */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SpriteAnimationInspector } from '@/components/editor/SpriteAnimationInspector';
 import { TilesetPanel } from '@/components/editor/TilesetPanel';
+import { handleSpriteEvent } from '@/hooks/events/spriteEvents';
+import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { createCheckpoint, saveProjectScenes } from '@/lib/scenes/sceneManager';
+import { handleLocalScriptCommand } from '@/lib/scripting/localScriptCommands';
 import wire from '@/lib/sprite/__tests__/spriteAnimationWire.fixture.json';
 import { useEditorStore } from '@/stores/editorStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
@@ -40,6 +43,7 @@ beforeEach(() => {
   setSceneDispatcher(dispatch);
   setSpriteDispatcher(dispatch);
   store().newScene();
+  useEditorStore.setState({ engineMode: 'edit' });
   dispatch.mockClear();
 });
 afterEach(() => {
@@ -91,6 +95,81 @@ describe('opening a scene', () => {
     store().loadScene(JSON.stringify(animatedScene('hero')), { deferUntilEngineAttaches: true });
     setSceneDispatcher(dispatch);
     expect(shownEntities()).toEqual(of('hero'));
+  });
+});
+
+describe('Play', () => {
+  const report = (type: string, data: Record<string, unknown>) =>
+    [handleTransformEvent, handleSpriteEvent].some((handle) =>
+      handle(type, data, useEditorStore.setState as never, useEditorStore.getState as never));
+  const script = (command: string, payload: Record<string, unknown>) =>
+    handleLocalScriptCommand(command, { entityId: 'hero', ...payload }, store);
+
+  it('gives the panel the authored values back on Stop, so the next edit does not save a script\'s', () => {
+    load(animatedScene('hero'));
+    const authored = [store().spriteAnimators, store().animationStateMachines, store().spriteSheets];
+    report('ENGINE_MODE_CHANGED', { mode: 'play' });
+    script('play_sprite_animation', { clipName: 'idle' });
+    script('set_sprite_anim_speed', { speed: 9 });
+    script('set_sprite_anim_param', { paramName: 'speed', value: 7 });
+    expect(store().spriteAnimators.hero).toMatchObject({ currentClip: 'idle', speed: 9 });
+    expect(store().animationStateMachines.hero.parameters.speed.value).toBe(7);
+    report('ENGINE_MODE_CHANGED', { mode: 'paused' });
+    report('ENGINE_MODE_CHANGED', { mode: 'play' });
+
+    report('ENGINE_MODE_CHANGED', { mode: 'edit' });
+    script('play_sprite_animation', { clipName: 'idle' });
+    expect([store().spriteAnimators, store().animationStateMachines, store().spriteSheets]).toEqual(authored);
+
+    dispatch.mockClear();
+    useEditorStore.setState({ primaryId: 'hero' });
+    render(<SpriteAnimationInspector />);
+    fireEvent.change(screen.getByRole('slider'), { target: { value: '2' } });
+    expect(dispatch).toHaveBeenCalledWith('set_sprite_animator', expect.objectContaining({ currentClip: 'run', speed: 2 }));
+  });
+
+  it('sends a parameter on its own, and forgets a fired trigger', () => {
+    load(animatedScene('hero'));
+    report('ENGINE_MODE_CHANGED', { mode: 'play' });
+    dispatch.mockClear();
+    script('set_sprite_anim_param', { paramName: 'go', value: true });
+    script('set_sprite_anim_param', { paramName: 'speed', value: 3 });
+    expect(dispatch.mock.calls).toEqual([
+      ['set_animation_param', { entityId: 'hero', name: 'go', param: { type: 'trigger', value: true } }],
+      ['set_animation_param', { entityId: 'hero', name: 'speed', param: { type: 'float', value: 3 } }],
+    ]);
+    expect(store().animationStateMachines.hero.parameters.go).toEqual({ type: 'trigger', value: false });
+    report('ENGINE_MODE_CHANGED', { mode: 'edit' });
+  });
+
+  it('keeps the old value of a parameter when the engine refuses the new one', () => {
+    load(animatedScene('hero'));
+    dispatch.mockReturnValueOnce({ success: false });
+    expect(store().setAnimationParam('hero', 'speed', { type: 'float', value: 1e39 })).toBe(false);
+    expect(store().animationStateMachines.hero.parameters.speed.value).toBe(0.5);
+  });
+
+  it('can inspect and script a copy that the engine reports', () => {
+    load(animatedScene('hero'));
+    report('SPRITE_ANIMATION_CHANGED', {
+      entityId: 'copy', spriteSheetData: wire.gridSheet, spriteAnimatorData: wire.animator, animationStateMachineData: wire.stateMachine,
+    });
+    expect(shownEntities()).toEqual(of('hero', 'copy'));
+    useEditorStore.setState({ primaryId: 'copy' });
+    render(<SpriteAnimationInspector />);
+    expect(screen.getByText('Asset: hero-sheet')).toBeTruthy();
+  });
+});
+
+describe('tileset images', () => {
+  it('are still there after opening another scene and coming back', () => {
+    load(animatedScene('hero'));
+    store().setTilesetImage('dungeon-atlas', 'data:image/png;base64,iVBORw0=');
+    load({ ...animatedScene('boss'), tilesets: undefined });
+    load(animatedScene('hero'));
+    store().setActiveTileset('dungeon-atlas');
+    render(<TilesetPanel />);
+    expect(screen.getByTitle('Tile 0').style.backgroundImage).toContain('iVBORw0=');
   });
 });
 

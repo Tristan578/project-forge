@@ -21,6 +21,7 @@ import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sce
 import { DEBOUNCE_TRANSFORM_AUTOSAVE_MS } from '@/lib/config/timeouts';
 import { recordEntityObservation } from '@/lib/game-creation/engineObservation';
 import { foldExportedSceneJson } from '@/lib/prefabs/prefabSceneFold';
+import { spriteAnimationAtModeChange } from '@/lib/sprite/playSpriteAnimation';
 import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
 
 const TRANSFORM_DEBOUNCE_MS = DEBOUNCE_TRANSFORM_AUTOSAVE_MS;
@@ -200,7 +201,10 @@ export function handleTransformEvent(
 
     case 'ENGINE_MODE_CHANGED': {
       const payload = castPayload<{ mode: EngineMode }>(data);
-      useEditorStore.setState({ engineMode: payload.mode });
+      useEditorStore.setState({
+        engineMode: payload.mode,
+        ...spriteAnimationAtModeChange(useEditorStore.getState(), payload.mode),
+      });
       return true;
     }
 

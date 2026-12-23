@@ -1231,9 +1231,9 @@ export const createSceneSlice: StateCreator<
     // unchanged", which stops being true here, whichever caller loaded.
     clearSceneLoadRefusal();
     // Swap in this scene's own arrangement (or clear it) — see
-    // `syncEditorDataFromLoadedScene` (#10058). A deferred replay is the one
-    // exception: its caller hydrated from this same data when it deferred,
-    // and the user may have edited the arrangement since.
+    // `syncEditorDataFromLoadedScene` (#10058). A deferred replay keeps
+    // the arrangement and the game UI: its caller hydrated them from this same
+    // data when it deferred, and the user may have edited them since.
     syncEditorDataFromLoadedScene(json, set, replayingDeferredSceneLoad);
     // Only the editor page opens the project, and only it asks for a deferred load.
     if (!opts?.deferUntilEngineAttaches) recoverySceneReplaced();

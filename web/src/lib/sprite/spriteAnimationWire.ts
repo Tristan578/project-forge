@@ -8,9 +8,9 @@
  * sides. `__tests__/spriteAnimationWire.fixture.json` holds the engine's spelling
  * and is read by the Rust tests too.
  *
- * The engine sends no event for any of the four, so the panels get them from the
- * scene JSON when a scene is loaded. That JSON can come from anyone: an entry that
- * does not have the declared shape is left out.
+ * The panels get all four from the scene JSON when a scene is loaded. That JSON can
+ * come from anyone: an entry that does not have the declared shape is left out. The
+ * engine reports the first three only for an entity it has restored or copied.
  */
 
 // Type-only, for the reason given in `sprite2dPayload.ts`.
@@ -236,6 +236,26 @@ function readTileset(value: unknown): TilesetData {
   };
 }
 
+/** One entity's part of {@link SceneSpriteAnimation}; null for what it does not have. */
+export interface EntitySpriteAnimation {
+  sheet: SpriteSheetData | null;
+  animator: SpriteAnimatorData | null;
+  machine: AnimationStateMachineData | null;
+}
+
+/**
+ * @param entity An entity of a scene file, or the engine's `SPRITE_ANIMATION_CHANGED`
+ *   payload, which names its fields the same way.
+ * @returns Its sprite animation. Never throws.
+ */
+export function readEntitySpriteAnimation(entity: Fields): EntitySpriteAnimation {
+  return {
+    sheet: readEntry(entity.spriteSheetData, readSpriteSheet),
+    animator: readEntry(entity.spriteAnimatorData, readSpriteAnimator),
+    machine: readEntry(entity.animationStateMachineData, readStateMachine),
+  };
+}
+
 function readEntry<T>(value: unknown, read: (value: unknown) => T): T | null {
   if (value === null || value === undefined) return null;
   try {
@@ -253,13 +273,14 @@ function readEntry<T>(value: unknown, read: (value: unknown) => T): T | null {
  */
 export function readSpriteAnimationFromSceneData(sceneData: unknown): SceneSpriteAnimation {
   const scene = readEntry(sceneData, object) ?? {};
-  const entities = Array.isArray(scene.entities) ? scene.entities : [];
-
-  const byEntity = <T>(field: string, read: (value: unknown) => T): Record<string, T> =>
-    Object.fromEntries(entities.flatMap((entity: unknown): [string, T][] => {
-      const fields = readEntry(entity, object);
-      const data = readEntry(fields?.[field], read);
-      return typeof fields?.entityId === 'string' && data !== null ? [[fields.entityId, data]] : [];
+  const entities = (Array.isArray(scene.entities) ? scene.entities : []).flatMap((entity: unknown) => {
+    const fields = readEntry(entity, object);
+    return typeof fields?.entityId === 'string' ? [{ id: fields.entityId, ...readEntitySpriteAnimation(fields) }] : [];
+  });
+  const byEntity = <T>(pick: (entity: EntitySpriteAnimation) => T | null): Record<string, T> =>
+    Object.fromEntries(entities.flatMap((entity): [string, T][] => {
+      const data = pick(entity);
+      return data === null ? [] : [[entity.id, data]];
     }));
 
   // Keyed by each tileset's own id, as the engine does: the file's keys may differ.
@@ -269,9 +290,9 @@ export function readSpriteAnimationFromSceneData(sceneData: unknown): SceneSprit
   });
 
   return {
-    spriteSheets: byEntity('spriteSheetData', readSpriteSheet),
-    spriteAnimators: byEntity('spriteAnimatorData', readSpriteAnimator),
-    animationStateMachines: byEntity('animationStateMachineData', readStateMachine),
+    spriteSheets: byEntity((entity) => entity.sheet),
+    spriteAnimators: byEntity((entity) => entity.animator),
+    animationStateMachines: byEntity((entity) => entity.machine),
     tilesets: Object.fromEntries(tilesets),
     activeTilesetId: null,
   };

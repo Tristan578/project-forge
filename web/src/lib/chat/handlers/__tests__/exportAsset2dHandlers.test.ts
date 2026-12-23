@@ -669,6 +669,7 @@ function create2dStore(overrides: Record<string, unknown> = {}): ToolCallContext
     setSpriteSheet: vi.fn(),
     setSpriteAnimator: vi.fn(),
     setAnimationStateMachine: vi.fn(),
+    setAnimationParam: vi.fn(() => true),
     setTilemapData: vi.fn(),
     setTileset: vi.fn(),
     setPhysics2d: vi.fn(),
@@ -1335,32 +1336,37 @@ describe('handlers2d sprite animation commands', () => {
       const { result, store } = await invoke2d(
         'set_anim_param',
         { entityId: 'ent-1', paramName: 'running', value: true },
-        { animationStateMachines: { 'ent-1': existingASM }, setAnimationStateMachine: vi.fn() },
+        { animationStateMachines: { 'ent-1': existingASM } },
       );
       expect(result.success).toBe(true);
-      expect(store.setAnimationStateMachine).toHaveBeenCalledWith('ent-1', expect.objectContaining({
-        parameters: expect.objectContaining({ running: { type: 'bool', value: true } }),
-      }));
+      expect(store.setAnimationParam).toHaveBeenCalledWith('ent-1', 'running', { type: 'bool', value: true });
     });
 
     it('infers bool type for new parameter from boolean value', async () => {
       const { store } = await invoke2d(
         'set_anim_param',
         { entityId: 'ent-1', paramName: 'newBool', value: true },
-        { animationStateMachines: { 'ent-1': existingASM }, setAnimationStateMachine: vi.fn() },
+        { animationStateMachines: { 'ent-1': existingASM } },
       );
-      const updated = (store.setAnimationStateMachine as ReturnType<typeof vi.fn>).mock.calls[0][1];
-      expect(updated.parameters.newBool).toEqual({ type: 'bool', value: true });
+      expect(store.setAnimationParam).toHaveBeenCalledWith('ent-1', 'newBool', { type: 'bool', value: true });
     });
 
     it('infers float type for new parameter from number value', async () => {
       const { store } = await invoke2d(
         'set_anim_param',
         { entityId: 'ent-1', paramName: 'speed', value: 3.5 },
-        { animationStateMachines: { 'ent-1': existingASM }, setAnimationStateMachine: vi.fn() },
+        { animationStateMachines: { 'ent-1': existingASM } },
       );
-      const updated = (store.setAnimationStateMachine as ReturnType<typeof vi.fn>).mock.calls[0][1];
-      expect(updated.parameters.speed).toEqual({ type: 'float', value: 3.5 });
+      expect(store.setAnimationParam).toHaveBeenCalledWith('ent-1', 'speed', { type: 'float', value: 3.5 });
+    });
+
+    it('reports a value that the engine refused', async () => {
+      const { result } = await invoke2d(
+        'set_anim_param',
+        { entityId: 'ent-1', paramName: 'running', value: 'yes' },
+        { animationStateMachines: { 'ent-1': existingASM }, setAnimationParam: vi.fn(() => false) },
+      );
+      expect(result).toMatchObject({ success: false, error: expect.stringContaining('running') });
     });
 
     it('returns error when no state machine exists for entity', async () => {

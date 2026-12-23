@@ -99,7 +99,8 @@ export default defineConfig({
   // It uses real commands and engine exports, never optimistic store writes,
   // and shares a single engine boot for all transitions under the default cap.
   // e2e/engine/gameUiPersistence.spec.ts (#10557) saves a HUD, reloads the page and
-  // opens it again: two engine boots, under the default cap.
+  // opens it again: two engine boots, under the default cap. Its second test does the
+  // same for a sprite animation and a tileset (#10559).
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,
