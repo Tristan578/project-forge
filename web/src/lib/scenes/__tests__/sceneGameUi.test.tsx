@@ -3,16 +3,28 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { UIPreviewRenderer } from '@/components/editor/ui-builder/UIPreviewRenderer';
+import { DataBindingEditor } from '@/components/editor/ui-builder/DataBindingEditor';
 import { UIRuntimeRenderer } from '@/components/editor/ui-builder/UIRuntimeRenderer';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 import { createCheckpoint, listCheckpoints, saveProjectScenes } from '@/lib/scenes/sceneManager';
+import { uiBuilderHandlers } from '@/lib/chat/handlers/uiBuilderHandlers';
+import { showPersistentError } from '@/lib/toast';
+import { useEditorStore } from '@/stores/editorStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { createSceneTestStore } from '@/stores/slices/__tests__/sceneSliceTestStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import type { ScreenPreset, UITheme, WidgetType } from '@/stores/uiBuilderTypes';
 import { foldGameUiIntoSceneJson, readGameUiFromSceneData, withGameUi } from '../sceneGameUi';
 import { attachCheckpointEngine, projectFixture, sceneFixture } from './sceneFixture';
+
+const idb = vi.hoisted(() => vi.fn(async (_key: string, _value: string) => true));
+vi.mock('@/lib/storage/indexedDBFallback', () => ({
+  saveToIndexedDB: idb, loadFromIndexedDB: vi.fn(), deleteFromIndexedDB: vi.fn(),
+}));
+vi.mock('@/lib/toast', async (original) => ({
+  ...(await original<typeof import('@/lib/toast')>()), showPersistentError: vi.fn(),
+}));
 
 const ui = () => useUIBuilderStore.getState();
 const screenNames = () => ui().screens.map((screen) => screen.name);
@@ -70,6 +82,7 @@ function save(name = 'Scene'): string {
 
 let store: ReturnType<typeof createSceneTestStore>['store'];
 beforeEach(() => {
+  vi.clearAllMocks();
   localStorage.clear();
   sessionStorage.clear();
   store = createSceneTestStore().store;
@@ -98,6 +111,52 @@ describe('saving and reopening', () => {
 
     expect(ui().serialize()).toEqual(before);
     expect(ui().screens).toHaveLength(PRESETS.length + 1);
+  });
+
+  it('brings back what the AI tools write, in every form they accept', async () => {
+    const run = async (name: string, args: Record<string, unknown>) => {
+      const result = await uiBuilderHandlers[name](args, {} as never);
+      expect(result).toMatchObject({ success: true });
+      return result.result as { widgetId: string };
+    };
+    const screenId = ui().createScreen('By the AI');
+    await run('update_ui_screen', { screenId, transition: { type: 'fade', durationMs: 90 } });
+    const text = await run('add_ui_widget', { screenId, type: 'text', style: { fontWeight: 700, lineHeight: '1.5' } });
+    await run('set_ui_binding', { screenId, widgetId: text.widgetId, property: 'content', stateKey: 'score' });
+    await run('add_ui_widget', { screenId, type: 'button', config: { label: 5 } });
+    // This bar has no `valueBinding`. Adding the default one would tie it to health.
+    const bar = await run('add_ui_widget', { screenId, type: 'progress_bar', config: { max: 10 } });
+    await run('set_ui_binding', { screenId, widgetId: bar.widgetId, property: 'value', stateKey: 'xp', transform: { type: 'format' } });
+    const before = structuredClone(ui().serialize());
+    expect(before.screens[0].transition).toEqual({ type: 'fade', durationMs: 90, easing: 'ease_out' });
+
+    store.getState().loadScene(save());
+
+    expect(ui().serialize()).toEqual(before);
+    expect(render(<UIPreviewRenderer screen={ui().screens[0]} />).getByText('{score}').textContent).toBe('{score}');
+  });
+
+  it('keeps fields and widget types that this version does not know', () => {
+    const widget = { id: 'w', type: 'hologram', tooltip: 'Hi', style: { letterSpacing: 2 }, config: { beam: null, colors: ['red'] } };
+    const screens = [{ id: 's', cursor: 'none', widgets: [widget] }];
+    const read = readGameUiFromSceneData(sceneWith(JSON.stringify({ screens })))!;
+    expect(read.screens[0]).toMatchObject({ cursor: 'none', widgets: [widget] });
+    expect(showPersistentError).not.toHaveBeenCalled();
+  });
+
+  it('puts a change made only in the UI into the recovery copy, but not while the game runs', () => {
+    useEditorStore.setState({ projectId: 'p1', sceneModified: true, engineMode: 'play' });
+    ui().createScreen('HUD');
+    save();
+    expect(idb).not.toHaveBeenCalled();
+
+    useEditorStore.setState({ sceneModified: true, engineMode: 'edit' });
+    const json = save('Level 1');
+    useEditorStore.setState({ projectId: null });
+    expect(idb).toHaveBeenCalledTimes(1);
+    expect(idb.mock.calls[0][0]).toBe('forge:autosave:p1');
+    expect(JSON.parse(idb.mock.calls[0][1])).toMatchObject({ sceneJson: json, sceneName: 'Level 1' });
+    expect(json).toContain('HUD');
   });
 
   it('leaves a scene without game UI exactly as the engine wrote it', () => {
@@ -194,6 +253,7 @@ describe('unreadable game UI', () => {
   ])('opens the scene without a UI: %s', (_name, gameUi) => {
     expect(readGameUiFromSceneData(sceneWith(gameUi))).toBeNull();
     expect(warn).toHaveBeenCalledOnce();
+    expect(showPersistentError).toHaveBeenCalledOnce();
   });
 
   it.each([[undefined], [null], [{ screens: [] }], [7]])('treats %j as no UI', (gameUi) => {
@@ -202,14 +262,32 @@ describe('unreadable game UI', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('refuses a UI nested so deeply that it could be loaded but never saved', () => {
+    const nested = (depth: number) => `{"screens":[{"id":"s","widgets":[{"id":"w","type":"text","config":{"junk":${'['.repeat(depth)}${']'.repeat(depth)}}}]}]}`;
+    expect(readGameUiFromSceneData(sceneWith(nested(50)))?.screens).toHaveLength(1);
+    expect(readGameUiFromSceneData(sceneWith(nested(5_000)))).toBeNull();
+    expect(showPersistentError).toHaveBeenCalledOnce();
+  });
+
+  it('can show a binding that was made to crash the editor', () => {
+    const template = { toString: 1, valueOf: 1 };
+    const binding = { stateKey: 'k', direction: template, transform: { type: 'format', template } };
+    const widgets = [{ id: 'w', type: 'text', config: { binding, content: template } }];
+    const read = readGameUiFromSceneData(sceneWith(JSON.stringify({ screens: [{ id: 's', widgets }] })))!;
+    const { config } = read.screens[0].widgets[0] as { config: { binding: never } };
+    expect(config).toMatchObject({ content: 'Text', binding: { stateKey: 'k', direction: 'read' } });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(() => render(<DataBindingEditor screenId="s" widgetId="w" property="binding" binding={config.binding} />)).not.toThrow();
+  });
+
   it('leaves out what has no id or type, repairs the rest, and can draw it', () => {
-    const bad = { x: 'left', y: null, width: {}, style: { padding: 'wide', opacity: '1', color: 5 }, children: [1, 'a'] };
+    const bad = { x: 'left', y: null, width: {}, style: { padding: 'wide', opacity: {}, color: [] }, children: [1, 'a'] };
     const screens = [
       'nonsense', { name: 'No id' },
       {
         id: 's', name: 4, zIndex: '1', transition: 'fade', visible: 'yes',
         widgets: [
-          null, { id: 'x', type: 'script' }, { id: 7, type: 'text' },
+          null, { id: 'x' }, { id: 7, type: 'text' },
           ...WIDGETS.map((type) => ({ ...bad, id: type, type, config: 'none' })),
           ...WIDGETS.map((type) => ({ id: `${type}-bare`, type })),
         ],
@@ -230,9 +308,15 @@ describe('unreadable game UI', () => {
     expect(() => render(<UIPreviewRenderer screen={read.screens[0]} />)).not.toThrow();
   });
 
-  it('does not block a save when the scene cannot be parsed', () => {
+  it('lets a save go ahead without the UI when it cannot be added, and says so', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     ui().createScreen('HUD');
+    const loop: Record<string, unknown> = {};
+    loop.self = loop;
+    ui().updateScreen(ui().screens[0].id, { loop } as never);
+    expect(foldGameUiIntoSceneJson('{}', ui().serialize())).toBe('{}');
     expect(foldGameUiIntoSceneJson('{broken', ui().serialize())).toBe('{broken');
     expect(foldGameUiIntoSceneJson('[]', ui().serialize())).toBe('[]');
+    expect(showPersistentError).toHaveBeenCalledTimes(3);
   });
 });

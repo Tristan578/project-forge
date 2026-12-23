@@ -6,4 +6,6 @@ Menus and HUDs made in the UI builder are now saved with the scene. Before this 
 
 Scripts that change the UI during Play no longer change what you authored. A score shown in Play used to replace your own text after you pressed Stop.
 
-Each scene has its own UI. A scene saved before this change has none, and opens without any.
+Each scene has its own UI. A scene or checkpoint saved before this change has none, so opening or restoring it clears the UI.
+
+The recovery copy offered after a crash is now up to 30 seconds old. It could miss every edit made since the previous copy, and is no longer made during Play. The AI can also set a screen's transition again: the documented form was refused.

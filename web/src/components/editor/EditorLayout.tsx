@@ -634,15 +634,7 @@ export function EditorLayout() {
   // Periodic IndexedDB auto-save (every 30 s)
   useEffect(() => {
     const handle = startAutoSave(
-      () => {
-        const s = useEditorStore.getState();
-        return {
-          projectId: s.projectId,
-          sceneName: s.sceneName,
-          sceneModified: s.sceneModified,
-          autoSaveEnabled: s.autoSaveEnabled,
-        };
-      },
+      () => useEditorStore.getState(),
       () => {
         // This ticker dispatches `export_scene` DIRECTLY rather than through
         // the store's `saveScene`, so it does not inherit that action's refusal
@@ -653,7 +645,7 @@ export function EditorLayout() {
         if (useEditorStore.getState().sceneLoadError) return;
         const dispatcher = getCommandDispatcher();
         // `export_scene`, not `save_scene`: only export emits SCENE_EXPORTED, which
-        // is the sole thing that populates autoSave's scene-JSON cache. `save_scene`
+        // is what writes the recovery copy. `save_scene`
         // is an engine stub that emits nothing, so crash-recovery autosave never
         // wrote a byte until the user had already saved by hand (PF-1097).
         if (dispatcher) dispatcher('export_scene', {});

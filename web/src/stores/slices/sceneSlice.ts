@@ -1562,6 +1562,10 @@ export const createSceneSlice: StateCreator<
       };
     }
 
+    // Now, not after the wait below: an accepted template can still land after this
+    // gives up on it, and must not land under the last scene's UI or music (#10557).
+    syncEditorDataFromLoadedScene(sceneJson);
+
     const didApply = await applied;
     if (get().sceneOperationRevision !== operationRevision) return supersededResult;
     if (!didApply) {
@@ -1576,10 +1580,6 @@ export const createSceneSlice: StateCreator<
     // `loadScene`'s accepted path, and the reason a template load is a way out
     // of a rejected scene rather than a banner that never leaves (#10056).
     set({ sceneLoadError: null });
-    // A template never carries its own arrangement, but the arrangement store
-    // from whatever scene was active before this template loaded is still
-    // sitting there — clear it the same way `loadScene` does (#10058).
-    syncEditorDataFromLoadedScene(sceneJson);
 
     // Only now that the entities exist can anything be attached to them.
     // Scripts and game components go through the store's own actions rather
@@ -1850,7 +1850,7 @@ export const createSceneSlice: StateCreator<
       }
       return outcome.accepted;
     };
-    // `dispatchRestoreLoad`, plus the arrangement sync `loadScene`/`newScene`/
+    // `dispatchRestoreLoad`, plus the arrangement and game UI sync `loadScene`/`newScene`/
     // `loadTemplate` get. Used ONLY for the primary restore below, never for
     // this function's own rollback (restoring `prior` on failure): `prior` is
     // the scene that was already active — and whose arrangement is still
@@ -1858,7 +1858,7 @@ export const createSceneSlice: StateCreator<
     // began, so re-syncing there would read "this scene has none" and wipe out
     // the very arrangement the rollback is putting the user back onto. A
     // checkpoint never captures the arrangement either way (#10058).
-    const dispatchRestoreLoadAndSyncArrangement = (json: string): boolean => {
+    const dispatchRestoreLoadAndSyncEditorData = (json: string): boolean => {
       const accepted = dispatchRestoreLoad(json);
       if (accepted) syncEditorDataFromLoadedScene(json);
       return accepted;
@@ -1894,7 +1894,7 @@ export const createSceneSlice: StateCreator<
       }
       await applyCheckpointScene(activeData, (json) => {
         attempted = true;
-        const accepted = dispatchRestoreLoadAndSyncArrangement(json);
+        const accepted = dispatchRestoreLoadAndSyncEditorData(json);
         attempted = accepted;
         return accepted;
       }, requestSceneExport, isCurrent);

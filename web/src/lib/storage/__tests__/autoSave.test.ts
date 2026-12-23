@@ -5,11 +5,10 @@ import {
   loadAutoSaveEntry,
   deleteAutoSaveEntry,
   startAutoSave,
-  setLastExportedScene,
-  _resetLastExportedScene,
+  keepRecoveryCopy,
   AUTO_SAVE_INTERVAL_MS,
   type AutoSaveEntry,
-  type GetSceneState,
+  type AutoSaveState,
 } from '../autoSave';
 
 // ---------------------------------------------------------------------------
@@ -40,15 +39,18 @@ function makeEntry(overrides: Partial<AutoSaveEntry> = {}): AutoSaveEntry {
   };
 }
 
-function makeGetState(overrides: Partial<ReturnType<GetSceneState>> = {}): GetSceneState {
-  return () => ({
-    projectId: 'proj-123',
-    sceneName: 'Test Scene',
-    sceneModified: true,
-    autoSaveEnabled: true,
-    ...overrides,
-  });
+function makeState(overrides: Partial<AutoSaveState> = {}): AutoSaveState {
+  return { projectId: 'proj-123', sceneModified: true, autoSaveEnabled: true, engineMode: 'edit', ...overrides };
 }
+
+/** States in which nothing may be exported for recovery, or written. */
+const NOT_DUE: Array<[string, Partial<AutoSaveState>]> = [
+  ['auto-save is off', { autoSaveEnabled: false }],
+  ['no project is open', { projectId: null }],
+  ['nothing has changed', { sceneModified: false }],
+  ['the game is running', { engineMode: 'play' }],
+  ['the game is paused', { engineMode: 'pause' }],
+];
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -58,7 +60,6 @@ describe('autoSave', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
-    _resetLastExportedScene();
   });
 
   afterEach(() => {
@@ -139,124 +140,39 @@ describe('autoSave', () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // setLastExportedScene
-  // -------------------------------------------------------------------------
-
-  describe('setLastExportedScene', () => {
-    it('caches scene data for the next auto-save cycle', () => {
-      const triggerExport = vi.fn();
-      const getState = makeGetState();
-
-      setLastExportedScene('{"test":true}', 'Cached Scene');
-
-      const handle = startAutoSave(getState, triggerExport, 1000);
-
-      // Advance past one interval
-      vi.advanceTimersByTime(1000);
-
+  describe('keepRecoveryCopy', () => {
+    it('writes the exported scene for the open project', () => {
+      keepRecoveryCopy('{"test":true}', 'My Scene', makeState());
       expect(mockSave).toHaveBeenCalledTimes(1);
-      const savedPayload = JSON.parse(mockSave.mock.calls[0][1]) as AutoSaveEntry;
-      expect(savedPayload.sceneJson).toBe('{"test":true}');
-      expect(savedPayload.sceneName).toBe('Cached Scene');
-      expect(savedPayload.projectId).toBe('proj-123');
+      expect(mockSave.mock.calls[0][0]).toBe('forge:autosave:proj-123');
+      expect(JSON.parse(mockSave.mock.calls[0][1])).toMatchObject({
+        sceneJson: '{"test":true}', sceneName: 'My Scene', projectId: 'proj-123',
+      });
+    });
 
-      handle.stop();
+    it.each(NOT_DUE)('writes nothing when %s', (_name, state) => {
+      keepRecoveryCopy('{}', 'My Scene', makeState(state));
+      expect(mockSave).not.toHaveBeenCalled();
     });
   });
 
-  // -------------------------------------------------------------------------
-  // startAutoSave
-  // -------------------------------------------------------------------------
-
   describe('startAutoSave', () => {
-    it('triggers an initial export on start', () => {
+    it('asks for an export on each interval, until stopped', () => {
       const triggerExport = vi.fn();
-      const handle = startAutoSave(makeGetState(), triggerExport, 5000);
-
-      expect(triggerExport).toHaveBeenCalledTimes(1);
-      handle.stop();
-    });
-
-    it('does not save when auto-save is disabled', () => {
-      const triggerExport = vi.fn();
-      const getState = makeGetState({ autoSaveEnabled: false });
-
-      setLastExportedScene('data', 'name');
-      const handle = startAutoSave(getState, triggerExport, 1000);
-
-      vi.advanceTimersByTime(1000);
-      expect(mockSave).not.toHaveBeenCalled();
-      handle.stop();
-    });
-
-    it('does not save when no project is loaded', () => {
-      const triggerExport = vi.fn();
-      const getState = makeGetState({ projectId: null });
-
-      setLastExportedScene('data', 'name');
-      const handle = startAutoSave(getState, triggerExport, 1000);
-
-      vi.advanceTimersByTime(1000);
-      expect(mockSave).not.toHaveBeenCalled();
-      handle.stop();
-    });
-
-    it('does not save when scene is not modified', () => {
-      const triggerExport = vi.fn();
-      const getState = makeGetState({ sceneModified: false });
-
-      setLastExportedScene('data', 'name');
-      const handle = startAutoSave(getState, triggerExport, 1000);
-
-      vi.advanceTimersByTime(1000);
-      expect(mockSave).not.toHaveBeenCalled();
-      handle.stop();
-    });
-
-    it('does not save when no exported scene is cached', () => {
-      const triggerExport = vi.fn();
-      const getState = makeGetState();
-
-      // Don't call setLastExportedScene
-      const handle = startAutoSave(getState, triggerExport, 1000);
-
-      vi.advanceTimersByTime(1000);
-      expect(mockSave).not.toHaveBeenCalled();
-      // But should still trigger export for next cycle
-      expect(triggerExport).toHaveBeenCalledTimes(2); // initial + 1 interval
-      handle.stop();
-    });
-
-    it('saves and requests new export each interval', () => {
-      const triggerExport = vi.fn();
-      const getState = makeGetState();
-
-      setLastExportedScene('data', 'name');
-      const handle = startAutoSave(getState, triggerExport, 1000);
-
+      const handle = startAutoSave(() => makeState(), triggerExport, 1000);
       vi.advanceTimersByTime(3000);
-
-      // 3 intervals worth of saves
-      expect(mockSave).toHaveBeenCalledTimes(3);
-      // 1 initial + 3 interval triggers = 4
-      expect(triggerExport).toHaveBeenCalledTimes(4);
+      expect(triggerExport).toHaveBeenCalledTimes(3);
       handle.stop();
+      vi.advanceTimersByTime(3000);
+      expect(triggerExport).toHaveBeenCalledTimes(3);
     });
 
-    it('stop() clears the interval', () => {
+    it.each(NOT_DUE)('asks for nothing when %s', (_name, state) => {
       const triggerExport = vi.fn();
-      const getState = makeGetState();
-
-      setLastExportedScene('data', 'name');
-      const handle = startAutoSave(getState, triggerExport, 1000);
-
+      const handle = startAutoSave(() => makeState(state), triggerExport, 1000);
+      vi.advanceTimersByTime(3000);
+      expect(triggerExport).not.toHaveBeenCalled();
       handle.stop();
-      vi.advanceTimersByTime(5000);
-
-      // Only the initial trigger, no interval triggers
-      expect(triggerExport).toHaveBeenCalledTimes(1);
-      expect(mockSave).not.toHaveBeenCalled();
     });
 
     it('uses default interval of 30s', () => {

@@ -74,16 +74,33 @@ export async function deleteAutoSaveEntry(projectId: string): Promise<void> {
   await deleteFromIndexedDB(key);
 }
 
-/** Callback that returns the current scene state to persist. */
-export type GetSceneState = () => {
+/** The editor state that decides whether a recovery copy is due. */
+export interface AutoSaveState {
   projectId: string | null;
-  sceneName: string;
   sceneModified: boolean;
   autoSaveEnabled: boolean;
-};
+  engineMode: string;
+}
 
-/** Callback that triggers the engine to export scene JSON. */
-export type TriggerExport = () => void;
+/**
+ * Whether the scene has edits to protect. Never during Play: the engine would
+ * export the running game, with everything where the physics has left it.
+ */
+function isRecoveryCopyDue(state: AutoSaveState): state is AutoSaveState & { projectId: string } {
+  return state.autoSaveEnabled && state.sceneModified && state.engineMode === 'edit' && Boolean(state.projectId);
+}
+
+/**
+ * Keep an exported scene for crash recovery, if it has edits.
+ *
+ * Called for every export, with the state from BEFORE the export clears
+ * `sceneModified`. Whoever asked for the export, clearing that flag means no later
+ * tick will ask again, so this is the only chance to keep these edits.
+ */
+export function keepRecoveryCopy(sceneJson: string, sceneName: string, state: AutoSaveState): void {
+  if (!isRecoveryCopyDue(state)) return;
+  void saveAutoSaveEntry({ sceneJson, sceneName, savedAt: new Date().toISOString(), projectId: state.projectId });
+}
 
 /** Handle returned by `startAutoSave` for cleanup. */
 export interface AutoSaveHandle {
@@ -92,65 +109,18 @@ export interface AutoSaveHandle {
 }
 
 /**
- * Cache the most recent scene JSON received from the engine export event.
- * Updated by `setLastExportedScene` (called from the event handler).
- */
-let lastExportedSceneJson: string | null = null;
-let lastExportedSceneName: string | null = null;
-
-/**
- * Called by the SCENE_EXPORTED event handler to cache the latest scene data.
- * The periodic timer will pick this up and persist it to IndexedDB.
- */
-export function setLastExportedScene(json: string, name: string): void {
-  lastExportedSceneJson = json;
-  lastExportedSceneName = name;
-}
-
-/** @internal Reset cached scene data — for tests only. */
-export function _resetLastExportedScene(): void {
-  lastExportedSceneJson = null;
-  lastExportedSceneName = null;
-}
-
-/**
- * Start a periodic auto-save timer.
- *
- * Every `intervalMs` milliseconds:
- * 1. Checks if auto-save is enabled and a project is loaded.
- * 2. If cached scene data exists, persists it to IndexedDB.
- * 3. Then requests a fresh engine export for the *next* cycle.
+ * Ask for an export every `intervalMs` while the scene has edits. The export's own
+ * handler writes the recovery copy (`keepRecoveryCopy`).
  *
  * @returns A handle with a `stop()` method to clear the timer.
  */
 export function startAutoSave(
-  getState: GetSceneState,
-  triggerExport: TriggerExport,
+  getState: () => AutoSaveState,
+  triggerExport: () => void,
   intervalMs = AUTO_SAVE_INTERVAL_MS,
 ): AutoSaveHandle {
   const timerId = setInterval(() => {
-    const state = getState();
-    if (!state.autoSaveEnabled || !state.projectId) return;
-    if (!state.sceneModified) return;
-
-    // Persist the most recently exported scene data
-    if (lastExportedSceneJson && lastExportedSceneName) {
-      void saveAutoSaveEntry({
-        sceneJson: lastExportedSceneJson,
-        sceneName: lastExportedSceneName,
-        savedAt: new Date().toISOString(),
-        projectId: state.projectId,
-      });
-    }
-
-    // Request a fresh export from the engine for the next cycle
-    triggerExport();
+    if (isRecoveryCopyDue(getState())) triggerExport();
   }, intervalMs);
-
-  // Trigger an initial export so the first cycle has data
-  triggerExport();
-
-  return {
-    stop: () => clearInterval(timerId),
-  };
+  return { stop: () => clearInterval(timerId) };
 }

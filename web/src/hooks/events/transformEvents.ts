@@ -5,7 +5,7 @@ import { notifyCaptureWorkloadChange, observeCaptureGraph } from '@/lib/perf/cap
 
 import { useEditorStore, type SceneGraph, type TransformData, type SnapSettings, type CameraPreset, type CoordinateMode, type EngineMode } from '@/stores/editorStore';
 import { saveAutoSave } from '@/lib/sceneFile';
-import { setLastExportedScene } from '@/lib/storage/autoSave';
+import { keepRecoveryCopy } from '@/lib/storage/autoSave';
 import { invalidateSceneCache } from '@/lib/ai/cachedContext';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
@@ -244,8 +244,8 @@ export function handleTransformEvent(
         useUIBuilderStore.getState().serialize(),
       );
 
-      // Cache for periodic IndexedDB auto-save
-      setLastExportedScene(json, name);
+      // Before `sceneModified` is cleared below, because it decides whether to write.
+      keepRecoveryCopy(json, name, state);
 
       if (state.autoSaveEnabled) {
         // Auto-save to localStorage with quota management and LRU eviction

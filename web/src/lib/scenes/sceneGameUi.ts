@@ -16,22 +16,30 @@
 
 import { DEFAULT_WIDGET_STYLE, getWidgetDefaults } from '@/components/editor/ui-builder/widgetDefaults';
 import { normalizeConstraints } from '@/components/editor/ui-builder/widgetRenderer';
-import type { GameUIData, UIScreen, UITheme, UIWidget, WidgetType } from '@/stores/uiBuilderTypes';
+import { showPersistentError } from '@/lib/toast';
+import type {
+  GameUIData, UIScreen, UITheme, UIWidget, UIWidgetBase, WidgetType,
+} from '@/stores/uiBuilderTypes';
 
 /** The top-level scene-file key the UI is stored under. */
 export const GAME_UI_SCENE_KEY = 'gameUi';
+
+/**
+ * How deeply the saved UI may nest. Real UIs stay under 20. Without a limit, a
+ * stranger's scene could load and then overflow the stack on every later save.
+ */
+const MAX_DEPTH = 100;
+/** Own keys that make an object throw when it is turned into text or merged. */
+const UNSAFE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'toString', 'valueOf']);
 
 type Fields = Record<string, unknown>;
 
 const isObject = (value: unknown): value is Fields =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value: unknown) => typeof value === 'string' || Number.isFinite(value);
 const stringOrNull = (value: unknown) => (typeof value === 'string' ? value : null);
-const strings = (value: unknown) =>
-  (Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []);
-
-const WIDGET_TYPES: ReadonlySet<unknown> = new Set<WidgetType>([
-  'text', 'image', 'button', 'progress_bar', 'panel', 'grid', 'scroll_view', 'slider', 'toggle', 'minimap',
-]);
+const strings = (value: unknown): string[] =>
+  (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
 
 const SCREEN_DEFAULTS = {
   name: 'Screen',
@@ -41,7 +49,7 @@ const SCREEN_DEFAULTS = {
   zIndex: 0,
   backgroundColor: 'transparent',
   blockInput: false,
-};
+} satisfies Omit<UIScreen, 'id' | 'widgets' | 'showOnKey'>;
 
 const THEME_DEFAULTS: UITheme = {
   primaryColor: '#3b82f6',
@@ -53,95 +61,124 @@ const THEME_DEFAULTS: UITheme = {
   borderRadius: 4,
 };
 
-/** A binding that was removed is saved as `null`, so `null` must not become the default. */
-const readBinding = (value: unknown, fallback: unknown) =>
-  (value === null || (isObject(value) && typeof value.stateKey === 'string') ? value : fallback);
-const readObject = (value: unknown, fallback: unknown) => (isObject(value) ? value : fallback);
-
-/** Fields whose type cannot be told from their default value. */
-const FIELD_READERS: Record<string, (value: unknown, fallback: unknown) => unknown> = {
-  backgroundColor: (value, fallback) => (fallback === null ? stringOrNull(value) : sameType(value, fallback)),
-  textShadow: stringOrNull,
-  assetId: stringOrNull,
-  src: stringOrNull,
-  binding: readBinding,
-  valueBinding: readBinding,
-  itemBinding: readBinding,
-  cellTemplate: (value) => readWidget(value),
-  hoverStyle: readObject,
-  activeStyle: readObject,
-  action: (value, fallback) => (isObject(value) && typeof value.type === 'string' ? value : fallback),
-  trackedEntityIds: strings,
-  trackedEntityTags: strings,
-};
-
-/** `value` if it has the same type as `fallback`, otherwise `fallback`. */
-function sameType(value: unknown, fallback: unknown): unknown {
-  if (Array.isArray(fallback)) {
-    return Array.isArray(value) && value.length === fallback.length
-      ? fallback.map((item, index) => sameType(value[index], item))
-      : fallback;
+/** Throw if `value` nests deeper than `MAX_DEPTH`. A loop, so that it cannot overflow itself. */
+function checkDepth(value: unknown): void {
+  let level = [value];
+  for (let depth = 0; level.length > 0; depth += 1) {
+    if (depth > MAX_DEPTH) throw new Error('It is nested too deeply.');
+    level = level.flatMap((item) => (typeof item === 'object' && item !== null ? Object.values(item) : []));
   }
-  if (isObject(fallback)) return readFields(value, fallback);
-  // JSON has no NaN or Infinity, but it does have 1e999.
-  if (typeof fallback === 'number') return Number.isFinite(value) ? value : fallback;
-  return typeof value === typeof fallback ? value : fallback;
 }
 
-/** Every field of `defaults`, taken from `value` where it is usable. */
+/**
+ * `value` with each field that has a default repaired: a missing field, or one of
+ * another type, takes the default. Fields this file does not know are kept, so a
+ * field added to the UI model later is not lost on load.
+ */
 function readFields<T extends object>(value: unknown, defaults: T): T {
   const raw = isObject(value) ? value : {};
-  const read = Object.entries(defaults).map(([key, fallback]) => [
-    key,
-    key in raw ? (Object.hasOwn(FIELD_READERS, key) ? FIELD_READERS[key] : sameType)(raw[key], fallback) : fallback,
-  ]);
-  return Object.fromEntries(read) as T;
+  const read = Object.entries(defaults).map(([key, fallback]) => {
+    const field = raw[key];
+    if (isObject(fallback)) return [key, readFields(field, fallback)];
+    const usable = typeof fallback === 'number' ? Number.isFinite(field) : typeof field === typeof fallback;
+    return [key, usable ? field : fallback];
+  });
+  return { ...raw, ...Object.fromEntries(read) } as T;
+}
+
+/** CSS takes numbers and text alike, and the AI tools write both. */
+function readStyle(value: unknown, defaults: Fields): Fields {
+  const style = { ...defaults };
+  for (const [key, field] of Object.entries(isObject(value) ? value : {})) {
+    const usable = Array.isArray(defaults[key])
+      ? Array.isArray(field) && field.length === 4 && field.every(Number.isFinite)
+      : field === null || typeof field === 'boolean' || isText(field);
+    if (usable) style[key] = field;
+  }
+  return style;
+}
+
+/** A transform the editor has only just added has a type and nothing else yet. */
+function readBinding(value: Fields): Fields {
+  const { direction, transform } = value;
+  return {
+    ...value,
+    direction: typeof direction === 'string' ? direction : 'read',
+    transform: isObject(transform) && typeof transform.type === 'string' ? transform : null,
+  };
+}
+
+/**
+ * The widget's settings as authored. A field that is missing stays missing, because
+ * adding its default could change the game: a progress bar would start to follow
+ * `health`. Any property can hold a binding instead of a value.
+ */
+function readConfig(value: unknown, defaults: Fields): Fields {
+  if (!isObject(value)) return defaults;
+  const config: Fields = {};
+  for (const [key, field] of Object.entries(value)) {
+    const fallback = defaults[key];
+    if (isObject(field) && typeof field.stateKey === 'string') config[key] = readBinding(field);
+    else if (key === 'cellTemplate') config[key] = readWidget(field);
+    else if (key === 'action') config[key] = isObject(field) && typeof field.type === 'string' ? field : fallback;
+    else if (fallback === undefined) config[key] = field;
+    else if (Array.isArray(fallback)) config[key] = strings(field);
+    // A binding that was removed is saved as null, so null must not become the default.
+    else if (isObject(fallback)) config[key] = field === null || (isObject(field) && !('stateKey' in fallback)) ? field : fallback;
+    else if (typeof fallback === 'boolean') config[key] = typeof field === 'boolean' ? field : fallback;
+    else config[key] = isText(field) || (fallback === null && field === null) ? field : fallback;
+  }
+  return config;
 }
 
 function readWidget(value: unknown): UIWidget | null {
-  if (!isObject(value) || typeof value.id !== 'string' || !WIDGET_TYPES.has(value.type)) return null;
-  const type = value.type as WidgetType;
-  const defaults = getWidgetDefaults(type);
-  const widget = {
+  if (!isObject(value) || typeof value.id !== 'string' || typeof value.type !== 'string') return null;
+  const defaults = getWidgetDefaults(value.type as WidgetType);
+  const base = readFields(value, {
+    name: value.type,
+    x: 50,
+    y: 50,
+    width: defaults.width,
+    height: defaults.height,
+    anchor: 'top_left',
+    visible: true,
+    interactable: true,
+  } satisfies Omit<UIWidgetBase, 'id' | 'type' | 'style' | 'parentWidgetId' | 'children' | 'constraints'>);
+  return {
+    ...base,
     id: value.id,
-    type,
-    ...readFields(value, {
-      name: type,
-      x: 50,
-      y: 50,
-      width: defaults.width,
-      height: defaults.height,
-      anchor: 'top_left',
-      visible: true,
-      interactable: true,
-    }),
+    type: value.type,
     parentWidgetId: stringOrNull(value.parentWidgetId),
     children: strings(value.children),
-    style: readFields(value.style, { ...DEFAULT_WIDGET_STYLE, ...defaults.style }),
-    // A binding can be set on any property, so fields without a default are kept.
-    config: { ...(isObject(value.config) ? value.config : {}), ...readFields(value.config, defaults.config) },
+    style: readStyle(value.style, { ...DEFAULT_WIDGET_STYLE, ...defaults.style }),
+    config: readConfig(value.config, defaults.config),
     ...('constraints' in value ? { constraints: normalizeConstraints(value.constraints) } : {}),
-  };
-  return widget as unknown as UIWidget;
+  } as unknown as UIWidget;
 }
 
 function readScreen(value: unknown): UIScreen | null {
   if (!isObject(value) || typeof value.id !== 'string') return null;
-  const widgets = Array.isArray(value.widgets) ? value.widgets : [];
-  const screen = {
+  return {
+    ...readFields(value, SCREEN_DEFAULTS as Omit<UIScreen, 'id' | 'widgets' | 'showOnKey'>),
     id: value.id,
-    ...readFields(value, SCREEN_DEFAULTS),
     showOnKey: stringOrNull(value.showOnKey),
-    widgets: readList(widgets, readWidget, 'widgets'),
+    widgets: readList(Array.isArray(value.widgets) ? value.widgets : [], readWidget),
   };
-  return screen as unknown as UIScreen;
+}
+
+function reportUnreadable(message: string, detail: unknown): void {
+  console.warn('[Scenes]', message, detail);
+  showPersistentError(message, { id: 'game-ui-unreadable' });
 }
 
 /** Read each item, leaving out and reporting the ones that cannot be used. */
-function readList<T>(items: unknown[], read: (item: unknown) => T | null, what: string): T[] {
+function readList<T>(items: unknown[], read: (item: unknown) => T | null): T[] {
   const kept = items.map(read).filter((item) => item !== null);
   if (kept.length < items.length) {
-    console.warn(`[Scenes] Left out ${items.length - kept.length} unreadable game UI ${what}.`);
+    reportUnreadable(
+      'Some of this scene\'s menus or HUD could not be read and were left out. Saving the scene removes them for good.',
+      { leftOut: items.length - kept.length },
+    );
   }
   return kept;
 }
@@ -149,21 +186,25 @@ function readList<T>(items: unknown[], read: (item: unknown) => T | null, what: 
 /**
  * Read the game UI from parsed, untrusted scene data. Never throws.
  * @param sceneData A parsed scene file or a project's `sceneData`.
- * @returns The UI with every field usable, or `null` when the scene has none.
+ * @returns The UI, safe to draw and to save again, or `null` when the scene has none.
  */
 export function readGameUiFromSceneData(sceneData: unknown): GameUIData | null {
   const raw = isObject(sceneData) ? sceneData[GAME_UI_SCENE_KEY] : null;
   if (typeof raw !== 'string') return null;
   try {
-    const data: unknown = JSON.parse(raw);
+    checkDepth(JSON.parse(raw));
+    const data: unknown = JSON.parse(raw, (key, value: unknown) => (UNSAFE_KEYS.has(key) ? undefined : value));
     if (!isObject(data) || !Array.isArray(data.screens)) throw new Error('It has no list of screens.');
     return {
       version: 1,
-      screens: readList(data.screens, readScreen, 'screens'),
+      screens: readList(data.screens, readScreen),
       globalTheme: isObject(data.globalTheme) ? readFields(data.globalTheme, THEME_DEFAULTS) : null,
     };
   } catch (error) {
-    console.warn('[Scenes] The game UI of this scene could not be read, so it opens without one:', error);
+    reportUnreadable(
+      'This scene\'s menus and HUD could not be read, so it opened without them. Saving the scene removes them for good.',
+      error,
+    );
     return null;
   }
 }
@@ -180,15 +221,21 @@ export function withGameUi<T extends object>(scene: T, ui: GameUIData): T & { ga
 
 /**
  * Add the live game UI to a scene the engine exported. A scene without game UI
- * comes back unchanged, and so does JSON that cannot be parsed: a save must not be
- * blocked here.
+ * comes back unchanged. So does JSON that cannot be parsed: a save must not be
+ * blocked here, but one that goes ahead without the UI is reported.
  */
 export function foldGameUiIntoSceneJson(json: string, ui: GameUIData): string {
   if (ui.screens.length === 0 && ui.globalTheme === null) return json;
   try {
     const scene: unknown = JSON.parse(json);
-    return isObject(scene) ? JSON.stringify(withGameUi(scene, ui)) : json;
-  } catch {
+    if (!isObject(scene)) throw new Error('The scene is not an object.');
+    return JSON.stringify(withGameUi(scene, ui));
+  } catch (error) {
+    console.error('[Scenes] The game UI could not be added to the saved scene:', error);
+    showPersistentError(
+      'Your menus and HUD could not be saved with the scene. Keep this tab open, and undo your last UI change before you save again.',
+      { id: 'game-ui-not-saved' },
+    );
     return json;
   }
 }
