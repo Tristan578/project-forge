@@ -72,6 +72,22 @@ function isScriptData(value: unknown): value is ScriptDataLike {
   return isPlainRecord(value) && typeof value.source === 'string';
 }
 
+/**
+ * The engine reads each of its structs from an object, but also from a list of the
+ * fields in order: `["source", true]` is a script that is on. The editor never writes
+ * that form, so a script in it becomes an ordinary one that is off, and a scene or an
+ * entity in it is left out.
+ */
+const scriptFromList = (list: readonly unknown[]): ScriptDataLike | null =>
+  (typeof list[0] === 'string' ? { source: list[0], enabled: false } : null);
+
+function withoutListEntities(scene: unknown): unknown {
+  if (Array.isArray(scene)) return null;
+  if (!isPlainRecord(scene) || !Array.isArray(scene.entities)) return scene;
+  if (!scene.entities.some(Array.isArray)) return scene;
+  return { ...scene, entities: scene.entities.filter((entity) => !Array.isArray(entity)) };
+}
+
 export interface QuarantineResult {
   /** A structurally-shared copy of the input with every script disabled. */
   sceneData: unknown;
@@ -121,6 +137,12 @@ export function quarantineRemixedScripts(sceneData: unknown): QuarantineResult {
     const next: Record<string, unknown> = {};
 
     for (const [key, value] of Object.entries(node)) {
+      if ((key === SCRIPT_FIELD || key === PREFAB_SCRIPT_FIELD) && Array.isArray(value)) {
+        if (key === SCRIPT_FIELD) quarantined += 1;
+        changed = true;
+        next[key] = scriptFromList(value);
+        continue;
+      }
       if ((key === SCRIPT_FIELD || key === PREFAB_SCRIPT_FIELD) && isScriptData(value)) {
         // Already disabled? Leave the object alone so the count reflects what
         // this call actually neutralised, not how many scripts exist.
@@ -142,5 +164,5 @@ export function quarantineRemixedScripts(sceneData: unknown): QuarantineResult {
     return changed ? next : node;
   }
 
-  return { sceneData: rewrite(sceneData, 0), quarantined };
+  return { sceneData: rewrite(withoutListEntities(sceneData), 0), quarantined };
 }
