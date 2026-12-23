@@ -59,6 +59,8 @@ pub struct SceneExportRequest {
 #[derive(Debug, Clone)]
 pub struct SceneLoadRequest {
     pub json: String,
+    /// Drop the models and textures that the engine holds: they are another project's.
+    pub forget_files: bool,
 }
 
 #[derive(Debug, Clone)]

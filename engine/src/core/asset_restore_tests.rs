@@ -141,6 +141,21 @@ fn the_last_bytes_under_an_id_are_used() {
     assert!(models.dir().get_asset(Path::new(&first)).is_none());
 }
 
+/// The bridge is wasm-only, so read what a scene of another project does.
+#[test]
+fn a_scene_of_another_project_finds_no_file_of_the_last() {
+    let mut models = GltfMemoryDir::default();
+    let path = models.store(ID, glb());
+    models.clear();
+    assert_eq!(models.stored_model(ID), None);
+    assert!(models.dir().get_asset(Path::new(&path)).is_none());
+    assert_ne!(models.store(ID, glb()), path, "Bevy may still have the old one");
+
+    let load = crate::core::parity_util::block_of(include_str!("../bridge/scene_io.rs"), "pub(super) fn apply_scene_load(");
+    let forget = load.split("if forget_files {").nth(1).and_then(|rest| rest.split('}').next()).unwrap();
+    assert!(forget.contains("textures.0.clear();") && forget.contains("models.clear();"));
+}
+
 #[test]
 fn unsafe_files_are_refused_and_nothing_is_kept() {
     let ktx2 = r#"{"asset":{"version":"2.0"},"images":[{"mimeType":"image/ktx2","bufferView":0}]}"#;

@@ -127,14 +127,17 @@ fn handle_validate_scene(payload: &serde_json::Value) -> super::CommandResult {
 }
 
 /// Handle load_scene command — receives JSON, queues full scene load.
+/// Payload: { json, forgetFiles? }. `forgetFiles` is for a scene of another project.
 fn handle_load_scene(payload: serde_json::Value) -> super::CommandResult {
     let json = payload.get("json")
         .and_then(|v| v.as_str())
         .ok_or("Missing 'json' field in load_scene payload")?
         .to_string();
 
+    let forget_files = payload.get("forgetFiles").and_then(|v| v.as_bool()).unwrap_or(false);
+
     crate::core::scene_file::parse_scene_file(&json)?;
-    if queue_scene_load_from_bridge(SceneLoadRequest { json }) {
+    if queue_scene_load_from_bridge(SceneLoadRequest { json, forget_files }) {
         tracing::info!("Queued scene load");
         Ok(())
     } else {

@@ -110,6 +110,13 @@ impl GltfMemoryDir {
         self.paths.get(asset_id).map(String::as_str)
     }
 
+    /// Forget every model.
+    pub fn clear(&mut self) {
+        for (_, path) in self.paths.drain() {
+            self.dir.remove_asset(std::path::Path::new(&path));
+        }
+    }
+
     /// Store a model that has passed `inspect_gltf_bytes`, and return its path.
     ///
     /// Other bytes under the same id get another path. Bevy would answer with the model it

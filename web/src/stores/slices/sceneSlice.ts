@@ -876,6 +876,10 @@ function rollbackPrefabState(snapshot: PrefabRestoreSnapshot): void {
   }
 }
 
+/** The open project, and the one whose files the engine holds. A remix has the ids of its original. */
+let openProjectId: string | null = null;
+let filesOfProject: string | null = null;
+
 /**
  * Dispatch a load owned by the current recovery transaction — the shared
  * audio-staging + dispatch primitive `loadScene`, `newScene`'s sibling paths,
@@ -909,7 +913,10 @@ function dispatchSceneLoad(
     // A caught throw is a throw: raised inside `dispatchSceneCommand` so the
     // `catch` below, and every caller's, handles both ways a dispatcher can
     // report one (#10202).
-    const response = dispatchSceneCommand(dispatchCommand, 'load_scene', { json });
+    const projectId = openProjectId;
+    const response = dispatchSceneCommand(dispatchCommand, 'load_scene', {
+      json, ...(projectId === filesOfProject ? {} : { forgetFiles: true }),
+    });
     if (response?.success === false) {
       rollbackStagedScene(rollbackAudio, rollbackMode);
       // The engine's `error` says what it refused (`Invalid scene file: …
@@ -919,6 +926,7 @@ function dispatchSceneLoad(
       // scene is a stranger's input; the field-naming head is what survives.
       return { accepted: false, error: response.error == null ? null : boundEngineError(response.error) };
     }
+    filesOfProject = projectId;
     return { accepted: true };
   } catch (error) {
     rollbackStagedScene(rollbackAudio, rollbackMode);
@@ -1439,6 +1447,7 @@ export const createSceneSlice: StateCreator<
   },
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
+    openProjectId = id;
     if (get().projectId === id) return;
     set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null });
   },

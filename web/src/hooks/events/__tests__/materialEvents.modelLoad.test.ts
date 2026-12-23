@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 vi.mock('@/stores/editorStore', () => ({ useEditorStore: { getState: vi.fn(() => ({})) } }));
+vi.mock('@/lib/assets/projectAssets', () => ({ restoreFailed: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ showPersistentError: vi.fn(), showInfo: vi.fn() }));
 
+import { restoreFailed } from '@/lib/assets/projectAssets';
 import { showInfo, showPersistentError } from '@/lib/toast';
 import { handleMaterialEvent } from '../materialEvents';
 import { createMockSetGet } from './eventTestUtils';
@@ -24,6 +26,7 @@ describe('what the engine finds out after an import was accepted', () => {
       'The model "chair.glb" cannot be shown: a part of it could not be read. Its empty object stays in the scene until you delete it.',
       { id: 'model-load-failed:a1' },
     );
+    expect(restoreFailed).toHaveBeenCalledExactlyOnceWith('a1', failed.reason, 'chair.glb');
   });
 
   it('says that cameras were left out', () => {

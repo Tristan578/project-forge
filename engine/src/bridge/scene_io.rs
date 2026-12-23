@@ -19,7 +19,7 @@ use bevy::prelude::*;
 // `EntityType`; `apply_scene_load` takes the resources a scene file writes
 // and the snapshot type it spawns from (#10195).
 use crate::core::{
-    asset_manager::AssetRegistry,
+    asset_manager::{AssetRegistry, GltfMemoryDir, TextureHandleMap},
     asset_restore::AssetStores,
     audio::AudioBusConfig,
     custom_wgsl::CustomWgslSource,
@@ -370,11 +370,13 @@ pub(super) fn apply_scene_load(
     // this system is at the cap, so `tilesets` below and `quality` here could
     // not be added flat.
     (mut meshes, mut materials, mut quality): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<QualitySettings>),
+    (mut textures, mut models): (ResMut<TextureHandleMap>, ResMut<GltfMemoryDir>),
     mut tilesets: ResMut<TilesetRegistry>,
     mut selection: ResMut<Selection>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
 ) {
     let requests: Vec<_> = pending.scene_load_requests.drain(..).collect();
+    let forget_files = requests.iter().any(|request| request.forget_files);
 
     // Process only the last load request (if multiple queued)
     let Some(request) = requests.into_iter().last() else {
@@ -389,6 +391,13 @@ pub(super) fn apply_scene_load(
             return;
         }
     };
+
+    // The ids of a remix are those of its original, so a file that is missing in this
+    // project could otherwise be shown from the one that was open before (#10565).
+    if forget_files {
+        textures.0.clear();
+        models.clear();
+    }
 
     // 1. Despawn all existing entities
     for entity in existing_entities.iter() {
