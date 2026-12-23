@@ -6,6 +6,8 @@ import { useDialogueStore, getTree, type TextNode, type ChoiceNode, type Dialogu
 import { useEditorStore } from '@/stores/editorStore';
 
 const TYPEWRITER_MS = 30; // ms per character
+/** How long after Escape has closed a dialogue the next Escape is for the game. */
+const ESCAPE_AGAIN_MS = 1000;
 
 /** Where keys are typed, or belong to something else that is open. */
 const OWN_KEYS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="alertdialog"]';
@@ -27,6 +29,7 @@ export function DialogueOverlay() {
 
   const isOpen = isActive && engineMode === 'play';
   const overlay = useRef<HTMLDivElement>(null);
+  const closedByEscape = useRef(-Infinity);
 
   const [showHistory, setShowHistory] = useState(false);
   const [typewriterText, setTypewriterText] = useState('');
@@ -123,8 +126,13 @@ export function DialogueOverlay() {
 
       // Escape ends dialogue
       if (e.key === 'Escape') {
+        // A script can start the dialogue again each time it ends. This one is for the game,
+        // so that a player can always stop it with the keyboard.
+        if (!e.repeat && Date.now() - closedByEscape.current < ESCAPE_AGAIN_MS) return;
         e.preventDefault();
         e.stopPropagation();
+        if (e.repeat) return;
+        closedByEscape.current = Date.now();
         endDialogue();
         return;
       }
@@ -147,6 +155,17 @@ export function DialogueOverlay() {
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isOpen, handleKeyDown]);
+
+  // Clicking in the dialogue takes the focus from the game, and closing it leaves the focus
+  // nowhere. The player should not have to click the game again.
+  useEffect(() => {
+    if (!isOpen) return;
+    const before = document.activeElement;
+    return () => {
+      const isNowhere = document.activeElement === null || document.activeElement === document.body;
+      if (before instanceof HTMLCanvasElement && before.isConnected && isNowhere) before.focus();
+    };
+  }, [isOpen]);
 
   // Only show in play mode when active
   if (!isOpen) return null;
@@ -237,6 +256,8 @@ export function DialogueOverlay() {
         {/* Bottom bar */}
         <div className="flex items-center justify-between border-t border-zinc-800 px-4 py-1.5 text-xs text-zinc-400">
           <button
+            // A click does not take the focus, or Space would press this instead of going on.
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => setShowHistory((prev) => !prev)}
             className="flex items-center gap-1 hover:text-zinc-300 transition-colors"
           >

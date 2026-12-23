@@ -49,6 +49,46 @@ describe('keys while a dialogue is open', () => {
     expect(onCanvas).toHaveBeenCalled();
   });
 
+  it('a second Escape reaches the game, also when a script starts the dialogue again', () => {
+    vi.useFakeTimers();
+    try {
+      start();
+      fireEvent.keyDown(canvas(), { key: 'Escape' });
+      start();
+      // Still held: neither closes this one nor stops the game.
+      fireEvent.keyDown(canvas(), { key: 'Escape', repeat: true });
+      expect(onCanvas).not.toHaveBeenCalled();
+      expect(runtime().isActive).toBe(true);
+      fireEvent.keyDown(canvas(), { key: 'Escape' });
+      expect(onCanvas).toHaveBeenCalled();
+      onCanvas.mockClear();
+      vi.advanceTimersByTime(1000);
+      fireEvent.keyDown(canvas(), { key: 'Escape' });
+      expect(onCanvas).not.toHaveBeenCalled();
+      expect(runtime().isActive).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('gives the focus back to the game when it closes, but not to anything else', () => {
+    canvas().focus();
+    start();
+    screen.getByRole('button', { name: /Close/ }).focus();
+    act(() => useDialogueStore.getState().endDialogue());
+    expect(document.activeElement).toBe(canvas());
+    start();
+    screen.getByLabelText('Chat').focus();
+    act(() => useDialogueStore.getState().endDialogue());
+    expect(document.activeElement).toBe(screen.getByLabelText('Chat'));
+  });
+
+  it('a click on History leaves the focus where it is, so that Space still goes on', () => {
+    start();
+    // `fireEvent` returns false when the default, which moves the focus, was prevented.
+    expect(fireEvent.mouseDown(screen.getByRole('button', { name: /History/ }))).toBe(false);
+  });
+
   it('Space goes on with the text and does not make the character jump', () => {
     start();
     fireEvent.keyDown(canvas(), { key: ' ' });

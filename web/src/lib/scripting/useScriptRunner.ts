@@ -440,7 +440,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
 
       const handleMessage = async (msg: WorkerMessage) => {
         if (msg.type.startsWith('dialogue_') && !allowDialogue(msg.type)) {
-          if (msg.type === 'dialogue_set_variable') dialogueConnectionRef.current?.scriptSet(msg);
+          if (msg.type === 'dialogue_set_variable') dialogueConnectionRef.current?.scriptRefused(msg);
           return;
         }
         switch (msg.type) {
@@ -603,8 +603,8 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           case 'dialogue_set_variable': {
             // The running game's value, never the authored one, which is saved with the
             // scene. The store ignores an id that names no tree, `__proto__` included.
-            useDialogueStore.getState().setRuntimeVariable(msg.treeId, msg.key, msg.value);
-            dialogueConnectionRef.current?.scriptSet(msg);
+            if (useDialogueStore.getState().setRuntimeVariable(msg.treeId, msg.key, msg.value)) dialogueConnectionRef.current?.scriptSet(msg);
+            else dialogueConnectionRef.current?.scriptRefused(msg);
             break;
           }
           case 'game_win': {
@@ -880,7 +880,10 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           : null;
 
         for (const allowance of Object.values(allowances)) allowance.tick();
+        // Paid for out of what the scripts may cause in this frame.
+        takeDialogueWork();
         dialogueConnectionRef.current?.sendVariables();
+        allowances.dialogueWork.take(takeDialogueWork());
         worker.postMessage({
           type: 'tick',
           dt,
