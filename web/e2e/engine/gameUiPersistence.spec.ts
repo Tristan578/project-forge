@@ -145,9 +145,11 @@ test('a one-shot Dialogue Trigger opens its dialogue once, also after a pause @e
   await frames(page, 30);
   await expect(close).toHaveCount(0);
 
-  // A new game starts over.
-  await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().stop());
-  await waitForMode(page, 'edit');
-  await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().play());
+  // A new game starts over, also when it starts in the frame in which the last one stops.
+  await page.evaluate(() => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    state.stop();
+    state.play();
+  });
   await expect(close).toBeVisible();
 });

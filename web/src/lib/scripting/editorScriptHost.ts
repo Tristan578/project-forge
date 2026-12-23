@@ -205,9 +205,9 @@ const dialogue: ScriptDialogue = {
       case 'dialogue_set_variable':
         // The running game's value, never the authored one, which is saved with the
         // scene. The store ignores an id that names no tree, `__proto__` included.
-        store.setRuntimeVariable(message.treeId, message.key, message.value);
-        break;
+        return store.setRuntimeVariable(message.treeId, message.key, message.value);
     }
+    return true;
   },
 };
 

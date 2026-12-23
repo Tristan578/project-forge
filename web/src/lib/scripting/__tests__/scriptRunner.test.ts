@@ -156,6 +156,34 @@ describe('startScriptRunner', () => {
     expect(output.log).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining('forge.dialogue is not available') }));
   });
 
+  it('hands dialogue on, says which variables were refused, and lets their cost count', async () => {
+    let work = 0;
+    const takeWork = () => { const done = work; work = 0; return done; };
+    const connection = { sendVariables: vi.fn(() => { work += 500; }), scriptSet: vi.fn(), scriptRefused: vi.fn(), stop: vi.fn() };
+    const handle = vi.fn((message: { type: string; key?: string }) => message.key !== 'huge');
+    const { say, runner } = setUp({ dialogue: { variables: () => ({}), connect: () => connection, handle, takeWork, workPerFrame: 50 } });
+    const set = (key: string, count: number) => say({ type: 'dialogue_set_variable', treeId: 't', key, value: 1, count });
+    await set('gold', 1);
+    await set('huge', 2);
+    expect(connection.scriptSet.mock.calls).toEqual([[expect.objectContaining({ key: 'gold' })]]);
+    expect(connection.scriptRefused.mock.calls).toEqual([[expect.objectContaining({ key: 'huge' })]]);
+
+    // The worker answers each tick, so nothing is owed. Sending costs more than a frame allows.
+    for (let i = 0; i < 3; i += 1) {
+      runner.tick(frame());
+      await say({ type: 'tick_done' });
+    }
+    handle.mockClear();
+    await set('gold', 3);
+    await say({ type: 'dialogue_start', treeId: 't' });
+    expect(handle).not.toHaveBeenCalled();
+    expect(connection.scriptRefused).toHaveBeenLastCalledWith(expect.objectContaining({ key: 'gold' }));
+    await say({ type: 'dialogue_end' });
+    expect(handle).toHaveBeenCalledTimes(1);
+    runner.stop();
+    expect(connection.stop).toHaveBeenCalledTimes(1);
+  });
+
   it('goes on after an output that throws', async () => {
     const { say, output } = setUp();
     output.score.mockImplementationOnce(() => { throw new Error('no'); });

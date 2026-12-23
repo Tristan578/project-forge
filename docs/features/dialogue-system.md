@@ -97,7 +97,7 @@ forge.dialogue.onChoice((choiceId, choiceText) => {
 
 ## Keys
 
-While a dialogue is open, **Space** or **Enter** goes on, a number chooses, **H** shows the history and **Escape** closes the dialogue. The game does not get these keys, so Space does not make the character jump and Escape does not stop Play.
+While a dialogue is open, **Space** or **Enter** goes on, a number chooses, **H** shows the history and **Escape** closes the dialogue. The game does not get these keys, so Space does not make the character jump and Escape does not stop Play. It still gets all the others, so the player can keep walking. A second **Escape** within a second is for the game, even if a script has started the dialogue again, and stops Play in the editor.
 
 ## Limits
 

@@ -10,7 +10,8 @@ import { handleGameEvent } from '@/hooks/events/gameEvents';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { getScriptCollisionCallback, useScriptRunner } from '../useScriptRunner';
 import { MAX_COMMANDS_PER_FRAME, MAX_WAITING_TICKS_OF_WORK, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME } from '../scriptLimits';
-import { MAX_WAITING_DIALOGUES, onDialogueEvent, useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
+import { MAX_VARIABLES_SIZE, MAX_WAITING_DIALOGUES, onDialogueEvent, takeDialogueWork, useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
+import { connectDialogue, MAX_CORRECTIONS } from '../dialogueBridge';
 import { audioManager } from '@/lib/audio/audioManager';
 import { useEditorStore } from '@/stores/editorStore';
 
@@ -210,11 +211,14 @@ describe('Dialogue Trigger', () => {
     expect(about('Dialogue "scripted" did not start')).toHaveLength(1);
     expect(about('Dialogue "lost" did not start: its first node does not exist')).toHaveLength(1);
     expect(about('Dialogue "broken" did not start: it could not be read')).toHaveLength(1);
-    // Again in the next session.
+    // Again in the next session, now with the name of the object, even behind another dialogue.
     mode('edit');
+    const { sceneGraph } = useEditorStore.getState();
+    useEditorStore.setState({ sceneGraph: { ...sceneGraph, nodes: { npc: { entityId: 'npc', name: 'Guard', parentId: null, children: [], components: [], visible: true } } } });
     mode('play');
     enterTrigger('missing');
-    expect(about('Dialogue "missing" did not start')).toHaveLength(2);
+    useEditorStore.setState({ sceneGraph });
+    expect(about('Dialogue "missing" from the Dialogue Trigger on "Guard" did not start')).toHaveLength(1);
   });
 
   it('does not fill the console with names that a script makes up', () => {
@@ -560,6 +564,63 @@ describe('limits on scripts', () => {
     mode('play');
     tick();
     expect(logs().at(-1)).toBe(`5,,${MAX_DIALOGUE_MESSAGES_PER_FRAME - 1}`);
+  });
+
+  it('correct only a few of a flood of refused variables, and never send everything again', () => {
+    const variables = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`k${i}`, i]));
+    useDialogueStore.getState().loadTrees({ big: tree('big', [text('n', 'Hi')], variables), gate: GATE });
+    mode('play');
+    const { worker } = RealWorker;
+    const post = vi.spyOn(RealWorker.prototype, 'postMessage');
+    const sent = () => post.mock.calls.map(([message]) => message as Message).filter((message) => message.type === 'DIALOGUE_VARIABLES');
+    let count = 0;
+    const flood = (names: number) => act(() => {
+      for (let i = 0; i < names; i += 1) {
+        worker!.onmessage!({ data: { type: 'dialogue_set_variable', treeId: 'big', key: `k${i}`, value: 'x'.repeat(500), count: count += 1 } });
+      }
+    });
+    for (let frame = 0; frame < 5; frame += 1) {
+      flood(4000);
+      post.mockClear();
+      tick();
+      expect(sent()).toHaveLength(1);
+      expect(sent()[0].replace).toBe(false);
+      expect(Object.keys((sent()[0].changed as Record<string, object>).big).length).toBeLessThanOrEqual(MAX_CORRECTIONS);
+    }
+    // Once it stops, the rest of what is remembered is corrected, and then it is quiet.
+    for (let frame = 0; frame < 20; frame += 1) tick();
+    post.mockClear();
+    tick();
+    expect(sent()).toEqual([]);
+    post.mockRestore();
+  });
+
+  it('pay for the variables that are sent to scripts', () => {
+    useDialogueStore.getState().loadTrees({ gate: GATE });
+    mode('play');
+    takeDialogueWork();
+    const connection = connectDialogue(() => {});
+    dialogue(() => useDialogueStore.getState().setRuntimeVariable('gate', 'gold', Array(5000).fill(1)));
+    takeDialogueWork();
+    connection.sendVariables();
+    expect(takeDialogueWork()).toBeGreaterThanOrEqual(5000);
+    connection.stop();
+  });
+
+  it('stop variables from growing without end, text included, and correct the script', () => {
+    mode('play');
+    const { setRuntimeVariable } = useDialogueStore.getState();
+    const megabyte = 'x'.repeat(900_000);
+    const accepted = Array.from({ length: 30 }, (_, i) => setRuntimeVariable('gate', `text${i}`, megabyte));
+    expect(accepted.filter(Boolean)).toHaveLength(Math.floor(MAX_VARIABLES_SIZE / 9001));
+    expect(accepted.at(-1)).toBe(false);
+    // Smaller is always possible, and makes room.
+    expect(setRuntimeVariable('gate', 'text0', '')).toBe(true);
+    expect(setRuntimeVariable('gate', 'text0', megabyte)).toBe(true);
+    // Neither one value nor a name can be huge.
+    expect(setRuntimeVariable('other', 'one', 'x'.repeat(2_000_000))).toBe(false);
+    expect(setRuntimeVariable('other', 'x'.repeat(201), 1)).toBe(false);
+    expect(logs().filter((line) => line.includes('have become too large'))).toHaveLength(1);
   });
 
   it('give a slow worker what it is owed, until it says that the ticks are done', () => {

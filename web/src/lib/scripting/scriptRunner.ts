@@ -114,7 +114,8 @@ export interface ScriptRunnerOutput {
 export interface ScriptDialogue {
   variables: () => Record<string, Record<string, unknown>>;
   connect: (post: (message: DialogueMessage) => void) => DialogueConnection;
-  handle: (message: Message<'dialogue_start' | 'dialogue_end' | 'dialogue_advance' | 'dialogue_skip' | 'dialogue_set_variable'>) => void;
+  /** Returns `false` when a variable was not set. */
+  handle: (message: Message<'dialogue_start' | 'dialogue_end' | 'dialogue_advance' | 'dialogue_skip' | 'dialogue_set_variable'>) => boolean;
   /** The work done since the last call, and how much of it scripts may cause in one frame. */
   takeWork: () => number;
   workPerFrame: number;
@@ -420,15 +421,18 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
       case 'dialogue_end':
       case 'dialogue_advance':
       case 'dialogue_skip':
-      case 'dialogue_set_variable':
+      case 'dialogue_set_variable': {
         if (!dialogue) {
           reportLimit('no-dialogue', 'forge.dialogue is not available here. Its calls were ignored.');
           break;
         }
-        if (allowDialogue(msg.type)) dialogue.handle(msg);
-        // The script already believes in its value, whether or not that was allowed.
-        if (msg.type === 'dialogue_set_variable') connection?.scriptSet(msg);
+        const done = allowDialogue(msg.type) && dialogue.handle(msg);
+        if (msg.type !== 'dialogue_set_variable') break;
+        // The script already believes in its value.
+        if (done) connection?.scriptSet(msg);
+        else connection?.scriptRefused(msg);
         break;
+      }
       case 'game_win':
         // Script-initiated win (forge.game.win()). Broadcast back to the worker
         // once, so every script's onWin handler fires.
@@ -577,7 +581,10 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     const entityInfosDelta = entityInfoDelta.computeDelta(entityInfosSnapshot);
 
     for (const allowance of Object.values(allowances)) allowance.tick();
+    // Paid for out of what the scripts may cause in this frame.
+    dialogue?.takeWork();
     connection?.sendVariables();
+    if (dialogue) allowances.dialogueWork.take(dialogue.takeWork());
     worker.postMessage({
       type: 'tick',
       dt,
