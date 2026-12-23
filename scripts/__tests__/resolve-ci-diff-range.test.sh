@@ -245,9 +245,12 @@ else
   # `web-changed` is too narrow: packages/ui, nested workspace manifests, the
   # root lockfile, and .node-version can alter the build without touching web/.
   lh_block="$(awk '/^  lighthouse-delta:$/{inblk=1; next} inblk && /^  [a-z]/{exit} inblk' "$QG_YML" | grep -v '^[[:space:]]*#')"
+  # An expression of GitHub's, not of the shell.
+  # shellcheck disable=SC2016
+  lh_if='    if: ${{ !inputs.lighthouse-paused && inputs.web-build-inputs-changed }}'
   if [ -z "$lh_block" ]; then
     fail "could not cut the lighthouse-delta job out of quality-gates.yml — this assertion cannot be verified (fail closed)"
-  elif ! grep -qxF '    if: ${{ !inputs.lighthouse-paused && inputs.web-build-inputs-changed }}' <<<"$lh_block"; then
+  elif ! grep -qxF "$lh_if" <<<"$lh_block"; then
     fail "lighthouse-delta must be gated by exactly the pause switch (#10589) and inputs.web-build-inputs-changed — event gates skip workflow_dispatch and web-changed misses production build inputs"
   else
     pass "lighthouse-delta is gated by the pause switch and the shared web-build-inputs signal"
