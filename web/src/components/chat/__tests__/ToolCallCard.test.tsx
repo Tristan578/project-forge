@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@/test/utils/componentTestUtils';
 import { ToolCallCard } from '../ToolCallCard';
-import { saveScript } from '@/stores/scriptLibraryStore';
 import { TOOL_CALL_STATUSES, type ToolCallStatus, type ToolCallStatusName } from '@/stores/chatStore';
 
 vi.mock('lucide-react', () => ({
@@ -263,17 +262,19 @@ describe('ToolCallCard', () => {
     });
 
     it('shows the code of a library script, which the arguments only name by id', () => {
-      const { id } = saveScript('Door opener', 'forge.log("opened")');
-      const attach = (scriptId: string) => ({ ...gated, name: 'attach_script_to_entity', input: { scriptId, entityId: 'e-1' } });
-      const { rerender } = render(<ToolCallCard toolCall={attach(id)} />);
+      const attach = (libraryScript: { name: string; source: string } | null) =>
+        ({ ...gated, name: 'attach_script_to_entity', input: { scriptId: 'script_1', entityId: 'e-1' }, approvalPin: { libraryScript } });
+      const { rerender } = render(<ToolCallCard toolCall={attach({ name: 'Door opener', source: 'let n = 0;\nforge.log("opened")' })} />);
       expect(screen.getByTestId('approval-script').textContent).toContain('Door opener');
       expect(screen.getByTestId('approval-script').textContent).toContain('forge.log("opened")');
+      expect(screen.getByTestId('approval-script').textContent).toContain('2 lines');
 
-      // A name is not enough: a script made later in the same turn could take it.
-      for (const other of ['gone', 'Door opener']) {
-        rerender(<ToolCallCard toolCall={attach(other)} />);
-        expect(screen.getByTestId('approval-script').textContent).toContain('not in your library');
-      }
+      rerender(<ToolCallCard toolCall={attach(null)} />);
+      expect(screen.getByTestId('approval-script').textContent).toContain('not in your library');
+      // Code in the arguments is shown as it is written too, and the object is the one it was asked for.
+      rerender(<ToolCallCard toolCall={{ ...gated, name: 'create_script', input: { source: 'a();\nb();' }, approvalPin: { entityId: 'e-1' } }} />);
+      expect(screen.getByTestId('approval-script').querySelector('pre')!.textContent).toBe('a();\nb();');
+      expect(screen.getByTestId('approval-action').textContent).toContain('"Player"');
       rerender(<ToolCallCard toolCall={gated} />);
       expect(screen.queryByTestId('approval-script')).toBeNull();
     });

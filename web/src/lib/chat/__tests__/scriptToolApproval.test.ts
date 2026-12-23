@@ -21,10 +21,10 @@ const HANDLERS = 'lib/chat/handlers/';
 /** Whatever puts a script on an entity, or opens a scene that can hold some. */
 const SINKS = new Set([
   'setScript', 'applyScriptTemplate', 'setEntityScript', 'setPrimaryScript',
-  'loadScene', 'loadTemplate', 'restoreCheckpoint',
+  'loadScene', 'loadTemplate', 'restoreCheckpoint', 'startSceneTransition',
 ]);
 /** The engine commands behind them, for a handler that goes past the store. */
-const SINK_COMMANDS = new Set(['set_script', 'load_scene']);
+const SINK_COMMANDS = new Set(['set_script', 'load_scene', 'apply_script_template']);
 
 /** Files outside the handlers that use one of these, and why no tool needs a gate for it. */
 const OUTSIDE_HANDLERS: Readonly<Record<string, string>> = {
@@ -33,6 +33,7 @@ const OUTSIDE_HANDLERS: Readonly<Record<string, string>> = {
   'stores/editorStore.ts': 'puts the slices together',
   'lib/game-creation/executors/behaviorScriptExecutor.ts': 'a step of the pipeline, which the person starts from its panel; no tool runs it (checked below)',
   'lib/game-creation/executors/customScriptExecutor.ts': 'a step of the pipeline, as above',
+  'lib/scripting/useScriptRunner.ts': 'runs `forge.scene.load`, with which a running game opens a scene of the same project',
   'lib/engine/playSceneLoad.ts': 'loads a published game on its play page, where there is no AI',
   'lib/scenes/sceneManager.ts': 'defines restoreCheckpoint',
   'lib/ai/schemaValidator.ts': 'describes the arguments of set_script',

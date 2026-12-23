@@ -110,19 +110,19 @@ export function describeToolAction(
     case 'set_script':
       return `Overwrite the script on ${entityLabel(input.entityId, lookup)}${runsInPlay(input)}`;
     case 'create_script':
-      return `Put a new script on ${input.entityId === undefined ? 'the selected entity' : entityLabel(input.entityId, lookup)}${runsInPlay(input)}`;
+      return `Put a new script on ${input.entityId === undefined ? 'the selected entity' : entityLabel(input.entityId, lookup)}, replacing any script it has${runsInPlay(input)}`;
     case 'apply_script_template':
       // The tool runs the `source` it was given. `template` is only a label for it.
-      return `Put the script shown below, labelled ${quoted(input.template, '"template"')}, on ${entityLabel(input.entityId, lookup)}, which runs when you press Play`;
+      return `Put the script shown below, labelled ${quoted(input.template, '"template"')}, on ${entityLabel(input.entityId, lookup)}, replacing any script it has, which runs when you press Play`;
     case 'attach_script_to_entity':
-      return `Put the library script ${quoted(input.scriptId, '')} on ${entityLabel(input.entityId, lookup)}, which runs when you press Play`;
+      return `Put the library script shown below on ${entityLabel(input.entityId, lookup)}, replacing any script it has, which runs when you press Play`;
     case 'set_visual_script':
       return `Overwrite the script on ${entityLabel(input.entityId, lookup)} with a visual script, which runs when you press Play`;
     case 'configure_game_mechanics': {
       const names = scriptedEntityNames(input.entityConfigs);
       return names.length === 0
         ? 'Change controls, physics and game settings. No scripts are added'
-        : `Change game settings, and put scripts on ${names.slice(0, MAX_LISTED_ENTITIES).join(', ')}${names.length > MAX_LISTED_ENTITIES ? ` and ${names.length - MAX_LISTED_ENTITIES} more` : ''}, which run when you press Play`;
+        : `Change game settings, and put scripts on ${names.slice(0, MAX_LISTED_ENTITIES).join(', ')}${names.length > MAX_LISTED_ENTITIES ? ` and ${names.length - MAX_LISTED_ENTITIES} more` : ''}, replacing any they have, which run when you press Play`;
     }
     case 'setup_character':
       return input.cameraFollow === false

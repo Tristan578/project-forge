@@ -182,6 +182,8 @@ These tools work without an editor connection — they operate on the local docs
 
 These tools require an active editor connection. Commands are organised into 41 categories.
 
+The tables list what the assistant in the editor can use. The bridge refuses some of them for a connected agent, among them everything under scripting, `load_scene` and `configure_game_mechanics`. See [Troubleshooting](#troubleshooting).
+
 **Scene Management**
 
 | Tool | Description |
@@ -367,7 +369,7 @@ If a command times out, the error message will name the specific command. Retry 
 
 **The tab reads "The relay refused this tab (close code 4400)"** — the URL carried a `role` other than `editor` or `agent`. Nothing retries; fix the URL.
 
-**A command is refused by the bridge** — the editor side runs an allowlist, not a blocklist: only enumerated categories are permitted, so a newly added command is refused until it is classified. Scripting (`create_script` and friends) is denied permanently — its source reaches `Function(...)` in the tab — as are commands that spend generation tokens, export, publish, or touch security/economy. That is by design; run those from the editor itself.
+**A command is refused by the bridge** — the editor side runs an allowlist, not a blocklist: only enumerated categories are permitted, so a newly added command is refused until it is classified. Scripting (`create_script` and friends) is denied permanently — its source reaches `Function(...)` in the tab — as are commands that spend generation tokens, export, publish, or touch security/economy, and `load_scene` and `configure_game_mechanics`, which can carry a script. That is by design; run those from the editor itself.
 
 **`node dist/index.js` fails with "Cannot find module"** — Run `npm run build` in the `mcp-server` directory first to compile TypeScript to JavaScript.
 

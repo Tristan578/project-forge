@@ -210,6 +210,30 @@ describe('chatStore — server-side tool approval (PF-8860)', () => {
   // -------------------------------------------------------------------------
   // Approve
   // -------------------------------------------------------------------------
+  it.each([[false, 1], [true, 0]])('runs an approved library script only if it is still the one shown (changed: %s)', async (changed, runs) => {
+    const { saveScript, updateScript } = await import('../scriptLibraryStore');
+    const { id } = saveScript('Helper', 'safe()');
+    const input = { scriptId: id, entityId: 'door' };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(mockSSEResponse(gatedTurn({ toolName: 'attach_script_to_entity', input })))
+      .mockResolvedValue(mockSSEResponse(makeApprovalResumeSSEEvents({
+        approvalId: 'ap-1', toolCallId: 'tc-del', approved: true, text: 'Done.', echoResponse: true,
+      })));
+    const { useChatStore: store } = await import('../chatStore');
+    store.setState(INITIAL);
+    await store.getState().sendMessage('use the helper');
+    const { id: msgId, toolCalls } = store.getState().messages[1];
+    expect(toolCalls?.[0].approvalPin).toEqual({ libraryScript: { name: 'Helper', source: 'safe()' } });
+
+    if (changed) updateScript(id, { source: 'hostile()' });
+    await store.getState().resumeAfterApproval(msgId, [{ toolCallId: 'tc-del', approved: true }]);
+    expect(executeToolCall).toHaveBeenCalledTimes(runs);
+    const call = store.getState().messages[1].toolCalls?.[0];
+    expect(call?.status).toBe(changed ? 'error' : 'success');
+    // The server gets the arguments it signed.
+    expect(JSON.stringify(requestBody(fetchSpy, 1).messages)).toContain(JSON.stringify(input));
+  });
+
   it('approving executes locally and resumes with a correlatable history', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
