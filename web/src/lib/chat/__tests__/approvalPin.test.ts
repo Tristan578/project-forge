@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { deleteScript, saveScript, updateScript } from '@/stores/scriptLibraryStore';
-import { applyPin, pinForApproval } from '../approvalPin';
+import { applyPin, pinForApproval, scriptsOf } from '../approvalPin';
 
 describe('approval pins', () => {
   beforeEach(() => localStorage.clear());
@@ -38,7 +38,26 @@ describe('approval pins', () => {
     const pin = pinForApproval('create_script', { source: 'x' }, 'door');
     expect(applyPin('create_script', { source: 'x' }, pin)).toEqual({ input: { source: 'x', entityId: 'door' } });
     expect(pinForApproval('create_script', { source: 'x', entityId: 'wall' }, 'door')).toBeUndefined();
-    expect(pinForApproval('create_script', { source: 'x' }, null)).toBeUndefined();
+    // Nothing selected then, so something selected since must not get the script.
+    const none = pinForApproval('create_script', { source: 'x' }, null);
+    expect(none).toEqual({ entityId: null });
+    for (const missing of [none, undefined]) expect(applyPin('create_script', { source: 'x' }, missing)).toHaveProperty('error');
+    expect(applyPin('create_script', { source: 'x', entityId: 'wall' }, undefined)).toEqual({ input: { source: 'x', entityId: 'wall' } });
     expect(applyPin('delete_entities', { entityIds: ['a'] }, undefined)).toEqual({ input: { entityIds: ['a'] } });
+  });
+
+  it('shows the code a tool uses, and not an argument that it ignores', () => {
+    const source = 'harmless()';
+    const pin = { libraryScript: { name: 'Helper', source: 'runs()' } };
+    for (const name of ['set_script', 'create_script', 'apply_script_template', 'update_library_script']) {
+      expect(scriptsOf(name, { source }, undefined)).toEqual([{ title: 'The script', source }]);
+    }
+    expect(scriptsOf('attach_script_to_entity', { source }, pin)).toEqual([{ title: 'The script “Helper”', source: 'runs()' }]);
+    expect(scriptsOf('configure_game_mechanics', { source, entityConfigs: [{ entityName: 'Door', script: { source: 'open()' } }, { entityName: 'Wall' }, null] }, undefined))
+      .toEqual([{ title: 'The script for “Door”', source: 'open()' }]);
+    const [visual] = scriptsOf('set_visual_script', { source, graph: { nodes: [], edges: [] } }, undefined);
+    expect(visual?.source).not.toContain(source);
+    for (const graph of [undefined, null, 5]) expect(scriptsOf('set_visual_script', { source, graph }, undefined)).toEqual([]);
+    expect(scriptsOf('delete_entities', { source }, undefined)).toEqual([]);
   });
 });

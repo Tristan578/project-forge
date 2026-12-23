@@ -37,6 +37,7 @@ const OUTSIDE_HANDLERS: Readonly<Record<string, string>> = {
   'lib/engine/playSceneLoad.ts': 'loads a published game on its play page, where there is no AI',
   'lib/scenes/sceneManager.ts': 'defines restoreCheckpoint',
   'lib/ai/schemaValidator.ts': 'describes the arguments of set_script',
+  'lib/chat/approvalPin.ts': 'reads which code an approval question has to show',
   'lib/chat/destructiveCommands.ts': 'the list of gated tools',
   'lib/mcp/bridgeAllowlist.ts': 'refuses load_scene over the MCP bridge',
   'lib/chat/approvalSummary.ts': 'describes them to the person',

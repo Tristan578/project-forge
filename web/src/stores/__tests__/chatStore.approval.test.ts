@@ -234,6 +234,22 @@ describe('chatStore — server-side tool approval (PF-8860)', () => {
     expect(JSON.stringify(requestBody(fetchSpy, 1).messages)).toContain(JSON.stringify(input));
   });
 
+  it('puts a script on the object that was selected when the question was asked', async () => {
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(mockSSEResponse(gatedTurn({ toolName: 'create_script', input: { source: 'x' } })))
+      .mockResolvedValue(mockSSEResponse(makeApprovalResumeSSEEvents({
+        approvalId: 'ap-1', toolCallId: 'tc-del', approved: true, text: 'Done.', echoResponse: true,
+      })));
+    const { useChatStore: store } = await import('../chatStore');
+    store.setState(INITIAL);
+    const select = (primaryId: string) => vi.spyOn(mockEditorState, 'getState').mockReturnValue({ ...mockEditorState.getState(), primaryId } as never);
+    select('door');
+    await store.getState().sendMessage('make it open');
+    select('wall');
+    await store.getState().resumeAfterApproval(store.getState().messages[1].id, [{ toolCallId: 'tc-del', approved: true }]);
+    expect(executeToolCall).toHaveBeenCalledExactlyOnceWith('create_script', { source: 'x', entityId: 'door' }, expect.any(Object));
+  });
+
   it('approving executes locally and resumes with a correlatable history', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')
