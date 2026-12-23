@@ -29,8 +29,11 @@ function ourSites(): string[] {
   return hosts.filter((host) => host !== 'localhost');
 }
 
-/** Why `text` cannot be the player's base, or `null` when it can. */
-function problemWith(text: string): string | null {
+/**
+ * Why `text` cannot be the player's base, or `null` when it can. The deployment asks this
+ * too (`scripts/check-player-host.mjs`, which Node runs as it is), so this file must import nothing.
+ */
+export function playerOriginProblem(text: string): string | null {
   if (!URL.canParse(text)) return 'it is not an address';
   const { origin, protocol, hostname } = new URL(text);
   if (origin !== text) return 'it must be an origin only, such as https://example.com';
@@ -48,7 +51,7 @@ export function playerFromEnv(): { base: string; build: string } | null {
   const base = process.env.PLAYER_ORIGIN?.trim();
   const build = process.env.NEXT_PUBLIC_PLAYER_BUILD?.trim();
   if (!base || !build) return null;
-  const problem = problemWith(base) ?? (BUILD_ID.test(build) ? null : 'NEXT_PUBLIC_PLAYER_BUILD is not a build id');
+  const problem = playerOriginProblem(base) ?? (BUILD_ID.test(build) ? null : 'NEXT_PUBLIC_PLAYER_BUILD is not a build id');
   if (problem) {
     console.error(`[SpawnForge Play] PLAYER_ORIGIN is ignored: ${problem}.`);
     return null;

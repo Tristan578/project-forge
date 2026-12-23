@@ -21,7 +21,7 @@ const OUTPUT = path.join(WEB_ROOT, 'player-dist');
 /**
  * @param {string} build The build id, a directory name: a commit in a deployment.
  * @param {string} [output] The directory to write it under.
- * @returns {Promise<{ directory: string, inputs: string[] }>} Where it is, and the files of our own in player.js.
+ * @returns {Promise<{ directory: string, inputs: string[], workerInputs: string[] }>} Where it is, and the files of our own in player.js and in script-worker.js.
  */
 async function buildPlayer(build, output = OUTPUT) {
   // The same rule as in src/lib/play/playerOrigin.ts and infra/player-host/worker.js.
@@ -53,7 +53,11 @@ async function buildPlayer(build, output = OUTPUT) {
     fs.writeFile(path.join(directory, 'player.js'), player.outputFiles[0].text),
     fs.writeFile(path.join(directory, 'script-worker.js'), worker.code),
   ]);
-  return { directory, inputs: Object.keys(player.metafile.inputs) };
+  return {
+    directory,
+    inputs: Object.keys(player.metafile.inputs),
+    workerInputs: worker.inputs.map((file) => path.relative(WEB_ROOT, file).replaceAll('\\', '/')),
+  };
 }
 
 module.exports = { buildPlayer, OUTPUT };

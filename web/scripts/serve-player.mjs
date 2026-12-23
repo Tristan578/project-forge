@@ -38,7 +38,7 @@ const bucketOf = (directories) => ({
  * @returns {Promise<{ base: string, close(): Promise<void> }>}
  */
 export async function servePlayer({ directories, siteOrigins, engineOrigin = '', port = 0, alter }) {
-  const env = { PLAYER_BUCKET: bucketOf(directories), SITE_ORIGINS: siteOrigins, ENGINE_ORIGIN: engineOrigin };
+  const env = { PLAYER_DOMAIN: 'localhost', PLAYER_BUCKET: bucketOf(directories), SITE_ORIGINS: siteOrigins, ENGINE_ORIGIN: engineOrigin };
   const server = createServer(async (request, response) => {
     try {
       const answer = await worker.fetch(new Request(`http://${request.headers.host}${request.url}`, { method: request.method }), env);

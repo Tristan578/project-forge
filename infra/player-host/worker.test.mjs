@@ -10,6 +10,7 @@ const files = ['index.html', 'player.js', 'player.css', 'script-worker.js'].map(
 function host(vars = {}) {
   const asked = [];
   const env = {
+    PLAYER_DOMAIN: 'player.test',
     SITE_ORIGINS: 'https://www.example.test https://example.test',
     ENGINE_ORIGIN: 'https://engine.example.test',
     ...vars,
@@ -53,11 +54,20 @@ test('only our pages may frame the player, and nobody without the setting', asyn
 
 test('serves only names that a game can have', async () => {
   const { ask, asked } = host();
-  for (const name of ['player.test', 'www.player.test', `${GAME.slice(0, -1)}.player.test`, `x.${GAME}.player.test`, `${GAME}`]) {
+  for (const name of ['player.test', 'www.player.test', `${GAME.slice(0, -1)}.player.test`, `x.${GAME}.player.test`, `${GAME}.x.player.test`, `${GAME}.other.test`, `${GAME}`]) {
     assert.equal((await ask(`/${SHA}/index.html`, 'GET', name)).status, 404, name);
     assert.equal((await ask('/site-origins.json', 'GET', name)).status, 404, name);
   }
   assert.deepEqual(asked, []);
+  for (const PLAYER_DOMAIN of [undefined, '', '*', 'player.test.']) {
+    assert.equal((await host({ PLAYER_DOMAIN }).ask(`/${SHA}/index.html`)).status, 404, String(PLAYER_DOMAIN));
+  }
+});
+
+test('asks for a process of its own on every answer', async () => {
+  const { ask } = host();
+  const answers = [ask(`/${SHA}/index.html`), ask(`/${SHA}/script-worker.js`), ask('/site-origins.json'), ask('/nothing'), ask(`/${SHA}/player.js`, 'POST')];
+  for (const response of await Promise.all(answers)) assert.equal(response.headers.get('origin-agent-cluster'), '?1', String(response.status));
 });
 
 test('an answer without a file can load nothing and be framed by nobody', async () => {

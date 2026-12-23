@@ -27,7 +27,7 @@ export type FrameMessage =
   | { type: 'status'; state: PlayerState }
   | { type: 'failed'; reason: PlayerFailure }
   /** The engine's `RENDER_ERROR` payload, which `parseRenderErrorReport` checks. */
-  | { type: 'render-error'; payload: unknown }
+  | { type: 'render-error'; payload: Record<string, unknown> }
   /** Which engine build is running, and where it came from. */
   | { type: 'engine'; backend: EngineBackend; fromCdn: boolean }
   /** An engine address failed, and the next one is tried. */
@@ -43,6 +43,7 @@ const OPTIONAL_COMMANDS = ['set_quality'] as const;
 export type OptionalCommand = (typeof OPTIONAL_COMMANDS)[number];
 
 const MAX_TITLE = 500;
+const MAX_DETAIL = 2000;
 
 type Fields = Record<string, unknown>;
 
@@ -80,8 +81,14 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
       return isOneOf(STATES, fields.state) ? { type: 'status', state: fields.state } : null;
     case 'failed':
       return isOneOf(FAILURES, fields.reason) ? { type: 'failed', reason: fields.reason } : null;
-    case 'render-error':
-      return { type: 'render-error', payload: fields.payload };
+    case 'render-error': {
+      if (typeof fields.payload !== 'object' || fields.payload === null) return null;
+      const payload = fields.payload as Fields;
+      return {
+        type: 'render-error',
+        payload: { ...payload, ...(typeof payload.detail === 'string' ? { detail: payload.detail.slice(0, MAX_DETAIL) } : {}) },
+      };
+    }
     case 'engine':
       return isOneOf(BACKENDS, fields.backend) ? { type: 'engine', backend: fields.backend, fromCdn: fields.fromCdn === true } : null;
     case 'origin-skipped':

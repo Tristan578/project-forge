@@ -9,7 +9,7 @@ import { ReportGameDialog } from './ReportGameDialog';
 import { PlayRenderErrorNotice } from './PlayRenderErrorNotice';
 import { PlayerFrame, type FrameFailure } from './PlayerFrame';
 import type { GamePlayerAddress } from '@/lib/play/gamePlayer';
-import { backendOf, describeSkippedOrigin, isCdnOrigin, PLAY_ENGINE_LOAD_FAILED_MESSAGE } from '@/lib/engine/loadPlayEngine';
+import { backendOf, describeOrigin, describeSkippedOrigin, isCdnOrigin, PLAY_ENGINE_LOAD_FAILED_MESSAGE } from '@/lib/engine/loadPlayEngine';
 import { SceneLoadCancelled } from '@/lib/engine/playSceneLoad';
 import type { FrameMessage } from '@/lib/play/playerMessages';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
@@ -126,10 +126,11 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
     // Bounded so a stalled request can't leave "Loading game..." spinning
     // forever. Aborting on unmount also stops the setState-after-unmount path.
     const controller = new AbortController();
-    const deadline = setTimeout(
-      () => controller.abort(new Error('timeout')),
-      PLAY_GAME_FETCH_TIMEOUT_MS,
-    );
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new Error('timeout'));
+    }, PLAY_GAME_FETCH_TIMEOUT_MS);
 
     async function fetchGame() {
       try {
@@ -150,9 +151,10 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
         setClickToStart(true);
       } catch (err) {
         // An abort raised by unmount must not paint an error over a gone view;
-        // an abort raised by the deadline must.
-        if (controller.signal.aborted && cancelledRef.current) return;
-        if (controller.signal.aborted) {
+        // an abort raised by the deadline must. `cancelledRef` cannot tell: in
+        // development React mounts twice, and it is reset before this runs.
+        if (controller.signal.aborted && !timedOut) return;
+        if (timedOut) {
           const timeoutErr = new Error(
             `Loading this game took longer than ${PLAY_GAME_FETCH_TIMEOUT_MS / 1000}s`,
           );
@@ -299,7 +301,8 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
         setTag('wasm.source', message.fromCdn ? 'cdn' : 'same-origin');
         break;
       case 'origin-skipped':
-        reportSkippedOrigin('an address');
+        // The player has two addresses to try, and only one of them can be skipped.
+        reportSkippedOrigin(`${describeOrigin(player?.engineRoot ?? '')}, in the player`);
         break;
       case 'refused':
         reportRefused(message.command, new Error(`Engine refused ${message.command}`));
@@ -307,7 +310,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
       default:
         break;
     }
-  }, [handleRenderError, reportSkippedOrigin, reportRefused]);
+  }, [handleRenderError, reportSkippedOrigin, reportRefused, player]);
 
   const onFrameFailed = useCallback((reason: FrameFailure) => {
     captureException(new Error(`Game player failed: ${reason}`), { surface: 'play', phase: 'player-frame', reason, userId, slug });

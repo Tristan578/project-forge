@@ -15,7 +15,7 @@
 // web/scripts/serve-player.mjs runs this same handler for local work and tests.
 
 /** `gameLabel` in web/src/lib/play/gamePlayer.ts makes these. */
-const GAME_HOST = /^g[0-9a-f]{40}\./;
+const GAME_LABEL = /^g[0-9a-f]{40}$/;
 /** The files of one build. The build id has the same rule as in web/src/lib/play/playerOrigin.ts and
  * web/scripts/build-player.cjs. Nothing else in the bucket is reachable, except a local engine. */
 const BUILD_FILE = /^[A-Za-z0-9._-]{1,64}\/(index\.html|player\.js|player\.css|script-worker\.js)$/;
@@ -50,6 +50,13 @@ export function siteOrigins(env) {
   return String(env.SITE_ORIGINS ?? '').split(/[\s,]+/).filter((text) => text && bareOrigin(text));
 }
 
+/** Whether this is a game's name, directly under the domain in the settings. No domain, no games. */
+function isGameHost(hostname, env) {
+  const domain = String(env.PLAYER_DOMAIN ?? '');
+  const dot = hostname.indexOf('.');
+  return HOST.test(domain) && GAME_LABEL.test(hostname.slice(0, dot)) && hostname.slice(dot + 1) === domain;
+}
+
 export function playerPolicy(env) {
   const engine = env.ENGINE_ORIGIN && bareOrigin(env.ENGINE_ORIGIN) ? ` ${env.ENGINE_ORIGIN}` : '';
   return [
@@ -72,6 +79,9 @@ export function playerPolicy(env) {
 export const SCRIPT_WORKER_POLICY =
   "default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'; worker-src 'none'; frame-ancestors 'none'";
 
+/** On every answer. Games are of one site, and this asks the browser to keep them apart all the same. */
+const ALWAYS = { 'X-Content-Type-Options': 'nosniff', 'Origin-Agent-Cluster': '?1' };
+
 const NOTHING_POLICY = "default-src 'none'; frame-ancestors 'none'";
 
 /** @returns {string | null} The object to serve, or null for a path that is not one of ours. */
@@ -86,24 +96,22 @@ function headersFor(name, env, cacheControl) {
     'Content-Type': CONTENT_TYPES[name.split('.').at(-1)] ?? 'application/json',
     'Content-Security-Policy': name.endsWith('/script-worker.js') ? SCRIPT_WORKER_POLICY : playerPolicy(env),
     'Cache-Control': cacheControl,
-    'X-Content-Type-Options': 'nosniff',
+    ...ALWAYS,
     'Referrer-Policy': 'no-referrer',
     'Cross-Origin-Resource-Policy': 'same-origin',
-    // Games are of one site. This asks the browser to keep them apart all the same.
-    'Origin-Agent-Cluster': '?1',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   });
 }
 
 const refuse = (status, text, extra = {}) =>
   new Response(text, { status, headers: {
-    'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': NOTHING_POLICY, ...extra,
+    ...ALWAYS, 'Cache-Control': 'no-store', 'Content-Security-Policy': NOTHING_POLICY, ...extra,
   } });
 
 export default {
   /**
    * @param {Request} request
-   * @param {{ PLAYER_BUCKET: { get(key: string): Promise<any> }, SITE_ORIGINS?: string, ENGINE_ORIGIN?: string }} env
+   * @param {{ PLAYER_BUCKET: { get(key: string): Promise<any> }, PLAYER_DOMAIN?: string, SITE_ORIGINS?: string, ENGINE_ORIGIN?: string }} env
    */
   async fetch(request, env) {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -111,7 +119,7 @@ export default {
     }
     const head = request.method === 'HEAD';
     const { pathname, hostname } = new URL(request.url);
-    if (!GAME_HOST.test(hostname)) return refuse(404, 'Not Found');
+    if (!isGameHost(hostname, env)) return refuse(404, 'Not Found');
 
     // The player asks who may talk to it, so that this list and frame-ancestors cannot differ.
     // Always an array of origins, at this address: old builds of the player keep reading it.

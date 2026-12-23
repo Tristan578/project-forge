@@ -17,6 +17,8 @@ preview_urls = false
 # zone_name = "<the player domain>"
 
 [vars]
+# The player domain, without https://. Nothing is served while it is empty.
+PLAYER_DOMAIN = ""
 # Our pages that may frame the player, separated by spaces.
 SITE_ORIGINS = "https://www.spawnforge.ai https://spawnforge.ai"
 # The origin of NEXT_PUBLIC_ENGINE_CDN_URL.

@@ -31,15 +31,19 @@ export const PLAYER_PATHS = [
   'web/src/components/play/',
   'web/src/lib/async/',
   'web/src/lib/config/timeouts.ts',
+  'web/src/lib/engine/commandPayloadGuard.ts',
   'web/src/lib/engine/loadPlayEngine.ts',
   'web/src/lib/engine/playSceneLoad.ts',
   'web/src/lib/engine/renderErrorWire.ts',
   'web/src/lib/play/',
+  'web/src/lib/playMode/',
   'web/src/lib/scenes/sceneProjectType.ts',
   'web/src/lib/scripting/',
   'web/src/lib/security/',
+  'web/src/lib/tilemap/',
   'web/src/player/',
   'web/src/proxy.ts',
+  'web/src/stores/slices/types.ts',
 ];
 
 /** @param {string} file A path from the root of the repository. */
