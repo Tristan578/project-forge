@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useEngineEvents } from '../useEngineEvents';
 import { useEditorStore, setCommandDispatcher, setCommandBatchDispatcher, firePlayTick } from '@/stores/editorStore';
+import { captureMessage } from '@/lib/monitoring/sentry-client';
+import { ENGINE_GLOBAL_TIMEOUT_MS } from '@/lib/config/timeouts';
 import * as events from '../events';
 
 vi.mock('@/stores/editorStore', () => ({
@@ -22,6 +24,7 @@ vi.mock('@/stores/editorStore', () => ({
 vi.mock('@/lib/scripting/useScriptRunner', () => ({
   getScriptGameEventCallback: vi.fn(() => null),
 }));
+vi.mock('@/lib/monitoring/sentry-client', () => ({ captureMessage: vi.fn(), captureException: vi.fn(), addBreadcrumb: vi.fn(), setTag: vi.fn() }));
 vi.mock('@/lib/toast', () => ({
   showError: vi.fn(),
   showPersistentError: vi.fn(),
@@ -85,7 +88,7 @@ describe('useEngineEvents', () => {
   describe('while the engine starts', () => {
     const NOT_STARTED = { success: false, error: 'PendingCommands resource not initialized' };
 
-    beforeEach(() => { vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] }); });
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] }); });
     afterEach(() => { vi.useRealTimers(); });
 
     it('attaches the dispatchers only when the engine takes commands', () => {
@@ -122,6 +125,24 @@ describe('useEngineEvents', () => {
       wasmModule.handle_command.mockReturnValue({ success: true });
       vi.advanceTimersToNextFrame();
       expect(setCommandDispatcher).not.toHaveBeenCalled();
+    });
+
+    it('reports an engine that never starts once, and goes on asking', () => {
+      wasmModule.handle_command.mockReturnValue(NOT_STARTED);
+      renderHook(() => useEngineEvents({ wasmModule }));
+      vi.advanceTimersByTime(ENGINE_GLOBAL_TIMEOUT_MS * 3);
+      expect(captureMessage).toHaveBeenCalledTimes(1);
+      wasmModule.handle_command.mockReturnValue({ success: true });
+      vi.advanceTimersToNextFrame();
+      expect(setCommandDispatcher).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports nothing about an engine that starts', () => {
+      wasmModule.handle_command.mockReturnValueOnce(NOT_STARTED).mockReturnValue({ success: true });
+      renderHook(() => useEngineEvents({ wasmModule }));
+      vi.advanceTimersByTime(ENGINE_GLOBAL_TIMEOUT_MS * 3);
+      expect(setCommandDispatcher).toHaveBeenCalledTimes(1);
+      expect(captureMessage).not.toHaveBeenCalled();
     });
 
     it('is refused in the words that the engine uses', () => {

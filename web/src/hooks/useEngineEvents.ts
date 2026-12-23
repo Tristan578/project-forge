@@ -24,6 +24,8 @@ import {
 import { THROTTLED_EVENTS } from './events/throttledEvents';
 import { createSelectionBatcher, type SelectionPayload } from './selectionBatcher';
 import { createPlayModeThrottle } from '@/lib/throttle/playModeThrottle';
+import { ENGINE_GLOBAL_TIMEOUT_MS } from '@/lib/config/timeouts';
+import { captureMessage } from '@/lib/monitoring/sentry-client';
 import type { BatchResult, CommandResponse } from './useEngine';
 
 /**
@@ -141,10 +143,21 @@ export function useEngineEvents({ wasmModule }: UseEngineEventsOptions): void {
       return;
     }
     let frame = requestAnimationFrame(function ask() {
-      if (engineTakesCommands(wasmModule)) attach();
-      else frame = requestAnimationFrame(ask);
+      if (engineTakesCommands(wasmModule)) {
+        clearTimeout(late);
+        attach();
+      } else {
+        frame = requestAnimationFrame(ask);
+      }
     });
-    return () => cancelAnimationFrame(frame);
+    // `InitOverlay` tells the person. This tells us.
+    const late = setTimeout(() => {
+      captureMessage('The engine still refuses commands long after init_engine', 'warning');
+    }, ENGINE_GLOBAL_TIMEOUT_MS);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(late);
+    };
   }, [wasmModule, dispatchCommand, dispatchCommandBatch]);
 
   // Register event callback with WASM
