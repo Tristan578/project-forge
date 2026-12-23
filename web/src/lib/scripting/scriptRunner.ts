@@ -24,7 +24,7 @@ import type {
 import type { DialogueConnection, DialogueMessage } from './dialogueBridge';
 import {
   createFrameAllowance, MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME,
-  MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME, MAX_WAITING_TICKS_OF_WORK,
+  MANY_MESSAGES, MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME, MAX_WAITING_TICKS_OF_WORK,
 } from './scriptLimits';
 import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
 
@@ -252,9 +252,11 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
   };
 
   let worker: ScriptWorkerLike | null = null;
-  /** Frames that the worker has not answered. */
-  let unanswered = 0;
+  /** When each frame was sent that the worker has not answered. */
+  const unanswered: number[] = [];
   let started = false;
+  /** Messages since the last answer, and how many were too many. */
+  let messages = 0;
   let dropped = 0;
 
   const isStopped = () => stopped;
@@ -300,7 +302,6 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
   }
 
   const allowances = {
-    messages: createFrameAllowance(MAX_MESSAGES_PER_FRAME, MAX_WAITING_TICKS_OF_WORK),
     commands: createFrameAllowance(MAX_COMMANDS_PER_FRAME),
     dialogue: createFrameAllowance(MAX_DIALOGUE_MESSAGES_PER_FRAME),
     dialogueStarts: createFrameAllowance(MAX_DIALOGUE_STARTS_PER_FRAME),
@@ -328,25 +329,30 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
       started = true;
       return true;
     }
-    if (data.type !== 'tick_done' || unanswered === 0) return false;
-    unanswered -= 1;
+    if (data.type !== 'tick_done') return false;
+    const sentAt = unanswered.shift();
+    if (sentAt === undefined) return false;
+    if (messages > MANY_MESSAGES && performance.now() - sentAt > WATCHDOG_TIMEOUT_MS) endFlood();
+    messages = 0;
+    dropped = Math.max(dropped - MAX_MESSAGES_PER_FRAME, 0);
     return true;
   };
+  const endFlood = () => fail({
+    reason: 'flood',
+    notice: 'A script sent messages without end. Play mode stopped.',
+    log: 'A script sent messages without end. Play mode stopped.',
+  });
 
   const onMessage = async (e: MessageEvent) => {
     // Sent before Stop, arrived after it.
     if (stopped) return;
-    if (isAnswer(e.data)) clearWatchdog();
-    else if (allowances.messages.take(1) === 0) {
+    if (isAnswer(e.data)) {
+      if (isStopped()) return;
+      clearWatchdog();
+    } else if (++messages > MAX_MESSAGES_PER_FRAME) {
       reportLimit('messages', 'Scripts sent too many messages in one frame. The others were ignored.');
       dropped += 1;
-      if (dropped > MAX_DROPPED_MESSAGES) {
-        fail({
-          reason: 'flood',
-          notice: 'A script sent messages without end. Play mode stopped.',
-          log: 'A script sent messages without end. Play mode stopped.',
-        });
-      }
+      if (dropped > MAX_DROPPED_MESSAGES) endFlood();
       return;
     }
     const msg = readWorkerMessage(e.data);
@@ -642,8 +648,7 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     const entitiesDelta = entityDelta.computeDelta(entitiesSnapshot);
     const entityInfosDelta = entityInfoDelta.computeDelta(entityInfosSnapshot);
 
-    unanswered += 1;
-    dropped = Math.max(dropped - MAX_MESSAGES_PER_FRAME, 0);
+    unanswered.push(now);
     for (const allowance of Object.values(allowances)) allowance.tick();
     // Paid for out of what the scripts may cause in this frame.
     dialogue?.takeWork();

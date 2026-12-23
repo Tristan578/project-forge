@@ -181,6 +181,35 @@ describe('startScriptRunner', () => {
     expect(output.failed).not.toHaveBeenCalled();
   });
 
+  it('ends scripts that send more than the browser hands over, however slowly it does', async () => {
+    const { say, runner, output } = setUp();
+    // A frame is sent each 16 ms, and the messages of one frame take 100 ms to arrive.
+    let answered = 0;
+    for (let ms = 0; ms < 20_000 && output.failed.mock.calls.length === 0; ms += 16) {
+      runner.tick(frame());
+      vi.advanceTimersByTime(16);
+      if (ms / 100 < answered) continue;
+      for (let i = 0; i < 0.9 * MAX_MESSAGES_PER_FRAME; i += 1) await say({ type: 'ui', elements: [] });
+      await say({ type: 'tick_done' });
+      answered += 1;
+    }
+    expect(output.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'flood' }));
+  });
+
+  it('goes on with scripts that are only slow', async () => {
+    const { say, runner, output } = setUp();
+    let answered = 0;
+    for (let ms = 0; ms < 20_000; ms += 16) {
+      runner.tick(frame());
+      vi.advanceTimersByTime(16);
+      if (ms / 100 < answered) continue;
+      await say({ type: 'ui', elements: [] });
+      await say({ type: 'tick_done' });
+      answered += 1;
+    }
+    expect(output.failed).not.toHaveBeenCalled();
+  });
+
   it('ends scripts that send messages but never answer a frame', async () => {
     const { say, runner, output } = setUp();
     await say({ type: 'init_done' });
