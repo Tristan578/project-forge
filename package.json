@@ -62,7 +62,13 @@
     "undici": "^8.12.3",
     "vite": "^8.3.5",
     "fast-uri": "^3.1.4",
-    "cross-spawn": "^7.1.0"
+    "cross-spawn": "^7.1.0",
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.10"
+    },
+    "@joshwooding/vite-plugin-react-docgen-typescript": {
+      "glob": "^14.0.6"
+    }
   },
   "scripts": {
     "changeset": "changeset",
