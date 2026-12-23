@@ -1,10 +1,26 @@
 # Player host: published games on their own domain
 
-A published game runs code and data that a stranger made. This puts it on a domain that has no SpawnForge cookies, inside a frame on `/play`. The reasons are in `specs/2026-12-22-published-game-runtime.md`, section 5.
+A published game runs code and data that a stranger made. This puts it on a domain that has no SpawnForge cookies, inside a frame on `/play`. Each game gets a name of its own under that domain, so that games cannot reach each other either. The reasons are in `specs/2026-12-22-published-game-runtime.md`, section 5.
 
 **Until you do this, nothing changes:** without `PLAYER_ORIGIN`, `/play` runs games in our own page, as before.
 
-## What to register
+## Set it up once
+
+You need the Cloudflare account that has the `engine-cdn` worker, and admin access to the GitHub repository. Sign in to Cloudflare first: `npx wrangler@4.116.0 login`, then `npx wrangler@4.116.0 whoami` to see that it is the right account.
+
+### 1. Let other sites load the engine. Stop here until this works
+
+The player loads the engine from `engine.spawnforge.ai`. On 2026-12-22 that address allowed only our own pages, so no game would start on another domain. Any name shows it:
+
+```bash
+curl -sI -H "Origin: https://example.com" https://engine.spawnforge.ai/latest/engine-pkg-webgl2/forge_engine.js | grep -i access-control-allow-origin
+```
+
+It must answer `*`, because every game has a different address. The worker in `infra/engine-cdn` does that, so the one that is running is not the one in the repository. Compare the two before you deploy it, as `docs/operations/engine-cdn-cache.md` says.
+
+**Do not do step 6 before this answers `*`.** While `PLAYER_ORIGIN` is set, every production deployment checks this and stops if it is wrong. Steps 2 to 5 are safe to do meanwhile.
+
+### 2. Register a domain
 
 One new domain, used for nothing else.
 
@@ -12,45 +28,69 @@ One new domain, used for nothing else.
 - Visitors rarely see it. A name that is clearly ours helps those who look at the frame's address.
 - Turn on automatic renewal. If someone else gets the domain, they control what `/play` shows in its frame.
 
-## Set it up once
+Add it to the Cloudflare account. Then add one DNS record, so that every name under it reaches Cloudflare: type `AAAA`, name `*`, address `100::`, proxy **on**. No server is behind that address; the worker answers. Cloudflare's free certificate covers names directly under the domain, which is all that games use.
 
-1. **Add the domain to the Cloudflare account** that has the `engine-cdn` worker.
-2. **Create a private R2 bucket** named `spawnforge-player`. Do not turn on its public address: files served without the worker have no policy.
-3. **Let the deployment write to it.** The key in the repository secrets `ASSET_R2_ACCESS_KEY_ID` and `ASSET_R2_SECRET_ACCESS_KEY` needs read and write access to the new bucket. If that key is limited to some buckets, add this one.
-4. **Deploy the host.** In `infra/player-host/wrangler.toml`, fill in the commented route with the domain, and check that `SITE_ORIGINS` lists every address people open the site on. Then run `npx wrangler@4.116.0 deploy` in that directory.
-5. **Let the player load the engine.** On 2026-12-22 `engine.spawnforge.ai` allowed only our own pages:
+### 3. Create the bucket and its own key
 
-   ```bash
-   curl -sI -H "Origin: https://<the player domain>" https://engine.spawnforge.ai/latest/engine-pkg-webgl2/forge_engine.js | grep -i allow-origin
-   ```
+1. Create a private R2 bucket named `spawnforge-player`. Do not turn on its public address: files served without the worker have no policy.
+2. In Cloudflare, open R2, then "Manage API tokens", and create a token with "Object Read & Write" for **this bucket only**. The same page shows later what each key may do.
+3. In GitHub (Settings, Secrets and variables, Actions, Secrets) save it as `PLAYER_R2_ACCESS_KEY_ID` and `PLAYER_R2_SECRET_ACCESS_KEY`. Do not use the key of the other buckets.
 
-   It must answer `*` or the player's address. The worker in `infra/engine-cdn` answers `*`, so the one that is running differs from it. Compare the two before you deploy it, as `docs/operations/engine-cdn-cache.md` says.
-6. **Set the repository variable** `PLAYER_ORIGIN` on GitHub (Settings, Secrets and variables, Actions, Variables) to the origin only: `https://<the player domain>`, without a slash at the end.
+### 4. Deploy the host
 
-The next production deployment uploads the player, checks the host and the engine, and only then deploys a site that uses it. If a check fails, the deployment stops and the running site stays as it is. The message says what to fix.
+In `infra/player-host/wrangler.toml`, fill in the two commented route lines with the domain, and check that `SITE_ORIGINS` lists every address people open the site on. **Commit that change:** the deployment compares the host with the file in the repository. Then run this in that directory:
+
+```bash
+npx wrangler@4.116.0 deploy
+```
+
+Do this again whenever `worker.js` or `wrangler.toml` changes. Nothing else deploys it.
+
+### 5. Check the host
+
+This name is one that no game has, and it must answer like any other:
+
+```bash
+curl -s https://g0000000000000000000000000000000000000000.<the player domain>/site-origins.json
+```
+
+It must print the addresses from `SITE_ORIGINS`. The certificate of a new domain can take some minutes. `https://<the player domain>/site-origins.json`, without the long name, must not print them.
+
+### 6. Turn it on
+
+Set the repository **variable** `PLAYER_ORIGIN` on GitHub (the same page, tab Variables) to `https://<the player domain>`, without a slash at the end.
+
+The next production deployment builds and uploads the player, and compares the host's policies with the repository before it changes the database or the site. If something is wrong it stops, the running site stays as it is, and the message says what to fix. After the deployment it checks that our pages allow the player.
 
 Do not set `PLAYER_ORIGIN` or `NEXT_PUBLIC_PLAYER_BUILD` in Vercel. The deployment sets them for itself, so that a rollback also brings back the player it was made with. Staging and previews keep running games in the page, because their addresses may not frame the player.
 
-## Check it after the first deployment
+### 7. Check it after the first deployment
 
-- Open a published game signed in. The frame's address is the player domain, and the game plays.
-- Open one signed out, and one 2D game.
-- Open one on **a real iPhone or Mac in Safari**, and write the result in the pull request. The automatic tests use a WebKit build that is not Safari.
+- Open a published game signed in. The frame's address is a long name under the player domain, and the game plays.
+- Open one signed out, one 2D game, and one straight after signing in.
+- Open one on **a real iPhone or Mac in Safari**, and write the result in issue #10585. The automatic tests use a WebKit build that is not Safari.
 - Try the full-screen button, and a game controller if you have one.
+
+If games do not start, turn it off as below, and look for the cause afterwards.
 
 ## Turn it off
 
-Delete the repository variable `PLAYER_ORIGIN` and deploy again. For something urgent, roll back to a deployment from before. Games then run in our own page.
+- **For something urgent,** roll back to a deployment from before: `vercel rollback <that deployment's address> --yes --scope tnolan`. Games then run in our own page. Delete the variable as well, or the next deployment turns it on again. A rollback also stops new deployments from going live by themselves until a rolling release completes, and it does not undo a database change: see [deploy-migration-rollback.md](deploy-migration-rollback.md).
+- **Otherwise,** delete the repository variable `PLAYER_ORIGIN` and deploy again.
 
 Never delete old builds from the bucket while a site that uses them can still be rolled back to.
+
+## If the engine address fails
+
+When the game runs in our own page and `engine.spawnforge.ai` does not answer, the page uses the copy of the engine that our site has. The player has no such copy: its host serves only the player. Games on the player domain then do not start until the engine address answers again.
 
 ## Work on it on your own machine
 
 From `web/`:
 
 ```bash
-node scripts/serve-player.mjs    # builds the player and serves it on http://127.0.0.1:4100
-PORTLESS=0 PLAYER_ORIGIN=http://127.0.0.1:4100 NEXT_PUBLIC_PLAYER_BUILD=dev npm run dev:raw
+node scripts/serve-player.mjs    # builds the player and serves it on http://localhost:4100
+PORTLESS=0 PLAYER_ORIGIN=http://localhost:4100 NEXT_PUBLIC_PLAYER_BUILD=dev npm run dev:raw
 ```
 
-Open the site on `http://localhost:3000`, not on `127.0.0.1`: the two names count as two sites. Run the first command again after a change to the player. The tests are `npx playwright test --config playwright.player.config.ts` and need neither command.
+Open the site on `http://127.0.0.1:3000`, not on `localhost`. Games run on names such as `g1f0....localhost`, which browsers send to your own machine. Run the first command again after a change to the player. The tests are `npx playwright test --config playwright.player.config.ts` and need neither command.
