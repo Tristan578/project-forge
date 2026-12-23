@@ -223,9 +223,9 @@ describe('audioEntityHandlers', () => {
 
   describe('delete_audio_bus', () => {
     it('deletes bus', async () => {
-      const { result, store } = await invoke('delete_audio_bus', { busName: 'sfx' });
+      const { result, store } = await invoke('delete_audio_bus', { busName: 'voice' });
       expect(result.success).toBe(true);
-      expect(store.deleteAudioBus).toHaveBeenCalledWith('sfx');
+      expect(store.deleteAudioBus).toHaveBeenCalledWith('voice');
     });
   });
 
@@ -240,8 +240,13 @@ describe('audioEntityHandlers', () => {
     expect(result).toEqual({ success: false, error: expect.stringMatching(error) });
   });
 
-  it('refuses to delete the master bus, and a volume that is no number', async () => {
-    expect((await invoke('delete_audio_bus', { busName: 'master' })).result.success).toBe(false);
+  it.each(['master', 'sfx'])('says why the %s bus cannot be deleted', async (busName) => {
+    const { result, store } = await invoke('delete_audio_bus', { busName });
+    expect(result).toEqual({ success: false, error: `The "${busName}" bus cannot be deleted: other sounds need it. Mute it instead.` });
+    expect(store.deleteAudioBus).not.toHaveBeenCalled();
+  });
+
+  it('refuses a volume that is no number', async () => {
     const { result, store } = await invoke('update_audio_bus', { busName: 'sfx', volume: 'loud' });
     expect(result.success).toBe(false);
     expect(store.updateAudioBus).not.toHaveBeenCalled();

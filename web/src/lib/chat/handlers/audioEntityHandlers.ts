@@ -5,6 +5,7 @@
 
 import { z } from 'zod';
 import type { ToolHandler } from './types';
+import { PERMANENT_BUSES } from '@/stores/slices/audioSlice';
 import { ownEntry, zEntityId, parseArgs } from './types';
 
 const noSuchBus = (name: string) => ({ success: false as const, error: `There is no audio bus named "${name}".` });
@@ -98,7 +99,9 @@ export const audioEntityHandlers: Record<string, ToolHandler> = {
   delete_audio_bus: async (args, { store }) => {
     const p = parseArgs(z.object({ busName: z.string().min(1) }), args);
     if (p.error) return p.error;
-    if (p.data.busName === 'master') return { success: false, error: 'The master bus cannot be deleted.' };
+    if (PERMANENT_BUSES.has(p.data.busName)) {
+      return { success: false, error: `The "${p.data.busName}" bus cannot be deleted: other sounds need it. Mute it instead.` };
+    }
     if (store.deleteAudioBus(p.data.busName) === false) return noSuchBus(p.data.busName);
     return { success: true, result: { message: `Deleted bus: ${p.data.busName}${lostOnStop(store)}` } };
   },

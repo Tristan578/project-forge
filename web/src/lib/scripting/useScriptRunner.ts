@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
 import { useDialogueStore } from '@/stores/dialogueStore';
+import { scriptTimeoutMessage } from './scriptTimeoutMessage';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { entitiesGoneSincePlay } from '@/lib/scenes/deletedEntities';
 import { audioManager } from '@/lib/audio/audioManager';
@@ -718,13 +719,15 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
         // Start watchdog — if Worker doesn't respond in 5s, terminate it
         watchdogRef.current ??= setTimeout(() => {
           console.error('[ScriptRunner] Worker timeout — possible infinite loop. Terminating.');
-          showError('Script timed out — possible infinite loop detected. Play mode stopped.');
+          const { allScripts, sceneGraph } = useEditorStore.getState();
+          const timeoutMessage = scriptTimeoutMessage(allScripts, sceneGraph.nodes);
+          showError(timeoutMessage);
           addScriptLog({
             // '*' for the same reason as above: '' matched no entity, so the
             // one message explaining why Play stopped was never displayed.
             entityId: '*',
             level: 'error',
-            message: 'Script execution timed out (possible infinite loop). Play mode stopped.',
+            message: timeoutMessage,
             timestamp: Date.now(),
           });
           // The whole teardown, not just the worker: nulling `workerRef` makes

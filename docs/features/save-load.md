@@ -32,7 +32,7 @@ Click **Load** in the toolbar and select a `.forge` file.
 ```
 
 ## New Scene
-Start fresh with a default scene:
+Start fresh with a default scene, which also has the default audio mixer:
 ```json
 {"command": "new_scene", "params": {}}
 ```

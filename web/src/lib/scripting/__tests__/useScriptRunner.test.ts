@@ -1020,7 +1020,7 @@ describe('useScriptRunner', () => {
         // explains why Play just stopped, and it belongs to no single entity.
         entityId: '*',
         level: 'error',
-        message: expect.stringContaining('timed out'),
+        message: expect.stringContaining('took too long'),
       }),
     );
     expect(mockStop).toHaveBeenCalledOnce();
@@ -1102,7 +1102,7 @@ describe('useScriptRunner', () => {
     }
     // Four acknowledged ticks span 16 s, over three watchdog periods.
     expect(mockStop).not.toHaveBeenCalled();
-    expect(mockAddScriptLog).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('timed out') }));
+    expect(mockAddScriptLog).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('took too long') }));
 
     // A tick that never returns is still caught.
     act(() => {
@@ -1692,7 +1692,7 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
     act(() => {
       vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS);
     });
-    expect(scriptLogMessages()).toContain('Script execution timed out (possible infinite loop). Play mode stopped.');
+    expect(scriptLogMessages()).toContain('One of your scripts took too long, so Play stopped. It may have an endless loop.');
     expect(mockStop).toHaveBeenCalledOnce();
     unmount();
   });

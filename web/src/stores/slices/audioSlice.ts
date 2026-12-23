@@ -67,6 +67,9 @@ export function setAudioDispatcher(dispatcher: (command: string, payload: unknow
   dispatchCommand = dispatcher;
 }
 
+/** Every sound ends in "master", and one without a bus of its own plays on "sfx". The engine refuses both too. */
+export const PERMANENT_BUSES: ReadonlySet<string> = new Set(['master', 'sfx']);
+
 const clampVolume = (volume: number) => Math.min(1, Math.max(0, volume));
 
 export const createAudioSlice: StateCreator<AudioSlice & { sceneModified?: boolean }, [], [], AudioSlice> = (set, get) => ({
@@ -133,7 +136,7 @@ export const createAudioSlice: StateCreator<AudioSlice & { sceneModified?: boole
   },
   deleteAudioBus: (busName) => {
     const { audioBuses } = get();
-    if (busName === 'master' || !audioBuses.some(({ name }) => name === busName)) return false;
+    if (PERMANENT_BUSES.has(busName) || !audioBuses.some(({ name }) => name === busName)) return false;
     set({ audioBuses: audioBuses.filter(({ name }) => name !== busName), sceneModified: true });
     if (dispatchCommand) dispatchCommand('delete_audio_bus', { busName });
     return true;

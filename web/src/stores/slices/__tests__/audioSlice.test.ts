@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createSliceStore, createMockDispatch } from './sliceTestTemplate';
-import { createAudioSlice, setAudioDispatcher, type AudioSlice } from '../audioSlice';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createAudioSlice, PERMANENT_BUSES, setAudioDispatcher, type AudioSlice } from '../audioSlice';
 import type { AudioData, AudioBusDef, AudioEffectDef, ReverbZoneData } from '../types';
 import { audioManager } from '@/lib/audio/audioManager';
 
@@ -146,6 +148,7 @@ describe('audioSlice', () => {
       ['a bus without a name', (s) => s.createAudioBus('')],
       ['a bus with a volume that is no number', (s) => s.createAudioBus('new', NaN)],
       ['deleting the master bus', (s) => s.deleteAudioBus('master')],
+      ['deleting the sfx bus', (s) => s.deleteAudioBus('sfx')],
       ['deleting an unknown bus', (s) => s.deleteAudioBus('ghost')],
       ['changing an unknown bus', (s) => s.updateAudioBus('ghost', { muted: true })],
       ['a volume that is no number', (s) => s.updateAudioBus('sfx', { volume: NaN })],
@@ -156,6 +159,12 @@ describe('audioSlice', () => {
       expect(change(store.getState())).toBe(false);
       expect(store.getState().audioBuses).toBe(before);
       expect(mockDispatch).not.toHaveBeenCalled();
+    });
+
+    it('protects the same buses as the engine', () => {
+      const engine = readFileSync(join(process.cwd(), '../engine/src/core/audio.rs'), 'utf8');
+      const listed = /PERMANENT_BUSES: \[&str; \d+\] = \[([^\]]+)\]/.exec(engine)?.[1].match(/\w+/g);
+      expect(listed).toEqual([...PERMANENT_BUSES]);
     });
 
     it('does not send back what the engine reports, as after a load', () => {

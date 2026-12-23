@@ -461,6 +461,19 @@ mod tests {
     // payload falls through to the uninitialized-PendingCommands error under
     // native test), so the accepted VALUE would go unasserted.
 
+    /// The editor says that it shows Edit mode, so that a save never drops new work (#10615).
+    #[test]
+    fn an_export_request_carries_the_mode_of_the_editor() {
+        let mut pending = crate::core::pending::PendingCommands::default();
+        crate::core::pending::register_pending_commands(&mut pending as *mut _);
+        for payload in [json!({ "editing": true }), json!({}), json!({ "requestId": "a", "editing": false })] {
+            assert!(run("export_scene", payload).is_ok());
+        }
+        crate::core::pending::unregister_pending_commands();
+        let editing: Vec<bool> = pending.scene_export_requests.iter().map(|request| request.editing).collect();
+        assert_eq!(editing, [true, false, false]);
+    }
+
     #[test]
     fn request_id_absent_is_none() {
         assert_eq!(parse_export_request_id(&json!({})), Ok(None));
