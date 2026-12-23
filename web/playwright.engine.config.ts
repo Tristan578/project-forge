@@ -98,6 +98,8 @@ export default defineConfig({
   // preset history, export/load/reset and the QUALITY_CHANGED editor mirror.
   // It uses real commands and engine exports, never optimistic store writes,
   // and shares a single engine boot for all transitions under the default cap.
+  // e2e/engine/openProject.spec.ts (#10659) opens the project page, not /dev: the only spec
+  // here in which a stored scene waits for the engine. Two boots, for the reload.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,
