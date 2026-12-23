@@ -16,6 +16,8 @@ export interface Project {
   thumbnail: string | null;
   entityCount: number;
   updatedAt: string;
+  /** Visitors of its published game see the draft (`lib/publishing/showsDraft.ts`). */
+  showsDraft?: boolean;
 }
 
 interface DashboardLayoutProps {

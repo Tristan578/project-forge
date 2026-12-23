@@ -6,6 +6,7 @@
 import { eq, and, desc, count } from 'drizzle-orm';
 import { getDb, queryWithResilience } from '../db/client';
 import { projects, users, type Project } from '../db/schema';
+import { projectShowsDraft } from '@/lib/publishing/showsDraft';
 import { PROJECT_LIMITS } from './limits';
 
 /**
@@ -20,6 +21,7 @@ export async function listProjects(userId: string) {
         thumbnail: projects.thumbnail,
         entityCount: projects.entityCount,
         updatedAt: projects.updatedAt,
+        showsDraft: projectShowsDraft(),
       })
       .from(projects)
       .where(eq(projects.userId, userId))

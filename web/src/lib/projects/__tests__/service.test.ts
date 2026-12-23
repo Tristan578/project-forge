@@ -46,6 +46,8 @@ vi.mock('@/lib/db/client', () => ({
   queryWithResilience: vi.fn((fn: () => Promise<unknown>) => fn()),
 }));
 
+// SQL of its own, tested against Postgres in lib/publishing/__tests__/showsDraft.db.test.ts.
+vi.mock('@/lib/publishing/showsDraft', () => ({ projectShowsDraft: vi.fn() }));
 vi.mock('@/lib/db/schema', () => ({
   projects: {
     id: 'id',

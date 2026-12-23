@@ -8,6 +8,7 @@ import { getDb } from '@/lib/db/client';
 vi.mock('@/lib/auth/api-auth');
 vi.mock('@/lib/auth/user-service');
 vi.mock('@/lib/db/client');
+vi.mock('@/lib/publishing/showsDraft', () => ({ publicationShowsDraft: () => 'showsDraft' }));
 vi.mock('@/lib/db/schema', () => ({
   publishedGames: {
     id: 'id',
@@ -96,6 +97,7 @@ describe('GET /api/publish/list', () => {
       'description',
       'id',
       'projectId',
+      'showsDraft',
       'slug',
       'status',
       'title',
@@ -114,6 +116,7 @@ describe('GET /api/publish/list', () => {
       url: 'cdnUrl',
       createdAt: 'createdAt',
       updatedAt: 'updatedAt',
+      showsDraft: 'showsDraft',
     });
   });
 

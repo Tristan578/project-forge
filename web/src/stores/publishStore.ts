@@ -16,6 +16,8 @@ export interface PublicationListItem {
   url: string;
   createdAt: string;
   updatedAt: string;
+  /** Visitors see the project as it was saved last, not what was published (#10633). */
+  showsDraft?: boolean;
 }
 
 export interface PublishedGameInfo extends PublicationListItem {

@@ -427,7 +427,12 @@
               "application/json": {
                 "schema": {
                   "type": "array",
-                  "items": { "$ref": "#/components/schemas/Project" }
+                  "items": {
+                    "allOf": [
+                      { "$ref": "#/components/schemas/Project" },
+                      { "type": "object", "properties": { "showsDraft": { "type": "boolean", "description": "Visitors see the project as it was saved last, and no scripts run, because the game was published before publications kept a copy. Publish it again to change that." } } }
+                    ]
+                  }
                 }
               }
             }
@@ -886,7 +891,12 @@
                   "properties": {
                     "publications": {
                       "type": "array",
-                      "items": { "$ref": "#/components/schemas/Publication" }
+                      "items": {
+                        "allOf": [
+                          { "$ref": "#/components/schemas/Publication" },
+                          { "type": "object", "properties": { "showsDraft": { "type": "boolean", "description": "Visitors see the project as it was saved last, and no scripts run, because the game was published before publications kept a copy. Publish it again to change that." } } }
+                        ]
+                      }
                     }
                   }
                 }

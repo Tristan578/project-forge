@@ -5,6 +5,7 @@ import { getDb, queryWithResilience } from '@/lib/db/client';
 import { publishedGames } from '@/lib/db/schema';
 import { eq, desc } from 'drizzle-orm';
 import { rateLimit, rateLimitResponse } from '@/lib/rateLimit';
+import { publicationShowsDraft } from '@/lib/publishing/showsDraft';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 
 async function GET_impl() {
@@ -29,6 +30,7 @@ async function GET_impl() {
     url: publishedGames.cdnUrl,
     createdAt: publishedGames.createdAt,
     updatedAt: publishedGames.updatedAt,
+    showsDraft: publicationShowsDraft(),
   })
     .from(publishedGames)
     .where(eq(publishedGames.userId, user.id))
@@ -47,6 +49,7 @@ async function GET_impl() {
       url: p.url || `/play/${clerkId}/${p.slug}`,
       createdAt: p.createdAt,
       updatedAt: p.updatedAt,
+      showsDraft: p.showsDraft === true,
     })),
   });
 }

@@ -30,6 +30,7 @@ vi.mock('lucide-react', () => ({
 describe('PublishDialog', () => {
   const mockOnClose = vi.fn();
   const mockPublishGame = vi.fn();
+  const mockFetchPublications = vi.fn();
   const mockCheckSlug = vi.fn().mockResolvedValue(true);
 
   function setupStore({
@@ -37,6 +38,7 @@ describe('PublishDialog', () => {
     projectId = 'proj-1',
     isPublishing = false,
     publishError = null as string | null,
+    publications = [] as Array<Record<string, unknown>>,
   } = {}) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(useEditorStore).mockImplementation((selector: any) => {
@@ -48,6 +50,8 @@ describe('PublishDialog', () => {
       const state = {
         isPublishing,
         publishError,
+        publications,
+        fetchPublications: mockFetchPublications,
         publishGame: mockPublishGame,
         checkSlug: mockCheckSlug,
       };
@@ -73,6 +77,34 @@ describe('PublishDialog', () => {
     setupStore();
     render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
     expect(screen.getByText('Publish Game')).toBeInTheDocument();
+  });
+
+  it('says which older game has to be published again, and publishes it under its own link', async () => {
+    mockCheckSlug.mockResolvedValue(false);
+    const game = { id: 'g', title: 'Old Quest', slug: 'old-quest', description: 'Long ago', projectId: 'proj-1' };
+    setupStore({ publications: [{ ...game, showsDraft: true }, { ...game, id: 'x', title: 'Other project', projectId: 'proj-2', showsDraft: true }, { ...game, id: 'n', title: 'New', slug: 'new', showsDraft: false }] });
+    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
+    expect(mockFetchPublications).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByText(/Publish this game again/).map(({ textContent }) => textContent)).toEqual(['Publish this game again: Old Quest']);
+
+    fireEvent.click(screen.getByText('Use its title and link'));
+    expect(screen.getByPlaceholderText('my-awesome-game')).toHaveValue('old-quest');
+    expect(screen.getByText('Publishing now updates it.')).toBeDefined();
+    fireEvent.click(screen.getByText('Publish'));
+    await vi.waitFor(() => expect(mockPublishGame).toHaveBeenCalledWith('proj-1', 'Old Quest', 'old-quest', 'Long ago', [], null));
+  });
+
+  it('lets the author type the link of their own game, which is taken', async () => {
+    mockCheckSlug.mockResolvedValue(false);
+    setupStore({ publications: [{ id: 'g', title: 'Mine', slug: 'mine', projectId: 'proj-1' }] });
+    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
+    fireEvent.change(screen.getByPlaceholderText('My Awesome Game'), { target: { value: 'Mine' } });
+    const link = screen.getByPlaceholderText('my-awesome-game');
+    fireEvent.change(link, { target: { value: 'taken' } });
+    await vi.waitFor(() => expect(screen.getByText('Publish').closest('button')).toBeDisabled());
+    fireEvent.change(link, { target: { value: 'mine' } });
+    await vi.waitFor(() => expect(mockCheckSlug).toHaveBeenLastCalledWith('mine'));
+    expect(screen.getByText('Publish').closest('button')).toBeEnabled();
   });
 
   it('says what a published game cannot do yet', () => {

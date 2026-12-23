@@ -42,6 +42,7 @@ export default async function DashboardPage() {
       updatedAt: p.updatedAt instanceof Date
         ? p.updatedAt.toISOString()
         : String(p.updatedAt),
+      showsDraft: p.showsDraft === true,
     }));
   } catch {
     // DB unavailable — leave undefined so DashboardLayout falls back to client-side fetch

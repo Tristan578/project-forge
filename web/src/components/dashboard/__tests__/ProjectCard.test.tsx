@@ -40,6 +40,17 @@ describe('ProjectCard', () => {
     expect(screen.getByText('12 entities')).toBeDefined();
   });
 
+  it('says that an older published game has to be published again, and why', () => {
+    const card = (showsDraft: boolean) => (
+      <ProjectCard project={{ ...mockProject, showsDraft }} onOpen={mockOnOpen} onDelete={mockOnDelete} onRename={mockOnRename} />
+    );
+    const { rerender } = render(card(false));
+    expect(screen.queryByText('Publish this game again')).toBeNull();
+    rerender(card(true));
+    expect(screen.getByText('Publish this game again')).toBeDefined();
+    expect(screen.getByText(/its scripts do not run/)).toBeDefined();
+  });
+
   it('shows relative time', () => {
     render(
       <ProjectCard

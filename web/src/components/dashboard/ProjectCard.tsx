@@ -2,6 +2,8 @@
 
 import { useState, useMemo } from 'react';
 import { MoreVertical, FolderOpen, Edit, Trash2 } from 'lucide-react';
+import { InlineAlert } from '@spawnforge/ui';
+import { SHOWS_DRAFT_TEXT, SHOWS_DRAFT_TITLE } from '@/lib/publishing/showsDraftText';
 
 interface ProjectCardProps {
   project: {
@@ -10,6 +12,7 @@ interface ProjectCardProps {
     thumbnail: string | null;
     entityCount: number;
     updatedAt: string;
+    showsDraft?: boolean;
   };
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
@@ -95,6 +98,13 @@ export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCard
           <span>{project.entityCount} entities</span>
           <span>{relativeTime}</span>
         </div>
+
+        {project.showsDraft && (
+          <InlineAlert variant="warning" className="mt-3 text-xs">
+            <p className="font-semibold">{SHOWS_DRAFT_TITLE}</p>
+            <p className="mt-1">{SHOWS_DRAFT_TEXT}</p>
+          </InlineAlert>
+        )}
       </div>
 
       {/* Menu button */}

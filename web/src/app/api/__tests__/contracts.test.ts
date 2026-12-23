@@ -1154,7 +1154,7 @@ describe('OpenAPI contract — real route responses', () => {
     await authenticateAs();
     const { listProjects } = await import('@/lib/projects/service');
     vi.mocked(listProjects).mockResolvedValueOnce([
-      { id: DB_USER_ID, name: 'My Game', thumbnail: null, entityCount: 12, updatedAt: WHEN },
+      { id: DB_USER_ID, name: 'My Game', thumbnail: null, entityCount: 12, updatedAt: WHEN, showsDraft: false },
     ]);
 
     const { GET } = await import('@/app/api/projects/route');

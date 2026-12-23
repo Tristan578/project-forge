@@ -1,9 +1,11 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { X, Globe, Loader2, Check, AlertCircle, Copy, Tag } from 'lucide-react';
 import { usePublishStore } from '@/stores/publishStore';
 import { useEditorStore } from '@/stores/editorStore';
+import { InlineAlert } from '@spawnforge/ui';
+import { SHOWS_DRAFT_TEXT, SHOWS_DRAFT_TITLE } from '@/lib/publishing/showsDraftText';
 import { captureCanvasThumbnail } from '@/lib/thumbnail/captureCanvas';
 import { EDITOR_CANVAS_ID } from '@/lib/engine/canvasId';
 
@@ -30,6 +32,14 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
   const publishError = usePublishStore((s) => s.publishError);
   const publishGame = usePublishStore((s) => s.publishGame);
   const checkSlug = usePublishStore((s) => s.checkSlug);
+  const publications = usePublishStore((s) => s.publications);
+  const fetchPublications = usePublishStore((s) => s.fetchPublications);
+  const ownGames = publications.filter((game) => game.projectId === projectId);
+  const oldGames = ownGames.filter(({ showsDraft }) => showsDraft);
+  // Its link is taken, by this very game.
+  const isOwnLink = ownGames.some((game) => game.slug === slug);
+
+  useEffect(() => { if (isOpen) void fetchPublications(); }, [isOpen, fetchPublications]);
 
   // Initialize from scene name using prev-value pattern
   if (prevIsOpen !== isOpen) {
@@ -128,6 +138,29 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
         ) : (
           // Form
           <div className="space-y-4">
+            {oldGames.map((game) => (
+              <InlineAlert key={game.id} variant="warning" className="text-xs">
+                <p className="font-semibold">{SHOWS_DRAFT_TITLE}: {game.title}</p>
+                <p className="mt-1">{SHOWS_DRAFT_TEXT}</p>
+                {slug === game.slug ? (
+                  <p className="mt-2">Publishing now updates it.</p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTitle(game.title);
+                      setDescription(game.description ?? '');
+                      setSlug(game.slug);
+                      setSlugAvailable(null);
+                    }}
+                    className="mt-2 rounded border border-zinc-600 px-3 py-1.5 hover:bg-zinc-800"
+                  >
+                    Use its title and link
+                  </button>
+                )}
+              </InlineAlert>
+            ))}
+
             <div>
               <label className="mb-1 block text-xs text-zinc-400">Title</label>
               <input type="text" value={title} onChange={(e) => setTitle(e.target.value)}
@@ -142,7 +175,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
                   className="flex-1 rounded border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-300 focus:border-blue-500 focus:outline-none"
                   placeholder="my-awesome-game" />
                 {slugAvailable === true && <Check size={16} className="text-green-400" />}
-                {slugAvailable === false && <AlertCircle size={16} className="text-red-400" />}
+                {slugAvailable === false && !isOwnLink && <AlertCircle size={16} className="text-red-400" />}
               </div>
               <p className="mt-1 text-[10px] text-zinc-400">
                 3-50 characters, lowercase letters, numbers, and hyphens
@@ -211,7 +244,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
                 Cancel
               </button>
               <button onClick={handlePublish}
-                disabled={isPublishing || !title || slug.length < 3 || slugAvailable === false}
+                disabled={isPublishing || !title || slug.length < 3 || (slugAvailable === false && !isOwnLink)}
                 className="flex flex-1 items-center justify-center gap-2 rounded bg-blue-600 py-2 text-sm text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">
                 {isPublishing ? <Loader2 size={14} className="animate-spin" /> : <Globe size={14} />}
                 {isPublishing ? 'Publishing...' : 'Publish'}
