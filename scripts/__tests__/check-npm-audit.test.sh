@@ -4217,7 +4217,7 @@ IFS= read -r -d '' expected_steps_5 <<'STEPS_EOF' || true
         run: |
           CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
           web=false; web_build_inputs=false; engine=false; mcp=false; ci=false; docs=false; design=false; hooks=false; deps=false; agentic=false; onboarding=false; codex=false; ghaw=false; api=false; skills=false; observatory=false
-          echo "$CHANGED" | grep -qE '^web/|^docs/capability-matrix\.md$' && web=true
+          echo "$CHANGED" | grep -qE '^web/|^docs/capability-matrix\.md$|^engine/src/core/gltf_cases\.json$' && web=true
           echo "$CHANGED" | grep -qE '^web/|^packages/ui/|(^|/)package\.json$|^package-lock\.json$|^\.node-version$' && web_build_inputs=true
           echo "$CHANGED" | grep -qE '^engine/|^\.transform-gizmo-fork/' && engine=true
           echo "$CHANGED" | grep -q '^mcp-server/' && mcp=true

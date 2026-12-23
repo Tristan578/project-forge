@@ -166,6 +166,9 @@ assert_output "commandIndex.json elsewhere does NOT fire docs" "web/src/other/co
 # so a matrix-only PR used to run neither check.
 echo "--- capability matrix (#9720) ---"
 assert_output "capability matrix alone fires web" "docs/capability-matrix.md" web true
+# The server's checks of a model follow the engine's, and only a web test compares them.
+assert_output "the shared cases of the model checks fire web" "engine/src/core/gltf_cases.json" web true
+assert_output "another engine file does not" "engine/src/core/gltf_inspect.rs" web false
 assert_output "capability matrix alone fires docs" "docs/capability-matrix.md" docs true
 assert_output "capability matrix reaches any-code" "docs/capability-matrix.md" any-code true
 assert_output "the docs-site matrix copy fires docs" "apps/docs/data/capability-matrix.json" docs true

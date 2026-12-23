@@ -31,17 +31,21 @@ describe('the origin in the CSP', () => {
   const policies = () => buildCspRouteRules({ assetOrigin: projectAssetOrigin(), devUnsafeEval: false })
     .flatMap((rule) => rule.headers).filter((header) => header.key === 'Content-Security-Policy').map((header) => header.value);
 
+  /** Whether a source of the policy is a bucket of R2. */
+  const isBucket = (source: string) => URL.canParse(source) && /(^|\.)r2\.cloudflarestorage\.com$/.test(new URL(source).hostname);
+
   it('is the exact bucket, for connections only', () => {
     expect(projectAssetOrigin()).toBe('https://files.account.r2.cloudflarestorage.com');
     const [first] = policies();
-    const naming = first.split(';').filter((directive) => directive.includes('r2.cloudflarestorage.com'));
-    expect(naming).toHaveLength(1);
-    expect(naming[0].trim()).toMatch(/^connect-src .* https:\/\/files\.account\.r2\.cloudflarestorage\.com$/);
+    const naming = first.split(';').map((directive) => directive.trim().split(' '))
+      .filter(([, ...sources]) => sources.some(isBucket));
+    expect(naming.map(([name]) => name)).toEqual(['connect-src']);
+    expect(naming[0].at(-1)).toBe('https://files.account.r2.cloudflarestorage.com');
   });
   it('is absent when files are not stored', () => {
     vi.stubEnv('PROJECT_ASSETS_ENABLED', '');
     expect(projectAssetOrigin()).toBeNull();
-    expect(policies().join()).not.toContain('r2.cloudflarestorage.com');
+    expect(policies().flatMap((policy) => policy.split(/[; ]+/)).filter(isBucket)).toEqual([]);
   });
   it('cannot add anything to the header', () => {
     vi.stubEnv('ASSET_BUCKET_NAME', "x; script-src *");
