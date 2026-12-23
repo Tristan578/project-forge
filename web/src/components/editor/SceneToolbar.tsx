@@ -106,6 +106,7 @@ export function SceneToolbar() {
           if (result.ok && result.savedAt) {
             setLastCloudSave(result.savedAt);
             // The scene first: a file that fails must not cost the person their edits.
+            if (useProjectAssets.getState().uploading.size > 0) setCloudSaveStatus('saving');
             await uploadsSettled();
             // Another project may be open by now, with files of its own.
             if (useEditorStore.getState().projectId !== projectId) return;
