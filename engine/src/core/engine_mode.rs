@@ -631,15 +631,15 @@ pub fn restore_scene(
         snapshot.children.clone(),
     );
 
-    // 5. Despawn what the game made, marked as such or not. Last, because this
-    // despawns what is under it too, and step 4 has now taken out every authored
-    // object.
-    for entity in runtime_query.iter() {
-        commands.entity(entity).despawn();
-    }
+    // 5. Despawn what the game made, marked as such or not. Last, because step 4
+    // has now taken out every authored object. The editor camera can still be under
+    // one of these, so those with an id go first: `despawn_recorded` moves it out.
     let snapshot_ids: std::collections::HashSet<&str> = snapshot.entities.iter().map(|s| s.entity_id.as_str()).collect();
     let made_by_the_game = existing_ids.into_iter().filter(|id| !snapshot_ids.contains(id.as_str())).collect();
     super::entity_tree::despawn_recorded(commands, made_by_the_game);
+    for entity in runtime_query.iter() {
+        commands.entity(entity).try_despawn();
+    }
 }
 
 #[cfg(test)]

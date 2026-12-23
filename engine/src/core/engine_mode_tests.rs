@@ -839,4 +839,57 @@ mod restore_scene_removal_tests {
         press_stop(&mut world);
         assert_eq!(tree(&mut world), before);
     }
+
+    fn editor_camera(world: &mut World) -> Entity {
+        world
+            .spawn((
+                EntityId("camera".into()), EntityName("camera".into()), EntityVisible(true),
+                Transform::from_xyz(5.0, 0.0, 0.0), Undeletable,
+            ))
+            .id()
+    }
+
+    #[test]
+    fn stop_keeps_the_editor_camera_that_a_game_put_under_its_own_object() {
+        for marked in [true, false] {
+            let mut world = village();
+            let camera = editor_camera(&mut world);
+            let before = tree(&mut world);
+            press_play(&mut world);
+            let made = named(&mut world, "made by the game", 0.0, None);
+            if marked {
+                world.entity_mut(made).insert(RuntimeEntity);
+            }
+            world.entity_mut(camera).insert(ChildOf(made));
+            press_stop(&mut world);
+            assert_eq!(tree(&mut world), before, "marked: {marked}");
+        }
+    }
+
+    /// The hierarchy may not become a loop: the scene could not be opened again.
+    #[test]
+    fn stop_makes_no_loop_when_a_game_put_the_editor_camera_under_its_own_child() {
+        let mut world = village();
+        let (camera, house) = (editor_camera(&mut world), entity(&mut world, "house"));
+        let door = entity(&mut world, "door");
+        world.entity_mut(house).insert(ChildOf(camera));
+        press_play(&mut world);
+        world.entity_mut(house).remove::<ChildOf>();
+        world.entity_mut(camera).insert(ChildOf(door));
+        press_stop(&mut world);
+        assert!(world.get::<ChildOf>(camera).is_none());
+        assert_eq!(world.get::<ChildOf>(house).map(ChildOf::parent), Some(camera));
+    }
+
+    #[test]
+    fn the_editor_camera_stays_under_the_object_it_was_under() {
+        let mut world = village();
+        let (camera, house, tree_) = (editor_camera(&mut world), entity(&mut world, "house"), entity(&mut world, "tree"));
+        world.entity_mut(camera).insert(ChildOf(house));
+        world.entity_mut(tree_).insert(ChildOf(camera));
+        let before = tree(&mut world);
+        press_play(&mut world);
+        press_stop(&mut world);
+        assert_eq!(tree(&mut world), before);
+    }
 }
