@@ -225,3 +225,64 @@ fn a_source_under_another_source_is_recorded_as_deleted_and_not_as_moved() {
     assert_eq!(deleted, ["table", "leg"]);
     assert_eq!(moved, [("vase", "table", 0), ("cloth", "table", 2), ("screw", "leg", 0)]);
 }
+
+fn put_under(app: &mut App, child: &str, parent: &str) {
+    let (child, parent) = (find(app, child), find(app, parent));
+    app.world_mut().entity_mut(child).insert(ChildOf(parent));
+}
+
+/// Moving an object is not a history step, so the old parent of a child can be under
+/// that child when the merge is undone. A scene with a loop cannot be opened.
+#[test]
+fn undo_makes_no_loop_when_the_old_parent_is_under_the_child_now() {
+    for cut in [false, true] {
+        let mut app = app();
+        merge(&mut app, &["table", "chair"], true, cut);
+        put_under(&mut app, "floor", "vase");
+        let moved = scene(&mut app);
+        let undone = undo(&mut app);
+        // The vase cannot go back under the table, so it stays where it is.
+        assert_eq!(entry(&undone, "vase").1, None);
+        assert_eq!(entry(&undone, "floor").1.as_deref(), Some("vase"));
+        assert_eq!(entry(&undone, "table").1.as_deref(), Some("floor"));
+        assert_eq!(entry(&undone, "table").2, ["leg", "cloth"]);
+        for id in ["vase", "floor", "rug"] {
+            assert!(entry(&undone, id).3.abs_diff_eq(entry(&moved, id).3, 1e-3), "'{id}' moved");
+        }
+        redo(&mut app);
+        undo(&mut app);
+    }
+}
+
+/// Two children that lead to a loop only together: the first goes back, the second stays.
+#[test]
+fn undo_makes_no_loop_across_two_moved_children() {
+    let mut app = app();
+    spawn(&mut app, "shed", 9.0, None);
+    put_under(&mut app, "chair", "shed");
+    spawn(&mut app, "cushion", 1.0, Some("chair"));
+    merge(&mut app, &["table", "chair"], true, false);
+    put_under(&mut app, "floor", "cushion");
+    put_under(&mut app, "shed", "vase");
+    let undone = undo(&mut app);
+    let parents = ["vase", "table", "floor", "cushion", "chair", "shed"].map(|id| entry(&undone, id).1.as_deref());
+    assert_eq!(parents, [Some("table"), Some("floor"), Some("cushion"), None, Some("shed"), Some("vase")]);
+}
+
+/// Nothing may make a loop. If one is there, a delete must end and not hang the tab.
+#[test]
+fn a_delete_ends_when_the_hierarchy_has_a_loop() {
+    use crate::core::entity_tree::{collect_trees, despawn_recorded};
+    let mut world = World::new();
+    let [a, b, c] = ["a", "b", "c"].map(|id| world.spawn((EntityId(id.into()), Transform::default())).id());
+    for (child, parent) in [(a, b), (b, c), (c, b)] {
+        world.entity_mut(child).insert(ChildOf(parent));
+    }
+    let trees = world.run_system_once(move |tree: Query<(Option<&ChildOf>, Option<&Children>)>| collect_trees(&[a], &tree, |_| true));
+    assert_eq!(trees.unwrap().len(), 1);
+    let pose = world.run_system_once(move |tree: SourceHierarchy| tree.world_transform(a));
+    assert_eq!(pose.unwrap(), Transform::default());
+    despawn_recorded(&mut world.commands(), vec!["a".into(), "b".into(), "c".into()]);
+    world.flush();
+    assert_eq!(world.query::<&EntityId>().iter(&world).count(), 0);
+}

@@ -37,7 +37,7 @@ pub fn collect_trees(
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for &root in requested {
-        if std::iter::successors(parent_of(root), |e| parent_of(*e)).any(|e| wanted.contains(&e)) {
+        if ancestors(root, parent_of).any(|e| wanted.contains(&e)) {
             continue;
         }
         let index = parent_of(root)
@@ -55,6 +55,20 @@ pub fn collect_trees(
         }
     }
     out
+}
+
+/// The parent of `entity`, the parent of that one, and so on.
+///
+/// Nothing may make a loop in the hierarchy. If there is one all the same, this
+/// ends instead of hanging the tab: after `entity` would come round again, or any
+/// other object would for the second time.
+fn ancestors(entity: Entity, parent: impl Fn(Entity) -> Option<Entity>) -> impl Iterator<Item = Entity> {
+    let mut seen = HashSet::from([entity]);
+    let mut current = entity;
+    std::iter::from_fn(move || {
+        current = parent(current).filter(|e| seen.insert(*e))?;
+        Some(current)
+    })
 }
 
 /// The hierarchy as a merge or a cut needs to read it before it changes it.
@@ -152,27 +166,6 @@ pub fn replace_sources(commands: &mut Commands, replaced: &ReplacedSources, resu
     despawn_recorded(commands, ids);
 }
 
-/// Give the children that moved to a result their old pose, and list the links
-/// that put them back. [`attach_restored`] makes the links, together with those
-/// of the sources: they share parents, and one order gives all of them their
-/// old position.
-fn moved_links(
-    commands: &mut Commands,
-    moved: &[MovedChild],
-    restored: &HashMap<&str, Entity>,
-    live_entity: &impl Fn(&str) -> Option<Entity>,
-) -> Vec<(Entity, Entity, usize)> {
-    let mut links = Vec::new();
-    for child in moved {
-        let parent = restored.get(child.parent_id.as_str()).copied().or_else(|| live_entity(&child.parent_id));
-        if let (Some(parent), Some(entity)) = (parent, live_entity(&child.entity_id)) {
-            commands.entity(entity).insert(child.transform.to_transform());
-            links.push((parent, entity, child.sibling_index));
-        }
-    }
-    links
-}
-
 /// Put restored objects back under their parents, and `moved` children too.
 ///
 /// `restored` maps the ids this undo spawned. Objects go back to their old
@@ -180,6 +173,12 @@ fn moved_links(
 /// means what it meant when it was recorded. Transforms are local, so an object
 /// under its old parent is where it was in the world. A parent that is gone
 /// leaves the object at the top level: see [`snapshot_to_restore`].
+///
+/// Moving an object in the hierarchy is not a history step, so the old parent of a
+/// `moved` child can be under that child by now. That link would make a loop, and
+/// a scene with a loop cannot be opened. Such a child stays where it is in the
+/// world. The links of `deleted` cannot make one: nothing is under an object that
+/// was spawned just now, except what this links to it.
 pub fn attach_restored(
     commands: &mut Commands,
     deleted: &[DeletedEntity],
@@ -187,7 +186,7 @@ pub fn attach_restored(
     restored: &HashMap<&str, Entity>,
     live_entity: impl Fn(&str) -> Option<Entity>,
 ) {
-    let mut links = moved_links(commands, moved, restored, &live_entity);
+    let mut links = Vec::new();
     for entry in deleted {
         let Some(parent_id) = entry.snapshot.parent_id.as_deref() else { continue };
         let Some(&child) = restored.get(entry.snapshot.entity_id.as_str()) else { continue };
@@ -200,12 +199,38 @@ pub fn attach_restored(
             ),
         }
     }
-    // Stable, so objects without a position keep the order they were recorded in.
-    links.sort_by_key(|(_, _, index)| *index);
-    for (parent, child, index) in links {
-        // An index past the end appends.
-        commands.entity(parent).insert_children(index, &[child]);
-    }
+    let find = |id: &str| restored.get(id).copied().or_else(|| live_entity(id));
+    let moved: Vec<(Entity, Entity, usize, Transform)> = moved
+        .iter()
+        .filter_map(|child| {
+            let transform = child.transform.to_transform();
+            Some((find(&child.parent_id)?, live_entity(&child.entity_id)?, child.sibling_index, transform))
+        })
+        .collect();
+    // In the world as it is once the result of a merge is gone.
+    commands.queue(move |world: &mut World| {
+        let mut parents: HashMap<Entity, Entity> = links.iter().map(|(parent, child, _)| (*child, *parent)).collect();
+        for (parent, child, index, transform) in moved {
+            let parent_of = |e: Entity| parents.get(&e).copied().or_else(|| world.get::<ChildOf>(e).map(ChildOf::parent));
+            if parent == child || ancestors(parent, parent_of).any(|e| e == child) {
+                tracing::warn!("undo: {:?} keeps its place; its old parent is under it now", child);
+                continue;
+            }
+            if let Ok(mut entity) = world.get_entity_mut(child) {
+                entity.insert(transform);
+                parents.insert(child, parent);
+                links.push((parent, child, index));
+            }
+        }
+        // Stable, so objects without a position keep the order they were recorded in.
+        links.sort_by_key(|(_, _, index)| *index);
+        for (parent, child, index) in links {
+            // An index past the end appends.
+            if let Ok(mut parent) = world.get_entity_mut(parent) {
+                parent.insert_children(index, &[child]);
+            }
+        }
+    });
 }
 
 /// The snapshot to respawn `entry` from.
@@ -235,10 +260,8 @@ pub fn world_transform(
     parent: impl Fn(Entity) -> Option<Entity>,
 ) -> Option<Transform> {
     let mut pose = local(entity)?.to_matrix();
-    let mut current = entity;
-    while let Some(ancestor) = parent(current) {
+    for ancestor in ancestors(entity, parent) {
         pose = local(ancestor).unwrap_or_default().to_matrix() * pose;
-        current = ancestor;
     }
     Some(Transform::from_matrix(pose)).filter(Transform::is_finite)
 }
@@ -272,9 +295,15 @@ pub fn despawn_recorded(commands: &mut Commands, ids: Vec<String>) {
         // Children before their parents. Bevy despawns what is left under an
         // object by recursion, and a scene can nest deeper than the stack.
         let is_top = |e: &Entity| world.get::<ChildOf>(*e).is_none_or(|parent| !doomed.contains(&parent.parent()));
-        let mut stack: Vec<Entity> = doomed.iter().copied().filter(is_top).collect();
+        // The others come second, for objects in a loop: none of those is at the top.
+        let mut stack: Vec<Entity> = doomed.iter().copied().collect();
+        stack.extend(doomed.iter().copied().filter(is_top));
         let mut order = Vec::with_capacity(doomed.len());
+        let mut seen = HashSet::new();
         while let Some(entity) = stack.pop() {
+            if !seen.insert(entity) {
+                continue;
+            }
             order.push(entity);
             if let Some(children) = world.get::<Children>(entity) {
                 stack.extend(children.iter().filter(|child| doomed.contains(child)));
