@@ -20,7 +20,7 @@ use gltf::json::mesh::{Mode, Primitive, Semantic};
 use gltf::json::validation::Checked;
 use gltf::json::{Accessor, Extras, Index, Root};
 
-use super::image_inspect::{bytes_to_read, inspect_image, refuse, Refusal};
+use super::image_inspect::{inspect_image, opening_cost, refuse, Refusal, Size, MAX_IMAGE_BYTES, MAX_SCANNED};
 use super::scene_file::MAX_SCENE_ENTITIES;
 
 // `docs/features/asset-pipeline.md` names these limits too.
@@ -35,9 +35,6 @@ pub const MAX_VALUES: u64 = 1 << 24;
 pub const MAX_TEXT: u64 = 1 << 26;
 /// Pixels of all textures, about 512 MB. Each texture decodes its image again.
 pub const MAX_PIXELS: u64 = 1 << 27;
-/// Bytes that are read and unpacked for all textures before their pixels are, a few seconds'
-/// work. Many textures can name one small image that unpacks to 256 MB each time.
-pub const MAX_IMAGE_BYTES: u64 = 1 << 30;
 /// Triangles around one point of a mesh that needs tangents: Bevy calls itself for each.
 pub const MAX_FAN: u32 = 1024;
 /// Shape keys of one mesh. `bevy_mesh::morph::MAX_MORPH_WEIGHTS`.
@@ -184,6 +181,11 @@ fn decode_buffers<'a>(root: &Root, binary: Option<&'a [u8]>) -> Result<Vec<Cow<'
         .collect()
 }
 
+/// Say which image of the model it is.
+fn of_image(index: usize, problem: Refusal) -> Refusal {
+    Refusal { text: problem.text.replacen("an image", &format!("image {} of the model", index + 1), 1), ..problem }
+}
+
 fn text_len(name: &Option<String>, extras: &Extras) -> u64 {
     (name.as_ref().map_or(0, String::len) + extras.as_ref().map_or(0, |extras| extras.get().len())) as u64
 }
@@ -303,39 +305,47 @@ impl Inspector<'_> {
         }
         // Each step reads more of the images than the one before, so the limit is checked
         // before it. Many images can be the same bytes; those are read once in each step.
-        let of_each_texture = |cost: &dyn Fn(usize, &[u8], &'static str) -> Result<u64, Refusal>| {
-            let mut costs = HashMap::new();
-            self.root.textures.iter().try_fold(0_u64, |total, texture| {
+        let same = |index: &usize| images.get(index).map(|(bytes, kind)| (bytes.as_ptr(), bytes.len(), *kind));
+        let too_slow = || {
+            refuse("image_bytes", "the textures in the model take too long to read. Use fewer, or save their images again without extra data")
+        };
+        let fits = |cost: &dyn Fn(&[u8]) -> Result<u64, Refusal>| {
+            let (mut costs, mut total) = (HashMap::new(), 0_u64);
+            for texture in &self.root.textures {
                 let index = texture.source.value();
-                let (bytes, kind) = &images[&index];
-                let cost = match costs.entry((bytes.as_ptr(), bytes.len(), *kind)) {
+                total = total.saturating_add(match costs.entry(same(&index)) {
                     Entry::Occupied(known) => *known.get(),
-                    Entry::Vacant(new) => *new.insert(cost(index, bytes, kind)?),
-                };
-                Ok(total.saturating_add(cost))
-            })
+                    Entry::Vacant(new) => *new.insert(cost(&images[&index].0).map_err(|problem| of_image(index, problem))?),
+                });
+                if total > MAX_IMAGE_BYTES {
+                    return too_slow();
+                }
+            }
+            Ok(())
         };
-        let fits = |total: u64| match total > MAX_IMAGE_BYTES {
-            true => refuse(
-                "image_bytes",
-                "the textures in the model take too long to read. Use fewer, or save their images without colour profiles",
-            ),
-            false => Ok(()),
-        };
-        fits(of_each_texture(&|_, bytes, _| Ok(bytes.len() as u64))?)?;
-        // Before any image is opened: that already unpacks its colour profile.
-        fits(of_each_texture(&|_, bytes, _| Ok(bytes_to_read(bytes)))?)?;
-        let pixels = of_each_texture(&|index, bytes, kind| {
-            inspect_image(bytes, kind).map_err(|problem| Refusal {
-                text: problem.text.replacen("an image", &format!("image {} of the model", index + 1), 1),
-                ..problem
-            })
-        })?;
+        fits(&|bytes| Ok(bytes.len() as u64))?;
+        fits(&opening_cost)?;
+        let (mut sizes, mut pixels, mut scanned) = (HashMap::new(), 0_u64, 0_u64);
+        for texture in &self.root.textures {
+            let index = texture.source.value();
+            let size: Size = match sizes.entry(same(&index)) {
+                Entry::Occupied(known) => *known.get(),
+                Entry::Vacant(new) => {
+                    let (bytes, kind) = &images[&index];
+                    *new.insert(inspect_image(bytes, kind).map_err(|problem| of_image(index, problem))?)
+                }
+            };
+            pixels = pixels.saturating_add(size.pixels);
+            scanned = scanned.saturating_add(size.scanned);
+        }
         if pixels > MAX_PIXELS {
             return refuse(
                 "pixels",
                 "the textures in the model are too large together. Make them smaller, or use fewer",
             );
+        }
+        if scanned > MAX_SCANNED {
+            return too_slow();
         }
         Ok(())
     }
