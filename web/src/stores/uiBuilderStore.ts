@@ -47,7 +47,10 @@ import type {
 // ========== Store ==========
 
 interface UIBuilderState {
+  /** The screens as authored, and as saved. */
   screens: UIScreen[];
+  /** The screens as scripts have changed them during Play; `null` until one does. */
+  runtimeScreens: UIScreen[] | null;
   activeScreenId: string | null;
   selectedWidgetId: string | null;
   hoveredWidgetId: string | null;
@@ -90,13 +93,16 @@ interface UIBuilderState {
   pasteWidget: (screenId: string, parentWidgetId?: string | null) => string | null;
 
   serialize: () => GameUIData;
-  loadScreens: (data: GameUIData) => void;
+  /** Replace all screens with a loaded scene's; `null` for a scene without game UI. */
+  loadScreens: (data: GameUIData | null) => void;
   clearAll: () => void;
 
   uiUndo: () => void;
   uiRedo: () => void;
   pushUndoAction: (action: UIUndoAction) => void;
 
+  /** Drop what scripts changed. Called when Play starts and when it ends. */
+  resetRuntimeScreens: () => void;
   handleRuntimeScreenAction: (action: string, target: string) => void;
   handleRuntimeWidgetAction: (msg: {
     action: string;
@@ -117,6 +123,7 @@ function nextId(prefix: string): string {
 
 export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
   screens: [],
+  runtimeScreens: null,
   activeScreenId: null,
   selectedWidgetId: null,
   hoveredWidgetId: null,
@@ -655,10 +662,11 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
     };
   },
 
-  loadScreens: (data: GameUIData) => {
+  loadScreens: (data: GameUIData | null) => {
     set({
-      screens: data.screens || [],
-      globalTheme: data.globalTheme,
+      screens: data?.screens ?? [],
+      runtimeScreens: null,
+      globalTheme: data?.globalTheme ?? null,
       activeScreenId: null,
       selectedWidgetId: null,
       undoStack: [],
@@ -669,6 +677,7 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
   clearAll: () => {
     set({
       screens: [],
+      runtimeScreens: null,
       activeScreenId: null,
       selectedWidgetId: null,
       copiedWidget: null,
@@ -904,43 +913,45 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
     }));
   },
 
+  resetRuntimeScreens: () => set({ runtimeScreens: null }),
+
   handleRuntimeScreenAction: (action: string, target: string) => {
-    const { screens } = get();
+    const screens = get().runtimeScreens ?? get().screens;
     const screen = screens.find((s) => s.id === target || s.name === target);
     if (!screen) return;
 
     switch (action) {
       case 'show':
         set((state) => ({
-          screens: state.screens.map((s) =>
+          runtimeScreens: (state.runtimeScreens ?? state.screens).map((s) =>
             s.id === screen.id ? { ...s, visible: true } : s
           ),
         }));
         break;
       case 'hide':
         set((state) => ({
-          screens: state.screens.map((s) =>
+          runtimeScreens: (state.runtimeScreens ?? state.screens).map((s) =>
             s.id === screen.id ? { ...s, visible: false } : s
           ),
         }));
         break;
       case 'toggle':
         set((state) => ({
-          screens: state.screens.map((s) =>
+          runtimeScreens: (state.runtimeScreens ?? state.screens).map((s) =>
             s.id === screen.id ? { ...s, visible: !s.visible } : s
           ),
         }));
         break;
       case 'hide_all':
         set((state) => ({
-          screens: state.screens.map((s) => ({ ...s, visible: false })),
+          runtimeScreens: (state.runtimeScreens ?? state.screens).map((s) => ({ ...s, visible: false })),
         }));
         break;
     }
   },
 
   handleRuntimeWidgetAction: (msg) => {
-    const { screens } = get();
+    const screens = get().runtimeScreens ?? get().screens;
     const screen = screens.find((s) => s.id === msg.screen || s.name === msg.screen);
     if (!screen) return;
 
@@ -951,7 +962,7 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
       case 'set_text':
         if (widget.type === 'text' && msg.text !== undefined) {
           set((state) => ({
-            screens: state.screens.map((s) =>
+            runtimeScreens: (state.runtimeScreens ?? state.screens).map((s) =>
               s.id === screen.id
                 ? {
                     ...s,
@@ -969,7 +980,7 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
       case 'set_visible':
         if (msg.visible !== undefined) {
           set((state) => ({
-            screens: state.screens.map((s) =>
+            runtimeScreens: (state.runtimeScreens ?? state.screens).map((s) =>
               s.id === screen.id
                 ? {
                     ...s,
@@ -985,7 +996,7 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
       case 'set_style':
         if (msg.style) {
           set((state) => ({
-            screens: state.screens.map((s) =>
+            runtimeScreens: (state.runtimeScreens ?? state.screens).map((s) =>
               s.id === screen.id
                 ? {
                     ...s,

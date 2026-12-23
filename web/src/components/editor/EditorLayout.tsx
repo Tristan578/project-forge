@@ -61,6 +61,7 @@ import type { CommandResponse } from '@/hooks/useEngine';
 import { recordEntityObservation, readEntityObservation } from '@/lib/game-creation/engineObservation';
 import { useGenerationStore } from '@/stores/generationStore';
 import { useUserStore } from '@/stores/userStore';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useGenerationPolling } from '@/hooks/useGenerationPolling';
 import { createReplaySessionRegistry } from '@/lib/playtest/replaySessionRegistry';
@@ -621,6 +622,14 @@ export function EditorLayout() {
       window.__FORGE_READ_ENTITY_OBSERVATION = readEntityObservation;
     }
   }, []);
+
+  // The engine reports its own edits, but it does not know about the game UI, so
+  // a change made only there has to mark the scene as unsaved itself (#10557).
+  useEffect(() => useUIBuilderStore.subscribe((now, before) => {
+    if (now.screens !== before.screens || now.globalTheme !== before.globalTheme) {
+      useEditorStore.getState().setSceneModified(true);
+    }
+  }), []);
 
   // Periodic IndexedDB auto-save (every 30 s)
   useEffect(() => {

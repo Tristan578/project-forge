@@ -10,6 +10,8 @@ import { invalidateSceneCache } from '@/lib/ai/cachedContext';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMode';
+import { foldGameUiIntoSceneJson } from '@/lib/scenes/sceneGameUi';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { completionModeAtSceneBoundary } from '@/stores/slices/sceneGraphSlice';
 import type { SceneNode } from '@/stores/slices/types';
 import { castPayload, type SetFn, type GetFn } from './types';
@@ -232,9 +234,14 @@ export function handleTransformEvent(
       // export answers within a frame, and the scene-switch capture that could
       // race a load always finishes before that load is dispatched. A scene
       // whose mode was never chosen passes through byte-identical.
-      const json = foldCompletionModeIntoSceneJson(
-        foldExportedSceneJson(rawJson, requestId),
-        state.sceneGraph?.completionMode,
+      //
+      // The game UI (#10557) is editor-only too, and is folded live like the mode.
+      const json = foldGameUiIntoSceneJson(
+        foldCompletionModeIntoSceneJson(
+          foldExportedSceneJson(rawJson, requestId),
+          state.sceneGraph?.completionMode,
+        ),
+        useUIBuilderStore.getState().serialize(),
       );
 
       // Cache for periodic IndexedDB auto-save

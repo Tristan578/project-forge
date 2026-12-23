@@ -20,6 +20,7 @@ import { render, cleanup, act, waitFor, screen } from '@testing-library/react';
 import EditorPage from '../page';
 import { useEditorStore } from '@/stores/editorStore';
 import { hasDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 
 const routerPush = vi.fn();
 // One router object for the page's lifetime, as Next's is: a fresh object per
@@ -181,6 +182,20 @@ describe('EditorPage reopen restores the completion mode (#9998)', () => {
       expect(useEditorStore.getState().sceneModified).toBe(false);
     },
   );
+
+  // #10557: the page adopts the UI itself, because it defers the scene load.
+  it('shows the project\'s own game UI before the engine attaches, not the previous project\'s', async () => {
+    useUIBuilderStore.getState().loadScreens(null);
+    useUIBuilderStore.getState().createScreen('Saved HUD', 'hud');
+    const saved = useUIBuilderStore.getState().serialize();
+    useUIBuilderStore.getState().loadScreens(null);
+    useUIBuilderStore.getState().createScreen('Previous project');
+    serveProject({ ...BASE_SCENE, gameUi: JSON.stringify(saved) });
+
+    render(<EditorPage />);
+
+    await waitFor(() => expect(useUIBuilderStore.getState().serialize()).toEqual(saved));
+  });
 
   it('opens a legacy project (no field) in the legacy win mode, not the previous project mode', async () => {
     serveProject(BASE_SCENE);

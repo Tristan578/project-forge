@@ -43,6 +43,7 @@ The `.forge` file is a JSON document containing:
 - Post-processing settings
 - The project's dimension, 2D or 3D (see below)
 - The scene's completion mode, when one has been chosen (see below)
+- The scene's game UI: the screens, widgets and theme made in the UI builder (see below)
 
 ### Project type (2D or 3D)
 Whether the project is 2D or 3D. In 2D mode the engine renders through an orthographic 2D camera — the only camera sprites are visible through — and the editor shows the 2D inspector sections and the tilemap tools. It is set by the AI (`set_project_type`), by a generated game's brief, or by loading a 2D template.
@@ -59,6 +60,13 @@ It is stored as an optional top-level `completionMode` key of the `.forge` file.
 **Undo and redo.** Scene Settings has dedicated completion-mode Undo/Redo buttons. In-app AI uses `undo` or `redo` with `scope: "completion_mode"` to step the same history. Omitting the scope retains engine entity history; an empty completion-mode history returns an error without undoing an unrelated entity edit.
 
 **Migration rule for older files.** A file with no `completionMode` key, at any `formatVersion`, is a `win` game. It opens in win mode, keeps the win-condition requirement it always had, and re-saves without gaining the key, so nothing is added and nothing is dropped. A value that is not one of the four modes is read as `win` and logged as a warning. The mode is never guessed from entity names.
+
+### Game UI
+The screens and theme made in the UI builder are stored in the top-level `gameUi` key, as a JSON string. The engine accepts the key but does not use it and always exports `null`, so the editor adds the UI to every save and reads it back on every load: the `.forge` download, auto-save, cloud save, scene switching and checkpoints. A file with no `gameUi`, or `null`, has no game UI, and opening it clears the screens of the scene that was open before. Each scene has its own UI.
+
+Files can come from anyone, so the UI is checked on load. A widget or screen without an id, or of an unknown type, is left out with a console warning, and a value of the wrong type becomes its default.
+
+What scripts do to the UI during Play (`forge.ui`) is kept apart from what was authored. It is never saved, and it is dropped when Play stops.
 
 ## Auto-Save
 The editor auto-saves to browser localStorage every 30 seconds. If you close and reopen, your last session is restored.
