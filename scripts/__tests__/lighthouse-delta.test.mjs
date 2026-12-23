@@ -314,6 +314,8 @@ test('the gate is paused only by its switch, and says so when it is', () => {
   const input = workflow.match(/\n      lighthouse-paused:\n((?:        .*\n)+)/)?.[1] ?? '';
   assert.match(input, /^        type: boolean$/m);
   assert.equal((input.match(/^        default: (true|false)$/gm) ?? []).length, 1, 'the switch must be a literal boolean');
+  // The gate and its notice, and no other job: a check that used it would be skipped without a word.
+  assert.equal(workflow.match(/^(?! *#).*inputs\.lighthouse-paused/gm)?.length, 2);
   for (const caller of ['ci.yml', 'cd.yml']) assert.doesNotMatch(read(caller), /lighthouse-paused:/, `${caller} must not override the switch`);
 
   const notice = workflow.match(/\n  lighthouse-paused-notice:\n([\s\S]*?)(?=\n  [a-z][a-z0-9-]*:\n)/)?.[1] ?? '';

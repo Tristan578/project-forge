@@ -66,9 +66,12 @@ on:
       #   - the `lighthouse-delta` job is SKIPPED, never reported as passing;
       #   - `lighthouse-paused-notice` warns on every run it would have measured.
       #
-      # TO RE-ENABLE: change `default: true` to `default: false` here, update
-      # the preamble pin in check-npm-audit.test.sh, and remove the pause notes
-      # that name #10589. No caller passes this input; lighthouse-delta.test.mjs
+      # TO RE-ENABLE, only once #10589 gives the gate a page with effects: measure
+      # that page in the collect step, change `default: true` to `default: false`
+      # here, update the preamble pin in check-npm-audit.test.sh, and remove the
+      # pause notes that name #10589. One of them is code: the message "this
+      # difference is noise" at the end of `compare` in lighthouse-delta.mjs, and
+      # its test. Left in, it would explain a real regression away. No caller passes this input; lighthouse-delta.test.mjs
       # fails if one starts to.
       lighthouse-paused:
         description: 'Temporary pause of the Lighthouse effects delta gate, tracking issue 10589. true = lighthouse-delta job skipped and a NOT-checked warning emitted'

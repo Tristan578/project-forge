@@ -25,7 +25,7 @@ module.exports = {
       // Absolute floors for Core Web Vitals on marketing pages.
       // These values MUST match performanceTargets.ts CWV_MARKETING_* constants.
       // Lighthouse does not measure INP (lab-only metric); TBT is the lab proxy.
-      // The delta script (scripts/lighthouse-delta.mjs) handles theme effects regression.
+      // The cost of theme effects is not checked today: scripts/lighthouse-delta.mjs is paused (#10589).
       //
       // Source of truth: web/src/lib/config/performanceTargets.ts
       //   LCP 2500 = CWV_MARKETING_LCP_MS
