@@ -27,7 +27,6 @@ paths:
 - `mesh_ops.rs` — Array entity, combine meshes, prefab instantiation. Array and combine build a new entity from a LIVE source, so both go through `core/component_carry.rs` rather than hand-enumerating what to copy; prefab instantiation deserializes an `EntitySnapshot` and hands it to `entity_factory::spawn_from_snapshot`, so it inherits that path's coverage instead (PF-1193)
 - `scripts.rs` — Script updates/removals, input bindings, play tick
 - `game.rs` — Game component CRUD, game camera, camera shake, character ground contact (`CHARACTER_GROUNDED_CHANGED`, emitted as transitions only) and character-controller diagnostics. Both emitters are thin wrappers over state machines in `core::character_controller` (`GroundedMirror`, `DiagnosticsMirror`) so they can be tested natively
-- `sprite_animation.rs` — sprite sheet slicing, frame playback, animation state machines. Playback is kept apart from the authored components
 - `skeleton2d.rs` — 2D skeletal animation: bones, skins, IK, keyframes, auto-weight
 
 ### `core/` — Pure Rust, Platform-Agnostic (NO browser deps)
@@ -89,6 +88,8 @@ paths:
 | `scripting.rs` | `ScriptData` (metadata — execution is JS-side Web Worker) |
 | `post_processing.rs` | `PostProcessingSettings` (Bloom, ChromAb, ColorGrade, Sharpen) |
 | `particles.rs` | `ParticleData`/`ParticleEnabled`, 9 presets |
+| `sprite_animation.rs` | Sprite sheet slicing, frame playback, animation state machines. Playback is kept apart from the authored components |
+| `finite.rs` | Replaces numbers too large for `f32` when a scene loads, so that the next save does not write `null` |
 | `asset_manager.rs` | `AssetRef`, `AssetRegistry`, `TextureHandleMap` |
 | `scene_file.rs` | `SceneName`, `.forge` format serialization |
 

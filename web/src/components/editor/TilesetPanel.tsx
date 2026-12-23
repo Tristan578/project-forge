@@ -198,7 +198,7 @@ export function TilesetPanel() {
             })}
           </div>
           {backgroundImage === 'none' && (
-            <p className="mt-2 text-xs text-zinc-400">The image for this tileset is not available.</p>
+            <p className="mt-2 text-xs text-zinc-400">The image for this tileset is not available. Import it again to see the tiles.</p>
           )}
           {tileCount > MAX_TILES_SHOWN && (
             <p className="mt-2 text-xs text-zinc-400">

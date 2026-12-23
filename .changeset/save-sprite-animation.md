@@ -10,6 +10,6 @@ Sprite sheets and state machines now reach the engine at all. The editor sent th
 
 Changing one parameter of a running state machine no longer restarts it, and neither does changing the speed of a clip. A trigger fires once.
 
-Previewing an animation in the editor no longer changes what is saved. Pressing Stop puts animations back to how you set them up, in the panel too, so a value that a script set during Play is not saved by your next edit.
+Previewing an animation in the editor no longer changes what is saved. Pressing Stop puts animations back to how you set them up, in the panel too, so a value that a script set during Play is not saved by your next edit. Stopping one clip in the panel, or with `forge.sprite.stopAnimation`, now goes back to its start frame instead of holding the current one.
 
 A duplicate, an array copy or a placed prefab can be inspected and scripted straight away.

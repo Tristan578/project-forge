@@ -113,7 +113,7 @@ describe('TilesetPanel', () => {
     setupStore({ tilesets: { a: fakeTileset }, activeTilesetId: 'a', tilesetImages: { a: 'data:image/png;base64,iVBORw0=' } });
     render(<TilesetPanel />);
     expect(screen.getByTitle('Tile 0').style.backgroundImage).toContain('data:image/png;base64,iVBORw0=');
-    expect(screen.queryByText('The image for this tileset is not available.')).toBeNull();
+    expect(screen.queryByText('The image for this tileset is not available. Import it again to see the tiles.')).toBeNull();
   });
 
   it.each([
@@ -131,7 +131,7 @@ describe('TilesetPanel', () => {
     });
     render(<TilesetPanel />);
     expect(screen.getByTitle('Tile 0').style.backgroundImage).toBe('none');
-    expect(screen.getByText('The image for this tileset is not available.')).toBeInTheDocument();
+    expect(screen.getByText('The image for this tileset is not available. Import it again to see the tiles.')).toBeInTheDocument();
   });
 
   it('draws a limited number of tiles when a scene file claims a huge grid', () => {

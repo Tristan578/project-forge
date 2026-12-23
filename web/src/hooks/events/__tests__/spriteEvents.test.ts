@@ -30,13 +30,6 @@ describe('handleSpriteEvent', () => {
     expect(dispatch('UNKNOWN', {})).toBe(false);
   });
 
-  /**
-   * These names had `case` arms for the whole life of this file and NOTHING in
-   * `engine/src/bridge/events.rs` has ever emitted any of them, so every handler
-   * was dead and every test asserting one passed against a wire format that
-   * existed only in the suite. They are pinned as unhandled so a stub cannot come
-   * back: verify an event name against the engine's emitters, never against a test.
-   */
   it('takes over the sprite animation of an entity the engine restored or copied', () => {
     expect(dispatch('SPRITE_ANIMATION_CHANGED', {
       entityId: 'copy', spriteSheetData: null, spriteAnimatorData: wire.animator, animationStateMachineData: null,
@@ -49,6 +42,13 @@ describe('handleSpriteEvent', () => {
     expect(actions.setSpriteAnimator).not.toHaveBeenCalled();
   });
 
+  /**
+   * These names had `case` arms for the whole life of this file and NOTHING in
+   * `engine/src/bridge/events.rs` has ever emitted any of them, so every handler
+   * was dead and every test asserting one passed against a wire format that
+   * existed only in the suite. They are pinned as unhandled so a stub cannot come
+   * back: verify an event name against the engine's emitters, never against a test.
+   */
   describe('events the engine never emits', () => {
     const phantoms = [
       'SPRITE_UPDATED',

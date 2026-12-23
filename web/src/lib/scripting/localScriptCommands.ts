@@ -234,8 +234,9 @@ export function handleLocalScriptCommand(
 
     // ─── Sprite animation ──────────────────────────────────────────────────
     // Sprite animation state lives in the store, which dispatches
-    // `set_sprite_animator` / `set_animation_param` — both routed and armed. The four `*_sprite_anim*` names a script emits were never engine
-    // commands; they are authoring verbs over those two components, exactly as
+    // `set_sprite_animator` / `set_animation_param` — both routed and armed. The
+    // four `*_sprite_anim*` names a script emits were never engine commands; they
+    // are authoring verbs over those two components, exactly as
     // `chat/handlers/handlers2d.ts` already implements them for the AI agent.
     case 'play_sprite_animation': {
       const store = getStore();
