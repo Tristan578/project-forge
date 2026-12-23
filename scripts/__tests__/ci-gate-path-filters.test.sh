@@ -277,6 +277,19 @@ else
   fail "the step fails without an ::error:: line when it cannot ask whether the player changed: $player_err"
 fi
 
+# An answer that is neither yes nor no must not read as no.
+mkdir -p "$TMPDIR_TEST/odd/scripts"
+for answer in "" "maybe" $'true\nfalse'; do
+  printf 'process.stdout.write(%s);' "$(node -p 'JSON.stringify(process.argv[1])' "$answer")" > "$TMPDIR_TEST/odd/scripts/player-changes.mjs"
+  if player_err="$(CHANGED=docs/README.md GITHUB_OUTPUT="$TMPDIR_TEST/player-odd" bash -e -c 'cd "$2" && source "$1"' _ "$STEP_BODY" "$TMPDIR_TEST/odd" 2>&1)"; then
+    fail "the step takes '$answer' for an answer to whether the player changed"
+  elif grep -q '^::error::.*player-changes' <<<"$player_err"; then
+    pass "the step refuses '${answer//$'\n'/ }' as an answer, and says why"
+  else
+    fail "the step refuses '$answer' without an ::error:: line: $player_err"
+  fi
+done
+
 # The list itself. The line that makes it is taken from ci.yml and run in a small repository,
 # because git by default names only the new place of a moved file, and quotes a name with an
 # accent, which then begins with a quotation mark and matches no path.

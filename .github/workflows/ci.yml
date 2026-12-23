@@ -267,8 +267,9 @@ jobs:
           # The published-game player's tests need three browsers, so they run only for its
           # own files. The list is in the script, whose test compares it with what the
           # player's bundle contains. If the script fails, this step fails: a detector that
-          # cannot answer must not read as "nothing changed".
-          player=$(node scripts/player-changes.mjs <<<"$CHANGED") || { echo "::error::scripts/player-changes.mjs could not say whether the published-game player changed."; exit 1; }
+          # does not answer with true or false must not read as "nothing changed".
+          player=$(node scripts/player-changes.mjs <<<"$CHANGED") || player=""
+          case "$player" in true|false) ;; *) echo "::error::scripts/player-changes.mjs did not say whether the published-game player changed."; exit 1 ;; esac
 
           any_code=false
           if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
