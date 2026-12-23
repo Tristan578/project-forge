@@ -51,6 +51,8 @@ function inspect(source: ts.SourceFile) {
     // `select()` without columns reads all of them, the scene included. So does the query API.
     const text = node.getText(source).replace(/\s+/g, '');
     if (/\.select\(\)\.from\((projects|publishedGames)\)$/.test(text)) readsScene = true;
+    if (/\.select\(\)\..*(projects|publishedGames)[,)]/.test(text)) readsScene = true;
+    if (/\.select\(\{.*?:(projects|publishedGames)[,}]/.test(text)) readsScene = true;
     if (/\.query\.(projects|publishedGames)\.\w+\(/.test(text)) readsScene = true;
   });
   return { readsScene, quarantinesAlone, protects: [...imported].some((name) => called.has(name)) };
@@ -86,6 +88,8 @@ describe('scenes given to other people', () => {
   it.each([
     ['a column', 'db.select({ sceneData: projects.sceneData }).from(projects)', true],
     ['every column', 'db\n  .select()\n  .from(publishedGames)\n  .where(x)', true],
+    ['every column, through a join', 'db.select().from(likes).innerJoin(projects, eq(a, b))', true],
+    ['a whole table', 'db.select({ project: projects }).from(projects)', true],
     ['the query API', 'db.query.projects.findFirst({})', true],
     ['the bundle', 'await readPublishedGameBundle(key)', true],
     ['other columns', 'db.select({ id: projects.id }).from(projects)', false],

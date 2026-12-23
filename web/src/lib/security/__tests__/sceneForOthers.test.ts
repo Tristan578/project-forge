@@ -67,14 +67,14 @@ describe('toRemixScene', () => {
       },
       entities: [
         { ...hero, assetRef: { ...hero!.assetRef, assetName: '' }, scriptData: { source: 'forge.log("hi")', enabled: false } },
-        // By name, as before, so they still find the asset.
-        { ...radio, audioData: { assetId: 'Sound 1', volume: 0.7 } },
+        // By id, which finds the asset in any tab.
+        { ...radio, audioData: { assetId: SOUND, volume: 0.7 } },
         { ...bell, audioData: { assetId: 'Asset 1', volume: 1 } },
-        { ...sprite, spriteSheet: { asset_id: 'Texture 1' }, tilemapData: { tilesetAssetId: 'Asset 2' } },
+        { ...sprite, spriteSheet: { asset_id: SHEET }, tilemapData: { tilesetAssetId: 'Asset 2' } },
         hole,
       ],
       tilesets: { 'Asset 2': { assetId: 'Asset 2', columns: 4 } },
-      prefabDefinitions: [{ ...source.prefabDefinitions[0], snapshot: { entityType: 'cube', audio: { assetId: 'Sound 1' } } }],
+      prefabDefinitions: [{ ...source.prefabDefinitions[0], snapshot: { entityType: 'cube', audio: { assetId: SOUND } } }],
       musicArrangement: {
         ...source.musicArrangement,
         clips: [{ ...source.musicArrangement.clips[0], sourceUrl: 'Sound 1', name: 'Sound 1' }, source.musicArrangement.clips[1]],
@@ -106,10 +106,10 @@ describe('toRemixScene', () => {
     expect(JSON.stringify(sceneData)).not.toContain('private');
     const { gameUi: ui, dialogue: trees } = sceneData as { gameUi: string; dialogue: string };
     expect(JSON.parse(ui)).toEqual({ screens: [{ id: 's', name: 'HUD', widgets: [
-      { type: 'image', config: { assetId: 'Model 1', src: 'Texture 3' } },
+      { type: 'image', config: { assetId: MODEL, src: 'web' } },
       { type: 'image', config: { assetId: null, src: 'https://cdn.test/a.png' } },
     ] }] });
-    expect(JSON.parse(trees)).toEqual({ trees: { t: { nodes: [{ type: 'text', text: 'Hello', portrait: 'Texture 3', voiceAsset: 'Sound 1' }] } } });
+    expect(JSON.parse(trees)).toEqual({ trees: { t: { nodes: [{ type: 'text', text: 'Hello', portrait: 'web', voiceAsset: SOUND }] } } });
   });
 
   it('leaves out a game UI it cannot read', () => {
@@ -117,7 +117,8 @@ describe('toRemixScene', () => {
   });
 
   it('leaves out the image paths of an imported skeleton, and keeps asset ids', () => {
-    const attachment = (textureId: string) => ({ type: 'sprite', textureId, rotation: 0 });
+    // The engine writes `texture_id`, the editor `textureId`.
+    const attachment = (textureId: string) => ({ type: 'sprite', textureId, texture_id: textureId, rotation: 0 });
     const skeleton = (...ids: string[]) => ({ skins: { default: { attachments: Object.fromEntries(ids.map((id, i) => [`slot${i}`, attachment(id)])) } } });
     const { sceneData } = toRemixScene({ ...scene(), entities: [{ entityId: 'e', skeleton2d: skeleton('private/arm', SHEET, '', 'private/arm') }] });
     expect(JSON.stringify(sceneData)).not.toContain('private');
@@ -126,6 +127,27 @@ describe('toRemixScene', () => {
     expect([slot1.textureId, slot2.textureId]).toEqual([SHEET, '']);
     expect(slot0.textureId).toMatch(/^Texture \d+$/);
     expect(slot3).toEqual(slot0);
+  });
+
+  it.each(['assetId', 'asset_id', 'texture_asset_id', 'skyboxAssetId', 'tilesetAssetId', 'spriteSheetId', 'sprite_sheet_id',
+    'pickupSoundAsset', 'baseColorTexture', 'normalMapTexture', 'src', 'portrait', 'voiceAsset'])(
+    'follows a name in %s to the id of its asset', (key) => {
+      const { sceneData } = toRemixScene({ assets: { [SOUND]: upload(SOUND, 'audio', 'sfx-private') }, entities: [{ part: { [key]: 'sfx-private' } }] });
+      expect(sceneData).toMatchObject({ entities: [{ part: { [key]: SOUND } }] });
+    });
+
+  it('keeps the id of an object whose sprite sheet is used, even if an asset has that name', () => {
+    const entities = [{ entityId: 'cat', spriteAnimator: { sprite_sheet_id: 'cat' } }];
+    const { sceneData } = toRemixScene({ assets: { [SHEET]: upload(SHEET, 'texture', 'cat') }, entities });
+    expect(sceneData).toMatchObject({ entities });
+  });
+
+  it('does not give the label of a deleted asset to another one', () => {
+    const { sceneData } = toRemixScene({
+      assets: { [SOUND]: upload(SOUND, 'audio', 'sfx-private') },
+      entities: [], musicArrangement: { clips: [{ sourceUrl: 'Sound 1' }, { sourceUrl: 'sfx-private' }] },
+    });
+    expect(sceneData).toMatchObject({ musicArrangement: { clips: [{ sourceUrl: 'Sound 1' }, { sourceUrl: 'Sound 2' }] } });
   });
 
   describe('the name of an object that still has the name of its asset', () => {
@@ -144,6 +166,7 @@ describe('toRemixScene', () => {
     it('is replaced, on its duplicates too, but not a name the creator gave', () => {
       expect(names(null, auto, `${auto} (Copy)`, 'Dad')).toEqual(['Model 1', 'Model 1 (Copy)', 'Dad']);
       expect(names('forge.scene.findByName("Player");', auto)).toEqual(['Model 1']);
+      expect(names('forge.scene.getEntitiesInRadius([0, 0, 0], 5);', auto)).toEqual(['Model 1']);
     });
 
     it.each([

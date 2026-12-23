@@ -104,17 +104,31 @@ const MAX_DEPTH = 256;
 
 /**
  * New names for assets: "Sound 1" in place of the file name or prompt. The same old name
- * always gets the same new one, so a sound or clip that points at an asset by name still
+ * always gets the same new one, so a music clip that points at an asset by name still
  * finds it.
  */
-function createRenamer(assetIds: readonly string[], scriptsMayFind: (objectName: string) => boolean): {
+function createRenamer(sceneData: Fields): {
   isAssetId: (id: string) => boolean;
+  /** The id of the asset with this name, which finds it wherever a name does. */
+  idOf: (name: unknown) => string | undefined;
+  isEntityId: (id: unknown) => boolean;
   /** An object's name, with the asset's name it still starts with replaced. */
   objectName: (name: string, assetName: unknown) => string;
   rename: (name: string, kind?: unknown) => string;
   known: (name: unknown) => string | undefined;
 } {
-  const ids = new Set(assetIds);
+  const { assets, ...rest } = sceneData;
+  const ids = new Set<string>();
+  const idsByName = new Map<unknown, string>();
+  for (const [id, asset] of isRecord(assets) ? Object.entries(assets) : []) {
+    ids.add(id);
+    if (isRecord(asset) && typeof asset.name === 'string') idsByName.set(asset.name, id);
+  }
+  const entities: unknown[] = Array.isArray(sceneData.entities) ? sceneData.entities : [];
+  const entityIds = new Set(entities.map((entity) => (isRecord(entity) ? entity.entityId : undefined)));
+  const scriptsMayFind = objectNamesInScripts(entities);
+  // A remix of a remix can hold the label of an asset that was deleted since.
+  const taken = labelsIn(rest);
   const labels = new Map<string, string>();
   const counts = new Map<string, number>();
   return {
@@ -126,12 +140,15 @@ function createRenamer(assetIds: readonly string[], scriptsMayFind: (objectName:
         : name;
     },
     isAssetId: (id) => ids.has(id),
+    idOf: (name) => idsByName.get(name),
+    isEntityId: (id) => entityIds.has(id),
     known: (name) => (typeof name === 'string' ? labels.get(name) : undefined),
     rename: (name, kind) => {
       const existing = labels.get(name);
       if (existing !== undefined) return existing;
       const word = KIND_LABELS[String(kind)] ?? 'Asset';
-      const count = (counts.get(word) ?? 0) + 1;
+      let count = (counts.get(word) ?? 0) + 1;
+      while (taken.has(`${word} ${count}`)) count += 1;
       counts.set(word, count);
       labels.set(name, `${word} ${count}`);
       return `${word} ${count}`;
@@ -146,13 +163,13 @@ type Renamer = ReturnType<typeof createRenamer>;
  * keep. `forge.scene.findByName` matches part of a name and ignores case. A script that
  * works out the name, or goes through all of them, may find any.
  */
-function objectNamesInScripts(sceneData: Fields): (objectName: string) => boolean {
+function objectNamesInScripts(entities: readonly unknown[]): (objectName: string) => boolean {
   const wanted: string[] = [];
   let any = false;
-  for (const entity of Array.isArray(sceneData.entities) ? sceneData.entities : []) {
+  for (const entity of entities) {
     const source: unknown = isRecord(entity) && isRecord(entity.scriptData) ? entity.scriptData.source : null;
     if (typeof source !== 'string') continue;
-    const calls = source.match(/\b(findByName|getEntities|getEntityName)/g)?.length ?? 0;
+    const calls = source.match(/\b(findByName(Exact)?|getEntities|getEntityName)\b/g)?.length ?? 0;
     const literal = [...source.matchAll(/\bfindByName(?:Exact)?\(\s*(["'])([^"'\\\n]*)\1\s*\)/g)];
     wanted.push(...literal.map((match) => match[2].toLowerCase()));
     if (calls > literal.length) any = true;
@@ -183,11 +200,13 @@ function renameReferences(value: unknown, renamer: Renamer, depth = 0): unknown 
       return [key, renamer.objectName(field, value.assetRef.assetName)];
     }
     // A music clip is named after its asset until the creator renames it.
-    if (key === 'name' && field === value.sourceUrl) return [key, renameReference(field, renamer)];
+    if (key === 'name' && field === value.sourceUrl) return [key, renameReference(field, renamer, true)];
     if (TEXTURE_ID.test(key) && typeof field === 'string' && field !== '' && !renamer.isAssetId(field)) {
       return [key, renamer.rename(field, 'texture')];
     }
-    if (ASSET_REFERENCE.test(key) && !isRecord(field)) return [key, renameReference(field, renamer)];
+    // A sprite can use the sheet of another object, by that object's id.
+    if (/^sprite_?sheet_?id$/i.test(key) && renamer.isEntityId(field)) return [key, field];
+    if (ASSET_REFERENCE.test(key) && !isRecord(field)) return [key, renameReference(field, renamer, key === 'sourceUrl')];
     // Tilesets are kept under the asset they belong to.
     if (key === 'tilesets' && isRecord(field)) {
       return [key, Object.fromEntries(Object.entries(field).map(([id, tileset]) =>
@@ -197,14 +216,27 @@ function renameReferences(value: unknown, renamer: Renamer, depth = 0): unknown 
   }));
 }
 
-function renameReference(reference: unknown, { known, rename }: Renamer): unknown {
-  const label = known(reference);
+/**
+ * @param byName Music clips find their sound by name. Everything else can use the id,
+ * which also works in a tab that did not import the asset.
+ */
+function renameReference(reference: unknown, { idOf, known, rename }: Renamer, byName = false): unknown {
+  const label = (byName ? undefined : idOf(reference)) ?? known(reference);
   if (label !== undefined) return label;
   // An asset that was deleted leaves its name behind.
   return typeof reference === 'string' && NAME_NOT_ID.test(reference) ? rename(reference) : reference;
 }
 
-/** Rename inside data saved as a JSON string. What cannot be read cannot be checked, so it is left out. */
+function labelsIn(value: unknown): ReadonlySet<string> {
+  try {
+    return new Set(JSON.stringify(value).match(/\b(Model|Texture|Sound|Asset) \d+\b/g));
+  } catch {
+    // Too deep to be written. `renameReferences` cuts it.
+    return new Set();
+  }
+}
+
+/** Rename inside data saved as a JSON string. What cannot be read cannot be checked, so it is left out, as is what is nested deeper than `MAX_DEPTH`. */
 function renameInJson(json: string, renamer: Renamer): string | null {
   try {
     return JSON.stringify(renameReferences(JSON.parse(json), renamer));
@@ -221,7 +253,7 @@ function renameInJson(json: string, renamer: Renamer): string | null {
  */
 export function toRemixScene(sceneData: Fields): QuarantineResult {
   const { assets, ...rest } = sceneData;
-  const renamer = createRenamer(isRecord(assets) ? Object.keys(assets) : [], objectNamesInScripts(sceneData));
+  const renamer = createRenamer(sceneData);
   const remix: Fields = {};
   // First, so that the references below find the new names.
   if (isRecord(assets)) {
