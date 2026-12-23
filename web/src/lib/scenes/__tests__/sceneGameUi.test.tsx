@@ -5,6 +5,7 @@ import { render } from '@testing-library/react';
 import { UIPreviewRenderer } from '@/components/editor/ui-builder/UIPreviewRenderer';
 import { DataBindingEditor } from '@/components/editor/ui-builder/DataBindingEditor';
 import { UIRuntimeRenderer } from '@/components/editor/ui-builder/UIRuntimeRenderer';
+import { WidgetPropertyPanel } from '@/components/editor/ui-builder/WidgetPropertyPanel';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 import { createCheckpoint, listCheckpoints, saveProjectScenes } from '@/lib/scenes/sceneManager';
@@ -79,6 +80,9 @@ function save(name = 'Scene'): string {
   window.removeEventListener(SCENE_EXPORTED_EVENT, receive);
   return json;
 }
+
+/** The engine reports that it has applied a scene. */
+const loaded = () => handleTransformEvent('SCENE_LOADED', { name: 'Scene' }, vi.fn(), vi.fn() as never);
 
 let store: ReturnType<typeof createSceneTestStore>['store'];
 beforeEach(() => {
@@ -190,6 +194,21 @@ describe('saving and reopening', () => {
     ui().createScreen('Added while loading');
     setSceneDispatcher(() => ({ success: true }));
     expect(screenNames()).toEqual(['Saved', 'Added while loading']);
+    // They are not in the saved project, so the load must not mark it as unchanged.
+    loaded();
+    expect(useEditorStore.getState().sceneModified).toBe(true);
+  });
+
+  it('opens a scene as unchanged, whatever was edited before it', () => {
+    ui().createScreen('Saved');
+    ui().applyTheme(THEME);
+    store.getState().loadScene(save());
+    useEditorStore.setState({ sceneModified: true });
+    loaded();
+    expect(useEditorStore.getState().sceneModified).toBe(false);
+    store.getState().newScene();
+    loaded();
+    expect(useEditorStore.getState().sceneModified).toBe(false);
   });
 });
 
@@ -278,6 +297,29 @@ describe('unreadable game UI', () => {
     expect(config).toMatchObject({ content: 'Text', binding: { stateKey: 'k', direction: 'read' } });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => render(<DataBindingEditor screenId="s" widgetId="w" property="binding" binding={config.binding} />)).not.toThrow();
+  });
+
+  it('repairs settings of the wrong type, and the property panel can open each widget', () => {
+    const bad = { a: 1 };
+    const configs: Array<[WidgetType, object, object]> = [
+      ['button', { action: null }, { action: { type: 'none' } }],
+      ['button', { action: 5, label: bad, hoverStyle: 'x' }, { action: { type: 'none' }, label: 'Button', hoverStyle: { opacity: 0.8 } }],
+      ['button', { label: 'No action' }, { label: 'No action' }],
+      ['progress_bar', { valueBinding: bad, min: [], showLabel: 'yes' }, { valueBinding: { stateKey: 'health' }, min: 0, showLabel: false }],
+      ['grid', { cellTemplate: { id: 1 }, itemBinding: 3 }, { cellTemplate: null }],
+      ['minimap', { trackedEntityIds: ['a', 1, null], trackedEntityTags: 'x' }, { trackedEntityIds: ['a'], trackedEntityTags: [] }],
+      ['image', { src: bad, alt: null }, { src: null, alt: '' }],
+    ];
+    const widgets = configs.map(([type, config], index) => ({ id: `w${index}`, type, config }));
+    ui().loadScreens(readGameUiFromSceneData(sceneWith(JSON.stringify({ screens: [{ id: 's', widgets }] }))));
+    ui().setActiveScreen('s');
+    ui().screens[0].widgets.forEach((widget, index) => {
+      expect(widget.config).toMatchObject(configs[index][2]);
+      ui().selectWidget(widget.id);
+      const { container, unmount } = render(<WidgetPropertyPanel />);
+      expect(container.innerHTML).not.toBe('');
+      unmount();
+    });
   });
 
   it('leaves out what has no id or type, repairs the rest, and can draw it', () => {

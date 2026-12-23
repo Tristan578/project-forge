@@ -274,7 +274,9 @@ export function handleTransformEvent(
       const payload = castPayload<{ name: string }>(data);
       useEditorStore.setState({
         sceneName: payload.name,
-        sceneModified: false,
+        // The game UI is loaded when the engine accepts the scene, and can be edited
+        // from then until this event. Those edits are not saved anywhere (#10557).
+        sceneModified: useUIBuilderStore.getState().editedSinceLoad(),
         primaryMaterial: null,
         primaryLight: null,
         primaryPhysics: null,

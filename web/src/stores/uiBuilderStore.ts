@@ -51,6 +51,8 @@ interface UIBuilderState {
   screens: UIScreen[];
   /** The screens as scripts have changed them during Play; `null` until one does. */
   runtimeScreens: UIScreen[] | null;
+  /** What the last load put in, to compare with. */
+  loaded: Pick<GameUIData, 'screens' | 'globalTheme'>;
   activeScreenId: string | null;
   selectedWidgetId: string | null;
   hoveredWidgetId: string | null;
@@ -95,6 +97,8 @@ interface UIBuilderState {
   serialize: () => GameUIData;
   /** Replace all screens with a loaded scene's; `null` for a scene without game UI. */
   loadScreens: (data: GameUIData | null) => void;
+  /** Whether the screens or theme were edited after the scene was loaded. */
+  editedSinceLoad: () => boolean;
   clearAll: () => void;
 
   uiUndo: () => void;
@@ -121,8 +125,11 @@ function nextId(prefix: string): string {
   return `${prefix}_${Date.now()}_${++idCounter}`;
 }
 
+const NOTHING_LOADED: UIBuilderState['loaded'] = { screens: [], globalTheme: null };
+
 export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
-  screens: [],
+  screens: NOTHING_LOADED.screens,
+  loaded: NOTHING_LOADED,
   runtimeScreens: null,
   activeScreenId: null,
   selectedWidgetId: null,
@@ -663,15 +670,22 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
   },
 
   loadScreens: (data: GameUIData | null) => {
+    const loaded = data ?? NOTHING_LOADED;
     set({
-      screens: data?.screens ?? [],
+      screens: loaded.screens,
+      globalTheme: loaded.globalTheme,
+      loaded,
       runtimeScreens: null,
-      globalTheme: data?.globalTheme ?? null,
       activeScreenId: null,
       selectedWidgetId: null,
       undoStack: [],
       redoStack: [],
     });
+  },
+
+  editedSinceLoad: () => {
+    const { screens, globalTheme, loaded } = get();
+    return screens !== loaded.screens || globalTheme !== loaded.globalTheme;
   },
 
   clearAll: () => {
