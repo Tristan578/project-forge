@@ -57,7 +57,7 @@ A save whose answer got lost is recognised by its `saveId`, so the author is not
 
 The browser notes, for each project, the number and the versions of its last save or opening.
 
-- **Same number:** the browser's list is the project with later edits. It is used. A scene that it lacks, because of cleared storage for example, is loaded.
+- **Same number:** the browser's list is the project with later edits. It is used as it is.
 - **Another number, or no note:** the cloud's list is the project. A scene here that was changed since the note, or that the cloud lacks, is put aside.
 - **No list in the cloud:** the browser's list is used, as before.
 - The open scene always comes from the cloud. If the browser has a later version of it, that is put aside too.

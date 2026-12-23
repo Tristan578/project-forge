@@ -37,10 +37,11 @@ describe('PublishDialog', () => {
     projectId = 'proj-1',
     isPublishing = false,
     publishError = null as string | null,
+    scenes = [] as Array<{ id: string; name: string; isStartScene: boolean }>,
   } = {}) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(useEditorStore).mockImplementation((selector: any) => {
-      const state = { sceneName, projectId };
+      const state = { sceneName, projectId, scenes };
       return typeof selector === 'function' ? selector(state) : state;
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -67,6 +68,17 @@ describe('PublishDialog', () => {
     setupStore();
     const { container } = render(<PublishDialog isOpen={false} onClose={mockOnClose} />);
     expect(container.firstChild).toBeNull();
+  });
+
+  it('names the scene that is published when there are several (#10600)', () => {
+    const scenes = [{ id: 'a', name: 'Cave', isStartScene: false }, { id: 'b', name: 'Title', isStartScene: true }];
+    setupStore({ scenes });
+    const { unmount } = render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
+    expect(screen.getByText(/A published game is one scene/).textContent).toContain('your start scene, Title,');
+    unmount();
+    setupStore({ scenes: scenes.slice(1) });
+    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
+    expect(screen.queryByText(/A published game is one scene/)).toBeNull();
   });
 
   it('renders Publish Game heading when open', () => {

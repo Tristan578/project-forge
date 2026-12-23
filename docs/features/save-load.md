@@ -107,10 +107,24 @@ What the game does to a tree's variables during Play, through action nodes or `f
 While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play.
 
 ## Cloud Storage
-With a SpawnForge account, scenes save to the cloud:
-- Automatic cloud sync
-- Access from any device
-- Project dashboard for managing scenes
+With a SpawnForge account, projects are stored in the cloud. **Save** (Ctrl+S) stores the whole project: all its scenes, with their names, their order and the start scene, and its menus and conversations. Opening the project on another computer brings all of it back.
+
+- **Save to be safe.** Nothing is sent to the cloud by itself. Scenes that you edited and did not save are only in this browser.
+- **All or nothing.** If a save fails, what was stored before is unchanged, and the editor says why.
+- **Big scenes.** The open scene, together with the project's menus and conversations, can be up to about 4.4 MB, and so can each other scene. The editor names the one that is too big.
+
+**Projects from before.** The cloud used to store only the scene that was open. The others are still in the browser where you made them. Open the project there and save it once. The editor tells you when all scenes are in the cloud.
+
+**Two tabs or computers.** If the project was saved somewhere else after you opened it, a save asks first:
+
+- **Open the newer version** reloads the page. Your own versions stay in this browser.
+- **Replace it with mine** removes what was changed there, in all scenes. This cannot be undone.
+
+If an old tab says that the project could not be saved, reload it: it can be from before this change.
+
+**Only in this browser.** The Scene Browser lists versions of scenes that this browser has and the project does not, for example after you opened a newer version. **Add as a scene** puts one into the project, next to the others. **Delete** removes it for good. Nothing is added or deleted by itself.
+
+**Publishing.** A published game is one scene: the start scene, as you last saved it to the cloud. The publish dialog names it. The others are not part of the game.
 
 ## Tips
 - `.forge` files are human-readable JSON — you can inspect or edit them in a text editor

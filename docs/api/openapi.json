@@ -56,21 +56,20 @@
             "description": "All scenes of the project. null until an editor that knows it has saved",
             "properties": {
               "saveId": { "type": "string" },
-              "items": { "type": "array", "items": { "$ref": "#/components/schemas/ProjectSceneItem" } }
+              "items": { "type": "array", "items": {
+                  "type": "object",
+                  "required": ["id", "name", "isStart", "version"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "isStart": { "type": "boolean" },
+                    "version": { "type": "string", "nullable": true, "description": "null for the open scene, which is sceneData, and for an empty one" }
+                  }
+                } }
             }
           },
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" }
-        }
-      },
-      "ProjectSceneItem": {
-        "type": "object",
-        "required": ["id", "name", "isStart", "version"],
-        "properties": {
-          "id": { "type": "string" },
-          "name": { "type": "string" },
-          "isStart": { "type": "boolean" },
-          "version": { "type": "string", "nullable": true, "description": "null for the open scene, which is sceneData, and for an empty one" }
         }
       },
       "ProjectSummary": {
@@ -547,7 +546,16 @@
                   "entityCount": { "type": "integer", "minimum": 0 },
                   "baseRevision": { "type": "integer", "minimum": 0, "description": "The saveRevision that this save is based on. Send it with saveId and sceneData. Without it, sceneData is refused for a project that has a list of scenes." },
                   "saveId": { "type": "string", "maxLength": 64, "description": "A new id for this save. A conflict names the id of the stored save." },
-                  "scenes": { "type": "array", "description": "All scenes in order. Leave it out to keep the stored list.", "items": { "$ref": "#/components/schemas/ProjectSceneItem" } }
+                  "scenes": { "type": "array", "description": "All scenes in order. Leave it out to keep the stored list.", "items": {
+                  "type": "object",
+                  "required": ["id", "name", "isStart", "version"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "isStart": { "type": "boolean" },
+                    "version": { "type": "string", "nullable": true, "description": "null for the open scene, which is sceneData, and for an empty one" }
+                  }
+                } }
                 }
               }
             }

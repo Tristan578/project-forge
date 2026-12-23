@@ -643,4 +643,19 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     await harness().neonSql`UPDATE projects SET scene_data = '{"secretDraft":true}'::jsonb WHERE id = ${projectId}::uuid`;
     expect((await stored(owner.id))[0].published_scene_data).toEqual({});
   });
+
+  it('publishes the start scene when another one was open at the last save (#10600)', async () => {
+    const owner = await seedUser(harness().neonSql, { tier: 'creator' });
+    const projectId = await seedProject(owner.id);
+    const version = 'b'.repeat(64);
+    const gameUi = JSON.stringify({ version: 1, screens: [{ id: 'all', sceneIds: null }, { id: 'open', sceneIds: ['a'] }, { id: 'start', sceneIds: ['b'] }] });
+    const items = [{ id: 'a', name: 'Level', isStart: false, version: null }, { id: 'b', name: 'Title', isStart: true, version }];
+    await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities: [], sceneId: 'a', gameUi })}::jsonb,
+      scenes = ${JSON.stringify({ saveId: 's', items })}::jsonb WHERE id = ${projectId}::uuid`;
+    await harness().neonSql`INSERT INTO project_scenes (project_id, version, data) VALUES (${projectId}::uuid, ${version}, '{"entities":["title"]}'::jsonb)`;
+    expect((await publish(owner, validBody({ projectId }))).status).toBe(200);
+    const published = (await stored(owner.id))[0].published_scene_data as { sceneId: string; entities: string[]; gameUi: string };
+    expect(published).toMatchObject({ sceneId: 'b', entities: ['title'] });
+    expect((JSON.parse(published.gameUi) as { screens: Array<{ id: string }> }).screens.map((screen) => screen.id)).toEqual(['all', 'start']);
+  });
 });
