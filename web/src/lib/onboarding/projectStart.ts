@@ -9,9 +9,11 @@
  * going there does not load a new page, and only a reload loses it.
  */
 
+import { isSceneProjectType, type SceneProjectType } from '@/lib/scenes/sceneProjectType';
+
 /** What the person chose in the New Project dialog. */
 export type ProjectStart =
-  | { kind: 'description'; text: string }
+  | { kind: 'description'; text: string; projectType: SceneProjectType }
   | { kind: 'template'; templateId: string }
   | { kind: 'empty' };
 
@@ -42,8 +44,8 @@ function parse(json: string | null): StoredStart | null {
   const value = JSON.parse(json) as { start?: Record<string, unknown>; tries?: unknown } | null;
   const start = value?.start;
   const tries = typeof value?.tries === 'number' ? value.tries : 0;
-  if (start?.kind === 'description' && typeof start.text === 'string') {
-    return { start: { kind: 'description', text: start.text }, tries };
+  if (start?.kind === 'description' && typeof start.text === 'string' && isSceneProjectType(start.projectType)) {
+    return { start: { kind: 'description', text: start.text, projectType: start.projectType }, tries };
   }
   if (start?.kind === 'template' && typeof start.templateId === 'string') {
     return { start: { kind: 'template', templateId: start.templateId }, tries };

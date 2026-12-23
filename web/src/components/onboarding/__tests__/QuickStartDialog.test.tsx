@@ -1724,7 +1724,7 @@ describe('QuickStartDialog', () => {
     it('is planned as it was written, once, when the person has agreed', async () => {
       // The project that was open before in this tab was a 2D one.
       setState({ projectType: '2d' });
-      const idea = { text: TEXT, agreed: true };
+      const idea = { text: TEXT, projectType: '3d' as const, agreed: true };
       const { unmount } = render(<StrictMode><QuickStartDialog open onClose={vi.fn()} idea={idea} /></StrictMode>);
       await waitFor(() => expect(startQuickStart).toHaveBeenCalled());
       // The editor's other layout mounts a dialog of its own with the same idea.
@@ -1738,13 +1738,14 @@ describe('QuickStartDialog', () => {
     it('is planned when the closed dialog opens with it, too', async () => {
       const onClose = vi.fn();
       const { rerender } = render(<QuickStartDialog open={false} onClose={onClose} />);
-      rerender(<QuickStartDialog open onClose={onClose} idea={{ text: TEXT, agreed: true }} />);
+      rerender(<QuickStartDialog open onClose={onClose} idea={{ text: TEXT, projectType: '3d', agreed: true }} />);
       await waitFor(() => expect(startQuickStart).toHaveBeenCalledExactlyOnceWith(TEXT, '3d'));
       expect(screen.queryByRole('button', { name: /platformer/i })).toBeNull();
     });
 
     it('waits for the person, with the reason and the price, when they have not agreed', async () => {
-      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: false, note: 'The page was reloaded.' }} />);
+      setState({ projectType: '2d' });
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, projectType: '3d', agreed: false, note: 'The page was reloaded.' }} />);
       expect(field().value).toBe(TEXT);
       expect(screen.getByText('The page was reloaded.')).toBeInTheDocument();
       expect(field()).toHaveAccessibleDescription(expect.stringContaining('costs 15. You have 50.'));
@@ -1755,7 +1756,7 @@ describe('QuickStartDialog', () => {
 
     it('still has the text after a failure', async () => {
       startQuickStart.mockRejectedValue(new Error('The planner is busy.'));
-      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: true }} />);
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, projectType: '3d', agreed: true }} />);
       expect(await screen.findByRole('alert')).toHaveTextContent('The planner is busy.');
       await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
       expect(field().value).toBe(TEXT);
@@ -1763,7 +1764,7 @@ describe('QuickStartDialog', () => {
     });
 
     it('asks for a description when there is none, and sends nothing', async () => {
-      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: false }} />);
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, projectType: '3d', agreed: false }} />);
       await userEvent.clear(field());
       await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
       expect(screen.getByRole('alert')).toHaveTextContent('Describe your game first.');
@@ -1772,7 +1773,7 @@ describe('QuickStartDialog', () => {
 
     it('sends nothing for an account without tokens, and looks again for ones just bought', async () => {
       useUserStore.setState(account(0));
-      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: false }} />);
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, projectType: '3d', agreed: false }} />);
       await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('You have no tokens');
       expect(field().value).toBe(TEXT);
@@ -1784,7 +1785,7 @@ describe('QuickStartDialog', () => {
     });
 
     it('can still be given a game type, and is cut to what fits with it', async () => {
-      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: 'x'.repeat(1000), agreed: false }} />);
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: 'x'.repeat(1000), projectType: '3d', agreed: false }} />);
       await userEvent.click(screen.getByRole('button', { name: 'Back' }));
       await userEvent.click(screen.getByRole('button', { name: /platformer/i }));
       await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));

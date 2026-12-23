@@ -4,7 +4,7 @@ import { DashboardLayout } from '../DashboardLayout';
 import { emptySceneFile } from '@/lib/scenes/sceneValidation';
 import { _forgetProjectStartsInMemory, readProjectStart, type ProjectStart } from '@/lib/onboarding/projectStart';
 
-const IDEA: ProjectStart = { kind: 'description', text: 'a space platformer with lasers' };
+const IDEA: ProjectStart = { kind: 'description', text: 'a space platformer with lasers', projectType: '2d' };
 
 vi.mock('lucide-react', () => ({
   Settings: (props: Record<string, unknown>) => <span data-testid="settings-icon" {...props} />,
@@ -147,13 +147,13 @@ describe('DashboardLayout', () => {
       await vi.waitFor(() => expect(mockPush).toHaveBeenCalled());
     }
 
-    it('keeps a description out of the address and out of the project', async () => {
+    it('keeps a description out of the address, and creates the project with the look that was chosen', async () => {
       await create('mock-describe');
       expect(mockPush).toHaveBeenCalledExactlyOnceWith('/editor/new-id');
       _forgetProjectStartsInMemory();
       expect(readProjectStart('new-id')).toEqual({ start: IDEA, tries: 0 });
       const post = mockFetch.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
-      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ name: 'Star Run', sceneData: emptySceneFile('Star Run', '3d') });
+      expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ name: 'Star Run', sceneData: emptySceneFile('Star Run', '2d') });
     });
 
     it('creates the project all the same when the browser blocks storage', async () => {

@@ -1,13 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Button, Dialog, InlineAlert, Input, Label, Textarea, cn } from '@spawnforge/ui';
 import { PlanningCost } from '@/components/onboarding/PlanningCost';
 import { useFreshProfile, usePlanningAccess } from '@/hooks/usePlanningAccess';
 import { QUICK_START_PROMPT_MAX } from '@/lib/game-creation/quickStart';
 import { DEFAULT_PROJECT_NAME, nameFromDescription } from '@/lib/onboarding/projectName';
 import { GAME_PLAN_TOKEN_COST } from '@/lib/tokens/pricing';
+import { dimensionFromDescription } from '@/lib/onboarding/gameDimension';
 import type { ProjectStart } from '@/lib/onboarding/projectStart';
+import type { SceneProjectType } from '@/lib/scenes/sceneProjectType';
 import type { TemplateRegistryEntry } from '@/data/templates';
 
 export type StartKind = ProjectStart['kind'];
@@ -40,6 +42,22 @@ const WAYS: ReadonlyArray<{ kind: StartKind; label: string; description: string;
 /** The longest name that the server takes. */
 const NAME_MAX = 200;
 
+/** How a game looks. The pictures are a level from the side, and a block with depth. */
+const LOOKS: ReadonlyArray<{ projectType: SceneProjectType; label: string; description: string; picture: ReactNode }> = [
+  {
+    projectType: '2d',
+    label: 'Flat (2D)',
+    description: 'Seen from the side or from above, like a drawing.',
+    picture: <path d="M3 28h34M20 18h14M7 28v-8h6v8M24.5 11a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0" />,
+  },
+  {
+    projectType: '3d',
+    label: 'With depth (3D)',
+    description: 'A world that you can move around in and see from all sides.',
+    picture: <path d="M20 3l13 7v13l-13 7-13-7V10zM7 10l13 7 13-7M20 17v13" />,
+  },
+];
+
 interface ChoiceProps {
   name: string;
   label: string;
@@ -48,10 +66,11 @@ interface ChoiceProps {
   disabled: boolean;
   onChoose: () => void;
   testId: string;
+  picture?: ReactNode;
 }
 
 /** One of several ways, as a radio button that can be hit anywhere on its card. */
-function Choice({ name, label, description, checked, disabled, onChoose, testId }: ChoiceProps) {
+function Choice({ name, label, description, checked, disabled, onChoose, testId, picture }: ChoiceProps) {
   const id = useId();
   return (
     <label
@@ -79,6 +98,11 @@ function Choice({ name, label, description, checked, disabled, onChoose, testId 
         <span id={`${id}-label`} className="block text-sm font-medium text-[var(--sf-text)]">{label}</span>
         <span id={`${id}-description`} className="block text-xs text-[var(--sf-text-secondary)]">{description}</span>
       </span>
+      {picture && (
+        <svg viewBox="0 0 40 32" aria-hidden="true" className="ml-auto h-8 w-10 shrink-0 fill-none stroke-[var(--sf-text-secondary)] stroke-2">
+          {picture}
+        </svg>
+      )}
     </label>
   );
 }
@@ -90,6 +114,8 @@ function Choice({ name, label, description, checked, disabled, onChoose, testId 
 export function NewProjectDialog({ isOpen, initialKind = 'description', onClose, onCreate }: NewProjectDialogProps) {
   const [kind, setKind] = useState<StartKind>(initialKind);
   const [description, setDescription] = useState('');
+  /** `null` until the person chooses. Until then the description decides. */
+  const [ownLook, setOwnLook] = useState<SceneProjectType | null>(null);
   /** `null` until the person writes a name of their own. */
   const [ownName, setOwnName] = useState<string | null>(null);
   const [templates, setTemplates] = useState<TemplateRegistryEntry[]>([]);
@@ -145,9 +171,11 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
   };
   const name = ownName ?? suggestedNames[kind];
 
+  const projectType = ownLook ?? dimensionFromDescription(description);
+
   const start: ProjectStart | null =
     kind === 'empty' ? { kind }
-      : kind === 'description' && description.trim() !== '' && access !== 'no' ? { kind, text: description.trim() }
+      : kind === 'description' && description.trim() !== '' && access !== 'no' ? { kind, text: description.trim(), projectType }
         : kind === 'template' && template ? { kind, templateId: template.id }
           : null;
   const canCreate = start !== null && name.trim() !== '' && !creating;
@@ -167,6 +195,7 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
         return;
       }
       setDescription('');
+      setOwnLook(null);
       setOwnName(null);
       onClose();
     } catch (err) {
@@ -241,6 +270,24 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
               {description.length} / {QUICK_START_PROMPT_MAX}
             </p>
             <PlanningCost id={`${id}-cost`} />
+            <fieldset className="pt-2">
+              <legend className="mb-2 text-sm font-medium text-[var(--sf-text)]">How should it look?</legend>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {LOOKS.map((look) => (
+                  <Choice
+                    key={look.projectType}
+                    name={`${id}-look`}
+                    label={look.label}
+                    description={look.description}
+                    picture={look.picture}
+                    checked={projectType === look.projectType}
+                    disabled={creating}
+                    onChoose={() => setOwnLook(look.projectType)}
+                    testId={`new-project-look-${look.projectType}`}
+                  />
+                ))}
+              </div>
+            </fieldset>
           </div>
         )}
 

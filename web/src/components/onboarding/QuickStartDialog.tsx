@@ -59,7 +59,7 @@ import {
   type QuickStartGameType,
 } from '@/lib/game-creation/quickStart';
 import type { ApprovalGate, OrchestratorPlan } from '@/lib/game-creation/types';
-import { FRESH_ENGINE_PROJECT_TYPE, type SceneProjectType } from '@/lib/scenes/sceneProjectType';
+import type { SceneProjectType } from '@/lib/scenes/sceneProjectType';
 import { useUserStore } from '@/stores/userStore';
 import { PlanningCost } from './PlanningCost';
 import { ApprovalGateActions, ApprovalGateSummary } from '@/components/editor/ApprovalGateDialog';
@@ -140,6 +140,8 @@ function focusIsWithin(...regions: (HTMLElement | null)[]): boolean {
  */
 export interface QuickStartIdea {
   text: string;
+  /** What the project was created as. */
+  projectType: SceneProjectType;
   /** The person has seen the price and pressed the button on the dashboard. */
   agreed: boolean;
   /** Why it is not being planned by itself. */
@@ -415,11 +417,11 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
     }
   }, []);
 
-  const planGame = useCallback(async (description: string) => {
+  const planGame = useCallback(async (description: string, projectType?: SceneProjectType) => {
     setError(null);
     setStarting(true);
     setPhase('running');
-    await runPlanning(description);
+    await runPlanning(description, projectType);
   }, [runPlanning]);
 
   const handleSubmit = useCallback(async () => {
@@ -429,7 +431,7 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
         promptRef.current?.focus();
         return;
       }
-      await planGame(prompt.trim());
+      await planGame(prompt.trim(), idea?.projectType);
       return;
     }
     const card = findQuickStartGameType(selectedId);
@@ -439,17 +441,17 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
       return;
     }
     await planGame(buildQuickStartPrompt(card, prompt));
-  }, [planGame, prompt, selectedId, isFreeForm]);
+  }, [planGame, prompt, selectedId, isFreeForm, idea]);
 
   // The person agreed to the price on the dashboard. The running view is already there: opening
-  // with such an idea shows it. The project type is the one that a dashboard
-  // project is created with: the store can still have the type of the project before, because the
+  // with such an idea shows it. The project type is the one that the
+  // project was created with: the store can still have the type of the project before, because the
   // engine reports this one's only when it has started.
   useEffect(() => {
     if (!open || !isToBePlanned(idea)) return;
     plannedIdeas.add(idea);
     void (async () => {
-      await runPlanning(idea.text, FRESH_ENGINE_PROJECT_TYPE);
+      await runPlanning(idea.text, idea.projectType);
     })();
   }, [open, idea, runPlanning]);
 
