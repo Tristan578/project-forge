@@ -211,21 +211,8 @@ test('checks the policy of /play after the deployment', () => {
 
 // ---- player-host-test.yml
 
-test('the workflow always reports, and knows every file of the player', async () => {
-  const workflow = YAML.parse(read('.github/workflows/player-host-test.yml'));
-  assert.equal(workflow.on.pull_request?.paths, undefined);
-  assert.equal(workflow.jobs.test.if, undefined);
-  assert.equal(workflow.jobs.test['continue-on-error'], undefined);
-
+test('the list of changes knows every file of the player', async () => {
   const { buildPlayer } = createRequire(import.meta.url)(path.join(ROOT, 'web/scripts/build-player.cjs'));
-  // The work is skipped only after a clear "no". A step without an id, or one that says
-  // nothing, must not make the check green.
-  const { steps: all } = workflow.jobs.test;
-  const decide = all.findIndex(({ id }) => id === 'changes');
-  assert.match(all[decide].run, /player-changes\.mjs/);
-  assert.ok(all.length > decide + 5);
-  for (const step of all.slice(decide + 1)) assert.equal(step.if, "steps.changes.outputs.changed != 'false'", step.name);
-
   const { inputs, workerInputs } = await buildPlayer('test', path.join(work, 'built'));
   assert.ok(inputs.length > 5 && workerInputs.length > 5);
   // Packages change with package-lock.json, which is in the list.
@@ -241,14 +228,16 @@ test('the workflow always reports, and knows every file of the player', async ()
   for (const known of PLAYER_PATHS) assert.ok(tracked.some((file) => file === known || (known.endsWith('/') && file.startsWith(known))), known);
 });
 
-test('a list of changes that is empty is an error, not "nothing changed"', () => {
-  const run = (input) => {
-    const output = path.join(work, 'changes');
-    writeFileSync(output, '');
-    const { status } = spawnSync(process.execPath, [path.join(ROOT, 'scripts/player-changes.mjs')], { input, env: { ...process.env, GITHUB_OUTPUT: output } });
-    return [status, readFileSync(output, 'utf8')];
-  };
-  assert.deepEqual(run('docs/a.md\nweb/src/player/main.ts\n'), [0, 'changed=true\n']);
-  assert.deepEqual(run('docs/a.md\n'), [0, 'changed=false\n']);
-  assert.deepEqual(run(''), [1, '']);
+test('a list of changes that is empty is not "nothing changed"', () => {
+  const run = (input) => execFileSync(process.execPath, [path.join(ROOT, 'scripts/player-changes.mjs')], { input, encoding: 'utf8' }).trim();
+  assert.equal(run('docs/a.md\nweb/src/player/main.ts\n'), 'true');
+  assert.equal(run('docs/a.md\n'), 'false');
+  assert.equal(run(''), 'true');
+});
+
+test('the check of the host prints nothing but its own answer', () => {
+  const [command, ...args] = steps[CHECK].run.trim().split(' ');
+  assert.equal(command, 'node');
+  const { stderr } = spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', env: { ...process.env, PLAYER_ORIGIN: '', PLAYER_BUILD: '' } });
+  assert.match(stderr, /^::error::check-player-host: [^\n]*\n$/);
 });

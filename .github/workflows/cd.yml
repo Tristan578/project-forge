@@ -1386,7 +1386,9 @@ jobs:
         env:
           PLAYER_ORIGIN: ${{ vars.PLAYER_ORIGIN }}
           PLAYER_BUILD: ${{ github.sha }}
-        run: node scripts/check-player-host.mjs
+        # The script reads one TypeScript file of web/, whose package.json names no module
+        # type. Node warns about that, which looks like a problem with the player here.
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-player-host.mjs
 
       # ---------------------------------------------------------------------
       # Production schema-migration safety (#9456)

@@ -129,7 +129,14 @@ export default {
     }
 
     const key = pathToKey(pathname);
-    const object = key === null ? null : await env.PLAYER_BUCKET.get(key);
+    let object;
+    try {
+      object = key === null ? null : await env.PLAYER_BUCKET.get(key);
+    } catch (error) {
+      // Without this, Cloudflare answers with an error page of its own and none of our headers.
+      console.error('player-host: the bucket did not answer', key, error);
+      return refuse(503, 'Service Unavailable');
+    }
     if (!object) return refuse(404, 'Not Found');
     // The page's policy comes from settings that can change, so a browser must ask again for it.
     const immutable = COMMIT.test(key) && !key.endsWith('.html');

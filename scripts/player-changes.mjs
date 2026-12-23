@@ -1,13 +1,14 @@
 /**
  * Whether a change can affect the published-game player on its own origin.
  *
- *     git diff --name-only HEAD^1 HEAD | node scripts/player-changes.mjs    # changed=true|false
+ *     git diff --name-only main HEAD | node scripts/player-changes.mjs    # true or false
  *
- * player-host-test.yml always runs and reports, so that it can be a required check, and
- * uses this to skip its work. scripts/__tests__/player-deploy.test.mjs fails when a file of
- * the player's bundle is not covered here.
+ * ci.yml asks this to decide whether the player's tests run (player-host-test.yml). It runs
+ * there before anything is installed, so it uses only Node itself.
+ * scripts/__tests__/player-deploy.test.mjs fails when a file of the player's bundle is not
+ * covered here.
  */
-import { appendFileSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 /** Files, and directories with a slash at the end. */
@@ -56,9 +57,6 @@ export const isPlayerPath = (file) =>
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const files = readFileSync(0, 'utf8').split('\n').map((line) => line.trim()).filter(Boolean);
-  // No list is not "nothing changed": a diff that failed must not turn the check green.
-  if (files.length === 0) throw new Error('player-changes: no changed files were given');
-  const changed = files.some(isPlayerPath);
-  console.log(changed ? 'The player can be affected.' : 'Nothing of the player changed.');
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${changed}\n`);
+  // No list is not "nothing changed", so the tests run then.
+  console.log(files.length === 0 || files.some(isPlayerPath));
 }

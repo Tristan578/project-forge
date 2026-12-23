@@ -54,6 +54,15 @@ Nothing else deploys the host. When `worker.js` or `wrangler.toml` changes later
 
 From step 2 until the merge, and from a merge until the command has run, a production deployment stops at the check, because the host and the repository differ. The running site is not touched, and running the deployment again is enough. The host's new policy counts at once for the players that are already deployed as well, so it must also fit them.
 
+**To undo a bad deployment of the host,** run this in `infra/player-host`. It does not need the deployment to production, and every game uses the old host again within moments:
+
+```bash
+npx wrangler@4.116.0 deployments list           # the newest is last; copy the version id of the one before it
+npx wrangler@4.116.0 rollback <that version id>
+```
+
+It brings back the code and the settings together: `PLAYER_DOMAIN`, `SITE_ORIGINS` and `ENGINE_ORIGIN`. It does not change the files in the bucket. Repeat the check in step 5 afterwards. If the bad change is already merged, revert it on main as well: until the repository is the same as the host again, a production deployment stops at the check. If you cannot find a good version, turn the player off as described below.
+
 ### 5. Check the host
 
 This name is one that no game has, and it must answer like any other:
