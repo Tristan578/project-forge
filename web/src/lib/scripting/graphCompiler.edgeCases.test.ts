@@ -1531,6 +1531,12 @@ describe('graphCompiler - Edge Cases', () => {
       expect(result.errors).toHaveLength(1);
     });
 
+    it('stops when indentation alone makes the code too long', () => {
+      const branches = Array.from({ length: 900 }, (_, i) => node(`b${i}`, 'Branch', { condition: true }));
+      const edges = branches.slice(1).map((_, i) => execEdge(`t${i}`, `b${i}`, `b${i + 1}`, 'exec_true'));
+      expect(compileGraph({ nodes: [start, ...branches], edges: [execEdge('e', 's', 'b0'), ...edges] })).toMatchObject(tooLarge);
+    });
+
     it('says the same about a chain that is too long to follow', () => {
       const actions = Array.from({ length: 19_000 }, (_, i) => node(`n${i}`, 'PlaySound', { entity: 'e' }));
       const edges = actions.map((_, i) => execEdge(`e${i}`, i === 0 ? 's' : `n${i - 1}`, `n${i}`));

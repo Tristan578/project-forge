@@ -553,6 +553,9 @@ export function ToolCallCard({
             {pin?.entityId === null && (
               <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">No object is selected, so nothing will be added.</p>
             )}
+            {pin?.visualScript === null && (
+              <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">This visual script does not compile, so nothing will be added.</p>
+            )}
             {scriptsOf(toolCall.name, toolCall.input, pin).map((script, index) => <ScriptCode key={index} {...script} />)}
             <p className="mb-1 text-[10px] uppercase tracking-wide text-rose-200/80">
               This action will run with these arguments

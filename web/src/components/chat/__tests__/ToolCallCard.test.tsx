@@ -275,6 +275,8 @@ describe('ToolCallCard', () => {
       rerender(<ToolCallCard toolCall={{ ...gated, name: 'create_script', input: { source: 'a();\nb();' }, approvalPin: { entityId: 'e-1' } }} />);
       expect(screen.getByTestId('approval-script').querySelector('pre')!.textContent).toBe('a();\nb();');
       expect(screen.getByTestId('approval-action').textContent).toContain('"Player"');
+      rerender(<ToolCallCard toolCall={{ ...gated, name: 'create_script', input: {}, approvalPin: { entityId: null } }} />);
+      expect(screen.getByTestId('approval-script').textContent).toContain('No object is selected');
       rerender(<ToolCallCard toolCall={gated} />);
       expect(screen.queryByTestId('approval-script')).toBeNull();
     });

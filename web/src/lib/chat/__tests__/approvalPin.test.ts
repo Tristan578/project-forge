@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { deleteScript, saveScript, updateScript } from '@/stores/scriptLibraryStore';
+import { compileGraph } from '@/lib/scripting/graphCompiler';
 import { applyPin, pinForApproval, scriptsOf } from '../approvalPin';
 
 describe('approval pins', () => {
@@ -55,9 +56,23 @@ describe('approval pins', () => {
     expect(scriptsOf('attach_script_to_entity', { source }, pin)).toEqual([{ title: 'The script “Helper”', source: 'runs()' }]);
     expect(scriptsOf('configure_game_mechanics', { source, entityConfigs: [{ entityName: 'Door', script: { source: 'open()' } }, { entityName: 'Wall' }, null] }, undefined))
       .toEqual([{ title: 'The script for “Door”', source: 'open()' }]);
-    const [visual] = scriptsOf('set_visual_script', { source, graph: { nodes: [], edges: [] } }, undefined);
-    expect(visual?.source).not.toContain(source);
-    for (const graph of [undefined, null, 5]) expect(scriptsOf('set_visual_script', { source, graph }, undefined)).toEqual([]);
+    const visual = (graph: unknown) => {
+      const input = { source, graph };
+      return scriptsOf('set_visual_script', input, pinForApproval('set_visual_script', input, null));
+    };
+    const graph = {
+      nodes: [{ id: 's', type: 'OnStart', position: { x: 0, y: 0 }, data: {} }, { id: 'p', type: 'PlaySound', position: { x: 0, y: 0 }, data: { entity: 'bell' } }],
+      edges: [{ id: 'e', source: 's', sourceHandle: 'exec_out', target: 'p', targetHandle: 'exec_in' }],
+    };
+    expect(visual(graph)).toEqual([{ title: 'The code made from the visual script', source: compileGraph(graph).code }]);
+    expect(compileGraph(graph).code).toContain('forge.audio.play("bell")');
+    // It runs only if its code was shown, and is the same.
+    const input = { graph };
+    expect(applyPin('set_visual_script', input, pinForApproval('set_visual_script', input, null))).toEqual({ input });
+    for (const other of [{ visualScript: null }, { visualScript: 'other()' }, undefined]) {
+      expect(applyPin('set_visual_script', input, other)).toHaveProperty('error');
+    }
+    for (const broken of [undefined, null, 5]) expect(visual(broken)).toEqual([]);
     expect(scriptsOf('delete_entities', { source }, undefined)).toEqual([]);
   });
 });

@@ -21,6 +21,8 @@ interface EdgeMap {
  */
 const MAX_WORK = 2_000_000;
 const EXEC_NODE_COST = 100;
+/** The script worker refuses longer code (`MAX_SCRIPT_SOURCE_BYTES`). Indentation alone can get there. */
+const MAX_CODE_LENGTH = 512 * 1024;
 
 class GraphTooLarge extends Error {}
 
@@ -66,6 +68,7 @@ export function compileGraph(graph: VisualScriptGraph): CompileResult {
         lines.push('', handler);
       }
     }
+    if (lines.reduce((length, line) => length + line.length + 1, 0) > MAX_CODE_LENGTH) throw new GraphTooLarge();
   } catch (error) {
     // A RangeError is a chain so long that the calls overflow the stack.
     if (!(error instanceof GraphTooLarge || error instanceof RangeError)) throw error;
@@ -336,6 +339,7 @@ class GraphCompiler {
     }
 
     visited.delete(node.id);
+    if (result !== null && result.length > MAX_CODE_LENGTH) throw new GraphTooLarge();
     return result;
   }
 
