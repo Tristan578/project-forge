@@ -22,7 +22,7 @@ export const DIALOGUE_SCENE_KEY = 'dialogue';
 /** The browser key that held the trees of every project. */
 const OLD_BROWSER_KEY = 'forge_dialogue_trees';
 
-const ON_SAVE = 'Saving the scene removes what could not be read for good.';
+const ON_SAVE = 'Saving the scene permanently removes what could not be read.';
 
 type Trees = Record<string, DialogueTree>;
 

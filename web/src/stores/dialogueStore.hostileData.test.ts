@@ -685,7 +685,7 @@ describe('a variable that was never written is unset, whatever it is named', () 
     // `add_item` used to test `Array.isArray(variables.items)` and then push into
     // whatever that found — an inherited array would be mutated in place, i.e.
     // state shared with every other variables bag in the process.
-    const shared: unknown[] = [];
+    const shared: unknown[] = ['lamp'];
     Object.defineProperty(Object.prototype, 'items', {
       value: shared, writable: true, configurable: true,
     });
@@ -701,7 +701,7 @@ describe('a variable that was never written is unset, whatever it is named', () 
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      expect(shared).toEqual([]);
+      expect(shared).toEqual(['lamp']);
       expect(playVariables(treeId).items).toEqual(['sword']);
     } finally {
       delete (Object.prototype as unknown as Record<string, unknown>).items;
@@ -905,7 +905,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
       loadStoredTrees();
 
       expect(Object.keys(useDialogueStore.getState().dialogueTrees)).toEqual(['good']);
-      expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('bad, alsoBad'), expect.anything());
+      expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('bad, No nodes'), expect.anything());
 
       useDialogueStore.getState().startDialogue('good');
       expect(useDialogueStore.getState().runtime.displayedText).toBe('SURVIVED');
@@ -1231,11 +1231,11 @@ describe('every variable read is an own-property read, not just the ones on the 
   });
 
   it('trigger_event does not push into an inherited event log', () => {
-    const shared: string[] = [];
+    const shared = ['earlier'];
     withInherited('_triggeredEvents', shared, () => {
       const treeId = runAction({ type: 'trigger_event', eventName: 'boss_defeated' });
 
-      expect(shared).toEqual([]);
+      expect(shared).toEqual(['earlier']);
       expect(playVariables(treeId)._triggeredEvents).toEqual(['boss_defeated']);
     });
   });
@@ -1334,8 +1334,7 @@ describe('a tree dropped on load is reported to the author, not just the console
     loadStoredTrees();
 
     expect(useDialogueStore.getState().dialogueTrees).toEqual({});
-    expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('broken_a'), expect.anything());
-    expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('broken_b'), expect.anything());
+    expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('A, broken_b'), expect.anything());
   });
 
   it('keeps the trees that survived', () => {

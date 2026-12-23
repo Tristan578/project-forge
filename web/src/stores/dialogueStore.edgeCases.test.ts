@@ -23,7 +23,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 import { readBrowserDialogue } from '@/lib/scenes/sceneDialogue';
-import { useDialogueStore, variablesOf, MAX_DIALOGUE_HOPS, MAX_CONDITION_DEPTH } from './dialogueStore';
+import { useDialogueStore, getTree, variablesOf, MAX_DIALOGUE_HOPS, MAX_CONDITION_DEPTH } from './dialogueStore';
 import type {
   Condition,
   DialogueNode,
@@ -729,11 +729,10 @@ describe('dialogueStore — edge cases (PF-360)', () => {
     });
 
     it('the browser copy with valid empty object sets empty trees', () => {
-      // Add a tree (this also saves to localStorage)
+      // The store no longer writes to localStorage, so only the line below decides what is there.
       useDialogueStore.getState().addTree('Should be cleared');
       expect(Object.keys(useDialogueStore.getState().dialogueTrees)).toHaveLength(1);
 
-      // Overwrite localStorage with an empty object AFTER the tree was added
       localStorage.setItem('forge_dialogue_trees', '{}');
 
       // Loading should replace in-memory state with the empty object
@@ -747,6 +746,20 @@ describe('dialogueStore — edge cases (PF-360)', () => {
   // =========================================================================
 
   describe('duplicateTree with choice and action nodes', () => {
+    it('gives each node of a large tree its own id', () => {
+      const nodes = Array.from({ length: 400 }, (_, i): DialogueNode => ({ id: `n${i}`, type: 'end' }));
+      useDialogueStore.getState().loadTrees({ big: { id: 'big', name: 'Big', startNodeId: 'n0', variables: {}, nodes } });
+      const copyId = useDialogueStore.getState().duplicateTree('big')!;
+      const copy = useDialogueStore.getState().dialogueTrees[copyId];
+      expect(new Set(copy.nodes.map((node) => node.id)).size).toBe(400);
+    });
+
+    it('makes a copy that can be opened when the start names no node', () => {
+      useDialogueStore.getState().loadTrees({ t: { id: 't', name: 'T', startNodeId: 'gone', variables: {}, nodes: [{ id: 'n', type: 'end' }] } });
+      const copyId = useDialogueStore.getState().duplicateTree('t')!;
+      expect(getTree(useDialogueStore.getState().dialogueTrees, copyId)?.startNodeId).toBe('gone');
+    });
+
     it('duplicateTree remaps choice node nextNodeId references', () => {
       const treeId = useDialogueStore.getState().addTree('Full Tree', 'Start');
       const tree = useDialogueStore.getState().dialogueTrees[treeId];

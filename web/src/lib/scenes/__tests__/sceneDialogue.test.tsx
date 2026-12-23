@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Dialogue saved with the scene (#10562), through the real export handler and scene loads. */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { DialogueTreeEditor } from '@/components/editor/DialogueTreeEditor';
 import { DialogueOverlay } from '@/components/game/DialogueOverlay';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
@@ -12,7 +12,7 @@ import { recoveryProjectOpening } from '@/lib/storage/autoSave';
 import { dismissToast, showPersistentError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import {
-  MAX_CONDITION_DEPTH, useDialogueStore, variablesOf, type Condition, type DialogueNode, type DialogueTree,
+  MAX_CONDITION_DEPTH, MAX_DIALOGUE_ACTIONS, MAX_DIALOGUE_LIST, useDialogueStore, variablesOf, type Condition, type DialogueNode, type DialogueTree,
 } from '@/stores/dialogueStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { createSceneTestStore } from '@/stores/slices/__tests__/sceneSliceTestStore';
@@ -99,11 +99,12 @@ describe('saving and reopening', () => {
       expect(result).toMatchObject({ success: true });
       return result.result as { treeId: string };
     };
-    const { treeId } = await run('create_dialogue_tree', { name: 'By the AI', startText: 'Hi' });
+    const { treeId } = await run('create_dialogue_tree', { name: 'By the AI', startNodeText: 'Hi' });
     await run('add_dialogue_node', { treeId, nodeType: 'choice', text: 'Which?' });
     const before = structuredClone(dialogue().dialogueTrees);
     load(save());
     expect(dialogue().dialogueTrees).toEqual(before);
+    expect(before[treeId].nodes[0]).toMatchObject({ text: 'Hi' });
   });
 
   it('gives each scene its own dialogue', () => {
@@ -185,44 +186,99 @@ describe('scenes without dialogue', () => {
 });
 
 describe('dialogue this browser kept for all projects', () => {
-  const OFFER = 'Conversations saved in this browser before they belonged to a project';
-  const add = () => screen.getByRole('button', { name: 'Add to this project', hidden: true });
+  const offer = () => document.querySelector('details');
+  const add = () => screen.getByRole('button', { name: 'Add to this scene', hidden: true });
   const pick = (name: RegExp) => fireEvent.click(screen.getByRole('checkbox', { name, hidden: true }));
+  const treeList = () => screen.getByRole('combobox', { name: 'Dialogue tree' });
 
   it('is added only when picked, under its own id, and never changed', () => {
     putInBrowser(treeOf('a', [line('A')]), treeOf('b', [line('B')]));
     const before = localStorage.getItem(OLD_KEY);
     load(sceneWith({ mine: treeOf('mine', [line('Hi')]) }));
     render(<DialogueTreeEditor />);
-    expect(screen.getByText(OFFER)).toBeInTheDocument();
+    const summary = screen.getByText('2 conversations from before are saved in this browser. Choose which to add to this scene.');
     expect(names()).toEqual(['Tree mine']);
     expect(add()).toBeDisabled();
+    expect(offer()!.open).toBe(false);
+    fireEvent.click(summary);
+    expect(offer()!.open).toBe(true);
 
-    pick(/Tree b/);
+    pick(/Tree b B 1 node$/);
     expect(names()).toEqual(['Tree mine']);
     fireEvent.click(add());
     expect(Object.keys(dialogue().dialogueTrees)).toEqual(['mine', 'b']);
     expect(dialogue().editedSinceLoad()).toBe(true);
     expect(save()).toContain('Tree b');
     expect(add()).toBeDisabled();
+    expect(screen.getByRole('status').textContent).toBe('Added "Tree b" to this scene.');
+    expect(document.activeElement).toBe(summary);
+    expect(summary.textContent).toMatch(/^1 conversation from before is saved/);
 
-    // The offer goes once everything in it is in the project.
+    // The offer goes once everything in it is in the scene.
     pick(/Tree a/);
     fireEvent.click(add());
-    expect(screen.queryByText(OFFER)).toBeNull();
+    expect(offer()).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Added "Tree a" to this scene.');
+    expect(document.activeElement).toBe(treeList());
     expect(localStorage.getItem(OLD_KEY)).toBe(before);
+  });
+
+  it('is open in a scene without dialogue, and says what each conversation opens with', () => {
+    const later = [{ id: 'n', type: 'choice', choices: [] }, { ...line('Later line'), id: 'm' }];
+    putInBrowser(treeOf('a', [{ ...line('Other'), id: 'x' }, line('Opening line')]), treeOf('b', later));
+    render(<DialogueTreeEditor />);
+    expect(offer()!.open).toBe(true);
+    pick(/Tree a Opening line 2 nodes$/);
+    pick(/Tree b Later line 2 nodes$/);
+    fireEvent.click(add());
+    expect(screen.getByRole('status').textContent).toBe('Added 2 conversations to this scene.');
+  });
+
+  it('is not offered again after it was added, whatever its id', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    putInBrowser(treeOf('my tree!', [line('A')]), treeOf('my tree?', [line('B')]));
+    const view = render(<DialogueTreeEditor />);
+    pick(/my tree!/);
+    pick(/my tree\?/);
+    fireEvent.click(add());
+    expect(Object.keys(dialogue().dialogueTrees)).toHaveLength(2);
+    load(save());
+    view.unmount();
+    render(<DialogueTreeEditor />);
+    expect(offer()).toBeNull();
+  });
+
+  it('can be hidden in one project, and shown again', () => {
+    putInBrowser(treeOf('a', [line('A')]));
+    const hide = () => fireEvent.click(screen.getByRole('button', { name: 'Hide in this project' }));
+    const view = render(<DialogueTreeEditor />);
+    hide();
+    expect(offer()).toBeNull();
+    expect(document.activeElement).toBe(treeList());
+
+    view.unmount();
+    render(<DialogueTreeEditor />);
+    expect(offer()).toBeNull();
+    act(() => useEditorStore.setState({ projectId: 'another' }));
+    expect(offer()).not.toBeNull();
+    act(() => useEditorStore.setState({ projectId: null }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show conversations from before' }));
+    expect(offer()!.open).toBe(true);
   });
 
   it('is not offered when there is none', () => {
     render(<DialogueTreeEditor />);
-    expect(screen.queryByText(OFFER)).toBeNull();
+    expect(offer()).toBeNull();
   });
 
-  it('says so when some of it cannot be read', () => {
+  it('says so when some of it cannot be read, until it is hidden', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     localStorage.setItem(OLD_KEY, '{');
     render(<DialogueTreeEditor />);
-    expect(screen.getByText(/could not be read/)).toBeInTheDocument();
+    expect(screen.getByText('Some conversations from before could not be read.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide in this project' }));
+    expect(offer()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show conversations from before' })).toBeNull();
     expect(localStorage.getItem(OLD_KEY)).toBe('{');
   });
 
@@ -302,6 +358,45 @@ describe('dialogue in Play', () => {
   });
 });
 
+describe('dialogue that never stops', () => {
+  const EVENTS = Array.from({ length: 50 }, (_, i) => ({ type: 'trigger_event', eventName: `e${i}` }));
+  const ITEMS = Array.from({ length: 50 }, (_, i) => ({ type: 'add_item', itemId: `i${i}` }));
+
+  // A copy of the list for each action took this loop 14 seconds. It takes milliseconds.
+  it.each([['events', EVENTS, '_triggeredEvents'], ['items', ITEMS, 'items']])('copies its %s once for the whole walk', (_name, actions, key) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const authored = ['first'];
+    dialogue().loadTrees({ t: treeOf('t', [{ id: 'n', type: 'action', actions, next: 'n' }], { variables: { [key]: authored } }) });
+    const slice = vi.spyOn(Array.prototype, 'slice');
+    const started = performance.now();
+    dialogue().startDialogue('t');
+    const elapsed = performance.now() - started;
+    const copies = slice.mock.calls.filter(([, end]) => end === MAX_DIALOGUE_LIST).length;
+    slice.mockRestore();
+    expect(copies).toBe(1);
+    expect(elapsed).toBeLessThan(2_000);
+    expect(authored).toEqual(['first']);
+    expect(dialogue().runtime.isActive).toBe(false);
+  });
+
+  it('keeps a limited number of events and items, and runs a limited number of actions', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const actions = [...EVENTS, { type: 'increment', key: 'laps', amount: 1 }];
+    const many = Array.from({ length: 1500 }, (_, i) => ({ type: 'add_item', itemId: `i${i}` }));
+    const loop = treeOf('t', [{ id: 'n', type: 'action', actions, next: 'n' }]);
+    const bag = treeOf('u', [{ id: 'n', type: 'action', actions: many, next: null }]);
+    dialogue().loadTrees({ t: loop, u: bag });
+    dialogue().startDialogue('t');
+    const { _triggeredEvents: events, laps } = variablesOf(dialogue(), 't', loop);
+    expect(events).toHaveLength(MAX_DIALOGUE_LIST);
+    // The latest ones are kept.
+    expect((events as string[]).at(-1)).toBe('e49');
+    expect(laps).toBe(Math.floor(MAX_DIALOGUE_ACTIONS / actions.length) + 1);
+    dialogue().startDialogue('u');
+    expect(variablesOf(dialogue(), 'u', bag).items).toHaveLength(MAX_DIALOGUE_LIST);
+  });
+});
+
 describe('dialogue that cannot be trusted', () => {
   beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 
@@ -320,7 +415,8 @@ describe('dialogue that cannot be trusted', () => {
     const deep = (depth: number) => `{"id":"d","name":"D","startNodeId":"n","nodes":[],"variables":{"junk":${'['.repeat(depth)}${']'.repeat(depth)}}}`;
     const scene = { dialogue: `{"trees":{"deep":${deep(5_000)},"good":${deep(50)}}}` };
     expect(Object.keys(readDialogueFromSceneData(scene))).toEqual(['good']);
-    expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('deep'), expect.anything());
+    // By name, which is what the author knows it by.
+    expect(showPersistentError).toHaveBeenCalledWith(expect.stringMatching(/: D\. Saving the scene permanently removes/), expect.anything());
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(dialogue().importTree(deep(5_000))).toBeNull();
     expect(dialogue().importTree(deep(50))).not.toBeNull();
@@ -342,7 +438,12 @@ describe('dialogue that cannot be trusted', () => {
     trees['y'.repeat(65)] = treeOf('y', [line('D')]);
     const read = readDialogueFromSceneData({ dialogue: JSON.stringify({ trees }) });
     expect(Object.getPrototypeOf(read)).toBe(Object.prototype);
-    expect(Object.keys(read)).toEqual(['a', ...Array(3).fill(expect.stringMatching(/^tree_\d+_\d+$/))]);
+    expect(Object.keys(read)).toEqual(['a', ...Array(3).fill(expect.stringMatching(/^tree_\w+$/))]);
+    // The same each time, and never one that is taken.
+    expect(readDialogueFromSceneData({ dialogue: JSON.stringify({ trees }) })).toEqual(read);
+    const [, taken] = Object.keys(read);
+    const crowded = { ...trees, [taken]: treeOf('z', [line('E')]) };
+    expect(Object.keys(readDialogueFromSceneData({ dialogue: JSON.stringify({ trees: crowded }) }))).toHaveLength(5);
     expect(Object.values(read).map((tree) => tree.id)).toEqual(Object.keys(read));
     expect(Object.values(read).map((tree) => tree.name)).toEqual(['Tree b', 'Tree c', 'Tree x', 'Tree y']);
   });

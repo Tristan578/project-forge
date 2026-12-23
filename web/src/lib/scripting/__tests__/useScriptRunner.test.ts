@@ -569,6 +569,17 @@ describe('useScriptRunner', () => {
     expect(mockWasmModule.handle_command).not.toHaveBeenCalled();
   });
 
+  it('starts Play without the dialogue that was open in the editor', () => {
+    const { rerender } = renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    const treeId = useDialogueStore.getState().addTree('Preview');
+    useDialogueStore.getState().startDialogue(treeId);
+    useDialogueStore.getState().setRuntimeVariable(treeId, 'gold', 2);
+    mockEngineMode = 'play';
+    rerender();
+    expect(useDialogueStore.getState().runtime.isActive).toBe(false);
+    expect(useDialogueStore.getState().runtimeVariables).toEqual({});
+  });
+
   it('keeps what a script does to a dialogue in the running game, until Stop', () => {
     mockEngineMode = 'play';
     const tree = {

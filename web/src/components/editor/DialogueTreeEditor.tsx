@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useId } from 'react';
+import { useState, useCallback, useId, useRef, type RefObject } from 'react';
 import {
   Plus, Trash2, ChevronDown, ChevronRight, MessageSquare,
   GitBranch, Zap, CircleStop, ArrowRight, Copy, AlertTriangle,
@@ -23,7 +23,7 @@ import { BrowserDialogueOffer } from './BrowserDialogueOffer';
 
 // ---- Tree Selector ----
 
-function TreeSelector() {
+function TreeSelector({ listRef }: { listRef: RefObject<HTMLSelectElement | null> }) {
   const dialogueTrees = useDialogueStore((s) => s.dialogueTrees);
   const selectedTreeId = useDialogueStore((s) => s.selectedTreeId);
   const selectTree = useDialogueStore((s) => s.selectTree);
@@ -44,6 +44,7 @@ function TreeSelector() {
   return (
     <div className="mb-3 flex items-center gap-2">
       <select
+        ref={listRef}
         aria-label="Dialogue tree"
         value={selectedTreeId ?? ''}
         onChange={(e) => selectTree(e.target.value || null)}
@@ -463,6 +464,7 @@ export function DialogueTreeEditor() {
   const selectedTreeId = useDialogueStore((s) => s.selectedTreeId);
   const selectedNodeId = useDialogueStore((s) => s.selectedNodeId);
   const selectNode = useDialogueStore((s) => s.selectNode);
+  const treeList = useRef<HTMLSelectElement>(null);
 
   // `selectTree()` accepts any string, including one that came from an imported
   // project, so this read is not developer-controlled either. `getTree` takes the
@@ -476,8 +478,8 @@ export function DialogueTreeEditor() {
       </div>
 
       <div className="flex-1 overflow-y-auto px-3 py-2">
-        <TreeSelector />
-        <BrowserDialogueOffer />
+        <TreeSelector listRef={treeList} />
+        <BrowserDialogueOffer treeList={treeList} />
 
         {tree ? (
           <>
