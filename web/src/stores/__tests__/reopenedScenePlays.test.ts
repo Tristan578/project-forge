@@ -136,9 +136,18 @@ function attachEngine() {
   /** Undo of a delete, or Stop: `spawn_from_snapshot` re-reports what `resyncs_for_snapshot` lists. */
   const bringBack = (from: string, id: string) => frame.push(() => {
     const back = (JSON.parse(from) as typeof current).entities.find(({ entityId }) => entityId === id)!;
-    const { scriptData, gameComponents } = back as unknown as { scriptData?: unknown; gameComponents?: { components: unknown[] } };
+    const { scriptData, gameComponents, gameCameraData, activeGameCamera } = back as unknown as {
+      scriptData?: unknown; gameComponents?: { components: unknown[] }; gameCameraData?: unknown; activeGameCamera?: boolean;
+    };
     if (scriptData) report('SCRIPT_CHANGED', { entityId: id, script: scriptData });
     if (gameComponents) report('GAME_COMPONENT_CHANGED', { entityId: id, components: gameComponents.components });
+    // The flat form of the camera in GAME, as `GameCameraMode::to_flat` writes it.
+    if (gameCameraData) {
+      report('GAME_CAMERA_CHANGED', {
+        entityId: id, targetEntity: 'player', mode: 'firstPerson', eyeHeight: 1.5, mouseSensitivity: 0.2, fov: 80, pitchClamp: [-80, 80],
+      });
+    }
+    if (activeGameCamera) report('ACTIVE_GAME_CAMERA_CHANGED', { entityId: id });
     current = { ...current, entities: [...current.entities, back] };
     reportGraph();
   });
@@ -622,7 +631,7 @@ describe('deleting an object (#10574)', () => {
     expect(releaseEntityAudio).toHaveBeenCalledWith('map');
   });
 
-  it('brings back a camera, which the engine does not report', async () => {
+  it('takes a camera that comes back from the engine', async () => {
     const engine = await openGame();
     const camera = state().allGameCameras.camera;
     engine.remove('camera');

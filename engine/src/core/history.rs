@@ -467,6 +467,21 @@ pub enum UndoableAction {
         new_enabled: bool,
     },
 
+    /// The game camera of an object was set, changed or removed.
+    GameCameraChange {
+        entity_id: String,
+        old_camera: Option<GameCameraData>,
+        new_camera: Option<GameCameraData>,
+        /// Removing a camera also takes the active flag. Undo gives it back.
+        removed_active: bool,
+    },
+
+    /// Another camera, or none, became the active game camera.
+    ActiveGameCameraChange {
+        old_id: Option<String>,
+        new_id: Option<String>,
+    },
+
     /// Global rendering quality profile changed.
     ///
     /// Unlike every other action here this one targets a global `Resource`
@@ -542,6 +557,9 @@ impl UndoableAction {
             UndoableAction::Joint2dChange { .. } => "2D Joint Change".to_string(),
             UndoableAction::TilemapChange { .. } => "Tilemap Change".to_string(),
             UndoableAction::SkeletonChange { .. } => "Skeleton 2D Change".to_string(),
+            UndoableAction::GameCameraChange { new_camera: Some(_), .. } => "Game Camera Change".to_string(),
+            UndoableAction::GameCameraChange { new_camera: None, .. } => "Remove Game Camera".to_string(),
+            UndoableAction::ActiveGameCameraChange { .. } => "Active Camera Change".to_string(),
             UndoableAction::QualityChange { .. } => "Quality Change".to_string(),
         }
     }
@@ -583,6 +601,31 @@ impl HistoryStack {
         while self.undo_stack.len() > self.max_size {
             self.undo_stack.remove(0);
         }
+    }
+
+    /// Fold a new camera setting into the step that already changes this camera.
+    ///
+    /// A slider drag or a cutscene preview sets a camera on every frame. One step
+    /// per frame would push the rest of the person's history out of the stack.
+    /// Only the unbroken run of camera changes on top is searched, because a
+    /// preview can move several cameras in turn. Returns `false` when there is no
+    /// such step, or when it is not the newest one because of an undo.
+    pub fn extend_camera_change(&mut self, entity_id: &str, camera: &GameCameraData) -> bool {
+        if !self.redo_stack.is_empty() {
+            return false;
+        }
+        for action in self.undo_stack.iter_mut().rev() {
+            match action {
+                UndoableAction::GameCameraChange { entity_id: id, new_camera: Some(new_camera), .. } => {
+                    if id == entity_id {
+                        *new_camera = camera.clone();
+                        return true;
+                    }
+                }
+                _ => return false,
+            }
+        }
+        false
     }
 
     /// Pop the most recent action for undo.

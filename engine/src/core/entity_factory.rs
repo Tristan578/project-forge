@@ -2397,6 +2397,32 @@ fn execute_undo(
         // Global-resource action, handled by `apply_undo_requests` before it
         // delegates here — `execute_undo` carries no `ResMut<QualitySettings>`.
         // Present only to keep the match exhaustive.
+        UndoableAction::GameCameraChange { entity_id, old_camera, removed_active, .. } => {
+            if query.iter().any(|row| &row.1 .0 == entity_id) {
+                let (id, camera, was_active) = (entity_id.clone(), old_camera.clone(), *removed_active);
+                commands.queue(move |world: &mut World| {
+                    super::game_camera::write_camera(world, &id, camera);
+                    if was_active {
+                        super::game_camera::write_active_camera(world, Some(&id));
+                    }
+                });
+                queue_resync(
+                    ComponentResync::GameCamera { entity_id: entity_id.clone(), data: old_camera.clone() },
+                    "undo",
+                );
+                if *removed_active {
+                    queue_resync(
+                        ComponentResync::ActiveGameCamera { entity_id: Some(entity_id.clone()) },
+                        "undo",
+                    );
+                }
+            }
+        }
+        UndoableAction::ActiveGameCameraChange { old_id, .. } => {
+            let id = old_id.clone();
+            commands.queue(move |world: &mut World| super::game_camera::write_active_camera(world, id.as_deref()));
+            queue_resync(ComponentResync::ActiveGameCamera { entity_id: old_id.clone() }, "undo");
+        }
         UndoableAction::QualityChange { .. } => {}
     }
 }
@@ -2922,6 +2948,32 @@ fn execute_redo(
             }
         }
         // See `execute_undo`: applied by `apply_redo_requests`, not here.
+        UndoableAction::GameCameraChange { entity_id, new_camera, removed_active, .. } => {
+            if query.iter().any(|row| &row.1 .0 == entity_id) {
+                let (id, camera, was_active) = (entity_id.clone(), new_camera.clone(), *removed_active);
+                commands.queue(move |world: &mut World| {
+                    super::game_camera::write_camera(world, &id, camera);
+                    if was_active {
+                        super::game_camera::write_active_camera(world, None);
+                    }
+                });
+                queue_resync(
+                    ComponentResync::GameCamera { entity_id: entity_id.clone(), data: new_camera.clone() },
+                    "redo",
+                );
+                if *removed_active {
+                    queue_resync(
+                        ComponentResync::ActiveGameCamera { entity_id: None },
+                        "redo",
+                    );
+                }
+            }
+        }
+        UndoableAction::ActiveGameCameraChange { new_id, .. } => {
+            let id = new_id.clone();
+            commands.queue(move |world: &mut World| super::game_camera::write_active_camera(world, id.as_deref()));
+            queue_resync(ComponentResync::ActiveGameCamera { entity_id: new_id.clone() }, "redo");
+        }
         UndoableAction::QualityChange { .. } => {}
     }
 }

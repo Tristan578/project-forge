@@ -759,8 +759,6 @@ impl Plugin for SelectionPlugin {
                 game::process_game_component_queries,
             ))
             .add_systems(Update, (
-                game::apply_set_game_camera_requests,
-                game::apply_set_active_game_camera_requests,
                 game::apply_camera_shake_requests,
                 game::process_game_camera_queries,
             ))
