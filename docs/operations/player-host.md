@@ -2,6 +2,8 @@
 
 A published game runs code and data that a stranger made. This puts it on a domain that has no SpawnForge cookies, inside a frame on `/play`. Each game gets a name of its own under that domain, so that games cannot reach each other either. The reasons are in `specs/2026-12-22-published-game-runtime.md`, section 5.
 
+**SpawnForge does this once, for all games.** Creators do nothing here and never see it: they click Publish and get a link on spawnforge.ai. No game needs a domain, an account or a setting of its own.
+
 **Until you do this, nothing changes:** without `PLAYER_ORIGIN`, `/play` runs games in our own page, as before.
 
 ## Set it up once
@@ -24,7 +26,7 @@ It must answer `*`, because every game has a different address. The worker in `i
 
 ### 2. Register a domain
 
-One new domain, used for nothing else.
+One new domain, used for nothing else. SpawnForge buys it once, and every published game uses it. Creators never register one.
 
 - It must **not** be `spawnforge.ai` or any name under it, such as `play.spawnforge.ai`. Browsers treat those as the same site, so a game could set cookies for all of it. The site refuses such a value and keeps running games in its own page.
 - Visitors rarely see it. A name that is clearly ours helps those who look at the frame's address.
@@ -109,15 +111,16 @@ Published games run their creators' scripts only when the player is on and the P
 
 - `PLAYER_ORIGIN` is set and step 7 is done. Without the player domain no script runs, whatever the flag says.
 - Vercel has `NEXT_PUBLIC_POSTHOG_KEY` and `POSTHOG_PERSONAL_API_KEY` for production. The second one is a personal API key of the same PostHog project that can read feature flags. Without both the answer is always off. A new or changed variable needs a deployment.
+- [#10636](https://github.com/Tristan578/project-forge/issues/10636) is closed. Until then a hostile script can fill the memory of the browser, and in WebKit, so probably also in Safari, a flood of messages slows the whole tab down until the visitor closes it.
 - Games that were published before we kept a copy at publishing (`published_games.published_scene_data` is empty) show the project as it is now. Their scripts run in that state too, also changes that the creator has not published. Ask those creators to publish again, or accept it.
 
 **Turn it on:** in PostHog, open Feature flags and create `published-game-scripts`, or open it. It must be a boolean flag with one condition set: no filters, and 100% of users. The site cannot evaluate anything else, such as 10% or a filter, and then answers off. Enable it and save.
 
 **Turn it off:** disable the flag there, or set it to 0%.
 
-**What to expect:** servers read the flag about every 30 seconds while they have visitors, so allow a minute. Games that are open keep running until they are closed or loaded again.
+**What to expect:** a server reads the flag again before it answers when its last read is more than 30 seconds old. A change therefore arrives everywhere within 30 seconds. Games that are open keep running until they are closed or loaded again.
 
-**Check it.** This prints `"scripts":true` or `"scripts":false` for a game that you know. Servers can differ for a minute, so ask a few times:
+**Check it.** This prints `"scripts":true` or `"scripts":false` for a game that you know. Servers can differ for 30 seconds, so ask a few times:
 
 ```bash
 curl -s https://www.spawnforge.ai/api/play/<creator id>/<game address> | grep -o '"scripts":[a-z]*'

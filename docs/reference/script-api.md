@@ -41,7 +41,7 @@ namespace set).
 
 ## In a published game
 
-Published games run the same scripts, on a web domain of their own, once that is switched on (`published-game-scripts`). These parts do not work there yet:
+Published games run the same scripts, on a web domain of their own, once that is switched on. These parts do not work there yet:
 
 | Part | What happens |
 |---|---|
