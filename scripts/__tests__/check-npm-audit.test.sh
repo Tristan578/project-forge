@@ -2000,7 +2000,7 @@ on:
         type: boolean
         default: true
       web-build-inputs-changed:
-        description: 'Whether any source or configuration input of the web production build changed'
+        description: 'Whether an input of the web production build, or the Lighthouse delta gate itself, changed'
         type: boolean
         default: true
       mcp-changed:
@@ -4218,10 +4218,10 @@ IFS= read -r -d '' expected_steps_5 <<'STEPS_EOF' || true
           CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
           web=false; web_build_inputs=false; engine=false; mcp=false; ci=false; docs=false; design=false; hooks=false; deps=false; agentic=false; onboarding=false; codex=false; ghaw=false; api=false; skills=false; observatory=false
           echo "$CHANGED" | grep -qE '^web/|^docs/capability-matrix\.md$' && web=true
-          echo "$CHANGED" | grep -qE '^web/|^packages/ui/|(^|/)package\.json$|^package-lock\.json$|^\.node-version$' && web_build_inputs=true
+          echo "$CHANGED" | grep -qE '^web/|^packages/ui/|(^|/)package\.json$|^package-lock\.json$|^\.node-version$|^\.github/workflows/quality-gates\.yml$|^scripts/(__tests__/)?lighthouse-delta\.|^\.lighthouserc\.js$' && web_build_inputs=true
           echo "$CHANGED" | grep -qE '^engine/|^\.transform-gizmo-fork/' && engine=true
           echo "$CHANGED" | grep -q '^mcp-server/' && mcp=true
-          echo "$CHANGED" | grep -qE '^\.github/workflows/|^scripts/|^package\.json|^package-lock\.json|^\.claude/skills/.*/scripts/|^(apps/docs|mcp-server|packages/ui|web)/tsconfig\.json$' && ci=true
+          echo "$CHANGED" | grep -qE '^\.github/workflows/|^scripts/|^package\.json|^package-lock\.json|^\.claude/skills/.*/scripts/|^\.lighthouserc\.js$|^(apps/docs|mcp-server|packages/ui|web)/tsconfig\.json$' && ci=true
           echo "$CHANGED" | grep -qE '^apps/docs/|^mcp-server/manifest/|^web/src/data/commands\.json$|^docs/capability-matrix\.md$|^web/src/data/commandIndex\.json$' && docs=true
           echo "$CHANGED" | grep -qE '^apps/design/|^packages/ui/' && design=true
           echo "$CHANGED" | grep -qE '^\.claude/hooks/|^\.claude/workflows/|^\.claude/settings\.json$|^\.codex/hooks/|^tools/agentic-sync/port\.(mjs|json)$' && hooks=true

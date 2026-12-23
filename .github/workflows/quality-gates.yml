@@ -12,7 +12,7 @@ on:
         type: boolean
         default: true
       web-build-inputs-changed:
-        description: 'Whether any source or configuration input of the web production build changed'
+        description: 'Whether an input of the web production build, or the Lighthouse delta gate itself, changed'
         type: boolean
         default: true
       mcp-changed:
@@ -751,9 +751,9 @@ jobs:
       contents: read
     # Run on every supported event when ci-gate reports a web build input:
     # web/**, packages/ui/**, any package.json, root package-lock.json or
-    # .node-version. The signal is broader than needs-web and is passed through
-    # the reusable workflow input; pull_request and workflow_dispatch share
-    # the same path policy. Unrelated docs/hooks changes skip both costly builds.
+    # .node-version, or a file of this gate. The signal is broader than
+    # needs-web and is passed through the reusable workflow input; pull_request
+    # and workflow_dispatch share the same path policy. Unrelated docs/hooks changes skip both costly builds.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

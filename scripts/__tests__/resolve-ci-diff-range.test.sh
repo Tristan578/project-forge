@@ -279,6 +279,13 @@ else
     assert_web_input 'package.json' true
     assert_web_input 'package-lock.json' true
     assert_web_input '.node-version' true
+    # The gate's own files: a change to the gate has to run the gate (#10446).
+    assert_web_input '.github/workflows/quality-gates.yml' true
+    assert_web_input 'scripts/lighthouse-delta.mjs' true
+    assert_web_input 'scripts/__tests__/lighthouse-delta.test.mjs' true
+    assert_web_input '.lighthouserc.js' true
+    assert_web_input '.github/workflows/ci.yml' false
+    assert_web_input 'scripts/check-npm-audit.sh' false
     assert_web_input 'apps/docs/package-lock.json' false
     assert_web_input 'packages/other/src/index.ts' false
     assert_web_input 'docs/guide.md' false
