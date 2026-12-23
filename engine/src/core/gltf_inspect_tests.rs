@@ -22,7 +22,7 @@ use crate::core::gltf_file::{has_cameras, with_known_image_types, MAX_JSON_OBJEC
 use crate::core::image_inspect::{MAX_COLOUR_PROFILE, MAX_IMAGE_SIDE};
 
 /// One model that uses everything the loader reads, and ways to break it. The server's
-/// tests read the same file, once #10565 brings them.
+/// tests read the same file.
 fn cases() -> Value {
     serde_json::from_str(include_str!("gltf_cases.json")).unwrap()
 }

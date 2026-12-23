@@ -7,8 +7,9 @@
 //! Each check names the function in `bevy_gltf-0.19.1/src/loader/mod.rs` that needs it.
 //!
 //! The limits and the reasons are also in `gltf_cases.json`, which says of each broken
-//! model what Bevy does with it. The checks on the server, which come with #10565, read the
-//! same file. `gltf_inspect_tests.rs` runs the real loader; run it after every Bevy upgrade.
+//! model what Bevy does with it. The server has the same checks, tested with the same file
+//! (`web/src/lib/projectAssets/inspectModel.ts`). `gltf_inspect_tests.rs` runs the real
+//! loader; run it after every Bevy upgrade.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};

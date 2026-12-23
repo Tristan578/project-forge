@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AssetRefusedError, inspectAsset } from '../inspect';
+import { MAX_COLOUR_PROFILE } from '../inspectImage';
+import { MODEL_LIMITS } from '../inspectModel';
+import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
 import { glb, png } from './files';
 
 const jpeg = (width: number, height: number) => new Uint8Array([
@@ -25,20 +28,36 @@ describe('images', () => {
     expect(inspectAsset('data_texture', jpeg(1, 8192))).toBe('image/jpeg');
   });
   it('refuses an image that is too large, damaged or something else', () => {
-    expect(refusal(png(8193, 1))).toBe('The image is 8193 x 1 pixels. The most is 8192 on each side.');
+    expect(refusal(png(8193, 1))).toBe('An image is 8193 x 1 pixels. The most is 8192 on each side. Make it smaller.');
     expect(refusal(jpeg(1, 9000))).toContain('1 x 9000');
-    expect(refusal(png(0, 1))).toBe('The image is damaged.');
-    expect(refusal(png(4, 4).subarray(0, 20))).toBe('The image is damaged.');
-    expect(refusal(jpeg(4, 4).subarray(0, 12))).toBe('The image is damaged.');
+    expect(refusal(png(0, 1))).toContain('damaged');
+    expect(refusal(png(4, 4).subarray(0, 20))).toContain('damaged');
+    expect(refusal(jpeg(4, 4).subarray(0, 12))).toContain('damaged');
     expect(refusal(new TextEncoder().encode('<svg/>'))).toContain('not a PNG or JPEG');
+  });
+  it('refuses a colour profile that could fill the memory', () => {
+    const withProfile = (size: number) => {
+      const head = Buffer.alloc(8);
+      head.writeUInt32BE(size, 0);
+      head.write('iCCP', 4);
+      // Another chunk comes first: 4 bytes of length, its type, 1 byte of data, a checksum.
+      const other = Buffer.concat([Buffer.from([0, 0, 0, 1]), Buffer.from('tEXta'), Buffer.alloc(4)]);
+      return Buffer.concat([png(1, 1), other, head, Buffer.alloc(size + 4)]);
+    };
+    expect(refusal(withProfile(MAX_COLOUR_PROFILE))).toBeNull();
+    expect(refusal(withProfile(MAX_COLOUR_PROFILE + 1))).toContain('colour profile');
   });
 });
 
 describe('models', () => {
   // The engine's tests read the same file (`gltf_inspect_tests.rs`).
-  const { base, cases } = JSON.parse(readFileSync(
+  interface Case {
+    name: string; set: Record<string, unknown>; refused: string | null;
+    glb?: { cut?: number; shorter?: number; empty?: boolean };
+  }
+  const { base, cases, limits, texts } = JSON.parse(readFileSync(
     fileURLToPath(new URL('../../../../../engine/src/core/gltf_cases.json', import.meta.url)), 'utf8',
-  )) as { base: Record<string, unknown>; cases: { name: string; set: Record<string, unknown>; refused: string | null }[] };
+  )) as { base: Record<string, unknown>; cases: Case[]; limits: Record<string, number>; texts: Record<string, string> };
 
   /** Put each value at its JSON pointer, or remove what is there when it is null. */
   function changed(set: Record<string, unknown>): Record<string, unknown> {
@@ -53,11 +72,73 @@ describe('models', () => {
     return model;
   }
 
-  it.each(cases)('$name', ({ set, refused }) => {
-    const file = new TextEncoder().encode(JSON.stringify(changed(set)));
-    const said = refusal(file, 'model');
-    if (refused === null) expect(said).toBeNull();
-    else expect(said?.toLowerCase() ?? '').toContain(refused.toLowerCase());
+  /** The file of a case, as `about` in the shared file describes it. */
+  function fileOf({ set, glb: container }: Case): Uint8Array {
+    if (!container) return encode(changed(set));
+    const data = Buffer.from((base.buffers as { uri: string }[])[0].uri.split(',')[1], 'base64');
+    const model = changed({ ...set, '/buffers/0/uri': null });
+    const file = glb(model, container.empty ? undefined : data.subarray(0, data.length - (container.shorter ?? 0)));
+    return file.subarray(0, file.length - (container.cut ?? 0));
+  }
+
+  it.each(cases)('$name', (one) => {
+    let problem: AssetRefusedError | null = null;
+    try {
+      inspectAsset('model', fileOf(one));
+    } catch (error) {
+      if (!(error instanceof AssetRefusedError)) throw error;
+      problem = error;
+    }
+    expect(problem?.code ?? null).toBe(one.refused);
+    if (!problem || problem.code === 'ktx2') return;
+    // The engine says the same, without a capital and a full stop.
+    const text = texts[problem.code] ?? texts[`${problem.code}: ${one.name}`];
+    expect(problem.message).toBe(`${text[0].toUpperCase()}${text.slice(1)}.`);
+  });
+
+  it('has the limits of the engine', () => {
+    expect({ ...MODEL_LIMITS, MAX_IMAGE_SIDE: PROJECT_ASSET_LIMITS.imageSide, MAX_COLOUR_PROFILE }).toEqual(limits);
+  });
+
+  it('counts the JSON before it is parsed', () => {
+    const nodes = (count: number) => new TextEncoder().encode(`{"asset":{"version":"2.0"},"nodes":[${Array(count).fill('{}').join()}]}`);
+    expect(refusal(nodes(MODEL_LIMITS.MAX_JSON_OBJECTS), 'model')).toContain('too many separate parts');
+    expect(refusal(nodes(MODEL_LIMITS.MAX_OBJECTS + 1), 'model')).toContain('10001 nodes');
+    const numbers = `{"asset":{"version":"2.0"},"extras":[0${',0'.repeat(MODEL_LIMITS.MAX_JSON_VALUES)}]}`;
+    expect(refusal(new TextEncoder().encode(numbers), 'model')).toContain('too many separate parts');
+    const text = JSON.stringify({ asset: { version: '2.0', generator: '{[,\\"'.repeat(MODEL_LIMITS.MAX_JSON_OBJECTS) } });
+    expect(refusal(new TextEncoder().encode(text), 'model')).toBeNull();
+  });
+
+  /** A model whose triangles all meet in one point. */
+  function cone(triangles: number, sharesVertices: boolean, material: unknown = { normalTexture: { index: 0 } }): Uint8Array {
+    const ring = (n: number) => [Math.cos((n / triangles) * 2 * Math.PI), Math.sin((n / triangles) * 2 * Math.PI), 0];
+    const each = Array.from({ length: triangles }, (_, n) => n);
+    const positions = sharesVertices
+      ? [[0, 0, 1], ...each.map(ring), ring(triangles)]
+      : each.flatMap((n) => [[-0, 0, 1], ring(n), ring(n + 1)]);
+    const indices = sharesVertices ? each.flatMap((n) => [0, n + 1, n + 2]) : positions.map((_, n) => n);
+    const image = png(1, 1);
+    const data = Buffer.concat([Buffer.from(new Float32Array(positions.flat()).buffer), Buffer.from(new Uint32Array(indices).buffer), image]);
+    const start = positions.length * 12;
+    return glb({
+      asset: { version: '2.0' }, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }], materials: [material],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }] }],
+      textures: [{ source: 0 }], images: [{ bufferView: 2, mimeType: 'image/png' }],
+      accessors: [
+        { bufferView: 0, componentType: 5126, count: positions.length, type: 'VEC3', min: [-1, -1, 0], max: [1, 1, 1] },
+        { bufferView: 1, componentType: 5125, count: indices.length, type: 'SCALAR' },
+      ],
+      bufferViews: [[0, start], [start, indices.length * 4], [start + indices.length * 4, image.length]]
+        .map(([byteOffset, byteLength]) => ({ buffer: 0, byteOffset, byteLength })),
+      buffers: [{ byteLength: data.length }],
+    }, data);
+  }
+
+  it.each([true, false])('refuses a point where too many triangles meet (shared vertices: %s)', (shares) => {
+    expect(refusal(cone(MODEL_LIMITS.MAX_FAN, shares), 'model')).toBeNull();
+    expect(refusal(cone(MODEL_LIMITS.MAX_FAN + 1, shares), 'model')).toContain('meet in one point');
+    expect(refusal(cone(MODEL_LIMITS.MAX_FAN + 1, shares, {}), 'model')).toBeNull();
   });
 
   it('reads the binary part of a GLB', () => {
@@ -66,7 +147,7 @@ describe('models', () => {
     const binary = Buffer.from(data, 'base64');
     const model = changed({ '/buffers/0/uri': null });
     expect(inspectAsset('model', glb(model, binary))).toBe('model/gltf-binary');
-    expect(refusal(glb(model, binary.subarray(0, -4)), 'model')).toContain('past the end');
+    expect(refusal(glb(model, binary.subarray(0, -4)), 'model')).toContain('part of its data is missing');
     expect(refusal(glb(model), 'model')).toContain('binary data is missing');
   });
 
@@ -89,10 +170,10 @@ describe('models', () => {
   }, image);
 
   it('checks the images inside, once for each texture', () => {
-    expect(refusal(withImages(2, 1, png(8192, 8192)), 'model')).toBeNull();
-    expect(refusal(withImages(3, 1, png(8192, 8192)), 'model')).toContain('too large together');
+    // An image that no texture uses is never decoded.
+    expect(refusal(withImages(3, 2, png(8192, 8192)), 'model')).toBeNull();
     expect(refusal(withImages(1, 3, png(8192, 8192)), 'model')).toContain('too large together');
-    expect(refusal(withImages(1, 1, png(9000, 1)), 'model')).toContain('Image 1 in the model is 9000 x 1');
+    expect(refusal(withImages(1, 1, png(9000, 1)), 'model')).toContain('9000 x 1');
   });
 
   it('refuses a file that is cut short, without failing', () => {
