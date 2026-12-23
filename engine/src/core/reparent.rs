@@ -5,110 +5,69 @@
 
 use bevy::prelude::*;
 
+use super::entity_factory::Undeletable;
 use super::entity_id::EntityId;
 use super::pending_commands::{PendingCommands, ReparentRequest};
 #[cfg(target_arch = "wasm32")]
 use crate::bridge::events::emit_event;
 
 /// System that processes reparent requests from the bridge.
-pub fn apply_reparent_requests(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&ChildOf>, Option<&Children>)>,
-) {
-    for request in pending.reparent_requests.drain(..) {
-        let result = process_reparent(&request, &mut commands, &query);
-
-        // Emit result event for bridge
-        let (success, error) = match result {
-            Ok(()) => (true, None),
-            Err(e) => (false, Some(e)),
-        };
-
-        emit_reparent_result(&request.entity_id, success, error);
+///
+/// It has the world to itself, so that each request is checked against what the ones before
+/// it have done. With `Commands`, "A under B" and "B under A" in one frame both passed, and
+/// made a loop (#10629).
+pub fn apply_reparent_requests(world: &mut World) {
+    let mut pending = world.resource_mut::<PendingCommands>();
+    let requests = std::mem::take(&mut pending.reparent_requests);
+    for request in requests {
+        let error = process_reparent(world, &request).err();
+        emit_reparent_result(&request.entity_id, error.is_none(), error);
     }
 }
 
-/// Process a single reparent request.
-fn process_reparent(
-    request: &ReparentRequest,
-    commands: &mut Commands,
-    query: &Query<(Entity, &EntityId, Option<&ChildOf>, Option<&Children>)>,
-) -> Result<(), String> {
-    // 1. Find the entity to reparent
-    let (entity, _, current_parent, _) = query
-        .iter()
-        .find(|(_, eid, _, _)| eid.0 == request.entity_id)
-        .ok_or_else(|| format!("Entity not found: {}", request.entity_id))?;
-
-    // 2. Find the new parent entity (if specified)
-    let new_parent_entity = match &request.new_parent_id {
-        Some(pid) => {
-            let (parent_entity, _, _, _) = query
-                .iter()
-                .find(|(_, eid, _, _)| eid.0 == *pid)
-                .ok_or_else(|| format!("Parent entity not found: {}", pid))?;
-            Some(parent_entity)
-        }
+/// Process a single reparent request. The error is shown to the person.
+fn process_reparent(world: &mut World, request: &ReparentRequest) -> Result<(), String> {
+    let mut ids = world.query::<(Entity, &EntityId)>();
+    let mut find = |id: &str| ids.iter(world).find(|(_, eid)| eid.0 == id).map(|(entity, _)| entity);
+    let entity = find(&request.entity_id).ok_or("It is no longer in the scene")?;
+    let new_parent = match &request.new_parent_id {
+        Some(id) => Some(find(id).ok_or("The object to put it in is no longer in the scene")?),
         None => None,
     };
 
-    // 3. Validate: check for circular reference
-    if let Some(new_parent) = new_parent_entity {
-        if is_descendant_of(new_parent, entity, query) {
-            return Err("Cannot parent entity to its own descendant".to_string());
+    if let Some(parent) = new_parent {
+        // Whatever removes an object removes what is in it: another scene, a deletion, an
+        // undo. None of them may take the editor camera along (#10629).
+        if world.entity(entity).contains::<Undeletable>() {
+            return Err("The editor camera cannot be put into an object".to_string());
+        }
+        if is_in(world, parent, entity) {
+            return Err("An object cannot be put into itself, or into an object that it contains".to_string());
         }
     }
 
-    // 4. Remove from current parent
-    if current_parent.is_some() {
-        commands.entity(entity).remove::<ChildOf>();
+    // Also when the parent stays: the index counts the other children.
+    world.entity_mut(entity).remove::<ChildOf>();
+    if let Some(parent) = new_parent {
+        let count = world.get::<Children>(parent).map_or(0, |children| children.len());
+        let index = request.insert_index.map_or(count, |index| index.min(count));
+        world.entity_mut(parent).insert_children(index, &[entity]);
     }
-
-    // 5. Add to new parent (or keep as root)
-    if let Some(new_parent) = new_parent_entity {
-        if let Some(index) = request.insert_index {
-            // Insert at specific position (clamp to child count for graceful fallback)
-            let child_count = query
-                .iter()
-                .find(|(e, _, _, _)| *e == new_parent)
-                .and_then(|(_, _, _, children)| children.map(|c| c.len()))
-                .unwrap_or(0);
-            let clamped = index.min(child_count);
-            commands.entity(new_parent).insert_children(clamped, &[entity]);
-        } else {
-            commands.entity(new_parent).add_child(entity);
-        }
-    }
-
     Ok(())
 }
 
-/// Check if `potential_ancestor` is a descendant of `entity`.
-/// This prevents circular references when reparenting.
-fn is_descendant_of(
-    potential_ancestor: Entity,
-    entity: Entity,
-    query: &Query<(Entity, &EntityId, Option<&ChildOf>, Option<&Children>)>,
-) -> bool {
-    // Walk up the tree from potential_ancestor
-    let mut current = potential_ancestor;
-
+/// Whether `entity` is `container`, or somewhere inside it.
+fn is_in(world: &World, entity: Entity, container: Entity) -> bool {
+    let mut current = entity;
     loop {
-        if current == entity {
+        if current == container {
             return true;
         }
-
-        // Find current entity's parent
-        match query.iter().find(|(e, _, _, _)| *e == current) {
-            Some((_, _, Some(child_of), _)) => {
-                current = child_of.parent();
-            }
-            _ => break,
+        match world.get::<ChildOf>(current) {
+            Some(child_of) => current = child_of.parent(),
+            None => return false,
         }
     }
-
-    false
 }
 
 /// Emit reparent result event to JavaScript.
@@ -126,3 +85,97 @@ fn emit_reparent_result(entity_id: &str, success: bool, error: Option<String>) {
 /// No-op on non-wasm targets.
 #[cfg(not(target_arch = "wasm32"))]
 fn emit_reparent_result(_entity_id: &str, _success: bool, _error: Option<String>) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn world(ids: &[&str]) -> (World, Vec<Entity>) {
+        let mut world = World::new();
+        world.insert_resource(PendingCommands::default());
+        let entities = ids.iter().map(|id| world.spawn(EntityId(id.to_string())).id()).collect();
+        (world, entities)
+    }
+
+    /// Ask for these moves in one frame: what, into what, at which place.
+    fn ask(world: &mut World, moves: &[(&str, Option<&str>, Option<usize>)]) {
+        for (entity, parent, index) in moves {
+            world.resource_mut::<PendingCommands>().queue_reparent(ReparentRequest {
+                entity_id: entity.to_string(),
+                new_parent_id: parent.map(str::to_string),
+                insert_index: *index,
+            });
+        }
+        world.run_system_cached(apply_reparent_requests).unwrap();
+    }
+
+    fn parent(world: &World, entity: Entity) -> Option<Entity> {
+        world.get::<ChildOf>(entity).map(ChildOf::parent)
+    }
+
+    fn children(world: &World, entity: Entity) -> Vec<Entity> {
+        world.get::<Children>(entity).map(|children| children.to_vec()).unwrap_or_default()
+    }
+
+    #[test]
+    fn two_moves_in_one_frame_cannot_make_a_loop() {
+        let (mut world, e) = world(&["a", "b"]);
+        ask(&mut world, &[("a", Some("b"), None), ("b", Some("a"), None)]);
+        assert_eq!((parent(&world, e[0]), parent(&world, e[1])), (Some(e[1]), None));
+
+        let (mut world, e) = self::world(&["a", "b", "c"]);
+        ask(&mut world, &[("a", Some("b"), None), ("b", Some("c"), None), ("c", Some("a"), None)]);
+        assert_eq!([e[0], e[1], e[2]].map(|x| parent(&world, x)), [Some(e[1]), Some(e[2]), None]);
+    }
+
+    #[test]
+    fn a_later_move_builds_on_an_earlier_one() {
+        // b is in a, so a can go into b only once b is out.
+        let (mut world, e) = world(&["a", "b"]);
+        ask(&mut world, &[("b", Some("a"), None)]);
+        ask(&mut world, &[("b", None, None), ("a", Some("b"), None)]);
+        assert_eq!((parent(&world, e[0]), parent(&world, e[1])), (Some(e[1]), None));
+    }
+
+    #[test]
+    fn refuses_with_a_reason() {
+        let (mut world, e) = world(&["a", "b"]);
+        let mut refusal = |entity: &str, parent: &str| {
+            let request = ReparentRequest {
+                entity_id: entity.into(), new_parent_id: Some(parent.into()), insert_index: None,
+            };
+            process_reparent(&mut world, &request).unwrap_err()
+        };
+        assert!(refusal("a", "a").contains("into itself"));
+        assert!(refusal("x", "a").contains("no longer in the scene"));
+        assert!(refusal("a", "x").contains("no longer in the scene"));
+        assert_eq!(parent(&world, e[0]), None);
+    }
+
+    #[test]
+    fn puts_an_object_at_its_place() {
+        let (mut world, e) = world(&["p", "a", "b", "c"]);
+        ask(&mut world, &[("a", Some("p"), None), ("b", Some("p"), None), ("c", Some("p"), Some(0))]);
+        assert_eq!(children(&world, e[0]), [e[3], e[1], e[2]]);
+        // Within the same parent, and past the end.
+        ask(&mut world, &[("c", Some("p"), Some(1)), ("a", Some("p"), Some(9))]);
+        assert_eq!(children(&world, e[0]), [e[3], e[2], e[1]]);
+    }
+
+    /// Opening or creating a scene removes every object that is not `Undeletable`, with what
+    /// is in it. So the camera must never be in one.
+    #[test]
+    fn the_editor_camera_outlives_the_scene() {
+        let (mut world, e) = world(&["a", "camera"]);
+        world.entity_mut(e[1]).insert(Undeletable);
+        ask(&mut world, &[("camera", Some("a"), None)]);
+        assert_eq!(parent(&world, e[1]), None);
+
+        let scene: Vec<Entity> = world
+            .query_filtered::<Entity, (With<EntityId>, Without<Undeletable>)>().iter(&world).collect();
+        for entity in scene {
+            world.despawn(entity);
+        }
+        assert!(world.get_entity(e[1]).is_ok());
+    }
+}

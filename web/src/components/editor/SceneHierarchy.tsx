@@ -489,6 +489,9 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
       const siblingIndexMap = new Map(siblings.map((id, i) => [id, i]));
       const targetIndex = siblingIndexMap.get(targetEntityId) ?? -1;
       insertIndex = zone === 'before' ? targetIndex : targetIndex + 1;
+      // The place is counted without the object itself, which leaves its old one first.
+      const from = siblingIndexMap.get(dragState.draggedEntityId);
+      if (from !== undefined && from < insertIndex) insertIndex -= 1;
     }
 
     // Send command to Rust

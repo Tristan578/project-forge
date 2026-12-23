@@ -725,6 +725,16 @@ describe('SceneHierarchy', () => {
     expect(mockReparentEntity).toHaveBeenCalledWith('d', null, 1);
   });
 
+  it('drop further down among the same siblings counts the places without the object itself', () => {
+    setupStore();
+    render(<SceneHierarchy />);
+    fireEvent.click(screen.getByTestId('drag-start-a'));
+    fireEvent.click(screen.getByTestId('drag-over-after-c'));
+    fireEvent.click(screen.getByTestId('drop-on-c'));
+    // [a, c, d] without a is [c, d], and after c is place 1.
+    expect(mockReparentEntity).toHaveBeenCalledWith('a', null, 1);
+  });
+
   it('drop on invalid target does not reparent', () => {
     // Make computeInvalidTargets return 'a' and 'c' as invalid when dragging 'a'
     vi.mocked(computeInvalidTargets).mockReturnValue(new Set(['a', 'c']));

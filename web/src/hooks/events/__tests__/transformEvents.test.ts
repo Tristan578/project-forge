@@ -19,6 +19,9 @@ vi.mock('@/lib/audio/entityAudioGraph', () => ({
   resetEntityAudioGraphForScene: vi.fn(),
 }));
 
+vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showError: vi.fn() }));
+
+import { showError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
 import { handleTransformEvent } from '../transformEvents';
@@ -595,6 +598,7 @@ describe('handleTransformEvent', () => {
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         'Failed to reparent entity entity-1: Circular dependency detected'
       );
+      expect(showError).toHaveBeenCalledExactlyOnceWith("Couldn't move the object in the hierarchy. Circular dependency detected.");
 
       consoleErrorSpy.mockRestore();
     });
