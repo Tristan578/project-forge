@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::component_resync::ComponentResync;
-use super::engine_mode::{EngineMode, PlaySystemSet};
+use super::engine_mode::{EngineMode, ModeRestoreSet, PlayCommandSet, PlaySystemSet, ResyncDrainSet};
 use super::entity_factory::log_safe_id;
 use super::entity_id::EntityId;
 use super::history::{HistoryStack, UndoableAction};
@@ -506,11 +506,15 @@ impl Plugin for GameCameraPlugin {
             ).chain().in_set(PlaySystemSet))
             .add_systems(Update, update_orbital_angle.in_set(PlaySystemSet))
             // A caller that replaces a camera removes it first, and activates it last.
+            // Before the drain, or the browser would hear of an edit one frame late
+            // and a slider would jump back to its last value.
             .add_systems(Update, (
                 apply_remove_game_camera_requests,
                 apply_set_game_camera_requests,
                 apply_set_active_game_camera_requests,
-            ).chain());
+            ).chain().in_set(PlayCommandSet).before(ResyncDrainSet))
+            .configure_sets(Update, PlayCommandSet.before(ModeRestoreSet))
+            .add_systems(Update, report_cameras_after_stop.after(ModeRestoreSet).before(ResyncDrainSet));
     }
 }
 
@@ -694,6 +698,40 @@ fn apply_remove_game_camera_requests(
             pending.queue_component_resync(ComponentResync::ActiveGameCamera { entity_id: None });
         }
     }
+}
+
+/// Tell the browser which cameras the scene has after Stop.
+///
+/// A script can change, add or remove cameras. The restore puts the authored ones
+/// back, but the browser only heard of the script's, and the next edit in the
+/// inspector would send those as the author's.
+fn report_cameras_after_stop(
+    mode: Res<EngineMode>,
+    mut was_edit: Local<Option<bool>>,
+    cameras: Query<(&EntityId, &GameCameraData)>,
+    active: Query<&EntityId, With<ActiveGameCamera>>,
+    mut removed: RemovedComponents<GameCameraData>,
+    ids: Query<&EntityId, Without<GameCameraData>>,
+    mut pending: ResMut<PendingCommands>,
+) {
+    let removed: Vec<Entity> = removed.read().collect();
+    let stopped = mode.is_edit() && *was_edit == Some(false);
+    *was_edit = Some(mode.is_edit());
+    if !stopped {
+        return;
+    }
+    for (id, camera) in &cameras {
+        pending.queue_component_resync(ComponentResync::GameCamera {
+            entity_id: id.0.clone(),
+            data: Some(camera.clone()),
+        });
+    }
+    for id in removed.into_iter().filter_map(|entity| ids.get(entity).ok()) {
+        pending.queue_component_resync(ComponentResync::GameCamera { entity_id: id.0.clone(), data: None });
+    }
+    pending.queue_component_resync(ComponentResync::ActiveGameCamera {
+        entity_id: active.iter().next().map(|id| id.0.clone()),
+    });
 }
 
 fn entity_with_id(world: &mut World, id: &str) -> Option<Entity> {
@@ -2081,5 +2119,124 @@ mod history_tests {
             ComponentResync::ActiveGameCamera { entity_id: None }.kind(),
             ComponentResyncKind::ActiveGameCamera,
         );
+    }
+}
+
+/// What a script does to a camera ends with the game (#10579).
+#[cfg(test)]
+mod stop_tests {
+    use super::*;
+    use crate::core::pending_commands::{SetActiveGameCameraRequest, SetGameCameraRequest};
+
+    #[derive(Resource)]
+    struct StopNow(bool);
+
+    fn camera(height: f32) -> GameCameraData {
+        let mode = GameCameraMode::TopDown { height, damping: 5.0, follow_rotation: false };
+        GameCameraData::configured(None, mode, None)
+    }
+
+    /// The part of `bridge::core_systems::apply_mode_change_requests` that matters
+    /// here: "authored" gets its camera back and becomes active, "bare" has none.
+    fn stop(
+        stop: Res<StopNow>,
+        mut mode: ResMut<EngineMode>,
+        entities: Query<(Entity, &EntityId)>,
+        mut commands: Commands,
+    ) {
+        if !stop.0 {
+            return;
+        }
+        for (entity, id) in &entities {
+            if id.0 == "authored" {
+                commands.entity(entity).insert((camera(1.0), ActiveGameCamera));
+            } else {
+                commands.entity(entity).remove::<(GameCameraData, ActiveGameCamera)>();
+            }
+        }
+        *mode = EngineMode::Edit;
+    }
+
+    /// `first` says on which side of the plugin the restore is registered, because
+    /// without an edge that decides the order.
+    fn playing(first: bool) -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(PendingCommands::default())
+            .insert_resource(HistoryStack::default())
+            .insert_resource(EngineMode::Play)
+            .insert_resource(StopNow(false));
+        if first {
+            app.add_systems(Update, stop.in_set(ModeRestoreSet)).add_plugins(GameCameraPlugin);
+        } else {
+            app.add_plugins(GameCameraPlugin).add_systems(Update, stop.in_set(ModeRestoreSet));
+        }
+        app.world_mut().spawn((EntityId("authored".into()), Transform::default(), camera(1.0), ActiveGameCamera));
+        app.world_mut().spawn((EntityId("bare".into()), Transform::default()));
+        app.update();
+        app
+    }
+
+    fn script_changes_cameras(app: &mut App, height: f32) {
+        let mut pending = app.world_mut().resource_mut::<PendingCommands>();
+        for id in ["authored", "bare"] {
+            pending.set_game_camera_requests.push(SetGameCameraRequest {
+                entity_id: id.into(),
+                mode: camera(height).mode,
+                target_entity: None,
+            });
+        }
+        pending.set_active_game_camera_requests.push(SetActiveGameCameraRequest { entity_id: Some("bare".into()) });
+    }
+
+    #[track_caller]
+    fn assert_only_authored(app: &mut App) {
+        let world = app.world_mut();
+        let cameras: Vec<(String, GameCameraMode, bool)> = world
+            .query::<(&EntityId, &GameCameraData, Has<ActiveGameCamera>)>()
+            .iter(world)
+            .map(|(id, camera, active)| (id.0.clone(), camera.mode.clone(), active))
+            .collect();
+        assert_eq!(cameras, [("authored".to_string(), camera(1.0).mode, true)]);
+        assert!(!world.resource::<HistoryStack>().can_undo(), "the script made an undo step");
+    }
+
+    #[test]
+    fn a_camera_command_in_the_frame_of_stop_does_not_reach_the_authored_scene() {
+        for first in [true, false] {
+            let mut app = playing(first);
+            script_changes_cameras(&mut app, 50.0);
+            app.world_mut().resource_mut::<StopNow>().0 = true;
+            app.update();
+            assert_only_authored(&mut app);
+        }
+    }
+
+    #[test]
+    fn the_browser_hears_of_the_authored_cameras_after_stop() {
+        let mut app = playing(true);
+        script_changes_cameras(&mut app, 50.0);
+        app.update();
+        // What the browser holds, from every report in order.
+        let mut heard: std::collections::BTreeMap<String, GameCameraMode> = Default::default();
+        let mut active = None;
+        app.world_mut().resource_mut::<StopNow>().0 = true;
+        app.update();
+        assert_only_authored(&mut app);
+        for resync in std::mem::take(&mut app.world_mut().resource_mut::<PendingCommands>().component_resyncs) {
+            match resync {
+                ComponentResync::GameCamera { entity_id, data: Some(data) } => { heard.insert(entity_id, data.mode); }
+                ComponentResync::GameCamera { entity_id, data: None } => { heard.remove(&entity_id); }
+                ComponentResync::ActiveGameCamera { entity_id } => active = entity_id,
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        assert_eq!(heard.into_iter().collect::<Vec<_>>(), [("authored".to_string(), camera(1.0).mode)]);
+        assert_eq!(active.as_deref(), Some("authored"));
+
+        // Only once, and not for a scene that was never played.
+        app.world_mut().resource_mut::<StopNow>().0 = false;
+        app.update();
+        assert!(app.world().resource::<PendingCommands>().component_resyncs.is_empty());
     }
 }

@@ -241,6 +241,9 @@ pub struct DeletedEntity {
     pub snapshot: EntitySnapshot,
     /// Position among its siblings, for an object whose parent was not deleted.
     pub sibling_index: Option<usize>,
+    /// Its pose in the world, for the same objects, in case that parent is gone
+    /// when they come back.
+    pub world_transform: Option<TransformSnapshot>,
 }
 
 /// An action that can be undone/redone.

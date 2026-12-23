@@ -778,6 +778,20 @@ fn every_redo_arm_queues_a_re_report() {
     assert_arms_report("fn execute_redo(", "redo");
 }
 
+/// Despawning is recursive, so an arm that despawns by itself destroys whatever
+/// was put under the object since, and no step can bring that back (#10579).
+#[test]
+fn no_history_arm_despawns_by_itself() {
+    for function in ["fn execute_undo(", "fn execute_redo("] {
+        for (arm, body) in arms_of(function) {
+            assert!(
+                !body.contains(".despawn("),
+                "`{arm}` in `{function}` calls `despawn`. Use `entity_tree::despawn_recorded`.",
+            );
+        }
+    }
+}
+
 /// `spawn_from_snapshot` restores a dozen components and emitted nothing; the
 /// fix is one call, and this is what keeps it there.
 #[test]

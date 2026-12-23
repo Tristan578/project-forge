@@ -909,6 +909,12 @@ describe('set_active_game_camera', () => {
     expect(result.success).toBe(true);
     expect(store.setActiveGameCamera).toHaveBeenCalledWith('cam-1');
   });
+
+  it('leaves no camera active for null, as the manifest says', async () => {
+    const { result, store } = await invokeHandler(gameplayHandlers, 'set_active_game_camera', { entityId: null });
+    expect(result).toMatchObject({ success: true, result: { message: 'No game camera is active' } });
+    expect(store.setActiveGameCamera).toHaveBeenCalledWith(null);
+  });
 });
 
 // ===========================================================================
