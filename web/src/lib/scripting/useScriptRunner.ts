@@ -3,6 +3,7 @@ import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
 import { MAX_DIALOGUE_WORK, setDialogueReporter, takeDialogueWork, useDialogueStore } from '@/stores/dialogueStore';
 import {
   createFrameAllowance, MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME,
+  MAX_WAITING_TICKS_OF_WORK,
 } from './scriptLimits';
 import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
 import { connectDialogue, dialogueVariables, type DialogueConnection } from './dialogueBridge';
@@ -70,6 +71,8 @@ export const WATCHDOG_TIMEOUT_MS = 5000;
  * devtools before a single "suppressed" line. See `reportSandboxRuntimeFailure`.
  */
 export const SANDBOX_RUNTIME_ERROR_CONSOLE_LIMIT = 5;
+/** The length of a frame whose real length is not known. */
+const FRAME_SECONDS = 1 / 60;
 const OCCLUSION_RAYCAST_INTERVAL_MS = 250; // Check occlusion 4x per second
 
 // Module-level collision callback (replaces window.__scriptCollisionCallback)
@@ -106,7 +109,8 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const addScriptLog = useEditorStore((s) => s.addScriptLog);
   const elapsedRef = useRef(0);
-  const lastTickRef = useRef(0);
+  /** When the last tick came, or `null` when the game has been paused since. */
+  const lastTickRef = useRef<number | null>(null);
   const lastOcclusionCheckRef = useRef(0);
   const collisionEventCallbackRef = useRef<((event: { entityA: string; entityB: string; started: boolean }) => void) | null>(null);
   const gameEventCallbackRef = useRef<((event: ScriptGameEvent) => void) | null>(null);
@@ -395,13 +399,15 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
         commands: createFrameAllowance(MAX_COMMANDS_PER_FRAME),
         dialogue: createFrameAllowance(MAX_DIALOGUE_MESSAGES_PER_FRAME),
         dialogueStarts: createFrameAllowance(MAX_DIALOGUE_STARTS_PER_FRAME),
+        /** What scripts make dialogue do. All their calls in a frame share one walk's worth. */
+        dialogueWork: createFrameAllowance(MAX_DIALOGUE_WORK, MAX_WAITING_TICKS_OF_WORK),
       };
-      /** What scripts have made dialogue do in this frame. All their calls share one walk's worth. */
-      let dialogueWork = 0;
       /** Whether one more message about dialogue is allowed. A refusal is reported once per session. */
       const allowDialogue = (type: string): boolean => {
         // Ending a dialogue is how a script stops the work, so that is never too much.
-        if (allowances.dialogue.take(1) === 1 && (type === 'dialogue_end' || dialogueWork < MAX_DIALOGUE_WORK) && (type !== 'dialogue_start' || allowances.dialogueStarts.take(1) === 1)) return true;
+        if (allowances.dialogue.take(1) === 1
+          && (type === 'dialogue_end' || allowances.dialogueWork.left() > 0)
+          && (type !== 'dialogue_start' || allowances.dialogueStarts.take(1) === 1)) return true;
         reportLimit('dialogue', 'Scripts used forge.dialogue too often in one frame. Extra calls were ignored.');
         return false;
       };
@@ -416,14 +422,15 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
         }
         const msg = readWorkerMessage(e.data);
         if (msg === null) {
-          reportLimit('message', 'A script sent something the editor could not read. It was ignored.');
+          const type = isRecord(e.data) && typeof e.data.type === 'string' ? ` ("${e.data.type.slice(0, 40)}")` : '';
+          reportLimit('message', `A script sent something the editor could not read${type}. It was ignored.`);
           return;
         }
         // What was done before was not asked for by this script message.
         takeDialogueWork();
         try {
           const handled = handleMessage(msg);
-          dialogueWork += takeDialogueWork();
+          allowances.dialogueWork.take(takeDialogueWork());
           await handled;
         } catch (error) {
           console.error(`[ScriptRunner] Failed to handle '${msg.type}' from the script worker:`, error);
@@ -432,7 +439,10 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       };
 
       const handleMessage = async (msg: WorkerMessage) => {
-        if (msg.type.startsWith('dialogue_') && !allowDialogue(msg.type)) return;
+        if (msg.type.startsWith('dialogue_') && !allowDialogue(msg.type)) {
+          if (msg.type === 'dialogue_set_variable') dialogueConnectionRef.current?.scriptSet(msg);
+          return;
+        }
         switch (msg.type) {
           case 'commands': {
             // The worker has the same limit, but a script may have got past the worker.
@@ -594,6 +604,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
             // The running game's value, never the authored one, which is saved with the
             // scene. The store ignores an id that names no tree, `__proto__` included.
             useDialogueStore.getState().setRuntimeVariable(msg.treeId, msg.key, msg.value);
+            dialogueConnectionRef.current?.scriptSet(msg);
             break;
           }
           case 'game_win': {
@@ -630,9 +641,9 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
             // clear above: it is not a command, a log, or an error.
             break;
           case 'tick_done':
-            // The worker finished a tick. Its whole job is the watchdog clear
-            // above: a script that never calls forge.* posts nothing else, and
-            // without this Play stopped after 5 s (#10286).
+            // The worker finished a tick. It is needed for the watchdog clear
+            // above, because a script that never calls forge.* posts nothing else
+            // and Play stopped after 5 s (#10286), and for the limits.
             for (const allowance of Object.values(allowances)) allowance.tickDone();
             break;
         }
@@ -758,7 +769,8 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
 
       setPlayTickCallback((data: unknown) => {
         const now = performance.now();
-        const dt = (now - lastTickRef.current) / 1000;
+        // The first frame after a pause. The pause itself is not time in the game.
+        const dt = lastTickRef.current === null ? FRAME_SECONDS : (now - lastTickRef.current) / 1000;
         lastTickRef.current = now;
         elapsedRef.current += dt;
 
@@ -868,7 +880,6 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           : null;
 
         for (const allowance of Object.values(allowances)) allowance.tick();
-        dialogueWork = 0;
         dialogueConnectionRef.current?.sendVariables();
         worker.postMessage({
           type: 'tick',
@@ -945,15 +956,18 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       workerRef.current = worker;
     }
 
+    if (engineMode === 'paused') lastTickRef.current = null;
+
     // Stop worker when leaving Play mode
     if (engineMode === 'edit' && workerRef.current) {
       endPlaySession();
     }
   }, [engineMode, wasmModule, dispatchCommand, addScriptLog, reportSandboxRuntimeFailure, reportLimit, reportDispatchFailure, endPlaySession]);
 
-  // Export collision callback via module-level variable (not window global)
+  // Export collision callback via module-level variable (not window global).
+  // It stays through a pause: the engine's last step before one is reported after it.
   useEffect(() => {
-    if (engineMode === 'play' && collisionEventCallbackRef.current) {
+    if (engineMode !== 'edit' && collisionEventCallbackRef.current) {
       _scriptCollisionCallback = collisionEventCallbackRef.current;
     } else {
       _scriptCollisionCallback = null;
@@ -962,7 +976,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
 
   // Export game-event callback via module-level variable (mirrors collision bridge)
   useEffect(() => {
-    if (engineMode === 'play' && gameEventCallbackRef.current) {
+    if (engineMode !== 'edit' && gameEventCallbackRef.current) {
       _scriptGameEventCallback = gameEventCallbackRef.current;
     } else {
       _scriptGameEventCallback = null;

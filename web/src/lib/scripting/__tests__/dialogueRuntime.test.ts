@@ -9,8 +9,8 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { handleGameEvent } from '@/hooks/events/gameEvents';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { getScriptCollisionCallback, useScriptRunner } from '../useScriptRunner';
-import { MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME } from '../scriptLimits';
-import { onDialogueEvent, useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
+import { MAX_COMMANDS_PER_FRAME, MAX_WAITING_TICKS_OF_WORK, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME } from '../scriptLimits';
+import { MAX_WAITING_DIALOGUES, onDialogueEvent, useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
 import { audioManager } from '@/lib/audio/audioManager';
 import { useEditorStore } from '@/stores/editorStore';
 
@@ -66,6 +66,8 @@ const send = (name: string, data: Message) => act(() => {
 const mode = (value: string) => { send('ENGINE_MODE_CHANGED', { mode: value }); act(deliver); };
 const enterTrigger = (treeId: string) =>
   send('GAME_EVENT', { eventName: 'dialogue_trigger', sourceEntityId: 'npc', targetEntityId: treeId });
+const TICK = { entities: {}, entityInfos: {}, inputState: { pressed: {}, justPressed: {}, justReleased: {}, axes: {} } };
+const tick = () => send('PLAY_TICK', TICK);
 const dialogue = (act_: () => void) => act(() => { act_(); deliver(); });
 
 const text = (id: string, words: string, next: string | null = null) => ({ id, type: 'text', speaker: 'Guard', text: words, next });
@@ -159,9 +161,67 @@ describe('Dialogue Trigger', () => {
     enterTrigger('other');
     expect(runtime().activeTreeId).toBe('gate');
     dialogue(() => useDialogueStore.getState().endDialogue());
+    tick();
+    tick();
     expect(runtime().activeTreeId).toBe('other');
     dialogue(() => useDialogueStore.getState().endDialogue());
+    tick();
+    tick();
     expect(runtime().isActive).toBe(false);
+  });
+
+  it('starts at most one dialogue in a frame, however many triggers fire', () => {
+    const ids = Array.from({ length: 5000 }, (_, i) => `t${i}`);
+    useDialogueStore.getState().loadTrees(Object.fromEntries(ids.map((id) => [id, tree(id, [{ id: 'e', type: 'end' }])])));
+    mode('play');
+    let starts = 0;
+    const stop = onDialogueEvent((event) => { if (event.type === 'start') starts += 1; });
+    act(() => {
+      for (const id of ids) {
+        handleGameEvent('GAME_EVENT', { eventName: 'dialogue_trigger', sourceEntityId: 'npc', targetEntityId: id }, vi.fn() as never, vi.fn() as never);
+      }
+    });
+    expect(starts).toBe(1);
+    expect(useDialogueStore.getState().waitingTreeIds).toHaveLength(MAX_WAITING_DIALOGUES);
+    expect(logs().filter((line) => line.includes('are waiting'))).toHaveLength(1);
+    let most = 0;
+    for (let i = 0; i < 2 * MAX_WAITING_DIALOGUES + 2; i += 1) {
+      const before = starts;
+      // The other form of the same event.
+      send('PLAY_TICK_DELTA', { entities: {}, removed: [], inputState: TICK.inputState });
+      enterTrigger('t0');
+      most = Math.max(most, starts - before);
+    }
+    expect(most).toBe(1);
+    expect(starts).toBeGreaterThan(MAX_WAITING_DIALOGUES);
+    stop();
+  });
+
+  it('says in the script console, once, why a dialogue did not start', () => {
+    useDialogueStore.getState().loadTrees({
+      lost: { ...tree('lost', [text('a', 'Hi')]), startNodeId: 'gone' },
+      broken: { id: 'broken' } as unknown as DialogueTree,
+    });
+    setScripts('function onUpdate() { forge.dialogue.start("scripted"); }');
+    mode('play');
+    for (const id of ['missing', 'missing', 'lost', 'broken']) { enterTrigger(id); tick(); tick(); }
+    const about = (words: string) => logs().filter((line) => line.includes(words));
+    expect(about('Dialogue "missing" did not start: this scene has no dialogue with that ID')).toHaveLength(1);
+    expect(about('Dialogue "scripted" did not start')).toHaveLength(1);
+    expect(about('Dialogue "lost" did not start: its first node does not exist')).toHaveLength(1);
+    expect(about('Dialogue "broken" did not start: it could not be read')).toHaveLength(1);
+    // Again in the next session.
+    mode('edit');
+    mode('play');
+    enterTrigger('missing');
+    expect(about('Dialogue "missing" did not start')).toHaveLength(2);
+  });
+
+  it('does not fill the console with names that a script makes up', () => {
+    setScripts('var n = 0; function onUpdate() { forge.dialogue.start("made-up-" + n); n += 1; }');
+    mode('play');
+    for (let i = 0; i < 40; i += 1) tick();
+    expect(logs().filter((line) => line.includes('did not start'))).toHaveLength(20);
   });
 
   it('does nothing after Stop, or for a tree that is gone', () => {
@@ -188,6 +248,34 @@ describe('Play and pause', () => {
     mode('paused');
     mode('play');
     expect(runtime().activeTreeId).toBe('gate');
+  });
+
+  it('does not count a pause as time in the game', () => {
+    setScripts('function onUpdate(dt) { forge.log(dt < 1 ? "short" : "long " + dt); }');
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    mode('play');
+    now.mockReturnValue(1016);
+    tick();
+    mode('paused');
+    now.mockReturnValue(61_000);
+    mode('play');
+    tick();
+    now.mockRestore();
+    expect(logs()).toEqual(['short', 'short']);
+  });
+
+  it('still tells the scripts what the engine reports as the game pauses', () => {
+    setScripts(`function onStart() {
+      forge.game.onWin(function () { forge.log("won"); });
+      forge.physics.onCollisionExit(entityId, function () { forge.log("apart"); });
+    }`);
+    mode('play');
+    mode('paused');
+    send('GAME_EVENT', { eventName: 'game_win', sourceEntityId: null, targetEntityId: null });
+    act(() => { getScriptCollisionCallback()!({ entityA: 'e0', entityB: 'wall', started: false }); deliver(); });
+    expect(logs()).toEqual(['won', 'apart']);
+    mode('edit');
+    expect(getScriptCollisionCallback()).toBeNull();
   });
 
   it('stops talking to the scripts after Stop', () => {
@@ -303,7 +391,6 @@ describe('commands from the other callbacks', () => {
 });
 
 describe('limits on scripts', () => {
-  const tick = () => send('PLAY_TICK', { entities: {}, entityInfos: {}, inputState: { pressed: {}, justPressed: {}, justReleased: {}, axes: {} } });
   const commandsSent = () => engine.mock.calls.filter(([command]) => command === 'update_transform').length;
   const MOVE = 'function move(n) { for (var i = 0; i < n; i++) forge.setPosition("e" + i, 0, 0, 0); }';
   const collide = (entityA = 'e0') => act(() => { getScriptCollisionCallback()!({ entityA, entityB: 'wall', started: true }); deliver(); });
@@ -398,15 +485,15 @@ describe('limits on scripts', () => {
     expect(sent()).toEqual([]);
     tick();
     tick();
-    expect(sent()).toEqual([{ type: 'DIALOGUE_VARIABLES', changed: { gate: { gold: 20 } }, replace: false }]);
+    expect(sent()).toEqual([{ type: 'DIALOGUE_VARIABLES', changed: { gate: { gold: 20 } }, replace: false, seen: 0 }]);
     // Another scene has other trees, and none of the old variables.
     dialogue(() => useDialogueStore.getState().loadTrees({ other: tree('other', [text('o', 'Other')], { a: 1 }) }));
     tick();
-    expect(sent().at(-1)).toEqual({ type: 'DIALOGUE_VARIABLES', changed: { other: { a: 1 } }, replace: true });
+    expect(sent().at(-1)).toEqual({ type: 'DIALOGUE_VARIABLES', changed: { other: { a: 1 } }, replace: true, seen: 0 });
     // Also when nothing was changed in the last one.
     dialogue(() => useDialogueStore.getState().loadTrees({ third: tree('third', [text('o', 'Third')], { b: 2 }) }));
     tick();
-    expect(sent().at(-1)).toEqual({ type: 'DIALOGUE_VARIABLES', changed: { third: { b: 2 } }, replace: true });
+    expect(sent().at(-1)).toEqual({ type: 'DIALOGUE_VARIABLES', changed: { third: { b: 2 } }, replace: true, seen: 0 });
     post.mockRestore();
   });
 
@@ -416,6 +503,115 @@ describe('limits on scripts', () => {
     dialogue(() => useDialogueStore.getState().setRuntimeVariable('gate', 'gold', 8));
     tick();
     expect(logs()).toEqual(['gold 8 0']);
+  });
+
+  it('never give a script back an older value of its own', () => {
+    setScripts(`var n = 0;
+      function onUpdate() { forge.log("has " + forge.dialogue.getVariable("gate", "gold")); n += 1; forge.dialogue.setVariable("gate", "gold", n); }`);
+    mode('play');
+    const post = vi.spyOn(RealWorker.prototype, 'postMessage');
+    // The worker is slow: three ticks wait for it, and its answers wait for the main thread.
+    act(() => {
+      for (let i = 0; i < 3; i += 1) handleGameEvent('PLAY_TICK', TICK, vi.fn() as never, vi.fn() as never);
+      queue.shift()!();
+      queue.splice(2, queue.length - 2).forEach((step) => step());
+      handleGameEvent('PLAY_TICK', TICK, vi.fn() as never, vi.fn() as never);
+      deliver();
+    });
+    tick();
+    expect(logs()).toEqual(['has 5', 'has 1', 'has 2', 'has 3', 'has 4']);
+    expect(post.mock.calls.map(([message]) => (message as Message).type)).not.toContain('DIALOGUE_VARIABLES');
+    post.mockRestore();
+  });
+
+  it('keep what a script set after the main thread sent something newer than it knew', () => {
+    setScripts(`function onStart() { forge.game.onWin(function () { forge.dialogue.setVariable("gate", "gold", 3); }); }
+      function onUpdate() { forge.log("has " + forge.dialogue.getVariable("gate", "gold")); }`);
+    mode('play');
+    act(() => {
+      // Sent to the worker, which sets the variable before it arrives.
+      useDialogueStore.getState().setRuntimeVariable('gate', 'gold', 2);
+      handleGameEvent('GAME_EVENT', { eventName: 'game_win', sourceEntityId: null, targetEntityId: null }, vi.fn() as never, vi.fn() as never);
+      handleGameEvent('PLAY_TICK', TICK, vi.fn() as never, vi.fn() as never);
+      deliver();
+    });
+    tick();
+    expect(logs()).toEqual(['has 3', 'has 3']);
+    expect(useDialogueStore.getState().runtimeVariables.gate.gold).toBe(3);
+  });
+
+  it('send the script a value that something else set after its own', () => {
+    setScripts(`function onStart() { forge.dialogue.setVariable("gate", "gold", 7); }
+      function onUpdate() { forge.log("has " + forge.dialogue.getVariable("gate", "gold")); }`);
+    mode('play');
+    // Back to the value of before, so that nothing seems to have changed.
+    dialogue(() => useDialogueStore.getState().setRuntimeVariable('gate', 'gold', 5));
+    tick();
+    expect(logs()).toEqual(['has 5']);
+  });
+
+  it('correct a script whose variable was refused', () => {
+    setScripts(`function onStart() {
+        for (var i = 0; i < ${MAX_DIALOGUE_MESSAGES_PER_FRAME}; i++) forge.dialogue.setVariable("gate", "visits", i);
+        forge.dialogue.setVariable("gate", "gold", 100);
+        forge.dialogue.setVariable("gate", "new", 1);
+      }
+      function onUpdate() { forge.log(["gold", "new", "visits"].map(function (key) { return forge.dialogue.getVariable("gate", key); }).join()); }`);
+    mode('play');
+    tick();
+    expect(logs().at(-1)).toBe(`5,,${MAX_DIALOGUE_MESSAGES_PER_FRAME - 1}`);
+  });
+
+  it('give a slow worker what it is owed, until it says that the ticks are done', () => {
+    mode('play');
+    const { worker } = RealWorker;
+    const starts = () => { act(() => { for (let i = 0; i < 200; i += 1) worker!.onmessage!({ data: { type: 'dialogue_start', treeId: 'other' } }); }); };
+    let count = 0;
+    const stop = onDialogueEvent((event) => { if (event.type === 'start') count += 1; });
+    starts();
+    count = 0;
+    // These ticks never reach the worker.
+    const silentTicks = (ticks: number) => act(() => {
+      for (let i = 0; i < ticks; i += 1) handleGameEvent('PLAY_TICK', TICK, vi.fn() as never, vi.fn() as never);
+      queue = [];
+    });
+    silentTicks(3);
+    starts();
+    expect(count).toBe(3 * MAX_DIALOGUE_STARTS_PER_FRAME);
+    count = 0;
+    silentTicks(3);
+    act(() => { for (let i = 0; i < 6; i += 1) worker!.onmessage!({ data: { type: 'tick_done' } }); });
+    silentTicks(1);
+    starts();
+    // Without `tick_done` this would be all four.
+    expect(count).toBe(2 * MAX_DIALOGUE_STARTS_PER_FRAME);
+    stop();
+  });
+
+  it('allow the work of a few owed ticks', () => {
+    useDialogueStore.getState().loadTrees({ big: tree('big', [text('n', 'Hi', 'n'), ...Array.from({ length: 12_500 }, (_, i) => ({ id: `${i}`, type: 'end' }))]) });
+    mode('play');
+    dialogue(() => useDialogueStore.getState().startDialogue('big'));
+    let lines = 0;
+    const stop = useDialogueStore.subscribe((now, before) => { if (now.runtime.history !== before.runtime.history) lines += 1; });
+    act(() => {
+      for (let i = 0; i < 30; i += 1) handleGameEvent('PLAY_TICK', TICK, vi.fn() as never, vi.fn() as never);
+      queue = [];
+      for (let i = 0; i < 90; i += 1) RealWorker.worker!.onmessage!({ data: { type: 'dialogue_advance' } });
+    });
+    expect(lines).toBe(MAX_WAITING_TICKS_OF_WORK + 1);
+    stop();
+  });
+
+  it('count the search that each skip makes', () => {
+    useDialogueStore.getState().loadTrees({ big: tree('big', [text('n', 'Hi'), ...Array.from({ length: 25_000 }, (_, i) => ({ id: `${i}`, type: 'end' }))]) });
+    mode('play');
+    dialogue(() => useDialogueStore.getState().startDialogue('big'));
+    const skip = vi.fn();
+    const stop = useDialogueStore.subscribe(skip);
+    act(() => { for (let i = 0; i < 90; i += 1) RealWorker.worker!.onmessage!({ data: { type: 'dialogue_skip' } }); });
+    expect(skip).toHaveBeenCalledTimes(1);
+    stop();
   });
 
   it('are enforced on the main thread too', () => {
@@ -437,10 +633,10 @@ describe('limits on scripts', () => {
   });
 
   it.each([
-    ['takes too long', 'var end = Date.now() + 60; while (Date.now() < end) {}', 'frame time limit exceeded'],
+    ['takes too long', 'var end = Date.now() + 700; while (Date.now() < end) {}', 'frame time limit exceeded'],
     ['never ends', 'while (true) {}', 'Infinite loop detected'],
   ])('stop a script whose callback %s, with all its callbacks', (_name, body, reason) => {
-    RealWorker.limits = { frameTimeLimitMs: 40, loopIterationLimit: reason.includes('loop') ? 1000 : 1e9 };
+    RealWorker.limits = { frameTimeLimitMs: 500, loopIterationLimit: reason.includes('loop') ? 1000 : 1e9 };
     setScripts(`function onStart() {
       forge.dialogue.onStart(function () { ${body} });
       forge.dialogue.onEnd(function () { forge.log("still here"); });
@@ -504,6 +700,24 @@ describe('messages from a worker that a script has taken over', () => {
     expect(logs().join()).toContain("'audio_fade_in': no such sound");
     post({ type: 'dialogue_start', treeId: 'gate' });
     expect(runtime().activeTreeId).toBe('gate');
+  });
+
+  it('cannot leave a value that stops the dialogue or the next scene', () => {
+    const { port1 } = new MessageChannel();
+    post({ type: 'dialogue_set_variable', treeId: 'gate', key: 'gold', value: port1 });
+    post({ type: 'dialogue_set_variable', treeId: 'gate', key: 'gold', value: [{ port1 }] });
+    port1.close();
+    expect(useDialogueStore.getState().runtimeVariables).toEqual({});
+    expect(logs().filter((line) => line.includes('variable "gold" was not set'))).toHaveLength(1);
+    tick();
+    enterTrigger('gate');
+    act(() => useDialogueStore.getState().loadTrees({ next: tree('next', [text('a', 'Hi')]) }));
+    expect(Object.keys(useDialogueStore.getState().dialogueTrees)).toEqual(['next']);
+  });
+
+  it('names the kind of message it could not read', () => {
+    post({ type: 'dialogue_start', treeId: 7 });
+    expect(logs()).toContain('A script sent something the editor could not read ("dialogue_start"). It was ignored.');
   });
 
   it('reports a handler that throws, once, and goes on', async () => {

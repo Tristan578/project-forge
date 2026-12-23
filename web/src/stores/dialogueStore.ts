@@ -3,6 +3,7 @@ import { showError } from '@/lib/toast';
 
 import { nestsDeeperThan } from '@/lib/utils/nesting';
 import { hasOwnKey } from '@/lib/utils/ownLookup';
+import { countPlainData } from '@/lib/utils/plainData';
 
 // ============================================================================
 // Types
@@ -119,7 +120,7 @@ interface DialogueStore {
    * from the authored `variables`, because those are saved. Read with `variablesOf`.
    */
   runtimeVariables: Record<string, Record<string, unknown>>;
-  /** Trees whose trigger fired while another dialogue was running. */
+  /** Trees whose trigger fired while another dialogue was running, or another trigger had this frame. */
   waitingTreeIds: string[];
 
   // Editor
@@ -145,13 +146,22 @@ interface DialogueStore {
   /**
    * Start a tree because its Dialogue Trigger fired. It waits for a dialogue that is
    * running, because a trigger can be set to fire only once.
+   *
+   * At most one trigger starts a dialogue in a frame, so that a scene full of triggers
+   * costs no more than one walk for each frame. `nextFrame` starts the ones that wait.
    */
   triggerDialogue: (treeId: string) => void;
+  /** Call this once for each frame of the running game. */
+  nextFrame: () => void;
   advanceDialogue: () => void;
   selectChoice: (choiceId: string) => void;
   skipTypewriter: () => void;
   endDialogue: () => void;
-  /** Set a variable in the running game. The authored value stays as it is. */
+  /**
+   * Set a variable in the running game. The authored value stays as it is.
+   * Nothing is set when the tree does not exist, or when the value is not plain data, which
+   * could not be sent to the scripts.
+   */
   setRuntimeVariable: (treeId: string, key: string, value: unknown) => void;
   /** End the dialogue and drop what the game changed, when Play starts or stops. */
   resetRuntime: () => void;
@@ -222,6 +232,12 @@ const LOG_COST = 1000;
 
 /** How many items, triggered events and spoken lines a running dialogue keeps. */
 export const MAX_DIALOGUE_LIST = 1000;
+
+/** How many triggered dialogues can wait for their turn. */
+export const MAX_WAITING_DIALOGUES = 50;
+
+/** How many values one variable may hold: a list of 9,999 numbers, say. */
+export const MAX_VARIABLE_SIZE = 10_000;
 
 /** What is left of `MAX_DIALOGUE_WORK` in this walk. */
 interface Work { left: number }
@@ -944,6 +960,21 @@ function tellAuthor(message: string): void {
   reportToAuthor?.(message);
 }
 
+/** What the author has been told in this session. */
+const told = new Set<string>();
+/** A script can name a new tree each time, and must not fill the console with it. */
+const MAX_TOLD = 20;
+
+/** Say something in the script console, once per session for each `about`. */
+function tellOnce(about: string, message: string): void {
+  if (told.has(about) || told.size >= MAX_TOLD) return;
+  told.add(about);
+  reportToAuthor?.(message);
+}
+
+/** Whether a trigger has started a dialogue in this frame. */
+let triggerStarted = false;
+
 const dialogueListeners = new Set<(event: DialogueEvent) => void>();
 
 /** Hear about each dialogue that starts or ends, and each choice. Returns a function that stops it. */
@@ -953,7 +984,14 @@ export function onDialogueEvent(listener: (event: DialogueEvent) => void): () =>
 }
 
 function announce(event: DialogueEvent): void {
-  for (const listener of dialogueListeners) listener(event);
+  for (const listener of dialogueListeners) {
+    try {
+      listener(event);
+    } catch (error) {
+      // The caller may be loading a scene, which must not stop halfway.
+      console.error(`[dialogue] a listener failed on '${event.type}':`, error);
+    }
+  }
 }
 
 export const useDialogueStore = create<DialogueStore>((set, get) => ({
@@ -1191,11 +1229,23 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
 
   // Runtime actions
   startDialogue: (treeId: string) => {
-    const tree = getTree(get().dialogueTrees, treeId);
-    if (!tree) return;
+    const { dialogueTrees } = get();
+    const tree = getTree(dialogueTrees, treeId);
+    if (!tree) {
+      tellOnce(`tree:${treeId}`, `Dialogue "${brief(treeId)}" did not start: ${hasOwnKey(dialogueTrees, treeId)
+        ? 'it could not be read.'
+        : 'this scene has no dialogue with that ID. Choose another in the Dialogue Trigger or the script. '
+          + 'If you made it in an older version, add it to this scene in the Dialogue Editor.'}`);
+      return;
+    }
 
+    workDone += LOOKUP_COST * tree.nodes.length;
     const startNode = tree.nodes.find(n => n.id === tree.startNodeId);
-    if (!startNode) return;
+    if (!startNode) {
+      tellOnce(`tree:${treeId}`, `Dialogue "${brief(tree.name)}" did not start: its first node does not exist. `
+        + 'Choose one with "Set as Start Node" in the Dialogue Editor.');
+      return;
+    }
 
     // The one that this replaces, if any.
     if (get().runtime.isActive) {
@@ -1221,11 +1271,30 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
   },
 
   triggerDialogue: (treeId) => {
-    const { dialogueTrees, runtime, waitingTreeIds, startDialogue } = get();
-    if (!runtime.isActive) startDialogue(treeId);
-    else if (runtime.activeTreeId !== treeId && !waitingTreeIds.includes(treeId) && getTree(dialogueTrees, treeId)) {
+    const { runtime, waitingTreeIds, startDialogue } = get();
+    if (runtime.activeTreeId === treeId || waitingTreeIds.includes(treeId)) return;
+    if (!runtime.isActive && !triggerStarted && waitingTreeIds.length === 0) {
+      triggerStarted = true;
+      startDialogue(treeId);
+    } else if (waitingTreeIds.length < MAX_WAITING_DIALOGUES) {
       set({ waitingTreeIds: [...waitingTreeIds, treeId] });
+    } else {
+      tellOnce('waiting', `More than ${MAX_WAITING_DIALOGUES} triggered dialogues are waiting. The others were left out.`);
     }
+  },
+
+  nextFrame: () => {
+    // Not in the frame after a start: a trigger may have made it after the last call.
+    if (triggerStarted) {
+      triggerStarted = false;
+      return;
+    }
+    const { runtime, waitingTreeIds, startDialogue } = get();
+    if (runtime.isActive || waitingTreeIds.length === 0) return;
+    const [next, ...others] = waitingTreeIds;
+    set({ waitingTreeIds: others });
+    triggerStarted = true;
+    startDialogue(next);
   },
 
   advanceDialogue: () => {
@@ -1235,6 +1304,7 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     const tree = getTree(dialogueTrees, runtime.activeTreeId);
     if (!tree) return;
 
+    workDone += LOOKUP_COST * tree.nodes.length;
     const currentNode = tree.nodes.find(n => n.id === runtime.currentNodeId);
     if (!currentNode) return;
 
@@ -1264,6 +1334,7 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     const tree = getTree(dialogueTrees, runtime.activeTreeId);
     if (!tree) return;
 
+    workDone += LOOKUP_COST * tree.nodes.length;
     const currentNode = tree.nodes.find(n => n.id === runtime.currentNodeId);
     if (!currentNode || currentNode.type !== 'choice') return;
 
@@ -1296,6 +1367,7 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     const tree = getTree(dialogueTrees, runtime.activeTreeId);
     if (!tree) return;
 
+    workDone += LOOKUP_COST * tree.nodes.length;
     const currentNode = tree.nodes.find(n => n.id === runtime.currentNodeId);
     if (!currentNode || currentNode.type !== 'text') return;
 
@@ -1312,17 +1384,19 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     const wasActive = get().runtime.isActive;
     set({ runtime: IDLE });
     if (wasActive) announce({ type: 'end' });
-    while (!get().runtime.isActive && get().waitingTreeIds.length > 0) {
-      const [next, ...waitingTreeIds] = get().waitingTreeIds;
-      set({ waitingTreeIds });
-      get().startDialogue(next);
-    }
   },
 
   setRuntimeVariable: (treeId, key, value) => {
     const tree = getTree(get().dialogueTrees, treeId);
     if (!tree || isUnsafeVariableKey(key)) return;
-    workDone += LOOKUP_COST * (tree.nodes.length + Object.keys(variablesOf(get(), treeId, tree)).length);
+    const size = countPlainData(value, MAX_VARIABLE_SIZE);
+    workDone += (size ?? MAX_VARIABLE_SIZE)
+      + LOOKUP_COST * (tree.nodes.length + Object.keys(variablesOf(get(), treeId, tree)).length);
+    if (size === null) {
+      tellOnce('value', `The dialogue variable "${brief(key)}" was not set. It can hold text, numbers, true or false, `
+        + `and lists and objects of these, up to ${MAX_VARIABLE_SIZE} values.`);
+      return;
+    }
     set((state) => ({
       runtimeVariables: {
         ...state.runtimeVariables,
@@ -1332,10 +1406,10 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
   },
 
   resetRuntime: () => {
-    // First, or the end of this dialogue would start the next.
-    set({ waitingTreeIds: [] });
     get().endDialogue();
-    set({ runtimeVariables: {} });
+    set({ waitingTreeIds: [], runtimeVariables: {} });
+    triggerStarted = false;
+    told.clear();
   },
 
   // Editor

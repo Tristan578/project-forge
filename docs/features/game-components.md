@@ -135,7 +135,7 @@ Starts a dialogue tree when the player comes within range or presses an interact
 | Tree | The dialogue tree to start |
 | Radius | Distance at which the trigger activates |
 | Require Interact | Wait for the player to press the action rather than starting on proximity alone |
-| Action | The input action to wait for (default: `interact`, the E key) |
+| Action | The input action to wait for, from the scene's **Input Bindings** (default: `interact`, the E key) |
 | One Shot | Trigger the dialogue only once per Play session. Without it, a proximity trigger fires each time the player comes near |
 
 ## Tips

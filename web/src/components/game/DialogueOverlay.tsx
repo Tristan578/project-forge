@@ -1,11 +1,14 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { MessageSquare, ChevronRight, History } from 'lucide-react';
 import { useDialogueStore, getTree, type TextNode, type ChoiceNode, type DialogueChoice } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
 
 const TYPEWRITER_MS = 30; // ms per character
+
+/** Where keys are typed, or belong to something else that is open. */
+const OWN_KEYS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="alertdialog"]';
 
 export function DialogueOverlay() {
   const isActive = useDialogueStore((s) => s.runtime.isActive);
@@ -21,6 +24,9 @@ export function DialogueOverlay() {
   const skipTypewriter = useDialogueStore((s) => s.skipTypewriter);
   const endDialogue = useDialogueStore((s) => s.endDialogue);
   const engineMode = useEditorStore((s) => s.engineMode);
+
+  const isOpen = isActive && engineMode === 'play';
+  const overlay = useRef<HTMLDivElement>(null);
 
   const [showHistory, setShowHistory] = useState(false);
   const [typewriterText, setTypewriterText] = useState('');
@@ -79,13 +85,22 @@ export function DialogueOverlay() {
     return () => clearInterval(interval);
   }, [currentNodeId, currentNode, typewriterComplete, skipTypewriter]);
 
-  // Keyboard navigation
+  // Keyboard navigation. Keys that the dialogue uses go no further: the game's canvas would
+  // stop Play for Escape, and the game would jump for Space. Releasing a key is not taken,
+  // or the game would think that it is still held.
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (!isActive) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (e.ctrlKey || e.metaKey || e.altKey || target?.closest(OWN_KEYS)) return;
+      // A button of the dialogue that has the focus takes these itself.
+      if ((e.key === ' ' || e.key === 'Enter') && target !== null && overlay.current?.contains(target)) {
+        e.stopPropagation();
+        return;
+      }
 
       // H key toggles history
       if (e.key === 'h' || e.key === 'H') {
+        e.stopPropagation();
         setShowHistory((prev) => !prev);
         return;
       }
@@ -93,6 +108,9 @@ export function DialogueOverlay() {
       // Space/Enter advances text nodes
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
+        e.stopPropagation();
+        // Still held from a jump that led to the dialogue.
+        if (e.repeat) return;
         if (currentNode?.type === 'text') {
           if (!typewriterDone) {
             skipTypewriter();
@@ -105,6 +123,8 @@ export function DialogueOverlay() {
 
       // Escape ends dialogue
       if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
         endDialogue();
         return;
       }
@@ -113,20 +133,23 @@ export function DialogueOverlay() {
       if (currentChoices.length > 0) {
         const num = parseInt(e.key, 10);
         if (num >= 1 && num <= currentChoices.length) {
+          e.stopPropagation();
           selectChoice(currentChoices[num - 1].id);
         }
       }
     },
-    [isActive, currentNode, typewriterDone, currentChoices, advanceDialogue, selectChoice, skipTypewriter, endDialogue]
+    [currentNode, typewriterDone, currentChoices, advanceDialogue, selectChoice, skipTypewriter, endDialogue]
   );
 
   useEffect(() => {
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [handleKeyDown]);
+    if (!isOpen) return;
+    // On the way down, so that this comes before the canvas.
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, handleKeyDown]);
 
   // Only show in play mode when active
-  if (!isActive || engineMode !== 'play') return null;
+  if (!isOpen) return null;
 
   const speaker =
     currentNode?.type === 'text'
@@ -136,7 +159,7 @@ export function DialogueOverlay() {
         : null;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center pb-8 pointer-events-none">
+    <div ref={overlay} className="fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center pb-8 pointer-events-none">
       {/* History panel */}
       {showHistory && runtimeHistory.length > 0 && (
         <div className="mb-2 w-[600px] max-w-[90vw] max-h-48 overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-900/95 p-3 pointer-events-auto">

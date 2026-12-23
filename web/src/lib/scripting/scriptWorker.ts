@@ -312,8 +312,12 @@ const _sharedState: { cameraMode: string; dialogueActive: boolean } = {
   dialogueActive: false,
 };
 
-/** Each dialogue tree's variables, by tree id. The main thread reports every change. */
+/** Each dialogue tree's variables, by tree id. The main thread reports what something else changed. */
 let dialogueVariables: Record<string, Record<string, unknown>> = {};
+/** How many times scripts have set a dialogue variable. The main thread says how many it has seen. */
+let dialogueSets = 0;
+/** What scripts set last, by tree and key, until the main thread is known to have seen it. */
+const unseenDialogueSets = new Map<string, { treeId: string; key: string; value: unknown; count: number }>();
 // Keyed by script entity id, like `gameWinCallbacks` below, and set through `register`.
 const dialogueStartCallbacks: Map<string, (treeId: string) => void> = new Map();
 const dialogueEndCallbacks: Map<string, () => void> = new Map();
@@ -322,9 +326,29 @@ const dialogueChoiceCallbacks: Map<string, (choiceId: string, choiceText: string
 function resetDialogue(variables: Record<string, Record<string, unknown>> = {}) {
   _sharedState.dialogueActive = false;
   dialogueVariables = variables;
+  dialogueSets = 0;
+  unseenDialogueSets.clear();
   dialogueStartCallbacks.clear();
   dialogueEndCallbacks.clear();
   dialogueChoiceCallbacks.clear();
+}
+
+/**
+ * Take over the variables that the main thread reports.
+ * @param seen How many of the scripts' own changes it had seen by then. A later one is
+ * newer than what it reports, and stays.
+ */
+function takeDialogueVariables(changed: Record<string, Record<string, unknown>>, replace: boolean, seen: number) {
+  if (replace) dialogueVariables = changed;
+  else {
+    for (const [treeId, values] of Object.entries(changed)) {
+      if (Object.hasOwn(dialogueVariables, treeId)) Object.assign(dialogueVariables[treeId], values);
+    }
+  }
+  for (const [id, { treeId, key, value, count }] of unseenDialogueSets) {
+    if (count <= seen) unseenDialogueSets.delete(id);
+    else if (Object.hasOwn(dialogueVariables, treeId)) dialogueVariables[treeId][key] = value;
+  }
 }
 
 // Collision callback registries
@@ -1244,11 +1268,14 @@ function buildForgeApi(scriptEntityId: string) {
         (self as unknown as Worker).postMessage({ type: 'dialogue_skip' });
       },
       setVariable: (treeId: string, key: string, value: unknown) => {
-        (self as unknown as Worker).postMessage({ type: 'dialogue_set_variable', treeId, key, value });
+        dialogueSets += 1;
+        (self as unknown as Worker).postMessage({ type: 'dialogue_set_variable', treeId, key, value, count: dialogueSets });
         // Here too, so that the script can read back what it has just set. The main thread
-        // refuses the same two: a tree that does not exist, and `__proto__`.
-        if (Object.hasOwn(dialogueVariables, treeId) && key !== '__proto__') {
+        // refuses the same two, a tree that does not exist and `__proto__`. If it refuses
+        // anything else, it sends the old value back.
+        if (typeof key === 'string' && Object.hasOwn(dialogueVariables, treeId) && key !== '__proto__') {
           dialogueVariables[treeId][key] = value;
+          unseenDialogueSets.set(JSON.stringify([treeId, key]), { treeId, key, value, count: dialogueSets });
         }
       },
       getVariable: (treeId: string, key: string) => {
@@ -1543,11 +1570,12 @@ function compileScript(entityId_: string, source: string): ScriptInstance {
     //   2. capability revocation   — revokeNetworkGlobalsIfWorker(), above
     //   3. command allowlist       — scriptAllowlist.ts, enforced main-thread
     //                                in useScriptRunner.ts
-    //   4. per-frame command cap   — MAX_COMMANDS_PER_FRAME, below
+    //   4. per-frame command cap   — MAX_COMMANDS_PER_FRAME, scriptLimits.ts,
+    //                                enforced again main-thread
     //   5. loop watchdog           — injectLoopGuards(), loopGuards.ts
     //   6. source size cap         — MAX_SCRIPT_SOURCE_BYTES, above
-    // There is no rate limiter; an earlier version of this comment claimed one
-    // as a fifth layer and it has never existed. Shadowing does not survive the
+    // There is no general rate limiter: only commands and forge.dialogue calls
+    // are limited. Shadowing does not survive the
     // constructor chain — `(0).constructor.constructor('return fetch')()` still
     // resolves, as sandboxGlobals.ts states and scriptSandbox.test.ts pins.
     // See SEC-2 (Script Sandbox Hardening) in CLAUDE.md.
@@ -1585,8 +1613,8 @@ let commandsThisTick = 0;
  * clears it only when the worker posts something, so a script that never
  * calls forge.* made every tick silent and Play stopped as a "possible
  * infinite loop" (#10286). A tick that never returns still posts nothing,
- * which is exactly what the watchdog is there to catch. The runner ignores
- * the message; it is not a command.
+ * which is exactly what the watchdog is there to catch. The runner also counts
+ * it: a worker that is behind may still use the limits of the ticks it owes.
  */
 function postTickDone() {
   (self as unknown as Worker).postMessage({ type: 'tick_done' });
@@ -1946,12 +1974,7 @@ self.onmessage = (e: MessageEvent) => {
     }
 
     case 'DIALOGUE_VARIABLES': {
-      if (msg.replace) dialogueVariables = msg.changed;
-      else {
-        for (const [treeId, changed] of Object.entries(msg.changed as typeof dialogueVariables)) {
-          if (Object.hasOwn(dialogueVariables, treeId)) Object.assign(dialogueVariables[treeId], changed);
-        }
-      }
+      takeDialogueVariables(msg.changed, msg.replace, msg.seen);
       break;
     }
 

@@ -130,6 +130,7 @@ export function handleGameEvent(
       // goes on unchanged. See `playTickSnapshot.ts`.
       const payload = castPayload<PlayTickFrame>(data);
       replacePlayTickSnapshot(payload);
+      useDialogueStore.getState().nextFrame();
       firePlayTick(payload);
       return true;
     }
@@ -139,6 +140,7 @@ export function handleGameEvent(
       // and handed on as the same full frame `PLAY_TICK` carries, so
       // `useScriptRunner` and `playTickBus` never see a delta. Fires for an
       // empty delta too — see `mergePlayTickDelta`.
+      useDialogueStore.getState().nextFrame();
       firePlayTick(mergePlayTickDelta(castPayload<PlayTickDeltaPayload>(data)));
       return true;
     }

@@ -3,8 +3,9 @@
  *
  * The worker is where strangers' scripts run, and a script that escapes its sandbox can post
  * anything. So the main thread takes a message as unknown data: every field is checked here
- * before anything uses it, and what does not fit is dropped or replaced. The value of a
- * dialogue variable and the arguments of an async request are the two that stay `unknown`.
+ * before anything uses it, and what does not fit is dropped or replaced. Three parts stay
+ * `unknown`: each command, the value of a dialogue variable, and the arguments of an async
+ * request.
  */
 
 import type {
@@ -27,7 +28,7 @@ export type WorkerMessage =
   | { type: 'camera_set_property'; property: string; value: number }
   | { type: 'scene_load'; sceneName: string; transition: Partial<SceneTransitionConfig> }
   | { type: 'dialogue_start'; treeId: string }
-  | { type: 'dialogue_set_variable'; treeId: string; key: string; value: unknown }
+  | { type: 'dialogue_set_variable'; treeId: string; key: string; value: unknown; count: number }
   | { type: 'game_set_score'; score: number }
   | { type: 'async_request'; requestId: string; channel: string; method: string; args: Fields }
   | { type: 'scene_restart' | 'dialogue_end' | 'dialogue_advance' | 'dialogue_skip' | 'game_win' | 'init_done' | 'tick_done' };
@@ -142,7 +143,7 @@ export function readWorkerMessage(data: unknown): WorkerMessage | null {
       return isString(data.treeId) ? { type: data.type, treeId: data.treeId } : null;
     case 'dialogue_set_variable':
       return isString(data.treeId) && isString(data.key)
-        ? { type: data.type, treeId: data.treeId, key: data.key, value: data.value } : null;
+        ? { type: data.type, treeId: data.treeId, key: data.key, value: data.value, count: readNumber(data.count, 0) } : null;
     case 'game_set_score':
       return { type: data.type, score: isNumber(data.score) ? data.score : 0 };
     case 'async_request':

@@ -20,7 +20,7 @@ const GOOD = [
   { type: 'camera_set_property', property: 'followDistance', value: 4 },
   { type: 'scene_load', sceneName: 'Two', transition: { type: 'wipe', duration: 100, color: '#fff', direction: 'left', easing: 'linear' } },
   { type: 'dialogue_start', treeId: 't' },
-  { type: 'dialogue_set_variable', treeId: 't', key: 'k', value: { any: 1 } },
+  { type: 'dialogue_set_variable', treeId: 't', key: 'k', value: { any: 1 }, count: 3 },
   { type: 'game_set_score', score: 7 },
   { type: 'async_request', requestId: 'r', channel: 'physics', method: 'raycast', args: { a: 1 } },
 ];
