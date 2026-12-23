@@ -117,16 +117,28 @@ fn a_model_wakes_every_entity_that_waits_for_it() {
     }
     assert!(world.get::<GltfBytesMissing>(other).is_some());
     let stored = world.resource::<GltfMemoryDir>();
-    assert_eq!(stored.stored_model(ID), Some(format!("{ID}.glb")));
-    let asset = stored.0.get_asset(Path::new(&format!("{ID}.glb"))).unwrap();
-    assert_eq!(asset.value(), bytes);
+    let path = stored.stored_model(ID).unwrap();
+    assert!(path.starts_with(ID) && path.ends_with(".glb"));
+    assert_eq!(stored.dir().get_asset(Path::new(path)).unwrap().value(), bytes);
 }
 
 #[test]
 fn a_model_in_json_form_is_stored_as_one() {
     let mut world = engine();
     restore(&mut world, request(RestoreKind::Model, encode(GLTF.as_bytes()))).0.unwrap();
-    assert_eq!(world.resource::<GltfMemoryDir>().stored_model(ID), Some(format!("{ID}.gltf")));
+    assert!(world.resource::<GltfMemoryDir>().stored_model(ID).unwrap().ends_with(".gltf"));
+}
+
+/// Another project can have another file under the same id, when both are remixes.
+#[test]
+fn the_last_bytes_under_an_id_are_used() {
+    let mut models = GltfMemoryDir::default();
+    let first = models.store(ID, glb());
+    assert_eq!(models.store(ID, glb()), first);
+    let second = models.store(ID, GLTF.into());
+    assert_ne!(second, first, "Bevy keeps what it loaded from a path");
+    assert_eq!(models.stored_model(ID), Some(&*second));
+    assert!(models.dir().get_asset(Path::new(&first)).is_none());
 }
 
 #[test]
@@ -134,11 +146,10 @@ fn unsafe_files_are_refused_and_nothing_is_kept() {
     let ktx2 = r#"{"asset":{"version":"2.0"},"images":[{"mimeType":"image/ktx2","bufferView":0}]}"#;
     for (kind, data, reason) in [
         (RestoreKind::Texture, "data:image/ktx2;base64,AAAA".to_string(), "unsupported"),
-        (RestoreKind::Texture, "data:image/png;base64,AAAA".to_string(), "decoded"),
+        (RestoreKind::Texture, "data:image/png;base64,AAAA".to_string(), "damaged"),
         (RestoreKind::DataTexture, "data:image/png;base64,%%%".to_string(), "base64"),
         (RestoreKind::Model, encode(ktx2.as_bytes()), "KTX2"),
         (RestoreKind::Model, encode(b"not a model"), "not a readable"),
-        (RestoreKind::Model, "A".repeat(MAX_GLTF_BASE64_LEN + 4), "50 MB"),
     ] {
         let mut world = engine();
         let error = restore(&mut world, request(kind, data)).0.unwrap_err();
@@ -146,6 +157,8 @@ fn unsafe_files_are_refused_and_nothing_is_kept() {
         assert!(world.resource::<TextureHandleMap>().0.is_empty());
         assert!(world.resource::<GltfMemoryDir>().stored_model(ID).is_none());
     }
+    let large = request(RestoreKind::Model, "A".repeat(MAX_GLTF_BASE64_LEN + 4));
+    assert!(large.check().unwrap_err().contains("50 MB"));
     let mut outside = request(RestoreKind::Texture, PNG.into());
     outside.asset_id = "../secret".into();
     assert!(outside.check().unwrap_err().contains("UUID"));
@@ -187,6 +200,9 @@ fn an_entity_without_bytes_waits_for_them() {
     let source = include_str!("../bridge/scene_io.rs");
     let body = crate::core::parity_util::block_of(source, "pub(super) fn apply_gltf_scene_spawn(");
     let lookup = body.split("memory_dir.stored_model(").nth(1).expect("the lookup");
+    // An import onto an entity whose model was missing or failed must be shown.
+    let import = crate::core::parity_util::block_of(source, "pub(super) fn apply_gltf_import(");
+    assert!(import.contains(".remove::<(GltfSceneSpawned, GltfBytesMissing)>();"));
     assert!(lookup.contains("insert(GltfBytesMissing)"));
     assert!(!lookup.contains("insert(GltfSceneSpawned)"));
     let registration = include_str!("../bridge/mod.rs");

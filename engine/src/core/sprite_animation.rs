@@ -55,6 +55,11 @@ pub fn sprite_animation_systems() -> ScheduleConfigs<ScheduleSystem> {
 #[derive(Component)]
 pub struct AtlasLayoutHandle(#[allow(dead_code)] pub Handle<TextureAtlasLayout>);
 
+/// Whether a sheet was left whole since the bridge last looked, because it or the scene
+/// has too many frames. The command cannot answer with this: it does not see the scene.
+#[derive(Resource, Default)]
+pub struct SheetLeftWhole(pub bool);
+
 /// Cut each sprite's texture into frames as its sheet says.
 ///
 /// This runs until the atlas exists, not only when the sheet changes: on a loaded or
@@ -68,6 +73,7 @@ fn sync_sprite_sheet_atlas(
     mut atlas_layouts: ResMut<Assets<TextureAtlasLayout>>,
     mut commands: Commands,
     mut reported: Local<HashSet<String>>,
+    mut left_whole: ResMut<SheetLeftWhole>,
 ) {
     // Counted at most once a frame, however many sheets are waiting.
     let mut in_use: Option<u64> = None;
@@ -94,7 +100,9 @@ fn sync_sprite_sheet_atlas(
             SliceMode::Grid { columns, rows, tile_size, padding, offset } => {
                 let total = in_use.get_or_insert_with(|| tiles_in_use(&atlas_layouts));
                 if !atlas_grid_fits(*columns, *rows, *total) {
-                    if reported.insert(sheet.asset_id.clone()) {
+                    let is_first = reported.insert(sheet.asset_id.clone());
+                    left_whole.0 |= is_first || sheet.is_changed();
+                    if is_first {
                         tracing::warn!(
                             "Sprite sheet '{}' was not sliced: it, or the scene, has too many frames",
                             sheet.asset_id

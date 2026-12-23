@@ -374,27 +374,6 @@ fn the_payload_body_is_everything_after_the_first_comma() {
     assert_eq!(gltf_payload_base64("a,b,c"), "b,c");
 }
 
-// --- gltf_memory_extension --------------------------------------------
-
-#[test]
-fn a_final_gltf_extension_is_stored_as_json_in_any_case() {
-    // `MODEL.GLTF` used to be stored as `.glb`, where bevy_gltf cannot parse
-    // JSON (#10396).
-    for name in ["model.gltf", "MODEL.GLTF", "Model.Gltf", ".gltf", "mod\u{e8}le.GLTF"] {
-        assert_eq!(gltf_memory_extension(name), "gltf", "{name}");
-    }
-}
-
-#[test]
-fn every_other_name_is_stored_as_glb() {
-    // `.glb` in any case, no extension, `gltf` with no dot, a `.gltf` that is
-    // not the final extension, and a name whose last five bytes are not a
-    // char boundary (`\u{e9}` is two bytes).
-    for name in ["x.glb", "x.GLB", "glb", "gltf", "", "model.gltf.bak", "model.gltf ", "\u{e9}abcd"] {
-        assert_eq!(gltf_memory_extension(name), "glb", "{name:?}");
-    }
-}
-
 #[test]
 fn refusal_messages_tell_the_person_what_to_do() {
     let ktx2 = GltfRefusal::Ktx2Image { index: 1, declared_by: "mimeType" }.to_string();
@@ -534,19 +513,6 @@ fn the_scan_ignores_line_and_block_comments_and_other_functions() {
     assert_eq!(executable_occurrences("    x = f(a(1), a(2));\n    // a(3);\n", "a("), 2, "two on one line");
     assert!(drain_body("apply_gltf_import").contains("pending.gltf_import_requests.drain("));
     assert!(!drain_body("apply_gltf_import").contains("fn apply_texture_load("));
-}
-
-#[test]
-fn apply_gltf_import_takes_the_memory_extension_from_the_guard_exactly_once() {
-    let statement = "let ext = asset_import_guard::gltf_memory_extension(&request.name);";
-    assert_eq!(
-        executable_lines_starting_with(&drain_body("apply_gltf_import"), statement),
-        1,
-        "proven: the body of `apply_gltf_import` in bridge/scene_io.rs holds exactly one \
-         executable line beginning `{statement}` (trimmed line start; `//` lines and block \
-         comments excluded). Not proven: that it runs - bridge/ is wasm32-only; the helper's \
-         own behaviour is pinned by the gltf_memory_extension tests above."
-    );
 }
 
 #[test]

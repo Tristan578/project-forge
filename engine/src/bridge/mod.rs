@@ -226,7 +226,7 @@ pub fn init_engine(canvas_id: &str) -> Result<(), JsValue> {
     app.add_plugins(RenderErrorReportingPlugin);
 
     // Insert the glTF memory directory resource (shared with the "memory" asset source reader)
-    app.insert_resource(core::asset_manager::GltfMemoryDir(gltf_memory_dir));
+    app.insert_resource(core::asset_manager::GltfMemoryDir::new(gltf_memory_dir));
 
     // Picking and other plugins
     app.add_plugins(MeshPickingPlugin)
@@ -696,6 +696,8 @@ impl Plugin for SelectionPlugin {
             .configure_sets(Update, SpriteAnimationWriteSet.before(ModeRestoreSet))
             .add_systems(Update, core::sprite_animation::sprite_animation_systems()
                 .after(sprite::apply_animation_state_machine_updates))
+            .init_resource::<core::sprite_animation::SheetLeftWhole>()
+            .add_systems(Update, sprite::report_sheet_left_whole)
             // Tilemap rendering pipeline (always-active): apply updates, build tile sprites
             .add_systems(Update, sprite::apply_tilemap_data_updates)
             .add_systems(Update, sprite::apply_tilemap_data_removals)

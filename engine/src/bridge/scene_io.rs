@@ -647,7 +647,7 @@ pub(super) fn apply_gltf_import(
     mut commands: Commands,
     mut asset_registry: ResMut<AssetRegistry>,
     asset_server: Res<AssetServer>,
-    memory_dir: Res<crate::core::asset_manager::GltfMemoryDir>,
+    mut memory_dir: ResMut<crate::core::asset_manager::GltfMemoryDir>,
     // Read-only lookup of childless, deletable entities by EntityId — the candidates
     // eligible for replace-in-place. Two guards:
     //   Without<Children>          — a fresh placeholder primitive is a leaf; an entity
@@ -667,7 +667,9 @@ pub(super) fn apply_gltf_import(
     // Read-only, so no B0001 conflict with Commands.
     target_candidates: Query<(Entity, &EntityId), (Without<Children>, Without<entity_factory::Undeletable>)>,
 ) {
-    use crate::core::asset_manager::{AssetKind, AssetMetadata, AssetSource, GltfSourceHandle};
+    use crate::core::asset_manager::{
+        AssetKind, AssetMetadata, AssetSource, GltfBytesMissing, GltfSceneSpawned, GltfSourceHandle,
+    };
     use base64::Engine as _;
 
     for request in pending.gltf_import_requests.drain(..) {
@@ -695,7 +697,7 @@ pub(super) fn apply_gltf_import(
 
         // Decode base64 to raw bytes
         let bytes = match base64::engine::general_purpose::STANDARD.decode(raw_base64) {
-            Ok(b) => b,
+            Ok(b) => crate::core::gltf_file::with_known_image_types(b),
             Err(e) => {
                 tracing::warn!("Failed to decode base64 glTF data: {}", e);
                 continue;
@@ -710,16 +712,10 @@ pub(super) fn apply_gltf_import(
             continue;
         }
 
-        // Determine the in-memory asset path using a unique name. The
-        // extension is what tells bevy_gltf to parse JSON or GLB, and it is
-        // decided without regard to case: a picked `MODEL.GLTF` used to be
-        // stored as `.glb`, where the loader could not read it (#10396).
-        let ext = asset_import_guard::gltf_memory_extension(&request.name);
-        let memory_path = format!("{}.{}", asset_id, ext);
-
-        // Write the decoded bytes to the in-memory asset directory
-        let path = std::path::Path::new(&memory_path);
-        memory_dir.0.insert_asset(path, bytes);
+        if crate::core::gltf_file::has_cameras(&bytes) {
+            events::emit_model_cameras_left_out(&request.name);
+        }
+        let memory_path = memory_dir.store(&asset_id, bytes);
 
         // Load the glTF asset via AssetServer from the "memory" source
         let gltf_handle = crate::core::asset_manager::load_model(&asset_server, &memory_path);
@@ -763,7 +759,10 @@ pub(super) fn apply_gltf_import(
                     GltfSourceHandle(gltf_handle),
                 ))
                 .remove::<Mesh3d>()
-                .remove::<MeshMaterial3d<StandardMaterial>>();
+                .remove::<MeshMaterial3d<StandardMaterial>>()
+                // Set when an earlier model of this entity was missing, failed or empty. With
+                // either, `apply_gltf_scene_spawn` would never show the new one.
+                .remove::<(GltfSceneSpawned, GltfBytesMissing)>();
 
             events::emit_asset_imported(&asset_id, &request.name, "gltf_model", file_size);
             tracing::info!(
@@ -847,11 +846,13 @@ pub(super) fn apply_gltf_scene_spawn(
                 asset_server.get_load_state(&gltf_handle.0)
             {
                 tracing::warn!("glTF asset for entity {} could not be loaded: {}", eid.0, error);
-                commands.entity(entity).insert(GltfSceneSpawned);
+                // `restore_asset` or another import can still bring bytes that work.
+                commands.entity(entity).remove::<GltfSourceHandle>().insert(GltfBytesMissing);
                 if let Some(asset_ref) = asset_ref {
-                    events::emit_asset_restore_result(
-                        &asset_ref.asset_id,
-                        Some("the model could not be read"),
+                    events::emit_model_load_failed(
+                        asset_ref,
+                        "a part of it, such as a texture, could not be read. Save its textures again \
+                         as PNG or JPEG, and export it again",
                     );
                 }
             }
@@ -867,6 +868,9 @@ pub(super) fn apply_gltf_scene_spawn(
             tracing::warn!("glTF asset for entity {} has no scenes", eid.0);
             // Mark as processed even if no scene, to avoid re-checking
             commands.entity(entity).insert(GltfSceneSpawned);
+            if let Some(asset_ref) = asset_ref {
+                events::emit_model_load_failed(asset_ref, "it has no scene, so there is nothing to show");
+            }
             continue;
         };
 
@@ -895,7 +899,7 @@ pub(super) fn apply_gltf_scene_spawn(
         }
 
         if let Some(path) = memory_dir.stored_model(&asset_ref.asset_id) {
-            let gltf_handle = crate::core::asset_manager::load_model(&asset_server, &path);
+            let gltf_handle = crate::core::asset_manager::load_model(&asset_server, path);
             commands.entity(entity).insert(GltfSourceHandle(gltf_handle));
             tracing::info!("Loading glTF asset from memory for entity: {}", eid.0);
         } else {
@@ -1122,7 +1126,7 @@ pub(super) fn apply_place_asset(
 
                     // Try to load the glTF from the in-memory asset source
                     if let Some(path) = memory_dir.stored_model(&request.asset_id) {
-                        ec.insert(GltfSourceHandle(crate::core::asset_manager::load_model(&asset_server, &path)));
+                        ec.insert(GltfSourceHandle(crate::core::asset_manager::load_model(&asset_server, path)));
                     }
 
                     tracing::info!("Placed asset: {}", metadata.name);

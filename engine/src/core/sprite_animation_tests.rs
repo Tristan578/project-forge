@@ -7,7 +7,7 @@ use std::time::Duration;
 use bevy::image::TextureAtlasLayout;
 use bevy::prelude::*;
 
-use super::{atlas_grid_fits, set_animation_param, sprite_animation_systems};
+use super::{atlas_grid_fits, set_animation_param, sprite_animation_systems, SheetLeftWhole};
 use crate::core::asset_manager::TextureHandleMap;
 use crate::core::component_resync::{ComponentResync, ResyncReport};
 use crate::core::engine_mode::EngineMode;
@@ -133,6 +133,7 @@ fn engine_with(snapshot: EntitySnapshot) -> (World, Schedule) {
     world.init_resource::<Selection>();
     world.init_resource::<QualitySettings>();
     world.init_resource::<PendingCommands>();
+    world.init_resource::<SheetLeftWhole>();
     world.init_resource::<Messages<SelectionChangedEvent>>();
     let image = world.resource_mut::<Assets<Image>>().add(Image::default());
     world.insert_resource(TextureHandleMap(HashMap::from([("hero-sheet".to_string(), image)])));
@@ -389,6 +390,9 @@ fn an_impossible_grid_is_not_built() {
     let hero = entity(&mut world, HERO);
     world.entity_mut(hero).insert(Sprite::default());
     tick(&mut world, &mut schedule);
+    assert!(std::mem::take(&mut world.resource_mut::<SheetLeftWhole>().0), "the person is told");
+    tick(&mut world, &mut schedule);
+    assert!(!world.resource::<SheetLeftWhole>().0, "once");
     assert_eq!(shown_frame(&world, hero), None);
 }
 

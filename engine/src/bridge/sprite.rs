@@ -942,6 +942,14 @@ pub(super) fn apply_set_tile_collision_shape_requests(
 
 // ========== Animated Tiles System ==========
 
+/// Tell the person that a sheet was not cut into frames.
+pub(super) fn report_sheet_left_whole(mut left_whole: ResMut<crate::core::sprite_animation::SheetLeftWhole>) {
+    if left_whole.0 {
+        left_whole.0 = false;
+        events::emit_sprite_sheet_left_whole();
+    }
+}
+
 /// System that advances tile animation frames.
 /// This is a placeholder — TilemapData stores static tile indices for now.
 /// If TileMetadata with animation data is added in the future, this system

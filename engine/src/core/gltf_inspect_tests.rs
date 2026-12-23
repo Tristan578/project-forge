@@ -1,20 +1,28 @@
+use std::collections::BTreeMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
+use bevy::animation::{AnimationPlayer, AnimationPlugin};
 use bevy::app::TaskPoolPlugin;
 use bevy::asset::io::memory::{Dir, MemoryAssetReader};
 use bevy::asset::io::{AssetSourceBuilder, AssetSourceId};
 use bevy::asset::{AssetLoadError, AssetPlugin, LoadState};
 use bevy::gltf::{Gltf, GltfPlugin};
+use bevy::mesh::morph::MAX_MORPH_WEIGHTS;
 use bevy::mesh::MeshPlugin;
 use bevy::prelude::*;
+use bevy::time::{TimePlugin, TimeUpdateStrategy};
+use bevy::world_serialization::{WorldAssetRoot, WorldSerializationPlugin};
 use serde_json::{json, Value};
 
 use super::*;
-use crate::core::asset_import_guard::{fixtures::glb, inspect_gltf_bytes};
+use crate::core::asset_import_guard::{fixtures::glb, inspect_gltf_bytes, GltfRefusal};
 use crate::core::asset_manager::load_model;
+use crate::core::gltf_file::{has_cameras, with_known_image_types, MAX_JSON_OBJECTS, MAX_JSON_VALUES};
+use crate::core::image_inspect::{MAX_COLOUR_PROFILE, MAX_IMAGE_SIDE};
 
 /// One model that uses everything the loader reads, and ways to break it. The server's
-/// tests read the same file.
+/// tests read the same file, once #10565 brings them.
 fn cases() -> Value {
     serde_json::from_str(include_str!("gltf_cases.json")).unwrap()
 }
@@ -29,40 +37,90 @@ fn set(model: &mut Value, pointer: &str, value: &Value) {
     match model.pointer_mut(parent).unwrap_or_else(|| panic!("no {parent}")) {
         Value::Object(fields) if value.is_null() => drop(fields.remove(key)),
         Value::Object(fields) => drop(fields.insert(key.into(), value.clone())),
-        Value::Array(items) => items[key.parse::<usize>().unwrap()] = value.clone(),
+        Value::Array(items) => match key.parse::<usize>().unwrap() {
+            at if at == items.len() => items.push(value.clone()),
+            at => items[at] = value.clone(),
+        },
         _ => panic!("no {pointer}"),
     }
 }
 
-fn verdict(model: &Value) -> Result<(), String> {
-    inspect_gltf_bytes(model.to_string().as_bytes()).map_err(|refusal| refusal.to_string())
+/// The file of a case, as `about` in `gltf_cases.json` describes it.
+fn file_of(base: &Value, case: &Value) -> Vec<u8> {
+    let mut model = base.clone();
+    for (pointer, value) in case["set"].as_object().unwrap() {
+        set(&mut model, pointer, value);
+    }
+    let Some(container) = case.get("glb") else { return model.to_string().into_bytes() };
+    let mut data = take_data(&mut model);
+    data.truncate(data.len() - container["shorter"].as_u64().unwrap_or(0) as usize);
+    let mut file = glb(&model.to_string(), &if container["empty"] == true { vec![] } else { chunk(&data) });
+    file.truncate(file.len() - container["cut"].as_u64().unwrap_or(0) as usize);
+    file
 }
 
+/// Take the bytes of buffer 0 out of the JSON.
+fn take_data(model: &mut Value) -> Vec<u8> {
+    let uri = model["buffers"][0].as_object_mut().unwrap().remove("uri").unwrap();
+    base64::engine::general_purpose::STANDARD.decode(uri.as_str().unwrap().split_once(',').unwrap().1).unwrap()
+}
+
+fn chunk(data: &[u8]) -> Vec<u8> {
+    [&(data.len() as u32).to_le_bytes()[..], b"BIN\0", data].concat()
+}
+
+fn check(file: Vec<u8>) -> Result<Vec<u8>, GltfRefusal> {
+    let file = with_known_image_types(file);
+    inspect_gltf_bytes(&file).map(|()| file)
+}
+
+fn verdict(model: &Value) -> Result<(), String> {
+    check(model.to_string().into_bytes()).map(|_| ()).map_err(|refusal| refusal.code().to_string())
+}
+
+/// The reasons and the limits are in the shared file, so that the server cannot fall behind.
 #[test]
 fn every_way_to_break_a_model_is_refused_with_its_reason() {
     let file = cases();
+    let mut texts = BTreeMap::new();
     for case in file["cases"].as_array().unwrap() {
-        let mut model = file["base"].clone();
-        for (pointer, value) in case["set"].as_object().unwrap() {
-            set(&mut model, pointer, value);
-        }
-        match (verdict(&model), case["refused"].as_str()) {
-            (Ok(()), None) => {}
-            (Err(said), Some(reason)) => assert!(said.contains(reason), "{}: {said}", case["name"]),
-            (verdict, _) => panic!("{}: {verdict:?}", case["name"]),
+        let refusal = check(file_of(&file["base"], case)).err();
+        assert_eq!(refusal.as_ref().map(GltfRefusal::code), case["refused"].as_str(), "{}: {refusal:?}", case["name"]);
+        // One of KTX2 has the number of the image.
+        if let Some(GltfRefusal::Unsafe(refusal)) = refusal {
+            let place = if refusal.code == "extension" || refusal.code == "image_side" {
+                format!("{}: {}", refusal.code, case["name"].as_str().unwrap())
+            } else {
+                refusal.code.to_string()
+            };
+            assert_eq!(*texts.entry(place).or_insert(refusal.text.clone()), refusal.text);
         }
     }
+    let known: BTreeMap<String, String> = serde_json::from_value(file["texts"].clone()).unwrap();
+    assert!(texts == known, "texts in the shared file should be {}", json!(texts));
 }
 
 #[test]
-fn binary_data_can_be_a_part_of_the_file() {
-    let mut model = base();
-    let uri = model["buffers"][0].as_object_mut().unwrap().remove("uri").unwrap();
-    let data = base64::engine::general_purpose::STANDARD.decode(uri.as_str().unwrap().split_once(',').unwrap().1).unwrap();
-    let binary = |data: &[u8]| [&(data.len() as u32).to_le_bytes()[..], b"BIN\0", data].concat();
-    assert_eq!(inspect(&glb(&model.to_string(), &binary(&data))), Ok(()));
-    assert!(inspect(&glb(&model.to_string(), &binary(&data[..data.len() - 4]))).unwrap_err().contains("past the end"));
-    assert!(inspect(&glb(&model.to_string(), b"")).unwrap_err().contains("binary data is missing"));
+fn the_limits_are_those_of_the_shared_file() {
+    assert_eq!(
+        cases()["limits"],
+        json!({
+            "MAX_OBJECTS": MAX_OBJECTS, "MAX_DEPTH": MAX_DEPTH, "MAX_VALUES": MAX_VALUES, "MAX_TEXT": MAX_TEXT,
+            "MAX_PIXELS": MAX_PIXELS, "MAX_IMAGE_SIDE": MAX_IMAGE_SIDE, "MAX_COLOUR_PROFILE": MAX_COLOUR_PROFILE,
+            "MAX_JSON_OBJECTS": MAX_JSON_OBJECTS, "MAX_JSON_VALUES": MAX_JSON_VALUES, "MAX_FAN": MAX_FAN,
+            "MAX_SHAPE_KEYS": MAX_SHAPE_KEYS,
+        })
+    );
+    assert_eq!(MAX_SHAPE_KEYS, MAX_MORPH_WEIGHTS);
+}
+
+/// The checks are of no use when they read a file with another version of the parser.
+#[test]
+fn there_is_one_version_of_each_parser() {
+    for name in ["gltf", "gltf-json", "image", "bevy_mikktspace"] {
+        let lock = include_str!("../../Cargo.lock").replace('\r', "");
+        assert_eq!(lock.matches(&format!("\nname = \"{name}\"\n")).count(), 1, "{name}");
+    }
 }
 
 #[test]
@@ -76,8 +134,8 @@ fn a_small_file_cannot_become_a_huge_scene() {
         verdict(&model)
     };
     assert_eq!(with_nodes(MAX_OBJECTS - 13, json!({})), Ok(()));
-    assert!(with_nodes(MAX_OBJECTS - 12, json!({})).unwrap_err().contains("10000 objects"));
-    assert!(with_nodes(MAX_OBJECTS / 2, json!({ "mesh": 2 })).unwrap_err().contains("10000 objects"));
+    assert!(with_nodes(MAX_OBJECTS - 12, json!({})).unwrap_err() == "objects");
+    assert!(with_nodes(MAX_OBJECTS / 2, json!({ "mesh": 2 })).unwrap_err() == "objects");
 
     let chain = |length: usize| {
         let mut model = base();
@@ -89,21 +147,36 @@ fn a_small_file_cannot_become_a_huge_scene() {
         verdict(&model)
     };
     assert_eq!(chain(MAX_DEPTH), Ok(()));
-    assert!(chain(MAX_DEPTH + 1).unwrap_err().contains("128 levels"));
+    assert!(chain(MAX_DEPTH + 1).unwrap_err() == "depth");
 
-    let mut model = base();
-    model["materials"] = vec![json!({}); MAX_OBJECTS + 1].into();
-    assert!(verdict(&model).unwrap_err().contains("10001 materials"));
+    for (list, item) in [
+        ("materials", json!({})),
+        ("nodes", json!({})),
+        ("meshes", json!({ "primitives": [{ "attributes": { "POSITION": 14 } }] })),
+        ("textures", json!({ "source": 0 })),
+        ("images", json!({ "bufferView": 16, "mimeType": "image/png" })),
+        ("skins", json!({ "joints": [1] })),
+        ("animations", json!({ "channels": [], "samplers": [] })),
+    ] {
+        let with = |count: usize| {
+            let mut model = base();
+            let first = model[list].as_array().unwrap().clone();
+            model[list] = [first, vec![item.clone(); count]].concat().into_iter().take(count).collect();
+            verdict(&model)
+        };
+        assert_eq!(with(MAX_OBJECTS), Ok(()), "{list}");
+        assert_eq!(with(MAX_OBJECTS + 1).unwrap_err(), "count", "{list}");
+    }
 
     // Zeros that take no room in the file.
     let mut model = base();
     model["accessors"][14]["count"] = json!(MAX_VALUES);
-    assert!(verdict(&model).unwrap_err().contains("too detailed"));
+    assert!(verdict(&model).unwrap_err() == "detail");
 
     // A long name is copied to everything below it.
     let mut model = base();
     model["nodes"][0]["name"] = "n".repeat(MAX_TEXT as usize / 4).into();
-    assert!(verdict(&model).unwrap_err().contains("names"));
+    assert!(verdict(&model).unwrap_err() == "text");
 }
 
 /// Every change of one value, and every removal.
@@ -174,41 +247,45 @@ fn with_other_data(base: &Value) -> Vec<Value> {
     out
 }
 
-/// On the web a panic in the loader ends the engine. Here Bevy catches it and says so.
-fn run_the_loader(models: Vec<Vec<u8>>) -> Vec<String> {
-    load_all(models).1
-}
-
-fn load_all(models: Vec<Vec<u8>>) -> (App, Vec<String>) {
+fn load_all(models: &[Vec<u8>]) -> (App, Vec<String>) {
     let dir = Dir::default();
-    let count = models.len();
-    for (index, model) in models.into_iter().enumerate() {
-        dir.insert_asset(Path::new(&format!("{index}.gltf")), model);
+    for (index, model) in models.iter().enumerate() {
+        let extension = if model.starts_with(b"glTF") { "glb" } else { "gltf" };
+        dir.insert_asset(Path::new(&format!("{index}.{extension}")), model.clone());
     }
     let mut app = App::new();
     let reader = MemoryAssetReader { root: dir };
     app.register_asset_source(AssetSourceId::from("memory"), AssetSourceBuilder::new(move || Box::new(reader.clone())))
         .add_plugins((
             TaskPoolPlugin::default(),
+            TimePlugin,
+            TransformPlugin,
             AssetPlugin::default(),
-            bevy::world_serialization::WorldSerializationPlugin,
+            WorldSerializationPlugin,
             MeshPlugin,
             ImagePlugin::default(),
+            AnimationPlugin,
+            bevy::camera::visibility::VisibilityPlugin,
             GltfPlugin::default(),
         ))
-        .init_asset::<AnimationClip>();
+        .insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(300)));
     app.finish();
     app.cleanup();
     let server = app.world().resource::<AssetServer>().clone();
-    let handles: Vec<Handle<Gltf>> = (0..count).map(|index| load_model(&server, &format!("{index}.gltf"))).collect();
+    let handles: Vec<Handle<Gltf>> = models
+        .iter()
+        .enumerate()
+        .map(|(index, model)| {
+            let extension = if model.starts_with(b"glTF") { "glb" } else { "gltf" };
+            load_model(&server, &format!("{index}.{extension}"))
+        })
+        .collect();
     let started = std::time::Instant::now();
     loop {
         app.update();
         let states: Vec<_> = handles.iter().map(|handle| server.get_load_state(handle).unwrap()).collect();
         if states.iter().all(|state| matches!(state, LoadState::Loaded | LoadState::Failed(_))) {
-            for mesh in app.world().resource::<Assets<Mesh>>().iter() {
-                cast_a_ray_at_every_triangle(mesh.1);
-            }
+            app.insert_resource(Models(handles));
             let results = states
                 .into_iter()
                 .map(|state| match state {
@@ -221,6 +298,72 @@ fn load_all(models: Vec<Vec<u8>>) -> (App, Vec<String>) {
         }
         assert!(started.elapsed().as_secs() < 120, "the loader does not finish");
         std::thread::yield_now();
+    }
+}
+
+#[derive(Resource)]
+struct Models(Vec<Handle<Gltf>>);
+
+/// What the editor does with the models that loaded: show every scene, play each animation
+/// after the other, play all of them at once, and move the pointer over them.
+fn use_all(app: &mut App) {
+    let gltfs: Vec<_> = app.world().resource::<Models>().0.iter().map(Handle::id).collect();
+    for id in gltfs {
+        let Some(gltf) = app.world().resource::<Assets<Gltf>>().get(id) else { continue };
+        let (scenes, clips) = (gltf.scenes.clone(), gltf.animations.clone());
+        let (graph, nodes) = AnimationGraph::from_clips(clips);
+        let graph = app.world_mut().resource_mut::<Assets<AnimationGraph>>().add(graph);
+        for scene in scenes {
+            app.world_mut().spawn((WorldAssetRoot(scene), Transform::default(), Visibility::default(), Animations(graph.clone(), nodes.clone())));
+        }
+    }
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    let mut players = Vec::new();
+    for player in world.query_filtered::<Entity, With<AnimationPlayer>>().iter(world).collect::<Vec<_>>() {
+        let mut root = player;
+        while let Some(parent) = world.get::<ChildOf>(root) {
+            root = parent.parent();
+        }
+        let Animations(graph, nodes) = world.get::<Animations>(root).unwrap().clone();
+        world.entity_mut(player).insert(AnimationGraphHandle(graph));
+        players.push((player, nodes));
+    }
+    let longest = players.iter().map(|(_, nodes)| nodes.len()).max().unwrap_or(0);
+    let mut steps: Vec<Vec<usize>> = (0..longest).flat_map(|clip| [vec![clip], vec![clip]]).collect();
+    steps.extend(vec![(0..longest).collect(); 4]);
+    for clips in steps {
+        for (player, nodes) in &players {
+            let mut player = app.world_mut().get_mut::<AnimationPlayer>(*player).unwrap();
+            if clips.len() == 1 {
+                player.stop_all();
+            }
+            for node in clips.iter().filter_map(|clip| nodes.get(*clip)) {
+                player.play(*node).set_weight(0.5).repeat();
+            }
+        }
+        app.update();
+    }
+    for mesh in app.world().resource::<Assets<Mesh>>().iter() {
+        cast_a_ray_at_every_triangle(mesh.1);
+    }
+}
+
+#[derive(Component, Clone)]
+struct Animations(Handle<AnimationGraph>, Vec<AnimationNodeIndex>);
+
+/// What happens to one model: `panic`, `error`, `plays` when it panics in `use_all`, or
+/// `fine`. On the web a panic ends the engine; here it is caught.
+fn fate(model: &[u8]) -> &'static str {
+    let (mut app, results) = load_all(&[model.to_vec()]);
+    match results[0].as_str() {
+        "panic" => "panic",
+        "" => match catch_unwind(AssertUnwindSafe(|| use_all(&mut app))) {
+            Ok(()) => "draws",
+            Err(_) => "plays",
+        },
+        _ => "error",
     }
 }
 
@@ -245,29 +388,76 @@ fn cast_a_ray_at_every_triangle(mesh: &Mesh) {
 
 #[test]
 fn the_loader_survives_every_model_that_is_accepted() {
+    let file = cases();
     let base = base();
     let mut accepted = vec![base.to_string().into_bytes()];
     let mut refused = 0;
-    for model in mutations(&base).into_iter().chain(with_other_data(&base)) {
-        let bytes = model.to_string().into_bytes();
-        match inspect_gltf_bytes(&bytes) {
-            Ok(()) => accepted.push(bytes),
+    let cases = file["cases"].as_array().unwrap().iter().map(|case| file_of(&base, case));
+    let changed = mutations(&base).into_iter().chain(with_other_data(&base)).map(|model| model.to_string().into_bytes());
+    for model in cases.chain(changed) {
+        match check(model) {
+            // Two textures of 256 MB each.
+            Ok(model) if model.len() > 20_000 && !model.starts_with(b"glTF") => {}
+            Ok(model) => accepted.push(model),
             Err(_) => refused += 1,
         }
     }
     assert!(accepted.len() > 1000 && refused > 1000, "{} accepted, {refused} refused", accepted.len());
-    let results = run_the_loader(accepted.clone());
-    assert_eq!(results[0], "", "the model itself loads");
-    assert!(results.iter().filter(|result| result.is_empty()).count() > 1000, "too few of them load");
-    for (model, result) in accepted.iter().zip(&results) {
-        assert_ne!(result, "panic", "{}", String::from_utf8_lossy(model));
+    let mut loaded = 0;
+    for models in accepted.chunks(200) {
+        let (mut app, results) = load_all(models);
+        for (model, result) in models.iter().zip(&results) {
+            assert_ne!(result, "panic", "{}", String::from_utf8_lossy(model));
+            loaded += usize::from(result.is_empty());
+        }
+        if catch_unwind(AssertUnwindSafe(|| use_all(&mut app))).is_err() {
+            let culprit = models.iter().find(|model| fate(model) == "plays").expect("one of them");
+            panic!("stops the engine after it has loaded: {}", String::from_utf8_lossy(culprit));
+        }
     }
+    assert!(loaded > 1000, "only {loaded} of them load");
+}
+
+/// Shows after an upgrade of Bevy which of the rules are still needed, and that the test
+/// above does see a panic.
+#[test]
+fn bevy_does_with_refused_models_what_the_shared_file_says() {
+    let file = cases();
+    let (mut seen, mut known) = (BTreeMap::new(), BTreeMap::new());
+    for case in file["cases"].as_array().unwrap() {
+        let (name, bevy) = (case["name"].as_str().unwrap(), &case["bevy"]);
+        if bevy.is_null() || bevy == "not run" {
+            continue;
+        }
+        known.insert(name, bevy.as_str().unwrap());
+        seen.insert(name, fate(&file_of(&file["base"], case)));
+    }
+    assert!(seen == known, "'bevy' in the shared file should be {}", json!(seen));
+    assert!(seen.values().filter(|fate| **fate == "panic").count() > 10);
+    assert!(seen.values().any(|fate| *fate == "plays"));
+}
+
+#[test]
+fn a_model_whose_pixels_are_broken_fails_to_load_and_says_so() {
+    let file = cases();
+    let case = file["cases"].as_array().unwrap().iter().find(|case| case["name"] == "a PNG image with broken pixels").unwrap();
+    assert_eq!(fate(&check(file_of(&file["base"], case)).unwrap()), "error");
+    // The bridge is compiled for the web only, so read it.
+    let bridge = include_str!("../bridge/scene_io.rs");
+    let body = crate::core::parity_util::block_of(bridge, "pub(super) fn apply_gltf_scene_spawn(");
+    let failed = body.split("LoadState::Failed(error)").nth(1).and_then(|rest| rest.split("continue;").next()).unwrap();
+    assert!(failed.contains("events::emit_model_load_failed("));
+    // So that `restore_asset` can bring other bytes.
+    assert!(failed.contains("remove::<GltfSourceHandle>().insert(GltfBytesMissing)"));
 }
 
 /// A camera in a model would be a second active one, and could take over the view.
 #[test]
 fn cameras_in_a_model_are_left_out() {
-    let (mut app, results) = load_all(vec![base().to_string().into_bytes()]);
+    let file = base().to_string().into_bytes();
+    assert!(has_cameras(&file));
+    assert!(!has_cameras(b"{\"asset\":{\"version\":\"2.0\"}}"));
+    let (mut app, results) = load_all(&[file]);
     assert_eq!(results, [""]);
     let mut scenes = app.world_mut().resource_mut::<Assets<WorldAsset>>();
     let mut found = Vec::new();
@@ -276,36 +466,121 @@ fn cameras_in_a_model_are_left_out() {
         found.extend(scene.world.query::<&Name>().iter(&scene.world).map(|name| name.to_string()));
     }
     assert!(found.contains(&"Eye".to_string()), "the camera's node is there: {found:?}");
-
-    // The bridge is compiled for the web only, so read it.
-    let bridge = include_str!("../bridge/scene_io.rs");
-    assert_eq!(bridge.matches("asset_manager::load_model(&asset_server, ").count(), 3);
-    assert!(!bridge.contains("asset_server.load") && !bridge.contains("load_builder"));
 }
 
-/// Without this the test above could pass because panics are not seen.
+/// Everything that the checks rely on is in `load_model`.
 #[test]
-fn the_loader_does_stop_on_the_models_that_are_refused() {
-    let file = cases();
-    let broken = |name: &str| {
-        let case = file["cases"].as_array().unwrap().iter().find(|case| case["name"] == name).unwrap();
-        let mut model = file["base"].clone();
-        for (pointer, value) in case["set"].as_object().unwrap() {
-            set(&mut model, pointer, value);
+fn no_other_place_loads_a_file() {
+    let mut files = 0;
+    let mut loads = 0;
+    for folder in ["src/bridge", "src/core", "src/core/commands", "src/core/pending"] {
+        for entry in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(folder)).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if !name.ends_with(".rs") || name.ends_with("_tests.rs") || name == "asset_manager.rs" {
+                continue;
+            }
+            files += 1;
+            let source = std::fs::read_to_string(&path).unwrap();
+            for forbidden in ["asset_server.load", "server.load(", "load_builder(", "AssetServer::load", "memory://", "Image::from_buffer("] {
+                let is_decoder = name == "asset_restore.rs" && forbidden == "Image::from_buffer(";
+                let allowed = usize::from(is_decoder);
+                let found = source.lines().filter(|line| !line.trim_start().starts_with("//") && line.contains(forbidden)).count();
+                assert_eq!(found, allowed, "{name}: {forbidden}");
+            }
+            loads += source.matches("asset_manager::load_model(&asset_server, ").count();
         }
-        model.to_string().into_bytes()
-    };
-    let names = [
-        "a bone outside the scene",
-        "an image past the data",
-        "an address that is not text",
-        "an animation of a node that does not exist",
-        "a triangle past the last vertex",
-        "a step shorter than its elements",
-        "whole numbers as vertices",
-        "an image without data",
-    ];
-    for (name, result) in names.iter().zip(run_the_loader(names.map(broken).into())) {
-        assert_eq!(result, "panic", "{name}: does Bevy check this itself now?");
     }
+    assert!(files > 60, "only {files} files were read");
+    assert_eq!(loads, 3);
+}
+
+/// A model whose triangles all meet in one point.
+fn cone(triangles: usize, shares_vertices: bool) -> Value {
+    let ring = |n: usize| {
+        let angle = n as f32 / triangles as f32 * std::f32::consts::TAU;
+        [angle.cos(), angle.sin(), 0.0]
+    };
+    let (mut positions, mut indices) = (vec![[0.0, 0.0, 1.0_f32]], Vec::new());
+    if shares_vertices {
+        positions.extend((0..=triangles).map(ring));
+        indices.extend((1..=triangles as u32).flat_map(|n| [0, n, n + 1]));
+    } else {
+        positions = (0..triangles).flat_map(|n| [[-0.0, 0.0, 1.0], ring(n), ring(n + 1)]).collect();
+        indices.extend(0..positions.len() as u32);
+    }
+    let count = positions.len();
+    let mut data: Vec<u8> = positions.iter().flatten().flat_map(|n| n.to_le_bytes()).collect();
+    data.extend((0..count).flat_map(|_| [0.0, 0.0, 1.0_f32]).flat_map(f32::to_le_bytes));
+    data.extend(positions.iter().flat_map(|[x, y, _]| [*x, *y]).flat_map(f32::to_le_bytes));
+    data.extend(indices.iter().flat_map(|n| n.to_le_bytes()));
+    let view = |start: usize, length: usize| json!({ "buffer": 0, "byteOffset": start, "byteLength": length });
+    let mut model = json!({
+        "asset": { "version": "2.0" },
+        "scene": 0, "scenes": [{ "nodes": [0] }], "nodes": [{ "mesh": 0 }],
+        "meshes": [{ "primitives": [{
+            "attributes": { "POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2 }, "indices": 3, "material": 0,
+        }] }],
+        "materials": [{ "normalTexture": { "index": 0 } }],
+        "textures": [{ "source": 0 }],
+        "accessors": [
+            { "bufferView": 0, "componentType": 5126, "count": count, "type": "VEC3", "min": [-1, -1, 0], "max": [1, 1, 1] },
+            { "bufferView": 1, "componentType": 5126, "count": count, "type": "VEC3" },
+            { "bufferView": 2, "componentType": 5126, "count": count, "type": "VEC2" },
+            { "bufferView": 3, "componentType": 5125, "count": indices.len(), "type": "SCALAR" },
+        ],
+        "bufferViews": [
+            view(0, 12 * count), view(12 * count, 12 * count), view(24 * count, 8 * count), view(32 * count, 4 * indices.len()),
+        ],
+    });
+    model["images"] = json!([{ "uri": PNG }]);
+    let uri = format!("data:application/octet-stream;base64,{}", base64::engine::general_purpose::STANDARD.encode(&data));
+    model["buffers"] = json!([{ "byteLength": data.len(), "uri": uri }]);
+    model
+}
+
+/// The 1x1 PNG of `asset_import_guard_decoder_tests.rs`.
+const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+/// Bevy calls itself for each of these triangles, on a stack of 1 MB on the web.
+#[test]
+fn a_point_where_too_many_triangles_meet_is_refused() {
+    let most = MAX_FAN as usize;
+    for shares_vertices in [true, false] {
+        assert_eq!(verdict(&cone(most, shares_vertices)), Ok(()));
+        assert_eq!(verdict(&cone(most + 1, shares_vertices)).unwrap_err(), "fan");
+    }
+    // Only for a normal map without tangents.
+    let mut model = cone(most + 1, true);
+    model["materials"][0] = json!({});
+    assert_eq!(verdict(&model), Ok(()));
+    assert_eq!(fate(cone(most, true).to_string().as_bytes()), "draws");
+}
+
+/// Without this, 26 MB of empty objects would take several GB before they are counted.
+#[test]
+fn json_that_grows_too_much_is_refused_before_it_is_parsed() {
+    let nodes = |count: usize| format!(r#"{{"asset":{{"version":"2.0"}},"nodes":[{}]}}"#, vec!["{}"; count].join(","));
+    assert_eq!(inspect_gltf_bytes(nodes(MAX_JSON_OBJECTS).as_bytes()).unwrap_err().code(), "too_many_parts");
+    assert_eq!(inspect_gltf_bytes(nodes(MAX_OBJECTS + 1).as_bytes()).unwrap_err().code(), "count");
+    let numbers = format!(r#"{{"asset":{{"version":"2.0"}},"extras":[0{}]}}"#, ",0".repeat(MAX_JSON_VALUES));
+    assert_eq!(inspect_gltf_bytes(numbers.as_bytes()).unwrap_err().code(), "too_many_parts");
+    // Brackets and commas in a text are not counted.
+    let name = "{[,\\\",".repeat(MAX_JSON_OBJECTS);
+    let named = format!(r#"{{"asset":{{"version":"2.0","generator":"{name}"}}}}"#);
+    assert!(inspect_gltf_bytes(named.as_bytes()).is_ok());
+}
+
+#[test]
+fn only_the_type_of_an_image_is_corrected() {
+    let fix = |text: &str| String::from_utf8(with_known_image_types(text.into())).unwrap();
+    assert_eq!(fix(r#"["image/jpg","image\/JPG","data:image/jpg;base64,A"]"#), r#"["image/jpeg","image\/jpeg","data:image/jpeg;base64,A"]"#);
+    for same in [r#"["image/jpeg","image/jpgx","my image/jpg","image/png"]"#, "", "image/jpg"] {
+        assert_eq!(fix(same), same);
+    }
+    let file = glb(r#"{"a":"image/jpg"}"#, &chunk(b"data"));
+    let fixed = with_known_image_types(file);
+    let read = gltf::Glb::from_slice(&fixed).unwrap();
+    assert_eq!((read.json.trim_ascii_end(), &*read.bin.unwrap()), (&br#"{"a":"image/jpeg"}"#[..], &b"data"[..]));
+    assert_eq!(read.header.length as usize, fixed.len());
 }

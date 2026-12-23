@@ -312,8 +312,28 @@ pub fn emit_texture_load_error(name: &str, entity_id: &str, slot: &str, reason: 
     }));
 }
 
-/// Emit the outcome of a `restore_asset`, or of loading a stored model: `reason` is why
-/// it failed. The command only answers that the request was queued.
+/// A model passed every check and still could not be loaded: its entity shows nothing.
+/// Bevy loads it later, so no command can answer with this. `reason` is for the person.
+pub fn emit_model_load_failed(asset: &crate::core::asset_manager::AssetRef, reason: &str) {
+    emit_event("MODEL_LOAD_FAILED", &serde_json::json!({
+        "assetId": asset.asset_id,
+        "name": asset.asset_name,
+        "reason": reason,
+    }));
+}
+
+/// The model of this name has cameras, which are not imported.
+pub fn emit_model_cameras_left_out(name: &str) {
+    emit_event("MODEL_CAMERAS_LEFT_OUT", &serde_json::json!({ "name": name }));
+}
+
+/// A sprite sheet was accepted, and not cut into frames: it, or the scene, has too many.
+pub fn emit_sprite_sheet_left_whole() {
+    emit_event("SPRITE_SHEET_LEFT_WHOLE", &serde_json::json!({}));
+}
+
+/// Emit the outcome of a `restore_asset`: `reason` is why it failed. The command only
+/// answers that the request was queued.
 pub fn emit_asset_restore_result(asset_id: &str, reason: Option<&str>) {
     match reason {
         None => emit_event("ASSET_RESTORED", &serde_json::json!({ "assetId": asset_id })),

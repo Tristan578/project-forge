@@ -33,9 +33,6 @@
 //! the editor side so a refusal reaches a picker or the chat tool before the
 //! command is built; its test pins the two lists together.
 //!
-//! [`gltf_memory_extension`] is the third pure helper here: the extension the
-//! glTF drain stores a payload under, decided without regard to case.
-//!
 //! Dependency-free beyond serde/serde_json/base64 on purpose: a probe crate can
 //! `#[path]`-include this file and run its tests natively on a machine where
 //! the full engine does not link. The tests live in
@@ -47,6 +44,8 @@ use std::fmt;
 
 use base64::Engine as _;
 use serde::Deserialize;
+
+use super::image_inspect::Refusal;
 
 /// The texture formats `load_texture` accepts, by canonical MIME type.
 ///
@@ -243,8 +242,8 @@ pub enum GltfRefusal {
     Ktx2Image { index: usize, declared_by: &'static str },
     /// The document uses `KHR_texture_basisu`.
     BasisUniversal,
-    /// Bevy's loader would stop the engine on it, or it is too large. A sentence of ours.
-    Unsafe(String),
+    /// Bevy's loader cannot read it, or would stop the engine on it.
+    Unsafe(Refusal),
 }
 
 impl fmt::Display for GltfRefusal {
@@ -256,12 +255,23 @@ impl fmt::Display for GltfRefusal {
                 "image #{index} is a KTX2 texture (declared by its {declared_by}); KTX2 textures \
                  are not supported, convert the model's textures to PNG or JPEG and import again"
             ),
-            GltfRefusal::Unsafe(reason) => f.write_str(reason),
+            GltfRefusal::Unsafe(refusal) => f.write_str(&refusal.text),
             GltfRefusal::BasisUniversal => write!(
                 f,
                 "the model uses KHR_texture_basisu (Basis Universal textures), which is not \
                  supported; convert the model's textures to PNG or JPEG and import again"
             ),
+        }
+    }
+}
+
+impl GltfRefusal {
+    /// The name of the rule, as in `gltf_cases.json`.
+    pub fn code(&self) -> &'static str {
+        match self {
+            GltfRefusal::Malformed(_) => "unreadable",
+            GltfRefusal::Ktx2Image { .. } | GltfRefusal::BasisUniversal => "ktx2",
+            GltfRefusal::Unsafe(refusal) => refusal.code,
         }
     }
 }
@@ -327,31 +337,16 @@ pub fn texture_slot_owner(slot: &str) -> Option<TextureSlotOwner> {
     }
 }
 
-/// The extension the drain stores an `import_gltf` payload under in the
-/// in-memory asset source, which is what tells `bevy_gltf` whether to parse
-/// JSON (`gltf`) or a binary container (`glb`).
-///
-/// Only a final `.gltf`, in any case, is JSON; every other name - `.glb`,
-/// `.GLB`, no extension, `model.gltf.bak` - is stored as GLB. Case-insensitive
-/// because a picked or dropped `MODEL.GLTF` used to be stored as `.glb`, and
-/// Bevy cannot parse JSON at a `.glb` path (#10396).
-pub fn gltf_memory_extension(name: &str) -> &'static str {
-    let ends_with_gltf = name
-        .get(name.len().saturating_sub(".gltf".len())..)
-        .is_some_and(|tail| tail.eq_ignore_ascii_case(".gltf"));
-    if ends_with_gltf { "gltf" } else { "glb" }
-}
-
 /// Inspect an `import_gltf` payload. The drain decodes and inspects it again, but only an
 /// answer given here reaches the person who imported it.
 pub fn inspect_gltf_base64(data: &str) -> Result<(), GltfRefusal> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(gltf_payload_base64(data))
         .map_err(|_| GltfRefusal::Malformed("base64 could not be decoded"))?;
-    inspect_gltf_bytes(&bytes)
+    inspect_gltf_bytes(&super::gltf_file::with_known_image_types(bytes))
 }
 
-/// Inspect a whole GLB or JSON glTF file.
+/// Inspect a whole GLB or JSON glTF file, after `gltf_file::with_known_image_types`.
 pub fn inspect_gltf_bytes(bytes: &[u8]) -> Result<(), GltfRefusal> {
     if bytes.len() < 4 || &bytes[..4] != GLB_MAGIC {
         inspect_gltf_json(bytes)?;
@@ -417,6 +412,7 @@ fn inspect_gltf_json(json: &[u8]) -> Result<(), GltfRefusal> {
     if first != Some(&b'{') {
         return Err(GltfRefusal::Malformed("glTF JSON is not an object"));
     }
+    super::gltf_file::check_json_size(json).map_err(GltfRefusal::Unsafe)?;
     let probe: GltfProbe = serde_json::from_slice(json)
         .map_err(|_| GltfRefusal::Malformed("glTF JSON could not be parsed"))?;
 

@@ -13,13 +13,14 @@ use bevy::ecs::system::SystemParam;
 use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
 use serde::Deserialize;
-use std::path::PathBuf;
 
 use super::asset_import_guard::{
     check_texture_payload, gltf_payload_base64, inspect_gltf_base64, inspect_gltf_bytes,
     MAX_GLTF_BASE64_LEN, MAX_TEXTURE_BASE64_LEN,
 };
 use super::asset_manager::{AssetRef, GltfBytesMissing, GltfMemoryDir, TextureHandleMap};
+use super::gltf_file::with_known_image_types;
+use super::image_inspect::inspect_image;
 use super::material::MaterialData;
 use super::sprite::SpriteData;
 
@@ -45,12 +46,14 @@ pub struct RestoreAssetRequest {
 }
 
 impl RestoreAssetRequest {
+    /// The id becomes a path in the in-memory asset source.
+    fn check_id(&self) -> Result<(), String> {
+        uuid::Uuid::parse_str(&self.asset_id).map(|_| ()).map_err(|_| "assetId is not a UUID".to_string())
+    }
+
     /// Refuse what cannot be restored, before it is queued, so that the caller learns why.
     pub fn check(&self) -> Result<(), String> {
-        // The id becomes a path in the in-memory asset source.
-        if uuid::Uuid::parse_str(&self.asset_id).is_err() {
-            return Err("assetId is not a UUID".to_string());
-        }
+        self.check_id()?;
         let limit = match self.kind {
             RestoreKind::Model => MAX_GLTF_BASE64_LEN,
             RestoreKind::Texture | RestoreKind::DataTexture => MAX_TEXTURE_BASE64_LEN,
@@ -67,8 +70,10 @@ impl RestoreAssetRequest {
     }
 }
 
-/// Decode an image. `mime_type` must come from `check_texture_payload`, never from a caller.
+/// Decode an image. Every image that does not belong to a model must be decoded here.
+/// `mime_type` must come from `check_texture_payload`, never from a caller.
 pub fn decode_texture(bytes: &[u8], mime_type: &'static str, is_srgb: bool) -> Result<Image, String> {
+    inspect_image(bytes, mime_type).map_err(|refusal| refusal.text)?;
     Image::from_buffer(
         bytes,
         ImageType::MimeType(mime_type),
@@ -85,7 +90,7 @@ pub fn decode_texture(bytes: &[u8], mime_type: &'static str, is_srgb: bool) -> R
 pub struct AssetStores<'w, 's> {
     images: ResMut<'w, Assets<Image>>,
     texture_handles: ResMut<'w, TextureHandleMap>,
-    models: Res<'w, GltfMemoryDir>,
+    models: ResMut<'w, GltfMemoryDir>,
     materials: Query<'w, 's, &'static mut MaterialData>,
     sprites: Query<'w, 's, &'static mut SpriteData>,
     waiting_models: Query<'w, 's, (Entity, &'static AssetRef), With<GltfBytesMissing>>,
@@ -94,8 +99,9 @@ pub struct AssetStores<'w, 's> {
 
 impl AssetStores<'_, '_> {
     /// Register the bytes of `request`, and have every entity that uses the id pick them up.
+    /// The command has checked the request; what the bytes hold is checked again here.
     pub fn restore(&mut self, request: &RestoreAssetRequest) -> Result<(), String> {
-        request.check()?;
+        request.check_id()?;
         let decode = |base64: &str| {
             base64::engine::general_purpose::STANDARD
                 .decode(base64)
@@ -103,7 +109,7 @@ impl AssetStores<'_, '_> {
         };
         match request.kind {
             RestoreKind::Model => {
-                let bytes = decode(gltf_payload_base64(&request.data_base64))?;
+                let bytes = with_known_image_types(decode(gltf_payload_base64(&request.data_base64))?);
                 inspect_gltf_bytes(&bytes).map_err(|e| e.to_string())?;
                 self.restore_model(&request.asset_id, bytes);
             }
@@ -118,11 +124,7 @@ impl AssetStores<'_, '_> {
     }
 
     fn restore_model(&mut self, asset_id: &str, bytes: Vec<u8>) {
-        if self.models.stored_model(asset_id).is_none() {
-            // The extension tells `bevy_gltf` how to parse the file.
-            let extension = if bytes.starts_with(b"glTF") { "glb" } else { "gltf" };
-            self.models.0.insert_asset(&PathBuf::from(format!("{asset_id}.{extension}")), bytes);
-        }
+        self.models.store(asset_id, bytes);
         for (entity, asset) in &self.waiting_models {
             if asset.asset_id == asset_id {
                 self.commands.entity(entity).remove::<GltfBytesMissing>();
