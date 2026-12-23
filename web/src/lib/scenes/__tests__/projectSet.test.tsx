@@ -382,6 +382,49 @@ describe('what scenes had of their own before', () => {
     expect(screenNamed('HUD (Scene a)')).toMatchObject({ sceneIds: ['a'], standsFor: [] });
   });
 
+  it('leaves the scene that the project was opened in alone, also when another one is open by now', async () => {
+    const npc = entity({ gameComponents: { components: [{ type: 'dialogueTrigger', dialogueTreeId: 't' }] } });
+    const old = { ...sceneWith([HUD_2], [treeJson('t', 'Old')]), entities: [npc] };
+    const cloud = { ...sceneWith([HUD_1], [treeJson('t', 'Now')], { sceneId: 'a' }), entities: [npc] };
+    saveProjectScenes(oldList({ a: old, b: null }), P);
+    await reopen(cloud);
+    await editor().switchScene('b');
+    render(<EarlierSetsOffer />);
+    add('Scene a');
+    expect(screenNamed('HUD (Scene a)')).toMatchObject({ sceneIds: ['a'], standsFor: [] });
+    expect(JSON.stringify(list().scenes[0].data)).toContain('"dialogueTreeId":"t"');
+    // Also when the project is opened in another scene the next time.
+    await reopen({ ...cloud, sceneId: 'b' });
+    add('Scene a');
+    expect(screenNamed('HUD (Scene a)').standsFor).toEqual([]);
+    expect(JSON.stringify(list().scenes[0].data)).toContain('"dialogueTreeId":"t"');
+    await editor().switchScene('a');
+    act(() => ui().handleRuntimeScreenAction('show', 'HUD', 'a'));
+    expect(ui().runtimeScreens?.filter(({ visible }) => visible).map(({ name }) => name)).toEqual(['HUD']);
+  });
+
+  it('gives every scene that had the same conversation its new id, also after a closed tab', async () => {
+    const npc = entity({ gameComponents: { components: [{ type: 'dialogueTrigger', dialogueTreeId: 't' }] } });
+    const scene = (words: string, ...more: DialogueTree[]) => ({ ...sceneWith([], [treeJson('t', words), ...more]), entities: [npc] });
+    const cloud = sceneWith([HUD_1], [treeJson('t', 'Project')], { sceneId: 'a' });
+    saveProjectScenes(oldList({ a: null, b: scene('Theirs'), c: scene('Theirs', treeJson('u', 'Only c')), d: scene('Another') }), P);
+    await reopen(cloud);
+    render(<EarlierSetsOffer />);
+    add('Scene b');
+    const trigger = (index: number) => /"dialogueTreeId":"([^"]+)"/.exec(JSON.stringify(list().scenes[index].data))![1];
+    expect(Object.keys(dialogue().dialogueTrees)).toEqual(['t', trigger(1)]);
+    expect([trigger(2), trigger(3)]).toEqual([trigger(1), 't']);
+
+    // Whichever is added after that, and whether or not the other is, the trigger finds it.
+    for (const names of [['Scene c'], ['Scene b'], ['Scene b', 'Scene c']]) {
+      await reopen(cloud);
+      expect(trees()).toEqual(['Tree t']);
+      names.forEach(add);
+      expect(dialogue().dialogueTrees[trigger(1)]).toMatchObject({ name: 'Tree t (Scene b)' });
+      expect(trees().filter((name) => name.startsWith('Tree t'))).toHaveLength(2);
+    }
+  });
+
   it('shows in every scene that had the same screen, and is offered once', async () => {
     const menu = sceneWith([screenJson('menu', 'Menu')]);
     saveProjectScenes(oldList({ a: null, b: menu, c: menu }), P);
@@ -575,12 +618,15 @@ describe('a cloud file from before, without a scene id', () => {
     expect(names).toHaveLength(3);
     expect(new Set(names).size).toBe(3);
     if (_what === 'empty') expect(names[2]).toBe('Scene a (from the cloud)');
+    expect(tell()).toContain(`it was added to the list as "${names[2]}"`);
+    vi.mocked(showPersistentInfo).mockClear();
     const id = editor().activeSceneId;
     await reopen(cloud);
     await editor().switchScene('b');
     await reopen(cloud);
     expect(editor().scenes).toHaveLength(3);
     expect(editor().activeSceneId).toBe(id);
+    expect(tell()).toBe('');
   });
 
   it('becomes one more scene when that is not certain, and writes over none', async () => {
@@ -1008,6 +1054,22 @@ describe('the places that open and save', () => {
     expect(engine.scene.metadata).toMatchObject({ name: 'Without' });
   });
 
+  it('a cloud save lets go of added menus only when it succeeded', async () => {
+    saveProjectScenes(oldList({ a: null, b: sceneWith([screenJson('menu', 'Menu')]) }), P);
+    await reopen({ ...sceneFixture('Start'), sceneId: 'a' });
+    render(<><SceneToolbar /><EarlierSetsOffer /></>);
+    fireEvent.click(screen.getByRole('button', { name: 'Add to this project: Scene b' }));
+    for (const ok of [false, true]) {
+      const send = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}', { status: ok ? 200 : 500 }));
+      vi.stubGlobal('fetch', send);
+      await act(async () => { fireEvent.keyDown(window, { key: 's', ctrlKey: true }); });
+      await vi.waitFor(() => expect(editor().cloudSaveStatus).toBe(ok ? 'saved' : 'error'));
+      expect(send.mock.calls[0][1]!.body).toContain('Menu');
+      expect(list().earlierSets).toHaveLength(ok ? 0 : 1);
+    }
+    vi.unstubAllGlobals();
+  });
+
   describe('a recovery copy', () => {
     /** Scene Two with a HUD, kept as the crash left it. The cloud has scene Main without one. */
     async function crash() {
@@ -1084,10 +1146,10 @@ describe('the places that open and save', () => {
       const { sceneId: _id, ...scene } = { ...JSON.parse(stored.sceneJson), entities: [entity({ name: 'Recovered' })] } as Record<string, unknown>;
       idb.set(key, JSON.stringify({ ...stored, sceneJson: JSON.stringify(scene) }));
       await reopen(cloud);
-      const before = list().scenes.map(({ id }) => id);
+      const before = list().scenes;
       await recover();
-      expect(before).not.toContain(editor().activeSceneId);
-      expect(editor().scenes).toHaveLength(before.length + 1);
+      expect(before.map(({ id }) => id)).not.toContain(editor().activeSceneId);
+      expect(list().scenes.slice(0, -1)).toEqual(before);
     });
 
     it('is not deleted by Escape on the question, nor by the key that closed it', async () => {

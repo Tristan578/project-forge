@@ -47,6 +47,7 @@ For a short time each scene had a set of its own. An earlier version of this bra
 - The UI Builder and the Dialogue Editor offer what the project does not have, by scene, with **Add to this project** and **Not now**. A message on opening says so.
 - Adding takes the path of "Keep both" below. The screens show in the scene they come from and in others that had the same one. If that scene was deleted, they show in every scene, and the offer says so.
 - Adding is an unsaved edit. The copy stays stored, marked as added, until a cloud save that contains it is confirmed. When the tab is closed before, it is offered again.
+- A conversation that gets a new id gets it in every scene that had the same one.
 - When a project opens, whatever the cloud has as well is dropped from the copies. What cannot be read stays, and is reported once.
 - "Not now" hides the offer in this project, with a way back. The copies stay stored.
 
@@ -60,7 +61,7 @@ A file or a checkpoint can have one. There is no question when it has none, when
 
 The dialog names what would be added, and warns when two versions of a screen can show on top of each other. Cancel leaves everything as it is. The AI has the same three as a parameter (`menus`: `both`, `project`, `incoming`), with the same default, and its result says what happened.
 
-**The scene goes on with its own version.** Dialogue triggers, `forge.dialogue` calls and ids that the editor made are changed to the second conversation's id. Any other text in a script is left alone, and the author is told to check. For screens nothing is rewritten in scripts, because a name like "HUD" can mean anything: the second version remembers, by scene, which screen it stands for (`UIScreen.standsFor`), and a script that asks for that one there gets the second, as long as the second shows in that scene. A file cannot bring this itself, except for what the project says already: otherwise a stranger's screen could take the place of the author's. The open scene's own earlier copy does not get it either, because that scene uses the project's version. Buttons of the incoming screens are changed to the new ids.
+**The scene goes on with its own version.** Dialogue triggers, `forge.dialogue` calls and ids that the editor made are changed to the second conversation's id. Any other text in a script is left alone, and the author is told to check. For screens nothing is rewritten in scripts, because a name like "HUD" can mean anything: the second version remembers, by scene, which screen it stands for (`UIScreen.standsFor`), and a script that asks for that one there gets the second, as long as the second shows in that scene. A file cannot bring this itself, except for what the project says already: otherwise a stranger's screen could take the place of the author's. The scene that the project was opened in does not get it from its own earlier copy either, because it uses the project's version. Its copy is marked when the project opens, so it does not matter which scene is open when the author adds it. Buttons of the incoming screens are changed to the new ids.
 
 Opening one's own backup again adds nothing. A screen that the project has already goes on showing in the scene that the file is opened into. Each screen and conversation is compared as text once, so a file with thousands of them takes no time.
 
