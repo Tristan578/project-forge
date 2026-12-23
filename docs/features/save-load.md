@@ -73,9 +73,11 @@ What scripts do to the UI during Play (`forge.ui`) is kept apart from what was a
 ### Sprite animation and tilesets
 A sprite's sheet, its animator and its animation state machine are saved with the entity, as `spriteSheetData`, `spriteAnimatorData` and `animationStateMachineData`. They are also kept when a delete is undone and when the entity is duplicated, arrayed or made from a prefab. Tilesets are saved in the top-level `tilesets` key by asset id, and opening a scene replaces the tilesets of the scene that was open before.
 
-The file holds what you set up, not the moment you saved. The frame on screen and the state that a state machine has reached are not saved, so a reopened scene starts each animation from its first settings, as it does when you press Stop.
+The file holds what you set up, not the moment you saved. The frame on screen and the state that a state machine has reached are not saved, so a reopened scene starts each animation from its first settings, as it does when you press Stop. What a script, the AI or the panel changes during Play is dropped on Stop.
 
-The keys are optional and need no `formatVersion` change. A file saved before they existed opens as before, without sheets, animators, state machines or tilesets. The images are not in the file: a sheet or a tileset names its image by asset id.
+The keys are optional and need no `formatVersion` change. A file saved before they existed opens as before, without sheets, animators, state machines or tilesets. The images are not in the file: a sheet or a tileset names its image by asset id. When the image is missing, the sprite or the tilemap is blank, and the tileset panel says that the image is not available. Its settings are kept.
+
+A number too large for the engine is replaced by a usable one when a scene is loaded, and refused when it is set.
 
 ## Auto-Save
 While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play.

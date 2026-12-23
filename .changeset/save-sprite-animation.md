@@ -8,4 +8,8 @@ The images themselves are not saved with the project yet (#10565), so after a fu
 
 Sprite sheets and state machines now reach the engine at all. The editor sent them in a form that the engine refused, so they appeared in the panel but had no effect.
 
-Previewing an animation in the editor no longer changes what is saved, and pressing Stop puts animations back to how you set them up.
+Changing one parameter of a running state machine no longer restarts it, and neither does changing the speed of a clip. A trigger fires once.
+
+Previewing an animation in the editor no longer changes what is saved. Pressing Stop puts animations back to how you set them up, in the panel too, so a value that a script set during Play is not saved by your next edit.
+
+A duplicate, an array copy or a placed prefab can be inspected and scripted straight away.

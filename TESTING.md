@@ -81,6 +81,13 @@ Manual verification checklist for user-facing features. Run these after major ch
 - [ ] Use fill tool → verify flood fill works
 - [ ] Add second layer → paint on layer 2 → verify layering
 
+### Saved sprite animation and tilesets
+
+- [ ] Set a sheet, an animator and a state machine on a sprite, and import a tileset. Save, reload the page and open the scene: the Sprite Animation panel and the Tileset panel show the same values. Images are missing after a reload (#10565).
+- [ ] Open another scene and come back without a reload: the tileset still has its image.
+- [ ] Duplicate the sprite: the copy's Sprite Animation panel is filled in, and its clip can be stopped.
+- [ ] In Play, let a script change the clip and a parameter every frame: the clip plays through. Press Stop: the panel shows the authored values again.
+
 ### Tile collision-shape authoring
 
 These checks cover authored metadata. Runtime tilemap colliders remain unimplemented (#9814); shapes must not be presented as affecting gameplay physics. Leave these unchecked until exercised in a running editor.
