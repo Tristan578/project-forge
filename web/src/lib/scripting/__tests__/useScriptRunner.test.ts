@@ -1039,6 +1039,16 @@ describe('useScriptRunner', () => {
     expect(mockSetHudElements).toHaveBeenCalledWith([]);
   });
 
+  it('ends Play when a script posts without end, and says so once', () => {
+    mockEngineMode = 'play';
+    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    const worker = latestWorker!;
+    act(() => { for (let i = 0; i < 12_000 && worker.onmessage; i += 1) worker.simulateMessage({ type: 'ui', elements: [] }); });
+    expect(worker.onmessage).toBeNull();
+    expect(mockSetEngineMode).toHaveBeenCalledExactlyOnceWith('edit');
+    expect(showError).toHaveBeenCalledExactlyOnceWith('A script sent messages without end. Play mode stopped.');
+  });
+
   it('clears watchdog when worker responds', () => {
     mockEngineMode = 'play';
     renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
@@ -1055,7 +1065,7 @@ describe('useScriptRunner', () => {
     // Worker responds before timeout
     act(() => {
       vi.advanceTimersByTime(1000);
-      latestWorker!.simulateMessage({ type: 'commands', commands: [] });
+      latestWorker!.simulateMessage({ type: 'tick_done' });
     });
 
     // Advance past watchdog — should NOT trigger timeout

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCharacterGrounded, clearGroundedStates } from '../groundedRegistry';
 import { createPlayTickFrames, type PlayTickDeltaPayload } from '../playTickFrames';
 import { readSceneScripts } from '../sceneScripts';
-import { MAX_COMMANDS_PER_FRAME, MAX_MESSAGES_PER_FRAME } from '../scriptLimits';
+import { MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME } from '../scriptLimits';
 import { startScriptRunner, WATCHDOG_TIMEOUT_MS, type ScriptRunnerHost, type ScriptRunnerOutput } from '../scriptRunner';
 
 type Posted = Record<string, unknown> & { type: string };
@@ -153,6 +153,46 @@ describe('startScriptRunner', () => {
     expect(output.score).toHaveBeenCalledWith(3);
   });
 
+  it('ends scripts that post without end, and says so once', async () => {
+    const { say, runner, worker, output } = setUp();
+    runner.tick(frame());
+    for (let i = 0; i < 2 * MAX_DROPPED_MESSAGES; i += 1) await say({ type: 'ui', elements: [] });
+    expect(output.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'flood' }));
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+    expect(worker.onmessage).toBeNull();
+    expect(output.hud.mock.calls.length).toBeLessThanOrEqual(2 * MAX_MESSAGES_PER_FRAME);
+  });
+
+  it.each(['tick_done', 'init_done'])('counts %s like any other message when nothing was asked', async (type) => {
+    const { say, output } = setUp();
+    for (let i = 0; i < 2 * MAX_DROPPED_MESSAGES; i += 1) await say({ type });
+    expect(output.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'flood' }));
+  });
+
+  it('goes on with scripts that are a little over the limit in every frame, or far over it in one', async () => {
+    const { say, runner, output } = setUp();
+    const frameWith = async (messages: number) => {
+      runner.tick(frame());
+      for (let i = 0; i < messages; i += 1) await say({ type: 'ui', elements: [] });
+      await say({ type: 'tick_done' });
+    };
+    await frameWith(9 * MAX_MESSAGES_PER_FRAME);
+    for (let i = 0; i < 60; i += 1) await frameWith(1.5 * MAX_MESSAGES_PER_FRAME);
+    expect(output.failed).not.toHaveBeenCalled();
+  });
+
+  it('ends scripts that send messages but never answer a frame', async () => {
+    const { say, runner, output } = setUp();
+    await say({ type: 'init_done' });
+    for (let ms = 0; ms < WATCHDOG_TIMEOUT_MS; ms += 100) {
+      runner.tick(frame());
+      await say({ type: 'log', entityId: 'a', level: 'info', message: 'still here' });
+      await say({ type: 'init_done' });
+      vi.advanceTimersByTime(100);
+    }
+    expect(output.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'timeout' }));
+  });
+
   it('answers a call on a channel that the host does not have with a reason', async () => {
     const { say, runner, of } = setUp();
     await say({ type: 'async_request', requestId: 'r1', channel: 'ai', method: 'generateTexture', args: {} });
@@ -226,6 +266,62 @@ describe('startScriptRunner', () => {
     expect(posted).toHaveLength(count);
     expect(output.score).not.toHaveBeenCalled();
     expect(output.failed).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends cleanly when the worker cannot run and says so while it is made', () => {
+    const terminate = vi.fn();
+    const connect = vi.fn();
+    const { runner, output, posted } = setUp({
+      createWorker: (fail) => { fail('Not here'); fail('Not here'); return { onmessage: null, postMessage: vi.fn(), terminate }; },
+      dialogue: { variables: () => ({}), connect, handle: () => true, takeWork: () => 0, workPerFrame: 1 },
+    });
+    expect(output.failed).toHaveBeenCalledExactlyOnceWith({ reason: 'worker', notice: 'Not here', log: 'Not here' });
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(runner.isStopped()).toBe(true);
+    expect(connect).not.toHaveBeenCalled();
+    expect(posted).toEqual([]);
+  });
+
+  it('connects no dialogue when the worker fails while it gets its scripts', () => {
+    const connect = vi.fn();
+    let failNow = () => {};
+    setUp({
+      createWorker: (fail) => { failNow = () => fail('No'); return { onmessage: null, postMessage: () => failNow(), terminate: vi.fn() }; },
+      dialogue: { variables: () => ({}), connect, handle: () => true, takeWork: () => 0, workPerFrame: 1 },
+    });
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it('leaves no worker behind when it cannot start', () => {
+    const terminate = vi.fn();
+    expect(() => setUp({
+      createWorker: () => ({ onmessage: null, postMessage: (message) => { if ((message as Posted).type === 'init') throw new Error('cannot be cloned'); }, terminate }),
+    })).toThrow('cannot be cloned');
+    expect(terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells nobody of a failure that comes after the end', () => {
+    const { runner, output, fail } = setUp();
+    runner.stop();
+    fail('Too late');
+    expect(output.failed).not.toHaveBeenCalled();
+  });
+
+  it('asks the host about allowed commands only', async () => {
+    const { say, output } = setUp();
+    await say({ type: 'commands', commands: [{ cmd: 'load_scene' }, { cmd: 'vibrate' }] });
+    expect(output.localCommand.mock.calls).toEqual([['vibrate', {}]]);
+  });
+
+  it('limits the work of dialogue even when the host does not', async () => {
+    const handle = vi.fn(() => true);
+    let work = 0;
+    const takeWork = () => { const done = work; work = 0; return done; };
+    const connection = { sendVariables: vi.fn(), scriptSet: vi.fn(), scriptRefused: vi.fn(), stop: vi.fn() };
+    const { say } = setUp({ dialogue: { variables: () => ({}), connect: () => connection, handle: () => { work += MAX_DIALOGUE_WORK; return handle(); }, takeWork, workPerFrame: Infinity } });
+    await say({ type: 'dialogue_advance' });
+    await say({ type: 'dialogue_advance' });
+    expect(handle).toHaveBeenCalledTimes(1);
   });
 
   it('does not wait for an answer once the host has stopped it', () => {
