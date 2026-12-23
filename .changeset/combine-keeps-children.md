@@ -1,0 +1,5 @@
+---
+"web": patch
+---
+
+Combining or cutting shapes no longer destroys the children of the original objects: they move under the new object and stay where they are in the world. Undo brings back the original objects with their children. If you keep the originals, undo no longer adds a second copy of them. An original that is inside another object is now combined where you see it.

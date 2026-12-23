@@ -109,7 +109,8 @@ Merge multiple mesh entities into a single entity:
 ## Tips
 - Array creates independent copies — modify the original and re-array for changes
 - Lathe profiles should start from the bottom (Y=0) and go up
-- Combine merges geometry permanently — use undo if you need to separate again
+- Combine deletes the original entities, unless you pass `deleteSources: false`. Their children move under the combined entity and keep their place in the world
+- Combine merges geometry permanently — use undo if you need to separate again. Undo brings the original entities back, with their children
 - All procedural operations support **undo/redo**
 
 ## Related

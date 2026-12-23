@@ -5,6 +5,7 @@ use bevy::mesh::Mesh;
 use crate::core::{
     entity_factory,
     entity_id::{EntityId, EntityName, EntityVisible},
+    entity_tree::{replace_sources, SourceHierarchy},
     history::{EntitySnapshot as HistEntitySnapshot, HistoryStack},
     lighting::LightData,
     material::MaterialData,
@@ -202,6 +203,7 @@ pub(super) fn apply_combine_requests(
     // Single shared carry list — see core::component_carry (PF-1193).
     aux_queries: AuxQueries,
     texture_handles: Res<crate::core::asset_manager::TextureHandleMap>,
+    hierarchy: SourceHierarchy,
     mut history: ResMut<HistoryStack>,
 ) {
     use crate::core::history::UndoableAction;
@@ -211,16 +213,14 @@ pub(super) fn apply_combine_requests(
 
     for request in pending.combine_requests.drain(..) {
         let mut mesh_list: Vec<(Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u32>, Transform)> = Vec::new();
-        let mut source_snapshots: Vec<HistEntitySnapshot> = Vec::new();
+        // Only for `delete_sources`: undo must not add a second copy of a source that stayed.
+        let mut sources: Vec<(Entity, HistEntitySnapshot)> = Vec::new();
         // The merged entity inherits from ONE source: the first that actually
         // contributed geometry. N sources cannot all win, and "first with
         // geometry" is the only choice a user can predict from the selection
         // order they made.
         let mut primary_aux: Option<AuxComponentData> = None;
         let mut primary_base: Option<BaseComponentData> = None;
-        // Sources to consume, applied only once the combine is known to produce
-        // something (see the deferral note below).
-        let mut pending_despawn: Vec<(Entity, String)> = Vec::new();
 
         for entity_id in &request.entity_ids {
             if let Some((entity, eid, ename, transform, visible, entity_type, mesh_handle, mat_data, light_data, phys_data, phys_enabled, asset_ref)) = query.iter().find(|(_, eid, ..)| &eid.0 == entity_id) {
@@ -241,7 +241,7 @@ pub(super) fn apply_combine_requests(
                             Some(bevy::mesh::Indices::U16(v)) => v.iter().map(|i| *i as u32).collect(),
                             None => vec![],
                         };
-                        mesh_list.push((positions, normals, indices, *transform));
+                        mesh_list.push((positions, normals, indices, hierarchy.world_transform(entity)));
                         contributed_geometry = true;
                     }
                 }
@@ -263,21 +263,15 @@ pub(super) fn apply_combine_requests(
                 // Source snapshots take the FULL carry set and the source's real
                 // entity type: undoing a combine has to give back the entities
                 // that were consumed, not stripped stand-ins.
-                source_snapshots.push(snapshot_entity(
-                    &eid.0,
-                    entity_type.copied().unwrap_or(EntityType::Cube),
-                    &ename.0,
-                    transform,
-                    src_base,
-                    &src_aux,
-                ));
-
                 if request.delete_sources {
-                    // Deferred: the `mesh_list.is_empty()` bail below `continue`s
-                    // without ever pushing `source_snapshots` to history, so
-                    // despawning here would consume the sources of a combine
-                    // that never happened, with no undo entry to bring them back.
-                    pending_despawn.push((entity, entity_id.clone()));
+                    sources.push((entity, snapshot_entity(
+                        &eid.0,
+                        entity_type.copied().unwrap_or(EntityType::Cube),
+                        &ename.0,
+                        transform,
+                        src_base,
+                        &src_aux,
+                    )));
                 }
             }
         }
@@ -285,12 +279,6 @@ pub(super) fn apply_combine_requests(
         if mesh_list.is_empty() {
             emit_procedural_mesh_error("No valid meshes to combine");
             continue;
-        }
-
-        for (entity, entity_id) in pending_despawn.drain(..) {
-            commands.entity(entity).despawn();
-            selection.entities.remove(&entity);
-            selection.entity_ids.remove(&entity_id);
         }
 
         let (combined_positions, combined_normals, combined_indices) = crate::core::procedural_mesh::combine_meshes_data(mesh_list);
@@ -362,8 +350,10 @@ pub(super) fn apply_combine_requests(
             // The merged geometry is the result's own, not carried from a source
             // (procedural_mesh_data is in COMBINE_RESULT_EXEMPT for that reason).
             result_snap.procedural_mesh_data = Some(mesh_data);
+            let replaced = hierarchy.record(sources);
+            replace_sources(&mut commands, &replaced, entity);
             history.push(UndoableAction::CombineMeshes {
-                source_snapshots,
+                replaced,
                 result_snapshot: result_snap,
             });
         }

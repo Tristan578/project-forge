@@ -205,7 +205,7 @@ const SCENE_IO_EXEMPT: &[(&str, &str)] = &[];
 /// The CSG source snapshots recorded before the operands are consumed.
 const CSG_SOURCE_EXEMPT: &[(&str, &str)] = &[(
     "parent_id",
-    "spawn_from_snapshot ignores parent_id and the CSG undo arm runs no reparent pass, so a recorded value would be dead data",
+    "SourceHierarchy::record writes it, together with the position among the siblings",
 )];
 
 /// The Edit -> Play scene snapshot taken by `engine_mode::snapshot_scene`.
