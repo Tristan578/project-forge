@@ -754,7 +754,7 @@ describe('useScriptRunner', () => {
     mockEngineMode = 'play';
     renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
 
-    const elements = [{ type: 'text', text: 'Score: 100' }];
+    const elements = [{ id: 'score', text: 'Score: 100', x: 5, y: 5, fontSize: 24, color: 'white', visible: true }];
     act(() => {
       latestWorker!.simulateMessage({ type: 'ui', elements });
     });

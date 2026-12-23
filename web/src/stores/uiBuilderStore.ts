@@ -931,6 +931,11 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
 
   handleRuntimeScreenAction: (action: string, target: string) => {
     const screens = get().runtimeScreens ?? get().screens;
+    // It names no screen, so it must not need one.
+    if (action === 'hide_all') {
+      set({ runtimeScreens: screens.map((s) => ({ ...s, visible: false })) });
+      return;
+    }
     const screen = screens.find((s) => s.id === target || s.name === target);
     if (!screen) return;
 
@@ -954,11 +959,6 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
           runtimeScreens: (state.runtimeScreens ?? state.screens).map((s) =>
             s.id === screen.id ? { ...s, visible: !s.visible } : s
           ),
-        }));
-        break;
-      case 'hide_all':
-        set((state) => ({
-          runtimeScreens: (state.runtimeScreens ?? state.screens).map((s) => ({ ...s, visible: false })),
         }));
         break;
     }

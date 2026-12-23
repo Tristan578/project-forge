@@ -4,6 +4,7 @@ import { setDialogueReporter, useDialogueStore } from '@/stores/dialogueStore';
 import {
   createFrameAllowance, MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME,
 } from './scriptLimits';
+import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
 import { connectDialogue, dialogueVariables } from './dialogueBridge';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { audioManager } from '@/lib/audio/audioManager';
@@ -410,8 +411,21 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           clearTimeout(watchdogRef.current);
           watchdogRef.current = null;
         }
-        const msg = e.data;
-        if (typeof msg.type === 'string' && msg.type.startsWith('dialogue_') && !allowDialogue(msg.type)) return;
+        const msg = readWorkerMessage(e.data);
+        if (msg === null) {
+          reportLimit('message', 'A script sent something the editor could not read. It was ignored.');
+          return;
+        }
+        try {
+          await handleMessage(msg);
+        } catch (error) {
+          console.error(`[ScriptRunner] Failed to handle '${msg.type}' from the script worker:`, error);
+          reportLimit(`failed:${msg.type}`, `Something a script asked for failed (${msg.type}).`);
+        }
+      };
+
+      const handleMessage = async (msg: WorkerMessage) => {
+        if (msg.type.startsWith('dialogue_') && !allowDialogue(msg.type)) return;
         switch (msg.type) {
           case 'commands': {
             // The worker has the same limit, but a script may have got past the worker.
@@ -420,8 +434,13 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
               reportLimit('commands', 'Scripts sent too many commands in one frame. Extra commands were dropped.');
             }
             for (const cmd of msg.commands.slice(0, allowed)) {
+              if (!isRecord(cmd) || typeof cmd.cmd !== 'string') continue;
               const { cmd: cmdName, ...payload } = cmd;
-              if (handleLocalScriptCommand(cmdName, payload, () => useEditorStore.getState())) {
+              try {
+                if (handleLocalScriptCommand(cmdName, payload, () => useEditorStore.getState())) continue;
+              } catch (error) {
+                // One bad command must not take the rest of the frame with it.
+                reportDispatchFailure(cmdName, { success: false, error: error instanceof Error ? error.message : 'it failed' });
                 continue;
               }
               if (!isScriptAllowedCommand(cmdName)) {
@@ -476,7 +495,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
             });
             break;
           case 'ui':
-            setHudElements(msg.elements ?? []);
+            setHudElements(msg.elements);
             break;
           case 'ui_screen': {
             try {
@@ -586,14 +605,14 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
             break;
           }
           case 'game_set_score': {
-            const score = typeof msg.score === 'number' ? msg.score : 0;
-            useEditorStore.getState().setGameScore(score);
+            useEditorStore.getState().setGameScore(msg.score);
             break;
           }
           case 'async_request': {
             // Route async request through the channel router
             if (routerRef.current) {
-              void routerRef.current.handleRequest(msg as unknown as AsyncRequest);
+              // The router looks the channel up, and answers for one it does not know.
+              void routerRef.current.handleRequest({ ...msg, channel: msg.channel as AsyncRequest['channel'] });
             }
             break;
           }
@@ -921,7 +940,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
     if (engineMode === 'edit' && workerRef.current) {
       endPlaySession();
     }
-  }, [engineMode, wasmModule, dispatchCommand, addScriptLog, reportSandboxRuntimeFailure, reportLimit, endPlaySession]);
+  }, [engineMode, wasmModule, dispatchCommand, addScriptLog, reportSandboxRuntimeFailure, reportLimit, reportDispatchFailure, endPlaySession]);
 
   // Export collision callback via module-level variable (not window global)
   useEffect(() => {

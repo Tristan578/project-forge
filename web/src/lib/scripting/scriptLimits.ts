@@ -20,7 +20,7 @@ export interface FrameAllowance {
   tick: () => void;
   /** The worker says that it finished one. */
   tickDone: () => void;
-  /** Take up to `count`. Returns how many are allowed. */
+  /** Take up to `count`. Returns how many are allowed: none for a count that is not a number above zero. */
   take: (count: number) => number;
 }
 
@@ -39,7 +39,7 @@ export function createFrameAllowance(perFrame: number): FrameAllowance {
     },
     tickDone: () => { waiting = Math.max(waiting - 1, 0); },
     take: (count) => {
-      const allowed = Math.min(count, left);
+      const allowed = Number.isFinite(count) && count > 0 ? Math.min(Math.floor(count), left) : 0;
       left -= allowed;
       return allowed;
     },

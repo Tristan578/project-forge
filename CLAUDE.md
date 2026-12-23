@@ -99,6 +99,7 @@ creator's scripts by design — the sandbox below is the only control there.
 | Capability revocation | `revokeNetworkGlobalsIfWorker()` | `revokeNetworkGlobals.test.ts` |
 | Command allowlist (main thread) | `scriptAllowlist.ts`, `useScriptRunner.ts` | `scriptSandbox.test.ts`, `scriptSecurity.test.ts` |
 | Per-frame command cap, one budget for hooks and callbacks, in the worker and again on the main thread | `MAX_COMMANDS_PER_FRAME` in `scriptLimits.ts`, `useScriptRunner.ts` | `scriptSecurity.test.ts`, `dialogueRuntime.test.ts`, `scriptLimits.test.ts` |
+| Every message from the worker is checked field by field before use (main thread) | `workerMessage.ts` | `workerMessage.test.ts`, `dialogueRuntime.test.ts` |
 | Per-frame limit on `forge.dialogue` calls (main thread) | `scriptLimits.ts`, `useScriptRunner.ts` | `dialogueRuntime.test.ts` |
 | Loop watchdog | `loopGuards.ts` | `loopGuards.test.ts`, `loopWatchdog.test.ts` |
 | Source size cap (512 KiB) | `MAX_SCRIPT_SOURCE_BYTES` | `scriptWorker.ts` |

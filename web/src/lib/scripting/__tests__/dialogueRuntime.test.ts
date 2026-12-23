@@ -11,6 +11,7 @@ import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { getScriptCollisionCallback, useScriptRunner } from '../useScriptRunner';
 import { MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME } from '../scriptLimits';
 import { onDialogueEvent, useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
+import { audioManager } from '@/lib/audio/audioManager';
 import { useEditorStore } from '@/stores/editorStore';
 
 type Message = Record<string, unknown>;
@@ -26,7 +27,7 @@ class RealWorker {
   static limits: Message = {};
   onmessage: ((event: { data: Message }) => void) | null = null;
   private stopped = false;
-  private scope: { onmessage?: (event: { data: Message }) => void; postMessage: (data: unknown) => void };
+  scope: { onmessage?: (event: { data: Message }) => void; postMessage: (data: unknown) => void };
   constructor() {
     RealWorker.worker = this;
     this.scope = {
@@ -395,5 +396,70 @@ describe('limits on scripts', () => {
     win();
     win();
     expect(logs()).toEqual(['won', 'won', 'won']);
+  });
+});
+
+describe('messages from a worker that a script has taken over', () => {
+  const post = (data: unknown) => act(() => { RealWorker.worker!.onmessage!({ data: data as Message }); });
+  const flood = (count: number) => Array.from({ length: count }, (_, i) => ({ cmd: 'update_transform', entityId: `e${i}` }));
+  const sent = () => engine.mock.calls.filter(([command]) => command === 'update_transform').length;
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mode('play');
+    engine.mockClear();
+  });
+  afterEach(() => { vi.mocked(console.error).mockRestore(); });
+
+  it.each([{ length: -1e9 }, { length: -Infinity }, { length: NaN }, 'commands', null, undefined])(
+    'cannot raise the command limit with commands of %j', (commands) => {
+      post({ type: 'commands', commands });
+      post({ type: 'commands', commands: flood(500) });
+      expect(sent()).toBe(MAX_COMMANDS_PER_FRAME);
+      expect(logs().filter((line) => line.includes('could not read'))).toHaveLength(1);
+    },
+  );
+
+  it('cannot stop the messages or commands that follow a bad one', async () => {
+    const bad = [null, 7, {}, { type: {} }, { type: 'dialogue_start', treeId: {} }, { type: 'dialogue_set_variable', treeId: 'gate', key: {} },
+      { type: 'scene_load', sceneName: null, transition: { duration: {} } }, { type: 'camera_set_property', property: '__proto__', value: {} }];
+    for (const data of bad) post(data);
+    // The second one throws in its handler.
+    vi.spyOn(audioManager, 'fadeIn').mockImplementationOnce(() => { throw new Error('no such sound'); });
+    post({ type: 'commands', commands: [null, { cmd: { toString: 1 } }, { cmd: 'audio_fade_in', entityId: 'e' }, ...flood(3)] });
+    expect(sent()).toBe(3);
+    expect(logs().join()).toContain("'audio_fade_in': no such sound");
+    post({ type: 'dialogue_start', treeId: 'gate' });
+    expect(runtime().activeTreeId).toBe('gate');
+  });
+
+  it('reports a handler that throws, once, and goes on', async () => {
+    const setScore = vi.spyOn(useEditorStore.getState(), 'setGameScore').mockImplementation(() => { throw new Error('broken'); });
+    post({ type: 'game_set_score', score: 1 });
+    post({ type: 'game_set_score', score: 2 });
+    await act(async () => { await Promise.resolve(); });
+    setScore.mockRestore();
+    expect(logs().filter((line) => line.includes('game_set_score'))).toHaveLength(1);
+    post({ type: 'game_set_score', score: 3 });
+    expect(useEditorStore.getState().gameScore).toBe(3);
+  });
+});
+
+describe('callbacks that are not functions', () => {
+  it('are refused with a message, and never called', () => {
+    setScripts(`function onStart() {
+      forge.dialogue.onStart("go"); forge.dialogue.onEnd(null); forge.game.onWin({}); forge.physics.onCollisionEnter("door", 5); forge.physics2d.onCollisionEnter();
+      forge.log("started");
+    }`);
+    mode('play');
+    expect(logs().filter((line) => line.includes('need a function'))).toHaveLength(5);
+    expect(logs()).toContain('[line 0] forge callbacks such as onStart(...) and onWin(...) need a function, but got string. Nothing was registered.');
+    expect(logs()).toContain('started');
+    const before = logs().length;
+    // Put there past the check above, so that only the one at the call is left.
+    (RealWorker.worker!.scope as unknown as Record<string, unknown>).__collision2dEnterCallbacks = ['go', { call: 1 }];
+    enterTrigger('gate');
+    act(() => { getScriptCollisionCallback()!({ entityA: 'door', entityB: 'wall', started: true }); deliver(); });
+    expect(logs()).toHaveLength(before);
   });
 });

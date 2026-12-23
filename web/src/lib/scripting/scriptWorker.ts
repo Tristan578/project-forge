@@ -343,10 +343,10 @@ const callbackOwners = new WeakMap<object, string>();
 /** Scripts that were stopped for good. Their callbacks are not called, and they cannot register more. */
 const removedScripts: Set<string> = new Set();
 
-function own(scriptId: string, callback: object): boolean {
+function own(scriptId: string, callback: unknown): callback is object {
   if (removedScripts.has(scriptId)) return false;
   if (typeof callback !== 'function') {
-    (self as unknown as Worker).postMessage({ type: 'error', entityId: scriptId, line: 0, message: 'A callback must be a function' });
+    (self as unknown as Worker).postMessage({ type: 'error', entityId: scriptId, line: 0, message: `forge callbacks such as onStart(...) and onWin(...) need a function, but got ${callback === null ? 'null' : typeof callback}. Nothing was registered.` });
     return false;
   }
   callbackOwners.set(callback, scriptId);
@@ -397,7 +397,11 @@ function runLimited(entityId: string, name: string, run: () => void): boolean {
 function runCallback<Args extends unknown[]>(callback: (...args: Args) => void, name: string, ...args: Args) {
   const owner = callbackOwners.get(callback) ?? '';
   if (removedScripts.has(owner)) return;
-  if (runLimited(owner, `${name} callback`, () => callback(...args))) removeScripts([owner]);
+  const run = () => {
+    // `own` lets only functions in. This is the check at the call itself.
+    if (typeof callback === 'function') callback(...args);
+  };
+  if (runLimited(owner, `${name} callback`, run)) removeScripts([owner]);
 }
 
 function runCallbacks<Args extends unknown[]>(callbacks: Map<string, (...args: Args) => void>, name: string, ...args: Args) {

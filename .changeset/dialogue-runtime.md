@@ -9,3 +9,5 @@ The dialogue functions for scripts work: `getVariable` returns the value, `isAct
 A choice whose next node is "(End)" now ends the dialogue. It used to leave the player stuck. The AI's translation tools now include dialogue, and the text and button labels of the game UI.
 
 The limits on scripts now count what callbacks do: one command limit for a whole frame, and a limit on how often scripts can use `forge.dialogue`. A script that is stopped, because it loops forever or takes too long, also loses its callbacks, and the script console now says when a script was stopped for an endless loop.
+
+`forge.ui.hideAllScreens()` now hides the screens; it did nothing before. A script that registers something other than a function as a callback is told so.
