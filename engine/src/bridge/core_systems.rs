@@ -97,7 +97,7 @@ pub(super) fn apply_mode_change_requests(
             Option<&mut PhysicsData>,
         ), Without<entity_factory::Undeletable>>,
     )>,
-    script_audio_query: Query<(&EntityId, Option<&ScriptData>, Option<&AudioData>, Option<&AudioEnabled>)>,
+    script_audio_query: Query<(&EntityId, Option<&ScriptData>, Option<&AudioData>, Option<&AudioEnabled>, Option<&ChildOf>, Option<&Children>)>,
     reverb_particle_shader_query: Query<(&EntityId, Option<&ReverbZoneData>, Option<&ReverbZoneEnabled>, Option<&ParticleData>, Option<&ParticleEnabled>, Option<&ShaderEffectData>)>,
     csg_sprite_physics2d_query: Query<(&EntityId, Option<&crate::core::csg::CsgMeshData>, Option<&crate::core::sprite::SpriteData>, Option<&Physics2dData>, Option<&Physics2dEnabled>, Option<&PhysicsJoint2d>)>,
     procedural_joint_game_query: Query<(&EntityId, Option<&crate::core::procedural_mesh::ProceduralMeshData>, Option<&crate::core::physics::JointData>, Option<&GameComponents>, Option<&GameCameraData>, Option<&ActiveGameCamera>)>,

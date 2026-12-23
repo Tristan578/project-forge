@@ -1062,3 +1062,9 @@ fn deletes_are_applied_before_undo() {
         "entity_factory::apply_delete_requests.in_set(PlayCommandSet).before(entity_factory::apply_undo_requests)"
     ));
 }
+
+/// Without it, the steps of a running game stay in the history after Stop (#10608).
+#[test]
+fn the_history_follows_the_engine_mode() {
+    assert!(bridge_code_without_comments().contains(".add_systems(First, core::history::follow_engine_mode)"));
+}

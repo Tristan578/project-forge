@@ -140,6 +140,7 @@ The Script panel includes a console that shows `forge.log()`, `forge.warn()`, an
 
 ## Tips
 - Scripts only run in **Play mode** — edit in Edit mode, test in Play mode
+- **Stop** puts the scene back as it was: what a script deleted, moved or changed returns to its place, also inside other objects, and what it made is removed. Nothing a running game does can be undone or redone
 - Each entity has its own script instance — `entityId` is unique per script
 - Use `forge.time.delta` to make movement frame-rate independent
 - `forge.state` lets scripts communicate (e.g., a collectible updates a score that the UI reads)
