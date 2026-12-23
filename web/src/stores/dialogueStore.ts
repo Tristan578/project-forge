@@ -198,7 +198,7 @@ export const MAX_DIALOGUE_HOPS = 1000;
  * each hop be as large as the tree makes it.
  *
  * Every action, every condition (nested ones too), every item looked at or copied, and
- * every 100 characters of compared text is one step. All of them take well under a
+ * every 100 characters of text that is compared or used as a name is one step. All of them take well under a
  * microsecond, so a walk ends in a fraction of a second. **Anything new that a walk can
  * repeat has to be paid for with `spend`, or take the same time for every tree.**
  */
@@ -494,7 +494,8 @@ function isUnsafeVariableKey(key: string): boolean {
  * name the author never set. Variable names come out of a generated tree, so
  * this is reachable without anyone choosing it deliberately.
  */
-function readVariable(variables: Record<string, unknown>, key: string): unknown {
+function readVariable(variables: Record<string, unknown>, key: string, work?: Work): unknown {
+  if (work) spend(work, textCost(key));
   // A condition's `variable` can be anything in a file, and an object can refuse to be a key.
   return typeof key === 'string' && Object.hasOwn(variables, key) ? variables[key] : undefined;
 }
@@ -764,21 +765,17 @@ function evaluateCondition(
   if (!isPlainRecord(condition)) return false;
   switch (condition.type) {
     case 'equals':
-      return isSame(readVariable(variables, condition.variable), condition.value, work);
+      return isSame(readVariable(variables, condition.variable, work), condition.value, work);
     case 'not_equals':
-      return !isSame(readVariable(variables, condition.variable), condition.value, work);
+      return !isSame(readVariable(variables, condition.variable, work), condition.value, work);
     case 'greater':
+    case 'less': {
+      const current = readVariable(variables, condition.variable, work);
+      if (typeof current !== 'number' || !isComparable(condition.value)) return false;
       // Text is read as a number.
       spend(work, textCost(condition.value));
-      return typeof readVariable(variables, condition.variable) === 'number' &&
-             isComparable(condition.value) &&
-             readVariable(variables, condition.variable) as number > condition.value;
-    case 'less':
-      // Text is read as a number.
-      spend(work, textCost(condition.value));
-      return typeof readVariable(variables, condition.variable) === 'number' &&
-             isComparable(condition.value) &&
-             readVariable(variables, condition.variable) as number < condition.value;
+      return condition.type === 'greater' ? current > condition.value : current < condition.value;
+    }
     case 'has_item': {
       const items = readVariable(variables, 'items');
       return Array.isArray(items) && findItem(items, condition.itemId, work) !== -1;
@@ -798,6 +795,9 @@ function evaluateCondition(
   }
 }
 
+/** Where a running dialogue keeps the names of the events it triggered. */
+const EVENTS_KEY = '_triggeredEvents';
+
 /**
  * A list in `variables` that this walk may change in place.
  *
@@ -807,7 +807,9 @@ function evaluateCondition(
 function ownList(variables: Record<string, unknown>, key: string, owned: WeakSet<unknown[]>, work: Work): unknown[] {
   const current = readVariable(variables, key);
   if (Array.isArray(current) && owned.has(current)) return current;
-  const copy: unknown[] = Array.isArray(current) ? current.slice(0, MAX_DIALOGUE_LIST) : [];
+  // Of the events, the newest count.
+  const [start, end] = key === EVENTS_KEY ? [-MAX_DIALOGUE_LIST, undefined] : [0, MAX_DIALOGUE_LIST];
+  const copy: unknown[] = Array.isArray(current) ? current.slice(start, end) : [];
   spend(work, copy.length);
   owned.add(copy);
   variables[key] = copy;
@@ -836,6 +838,7 @@ function executeActions(
           spend(work, LOG_COST);
           break;
         }
+        spend(work, textCost(action.key));
         variables[action.key] = action.value;
         break;
       case 'add_item': {
@@ -858,7 +861,7 @@ function executeActions(
         }
         // A file can hold an object here, and adding one can throw.
         if (!Number.isFinite(action.amount)) break;
-        const current = readVariable(variables, action.key);
+        const current = readVariable(variables, action.key, work);
         if (typeof current === 'number') {
           variables[action.key] = current + action.amount;
         } else {
@@ -869,9 +872,10 @@ function executeActions(
       case 'trigger_event': {
         // Event triggering would be handled by external system
         // For now, just store the event name
-        const events = ownList(variables, '_triggeredEvents', owned, work);
+        const events = ownList(variables, EVENTS_KEY, owned, work);
         events.push(action.eventName);
-        if (events.length > MAX_DIALOGUE_LIST) events.shift();
+        // Not one at a time, which moves the whole list for each event. `stopAt` does the rest.
+        if (events.length >= 2 * MAX_DIALOGUE_LIST) events.splice(0, MAX_DIALOGUE_LIST);
         break;
       }
     }
@@ -899,6 +903,12 @@ let reportToAuthor: ((message: string) => void) | null = null;
 /** Where to write why a dialogue was stopped, besides the toast, which goes away. */
 export function setDialogueReporter(report: ((message: string) => void) | null): void {
   reportToAuthor = report;
+}
+
+/** A name or id short enough for a message. */
+function brief(name: unknown): string {
+  const text = String(name);
+  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 }
 
 function tellAuthor(message: string): void {
@@ -1368,10 +1378,16 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     let nodeId: string = runtime.currentNodeId;
 
     /** Leave the walk at `nodeId`, showing what `update` says. */
-    const stopAt = (update: Partial<DialogueRuntimeState>) => set(state => ({
-      runtime: { ...state.runtime, currentNodeId: nodeId, ...update },
-      ...(changed ? { runtimeVariables: { ...state.runtimeVariables, [activeTreeId]: changed } } : {}),
-    }));
+    const stopAt = (update: Partial<DialogueRuntimeState>) => {
+      const events = changed?.[EVENTS_KEY];
+      if (Array.isArray(events) && owned.has(events) && events.length > MAX_DIALOGUE_LIST) {
+        events.splice(0, events.length - MAX_DIALOGUE_LIST);
+      }
+      set(state => ({
+        runtime: { ...state.runtime, currentNodeId: nodeId, ...update },
+        ...(changed ? { runtimeVariables: { ...state.runtimeVariables, [activeTreeId]: changed } } : {}),
+      }));
+    };
     const end = () => {
       stopAt({});
       get().endDialogue();
@@ -1391,6 +1407,7 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
         // the same stuck state the `default` arm below exists to avoid, so it
         // gets the same treatment.
         console.error('Dialogue routed to a node that is not in the tree; ending dialogue:', nodeId);
+        tellAuthor(`Dialogue "${brief(tree.name)}" stopped: it leads to a node "${brief(nodeId)}" that does not exist.`);
         end();
         return;
       }
@@ -1473,8 +1490,8 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
           // It names the node as well as the type — the console line cannot,
           // because it is the pair Sentry groups on.
           tellAuthor(
-            `Dialogue stopped: node "${nodeId}" has an unrecognised type `
-            + `"${String(nodeType)}".`,
+            `Dialogue stopped: node "${brief(nodeId)}" has an unrecognised type `
+            + `"${brief(nodeType)}".`,
           );
           end();
           return;
@@ -1498,7 +1515,7 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     // and gave up on. A dialogue that closes itself with nothing said is
     // indistinguishable from one that ended normally.
     tellAuthor(
-      `Dialogue "${tree.name}" stopped at node "${nodeId}": ${reason} before it reaches anything to show. `
+      `Dialogue "${brief(tree.name)}" stopped at node "${brief(nodeId)}": ${reason} before it reaches anything to show. `
       + 'If its nodes lead back to each other, give the loop a way out. Otherwise put a text node in between.',
     );
     end();
