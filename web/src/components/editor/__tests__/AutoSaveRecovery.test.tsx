@@ -2,7 +2,8 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@/test/utils/componentTestUtils';
+import { act, render, screen, cleanup, fireEvent } from '@/test/utils/componentTestUtils';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { AutoSaveRecovery } from '../AutoSaveRecovery';
 
 // ---------------------------------------------------------------------------
@@ -210,6 +211,20 @@ describe('AutoSaveRecovery', () => {
   // -------------------------------------------------------------------------
 
   describe('PF-587: loadScene rejection preserves the backup', () => {
+    it('keeps menus that were made after the project was opened beside those of the copy', async () => {
+      vi.mocked(loadAutoSaveEntry).mockResolvedValue(makeEntry());
+      vi.mocked(getWasmModule).mockReturnValue({} as never);
+      const loadScene = vi.fn(() => false);
+      mockStore({ loadScene, setSceneName: vi.fn() });
+      render(<AutoSaveRecovery />);
+      await flushPromises();
+      await flushPromises();
+      useUIBuilderStore.getState().createScreen('Made since');
+      fireEvent.click(screen.getByRole('button', { name: /restore/i }));
+      useUIBuilderStore.getState().loadScreens(null);
+      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'both' });
+    });
+
     it('keeps the auto-save entry and shows an error when loadScene returns false', async () => {
       vi.mocked(loadAutoSaveEntry).mockResolvedValue(makeEntry());
       vi.mocked(getWasmModule).mockReturnValue({} as never);
@@ -332,6 +347,7 @@ describe('AutoSaveRecovery', () => {
       render(<AutoSaveRecovery />);
       await flushPromises();
       await flushPromises();
+      await act(async () => {});
       // While it is offered, the stored copy must not be replaced by a new one.
       expect(holdRecoveryCopy).toHaveBeenCalledOnce();
       expect(releaseHold).not.toHaveBeenCalled();

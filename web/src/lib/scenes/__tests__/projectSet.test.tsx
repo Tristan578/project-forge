@@ -8,6 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ProjectSetChoiceDialog } from '@/components/editor/ProjectSetChoiceDialog';
 import { SceneBrowser } from '@/components/editor/SceneBrowser';
+import { SceneToolbar } from '@/components/editor/SceneToolbar';
 import { ScreenList } from '@/components/editor/ui-builder/ScreenList';
 import { ScreenSettingsPanel } from '@/components/editor/ui-builder/ScreenSettingsPanel';
 import { UIRuntimeRenderer } from '@/components/editor/ui-builder/UIRuntimeRenderer';
@@ -15,6 +16,8 @@ import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { executeToolCall } from '@/lib/chat/executor';
 import { buildSceneContext } from '@/lib/chat/context';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
+import { exportGame } from '@/lib/export/exportEngine';
+import { openSceneFilePicker } from '@/lib/sceneFile';
 import { showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
@@ -28,6 +31,7 @@ import {
 import { sceneFixture } from './sceneFixture';
 
 vi.mock('@/lib/storage/indexedDBFallback', () => ({ saveToIndexedDB: vi.fn(async () => true), loadFromIndexedDB: vi.fn(), deleteFromIndexedDB: vi.fn() }));
+vi.mock('@/lib/sceneFile', async (original) => ({ ...(await original<typeof import('@/lib/sceneFile')>()), openSceneFilePicker: vi.fn() }));
 vi.mock('@/lib/toast', async (original) => ({
   ...(await original<typeof import('@/lib/toast')>()),
   showPersistentError: vi.fn(), showPersistentInfo: vi.fn(), showInfo: vi.fn(), showError: vi.fn(), dismissToast: vi.fn(),
@@ -647,5 +651,68 @@ describe('in Play', () => {
     render(<UIRuntimeRenderer />);
     act(() => ui().handleRuntimeScreenAction('show', 'HUD', editor().activeSceneId));
     expect(shown('Second')).toBe(true);
+  });
+});
+
+describe('the places that open and save', () => {
+  it('the toolbar asks before it opens a file, and not when there is nothing to ask', async () => {
+    ui().createScreen('HUD');
+    const confirm = render(<><SceneToolbar /><ProjectSetChoiceDialog /></>);
+    const pick = async (scene: unknown) => {
+      vi.mocked(openSceneFilePicker).mockResolvedValue(JSON.stringify(scene));
+      await act(async () => { fireEvent.click(confirm.getByRole('button', { name: /load scene/i })); });
+    };
+    await pick(sceneWith([screenJson('m', 'Menu')]));
+    expect(screens()).toEqual(['HUD']);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
+    expect(engine.scene.metadata).toMatchObject({ name: 'Start' });
+
+    await pick(sceneWith([screenJson('m', 'Menu')]));
+    fireEvent.click(screen.getByRole('radio', { name: /^Use only the file's/ }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open the file' })); });
+    expect(screens()).toEqual(['Menu']);
+
+    await pick(sceneFixture('Without'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(engine.scene.metadata).toMatchObject({ name: 'Without' });
+  });
+
+  it('a cloud save ends the join, so that a deleted screen stays away', async () => {
+    saveProjectScenes(oldList({ a: null, b: sceneWith([screenJson('menu', 'Menu')]) }), P);
+    await reopen(sceneFixture('Start'));
+    expect(list().joinedIds).toEqual(['menu']);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    render(<SceneToolbar />);
+    await act(async () => { fireEvent.keyDown(window, { key: 's', ctrlKey: true }); });
+    await vi.waitFor(() => expect(list().joinedIds).toBeUndefined());
+    vi.unstubAllGlobals();
+  });
+
+  it('a recovery copy opens the scene it was made in, with its set', async () => {
+    editor().createNewScene('Two');
+    const cloud = await file();
+    await editor().switchScene(idOf('Two'));
+    ui().createScreen('HUD');
+    const copy = await save();
+    await reopen(cloud);
+    expect(editor().activeSceneId).toBe(idOf('Main'));
+    editor().loadScene(copy, { projectSet: 'own' });
+    expect(screens()).toEqual(['HUD']);
+    expect(editor().activeSceneId).toBe(idOf('Two'));
+    expect(list().activeSceneId).toBe(idOf('Two'));
+  });
+
+  it('an exported game draws the screens of its scene', async () => {
+    ui().createScreen('Here');
+    ui().createScreen('Elsewhere');
+    ui().updateScreen(screenNamed('Elsewhere').id, { sceneIds: ['other'] });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (url.endsWith('.js')
+      ? { ok: true, text: async () => '// glue' } : { ok: url.endsWith('.wasm'), arrayBuffer: async () => new ArrayBuffer(8) })));
+    const blob = await exportGame({ title: 'Game', mode: 'single-html', resolution: 'responsive', bgColor: '#000000', includeDebug: false });
+    vi.unstubAllGlobals();
+    const html = await blob.text();
+    const drawn = html.slice(html.indexOf('window.__forgeUIData = '));
+    expect(drawn).toContain('Here');
+    expect(drawn).not.toContain('Elsewhere');
   });
 });
