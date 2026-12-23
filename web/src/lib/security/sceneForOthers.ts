@@ -1,0 +1,195 @@
+/**
+ * What a published game's scene may take with it to another person.
+ *
+ * A scene as the creator saved it also holds their own notes: the names of the files
+ * they uploaded and the prompts they typed. Every route that gives a scene to someone
+ * else goes through one of the two functions here (`sceneForOthersCoverage.test.ts`
+ * fails otherwise):
+ *
+ * - `toPlayerScene` for someone who plays the game, who gets only what the engine reads.
+ * - `toRemixScene` for someone who gets a copy to edit, who also needs the records of
+ *   the assets, the prefabs and the music.
+ *
+ * What stays in both, because the game itself uses it: entity names, which start as the
+ * file name, and the text of scripts.
+ */
+
+import { quarantineRemixedScripts, type QuarantineResult } from './remixSanitizer';
+
+type Fields = Record<string, unknown>;
+
+const isRecord = (value: unknown): value is Fields =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const pick = (value: Fields, keys: readonly string[]): Fields =>
+  Object.fromEntries(keys.filter((key) => Object.hasOwn(value, key)).map((key) => [key, value[key]]));
+
+/**
+ * The parts of a scene file that the player's engine reads (`SceneFile` in
+ * engine/src/core/scene_file.rs; the play route's test compares the two). A list of what
+ * to send, not of what to remove, because the editor keeps its own data in the
+ * same object: the prefab library, the music arrangement, and whatever is added
+ * next. Add a key here when the player starts to use it; `gameUi` waits for that.
+ * `tilesets` is here for #10566, which adds it to the scene file.
+ *
+ * The list covers top-level keys only. A new field INSIDE an entity or a tileset is
+ * sent, so check it for file names and prompts in `toPlayerScene`.
+ */
+const PLAYER_SCENE_KEYS = [
+  'formatVersion', 'metadata', 'environment', 'ambientLight', 'inputBindings', 'postProcessing',
+  'quality', 'audioBuses', 'entities', 'customWgslSource', 'tilesets',
+] as const;
+
+/**
+ * An imported model repeats its file name in `assetRef.assetName`. The engine requires
+ * that key and finds the asset by its id, so the name is emptied, not removed.
+ */
+const withoutAssetName = (assetRef: Fields): Fields => ({ ...assetRef, assetName: '' });
+
+/** A tileset's optional name starts as its image's file name, and only labels editor panels. */
+function withoutTilesetName(tileset: Fields): Fields {
+  const { name: _name, ...rest } = tileset;
+  return rest;
+}
+
+/**
+ * The scene as a player may see it. It leaves out the `assets` list, which the engine
+ * reads as an empty one. The ids of generated sounds, which start with part of the
+ * prompt, stay: the game finds the sounds by them.
+ */
+export function toPlayerScene(sceneData: Fields): Fields {
+  const scene = pick(sceneData, PLAYER_SCENE_KEYS);
+  if (isRecord(scene.tilesets)) {
+    scene.tilesets = Object.fromEntries(Object.entries(scene.tilesets).map(([id, tileset]) =>
+      [id, isRecord(tileset) ? withoutTilesetName(tileset) : tileset]));
+  }
+  if (!Array.isArray(scene.entities)) return scene;
+  return {
+    ...scene,
+    entities: scene.entities.map((entity: unknown) =>
+      (isRecord(entity) && isRecord(entity.assetRef)
+        ? { ...entity, assetRef: withoutAssetName(entity.assetRef) }
+        : entity)),
+  };
+}
+
+/** `AssetMetadata` in engine/src/core/asset_manager.rs. It refuses a scene that lacks one of these. */
+const ASSET_KEYS = ['id', 'name', 'kind', 'fileSize', 'source'] as const;
+/** `AssetSource`, the same. An asset can be loaded again from its `url`, so that stays. */
+const ASSET_SOURCE_KEYS = ['type', 'filename', 'url', 'provider', 'prompt'] as const;
+const PRIVATE_SOURCE_KEYS = ['filename', 'prompt'] as const;
+
+const KIND_LABELS: Readonly<Record<string, string>> = { gltf_model: 'Model', texture: 'Texture', audio: 'Sound' };
+
+/**
+ * Fields that say which asset to use. They should hold an id, but the editor can put the
+ * asset's name there (see `lib/audio/entityAudioGraph.ts`), as music clips always do.
+ */
+const ASSET_REFERENCE =
+  /^(src|portrait|voiceAsset|sourceUrl|spriteSheetId|sprite_sheet_id|pickupSoundAsset|\w*asset_?id|\w*texture)$/i;
+/** An imported Spine skeleton puts the path of an image file here, often without an extension. */
+const TEXTURE_ID = /^texture_?id$/i;
+/** Editor data that is saved as a JSON string: the game UI and the dialogue trees. */
+const JSON_KEYS = ['gameUi', 'dialogue'] as const;
+/** The names the editor gives to generated assets, which hold the prompt, and file names. */
+const NAME_NOT_ID = /^((sfx|voice|music)-|(Generated|Model|Music|PixelArt|Sprite|SpriteSheet|Tileset)_)|^[^/:]+\.\w{2,5}$/;
+
+/** Deeper than any real scene, and shallow enough not to overflow the stack. What is deeper is left out. */
+const MAX_DEPTH = 256;
+
+/**
+ * New names for assets: "Sound 1" in place of the file name or prompt. The same old name
+ * always gets the same new one, so a sound or clip that points at an asset by name still
+ * finds it.
+ */
+function createRenamer(assetIds: readonly string[]): {
+  isAssetId: (id: string) => boolean;
+  rename: (name: string, kind?: unknown) => string;
+  known: (name: unknown) => string | undefined;
+} {
+  const ids = new Set(assetIds);
+  const labels = new Map<string, string>();
+  return {
+    isAssetId: (id) => ids.has(id),
+    known: (name) => (typeof name === 'string' ? labels.get(name) : undefined),
+    rename: (name, kind) => {
+      const label = labels.get(name) ?? `${KIND_LABELS[String(kind)] ?? 'Asset'} ${labels.size + 1}`;
+      labels.set(name, label);
+      return label;
+    },
+  };
+}
+
+type Renamer = ReturnType<typeof createRenamer>;
+
+function toRemixAsset(asset: unknown, { rename }: Renamer): unknown {
+  if (!isRecord(asset)) return asset;
+  const kept = pick(asset, ASSET_KEYS);
+  if (typeof asset.name === 'string') kept.name = rename(asset.name, asset.kind);
+  if (isRecord(asset.source)) {
+    const source = pick(asset.source, ASSET_SOURCE_KEYS);
+    for (const key of PRIVATE_SOURCE_KEYS) if (key in source) source[key] = '';
+    kept.source = source;
+  }
+  return kept;
+}
+
+/** Copy the rest of the scene, with every reference to an asset by name renamed. */
+function renameReferences(value: unknown, renamer: Renamer, depth = 0): unknown {
+  if (depth > MAX_DEPTH) return null;
+  if (Array.isArray(value)) return value.map((item) => renameReferences(item, renamer, depth + 1));
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, field]) => {
+    if (key === 'assetRef' && isRecord(field)) return [key, withoutAssetName(field)];
+    // A music clip is named after its asset until the creator renames it.
+    if (key === 'name' && field === value.sourceUrl) return [key, renameReference(field, renamer)];
+    if (TEXTURE_ID.test(key) && typeof field === 'string' && field !== '' && !renamer.isAssetId(field)) {
+      return [key, renamer.rename(field, 'texture')];
+    }
+    if (ASSET_REFERENCE.test(key) && !isRecord(field)) return [key, renameReference(field, renamer)];
+    // Tilesets are kept under the asset they belong to.
+    if (key === 'tilesets' && isRecord(field)) {
+      return [key, Object.fromEntries(Object.entries(field).map(([id, tileset]) =>
+        [renameReference(id, renamer), renameReferences(isRecord(tileset) ? withoutTilesetName(tileset) : tileset, renamer, depth + 1)]))];
+    }
+    return [key, renameReferences(field, renamer, depth + 1)];
+  }));
+}
+
+function renameReference(reference: unknown, { known, rename }: Renamer): unknown {
+  const label = known(reference);
+  if (label !== undefined) return label;
+  // An asset that was deleted leaves its name behind.
+  return typeof reference === 'string' && NAME_NOT_ID.test(reference) ? rename(reference) : reference;
+}
+
+/** Rename inside data saved as a JSON string. What cannot be read cannot be checked, so it is left out. */
+function renameInJson(json: string, renamer: Renamer): string | null {
+  try {
+    return JSON.stringify(renameReferences(JSON.parse(json), renamer));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The scene as another person may have it in a project of their own. Asset records keep
+ * their ids and kinds, but lose file names and prompts, and scripts are turned off
+ * (`quarantineRemixedScripts`).
+ * @param sceneData The published scene; not mutated.
+ */
+export function toRemixScene(sceneData: Fields): QuarantineResult {
+  const { assets, ...rest } = sceneData;
+  const renamer = createRenamer(isRecord(assets) ? Object.keys(assets) : []);
+  const remix: Fields = {};
+  // First, so that the references below find the new names.
+  if (isRecord(assets)) {
+    remix.assets = Object.fromEntries(Object.entries(assets).map(([id, asset]) => [id, toRemixAsset(asset, renamer)]));
+  }
+  Object.assign(remix, renameReferences(rest, renamer));
+  for (const key of JSON_KEYS) {
+    const data = remix[key];
+    if (typeof data === 'string') remix[key] = renameInJson(data, renamer);
+  }
+  return quarantineRemixedScripts(remix);
+}
