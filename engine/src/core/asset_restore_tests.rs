@@ -5,6 +5,8 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 
 use super::*;
+use crate::core::camera::EditorCamera;
+use crate::core::environment::{show_sky, EnvironmentSettings};
 use crate::core::asset_manager::AssetKind;
 
 const ID: &str = "4ec30cf9-d98f-4e67-86d9-470a6cdbbe09";
@@ -37,6 +39,7 @@ fn engine() -> World {
     world.init_resource::<Assets<Image>>();
     world.init_resource::<TextureHandleMap>();
     world.init_resource::<GltfMemoryDir>();
+    world.init_resource::<SkyboxHandles>();
     world
 }
 
@@ -83,6 +86,58 @@ fn a_texture_can_come_before_the_scene_that_uses_it() {
     assert_eq!(restore(&mut world, request(RestoreKind::Texture, PNG.into())).0, Ok(()));
     let handle = &world.resource::<TextureHandleMap>().0[ID];
     assert!(world.resource::<Assets<Image>>().contains(handle));
+}
+
+/// The cubemap that the camera shows.
+fn sky(world: &mut World) -> Option<Handle<Image>> {
+    let mut camera = world.query_filtered::<Option<&bevy::light::Skybox>, With<EditorCamera>>();
+    camera.single(world).unwrap().and_then(|sky| sky.image.clone())
+}
+
+#[test]
+fn a_sky_is_shown_when_the_scene_names_it_whichever_comes_first() {
+    for image_first in [true, false] {
+        let mut world = engine();
+        world.init_resource::<EnvironmentSettings>();
+        world.spawn(EditorCamera);
+        let mut schedule = Schedule::default();
+        schedule.add_systems(show_sky);
+        schedule.run(&mut world);
+        let give_image = |world: &mut World| {
+            restore(world, request(RestoreKind::Skybox, PNG.into())).0.unwrap();
+        };
+
+        if image_first {
+            give_image(&mut world);
+            schedule.run(&mut world);
+        }
+        assert_eq!(sky(&mut world), None, "no scene names it yet");
+        world.resource_mut::<EnvironmentSettings>().skybox_asset_id = Some(ID.into());
+        schedule.run(&mut world);
+        if !image_first {
+            assert_eq!(sky(&mut world), None);
+            give_image(&mut world);
+            schedule.run(&mut world);
+        }
+        let shown = sky(&mut world).expect("the sky");
+        let image = world.resource::<Assets<Image>>().get(&shown).unwrap();
+        assert_eq!(image.texture_descriptor.size.depth_or_array_layers, 6);
+
+        // Another scene, with a built-in sky, and then one without any.
+        world.insert_resource(EnvironmentSettings { skybox_preset: Some("sunset".into()), ..default() });
+        schedule.run(&mut world);
+        assert!(sky(&mut world).is_some_and(|preset| preset != shown));
+        world.insert_resource(EnvironmentSettings::default());
+        schedule.run(&mut world);
+        assert_eq!(sky(&mut world), None);
+    }
+}
+
+#[test]
+fn a_sky_that_is_not_a_png_or_too_large_is_refused_with_the_reason() {
+    let refusal = |data: String| request(RestoreKind::Skybox, data).check().unwrap_err();
+    assert!(refusal("data:image/jpeg;base64,/9j/4AAQ".into()).contains("not a PNG"));
+    assert!(refusal("A".repeat(13_500_004)).contains("10 MB"));
 }
 
 #[test]

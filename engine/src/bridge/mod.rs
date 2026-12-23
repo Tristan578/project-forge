@@ -665,6 +665,9 @@ impl Plugin for SelectionPlugin {
             // scene to the runtime engine through `load_scene`, so the drain
             // must exist in a `runtime` build too (#10195).
             .add_systems(Update, scene_io::apply_scene_load)
+            // The sky that the scene names (always-active): opening a scene sends no command
+            // for it, and the bytes of an image can come later.
+            .add_systems(Update, core::environment::show_sky.after(scene_io::apply_scene_load))
             // Animation systems (always-active, split to stay under tuple limit)
             .add_systems(Update, (
                 animation::register_gltf_animations,

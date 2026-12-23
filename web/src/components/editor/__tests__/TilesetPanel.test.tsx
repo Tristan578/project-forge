@@ -6,7 +6,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { TilesetPanel } from '../TilesetPanel';
+import { showError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
+
+vi.mock('@/lib/toast', () => ({ showInfo: vi.fn(), showError: vi.fn(), showPersistentError: vi.fn() }));
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
@@ -29,6 +32,12 @@ const fakeTileset = {
 describe('TilesetPanel', () => {
   const mockSetTileset = vi.fn();
   const mockSetActiveTileset = vi.fn();
+  const mockSetTilesetImage = vi.fn();
+  const mockRestoreAsset = vi.fn((..._args: unknown[]): { success: boolean; error?: string } => ({ success: true }));
+
+  const pickImage = () => fireEvent.change(document.querySelector('input[type="file"]')!, {
+    target: { files: [new File(['bytes'], 'dungeon.png', { type: 'image/png' })] },
+  });
 
   function setupStore({
     tilesets = {} as Record<string, typeof fakeTileset>,
@@ -36,17 +45,18 @@ describe('TilesetPanel', () => {
     tilesetImages = {} as Record<string, string>,
   } = {}) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(useEditorStore).mockImplementation((selector: any) => {
-      const state = {
-        tilesets,
-        activeTilesetId,
-        tilesetImages,
-        setTilesetImage: vi.fn(),
-        setActiveTileset: mockSetActiveTileset,
-        setTileset: mockSetTileset,
-      };
-      return typeof selector === 'function' ? selector(state) : state;
-    });
+    const state: any = {
+      tilesets,
+      activeTilesetId,
+      tilesetImages,
+      setTilesetImage: mockSetTilesetImage,
+      restoreAsset: mockRestoreAsset,
+      setActiveTileset: mockSetActiveTileset,
+      setTileset: mockSetTileset,
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(useEditorStore).mockImplementation((selector: any) => (typeof selector === 'function' ? selector(state) : state));
+    vi.mocked(useEditorStore).getState = vi.fn(() => state) as never;
   }
 
   beforeEach(() => {
@@ -61,6 +71,27 @@ describe('TilesetPanel', () => {
     setupStore();
     render(<TilesetPanel />);
     expect(screen.getByText('No tilesets imported yet')).toBeInTheDocument();
+  });
+
+  it('gives the engine and the panel the image under the id of the tileset', async () => {
+    setupStore();
+    render(<TilesetPanel />);
+    pickImage();
+    await vi.waitFor(() => expect(mockSetTileset).toHaveBeenCalled());
+    const [id, data] = mockSetTileset.mock.lastCall as [string, { assetId: string; name: string }];
+    expect(data).toMatchObject({ assetId: id, name: 'dungeon' });
+    expect(mockRestoreAsset).toHaveBeenCalledWith(id, 'texture', 'data:image/png;base64,Ynl0ZXM=');
+    expect(mockSetTilesetImage).toHaveBeenCalledWith(id, 'data:image/png;base64,Ynl0ZXM=');
+    expect(mockSetActiveTileset).toHaveBeenCalledWith(id);
+  });
+
+  it('makes no tileset of an image that the engine refuses', async () => {
+    setupStore();
+    mockRestoreAsset.mockReturnValueOnce({ success: false, error: 'too large' });
+    render(<TilesetPanel />);
+    pickImage();
+    await vi.waitFor(() => expect(showError).toHaveBeenCalledWith('Couldn\'t import "dungeon.png" as a tileset: too large'));
+    expect(mockSetTileset).not.toHaveBeenCalled();
   });
 
   it('shows Import Tileset button when empty', () => {

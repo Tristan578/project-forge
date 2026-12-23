@@ -9,9 +9,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { SceneSettings } from '../SceneSettings';
+import { showError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 
+vi.mock('@/lib/toast', () => ({ showInfo: vi.fn(), showError: vi.fn(), showPersistentError: vi.fn() }));
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
 }));
@@ -113,6 +115,7 @@ const defaultState = {
 };
 
 function setupStore(overrides: Record<string, unknown> = {}) {
+  vi.mocked(useEditorStore).getState = vi.fn(() => ({ setCustomSkybox: mockSetCustomSkybox })) as never;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => {
     const state = {
@@ -434,6 +437,22 @@ describe('SceneSettings', () => {
     render(<SceneSettings />);
     expect(screen.getByText('Upload')).toBeInTheDocument();
     expect(screen.getByText('Generate')).toBeInTheDocument();
+  });
+
+  it('gives an uploaded sky an id that can be stored, and says when it is refused', async () => {
+    setupStore();
+    render(<SceneSettings />);
+    const pick = () => fireEvent.change(screen.getByLabelText('Upload skybox image'), {
+      target: { files: [new File(['bytes'], 'dawn.png', { type: 'image/png' })] },
+    });
+    mockSetCustomSkybox.mockReturnValue({ success: true });
+    pick();
+    await vi.waitFor(() => expect(mockSetCustomSkybox).toHaveBeenCalledWith(
+      expect.stringMatching(/^[0-9a-f-]{36}$/), 'data:image/png;base64,Ynl0ZXM='));
+    mockSetCustomSkybox.mockReturnValue({ success: false, error: 'the sky image is over the 10 MB limit' });
+    pick();
+    await vi.waitFor(() => expect(showError).toHaveBeenCalledWith(
+      'Couldn\'t use "dawn.png" as the sky: the sky image is over the 10 MB limit'));
   });
 
   it('opens docs on help button', () => {

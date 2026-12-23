@@ -5,7 +5,7 @@ import { apiError, internalError, notFound } from '@/lib/api/errors';
 import { PROJECT_ASSET_KINDS, PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
 import { isProjectAssetStorageEnabled } from '@/lib/config/projectAssetStorage';
 import { captureException } from '@/lib/monitoring/sentry-server';
-import { beginAssetUpload, listProjectAssets } from '@/lib/projectAssets/store';
+import { beginAssetUpload, listProjectAssets, storageUsage } from '@/lib/projectAssets/store';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 
 const projectId = z.string().uuid();
@@ -35,9 +35,11 @@ async function GET_impl(req: NextRequest, { params }: { params: Promise<{ id: st
   const id = projectId.safeParse((await params).id);
   if (!id.success) return notFound('Project not found');
   try {
-    const assets = await listProjectAssets(mid.userId!, id.data);
+    const [assets, storage] = await Promise.all([
+      listProjectAssets(mid.userId!, id.data), storageUsage(mid.authContext!.user),
+    ]);
     if (!assets) return notFound('Project not found');
-    return NextResponse.json({ assets }, { headers: { 'Cache-Control': 'private, no-store' } });
+    return NextResponse.json({ assets, storage }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     captureException(error, { route: '/api/projects/[id]/assets', method: 'GET' });
     return internalError();

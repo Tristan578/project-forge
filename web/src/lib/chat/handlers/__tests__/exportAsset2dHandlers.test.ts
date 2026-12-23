@@ -387,7 +387,7 @@ describe('assetHandlers', () => {
       );
       expect(result.success).toBe(true);
       // No targetEntityId supplied → forwarded as undefined (no in-place replace).
-      expect(store.importGltf).toHaveBeenCalledWith('Z2xURg==', 'my-model.glb', undefined);
+      expect(store.importGltf).toHaveBeenCalledWith('Z2xURg==', 'my-model.glb', undefined, expect.any(String));
       expect(result.result).toMatchObject({ message: expect.stringContaining('my-model.glb') });
     });
 
@@ -399,7 +399,7 @@ describe('assetHandlers', () => {
         { importGltf: vi.fn() },
       );
       expect(result.success).toBe(true);
-      expect(store.importGltf).toHaveBeenCalledWith('Z2xURg==', 'my-model.glb', 'entity-9');
+      expect(store.importGltf).toHaveBeenCalledWith('Z2xURg==', 'my-model.glb', 'entity-9', expect.any(String));
     });
 
     it('rejects an empty-string targetEntityId', async () => {
@@ -449,7 +449,7 @@ describe('assetHandlers', () => {
         { loadTexture: vi.fn() },
       );
       expect(result.success).toBe(true);
-      expect(store.loadTexture).toHaveBeenCalledWith('iVBORw0KGgo=', 'tex.png', 'ent-1', 'base_color');
+      expect(store.loadTexture).toHaveBeenCalledWith('iVBORw0KGgo=', 'tex.png', 'ent-1', 'base_color', expect.any(String));
       expect(result.result).toMatchObject({ message: expect.stringContaining('tex.png') });
       expect(result.result).toMatchObject({ message: expect.stringContaining('base_color') });
     });
@@ -464,7 +464,7 @@ describe('assetHandlers', () => {
         { loadTexture: vi.fn() },
       );
       expect(result.success).toBe(true);
-      expect(store.loadTexture).toHaveBeenCalledWith('/9j/4AAQSkZJRg==', 'photo.jpg', 'ent-1', 'base_color');
+      expect(store.loadTexture).toHaveBeenCalledWith('/9j/4AAQSkZJRg==', 'photo.jpg', 'ent-1', 'base_color', expect.any(String));
     });
 
     it('returns error when dataBase64 is missing', async () => {
@@ -639,7 +639,7 @@ describe('assetHandlers', () => {
         { importAudio: vi.fn() },
       );
       expect(result.success).toBe(true);
-      expect(store.importAudio).toHaveBeenCalledWith('UklGR', 'explosion.wav');
+      expect(store.importAudio).toHaveBeenCalledWith('UklGR', 'explosion.wav', expect.any(String));
       expect(result.result).toMatchObject({ message: expect.stringContaining('explosion.wav') });
     });
 

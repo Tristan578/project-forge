@@ -9,11 +9,13 @@ import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useAIGeneration } from '@/hooks/useAIGeneration';
 import { useGenerationGate } from '@/hooks/useGenerationGate';
 import { GenerationUnavailableNotice } from './GenerationUnavailableNotice';
+import { generatedAudioSink } from '@/lib/assets/importFiles';
 import { attachGeneratedAudio } from '@/lib/generate/attachGeneratedAudio';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { EmptyArtifactError } from '@/lib/generate/emptyArtifactError';
 import { trackJob, makeJobId } from '@/lib/chat/handlers/generationHandlers';
 import { DIRECT_CAPABILITY_PROVIDER } from '@/lib/config/providers';
+import { StorageNote } from './StorageNote';
 
 interface GenerateMusicDialogProps {
   isOpen: boolean;
@@ -95,7 +97,7 @@ export function GenerateMusicDialog({ isOpen, onClose, entityId }: GenerateMusic
           prompt: prompt.trim(),
           audioBase64: data.audioBase64,
           entityId: target,
-          sink: useEditorStore.getState(),
+          sink: generatedAudioSink(useEditorStore.getState()),
         });
         // Hand the generated track to the shared arrangement (#9854): it lands
         // as a clip in the Music Arrangement editor instead of being a
@@ -251,6 +253,7 @@ export function GenerateMusicDialog({ isOpen, onClose, entityId }: GenerateMusic
             </div>
           )}
 
+          <StorageNote />
           {/* Token cost display */}
           <div className="flex items-center justify-between border-t border-zinc-800 pt-3 text-xs">
             <span className="text-zinc-400">Platform token cost:</span>

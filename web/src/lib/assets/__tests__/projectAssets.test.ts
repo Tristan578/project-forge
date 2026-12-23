@@ -8,12 +8,16 @@ vi.mock('@/lib/toast', () => ({
 
 type Assets = typeof import('../projectAssets');
 let assets: Assets;
+let files: typeof import('../importFiles');
 let toast: typeof import('@/lib/toast');
 let current: typeof useEditorStore;
 
 const PROJECT = 'project-1';
 const restoreAsset = vi.fn();
-const importAudio = vi.fn();
+const setTilesetImage = vi.fn();
+const loadBuffer = vi.fn(async (_id: string, _data: ArrayBuffer) => {});
+const createInstance = vi.fn();
+vi.mock('@/lib/audio/audioManager', () => ({ audioManager: { loadBuffer, createInstance, destroyInstance: vi.fn(), releaseBuffer: vi.fn() } }));
 const answer = (status: number, body: unknown = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const OFF = () => answer(503, { code: 'ASSET_STORAGE_UNAVAILABLE' });
@@ -34,6 +38,7 @@ const respond = async (input: string, init?: RequestInit) => {
 };
 const fetchMock = vi.fn(respond);
 
+const randomId = () => crypto.randomUUID();
 const listed = (assetId: string, over = {}) => ({
   assetId, kind: 'texture', name: `${assetId}.png`, byteSize: 5, url: `https://bucket.test/${assetId}`, ...over,
 });
@@ -41,6 +46,11 @@ const meta = (id: string, over: Partial<AssetMetadata> = {}): AssetMetadata => (
   id, name: `${id}.png`, kind: 'texture', fileSize: 5, source: { type: 'upload', filename: `${id}.png` }, ...over,
 });
 const png = () => new File(['bytes'], 'wood.png', { type: 'image/png' });
+const DATA = 'data:image/png;base64,Ynl0ZXM=';
+/** Import an image the way every caller does. `send` stands for the engine. */
+const importPng = (send: () => { success: boolean; error?: string }) => files.importTexture(
+  { loadTexture: send } as never, { name: 'wood.png', data: DATA }, 'crate', 'sprite',
+);
 const state = () => assets.useProjectAssets.getState();
 const idle = () => vi.waitFor(() => expect(state().restoring).toBeNull());
 
@@ -53,9 +63,12 @@ beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   restoreAsset.mockReturnValue({ success: true });
   assets = await import('../projectAssets');
+  files = await import('../importFiles');
   toast = await import('@/lib/toast');
   const { useEditorStore: store } = await import('@/stores/editorStore');
-  store.setState({ assetRegistry: {}, restoreAsset, importAudio, requestAssetList: vi.fn() });
+  setTilesetImage.mockImplementation((id: string, data: string) =>
+    store.setState((s) => ({ tilesetImages: { ...s.tilesetImages, [id]: data } })));
+  store.setState({ assetRegistry: {}, tilesets: {}, tilesetImages: {}, entityAudio: {}, restoreAsset, setTilesetImage, requestAssetList: vi.fn() });
   current = store;
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -113,6 +126,38 @@ describe('opening a project', () => {
     await assets.restoreFiles();
     expect(state().failedRestores).toEqual({});
     expect(restoreAsset.mock.calls.map(([id]) => id)).toEqual(['b', 'a']);
+  });
+
+  it('gives sounds to the browser, and to the entities that wait for them', async () => {
+    const byId = randomId();
+    current.setState({ entityAudio: { door: { assetId: byId }, lamp: { assetId: 'sfx-creak' } } as never });
+    server.list = () => answer(200, { assets: [listed(byId, { kind: 'audio', name: 'sfx-creak' })] });
+    await open();
+    expect(loadBuffer).toHaveBeenCalledExactlyOnceWith(byId, expect.any(ArrayBuffer));
+    expect(restoreAsset).not.toHaveBeenCalled();
+    // `lamp` is from a scene that named sounds by file name.
+    expect(createInstance.mock.calls.map(([entity, asset]) => [entity, asset])).toEqual([['door', byId], ['lamp', byId]]);
+    expect(state().present).toEqual(new Set([byId]));
+  });
+
+  it('says so when the browser cannot play a sound', async () => {
+    loadBuffer.mockRejectedValueOnce(new Error('decode failed'));
+    server.list = () => answer(200, { assets: [listed('a', { kind: 'audio' })] });
+    await open();
+    expect(state().failedRestores).toEqual({ a: { name: 'a.png', reason: 'the browser cannot play it' } });
+  });
+
+  it('gives the tileset panel its image, also for a scene opened later', async () => {
+    const [first, second] = [randomId(), randomId()];
+    const tileset = (assetId: string) => ({ [assetId]: { assetId, name: 'Dungeon' } });
+    current.setState({ tilesets: tileset(first) as never });
+    server.list = () => answer(200, { assets: [listed(first), listed(second)] });
+    await open();
+    expect(setTilesetImage.mock.calls).toEqual([[first, DATA]]);
+    current.setState({ tilesets: tileset(second) as never });
+    assets.projectSceneLoaded();
+    await vi.waitFor(() => expect(setTilesetImage).toHaveBeenLastCalledWith(second, DATA));
+    expect(restoreAsset).toHaveBeenCalledTimes(2);
   });
 
   it('drops what arrives for a project that is no longer open', async () => {
@@ -182,8 +227,9 @@ describe('importing', () => {
   it('imports at once, and stores the file under the same id', async () => {
     await open();
     const send = vi.fn(() => ({ success: true }));
-    assets.importProjectFile(png(), 'texture', send);
-    const id = (send.mock.calls[0] as unknown as [string])[0];
+    importPng(send);
+    const id = (send.mock.calls[0] as unknown as string[])[4];
+    expect(send).toHaveBeenCalledWith(DATA, 'wood.png', 'crate', 'sprite', id);
     expect(state().uploading).toEqual(new Set([id]));
     expect(assets.hasUnfinishedUploads()).toBe(true);
     await assets.uploadsSettled();
@@ -198,18 +244,19 @@ describe('importing', () => {
 
   it('does not store what the engine refused', async () => {
     await open();
-    assets.importProjectFile(png(), 'texture', () => ({ success: false, error: 'no' }));
+    expect(importPng(() => ({ success: false, error: 'no' }))).toMatchObject({ success: false, error: 'no' });
     expect(state().uploading.size).toBe(0);
   });
 
   it('keeps a failed file for a retry, with the reason from the server', async () => {
     await open();
     server.complete = () => answer(422, { code: 'ASSET_REFUSED', error: 'The image is damaged.' });
-    assets.importProjectFile(png(), 'texture', () => ({ success: true }));
+    importPng(() => ({ success: true }));
     await assets.uploadsSettled();
     expect(Object.values(state().failedUploads)).toEqual([{ name: 'wood.png', reason: 'The image is damaged.' }]);
     expect(toast.showPersistentError).toHaveBeenCalledWith(
-      '"wood.png" is not stored with your project: The image is damaged.', expect.anything());
+      '"wood.png" is not stored with your project: The image is damaged. It stays in this tab. You can retry or download it in the Assets panel.',
+      expect.anything());
     server.complete = healthy.complete;
     assets.retryUploads();
     await assets.uploadsSettled();
@@ -221,7 +268,7 @@ describe('importing', () => {
     await open();
     let tries = 0;
     server.complete = () => ((tries += 1) < 3 ? answer(429, { code: ['UPLOAD_BUSY', 'RATE_LIMITED'][tries - 1] }) : healthy.complete());
-    assets.importProjectFile(png(), 'texture', () => ({ success: true }));
+    importPng(() => ({ success: true }));
     await assets.uploadsSettled();
     expect(tries).toBe(3);
     expect(state().stored.size).toBe(1);
@@ -231,7 +278,10 @@ describe('importing', () => {
     await open();
     server.complete = () => answer(422, { code: 'ASSET_REFUSED', error: 'No.' });
     const ids: string[] = [];
-    const importOne = () => assets.importProjectFile(png(), 'texture', (id) => { ids.push(id!); return { success: true }; });
+    const importOne = () => {
+      importPng(() => ({ success: true }));
+      ids.push([...state().uploading].at(-1)!);
+    };
     importOne();
     await assets.uploadsSettled();
     expect(assets.hasUnfinishedUploads()).toBe(true);
@@ -246,8 +296,8 @@ describe('importing', () => {
 
   it('says that a file which was deleted while it was sent is stored after all', async () => {
     await open();
-    let id = '';
-    assets.importProjectFile(png(), 'texture', (given) => { id = given!; return { success: true }; });
+    importPng(() => ({ success: true }));
+    const [id] = [...state().uploading];
     assets.forgetAsset(id);
     await assets.uploadsSettled();
     expect(state().stored).toEqual(new Set([id]));
@@ -262,7 +312,7 @@ describe('importing', () => {
     scene(meta('a'));
     assets.openProjectAssets(PROJECT);
     assets.projectSceneLoaded();
-    assets.importProjectFile(png(), 'texture', () => ({ success: true }));
+    importPng(() => ({ success: true }));
     await assets.uploadsSettled();
     expect(state().storage).toBe('on');
     expect(assets.filesNotStored()).toEqual([]);
@@ -270,6 +320,47 @@ describe('importing', () => {
     await idle();
     scene(meta('a'), meta('b'));
     expect(assets.filesNotStored().map((file) => file.id)).toEqual(['b']);
+  });
+
+  // A generated file was paid for, and is nowhere but in this tab.
+  it('does not lose a file that found no room, whatever is opened next', async () => {
+    await open();
+    const usage = { usedBytes: 500, limitBytes: 500 };
+    server.begin = () => answer(403, { code: 'STORAGE_LIMIT', error: 'Your plan is full.', details: usage });
+    importPng(() => ({ success: true }));
+    await assets.uploadsSettled();
+    expect(state().usage).toEqual(usage);
+    const [id] = Object.keys(state().failedUploads);
+
+    assets.closeProjectAssets();
+    expect(assets.hasUnfinishedUploads()).toBe(true);
+    assets.openProjectAssets('project-2');
+    expect(state().failedUploads[id]).toEqual({ name: 'wood.png', reason: 'Your plan is full.' });
+
+    const click = vi.fn();
+    const link = { click, href: '', download: '' };
+    vi.stubGlobal('document', { createElement: () => link });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+    assets.downloadUnstoredFile(id);
+    expect(click).toHaveBeenCalledOnce();
+    expect(link).toMatchObject({ href: 'blob:x', download: 'wood.png' });
+
+    // It goes to the project it was made in.
+    server.begin = healthy.begin;
+    fetchMock.mockClear();
+    assets.retryUploads();
+    await assets.uploadsSettled();
+    expect(fetchMock.mock.calls[0][0]).toBe(`/api/projects/${PROJECT}/assets`);
+    expect(assets.hasUnfinishedUploads()).toBe(false);
+    expect(state().stored.size).toBe(0);
+  });
+
+  it('knows how much of the plan is in use', async () => {
+    server.list = () => answer(200, { assets: [], storage: { usedBytes: 100, limitBytes: 500 } });
+    await open();
+    importPng(() => ({ success: true }));
+    await assets.uploadsSettled();
+    expect(state().usage).toEqual({ usedBytes: 105, limitBytes: 500 });
   });
 
   it('sends a few files at a time', async () => {
@@ -285,7 +376,7 @@ describe('importing', () => {
     });
     let openGate = () => {};
     const gate = new Promise<void>((resolve) => { openGate = resolve; });
-    for (let i = 0; i < 12; i += 1) assets.importProjectFile(png(), 'texture', () => ({ success: true }));
+    for (let i = 0; i < 12; i += 1) importPng(() => ({ success: true }));
     await vi.waitFor(() => expect(now).toBe(4));
     openGate();
     await assets.uploadsSettled();
@@ -300,9 +391,9 @@ describe('where files are not stored', () => {
     await open();
     expect(state().storage).toBe('off');
     const send = vi.fn(() => ({ success: true }));
-    assets.importProjectFile(png(), 'texture', send);
-    assets.importProjectFile(png(), 'texture', send);
-    expect(send.mock.calls).toEqual([[undefined], [undefined]]);
+    importPng(send);
+    importPng(send);
+    expect(send).toHaveBeenCalledTimes(2);
     expect(toast.showInfo).toHaveBeenCalledExactlyOnceWith('Files you import here will not survive a reload.');
     expect(state().uploading.size).toBe(0);
   });
@@ -310,7 +401,7 @@ describe('where files are not stored', () => {
   it('learns it from an upload that comes before the list', async () => {
     server.begin = OFF;
     assets.openProjectAssets(PROJECT);
-    assets.importProjectFile(png(), 'texture', () => ({ success: true }));
+    importPng(() => ({ success: true }));
     await assets.uploadsSettled();
     expect(state()).toMatchObject({ storage: 'off', failedUploads: {}, stored: new Set() });
     expect(toast.showInfo).toHaveBeenCalledOnce();
@@ -322,12 +413,26 @@ describe('files from before they were stored', () => {
     await open();
     scene(meta('old'), meta('sound', { kind: 'audio', name: 'jump.wav' }));
     expect(assets.filesNotStored().map(({ id }) => id)).toEqual(['old', 'sound']);
-    await assets.importAgain('old', png());
+    await assets.importAgain({ id: 'old', name: 'old.png', kind: 'texture' }, png());
     expect(restoreAsset).toHaveBeenCalledWith('old', 'texture', 'data:image/png;base64,Ynl0ZXM=');
     await assets.uploadsSettled();
     expect(assets.filesNotStored().map(({ id }) => id)).toEqual(['sound']);
-    await assets.importAgain('sound', new File(['bytes'], 'other.wav'));
-    expect(importAudio).toHaveBeenCalledWith('Ynl0ZXM=', 'jump.wav', 'sound');
+    await assets.importAgain({ id: 'sound', name: 'jump.wav', kind: 'audio' }, new File(['bytes'], 'other.wav'));
+    expect(loadBuffer).toHaveBeenCalledWith('sound', expect.any(ArrayBuffer));
+    await assets.uploadsSettled();
+    expect(assets.filesNotStored()).toEqual([]);
+  });
+
+  it('include the images of tilesets and the sky, which the engine does not list', () => {
+    const [tiles, sky] = [randomId(), randomId()];
+    const environment = current.getState().environment;
+    current.setState({
+      tilesets: { [tiles]: { assetId: tiles, name: 'Dungeon' }, tileset_1: { assetId: 'tileset_1', name: 'Old' } } as never,
+      environment: { ...environment, skyboxAssetId: sky },
+    });
+    expect(assets.sceneFiles(current.getState())).toEqual([
+      { id: tiles, name: 'Dungeon', kind: 'texture' }, { id: sky, name: 'Sky image', kind: 'skybox' },
+    ]);
   });
 
   it('are told of once', async () => {

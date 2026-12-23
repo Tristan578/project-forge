@@ -47,7 +47,7 @@ vi.mock('@/lib/storage/r2', async (importOriginal) => ({
 
 import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
 import { AssetRefusedError } from '../inspect';
-import { beginAssetUpload, completeAssetUpload, listProjectAssets, releaseAssetBlobs, type NewAsset } from '../store';
+import { beginAssetUpload, completeAssetUpload, listProjectAssets, releaseAssetBlobs, storageUsage, type NewAsset } from '../store';
 import { deleteUserAccount } from '@/lib/auth/user-service';
 import { deleteProject } from '@/lib/projects/service';
 import { png } from './files';
@@ -123,6 +123,13 @@ describe('storing a file', () => {
     const project = await seedProject(ana);
     await store(ana, project, png(4, 4));
     expect((await beginAssetUpload(ana, project, describeFile(png(4, 4), { kind: 'model' }))).status).toBe('upload');
+  });
+
+  it('lets a stored image be a sky too, but not a sound', async () => {
+    const project = await seedProject(ana);
+    await store(ana, project, png(4, 4));
+    expect((await beginAssetUpload(ana, project, describeFile(png(4, 4), { kind: 'skybox' }))).status).toBe('stored');
+    expect((await beginAssetUpload(ana, project, describeFile(png(4, 4), { kind: 'audio' }))).status).toBe('upload');
   });
 
   it.each([
@@ -252,6 +259,24 @@ describe('limits', () => {
       (SELECT id FROM asset_blobs WHERE sha256 = ${createHash('sha256').update(png(5, 5)).digest('hex')})`;
     const refused = await beginAssetUpload(ana, one, claim(500 * MB));
     expect(refused).toMatchObject({ status: 'over_quota', usedBytes: png(4, 4).length });
+  });
+
+  // The browser cannot be asked what was generated, or anyone could get past their limit.
+  it('has no exception for a file that is said to be generated', async () => {
+    const project = await seedProject(ana);
+    for (let i = 0; i < 10; i += 1) await beginAssetUpload(ana, project, claim(50 * MB));
+    await sql()`INSERT INTO token_usage (user_id, operation, tokens, source) VALUES (${ana.id}, 'texture_generation', 30, 'monthly')`;
+    const said = { ...claim(MB), origin: 'generated' } as NewAsset;
+    expect((await beginAssetUpload(ana, project, said)).status).toBe('over_quota');
+  });
+
+  it('says how much of the plan is in use, over all projects', async () => {
+    const [first, second] = [await seedProject(ana), await seedProject(ana)];
+    await store(ana, first, png(4, 4));
+    await store(ana, second, png(4, 4));
+    await store(ana, second, png(5, 5));
+    expect(await storageUsage(ana)).toEqual({ usedBytes: 2 * png(4, 4).length, limitBytes: 500 * MB });
+    expect((await storageUsage(ben)).usedBytes).toBe(0);
   });
 
   it('stops at the number of files in a project', async () => {

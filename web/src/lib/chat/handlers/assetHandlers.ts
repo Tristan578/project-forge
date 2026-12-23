@@ -3,6 +3,7 @@
  */
 
 import { z } from 'zod';
+import { importModel, importSound, importTexture } from '@/lib/assets/importFiles';
 import { checkTexturePayload } from '@/lib/engine/textureFormatGuard';
 import type { ToolHandler } from './types';
 import { zEntityId, parseArgs } from './types';
@@ -29,7 +30,7 @@ export const assetHandlers: Record<string, ToolHandler> = {
     // The engine refuses a model whose images are KTX2 or Basis Universal, or
     // a file it cannot read, before queueing it (#10396); the reason names the
     // image and what to convert it to.
-    const refusal = refusedBy(store.importGltf(p.data.dataBase64, p.data.name, p.data.targetEntityId));
+    const refusal = refusedBy(importModel(store, { name: p.data.name, data: p.data.dataBase64 }, p.data.targetEntityId));
     if (refusal !== null) return { success: false, error: refusal };
     return { success: true, result: { message: `Importing glTF: ${p.data.name}. The editor shows a notice if it turns out that the model cannot be shown.` } };
   },
@@ -47,7 +48,7 @@ export const assetHandlers: Record<string, ToolHandler> = {
     // accepted, and the error names them.
     const check = checkTexturePayload(p.data.dataBase64);
     if (!check.ok) return { success: false, error: check.error };
-    const refusal = refusedBy(store.loadTexture(p.data.dataBase64, p.data.name, p.data.entityId, p.data.slot));
+    const refusal = refusedBy(importTexture(store, { name: p.data.name, data: p.data.dataBase64 }, p.data.entityId, p.data.slot));
     if (refusal !== null) return { success: false, error: refusal };
     return { success: true, result: { message: `Loading texture: ${p.data.name} → ${p.data.slot}` } };
   },
@@ -87,7 +88,8 @@ export const assetHandlers: Record<string, ToolHandler> = {
   import_audio: async (args, { store }) => {
     const p = parseArgs(z.object({ dataBase64: z.string().min(1), name: z.string().min(1) }), args);
     if (p.error) return p.error;
-    store.importAudio(p.data.dataBase64, p.data.name);
+    const refusal = refusedBy(importSound(store, { name: p.data.name, data: p.data.dataBase64 }));
+    if (refusal !== null) return { success: false, error: refusal };
     return { success: true, result: { message: `Importing audio: ${p.data.name}` } };
   },
 };

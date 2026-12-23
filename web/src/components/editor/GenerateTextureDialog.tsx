@@ -9,6 +9,7 @@ import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useAIGeneration } from '@/hooks/useAIGeneration';
 import { useGenerationGate } from '@/hooks/useGenerationGate';
 import { GenerationUnavailableNotice } from './GenerationUnavailableNotice';
+import { StorageNote } from './StorageNote';
 
 interface GenerateTextureDialogProps {
   isOpen: boolean;
@@ -220,6 +221,7 @@ export function GenerateTextureDialog({ isOpen, onClose, entityId }: GenerateTex
             Apply to: <span className="font-medium text-zinc-300">{primaryName || 'Selected entity'}</span>
           </div>
 
+          <StorageNote />
           {/* Token cost display */}
           <div className="flex items-center justify-between border-t border-zinc-800 pt-3 text-xs">
             <span className="text-zinc-400">Token cost:</span>

@@ -13,6 +13,11 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR
 
 /** A flat normal map of one pixel. */
 const NORMAL_MAP = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaPgPAAODAgAApfuJAAAAAElFTkSuQmCC', 'base64');
+const png = (base64: string) => Buffer.from(base64, 'base64');
+/** A blue sky. */
+const SKY = png('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAIAAAA8r+mnAAAAEElEQVR42mNgYPiPA1FNAgAanh/h6S0j9AAAAABJRU5ErkJggg==');
+/** Two frames of 64 pixels: red, then green. */
+const SHEET = png('iVBORw0KGgoAAAANSUhEUgAAAIAAAABACAIAAABdtOgoAAAAcElEQVR42u3RAQkAAAzDsPo3/esYBGqgpKvpOgEAIAAABACAAAAQAAACAEAAAAgAAAEAIAAABACAAAAQAAACAEAAAAgAAAEAIAAABACAAAAQAAACAEAAAAgAAAEAIAAABACAAAAQAAACAEAAAGh+4AE4OuHSDgDJ4QAAAABJRU5ErkJggg==');
 
 /** A triangle that shines green, whole in one file, beside the origin. */
 function triangle(): Buffer {
@@ -71,13 +76,13 @@ async function save(page: Page): Promise<string> {
   }), { eventName: SCENE_EXPORTED_EVENT, timeout: E2E_TIMEOUT_SHORT_MS });
 }
 
-/** Wait until more than this much of the viewport is clearly red and green. */
-async function seen(page: Page, atLeast: { red: number; green: number }): Promise<ViewportColours> {
+/** Wait until this much of the viewport is clearly red, green and blue. */
+async function seen(page: Page, enough: (now: ViewportColours) => boolean): Promise<ViewportColours> {
   const count = await lookAtViewport(page);
   let now = await count();
   await expect.poll(async () => {
     now = await count();
-    return now.red > atLeast.red && now.green > atLeast.green;
+    return enough(now);
   }, { timeout: E2E_TIMEOUT_DRAWN_MS }).toBe(true);
   return now;
 }
@@ -91,7 +96,7 @@ const openProject = (page: Page) => page.evaluate((id) => {
 
 // #10565. The code that takes the bytes back is compiled for WASM only, so this is the
 // one place that shows a reload keeps a model and a texture.
-test('an imported model and texture are still there after a reload @engine-smoke', async ({ page, editor }) => {
+test('an imported model, texture and sky are still there after a reload @engine-smoke', async ({ page, editor }) => {
   // It opens the editor twice, and draws slowly in CI.
   test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
   const stored = await serveProject(page);
@@ -117,16 +122,18 @@ test('an imported model and texture are still there after a reload @engine-smoke
   const [normal, texture, model] = [...stored.values()];
   expect([normal, texture, model].map(({ kind }) => kind)).toEqual(['data_texture', 'texture', 'model']);
 
+  // Nothing selected, so that no gizmo or outline is counted. The settings of the sky show then too.
+  await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().clearSelection());
+  await page.getByLabel('Upload skybox image').setInputFiles({ name: 'sky.png', mimeType: 'image/png', buffer: SKY });
+  await expect.poll(arrived).toBe(4);
+  const before = await seen(page, ({ red, green, blue }) => Math.min(red, green, blue) > 200);
+
   // The scene names the files by the ids they are stored under.
   await expect(async () => {
     const scene = await save(page);
     for (const { assetId } of [normal, texture, model]) expect(scene).toContain(assetId);
   }).toPass({ timeout: E2E_TIMEOUT_ELEMENT_MS });
   const saved = await save(page);
-
-  // Nothing selected, so that no gizmo or outline is counted.
-  await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().clearSelection());
-  const before = await seen(page, { red: 200, green: 200 });
 
   // A reload drops everything the page and the engine hold in memory.
   await editor.load();
@@ -135,9 +142,63 @@ test('an imported model and texture are still there after a reload @engine-smoke
   await page.locator('.dv-tab', { hasText: 'Assets' }).click();
   await expect(page.getByText('red.png', { exact: true })).toBeVisible();
   await expect(page.getByText('triangle.gltf', { exact: true }).last()).toBeVisible();
-  await seen(page, { red: before.red / 2, green: before.green / 2 });
+  await seen(page, ({ red, green, blue }) =>
+    red > before.red / 2 && green > before.green / 2 && blue > before.blue / 2);
   // The engine has all three again, so a scene saved now still names them.
   const kept = await save(page);
   for (const { assetId } of [normal, texture, model]) expect(kept).toContain(assetId);
   await expect(page.getByText(/could not be loaded|Not loaded/)).toHaveCount(0);
+
+  // A remix has the ids of its original. It must not find that project's files (#10597).
+  const other = PROJECT.replace(/1$/, '2');
+  await page.route(`**/api/projects/${other}/assets`, (route) => route.fulfill({ json: { assets: [] } }));
+  expect(await page.evaluate(([id, scene]) => {
+    const store = (window.__EDITOR_STORE as Store).getState();
+    store.setProjectId(id);
+    return store.loadScene(scene);
+  }, [other, saved] as const)).toBe(true);
+  await seen(page, ({ red, green }) => red < before.red / 10 && green < before.green / 10);
+});
+
+// #10408, #10565. An unsliced sheet would show both colours.
+test('an imported sprite sheet is still cut into frames after a reload @engine-smoke', async ({ page, editor }) => {
+  test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
+  const stored = await serveProject(page);
+  await editor.load();
+  await openProject(page);
+  await page.evaluate(() => {
+    const store = (window.__EDITOR_STORE as Store).getState();
+    store.setProjectType('2d');
+    store.spawnSprite({ name: 'Hero' });
+  });
+  const hero = () => page.evaluate(() =>
+    Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).find((node) => node.name === 'Hero')?.entityId);
+  await expect.poll(hero).toBeTruthy();
+  const id = (await hero())!;
+  await page.evaluate((entity) => (window.__EDITOR_STORE as Store).getState().selectEntity(entity, 'replace'), id);
+  // It lies over the button that imports.
+  await page.getByRole('region', { name: 'Cookie consent' }).getByRole('button', { name: 'Decline' }).click();
+  await page.getByRole('button', { name: 'Import Sprite Sheet' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Import Sprite Sheet' });
+  await dialog.locator('input[type=file]').setInputFiles({ name: 'hero.png', mimeType: 'image/png', buffer: SHEET });
+  await dialog.getByRole('button', { name: 'Import (2 frames)' }).click();
+  await expect.poll(() => [...stored.values()].filter(({ bytes }) => bytes).length).toBe(1);
+  // A sheet shows a frame only with something that plays it. It stands still, on the first.
+  await page.evaluate((entity) => {
+    const store = (window.__EDITOR_STORE as Store).getState();
+    const sheet = store.spriteSheets[entity];
+    store.setSpriteAnimator(entity, {
+      spriteSheetId: sheet.assetId, currentClip: Object.keys(sheet.clips)[0], frameIndex: 0, playing: false, speed: 1,
+    });
+    store.clearSelection();
+  }, id);
+
+  const showsTheFirstFrameOnly = () => seen(page, ({ red, green }) => red > 200 && green === 0);
+  await showsTheFirstFrameOnly();
+  const saved = await save(page);
+
+  await editor.load();
+  await openProject(page);
+  expect(await page.evaluate((scene) => (window.__EDITOR_STORE as Store).getState().loadScene(scene), saved)).toBe(true);
+  await showsTheFirstFrameOnly();
 });

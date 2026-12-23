@@ -1232,7 +1232,7 @@ describe('materialHandlers', () => {
         dataBase64: 'base64encodeddata',
       });
       expect(result.success).toBe(true);
-      expect(store.setCustomSkybox).toHaveBeenCalledWith('sky-123', 'base64encodeddata');
+      expect(store.setCustomSkybox).toHaveBeenCalledWith(expect.stringMatching(/^[0-9a-f-]{36}$/), 'base64encodeddata');
     });
 
     it('returns error when assetId is missing', async () => {

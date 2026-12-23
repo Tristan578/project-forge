@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react';
+import { StorageNote } from '@/components/editor/StorageNote';
 import { Send, Square, Paperclip, Mic, MicOff, Brain, Shield } from 'lucide-react';
 import { useChatStore, type ChatModel } from '@/stores/chatStore';
 import { AI_MODEL_PRIMARY, AI_MODEL_FAST, AI_MODEL_PREMIUM } from '@/lib/ai/models';
@@ -231,6 +232,7 @@ export function ChatInput({ draftTarget = false }: ChatInputProps = {}) {
 
   return (
     <div className="border-t border-zinc-700 bg-zinc-900">
+      <StorageNote onlyWhenLow />
       {/* Entity reference chips */}
       {entityRefChips.length > 0 && (
         <div className="flex flex-wrap gap-1 px-2 pt-2">

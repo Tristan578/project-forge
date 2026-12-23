@@ -2,6 +2,10 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { X, Upload, Grid, Image as ImageIcon } from 'lucide-react';
+import { imageToPng } from '@/lib/assets/imageToPng';
+import { importTexture } from '@/lib/assets/importFiles';
+import { readTextureFile } from '@/lib/engine/textureFormatGuard';
+import { defaultTextureSlot } from '@/lib/engine/textureSlot';
 import { useEditorStore } from '@/stores/editorStore';
 import {
   loadImageFile,
@@ -34,6 +38,8 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
 
   // Image state
   const [image, setImage] = useState<HTMLImageElement | null>(null);
+  /** The same image as a data URL, which is what the engine takes. */
+  const [imageData, setImageData] = useState('');
   const [imageWidth, setImageWidth] = useState(0);
   const [imageHeight, setImageHeight] = useState(0);
   const [fileName, setFileName] = useState('');
@@ -128,6 +134,7 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
     setError(null);
     try {
       const img = await loadImageFile(file);
+      setImageData(file.type === 'image/webp' ? imageToPng(img) : await readTextureFile(file));
       const w = img.naturalWidth;
       const h = img.naturalHeight;
 
@@ -188,7 +195,15 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
   const handleImport = useCallback(() => {
     if (!image || !primaryId) return;
 
-    const assetId = `spritesheet_${Date.now()}`;
+    const editor = useEditorStore.getState();
+    // The sheet names the image by the id it is imported under, or it is never cut (#10408).
+    const { success, error: reason, assetId } = importTexture(
+      editor, { name: fileName, data: imageData }, primaryId, defaultTextureSlot(primaryId, editor.sprites),
+    );
+    if (!success) {
+      setError(`The image could not be used: ${reason}`);
+      return;
+    }
     const importResult: SpriteSheetImportResult = {
       image,
       width: imageWidth,
@@ -208,7 +223,7 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
       return;
     }
     onClose();
-  }, [image, primaryId, imageWidth, imageHeight, cols, rows, frames, fileName, setSpriteSheet, onClose]);
+  }, [image, imageData, primaryId, imageWidth, imageHeight, cols, rows, frames, fileName, setSpriteSheet, onClose]);
 
   // -----------------------------------------------------------------------
   // Frame strip rendering

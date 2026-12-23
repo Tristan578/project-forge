@@ -46,10 +46,83 @@ impl Default for EnvironmentSettings {
     }
 }
 
-/// Resource for caching generated preset cubemap handles.
+/// The cubemaps of skies: of presets by their name, and of images by their asset id.
 #[derive(Resource, Default)]
 pub struct SkyboxHandles {
     pub handles: std::collections::HashMap<String, Handle<Image>>,
+}
+
+/// About 10 MB decoded.
+const MAX_SKY_BASE64_LEN: usize = 13_500_000;
+
+/// The bytes of the PNG image of a sky. The error is a sentence for the person who chose it.
+pub fn sky_bytes(data_base64: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine as _;
+    if data_base64.len() > MAX_SKY_BASE64_LEN {
+        return Err("the sky image is over the 10 MB limit".to_string());
+    }
+    let body = data_base64.split_once(',').map_or(data_base64, |(_, body)| body);
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(body)
+        .map_err(|e| format!("the data is not valid base64 ({e})"))?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("the sky image is not a PNG file".to_string());
+    }
+    Ok(bytes)
+}
+
+/// Decode the image of a sky into a cubemap.
+pub fn decode_sky(data_base64: &str) -> Result<Image, String> {
+    let bytes = sky_bytes(data_base64)?;
+    let image = super::asset_restore::decode_texture(&bytes, "image/png", true)?;
+    // A quarter of the image's width is what one face shows; more than 256 is slow here.
+    let face_size = (image.height() / 2).clamp(64, 256);
+    Ok(equirectangular_to_cubemap(&image, face_size))
+}
+
+/// Show the sky that the settings name.
+///
+/// The commands that set a sky show it themselves. This is for everything else that
+/// changes the settings, such as opening a scene, and for an image that arrives later.
+pub fn show_sky(
+    settings: Res<EnvironmentSettings>,
+    mut skies: ResMut<SkyboxHandles>,
+    textures: Res<super::asset_manager::TextureHandleMap>,
+    mut images: ResMut<Assets<Image>>,
+    camera: Query<(Entity, Option<&bevy::light::Skybox>), With<EditorCamera>>,
+    mut commands: Commands,
+) {
+    if !settings.is_changed() && !skies.is_changed() {
+        return;
+    }
+    let Ok((camera, shown)) = camera.single() else { return };
+    let sky = match (&settings.skybox_preset, &settings.skybox_asset_id) {
+        (Some(preset), _) => {
+            if !skies.handles.contains_key(preset) {
+                let handle = images.add(generate_preset_cubemap(preset));
+                skies.handles.insert(preset.clone(), handle);
+            }
+            skies.handles.get(preset)
+        }
+        // `set_skybox` can also show an image that was loaded as a texture.
+        (None, Some(id)) if textures.0.contains_key(id) => return,
+        (None, Some(id)) => skies.handles.get(id),
+        (None, None) => None,
+    };
+    match sky {
+        Some(sky) if shown.is_some_and(|shown| shown.image.as_ref() == Some(sky)) => {}
+        Some(sky) => {
+            commands.entity(camera).insert(bevy::light::Skybox {
+                image: Some(sky.clone()),
+                brightness: settings.skybox_brightness,
+                ..default()
+            });
+        }
+        None if shown.is_some() => {
+            commands.entity(camera).remove::<bevy::light::Skybox>();
+        }
+        None => {}
+    }
 }
 
 /// Generate a procedural cubemap for a built-in preset.

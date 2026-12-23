@@ -2,6 +2,7 @@
  * Material, lighting, shader, and environment handlers.
  */
 
+import { importSky } from '@/lib/assets/importFiles';
 import { z } from 'zod';
 import type { ToolHandler, MaterialData, LightData } from './types';
 import { zEntityId, zVec3, parseArgs } from './types';
@@ -262,8 +263,9 @@ export const materialHandlers: Record<string, ToolHandler> = {
   set_custom_skybox: async (args, { store }) => {
     const p = parseArgs(z.object({ assetId: z.string().min(1), dataBase64: z.string().min(1) }), args);
     if (p.error) return p.error;
-    store.setCustomSkybox(p.data.assetId, p.data.dataBase64);
-    return { success: true };
+    // The tool's `assetId` is a name of the model's own. The scene needs an id that can be stored.
+    const result = importSky(store, { name: p.data.assetId, data: p.data.dataBase64 });
+    return result.success ? { success: true } : { success: false, error: result.error ?? 'The engine rejected the image.' };
   },
 
   update_post_processing: async (args, { store }) => {

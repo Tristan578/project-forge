@@ -8,6 +8,11 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { GenerateSkyboxDialog } from './GenerateSkyboxDialog';
 import { SceneStatistics } from './SceneStatistics';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
+import { importSky } from '@/lib/assets/importFiles';
+import { imageToPng } from '@/lib/assets/imageToPng';
+import { fileReadFailureMessage, readTextureFile } from '@/lib/engine/textureFormatGuard';
+import { loadImageFile } from '@/lib/sprites/sheetImporter';
+import { showError } from '@/lib/toast';
 import { linearToHex, hexToLinear } from '@/lib/colorUtils';
 import { BridgeToolsSection } from './BridgeToolsSection';
 import { CompletionModeSection } from './CompletionModeSection';
@@ -56,7 +61,6 @@ export function SceneSettings() {
   const mobileTouchConfig = useEditorStore((s) => s.mobileTouchConfig);
   const setMobileTouchConfig = useEditorStore((s) => s.setMobileTouchConfig);
   const updateMobileTouchConfig = useEditorStore((s) => s.updateMobileTouchConfig);
-  const setCustomSkybox = useEditorStore((s) => s.setCustomSkybox);
   const navigateDocs = useWorkspaceStore((s) => s.navigateDocs);
   const skyboxFileRef = useRef<HTMLInputElement>(null);
   // useId, not literal ids: the panel can mount more than once, and a
@@ -65,19 +69,19 @@ export function SceneSettings() {
   const fieldId = (key: string) => `${baseId}-${key}`;
 
   const handleSkyboxUpload = useCallback(
-    (files: FileList | null) => {
-      if (!files || files.length === 0) return;
-      const file = files[0];
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result as string;
-        const base64 = result.split(',')[1];
-        const assetId = `user_skybox_${Date.now()}`;
-        setCustomSkybox(assetId, base64);
-      };
-      reader.readAsDataURL(file);
+    async (files: FileList | null) => {
+      const file = files?.[0];
+      if (!file) return;
+      try {
+        // The engine takes a sky as PNG only.
+        const data = file.type === 'image/png' ? await readTextureFile(file) : imageToPng(await loadImageFile(file));
+        const result = importSky(useEditorStore.getState(), { name: file.name, data });
+        if (!result.success) showError(`Couldn't use "${file.name}" as the sky: ${result.error}`);
+      } catch {
+        showError(fileReadFailureMessage(file.name));
+      }
     },
-    [setCustomSkybox]
+    []
   );
 
   const handleAmbientUpdate = useCallback(
@@ -213,7 +217,7 @@ export function SceneSettings() {
             <button
               onClick={() => skyboxFileRef.current?.click()}
               className="flex items-center gap-1 rounded bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200"
-              title="Upload skybox image (HDR, PNG, JPG)"
+              title="Upload skybox image (PNG, JPG, WebP)"
             >
               <Upload size={10} />
               Upload
@@ -230,10 +234,10 @@ export function SceneSettings() {
           <input
             ref={skyboxFileRef}
             type="file"
-            accept=".png,.jpg,.jpeg,.hdr,.exr,.webp"
+            accept=".png,.jpg,.jpeg,.webp"
             aria-label="Upload skybox image"
             className="hidden"
-            onChange={(e) => handleSkyboxUpload(e.target.files)}
+            onChange={(e) => void handleSkyboxUpload(e.target.files)}
           />
         </div>
 

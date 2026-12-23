@@ -1,14 +1,15 @@
 'use client';
 
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { Loader2 } from 'lucide-react';
 import {
-  forgetAsset, importAgain, NOT_KEPT_NOTICE, restoreFiles, retryUploads, useProjectAssets,
+  downloadUnstoredFile, forgetAsset, importAgain, NOT_KEPT_NOTICE, restoreFiles, retryUploads, sceneFiles, useProjectAssets, type SceneFile,
 } from '@/lib/assets/projectAssets';
-import { useEditorStore, type AssetMetadata } from '@/stores/editorStore';
+import type { ProjectAssetKind } from '@/lib/config/projectAssets';
+import { useEditorStore } from '@/stores/editorStore';
 
-const ACCEPT: Record<AssetMetadata['kind'], string> = {
-  gltf_model: '.glb,.gltf', texture: '.png,.jpg,.jpeg', audio: '.mp3,.ogg,.wav,.flac',
+const ACCEPT: Record<ProjectAssetKind, string> = {
+  model: '.glb,.gltf', texture: '.png,.jpg,.jpeg', data_texture: '.png,.jpg,.jpeg', audio: '.mp3,.ogg,.wav,.flac', skybox: '.png',
 };
 const BUTTON = 'min-h-[24px] rounded bg-zinc-700 px-2 text-xs text-zinc-100 hover:bg-zinc-600';
 
@@ -16,11 +17,14 @@ const BUTTON = 'min-h-[24px] rounded bg-zinc-700 px-2 text-xs text-zinc-100 hove
 export function ProjectFilesStatus() {
   const { storage, listRead, listFailed, stored, present, uploading, failedUploads, restoring, failedRestores, unusable } = useProjectAssets();
   const assetRegistry = useEditorStore((s) => s.assetRegistry);
+  const tilesets = useEditorStore((s) => s.tilesets);
+  const environment = useEditorStore((s) => s.environment);
+  const used = useMemo(() => sceneFiles({ assetRegistry, tilesets, environment }), [assetRegistry, tilesets, environment]);
   const notUploaded = Object.entries(failedUploads);
   const notLoaded = Object.entries(failedRestores);
   const notShown = Object.entries(unusable);
   // Until the list has been read, a file that is not here may still be stored.
-  const missing = listRead || storage === 'off' ? Object.values(assetRegistry).filter(({ id }) => !present.has(id) && !stored.has(id)) : [];
+  const missing = listRead || storage === 'off' ? used.filter(({ id }) => !present.has(id) && !stored.has(id)) : [];
 
   return (
     <div className="space-y-1 px-2 pt-2 text-xs text-zinc-300">
@@ -43,7 +47,7 @@ export function ProjectFilesStatus() {
         </p>
       )}
       {notUploaded.length > 0 && (
-        <FileList title="Not stored with your project:" files={notUploaded} onDismiss={forgetAsset}>
+        <FileList title="Not stored with your project:" files={notUploaded} onDownload={downloadUnstoredFile} onDismiss={forgetAsset}>
           <button type="button" className={BUTTON} aria-label="Retry: store these files" onClick={retryUploads}>Retry</button>
         </FileList>
       )}
@@ -72,9 +76,9 @@ export function ProjectFilesStatus() {
   );
 }
 
-function FileList({ title, files, onDismiss, children }: {
+function FileList({ title, files, onDownload, onDismiss, children }: {
   title: string; files: [string, { name: string; reason: string }][]; children?: React.ReactNode;
-  onDismiss?: (id: string) => void;
+  onDownload?: (id: string) => void; onDismiss?: (id: string) => void;
 }) {
   return (
     <div>
@@ -83,6 +87,11 @@ function FileList({ title, files, onDismiss, children }: {
         {files.map(([id, { name, reason }]) => (
           <li key={id} className="break-words">
             {name}: {reason}
+            {onDownload && (
+              <button type="button" aria-label={`Download: ${name}`} className={`${BUTTON} ml-1`} onClick={() => onDownload(id)}>
+                Download
+              </button>
+            )}
             {onDismiss && (
               <button type="button" aria-label={`Dismiss: ${name}`} className={`${BUTTON} ml-1`} onClick={() => onDismiss(id)}>
                 Dismiss
@@ -95,7 +104,7 @@ function FileList({ title, files, onDismiss, children }: {
   );
 }
 
-function MissingFile({ asset }: { asset: AssetMetadata }) {
+function MissingFile({ asset }: { asset: SceneFile }) {
   const input = useRef<HTMLInputElement>(null);
   return (
     <li className="flex items-center justify-between gap-2 py-0.5">
@@ -108,7 +117,7 @@ function MissingFile({ asset }: { asset: AssetMetadata }) {
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = '';
-          if (file) void importAgain(asset.id, file);
+          if (file) void importAgain(asset, file);
         }}
       />
     </li>

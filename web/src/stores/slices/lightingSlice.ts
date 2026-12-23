@@ -3,6 +3,7 @@
  */
 
 import { StateCreator } from 'zustand';
+import { ENGINE_NOT_ATTACHED, type AssetCommandResult } from './assetSlice';
 import type { LightData, AmbientLightData, EnvironmentData } from './types';
 
 export interface LightingSlice {
@@ -17,14 +18,16 @@ export interface LightingSlice {
   setEnvironment: (data: EnvironmentData) => void;
   updateEnvironment: (data: Partial<EnvironmentData>) => void;
   setSkybox: (preset: string) => void;
-  setCustomSkybox: (assetId: string, dataBase64: string) => void;
+  /** @param assetId What the scene calls the image. Import one with `importSky`, which stores it too. */
+  setCustomSkybox: (assetId: string, dataBase64: string) => AssetCommandResult;
   removeSkybox: () => void;
   updateSkybox: (changes: { brightness?: number | undefined; iblIntensity?: number | undefined; rotation?: number | undefined }) => void;
 }
 
-let dispatchCommand: ((command: string, payload: unknown) => void) | null = null;
+type LightingDispatcher = (command: string, payload: unknown) => { success: boolean; error?: string | undefined } | void;
+let dispatchCommand: LightingDispatcher | null = null;
 
-export function setLightingDispatcher(dispatcher: (command: string, payload: unknown) => void): void {
+export function setLightingDispatcher(dispatcher: LightingDispatcher): void {
   dispatchCommand = dispatcher;
 }
 
@@ -67,7 +70,11 @@ export const createLightingSlice: StateCreator<LightingSlice, [], [], LightingSl
     if (dispatchCommand) dispatchCommand('set_skybox', { preset });
   },
   setCustomSkybox: (assetId, dataBase64) => {
-    if (dispatchCommand) dispatchCommand('set_custom_skybox', { assetId, dataBase64 });
+    if (!dispatchCommand) return { success: false, error: ENGINE_NOT_ATTACHED };
+    const response = dispatchCommand('set_custom_skybox', { assetId, dataBase64 });
+    return response?.success === false
+      ? { success: false, error: response.error ?? 'The engine rejected the image.' }
+      : { success: true };
   },
   removeSkybox: () => {
     if (dispatchCommand) dispatchCommand('remove_skybox', {});

@@ -60,6 +60,8 @@ function setupStore() {
   vi.mocked(useEditorStore).mockImplementation((selector: any) =>
     selector({
       assetRegistry: {},
+      tilesets: {},
+      environment: { skyboxAssetId: null },
       importGltf: vi.fn(),
       loadTexture: vi.fn(),
       importAudio: vi.fn(),

@@ -40,11 +40,10 @@ const mockCtx = {
 };
 
 function setupStoreMock() {
+  const state = { loadTexture: mockLoadTexture };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  vi.mocked(useEditorStore).mockImplementation((selector: any) => {
-    const state = { loadTexture: mockLoadTexture };
-    return selector(state);
-  });
+  vi.mocked(useEditorStore).mockImplementation((selector: any) => selector(state));
+  vi.mocked(useEditorStore).getState = vi.fn(() => state) as never;
 }
 
 // Cache the real createElement once — used by the per-test spy.
@@ -255,7 +254,8 @@ describe('PixelArtEditor', () => {
       // The sprite's own slot: `base_color` looked for a material a sprite
       // does not have, so Apply to Sprite changed nothing (#10399).
       'sprite',
-    );
+        expect.any(String),
+      );
     expect(onClose).toHaveBeenCalledOnce();
   });
 

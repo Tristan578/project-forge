@@ -9,7 +9,7 @@ import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sce
 const mockAssetRegistry: Record<string, { id: string; name: string }> = {};
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: Object.assign(vi.fn(() => ({})), {
-    getState: () => ({ projectId: 'proj_1', assetRegistry: mockAssetRegistry }),
+    getState: () => ({ projectId: 'proj_1', assetRegistry: mockAssetRegistry, tilesets: {}, environment: { skyboxAssetId: null } }),
   }),
 }));
 

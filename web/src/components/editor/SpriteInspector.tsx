@@ -4,8 +4,9 @@ import { useCallback, useRef, useState, useId } from 'react';
 import { X, Image as ImageIcon, Pencil } from 'lucide-react';
 import { useEditorStore, type SpriteData, type SpriteAnchor } from '@/stores/editorStore';
 import { PixelArtEditor } from './PixelArtEditor';
+import { SpriteSheetImportDialog } from './SpriteSheetImportDialog';
 import { readTextureFile, fileReadFailureMessage, textureLoadFailureMessage } from '@/lib/engine/textureFormatGuard';
-import { importProjectFile } from '@/lib/assets/projectAssets';
+import { importTexture } from '@/lib/assets/importFiles';
 import { showError } from '@/lib/toast';
 
 /** Anchor point grid positions */
@@ -26,9 +27,9 @@ export function SpriteInspector() {
   const assetRegistry = useEditorStore((s) => s.assetRegistry);
   const fileRef = useRef<HTMLInputElement>(null);
   const [pixelEditorOpen, setPixelEditorOpen] = useState(false);
+  const [sheetImportOpen, setSheetImportOpen] = useState(false);
 
   const setSpriteData = useEditorStore((s) => s.setSpriteData);
-  const loadTexture = useEditorStore((s) => s.loadTexture);
 
   const handleUpdate = useCallback(
     (partial: Partial<SpriteData>) => {
@@ -57,13 +58,11 @@ export function SpriteInspector() {
     // is caught rather than left to propagate because this is an event
     // handler, where a rejection reaches nobody.
     try {
-      importProjectFile(file, 'texture', (assetId) => assetId
-        ? loadTexture(dataUrl, file.name, primaryId, 'sprite', assetId)
-        : loadTexture(dataUrl, file.name, primaryId, 'sprite'));
+      importTexture(useEditorStore.getState(), { name: file.name, data: dataUrl }, primaryId, 'sprite');
     } catch (error) {
       showError(textureLoadFailureMessage(file.name, error));
     }
-  }, [primaryId, loadTexture]);
+  }, [primaryId]);
 
   const handleSelectTexture = useCallback((assetId: string) => {
     if (!primaryId) return;
@@ -168,6 +167,15 @@ export function SpriteInspector() {
             className="hidden"
             onChange={(e) => handleTextureUpload(e.target.files)}
           />
+
+          <button
+            onClick={() => setSheetImportOpen(true)}
+            className="flex w-full items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-400 hover:border-blue-600 hover:text-blue-400"
+          >
+            <ImageIcon size={12} />
+            <span>Import Sprite Sheet</span>
+          </button>
+          <SpriteSheetImportDialog isOpen={sheetImportOpen} onClose={() => setSheetImportOpen(false)} />
 
           {/* Pixel Art Editor */}
           <button

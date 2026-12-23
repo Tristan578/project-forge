@@ -79,14 +79,13 @@ The keys are optional and need no `formatVersion` change. A file saved before th
 
 A number too large for the engine is replaced by a usable one when a scene is loaded, and refused when it is set.
 
-## Models and Textures
-The scene names its models and textures by id. The files themselves are stored with the project when you import them, and loaded again when you open it. The Assets panel shows what is being stored or loaded, and what failed, with a button to try again.
+## Models, Images and Sounds
+The scene names the files it uses by id. The files themselves are stored with the project when you import them, and loaded again when you open it. The Assets panel shows what is being stored or loaded, and what failed, with a button to try again.
 
-- This covers models (`.glb`, or `.gltf` with everything inside it) and textures (PNG, JPEG) imported in the Assets panel, the material inspector or the sprite inspector.
-- Sounds, custom skyboxes, generated files, sprite sheets and tileset images are not stored yet. They are gone after a reload.
+- This covers models (`.glb`, or `.gltf` with everything inside it), textures, sprite sheets and tilesets (PNG, JPEG), sounds (MP3, WAV, OGG, FLAC) and skies (PNG). It does not matter if you picked, dropped, drew or generated the file, or if the AI assistant added it.
 - Published games, remixes and downloaded `.forge` files do not carry the files yet.
-- A file can be up to 50 MB, and an image up to 8192 pixels on each side. All your files together can take 500 MB on Starter, 5 GB on Hobbyist, 25 GB on Creator and 100 GB on Pro.
-- A file that was imported before files were stored is listed in the Assets panel. Import it again there, and it comes back everywhere it was used.
+- A file can be up to 50 MB, or 10 MB for a sky, and an image up to 8192 pixels on each side. All your files together can take 500 MB on Starter, 5 GB on Hobbyist, 25 GB on Creator and 100 GB on Pro. Generated files count too. The dialogs that generate say how much is in use, and warn when there may be no room for the result. A file that could not be stored stays in the tab, and the Assets panel lets you retry or download it.
+- A file that was imported before files were stored is listed in the Assets panel. Import it again there, and it comes back everywhere it was used. Skies and tileset images from before then are not listed. Import those where you did the first time.
 - Deleting a project deletes its files, and any game published from it. The dashboard asks first when people can play such a game. A project cannot be deleted while a game made from it is under review after reports.
 
 Where the server is not set up to store files, the editor says that they will not survive a reload.

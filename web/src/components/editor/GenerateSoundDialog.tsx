@@ -9,8 +9,10 @@ import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useAIGeneration } from '@/hooks/useAIGeneration';
 import { useGenerationGate } from '@/hooks/useGenerationGate';
 import { GenerationUnavailableNotice } from './GenerationUnavailableNotice';
+import { generatedAudioSink } from '@/lib/assets/importFiles';
 import { attachGeneratedAudio } from '@/lib/generate/attachGeneratedAudio';
 import { EmptyArtifactError } from '@/lib/generate/emptyArtifactError';
+import { StorageNote } from './StorageNote';
 
 interface GenerateSoundDialogProps {
   isOpen: boolean;
@@ -112,7 +114,7 @@ export function GenerateSoundDialog({ isOpen, onClose, entityId }: GenerateSound
         prompt: soundType === 'sfx' ? sfxPrompt.trim() : voiceText.trim(),
         audioBase64: data.audioBase64,
         entityId: attachToEntity && entityId ? entityId : undefined,
-        sink: store,
+        sink: generatedAudioSink(store),
       });
     });
 
@@ -280,6 +282,7 @@ export function GenerateSoundDialog({ isOpen, onClose, entityId }: GenerateSound
             </div>
           )}
 
+          <StorageNote />
           {/* Token cost display */}
           <div className="flex items-center justify-between border-t border-zinc-800 pt-3 text-xs">
             <span className="text-zinc-400">Token cost:</span>

@@ -18,9 +18,10 @@
 import type { AudioData } from '@/stores/slices/types';
 import { inferSfxCategory, getSpatialDefaults } from '@/lib/generate/postProcess';
 
-/** The two store actions this needs, passed in rather than imported. */
+/** The two actions this needs, passed in rather than imported. */
 export interface GeneratedAudioSink {
-  importAudio: (dataBase64: string, name: string) => void;
+  /** `importSound`, which gives the clip an id and stores it with the project. */
+  importSound: (dataBase64: string, name: string) => { assetId: string };
   setAudio: (entityId: string, data: Partial<AudioData>) => void;
 }
 
@@ -57,11 +58,7 @@ const MUSIC_DEFAULTS = {
   // misspelling a compile error instead.
 } as const satisfies Partial<AudioData>;
 
-/**
- * The asset name is also what lands in the entity's `assetId`, which is not an
- * asset id — see the header of `lib/audio/entityAudioGraph.ts` for why the
- * engine leaves us no way to supply one.
- */
+/** What the person sees. The entity holds the clip's id. */
 export function generatedAudioAssetName(kind: GeneratedAudioKind, prompt: string): string {
   return `${kind}-${prompt.slice(0, 20)}`;
 }
@@ -75,15 +72,15 @@ export function attachGeneratedAudio({
   sink,
 }: AttachGeneratedAudioOptions): string {
   const assetName = generatedAudioAssetName(kind, prompt);
-  sink.importAudio(audioBase64, assetName);
+  const { assetId } = sink.importSound(audioBase64, assetName);
 
   if (entityId) {
     if (kind === 'music') {
-      sink.setAudio(entityId, { assetId: assetName, pitch: 1.0, bus: 'music', ...MUSIC_DEFAULTS });
+      sink.setAudio(entityId, { assetId, pitch: 1.0, bus: 'music', ...MUSIC_DEFAULTS });
     } else {
       const spatial = getSpatialDefaults(kind === 'voice' ? 'voice' : inferSfxCategory(prompt));
       sink.setAudio(entityId, {
-        assetId: assetName,
+        assetId,
         volume: spatial.volume,
         pitch: 1.0,
         loopAudio: spatial.loopAudio,

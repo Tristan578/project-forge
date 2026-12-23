@@ -591,12 +591,17 @@
                         "type": "object",
                         "properties": {
                           "assetId": { "type": "string", "format": "uuid" },
-                          "kind": { "type": "string", "enum": ["model", "texture", "data_texture"] },
+                          "kind": { "type": "string", "enum": ["model", "texture", "data_texture", "audio", "skybox"] },
                           "name": { "type": "string" },
                           "byteSize": { "type": "integer" },
                           "url": { "type": "string" }
                         }
                       }
+                    },
+                    "storage": {
+                      "type": "object",
+                      "description": "How much of your plan all your files take",
+                      "properties": { "usedBytes": { "type": "integer" }, "limitBytes": { "type": "integer" } }
                     }
                   }
                 }
@@ -622,7 +627,7 @@
                 "required": ["assetId", "kind", "name", "contentType", "byteSize", "sha256"],
                 "properties": {
                   "assetId": { "type": "string", "format": "uuid", "description": "The id that the scene uses" },
-                  "kind": { "type": "string", "enum": ["model", "texture", "data_texture"] },
+                  "kind": { "type": "string", "enum": ["model", "texture", "data_texture", "audio", "skybox"] },
                   "name": { "type": "string", "maxLength": 255 },
                   "contentType": { "type": "string" },
                   "byteSize": { "type": "integer", "minimum": 1, "maximum": 52428800 },

@@ -497,6 +497,10 @@ fn handle_set_custom_skybox(payload: serde_json::Value) -> super::CommandResult 
     let data: SetCustomSkyboxPayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid set_custom_skybox payload: {}", e))?;
 
+    // Decoding is quick next to what the person waits for anyway, and only an answer given
+    // here reaches them.
+    crate::core::environment::decode_sky(&data.data_base64)?;
+
     let request = SetCustomSkyboxRequest {
         asset_id: data.asset_id,
         data_base64: data.data_base64,

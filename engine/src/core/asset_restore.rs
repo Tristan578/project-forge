@@ -19,6 +19,7 @@ use super::asset_import_guard::{
     MAX_GLTF_BASE64_LEN, MAX_TEXTURE_BASE64_LEN,
 };
 use super::asset_manager::{AssetRef, GltfBytesMissing, GltfMemoryDir, TextureHandleMap};
+use super::environment::{decode_sky, sky_bytes, SkyboxHandles};
 use super::gltf_file::with_known_image_types;
 use super::image_inspect::inspect_image;
 use super::material::MaterialData;
@@ -34,6 +35,8 @@ pub enum RestoreKind {
     /// An image that holds numbers, such as a normal map. Decoded as colour, it would
     /// light the surface wrongly.
     DataTexture,
+    /// The image of a sky, which becomes a cubemap.
+    Skybox,
 }
 
 /// The `restore_asset` command.
@@ -56,7 +59,7 @@ impl RestoreAssetRequest {
         self.check_id()?;
         let limit = match self.kind {
             RestoreKind::Model => MAX_GLTF_BASE64_LEN,
-            RestoreKind::Texture | RestoreKind::DataTexture => MAX_TEXTURE_BASE64_LEN,
+            RestoreKind::Texture | RestoreKind::DataTexture | RestoreKind::Skybox => MAX_TEXTURE_BASE64_LEN,
         };
         if self.data_base64.len() > limit {
             return Err("the file is over the 50 MB limit".to_string());
@@ -66,6 +69,7 @@ impl RestoreAssetRequest {
             RestoreKind::Texture | RestoreKind::DataTexture => {
                 check_texture_payload(&self.data_base64).map(|_| ()).map_err(|e| e.to_string())
             }
+            RestoreKind::Skybox => sky_bytes(&self.data_base64).map(|_| ()),
         }
     }
 }
@@ -90,6 +94,7 @@ pub fn decode_texture(bytes: &[u8], mime_type: &'static str, is_srgb: bool) -> R
 pub struct AssetStores<'w, 's> {
     images: ResMut<'w, Assets<Image>>,
     texture_handles: ResMut<'w, TextureHandleMap>,
+    skies: ResMut<'w, SkyboxHandles>,
     models: ResMut<'w, GltfMemoryDir>,
     materials: Query<'w, 's, &'static mut MaterialData>,
     sprites: Query<'w, 's, &'static mut SpriteData>,
@@ -118,6 +123,11 @@ impl AssetStores<'_, '_> {
                 let is_srgb = request.kind == RestoreKind::Texture;
                 let image = decode_texture(&decode(source.base64)?, source.mime_type, is_srgb)?;
                 self.restore_texture(&request.asset_id, image);
+            }
+            // `show_sky` shows it when the settings name it.
+            RestoreKind::Skybox => {
+                let sky = self.images.add(decode_sky(&request.data_base64)?);
+                self.skies.handles.insert(request.asset_id.clone(), sky);
             }
         }
         Ok(())

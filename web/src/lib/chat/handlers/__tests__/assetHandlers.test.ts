@@ -13,7 +13,7 @@ describe('assetHandlers', () => {
       expect(result.success).toBe(true);
       // No targetEntityId supplied → the optional third arg is forwarded as undefined,
       // so import_gltf spawns a new root entity rather than replacing in place.
-      expect(store.importGltf).toHaveBeenCalledWith('Z2xURg==', 'character.glb', undefined);
+      expect(store.importGltf).toHaveBeenCalledWith('Z2xURg==', 'character.glb', undefined, expect.any(String));
     });
 
     it('threads targetEntityId through to store.importGltf for replace-in-place', async () => {
@@ -24,7 +24,7 @@ describe('assetHandlers', () => {
       });
 
       expect(result.success).toBe(true);
-      expect(store.importGltf).toHaveBeenCalledWith('Z2xURg==', 'character.glb', 'ent_42');
+      expect(store.importGltf).toHaveBeenCalledWith('Z2xURg==', 'character.glb', 'ent_42', expect.any(String));
     });
 
     it('rejects empty dataBase64', async () => {
@@ -69,7 +69,7 @@ describe('assetHandlers', () => {
       });
 
       expect(result.success).toBe(true);
-      expect(store.loadTexture).toHaveBeenCalledWith('iVBORw0KGgo=', 'stone.png', 'ent_123', 'base_color');
+      expect(store.loadTexture).toHaveBeenCalledWith('iVBORw0KGgo=', 'stone.png', 'ent_123', 'base_color', expect.any(String));
     });
 
     it('rejects missing slot', async () => {
@@ -118,7 +118,7 @@ describe('assetHandlers', () => {
       });
 
       expect(result.success).toBe(true);
-      expect(store.loadTexture).toHaveBeenCalledWith('data:image/png;base64,iVBORw0KGgo=', 'stone.png', 'ent_1', 'base_color');
+      expect(store.loadTexture).toHaveBeenCalledWith('data:image/png;base64,iVBORw0KGgo=', 'stone.png', 'ent_1', 'base_color', expect.any(String));
     });
 
     it('relays a refusal the store (the engine) answered with', async () => {
@@ -224,7 +224,7 @@ describe('assetHandlers', () => {
       });
 
       expect(result.success).toBe(true);
-      expect(store.importAudio).toHaveBeenCalledWith('UklGR...', 'bgm.mp3');
+      expect(store.importAudio).toHaveBeenCalledWith('UklGR...', 'bgm.mp3', expect.any(String));
     });
 
     it('rejects empty name', async () => {

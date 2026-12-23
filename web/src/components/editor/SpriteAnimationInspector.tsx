@@ -12,6 +12,7 @@ export function SpriteAnimationInspector() {
   const spriteSheets = useEditorStore((s) => s.spriteSheets);
   const spriteAnimators = useEditorStore((s) => s.spriteAnimators);
   const animationStateMachines = useEditorStore((s) => s.animationStateMachines);
+  const assetRegistry = useEditorStore((s) => s.assetRegistry);
   const setSpriteAnimator = useEditorStore((s) => s.setSpriteAnimator);
   const setAnimationParam = useEditorStore((s) => s.setAnimationParam);
 
@@ -21,9 +22,11 @@ export function SpriteAnimationInspector() {
   const clipNames = spriteSheet ? Object.keys(spriteSheet.clips) : [];
 
   const handlePlayClip = useCallback((clipName: string) => {
-    if (!primaryId || !animator) return;
-    setSpriteAnimator(primaryId, { ...animator, currentClip: clipName, playing: true });
-  }, [primaryId, animator, setSpriteAnimator]);
+    if (!primaryId || !spriteSheet) return;
+    // A sheet that was just imported has nothing yet that plays it.
+    const player = animator ?? { spriteSheetId: spriteSheet.assetId, frameIndex: 0, speed: 1 };
+    setSpriteAnimator(primaryId, { ...player, currentClip: clipName, playing: true });
+  }, [primaryId, spriteSheet, animator, setSpriteAnimator]);
 
   const handleStop = useCallback(() => {
     if (!primaryId || !animator) return;
@@ -51,7 +54,7 @@ export function SpriteAnimationInspector() {
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-white">Sprite Sheet</h3>
           <div className="space-y-1 text-xs text-gray-300">
-            <div>Asset: {spriteSheet.assetId}</div>
+            <div>Image: {assetRegistry[spriteSheet.assetId]?.name ?? spriteSheet.assetId}</div>
             <div>Frames: {spriteSheet.frames.length}</div>
             <div>
               Mode: {spriteSheet.sliceMode.type === 'grid'

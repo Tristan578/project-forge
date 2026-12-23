@@ -10,8 +10,7 @@ import { GenerateTextureDialog } from './GenerateTextureDialog';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import { linearToHex, hexToLinear } from '@/lib/colorUtils';
 import { readTextureFile, fileReadFailureMessage, textureLoadFailureMessage } from '@/lib/engine/textureFormatGuard';
-import { importProjectFile } from '@/lib/assets/projectAssets';
-import { textureKindForSlot } from '@/lib/assets/textureKinds';
+import { importTexture } from '@/lib/assets/importFiles';
 import { showError } from '@/lib/toast';
 import { CustomWgslEditor } from './CustomWgslEditor';
 
@@ -66,7 +65,6 @@ interface TextureSlotProps {
 }
 
 function TextureSlot({ label, slot, textureRef, entityId, tooltipTerm }: TextureSlotProps) {
-  const loadTexture = useEditorStore((s) => s.loadTexture);
   const removeTexture = useEditorStore((s) => s.removeTexture);
   const assetRegistry = useEditorStore((s) => s.assetRegistry);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -99,13 +97,11 @@ function TextureSlot({ label, slot, textureRef, entityId, tooltipTerm }: Texture
     // is caught rather than left to propagate because this is an event
     // handler, where a rejection reaches nobody.
     try {
-      importProjectFile(file, textureKindForSlot(slot), (assetId) => assetId
-        ? loadTexture(dataUrl, file.name, entityId, slot, assetId)
-        : loadTexture(dataUrl, file.name, entityId, slot));
+      importTexture(useEditorStore.getState(), { name: file.name, data: dataUrl }, entityId, slot);
     } catch (error) {
       showError(textureLoadFailureMessage(file.name, error));
     }
-  }, [loadTexture, entityId, slot]);
+  }, [entityId, slot]);
 
   const handleSelectChange = useCallback((value: string) => {
     if (value === '__upload__') {

@@ -10,6 +10,7 @@ import { ownEntry, parseArgs } from './types';
 import { useGenerationStore } from '@/stores/generationStore';
 import type { GenerationType } from '@/stores/generationStore';
 import { enrichPrompt, enrichSfxPrompt, enrichMusicPrompt, enrichVoiceStyle } from '@/lib/generate/promptEnricher';
+import { generatedAudioSink } from '@/lib/assets/importFiles';
 import { attachGeneratedAudio } from '@/lib/generate/attachGeneratedAudio';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { EmptyArtifactError } from '@/lib/generate/emptyArtifactError';
@@ -359,7 +360,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
       prompt: p.data.prompt,
       audioBase64: data.audioBase64,
       entityId: p.data.entityId,
-      sink: ctx.store,
+      sink: generatedAudioSink(ctx.store),
     });
 
     return {
@@ -394,7 +395,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
       prompt: p.data.text,
       audioBase64: data.audioBase64,
       entityId: p.data.entityId,
-      sink: ctx.store,
+      sink: generatedAudioSink(ctx.store),
     });
 
     return {
@@ -477,7 +478,7 @@ export const generationHandlers: Record<string, ToolHandler> = {
         prompt: p.data.prompt,
         audioBase64: data.audioBase64,
         entityId: musicEntityId && musicAutoPlace ? musicEntityId : undefined,
-        sink: ctx.store,
+        sink: generatedAudioSink(ctx.store),
       });
       // In-app AI parity with GenerateMusicDialog (#9854): the chat tool's
       // generated track must land as an editable clip in the Music Arrangement

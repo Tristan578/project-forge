@@ -68,6 +68,9 @@ export type BeginUpload =
 
 /** `busy`: two other files of this person are being checked, or this one is. */
 export type CompleteUpload = 'stored' | 'not_found' | 'busy';
+const CONTENT_TYPES: Record<ProjectAssetKind, string> = {
+  model: 'model/%', texture: 'image/%', data_texture: 'image/%', audio: 'audio/%', skybox: 'image/png',
+};
 
 const uploadKey = (uploadId: string) => `uploads/${uploadId}`;
 
@@ -155,7 +158,8 @@ export async function beginAssetUpload(
       WHERE p.id = ${projectId}::uuid AND p.user_id = ${user.id}::uuid
         AND b.sha256 = ${asset.sha256} AND b.deleting_at IS NULL
         -- An image is not a model, whatever the request says.
-        AND (b.content_type LIKE 'model/%') = (${asset.kind} = 'model')
+        AND b.content_type LIKE ${CONTENT_TYPES[asset.kind]}
+        AND (${asset.kind} <> 'skybox' OR b.byte_size <= ${PROJECT_ASSET_LIMITS.skyboxBytes})
         AND EXISTS (
           SELECT 1 FROM project_assets mine JOIN projects q ON q.id = mine.project_id
           WHERE mine.blob_id = b.id AND q.user_id = ${user.id}::uuid AND mine.origin <> 'remix'
@@ -310,6 +314,13 @@ export async function listProjectAssets(userId: string, projectId: string): Prom
     byteSize: byteSize!,
     url: await getSignedDownloadUrl(objectKey!, DOWNLOAD_SECONDS),
   }))()])));
+}
+
+/** How much of the plan this person's files take, over all projects. */
+export async function storageUsage(user: { id: string; tier: string }): Promise<{ usedBytes: number; limitBytes: number }> {
+  const sql = getNeonSql();
+  const [row] = await queryWithResilience(() => sql`SELECT ${usedBytes(sql, user.id)} AS used`);
+  return { usedBytes: Number(row.used), limitBytes: projectAssetTotalLimit(user.tier) };
 }
 
 /**

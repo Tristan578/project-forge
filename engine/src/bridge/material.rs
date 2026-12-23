@@ -249,71 +249,21 @@ pub(super) fn apply_custom_skybox_requests(
     mut pending: ResMut<PendingCommands>,
     mut settings: ResMut<EnvironmentSettings>,
     mut images: ResMut<Assets<Image>>,
+    mut skybox_handles: ResMut<SkyboxHandles>,
     camera_query: Query<Entity, With<camera::EditorCamera>>,
     mut commands: Commands,
 ) {
-    use base64::Engine as _;
-
     for request in pending.custom_skybox_requests.drain(..) {
-        // Guard against excessively large skybox payloads (base64 overhead ~1.33x,
-        // so 10MB decoded ≈ 13.5MB base64).
-        const MAX_SKYBOX_BASE64_LEN: usize = 13_500_000;
-        if request.data_base64.len() > MAX_SKYBOX_BASE64_LEN {
-            tracing::error!(
-                "Custom skybox rejected: base64 payload {} bytes exceeds 10MB limit",
-                request.data_base64.len()
-            );
-            continue;
-        }
-
-        // Parse data URL: "data:image/png;base64,AAAA..."
-        let raw_base64 = if let Some(comma_pos) = request.data_base64.find(',') {
-            &request.data_base64[comma_pos + 1..]
-        } else {
-            // Raw base64 without data URL prefix
-            request.data_base64.as_str()
-        };
-
-        // Decode base64 to raw bytes
-        let bytes = match base64::engine::general_purpose::STANDARD.decode(raw_base64) {
-            Ok(b) => b,
-            Err(e) => {
-                tracing::error!("Failed to decode custom skybox base64: {}", e);
+        let cubemap = match environment::decode_sky(&request.data_base64) {
+            Ok(cubemap) => cubemap,
+            Err(reason) => {
+                // The command has checked the size and the type already.
+                tracing::error!("Custom skybox rejected: {reason}");
                 continue;
             }
         };
-
-        // Create Image from bytes (PNG from AI skybox generation)
-        let source_image = match crate::core::asset_restore::decode_texture(&bytes, "image/png", true) {
-            Ok(img) => img,
-            Err(e) => {
-                tracing::error!("Failed to create image from custom skybox bytes: {}", e);
-                events::emit_texture_load_error("Sky image", "", "skybox", &e);
-                continue;
-            }
-        };
-
-        // Check if the image is already a cubemap (6 array layers) or needs conversion
-        let cubemap_image = if source_image.texture_descriptor.size.depth_or_array_layers == 6 {
-            // Already a cubemap — use as-is (just ensure view descriptor is set)
-            let mut img = source_image;
-            img.texture_view_descriptor = Some(bevy::render::render_resource::TextureViewDescriptor {
-                dimension: Some(bevy::render::render_resource::TextureViewDimension::Cube),
-                ..default()
-            });
-            img
-        } else {
-            // Equirectangular image — convert to cubemap
-            // Use face size based on source height, capped at 256 for performance
-            let face_size = (source_image.height() / 2).min(256).max(64);
-            tracing::info!(
-                "Converting equirectangular image ({}x{}) to cubemap ({}x{} per face)",
-                source_image.width(), source_image.height(), face_size, face_size,
-            );
-            environment::equirectangular_to_cubemap(&source_image, face_size)
-        };
-
-        let handle = images.add(cubemap_image);
+        let handle = images.add(cubemap);
+        skybox_handles.handles.insert(request.asset_id.clone(), handle.clone());
 
         // Update settings
         settings.skybox_preset = None;

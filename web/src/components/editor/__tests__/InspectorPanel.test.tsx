@@ -91,6 +91,7 @@ function setupStore(overrides: {
   projectType?: '2d' | '3d';
   sceneGraph?: { nodes: Record<string, { components: string[] }>; rootIds: string[] };
   skeletons2d?: Record<string, unknown>;
+  sprites?: Record<string, unknown>;
 } = {}) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => {
@@ -109,6 +110,7 @@ function setupStore(overrides: {
       projectType: overrides.projectType ?? '3d',
       sceneGraph: overrides.sceneGraph ?? { nodes: { 'ent-1': { components: [] } }, rootIds: ['ent-1'] },
       skeletons2d: overrides.skeletons2d ?? {},
+      sprites: overrides.sprites ?? {},
     };
     return selector(state);
   });
@@ -266,7 +268,9 @@ describe('InspectorPanel', () => {
   it('renders Sprite section for 2D sprite entity', () => {
     setupStore({
       projectType: '2d',
-      sceneGraph: { nodes: { 'ent-1': { components: ['Sprite'] } }, rootIds: ['ent-1'] },
+      // What the engine sends: the sprite, and a component list without it.
+      sprites: { 'ent-1': { textureAssetId: null } },
+      sceneGraph: { nodes: { 'ent-1': { components: [] } }, rootIds: ['ent-1'] },
     });
     render(<InspectorPanel />);
     expect(screen.getByText('SpriteInspector').textContent).toBe('SpriteInspector');

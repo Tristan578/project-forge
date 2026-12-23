@@ -33,24 +33,25 @@ vi.mock('@/lib/sprites/sheetImporter', () => ({
     return frames;
   }),
   generateDefaultClips: vi.fn(() => ({ idle: { frames: [0, 1], looping: true }, run: { frames: [2, 3], looping: true } })),
-  buildSpriteSheetData: vi.fn(() => ({ assetId: 'spritesheet_123', frames: [] })),
+  buildSpriteSheetData: vi.fn((assetId: string) => ({ assetId, frames: [] })),
   drawGridOverlay: vi.fn(),
   renderFrame: vi.fn(() => ({
     toDataURL: () => 'data:image/png;base64,mock',
   })),
 }));
 
-const mockSetSpriteSheet = vi.fn();
+const mockSetSpriteSheet = vi.fn(() => true);
+const mockLoadTexture = vi.fn((..._args: unknown[]): { success: boolean; error?: string } => ({ success: true }));
+vi.mock('@/lib/toast', () => ({ showInfo: vi.fn(), showError: vi.fn(), showPersistentError: vi.fn() }));
 
 function setupStore(overrides: { primaryId?: string | null } = {}) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  vi.mocked(useEditorStore).mockImplementation((selector: any) => {
-    const state = {
-      primaryId: overrides.primaryId ?? 'ent-1',
-      setSpriteSheet: mockSetSpriteSheet,
-    };
-    return selector(state);
-  });
+  const state: any = {
+    primaryId: overrides.primaryId ?? 'ent-1', sprites: { 'ent-1': {} }, setSpriteSheet: mockSetSpriteSheet, loadTexture: mockLoadTexture,
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  vi.mocked(useEditorStore).mockImplementation((selector: any) => selector(state));
+  vi.mocked(useEditorStore).getState = vi.fn(() => state) as never;
 }
 
 describe('SpriteSheetImportDialog', () => {
@@ -169,17 +170,42 @@ describe('SpriteSheetImportDialog', () => {
     expect(loadImageFile).toHaveBeenCalledWith(file);
   });
 
-  it.each([true, false])('closes only when the sheet was accepted (%s)', async (accepted) => {
-    setupStore();
-    mockSetSpriteSheet.mockReturnValue(accepted);
-    const onClose = vi.fn();
+  async function pickAndImport(onClose = vi.fn()) {
     render(<SpriteSheetImportDialog isOpen={true} onClose={onClose} />);
-    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
-    fireEvent.change(fileInput, { target: { files: [new File(['png'], 'hero.png', { type: 'image/png' })] } });
-    fireEvent.click(await screen.findByText('Import (8 frames)'));
-    expect(mockSetSpriteSheet).toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledTimes(accepted ? 1 : 0);
-    expect(screen.queryByRole('alert')?.textContent ?? '').toContain(accepted ? '' : 'could not be used');
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(['png data'], 'hero.png', { type: 'image/png' })] } });
+    const button = await screen.findByRole('button', { name: /^Import \(8 frames\)/ });
+    await vi.waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(button);
+    return onClose;
+  }
+
+  it('gives the engine the image under the id that the sheet names (#10408)', async () => {
+    setupStore();
+    const onClose = await pickAndImport();
+    const id = mockLoadTexture.mock.lastCall![4];
+    expect(mockLoadTexture).toHaveBeenLastCalledWith(expect.stringMatching(/^data:image\/png;base64,/), 'hero.png', 'ent-1', 'sprite', id);
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(mockSetSpriteSheet).toHaveBeenLastCalledWith('ent-1', expect.objectContaining({ assetId: id }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('stays open and says why when the engine refuses the image', async () => {
+    setupStore();
+    mockSetSpriteSheet.mockClear();
+    mockLoadTexture.mockReturnValueOnce({ success: false, error: 'too large' });
+    const onClose = await pickAndImport();
+    expect(await screen.findByText(/The image could not be used: too large/)).toBeInTheDocument();
+    expect(mockSetSpriteSheet).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('stays open when the engine refuses the sheet', async () => {
+    setupStore();
+    mockSetSpriteSheet.mockReturnValueOnce(false);
+    const onClose = await pickAndImport();
+    expect(await screen.findByRole('alert')).toHaveTextContent('This sheet could not be used');
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   // ── Accepted file types ───────────────────────────────────────────────

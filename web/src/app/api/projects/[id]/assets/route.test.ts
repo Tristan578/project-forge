@@ -4,13 +4,13 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { AssetRefusedError } from '@/lib/projectAssets/inspect';
 
 const mocks = vi.hoisted(() => ({
-  enabled: true, denied: null as Response | null, begin: vi.fn(), complete: vi.fn(), list: vi.fn(),
+  enabled: true, denied: null as Response | null, begin: vi.fn(), complete: vi.fn(), list: vi.fn(), usage: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/config/projectAssetStorage', () => ({ isProjectAssetStorageEnabled: () => mocks.enabled }));
 vi.mock('@/lib/monitoring/sentry-server', () => ({ captureException: vi.fn() }));
 vi.mock('@/lib/projectAssets/store', () => ({
-  beginAssetUpload: mocks.begin, completeAssetUpload: mocks.complete, listProjectAssets: mocks.list,
+  beginAssetUpload: mocks.begin, completeAssetUpload: mocks.complete, listProjectAssets: mocks.list, storageUsage: mocks.usage,
 }));
 vi.mock('@/lib/auth/api-auth', () => ({
   authenticateRequest: async () => mocks.denied

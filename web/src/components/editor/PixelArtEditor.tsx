@@ -23,6 +23,7 @@ import {
   ChevronUp,
   ChevronDown,
 } from 'lucide-react';
+import { importTexture } from '@/lib/assets/importFiles';
 import { useEditorStore } from '@/stores/editorStore';
 import {
   type RGBA,
@@ -204,7 +205,6 @@ export const PixelArtEditor = memo(function PixelArtEditor({
   onClose,
   entityId,
 }: PixelArtEditorProps) {
-  const loadTexture = useEditorStore((s) => s.loadTexture);
   const colorInputId = useId();
 
   // Canvas state
@@ -617,9 +617,9 @@ export const PixelArtEditor = memo(function PixelArtEditor({
     // an entity with sprite data, and a sprite renders from its SpriteData,
     // which the engine updates for that slot (#10399). `base_color` looked for
     // a material the sprite does not have and changed nothing.
-    loadTexture(dataUrl, `pixel-art-${canvasSize}x${canvasSize}.png`, entityId, 'sprite');
+    importTexture(useEditorStore.getState(), { name: `pixel-art-${canvasSize}x${canvasSize}.png`, data: dataUrl }, entityId, 'sprite');
     onClose();
-  }, [entityId, layers, canvasSize, loadTexture, onClose]);
+  }, [entityId, layers, canvasSize, onClose]);
 
   // Add color to custom palette
   const handleAddToPalette = useCallback(() => {

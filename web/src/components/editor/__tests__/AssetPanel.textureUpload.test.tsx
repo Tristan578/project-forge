@@ -110,18 +110,22 @@ function setupStore(
   const actions: ImportActions = {
     importGltf: vi.fn(() => ({ success: true })),
     loadTexture: slice.getState().loadTexture,
-    importAudio: vi.fn(),
+    importAudio: vi.fn(() => ({ success: true })),
     ...overrides,
   };
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  vi.mocked(useEditorStore).mockImplementation((selector: any) => selector({
+  const state = {
     assetRegistry: {},
+    tilesets: {},
+    environment: { skyboxAssetId: null },
     ...actions,
     placeAsset: vi.fn(),
     deleteAsset: vi.fn(),
     primaryId,
     sprites,
-  }));
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  vi.mocked(useEditorStore).mockImplementation((selector: any) => selector(state));
+  vi.mocked(useEditorStore).getState = vi.fn(() => state) as never;
   return actions;
 }
 
@@ -253,7 +257,7 @@ describe('AssetPanel texture upload (#10396)', () => {
         target: { files: [pickedFile(PNG_BYTES, 'broken.glb', ''), pickedFile(PNG_BYTES, 'model.glb', '')] },
       });
 
-      await waitFor(() => expect(importGltf).toHaveBeenCalledWith('iVBORw0KGgo=', 'model.glb'));
+      await waitFor(() => expect(importGltf).toHaveBeenCalledWith('iVBORw0KGgo=', 'model.glb', undefined, expect.any(String)));
       expect(importGltf).toHaveBeenCalledTimes(1);
       expect(showError).toHaveBeenCalledTimes(1);
       expect(showError).toHaveBeenCalledWith(readFailure('broken.glb'));
@@ -267,7 +271,7 @@ describe('AssetPanel texture upload (#10396)', () => {
         target: { files: [pickedFile(PNG_BYTES, 'MODEL.GLB', '')] },
       });
 
-      await waitFor(() => expect(importGltf).toHaveBeenCalledWith('iVBORw0KGgo=', 'MODEL.GLB'));
+      await waitFor(() => expect(importGltf).toHaveBeenCalledWith('iVBORw0KGgo=', 'MODEL.GLB', undefined, expect.any(String)));
       expect(showError).not.toHaveBeenCalled();
     });
 
@@ -280,7 +284,7 @@ describe('AssetPanel texture upload (#10396)', () => {
         target: { files: [pickedFile(PNG_BYTES, 'broken.mp3', ''), pickedFile(PNG_BYTES, 'song.mp3', '')] },
       });
 
-      await waitFor(() => expect(importAudio).toHaveBeenCalledWith('iVBORw0KGgo=', 'song.mp3'));
+      await waitFor(() => expect(importAudio).toHaveBeenCalledWith('iVBORw0KGgo=', 'song.mp3', expect.any(String)));
       expect(importAudio).toHaveBeenCalledTimes(1);
       expect(showError).toHaveBeenCalledTimes(1);
       expect(showError).toHaveBeenCalledWith(readFailure('broken.mp3'));
@@ -300,7 +304,7 @@ describe('AssetPanel texture upload (#10396)', () => {
         target: { files: [pickedFile(PNG_BYTES, 'bad.glb', ''), pickedFile(PNG_BYTES, 'model.glb', '')] },
       });
 
-      await waitFor(() => expect(importGltf).toHaveBeenCalledWith('iVBORw0KGgo=', 'model.glb'));
+      await waitFor(() => expect(importGltf).toHaveBeenCalledWith('iVBORw0KGgo=', 'model.glb', undefined, expect.any(String)));
       expect(importGltf).toHaveBeenCalledTimes(2);
       await waitFor(() => expect(showError).toHaveBeenCalledTimes(1));
       expect(showError).toHaveBeenCalledWith('Could not import "bad.glb": engine not ready');
@@ -330,6 +334,7 @@ describe('AssetPanel texture upload (#10396)', () => {
     it('picked: a thrown importAudio is reported as an import failure, and the next audio file still imports', async () => {
       const importAudio = vi.fn((_base64: string, name: string) => {
         if (name === 'bad.mp3') throw new Error('audio graph not ready');
+        return { success: true };
       });
       setupStore({ importAudio });
       const { container } = render(<AssetPanel />);
@@ -338,7 +343,7 @@ describe('AssetPanel texture upload (#10396)', () => {
         target: { files: [pickedFile(PNG_BYTES, 'bad.mp3', ''), pickedFile(PNG_BYTES, 'song.mp3', '')] },
       });
 
-      await waitFor(() => expect(importAudio).toHaveBeenCalledWith('iVBORw0KGgo=', 'song.mp3'));
+      await waitFor(() => expect(importAudio).toHaveBeenCalledWith('iVBORw0KGgo=', 'song.mp3', expect.any(String)));
       expect(importAudio).toHaveBeenCalledTimes(2);
       await waitFor(() => expect(showError).toHaveBeenCalledTimes(1));
       expect(showError).toHaveBeenCalledWith('Could not import "bad.mp3": audio graph not ready');
@@ -428,7 +433,7 @@ describe('AssetPanel texture upload (#10396)', () => {
 
       dropFiles(container, [pickedFile(PNG_BYTES, 'floor.png', 'image/png'), pickedFile(PNG_BYTES, 'model.glb', '')]);
 
-      await waitFor(() => expect(importGltf).toHaveBeenCalledWith('iVBORw0KGgo=', 'model.glb'));
+      await waitFor(() => expect(importGltf).toHaveBeenCalledWith('iVBORw0KGgo=', 'model.glb', undefined, expect.any(String)));
       await waitFor(() => expect(showError).toHaveBeenCalledTimes(1));
       expect(showError).toHaveBeenCalledWith(needsTarget('floor.png'));
       expect(mockDispatch).not.toHaveBeenCalled();
@@ -501,6 +506,7 @@ describe('AssetPanel texture upload (#10396)', () => {
       name: 'stone.png',
       entityId: 'ent-1',
       slot: 'base_color',
+      id: expect.any(String),
     }));
     expect(showPersistentError).not.toHaveBeenCalled();
   });

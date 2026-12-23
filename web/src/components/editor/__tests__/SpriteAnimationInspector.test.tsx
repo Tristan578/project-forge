@@ -62,7 +62,7 @@ describe('SpriteAnimationInspector', () => {
   function setupStore({
     primaryId = 'entity-1' as string | null,
     spriteSheet = baseSpriteSheet as typeof baseSpriteSheet | undefined,
-    animator = baseAnimator as typeof baseAnimator | undefined,
+    animator = baseAnimator as typeof baseAnimator | null | undefined,
     stateMachine = undefined as typeof baseStateMachine | undefined,
   } = {}) {
     const spriteSheets: Record<string, typeof baseSpriteSheet> = {};
@@ -79,6 +79,7 @@ describe('SpriteAnimationInspector', () => {
     vi.mocked(useEditorStore).mockImplementation((selector: any) => {
       const state = {
         primaryId,
+        assetRegistry: {},
         spriteSheets,
         spriteAnimators,
         animationStateMachines,
@@ -197,6 +198,15 @@ describe('SpriteAnimationInspector', () => {
       'entity-1',
       expect.objectContaining({ playing: false })
     );
+  });
+
+  it('plays a clip of a sheet that nothing plays yet', () => {
+    setupStore({ animator: null });
+    render(<SpriteAnimationInspector />);
+    fireEvent.click(screen.getAllByText('Play')[0]);
+    expect(mockSetSpriteAnimator).toHaveBeenCalledWith('entity-1', {
+      spriteSheetId: 'sheet-1', currentClip: expect.any(String), frameIndex: 0, playing: true, speed: 1,
+    });
   });
 
   it('renders State Machine section when stateMachine provided', () => {

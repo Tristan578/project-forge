@@ -19,6 +19,7 @@ interface GenerateSpriteDialogProps {
 }
 
 import type { SpriteStyle } from '@/lib/config/providers';
+import { StorageNote } from './StorageNote';
 type SpriteSize = '32x32' | '64x64' | '128x128' | '256x256' | '512x512' | '1024x1024';
 type TabType = 'single' | 'sheet' | 'tileset';
 
@@ -347,6 +348,7 @@ export function GenerateSpriteDialog({ isOpen, onClose }: GenerateSpriteDialogPr
             </div>
           )}
 
+          <StorageNote />
           {/* Token cost display */}
           <div className="flex items-center justify-between border-t border-zinc-800 pt-3 text-xs">
             <span className="text-zinc-400">Token cost:</span>

@@ -20,6 +20,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useGenerationStore } from '@/stores/generationStore';
+import { importModel, importSky, importSound, importTexture } from '@/lib/assets/importFiles';
 import { useEditorStore } from '@/stores/editorStore';
 import { useUserStore } from '@/stores/userStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
@@ -496,7 +497,7 @@ export function useGenerationPolling() {
         // the model as a sibling root. Textures/audio already consume this id;
         // models were the only generated type that dropped it.
         const placement = shouldPlace
-          ? placementOf(useEditorStore.getState().importGltf(base64, assetName, job.targetEntityId))
+          ? placementOf(importModel(useEditorStore.getState(), { name: assetName, data: base64 }, job.targetEntityId))
           : { autoPlaced: false };
 
         updateJob(id, {
@@ -570,7 +571,7 @@ export function useGenerationPolling() {
           const blob = await downloadBinary(url);
           const base64 = await blobToTextureDataUrl(blob);
           const placement = placementOf(
-            useEditorStore.getState().loadTexture(base64, `${mapType}_${entityId}`, entityId, slot),
+            importTexture(useEditorStore.getState(), { name: `${mapType}_${entityId}`, data: base64 }, entityId, slot),
           );
           if (placement.placementError !== undefined) {
             placementErrors.push(`${mapType}: ${placement.placementError}`);
@@ -602,7 +603,8 @@ export function useGenerationPolling() {
         const blob = await downloadBinary(data.resultUrl);
         const base64 = await blobToBase64(blob);
 
-        useEditorStore.getState().setCustomSkybox(`generated_skybox_${id}`, base64);
+        const sky = importSky(useEditorStore.getState(), { name: `Sky ${job.prompt.slice(0, 20)}`, data: base64 });
+        if (!sky.success) throw new Error(sky.error ?? 'The engine rejected the sky image');
 
         updateJob(id, {
           status: 'completed',
@@ -618,7 +620,7 @@ export function useGenerationPolling() {
 
         const assetName = (ppResult.metadata.assetName as string) ?? `Music_${job.prompt.slice(0, 20)}`;
         const store = useEditorStore.getState();
-        store.importAudio(base64, assetName);
+        const { assetId } = importSound(store, { name: assetName, data: base64 });
 
         // Async/jobId path parity with the sync branch (#9854): a track that
         // arrives via job polling (the durable QStash path, or any non-instant
@@ -644,7 +646,7 @@ export function useGenerationPolling() {
         const entityId = job.targetEntityId ?? job.entityId;
         if (entityId && job.autoPlace !== false) {
           store.setAudio(entityId, {
-            assetId: assetName,
+            assetId,
             volume: 0.7,
             pitch: 1.0,
             loopAudio: true,
@@ -680,7 +682,7 @@ export function useGenerationPolling() {
         const slot = job.materialSlot ?? defaultTextureSlot(entityId, useEditorStore.getState().sprites);
 
         const placement = entityId && job.autoPlace !== false
-          ? placementOf(useEditorStore.getState().loadTexture(base64, assetName, entityId, slot))
+          ? placementOf(importTexture(useEditorStore.getState(), { name: assetName, data: base64 }, entityId, slot))
           : { autoPlaced: false };
 
         updateJob(id, {
@@ -705,30 +707,29 @@ export function useGenerationPolling() {
         const entityId = job.targetEntityId ?? job.entityId;
         const shouldPlace = !!entityId && job.autoPlace !== false;
 
-        // A sheet aimed at a 2D sprite goes to the sprite's own slot (#10399).
-        // It is still not cut into frames: the sheet names its texture by
-        // `assetName`, while the engine registers the texture under a fresh id
-        // that the atlas builder never sees (#10408).
-        const placement = shouldPlace
-          ? placementOf(useEditorStore.getState().loadTexture(
-              base64,
-              assetName,
+        // A sheet aimed at a 2D sprite goes to the sprite's own slot (#10399). The sheet
+        // below names the image by the same id, or it is never cut into frames (#10408).
+        const image = shouldPlace
+          ? importTexture(
+              useEditorStore.getState(),
+              { name: assetName, data: base64 },
               entityId,
               defaultTextureSlot(entityId, useEditorStore.getState().sprites),
-            ))
-          : { autoPlaced: false };
+            )
+          : null;
+        const placement = image ? placementOf(image) : { autoPlaced: false };
 
         // Slice the sprite sheet into individual frames
         const imgDims = await getImageDimensions(blob);
         const grid = detectGridDimensions(imgDims.width, imgDims.height);
         const frames = sliceSheet(imgDims.width, imgDims.height, grid.rows, grid.columns);
         const sheetData = buildSpriteSheetData(
-          assetName,
+          image?.assetId ?? assetName,
           { width: imgDims.width, height: imgDims.height, grid, frames },
           assetName,
         );
 
-        if (shouldPlace) {
+        if (shouldPlace && image?.success) {
           useEditorStore.getState().setSpriteSheet(entityId, sheetData);
         }
 
@@ -763,7 +764,7 @@ export function useGenerationPolling() {
 
         // Apply as texture on the target entity
         const placement = entityId && job.autoPlace !== false
-          ? placementOf(useEditorStore.getState().loadTexture(base64, assetName, entityId, slot))
+          ? placementOf(importTexture(useEditorStore.getState(), { name: assetName, data: base64 }, entityId, slot))
           : { autoPlaced: false };
 
         updateJob(id, {

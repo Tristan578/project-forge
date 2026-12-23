@@ -2,6 +2,9 @@
 
 import { useCallback, useMemo, useState, useRef } from 'react';
 import { Upload } from 'lucide-react';
+import { importTilesetImage } from '@/lib/assets/importFiles';
+import { fileReadFailureMessage, readTextureFile } from '@/lib/engine/textureFormatGuard';
+import { showError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 
 interface TileSelection {
@@ -23,7 +26,6 @@ export function TilesetPanel() {
   const activeTilesetId = useEditorStore((s) => s.activeTilesetId);
   const setActiveTileset = useEditorStore((s) => s.setActiveTileset);
   const setTileset = useEditorStore((s) => s.setTileset);
-  const setTilesetImage = useEditorStore((s) => s.setTilesetImage);
   const image = useEditorStore((s) => (s.activeTilesetId ? s.tilesetImages[s.activeTilesetId] : undefined));
   const backgroundImage = useMemo(
     () => (image && IMAGE_DATA_URL.test(image) ? `url("${image}")` : 'none'),
@@ -47,29 +49,32 @@ export function TilesetPanel() {
     if (!files || files.length === 0) return;
 
     const file = files[0];
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
-      const assetId = `tileset_${Date.now()}`;
-      setTileset(assetId, {
-        assetId,
-        name: file.name.replace(/\.[^.]+$/, ''),
-        tileSize: [32, 32],
-        gridSize: [8, 8],
-        spacing: 0,
-        margin: 0,
-        tiles: [],
-      });
-      setTilesetImage(assetId, dataUrl);
-      setActiveTileset(assetId);
-    };
-    reader.readAsDataURL(file);
-
-    // Reset input
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
+    let data: string;
+    try {
+      data = await readTextureFile(file);
+    } catch {
+      showError(fileReadFailureMessage(file.name));
+      return;
+    } finally {
+      // The same file can be picked again.
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
-  }, [setTileset, setTilesetImage, setActiveTileset]);
+    const { success, error, assetId } = importTilesetImage(useEditorStore.getState(), { name: file.name, data });
+    if (!success) {
+      showError(`Couldn't import "${file.name}" as a tileset: ${error}`);
+      return;
+    }
+    setTileset(assetId, {
+      assetId,
+      name: file.name.replace(/\.[^.]+$/, ''),
+      tileSize: [32, 32],
+      gridSize: [8, 8],
+      spacing: 0,
+      margin: 0,
+      tiles: [],
+    });
+    setActiveTileset(assetId);
+  }, [setTileset, setActiveTileset]);
 
   const handleTileMouseDown = useCallback((tilesetId: string, tileX: number, tileY: number) => {
     setIsDragging(true);
@@ -105,7 +110,7 @@ export function TilesetPanel() {
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/png,image/jpeg,image/webp"
+          accept="image/png,image/jpeg"
           onChange={handleFileChange}
           className="hidden"
         />
@@ -148,7 +153,7 @@ export function TilesetPanel() {
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/png,image/jpeg,image/webp"
+          accept="image/png,image/jpeg"
           onChange={handleFileChange}
           className="hidden"
         />

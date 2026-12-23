@@ -86,7 +86,7 @@ describe('assetHandlers — import_gltf', () => {
     });
     expect(result.success).toBe(true);
     // Optional targetEntityId omitted → forwarded as undefined (new-root spawn path).
-    expect(vi.mocked(store.importGltf)).toHaveBeenCalledWith('abc123base64data', 'mymodel.glb', undefined);
+    expect(vi.mocked(store.importGltf)).toHaveBeenCalledWith('abc123base64data', 'mymodel.glb', undefined, expect.any(String));
   });
 
   it('returns success message containing the asset name', async () => {
@@ -130,7 +130,7 @@ describe('assetHandlers — load_texture', () => {
       slot: 'base_color',
     });
     expect(result.success).toBe(true);
-    expect(vi.mocked(store.loadTexture)).toHaveBeenCalledWith('iVBORw0KGgo=', 'albedo.png', 'ent-1', 'base_color');
+    expect(vi.mocked(store.loadTexture)).toHaveBeenCalledWith('iVBORw0KGgo=', 'albedo.png', 'ent-1', 'base_color', expect.any(String));
   });
 
   it("refuses a raw body that is neither PNG nor JPEG in the engine's sentence, before the store is touched", async () => {
@@ -237,7 +237,7 @@ describe('assetHandlers — import_audio', () => {
       name: 'bgm.mp3',
     });
     expect(result.success).toBe(true);
-    expect(vi.mocked(store.importAudio)).toHaveBeenCalledWith('audiodata', 'bgm.mp3');
+    expect(vi.mocked(store.importAudio)).toHaveBeenCalledWith('audiodata', 'bgm.mp3', expect.any(String));
   });
 });
 

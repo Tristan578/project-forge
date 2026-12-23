@@ -61,6 +61,8 @@ describe('ProjectFilesStatus', () => {
     });
     render(<ProjectFilesStatus />);
     expect(screen.getByText('a.png: The image is damaged.')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Download: a.png' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Download: b.png' })).toBeNull();
     expect(screen.getByText('b.png: it could not be downloaded')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Retry: store these files' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Try again: load these files' })).toBeDefined();

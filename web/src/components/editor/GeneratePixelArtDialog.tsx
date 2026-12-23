@@ -7,6 +7,7 @@ import { useGenerationStore } from '@/stores/generationStore';
 import { useUserStore } from '@/stores/userStore';
 import { PALETTES, type PaletteId } from '@/lib/generate/palettes';
 import { useAIGeneration } from '@/hooks/useAIGeneration';
+import { StorageNote } from './StorageNote';
 
 interface Props {
   isOpen: boolean;
@@ -244,6 +245,7 @@ export function GeneratePixelArtDialog({ isOpen, onClose }: Props) {
             </div>
           )}
 
+          <StorageNote />
           {/* Footer */}
           <div className="flex items-center justify-between pt-2 border-t border-zinc-700">
             <span className="text-xs text-zinc-400">

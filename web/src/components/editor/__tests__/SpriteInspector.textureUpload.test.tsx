@@ -73,8 +73,6 @@ const mockDispatch = vi.fn();
 const slice = createSliceStore(createAssetSlice);
 
 function setupStore(loadTexture: AssetSlice['loadTexture'] = slice.getState().loadTexture) {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  vi.mocked(useEditorStore).mockImplementation((selector: any) => {
     const state = {
       primaryId: 'entity-1',
       sprites: { 'entity-1': spriteData },
@@ -83,8 +81,9 @@ function setupStore(loadTexture: AssetSlice['loadTexture'] = slice.getState().lo
       setSpriteData: vi.fn(),
       loadTexture,
     };
-    return typeof selector === 'function' ? selector(state) : state;
-  });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  vi.mocked(useEditorStore).mockImplementation((selector: any) => (typeof selector === 'function' ? selector(state) : state));
+  vi.mocked(useEditorStore).getState = vi.fn(() => state) as never;
 }
 
 function textureInput(container: HTMLElement): HTMLInputElement {
@@ -146,6 +145,7 @@ describe('SpriteInspector texture upload (#10396)', () => {
       name: 'hero.png',
       entityId: 'entity-1',
       slot: 'sprite',
+      id: expect.any(String),
     }));
     expect(showPersistentError).not.toHaveBeenCalled();
   });
