@@ -53,12 +53,12 @@ const SCENE = { formatVersion: 3, metadata: { name: 'Game' }, entities: [] };
  * Like the engine (core/input.rs), it counts a press that ended before the next frame.
  */
 const ENGINE = `
-let emit = () => {}; let playing = false; let first = true; let pressed = false; let tapped = false;
+let emit = () => {}; let playing = false; let first = true; let pressed = false; let tapped = false; let released = false;
 export default async function () {}
 export function init_engine(id) {
   window.canvasId = id;
   addEventListener('keydown', (event) => { if (event.code === 'Space' && !event.repeat) pressed = tapped = true; });
-  addEventListener('keyup', (event) => { if (event.code === 'Space') pressed = false; });
+  addEventListener('keyup', (event) => { if (event.code === 'Space') { pressed = false; released = true; } });
   const frame = () => {
     if (playing) {
       const jump = { jump: true };
@@ -66,11 +66,11 @@ export function init_engine(id) {
         changedEntities: first ? { hero: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } } : {},
         changedEntityInfos: first ? { hero: { name: 'Hero', type: 'cube', colliderRadius: 0.5 } } : {},
         removedEntityIds: [],
-        inputState: { pressed: pressed || tapped ? jump : {}, justPressed: tapped ? jump : {}, justReleased: {}, axes: {} },
+        inputState: { pressed: pressed || tapped ? jump : {}, justPressed: tapped ? jump : {}, justReleased: released ? jump : {}, axes: {} },
       } });
       first = false;
     }
-    tapped = false;
+    tapped = false; released = false;
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -520,22 +520,28 @@ async function playScript(page: Page, world: World, script: string, more = '', t
 const commandsOf = (frame: Frame, name: string) => frame.evaluate((wanted) =>
   (window as unknown as { commands: [string, unknown][] }).commands.filter(([command]) => command === wanted).map(([, payload]) => payload), name);
 
+/** Shows what each way of asking about a key said, because a short tap can be lost for one and not for another. */
 const JUMPER = `
-var jumps = 0;
+var jumps = 0; var held = 0; var releases = 0;
 function onStart() { forge.ui.showText('score', 'Jumps: 0', 5, 5); }
 function onUpdate() {
-  if (!forge.input.justPressed('jump')) return;
-  jumps += 1;
-  forge.setPosition(entityId, 0, jumps, 0);
-  forge.ui.showText('score', 'Jumps: ' + jumps, 5, 5);
-  if (jumps === 2) forge.game.win();
+  if (forge.input.justPressed('jump')) {
+    jumps += 1;
+    if (forge.input.isPressed('jump')) held += 1;
+    forge.setPosition(entityId, 0, jumps, 0);
+    forge.ui.showText('score', 'Jumps: ' + jumps, 5, 5);
+    forge.ui.showText('held', ' held: ' + held, 5, 15);
+    if (jumps === 2) forge.game.win();
+  }
+  // After the press, because a tap can be both in one frame.
+  if (forge.input.justReleased('jump')) { releases += 1; forge.ui.showText('up', ' up: ' + releases, 5, 20); }
 }`;
 
 test('a visitor plays a game with a script: input, movement, HUD and the win message', async ({ page, world }) => {
   const frame = await playScript(page, world, JUMPER);
   await expect(frame.locator('#hud')).toHaveText('Jumps: 0');
   await frame.locator('canvas').press('Space', { delay: 100 });
-  await expect(frame.locator('#hud')).toHaveText('Jumps: 1');
+  await expect(frame.locator('#hud')).toHaveText('Jumps: 1 held: 1 up: 1');
   await expect.poll(() => commandsOf(frame, 'update_transform')).toEqual([expect.objectContaining({ entityId: 'hero', position: [0, 1, 0] })]);
   await expect(frame.locator('#win')).toBeEmpty();
   // A tap that ends before the next frame, as on a slow phone.
@@ -543,6 +549,7 @@ test('a visitor plays a game with a script: input, movement, HUD and the win mes
     for (const type of ['keydown', 'keyup']) canvas.dispatchEvent(new KeyboardEvent(type, { code: 'Space', bubbles: true }));
   });
   await expect(frame.locator('#win')).toHaveText('You Win!');
+  await expect(frame.locator('#hud')).toHaveText('Jumps: 2 held: 2 up: 2');
 });
 
 test('with the switch off, the same game plays without its script', async ({ page, world }) => {
