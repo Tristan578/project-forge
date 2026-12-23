@@ -88,7 +88,7 @@ describe('ApprovalGateDialog', () => {
       />
     );
     expect(screen.getByText('Level 1')).toBeInTheDocument();
-    expect(screen.getByText('(12 entities)')).toBeInTheDocument();
+    expect(screen.getByText('(12 objects)')).toBeInTheDocument();
   });
 
   it('renders the asset list with token costs', () => {

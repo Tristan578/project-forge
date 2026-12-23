@@ -113,7 +113,7 @@ test.describe('Start a project from the dashboard [substituted: project server] 
 
     const dialog = page.getByRole('dialog', { name: 'New Project' });
     await expect(dialog.getByRole('textbox', { name: 'What is your game about?' })).toBeFocused();
-    await expect(dialog.getByText('costs 15 tokens. You have 42.')).toBeVisible();
+    await expect(dialog.getByText('costs 15. You have 42.')).toBeVisible();
     await page.keyboard.type(IDEA);
     await expect(dialog.getByRole('textbox', { name: 'Project name' })).toHaveValue('Space platformer with lasers');
     await page.keyboard.press('Control+Enter');

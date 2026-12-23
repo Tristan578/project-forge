@@ -1747,7 +1747,7 @@ describe('QuickStartDialog', () => {
       render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: false, note: 'The page was reloaded.' }} />);
       expect(field().value).toBe(TEXT);
       expect(screen.getByText('The page was reloaded.')).toBeInTheDocument();
-      expect(field()).toHaveAccessibleDescription(expect.stringContaining('costs 15 tokens. You have 50.'));
+      expect(field()).toHaveAccessibleDescription(expect.stringContaining('costs 15. You have 50.'));
       expect(startQuickStart).not.toHaveBeenCalled();
       await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
       expect(startQuickStart).toHaveBeenCalledExactlyOnceWith(TEXT, '3d');

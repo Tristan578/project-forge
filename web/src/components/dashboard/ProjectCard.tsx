@@ -92,7 +92,7 @@ export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCard
 
         {/* Metadata */}
         <div className="mt-2 flex items-center justify-between text-xs text-zinc-400">
-          <span>{project.entityCount} entities</span>
+          <span>{project.entityCount} {project.entityCount === 1 ? 'object' : 'objects'}</span>
           <span>{relativeTime}</span>
         </div>
       </div>

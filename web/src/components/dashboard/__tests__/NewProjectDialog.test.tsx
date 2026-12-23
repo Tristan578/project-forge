@@ -59,7 +59,7 @@ describe('NewProjectDialog', () => {
     it('says what planning costs, what the person has, and that nothing is built without asking', () => {
       open();
       expect(ideaField()).toHaveAccessibleDescription(
-        expect.stringContaining(`costs ${GAME_PLAN_TOKEN_COST} tokens. You have 42.`),
+        expect.stringContaining(`AI does for you is paid with tokens. Planning your game costs ${GAME_PLAN_TOKEN_COST}. You have 42.`),
       );
       expect(ideaField()).toHaveAccessibleDescription(expect.stringContaining('Nothing is built until you agree.'));
     });
@@ -104,13 +104,20 @@ describe('NewProjectDialog', () => {
       await waitFor(() => expect(planButton()).toBeEnabled());
     });
 
-    it('only warns a paying account with too few tokens, because it can have a key of its own', async () => {
+    it('tells a paying account with too few tokens what to do with and without a key of its own', async () => {
       account('hobbyist', 3);
       open();
       await userEvent.type(ideaField(), 'cats');
-      expect(screen.getByText(/and you have 3\./)).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: /Buy tokens/ })).toHaveAttribute('href', '/settings?tab=tokens');
-      expect(planButton()).toBeEnabled();
+      const notice = screen.getByText(/and you have 3\./);
+      expect(notice).toHaveTextContent('If you have added your own Anthropic key, planning takes none of them, and you can go on. If not, buy tokens');
+      expect(screen.getByRole('link', { name: /buy tokens/ })).toHaveAttribute('href', '/settings?tab=tokens');
+      expect(screen.getByRole('button', { name: `Create and plan (up to ${GAME_PLAN_TOKEN_COST} tokens)` })).toBeEnabled();
+    });
+
+    it('names both prices to a paying account with enough tokens', () => {
+      account('hobbyist', 300);
+      open();
+      expect(ideaField()).toHaveAccessibleDescription(expect.stringContaining('costs 15, or none with your own Anthropic key. You have 300.'));
     });
 
     it('does not claim to know the balance when the profile cannot be loaded', async () => {

@@ -709,7 +709,7 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
       title="Make me a game"
       description={
         phase === 'pick'
-          ? 'Pick a kind of game. We build a playable scene from there.'
+          ? 'Pick a kind of game. We plan it, and build it when you agree.'
           : phase === 'describe'
             ? isFreeForm
               ? 'Describe it in your own words.'

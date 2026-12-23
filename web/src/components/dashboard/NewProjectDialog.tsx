@@ -26,13 +26,12 @@ const WAYS: ReadonlyArray<{ kind: StartKind; label: string; description: string;
     kind: 'description',
     label: 'Describe your game',
     description: 'Tell us your idea. AI plans the game, and builds it when you agree.',
-    // The price is part of the button, because on a phone the text about it can be scrolled away.
-    button: `Create and plan (${GAME_PLAN_TOKEN_COST} tokens)`,
+    button: 'Create and plan',
   },
   {
     kind: 'template',
     label: 'Start from a template',
-    description: 'Open a small finished game, and change it. Free, and uses no tokens.',
+    description: 'Open a small finished game, and change it. It is free.',
     button: 'Create from template',
   },
   { kind: 'empty', label: 'Empty project', description: 'Open the editor with nothing in it, and build everything yourself.', button: 'Create' },
@@ -111,7 +110,9 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
   }
 
   useFreshProfile(isOpen);
-  const { access } = usePlanningAccess();
+  const { access, canHaveOwnKey } = usePlanningAccess();
+  // Part of the button, because on a phone the text about it can be scrolled away.
+  const price = kind === 'description' ? ` (${canHaveOwnKey ? 'up to ' : ''}${GAME_PLAN_TOKEN_COST} tokens)` : '';
 
   // The dialog moves focus to its first control in the next frame, unless it is inside by then.
   useEffect(() => {
@@ -199,7 +200,7 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
         <>
           <Button variant="ghost" size="sm" onClick={handleClose} disabled={creating}>Cancel</Button>
           <Button type="submit" form={`${id}-form`} size="sm" disabled={!canCreate}>
-            {creating ? 'Creating...' : WAYS.find((way) => way.kind === kind)?.button}
+            {creating ? 'Creating...' : `${WAYS.find((way) => way.kind === kind)?.button}${price}`}
           </Button>
         </>
       }

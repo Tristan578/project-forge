@@ -199,7 +199,7 @@ export function TemplateGallery({ isOpen, onClose, onApplied, initialError }: Te
           <TemplateCard
             id={null}
             name="Blank Project"
-            description="Start from scratch with an empty scene"
+            description="Start with nothing in it, and build everything yourself"
             gradient="linear-gradient(135deg, #404040, #262626)"
             icon="Compass"
             accentColor="#606060"
@@ -297,7 +297,7 @@ function TemplateCard({
 
         <div className="flex items-center gap-2 text-xs text-zinc-400">
           <span className="rounded bg-zinc-700 px-2 py-0.5 capitalize">{difficulty}</span>
-          <span>{entityCount} entities</span>
+          <span>{entityCount} {entityCount === 1 ? 'object' : 'objects'}</span>
         </div>
 
         {/* Tags */}
