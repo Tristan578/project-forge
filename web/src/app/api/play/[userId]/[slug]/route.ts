@@ -12,10 +12,39 @@ import { readPublishedGameBundle, isPublishedSceneData } from '@/lib/storage/pub
 
 export const dynamic = 'force-dynamic';
 
+/** Characters no published slug or Clerk id holds; Postgres refuses NUL outright. */
+const UNSAFE_SEGMENT = /[/\\%\p{Cc}]/u;
+
+/**
+ * The one answer for every game a visitor may not play: absent, unpublished,
+ * held by moderation or without data. The route is open to anyone, so a
+ * different message would confirm that a hidden game exists at that address.
+ * Not stored, because the game may be published a moment later.
+ */
+function gameNotFound(): NextResponse {
+  return NextResponse.json(
+    { error: 'Game not found' },
+    { status: 404, headers: { 'Cache-Control': 'private, no-store' } },
+  );
+}
+
+/**
+ * The scene without its asset list. That list is the editor's record of where
+ * each asset came from (`AssetSource` in engine/src/core/asset_manager.rs): the
+ * names of the files the creator uploaded and the prompts they typed. Entities
+ * refer to assets by their own `assetRef`, and the engine reads a scene with no
+ * `assets` key as one with an empty list, so the game loads the same.
+ */
+function withoutAssetList(sceneData: Record<string, unknown>): Record<string, unknown> {
+  const { assets: _assets, ...scene } = sceneData;
+  return scene;
+}
+
 /**
  * GET /api/play/[userId]/[slug]
  * Public route -- fetches published game data for the player page.
- * No authentication required (anyone with the link can play).
+ * No authentication required (anyone with the link can play), which the proxy
+ * allows for this path only: see `buildPublicRoutes()` in `src/proxy.ts`.
  */
 async function GET_impl(
   req: NextRequest,
@@ -27,6 +56,7 @@ async function GET_impl(
   try {
     const requestId = extractRequestId(req.headers);
     const { userId: clerkId, slug } = await params;
+    if (UNSAFE_SEGMENT.test(clerkId) || UNSAFE_SEGMENT.test(slug)) return gameNotFound();
 
     // Look up the user by their Clerk ID
     const [user] = await queryWithResilience(() => getDb()
@@ -35,9 +65,7 @@ async function GET_impl(
       .where(eq(users.clerkId, clerkId))
       .limit(1));
 
-    if (!user) {
-      return NextResponse.json({ error: 'Game not found' }, { status: 404 });
-    }
+    if (!user) return gameNotFound();
 
     // Look up the published game by user ID + slug
     const [game] = await queryWithResilience(() => getDb()
@@ -51,27 +79,16 @@ async function GET_impl(
       )
       .limit(1));
 
-    if (!game) {
-      return NextResponse.json({ error: 'Game not found' }, { status: 404 });
-    }
-
-    if (game.status !== 'published') {
-      return NextResponse.json(
-        { error: 'This game is not currently published' },
-        { status: 404 }
-      );
-    }
+    if (!game || game.status !== 'published') return gameNotFound();
 
     // The gated API reads the private immutable object. The identical Postgres
     // snapshot is the fallback; legacy rows still use their project until republished.
-    let sceneData: unknown;
-    let servedFromR2 = false;
+    let sceneData: Record<string, unknown> | undefined;
 
     if (game.cdnBundleKey && isPublishToR2Enabled()) {
       try {
         const bundle = await readPublishedGameBundle(game.cdnBundleKey, clerkId, slug, game.version);
         sceneData = bundle.sceneData;
-        servedFromR2 = true;
       } catch (err) {
         captureException(err, {
           route: '/api/play/[userId]/[slug]',
@@ -83,12 +100,12 @@ async function GET_impl(
       }
     }
 
-    if (!servedFromR2 && game.publishedSceneData != null) {
+    if (!sceneData && game.publishedSceneData != null) {
       if (!isPublishedSceneData(game.publishedSceneData)) {
         throw new Error('Invalid publication snapshot');
       }
       sceneData = game.publishedSceneData;
-    } else if (!servedFromR2) {
+    } else if (!sceneData) {
       // Legacy publications have no snapshot until their next publish.
       const [project] = await queryWithResilience(() => getDb()
         .select({ sceneData: projects.sceneData })
@@ -96,12 +113,7 @@ async function GET_impl(
         .where(eq(projects.id, game.projectId))
         .limit(1));
 
-      if (!project) {
-        return NextResponse.json(
-          { error: 'Game data not found' },
-          { status: 404 }
-        );
-      }
+      if (!project) return gameNotFound();
       if (!isPublishedSceneData(project.sceneData)) {
         throw new Error('Invalid project scene data');
       }
@@ -124,7 +136,7 @@ async function GET_impl(
         version: game.version,
         // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank stored displayName is unset, same as absent; falls back to a display placeholder
         creatorName: user.displayName || 'Unknown Creator',
-        sceneData,
+        sceneData: withoutAssetList(sceneData),
       },
     });
     // Every load must recheck publication/moderation status before exposing data.

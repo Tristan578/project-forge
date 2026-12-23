@@ -420,9 +420,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
         <div className="max-w-md text-center">
           <div aria-hidden="true" className="mb-4 text-6xl">:(</div>
           <h1 className="mb-2 text-xl font-semibold text-zinc-200">
-            {error === 'Game not found' || error === 'This game is not currently published'
-              ? 'Game Not Found'
-              : 'Something Went Wrong'}
+            {error === 'Game not found' ? 'Game Not Found' : 'Something Went Wrong'}
           </h1>
           <p className="mb-6 text-sm text-zinc-400">{error}</p>
           <div className="flex items-center justify-center gap-2">

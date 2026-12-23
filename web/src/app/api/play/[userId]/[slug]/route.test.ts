@@ -3,6 +3,7 @@ vi.mock('server-only', () => ({}));
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import { getDb } from '@/lib/db/client';
+import { rateLimitPublicRoute } from '@/lib/rateLimit';
 
 vi.mock('@/lib/db/client');
 vi.mock('@/lib/rateLimit', () => ({
@@ -75,6 +76,109 @@ describe('GET /api/play/[userId]/[slug]', () => {
     isPublishToR2EnabledMock.mockReturnValue(false);
   });
 
+  /** Drive the handler with the rows each successive select should resolve to. */
+  async function load(rows: unknown[][], slug = 'some-game') {
+    const select = vi.fn();
+    for (const row of rows) select.mockReturnValueOnce(mockDbChain(row));
+    vi.mocked(getDb).mockReturnValue({
+      select, update: vi.fn().mockReturnValue(mockUpdateChain()),
+    } as never);
+    const { GET } = await import('./route');
+    const res = await GET(new NextRequest('http://localhost/api/play/clerk_1/some-game'), {
+      params: Promise.resolve({ userId: 'clerk_1', slug }),
+    });
+    return { res, select };
+  }
+
+  const creatorRow = { id: 'db-user-1', displayName: 'GameMaker' };
+  const publishedRow = {
+    id: 'game-1', title: 'A Game', description: 'Fun', slug: 'some-game',
+    userId: 'db-user-1', projectId: 'proj-1', version: 3, status: 'published',
+    cdnUrl: '/play/clerk_1/some-game', cdnBundleKey: 'games/clerk_1/some-game/x/bundle.json',
+    thumbnail: 'data:image/png;base64,AA', playCount: 9, reportCount: 2, flaggedAt: null,
+  };
+
+  // Anyone can call this route now, so the answer must not say whether a hidden
+  // or unpublished game exists at an address.
+  it.each(['unpublished', 'processing', 'flagged'])(
+    'answers for a %s game exactly as it does for one that does not exist',
+    async (status) => {
+      const missing = (await load([[creatorRow], []])).res;
+      const hidden = (await load([
+        [creatorRow],
+        [{ ...publishedRow, status, publishedSceneData: { entities: [] } }],
+      ])).res;
+      expect(hidden.status).toBe(missing.status);
+      expect([...hidden.headers]).toEqual([...missing.headers]);
+      expect(await hidden.text()).toBe(await missing.text());
+    },
+  );
+
+  it('answers for an unknown creator and for a game with no data exactly as for a missing game', async () => {
+    const missing = (await load([[creatorRow], []])).res;
+    const expected = { status: missing.status, headers: [...missing.headers], body: await missing.text() };
+    for (const rows of [[[]], [[creatorRow], [publishedRow], []]]) {
+      const { res } = await load(rows);
+      expect({ status: res.status, headers: [...res.headers], body: await res.text() }).toEqual(expected);
+    }
+    expect(expected.status).toBe(404);
+    // A game can be published a moment after someone tried its link.
+    expect(missing.headers.get('Cache-Control')).toBe('private, no-store');
+  });
+
+  // Postgres refuses a NUL in a text parameter, so without this check an
+  // anonymous request could turn into a 500 and a Sentry event at will.
+  it.each(['a\u0000b', 'a/b', 'a\\b', 'a%b', 'a\nb'])('rejects the unstorable slug %j before the database', async (slug) => {
+    const { res, select } = await load([], slug);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'Game not found' });
+    expect(select).not.toHaveBeenCalled();
+    expect(captureExceptionMock).not.toHaveBeenCalled();
+  });
+
+  it('limits requests per address before doing any work', async () => {
+    const refusal = new Response('{}', { status: 429 });
+    vi.mocked(rateLimitPublicRoute).mockResolvedValueOnce(refusal as never);
+    const { res, select } = await load([]);
+    expect(res.status).toBe(429);
+    expect(select).not.toHaveBeenCalled();
+    expect(rateLimitPublicRoute).toHaveBeenCalledWith(expect.any(NextRequest), 'play-game', 60, 5 * 60 * 1000);
+  });
+
+  it('returns only the fields the player uses', async () => {
+    const scene = { formatVersion: 3, entities: [] };
+    const { res } = await load([[creatorRow], [{ ...publishedRow, publishedSceneData: scene }]]);
+    expect(await res.json()).toEqual({
+      game: {
+        id: 'game-1', title: 'A Game', description: 'Fun', slug: 'some-game',
+        version: 3, creatorName: 'GameMaker', sceneData: scene,
+      },
+    });
+  });
+
+  it.each(['r2', 'postgres', 'legacy project'])(
+    'leaves out the upload names and AI prompts of the scene asset list (%s)',
+    async (source) => {
+      const scene = {
+        formatVersion: 3,
+        entities: [{ entityId: 'e1', assetRef: { assetId: 'a1', assetName: 'Hero', assetType: 'gltf_model' } }],
+        assets: {
+          a1: { id: 'a1', name: 'jane-doe-cv-photo.png', kind: 'texture', file_size: 1, source: { type: 'upload', filename: 'jane-doe-cv-photo.png' } },
+          a2: { id: 'a2', name: 'x', kind: 'texture', file_size: 1, source: { type: 'generated', provider: 'p', prompt: 'my private prompt' } },
+        },
+      };
+      isPublishToR2EnabledMock.mockReturnValue(source === 'r2');
+      if (source === 'r2') readBundleMock.mockResolvedValue({ sceneData: scene });
+      const row = { ...publishedRow, publishedSceneData: source === 'postgres' ? scene : null };
+      const { res } = await load([[creatorRow], [row], ...(source === 'legacy project' ? [[{ sceneData: scene }]] : [])]);
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).not.toContain('jane-doe');
+      expect(text).not.toContain('private prompt');
+      expect(JSON.parse(text).game.sceneData).toEqual({ formatVersion: 3, entities: scene.entities });
+    },
+  );
+
   it('returns 404 when user is not found', async () => {
     const userChain = mockDbChain([]);
 
@@ -133,7 +237,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
     const data = await res.json();
 
     expect(res.status).toBe(404);
-    expect(data.error).toBe('This game is not currently published');
+    expect(data.error).toBe('Game not found');
   });
 
   it('returns 404 when project scene data is missing', async () => {
@@ -160,7 +264,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
     const data = await res.json();
 
     expect(res.status).toBe(404);
-    expect(data.error).toBe('Game data not found');
+    expect(data.error).toBe('Game not found');
   });
 
   it('returns game data with scene data on success', async () => {
