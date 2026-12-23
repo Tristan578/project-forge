@@ -151,7 +151,7 @@ The list-building functions are in `lib/play/`, and the route's test compares th
 
 ### The creator hears of it before the friend does
 
-`lib/publish/missingWhenPublished.ts` looks at a scene and says what the published game will lack. It is a plain function, for the publish dialog (#10653) and the assistant:
+`lib/publishing/missingWhenPublished.ts` looks at a scene and says what the published game will lack. It is a plain function, for the publish dialog (#10653) and the assistant:
 
 | Found | Text |
 |---|---|
