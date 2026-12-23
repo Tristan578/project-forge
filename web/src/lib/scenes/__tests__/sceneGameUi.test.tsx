@@ -163,6 +163,12 @@ describe('saving and reopening', () => {
     expect(json).toContain('HUD');
   });
 
+  it('saves a theme that no screen uses yet', () => {
+    ui().applyTheme(THEME);
+    store.getState().loadScene(save());
+    expect(ui().serialize()).toEqual({ version: 1, screens: [], globalTheme: THEME });
+  });
+
   it('leaves a scene without game UI exactly as the engine wrote it', () => {
     expect(save()).toBe(JSON.stringify(engineExport('Scene')));
   });
