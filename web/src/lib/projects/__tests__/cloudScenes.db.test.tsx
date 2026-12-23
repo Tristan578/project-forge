@@ -727,6 +727,7 @@ describe('this browser', () => {
     vi.mocked(showPersistentInfo).mockClear();
     await save();
     expect(told()).not.toContain('Left out');
+    expect(marks()).toMatchObject({ Main: 'main 1b' });
     await goTo('Level 2');
     expect(here()).toEqual(['Main: main 2']);
     expect(marks()).toEqual({ Main: 'main 1b', 'Level 2': 'level 1' });
