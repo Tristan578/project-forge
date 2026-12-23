@@ -518,6 +518,41 @@ mod dynamic_character_jump {
         );
     }
 
+    /// Jumping against a wall and holding toward it must not leave the player
+    /// hanging there. The controller writes the horizontal speed every frame,
+    /// which presses the body into the wall, and friction from that pressure is
+    /// stronger than gravity unless an airborne character has none.
+    #[test]
+    fn holding_toward_a_wall_in_the_air_does_not_hold_the_player_up() {
+        let (mut app, player) = sim(controller(2.0, false));
+        app.world_mut().spawn((
+            EntityId::new("wall"),
+            RigidBody::Fixed,
+            Collider::cuboid(0.5, 10.0),
+            Friction::coefficient(0.6),
+            Transform::from_xyz(1.05, 10.0, 0.0),
+        ));
+        frame(&mut app, player, false, true);
+        frame(&mut app, player, true, true);
+        let mut apex = f32::MIN;
+        let mut end = f32::MAX;
+        for _ in 0..120 {
+            end = frame(&mut app, player, false, true).y;
+            apex = apex.max(end);
+        }
+        assert!(apex - STANDING_Y > 1.7, "the wall must not shorten the jump, rose {}", apex - STANDING_Y);
+        assert!((end - STANDING_Y).abs() < 0.05, "back on the floor after two seconds, got y={end}");
+    }
+
+    /// On the floor the authored friction still applies, so a character keeps
+    /// the grip its physics settings give it.
+    #[test]
+    fn a_standing_character_keeps_its_authored_friction() {
+        let (app, player) = sim(controller(2.0, false));
+        let friction = app.world().get::<Friction>(player).expect("a body has friction");
+        assert!((friction.coefficient - 0.2).abs() < 1e-6, "got {}", friction.coefficient);
+    }
+
     /// Walking goes through the body's velocity, so the simulation (and its
     /// collisions) moves the player at the authored speed.
     #[test]

@@ -1083,6 +1083,8 @@ type CharacterMovementQuery<'w, 's> = Query<
         Option<&'static mut bevy_rapier2d::prelude::Velocity>,
         Option<&'static bevy_rapier2d::prelude::RigidBody>,
         Option<&'static bevy_rapier2d::prelude::GravityScale>,
+        Option<&'static mut bevy_rapier2d::prelude::Friction>,
+        Option<&'static super::physics_2d::Physics2dData>,
     ),
 >;
 
@@ -1127,6 +1129,8 @@ pub(crate) fn system_character_controller(
         mut velocity_2d,
         body_2d,
         gravity_scale_2d,
+        mut friction_2d,
+        physics_2d,
     ) in entities.iter_mut()
     {
         for comp in &gc.components {
@@ -1336,6 +1340,27 @@ pub(crate) fn system_character_controller(
                                 can_double_jump: data.can_double_jump,
                             },
                         );
+
+                        // No friction while airborne. The horizontal speed
+                        // written below presses the body into any wall it
+                        // meets, and friction from that pressure outweighs
+                        // gravity: a player holding toward a ledge could not
+                        // jump up beside it, and hung on a wall instead of
+                        // falling. `Min` so the wall's own friction cannot put
+                        // it back. Standing, the authored value applies.
+                        if let (Some(friction), Some(physics)) = (friction_2d.as_deref_mut(), physics_2d) {
+                            let wanted = if state.grounded {
+                                bevy_rapier2d::prelude::Friction::coefficient(physics.friction)
+                            } else {
+                                bevy_rapier2d::prelude::Friction {
+                                    coefficient: 0.0,
+                                    combine_rule: bevy_rapier2d::prelude::CoefficientCombineRule::Min,
+                                }
+                            };
+                            if *friction != wanted {
+                                *friction = wanted;
+                            }
+                        }
 
                         if side_view {
                             // Horizontal speed is the controller's; vertical is
