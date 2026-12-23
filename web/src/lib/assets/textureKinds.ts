@@ -5,9 +5,9 @@
  * back later has no slot, so its kind has to be known.
  */
 
-/** Mirrors `is_srgb` in `apply_texture_load` (`engine/src/bridge/scene_io.rs`). */
+/** The slots that `texture_slot_holds_colour` (`engine/src/core/asset_import_guard.rs`) leaves out. */
 export const DATA_TEXTURE_SLOTS = [
-  'normal_map', 'depth_map', 'clearcoat_normal', 'clearcoat_roughness', 'metallic_roughness',
+  'normal_map', 'metallic_roughness', 'occlusion', 'depth_map', 'clearcoat', 'clearcoat_roughness', 'clearcoat_normal',
 ] as const;
 
 export type TextureKind = 'texture' | 'data_texture';

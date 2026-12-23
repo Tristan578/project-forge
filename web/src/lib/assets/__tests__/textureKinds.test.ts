@@ -6,9 +6,12 @@ import { DATA_TEXTURE_SLOTS, noteSceneTextures, textureKindForId, textureKindFor
 
 describe('texture kinds', () => {
   it('match what the engine does on import', () => {
-    const source = readFileSync(fileURLToPath(new URL('../../../../../engine/src/bridge/scene_io.rs', import.meta.url)), 'utf8');
-    const list = /let is_srgb = !matches!\(request\.slot\.as_str\(\), ([^)]+)\)/.exec(source)?.[1] ?? '';
-    expect([...list.matchAll(/"(\w+)"/g)].map((match) => match[1]).sort()).toEqual([...DATA_TEXTURE_SLOTS].sort());
+    const source = readFileSync(fileURLToPath(new URL('../../../../../engine/src/core/asset_import_guard.rs', import.meta.url)), 'utf8');
+    const words = (text: string | undefined) => [...(text ?? '').matchAll(/"(\w+)"/g)].map((match) => match[1]);
+    const slots = words(/MATERIAL_TEXTURE_SLOTS: \[&str; \d+\] = \[([^\]]+)\]/.exec(source)?.[1]);
+    const colour = words(/matches!\(slot, ([^)]+)\)/.exec(source)?.[1]);
+    expect(colour).toContain('base_color');
+    expect(slots.filter((slot) => !colour.includes(slot)).sort()).toEqual([...DATA_TEXTURE_SLOTS].sort());
     expect(textureKindForSlot('normal_map')).toBe('data_texture');
     expect(textureKindForSlot('sprite')).toBe('texture');
   });

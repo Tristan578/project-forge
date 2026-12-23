@@ -30,7 +30,7 @@
  *    reviewer following the citation to check the assertion arrived at the
  *    wrong file) — COMPOSES its message from two static nouns (the generation
  *    type and the artifact), so no provider text can reach a client through it.
- *  - AssetRefusedError (lib/projectAssets/inspect.ts) — why an uploaded file was
+ *  - AssetRefusedError (lib/projectAssets/refused.ts) — why an uploaded file was
  *    refused: fixed sentences, with at most the image's own width and height.
  *
  * Only the properties in `clientSafeProperties` (message, code, status,
