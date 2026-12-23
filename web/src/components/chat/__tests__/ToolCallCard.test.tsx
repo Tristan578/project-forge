@@ -269,8 +269,11 @@ describe('ToolCallCard', () => {
       expect(screen.getByTestId('approval-script').textContent).toContain('Door opener');
       expect(screen.getByTestId('approval-script').textContent).toContain('forge.log("opened")');
 
-      rerender(<ToolCallCard toolCall={attach('gone')} />);
-      expect(screen.getByTestId('approval-script').textContent).toContain('not in your library');
+      // A name is not enough: a script made later in the same turn could take it.
+      for (const other of ['gone', 'Door opener']) {
+        rerender(<ToolCallCard toolCall={attach(other)} />);
+        expect(screen.getByTestId('approval-script').textContent).toContain('not in your library');
+      }
       rerender(<ToolCallCard toolCall={gated} />);
       expect(screen.queryByTestId('approval-script')).toBeNull();
     });

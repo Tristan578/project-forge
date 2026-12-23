@@ -6,7 +6,7 @@ import { InlineAlert } from '@spawnforge/ui';
 import type { ToolCallStatus } from '@/stores/chatStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { describeToolAction } from '@/lib/chat/approvalSummary';
-import { getScript } from '@/stores/scriptLibraryStore';
+import { getScriptById } from '@/stores/scriptLibraryStore';
 import { describeCorrection, readCorrections } from '@/lib/engine/gameComponentCorrections';
 
 /**
@@ -15,7 +15,7 @@ import { describeCorrection, readCorrections } from '@/lib/engine/gameComponentC
  * the one place where the person sees the code.
  */
 function LibraryScriptSource({ scriptId }: { scriptId: unknown }) {
-  const script = typeof scriptId === 'string' ? getScript(scriptId) : undefined;
+  const script = typeof scriptId === 'string' ? getScriptById(scriptId) : undefined;
   if (!script) {
     return <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">This script is not in your library, so nothing will be added.</p>;
   }
