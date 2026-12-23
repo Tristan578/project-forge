@@ -10,11 +10,11 @@
  */
 import { create } from 'zustand';
 import { vi } from 'vitest';
-import { createSceneSlice, type SceneSlice, type TemplateApplyDeps } from '../sceneSlice';
+import { createSceneSlice, type SceneSlice, type SceneSliceDeps } from '../sceneSlice';
 import type { SceneNode } from '../types';
 import { readPlayDataFromSceneData } from '@/lib/scenes/scenePlayData';
 
-export type SceneTestState = SceneSlice & TemplateApplyDeps;
+export type SceneTestState = SceneSlice & SceneSliceDeps;
 
 export function createSceneTestStore() {
   const setScript = vi.fn();

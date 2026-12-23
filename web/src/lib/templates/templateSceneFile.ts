@@ -23,12 +23,11 @@
  * `materialData` or `physicsEnabled` fails the whole scene, not just one entity.
  *
  * What this module deliberately does NOT carry:
- * - **scripts** — `ScriptData` inside the snapshot would reach the engine but
- *   never `scriptSlice.allScripts`, which is the map the JS script worker runs
- *   from (the engine only emits `SCRIPT_CHANGED` for the selected entity). They
- *   go through `setScript` after the load lands so both sides hold them.
- * - **game components** — same reason for `gameSlice.allGameComponents`; they go
- *   through `addGameComponent`, which also owns the store↔engine name mapping.
+ * - **scripts** — templates keep them outside `sceneData`. `loadTemplate` sends them
+ *   through `setScript` after the load lands, which gives them to the engine and to
+ *   `scriptSlice.allScripts`, the map the script worker runs from.
+ * - **game components** — `loadTemplate` sends them through `addGameComponent`, which
+ *   owns the store↔engine name mapping.
  * - **postProcessing** — the templates use a flat legacy shape (`bloomEnabled`,
  *   `bloomIntensity`, …) while `PostProcessingSettings` is nested (`bloom: {…}`).
  *   Forwarding it fails the whole file, so it is dropped and the engine keeps

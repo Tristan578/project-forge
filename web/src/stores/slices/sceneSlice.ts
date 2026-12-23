@@ -608,7 +608,7 @@ export const TEMPLATE_APPLY_TIMEOUT_MS = 10_000;
  * Widening the generic is how a slice reaches a neighbour without depending on
  * its whole interface — `createScriptSlice` does the same for `primaryId`.
  */
-export type TemplateApplyDeps = ScenePlayData & {
+export type SceneSliceDeps = ScenePlayData & {
   sceneGraph: SceneGraph;
   nodeCount: number;
   /**
@@ -632,7 +632,7 @@ export type TemplateApplyDeps = ScenePlayData & {
  * update arrives, so graph identity alone can report success too early.
  */
 function watchForSceneApplied(
-  api: StoreApi<SceneSlice & TemplateApplyDeps>,
+  api: StoreApi<SceneSlice & SceneSliceDeps>,
   timeoutMs: number,
   expectedEntityIds: readonly string[],
   operationRevision: number,
@@ -1060,7 +1060,7 @@ function engineLoadRejectionReason(error: string | null): string {
  * @returns Initial scene state and bound actions.
  */
 export const createSceneSlice: StateCreator<
-  SceneSlice & TemplateApplyDeps,
+  SceneSlice & SceneSliceDeps,
   [],
   [],
   SceneSlice

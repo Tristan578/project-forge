@@ -9,8 +9,15 @@
  * entity and `apply_scene_load` spawns with `ResyncReport::Silent`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
+import { createElement } from 'react';
+import { toast } from 'sonner';
+import { SceneToolbar } from '@/components/editor/SceneToolbar';
 import { useEngineEvents } from '@/hooks/useEngineEvents';
+import { sceneManagementHandlers } from '@/lib/chat/handlers/sceneManagementHandlers';
+import { exportGame } from '@/lib/export/exportEngine';
+import { exportAsZip } from '@/lib/export/zipExporter';
+import { openSceneFilePicker } from '@/lib/sceneFile';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { createCheckpoint, saveProjectScenes } from '@/lib/scenes/sceneManager';
 import { attachFixtureValidator, projectFixture, sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
@@ -18,6 +25,11 @@ import { quarantineRemixedScripts } from '@/lib/security/remixSanitizer';
 import { useChatStore } from '@/stores/chatStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { cancelDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
+
+vi.mock('@/lib/sceneFile', async (original) => ({
+  ...(await original<typeof import('@/lib/sceneFile')>()), openSceneFilePicker: vi.fn(),
+}));
+vi.mock('@/lib/export/zipExporter', () => ({ exportAsZip: vi.fn(async () => new Blob(['game'])) }));
 
 type Message = { type: string } & Record<string, unknown>;
 let workerMessages: Message[] = [];
@@ -86,6 +98,7 @@ function attachEngine() {
   let emit: (event: unknown) => void = () => {};
   let current = JSON.parse(scene('Empty', [])) as { metadata: { name: string }; entities: ReturnType<typeof entity>[] };
   const sent: string[] = [];
+  const payloads: Record<string, unknown>[] = [];
   const frame: (() => void)[] = [];
   const replies: Record<string, unknown> = {};
   let corrupt = false;
@@ -104,6 +117,7 @@ function attachEngine() {
     set_event_callback: (callback: (event: unknown) => void) => { emit = callback; },
     handle_command: (command: string, payload: unknown) => {
       sent.push(command);
+      payloads.push({ command, ...(payload as object) });
       if (replies[command]) return replies[command];
       const body = payload as Record<string, string>;
       if (command === 'load_scene') {
@@ -129,7 +143,7 @@ function attachEngine() {
   const tick = async () => { await act(async () => { for (const step of frame.splice(0)) step(); }); };
   /** Accept the checkpoint, then end up holding something else. */
   const corruptNextRestore = () => { corrupt = true; };
-  return { sent, replies, tick, corruptNextRestore };
+  return { sent, payloads, replies, tick, corruptNextRestore };
 }
 
 const state = () => useEditorStore.getState();
@@ -301,5 +315,122 @@ describe('the store follows the scene', () => {
     expect(await restoreGame(engine)).toBe(false);
     expect(engine.sent.filter((command) => command === 'load_scene')).toHaveLength(3);
     expect(holds()).toEqual({ ...NOTHING, scripts: ['npc'] });
+  });
+});
+
+/** Which scripts the worker was started with, and whether each is on. */
+const started = () => Object.fromEntries((init()?.scripts as { entityId: string; enabled: boolean }[])
+  .map(({ entityId, enabled }) => [entityId, enabled]));
+
+describe('a scene file from outside', () => {
+  const FILE = scene('File', [
+    entity('goal', { ...has({ ...WIN, conditionType: 'score', targetScore: 5 }) }),
+    entity('a', { scriptData: { source: 'a()', enabled: true, template: 'jump' } }),
+    entity('b', script('b()')),
+    entity('off', script('off()', false)),
+  ]);
+
+  async function pick(engine: ReturnType<typeof attachEngine>, json: string) {
+    vi.mocked(openSceneFilePicker).mockResolvedValue(json);
+    const notice = vi.spyOn(toast, 'warning').mockReturnValue('');
+    render(createElement(SceneToolbar));
+    await act(async () => { screen.getByRole('button', { name: /load scene/i }).click(); });
+    await engine.tick();
+    return notice;
+  }
+  type Notice = { action: { label: string; onClick: () => void } };
+
+  it('opens with its scripts off, in the engine and in the editor, and says so', async () => {
+    const engine = attachEngine();
+    const notice = await pick(engine, FILE);
+    const sent = JSON.parse(engine.payloads.find(({ command }) => command === 'load_scene')!.json as string);
+    expect(sent.entities.map((e: { scriptData?: { enabled: boolean } }) => e.scriptData?.enabled)).toEqual([undefined, false, false, false]);
+    expect(notice).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^2 scripts in this file were turned off/),
+      expect.objectContaining({ duration: Infinity, closeButton: true }),
+    );
+    expect(state().play()).toBe(true);
+    await engine.tick();
+    expect(started()).toEqual({ a: false, b: false, off: false });
+  });
+
+  it('turns exactly those back on when the person says so', async () => {
+    const engine = attachEngine();
+    const notice = await pick(engine, FILE);
+    const { action } = notice.mock.calls[0][1] as unknown as Notice;
+    expect(action.label).toBe('Turn on 2 scripts');
+    action.onClick();
+    expect(engine.payloads.filter(({ command }) => command === 'set_script')).toEqual([
+      { command: 'set_script', entityId: 'a', source: 'a()', enabled: true, template: 'jump' },
+      { command: 'set_script', entityId: 'b', source: 'b()', enabled: true, template: undefined },
+    ]);
+    state().play();
+    await engine.tick();
+    expect(started()).toEqual({ a: true, b: true, off: false });
+  });
+
+  it('takes the offer away when another scene opens, even one with the same objects', async () => {
+    const engine = attachEngine();
+    const notice = await pick(engine, FILE);
+    const dismiss = vi.spyOn(toast, 'dismiss');
+    state().loadScene(FILE.replaceAll('"enabled":true', '"enabled":false'));
+    await engine.tick();
+    expect(dismiss).toHaveBeenCalledWith((notice.mock.calls[0][1] as { id: string }).id);
+    (notice.mock.calls[0][1] as unknown as Notice).action.onClick();
+    expect(engine.sent).not.toContain('set_script');
+  });
+
+  it('leaves a script alone that was changed since the file was opened', async () => {
+    const engine = attachEngine();
+    const notice = await pick(engine, FILE);
+    state().setScript('a', 'changed()', false);
+    (notice.mock.calls[0][1] as unknown as Notice).action.onClick();
+    expect(state().allScripts).toMatchObject({ a: { source: 'changed()', enabled: false }, b: { enabled: true } });
+  });
+
+  it('passes a file with no script turned on through as it is, and says nothing', async () => {
+    const engine = attachEngine();
+    const quiet = FILE.replaceAll('"enabled":true', '"enabled":false');
+    expect(await pick(engine, quiet)).not.toHaveBeenCalled();
+    expect(engine.payloads[0].json).toBe(quiet);
+  });
+
+  it('says nothing about scripts when the engine refuses the file', async () => {
+    const engine = attachEngine();
+    engine.replies.load_scene = { success: false, error: 'Refused' };
+    expect(await pick(engine, FILE)).not.toHaveBeenCalled();
+  });
+
+  it('opens nothing when the scripts cannot be turned off', async () => {
+    const engine = attachEngine();
+    const depth = 200_000;
+    const hostile = FILE.replace(/}$/, `,"x":${'['.repeat(depth)}${']'.repeat(depth)}}`);
+    await pick(engine, hostile);
+    expect(engine.sent).not.toContain('load_scene');
+  });
+
+  it('is treated the same when the assistant or a connected agent loads it, without the offer', async () => {
+    const engine = attachEngine();
+    const notice = vi.spyOn(toast, 'warning');
+    const result = await sceneManagementHandlers.load_scene({ json: FILE }, { store: state() } as never);
+    expect(result).toMatchObject({ success: true, result: { scriptsTurnedOff: 2 } });
+    expect(notice).not.toHaveBeenCalled();
+    await engine.tick();
+    state().play();
+    await engine.tick();
+    expect(started()).toEqual({ a: false, b: false, off: false });
+  });
+});
+
+it('exports the scripts of a reopened project', async () => {
+  const engine = attachEngine();
+  state().loadScene(GAME);
+  await engine.tick();
+  const exporting = exportGame({ title: 'Game', mode: 'zip', resolution: 'responsive', bgColor: '#000000', includeDebug: false });
+  await vi.waitFor(() => expect(engine.sent).toContain('export_scene'));
+  await engine.tick();
+  await exporting;
+  expect(vi.mocked(exportAsZip).mock.calls[0][1]).toMatchObject({
+    player: { source: 'onUpdate = 1', enabled: true }, coin: { source: 'onStart = 1', enabled: true },
   });
 });

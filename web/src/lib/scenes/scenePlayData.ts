@@ -5,8 +5,11 @@
  * selected. Until each entity had been clicked, Play in a reopened project ran no
  * scripts, and the win check found no win condition.
  *
- * Scene JSON can come from anyone. An entry that cannot be used is left out and the
- * rest is kept. Values go through the parsers that read the engine's own events, so a
+ * Read a scene only after the engine has accepted it. The engine checks the file's size,
+ * entity count and types, and refuses the whole file if any of them is wrong; nothing
+ * here repeats that. Leaving out an entry that cannot be used covers only the browser's
+ * copy: a component this build does not know, or a value its parser cannot read, does not
+ * cost the rest. Values go through the parsers that read the engine's own events, so a
  * loaded scene and a selected entity give the store the same shapes.
  */
 import { parseEmittedGameComponent } from '@/lib/engine/gameComponentWire';

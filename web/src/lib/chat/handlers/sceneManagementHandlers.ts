@@ -9,6 +9,7 @@ import { parseArgs, sceneDispatchThrewResult } from './types';
 import { captureActiveScene, type SceneCapture } from '@/lib/scenes/captureScene';
 import { newSceneExportRequestId } from '@/lib/engine/sceneExportWire';
 import { EngineDispatchThrewError } from '@/lib/scenes/engineDispatchThrew';
+import { turnOffFileScripts } from '@/lib/scenes/fileScripts';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, type SceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
 import { stripControlChars } from '@/lib/chat/sanitizer';
@@ -103,9 +104,12 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     // The scene currently on screen is untouched when the load is rejected, so
     // this must not strand the editor: the failure is reported back to the
     // assistant below and saving of the current scene stays enabled (#10056).
+    // Its scripts are turned off first: the JSON can come from anyone, and Play would
+    // run them as the person who is signed in.
+    const { json, turnedOff } = turnOffFileScripts(p.data.json);
     let accepted: boolean;
     try {
-      accepted = ctx.store.loadScene(p.data.json, { rejectionStrandsEditor: false });
+      accepted = ctx.store.loadScene(json, { rejectionStrandsEditor: false });
     } catch (error) {
       // A rejection returns `false`; a THROWN dispatch is re-raised after the
       // store has locked saving (#10079, #10202). "Try again" is the wrong
@@ -119,7 +123,15 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     if (accepted === false) {
       return { success: false, error: `The scene was not loaded. ${sceneLoadRefusalForModel(ctx.store.sceneLoadRefusal())} The current scene is unchanged.` };
     }
-    return { success: true, result: { message: 'Scene load triggered' } };
+    if (turnedOff.length === 0) return { success: true, result: { message: 'Scene load triggered' } };
+    return {
+      success: true,
+      result: {
+        message: `Scene load triggered. ${turnedOff.length} of its scripts were turned off, because scripts run as the user and can use their tokens. `
+          + 'Tell the user. Do not turn them on yourself: the user can read each one in the Script panel and turn on those they trust.',
+        scriptsTurnedOff: turnedOff.length,
+      },
+    };
   },
 
   new_scene: async (_args, ctx): Promise<ExecutionResult> => {

@@ -6,6 +6,7 @@ import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
 import { saveSceneToCloud } from '@/lib/projects/cloudSave';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
+import { offerFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
@@ -150,8 +151,10 @@ export function SceneToolbar() {
     // so this must not strand the editor: the toast below is the whole report
     // and saving of the current scene stays enabled (#10056).
     let accepted: boolean;
+    let file: ReturnType<typeof turnOffFileScripts>;
     try {
-      accepted = loadScene(json, { rejectionStrandsEditor: false });
+      file = turnOffFileScripts(json);
+      accepted = loadScene(file.json, { rejectionStrandsEditor: false });
     } catch (error) {
       // A THROWN dispatch is re-raised after `loadScene` has locked saving
       // (#10079, #10202): the import may have half-applied over the current
@@ -168,7 +171,9 @@ export function SceneToolbar() {
       // `sceneLoadRefusal()` says which of those it was.
       const refusal = sceneLoadRefusal();
       showSceneLoadRefusal(`The scene was not loaded. ${describeSceneLoadRefusal(refusal)} The current scene is unchanged.`, refusal);
+      return;
     }
+    offerFileScripts(file.turnedOff);
   }, [loadScene, sceneLoadRefusal]);
 
   /**
