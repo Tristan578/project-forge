@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { addEarlierSet, hideEarlierSets, offeredSets, type EarlierOffer } from '@/lib/scenes/projectSet';
+import { SceneListError } from '@/lib/scenes/sceneListTab';
 import { showError } from '@/lib/toast';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useEarlierSetsStore } from '@/stores/earlierSetsStore';
@@ -48,7 +49,7 @@ export function EarlierSetsOffer() {
       moveFocus.current = true;
     } catch (error) {
       console.error('[Scenes] The offer of earlier menus could not be stored:', error);
-      showError(STORAGE_FAILED);
+      showError(error instanceof SceneListError ? error.message : STORAGE_FAILED);
     }
   };
   const add = ({ sceneId, sceneName, isGone, ofProject }: EarlierOffer) => store(() => {

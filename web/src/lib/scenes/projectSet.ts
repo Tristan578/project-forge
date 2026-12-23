@@ -23,6 +23,7 @@ import {
   generateSceneId, hasStoredProjectScenes, loadProjectScenes, saveOpenedProjectScenes, withEarlierSets,
   type ProjectScenes, type SceneEntry, type SceneFileData,
 } from './sceneManager';
+import { withoutListCheck } from './sceneListTab';
 import { holdSceneMessages } from './sceneMessages';
 import { readSceneId, splitProjectSet, type EarlierSet, type StoredProjectSet } from './sceneSetKeys';
 import { isSceneFileEnvelope } from './sceneValidation';
@@ -790,17 +791,24 @@ export function withOffersOf(restored: ProjectScenes, projectId: string | null):
 }
 
 /**
- * Offer a set that the project is about to lose, or has lost to a newer save. Only what the
- * project does not have is offered when it is opened the next time.
+ * Offer a set that the project is about to lose, or has lost to a newer save.
+ * @param lost Leave it out for the live set, which the next opening replaces.
+ * @returns Whether there was anything to keep.
  * @throws When it cannot be stored.
  */
-export function keepSetForLater(projectId: string, set: StoredProjectSet = storedSet(liveSet())): void {
-  if (Object.keys(set).length === 0) return;
-  updateList(projectId, (project) => ({
-    ...project,
-    earlierSets: [...(project.earlierSets ?? []), { sceneId: `project:${crypto.randomUUID()}`, sceneName: 'Your earlier version', ofProject: true, ...set }],
-    earlierHidden: false,
-  }));
+export function keepSetForLater(projectId: string, lost?: StoredProjectSet): boolean {
+  const set = lost ?? storedSet(liveSet());
+  if (Object.keys(set).length === 0) return false;
+  const earlier: EarlierSet = { sceneId: `project:${crypto.randomUUID()}`, sceneName: 'Your earlier version', ofProject: true, ...set };
+  if (lost) {
+    const { added, twice } = mergeEarlier(earlier, [], { activeSceneId: null, scenes: [] });
+    if (added.length + twice.length === 0) return false;
+  }
+  // It replaces nothing, so a tab whose version of the project is an older one can do it, too.
+  withoutListCheck(() => updateList(projectId, (project) => ({
+    ...project, earlierSets: [...(project.earlierSets ?? []), earlier], earlierHidden: false,
+  })));
+  return true;
 }
 
 // ---------------------------------------------------------------------------

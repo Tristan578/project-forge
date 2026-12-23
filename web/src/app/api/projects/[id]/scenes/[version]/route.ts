@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { getSceneVersion, storeSceneVersion } from '@/lib/projects/scenes';
-import { SCENE_LIMITS } from '@/lib/projects/limits';
-import { zSceneVersion } from '@/lib/projects/sceneList';
+import { describeSceneStorageLimit, SCENE_LIMITS } from '@/lib/projects/limits';
+import { hasUnstorableText, zSceneVersion } from '@/lib/projects/sceneList';
 import { sceneVersion } from '@/lib/projects/sceneVersion';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { apiError, notFound, internalError } from '@/lib/api/errors';
@@ -47,7 +47,8 @@ async function GET_impl(req: NextRequest, { params }: Params) {
  * project when `PUT /api/projects/[id]` lists it.
  * Body: { data: object }
  *
- * 413 `SCENE_TOO_BIG` or `PROJECT_FULL`; 422 `WRONG_VERSION` when the hash is another one.
+ * 413 `SCENE_TOO_BIG` or `STORAGE_FULL`; 422 `WRONG_VERSION` when the hash is another one, `BAD_TEXT` for a
+ * NUL character or half of an emoji.
  */
 async function PUT_impl(req: NextRequest, { params }: Params) {
   const mid = await withApiMiddleware(req, {
@@ -65,14 +66,18 @@ async function PUT_impl(req: NextRequest, { params }: Params) {
     if (new TextEncoder().encode(JSON.stringify(data)).length > SCENE_LIMITS.bytesPerRequest) {
       return apiError(413, `A scene can be at most ${SCENE_LIMITS.bytesPerRequest / 1_000_000} MB.`, 'SCENE_TOO_BIG');
     }
+    if (hasUnstorableText(JSON.stringify(data))) {
+      return apiError(422, 'The scene has text that cannot be stored: a NUL character or half of an emoji.', 'BAD_TEXT');
+    }
     if (await sceneVersion(data) !== target.data.version) return apiError(422, 'This is not the hash of this scene.', 'WRONG_VERSION');
-    switch (await storeSceneVersion(mid.userId!, target.data.id, target.data.version, data)) {
+    const { tier } = mid.authContext!.user;
+    switch (await storeSceneVersion(mid.userId!, tier, target.data.id, target.data.version, data)) {
       case 'stored':
         return new NextResponse(null, { status: 204 });
       case 'not_found':
         return notFound('Project not found');
-      case 'project_full':
-        return apiError(413, `The stored scenes of a project can be at most ${SCENE_LIMITS.bytesStored / 1_000_000} MB, with versions that were replaced lately.`, 'PROJECT_FULL');
+      case 'storage_full':
+        return apiError(413, describeSceneStorageLimit(tier), 'STORAGE_FULL');
     }
   } catch (error) {
     captureException(error, { route: '/api/projects/[id]/scenes/[version]', method: 'PUT' });

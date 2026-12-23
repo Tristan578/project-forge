@@ -78,7 +78,13 @@ describe('PublishDialog', () => {
     const select = screen.getByLabelText<HTMLSelectElement>('Start scene');
     expect(select.selectedOptions[0].textContent).toBe('Title');
     fireEvent.change(select, { target: { value: 'a' } });
-    expect(mockSetStartScene).toHaveBeenCalledWith('a');
+    // Closing the dialog now would change nothing.
+    expect(select.selectedOptions[0].textContent).toBe('Cave');
+    expect(mockSetStartScene).not.toHaveBeenCalled();
+    mockPublishGame.mockResolvedValue({ url: '/play/x' });
+    fireEvent.click(screen.getByRole('button', { name: /^Publish$/ }));
+    await vi.waitFor(() => expect(mockSetStartScene).toHaveBeenCalledWith('a'));
+    expect(mockPublishGame.mock.calls[0].at(-1)).toBe('a');
     unmount();
     setupStore({ scenes: scenes.slice(1) });
     render(<PublishDialog isOpen={true} onClose={mockOnClose} />);

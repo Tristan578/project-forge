@@ -44,9 +44,9 @@ beforeEach(async () => {
   game = randomUUID();
   const version = 'c'.repeat(64);
   const scene = JSON.stringify({ formatVersion: 3, entities: [], metadata: { name: 'Shown' }, sceneId: 'a' });
-  const items = [{ id: 'a', name: 'Shown', isStart: true, version: null }, { id: 'b', name: SECRET, isStart: false, version }];
+  const items = [{ id: 'a', name: 'Shown', isStart: true, version: 'a'.repeat(64) }, { id: 'b', name: SECRET, isStart: false, version }];
   await sql()`INSERT INTO projects (id, user_id, name, scene_data, scenes)
-    VALUES (${project}, ${author.id}, 'Game', ${scene}::jsonb, ${JSON.stringify({ saveId: 's', items })}::jsonb)`;
+    VALUES (${project}, ${author.id}, 'Game', ${scene}::jsonb, ${JSON.stringify({ saveId: 's', openId: 'a', savedAt: 0, items })}::jsonb)`;
   await sql()`INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${project}, ${version}, ${JSON.stringify({ entities: [SECRET] })}::jsonb, 30)`;
   await sql()`INSERT INTO published_games (id, user_id, project_id, slug, title, status) VALUES (${game}, ${author.id}, ${project}, 'game', 'Game', 'published')`;
 });
@@ -64,6 +64,21 @@ describe('the other scenes of a published project', () => {
     expect(body).not.toContain(SECRET);
     expect(body).not.toContain('saveId');
   });
+
+  it.each([['play', PLAY, 'GET'], ['a remix', REMIX, 'POST'], ['a fork', FORK, 'POST']] as const)(
+    'are not in %s of a game without a snapshot either, when one of them was open at the last save', async (_what, route, method) => {
+      const shown = JSON.stringify({ formatVersion: 3, entities: [], metadata: { name: 'Shown' } });
+      const open = JSON.stringify({ formatVersion: 3, entities: [SECRET], metadata: { name: SECRET }, sceneId: 'b' });
+      await sql()`INSERT INTO project_scenes (project_id, version, data, byte_size) SELECT id, ${'a'.repeat(64)}, ${shown}::jsonb, 60 FROM projects`;
+      await sql()`UPDATE projects SET scene_data = ${open}::jsonb, scenes = scenes || '{"openId":"b"}'::jsonb`;
+      const response = await route(request(method), params() as never) as Response;
+      expect(response.status).toBeLessThan(300);
+      const copies = await sql()`SELECT scene_data::text AS scene FROM projects WHERE user_id = ${state.visitor.id}`;
+      const result = `${await response.text()} ${copies.map(({ scene: copied }) => copied as string).join()}`;
+      expect(result).toContain('Shown');
+      expect(result).not.toContain(SECRET);
+    },
+  );
 
   it.each([['a remix', REMIX], ['a fork', FORK]])('are not in %s', async (_what, route) => {
     await sql()`UPDATE published_games SET published_scene_data = (SELECT scene_data FROM projects LIMIT 1)`;

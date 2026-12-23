@@ -2,11 +2,13 @@
 "web": minor
 ---
 
-Saving a project now stores all its scenes in the cloud, not only the open one. Open the project on another computer and every level is there, with its name, order and start scene.
+Saving a project now stores all its scenes in the cloud, not only the open one. The Save button does the same as Ctrl+S now; before, it only downloaded a file. "Download as a file" is a button of its own. Open the project on another computer and every level is there, with its name, order and start scene.
 
-For a project from before, open it in the browser where you made its scenes and save it once. The editor tells you when all of them are in the cloud.
+For a project from before, open it in the browser where you made its scenes and save it once. The editor names the scenes that are only there, and tells you when all of them are in the cloud.
 
 If the project was saved in another tab or on another computer in the meantime, the editor asks before it replaces anything. Versions of scenes that only your browser has are listed in the Scene Browser, where you can add or delete them. Tabs that were open before this update have to be reloaded.
+
+A free account can store 100 MB of scenes in all its projects together, and a paid plan 100 MB for each project.
 
 A published game is now made from the start scene. The publish dialog names it and lets you choose another. Until now it was the scene that was open at the last save. In projects you published before, the published scene becomes the start scene.
 

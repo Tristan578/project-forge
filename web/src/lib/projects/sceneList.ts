@@ -14,7 +14,7 @@ const zItem = z.object({
   id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
   name: z.string().max(MAX_SCENE_NAME_LENGTH),
   isStart: z.boolean(),
-  /** `null` for the open scene, whose content is the project's `sceneData`, and for an empty one. */
+  /** `null` for a scene that is still empty. The content of the open one is in the project's `sceneData`, too. */
   version: zSceneVersion.nullable(),
 });
 
@@ -29,6 +29,10 @@ export type SceneItem = z.infer<typeof zItem>;
 export const zProjectSceneList = z.object({
   /** The save that stored it, so that an editor recognises its own save when the answer got lost. */
   saveId: z.string(),
+  /** The scene that `sceneData` held. Another one there means that a server from before has saved since. */
+  openId: z.string(),
+  /** `updatedAt` of the project at that save, in milliseconds. A later one means the same. */
+  savedAt: z.number(),
   items: zSceneItems,
 });
 
@@ -37,4 +41,13 @@ export type ProjectSceneList = z.infer<typeof zProjectSceneList>;
 /** The stored list, or `null` for a project that has none yet. @throws On anything else, so that it is never taken for "none". */
 export function readSceneList(stored: unknown): ProjectSceneList | null {
   return stored === null || stored === undefined ? null : zProjectSceneList.parse(stored);
+}
+
+/** A NUL character, or half of a character such as an emoji, in JSON text. The database refuses both. */
+export const hasUnstorableText = (json: string): boolean => /(?<!\\)(?:\\\\)*\\u(?:0000|d[89a-f][0-9a-f]{2})/i.test(json);
+
+/** The first `length` units of a name, without half a character at the end. */
+export function cutName(name: string, length = MAX_SCENE_NAME_LENGTH): string {
+  const cut = name.slice(0, length);
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
 }

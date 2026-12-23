@@ -18,7 +18,11 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
   const scenes = useEditorStore((s) => s.scenes);
   const startSceneFieldId = useId();
   const setStartScene = useEditorStore((s) => s.setStartScene);
-  const startScene = scenes.length > 1 ? scenes.find(({ isStartScene }) => isStartScene) : undefined;
+  // Only a choice until the game is published: closing the dialog changes nothing in the project.
+  const [chosenSceneId, setChosenSceneId] = useState<string | null>(null);
+  const startScene = scenes.length > 1
+    ? scenes.find(({ id }) => id === chosenSceneId) ?? scenes.find(({ isStartScene }) => isStartScene)
+    : undefined;
 
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [title, setTitle] = useState('');
@@ -46,6 +50,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
       setPublishedUrl(null);
       setCopied(false);
     }
+    setChosenSceneId(null);
   }
 
   const handleSlugChange = useCallback(async (value: string) => {
@@ -85,9 +90,10 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
     const thumbnail = await captureCanvasThumbnail(EDITOR_CANVAS_ID);
     const result = await publishGame(projectId, title, slug, description, tags, thumbnail, startScene?.id);
     if (result) {
+      if (startScene && !startScene.isStartScene) setStartScene(startScene.id);
       setPublishedUrl(result.url);
     }
-  }, [projectId, title, slug, description, tags, publishGame, startScene?.id]);
+  }, [projectId, title, slug, description, tags, publishGame, startScene, setStartScene]);
 
   if (!isOpen) return null;
 
@@ -138,14 +144,14 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
                 <select
                   id={startSceneFieldId}
                   value={startScene.id}
-                  onChange={(e) => setStartScene(e.target.value)}
+                  onChange={(e) => setChosenSceneId(e.target.value)}
                   aria-describedby={`${startSceneFieldId}-help`}
                   className="w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-300 focus:border-blue-500 focus:outline-none"
                 >
                   {scenes.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
                 </select>
                 <p id={`${startSceneFieldId}-help`} className="mt-1 text-[10px] text-zinc-400">
-                  A published game is this one scene, as you last saved it to the cloud.
+                  A published game is this one scene, as you last saved it to the cloud. Publishing makes it the start scene of the project.
                 </p>
               </div>
             )}

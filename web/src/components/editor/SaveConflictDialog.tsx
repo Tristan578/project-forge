@@ -4,15 +4,15 @@ import { Button, Dialog } from '@spawnforge/ui';
 
 interface SaveConflictDialogProps {
   open: boolean;
-  /** Whether this browser could store the author's version of the scenes. */
-  kept: boolean;
+  /** When the newer version was saved, in milliseconds. */
+  savedAt: number | null;
   onOpenNewer: () => void;
   onReplace: () => void;
   onClose: () => void;
 }
 
 /** The project was saved in another tab or on another computer since it was opened here (#10600). */
-export function SaveConflictDialog({ open, kept, onOpenNewer, onReplace, onClose }: SaveConflictDialogProps) {
+export function SaveConflictDialog({ open, savedAt, onOpenNewer, onReplace, onClose }: SaveConflictDialogProps) {
   return (
     <Dialog
       open={open}
@@ -27,14 +27,16 @@ export function SaveConflictDialog({ open, kept, onOpenNewer, onReplace, onClose
       )}
     >
       <div className="space-y-3 text-sm">
-        <p>It was saved in another tab or on another computer after you opened it here. Your changes are not in the cloud yet.</p>
+        <p>
+          It was saved in another tab or on another computer{savedAt !== null && Number.isFinite(savedAt) && <> at <strong>{new Date(savedAt).toLocaleString()}</strong></>},
+          {' '}after you opened it here. Your changes are not in the cloud yet.
+        </p>
         <p>
           <strong>Open the newer version</strong> reloads the page.{' '}
-          {kept
-            ? 'Your scenes stay in this browser. You find the ones that differ in the Scene Browser, and your menus and conversations in the UI Builder and the Dialogue Editor.'
-            : 'This browser has no room to keep your changes, so they are lost. Cancel and download the scene first if you need them.'}
+          Your version of the scene stays in this browser, in the Scene Browser under &quot;Only in this browser&quot;.
+          Your menus and conversations are offered in the UI Builder and the Dialogue Editor.
         </p>
-        <p><strong>Replace it with mine</strong> removes what was changed or added there, in all scenes. This cannot be undone.</p>
+        <p><strong>Replace it with mine</strong> saves your scenes, menus and conversations over it. What was changed or added there can be lost, and this cannot be undone.</p>
       </div>
     </Dialog>
   );

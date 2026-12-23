@@ -8,11 +8,13 @@ import {
   hasStoredProjectScenes, loadProjectScenes, saveOpenedProjectScenes, setDamagedProjectScenesAside, withEarlierSets,
   type ProjectScenes, type SceneEntry, type SceneFileData,
 } from '@/lib/scenes/sceneManager';
+import { followSceneList, sceneListTab, withoutListCheck } from '@/lib/scenes/sceneListTab';
 import { keepScenesHere, showScenesOnlyHere } from '@/lib/scenes/scenesOnlyHere';
 import { readSceneId, splitProjectSet } from '@/lib/scenes/sceneSetKeys';
 import { isSceneFileEnvelope } from '@/lib/scenes/sceneValidation';
 import { showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { canonical } from '@/lib/utils/canonicalJson';
+import { useEditorStore } from '@/stores/editorStore';
 import { readSceneList, type SceneItem } from './sceneList';
 import { sceneVersion } from './sceneVersion';
 
@@ -37,8 +39,10 @@ export interface CloudProject {
  */
 export interface CloudSession {
   projectId: string;
-  /** The save that this tab's version of the project is based on. */
+  /** The save that this tab's version of the project is based on. The same as in `sceneListTab`. */
   revision: number;
+  /** When that was, in milliseconds, to notice what a server from before has written since. */
+  updatedAt: number;
   /** Contents that the cloud has. */
   known: Set<string>;
   /** Whether the cloud has a list of the project's scenes. */
@@ -56,15 +60,18 @@ let session: CloudSession | null = null;
 /** The session of this project, or `null` if it was not opened from a server that knows scenes. */
 export const cloudSession = (projectId: string): CloudSession | null => (session?.projectId === projectId ? session : null);
 
-/** What the cloud had when this browser last saved or opened the project: versions by scene. */
-interface CloudNote { revision: number; versions: Record<string, string> }
+/**
+ * What the cloud had when this browser last saved or opened the project: versions by scene.
+ * Which save the browser's list is based on is in the list itself (`basedOn`).
+ */
+interface CloudNote { versions: Record<string, string> }
 
 const noteKey = (projectId: string) => `forge-project-scenes-cloud:v1:project:${encodeURIComponent(projectId)}`;
 
 function readNote(projectId: string): CloudNote | null {
   try {
     const note = JSON.parse(localStorage.getItem(noteKey(projectId)) ?? 'null') as CloudNote | null;
-    return typeof note?.revision === 'number' && typeof note.versions === 'object' && note.versions !== null ? note : null;
+    return typeof note?.versions === 'object' && note.versions !== null ? note : null;
   } catch {
     return null;
   }
@@ -101,11 +108,18 @@ export interface LoadedProject {
 /** Requests at one time. */
 const PARALLEL = 4;
 
-/** Run `task` for each, a few at a time. The first failure stops it. */
+/** Run `task` for each, a few at a time. After the first failure no other is started. */
 export async function forEachParallel<T>(items: T[], task: (item: T) => Promise<void>): Promise<void> {
   const queue = [...items];
   await Promise.all(Array.from({ length: PARALLEL }, async () => {
-    for (let item = queue.shift(); item !== undefined; item = queue.shift()) await task(item);
+    for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
+      try {
+        await task(item);
+      } catch (error) {
+        queue.length = 0;
+        throw error;
+      }
+    }
   }));
 }
 
@@ -119,8 +133,8 @@ function readLocal(projectId: string): { local: ProjectScenes | null; damaged: b
 }
 
 /** Whether the browser's list is the one that the cloud has, with later edits. */
-const isCurrent = ({ projectId, project, items, local }: LoadedProject) =>
-  items === null || (local !== null && readNote(projectId)?.revision === project.saveRevision);
+const isCurrent = ({ project, items, local }: LoadedProject) =>
+  items === null || (local !== null && local.basedOn === project.saveRevision);
 
 /**
  * Load the scenes that this browser does not have.
@@ -128,10 +142,16 @@ const isCurrent = ({ projectId, project, items, local }: LoadedProject) =>
  *   the scene did not exist.
  */
 export async function loadCloudScenes(projectId: string, project: CloudProject): Promise<LoadedProject> {
-  const items = readSceneList(project.scenes)?.items ?? null;
+  // Another project, or this one before it was opened again, must not decide about this list.
+  followSceneList(null);
+  const stored = readSceneList(project.scenes);
   const contents = new Map<string, SceneFileData>();
   const scene = isSceneFileEnvelope(project.sceneData) ? splitProjectSet(project.sceneData as unknown as SceneFileData).scene : null;
   const open = scene && { id: readSceneId(project.sceneData), scene, version: await sceneVersion(scene) };
+  // What is open is in `sceneData`, whatever the list says: a server from before does not know the
+  // list, and can have put a later version or another scene there. The one before has its row.
+  const items = stored?.items.map((item) => (open && item.id === open.id ? { ...item, version: open.version } : item)) ?? null;
+  if (open) contents.set(open.version, open.scene);
   for (;;) {
     // Read again after loading, because another tab can have changed the list in the meantime.
     const { local, damaged } = readLocal(projectId);
@@ -182,6 +202,25 @@ function keepPublishedStart(projectId: string, { publishedScene }: CloudProject,
 
 type SetScenes = Parameters<typeof openProjectSet>[0]['setScenes'];
 
+/** Said once for each project: after that the author knows, and the first save ends it. */
+function tellAboutFirstSave(projectId: string, scenes: SceneEntry[]): void {
+  const key = `forge-project-scenes-notice:v1:project:${encodeURIComponent(projectId)}`;
+  try {
+    if (scenes.length === 0 || localStorage.getItem(key) !== null) return;
+    localStorage.setItem(key, '1');
+  } catch {
+    return;
+  }
+  showPersistentInfo(
+    `Until now the cloud had only the open scene of a project. These are only in this browser: ${quoteNames(scenes)}. `
+    + 'Save the project to store all of them in the cloud.',
+    { id: 'scenes-not-in-cloud' },
+  );
+}
+
+const NO_ROOM = 'This browser has no room for all scenes of this project, so you can edit only the open one here. '
+  + 'Free up browser storage, for example with old checkpoints in the Scene Browser, and reload the page.';
+
 /**
  * Open what `loadCloudScenes` loaded: the list of scenes, and the project's menus and dialogue.
  * What only this browser has is kept apart and offered. Never throws.
@@ -189,32 +228,33 @@ type SetScenes = Parameters<typeof openProjectSet>[0]['setScenes'];
 export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): void {
   const { projectId, project, items, contents, open, local, versions } = loaded;
   const note = readNote(projectId);
-  // Asked once, before the note changes below.
+  // Asked once, before the list changes below.
   const current = isCurrent(loaded);
   const changedHere = (id: string) => (note === null || versions.get(id) !== note.versions[id]);
   const aside: SceneEntry[] = [];
+  const revision = project.saveRevision;
   let complete = true;
   const attempt = (change: () => void) => {
     try {
       change();
     } catch (error) {
-      console.error('[Scenes] The scenes of this project do not fit into this browser:', error);
+      console.error('[Scenes] The scenes of this project could not be stored in this browser:', error);
       complete = false;
     }
   };
 
+  followSceneList(null);
   showScenesOnlyHere(projectId);
   if (!current && items !== null) {
     // The cloud's list is the project. What was here and is not there is kept apart first.
-    const inCloud = new Set(items.map(({ id, version }) => (id === open?.id ? open.version : version)));
+    const inCloud = new Set(items.map(({ version }) => version));
     const stamp = project.updatedAt ?? new Date().toISOString();
     const list: ProjectScenes = {
       version: '1.0',
       // An envelope without the id cannot come from today's editor. `openProjectSet` finds its scene.
       activeSceneId: open?.id ?? items[0].id,
       scenes: items.map(({ id, name, isStart, version }) => ({
-        id, name, isStartScene: isStart, createdAt: stamp, updatedAt: stamp,
-        data: id === open?.id ? open.scene : version === null ? null : contents.get(version) ?? null,
+        id, name, isStartScene: isStart, createdAt: stamp, updatedAt: stamp, data: version === null ? null : contents.get(version) ?? null,
       })),
       ...(local?.earlierSets ? { earlierSets: local.earlierSets } : {}),
       ...(local?.earlierHidden === undefined ? {} : { earlierHidden: local.earlierHidden }),
@@ -232,47 +272,116 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
 
   if (complete && items === null && note === null) attempt(() => keepPublishedStart(projectId, project, setScenes));
 
-  // The engine shows the cloud's version of the open scene, so the list gets that one, too.
-  if (complete && open) {
+  let active: SceneEntry | undefined;
+  /** The list has a later version of the open scene than the engine, and there was no room to keep it apart. */
+  let isLaterInList = false;
+  if (complete && revision !== undefined) {
     attempt(() => {
       const list = loadProjectScenes(projectId);
-      const entry = list.scenes.find(({ id }) => id === list.activeSceneId);
-      if (!entry) return;
-      const version = versions.get(entry.id);
-      // A list from before has no note. Its time is all there is to tell which one is later.
-      const isLater = note === null ? Date.parse(entry.updatedAt) > Date.parse(project.updatedAt ?? '') : changedHere(entry.id);
-      if (current && version !== undefined && version !== open.version && isLater) {
-        keepScenesHere(projectId, [entry]);
-        aside.push(entry);
+      active = list.scenes.find(({ id }) => id === list.activeSceneId);
+      const entry = active;
+      let scenes = list.scenes;
+      if (entry && open) {
+        const version = versions.get(entry.id);
+        // A list from before has no note. Its time is all there is to tell which one is later.
+        const isLater = note === null ? Date.parse(entry.updatedAt) > Date.parse(project.updatedAt ?? '') : changedHere(entry.id);
+        if (current && version !== undefined && version !== open.version && isLater) {
+          try {
+            keepScenesHere(projectId, [entry]);
+            aside.push(entry);
+          } catch (error) {
+            console.error('[Scenes] The later version of the open scene could not be kept apart:', error);
+            isLaterInList = true;
+          }
+        }
+        // The engine shows the cloud's version of the open scene, so the list gets that one, too.
+        if (!isLaterInList) scenes = scenes.map((other) => (other === entry ? { ...entry, data: open.scene } : other));
       }
-      saveOpenedProjectScenes({
-        ...list, scenes: list.scenes.map((other) => (other === entry ? { ...entry, data: open.scene } : other)),
-      }, projectId);
-      const stored = Object.fromEntries((items ?? []).flatMap(({ id, version: inCloud }) => (inCloud === null ? [] : [[id, inCloud]])));
-      if (project.saveRevision !== undefined) {
-        writeNote(projectId, { revision: project.saveRevision, versions: { ...stored, [entry.id]: open.version } });
-      }
+      saveOpenedProjectScenes({ ...list, scenes, basedOn: revision }, projectId);
+      const stored = Object.fromEntries((items ?? []).flatMap(({ id, version }) => (version === null ? [] : [[id, version]])));
+      writeNote(projectId, { versions: { ...stored, ...(entry && open ? { [entry.id]: open.version } : {}) } });
     });
   }
 
-  session = project.saveRevision === undefined ? null : {
-    projectId, revision: project.saveRevision, complete, hasList: items !== null, unconfirmed: new Set(),
-    savedElsewhere: !current,
-    known: new Set((items ?? []).flatMap(({ version }) => version ?? [])),
+  session = revision === undefined ? null : {
+    projectId, revision, updatedAt: Date.parse(project.updatedAt ?? ''), complete, hasList: items !== null, unconfirmed: new Set(),
+    savedElsewhere: !current, known: new Set((items ?? []).flatMap(({ version }) => version ?? [])),
   };
-  if (!complete && items !== null && items.length > 1) {
+  if (revision !== undefined) {
+    const openName = items?.find(({ id }) => id === open?.id)?.name;
+    followSceneList({
+      projectId,
+      revision,
+      blocked: complete ? null : NO_ROOM,
+      // The version in the list is one that this tab has not opened, so nothing may replace it unseen.
+      open: active ? { id: active.id, name: active.name, seen: isLaterInList ? null : active.updatedAt }
+        : openName !== undefined && open?.id ? { id: open.id, name: openName, seen: null } : null,
+      keepAside: (entry) => {
+        keepScenesHere(projectId, [entry]);
+        tellAboutScenesAside([entry]);
+      },
+      onChange: () => useEditorStore.setState({ cloudModified: true }),
+    });
+  }
+
+  if (!complete) {
     showPersistentError(
-      'This browser has no room for all scenes of this project, so you can edit only the open one here. '
-      + 'The others are safe in the cloud. Free up browser storage and reload to get them.',
+      `${NO_ROOM} ${items === null ? 'Saving stores only the open scene until then.' : 'The other scenes in the cloud stay as they are.'}`,
+      { id: 'scenes-do-not-fit' },
+    );
+  } else if (isLaterInList && active) {
+    showPersistentError(
+      `A later version of "${active.name.slice(0, 40)}" is only in this browser, and there is no room to keep both. The cloud's version is open. `
+      + 'You cannot leave this scene until there is room, so that the later one is not lost. Free up browser storage and reload the page.',
       { id: 'scenes-do-not-fit' },
     );
   }
-  if (aside.length > 0) {
-    showPersistentInfo(
-      `This browser has other versions of scenes than the cloud: ${quoteNames(aside)}. `
-      + 'You find them in the Scene Browser, under "Only in this browser".',
-      { id: 'scenes-only-here' },
-    );
+  if (complete && items === null && revision !== undefined) {
+    tellAboutFirstSave(projectId, loadProjectScenes(projectId).scenes.filter(({ id, data }) => id !== active?.id && data !== null));
+  }
+  if (aside.length > 0) tellAboutScenesAside(aside);
+}
+
+function tellAboutScenesAside(scenes: SceneEntry[]): void {
+  showPersistentInfo(
+    `This browser has other versions of scenes than the project: ${quoteNames(scenes)}. `
+    + 'You find them in the Scene Browser, under "Only in this browser".',
+    { id: 'scenes-only-here' },
+  );
+}
+
+/** What the server has answered about the newest save. */
+export interface NewestSave { revision: number; updatedAt: number }
+
+/**
+ * This tab's version of the project is based on another save now: its own, or one that the
+ * author has decided to replace. The browser's list goes with it.
+ * @param change What the save has to change in the list.
+ */
+export function rebaseOn({ projectId }: CloudSession, { revision, updatedAt }: NewestSave, change: (list: ProjectScenes) => ProjectScenes = (list) => list): void {
+  const tab = sceneListTab(projectId);
+  if (!session || session.projectId !== projectId) return;
+  session.revision = revision;
+  session.updatedAt = updatedAt;
+  session.savedElsewhere = false;
+  if (!tab) return;
+  tab.revision = revision;
+  if (tab.blocked !== null) return;
+  const store = (what: (list: ProjectScenes) => ProjectScenes) => withoutListCheck(() => {
+    const list = loadProjectScenes(projectId);
+    saveOpenedProjectScenes({ ...what(list), basedOn: revision }, projectId);
+  });
+  try {
+    store(change);
+  } catch (error) {
+    console.error('[Scenes] What was saved could not be stored in this browser:', error);
+    try {
+      // Without it, this tab would take its own save for another tab's.
+      store((list) => list);
+    } catch (again) {
+      console.error('[Scenes] The browser\'s list of scenes could not be brought up to date:', again);
+      tab.blocked = NO_ROOM;
+    }
   }
 }
 
@@ -280,24 +389,25 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
  * Keep a recovery copy apart, as one of the versions that only this browser has. For a copy
  * that is based on an older version of the project than the cloud's: restoring it would put
  * the old menus, and an old scene, in the place of newer ones.
- * @returns `false` for a copy that cannot be read. It is still where it was.
+ * @returns Whether anything of it was kept. `unreadable` for a copy that is still where it was.
  * @throws When the browser cannot store it. The copy is still where it was then, too.
  */
-export function keepRecoveryCopyHere(projectId: string, { sceneJson, sceneName, savedAt }: { sceneJson: string; sceneName: string; savedAt: string }): boolean {
+export function keepRecoveryCopyHere(projectId: string, { sceneJson, sceneName, savedAt }: { sceneJson: string; sceneName: string; savedAt: string }): 'kept' | 'nothing new' | 'unreadable' {
   let file: unknown;
   try {
     file = JSON.parse(sceneJson);
   } catch {
-    return false;
+    return 'unreadable';
   }
-  if (!isSceneFileEnvelope(file)) return false;
+  if (!isSceneFileEnvelope(file)) return 'unreadable';
   const { scene, shared } = splitProjectSet(file as unknown as SceneFileData);
-  const list = loadProjectScenes(projectId);
+  const { scenes } = withoutListCheck(() => loadProjectScenes(projectId));
   const id = readSceneId(file) ?? 'recovered';
-  const known = list.scenes.find((entry) => entry.id === id);
-  if (canonical(known?.data) !== canonical(scene)) {
+  const known = scenes.find((entry) => entry.id === id);
+  const isNew = canonical(known?.data) !== canonical(scene);
+  if (isNew) {
     keepScenesHere(projectId, [{ id, name: known?.name ?? sceneName, isStartScene: false, data: scene, createdAt: savedAt, updatedAt: savedAt }]);
   }
-  keepSetForLater(projectId, shared);
-  return true;
+  const hasOffers = keepSetForLater(projectId, shared);
+  return isNew || hasOffers ? 'kept' : 'nothing new';
 }

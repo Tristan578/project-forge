@@ -104,13 +104,19 @@ export async function updateProject(
     entityCount?: number;
   }
 ): Promise<Project | null> {
+  const now = new Date();
   const result = await queryWithResilience(() =>
     getDb()
       .update(projects)
       .set({
         ...updates,
-        ...(updates.sceneData === undefined ? {} : { saveRevision: sql`${projects.saveRevision} + 1` }),
-        updatedAt: new Date(),
+        // A rename is no save of scenes. `savedAt` goes along, or it would look like one by a server
+        // that does not know the list. Once it has fallen behind, it stays so.
+        ...(updates.sceneData !== undefined ? { saveRevision: sql`${projects.saveRevision} + 1` } : {
+          scenes: sql`CASE WHEN (${projects.scenes}->>'savedAt')::bigint = floor(extract(epoch FROM ${projects.updatedAt}) * 1000)::bigint
+            THEN ${projects.scenes} || jsonb_build_object('savedAt', ${now.getTime()}::bigint) ELSE ${projects.scenes} END`,
+        }),
+        updatedAt: now,
       })
       .where(and(
         eq(projects.id, projectId), eq(projects.userId, userId),

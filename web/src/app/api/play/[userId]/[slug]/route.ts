@@ -4,6 +4,7 @@ import { publishedGames, projects, users } from '@/lib/db/schema';
 import { eq, and, sql } from 'drizzle-orm';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
 import { captureException } from '@/lib/monitoring/sentry-server';
+import { getSceneToPublish } from '@/lib/projects/scenes';
 import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
@@ -92,7 +93,7 @@ async function GET_impl(
     } else if (!servedFromR2) {
       // Legacy publications have no snapshot until their next publish.
       const [project] = await queryWithResilience(() => getDb()
-        .select({ sceneData: projects.sceneData })
+        .select({ id: projects.id, sceneData: projects.sceneData, scenes: projects.scenes })
         .from(projects)
         .where(eq(projects.id, game.projectId))
         .limit(1));
@@ -103,11 +104,14 @@ async function GET_impl(
           { status: 404 }
         );
       }
-      if (!isPublishedSceneData(project.sceneData)) {
+      // The scene that was open at the last save can be one that the creator has not published.
+      const found = await getSceneToPublish(project);
+      if ('problem' in found) return NextResponse.json({ error: 'Game data not found' }, { status: 404 });
+      if (!isPublishedSceneData(found.sceneData)) {
         throw new Error('Invalid project scene data');
       }
       // #10575 adds `toPlayerScene` here. It leaves out other things, so both are needed.
-      sceneData = withOwnScreensOnly(project.sceneData);
+      sceneData = withOwnScreensOnly(found.sceneData);
     }
 
     // Increment play count (fire-and-forget)

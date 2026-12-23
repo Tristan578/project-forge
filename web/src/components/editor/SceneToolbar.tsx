@@ -11,8 +11,11 @@ import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefab
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
+import type { NewestSave } from '@/lib/projects/cloudScenes';
+import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
+import type { SceneEntry } from '@/lib/scenes/sceneManager';
 import { dismissToast, showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
-import { Save, FolderOpen, FilePlus, Download, Cloud, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
+import { Save, FolderOpen, FilePlus, FileDown, Download, Cloud, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
 import { ExportDialog } from './ExportDialog';
 import { SaveConflictDialog } from './SaveConflictDialog';
 import { SceneBrowser } from './SceneBrowser';
@@ -47,6 +50,7 @@ const CLOUD_SAVE_TOAST = 'cloud-save';
 export function SceneToolbar() {
   const sceneName = useEditorStore((s) => s.sceneName);
   const sceneModified = useEditorStore((s) => s.sceneModified);
+  const cloudModified = useEditorStore((s) => s.cloudModified);
   const saveScene = useEditorStore((s) => s.saveScene);
   const loadScene = useEditorStore((s) => s.loadScene);
   const newScene = useEditorStore((s) => s.newScene);
@@ -64,7 +68,7 @@ export function SceneToolbar() {
   const cloudSaveStatus = useEditorStore((s) => s.cloudSaveStatus);
   const saveToCloud = useEditorStore((s) => s.saveToCloud);
   const setCloudSaveStatus = useEditorStore((s) => s.setCloudSaveStatus);
-  const setSceneModified = useEditorStore((s) => s.setSceneModified);
+  const setCloudModified = useEditorStore((s) => s.setCloudModified);
   const setLastCloudSave = useEditorStore((s) => s.setLastCloudSave);
   // Set while the engine is holding a scene it REJECTED rather than this
   // project's. `saveScene`/`saveToCloud` already refuse in that state, but a
@@ -79,7 +83,7 @@ export function SceneToolbar() {
   const [editValue, setEditValue] = useState(sceneName);
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [showSceneBrowser, setShowSceneBrowser] = useState(false);
-  const [conflict, setConflict] = useState<{ projectId: string; revision: number; kept: boolean } | null>(null);
+  const [conflict, setConflict] = useState<{ projectId: string; newest: NewestSave; mine: SceneEntry } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Correlation ids for the two exports this toolbar can be waiting on, or null
   // when it is waiting on neither. These replace the plain pending-flags that
@@ -107,6 +111,8 @@ export function SceneToolbar() {
         // survives save → reopen through the same project payload.
         const arrangement = useMusicArrangementStore.getState().serialize();
         setCloudSaveStatus('saving');
+        // What changes from here on is not in this save.
+        setCloudModified(false);
         const forgetAdded = rememberAddedSets(projectId);
         void saveSceneToCloud(projectId, name, json, arrangement).then((result) => {
           // Another project can be open by now.
@@ -120,8 +126,7 @@ export function SceneToolbar() {
             return;
           }
           setCloudSaveStatus('error');
-          // The export marked the scene as saved.
-          setSceneModified(true);
+          setCloudModified(true);
           if (result.conflict) setConflict({ projectId, ...result.conflict });
           else showPersistentError(result.message ?? 'Your project was not saved to the cloud. Try again.', { id: CLOUD_SAVE_TOAST });
         });
@@ -129,7 +134,7 @@ export function SceneToolbar() {
     };
     window.addEventListener(SCENE_EXPORTED_EVENT, handleExported as EventListener);
     return () => window.removeEventListener(SCENE_EXPORTED_EVENT, handleExported as EventListener);
-  }, [projectId, setCloudSaveStatus, setLastCloudSave, setSceneModified]);
+  }, [projectId, setCloudSaveStatus, setLastCloudSave, setCloudModified]);
 
   const handleSave = useCallback(() => {
     if (sceneLoadError) {
@@ -166,7 +171,7 @@ export function SceneToolbar() {
 
   const handleReplaceNewer = () => {
     if (!conflict) return;
-    replaceNewerSave(conflict.projectId, conflict.revision);
+    replaceNewerSave(conflict.projectId, conflict.newest);
     setConflict(null);
     // Exported again, because the author can have gone on working.
     handleCloudSave();
@@ -175,9 +180,8 @@ export function SceneToolbar() {
   const handleOpenNewer = () => {
     if (!conflict) return;
     try {
-      if (conflict.kept) {
-        keepSetForLater(conflict.projectId);
-      }
+      keepScenesHere(conflict.projectId, [conflict.mine]);
+      keepSetForLater(conflict.projectId);
     } catch (error) {
       console.error('[Scenes] The menus and conversations could not be kept in this browser:', error);
       showError('This browser has no room to keep your menus and conversations. Download the scene, or free up browser storage, and try again.');
@@ -272,7 +276,7 @@ export function SceneToolbar() {
   // Ctrl+S shortcut
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key === 's') {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         // Delegate rather than re-inline the download path: it used to be a copy
         // of handleSave's body, which is one more place the request-id wiring
@@ -304,7 +308,7 @@ export function SceneToolbar() {
       <SceneBrowser isOpen={showSceneBrowser} onClose={() => setShowSceneBrowser(false)} />
       <SaveConflictDialog
         open={conflict !== null && conflict.projectId === projectId}
-        kept={conflict?.kept ?? true}
+        savedAt={conflict?.newest.updatedAt ?? null}
         onOpenNewer={handleOpenNewer}
         onReplace={handleReplaceNewer}
         onClose={() => setConflict(null)}
@@ -340,7 +344,7 @@ export function SceneToolbar() {
           title="Click to rename scene"
         >
           {sceneName}
-          {sceneModified && <span className="ml-0.5 text-yellow-500">*</span>}
+          {(sceneModified || (projectId !== null && cloudModified)) && <span className="ml-0.5 text-yellow-500">*</span>}
         </button>
       )}
 
@@ -370,14 +374,27 @@ export function SceneToolbar() {
 
       {/* Save button */}
       <button
-        onClick={handleSave}
+        onClick={projectId ? handleCloudSave : handleSave}
         disabled={!isEdit}
         className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
-        title="Save (Ctrl+S)"
+        title={projectId ? 'Save the project to the cloud (Ctrl+S)' : 'Save (Ctrl+S)'}
         aria-label="Save"
       >
         <Save size={13} />
       </button>
+
+      {/* Without a project, Save does this. */}
+      {projectId && (
+        <button
+          onClick={handleSave}
+          disabled={!isEdit}
+          className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
+          title="Download this scene as a .forge file"
+          aria-label="Download as a file"
+        >
+          <FileDown size={13} />
+        </button>
+      )}
 
       {/* Cloud save indicator — accessible with live region for screen readers */}
       {projectId && (

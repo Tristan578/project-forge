@@ -68,7 +68,8 @@ import { withGameUi } from '@/lib/scenes/sceneGameUi';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { recoverySceneReplaced } from '@/lib/storage/autoSave';
-import { showError, showPersistentInfo } from '@/lib/toast';
+import { SceneListError } from '@/lib/scenes/sceneListTab';
+import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import {
   buildTemplateSceneFile,
   buildTemplateGameComponents,
@@ -134,6 +135,11 @@ export interface SceneSlice {
   sceneName: string;
   /** Whether the active viewport has unsaved edits. */
   sceneModified: boolean;
+  /**
+   * The project has changes that the cloud lacks (#10600). `sceneModified` cannot say that: every
+   * automatic export for the recovery copy clears it.
+   */
+  cloudModified: boolean;
   /** Invalidates asynchronous scene work when another scene is requested. */
   sceneOperationRevision: number;
   /** Whether periodic local saves are enabled. */
@@ -342,6 +348,7 @@ export interface SceneSlice {
   setSceneName: (name: string) => void;
   /** Update the active scene dirty flag. */
   setSceneModified: (modified: boolean) => void;
+  setCloudModified: (modified: boolean) => void;
   /** Enable or disable periodic local saving. */
   setAutoSaveEnabled: (enabled: boolean) => void;
   /** Replace stored scene summaries and active scene ID. */
@@ -611,6 +618,34 @@ export interface LoadSceneOptions {
   projectSet?: SetChoice | 'ignore' | 'own';
   /** The file is this project's recovery copy, so it can be another of its scenes. */
   isRecoveryCopy?: boolean;
+}
+
+/**
+ * Do something with the stored list of scenes, and tell the author when it is not possible.
+ * @returns Whether it was done.
+ */
+function changeSceneList(change: () => void): boolean {
+  try {
+    change();
+    return true;
+  } catch (error) {
+    if (error instanceof SceneListError) {
+      showPersistentError(error.message, { id: 'scene-list' });
+      return false;
+    }
+    if (error instanceof DOMException) {
+      showPersistentError('This browser has no room to store the scenes, so nothing was changed. Free up browser storage, for example with old checkpoints, and try again.', { id: 'scene-list' });
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** The stored list, or `null` when this tab must not use it. The author has been told then. */
+function openSceneList(projectId: string | null): ReturnType<typeof loadProjectScenes> | null {
+  let list: ReturnType<typeof loadProjectScenes> | null = null;
+  changeSceneList(() => { list = loadProjectScenes(projectId); });
+  return list;
 }
 
 /** Outcome of {@link SceneSlice.loadTemplate}. */
@@ -1393,7 +1428,9 @@ export const createSceneSlice: StateCreator<
   sceneSetOutcome: () => lastSetOutcome,
   isEngineAttached: () => dispatchCommand !== null,
   setSceneName: (name) => set({ sceneName: name }),
+  cloudModified: false,
   setSceneModified: (modified) => set({ sceneModified: modified }),
+  setCloudModified: (modified) => set({ cloudModified: modified }),
   setAutoSaveEnabled: (enabled) => set({ autoSaveEnabled: enabled }),
   setScenes: (scenes, activeId) => set({ scenes, activeSceneId: activeId }),
   setSceneSwitching: (switching) => set({ sceneSwitching: switching }),
@@ -1470,7 +1507,7 @@ export const createSceneSlice: StateCreator<
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;
-    set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null });
+    set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false });
   },
   saveToCloud: (requestId) => {
     // Same refusal as `saveScene`, and the one that matters most: this path
@@ -1693,7 +1730,9 @@ export const createSceneSlice: StateCreator<
     }
     const captured = await capturePrefabAwareScene();
     if (!dispatchCommand) return;
-    const project = withCapturedScene(loadProjectScenes(get().projectId), captured);
+    const list = openSceneList(get().projectId);
+    if (!list) return;
+    const project = withCapturedScene(list, captured);
     if (!project) {
       console.error(
         `[Scenes] Refusing to switch scenes: ${captured.status === 'failed' ? captured.reason : ''} ` +
@@ -1703,6 +1742,8 @@ export const createSceneSlice: StateCreator<
     }
     const result = switchSceneIn(project, sceneId);
     if ('error' in result) return;
+    // Before the engine lets go of the scene: it can be impossible to store what was captured.
+    if (!changeSceneList(() => saveProjectScenes(project, get().projectId))) return;
     let accepted: boolean;
     try {
       accepted = result.sceneToLoad
@@ -1769,23 +1810,29 @@ export const createSceneSlice: StateCreator<
     // the 2D camera and a cold open comes up 2D. Without the key the engine
     // would still leave the session's type alone on a switch, but a fresh
     // engine would open it 3D.
-    const { project } = createSceneIn(loadProjectScenes(get().projectId), name ?? 'New Scene', get().projectType);
-    saveProjectScenes(project, get().projectId);
+    const list = openSceneList(get().projectId);
+    if (!list) return;
+    const { project } = createSceneIn(list, name ?? 'New Scene', get().projectType);
+    if (!changeSceneList(() => saveProjectScenes(project, get().projectId))) return;
     get().setScenes(toSceneList(project), project.activeSceneId);
   },
   deleteScene: (sceneId) => {
     if (!dispatchCommand) return;
-    const result = deleteSceneIn(loadProjectScenes(get().projectId), sceneId);
+    const list = openSceneList(get().projectId);
+    if (!list) return;
+    const result = deleteSceneIn(list, sceneId);
     if (result.error) return;
-    saveProjectScenes(result.project, get().projectId);
+    if (!changeSceneList(() => saveProjectScenes(result.project, get().projectId))) return;
     get().setScenes(toSceneList(result.project), result.project.activeSceneId);
     const lost = describeScreensWithoutScene(sceneId, result.project.scenes);
     if (lost) showPersistentInfo(lost, { id: 'screens-without-scene' });
   },
   setStartScene: (sceneId) => {
-    const project = setStartSceneIn(loadProjectScenes(get().projectId), sceneId);
+    const list = openSceneList(get().projectId);
+    if (!list) return;
+    const project = setStartSceneIn(list, sceneId);
     if (!project.scenes.some(({ id }) => id === sceneId)) return;
-    saveProjectScenes(project, get().projectId);
+    if (!changeSceneList(() => saveProjectScenes(project, get().projectId))) return;
     get().setScenes(toSceneList(project), project.activeSceneId);
   },
   duplicateScene: async (sceneId) => {
@@ -1798,7 +1845,9 @@ export const createSceneSlice: StateCreator<
     }
     const captured = await capturePrefabAwareScene();
     if (!dispatchCommand) return;
-    const project = withCapturedScene(loadProjectScenes(get().projectId), captured);
+    const list = openSceneList(get().projectId);
+    if (!list) return;
+    const project = withCapturedScene(list, captured);
     if (!project) {
       console.error(
         `[Scenes] Refusing to duplicate: ${captured.status === 'failed' ? captured.reason : ''} ` +
@@ -1808,6 +1857,8 @@ export const createSceneSlice: StateCreator<
     }
     const result = duplicateSceneIn(project, sceneId);
     if ('error' in result) return;
+    // First without the screens, so that they stay as they are when there is no room for the copy.
+    if (!changeSceneList(() => saveProjectScenes(result.project, get().projectId))) return;
     saveProjectScenes(showScreensInCopy(result.project, sceneId, result.newSceneId), get().projectId);
     get().setScenes(toSceneList(result.project), result.project.activeSceneId);
   },

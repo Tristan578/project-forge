@@ -25,9 +25,10 @@ const version = 'a'.repeat(64);
 const HASH = createHash('sha256').update('{"entities":[]}').digest('hex');
 const request = (body?: unknown) => new NextRequest('http://localhost/x', body === undefined ? {} : { method: 'PUT', body: JSON.stringify(body) });
 const put = (body: unknown) => PUT(request(body), { params: Promise.resolve({ id }) }) as Promise<Response>;
-const open = { id: 'a', name: 'Main', isStart: true, version: null };
+const HASH_OPEN = HASH;
+const open = { id: 'a', name: 'Main', isStart: true, version: HASH_OPEN };
 const other = { id: 'b', name: 'Level', isStart: false, version };
-const save = { sceneData: { sceneId: 'a' }, baseRevision: 3, saveId: 's', scenes: [open, other] };
+const save = { sceneData: { entities: [], sceneId: 'a', dialogue: '{}' }, openVersion: HASH_OPEN, baseRevision: 3, baseUpdatedAt: 5, saveId: 's', scenes: [open, other] };
 
 beforeEach(() => { vi.clearAllMocks(); });
 
@@ -37,13 +38,14 @@ describe('PUT /api/projects/[id] with all scenes', () => {
     const response = await put(save);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ saveRevision: 4, updatedAt: '1970-01-01T00:00:00.000Z' });
-    expect(saveProject).toHaveBeenCalledWith('u', id, save);
+    expect(saveProject).toHaveBeenCalledWith('u', 'pro', id, save);
     expect(updateProject).not.toHaveBeenCalled();
   });
 
   it.each([
-    [{ status: 'conflict', saveRevision: 9, saveId: 't' }, 409, 'SAVE_CONFLICT', { saveRevision: 9, saveId: 't' }],
+    [{ status: 'conflict', saveRevision: 9, saveId: 't', updatedAt: '2026-01-01T00:00:00.000Z' }, 409, 'SAVE_CONFLICT', { saveRevision: 9, saveId: 't', updatedAt: '2026-01-01T00:00:00.000Z' }],
     [{ status: 'missing', versions: [version] }, 409, 'SCENES_MISSING', { versions: [version] }],
+    [{ status: 'storage_full' }, 413, 'STORAGE_FULL', undefined],
     [{ status: 'too_big' }, 413, 'PROJECT_TOO_BIG', undefined],
     [{ status: 'list_required' }, 409, 'SCENES_REQUIRED', undefined],
     [{ status: 'not_found' }, 404, 'NOT_FOUND', undefined],
@@ -61,7 +63,12 @@ describe('PUT /api/projects/[id] with all scenes', () => {
     ['a list without a base', { sceneData: save.sceneData, scenes: save.scenes }],
     ['no open scene', { ...save, sceneData: undefined }],
     ['an open scene that is not in the list', { ...save, sceneData: { sceneId: 'z' } }],
-    ['an open scene with a version', { ...save, scenes: [{ ...open, version }, other] }],
+    ['an open scene with another version', { ...save, scenes: [{ ...open, version }, other] }],
+    ['no version of the open scene', { ...save, openVersion: undefined }],
+    ['no time of the base', { ...save, baseUpdatedAt: undefined }],
+    ['a hash that is not the open scene\'s', { ...save, openVersion: version, scenes: [{ ...open, version }, other] }],
+    ['a NUL character', { ...save, name: 'a\0' }],
+    ['half of an emoji', { ...save, scenes: [open, { ...other, name: '\uD83D' }] }],
     ['two scenes with one id', { ...save, scenes: [open, { ...other, id: 'a' }] }],
     ['no start scene', { ...save, scenes: [{ ...open, isStart: false }, other] }],
     ['two start scenes', { ...save, scenes: [open, { ...other, isStart: true }] }],
@@ -86,7 +93,7 @@ describe('/api/projects/[id]/scenes/[version]', () => {
   it('stores and returns content', async () => {
     vi.mocked(storeSceneVersion).mockResolvedValue('stored');
     expect((await PUT_SCENE(request({ data: { entities: [] } }), params({ id, version: HASH }))).status).toBe(204);
-    expect(storeSceneVersion).toHaveBeenCalledWith('u', id, HASH, { entities: [] });
+    expect(storeSceneVersion).toHaveBeenCalledWith('u', 'pro', id, HASH, { entities: [] });
     vi.mocked(getSceneVersion).mockResolvedValue({ data: { entities: [] } });
     expect(await (await GET_SCENE(request(), params({ id, version }))).json()).toEqual({ data: { entities: [] } });
   });
@@ -97,10 +104,11 @@ describe('/api/projects/[id]/scenes/[version]', () => {
       return [response.status, ((await response.json()) as { code: string }).code];
     };
     expect(await answer({ entities: ['other'] })).toEqual([422, 'WRONG_VERSION']);
+    expect(await answer({ entities: ['\uD83D'] })).toEqual([422, 'BAD_TEXT']);
     expect(await answer({ entities: ['x'.repeat(4_400_000)] })).toEqual([413, 'SCENE_TOO_BIG']);
     expect(storeSceneVersion).not.toHaveBeenCalled();
-    vi.mocked(storeSceneVersion).mockResolvedValue('project_full');
-    expect(await answer({ entities: [] })).toEqual([413, 'PROJECT_FULL']);
+    vi.mocked(storeSceneVersion).mockResolvedValue('storage_full');
+    expect(await answer({ entities: [] })).toEqual([413, 'STORAGE_FULL']);
   });
 
   it('answers 404 for what this person does not have, and for anything that is not an id', async () => {

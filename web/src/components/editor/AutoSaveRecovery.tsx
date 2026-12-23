@@ -73,9 +73,18 @@ export function AutoSaveRecovery() {
       }
 
       // The copy is based on an older version than the cloud's, whichever of the two is later.
-      if (cloudSession(projectId)?.savedElsewhere) {
+      const session = cloudSession(projectId);
+      const isLaterThanCloud = !lastCloudSave || savedAt > new Date(lastCloudSave).getTime();
+      // By another tab, which had an older version of the project open when it kept the copy.
+      const isOfOldTab = session !== null && loaded.basedOn !== undefined && loaded.basedOn !== session.revision && isLaterThanCloud;
+      if (session?.savedElsewhere || isOfOldTab) {
         try {
-          if (keepRecoveryCopyHere(projectId, loaded)) {
+          const kept = keepRecoveryCopyHere(projectId, loaded);
+          if (kept === 'nothing new') {
+            void deleteAutoSaveEntry(projectId);
+            return;
+          }
+          if (kept === 'kept') {
             void deleteAutoSaveEntry(projectId);
             showPersistentInfo(
               'The project was saved somewhere else after your last changes here. They are kept in this browser: '

@@ -20,9 +20,11 @@ A cloud save stores the scene that is open. The others exist only in the browser
 
 It is a complete file with the menus and conversations, as today. A record of its own for them would be cleaner, but then everything that reads `scene_data` would have to change, and older versions of the editor would lose the menus. Publishing, remixes, forks, the project list and older versions of the editor go on reading it. There is one authoritative copy of the set.
 
-### 2. The other scenes get a table, one row for each version
+### 2. All scenes get a table, one row for each version
 
-`project_scenes(project_id, version, data, byte_size, stored_at)`. `version` is the SHA-256 of the content, worked out again by the server, and a row never changes. `projects.scenes` (jsonb) is the list: `{ saveId, items: [{ id, name, isStart, version }] }` in order. `version` is `null` for the open scene, whose content is `scene_data`, and for a scene that is still empty.
+`project_scenes(project_id, version, data, byte_size, stored_at)`. `version` is the SHA-256 of the content, worked out again by the server, and a row never changes. `projects.scenes` (jsonb) is the list: `{ saveId, openId, savedAt, items: [{ id, name, isStart, version }] }` in order. `version` is `null` for a scene that is still empty.
+
+The open scene is stored here, too, without the menus and conversations. `scene_data` stays the one that counts for it. The copy is for a server from before (decision 5). Its last version goes at once when the next is saved, so it takes the space of one.
 
 One document for everything was the alternative. Vercel accepts requests up to 4.5 MB, so a project of a few big levels could no longer be saved at all, and each save would send every level.
 
@@ -31,7 +33,7 @@ One document for everything was the alternative. Vercel accepts requests up to 4
 1. Send each scene that the cloud does not have, in a request of its own.
 2. Send the open scene and the list. One SQL statement checks the version of the project and that every listed scene is there, and then replaces both.
 
-If step 1 fails, or the tab is closed in between, the project is as it was. Rows that no list names are deleted by a later save, a day after they were stored.
+If step 1 fails, or the tab is closed in between, the project is as it was. Rows that no list names are deleted by a later save, a day after they were *stored*. There is no time to get a replaced version back: one that was stored last week goes with the save that replaces it.
 
 An unchanged scene is not sent again. The browser remembers what the cloud has.
 
@@ -42,7 +44,8 @@ One scene still has to fit into one request, as today.
 - 200 scenes in a project.
 - 4.4 MB for one scene.
 - 50 MB for all scenes in the list. A content counts as often as it is listed, because a browser that opens the project holds each scene.
-- 100 MB stored, with versions that no list names. Uploads without a save cannot fill the database: when a project is full, such versions are removed after an hour. Uploads for one project wait for each other, so that two at once cannot both take the last room.
+- 100 MB stored, with versions that no list names: in all projects together for a free account, and for each project on a paid plan. Uploads without a save cannot fill the database: when it is full, such versions are removed after an hour. Uploads and saves of one person wait for each other, so that two at once cannot both take the last room, and a save cannot list a version that is being removed. Someone who is over the limit after a change of plan can still save what does not add to it.
+- No NUL characters and no half emoji, which the database refuses. The message names the scene and the object.
 - 240 uploads in a minute.
 
 ### 4. A save never replaces a newer one silently
@@ -53,20 +56,27 @@ One scene still has to fit into one request, as today.
 - **Replace it with mine.**
 - **Cancel.**
 
+The dialog says when the newer version was saved.
+
+**Two tabs** share the browser's list of scenes, but each has a version of the project of its own. The list says which save it is based on (`basedOn`). A tab that is based on another one can neither read nor change it: it cannot switch, add, copy, rename or delete scenes, by hand or through the AI, and says why. This is checked in `sceneManager`, where every change goes through (`sceneListTab.ts`). A save changes the list only after the server has accepted it. A tab that was refused, and opens the newer version, puts its own scene aside (decision 6).
+
+Tabs that are based on the same save can both change the list. Each knows which scene it has open, whatever the other one has. When one stores its scene over a version that it has not seen, that one is put aside first.
+
 A save whose answer got lost is recognised by its `saveId`, so the author is not asked about their own save. Saves of one tab run one after another.
 
 ### 5. Older versions of the editor
 
 - A project from before has no list. Its first save from the browser that has its scenes sends them all, and says so once.
 - Older tabs can go on saving a project that has no list. Once it has one, their save is refused. Such a tab does not know whether it replaces something newer, and it would leave the list and the open scene in disagreement. The answer is 409, which such a tab shows as "Cloud save error". Its last export stays in the browser's storage.
+- **An older server**, after a rollback or while a release is rolling out, knows only `scene_data`. It can put another scene there, and does not count the save. When the project is opened, `scene_data` counts for the scene that it holds, whatever the list says. `savedAt` shows such a save when an open tab wants to replace it. The scene that was open before has its row, so it is not lost. What such a server itself saves over is gone, as it always was. An open tab is asked before it replaces what an older server has saved. In a project that has no list yet, that is not noticed.
 - The migration only adds: two columns and a table. It has the next free number on its branch. Whichever of this and #10565 is merged second regenerates its own.
 
 ### 6. Opening a project
 
-The browser notes, for each project, the number and the versions of its last save or opening.
+The browser's list says which save it is based on. Next to it, the browser notes the versions of all scenes at that save, to tell which ones were changed since.
 
-- **Same number:** the browser's list is the project with later edits. It is used as it is.
-- **Another number, or no note:** the cloud's list is the project. A scene here that was changed since the note, or that the cloud lacks, is put aside.
+- **The list is based on the cloud's save:** the browser's list is the project with later edits. It is used as it is.
+- **It is based on another one, or there is none:** the cloud's list is the project. A scene here that was changed since the note, or that the cloud lacks, is put aside.
 - **No list in the cloud:** the browser's list is used, as before.
 - The open scene always comes from the cloud. If the browser has a later version of it, that is put aside too.
 
@@ -80,20 +90,26 @@ What is put aside is shown in the Scene Browser under "Only in this browser", wi
 
 **Deleting a scene** does not change where screens show. The editor says when one shows nowhere now, and the author decides.
 
-All scenes are loaded before the editor opens. If one cannot be loaded, the project does not open, and can be opened again. If they do not fit into the browser's storage, only the open scene can be edited there. The editor says so, and a save leaves the others in the cloud as they are.
+All scenes are loaded before the editor opens. If one cannot be loaded, the project does not open, and can be opened again. If they do not fit into the browser's storage, only the open scene can be edited there. The editor says so, and a save leaves the others in the cloud as they are, and says that, too.
+
+If there is no room to put a later version of the open scene aside, it stays in the list, and the author cannot leave the scene until there is room. Leaving would replace the only copy.
+
+A project from before says once, when it is opened, which scenes are only in this browser.
 
 ### 7. Publishing
 
-A published game stays one scene, because `forge.scene.load` only plays a transition today. It is now the **start scene**, as last saved. The dialog names it when there are several, and lets the author choose another. Until now it was whichever scene was open at the last save. In a project from before, the scene that is published now becomes the start scene, if there is one. Otherwise it is the first in the list.
+A published game stays one scene, because `forge.scene.load` only plays a transition today. It is now the **start scene**, as last saved. The dialog names it when there are several, and lets the author choose another, which becomes the start scene when the game is published. Until now it was whichever scene was open at the last save. In a project from before, the scene that is published now becomes the start scene, if there is one. Otherwise it is the first in the list.
 
 A remix or fork is made from the published game, so it has that scene. ZIP and embed exports contain the scene that is open in the editor, as before.
+
+A game that was published without a snapshot, before those existed, is read from the project each time. It is the start scene now, too, and no longer whatever was open at the last save.
 
 When scenes can be loaded in Play, a published game can take all of them from the same list and table.
 
 ### 8. Deleting and exporting
 
 - Rows go with their project (`ON DELETE CASCADE`), so deleting a project or an account deletes them.
-- The export of a person's data had no scenes at all, not even the open one. It now has all, each content once, however many scenes have it. Above 3.5 MB it has a download address for each, because a response is limited as well.
+- The export of a person's data had no scenes at all, not even the open one. It now has all, each content once, however many scenes have it, also versions that no list names. Above 3.5 MB it has a download address for each, because a response is limited as well.
 - Playing, remixing and forking never return the list or another scene.
 
 ## Not in this change
@@ -105,5 +121,7 @@ When scenes can be loaded in Play, a published game can take all of them from th
 ## Tests
 
 - Database (PGlite): both steps, a missing scene, two saves at once, cleaning up, older clients, deletion, export.
+- PGlite has one connection. So these tests show that a save checks its base, and not that two at once wait for each other. Try that once on a Neon branch.
+- Two tabs, each with modules of its own and one shared storage: refused saves, all changes to the list, the same scene open in both.
 - Client, with the real scene list and stores: another computer, first save of an older project, failure at each step, two tabs, lost answer, an old browser, full storage.
 - Never run against a real database.

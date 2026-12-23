@@ -651,7 +651,7 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     const gameUi = JSON.stringify({ version: 1, screens: [{ id: 'all', sceneIds: null }, { id: 'open', sceneIds: ['a'] }, { id: 'start', sceneIds: ['b'] }] });
     const items = [{ id: 'a', name: 'Level', isStart: false, version: null }, { id: 'b', name: 'Title', isStart: true, version }];
     await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities: [], sceneId: 'a', gameUi })}::jsonb,
-      scenes = ${JSON.stringify({ saveId: 's', items })}::jsonb WHERE id = ${projectId}::uuid`;
+      scenes = ${JSON.stringify({ saveId: 's', openId: 'a', savedAt: 0, items })}::jsonb WHERE id = ${projectId}::uuid`;
     await harness().neonSql`INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${projectId}::uuid, ${version}, '{"entities":["title"]}'::jsonb, 22)`;
     expect(await publish(owner, validBody({ projectId, sceneId: 'new' }))).toMatchObject({ status: 409, json: { code: 'SCENE_NOT_READY' } });
     expect((await publish(owner, validBody({ projectId }))).status).toBe(200);
