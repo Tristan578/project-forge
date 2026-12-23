@@ -101,6 +101,8 @@ export default defineConfig({
   // e2e/engine/gameUiPersistence.spec.ts (#10557, #10562, #10571) saves a HUD, a dialogue
   // tree, and a HUD that two scenes share, in a test each, reloads the page and opens it
   // again: two engine boots for each, under the default cap.
+  // e2e/engine/gameUiInPlay.spec.ts (#10649) plays a scene with a HUD and a menu: one boot,
+  // under the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,
