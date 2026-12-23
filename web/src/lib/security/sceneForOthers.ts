@@ -135,9 +135,11 @@ function createRenamer(sceneData: Fields): {
     objectName: (name, assetName) => {
       if (typeof assetName !== 'string' || assetName === '' || scriptsMayFind(name)) return name;
       // Duplicating an object adds " (Copy)".
-      return name === assetName || name.startsWith(`${assetName} (`)
-        ? (labels.get(assetName) ?? 'Model') + name.slice(assetName.length)
-        : name;
+      if (name !== assetName && !name.startsWith(`${assetName} (`)) return name;
+      const renamed = (labels.get(assetName) ?? 'Model') + name.slice(assetName.length);
+      // `findByName("model")` did not find the object before, so it must not find it now.
+      return ['Model', 'Object', 'Thing'].map((word) => renamed.replace(/^\w+/, word))
+        .find((candidate) => !scriptsMayFind(candidate)) ?? renamed;
     },
     isAssetId: (id) => ids.has(id),
     idOf: (name) => idsByName.get(name),
@@ -161,7 +163,8 @@ type Renamer = ReturnType<typeof createRenamer>;
 /**
  * Whether a script in the scene may look an object up by its name, which it then has to
  * keep. `forge.scene.findByName` matches part of a name and ignores case. A script that
- * works out the name, or goes through all of them, may find any.
+ * works out the name, goes through all of them, or reads the name of what it hit in 2D
+ * (`otherEntityName`), may find any.
  */
 function objectNamesInScripts(entities: readonly unknown[]): (objectName: string) => boolean {
   const wanted: string[] = [];
@@ -169,7 +172,7 @@ function objectNamesInScripts(entities: readonly unknown[]): (objectName: string
   for (const entity of entities) {
     const source: unknown = isRecord(entity) && isRecord(entity.scriptData) ? entity.scriptData.source : null;
     if (typeof source !== 'string') continue;
-    const calls = source.match(/\b(findByName(Exact)?|getEntities|getEntityName)\b/g)?.length ?? 0;
+    const calls = source.match(/\b(findByName(Exact)?|getEntities|getEntityName|otherEntityName)\b/g)?.length ?? 0;
     const literal = [...source.matchAll(/\bfindByName(?:Exact)?\(\s*(["'])([^"'\\\n]*)\1\s*\)/g)];
     wanted.push(...literal.map((match) => match[2].toLowerCase()));
     if (calls > literal.length) any = true;
@@ -202,7 +205,7 @@ function renameReferences(value: unknown, renamer: Renamer, depth = 0): unknown 
     // A music clip is named after its asset until the creator renames it.
     if (key === 'name' && field === value.sourceUrl) return [key, renameReference(field, renamer, true)];
     if (TEXTURE_ID.test(key) && typeof field === 'string' && field !== '' && !renamer.isAssetId(field)) {
-      return [key, renamer.rename(field, 'texture')];
+      return [key, renamer.idOf(field) ?? renamer.rename(field, 'texture')];
     }
     // A sprite can use the sheet of another object, by that object's id.
     if (/^sprite_?sheet_?id$/i.test(key) && renamer.isEntityId(field)) return [key, field];

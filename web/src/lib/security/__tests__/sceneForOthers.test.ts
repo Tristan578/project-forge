@@ -130,7 +130,7 @@ describe('toRemixScene', () => {
   });
 
   it.each(['assetId', 'asset_id', 'texture_asset_id', 'skyboxAssetId', 'tilesetAssetId', 'spriteSheetId', 'sprite_sheet_id',
-    'pickupSoundAsset', 'baseColorTexture', 'normalMapTexture', 'src', 'portrait', 'voiceAsset'])(
+    'textureId', 'texture_id', 'pickupSoundAsset', 'baseColorTexture', 'normalMapTexture', 'src', 'portrait', 'voiceAsset'])(
     'follows a name in %s to the id of its asset', (key) => {
       const { sceneData } = toRemixScene({ assets: { [SOUND]: upload(SOUND, 'audio', 'sfx-private') }, entities: [{ part: { [key]: 'sfx-private' } }] });
       expect(sceneData).toMatchObject({ entities: [{ part: { [key]: SOUND } }] });
@@ -166,6 +166,8 @@ describe('toRemixScene', () => {
     it('is replaced, on its duplicates too, but not a name the creator gave', () => {
       expect(names(null, auto, `${auto} (Copy)`, 'Dad')).toEqual(['Model 1', 'Model 1 (Copy)', 'Dad']);
       expect(names('forge.scene.findByName("Player");', auto)).toEqual(['Model 1']);
+      // The new name must not be one that a script looks for either.
+      expect(names('forge.scene.findByName("model 1");', auto)).toEqual(['Object 1']);
       expect(names('forge.scene.getEntitiesInRadius([0, 0, 0], 5);', auto)).toEqual(['Model 1']);
     });
 
@@ -173,6 +175,7 @@ describe('toRemixScene', () => {
       ['part of it', 'forge.scene.findByName("STATUE")'],
       ['all of it', `forge.scene.findByNameExact('${auto}')`],
       ['a name it works out', 'forge.scene.findByName(kind + "x")'],
+      ['the object it hit', `if (event.otherEntityName === '${auto}') die();`],
       ['every object', 'forge.scene.getEntities().forEach(f)'],
     ])('stays when a script looks for %s', (_what, source) => {
       expect(names(source, auto)).toEqual([auto]);
