@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>SpawnForge game player</title>
+    <link rel="stylesheet" href="player.css" />
+  </head>
+  <body>
+    <canvas id="play-canvas" tabindex="0"></canvas>
+    <button id="start" type="button" class="overlay" hidden>
+      <span class="play" aria-hidden="true"></span>
+      <span>Click to play</span>
+    </button>
+    <div id="busy" class="overlay" role="status" hidden>
+      <span class="spinner" aria-hidden="true"></span>
+      <span>Starting engine...</span>
+    </div>
+    <script src="player.js"></script>
+  </body>
+</html>

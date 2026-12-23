@@ -111,6 +111,13 @@ export const PLAY_ENGINE_ORIGIN_TIMEOUT_MS = 12_000;
 export const PLAY_GAME_FETCH_TIMEOUT_MS = 15_000;
 
 /**
+ * Longest `/play` waits for the player's frame to say it is ready, when the player has
+ * an origin of its own. The browser reports a host that cannot be reached to nobody, so
+ * this is what turns it into an error with a retry.
+ */
+export const PLAYER_FRAME_READY_TIMEOUT_MS = 20_000;
+
+/**
  * Settle delay between `load_scene` and entering play mode on `/play`.
  *
  * Bevy needs a frame or two to finish spawning the loaded scene before the

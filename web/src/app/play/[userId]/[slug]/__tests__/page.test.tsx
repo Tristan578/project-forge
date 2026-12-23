@@ -235,7 +235,7 @@ describe('PlayPage 404 on missing game (PF-1029)', () => {
     const player = findComponent(tree, GamePlayer);
     const breadcrumb = findComponent(tree, Breadcrumbs);
     expect(player).not.toBeNull();
-    expect(player!.props).toEqual({ userId: 'user_abc', slug: 'cave-escape', isAuthenticated: false });
+    expect(player!.props).toEqual({ userId: 'user_abc', slug: 'cave-escape', isAuthenticated: false, player: null });
     expect(breadcrumb).not.toBeNull();
     expect(breadcrumb!.props).toEqual({ items: [
       { label: 'Community', href: '/community' },

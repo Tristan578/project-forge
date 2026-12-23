@@ -1,0 +1,24 @@
+# player-host: serves the published-game player. See worker.js and
+# docs/operations/player-host.md before the first deploy.
+#
+# The domain is not chosen yet, so this file names none and the worker has no
+# route. It must NOT be spawnforge.ai or any name under it.
+name = "player-host"
+main = "worker.js"
+compatibility_date = "2026-07-30"
+workers_dev = false
+preview_urls = false
+
+# [[routes]]
+# pattern = "<the player domain>"
+# custom_domain = true
+
+[vars]
+# Our pages that may frame the player, separated by spaces.
+SITE_ORIGINS = "https://www.spawnforge.ai https://spawnforge.ai"
+# The origin of NEXT_PUBLIC_ENGINE_CDN_URL.
+ENGINE_ORIGIN = "https://engine.spawnforge.ai"
+
+[[r2_buckets]]
+binding = "PLAYER_BUCKET"
+bucket_name = "spawnforge-player"
