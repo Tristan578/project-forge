@@ -1574,6 +1574,21 @@ jobs:
           node scripts/populate-engine-fallback.mjs engine web/public
           bash scripts/generate-wasm-manifests.sh web/public
 
+      # Only a finished upload gives the deployment below a build id, so the site
+      # cannot refer to a player that is not there. Off until the owner sets the
+      # repository variable PLAYER_ORIGIN (docs/operations/player-host.md).
+      - name: Upload the published-game player
+        id: player
+        if: vars.PLAYER_ORIGIN != ''
+        env:
+          PLAYER_ORIGIN: ${{ vars.PLAYER_ORIGIN }}
+          PLAYER_BUILD: ${{ github.sha }}
+          R2_ACCOUNT_ID: ${{ secrets.ASSET_R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.ASSET_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.ASSET_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: bash scripts/upload-player-to-r2.sh
+
       - name: Verify production upload contains the engine
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_TEAM_ID }}
@@ -1592,9 +1607,17 @@ jobs:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           ENGINE_VERSION: ${{ github.sha }}
+          PLAYER_ORIGIN: ${{ vars.PLAYER_ORIGIN }}
+          PLAYER_BUILD: ${{ steps.player.outputs.build }}
         run: |
+          player=()
+          if [ -n "$PLAYER_BUILD" ]; then
+            # The policy is built with the site and also made for each request.
+            player=(--build-env NEXT_PUBLIC_PLAYER_BUILD="$PLAYER_BUILD"
+              --build-env PLAYER_ORIGIN="$PLAYER_ORIGIN" --env PLAYER_ORIGIN="$PLAYER_ORIGIN")
+          fi
           url=$(vercel deploy --prod --token="$VERCEL_TOKEN" \
-            --build-env NEXT_PUBLIC_ENGINE_VERSION="$ENGINE_VERSION")
+            --build-env NEXT_PUBLIC_ENGINE_VERSION="$ENGINE_VERSION" "${player[@]}")
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Deployed to production: $url"
 

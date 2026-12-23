@@ -743,6 +743,7 @@ Source of truth: `web/src/lib/config/validateEnv.ts` (`OPTIONAL_VARS`). App degr
 | `ANTHROPIC_API_KEY` | Anthropic AI | (empty — AI Gateway OIDC preferred) |
 | `NEXT_PUBLIC_APP_URL` | App URL | `http://localhost:3000` |
 | `NEXT_PUBLIC_ENGINE_CDN_URL` | WASM CDN | (empty, uses local `/public/`) |
+| `PLAYER_ORIGIN`, `NEXT_PUBLIC_PLAYER_BUILD` | Published-game player | (empty, `/play` runs games in our own page; the deployment sets them, see `docs/operations/player-host.md`) |
 | `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` | Sentry | (empty, errors untracked) |
 | `NEXT_PUBLIC_POSTHOG_KEY` | PostHog analytics | (empty) |
 | `ASSET_R2_ACCOUNT_ID` | R2 asset storage | (empty) |

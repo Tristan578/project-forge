@@ -1,0 +1,66 @@
+name: Player Host Test
+
+# The published-game player on its own origin (specs/2026-12-22-published-game-runtime.md):
+# the host's handler, its upload, and what a game can reach in three browser engines.
+on:
+  pull_request:
+    paths:
+      - 'infra/player-host/**'
+      - 'web/src/player/**'
+      - 'web/src/lib/play/**'
+      - 'web/src/lib/scripting/**'
+      - 'web/src/lib/security/csp.ts'
+      - 'web/src/lib/engine/loadPlayEngine.ts'
+      - 'web/src/lib/engine/playSceneLoad.ts'
+      - 'web/src/components/play/PlayerFrame.tsx'
+      - 'web/scripts/*player*'
+      - 'web/scripts/sandbox-worker-loader.cjs'
+      - 'web/e2e/player/**'
+      - 'web/playwright.player.config.ts'
+      - 'scripts/upload-player-to-r2.sh'
+      - 'scripts/__tests__/upload-player-to-r2.test.sh'
+      - '.github/workflows/cd.yml'
+      - '.github/workflows/player-host-test.yml'
+      - 'package-lock.json'
+      - '.node-version'
+
+concurrency:
+  group: player-host-test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test the player on its own origin
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - run: npm ci
+
+      - name: Test the host
+        working-directory: infra/player-host
+        run: npm test
+
+      - name: Test the upload
+        run: bash scripts/__tests__/upload-player-to-r2.test.sh
+
+      - name: Install Playwright browsers (chromium, firefox, webkit)
+        timeout-minutes: 18
+        working-directory: web
+        env:
+          PLAYWRIGHT_INSTALL_BUDGET_SECONDS: '1020'
+        run: bash ../scripts/install-playwright-ci.sh browsers chromium firefox webkit
+
+      - name: Test the player in three engines
+        working-directory: web
+        run: npx playwright test --config playwright.player.config.ts
