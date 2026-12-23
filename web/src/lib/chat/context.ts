@@ -38,14 +38,24 @@ function safeEntityLabel(entityId: string): string {
 /**
  * Render a name an author typed. It can come from someone else's scene, so it gets the
  * same treatment as an id, but it keeps every script's letters: only control, format
- * and separator characters go, and the quote that would end the name early.
+ * and separator characters go, and the quote that would end the name early. The server
+ * normalizes the whole text later, which would turn a full-width quote into that quote.
  */
 function safeName(name: unknown): string {
   const flattened = typeof name === 'string'
-    ? name.replace(/[\p{C}\p{Z}]+/gu, ' ').replaceAll('"', "'").trim()
+    ? name.normalize('NFKC').replace(/[\p{C}\p{Z}]+/gu, ' ').replaceAll('"', "'").trim()
     : '';
   const letters = Array.from(flattened);
   return letters.length > MAX_ENTITY_LABEL ? `${letters.slice(0, MAX_ENTITY_LABEL).join('')}…` : flattened || 'unnamed';
+}
+
+/** How many dialogue trees, and how many UI screens, are listed. A scene can hold any number. */
+const MAX_LISTED = 50;
+
+/** One line for each of the first items, then a count of the rest. */
+function listSome<T>(items: readonly T[], describe: (item: T) => string): string[] {
+  const lines = items.slice(0, MAX_LISTED).map(describe);
+  return items.length > MAX_LISTED ? [...lines, `- (${items.length - MAX_LISTED} more not listed)`] : lines;
 }
 
 interface EditorSnapshot {
@@ -565,9 +575,8 @@ export function buildSceneContext(state: EditorSnapshot): string {
     if (trees.length > 0) {
       sections.push('');
       sections.push(`## Dialogue Trees (${trees.length})`);
-      for (const tree of trees) {
-        sections.push(`- "${safeName(tree.name)}" (id: ${safeEntityLabel(tree.id)}, ${tree.nodes.length} nodes)`);
-      }
+      sections.push(...listSome(trees, (tree) =>
+        `- "${safeName(tree.name)}" (id: ${safeEntityLabel(tree.id)}, ${tree.nodes.length} nodes)`));
     }
   } catch {
     // A summary the AI can do without.
@@ -579,9 +588,8 @@ export function buildSceneContext(state: EditorSnapshot): string {
     if (uiStore.screens && uiStore.screens.length > 0) {
       sections.push('');
       sections.push(`## Game UI (${uiStore.screens.length} screens)`);
-      for (const screen of uiStore.screens) {
-        sections.push(`- "${safeName(screen.name)}" (${screen.widgets.length} widgets${screen.showOnStart ? ', auto-show' : ''}${screen.showOnKey ? `, key: ${safeName(screen.showOnKey)}` : ''})`);
-      }
+      sections.push(...listSome(uiStore.screens, (screen) =>
+        `- "${safeName(screen.name)}" (${screen.widgets.length} widgets${screen.showOnStart ? ', auto-show' : ''}${screen.showOnKey ? `, key: ${safeName(screen.showOnKey)}` : ''})`));
     }
   } catch {
     // A summary the AI can do without.
