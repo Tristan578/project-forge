@@ -34,7 +34,8 @@ S3-compatible access. `PUBLISH_TO_R2=true` enables the mirror and
 `PUBLISH_TO_R2=false` disables it. If unset or unrecognized, it defaults to the
 presence of `ASSET_BUCKET_NAME`.
 
-Keep the assets bucket private. No public bucket binding, CORS rule, custom
+Keep the assets bucket private. (Files stored with projects need a CORS rule on it: see
+[project-assets.md](project-assets.md). It makes nothing public.) No public bucket binding, CORS rule, custom
 domain, signed object URL, or CDN route is added by this change. `CDN_URL` is
 not required by the publication snapshot path. The engine CDN Worker serves its
 separate engine bucket; it does not serve these objects. Reads use the

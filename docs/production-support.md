@@ -751,6 +751,7 @@ Source of truth: `web/src/lib/config/validateEnv.ts` (`OPTIONAL_VARS`). App degr
 | `ASSET_R2_ACCESS_KEY_ID` | R2 auth | (empty) |
 | `ASSET_R2_SECRET_ACCESS_KEY` | R2 auth | (empty) |
 | `ASSET_BUCKET_NAME` | R2 bucket | (empty) |
+| `PROJECT_ASSETS_ENABLED` | Files stored with projects | (empty, off — see `docs/operations/project-assets.md`) |
 
 ---
 

@@ -30,17 +30,38 @@ Only the owner can do these steps. None of them has been done or tested on the p
 
 Then check by hand, on staging first: import a GLB and a PNG, save, open the project in a private window, and see both. Delete the project, and see that its objects under `blobs/` are gone. CI cannot check the real bucket's CORS rule or how it treats checksums.
 
-`CRON_SECRET` is not needed yet. The daily clean-up that needs it comes in a later change. Until then, a failed deletion is reported to Sentry (`projectAssets.release`) and its row stays in `asset_blobs` with `deleting_at` set, but nothing tries again:
+## What stays behind
+
+`CRON_SECRET` is not needed yet. The daily clean-up that needs it comes in a later change. Until then nothing tries again when a deletion in the bucket fails. It is reported to Sentry (`projectAssets.release`), and this finds what is left:
 
 ```sql
-SELECT object_key, deleting_at FROM asset_blobs WHERE deleting_at < now() - interval '1 hour';
+SELECT b.id, b.object_key, b.deleting_at FROM asset_blobs b
+WHERE b.created_at < now() - interval '1 hour'
+  AND NOT EXISTS (SELECT 1 FROM project_assets pa WHERE pa.blob_id = b.id);
 ```
+
+These rows cost only storage. Leave them for the clean-up. To remove one by hand, delete its object in the bucket first, then the row:
+
+```sql
+DELETE FROM asset_blobs b WHERE b.id = '…' AND b.deleting_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM project_assets pa WHERE pa.blob_id = b.id);
+```
+
+A row that is found without `deleting_at` can still be used by an upload that is ending. Set it first (`UPDATE asset_blobs SET deleting_at = now() WHERE …`, with the same `NOT EXISTS`).
+
+Empty objects under `uploads/` are meant to be there. One takes the place of each upload that has ended, so that its signed address cannot store anything more. The lifecycle rule removes them.
+
+## Why deleting a file in the Assets panel frees no storage
+
+It leaves the open scene only. Another scene of the project, a checkpoint or a recovery copy can still name the file, and those are kept in the browser, where the server cannot see them. The editor says so. Deleting the project frees its files.
 
 ## Turning it off
 
 Set `PROJECT_ASSETS_ENABLED=false` and deploy. Stored files stay in the bucket, and projects open without them until it is on again. Deleting projects and accounts still deletes their files, as long as the four `ASSET_…` variables are set.
 
 ## Working on it locally
+
+**First check `DATABASE_URL` in `web/.env.local`.** It must be a database for development. The files go to your machine, but their rows go to that database: with the production address, people's projects would name files that exist only here.
 
 Wrangler can serve a bucket on your machine:
 
@@ -60,4 +81,4 @@ ASSET_BUCKET_NAME=local-assets
 
 Open the editor on `http://localhost:3000` (`PORTLESS=0 npm run dev`). The local bucket refuses browser requests from other hosts, `spawnforge.localhost` included. `ASSET_R2_ENDPOINT` is ignored in a production build, and must be on this machine.
 
-With the same variables in the shell, `npx vitest run src/lib/projectAssets` also runs `store.r2.db.test.ts`, which sends real files through the local bucket. Without them it is skipped, in CI too.
+With the same variables in the shell, `npx vitest run src/lib/projectAssets` also runs `store.r2.db.test.ts`, which sends real files through the local bucket. Without them it is skipped, in CI too. `store.locks.db.test.ts` needs a Postgres with several connections, and runs in the engine-journeys job of `ci.yml`.

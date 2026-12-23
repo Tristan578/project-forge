@@ -634,9 +634,12 @@
         },
         "responses": {
           "200": { "description": "`{ status: 'upload', uploadId, upload: { url, headers } }`, or `{ status: 'stored' }` when you store the same file already" },
+          "400": { "description": "The body is not valid JSON" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "description": "`STORAGE_LIMIT` or `TOO_MANY_FILES`" },
           "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "description": "A field is missing or not allowed" },
+          "429": { "description": "Too many requests" },
           "503": { "description": "`ASSET_STORAGE_UNAVAILABLE`: this server does not store files" }
         }
       }
@@ -666,6 +669,7 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "404": { "description": "No such upload, or its bytes have not arrived" },
           "422": { "description": "`ASSET_REFUSED`: the file may not be stored. `error` says why" },
+          "429": { "description": "`UPLOAD_BUSY`: this file, or two others of yours, are being checked. Try again after `Retry-After` seconds. Also when there are too many requests" },
           "503": { "description": "`ASSET_STORAGE_UNAVAILABLE`: this server does not store files" }
         }
       }

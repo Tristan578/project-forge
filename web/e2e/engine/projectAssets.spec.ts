@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
-import { E2E_TIMEOUT_ELEMENT_MS, E2E_TIMEOUT_LOAD_MS, E2E_TIMEOUT_SHORT_MS } from '../constants';
+import { E2E_TIMEOUT_DRAWN_MS, E2E_TIMEOUT_ELEMENT_MS, E2E_TIMEOUT_PIPELINE_LIVE_MS, E2E_TIMEOUT_SHORT_MS } from '../constants';
+import { lookAtViewport, type ViewportColours } from '../helpers/viewportColours';
 import { SCENE_EXPORTED_EVENT } from '../../src/lib/engine/sceneExportWire';
 
 type Store = typeof useEditorStore;
@@ -9,6 +10,9 @@ const PROJECT = '0b9f3a52-6d0c-4b1e-9c0e-000000000001';
 
 /** A red PNG of one pixel. */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
+
+/** A flat normal map of one pixel. */
+const NORMAL_MAP = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaPgPAAODAgAApfuJAAAAAElFTkSuQmCC', 'base64');
 
 /** A triangle that shines green, whole in one file, beside the origin. */
 function triangle(): Buffer {
@@ -67,25 +71,15 @@ async function save(page: Page): Promise<string> {
   }), { eventName: SCENE_EXPORTED_EVENT, timeout: E2E_TIMEOUT_SHORT_MS });
 }
 
-/** How much of the viewport is clearly red, and clearly green. */
-async function drawn(page: Page): Promise<{ red: number; green: number }> {
-  await page.locator('.dv-tab', { hasText: /^Scene$/ }).click();
-  const png = (await page.screenshot({ clip: (await page.locator('#game-canvas').boundingBox())! })).toString('base64');
-  return page.evaluate(async (data) => {
-    const image = new Image();
-    image.src = `data:image/png;base64,${data}`;
-    await image.decode();
-    const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
-    context.drawImage(image, 0, 0);
-    const pixels = context.getImageData(0, 0, image.width, image.height).data;
-    const count = { red: 0, green: 0 };
-    for (let at = 0; at < pixels.length; at += 4) {
-      const [r, g, b] = [pixels[at], pixels[at + 1], pixels[at + 2]];
-      if (r > 60 && r > 2.5 * g && r > 2.5 * b) count.red += 1;
-      if (g > 60 && g > 2.5 * r && g > 2.5 * b) count.green += 1;
-    }
-    return count;
-  }, png);
+/** Wait until more than this much of the viewport is clearly red and green. */
+async function seen(page: Page, atLeast: { red: number; green: number }): Promise<ViewportColours> {
+  const count = await lookAtViewport(page);
+  let now = await count();
+  await expect.poll(async () => {
+    now = await count();
+    return now.red > atLeast.red && now.green > atLeast.green;
+  }, { timeout: E2E_TIMEOUT_DRAWN_MS }).toBe(true);
+  return now;
 }
 
 /** As the project page does. The save time keeps the recovery copy from being offered. */
@@ -98,6 +92,8 @@ const openProject = (page: Page) => page.evaluate((id) => {
 // #10565. The code that takes the bytes back is compiled for WASM only, so this is the
 // one place that shows a reload keeps a model and a texture.
 test('an imported model and texture are still there after a reload @engine-smoke', async ({ page, editor }) => {
+  // It opens the editor twice, and draws slowly in CI.
+  test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
   const stored = await serveProject(page);
   await editor.load();
   await openProject(page);
@@ -108,29 +104,29 @@ test('an imported model and texture are still there after a reload @engine-smoke
   await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().selectEntity(id, 'replace'), (await entity('Crate'))!);
   await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().primaryId)).toBeTruthy();
 
+  const arrived = () => [...stored.values()].filter(({ bytes }) => bytes).length;
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Upload normal map texture' }).first().click();
+  await (await chooser).setFiles({ name: 'flat.png', mimeType: 'image/png', buffer: NORMAL_MAP });
+  await expect.poll(arrived).toBe(1);
   await page.locator('.dv-tab', { hasText: 'Assets' }).click();
   await page.locator('input[type=file][accept*=".png"]').first().setInputFiles({ name: 'red.png', mimeType: 'image/png', buffer: PNG });
-  await expect.poll(() => [...stored.values()].filter(({ bytes }) => bytes).length).toBe(1);
+  await expect.poll(arrived).toBe(2);
   await page.locator('input[type=file][accept*=".glb"]').first().setInputFiles({ name: 'triangle.gltf', mimeType: 'model/gltf+json', buffer: triangle() });
-  await expect.poll(() => [...stored.values()].filter(({ bytes }) => bytes).length).toBe(2);
-  const [texture, model] = [...stored.values()];
+  await expect.poll(arrived).toBe(3);
+  const [normal, texture, model] = [...stored.values()];
+  expect([normal, texture, model].map(({ kind }) => kind)).toEqual(['data_texture', 'texture', 'model']);
 
-  // The scene names both files by the ids they are stored under.
+  // The scene names the files by the ids they are stored under.
   await expect(async () => {
     const scene = await save(page);
-    expect(scene).toContain(texture.assetId);
-    expect(scene).toContain(model.assetId);
+    for (const { assetId } of [normal, texture, model]) expect(scene).toContain(assetId);
   }).toPass({ timeout: E2E_TIMEOUT_ELEMENT_MS });
   const saved = await save(page);
 
   // Nothing selected, so that no gizmo or outline is counted.
   await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().clearSelection());
-  let before = { red: 0, green: 0 };
-  await expect(async () => {
-    before = await drawn(page);
-    expect(before.red).toBeGreaterThan(200);
-    expect(before.green).toBeGreaterThan(200);
-  }).toPass({ timeout: E2E_TIMEOUT_LOAD_MS });
+  const before = await seen(page, { red: 200, green: 200 });
 
   // A reload drops everything the page and the engine hold in memory.
   await editor.load();
@@ -139,9 +135,9 @@ test('an imported model and texture are still there after a reload @engine-smoke
   await page.locator('.dv-tab', { hasText: 'Assets' }).click();
   await expect(page.getByText('red.png', { exact: true })).toBeVisible();
   await expect(page.getByText('triangle.gltf', { exact: true }).last()).toBeVisible();
-  await expect(async () => {
-    const after = await drawn(page);
-    expect(after.red).toBeGreaterThan(before.red / 2);
-    expect(after.green).toBeGreaterThan(before.green / 2);
-  }).toPass({ timeout: E2E_TIMEOUT_LOAD_MS });
+  await seen(page, { red: before.red / 2, green: before.green / 2 });
+  // The engine has all three again, so a scene saved now still names them.
+  const kept = await save(page);
+  for (const { assetId } of [normal, texture, model]) expect(kept).toContain(assetId);
+  await expect(page.getByText(/could not be loaded|Not loaded/)).toHaveCount(0);
 });
