@@ -1519,6 +1519,24 @@ describe('graphCompiler - Edge Cases', () => {
       expect(compileGraph({ nodes: [start, ...branches], edges: [execEdge('e', 's', 'b0'), ...edges] })).toMatchObject(tooLarge);
     });
 
+    it('stops at branches that all lead back, which make a long message each', () => {
+      const branches = Array.from({ length: 300 }, (_, i) => node(`${'b'.repeat(50)}${i}`, 'Branch', { condition: true }));
+      const ids = branches.map(({ id }) => id);
+      const edges = ids.flatMap((id, i) => [
+        ...(i + 1 < ids.length ? [execEdge(`t${i}`, id, ids[i + 1], 'exec_true')] : []),
+        ...ids.slice(0, i + 1).map((back, j) => execEdge(`f${i}-${j}`, id, back, 'exec_false')),
+      ]);
+      const result = compileGraph({ nodes: [start, ...branches], edges: [execEdge('e', 's', ids[0]), ...edges] });
+      expect(result).toMatchObject(tooLarge);
+      expect(result.errors).toHaveLength(1);
+    });
+
+    it('says the same about a chain that is too long to follow', () => {
+      const actions = Array.from({ length: 19_000 }, (_, i) => node(`n${i}`, 'PlaySound', { entity: 'e' }));
+      const edges = actions.map((_, i) => execEdge(`e${i}`, i === 0 ? 's' : `n${i - 1}`, `n${i}`));
+      expect(compileGraph({ nodes: [start, ...actions], edges })).toMatchObject(tooLarge);
+    });
+
     it('still compiles a graph far larger than anyone draws', () => {
       const count = 1000;
       const actions = Array.from({ length: count }, (_, i) => node(`n${i}`, 'SetVariable', { key: `k${i}`, value: i }));

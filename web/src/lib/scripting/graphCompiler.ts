@@ -13,8 +13,8 @@ interface EdgeMap {
 }
 
 /**
- * How much work one compilation may do: a step for each character of a compiled value,
- * and `EXEC_NODE_COST` for each action. A value or an action that is used in two places is
+ * How much work one compilation may do: a step for each character of a compiled value or
+ * of a cycle's path, one for each connection followed, and `EXEC_NODE_COST` for each action. A value or an action that is used in two places is
  * compiled in both, so a chain of 40 `Add` nodes with both inputs from the one before
  * would otherwise take 2^40 steps. A graph can come from the AI, and is compiled to show
  * its code before anyone has approved it.
@@ -67,7 +67,8 @@ export function compileGraph(graph: VisualScriptGraph): CompileResult {
       }
     }
   } catch (error) {
-    if (!(error instanceof GraphTooLarge)) throw error;
+    // A RangeError is a chain so long that the calls overflow the stack.
+    if (!(error instanceof GraphTooLarge || error instanceof RangeError)) throw error;
     return { success: false, code: '', errors: [{ nodeId: '', message: 'This visual script is too large to compile. Use fewer nodes, or store repeated values in a variable.' }], warnings };
   }
 
@@ -200,12 +201,14 @@ class GraphCompiler {
 
     const lines: string[] = [];
     for (const edge of edges) {
+      this.spend(1);
       const node = this.nodeMap.get(edge.target);
       if (!node) continue;
 
       if (visited.has(node.id)) {
         // Build cycle path: list visited nodes in order, then the repeated node
         const path = [...visited, node.id].join(' \u2192 ');
+        this.spend(path.length);
         this.errors.push({ nodeId: node.id, message: `Cycle detected: ${path}` });
         continue;
       }
@@ -341,6 +344,7 @@ class GraphCompiler {
 
     if (ancestors.has(node.id)) {
       const path = [...ancestors, node.id].join(' \u2192 ');
+      this.spend(path.length);
       this.errors.push({ nodeId: node.id, message: `Data cycle detected: ${path}` });
       return '0 /* circular reference */';
     }
