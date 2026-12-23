@@ -55,6 +55,11 @@ export function trackGamePublished(tier: string): void {
   track('game_published', { tier, env });
 }
 
+/** A published game was stopped because of what its own scripts did. */
+export function trackPublishedGameStopped(reason: string): void {
+  track('published_game_stopped', { reason, env });
+}
+
 export function trackTemplateUsed(templateName: string): void {
   track('template_used', { templateName, env });
 }

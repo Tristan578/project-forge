@@ -26,6 +26,7 @@ export function runPlayer(siteOrigins: readonly string[]): void {
   const start = document.getElementById('start') as HTMLButtonElement;
   const busy = document.getElementById('busy') as HTMLElement;
   const status = document.getElementById('status') as HTMLElement;
+  const noScripts = document.getElementById('no-scripts') as HTMLElement;
   let page: string | null = null;
   let game: Game | null = null;
   let running: AbortController | null = null;
@@ -40,6 +41,8 @@ export function runPlayer(siteOrigins: readonly string[]): void {
     if (page !== null) window.parent.postMessage(envelope(message), page);
   };
 
+  const hasScripts = (scene: unknown) => readSceneScripts(scene).scripts.length > 0;
+
   async function play({ scene, engineRoot, scripts: mayRun }: Game): Promise<void> {
     const abort = new AbortController();
     let stage: PlayerFailure = 'engine';
@@ -51,7 +54,8 @@ export function runPlayer(siteOrigins: readonly string[]): void {
     busy.hidden = false;
     post({ type: 'status', state: 'loading' });
     // Without them, or when published games may not run any, the engine plays alone.
-    if (mayRun && readSceneScripts(scene).scripts.length > 0) {
+    let playing = true;
+    if (mayRun && hasScripts(scene)) {
       scripts = createGameScripts(scene, () => engine, screen, (reason) => post({ type: 'scripts-stopped', reason }));
     }
     try {
@@ -67,11 +71,20 @@ export function runPlayer(siteOrigins: readonly string[]): void {
         onEvent: (type, payload) => scripts?.onEvent(type, payload),
         onRenderError: (payload) => post({ type: 'render-error', payload: payload as Record<string, unknown> }),
         onRefused: (command) => post({ type: 'refused', command }),
+        beforePlay: async () => {
+          if (scripts) playing = await scripts.ready();
+          return playing;
+        },
         onStage: (next) => { stage = next; },
       });
       if (!started) return;
       engine = started;
       busy.hidden = true;
+      if (!playing) {
+        // The screen says why, and its button has the focus.
+        status.textContent = '';
+        return;
+      }
       status.textContent = 'The game has started.';
       canvas.focus();
       post({ type: 'status', state: 'playing' });
@@ -79,6 +92,8 @@ export function runPlayer(siteOrigins: readonly string[]): void {
       if (abort.signal.aborted || error instanceof SceneLoadCancelled) return;
       // The page gets a code. The words are for whoever looks at the console.
       console.error('[SpawnForge player]', error);
+      scripts?.stop();
+      scripts = null;
       busy.hidden = true;
       status.textContent = '';
       post({ type: 'failed', reason: stage });
@@ -94,6 +109,8 @@ export function runPlayer(siteOrigins: readonly string[]): void {
       document.title = message.title;
       canvas.setAttribute('aria-label', message.title.trim() ? `${message.title}, game` : 'Game');
       start.hidden = false;
+      // The visitor would otherwise see a game that does not respond, and no reason.
+      noScripts.hidden = message.scripts || !hasScripts(message.scene);
       status.textContent = 'Click to play';
       post({ type: 'status', state: 'waiting' });
     } else if (message?.type === 'stop' && game !== null) {

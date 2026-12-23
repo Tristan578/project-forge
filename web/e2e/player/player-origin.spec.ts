@@ -106,8 +106,9 @@ const test = base.extend<object, { world: World }>({
     await buildPlayer('dev', files);
     // The whole player, with that second layer taken away.
     await buildPlayer('open', files, { workerPlugins: [withoutRevocation] });
-    // The player again. `alter` below takes the policy of its worker away.
-    await buildPlayer('control-player', files);
+    // The player again. `alter` below takes the policy of its worker away, gives it one
+    // that is too weak, or holds the worker back.
+    for (const build of ['control-player', 'weak-player', 'slow-player']) await buildPlayer(build, files);
     const { code } = await bundleScriptWorker({ plugins: [withoutRevocation] });
     for (const build of ['unrevoked', 'control']) {
       await mkdir(path.join(files, build));
@@ -190,8 +191,12 @@ const test = base.extend<object, { world: World }>({
     const player = await servePlayer({
       directories: [files],
       siteOrigins: site,
-      alter: (pathname: string, headers: Headers) => {
+      alter: async (pathname: string, headers: Headers) => {
         if (/^\/control(-player)?\/script-worker\.js$/.test(pathname)) headers.delete('content-security-policy');
+        // It refuses the `data:` address that the worker tries, and no website.
+        if (pathname === '/weak-player/script-worker.js') headers.set('content-security-policy', "default-src * 'unsafe-eval'");
+        // Longer than a script has to answer.
+        if (pathname === '/slow-player/script-worker.js') await new Promise((resolve) => { setTimeout(resolve, 7000); });
       },
     });
 
@@ -498,12 +503,16 @@ test('a game cannot talk to another open game', async ({ page, world }) => {
 
 // ---- A published game with a script, from the click to what the visitor sees
 
-/** Open `/play` with one game whose object has `script`, and start it. */
-async function playScript(page: Page, world: World, script: string, more = ''): Promise<Frame> {
+/** Open `/play` with one game whose object has `script`, and click to play. */
+async function openScript(page: Page, world: World, script: string, more = ''): Promise<Frame> {
   await page.goto(`${world.site}/play/u/g${framesOf([originOf(world.player, 'one')])}&script=${encodeURIComponent(script)}${more}`);
   const [frame] = await framed(page, world, ['one']);
   await frame.getByRole('button', { name: 'Click to play' }).click();
-  await expect.poll(() => states(page)).toEqual(['waiting', 'loading', 'playing']);
+  return frame;
+}
+async function playScript(page: Page, world: World, script: string, more = '', timeout = 5000): Promise<Frame> {
+  const frame = await openScript(page, world, script, more);
+  await expect.poll(() => states(page), { timeout }).toEqual(['waiting', 'loading', 'playing']);
   return frame;
 }
 const commandsOf = (frame: Frame, name: string) => frame.evaluate((wanted) =>
@@ -535,6 +544,7 @@ test('with the switch off, the same game plays without its script', async ({ pag
   const workers: string[] = [];
   page.on('worker', (worker) => workers.push(worker.url()));
   const frame = await playScript(page, world, JUMPER, '&scripts=off');
+  await expect(frame.getByText("This game's controls and rules may not work here yet.")).toBeVisible();
   await frame.locator('canvas').press('Space', { delay: 100 });
   await page.waitForTimeout(1000);
   await expect(frame.locator('#hud')).toBeEmpty();
@@ -566,15 +576,49 @@ test('a script that never returns stops the game with a message, and the page st
   await expect(frame.getByRole('alert')).toContainText('its script did not answer', { timeout: 15_000 });
   expect(await commandsOf(frame, 'stop')).toHaveLength(1);
   expect(await messages(page)).toContainEqual({ type: 'scripts-stopped', reason: 'timeout' });
-  expect(await page.evaluate(() => 1 + 1)).toBe(2);
+  // Something of the page, outside the frame, still answers a click.
+  await page.evaluate(() => {
+    const button = document.createElement('button');
+    button.textContent = 'Share';
+    button.onclick = () => { button.textContent = 'Shared'; };
+    document.body.prepend(button);
+  });
+  await page.getByRole('button', { name: 'Share' }).click();
+  await expect(page.getByRole('button', { name: 'Shared' })).toBeVisible();
   await frame.getByRole('button', { name: 'Play again' }).click();
   await expect(frame.getByRole('alert')).toBeHidden();
   await expect.poll(async () => (await commandsOf(frame, 'play')).length).toBe(2);
 });
 
-test('scripts do not run when their worker comes without its policy', async ({ page, world }) => {
-  const frame = await playScript(page, world, JUMPER, '&build=control-player');
+test('a script that posts without end ends the game, which can be played again', async ({ page, world, browserName }) => {
+  const frame = await playScript(page, world, `function onStart() {
+    var F = (0).constructor.constructor; var post = F('return postMessage')();
+    F('return setInterval')()(function () { for (var i = 0; i < 20000; i += 1) post({ type: 'x' }); }, 1);
+  }`);
+  // WebKit hands messages over slowly, so there the answer to a frame is what comes too late.
+  const [words, reason] = browserName === 'webkit' ? [/did not answer|asked for too much/, /timeout|flood/] : [/asked for too much at once/, /flood/];
+  await expect(frame.getByRole('alert')).toContainText(words, { timeout: 15_000 });
+  expect(await messages(page)).toContainEqual({ type: 'scripts-stopped', reason: expect.stringMatching(reason) });
+  // WebKit goes on handing over what was sent before the end, for minutes and also after the
+  // frame is loaded again, so there the visitor has to load the page again.
+  if (browserName === 'webkit') return;
+  await page.waitForTimeout(1000);
+  await frame.getByRole('button', { name: 'Play again' }).click();
+  await expect.poll(async () => (await commandsOf(frame, 'play')).length).toBe(2);
+});
+
+test('a worker that takes long to arrive is waited for, and the game then plays', async ({ page, world }) => {
+  const begun = Date.now();
+  const frame = await playScript(page, world, JUMPER, '&build=slow-player', 15_000);
+  expect(Date.now() - begun).toBeGreaterThan(6000);
+  await expect(frame.locator('#hud')).toHaveText('Jumps: 0');
+  await expect(frame.getByRole('alert')).toBeHidden();
+});
+
+for (const build of ['control-player', 'weak-player']) test(`scripts do not run when their worker comes without exactly its policy (${build})`, async ({ page, world }) => {
+  const frame = await openScript(page, world, JUMPER, `&build=${build}`);
   await expect(frame.getByRole('alert')).toContainText('could not be started safely');
   await expect(frame.locator('#hud')).toBeEmpty();
+  expect(await commandsOf(frame, 'play')).toEqual([]);
   expect(await messages(page)).toContainEqual({ type: 'scripts-stopped', reason: 'unprotected' });
 });

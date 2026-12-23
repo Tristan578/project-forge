@@ -5,6 +5,9 @@
  * Calls that need a service of ours, or another scene, fail with a reason. There is no game
  * UI, dialogue or sound yet (PR 4 and PR 5 of the spec).
  */
+import { withTimeout } from '@/lib/async/withTimeout';
+import { PLAYER_SCRIPTS_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
+import { refusalOf } from '@/lib/engine/playSceneLoad';
 import { buildSetGameCameraPayload } from '@/lib/game/gameCameraPayload';
 import type { PlayEngineRuntime } from '@/lib/engine/loadPlayEngine';
 import { readPlayDataFromSceneData } from '@/lib/scenes/scenePlayData';
@@ -15,17 +18,30 @@ import { handleLocalScriptCommand } from '@/lib/scripting/localScriptCommands';
 import { createPlayTickFrames, type PlayTickDeltaPayload } from '@/lib/scripting/playTickFrames';
 import { deliverRaycast2dAnswer, readRaycast2dHit } from '@/lib/scripting/raycast2dRegistry';
 import { readSceneScripts } from '@/lib/scripting/sceneScripts';
+import type { ScriptWorkerLike } from '@/lib/scripting/sandboxOrigin';
 import { startScriptRunner, type ScriptRunner } from '@/lib/scripting/scriptRunner';
 import type { ScriptFailure } from '@/lib/play/playerMessages';
 import type { GameCameraData } from '@/stores/slices/types';
-import { createLockedWorker } from './lockedWorker';
+import { loadLockedWorker, WorkerRefused, type LoadingWorker } from './lockedWorker';
 import type { Screen } from './screen';
 
 /** Lines that one session may write to the browser's console. */
 const MAX_LOG_LINES = 200;
 
-const TIMED_OUT = 'This game was stopped, because its script did not answer.';
-const NOT_STARTED = 'This game was stopped, because its scripts could not be started safely.';
+/** A restart that a script asks for this soon after the start is one of a row, and this many in a row end the game. */
+const QUICK_RESTART_MS = 1000;
+const MAX_QUICK_RESTARTS = 5;
+/** Loading that takes less than this is not shown. */
+const SHOW_LOADING_AFTER_MS = 300;
+
+const WORDS: Record<ScriptFailure, string> = {
+  timeout: 'This game was stopped, because its script did not answer.',
+  flood: 'This game was stopped, because its script asked for too much at once.',
+  restarts: 'This game was stopped, because it kept starting again.',
+  worker: 'This game could not be loaded completely. Check your connection and try again, or reload the page.',
+  unprotected: 'This game was stopped, because its scripts could not be started safely.',
+  start: 'This game could not be started. Try again, or reload the page.',
+};
 
 const unavailable = (reason: string): AsyncHandler => () => Promise.reject(new Error(reason));
 
@@ -37,13 +53,20 @@ const entitiesOf = (scene: unknown): Fields[] =>
 export interface GameScripts {
   /** Every event of the engine but its render errors. It takes no command while it reports. */
   onEvent: (type: string, payload: unknown) => void;
-  /** Play from the beginning. */
+  /**
+   * Wait until the scripts can start, which has to be before the engine plays. `false` when
+   * they cannot: the screen says why, and offers to play again.
+   */
+  ready: () => Promise<boolean>;
+  /** Play from the beginning, because the visitor asked for it. */
   restart: () => void;
+  /** The end. Nothing starts again after it. */
   stop: () => void;
 }
 
 /**
- * @param scene The published scene, which the engine has accepted.
+ * Begins to load the script worker at once, while the engine is still loading.
+ * @param scene The published scene.
  * @param getEngine The engine, once it runs.
  * @param failed The scripts cannot go on. The game has been stopped and the screen says so.
  */
@@ -54,15 +77,54 @@ export function createGameScripts(
   const frames = createPlayTickFrames();
   let runner: ScriptRunner | null = null;
   let playAgain = false;
+  let ended = false;
+  let won = false;
+  let startedAt = 0;
+  let quickRestarts = 0;
+  /** The worker of the next session, and the same one once it may be used. */
+  let loading: LoadingWorker | null = null;
+  let locked: ScriptWorkerLike | null = null;
 
-  const start = (): ScriptRunner => {
+  const load = () => (loading ??= loadLockedWorker('script-worker.js'));
+  const dropWorker = () => {
+    loading?.cancel();
+    loading = null;
+    locked = null;
+  };
+
+  const ready = async (): Promise<boolean> => {
+    if (ended) return false;
+    const mine = load();
+    try {
+      const worker = await withTimeout(mine.ready, PLAYER_SCRIPTS_LOAD_TIMEOUT_MS, 'Script worker');
+      if (ended || loading !== mine) return false;
+      locked = worker;
+      return true;
+    } catch (error) {
+      if (!ended && loading === mine) halt(error instanceof WorkerRefused ? error.reason : 'worker');
+      return false;
+    }
+  };
+
+  /** End the game with a message, from which the visitor can play again. */
+  function halt(reason: ScriptFailure) {
+    endSession();
+    dropWorker();
+    playAgain = false;
+    // Not from inside the engine's own report, which this can be.
+    setTimeout(() => { if (!ended) send('stop', {}); });
+    screen.hud([]);
+    screen.won(false);
+    screen.stopped(WORDS[reason]);
+    failed(reason);
+  }
+
+  const start = (worker: ScriptWorkerLike): ScriptRunner => {
     // Read again for each session, because scripts change the cameras.
     const data = readPlayDataFromSceneData(scene);
     const cameras: Record<string, GameCameraData> = data.allGameCameras;
     const cameraId = data.activeGameCameraId;
-    let won = false;
     let lines = 0;
-    let reason: ScriptFailure = 'timeout';
 
     const log = (level: 'info' | 'warn' | 'error', message: string) => {
       if (lines > MAX_LOG_LINES) return;
@@ -80,6 +142,7 @@ export function createGameScripts(
       send('set_game_camera', buildSetGameCameraPayload(entityId, camera));
     };
 
+    won = false;
     screen.hud([]);
     screen.won(false);
     const { scripts, tooLarge } = readSceneScripts(scene);
@@ -87,10 +150,7 @@ export function createGameScripts(
 
     return startScriptRunner({
       engine: { handle_command: (command, payload) => send(command, payload) },
-      createWorker: (fail) => createLockedWorker('script-worker.js', (why) => {
-        reason = why;
-        fail(NOT_STARTED);
-      }),
+      createWorker: () => worker,
       channels: (dispatchCommand) => ({
         physics: createPhysicsHandler({ dispatchCommand }),
         animation: createAnimationHandler({ dispatchCommand }),
@@ -136,58 +196,93 @@ export function createGameScripts(
           if (cameraId !== null) send('camera_shake', { entityId: cameraId, intensity, duration });
         },
         loadScene: () => sayOnce('forge.scene.load does not work in a published game yet: it has only the scene that was open when it was published.'),
-        restartScene: restart,
-        win: () => {
-          if (won) return false;
-          won = true;
-          screen.won(true);
-          return true;
+        restartScene: () => {
+          if (playAgain) return;
+          quickRestarts = performance.now() - startedAt < QUICK_RESTART_MS ? quickRestarts + 1 : 0;
+          if (quickRestarts >= MAX_QUICK_RESTARTS) halt('restarts');
+          else playFromStart();
         },
+        win,
         // The score is shown by the scripts themselves, as in the editor.
         score: () => {},
         frame: () => {},
-        failed: ({ notice }) => {
-          runner = null;
-          send('stop', {});
-          screen.hud([]);
-          screen.won(false);
-          screen.stopped(reason === 'timeout' ? TIMED_OUT : notice);
-          failed(reason);
-        },
+        failed: ({ reason }) => halt(reason),
       },
     });
   };
 
-  const stop = () => {
+  /** Returns `false` when the game was already won, by a script or by the engine. */
+  function win(): boolean {
+    if (won) return false;
+    won = true;
+    screen.won(true);
+    return true;
+  }
+  function endSession() {
     runner?.stop();
     runner = null;
     frames.reset();
-  };
-  function restart() {
-    if (playAgain) return;
+  }
+  function playFromStart() {
+    if (playAgain || ended) return;
     playAgain = true;
+    load();
     // The engine puts the scene back when it stops, and reports when it has.
     if (runner) send('stop', {});
-    else begin();
+    else void begin();
   }
-  const begin = () => {
-    playAgain = false;
+  async function begin() {
     screen.stopped(null);
-    send('play', {});
-  };
+    const slow = setTimeout(() => screen.loading(true), SHOW_LOADING_AFTER_MS);
+    const mayPlay = await ready();
+    clearTimeout(slow);
+    screen.loading(false);
+    if (!mayPlay) return;
+    playAgain = false;
+    try {
+      const refusal = refusalOf(send('play', {}));
+      if (refusal === null) return;
+      console.error('[SpawnForge player] The engine refused to play again:', refusal);
+    } catch (error) {
+      console.error('[SpawnForge player] The engine could not play again:', error);
+    }
+    halt('start');
+  }
 
+  load();
   return {
-    restart,
-    stop,
+    ready,
+    restart: () => {
+      quickRestarts = 0;
+      playFromStart();
+    },
+    stop: () => {
+      ended = true;
+      endSession();
+      dropWorker();
+    },
     onEvent: (type, payload) => {
       if (type === 'ENGINE_MODE_CHANGED') {
         const mode = isRecord(payload) ? payload.mode : null;
-        if (mode === 'play' && !runner) runner = start();
+        if (mode === 'play' && !runner && !ended) {
+          startedAt = performance.now();
+          try {
+            if (!locked) throw new Error('its scripts are not loaded');
+            const worker = locked;
+            // One worker is one session.
+            loading = null;
+            locked = null;
+            runner = start(worker);
+          } catch (error) {
+            console.error('[SpawnForge player] The scripts could not be started:', error);
+            halt('start');
+          }
+        }
         if (mode === 'edit') {
           const wasPlaying = runner !== null;
-          stop();
+          endSession();
           // Not from inside the engine's own report.
-          if (playAgain) setTimeout(begin);
+          if (playAgain && wasPlaying) setTimeout(() => void begin());
           // `forge.scene.reset()`, which goes back to the editor there.
           else if (wasPlaying) screen.stopped('The game has ended.');
         }
@@ -205,7 +300,8 @@ export function createGameScripts(
         runner.collision({ entityA: String(payload.entityA), entityB: String(payload.entityB), started: payload.started === true });
       }
       if (type === 'GAME_EVENT') {
-        if (payload.eventName === 'game_win') screen.won(true);
+        // The scripts hear of it once, whether they or the engine won first.
+        if (payload.eventName === 'game_win' && !win()) return;
         runner.gameEvent({
           eventName: String(payload.eventName),
           sourceEntityId: typeof payload.sourceEntityId === 'string' ? payload.sourceEntityId : null,

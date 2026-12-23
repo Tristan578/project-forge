@@ -46,10 +46,16 @@ const OPTIONAL_COMMANDS = ['set_quality'] as const;
 export type OptionalCommand = (typeof OPTIONAL_COMMANDS)[number];
 
 /**
- * `timeout`: they did not answer. `worker`: their worker did not start. `unprotected`: it
- * started without the policy that keeps it off the network, so nothing was run in it.
+ * What a game's own scripts did. `timeout`: they did not answer. `flood`: they sent messages
+ * without end. `restarts`: they started the game again and again.
  */
-const SCRIPT_FAILURES = ['timeout', 'worker', 'unprotected'] as const;
+export const GAME_FAULTS = ['timeout', 'flood', 'restarts'] as const;
+/**
+ * The others are not the game's fault. `worker`: the worker was not loaded. `unprotected`:
+ * it came without the policy that keeps it off the network, so nothing was run in it.
+ * `start`: the game or its scripts could not be started.
+ */
+const SCRIPT_FAILURES = [...GAME_FAULTS, 'worker', 'unprotected', 'start'] as const;
 export type ScriptFailure = (typeof SCRIPT_FAILURES)[number];
 
 const MAX_TITLE = 500;

@@ -11,13 +11,27 @@ const byId = (id: string) => document.getElementById(id) as HTMLElement;
 export interface Screen {
   hud: (elements: readonly HudElement[]) => void;
   won: (won: boolean) => void;
+  /** Cover the game while something loads. */
+  loading: (loading: boolean) => void;
   /** Cover the game with a message and a button that starts it again, or uncover it with `null`. */
   stopped: (message: string | null) => void;
 }
 
+/** A visitor who is still pressing keys for the game must not answer the message with them. */
+const IGNORE_KEYS_MS = 1000;
+
 export function createScreen(onPlayAgain: () => void): Screen {
-  const [hud, win, stopped, reason, again] = ['hud', 'win', 'stopped', 'stopped-reason', 'again'].map(byId);
-  again.addEventListener('click', onPlayAgain);
+  const [hud, win, winAgain, busy, stopped, reason, again] =
+    ['hud', 'win', 'win-again', 'busy', 'stopped', 'stopped-reason', 'again'].map(byId);
+  let shownAt = -Infinity;
+  winAgain.addEventListener('click', onPlayAgain);
+  again.addEventListener('click', (event) => {
+    // A click that no pointer made comes from a key, and has no count.
+    if (event.detail === 0 && performance.now() - shownAt < IGNORE_KEYS_MS) return;
+    onPlayAgain();
+  });
+  // A key that is held down since the game repeats for longer than that.
+  again.addEventListener('keydown', (event) => { if (event.repeat) event.preventDefault(); });
   return {
     hud: (elements) => {
       hud.replaceChildren(...elements.filter(({ visible }) => visible).map(({ text, x, y, fontSize, color }) => {
@@ -31,11 +45,17 @@ export function createScreen(onPlayAgain: () => void): Screen {
         return element;
       }));
     },
-    won: (won) => { win.textContent = won ? 'You Win!' : ''; },
+    won: (won) => {
+      win.textContent = won ? 'You Win!' : '';
+      winAgain.hidden = !won;
+    },
+    loading: (loading) => { busy.hidden = !loading; },
     stopped: (message) => {
       stopped.hidden = message === null;
       reason.textContent = message ?? '';
-      if (message !== null) again.focus();
+      if (message === null) return;
+      shownAt = performance.now();
+      again.focus();
     },
   };
 }

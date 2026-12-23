@@ -28,6 +28,7 @@ export const PLAYER_PATHS = [
   'web/scripts/build-player.cjs',
   'web/scripts/sandbox-worker-loader.cjs',
   'web/scripts/serve-player.mjs',
+  'web/src/app/api/play/',
   'web/src/app/play/',
   'web/src/components/play/',
   'web/src/lib/async/',

@@ -29,6 +29,8 @@ async function buildPlayer(build, output = OUTPUT, { workerPlugins = [] } = {}) 
   // The same rule as in src/lib/play/playerOrigin.ts and infra/player-host/worker.js.
   if (!/^(?!\.+$)[A-Za-z0-9._-]{1,64}$/.test(build)) throw new Error(`build-player: "${build}" is not a build id`);
   const directory = path.join(output, build);
+  // Readable in the browser's tools on this machine. A deployment never uses this name.
+  const dev = build === 'dev';
   const [player, worker] = await Promise.all([
     esbuild.build({
       absWorkingDir: WEB_ROOT,
@@ -37,7 +39,8 @@ async function buildPlayer(build, output = OUTPUT, { workerPlugins = [] } = {}) 
       format: 'iife',
       platform: 'browser',
       target: 'es2022',
-      minify: true,
+      minify: !dev,
+      sourcemap: dev && 'inline',
       legalComments: 'none',
       write: false,
       metafile: true,
@@ -45,7 +48,7 @@ async function buildPlayer(build, output = OUTPUT, { workerPlugins = [] } = {}) 
       // The page sends the engine's address, so the bundle needs no settings.
       define: { 'process.env.NEXT_PUBLIC_ENGINE_CDN_URL': '""', 'process.env.NEXT_PUBLIC_ENGINE_VERSION': '""' },
     }),
-    bundleScriptWorker({ entry: WORKER, plugins: workerPlugins }),
+    bundleScriptWorker({ entry: WORKER, plugins: workerPlugins, minify: !dev, sourcemap: dev && 'inline' }),
   ]);
   await fs.rm(directory, { recursive: true, force: true });
   await fs.mkdir(directory, { recursive: true });

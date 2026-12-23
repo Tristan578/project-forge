@@ -11,7 +11,8 @@ import { PlayerFrame, type FrameFailure } from './PlayerFrame';
 import type { GamePlayerAddress } from '@/lib/play/gamePlayer';
 import { backendOf, describeOrigin, describeSkippedOrigin, isCdnOrigin, PLAY_ENGINE_LOAD_FAILED_MESSAGE } from '@/lib/engine/loadPlayEngine';
 import { SceneLoadCancelled } from '@/lib/engine/playSceneLoad';
-import type { FrameMessage } from '@/lib/play/playerMessages';
+import { GAME_FAULTS, type FrameMessage } from '@/lib/play/playerMessages';
+import { trackPublishedGameStopped } from '@/lib/analytics/events';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
 import { addBreadcrumb, captureException, captureMessage, setTag } from '@/lib/monitoring/sentry-client';
 import {
@@ -307,7 +308,12 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
         reportSkippedOrigin(`${describeOrigin(player?.engineRoot ?? '')}, in the player`);
         break;
       case 'scripts-stopped':
-        // The frame tells the visitor. An unprotected worker is ours to repair at once.
+        // The frame tells the visitor. What a game did itself is counted, because each of its
+        // visitors would report it again. The rest, above all an unprotected worker, is ours.
+        if ((GAME_FAULTS as readonly string[]).includes(message.reason)) {
+          trackPublishedGameStopped(message.reason);
+          break;
+        }
         captureException(new Error(`Scripts of a published game stopped: ${message.reason}`), {
           surface: 'play', phase: 'scripts', reason: message.reason, userId, slug,
         });
