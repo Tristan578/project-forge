@@ -40,7 +40,7 @@ const FRAME_FAILURE_MESSAGE: Record<FrameFailure, string> = {
   engine: PLAY_ENGINE_LOAD_FAILED_MESSAGE,
   scene: 'The scene of this game could not be opened.',
   start: 'The game could not start.',
-  unreachable: 'The game player could not be reached. Check your connection and try again. Your network may be blocking it.',
+  unreachable: 'The game player could not be reached. Check your connection and try again. Our game server may be having trouble, or your network may be blocking it.',
   version: 'SpawnForge was updated. Reload the page to play.',
 };
 

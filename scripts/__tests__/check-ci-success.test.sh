@@ -1200,6 +1200,25 @@ RUNS
   else
     pass "the player's workflow cannot skip a step or hide a failure"
   fi
+  # `shell: true {0}` runs nothing, and leaves every command above as it is.
+  if grep -qE "['\"]?shell['\"]?[[:space:]]*:" <<<"$player_lines"; then
+    fail "the player's workflow must not choose its shell: another one can leave a command out"
+  else
+    pass "the player's workflow uses the default shell"
+  fi
+  player_config="$(grep -vE '^[[:space:]]*(//|\*|/\*)' "$REPO_ROOT/web/playwright.player.config.ts" 2>/dev/null)"
+  player_projects="$(grep -oE "\bname: *['\"][^'\"]+" <<<"$player_config" | sed -E "s/.*['\"]//" | tr '\n' ' ')"
+  if [ "$player_projects" = "chromium firefox webkit " ]; then
+    pass "the player is tested in Chromium, Firefox and WebKit"
+  else
+    fail "the player must be tested in exactly chromium, firefox and webkit, not: $player_projects"
+  fi
+  player_retries="$(grep -oE "\bretries\b.*" <<<"$player_config")"
+  if [ "$player_retries" = "retries: 0," ]; then
+    pass "the player's browser tests get no second attempt"
+  else
+    fail "the player's browser tests must have retries: 0, once: an isolation check that passes only on a second attempt is a failure. Found: $player_retries"
+  fi
 
   dig_block="$(awk -v j="  design-internal-gate:" '$0==j{f=1} f{print} f && /^  [a-z][a-z0-9-]*:[[:space:]]*$/ && $0!=j{exit}' "$CI_YML")"
   if [ -n "$dig_block" ]; then

@@ -261,7 +261,7 @@ assert_output "root lockfile triggers dependencies arm" "package-lock.json" deps
 
 # The player's browsers (#10605). The step asks scripts/player-changes.mjs, which has the list.
 echo "--- Player filters ---"
-for path in web/src/player/main.ts web/src/app/play/page.tsx infra/player-host/worker.js web/e2e/player/player-origin.spec.ts package-lock.json .github/workflows/player-host-test.yml; do
+for path in web/src/player/main.ts web/src/app/play/page.tsx infra/player-host/worker.js web/e2e/player/player-origin.spec.ts package-lock.json .github/workflows/player-host-test.yml scripts/install-playwright-ci.sh web/e2e/tests/production-smoke.spec.ts web/tsconfig.json; do
   assert_output "player path fires its tests" "$path" player true
 done
 assert_output "one player path among others is enough" $'docs/README.md\nweb/src/player/main.ts' player true
@@ -269,11 +269,40 @@ for path in docs/README.md engine/src/lib.rs web/src/app/page.tsx web/src/compon
   assert_output "a change elsewhere does not wait for the browsers" "$path" player false
 done
 assert_output "a list without files runs the player's tests" "" player true
-if CHANGED=docs/README.md GITHUB_OUTPUT="$TMPDIR_TEST/player-err" bash -e -c 'cd "$2" && source "$1"' _ "$STEP_BODY" "$TMPDIR_TEST" > /dev/null 2>&1; then
+if player_err="$(CHANGED=docs/README.md GITHUB_OUTPUT="$TMPDIR_TEST/player-err" bash -e -c 'cd "$2" && source "$1"' _ "$STEP_BODY" "$TMPDIR_TEST" 2>&1)"; then
   fail "the step passes although it could not ask whether the player changed"
+elif grep -q '^::error::.*player-changes' <<<"$player_err"; then
+  pass "the step fails, and says why, when it cannot ask whether the player changed"
 else
-  pass "the step fails when it cannot ask whether the player changed"
+  fail "the step fails without an ::error:: line when it cannot ask whether the player changed: $player_err"
 fi
+
+# The list itself. The line that makes it is taken from ci.yml and run in a small repository,
+# because git by default names only the new place of a moved file, and quotes a name with an
+# accent, which then begins with a quotation mark and matches no path.
+changed_line="$(grep -E '^          CHANGED=' "$CI_YML" | sed -E 's/^ +//')"
+if [ "$(grep -c . <<<"$changed_line")" -ne 1 ]; then
+  fail "ci.yml has not exactly one line that lists the changed files: $changed_line"
+fi
+# list_after <command that changes the repository> -> what that line lists
+list_after() {
+  local repo
+  repo="$(mktemp -d "$TMPDIR_TEST/repo.XXXXXX")"
+  (
+    cd "$repo" || exit 1
+    git init -q . && git config user.email t@example.com && git config user.name t && git config commit.gpgsign false
+    mkdir -p web/src/player docs
+    seq 1 50 > web/src/player/moved.ts
+    git add . && git commit -q -m before
+    eval "$1"
+    git add -A . && git commit -q -m after
+    BASE_SHA="$(git rev-parse HEAD^)" HEAD_SHA="$(git rev-parse HEAD)" bash -c "$changed_line"'; printf "%s" "$CHANGED"'
+  )
+}
+readonly -f list_after
+assert_output "a file moved out of the player" "$(list_after 'git mv web/src/player/moved.ts docs/moved.ts')" player true
+assert_output "a player file with an accent in its name" "$(list_after 'echo x > web/src/player/héros.ts')" player true
+assert_output "a new file elsewhere" "$(list_after 'echo x > docs/new.md')" player false
 
 # All aggregate measurement inputs must reach the successful CI producer.
 echo "--- aggregate coverage measurement inputs ---"

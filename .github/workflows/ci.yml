@@ -102,7 +102,9 @@ jobs:
           BASE_SHA: ${{ steps.refs.outputs.base-sha }}
           HEAD_SHA: ${{ steps.refs.outputs.head-sha }}
         run: |
-          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          # Both places of a moved file, and names with accents as they are: git by default
+          # leaves out the old place, and quotes such names so that no pattern matches them.
+          CHANGED=$(git -c core.quotePath=false diff --no-renames --name-only "$BASE_SHA" "$HEAD_SHA")
 
           web=false; web_build_inputs=false; engine=false; mcp=false; ci=false; docs=false; design=false; hooks=false; deps=false; agentic=false; onboarding=false; codex=false; ghaw=false; api=false; skills=false; observatory=false; player=false
 
@@ -266,7 +268,7 @@ jobs:
           # own files. The list is in the script, whose test compares it with what the
           # player's bundle contains. If the script fails, this step fails: a detector that
           # cannot answer must not read as "nothing changed".
-          player=$(node scripts/player-changes.mjs <<<"$CHANGED")
+          player=$(node scripts/player-changes.mjs <<<"$CHANGED") || { echo "::error::scripts/player-changes.mjs could not say whether the published-game player changed."; exit 1; }
 
           any_code=false
           if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then

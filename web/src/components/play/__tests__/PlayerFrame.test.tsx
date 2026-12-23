@@ -95,7 +95,7 @@ describe('a player on its own origin', () => {
   it('that never answers becomes an error, and the retry opens a new frame', async () => {
     await open();
     await act(async () => { await vi.advanceTimersByTimeAsync(PLAYER_FRAME_READY_TIMEOUT_MS); });
-    expect(screen.getByRole('alert').textContent).toContain('Your network may be blocking it.');
+    expect(screen.getByRole('alert').textContent).toContain('Our game server may be having trouble, or your network may be blocking it.');
     expect(frame()).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /try again/i }));
     expect(screen.queryByRole('alert')).toBeNull();
