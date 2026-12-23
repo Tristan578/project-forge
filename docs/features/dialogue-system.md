@@ -4,7 +4,7 @@ A branching conversation editor for creating NPC dialogue, interactive story mom
 
 ## Overview
 
-The Dialogue System lets you build conversation trees with text, player choices, conditions, and scripted actions. During play mode, an overlay appears automatically when a dialogue starts, displaying the speaker name, the line of text with a typewriter effect, and choice buttons when the player must decide. Trees are stored in the project and can be triggered by placing a **Dialogue Trigger** game component on any entity.
+The Dialogue System lets you build conversation trees with text, player choices, conditions, and scripted actions. During play mode, an overlay appears automatically when a dialogue starts, displaying the speaker name, the line of text with a typewriter effect, and choice buttons when the player must decide. Trees belong to the project: every scene can use them. They can be triggered by placing a **Dialogue Trigger** game component on any entity.
 
 ## Using the Dialogue Editor
 
@@ -94,6 +94,10 @@ forge.dialogue.onChoice((choiceId, choiceText) => {
   forge.log("Player chose: " + choiceText);
 });
 ```
+
+## Limits
+
+A dialogue is stopped when it passes 1,000 Condition and Action nodes, or takes about a million small steps (actions, conditions, items looked at), before it reaches something to show. The script console says at which node. This is almost always a loop without a way out.
 
 ## Tips
 
