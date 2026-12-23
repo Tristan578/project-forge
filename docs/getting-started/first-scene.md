@@ -66,9 +66,9 @@ Right-click in the Scene Hierarchy panel to access the context menu with spawn o
 
 ## Saving Your Scene
 
-- Press **Ctrl+S** or click **Save** in the top toolbar
-- Scenes save as `.forge` files (JSON format)
-- Auto-save to localStorage happens periodically
+- Press **Ctrl+S** (**Cmd+S** on a Mac) or click **Save** in the top toolbar. This stores the project with all its scenes in the cloud
+- Click **Download as a file** for a copy of the open scene as a `.forge` file (JSON format)
+- A recovery copy in the browser is made on its own, in case the tab closes before you save
 
 ## Next Steps
 

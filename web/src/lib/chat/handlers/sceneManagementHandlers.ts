@@ -179,7 +179,7 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
   get_scene_name: async (_args, ctx): Promise<ExecutionResult> => {
     return {
       success: true,
-      result: { sceneName: ctx.store.sceneName, modified: ctx.store.sceneModified },
+      result: { sceneName: ctx.store.sceneName, modified: ctx.store.sceneModified || ctx.store.cloudModified },
     };
   },
 
@@ -291,6 +291,8 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
 
     const result = switchScene(project, targetId);
     if ('error' in result) return { success: false, error: result.error };
+    // Before the engine lets go of the scene: it can be impossible to store what was captured. It throws then.
+    saveProjectScenes(project, ctx.store.projectId);
 
     // `rejectionStrandsEditor: false`: a rejected TARGET leaves the OUTGOING
     // scene on screen and unchanged, so a failed switch must not lock its saves
@@ -370,6 +372,8 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     if ('error' in result) return { success: false, error: result.error };
 
     const { showScreensInCopy } = await import('@/lib/scenes/projectSet');
+    // First without the screens, so that they stay as they are when it cannot be stored.
+    saveProjectScenes(result.project, ctx.store.projectId);
     saveProjectScenes(showScreensInCopy(result.project, targetId, result.newSceneId), ctx.store.projectId);
     ctx.store.setScenes(
       result.project.scenes.map((s) => ({ id: s.id, name: s.name, isStartScene: s.isStartScene })),
