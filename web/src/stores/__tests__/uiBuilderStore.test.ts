@@ -21,6 +21,7 @@ describe('uiBuilderStore', () => {
     // Reset store to initial state
     useUIBuilderStore.setState({
       screens: [],
+      runtimeScreens: null,
       activeScreenId: null,
       selectedWidgetId: null,
       hoveredWidgetId: null,
@@ -859,7 +860,7 @@ describe('uiBuilderStore', () => {
       handleRuntimeScreenAction('show', screenId);
 
       const state = useUIBuilderStore.getState();
-      expect(state.screens[0].visible).toBe(true);
+      expect(state.runtimeScreens![0].visible).toBe(true);
     });
 
     it('should hide screen by name', () => {
@@ -870,7 +871,7 @@ describe('uiBuilderStore', () => {
       handleRuntimeScreenAction('hide', 'MainMenu');
 
       const state = useUIBuilderStore.getState();
-      expect(state.screens[0].visible).toBe(false);
+      expect(state.runtimeScreens![0].visible).toBe(false);
     });
 
     it('should toggle screen visibility', () => {
@@ -878,10 +879,10 @@ describe('uiBuilderStore', () => {
       const screenId = createScreen('Test');
 
       handleRuntimeScreenAction('toggle', screenId);
-      expect(useUIBuilderStore.getState().screens[0].visible).toBe(true);
+      expect(useUIBuilderStore.getState().runtimeScreens![0].visible).toBe(true);
 
       handleRuntimeScreenAction('toggle', screenId);
-      expect(useUIBuilderStore.getState().screens[0].visible).toBe(false);
+      expect(useUIBuilderStore.getState().runtimeScreens![0].visible).toBe(false);
     });
 
     it('should hide all screens', () => {
@@ -895,15 +896,15 @@ describe('uiBuilderStore', () => {
 
       // Verify they are visible
       let state = useUIBuilderStore.getState();
-      expect(state.screens[0].visible).toBe(true);
-      expect(state.screens[1].visible).toBe(true);
+      expect(state.runtimeScreens![0].visible).toBe(true);
+      expect(state.runtimeScreens![1].visible).toBe(true);
 
-      // Now hide all (needs to match a screen for the find to work)
-      handleRuntimeScreenAction('hide_all', screen1);
+      // As a script sends it: it names no screen.
+      handleRuntimeScreenAction('hide_all', '');
 
       state = useUIBuilderStore.getState();
-      expect(state.screens[0].visible).toBe(false);
-      expect(state.screens[1].visible).toBe(false);
+      expect(state.runtimeScreens![0].visible).toBe(false);
+      expect(state.runtimeScreens![1].visible).toBe(false);
     });
 
     it('should set widget text', () => {
@@ -919,7 +920,7 @@ describe('uiBuilderStore', () => {
       });
 
       const state = useUIBuilderStore.getState();
-      const widget = state.screens[0].widgets[0] as UIWidget & { config: { content?: string } };
+      const widget = state.runtimeScreens![0].widgets[0] as UIWidget & { config: { content?: string } };
       expect(widget.config.content).toBe('Hello World');
     });
 
@@ -936,7 +937,7 @@ describe('uiBuilderStore', () => {
       });
 
       const state = useUIBuilderStore.getState();
-      expect(state.screens[0].widgets[0].visible).toBe(false);
+      expect(state.runtimeScreens![0].widgets[0].visible).toBe(false);
     });
 
     it('should set widget style', () => {
@@ -952,7 +953,7 @@ describe('uiBuilderStore', () => {
       });
 
       const state = useUIBuilderStore.getState();
-      const widget = state.screens[0].widgets[0];
+      const widget = state.runtimeScreens![0].widgets[0];
       expect(widget.style.color).toBe('#ff0000');
       expect(widget.style.fontSize).toBe(32);
     });

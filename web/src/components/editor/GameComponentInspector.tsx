@@ -576,7 +576,7 @@ function TriggerZoneSection({ data, onChange, onRemove }: TriggerZoneSectionProp
   return (
     <ComponentSection title="Trigger Zone" onRemove={onRemove}>
       <TextInputRow label="Event Name" value={data.eventName} onChange={(v) => onChange({ ...data, eventName: v })} tooltipTerm="gcEventName" field="eventName" />
-      <CheckboxRow label="One-Shot" checked={data.oneShot} onChange={(v) => onChange({ ...data, oneShot: v })} tooltipTerm="gcOneShot" field="oneShot" />
+      <CheckboxRow label="One-Shot" checked={data.oneShot} onChange={(v) => onChange({ ...data, oneShot: v })} tooltipTerm="gcTriggerOneShot" field="oneShot" />
     </ComponentSection>
   );
 }
@@ -682,6 +682,13 @@ interface DialogueTriggerSectionProps {
 
 function DialogueTriggerSection({ data, onChange, onRemove }: DialogueTriggerSectionProps) {
   const dialogueTrees = useDialogueStore((s) => s.dialogueTrees);
+  const inputBindings = useEditorStore((s) => s.inputBindings);
+  // Only the first player's keys work a trigger.
+  const actions = [...new Set((inputBindings ?? []).filter((b) => (b.player ?? 0) === 0).map((b) => b.actionName))];
+  // As the engine reads it: older scenes name the E key here, which means the interact action.
+  const namesKey = data.interactKey.toLowerCase() === 'e' && !actions.includes(data.interactKey);
+  const action = namesKey ? 'interact' : data.interactKey;
+  const actionMissing = actions.length > 0 && !actions.includes(action);
   // `listTrees`: a stored `null` entry would throw on `t.id` and take the whole
   // inspector down, and an unwalkable tree offered here is a tree the runtime will
   // refuse the moment the author picks it.
@@ -708,10 +715,24 @@ function DialogueTriggerSection({ data, onChange, onRemove }: DialogueTriggerSec
       />
       <SliderRow label="Radius" value={data.triggerRadius} min={0.5} max={20} step={0.5} precision={1} onChange={(v) => onChange({ ...data, triggerRadius: v })} tooltipTerm="gcTriggerRadius" field="triggerRadius" />
       <CheckboxRow label="Require Interact" checked={data.requireInteract} onChange={(v) => onChange({ ...data, requireInteract: v })} tooltipTerm="gcRequireInteract" field="requireInteract" />
-      {data.requireInteract && (
-        <TextInputRow label="Key" value={data.interactKey} onChange={(v) => onChange({ ...data, interactKey: v || 'e' })} tooltipTerm="gcInteractKey" field="interactKey" />
+      {data.requireInteract && (actions.length > 0 ? (
+        <SelectRow
+          label="Action"
+          value={action}
+          options={[...(actionMissing ? [{ value: action, label: `⚠ Missing action (${action})` }] : []), ...actions.map((name) => ({ value: name, label: name }))]}
+          onChange={(v) => onChange({ ...data, interactKey: v })}
+          tooltipTerm="gcInteractKey" field="interactKey"
+        />
+      ) : (
+        // The engine has not said yet which actions there are.
+        <TextInputRow label="Action" value={data.interactKey} onChange={(v) => onChange({ ...data, interactKey: v || 'interact' })} tooltipTerm="gcInteractKey" field="interactKey" />
+      ))}
+      {data.requireInteract && actionMissing && (
+        <InlineAlert variant="warning">
+          This scene has no input action named &quot;{action}&quot;, so this dialogue cannot start. Choose another action, or add this one under Input Bindings.
+        </InlineAlert>
       )}
-      <CheckboxRow label="One Shot" checked={data.oneShot} onChange={(v) => onChange({ ...data, oneShot: v })} tooltipTerm="gcOneShot" field="oneShot" />
+      <CheckboxRow label="One Shot" checked={data.oneShot} onChange={(v) => onChange({ ...data, oneShot: v })} tooltipTerm="gcDialogueOneShot" field="oneShot" />
     </ComponentSection>
   );
 }
@@ -798,7 +819,7 @@ export function GameComponentInspector() {
         component = { type: 'winCondition', winCondition: { conditionType: 'score', targetScore: 10, targetEntityId: null } };
         break;
       case 'dialogue_trigger':
-        component = { type: 'dialogueTrigger', dialogueTrigger: { treeId: '', triggerRadius: 3, requireInteract: true, interactKey: 'e', oneShot: false } };
+        component = { type: 'dialogueTrigger', dialogueTrigger: { treeId: '', triggerRadius: 3, requireInteract: true, interactKey: 'interact', oneShot: false } };
         break;
       default:
         return;

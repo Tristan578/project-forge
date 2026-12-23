@@ -843,7 +843,9 @@ pub(super) fn read_collision_events(
     entity_id_query: Query<&EntityId>,
     engine_mode: Res<EngineMode>,
 ) {
-    if !engine_mode.is_playing() {
+    // Not while paused only: the last step before a pause can still report a contact, and a
+    // script that misses its end believes for good that the two still touch.
+    if engine_mode.is_edit() {
         collision_events.clear();
         return;
     }
@@ -867,7 +869,9 @@ pub(super) fn read_collision_events_2d(
     entity_id_query: Query<&EntityId>,
     engine_mode: Res<EngineMode>,
 ) {
-    if !engine_mode.is_playing() {
+    // Not while paused only: the last step before a pause can still report a contact, and a
+    // script that misses its end believes for good that the two still touch.
+    if engine_mode.is_edit() {
         collision_events.clear();
         return;
     }

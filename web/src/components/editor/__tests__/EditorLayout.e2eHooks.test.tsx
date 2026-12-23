@@ -26,6 +26,9 @@ import { useChatStore } from '@/stores/chatStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useEditorStore, setCommandDispatcher } from '@/stores/editorStore';
 import { useGenerationStore } from '@/stores/generationStore';
+import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
+import { useDialogueStore } from '@/stores/dialogueStore';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { e2eHooksEnabled } from '@/lib/e2e/testHooks';
 
@@ -62,7 +65,7 @@ vi.mock('@/hooks/useCelebrations', () => ({
 }));
 vi.mock('@/lib/storage/autoSave', () => ({
   startAutoSave: vi.fn(() => ({ stop: vi.fn() })),
-  setLastExportedScene: vi.fn(),
+  keepRecoveryCopy: vi.fn(),
 }));
 vi.mock('@clerk/nextjs', () => ({ UserButton: () => <div data-testid="user-button">User</div> }));
 
@@ -197,5 +200,44 @@ describe('EditorLayout E2E window hooks (PF-1215)', () => {
     // would put the gate on a parallel path instead of the `tracked` one.
     expect(setCommandDispatcher).toHaveBeenCalledTimes(1);
     expect(vi.mocked(setCommandDispatcher).mock.calls[0][0]).toBe(fake);
+  });
+});
+
+describe('EditorLayout and the game UI (#10557)', () => {
+  it('marks the scene as unsaved when only the UI, the music or the dialogue changes, and stops on unmount', () => {
+    setupStores();
+    const setSceneModified = vi.fn();
+    vi.mocked(useEditorStore.getState).mockReturnValue({ setSceneModified } as never);
+    const ui = useUIBuilderStore.getState();
+    ui.loadScreens(null);
+    const { unmount } = render(<EditorLayout />);
+
+    // Selecting is not a change; neither is what a script does in Play.
+    const screen = ui.createScreen('HUD');
+    expect(setSceneModified).toHaveBeenLastCalledWith(true);
+    setSceneModified.mockClear();
+    ui.setActiveScreen(null);
+    ui.handleRuntimeScreenAction('show', screen);
+    expect(setSceneModified).not.toHaveBeenCalled();
+
+    useMusicArrangementStore.getState().addTrack('Theme tune');
+    expect(setSceneModified).toHaveBeenCalledExactlyOnceWith(true);
+    setSceneModified.mockClear();
+
+    const dialogue = useDialogueStore.getState();
+    const tree = dialogue.addTree('Guard');
+    expect(setSceneModified).toHaveBeenCalledExactlyOnceWith(true);
+    setSceneModified.mockClear();
+    dialogue.selectTree(tree);
+    dialogue.startDialogue(tree);
+    dialogue.setRuntimeVariable(tree, 'gold', 1);
+    dialogue.resetRuntime();
+    expect(setSceneModified).not.toHaveBeenCalled();
+
+    unmount();
+    dialogue.removeTree(tree);
+    useMusicArrangementStore.getState().addTrack('Another');
+    ui.renameScreen(screen, 'Menu');
+    expect(setSceneModified).not.toHaveBeenCalled();
   });
 });

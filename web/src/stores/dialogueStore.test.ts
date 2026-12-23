@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { useDialogueStore } from './dialogueStore';
+import { readBrowserDialogue } from '@/lib/scenes/sceneDialogue';
+import { onDialogueEvent, useDialogueStore, variablesOf } from './dialogueStore';
 import type { TextNode, ChoiceNode, ConditionNode, ActionNode, EndNode } from './dialogueStore';
 
 // Mock localStorage
@@ -22,11 +23,18 @@ const localStorageMock = (() => {
 
 vi.stubGlobal('localStorage', localStorageMock as Storage);
 
+/** The tree's variables as the running game sees them. */
+const playVariables = (treeId: string) => {
+  const state = useDialogueStore.getState();
+  return variablesOf(state, treeId, state.dialogueTrees[treeId]);
+};
+
 describe('dialogueStore', () => {
   beforeEach(() => {
     // Reset store
     useDialogueStore.setState({
       dialogueTrees: {},
+      runtimeVariables: {},
       runtime: {
         activeTreeId: null,
         currentNodeId: null,
@@ -661,8 +669,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.testKey).toBe('testValue');
+      const variables = playVariables(treeId);
+      expect(variables.testKey).toBe('testValue');
       expect(useDialogueStore.getState().runtime.currentNodeId).toBe('node_after');
     });
 
@@ -684,8 +692,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.items).toEqual(['sword']);
+      const variables = playVariables(treeId);
+      expect(variables.items).toEqual(['sword']);
     });
 
     it('remove_item action works', () => {
@@ -710,8 +718,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.items).toEqual(['key', 'shield']);
+      const variables = playVariables(treeId);
+      expect(variables.items).toEqual(['key', 'shield']);
     });
 
     it('increment action works', () => {
@@ -734,8 +742,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.score).toBe(15);
+      const variables = playVariables(treeId);
+      expect(variables.score).toBe(15);
     });
 
     it('increment action initializes to amount if not number', () => {
@@ -756,8 +764,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.newScore).toBe(5);
+      const variables = playVariables(treeId);
+      expect(variables.newScore).toBe(5);
     });
 
     it('trigger_event action stores event', () => {
@@ -778,36 +786,38 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables._triggeredEvents).toEqual(['boss_defeated']);
+      const variables = playVariables(treeId);
+      expect(variables._triggeredEvents).toEqual(['boss_defeated']);
     });
   });
 
   describe('persistence', () => {
-    it('saveToLocalStorage persists trees', () => {
-      const treeId = useDialogueStore.getState().addTree('Persistent Tree');
-      // addTree already calls saveToLocalStorage
-      const stored = localStorage.getItem('forge_dialogue_trees');
-      expect(stored).not.toBeNull();
-
-      const parsed = JSON.parse(stored!);
-      expect(parsed[treeId]).toEqual(expect.objectContaining({ name: 'Persistent Tree' }));
-      expect(parsed[treeId].name).toBe('Persistent Tree');
+    it('loads a scene even when something that listens to the dialogue fails', () => {
+      const failed = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const id = useDialogueStore.getState().addTree('Old');
+      useDialogueStore.getState().startDialogue(id);
+      const heard = vi.fn();
+      const stops = [onDialogueEvent(() => { throw new Error('broken'); }), onDialogueEvent(heard)];
+      useDialogueStore.getState().loadTrees({});
+      stops.forEach((stop) => stop());
+      expect(useDialogueStore.getState().dialogueTrees).toEqual({});
+      expect(heard).toHaveBeenCalledWith({ type: 'end' });
+      expect(failed).toHaveBeenCalledTimes(1);
+      failed.mockRestore();
     });
 
-    it('loadFromLocalStorage restores trees', () => {
-      // Create tree and save
+    it('reads the trees this browser kept, and never writes there', () => {
       const treeId = useDialogueStore.getState().addTree('Test Tree');
-      const tree = useDialogueStore.getState().dialogueTrees[treeId];
+      const { dialogueTrees } = useDialogueStore.getState();
+      expect(localStorage.getItem('forge_dialogue_trees')).toBeNull();
 
-      // Clear store
-      useDialogueStore.setState({ dialogueTrees: {} });
-      expect(Object.keys(useDialogueStore.getState().dialogueTrees)).toHaveLength(0);
+      const stored = JSON.stringify(dialogueTrees);
+      localStorage.setItem('forge_dialogue_trees', stored);
+      useDialogueStore.getState().removeTree(treeId);
+      useDialogueStore.getState().loadTrees(readBrowserDialogue().trees);
 
-      // Load from storage
-      useDialogueStore.getState().loadFromLocalStorage();
-      const loadedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(loadedTree).toEqual(tree);
+      expect(useDialogueStore.getState().dialogueTrees).toEqual(dialogueTrees);
+      expect(localStorage.getItem('forge_dialogue_trees')).toBe(stored);
     });
   });
 
@@ -1176,8 +1186,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().advanceDialogue();
 
       expect(useDialogueStore.getState().runtime.isActive).toBe(false);
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.completed).toBe(true);
+      const variables = playVariables(treeId);
+      expect(variables.completed).toBe(true);
     });
 
     it('add_item does not duplicate existing item', () => {
@@ -1200,8 +1210,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.items).toEqual(['sword']);
+      const variables = playVariables(treeId);
+      expect(variables.items).toEqual(['sword']);
     });
 
     it('remove_item from non-array items does nothing', () => {
@@ -1250,8 +1260,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables._triggeredEvents).toEqual(['event_a', 'event_b', 'event_c']);
+      const variables = playVariables(treeId);
+      expect(variables._triggeredEvents).toEqual(['event_a', 'event_b', 'event_c']);
     });
   });
 
@@ -1295,7 +1305,7 @@ describe('dialogueStore', () => {
       expect(useDialogueStore.getState().runtime.currentNodeId).toBe('choice');
     });
 
-    it('selectChoice with null nextNodeId does nothing', () => {
+    it('selectChoice with null nextNodeId ends the dialogue, as the editor says', () => {
       const treeId = useDialogueStore.getState().addTree('Test', 'Start');
       const tree = useDialogueStore.getState().dialogueTrees[treeId];
       const startNodeId = tree.startNodeId;
@@ -1315,8 +1325,7 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().advanceDialogue();
 
       useDialogueStore.getState().selectChoice('c1');
-      // Should remain on the choice node since nextNodeId is null
-      expect(useDialogueStore.getState().runtime.currentNodeId).toBe('choice');
+      expect(useDialogueStore.getState().runtime.isActive).toBe(false);
     });
 
     it('skipTypewriter does nothing when not on text node', () => {

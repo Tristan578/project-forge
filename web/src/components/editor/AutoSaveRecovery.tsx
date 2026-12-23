@@ -11,6 +11,7 @@ import { showError } from '@/lib/toast';
 import {
   loadAutoSaveEntry,
   deleteAutoSaveEntry,
+  holdRecoveryCopy,
   type AutoSaveEntry,
 } from '@/lib/storage/autoSave';
 
@@ -82,6 +83,9 @@ export function AutoSaveRecovery() {
       cancelled = true;
     };
   }, [projectId, lastCloudSave]);
+
+  // Until the person answers, the stored copy may be the only one of their work.
+  useEffect(() => (entry ? holdRecoveryCopy() : undefined), [entry]);
 
   const handleRecover = useCallback(() => {
     if (!entry) return;
