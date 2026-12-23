@@ -63,6 +63,7 @@ import { useGenerationStore } from '@/stores/generationStore';
 import { useUserStore } from '@/stores/userStore';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useGenerationPolling } from '@/hooks/useGenerationPolling';
+import { useProjectStart } from '@/hooks/useProjectStart';
 import { createReplaySessionRegistry } from '@/lib/playtest/replaySessionRegistry';
 import { startAutoSave } from '@/lib/storage/autoSave';
 import { safeGetItem, safeSetItem } from '@/lib/storage/safeLocalStorage';
@@ -385,7 +386,12 @@ export function EditorLayout() {
   // capability had no control anywhere in the editor.
   const [quickStartOpen, setQuickStartOpen] = useState(false);
   const openQuickStart = useCallback(() => setQuickStartOpen(true), []);
-  const closeQuickStart = useCallback(() => setQuickStartOpen(false), []);
+  // What the person chose on the dashboard for this project (#10149).
+  const { holdsWelcome, idea, forgetIdea } = useProjectStart(openQuickStart);
+  const closeQuickStart = useCallback(() => {
+    setQuickStartOpen(false);
+    forgetIdea();
+  }, [forgetIdea]);
 
   // Close drawers when switching away from compact mode (prev-value pattern)
   const [prevMode, setPrevMode] = useState(layout.mode);
@@ -706,8 +712,8 @@ export function EditorLayout() {
         <OnboardingChecklist />
         <TokenDepletedModal />
         <Suspense fallback={null}>
-          <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} />
-          <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} />
+          <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} isHeld={holdsWelcome} />
+          <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} idea={idea} />
           <ShaderEditorPanel />
           <KeyboardShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
           <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
@@ -774,8 +780,8 @@ export function EditorLayout() {
       <OnboardingChecklist />
       <TokenDepletedModal />
       <Suspense fallback={null}>
-        <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} />
-        <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} />
+        <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} isHeld={holdsWelcome} />
+        <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} idea={idea} />
         <ShaderEditorPanel />
         <KeyboardShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />

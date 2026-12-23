@@ -66,6 +66,14 @@ export const TOKEN_COSTS = {
 
 export type OperationType = keyof typeof TOKEN_COSTS;
 
+/**
+ * What designing a game from a description costs (`/api/game/decompose`). The
+ * route charges it and the screens that name the price read it, so the two
+ * cannot differ. It is priced like a long chat turn, because it is one large
+ * model call.
+ */
+export const GAME_PLAN_TOKEN_COST = TOKEN_COSTS.chat_long;
+
 /** Monthly token allocation per tier */
 export const TIER_MONTHLY_TOKENS = {
   starter: 50,

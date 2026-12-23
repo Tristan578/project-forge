@@ -137,6 +137,16 @@ Implementation: The `PanelsMenu` component reads `featureVisibilityTier` from `o
 
 ---
 
+### Starting from the dashboard (#10149)
+
+The New Project dialog asks how to start. A description is handed to the editor through this tab's `sessionStorage`, under the project's id (`web/src/lib/onboarding/projectStart.ts`). It is never in the address, because page views go to analytics with theirs.
+
+- The dialog names the price of planning before the project is created. That press is the agreement to it, so the editor plans at once. Building still waits for "Build it" (#6831).
+- The editor counts a try before it begins. After a reload the description comes back filled in, with its price, and nothing starts by itself.
+- The entry is removed when the build starts or the dialog is closed.
+- An account without tokens keeps the description and sees where to get tokens. Nothing is sent.
+- The wizard stays away while this goes on. Onboarding is completed by `OnboardingGate` when the build is, as for the wizard's own AI path.
+
 ## Technical Implementation
 
 ### Files to Create

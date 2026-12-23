@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import { StrictMode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { act, renderHook } from '@testing-library/react';
@@ -15,6 +16,7 @@ import {
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Button } from '@spawnforge/ui';
 import { toast } from 'sonner';
+import { useUserStore } from '@/stores/userStore';
 import { QuickStartDialog } from '../QuickStartDialog';
 import {
   INSUFFICIENT_TOKENS_MESSAGE,
@@ -1707,5 +1709,88 @@ describe('QuickStartDialog', () => {
     expect(
       screen.getByRole('button', { name: new RegExp(QUICK_START_GAME_TYPES[0].label, 'i') }),
     ).toBeTruthy();
+  });
+
+  describe('a description from the dashboard (#10149)', () => {
+    const TEXT = 'a space platformer with lasers';
+    const account = (spendableTokens: number) => ({
+      tier: 'starter' as const, spendableTokens, profileLoaded: true, createdAt: '2026-12-01T00:00:00Z', activeFeatures: null,
+    });
+    const field = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'What is your game about?' });
+
+    beforeEach(() => { useUserStore.setState({ ...account(50), fetchProfile: vi.fn(async () => {}) }); });
+    afterEach(() => { useUserStore.setState({ tier: 'starter', spendableTokens: 0, profileLoaded: false, createdAt: null }); });
+
+    it('is planned as it was written, once, when the person has agreed', async () => {
+      // The project that was open before in this tab was a 2D one.
+      setState({ projectType: '2d' });
+      const idea = { text: TEXT, agreed: true };
+      const { unmount } = render(<StrictMode><QuickStartDialog open onClose={vi.fn()} idea={idea} /></StrictMode>);
+      await waitFor(() => expect(startQuickStart).toHaveBeenCalled());
+      // The editor's other layout mounts a dialog of its own with the same idea.
+      unmount();
+      render(<QuickStartDialog open onClose={vi.fn()} idea={idea} />);
+      await screen.findByRole('dialog');
+      expect(startQuickStart).toHaveBeenCalledExactlyOnceWith(TEXT, '3d');
+      expect(runPipelineFromPlan).not.toHaveBeenCalled();
+    });
+
+    it('is planned when the closed dialog opens with it, too', async () => {
+      const onClose = vi.fn();
+      const { rerender } = render(<QuickStartDialog open={false} onClose={onClose} />);
+      rerender(<QuickStartDialog open onClose={onClose} idea={{ text: TEXT, agreed: true }} />);
+      await waitFor(() => expect(startQuickStart).toHaveBeenCalledExactlyOnceWith(TEXT, '3d'));
+      expect(screen.queryByRole('button', { name: /platformer/i })).toBeNull();
+    });
+
+    it('waits for the person, with the reason and the price, when they have not agreed', async () => {
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: false, note: 'The page was reloaded.' }} />);
+      expect(field().value).toBe(TEXT);
+      expect(screen.getByText('The page was reloaded.')).toBeInTheDocument();
+      expect(field()).toHaveAccessibleDescription(expect.stringContaining('costs 15 tokens. You have 50.'));
+      expect(startQuickStart).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
+      expect(startQuickStart).toHaveBeenCalledExactlyOnceWith(TEXT, '3d');
+    });
+
+    it('still has the text after a failure', async () => {
+      startQuickStart.mockRejectedValue(new Error('The planner is busy.'));
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: true }} />);
+      expect(await screen.findByRole('alert')).toHaveTextContent('The planner is busy.');
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(field().value).toBe(TEXT);
+      expect(startQuickStart).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks for a description when there is none, and sends nothing', async () => {
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: false }} />);
+      await userEvent.clear(field());
+      await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
+      expect(screen.getByRole('alert')).toHaveTextContent('Describe your game first.');
+      expect(startQuickStart).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing for an account without tokens, and looks again for ones just bought', async () => {
+      useUserStore.setState(account(0));
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: false }} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('You have no tokens');
+      expect(field().value).toBe(TEXT);
+      expect(startQuickStart).not.toHaveBeenCalled();
+
+      useUserStore.setState({ fetchProfile: vi.fn(async () => { useUserStore.setState(account(100)); }) });
+      await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
+      await waitFor(() => expect(startQuickStart).toHaveBeenCalledTimes(1));
+    });
+
+    it('can still be given a game type, and is cut to what fits with it', async () => {
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: 'x'.repeat(1000), agreed: false }} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+      await userEvent.click(screen.getByRole('button', { name: /platformer/i }));
+      await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
+      const sent = String(startQuickStart.mock.calls[0]?.[0]);
+      expect(sent).toMatch(/^Platformer: x+$/);
+      expect(sent).toHaveLength(QUICK_START_PROMPT_MAX);
+    });
   });
 });

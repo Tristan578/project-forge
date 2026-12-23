@@ -57,9 +57,11 @@ export interface OnboardingGateProps {
   onRequestQuickStart: () => void;
   /** Whether that dialog is currently open (owned by EditorLayout). */
   quickStartOpen: boolean;
+  /** What the person chose on the dashboard is being carried out: show nothing over it (#10149). */
+  isHeld?: boolean;
 }
 
-export function OnboardingGate({ onRequestQuickStart, quickStartOpen }: OnboardingGateProps) {
+export function OnboardingGate({ onRequestQuickStart, quickStartOpen, isHeld = false }: OnboardingGateProps) {
   const onboardingCompleted = useOnboardingStore((s) => s.onboardingCompleted);
   const isNewUser = useOnboardingStore((s) => s.isNewUser);
   const completeOnboarding = useOnboardingStore((s) => s.completeOnboarding);
@@ -128,7 +130,7 @@ export function OnboardingGate({ onRequestQuickStart, quickStartOpen }: Onboardi
   }, [onRequestQuickStart]);
 
   // New onboarding completed — no modals needed
-  if (onboardingDone || onboardingCompleted || wizardDismissed) {
+  if (isHeld || onboardingDone || onboardingCompleted || wizardDismissed) {
     return null;
   }
 

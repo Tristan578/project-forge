@@ -27,7 +27,7 @@ import { decomposeIntoSystems, PromptRejectedError } from '@/lib/game-creation/d
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { checkBotIdGate } from '@/lib/security/botId';
 import { resolveApiKey, ApiKeyError } from '@/lib/keys/resolver';
-import { getTokenCost } from '@/lib/tokens/pricing';
+import { GAME_PLAN_TOKEN_COST } from '@/lib/tokens/pricing';
 import { refundTokens } from '@/lib/tokens/service';
 import { isProviderKilled } from '@/lib/flags/posthogFlags';
 import { redactedJson } from '@/lib/api/errors';
@@ -37,7 +37,7 @@ import { withEgressGuard } from '@/lib/security/egressGuard';
 // parity with what this route billed under before #9339, when
 // decomposeIntoSystems asked /api/chat for prose (see decomposerLlm.ts's
 // header comment) and would have been metered as a long chat turn.
-const DECOMPOSE_TOKEN_COST = getTokenCost('chat_long');
+const DECOMPOSE_TOKEN_COST = GAME_PLAN_TOKEN_COST;
 
 // Matches /api/chat's budget (API_MAX_DURATION_CHAT_S) rather than the
 // default 30s CRUD budget — a decomposition is a comparable single-shot
