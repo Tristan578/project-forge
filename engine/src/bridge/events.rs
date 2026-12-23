@@ -312,6 +312,18 @@ pub fn emit_texture_load_error(name: &str, entity_id: &str, slot: &str, reason: 
     }));
 }
 
+/// Emit the outcome of a `restore_asset`, or of loading a stored model: `reason` is why
+/// it failed. The command only answers that the request was queued.
+pub fn emit_asset_restore_result(asset_id: &str, reason: Option<&str>) {
+    match reason {
+        None => emit_event("ASSET_RESTORED", &serde_json::json!({ "assetId": asset_id })),
+        Some(reason) => emit_event(
+            "ASSET_RESTORE_FAILED",
+            &serde_json::json!({ "assetId": asset_id, "reason": reason }),
+        ),
+    }
+}
+
 /// Emit an asset deleted event.
 pub fn emit_asset_deleted(asset_id: &str) {
     #[derive(Serialize)]

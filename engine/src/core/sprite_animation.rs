@@ -11,6 +11,7 @@ use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
 use bevy::image::TextureAtlasLayout;
 use bevy::prelude::*;
+use std::collections::HashSet;
 
 use super::asset_manager::TextureHandleMap;
 use super::engine_mode::EngineMode;
@@ -24,9 +25,19 @@ use super::sprite::{
 /// and the counts can come from a stranger's scene file.
 const MAX_ATLAS_TILES: u64 = 1 << 20;
 
-/// Whether a grid of this size may be built.
-pub fn atlas_grid_fits(columns: u32, rows: u32) -> bool {
-    u64::from(columns) * u64::from(rows) <= MAX_ATLAS_TILES
+/// The most tiles that all atlases may have together, about 32 MB. One small image and
+/// many sheets that each claim the most would otherwise fill the memory of a visitor.
+const MAX_SCENE_TILES: u64 = 2 * MAX_ATLAS_TILES;
+
+/// How many tiles all atlases have together.
+pub fn tiles_in_use(layouts: &Assets<TextureAtlasLayout>) -> u64 {
+    layouts.iter().map(|(_, layout)| layout.len() as u64).sum()
+}
+
+/// Whether a grid of this size may be built, next to the `in_use` tiles there are.
+pub fn atlas_grid_fits(columns: u32, rows: u32, in_use: u64) -> bool {
+    let tiles = u64::from(columns) * u64::from(rows);
+    tiles <= MAX_ATLAS_TILES && in_use + tiles <= MAX_SCENE_TILES
 }
 
 /// The sprite animation systems, in the order they depend on each other.
@@ -56,7 +67,10 @@ fn sync_sprite_sheet_atlas(
     images: Res<Assets<Image>>,
     mut atlas_layouts: ResMut<Assets<TextureAtlasLayout>>,
     mut commands: Commands,
+    mut reported: Local<HashSet<String>>,
 ) {
+    // Counted at most once a frame, however many sheets are waiting.
+    let mut in_use: Option<u64> = None;
     for entity in removed_sheets.read() {
         if let Ok(mut sprite) = without_sheet.get_mut(entity) {
             sprite.texture_atlas = None;
@@ -78,12 +92,20 @@ fn sync_sprite_sheet_atlas(
 
         let layout = match &sheet.slice_mode {
             SliceMode::Grid { columns, rows, tile_size, padding, offset } => {
-                if !atlas_grid_fits(*columns, *rows) {
-                    if sheet.is_changed() {
-                        tracing::warn!("Sprite sheet '{}' has too many frames to slice", sheet.asset_id);
+                let total = in_use.get_or_insert_with(|| tiles_in_use(&atlas_layouts));
+                if !atlas_grid_fits(*columns, *rows, *total) {
+                    if reported.insert(sheet.asset_id.clone()) {
+                        tracing::warn!(
+                            "Sprite sheet '{}' was not sliced: it, or the scene, has too many frames",
+                            sheet.asset_id
+                        );
+                    }
+                    if sprite.texture_atlas.is_some() {
+                        sprite.texture_atlas = None;
                     }
                     continue;
                 }
+                *total += u64::from(*columns) * u64::from(*rows);
                 let pixels = |[x, y]: [f32; 2]| UVec2::new(x as u32, y as u32);
                 TextureAtlasLayout::from_grid(
                     pixels(*tile_size),

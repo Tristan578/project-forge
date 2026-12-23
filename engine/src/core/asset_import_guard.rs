@@ -8,9 +8,9 @@
 //! `ruzstd` cannot be upgraded while `bevy_image` 0.19 pins `^0.8`, and the
 //! renderer's `tonemapping_luts` need the KTX2+zstd features, so the decoder
 //! stays compiled in and must simply never be reachable from a file a person
-//! imports. Neither path crosses a user boundary — a scene file stores asset
-//! metadata, not bytes, and both drains are editor-only — so the exposure is
-//! that a crafted import can exhaust the importing tab's memory (#10396).
+//! imports. An import stays in the importing tab, whose memory a crafted file
+//! could exhaust (#10396). `restore_asset` does cross a user boundary: it takes the
+//! stored files of a published game or a remix, in every build (#10565).
 //!
 //! Two gates, both pure, and both run twice: once in the command handler,
 //! where a refusal becomes the typed error the caller sees, and again in the

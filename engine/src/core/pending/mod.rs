@@ -287,6 +287,7 @@ pub struct PendingCommands {
     pub new_scene_requests: Vec<NewSceneRequest>,
     pub gltf_import_requests: Vec<GltfImportRequest>,
     pub texture_load_requests: Vec<TextureLoadRequest>,
+    pub asset_restore_requests: Vec<crate::core::asset_restore::RestoreAssetRequest>,
     pub place_asset_requests: Vec<PlaceAssetRequest>,
     pub delete_asset_requests: Vec<DeleteAssetRequest>,
     pub remove_texture_requests: Vec<RemoveTextureRequest>,

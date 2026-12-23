@@ -12,6 +12,7 @@ pub mod asset_import_guard;
 /// is why it is not inside the probe-runnable `asset_import_guard.rs`.
 mod asset_import_guard_decoder_tests;
 pub mod asset_manager;
+pub mod asset_restore;
 pub mod audio;
 pub mod blend_tree2d;
 pub mod camera;

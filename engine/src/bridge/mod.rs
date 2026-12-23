@@ -654,7 +654,12 @@ impl Plugin for SelectionPlugin {
 
         app
             // glTF scene spawn system (always-active): spawns loaded glTF scenes as children
-            .add_systems(Update, scene_io::apply_gltf_scene_spawn)
+            // A restore first: otherwise an entity spawned this frame could be marked as
+            // having no bytes just after they arrived.
+            .add_systems(Update, (
+                scene_io::apply_asset_restores,
+                scene_io::apply_gltf_scene_spawn,
+            ).chain())
             // Scene load (always-active): an exported game boots by handing its
             // scene to the runtime engine through `load_scene`, so the drain
             // must exist in a `runtime` build too (#10195).

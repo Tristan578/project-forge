@@ -30,7 +30,7 @@ use crate::core::{
         z_from_sorting, z_from_sorting_with_config,
     },
     engine_mode::EngineMode,
-    sprite_animation::{atlas_grid_fits, set_animation_param},
+    sprite_animation::{atlas_grid_fits, set_animation_param, tiles_in_use},
     tilemap::{
         apply_tile_collision_shape_edit, tile_flat_index, Grid2dConfig, TilemapData, TilemapEnabled,
         TilemapOrigin, TilemapRenderState,
@@ -728,7 +728,7 @@ pub(super) fn sync_tilemap_rendering(
         let margin = tileset_opt.map(|ts| ts.margin).unwrap_or(0);
 
         // The scene file can come from anyone.
-        if !atlas_grid_fits(atlas_cols, atlas_rows) {
+        if !atlas_grid_fits(atlas_cols, atlas_rows, tiles_in_use(&atlas_layouts)) {
             tracing::warn!("Tileset '{}' has too many tiles to draw", tilemap_data.tileset_asset_id);
             continue;
         }

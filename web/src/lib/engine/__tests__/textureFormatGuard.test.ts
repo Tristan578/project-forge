@@ -490,7 +490,7 @@ describe('the load_texture wire shape matches engine/src/core/commands/scene.rs'
     setAssetDispatcher(dispatch);
     const store = createSliceStore(createAssetSlice);
 
-    store.getState().loadTexture('data:image/png;base64,AAAA', 'stone.png', 'entity-1', 'base_color');
+    store.getState().loadTexture('data:image/png;base64,AAAA', 'stone.png', 'entity-1', 'base_color', 'asset-1');
 
     expect(dispatch).toHaveBeenCalledTimes(1);
     const [command, payload] = dispatch.mock.calls[0] as [string, Record<string, unknown>];

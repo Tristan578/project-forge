@@ -160,7 +160,7 @@ fn route_domain(command: &str) -> u8 {
 
         // --- scene domain ---
         "export_scene" | "load_scene" | "validate_scene" | "new_scene" | "import_gltf"
-        | "load_texture" | "remove_texture" | "place_asset" | "delete_asset"
+        | "load_texture" | "restore_asset" | "remove_texture" | "place_asset" | "delete_asset"
         | "import_audio" | "list_assets" | "set_script" | "remove_script"
         | "get_script" | "list_script_templates" | "apply_script_template"
         | "query_play_state" | "list_scenes" | "create_scene" | "switch_scene"

@@ -375,8 +375,8 @@ fn a_new_sheet_without_a_texture_does_not_keep_the_old_slicing() {
 
 #[test]
 fn an_impossible_grid_is_not_built() {
-    assert!(atlas_grid_fits(64, 64));
-    assert!(!atlas_grid_fits(u32::MAX, u32::MAX));
+    assert!(atlas_grid_fits(64, 64, 0));
+    assert!(!atlas_grid_fits(u32::MAX, u32::MAX, 0));
     let mut hero = hero_snapshot();
     hero.sprite_sheet_data.as_mut().unwrap().slice_mode = SliceMode::Grid {
         columns: u32::MAX,
@@ -390,6 +390,28 @@ fn an_impossible_grid_is_not_built() {
     world.entity_mut(hero).insert(Sprite::default());
     tick(&mut world, &mut schedule);
     assert_eq!(shown_frame(&world, hero), None);
+}
+
+#[test]
+fn many_sheets_at_the_limit_do_not_add_up_without_end() {
+    let mut hero = hero_snapshot();
+    hero.sprite_sheet_data.as_mut().unwrap().slice_mode = SliceMode::Grid {
+        columns: 1024,
+        rows: 1024,
+        tile_size: [1.0; 2],
+        padding: [0.0; 2],
+        offset: [0.0; 2],
+    };
+    let sheet = hero.sprite_sheet_data.clone().unwrap();
+    let (mut world, mut schedule) = engine_with(hero);
+    for _ in 0..5 {
+        world.spawn((sheet.clone(), Sprite::default()));
+    }
+    tick(&mut world, &mut schedule);
+    tick(&mut world, &mut schedule);
+    let layouts = world.resource::<Assets<TextureAtlasLayout>>();
+    assert_eq!(layouts.len(), 2);
+    assert_eq!(super::tiles_in_use(layouts), super::MAX_SCENE_TILES);
 }
 
 fn animation_of(world: &World, entity: Entity) -> [bool; 3] {

@@ -63,6 +63,11 @@ pub struct GltfSourceHandle(pub Handle<Gltf>);
 #[derive(Component)]
 pub struct GltfSceneSpawned;
 
+/// Marker for a glTF entity whose bytes are not here yet. `restore_asset` removes it
+/// when they arrive, so an entity is never given up on.
+#[derive(Component)]
+pub struct GltfBytesMissing;
+
 /// Preserve a valid caller-supplied asset UUID so JS can correlate retries and
 /// re-imports. Legacy, blank, and malformed ids retain the generated fallback.
 /// UUID-only acceptance also prevents untrusted ids from becoming paths in the
@@ -88,6 +93,16 @@ pub struct GltfMemoryDir(pub bevy::asset::io::memory::Dir);
 impl Default for GltfMemoryDir {
     fn default() -> Self {
         Self(bevy::asset::io::memory::Dir::default())
+    }
+}
+
+impl GltfMemoryDir {
+    /// The path of a stored model, if its bytes are here.
+    pub fn stored_model(&self, asset_id: &str) -> Option<String> {
+        ["glb", "gltf"]
+            .map(|extension| format!("{asset_id}.{extension}"))
+            .into_iter()
+            .find(|path| self.0.get_asset(std::path::Path::new(path)).is_some())
     }
 }
 
