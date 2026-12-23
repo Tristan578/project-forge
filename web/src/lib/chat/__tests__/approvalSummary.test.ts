@@ -50,6 +50,13 @@ describe('describeToolAction', () => {
     }
   });
 
+  it('says when opening something replaces the menus and dialogue of the whole project', () => {
+    const replaced = /replace the menus, HUDs and dialogue of the whole project/;
+    expect(describeToolAction('load_scene', { json: '{}', menus: 'incoming' }, noNames)).toMatch(replaced);
+    expect(describeToolAction('restore_checkpoint', { checkpointId: 'c', menus: 'incoming' }, noNames)).toMatch(replaced);
+    expect(describeToolAction('load_scene', { json: '{}' }, noNames)).not.toMatch(replaced);
+  });
+
   it('returns empty for a command with no specific phrasing, so callers can fall back', () => {
     expect(describeToolAction('get_scene_graph', {}, noNames)).toBe('');
     expect(describeToolAction('not_a_real_command', { a: 1 }, noNames)).toBe('');

@@ -312,7 +312,8 @@ describe('GET /api/play/[userId]/[slug]', () => {
   });
 
   it('returns game data with scene data on success', async () => {
-    const sceneData = { entities: [], metadata: {} };
+    // The second screen belongs to a scene that is not in the game (#10571).
+    const sceneData = { entities: [], metadata: {}, sceneId: 's', gameUi: JSON.stringify({ screens: [{ id: 'a', sceneIds: null }, { id: 'secret', sceneIds: ['other'] }] }) };
     const userChain = mockDbChain([{ id: 'db-user-1', displayName: 'GameMaker' }]);
     const gameChain = mockDbChain([{
       id: 'game-1', title: 'Awesome Game', description: 'Play it!',
@@ -341,7 +342,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(data.game.slug).toBe('awesome-game');
     expect(data.game.version).toBe(3);
     expect(data.game.creatorName).toBe('GameMaker');
-    expect(data.game.sceneData).toEqual(sceneData);
+    expect(data.game.sceneData).toEqual({ ...sceneData, gameUi: JSON.stringify({ screens: [{ id: 'a', sceneIds: null }] }) });
   });
 
   it('serves scene data from the R2 bundle and does NOT query projects when the read succeeds', async () => {

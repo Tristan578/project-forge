@@ -642,6 +642,7 @@ describe('uiBuilderStore', () => {
         zIndex: 0,
         backgroundColor: 'transparent',
         blockInput: false,
+        sceneIds: null,
       };
 
       const { loadScreens } = useUIBuilderStore.getState();
@@ -690,6 +691,7 @@ describe('uiBuilderStore', () => {
           zIndex: 0,
           backgroundColor: 'transparent',
           blockInput: false,
+          sceneIds: null,
         },
       });
 
@@ -843,6 +845,7 @@ describe('uiBuilderStore', () => {
             zIndex: 0,
             backgroundColor: 'transparent',
             blockInput: false,
+            sceneIds: null,
           },
         });
       }
