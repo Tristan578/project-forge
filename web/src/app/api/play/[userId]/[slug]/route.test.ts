@@ -77,7 +77,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
   });
 
   /** Drive the handler with the rows each successive select should resolve to. */
-  async function load(rows: unknown[][], slug = 'some-game') {
+  async function load(rows: unknown[][], slug = 'some-game', userId = 'clerk_1') {
     const select = vi.fn();
     for (const row of rows) select.mockReturnValueOnce(mockDbChain(row));
     vi.mocked(getDb).mockReturnValue({
@@ -85,7 +85,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
     } as never);
     const { GET } = await import('./route');
     const res = await GET(new NextRequest('http://localhost/api/play/clerk_1/some-game'), {
-      params: Promise.resolve({ userId: 'clerk_1', slug }),
+      params: Promise.resolve({ userId, slug }),
     });
     return { res, select };
   }
@@ -128,11 +128,13 @@ describe('GET /api/play/[userId]/[slug]', () => {
 
   // Postgres refuses a NUL in a text parameter, so without this check an
   // anonymous request could turn into a 500 and a Sentry event at will.
-  it.each(['a\u0000b', 'a/b', 'a\\b', 'a%b', 'a\nb'])('rejects the unstorable slug %j before the database', async (slug) => {
-    const { res, select } = await load([], slug);
-    expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: 'Game not found' });
-    expect(select).not.toHaveBeenCalled();
+  it.each(['a\u0000b', 'a/b', 'a\\b', 'a%b', 'a\nb'])('rejects the unstorable address part %j before the database', async (part) => {
+    for (const address of [[part, 'clerk_1'], ['some-game', part]]) {
+      const { res, select } = await load([], ...(address as [string, string]));
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Game not found' });
+      expect(select).not.toHaveBeenCalled();
+    }
     expect(captureExceptionMock).not.toHaveBeenCalled();
   });
 
@@ -142,7 +144,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
     const { res, select } = await load([]);
     expect(res.status).toBe(429);
     expect(select).not.toHaveBeenCalled();
-    expect(rateLimitPublicRoute).toHaveBeenCalledWith(expect.any(NextRequest), 'play-game', 60, 5 * 60 * 1000);
+    expect(rateLimitPublicRoute).toHaveBeenCalledWith(expect.any(NextRequest), 'play-game', 300, 5 * 60 * 1000);
   });
 
   it('returns only the fields the player uses', async () => {
@@ -157,13 +159,18 @@ describe('GET /api/play/[userId]/[slug]', () => {
   });
 
   it.each(['r2', 'postgres', 'legacy project'])(
-    'leaves out the upload names and AI prompts of the scene asset list (%s)',
+    'leaves out the upload names and AI prompts that the editor recorded (%s)',
     async (source) => {
       const scene = {
         formatVersion: 3,
-        entities: [{ entityId: 'e1', assetRef: { assetId: 'a1', assetName: 'Hero', assetType: 'gltf_model' } }],
+        // The engine writes the file name to both places when a model is imported.
+        entities: [
+          { entityId: 'e1', name: 'Hero', assetRef: { assetId: 'a1', assetName: 'jane-doe-scan.glb', assetType: 'gltf_model' } },
+          { entityId: 'e2', name: 'Light', assetRef: null },
+          null,
+        ],
         assets: {
-          a1: { id: 'a1', name: 'jane-doe-cv-photo.png', kind: 'texture', file_size: 1, source: { type: 'upload', filename: 'jane-doe-cv-photo.png' } },
+          a1: { id: 'a1', name: 'jane-doe-scan.glb', kind: 'gltf_model', file_size: 1, source: { type: 'upload', filename: 'jane-doe-scan.glb' } },
           a2: { id: 'a2', name: 'x', kind: 'texture', file_size: 1, source: { type: 'generated', provider: 'p', prompt: 'my private prompt' } },
         },
       };
@@ -175,7 +182,14 @@ describe('GET /api/play/[userId]/[slug]', () => {
       const text = await res.text();
       expect(text).not.toContain('jane-doe');
       expect(text).not.toContain('private prompt');
-      expect(JSON.parse(text).game.sceneData).toEqual({ formatVersion: 3, entities: scene.entities });
+      expect(JSON.parse(text).game.sceneData).toEqual({
+        formatVersion: 3,
+        entities: [
+          { entityId: 'e1', name: 'Hero', assetRef: { assetId: 'a1', assetName: '', assetType: 'gltf_model' } },
+          scene.entities[1],
+          null,
+        ],
+      });
     },
   );
 

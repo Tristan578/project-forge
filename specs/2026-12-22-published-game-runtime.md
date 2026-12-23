@@ -1,6 +1,6 @@
 # Spec: Published games play as they do in the editor
 
-> **Status:** Draft for owner approval. Needs one decision (§5: a second domain) before PR 1.
+> **Status:** Draft for owner approval. Needs one decision (§5: a second domain) before PR 1 ships.
 > **Date:** 2026-12-22
 > **Depends on:** #10560 (anyone can load a published game), #10557 / PR #10558 (game UI saved in the scene), #10562 (dialogue saved with the project)
 > **Related:** #8700 (script isolation), #10550 (WebKit now boots the sandboxed worker), #9883 (complete exports), #10368 (older 2D games open in 3D)
@@ -16,11 +16,11 @@ Adding them means running code written by one person in the browser of another, 
 
 | Part | Editor Play mode | HTML export | `/play` |
 |---|---|---|---|
-| Scripts | `useScriptRunner.ts` starts `scriptWorker.ts`, sends `init`, then a `tick` for each engine `PLAY_TICK` | `scriptBundler.ts` builds a much smaller `forge` API and runs scripts **on the page's main thread** | None |
+| Scripts | `useScriptRunner.ts` starts `scriptWorker.ts`, sends `init`, then a `tick` for each engine `PLAY_TICK_DELTA`, which `gameEvents.ts` and `playTickSnapshot.ts` first merge into a full frame | `scriptBundler.ts` builds a much smaller `forge` API and runs scripts **on the page's main thread** | None |
 | Where scripts come from | `allScripts` in the editor store | The same store, at export time | Not read, though the scene holds them at `entities[].scriptData` |
 | Script commands | `scriptAllowlist.ts`, then payload limits, then the engine; `localScriptCommands.ts` answers some in JS | Payload limits only, no allowlist | None |
 | Endless loops | Loop guards, plus a 5 s watchdog that ends the worker | Loop guards only | None |
-| Input to scripts | Action states in `PLAY_TICK` | `PLAY_TICK`, plus touch controls | Listens for `INPUT_STATE_CHANGED`, which the engine never sends |
+| Input to scripts | Action states in the merged frame | The engine's play tick, plus touch controls | Listens for `INPUT_STATE_CHANGED`, which the engine never sends |
 | Collisions, `game_win`, raycast answers | Passed to the worker (`physicsEvents.ts`, `gameEvents.ts`) | Not passed on | Dropped |
 | Ground contact | `CHARACTER_GROUNDED_CHANGED` | The same | Dropped |
 | HUD and win message | Drawn by `CanvasArea.tsx` | None | None |
@@ -38,7 +38,7 @@ The export is not a model to copy: it runs scripts unisolated, which is acceptab
 
 1. **The engine reports a script only for the selected entity** (`emit_script_on_selection`), so nothing fills `allScripts` when a scene loads. The player must read scripts from the scene JSON. The editor has the same gap when a project is reopened (§8).
 2. **Imported models, textures and sounds are not in the scene.** It holds their ids, names and sizes; the bytes stay in the browser that imported them (`GltfMemoryDir`, `audioManager`). No player can show or play them until they are stored with the project. This is the largest gap that this spec does not close.
-3. **`/api/play` leaves out the scene's `assets` list** (#10560), because it holds upload names and AI prompts. When asset bytes are stored, the player needs a separate list with only an id, a type and an address.
+3. **`/api/play` leaves out the scene's `assets` list** (#10560), because it holds upload names and AI prompts, and empties `assetRef.assetName` for the same reason. When asset bytes are stored, the player needs a separate list with only an id, a type and an address.
 4. **The runner is tied to the editor.** `useScriptRunner.ts` is a React hook that reads the editor store throughout, and `/play` must not import the editor's code (`loadPlayEngine.ts`).
 
 ## 3. Goals and limits
@@ -83,7 +83,7 @@ Serve the player from a domain that is **not** under `spawnforge.ai`, and show i
 - **The whole player, not only scripts.** The engine, UI, dialogue and sound all handle a stranger's data. Moving them together keeps `/play`'s policy as strict as it is now, and avoids sending every tick between origins.
 - **Safari gets the same protection as other browsers.** With option B, a Safari version that refuses the worker cannot run scripts at all, so every scripted game fails there. Option C does not depend on that behaviour.
 
-**Owner decision needed:** register the domain. Until then PR 1 can be built and tested on two local ports. This spec calls the domain `PLAYER_ORIGIN`.
+**Owner decision needed:** register the domain. Until then PR 1 can be built and tested on two local hosts, `localhost` and `127.0.0.1`. Two ports of one host are not enough: they share cookies and count as the same site. This spec calls the domain `PLAYER_ORIGIN`.
 
 What each option means for a player on Safari: with A the game runs but nothing the browser enforces protects them; with B it runs or fails depending on their Safari version; with C it runs with the same protection as in Chrome; with D it should run, more slowly.
 
@@ -113,7 +113,7 @@ fetches the game               <─status──   no cookies, no API, no stored 
 
 - **Outer page.** Fetches the game from `/api/play`, waits for `ready` from the frame, and sends it the scene. It accepts messages only from that frame at `PLAYER_ORIGIN`, only of the known types, and only shows them as text. `frame-src` in `buildPlayContentSecurityPolicy()` gains `PLAYER_ORIGIN`; nothing else in it is loosened.
 - **Frame element.** `sandbox="allow-scripts allow-same-origin allow-pointer-lock"`, `allow="autoplay; fullscreen; gamepad"`. `allow-same-origin` is safe here, and only here, because the frame's origin is not ours: it keeps its own. No `allow-top-navigation`, `allow-popups`, `allow-forms` or `allow-modals`.
-- **Player host.** Static files under a build id, served by a Cloudflare Worker and R2 bucket like `infra/engine-cdn`. No API, no secrets, no `Set-Cookie`. Policy: scripts from itself, `'wasm-unsafe-eval'` and the engine CDN; `connect-src` the engine CDN only; `img-src` and `media-src` limited to itself, `data:` and `blob:`; `frame-ancestors` our own origins.
+- **Player host.** Static files under a build id, served by a Cloudflare Worker and R2 bucket like `infra/engine-cdn`. No API, no secrets, no `Set-Cookie`. Policy: scripts from itself, `'wasm-unsafe-eval'` and the engine CDN; `connect-src` itself and the engine CDN, because the engine is loaded from the same host when no CDN is configured; `img-src` and `media-src` limited to itself, `data:` and `blob:`; `frame-ancestors` our own origins.
 - **Script worker.** One self-contained file (`sandbox-worker-loader.cjs` already builds it), served with `default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'; worker-src 'none'`. A worker loaded from an address follows the policy sent with its own file, which is what makes this work. If that header is missing, the player must refuse to run scripts: the worker tries a request at start and reports whether it was blocked.
 - **"Click to play" is inside the frame.** Browsers, Safari above all, allow sound only after a click in the frame that plays it.
 
@@ -123,10 +123,11 @@ Each PR ships alone. Until PR 3 is on, visitors see what they see today.
 
 ### PR 1: Move the player to its own origin
 
-Same behaviour as now, in the new place. Adds the player bundle, its host, the frame, the messages between them, and local and CI setups on two ports.
+Same behaviour as now, in the new place. Adds the player bundle, its host, the frame, the messages between them, and local and CI setups on two hosts (§5.2).
 
 - Given a published game, when it is opened, then it renders and plays as before, inside a frame whose origin is `PLAYER_ORIGIN`.
-- Given code running in the frame, when it reads `document.cookie` or calls `https://spawnforge.ai/api/*`, then it finds no cookie of ours and the request is refused.
+- Given a readable cookie set on the outer page's host as a control, when code in the frame reads `document.cookie` or calls our API, then it finds no cookie of ours and the frame's policy refuses the request.
+- The messages between the page and the frame are written down in one typed module that both sides import: at least `ready`, `start` (scene and title), `status` (loading, playing, ended, failed with a reason) and `stop`.
 - Given a message to either side from another origin or of an unknown type, when it arrives, then it is ignored.
 - Given another website, when it tries to frame the player, then the browser refuses.
 - Given a player host that cannot be reached, when a game is opened, then the visitor sees an error with a retry, not an empty frame.
@@ -135,7 +136,7 @@ Same behaviour as now, in the new place. Adds the player bundle, its host, the f
 
 ### PR 2: Separate the script runner from the editor
 
-No change in behaviour. Moves the logic of `useScriptRunner.ts` into a plain module that takes the engine, a source of game state and an output for each message type. The editor hook becomes a thin user of it.
+No change in behaviour. Moves the logic of `useScriptRunner.ts` into a plain module that takes the engine, a source of game state and an output for each message type. The editor hook becomes a thin user of it. The merge of `PLAY_TICK_DELTA` into a full frame, and its reset when Play stops or the engine restarts, moves with it: a script that saw only the delta would lose every entity that did not move.
 
 - Given the existing runner, sandbox and allowlist tests, when they run against the new module, then they pass without weaker assertions.
 - Given the player's bundle, when it is built, then it contains no editor store, chat or Clerk code, and a test fails if it does.
@@ -143,7 +144,7 @@ No change in behaviour. Moves the logic of `useScriptRunner.ts` into a plain mod
 
 ### PR 3: Run scripts, HUD and win message in published games
 
-Uses PR 1 and PR 2. Passes on ticks, input, collisions, game events, ground contact and raycast answers, and handles camera calls. Behind a switch that turns scripts off for all published games without a deployment.
+Uses PR 1 and PR 2. Passes on ticks, input, collisions, game events, ground contact and raycast answers, and handles camera calls. Behind a switch that turns scripts off for all published games without a deployment: a boolean in the PostHog flag evaluator that already serves the provider kill switches (`lib/flags/posthogFlags.ts`), read by `/api/play` and sent with the game.
 
 - Given a game whose script moves an entity when `jump` is pressed, when a signed-out visitor plays it, then the entity moves.
 - Given a script that calls `forge.game.win()` or shows HUD text, when it runs, then the visitor sees the same message and text as in the editor.

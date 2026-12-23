@@ -22,8 +22,8 @@
  *    moderator review (see the constant's docblock).
  *
  * KNOWN WINDOW — the CDN, not the database, decides what the GALLERY shows for
- * the first few minutes after an auto-hide: it sets `s-maxage=60,
- * stale-while-revalidate=300` by hand. A `force-dynamic` route handler has no
+ * the first few minutes after an auto-hide: the listing sets `max-age=60,
+ * s-maxage=300` by hand (the featured list 60 and 300 the other way round). A `force-dynamic` route handler has no
  * Next.js cache entry, so `revalidatePath()` here would purge nothing — it would
  * be a check on an adjacent property, green while the listing is still served.
  * The hide is therefore authoritative in the database immediately and in the

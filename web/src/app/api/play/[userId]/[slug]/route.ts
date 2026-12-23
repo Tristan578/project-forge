@@ -28,16 +28,30 @@ function gameNotFound(): NextResponse {
   );
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 /**
- * The scene without its asset list. That list is the editor's record of where
- * each asset came from (`AssetSource` in engine/src/core/asset_manager.rs): the
- * names of the files the creator uploaded and the prompts they typed. Entities
- * refer to assets by their own `assetRef`, and the engine reads a scene with no
- * `assets` key as one with an empty list, so the game loads the same.
+ * The scene without the editor's record of where its assets came from: the names
+ * of the files the creator uploaded and the prompts they typed. It is in two places
+ * (engine/src/core/asset_manager.rs):
+ * - the `assets` list. The engine reads a scene without the key as an empty list.
+ * - `assetRef.assetName` on each imported model. The engine requires the key and
+ *   finds the asset by its id, so the name is emptied, not removed.
+ *
+ * What stays, because the game itself uses it: entity names, which start as the file
+ * name, and the ids of generated sounds, which start with part of the prompt.
  */
-function withoutAssetList(sceneData: Record<string, unknown>): Record<string, unknown> {
+function withoutAssetSources(sceneData: Record<string, unknown>): Record<string, unknown> {
   const { assets: _assets, ...scene } = sceneData;
-  return scene;
+  if (!Array.isArray(scene.entities)) return scene;
+  return {
+    ...scene,
+    entities: scene.entities.map((entity: unknown) =>
+      (isRecord(entity) && isRecord(entity.assetRef)
+        ? { ...entity, assetRef: { ...entity.assetRef, assetName: '' } }
+        : entity)),
+  };
 }
 
 /**
@@ -50,7 +64,8 @@ async function GET_impl(
   req: NextRequest,
   { params }: { params: Promise<{ userId: string; slug: string }> }
 ) {
-  const limited = await rateLimitPublicRoute(req, 'play-game', 60, 5 * 60 * 1000);
+  // Per address, which a whole school or office can share.
+  const limited = await rateLimitPublicRoute(req, 'play-game', 300, 5 * 60 * 1000);
   if (limited) return limited;
 
   try {
@@ -74,7 +89,10 @@ async function GET_impl(
       .where(
         and(
           eq(publishedGames.userId, user.id),
-          eq(publishedGames.slug, slug)
+          eq(publishedGames.slug, slug),
+          // Here too, so that a hidden game's scene is not read: the extra time
+          // would tell it apart from a missing one.
+          eq(publishedGames.status, 'published'),
         )
       )
       .limit(1));
@@ -136,7 +154,7 @@ async function GET_impl(
         version: game.version,
         // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank stored displayName is unset, same as absent; falls back to a display placeholder
         creatorName: user.displayName || 'Unknown Creator',
-        sceneData: withoutAssetList(sceneData),
+        sceneData: withoutAssetSources(sceneData),
       },
     });
     // Every load must recheck publication/moderation status before exposing data.

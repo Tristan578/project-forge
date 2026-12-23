@@ -433,6 +433,17 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
                 Try again
               </button>
             )}
+            {/* The game never arrived (too many requests, no connection, a server
+                error), so there is no engine to restart: load the page again. */}
+            {!canRetry && error !== 'Game not found' && (
+              <button
+                onClick={() => window.location.reload()}
+                className="inline-flex items-center gap-2 rounded bg-zinc-700 px-4 py-2 text-sm text-zinc-100 hover:bg-zinc-600"
+              >
+                <RotateCw size={14} />
+                Reload the page
+              </button>
+            )}
             <Link
               href="/"
               className="inline-flex items-center gap-2 rounded bg-zinc-800 px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-700"

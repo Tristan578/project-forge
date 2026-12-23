@@ -193,13 +193,14 @@ The game stops being served at once: the play route answers
 `private, no-store` and rechecks the status on every request, and it gives a
 hidden game the same 404 as one that does not exist, signed in or not. In the
 **gallery** the hide is not instant. That route sets
-`s-maxage=60, stale-while-revalidate=300`, so a cached listing can still show
+`max-age=60, s-maxage=300`, so a cached listing can still show
 the game for up to **360s** after the database row changes. A `force-dynamic`
 handler has no Next.js cache entry, so `revalidatePath()` does not shorten
 this. See the "KNOWN WINDOW" docblock in
-`web/src/app/api/community/games/[id]/report/route.ts`. For content that must
-stop being reachable *right now*, take the game down and then purge the CDN
-edge cache for those paths out of band.
+`web/src/app/api/community/games/[id]/report/route.ts`. For a listing that must
+disappear *right now*, take the game down and then purge the CDN edge cache
+for the gallery paths out of band. A visitor's own browser can still show it
+for up to 60s.
 
 ---
 
