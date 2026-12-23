@@ -4,6 +4,8 @@ import { useEffect, useState, useCallback } from 'react';
 import { AlertTriangle, Loader2, RefreshCw, X } from 'lucide-react';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useEditorStore } from '@/stores/editorStore';
+import { useDialogueStore } from '@/stores/dialogueStore';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { getWasmModule } from '@/hooks/useEngine';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
@@ -106,7 +108,10 @@ export function AutoSaveRecovery() {
     // below is the whole report and the current scene stays savable (#10056).
     let accepted: boolean;
     try {
-      accepted = loadScene(entry.sceneJson, { rejectionStrandsEditor: false });
+      // The copy is this project as it was later, so its menus, HUDs and dialogue replace
+      // the ones that were opened. Edits made since then are kept beside them (#10571).
+      const edited = useUIBuilderStore.getState().editedSinceLoad() || useDialogueStore.getState().editedSinceLoad();
+      accepted = loadScene(entry.sceneJson, { rejectionStrandsEditor: false, projectSet: edited ? 'both' : 'own' });
     } catch (error) {
       // A THROWN dispatch is re-raised after `loadScene` has locked saving
       // (#10079, #10202): the restore may have half-applied over the current

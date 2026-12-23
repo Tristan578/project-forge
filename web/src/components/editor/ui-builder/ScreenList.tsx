@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Plus, ChevronDown } from 'lucide-react';
+import { useEditorStore } from '@/stores/editorStore';
 import { useUIBuilderStore, type ScreenPreset } from '@/stores/uiBuilderStore';
 
 export function ScreenList() {
@@ -9,6 +10,7 @@ export function ScreenList() {
   const activeScreenId = useUIBuilderStore((s) => s.activeScreenId);
   const setActiveScreen = useUIBuilderStore((s) => s.setActiveScreen);
   const createScreen = useUIBuilderStore((s) => s.createScreen);
+  const scenes = useEditorStore((s) => s.scenes);
   const [showDropdown, setShowDropdown] = useState(false);
   const [showPresetPicker, setShowPresetPicker] = useState(false);
 
@@ -65,6 +67,11 @@ export function ScreenList() {
                   <span className="truncate">{screen.name}</span>
                   <span className="text-[10px] text-zinc-400">{screen.widgets.length} widgets</span>
                 </div>
+                {screen.sceneIds !== null && (
+                  <div className="truncate text-[10px] text-zinc-400">
+                    Only in: {scenes.filter(({ id }) => screen.sceneIds?.includes(id)).map(({ name }) => name).join(', ') || 'no scene'}
+                  </div>
+                )}
               </button>
             ))
           )}

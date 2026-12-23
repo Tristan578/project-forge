@@ -47,3 +47,12 @@ export function showSuccess(message: string): void {
 export function showInfo(message: string): void {
   toast(message);
 }
+
+/** News that takes longer to read than a normal message stays up. It has a close button. */
+export function showPersistentInfo(message: string, options?: { id?: string }): void {
+  toast(message, {
+    duration: Infinity,
+    closeButton: true,
+    ...(options?.id !== undefined ? { id: options.id } : {}),
+  });
+}

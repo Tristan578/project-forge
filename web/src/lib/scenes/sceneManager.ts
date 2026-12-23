@@ -6,6 +6,7 @@
 import { sanitizeInstanceRecord, type PrefabInstance } from '../prefabs/prefabInstance';
 import { sanitizePrefabDefinition, type Prefab } from '../prefabs/prefabStore';
 import { emptySceneFile, isSceneFileEnvelope, isValidSceneFile } from './sceneValidation';
+import { splitProjectSet, type StoredProjectSet } from './sceneSetKeys';
 import type { SceneProjectType } from './sceneProjectType';
 import type { CompletionMode } from '@/lib/playMode/completionMode';
 
@@ -65,6 +66,13 @@ export interface ProjectScenes {
   version: string;
   activeSceneId: string;
   scenes: SceneEntry[];
+  /**
+   * The project's menus, HUDs and dialogue, once for all scenes (#10571). Without the key
+   * the list is from before, when each scene had its own; opening the project joins those.
+   */
+  shared?: StoredProjectSet;
+  /** What that join added, by id, until it is saved to the cloud. Opening the project adds it again. */
+  joinedIds?: string[];
 }
 
 /**
@@ -167,6 +175,8 @@ function isValidProjectScenes(value: unknown, requireEngine = true): value is Pr
   if (ids.size !== candidate.scenes.length) return false; // duplicate scene ids
   if (!ids.has(candidate.activeSceneId)) return false; // activeSceneId names no scene
   if (candidate.scenes.filter((scene) => scene.isStartScene).length !== 1) return false;
+  if (candidate.shared !== undefined && (typeof candidate.shared !== 'object' || candidate.shared === null)) return false;
+  if (candidate.joinedIds !== undefined && !Array.isArray(candidate.joinedIds)) return false;
   return true;
 }
 
@@ -286,6 +296,22 @@ export function saveProjectScenes(project: ProjectScenes, projectId: string | nu
   localStorage.setItem(storageKey(SCENES_STORAGE_KEY, projectId), serialized);
 }
 
+/** Whether this browser has a scene list for the project. */
+export function hasStoredProjectScenes(projectId: string | null = null): boolean {
+  return localStorage.getItem(storageKey(SCENES_STORAGE_KEY, projectId)) !== null;
+}
+
+/**
+ * Save a change to the list itself while a project opens, before the engine is there to
+ * check the scenes. For scenes that came out of storage a moment ago, and nothing else.
+ * @throws On a list with invalid parts or a storage failure; the previous value is preserved.
+ */
+export function saveOpenedProjectScenes(project: ProjectScenes, projectId: string | null): void {
+  const serialized = JSON.stringify(project);
+  if (!isValidProjectScenes(JSON.parse(serialized), false)) throw new Error('Refusing to save project: payload failed validation');
+  localStorage.setItem(storageKey(SCENES_STORAGE_KEY, projectId), serialized);
+}
+
 /**
  * Create a new empty scene.
  *
@@ -399,13 +425,18 @@ export function getActiveScene(project: ProjectScenes): SceneEntry | undefined {
   return project.scenes.find(s => s.id === project.activeSceneId);
 }
 
-/** Save current scene data into the project */
+/**
+ * Save current scene data into the project. An export carries the project's menus, HUDs and
+ * dialogue; the list holds those once, not in each scene (#10571).
+ */
 export function saveCurrentSceneData(project: ProjectScenes, sceneData: SceneFileData): ProjectScenes {
+  const { scene, shared } = splitProjectSet(sceneData);
   return {
     ...project,
+    shared,
     scenes: project.scenes.map(s =>
       s.id === project.activeSceneId
-        ? { ...s, data: sceneData, updatedAt: new Date().toISOString() }
+        ? { ...s, data: scene, updatedAt: new Date().toISOString() }
         : s
     ),
   };

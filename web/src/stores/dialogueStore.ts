@@ -101,9 +101,9 @@ export interface DialogueHistoryEntry {
 // ============================================================================
 
 interface DialogueStore {
-  // Data - saved with the scene (`lib/scenes/sceneDialogue.ts`)
+  // Data - the project's, saved with every scene (`lib/scenes/projectSet.ts`)
   dialogueTrees: Record<string, DialogueTree>;
-  /** `dialogueTrees` as the scene was loaded, to tell whether they were edited since. */
+  /** `dialogueTrees` as they were last loaded or saved, to tell whether they were edited since. */
   loadedTrees: Record<string, DialogueTree>;
 
   // Runtime
@@ -150,10 +150,16 @@ interface DialogueStore {
   // Persistence
   /** Add trees under their own ids. One whose id is already in use is left out. */
   addTrees: (trees: DialogueTree[]) => void;
-  /** Replace every tree with those of a scene that was just loaded. */
-  loadTrees: (trees: Record<string, DialogueTree>) => void;
-  /** Whether a tree changed since `loadTrees`. */
+  /**
+   * Replace every tree, when another project is opened or the author chose another set.
+   * Loading a scene of the same project does not (`lib/scenes/projectSet.ts`).
+   * @param unsaved Set when `trees` is not what is stored, so that it counts as an edit.
+   */
+  loadTrees: (trees: Record<string, DialogueTree>, unsaved?: boolean) => void;
+  /** Whether a tree changed since the trees were loaded or saved. */
   editedSinceLoad: () => boolean;
+  /** The trees have just been written with a scene. */
+  markSaved: () => void;
 
   // Import/Export
   exportTree: (treeId: string) => string | null;
@@ -1279,17 +1285,19 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     return { dialogueTrees: { ...state.dialogueTrees, ...Object.fromEntries(added.map((tree) => [tree.id, tree])) } };
   }),
 
-  loadTrees: (trees) => set({
+  loadTrees: (trees, unsaved = false) => set({
     dialogueTrees: trees,
-    loadedTrees: trees,
+    loadedTrees: unsaved ? {} : trees,
     selectedTreeId: null,
     selectedNodeId: null,
-    // A dialogue of the previous scene would stay on screen with nothing left to show.
+    // A dialogue of the previous project would stay on screen with nothing left to show.
     runtime: IDLE,
     runtimeVariables: {},
   }),
 
   editedSinceLoad: () => get().dialogueTrees !== get().loadedTrees,
+
+  markSaved: () => set(({ dialogueTrees }) => ({ loadedTrees: dialogueTrees })),
 
   // Import/Export
   exportTree: (treeId: string) => {

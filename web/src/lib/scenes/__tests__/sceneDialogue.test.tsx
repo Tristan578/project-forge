@@ -107,15 +107,11 @@ describe('saving and reopening', () => {
     expect(before[treeId].nodes[0]).toMatchObject({ text: 'Hi' });
   });
 
-  it('gives each scene its own dialogue', () => {
-    dialogue().addTree('Old');
+  it('keeps the project\'s dialogue in a new scene and in a scene without any', () => {
+    dialogue().addTree('Guard');
     load(sceneWith({}));
-    expect(names()).toEqual([]);
-    dialogue().addTree('Old');
-    dialogue().selectTree('x');
     store.getState().newScene();
-    expect(names()).toEqual([]);
-    expect(dialogue().selectedTreeId).toBeNull();
+    expect(names()).toEqual(['Guard']);
   });
 
   it('keeps the current dialogue when the engine refuses the new scene', () => {
@@ -128,7 +124,8 @@ describe('saving and reopening', () => {
 
   it('opens a scene as unchanged, and keeps trees added while the engine was loading', () => {
     dialogue().addTree('Before');
-    load(sceneWith({ n: treeOf('n', [line('Hi')]) }));
+    save();
+    load(sceneFixture('Scene'));
     loaded();
     expect(useEditorStore.getState().sceneModified).toBe(false);
 
@@ -172,22 +169,20 @@ describe('scenes without dialogue', () => {
 
   it('open with none, whatever the browser holds', async () => {
     putInBrowser(treeOf('a', [line('A')]));
-    dialogue().addTree('Previous scene');
     load(sceneFixture('Old'));
     loaded();
     expect(names()).toEqual([]);
     expect(useEditorStore.getState().sceneModified).toBe(false);
 
-    dialogue().addTree('Previous scene');
-    void store.getState().loadTemplate('platformer', { timeoutMs: 0 });
-    await vi.waitFor(() => expect(names()).toEqual([]));
+    await store.getState().loadTemplate('platformer', { timeoutMs: 0 });
+    expect(names()).toEqual([]);
     expect(showPersistentError).not.toHaveBeenCalled();
   });
 });
 
 describe('dialogue this browser kept for all projects', () => {
   const offer = () => document.querySelector('details');
-  const add = () => screen.getByRole('button', { name: 'Add to this scene', hidden: true });
+  const add = () => screen.getByRole('button', { name: 'Add to this project', hidden: true });
   const pick = (name: RegExp) => fireEvent.click(screen.getByRole('checkbox', { name, hidden: true }));
   const treeList = () => screen.getByRole('combobox', { name: 'Dialogue tree' });
 
@@ -196,7 +191,7 @@ describe('dialogue this browser kept for all projects', () => {
     const before = localStorage.getItem(OLD_KEY);
     load(sceneWith({ mine: treeOf('mine', [line('Hi')]) }));
     render(<DialogueTreeEditor />);
-    const summary = screen.getByText('2 conversations from before are saved in this browser. Choose which to add to this scene.');
+    const summary = screen.getByText('2 conversations from before are saved in this browser. Choose which to add to this project.');
     expect(names()).toEqual(['Tree mine']);
     expect(add()).toBeDisabled();
     expect(offer()!.open).toBe(false);
@@ -210,7 +205,7 @@ describe('dialogue this browser kept for all projects', () => {
     expect(dialogue().editedSinceLoad()).toBe(true);
     expect(save()).toContain('Tree b');
     expect(add()).toBeDisabled();
-    expect(screen.getByRole('status').textContent).toBe('Added "Tree b" to this scene.');
+    expect(screen.getByRole('status').textContent).toBe('Added "Tree b" to this project.');
     expect(document.activeElement).toBe(summary);
     expect(summary.textContent).toMatch(/^1 conversation from before is saved/);
 
@@ -218,7 +213,7 @@ describe('dialogue this browser kept for all projects', () => {
     pick(/Tree a/);
     fireEvent.click(add());
     expect(offer()).toBeNull();
-    expect(screen.getByRole('status').textContent).toBe('Added "Tree a" to this scene.');
+    expect(screen.getByRole('status').textContent).toBe('Added "Tree a" to this project.');
     expect(document.activeElement).toBe(treeList());
     expect(localStorage.getItem(OLD_KEY)).toBe(before);
   });
@@ -231,7 +226,7 @@ describe('dialogue this browser kept for all projects', () => {
     pick(/Tree a Opening line 2 nodes$/);
     pick(/Tree b Later line 2 nodes$/);
     fireEvent.click(add());
-    expect(screen.getByRole('status').textContent).toBe('Added 2 conversations to this scene.');
+    expect(screen.getByRole('status').textContent).toBe('Added 2 conversations to this project.');
   });
 
   it('is not offered again after it was added, whatever its id', () => {
@@ -273,13 +268,18 @@ describe('dialogue this browser kept for all projects', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it('starts afresh in another scene', () => {
+  it('starts afresh in another project, and stays as it is in another scene', () => {
     putInBrowser(treeOf('a', [line('A')]), treeOf('b', [line('B')]));
     render(<DialogueTreeEditor />);
     pick(/Tree a/);
     fireEvent.click(add());
     pick(/Tree b/);
-    act(() => { load(sceneWith({ mine: treeOf('mine', [line('Hi')]) })); });
+    act(() => { store.getState().newScene(); });
+    expect(add()).toBeEnabled();
+    act(() => {
+      useEditorStore.setState({ projectId: 'another' });
+      dialogue().loadTrees({ mine: treeOf('mine', [line('Hi')]) });
+    });
     expect(screen.getByRole('status').textContent).toBe('');
     expect(add()).toBeDisabled();
     expect(offer()!.open).toBe(false);
@@ -288,7 +288,7 @@ describe('dialogue this browser kept for all projects', () => {
     pick(/Tree b/);
     fireEvent.click(add());
     expect(screen.getByRole('status').textContent).toContain('Added');
-    act(() => { load(sceneWith({})); });
+    act(() => useEditorStore.setState({ projectId: null }));
     expect(screen.getByRole('status').textContent).toBe('');
   });
 
@@ -335,7 +335,7 @@ describe('checkpoints', () => {
     dialogue().loadTrees({});
     dialogue().addTree('Made later');
     await expect(store.getState().restoreCheckpoint(checkpoint!.id)).resolves.toBe(true);
-    expect(names()).toEqual(['In the checkpoint']);
+    expect(names()).toEqual(['Made later', 'In the checkpoint']);
   });
 
   it('puts the current trees back when a restore fails after it replaced the scene', async () => {
@@ -641,7 +641,7 @@ describe('dialogue that cannot be trusted', () => {
     const scene = { dialogue: `{"trees":{"deep":${deep(5_000)},"good":${deep(50)}}}` };
     expect(Object.keys(readDialogueFromSceneData(scene))).toEqual(['good']);
     // By name, which is what the author knows it by.
-    expect(showPersistentError).toHaveBeenCalledWith(expect.stringMatching(/: D\. Saving the scene permanently removes/), expect.anything());
+    expect(showPersistentError).toHaveBeenCalledWith(expect.stringMatching(/: D\. Saving removes what/), expect.anything());
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(dialogue().importTree(deep(5_000))).toBeNull();
     expect(dialogue().importTree(deep(50))).not.toBeNull();

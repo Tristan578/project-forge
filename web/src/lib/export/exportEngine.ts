@@ -1,4 +1,6 @@
-import { DIALOGUE_SCENE_KEY } from '@/lib/scenes/sceneDialogue';
+import { DIALOGUE_SCENE_KEY } from '@/lib/scenes/sceneSetKeys';
+import { showsInScene } from '@/lib/ui/screenScenes';
+import type { UIScreen } from '@/stores/uiBuilderTypes';
 import { ARRANGEMENT_SCENE_DATA_KEY } from '@/lib/music/arrangementTypes';
 import { bundleScripts } from './scriptBundler';
 import { generateGameHTML, type GameTemplateOptions, type EmbeddedWasmData } from './gameTemplate';
@@ -54,8 +56,11 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { useUIBuilderStore } = require('@/stores/uiBuilderStore');
     const uiData = useUIBuilderStore.getState().serialize();
-    if (uiData && uiData.screens && uiData.screens.length > 0) {
-      uiDataJson = JSON.stringify(uiData);
+    // The game is this one scene, so it draws only the screens that show there. The scene
+    // inside still carries them all (#10571).
+    const screens = (uiData?.screens ?? []).filter((screen: UIScreen) => showsInScene(screen, store.activeSceneId));
+    if (screens.length > 0) {
+      uiDataJson = JSON.stringify({ ...uiData, screens });
     }
   } catch {
     // uiBuilderStore not available yet

@@ -48,6 +48,7 @@ import { PerformanceProfiler } from './PerformanceProfiler';
 import { GenerationStatus } from './GenerationStatus';
 import { HelpMenu } from './HelpMenu';
 import { AutoSaveRecovery } from './AutoSaveRecovery';
+import { ProjectSetChoiceDialog } from './ProjectSetChoiceDialog';
 import { TokenWarningBanner } from './TokenWarningBanner';
 import { TokenDepletedModal } from './TokenDepletedModal';
 import { Celebration } from '@/components/ui/Celebration';
@@ -708,6 +709,7 @@ export function EditorLayout() {
         </DrawerPanel>
 
         <AutoSaveRecovery />
+        <ProjectSetChoiceDialog />
         <ChatOverlay />
         <SceneTransitionOverlay />
         <DialogueOverlay />
@@ -776,6 +778,7 @@ export function EditorLayout() {
       </main>
 
       <AutoSaveRecovery />
+        <ProjectSetChoiceDialog />
       <ChatOverlay />
       <SceneTransitionOverlay />
       <DialogueOverlay />

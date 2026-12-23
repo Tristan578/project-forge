@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { e2eHooksEnabled } from '@/lib/e2e/testHooks';
+import { openLocalSet } from '@/lib/scenes/projectSet';
 
 const EditorLayout = dynamic(
   () => import('@/components/editor/EditorLayout').then((m) => m.EditorLayout),
@@ -32,7 +33,9 @@ export default function DevEditorPage() {
   useEffect(() => {
     if (!e2eHooksEnabled()) {
       router.replace('/sign-in');
+      return;
     }
+    openLocalSet();
   }, [router]);
 
   if (!e2eHooksEnabled()) {
