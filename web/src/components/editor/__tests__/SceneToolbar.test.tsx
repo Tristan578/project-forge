@@ -297,7 +297,7 @@ describe('SceneToolbar', () => {
       ['unknown', { a: { id: 'a', name: 'hero.glb' } }, 'saved', null],
     ] as const)('does not say "Saved" while a file is not stored (storage %s, %o)', async (storage, registry, status, message) => {
       Object.assign(mockAssetRegistry, registry);
-      useProjectAssets.setState({ storage });
+      useProjectAssets.setState({ storage, listRead: storage !== 'unknown' });
       const saveToCloud = vi.fn();
       const setCloudSaveStatus = vi.fn();
       const setLastCloudSave = vi.fn();

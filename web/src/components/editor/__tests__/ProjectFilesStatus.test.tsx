@@ -16,7 +16,7 @@ const initial = useProjectAssets.getState();
 const restoreAsset = vi.fn(() => ({ success: true }));
 
 beforeEach(() => {
-  useProjectAssets.setState({ ...initial, projectId: 'p', storage: 'on' }, true);
+  useProjectAssets.setState({ ...initial, projectId: 'p', storage: 'on', listRead: true }, true);
   useEditorStore.setState({ assetRegistry: { hero }, restoreAsset });
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -43,7 +43,8 @@ describe('ProjectFilesStatus', () => {
   });
 
   it('does not call a file missing before the list has been read', () => {
-    useProjectAssets.setState({ storage: 'unknown' });
+    // An upload can end before the list is there.
+    useProjectAssets.setState({ storage: 'on', listRead: false });
     const { container, rerender } = render(<ProjectFilesStatus />);
     expect(container.textContent).not.toContain('hero.glb');
     useProjectAssets.setState({ listFailed: true });
@@ -61,9 +62,9 @@ describe('ProjectFilesStatus', () => {
     render(<ProjectFilesStatus />);
     expect(screen.getByText('a.png: The image is damaged.')).toBeDefined();
     expect(screen.getByText('b.png: it could not be downloaded')).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Try to store these files again' })).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Try to load these files again' })).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Do not store a.png' }));
+    expect(screen.getByRole('button', { name: 'Retry: store these files' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Try again: load these files' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss: a.png' }));
     expect(useProjectAssets.getState().failedUploads).toEqual({});
   });
 
@@ -77,7 +78,7 @@ describe('ProjectFilesStatus', () => {
 
   it('takes a missing file again', async () => {
     render(<ProjectFilesStatus />);
-    expect(screen.getByRole('button', { name: 'Import hero.glb again' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Import: hero.glb' })).toBeDefined();
     fireEvent.change(screen.getByLabelText('File for hero.glb'), { target: { files: [new File(['x'], 'hero2.glb')] } });
     await waitFor(() => expect(restoreAsset).toHaveBeenCalledWith('hero', 'model', expect.stringContaining('base64,')));
   });

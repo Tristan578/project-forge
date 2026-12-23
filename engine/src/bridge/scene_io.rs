@@ -594,6 +594,8 @@ pub(super) fn apply_new_scene(
     mut bus_config: ResMut<AudioBusConfig>,
     mut tilesets: ResMut<TilesetRegistry>,
     mut quality: ResMut<QualitySettings>,
+    // In a tuple because of the limit of 16 parameters, as in `apply_scene_load`.
+    (mut textures, mut models): (ResMut<TextureHandleMap>, ResMut<GltfMemoryDir>),
     existing_entities: Query<Entity, (With<EntityId>, Without<entity_factory::Undeletable>)>,
     mut selection: ResMut<Selection>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
@@ -601,7 +603,10 @@ pub(super) fn apply_new_scene(
     if pending.new_scene_requests.is_empty() {
         return;
     }
-    pending.new_scene_requests.clear();
+    if pending.new_scene_requests.drain(..).any(|request| request.forget_files) {
+        textures.0.clear();
+        models.clear();
+    }
 
     // 1. Despawn all existing entities
     for entity in existing_entities.iter() {

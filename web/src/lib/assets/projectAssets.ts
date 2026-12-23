@@ -30,8 +30,10 @@ export interface FailedFile {
 
 interface ProjectAssetsState {
   projectId: string | null;
-  /** Whether this server stores files. `unknown` until the project's list has been read. */
+  /** Whether this server stores files. `unknown` until it has said so. */
   storage: 'unknown' | 'on' | 'off';
+  /** Until then, any file may be stored. An upload can end before. */
+  listRead: boolean;
   /** The project's list could not be read, so nothing is known about its files. */
   listFailed: boolean;
   /** Ids that the server has. */
@@ -49,7 +51,7 @@ interface ProjectAssetsState {
 }
 
 const CLOSED: ProjectAssetsState = {
-  projectId: null, storage: 'off', listFailed: false, stored: new Set(), present: new Set(),
+  projectId: null, storage: 'off', listRead: false, listFailed: false, stored: new Set(), present: new Set(),
   uploading: new Set(), failedUploads: {}, restoring: null, failedRestores: {}, unusable: {},
 };
 
@@ -76,6 +78,10 @@ function without<T>(record: Readonly<Record<string, T>>, id: string): Record<str
   const { [id]: _, ...rest } = record;
   return rest;
 }
+
+/** Another scene of the project, or a recovery copy, can still need the file. */
+export const STILL_STORED_NOTICE =
+  'Removed from the Assets list. The file is still stored with your project, and counts towards your storage until you delete the project.';
 
 /** Say once in this tab that files are not kept here. */
 export function noticeFilesAreNotKept(): void {
@@ -155,6 +161,7 @@ export async function restoreFiles(): Promise<void> {
   const waiting = list.filter((file) => !get().present.has(file.assetId));
   set((state) => ({
     storage: 'on',
+    listRead: true,
     stored: new Set([...state.stored, ...list.map((file) => file.assetId)]),
     restoring: { done: 0, total: waiting.length },
   }));
@@ -306,8 +313,9 @@ function upload(assetId: string): void {
   const done = turn(() => sendFile(projectId, assetId, held)).then(
     (kept) => {
       if (mine !== session) return;
-      if (kept) files.delete(assetId);
-      else noticeFilesAreNotKept();
+      if (!kept) noticeFilesAreNotKept();
+      // Deleted from the scene in the meantime.
+      else if (!files.delete(assetId)) showInfo(STILL_STORED_NOTICE);
       set((state) => ({
         uploading: minus(state.uploading, assetId),
         storage: kept ? 'on' : 'off',
@@ -336,9 +344,6 @@ function upload(assetId: string): void {
 
 /** Its message is written for the person. */
 class UploadError extends Error {
-  constructor(message: string, readonly code?: string) {
-    super(message);
-  }
 }
 
 let running = 0;
@@ -373,29 +378,23 @@ async function sendFile(projectId: string, assetId: string, { file, kind }: { fi
   const sent = await fetch(target.url, { method: 'PUT', headers: target.headers, body: bytes });
   // 412: these bytes are there already.
   if (!sent.ok && sent.status !== 412) throw new UploadError(`The storage answered ${sent.status}.`);
-  return (await complete(`/api/projects/${projectId}/assets/uploads/${uploadId}`)) !== 'off';
+  return (await post(`/api/projects/${projectId}/assets/uploads/${uploadId}`, {})) !== 'off';
 }
 
-/** The server checks two files of a person at a time, also those of another tab. */
-async function complete(url: string): Promise<Record<string, unknown> | 'off'> {
-  for (let tries = 1; ; tries += 1) {
-    try {
-      return await post(url, {});
-    } catch (error) {
-      if (!(error instanceof UploadError) || error.code !== 'UPLOAD_BUSY' || tries >= BUSY_TRIES) throw error;
-      await new Promise((resolve) => { setTimeout(resolve, BUSY_WAIT_MS); });
-    }
-  }
-}
-
-async function post(url: string, body: unknown): Promise<Record<string, unknown> | 'off'> {
+async function post(url: string, body: unknown, tries = BUSY_TRIES): Promise<Record<string, unknown> | 'off'> {
   const response = await fetch(url, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
+  // The server checks two files of a person at a time, and takes so many requests a minute,
+  // also those of another tab.
+  if (response.status === 429 && tries > 1) {
+    await new Promise((resolve) => { setTimeout(resolve, BUSY_WAIT_MS); });
+    return post(url, body, tries - 1);
+  }
   if (response.ok) return (await response.json()) as Record<string, unknown>;
   const { code, error } = await errorOf(response);
   if (code === 'ASSET_STORAGE_UNAVAILABLE') return 'off';
-  throw new UploadError(error ?? `The server answered ${response.status}.`, code);
+  throw new UploadError(error ?? `The server answered ${response.status}.`);
 }
 
 // --- Saving ------------------------------------------------------------------
@@ -407,10 +406,9 @@ export async function uploadsSettled(): Promise<void> {
 
 /** The files of the open scene that would be missing after a reload, as far as is known. */
 export function filesNotStored(): { id: string; name: string }[] {
-  const { stored, storage, listFailed, failedUploads } = get();
+  const { stored, storage, listRead, failedUploads } = get();
   const used = Object.values(useEditorStore.getState().assetRegistry);
-  // Until the list has been read, any other file may be stored.
-  if (storage === 'unknown' || listFailed) return used.filter(({ id }) => Object.hasOwn(failedUploads, id));
+  if (storage !== 'off' && !listRead) return used.filter(({ id }) => Object.hasOwn(failedUploads, id));
   return used.filter(({ id }) => !stored.has(id));
 }
 

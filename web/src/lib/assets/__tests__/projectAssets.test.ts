@@ -217,10 +217,10 @@ describe('importing', () => {
     expect(state().stored.size).toBe(1);
   });
 
-  it('waits while the server checks other files', async () => {
+  it('waits while the server checks other files, or has had many requests', async () => {
     await open();
     let tries = 0;
-    server.complete = () => ((tries += 1) < 3 ? answer(429, { code: 'UPLOAD_BUSY', error: 'Busy.' }) : healthy.complete());
+    server.complete = () => ((tries += 1) < 3 ? answer(429, { code: ['UPLOAD_BUSY', 'RATE_LIMITED'][tries - 1] }) : healthy.complete());
     assets.importProjectFile(png(), 'texture', () => ({ success: true }));
     await assets.uploadsSettled();
     expect(tries).toBe(3);
@@ -242,6 +242,34 @@ describe('importing', () => {
     await assets.uploadsSettled();
     expect(assets.hasUnfinishedUploads()).toBe(false);
     expect(toast.showPersistentError).toHaveBeenCalledOnce();
+  });
+
+  it('says that a file which was deleted while it was sent is stored after all', async () => {
+    await open();
+    let id = '';
+    assets.importProjectFile(png(), 'texture', (given) => { id = given!; return { success: true }; });
+    assets.forgetAsset(id);
+    await assets.uploadsSettled();
+    expect(state().stored).toEqual(new Set([id]));
+    expect(toast.showInfo).toHaveBeenCalledExactlyOnceWith(assets.STILL_STORED_NOTICE);
+  });
+
+  it('does not take the end of an upload for the list', async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    fetchMock.mockImplementationOnce(async () => { await held; return server.list(); });
+    server.list = () => answer(200, { assets: [listed('a')] });
+    scene(meta('a'));
+    assets.openProjectAssets(PROJECT);
+    assets.projectSceneLoaded();
+    assets.importProjectFile(png(), 'texture', () => ({ success: true }));
+    await assets.uploadsSettled();
+    expect(state().storage).toBe('on');
+    expect(assets.filesNotStored()).toEqual([]);
+    release();
+    await idle();
+    scene(meta('a'), meta('b'));
+    expect(assets.filesNotStored().map((file) => file.id)).toEqual(['b']);
   });
 
   it('sends a few files at a time', async () => {

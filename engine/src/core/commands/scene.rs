@@ -8,7 +8,7 @@ use crate::core::pending::scene::{
     queue_scene_export_from_bridge, queue_scene_load_from_bridge, queue_new_scene_from_bridge,
     queue_asset_restore_from_bridge, queue_gltf_import_from_bridge, queue_texture_load_from_bridge, queue_place_asset_from_bridge,
     queue_delete_asset_from_bridge, queue_remove_texture_from_bridge, queue_audio_import_from_bridge,
-    SceneExportRequest, SceneLoadRequest, GltfImportRequest, TextureLoadRequest, RemoveTextureRequest,
+    NewSceneRequest, SceneExportRequest, SceneLoadRequest, GltfImportRequest, TextureLoadRequest, RemoveTextureRequest,
     PlaceAssetRequest, DeleteAssetRequest, AudioImportRequest,
 };
 use crate::core::pending::audio::{
@@ -126,15 +126,20 @@ fn handle_validate_scene(payload: &serde_json::Value) -> super::CommandResult {
     crate::core::scene_file::parse_scene_file(json).map(|_| ())
 }
 
+/// `forgetFiles` in the payload of a command that opens a scene: it is one of another project.
+fn forgets_files(payload: &serde_json::Value) -> bool {
+    payload.get("forgetFiles").and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
 /// Handle load_scene command — receives JSON, queues full scene load.
-/// Payload: { json, forgetFiles? }. `forgetFiles` is for a scene of another project.
+/// Payload: { json, forgetFiles? }.
 fn handle_load_scene(payload: serde_json::Value) -> super::CommandResult {
     let json = payload.get("json")
         .and_then(|v| v.as_str())
         .ok_or("Missing 'json' field in load_scene payload")?
         .to_string();
 
-    let forget_files = payload.get("forgetFiles").and_then(|v| v.as_bool()).unwrap_or(false);
+    let forget_files = forgets_files(&payload);
 
     crate::core::scene_file::parse_scene_file(&json)?;
     if queue_scene_load_from_bridge(SceneLoadRequest { json, forget_files }) {
@@ -146,8 +151,9 @@ fn handle_load_scene(payload: serde_json::Value) -> super::CommandResult {
 }
 
 /// Handle new_scene command — clears everything to defaults.
-fn handle_new_scene(_payload: serde_json::Value) -> super::CommandResult {
-    if queue_new_scene_from_bridge() {
+/// Payload: { forgetFiles? }.
+fn handle_new_scene(payload: serde_json::Value) -> super::CommandResult {
+    if queue_new_scene_from_bridge(NewSceneRequest { forget_files: forgets_files(&payload) }) {
         tracing::info!("Queued new scene");
         Ok(())
     } else {

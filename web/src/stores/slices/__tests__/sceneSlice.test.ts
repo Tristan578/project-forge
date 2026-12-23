@@ -102,8 +102,11 @@ describe('sceneSlice', () => {
       expect(load(next)).toEqual({ json });
       // Files are imported into a new scene, too.
       expect(load(first, false)).toEqual({ json, forgetFiles: true });
-      setSceneDispatcher(vi.fn(() => ({ success: true })));
+      const dispatch = vi.fn((_command: string, _payload: unknown) => ({ success: true }));
+      setSceneDispatcher(dispatch);
       expect(store.getState().newScene()).toBe(true);
+      expect(store.getState().newScene()).toBe(true);
+      expect(dispatch.mock.calls).toEqual([['new_scene', { forgetFiles: true }], ['new_scene', {}]]);
       expect(load(first)).toEqual({ json });
       load(null as unknown as string);
     });

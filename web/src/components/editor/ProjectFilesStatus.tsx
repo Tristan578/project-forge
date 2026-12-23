@@ -14,14 +14,13 @@ const BUTTON = 'min-h-[24px] rounded bg-zinc-700 px-2 text-xs text-zinc-100 hove
 
 /** What the Assets panel says about storing the project's files (#10565). */
 export function ProjectFilesStatus() {
-  const { storage, listFailed, stored, present, uploading, failedUploads, restoring, failedRestores, unusable } = useProjectAssets();
+  const { storage, listRead, listFailed, stored, present, uploading, failedUploads, restoring, failedRestores, unusable } = useProjectAssets();
   const assetRegistry = useEditorStore((s) => s.assetRegistry);
   const notUploaded = Object.entries(failedUploads);
   const notLoaded = Object.entries(failedRestores);
   const notShown = Object.entries(unusable);
   // Until the list has been read, a file that is not here may still be stored.
-  const listRead = storage !== 'unknown' && !listFailed;
-  const missing = listRead ? Object.values(assetRegistry).filter(({ id }) => !present.has(id) && !stored.has(id)) : [];
+  const missing = listRead || storage === 'off' ? Object.values(assetRegistry).filter(({ id }) => !present.has(id) && !stored.has(id)) : [];
 
   return (
     <div className="space-y-1 px-2 pt-2 text-xs text-zinc-300">
@@ -40,18 +39,18 @@ export function ProjectFilesStatus() {
       {listFailed && (
         <p role="alert">
           Your project&apos;s files could not be loaded.{' '}
-          <button type="button" className={BUTTON} aria-label="Try to load the list of files again" onClick={() => void restoreFiles()}>Try again</button>
+          <button type="button" className={BUTTON} aria-label="Try again: load the list of files" onClick={() => void restoreFiles()}>Try again</button>
         </p>
       )}
       {notUploaded.length > 0 && (
         <FileList title="Not stored with your project:" files={notUploaded} onDismiss={forgetAsset}>
-          <button type="button" className={BUTTON} aria-label="Try to store these files again" onClick={retryUploads}>Retry</button>
+          <button type="button" className={BUTTON} aria-label="Retry: store these files" onClick={retryUploads}>Retry</button>
         </FileList>
       )}
       {notLoaded.length > 0 && (
         <FileList title="Could not be loaded:" files={notLoaded}>
           <button
-            type="button" className={BUTTON} aria-label="Try to load these files again"
+            type="button" className={BUTTON} aria-label="Try again: load these files"
             disabled={restoring !== null} onClick={() => void restoreFiles()}
           >
             Try again
@@ -59,7 +58,7 @@ export function ProjectFilesStatus() {
         </FileList>
       )}
       {notShown.length > 0 && (
-        <FileList title="Loaded, but cannot be shown. Import a repaired copy, and delete the empty object:" files={notShown} />
+        <FileList title="Loaded, but cannot be shown. Import a repaired copy, and delete the empty object. Delete the file in the Assets list to clear this line:" files={notShown} />
       )}
       {missing.length > 0 && (
         <div>
@@ -85,7 +84,7 @@ function FileList({ title, files, onDismiss, children }: {
           <li key={id} className="break-words">
             {name}: {reason}
             {onDismiss && (
-              <button type="button" aria-label={`Do not store ${name}`} className={`${BUTTON} ml-1`} onClick={() => onDismiss(id)}>
+              <button type="button" aria-label={`Dismiss: ${name}`} className={`${BUTTON} ml-1`} onClick={() => onDismiss(id)}>
                 Dismiss
               </button>
             )}
@@ -101,7 +100,7 @@ function MissingFile({ asset }: { asset: AssetMetadata }) {
   return (
     <li className="flex items-center justify-between gap-2 py-0.5">
       <span className="truncate" title={asset.name}>{asset.name}</span>
-      <button type="button" className={BUTTON} aria-label={`Import ${asset.name} again`} onClick={() => input.current?.click()}>
+      <button type="button" className={BUTTON} aria-label={`Import: ${asset.name}`} onClick={() => input.current?.click()}>
         Import
       </button>
       <input

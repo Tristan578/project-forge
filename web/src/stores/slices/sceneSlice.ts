@@ -879,6 +879,8 @@ function rollbackPrefabState(snapshot: PrefabRestoreSnapshot): void {
 /** The open project, and the one whose files the engine holds. A remix has the ids of its original. */
 let openProjectId: string | null = null;
 let filesOfProject: string | null = null;
+/** For a command that opens a scene: the engine drops the files of another project first. */
+const forgetOtherFiles = () => (openProjectId === filesOfProject ? {} : { forgetFiles: true });
 
 /**
  * Dispatch a load owned by the current recovery transaction — the shared
@@ -915,7 +917,7 @@ function dispatchSceneLoad(
     // report one (#10202).
     const projectId = openProjectId;
     const response = dispatchSceneCommand(dispatchCommand, 'load_scene', {
-      json, ...(projectId === filesOfProject ? {} : { forgetFiles: true }),
+      json, ...forgetOtherFiles(),
     });
     if (response?.success === false) {
       rollbackStagedScene(rollbackAudio, rollbackMode);
@@ -1313,7 +1315,7 @@ export const createSceneSlice: StateCreator<
       // has accepted sits below it, so a failure there is not mistaken for the
       // engine throwing and does not undo state that now describes the empty
       // scene the engine holds (#10202 review, round 2).
-      response = dispatchSceneCommand(dispatchCommand, 'new_scene', {});
+      response = dispatchSceneCommand(dispatchCommand, 'new_scene', forgetOtherFiles());
     } catch (error) {
       // Mirrors `loadScene`'s `strandOnThrow` default (Sentry, #10079): a
       // THROWN `new_scene` dispatch can have despawned the outgoing scene
@@ -1557,7 +1559,7 @@ export const createSceneSlice: StateCreator<
     let response: DispatchResult;
     try {
       // A caught throw is a throw, same as `dispatchSceneLoad` (#10202).
-      response = dispatchSceneCommand(dispatchCommand, 'load_scene', { json: sceneJson });
+      response = dispatchSceneCommand(dispatchCommand, 'load_scene', { json: sceneJson, ...forgetOtherFiles() });
     } catch (error) {
       // A THROWN load can have despawned the outgoing scene mid-apply, so the
       // viewport can no longer be trusted and saving locks until reload — the
@@ -1593,6 +1595,7 @@ export const createSceneSlice: StateCreator<
       };
     }
 
+    filesOfProject = openProjectId;
     // Now, not after the wait below: an accepted template can still land after this
     // gives up on it, and must not land under the last scene's UI or music (#10557).
     syncEditorDataFromLoadedScene(sceneJson, set);

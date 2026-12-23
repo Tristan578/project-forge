@@ -64,7 +64,10 @@ pub struct SceneLoadRequest {
 }
 
 #[derive(Debug, Clone)]
-pub struct NewSceneRequest;
+pub struct NewSceneRequest {
+    /// As in `SceneLoadRequest`.
+    pub forget_files: bool,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstantiatePrefabRequest {
@@ -96,8 +99,8 @@ impl PendingCommands {
         self.scene_load_requests.push(request);
     }
 
-    pub fn queue_new_scene(&mut self) {
-        self.new_scene_requests.push(NewSceneRequest);
+    pub fn queue_new_scene(&mut self, request: NewSceneRequest) {
+        self.new_scene_requests.push(request);
     }
 
     pub fn queue_gltf_import(&mut self, request: GltfImportRequest) {
@@ -147,8 +150,8 @@ pub fn queue_scene_load_from_bridge(request: SceneLoadRequest) -> bool {
     super::with_pending(|pc| pc.queue_scene_load(request)).is_some()
 }
 
-pub fn queue_new_scene_from_bridge() -> bool {
-    super::with_pending(|pc| pc.queue_new_scene()).is_some()
+pub fn queue_new_scene_from_bridge(request: NewSceneRequest) -> bool {
+    super::with_pending(|pc| pc.queue_new_scene(request)).is_some()
 }
 
 pub fn queue_gltf_import_from_bridge(request: GltfImportRequest) -> bool {

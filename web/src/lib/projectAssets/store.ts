@@ -255,9 +255,11 @@ async function storeUpload(
   const objectKey = `blobs/${sha256}/${blobId}`;
   await queryWithResilience(() => getDb().insert(assetBlobs)
     .values({ id: blobId, sha256, byteSize: file.bytes.length, contentType, objectKey, deletingAt: fragment`now()` }));
+  // When this fails or takes too long, the storage can still finish it. So the row stays,
+  // marked as unused, and is what the clean-up finds the object by.
+  await copyInR2(from, objectKey, file.etag, contentType);
   let kept: boolean;
   try {
-    await copyInR2(from, objectKey, file.etag, contentType);
     kept = await link();
   } catch (error) {
     await releaseAssetBlobs([blobId]);
@@ -316,6 +318,9 @@ export async function listProjectAssets(userId: string, projectId: string): Prom
  *
  * It marks the content that no other project uses, so that a file which is still there
  * when the function dies is known. `releaseAssetBlobs` deletes it after the commit.
+ *
+ * The mark is not a permission to delete: a file that is linked between the two can be
+ * marked and in use. Whoever deletes has to look for its use again, as `releaseSome` does.
  */
 export function markBlobsOfProjects(sql: Sql, target: ReturnType<Sql>): { lock: ReturnType<Sql>; mark: ReturnType<Sql> } {
   return {

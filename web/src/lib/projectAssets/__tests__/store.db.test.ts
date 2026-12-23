@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   harness: null as unknown as TestHarness,
   bucket: new Map<string, Uint8Array>(),
   failDeletes: false,
+  failCopies: false,
   /** Called before a file is read. */
   reading: null as ((key: string) => Promise<void> | void) | null,
 }));
@@ -33,7 +34,10 @@ vi.mock('@/lib/storage/r2', async (importOriginal) => ({
     if (state.failDeletes) throw new Error('down');
     state.bucket.set(key, new Uint8Array(0));
   },
-  copyInR2: async (from: string, to: string) => { state.bucket.set(to, state.bucket.get(from)!); },
+  copyInR2: async (from: string, to: string) => {
+    if (state.failCopies) throw new Error('timed out');
+    state.bucket.set(to, state.bucket.get(from)!);
+  },
   deleteManyFromR2: async (keys: string[]) => {
     if (state.failDeletes) return { requested: keys.length, deleted: 0, failedKeys: keys, errors: ['down'] };
     keys.forEach((key) => state.bucket.delete(key));
@@ -84,6 +88,7 @@ beforeEach(async () => {
   await state.harness.truncateAll();
   state.bucket.clear();
   state.reading = null;
+  state.failCopies = false;
   state.failDeletes = false;
   ana = await seedUser(sql());
   ben = await seedUser(sql());
@@ -221,6 +226,21 @@ describe('limits', () => {
     expect(await completeAssetUpload(ana.id, project, begun.uploadId)).toBe('busy');
     await sql()`UPDATE asset_uploads SET claimed_at = now() - interval '2 minutes'`;
     expect(await completeAssetUpload(ana.id, project, begun.uploadId)).toBe('stored');
+  });
+
+  // The storage can finish a copy that nobody waits for any longer.
+  it('keeps a row for a copy that failed, so that its object can be found', async () => {
+    const project = await seedProject(ana);
+    const begun = await beginAssetUpload(ana, project, describeFile(png(4, 4)));
+    if (begun.status !== 'upload') throw new Error(begun.status);
+    state.bucket.set(`uploads/${begun.uploadId}`, png(4, 4));
+    state.failCopies = true;
+    await expect(completeAssetUpload(ana.id, project, begun.uploadId)).rejects.toThrow('timed out');
+    expect((await blobs()).map((row) => row.deleting_at !== null)).toEqual([true]);
+    state.failCopies = false;
+    expect(await completeAssetUpload(ana.id, project, begun.uploadId)).toBe('stored');
+    expect(await blobs()).toHaveLength(2);
+    expect(await listProjectAssets(ana.id, project)).toHaveLength(1);
   });
 
   it('counts a file once per person, and does not count remixed files', async () => {

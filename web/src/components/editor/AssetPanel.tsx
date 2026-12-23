@@ -26,7 +26,7 @@ import {
 import { defaultTextureSlot } from '@/lib/engine/textureSlot';
 import { importProjectFile } from '@/lib/assets/projectAssets';
 import { textureKindForSlot } from '@/lib/assets/textureKinds';
-import { useProjectAssets } from '@/lib/assets/projectAssets';
+import { STILL_STORED_NOTICE, useProjectAssets } from '@/lib/assets/projectAssets';
 import { showInfo } from '@/lib/toast';
 import { ProjectFilesStatus } from './ProjectFilesStatus';
 import { createBatchFailureReporter, type BatchFailureReporter } from '@/lib/assets/batchFailureReporter';
@@ -77,10 +77,6 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
-
-/** Another scene of the project, or a recovery copy, can still need the file. */
-const STILL_STORED_NOTICE =
-  'Removed from this scene. The file is still stored with your project, and counts towards your storage until you delete the project.';
 
 function AssetCard({ asset }: { asset: AssetMetadata }) {
   const placeAsset = useEditorStore((s) => s.placeAsset);

@@ -151,9 +151,14 @@ fn a_scene_of_another_project_finds_no_file_of_the_last() {
     assert!(models.dir().get_asset(Path::new(&path)).is_none());
     assert_ne!(models.store(ID, glb()), path, "Bevy may still have the old one");
 
-    let load = crate::core::parity_util::block_of(include_str!("../bridge/scene_io.rs"), "pub(super) fn apply_scene_load(");
-    let forget = load.split("if forget_files {").nth(1).and_then(|rest| rest.split('}').next()).unwrap();
-    assert!(forget.contains("textures.0.clear();") && forget.contains("models.clear();"));
+    for (system, condition) in [
+        ("pub(super) fn apply_scene_load(", "if forget_files {"),
+        ("pub(super) fn apply_new_scene(", ".any(|request| request.forget_files) {"),
+    ] {
+        let body = crate::core::parity_util::block_of(include_str!("../bridge/scene_io.rs"), system);
+        let forget = body.split(condition).nth(1).and_then(|rest| rest.split('}').next()).expect(system);
+        assert!(forget.contains("textures.0.clear();") && forget.contains("models.clear();"), "{system}");
+    }
 }
 
 #[test]
