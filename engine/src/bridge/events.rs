@@ -328,8 +328,9 @@ pub fn emit_model_cameras_left_out(name: &str) {
 }
 
 /// A sprite sheet was accepted, and not cut into frames: it, or the scene, has too many.
-pub fn emit_sprite_sheet_left_whole() {
-    emit_event("SPRITE_SHEET_LEFT_WHOLE", &serde_json::json!({}));
+/// `name` is that of the object.
+pub fn emit_sprite_sheet_left_whole(name: &str) {
+    emit_event("SPRITE_SHEET_LEFT_WHOLE", &serde_json::json!({ "name": name }));
 }
 
 /// Emit the outcome of a `restore_asset`: `reason` is why it failed. The command only

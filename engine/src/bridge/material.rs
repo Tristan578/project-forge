@@ -288,6 +288,7 @@ pub(super) fn apply_custom_skybox_requests(
             Ok(img) => img,
             Err(e) => {
                 tracing::error!("Failed to create image from custom skybox bytes: {}", e);
+                events::emit_texture_load_error("Sky image", "", "skybox", &e);
                 continue;
             }
         };

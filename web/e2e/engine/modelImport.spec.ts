@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
-import { E2E_TIMEOUT_ELEMENT_MS } from '../constants';
+import { E2E_TIMEOUT_DRAWN_MS } from '../constants';
+import { lookAtViewport } from '../helpers/viewportColours';
 
 type Store = typeof useEditorStore;
 
@@ -27,37 +28,19 @@ const importModel = (page: Page, model: string, name: string, onto?: string) =>
     (window.__EDITOR_STORE as Store).getState().importGltf(data!, file!, target || undefined),
   [model, name, onto ?? '']);
 
-/** How much of the viewport is clearly green. */
-async function green(page: Page): Promise<number> {
-  await page.locator('.dv-tab', { hasText: /^Scene$/ }).click();
-  const png = (await page.screenshot({ clip: (await page.locator('#game-canvas').boundingBox())! })).toString('base64');
-  return page.evaluate(async (data) => {
-    const image = new Image();
-    image.src = `data:image/png;base64,${data}`;
-    await image.decode();
-    const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
-    context.drawImage(image, 0, 0);
-    const pixels = context.getImageData(0, 0, image.width, image.height).data;
-    let count = 0;
-    for (let at = 0; at < pixels.length; at += 4) {
-      if (pixels[at + 1] > 60 && pixels[at + 1] > 2.5 * pixels[at] && pixels[at + 1] > 2.5 * pixels[at + 2]) count += 1;
-    }
-    return count;
-  }, png);
-}
-
 test.describe('Importing a model @engine-smoke', () => {
   test('says when it cannot be shown, and shows another one in its place', async ({ page, editor }) => {
     await editor.load();
-    expect(await green(page)).toBe(0);
+    const drawn = await lookAtViewport(page);
+    expect((await drawn()).green).toBe(0);
 
     expect(await importModel(page, triangle(BROKEN_PNG), 'broken.gltf')).toEqual({ success: true });
-    await expect(page.getByText(/The model "broken\.gltf" cannot be shown/)).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
+    await expect(page.getByText(/The model "broken\.gltf" cannot be shown/)).toBeVisible({ timeout: E2E_TIMEOUT_DRAWN_MS });
     const find = () => page.evaluate(() => Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes)
       .find(({ name }) => name === 'broken.gltf')?.entityId);
-    await expect.poll(find).toBeTruthy();
+    await expect.poll(find, { timeout: E2E_TIMEOUT_DRAWN_MS }).toBeTruthy();
 
     expect(await importModel(page, triangle(), 'whole.gltf', await find())).toEqual({ success: true });
-    await expect.poll(() => green(page), { timeout: E2E_TIMEOUT_ELEMENT_MS }).toBeGreaterThan(200);
+    await expect.poll(async () => (await drawn()).green, { timeout: E2E_TIMEOUT_DRAWN_MS }).toBeGreaterThan(200);
   });
 });

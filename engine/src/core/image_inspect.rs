@@ -11,6 +11,8 @@ use image::{ImageDecoder, ImageFormat, ImageReader};
 pub const MAX_IMAGE_SIDE: u32 = 8192;
 /// A colour profile in a PNG is decompressed whole, to about 1,000 times its size.
 pub const MAX_COLOUR_PROFILE: u32 = 1 << 18;
+/// Deflate makes data at most this much smaller.
+const MOST_COMPRESSION: u64 = 1032;
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -49,6 +51,12 @@ pub fn inspect_image(bytes: &[u8], mime_type: &str) -> Result<u64, Refusal> {
     let color = decoder.color_type();
     let bytes_per_channel = u64::from(color.bytes_per_pixel() / color.channel_count());
     Ok(u64::from(width) * u64::from(height) * bytes_per_channel)
+}
+
+/// What has to be read and unpacked before the pixels, each time the image is opened.
+/// This opens nothing.
+pub fn bytes_to_read(bytes: &[u8]) -> u64 {
+    bytes.len() as u64 + u64::from(png_profile_size(bytes)) * MOST_COMPRESSION
 }
 
 /// The compressed size of the largest `iCCP` chunk before the pixels.

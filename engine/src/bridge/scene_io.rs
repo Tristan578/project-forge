@@ -869,7 +869,7 @@ pub(super) fn apply_gltf_scene_spawn(
             // Mark as processed even if no scene, to avoid re-checking
             commands.entity(entity).insert(GltfSceneSpawned);
             if let Some(asset_ref) = asset_ref {
-                events::emit_model_load_failed(asset_ref, "it has no scene, so there is nothing to show");
+                events::emit_model_load_failed(asset_ref, "it has no scene, so there is nothing to show. Export it again with its objects in a scene");
             }
             continue;
         };

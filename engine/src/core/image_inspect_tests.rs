@@ -45,7 +45,11 @@ fn a_colour_profile_that_could_fill_the_memory_is_refused() {
         [chunk(b"tEXt", b"a\0b"), chunk(b"iCCP", &data)].concat()
     };
     assert_eq!(code(&png(1, 1, 8, &profile(MAX_COLOUR_PROFILE + 1)), "image/png"), "colour_profile");
-    assert!(inspect_image(&png(1, 1, 8, &profile(MAX_COLOUR_PROFILE)), "image/png").is_ok());
+    let most = png(1, 1, 8, &profile(MAX_COLOUR_PROFILE));
+    assert!(inspect_image(&most, "image/png").is_ok());
+    // It is unpacked each time the image is opened.
+    assert_eq!(bytes_to_read(&most), most.len() as u64 + 1032 * u64::from(MAX_COLOUR_PROFILE));
+    assert_eq!(bytes_to_read(b"\xff\xd8\xff"), 3);
 }
 
 #[test]

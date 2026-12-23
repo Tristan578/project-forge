@@ -22,7 +22,7 @@ describe('what the engine finds out after an import was accepted', () => {
     expect(send('MODEL_LOAD_FAILED', failed)).toBe(true);
     expect(showPersistentError).toHaveBeenCalledExactlyOnceWith(
       'The model "chair.glb" cannot be shown: a part of it could not be read. Its empty object stays in the scene until you delete it.',
-      { id: 'model-load-failed:a1' },
+      { id: 'model-load-failed:chair.glb' },
     );
   });
 
@@ -32,9 +32,9 @@ describe('what the engine finds out after an import was accepted', () => {
   });
 
   it('says that a sheet was not cut into frames', () => {
-    expect(send('SPRITE_SHEET_LEFT_WHOLE', {})).toBe(true);
+    expect(send('SPRITE_SHEET_LEFT_WHOLE', { name: 'Hero' })).toBe(true);
     expect(showPersistentError).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining('fewer rows and columns'), { id: 'sprite-sheet-left-whole' },
+      expect.stringMatching(/"Hero".*fewer rows and columns/), { id: 'sprite-sheet-left-whole:Hero' },
     );
   });
 
@@ -42,7 +42,7 @@ describe('what the engine finds out after an import was accepted', () => {
   it.each([
     ['emit_model_load_failed', 'MODEL_LOAD_FAILED', ['assetId', 'name', 'reason']],
     ['emit_model_cameras_left_out', 'MODEL_CAMERAS_LEFT_OUT', ['name']],
-    ['emit_sprite_sheet_left_whole', 'SPRITE_SHEET_LEFT_WHOLE', []],
+    ['emit_sprite_sheet_left_whole', 'SPRITE_SHEET_LEFT_WHOLE', ['name']],
   ])('%s sends what is read here', (emitter, event, keys) => {
     const source = readFileSync(join(__dirname, '../../../../../engine/src/bridge/events.rs'), 'utf8');
     const body = source.split(`pub fn ${emitter}(`)[1]?.split(/\r?\n\}/)[0] ?? '';
