@@ -50,13 +50,14 @@ const SCENE = { formatVersion: 3, metadata: { name: 'Game' }, entities: [] };
 /**
  * Accepts and records every command, and sends what the engine sends in Play: a frame for
  * each of the browser's, with everything in the first one and the action \`jump\` for Space.
+ * Like the engine (core/input.rs), it counts a press that ended before the next frame.
  */
 const ENGINE = `
-let emit = () => {}; let playing = false; let first = true; let pressed = false; let was = false;
+let emit = () => {}; let playing = false; let first = true; let pressed = false; let tapped = false;
 export default async function () {}
 export function init_engine(id) {
   window.canvasId = id;
-  addEventListener('keydown', (event) => { if (event.code === 'Space') pressed = true; });
+  addEventListener('keydown', (event) => { if (event.code === 'Space' && !event.repeat) pressed = tapped = true; });
   addEventListener('keyup', (event) => { if (event.code === 'Space') pressed = false; });
   const frame = () => {
     if (playing) {
@@ -65,10 +66,11 @@ export function init_engine(id) {
         changedEntities: first ? { hero: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } } : {},
         changedEntityInfos: first ? { hero: { name: 'Hero', type: 'cube', colliderRadius: 0.5 } } : {},
         removedEntityIds: [],
-        inputState: { pressed: pressed ? jump : {}, justPressed: pressed && !was ? jump : {}, justReleased: {}, axes: {} },
+        inputState: { pressed: pressed || tapped ? jump : {}, justPressed: tapped ? jump : {}, justReleased: {}, axes: {} },
       } });
-      first = false; was = pressed;
+      first = false;
     }
+    tapped = false;
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -536,7 +538,10 @@ test('a visitor plays a game with a script: input, movement, HUD and the win mes
   await expect(frame.locator('#hud')).toHaveText('Jumps: 1');
   await expect.poll(() => commandsOf(frame, 'update_transform')).toEqual([expect.objectContaining({ entityId: 'hero', position: [0, 1, 0] })]);
   await expect(frame.locator('#win')).toBeEmpty();
-  await frame.locator('canvas').press('Space', { delay: 100 });
+  // A tap that ends before the next frame, as on a slow phone.
+  await frame.locator('canvas').evaluate((canvas) => {
+    for (const type of ['keydown', 'keyup']) canvas.dispatchEvent(new KeyboardEvent(type, { code: 'Space', bubbles: true }));
+  });
   await expect(frame.locator('#win')).toHaveText('You Win!');
 });
 
