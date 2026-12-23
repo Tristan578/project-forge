@@ -498,6 +498,45 @@ describe('a save', () => {
     expect(failed()).toContain('This browser has no room for all scenes');
   });
 
+  it('is asked about before a new scene only when the open one has something to lose', async () => {
+    await saveTwoLevels();
+    const isAsked = async () => {
+      fireEvent.keyDown(window, { key: 'N', ctrlKey: true, shiftKey: true });
+      try {
+        const question = await screen.findByRole('alertdialog', {}, { timeout: 300 });
+        expect(question.textContent).toContain('Replace the open scene with a new one? Its unsaved changes will be lost.');
+        fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    // An edit that was only kept for recovery.
+    edit('main 2');
+    act(() => { useEditorStore.setState({ sceneModified: true }); });
+    await act(async () => { editor().saveScene('automatic'); await Promise.resolve(); });
+    expect(await isAsked()).toBe(true);
+    expect(markOf(engine)).toBe('main 2');
+    // One that is only in the browser's list: the author has been in another scene since.
+    await goTo('Level 2');
+    await goTo('Main');
+    expect(editor().openSceneModified).toBe(false);
+    expect(await isAsked()).toBe(true);
+    act(() => { useEditorStore.setState({ sceneModified: true }); });
+    await act(async () => { editor().saveScene('automatic'); await Promise.resolve(); });
+    await save();
+    // Now only the other scenes and their order are unsaved.
+    act(() => editor().setStartScene(idOf('Level 2')));
+    expect(editor().cloudModified).toBe(true);
+    // The game runs.
+    act(() => { useEditorStore.setState({ engineMode: 'play' }); });
+    expect(await isAsked()).toBe(false);
+    expect(markOf(engine)).toBe('main 2');
+    act(() => { useEditorStore.setState({ engineMode: 'edit' }); });
+    expect(await isAsked()).toBe(false);
+    expect(markOf(engine)).not.toBe('main 2');
+  });
+
   it('is needed after a change to the list, and after an edit that was only kept for recovery', async () => {
     const mark = () => screen.queryByText('*') !== null;
     await saveTwoLevels();
@@ -633,6 +672,90 @@ describe('after a server from before has saved', () => {
     await save();
     expect(await cloudMarks()).toEqual({ Main: 'main 2', 'Level 2': 'level 1' });
     expect(editor().cloudModified).toBe(false);
+  });
+
+  it('a project whose list has one scene too many opens everywhere', async () => {
+    await saveTwoLevels();
+    // As many as a project can have, and one more from the server from before.
+    const copies = Array.from({ length: SCENE_LIMITS.scenes - 2 }, (_, index) => ({ id: `copy${index}`, name: `Copy ${index}`, isStart: false, version: null }));
+    await sql()`UPDATE projects SET scenes = jsonb_set(scenes, '{items}', scenes->'items' || ${JSON.stringify(copies)}::jsonb) WHERE id = ${id}`;
+    await sql()`UPDATE projects SET scene_data = ${JSON.stringify({ ...level('extra', 'Extra'), sceneId: 'extra' })}::jsonb, updated_at = now() WHERE id = ${id}`;
+    leave();
+    const setItem = Storage.prototype.setItem;
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function store(this: Storage, key, value) {
+      if (key.includes('scenes')) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await open();
+    edit('extra 2');
+    await save();
+    expect((await cloud()).scenes!.items).toHaveLength(SCENE_LIMITS.scenes + 1);
+    full.mockRestore();
+    await open();
+    expect(markOf(engine)).toBe('extra 2');
+    expect(editor().scenes).toHaveLength(SCENE_LIMITS.scenes + 1);
+    // The next save says what to do about it.
+    await save('error');
+    expect(failed()).toContain('A project can have at most 200 scenes, and this one has 201. Delete some');
+  });
+
+  it.each(['also saves', 'does not save'])('one that knows no address for scenes, while the new one %s, stores the open scene', async (other) => {
+    await saveTwoLevels();
+    await goTo('Level 2');
+    edit('level 2');
+    await goTo('Main');
+    edit('main 2');
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.includes('/scenes/')) return new Response('<html>404</html>', { status: 404, headers: { 'content-type': 'text/html' } });
+      if (other === 'also saves' || init?.method !== 'PUT') return real(url, init);
+      const { sceneData } = JSON.parse(init.body as string) as { sceneData: object };
+      const [row] = await sql()`UPDATE projects SET scene_data = ${JSON.stringify(sceneData)}::jsonb, updated_at = now() WHERE id = ${id} RETURNING updated_at`;
+      return new Response(JSON.stringify({ id, updatedAt: new Date(row.updated_at as string).toISOString() }));
+    });
+    await save();
+    expect(markOf((await cloud()).scene_data)).toBe('main 2');
+    expect(told()).toContain('were saved, because SpawnForge is being updated');
+    expect(editor().cloudModified).toBe(true);
+    vi.stubGlobal('fetch', real);
+    await save();
+    expect(await cloudMarks()).toEqual({ Main: 'main 2', 'Level 2': 'level 2' });
+    expect(editor().cloudModified).toBe(false);
+  });
+
+  it('one that answers only the first request does not keep anything out of the save', async () => {
+    await saveTwoLevels();
+    await goTo('Level 2');
+    edit('level 2');
+    await goTo('Main');
+    const real = globalThis.fetch;
+    let isFirst = true;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (!isFirst || !url.includes('/scenes/')) return real(url, init);
+      isFirst = false;
+      return new Response('<html>404</html>', { status: 404, headers: { 'content-type': 'text/html' } });
+    });
+    await save();
+    expect(await cloudMarks()).toEqual({ Main: 'main 1', 'Level 2': 'level 2' });
+    expect(editor().cloudModified).toBe(false);
+  });
+
+  it('one that cannot store another open scene yet says to wait', async () => {
+    await saveTwoLevels();
+    edit('main 2');
+    await goTo('Level 2');
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (
+      url.includes('/scenes/') ? new Response('<html>404</html>', { status: 404, headers: { 'content-type': 'text/html' } }) : real(url, init)));
+    await save('error');
+    expect(failed()).toContain('SpawnForge is being updated. Your scenes are safe in this browser');
+    // A project that is gone is something else.
+    vi.stubGlobal('fetch', real);
+    await sql()`DELETE FROM projects WHERE id = ${id}`;
+    vi.mocked(showPersistentError).mockClear();
+    await save('error');
+    expect(failed()).toContain('could not be sent');
   });
 
   it('a page that it answered itself opens, also with a damaged list, and says what a save leaves out', async () => {
@@ -918,6 +1041,7 @@ describe('this browser', () => {
     expect(await cloudMarks()).toEqual({ Main: 'main 1b', 'Level 2': 'level 1' });
     expect(marks()).toMatchObject({ Main: 'main 2' });
     expect(told()).toContain('not everything that this browser has. Left out: the other version, only in this browser, of "Main"');
+    expect(editor().cloudModified).toBe(true);
 
     render(<SceneBrowser isOpen onClose={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'Download that version: Main' }));
@@ -993,7 +1117,8 @@ describe('this browser', () => {
     leave();
     const setItem = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function store(this: Storage, key, value) {
-      if (value.includes('level 1')) throw new DOMException('full', 'QuotaExceededError');
+      // As Firefox has called it.
+      if (value.includes('level 1')) throw new DOMException('full', 'NS_ERROR_DOM_QUOTA_REACHED');
       setItem.call(this, key, value);
     });
     await open();

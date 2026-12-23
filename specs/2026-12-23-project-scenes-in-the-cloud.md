@@ -110,6 +110,8 @@ Only full storage is called that. If the list cannot be opened for another reaso
 
 A published game stays one scene, because `forge.scene.load` only plays a transition today. It is now the **start scene**, as last saved. The dialog names it when there are several, and lets the author choose another, which becomes the start scene when the game is published. Until now it was whichever scene was open at the last save. In a project from before, the scene that is published now becomes the start scene, if there is one. Otherwise it is the first in the list.
 
+The picture of a game is a capture of the open canvas. It is used only when the open scene is the published one, because the picture is public. Otherwise the game keeps the picture that it has of the same scene, or gets none. A scene with the shared menus and conversations can be bigger than a response may be, so publishing, playing, remixing and forking refuse one over 4.4 MB.
+
 A remix or fork is made from the published game, so it has that scene. ZIP and embed exports contain the scene that is open in the editor, as before.
 
 A game that was published without a snapshot, before those existed, is read from the project each time. It is the start scene now, too, and no longer whatever was open at the last save.
@@ -131,7 +133,7 @@ When scenes can be loaded in Play, a published game can take all of them from th
 ## Tests
 
 - Database (PGlite): both steps, a missing scene, two saves at once, cleaning up, older clients, deletion, export.
-- PGlite has one connection, so these tests show that a save checks its base, and not that two at once wait for each other. `scenes.locks.db.test.ts` shows that, with several connections: two saves of one project, uploads and saves near the limit, and a save while the project is deleted. It runs in the engine-journeys job in CI, which has a Postgres of its own, and is skipped elsewhere.
+- PGlite has one connection, so these tests show that a save checks its base, and not that two at once wait for each other. `scenes.locks.db.test.ts` shows that, with several connections: two saves of one project, uploads and saves near the limit, and a save while the project is deleted. It runs in the engine-journeys job in CI, which has a Postgres of its own, and is skipped elsewhere. That job sets `LOCK_TESTS_REQUIRED`, so there it fails without its database.
 - Two tabs, each with modules of its own and one shared storage: refused saves, all changes to the list, the same scene open in both.
 - Client, with the real scene list and stores: another computer, first save of an older project, failure at each step, two tabs, lost answer, an old browser, full storage.
 - Never run against a real database.

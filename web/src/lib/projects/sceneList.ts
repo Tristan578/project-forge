@@ -18,10 +18,12 @@ const zItem = z.object({
   version: zSceneVersion.nullable(),
 });
 
-/** Scenes in order. */
-export const zSceneItems = z.array(zItem).min(1).max(SCENE_LIMITS.scenes, `A project can have at most ${SCENE_LIMITS.scenes} scenes`)
+const listOf = (items: z.ZodArray<typeof zItem>) => items
   .refine((items) => new Set(items.map(({ id }) => id)).size === items.length, 'Two scenes have the same id')
   .refine((items) => items.filter(({ isStart }) => isStart).length === 1, 'Exactly one scene must be the start scene');
+
+/** Scenes in order, as a save sends them. */
+export const zSceneItems = listOf(z.array(zItem).min(1).max(SCENE_LIMITS.scenes, `A project can have at most ${SCENE_LIMITS.scenes} scenes`));
 
 export type SceneItem = z.infer<typeof zItem>;
 
@@ -33,7 +35,8 @@ export const zProjectSceneList = z.object({
   openId: z.string(),
   /** `updatedAt` of the project at that save, in milliseconds. A later one means the same. */
   savedAt: z.number(),
-  items: zSceneItems,
+  /** Without the limit: a server from before can have added a scene, and the project has to open all the same. */
+  items: listOf(z.array(zItem).min(1)),
 });
 
 export type ProjectSceneList = z.infer<typeof zProjectSceneList>;

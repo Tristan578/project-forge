@@ -140,6 +140,8 @@ export interface SceneSlice {
    * file has. `sceneModified` cannot say that: every automatic export for the recovery copy clears it.
    */
   cloudModified: boolean;
+  /** The open scene has changes that the author has not saved: to the cloud or, without a project, as a file. */
+  openSceneModified: boolean;
   /** Invalidates asynchronous scene work when another scene is requested. */
   sceneOperationRevision: number;
   /** Whether periodic local saves are enabled. */
@@ -350,6 +352,7 @@ export interface SceneSlice {
   /** Update the active scene dirty flag. */
   setSceneModified: (modified: boolean) => void;
   setCloudModified: (modified: boolean) => void;
+  setOpenSceneModified: (modified: boolean) => void;
   /** Enable or disable periodic local saving. */
   setAutoSaveEnabled: (enabled: boolean) => void;
   /** Replace stored scene summaries and active scene ID. */
@@ -1454,8 +1457,10 @@ export const createSceneSlice: StateCreator<
   isEngineAttached: () => dispatchCommand !== null,
   setSceneName: (name) => set({ sceneName: name }),
   cloudModified: false,
+  openSceneModified: false,
   setSceneModified: (modified) => set({ sceneModified: modified }),
   setCloudModified: (modified) => set({ cloudModified: modified }),
+  setOpenSceneModified: (modified) => set({ openSceneModified: modified }),
   setAutoSaveEnabled: (enabled) => set({ autoSaveEnabled: enabled }),
   setScenes: (scenes, activeId) => set({ scenes, activeSceneId: activeId }),
   setSceneSwitching: (switching) => set({ sceneSwitching: switching }),
@@ -1532,7 +1537,7 @@ export const createSceneSlice: StateCreator<
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;
-    set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false });
+    set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
   },
   saveToCloud: (requestId) => {
     // Same refusal as `saveScene`, and the one that matters most: this path

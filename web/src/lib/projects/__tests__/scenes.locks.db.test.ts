@@ -54,13 +54,17 @@ const save = (openVersion: string, length: number, other?: string): ProjectSave 
   ],
 });
 
+const wait = (ms: number) => sql`SELECT pg_sleep(${ms / 1000})`;
+
 const count = <T>(results: T[], wanted: T) => results.filter((result) => result === wanted).length;
+
+it.runIf(process.env.LOCK_TESTS_REQUIRED === 'true')('has the database that CI sets up for it', () => {
+  expect(available, 'E2E_NEON_HTTP_ENDPOINT is not set, so no lock would be tested').toBe(true);
+});
 
 describe.skipIf(!available)('two connections', () => {
   // Removing old content to make room and listing it must not happen at once: the list would name
-  // a scene that is gone, and the project would not open on another computer. A save takes two locks,
-  // the person's and the project's. Either is enough here, so this fails only without both. The next
-  // two tests each fail without one of them.
+  // a scene that is gone, and the project would not open on another computer.
   it('cannot save one project twice from the same version, nor list a scene that the other one removes', async () => {
     const statuses: string[] = [];
     for (let round = 0; round < ROUNDS; round += 1) {
@@ -72,8 +76,10 @@ describe.skipIf(!available)('two connections', () => {
         saveProject(user, 'pro', project, save(v('1'), 10, v('b'))),
         saveProject(user, 'pro', project, save(v('2'), 6000)),
         saveProject(user, 'pro', project, save(v('3'), 6000)),
+        // An upload makes room as well.
+        storeSceneVersion(user, 'pro', project, v('4'), scene(6000)),
       ]);
-      const outcome = results.map(({ status }) => status);
+      const outcome = results.flatMap((result) => (typeof result === 'string' ? [] : [result.status]));
       statuses.push(...outcome);
       expect(count(outcome, 'saved')).toBeLessThanOrEqual(1);
       const missing = await sql`
@@ -105,6 +111,24 @@ describe.skipIf(!available)('two connections', () => {
       expect(saves.map(({ status }) => status).sort()).toEqual(['saved', 'storage_full']);
     }
   }, 120_000);
+
+  // A free account has one limit for all its projects, so making room in one takes old content from
+  // another. A deletion removes the same rows, in any order that the database likes.
+  it('do not wait for each other for ever when one makes room in a project that is being deleted', async () => {
+    const { user, projects: [open, other] } = await seed('starter', 2);
+    for (const digit of ['a', 'b', 'c']) await fill(other, v(digit), LIMIT / 2, 2);
+    const [stored] = await Promise.all([
+      wait(200).then(() => storeSceneVersion(user, 'starter', open, v('1'), scene(10))),
+      sql.transaction([
+        sql`SELECT id FROM projects WHERE id = ${other}::uuid FOR UPDATE`,
+        sql`DELETE FROM project_scenes WHERE project_id = ${other}::uuid AND version = ${v('c')}`,
+        sql`SELECT pg_sleep(1)`,
+        sql`DELETE FROM projects WHERE id = ${other}::uuid`,
+      ]),
+    ]);
+    expect(stored).toBe('stored');
+    expect(await sql`SELECT 1 FROM project_scenes WHERE project_id = ${other}::uuid`).toEqual([]);
+  }, 60_000);
 
   it('leave nothing behind, and do not block each other, when a project is deleted while it is saved', async () => {
     for (let round = 0; round < ROUNDS; round += 1) {

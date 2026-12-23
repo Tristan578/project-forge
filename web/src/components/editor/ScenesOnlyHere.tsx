@@ -66,7 +66,7 @@ export function ScenesOnlyHere({ busy }: { busy: boolean }) {
             size="sm" className="mt-2" disabled={busy}
             onClick={() => change(
               () => (retryKeepingScenes(projectId)
-                ? 'Kept in this browser. Reload the page to get the project\'s other scenes.'
+                ? 'Kept in this browser. If the open scene has changes, save it or download it as a file. Then reload the page to get the project\'s other scenes.'
                 : 'Kept in this browser. You can leave the open scene again.'),
               'There is still not enough room. Nothing was changed.',
             )}
