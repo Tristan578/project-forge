@@ -3,7 +3,7 @@
  */
 
 import { z } from 'zod';
-import { ownEntry, zEntityId, zVec3, zVec2, parseArgs } from './types';
+import { notSelectedError, ownEntry, zEntityId, zVec3, zVec2, parseArgs } from './types';
 import type { ToolHandler } from './types';
 import { buildPhysicsPatch } from '@/lib/physics/updatePhysicsPayload';
 import type { JointData } from '@/stores/editorStore';
@@ -22,7 +22,13 @@ const zCsgPair = z.object({
   entityIdA: zEntityId,
   entityIdB: zEntityId,
   deleteSources: z.boolean().optional(),
+  name: z.string().min(1).optional(),
 });
+
+/** What the engine reads for all three CSG commands; it names an unnamed result itself. */
+function csgPayload({ entityIdA, entityIdB, deleteSources, name }: z.infer<typeof zCsgPair>) {
+  return { entityIdA, entityIdB, deleteSources: deleteSources ?? true, ...(name !== undefined && { name }) };
+}
 
 const zLatheProfile = z.array(zVec2).min(2);
 
@@ -89,7 +95,11 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
     return { success: true, result: { message: 'Toggled debug physics' } };
   },
 
-  get_physics: async (_args, ctx) => {
+  get_physics: async (args, ctx) => {
+    const p = parseArgs(z.object({ entityId: zEntityId.optional() }), args);
+    if (p.error) return p.error;
+    const refusal = notSelectedError(ctx.store, p.data.entityId, 'physics');
+    if (refusal) return refusal;
     return {
       success: true,
       result: {
@@ -100,10 +110,29 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
   },
 
   apply_force: async (args, ctx) => {
-    const p = parseArgs(z.object({ entityId: zEntityId }), args);
+    const p = parseArgs(
+      z.object({
+        entityId: zEntityId,
+        force: zVec3.optional(),
+        impulse: zVec3.optional(),
+        torque: zVec3.optional(),
+      }),
+      args,
+    );
     if (p.error) return p.error;
-    ctx.store.togglePhysics(p.data.entityId, true);
-    return { success: true, result: { message: 'Force application queued (only takes effect during Play)' } };
+    const { entityId, force, impulse, torque } = p.data;
+    if (!force && !impulse && !torque) {
+      return { success: false, error: 'Nothing to apply: give a force, an impulse or a torque.' };
+    }
+    // The engine drops forces outside Play, so a success here would be untrue.
+    if (ctx.store.engineMode !== 'play') {
+      return { success: false, error: 'Forces only act while the game is playing. Start Play first, or apply the force from a script.' };
+    }
+    if (force || torque) {
+      ctx.dispatchCommand('apply_force', { entityId, ...(force && { force }), ...(torque && { torque }) });
+    }
+    if (impulse) ctx.dispatchCommand('apply_force', { entityId, force: impulse, isImpulse: true });
+    return { success: true, result: { message: `Applied to ${entityId}` } };
   },
 
   create_joint: async (args, ctx) => {
@@ -173,34 +202,40 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
     return { success: true, result: { message: `Removed joint from ${p.data.entityId}` } };
   },
 
-  get_joint: async (_args, ctx) => {
+  get_joint: async (args, ctx) => {
+    const p = parseArgs(z.object({ entityId: zEntityId.optional() }), args);
+    if (p.error) return p.error;
+    const refusal = notSelectedError(ctx.store, p.data.entityId, 'joint');
+    if (refusal) return refusal;
     return { success: true, result: { joint: ctx.store.primaryJoint } };
   },
 
   csg_union: async (args, ctx) => {
     const p = parseArgs(zCsgPair, args);
     if (p.error) return p.error;
-    ctx.store.csgUnion(p.data.entityIdA, p.data.entityIdB, p.data.deleteSources ?? true);
+    ctx.dispatchCommand('csg_union', csgPayload(p.data));
     return { success: true, result: { message: 'CSG union queued' } };
   },
 
   csg_subtract: async (args, ctx) => {
     const p = parseArgs(zCsgPair, args);
     if (p.error) return p.error;
-    ctx.store.csgSubtract(p.data.entityIdA, p.data.entityIdB, p.data.deleteSources ?? true);
+    ctx.dispatchCommand('csg_subtract', csgPayload(p.data));
     return { success: true, result: { message: 'CSG subtract queued' } };
   },
 
   csg_intersect: async (args, ctx) => {
     const p = parseArgs(zCsgPair, args);
     if (p.error) return p.error;
-    ctx.store.csgIntersect(p.data.entityIdA, p.data.entityIdB, p.data.deleteSources ?? true);
+    ctx.dispatchCommand('csg_intersect', csgPayload(p.data));
     return { success: true, result: { message: 'CSG intersect queued' } };
   },
 
   spawn_terrain: async (args, ctx) => {
     const p = parseArgs(
       z.object({
+        name: z.string().min(1).optional(),
+        position: zVec3.optional(),
         noiseType: zNoiseType.optional(),
         octaves: z.number().int().positive().optional(),
         frequency: z.number().finite().optional(),
@@ -213,7 +248,8 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
       args,
     );
     if (p.error) return p.error;
-    const entityId = ctx.store.spawnTerrain(p.data);
+    const { name, ...terrain } = p.data;
+    const entityId = ctx.store.spawnTerrain(terrain, name);
     if (!entityId) {
       // `spawnTerrain` returns undefined only when the engine has not finished
       // loading and nothing was dispatched. Reporting success there tells the

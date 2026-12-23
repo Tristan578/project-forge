@@ -490,10 +490,11 @@ describe('materialHandlers — set_skybox', () => {
     expect(vi.mocked(store.setSkybox)).toHaveBeenCalledWith('sunset');
   });
 
-  it('does not call setSkybox when no preset given', async () => {
-    const { result, store } = await invokeHandler(materialHandlers, 'set_skybox', {});
+  it('changes the light of the sky without a preset', async () => {
+    const { result, store } = await invokeHandler(materialHandlers, 'set_skybox', { brightness: 2000, rotation: 90 });
     expect(result.success).toBe(true);
     expect(vi.mocked(store.setSkybox)).not.toHaveBeenCalled();
+    expect(vi.mocked(store.updateSkybox)).toHaveBeenCalledWith({ brightness: 2000, rotation: 90 });
   });
 });
 

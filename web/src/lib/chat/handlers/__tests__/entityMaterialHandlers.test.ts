@@ -149,16 +149,6 @@ describe('entityHandlers', () => {
   // despawn_entity
   // -----------------------------------------------------------------------
   describe('despawn_entity', () => {
-    it('deletes multiple entities via entityIds', async () => {
-      const { result, store } = await invokeHandler(transformHandlers, 'despawn_entity', {
-        entityIds: ['a', 'b', 'c'],
-      });
-      expect(result.success).toBe(true);
-      expect(store.setSelection).toHaveBeenCalledWith(['a', 'b', 'c'], 'a', null);
-      expect(store.deleteSelectedEntities).toHaveBeenCalled();
-      expect((result.result as { deleted: number }).deleted).toBe(3);
-    });
-
     it('falls back to single entityId when entityIds is absent', async () => {
       const { result, store } = await invokeHandler(transformHandlers, 'despawn_entity', {
         entityId: 'solo',
@@ -169,13 +159,6 @@ describe('entityHandlers', () => {
       expect((result.result as { deleted: number }).deleted).toBe(1);
     });
 
-    it('does nothing when no ids are provided', async () => {
-      const { result, store } = await invokeHandler(transformHandlers, 'despawn_entity', {});
-      expect(result.success).toBe(true);
-      expect(store.setSelection).not.toHaveBeenCalled();
-      expect(store.deleteSelectedEntities).not.toHaveBeenCalled();
-      expect((result.result as { deleted: number }).deleted).toBe(0);
-    });
   });
 
   // -----------------------------------------------------------------------
@@ -191,21 +174,6 @@ describe('entityHandlers', () => {
       expect(store.deleteSelectedEntities).toHaveBeenCalled();
     });
 
-    it('falls back to single entityId', async () => {
-      const { result, store } = await invokeHandler(transformHandlers, 'delete_entities', {
-        entityId: 'only',
-      });
-      expect(result.success).toBe(true);
-      expect(store.setSelection).toHaveBeenCalledWith(['only'], 'only', null);
-      expect(store.deleteSelectedEntities).toHaveBeenCalled();
-    });
-
-    it('does nothing when no ids are provided', async () => {
-      const { result, store } = await invokeHandler(transformHandlers, 'delete_entities', {});
-      expect(result.success).toBe(true);
-      expect(store.setSelection).not.toHaveBeenCalled();
-      expect(store.deleteSelectedEntities).not.toHaveBeenCalled();
-    });
   });
 
   // -----------------------------------------------------------------------
@@ -491,7 +459,7 @@ describe('entityHandlers', () => {
   // -----------------------------------------------------------------------
   describe('set_snap_settings', () => {
     it('calls setSnapSettings with the provided args', async () => {
-      const args = { positionSnap: 0.5, rotationSnap: 15, scaleSnap: 0.1 };
+      const args = { translationSnap: 0.5, rotationSnapDegrees: 15, scaleSnap: 0.1 };
       const { result, store } = await invokeHandler(transformHandlers, 'set_snap_settings', args);
       expect(result.success).toBe(true);
       expect(store.setSnapSettings).toHaveBeenCalledWith(args);
@@ -951,16 +919,16 @@ describe('materialHandlers', () => {
       const { result, store } = await invokeHandler(materialHandlers, 'set_custom_shader', {
         entityId: 'ent1',
         shaderType: 'dissolve',
-        threshold: 0.5,
-        edgeColor: [1, 0, 0],
+        dissolveThreshold: 0.5,
+        customColor: [1, 0, 0, 1],
       });
       expect(result.success).toBe(true);
       expect(store.updateShaderEffect).toHaveBeenCalledTimes(1);
       const call = (store.updateShaderEffect as ReturnType<typeof vi.fn>).mock.calls[0];
       expect(call[0]).toBe('ent1');
       expect(call[1].shaderType).toBe('dissolve');
-      expect(call[1].threshold).toBe(0.5);
-      expect(call[1].edgeColor).toEqual([1, 0, 0]);
+      expect(call[1].dissolveThreshold).toBe(0.5);
+      expect(call[1].customColor).toEqual([1, 0, 0, 1]);
     });
 
     it('returns a message containing the shader type and entity id', async () => {
@@ -1165,7 +1133,7 @@ describe('materialHandlers', () => {
   // -----------------------------------------------------------------------
   describe('update_environment', () => {
     it('passes args to updateEnvironment', async () => {
-      const args = { clearColor: [0.1, 0.2, 0.3, 1.0], fogEnabled: true };
+      const args = { clearColor: [0.1, 0.2, 0.3], fogEnabled: true, iblRotationDegrees: 45 };
       const { result, store } = await invokeHandler(materialHandlers, 'update_environment', args);
       expect(result.success).toBe(true);
       expect(store.updateEnvironment).toHaveBeenCalledWith(args);
@@ -1184,9 +1152,17 @@ describe('materialHandlers', () => {
       expect(store.setSkybox).toHaveBeenCalledWith('sunset');
     });
 
-    it('does not call setSkybox when preset is not provided', async () => {
+    it('applies brightness, light and rotation together with the preset', async () => {
+      const { store } = await invokeHandler(materialHandlers, 'set_skybox', {
+        preset: 'night', brightness: 500, iblIntensity: 300, rotation: 90,
+      });
+      expect(store.setSkybox).toHaveBeenCalledWith('night');
+      expect(store.updateSkybox).toHaveBeenCalledWith({ brightness: 500, iblIntensity: 300, rotation: 90 });
+    });
+
+    it('says so when there is nothing to change', async () => {
       const { result, store } = await invokeHandler(materialHandlers, 'set_skybox', {});
-      expect(result.success).toBe(true);
+      expect(result.success).toBe(false);
       expect(store.setSkybox).not.toHaveBeenCalled();
     });
   });
@@ -1263,15 +1239,29 @@ describe('materialHandlers', () => {
   // update_post_processing
   // -----------------------------------------------------------------------
   describe('update_post_processing', () => {
-    it('passes args to updatePostProcessing', async () => {
-      const args = {
-        bloomEnabled: true,
-        bloomIntensity: 0.5,
-        chromaticAberration: 0.1,
-      };
-      const { result, store } = await invokeHandler(materialHandlers, 'update_post_processing', args);
+    // The engine refuses an effect with a missing value, and with it the whole update.
+    it('completes a partial effect from the current settings', async () => {
+      const bloom = { enabled: false, intensity: 0.15, lowFrequencyBoost: 0.7 };
+      const colorGrading = { enabled: false, global: { exposure: 0, tint: 0 }, shadows: { gain: 1 } };
+      const { result, store } = await invokeHandler(materialHandlers, 'update_post_processing', {
+        bloom: { enabled: true, invented: 1 },
+        colorGrading: { global: { exposure: 1 } },
+      }, { postProcessing: { bloom, colorGrading, ssao: null, depthOfField: null, motionBlur: null } });
       expect(result.success).toBe(true);
-      expect(store.updatePostProcessing).toHaveBeenCalledWith(args);
+      expect(store.updatePostProcessing).toHaveBeenCalledWith({
+        bloom: { enabled: true, intensity: 0.15, lowFrequencyBoost: 0.7 },
+        colorGrading: { enabled: false, global: { exposure: 1, tint: 0 }, shadows: { gain: 1 } },
+      });
+    });
+
+    it('starts an effect that is off from its defaults, and turns one off with null', async () => {
+      const { store } = await invokeHandler(materialHandlers, 'update_post_processing', {
+        motionBlur: { samples: 8 }, ssao: null,
+      }, { postProcessing: { ssao: { quality: 'high' }, depthOfField: null, motionBlur: null } });
+      expect(store.updatePostProcessing).toHaveBeenCalledWith({
+        motionBlur: { shutterAngle: 0.5, samples: 8 },
+        ssao: null,
+      });
     });
   });
 

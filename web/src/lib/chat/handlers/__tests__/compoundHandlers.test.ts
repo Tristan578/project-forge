@@ -886,6 +886,19 @@ describe('create_scene_from_description', () => {
       expect(store.addGameComponent).toHaveBeenCalled();
     });
 
+    it('uses physicsDefaults for entities that do not set the value themselves', async () => {
+      mockFindEntityByName.mockReturnValue('e1');
+      const { store } = await invoke('configure_game_mechanics', {
+        physicsDefaults: { gravity: 0.5 },
+        entityConfigs: [
+          { entityName: 'Feather', physics: { bodyType: 'dynamic' } },
+          { entityName: 'Stone', physics: { bodyType: 'dynamic', gravityScale: 2 } },
+        ],
+      });
+      const sent = vi.mocked(store.updatePhysics).mock.calls.map(([, physics]) => physics.gravityScale);
+      expect(sent).toEqual([0.5, 2]);
+    });
+
     it('reports error when entity not found', async () => {
       mockFindEntityByName.mockReturnValue(null);
       const { result } = await invoke('configure_game_mechanics', {

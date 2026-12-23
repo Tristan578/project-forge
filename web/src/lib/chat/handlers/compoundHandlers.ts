@@ -246,8 +246,7 @@ export const compoundHandlers: Record<string, ToolHandler> = {
     };
   },
 
-  analyze_gameplay: async (args, ctx): Promise<ExecutionResult> => {
-    const _focus = (args.focus as string) ?? 'overview';
+  analyze_gameplay: async (_args, ctx): Promise<ExecutionResult> => {
     const { sceneGraph } = ctx.store;
     const allNodes = Object.values(sceneGraph.nodes);
 
@@ -796,7 +795,6 @@ export const compoundHandlers: Record<string, ToolHandler> = {
     // keeps the scene's own bindings, rather than being told it is a platformer.
     const inputPreset = args.inputPreset as string | undefined;
     const cameraFollow = (args.cameraFollow as boolean) ?? true;
-    const _cameraOffset = (args.cameraOffset as [number, number, number]) ?? [0, 5, -10];
 
     const results: Array<{ action: string; success: boolean; entityId?: string; error?: string }> = [];
     const nameToId: Record<string, string> = Object.create(null) as Record<string, string>;
@@ -858,6 +856,8 @@ export const compoundHandlers: Record<string, ToolHandler> = {
     const customBindings = (args.customBindings as Array<Record<string, unknown>>) ?? [];
     const entityConfigs = (args.entityConfigs as Array<Record<string, unknown>>) ?? [];
     const qualityPreset = args.qualityPreset as string | undefined;
+    const gravity = (args.physicsDefaults as { gravity?: unknown } | undefined)?.gravity;
+    const physicsDefaults = typeof gravity === 'number' && Number.isFinite(gravity) ? { gravityScale: gravity } : {};
 
     const results: Array<{ action: string; success: boolean; entityId?: string; error?: string }> = [];
     const corrections: GameComponentFieldCorrection[] = [];
@@ -901,7 +901,10 @@ export const compoundHandlers: Record<string, ToolHandler> = {
 
         if (config.physics) {
           ctx.store.togglePhysics(entityId, true);
-          ctx.store.updatePhysics(entityId, buildPhysicsFromPartial(config.physics as Record<string, unknown>));
+          ctx.store.updatePhysics(
+            entityId,
+            buildPhysicsFromPartial({ ...physicsDefaults, ...(config.physics as Record<string, unknown>) }),
+          );
         }
 
         if (config.gameComponents) {

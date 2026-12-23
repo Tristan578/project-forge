@@ -103,6 +103,31 @@ export function parseArgs<T>(
 }
 
 /**
+ * The refusal for a tool that can only see the SELECTED object, when it is asked
+ * about another one.
+ *
+ * The store keeps one copy of these settings (`primaryPhysics`, `primaryJoint`,
+ * `primaryAnimation`, ...), and it belongs to the selection. The tools declare an
+ * `entityId`, and answering such a request with the selected object's values told
+ * the assistant something false about the object it asked for.
+ *
+ * @param entityId The object that the caller named, if any.
+ * @param what What the tool works with, as in "Only the selected object's joint".
+ * @returns The refusal, or null when the call is about the selected object.
+ */
+export function notSelectedError(
+  store: Pick<EditorState, 'primaryId'>,
+  entityId: string | undefined,
+  what: string,
+): ExecutionResult | null {
+  if (entityId === undefined || entityId === store.primaryId) return null;
+  return {
+    success: false,
+    error: `Only the selected object's ${what} can be used here, and ${entityId} is not selected. Call select_entity for it first, then try again.`,
+  };
+}
+
+/**
  * Read a keyed entry out of a store `Record` without walking the prototype chain.
  *
  * Handler entity ids come from the model through `zEntityId`, which is

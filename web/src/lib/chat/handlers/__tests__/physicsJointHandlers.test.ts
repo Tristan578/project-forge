@@ -209,14 +209,25 @@ describe('apply_force', () => {
     expect(result.success).toBe(false);
   });
 
-  it('enables physics and returns queued message', async () => {
-    const { result, store } = await invokeHandler(physicsJointHandlers, 'apply_force', {
-      entityId: 'ent-1',
-    });
+  it('sends force, torque and impulse to the engine while the game plays', async () => {
+    const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'apply_force', {
+      entityId: 'ent-1', force: [1, 0, 0], torque: [0, 1, 0], impulse: [0, 5, 0],
+    }, { engineMode: 'play' });
     expect(result.success).toBe(true);
-    expect(store.togglePhysics).toHaveBeenCalledWith('ent-1', true);
-    const data = result.result as { message: string };
-    expect(data.message).toContain('Play');
+    expect(dispatchCommand.mock.calls).toEqual([
+      ['apply_force', { entityId: 'ent-1', force: [1, 0, 0], torque: [0, 1, 0] }],
+      ['apply_force', { entityId: 'ent-1', force: [0, 5, 0], isImpulse: true }],
+    ]);
+  });
+
+  it.each([
+    ['outside Play', { entityId: 'ent-1', force: [1, 0, 0] }, 'edit'],
+    ['with nothing to apply', { entityId: 'ent-1' }, 'play'],
+  ])('does not claim success %s', async (_when, args, engineMode) => {
+    const { result, store, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'apply_force', args, { engineMode });
+    expect(result.success).toBe(false);
+    expect(dispatchCommand).not.toHaveBeenCalled();
+    expect(store.togglePhysics).not.toHaveBeenCalled();
   });
 });
 
@@ -368,6 +379,23 @@ describe('get_joint', () => {
 // csg_union / csg_subtract / csg_intersect
 // ===========================================================================
 
+describe('tools that read the selected object', () => {
+  it.each(['get_physics', 'get_joint'])('%s refuses another object', async (tool) => {
+    const other = await invokeHandler(physicsJointHandlers, tool, { entityId: 'other' }, { primaryId: 'selected' });
+    expect(other.result.success).toBe(false);
+    expect(other.result.error).toContain('other');
+    const own = await invokeHandler(physicsJointHandlers, tool, { entityId: 'selected' }, { primaryId: 'selected' });
+    expect(own.result.success).toBe(true);
+  });
+});
+
+describe('spawn_terrain name and position', () => {
+  it('passes both on', async () => {
+    const { store } = await invokeHandler(physicsJointHandlers, 'spawn_terrain', { name: 'Hills', position: [1, 2, 3], size: 50 });
+    expect(store.spawnTerrain).toHaveBeenCalledWith({ position: [1, 2, 3], size: 50 }, 'Hills');
+  });
+});
+
 describe('csg operations', () => {
   it('csg_union returns error when entityIdA is missing', async () => {
     const { result } = await invokeHandler(physicsJointHandlers, 'csg_union', {
@@ -376,40 +404,45 @@ describe('csg operations', () => {
     expect(result.success).toBe(false);
   });
 
-  it('csg_union calls store.csgUnion with correct args', async () => {
-    const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_union', {
+  it('csg_union dispatches to the engine with correct args', async () => {
+    const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_union', {
       entityIdA: 'ent-1',
       entityIdB: 'ent-2',
     });
     expect(result.success).toBe(true);
-    expect(store.csgUnion).toHaveBeenCalledWith('ent-1', 'ent-2', true);
+    expect(dispatchCommand).toHaveBeenCalledWith('csg_union', { entityIdA: 'ent-1', entityIdB: 'ent-2', deleteSources: true });
+  });
+
+  it.each(['csg_union', 'csg_subtract', 'csg_intersect'])('%s gives the result the requested name', async (tool) => {
+    const { dispatchCommand } = await invokeHandler(physicsJointHandlers, tool, { entityIdA: 'a', entityIdB: 'b', name: 'Door frame' });
+    expect(dispatchCommand).toHaveBeenCalledWith(tool, expect.objectContaining({ name: 'Door frame' }));
   });
 
   it('csg_union passes deleteSources=false when specified', async () => {
-    const { store } = await invokeHandler(physicsJointHandlers, 'csg_union', {
+    const { dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_union', {
       entityIdA: 'ent-1',
       entityIdB: 'ent-2',
       deleteSources: false,
     });
-    expect(store.csgUnion).toHaveBeenCalledWith('ent-1', 'ent-2', false);
+    expect(dispatchCommand).toHaveBeenCalledWith('csg_union', { entityIdA: 'ent-1', entityIdB: 'ent-2', deleteSources: false });
   });
 
-  it('csg_subtract calls store.csgSubtract', async () => {
-    const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_subtract', {
+  it('csg_subtract dispatches to the engine', async () => {
+    const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_subtract', {
       entityIdA: 'ent-1',
       entityIdB: 'ent-2',
     });
     expect(result.success).toBe(true);
-    expect(store.csgSubtract).toHaveBeenCalledWith('ent-1', 'ent-2', true);
+    expect(dispatchCommand).toHaveBeenCalledWith('csg_subtract', { entityIdA: 'ent-1', entityIdB: 'ent-2', deleteSources: true });
   });
 
-  it('csg_intersect calls store.csgIntersect', async () => {
-    const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_intersect', {
+  it('csg_intersect dispatches to the engine', async () => {
+    const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_intersect', {
       entityIdA: 'ent-1',
       entityIdB: 'ent-2',
     });
     expect(result.success).toBe(true);
-    expect(store.csgIntersect).toHaveBeenCalledWith('ent-1', 'ent-2', true);
+    expect(dispatchCommand).toHaveBeenCalledWith('csg_intersect', { entityIdA: 'ent-1', entityIdB: 'ent-2', deleteSources: true });
   });
 });
 

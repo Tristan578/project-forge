@@ -201,16 +201,18 @@
             "description": "Entity to move"
           },
           "newParentId": {
-            "type": "string",
-            "description": "New parent entity ID (null for root)"
+            "type": ["string", "null"],
+            "description": "New parent entity ID (null for the top level)"
           },
-          "index": {
+          "insertIndex": {
             "type": "integer",
-            "description": "Position among siblings (optional)"
+            "minimum": 0,
+            "description": "Position among the new parent's children, counted from 0. Left out: after the last one"
           }
         },
         "required": [
-          "entityId"
+          "entityId",
+          "newParentId"
         ]
       },
       "tokenCost": 0,
@@ -339,7 +341,7 @@
             "minimum": 0,
             "maximum": 1
           },
-          "roughness": {
+          "perceptualRoughness": {
             "type": "number",
             "minimum": 0,
             "maximum": 1
@@ -955,7 +957,7 @@
           "iblIntensity": {
             "type": "number"
           },
-          "iblRotation": {
+          "iblRotationDegrees": {
             "type": "number"
           }
         }
@@ -967,7 +969,7 @@
     },
     {
       "name": "set_skybox",
-      "description": "Set the scene skybox to a built-in preset or custom cubemap asset",
+      "description": "Set the scene skybox to a built-in preset and adjust its light. Use set_custom_skybox for your own image",
       "category": "environment",
       "parameters": {
         "type": "object",
@@ -982,10 +984,6 @@
               "bright_day"
             ],
             "description": "Built-in skybox preset"
-          },
-          "assetId": {
-            "type": "string",
-            "description": "Asset ID of an imported KTX2 cubemap (not yet supported)"
           },
           "brightness": {
             "type": "number",
@@ -1481,7 +1479,10 @@
             "type": "string",
             "description": "Entity to focus on (defaults to current selection)"
           }
-        }
+        },
+        "required": [
+          "entityId"
+        ]
       },
       "tokenCost": 0,
       "requiredScope": "scene:read",
@@ -2049,7 +2050,7 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "description": "Entity ID (defaults to primary selection)"
+            "description": "Entity ID. It must be the selected entity (default); select another one first"
           }
         }
       },
@@ -2224,6 +2225,10 @@
           "name": {
             "type": "string",
             "description": "Display name for the imported model"
+          },
+          "targetEntityId": {
+            "type": "string",
+            "description": "Replace the model of this existing entity instead of adding a new one (optional)"
           }
         },
         "required": [
@@ -3221,6 +3226,14 @@
             "minimum": 0,
             "maximum": 1,
             "description": "Intensity level (0.0-1.0)"
+          },
+          "trackId": {
+            "type": "string",
+            "description": "Adaptive music track (default: 'default')"
+          },
+          "rampMs": {
+            "type": "number",
+            "description": "Time to reach the new intensity, in milliseconds (above 0)"
           }
         },
         "required": [
@@ -3239,28 +3252,49 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "drums": {
-            "type": "string",
-            "description": "Asset ID for drums stem"
+          "stems": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The layers of the track",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Layer name. pad, bass, melody and drums get a fitting intensity range by default"
+                },
+                "assetId": {
+                  "type": "string",
+                  "description": "Audio asset of this layer"
+                },
+                "baseVolume": {
+                  "type": "number",
+                  "description": "Volume of the layer (default: 1)"
+                },
+                "intensityRange": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "[from, to] intensity (0-1) in which the layer plays"
+                }
+              },
+              "required": [
+                "name",
+                "assetId"
+              ]
+            }
           },
-          "bass": {
+          "trackId": {
             "type": "string",
-            "description": "Asset ID for bass stem"
-          },
-          "melody": {
-            "type": "string",
-            "description": "Asset ID for melody stem"
-          },
-          "pad": {
-            "type": "string",
-            "description": "Asset ID for pad/ambient stem"
-          },
-          "bpm": {
-            "type": "number",
-            "description": "Beats per minute for quantization"
+            "description": "Name of the track, to have more than one (default: 'default')"
           }
         },
-        "required": []
+        "required": [
+          "stems"
+        ]
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
@@ -3274,28 +3308,59 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "pad": {
-            "type": "string",
-            "description": "Asset ID for pad/ambient stem"
+          "stems": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The layers of the track",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Layer name. pad, bass, melody and drums get a fitting intensity range by default"
+                },
+                "assetId": {
+                  "type": "string",
+                  "description": "Audio asset of this layer"
+                },
+                "baseVolume": {
+                  "type": "number",
+                  "description": "Volume of the layer (default: 1)"
+                },
+                "intensityRange": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  },
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "description": "[from, to] intensity (0-1) in which the layer plays"
+                }
+              },
+              "required": [
+                "name",
+                "assetId"
+              ]
+            }
           },
-          "bass": {
+          "trackId": {
             "type": "string",
-            "description": "Asset ID for bass stem"
+            "description": "Name of the track, to have more than one (default: 'default')"
           },
-          "melody": {
+          "bus": {
             "type": "string",
-            "description": "Asset ID for melody stem"
+            "description": "Audio bus to play on (default: music)"
           },
-          "drums": {
-            "type": "string",
-            "description": "Asset ID for drums stem"
-          },
-          "bpm": {
+          "initialIntensity": {
             "type": "number",
-            "description": "Beats per minute for beat-quantized transitions"
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Intensity to start with (default: 0)"
           }
         },
-        "required": []
+        "required": [
+          "stems"
+        ]
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
@@ -3304,7 +3369,7 @@
     },
     {
       "name": "transition_music_segment",
-      "description": "Transition to a named music segment with beat-quantized timing (horizontal re-sequencing)",
+      "description": "Set the current music segment by name",
       "category": "audio",
       "parameters": {
         "type": "object",
@@ -3312,10 +3377,6 @@
           "segment": {
             "type": "string",
             "description": "Name of the music segment to transition to"
-          },
-          "quantized": {
-            "type": "boolean",
-            "description": "Quantize transition to next beat (default: true)"
           }
         },
         "required": [
@@ -3337,6 +3398,11 @@
           "name": {
             "type": "string",
             "description": "Name for the audio snapshot"
+          },
+          "crossfadeDurationMs": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Crossfade in milliseconds when the snapshot is applied (default: 1000)"
           }
         },
         "required": [
@@ -3663,12 +3729,10 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "description": "Entity to query"
+            "description": "Entity ID. It must be the selected entity (default); select another one first"
           }
         },
-        "required": [
-          "entityId"
-        ]
+        "required": []
       },
       "tokenCost": 0,
       "requiredScope": "scene:read",
@@ -3855,12 +3919,10 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "description": "Entity to query"
+            "description": "Entity ID. It must be the selected entity (default); select another one first"
           }
         },
-        "required": [
-          "entityId"
-        ]
+        "required": []
       },
       "tokenCost": 0,
       "requiredScope": "scene:read",
@@ -3876,12 +3938,10 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "description": "Entity to query (must be a glTF model with animations)"
+            "description": "Entity ID. It must be the selected entity (default); select another one first"
           }
         },
-        "required": [
-          "entityId"
-        ]
+        "required": []
       },
       "tokenCost": 0,
       "requiredScope": "scene:read",
@@ -4111,6 +4171,10 @@
           "subtitle": {
             "type": "string",
             "description": "Loading screen subtitle text (optional)"
+          },
+          "logoDataUrl": {
+            "type": "string",
+            "description": "Logo as a data: URL (optional)"
           }
         },
         "required": []
@@ -5532,7 +5596,7 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "description": "Entity ID (defaults to primary selection)"
+            "description": "Entity ID. It must be the selected entity (default); select another one first"
           }
         }
       },
@@ -6900,7 +6964,7 @@
           },
           "ideaId": {
             "type": "string",
-            "description": "ID of a previously generated idea to expand"
+            "description": "ID of an idea from generate_game_ideas in this session"
           }
         },
         "required": []
@@ -8091,7 +8155,7 @@
           },
           "physicsDefaults": {
             "type": "object",
-            "description": "Default physics settings to apply to entities missing physics",
+            "description": "Physics values for every entry of entityConfigs that has physics and does not set them itself",
             "properties": {
               "gravity": {
                 "type": "number",
@@ -8245,16 +8309,7 @@
           },
           "cameraFollow": {
             "type": "boolean",
-            "description": "Attach a camera-follow script (default: true)"
-          },
-          "cameraOffset": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            },
-            "minItems": 3,
-            "maxItems": 3,
-            "description": "Camera offset from character [x, y, z] (default: [0, 5, -10])"
+            "description": "Attach a camera-follow script (default: true). Use set_game_camera for the distance and angle"
           }
         }
       },
@@ -8567,19 +8622,7 @@
       "category": "compound",
       "parameters": {
         "type": "object",
-        "properties": {
-          "focus": {
-            "type": "string",
-            "enum": [
-              "overview",
-              "physics",
-              "scripts",
-              "components",
-              "balance"
-            ],
-            "description": "Analysis focus area (default: overview)"
-          }
-        }
+        "properties": {}
       },
       "tokenCost": 0,
       "requiredScope": "scene:read",
@@ -8909,12 +8952,11 @@
         "type": "object",
         "properties": {
           "entityId": {
-            "type": "string"
+            "type": "string",
+            "description": "Entity ID. It must be the selected entity (default); select another one first"
           }
         },
-        "required": [
-          "entityId"
-        ]
+        "required": []
       },
       "tokenCost": 0,
       "requiredScope": "scene:read",
@@ -10430,15 +10472,6 @@
             "minItems": 2,
             "maxItems": 2,
             "description": "[x, y] force vector"
-          },
-          "point": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            },
-            "minItems": 2,
-            "maxItems": 2,
-            "description": "[x, y] world-space application point (defaults to center of mass)"
           }
         },
         "required": [
@@ -10470,15 +10503,6 @@
             "minItems": 2,
             "maxItems": 2,
             "description": "[x, y] impulse vector"
-          },
-          "point": {
-            "type": "array",
-            "items": {
-              "type": "number"
-            },
-            "minItems": 2,
-            "maxItems": 2,
-            "description": "[x, y] world-space application point (defaults to center of mass)"
           }
         },
         "required": [
@@ -11847,6 +11871,18 @@
           "graphId": {
             "type": "string",
             "description": "Shader graph ID (uses active graph if omitted)"
+          },
+          "shaderType": {
+            "type": "string",
+            "enum": [
+              "dissolve",
+              "hologram",
+              "force_field",
+              "lava_flow",
+              "toon",
+              "fresnel_glow"
+            ],
+            "description": "Apply this built-in effect instead of a shader graph"
           }
         },
         "required": [

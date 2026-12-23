@@ -202,8 +202,8 @@ Move an entity to a new parent in the hierarchy
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Entity to move |
-| `newParentId` | string | No | New parent entity ID (null for root) |
-| `index` | integer | No | Position among siblings (optional) |
+| `newParentId` | string,null | Yes | New parent entity ID (null for the top level) |
+| `insertIndex` | integer | No | Position among the new parent's children, counted from 0. Left out: after the last one |
 
 **Example:**
 ```json
@@ -762,7 +762,7 @@ Update PBR material properties on an entity. Supports core PBR, UV transform, pa
 | `entityId` | string | Yes |  |
 | `baseColor` | number[4] | No | [r, g, b, a] 0-1 |
 | `metallic` | number | No |  |
-| `roughness` | number | No |  |
+| `perceptualRoughness` | number | No |  |
 | `reflectance` | number | No |  |
 | `emissive` | number[4] | No | [r, g, b, a] 0-1 |
 | `emissiveExposureWeight` | number | No |  |
@@ -1091,7 +1091,7 @@ Update environment settings (clear color, fog)
 | `fogEnd` | number | No |  |
 | `skyboxBrightness` | number | No |  |
 | `iblIntensity` | number | No |  |
-| `iblRotation` | number | No |  |
+| `iblRotationDegrees` | number | No |  |
 
 **Example:**
 ```json
@@ -1107,12 +1107,11 @@ Scope: `scene:write` | Token cost: 0
 
 ### `set_skybox`
 
-Set the scene skybox to a built-in preset or custom cubemap asset
+Set the scene skybox to a built-in preset and adjust its light. Use set_custom_skybox for your own image
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `preset` | `"studio"` \| `"sunset"` \| `"overcast"` \| `"night"` \| `"bright_day"` | No | Built-in skybox preset |
-| `assetId` | string | No | Asset ID of an imported KTX2 cubemap (not yet supported) |
 | `brightness` | number | No | Skybox brightness (100-5000, default 1000) |
 | `iblIntensity` | number | No | Image-based lighting intensity (100-5000, default 900) |
 | `rotation` | number | No | Skybox rotation in degrees (0-360) |
@@ -1450,13 +1449,15 @@ Frame the camera on the selected entity
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | No | Entity to focus on (defaults to current selection) |
+| `entityId` | string | Yes | Entity to focus on (defaults to current selection) |
 
 **Example:**
 ```json
 {
   "command": "focus_camera",
-  "params": {}
+  "params": {
+    "entityId": "entity_1"
+  }
 }
 ```
 
@@ -1654,7 +1655,7 @@ Get physics configuration for the selected entity
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | No | Entity ID (defaults to primary selection) |
+| `entityId` | string | No | Entity ID. It must be the selected entity (default); select another one first |
 
 **Example:**
 ```json
@@ -1744,7 +1745,7 @@ Get the joint configuration for the selected entity. Applied in both the editor 
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | No | Entity ID (defaults to primary selection) |
+| `entityId` | string | No | Entity ID. It must be the selected entity (default); select another one first |
 
 **Example:**
 ```json
@@ -2210,6 +2211,7 @@ Import a glTF/GLB 3D model file (base64-encoded data) into the asset registry an
 |-----------|------|----------|-------------|
 | `dataBase64` | string | Yes | Base64-encoded glTF/GLB file data (a data:model/gltf-binary;base64, header is accepted). A model whose images are KTX2 or Basis Universal (KHR_texture_basisu), or that is not a readable glTF/GLB, is refused with the reason; use PNG or JPEG textures. |
 | `name` | string | Yes | Display name for the imported model |
+| `targetEntityId` | string | No | Replace the model of this existing entity instead of adding a new one (optional) |
 
 **Example:**
 ```json
@@ -3198,6 +3200,8 @@ Set adaptive music intensity level (0.0-1.0) to control stem layering
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `intensity` | number | Yes | Intensity level (0.0-1.0) |
+| `trackId` | string | No | Adaptive music track (default: 'default') |
+| `rampMs` | number | No | Time to reach the new intensity, in milliseconds (above 0) |
 
 **Example:**
 ```json
@@ -3219,17 +3223,16 @@ Configure adaptive music stems (pad, bass, melody, drums) for dynamic layering
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `drums` | string | No | Asset ID for drums stem |
-| `bass` | string | No | Asset ID for bass stem |
-| `melody` | string | No | Asset ID for melody stem |
-| `pad` | string | No | Asset ID for pad/ambient stem |
-| `bpm` | number | No | Beats per minute for quantization |
+| `stems` | object[] | Yes | The layers of the track |
+| `trackId` | string | No | Name of the track, to have more than one (default: 'default') |
 
 **Example:**
 ```json
 {
   "command": "set_music_stems",
-  "params": {}
+  "params": {
+    "stems": []
+  }
 }
 ```
 
@@ -3243,17 +3246,18 @@ Configure adaptive music track with stems (pad, bass, melody, drums) for dynamic
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `pad` | string | No | Asset ID for pad/ambient stem |
-| `bass` | string | No | Asset ID for bass stem |
-| `melody` | string | No | Asset ID for melody stem |
-| `drums` | string | No | Asset ID for drums stem |
-| `bpm` | number | No | Beats per minute for beat-quantized transitions |
+| `stems` | object[] | Yes | The layers of the track |
+| `trackId` | string | No | Name of the track, to have more than one (default: 'default') |
+| `bus` | string | No | Audio bus to play on (default: music) |
+| `initialIntensity` | number | No | Intensity to start with (default: 0) |
 
 **Example:**
 ```json
 {
   "command": "set_adaptive_music",
-  "params": {}
+  "params": {
+    "stems": []
+  }
 }
 ```
 
@@ -3263,12 +3267,11 @@ Scope: `scene:write` | Token cost: 0
 
 ### `transition_music_segment`
 
-Transition to a named music segment with beat-quantized timing (horizontal re-sequencing)
+Set the current music segment by name
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `segment` | string | Yes | Name of the music segment to transition to |
-| `quantized` | boolean | No | Quantize transition to next beat (default: true) |
 
 **Example:**
 ```json
@@ -3291,6 +3294,7 @@ Save a named snapshot of current audio state (bus volumes, stems, effects, ducki
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `name` | string | Yes | Name for the audio snapshot |
+| `crossfadeDurationMs` | number | No | Crossfade in milliseconds when the snapshot is applied (default: 1000) |
 
 **Example:**
 ```json
@@ -3770,15 +3774,13 @@ Get particle configuration for an entity
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | Yes | Entity to query |
+| `entityId` | string | No | Entity ID. It must be the selected entity (default); select another one first |
 
 **Example:**
 ```json
 {
   "command": "get_particle",
-  "params": {
-    "entityId": "entity_1"
-  }
+  "params": {}
 }
 ```
 
@@ -3957,15 +3959,13 @@ Get the current animation playback state for an entity, including active clip, s
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | Yes | Entity to query |
+| `entityId` | string | No | Entity ID. It must be the selected entity (default); select another one first |
 
 **Example:**
 ```json
 {
   "command": "get_animation_state",
-  "params": {
-    "entityId": "entity_1"
-  }
+  "params": {}
 }
 ```
 
@@ -3979,15 +3979,13 @@ List all available animation clips on an entity. Returns clip names and duration
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | Yes | Entity to query (must be a glTF model with animations) |
+| `entityId` | string | No | Entity ID. It must be the selected entity (default); select another one first |
 
 **Example:**
 ```json
 {
   "command": "list_animations",
-  "params": {
-    "entityId": "entity_1"
-  }
+  "params": {}
 }
 ```
 
@@ -4236,15 +4234,13 @@ Get the keyframe animation clip data for an entity, including all tracks and key
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | Yes |  |
+| `entityId` | string | No | Entity ID. It must be the selected entity (default); select another one first |
 
 **Example:**
 ```json
 {
   "command": "get_animation_clip",
-  "params": {
-    "entityId": "entity_1"
-  }
+  "params": {}
 }
 ```
 
@@ -4758,6 +4754,7 @@ Customize the loading screen appearance for exported games
 | `progressStyle` | `"bar"` \| `"spinner"` \| `"dots"` \| `"none"` | No | Loading animation style |
 | `title` | string | No | Loading screen title text (optional) |
 | `subtitle` | string | No | Loading screen subtitle text (optional) |
+| `logoDataUrl` | string | No | Logo as a data: URL (optional) |
 
 **Example:**
 ```json
@@ -5033,6 +5030,7 @@ Apply a compiled shader graph to an entity's material
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Entity ID to apply shader to |
 | `graphId` | string | No | Shader graph ID (uses active graph if omitted) |
+| `shaderType` | `"dissolve"` \| `"hologram"` \| `"force_field"` \| `"lava_flow"` \| `"toon"` \| `"fresnel_glow"` | No | Apply this built-in effect instead of a shader graph |
 
 **Example:**
 ```json
@@ -6063,7 +6061,7 @@ Expand a brief game idea into a full Game Design Document (GDD) outline. Returns
 | `secondaryGenre` | string | No | Secondary genre ID or name to blend with |
 | `mechanics` | string[] | No | Mechanic IDs or names to include in the design |
 | `title` | string | No | Optional title override for the game concept |
-| `ideaId` | string | No | ID of a previously generated idea to expand |
+| `ideaId` | string | No | ID of an idea from generate_game_ideas in this session |
 
 **Example:**
 ```json
@@ -6582,7 +6580,7 @@ Configure game mechanics as a bundle: input bindings, physics settings, game com
 |-----------|------|----------|-------------|
 | `inputPreset` | `"fps"` \| `"platformer"` \| `"topdown"` \| `"racing"` | No | Input binding preset |
 | `customBindings` | object[] | No | Additional custom input bindings beyond the preset |
-| `physicsDefaults` | object | No | Default physics settings to apply to entities missing physics |
+| `physicsDefaults` | object | No | Physics values for every entry of entityConfigs that has physics and does not set them itself |
 | `entityConfigs` | object[] | No | Per-entity game component and physics setup. Reference entities by name. |
 | `qualityPreset` | `"low"` \| `"medium"` \| `"high"` \| `"ultra"` | No | Rendering quality preset |
 
@@ -6611,8 +6609,7 @@ Spawn and configure a playable character entity with movement controller, physic
 | `controller` | object | No | Character controller settings |
 | `health` | object | No | Health component settings (null to disable) |
 | `inputPreset` | `"fps"` \| `"platformer"` \| `"topdown"` \| `"racing"` | No | Input binding preset (default: platformer) |
-| `cameraFollow` | boolean | No | Attach a camera-follow script (default: true) |
-| `cameraOffset` | number[3] | No | Camera offset from character [x, y, z] (default: [0, 5, -10]) |
+| `cameraFollow` | boolean | No | Attach a camera-follow script (default: true). Use set_game_camera for the distance and angle |
 
 **Example:**
 ```json
@@ -6734,10 +6731,6 @@ Scope: `scene:read` | Token cost: 0
 ### `analyze_gameplay`
 
 Analyze the current scene's game design. Returns a structured analysis of game mechanics, entity roles, potential issues, and suggestions. Use this to understand what the game does before making changes.
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `focus` | `"overview"` \| `"physics"` \| `"scripts"` \| `"components"` \| `"balance"` | No | Analysis focus area (default: overview) |
 
 **Example:**
 ```json
@@ -7683,7 +7676,6 @@ Apply force to a 2D physics body
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Target entity ID |
 | `force` | number[2] | Yes | [x, y] force vector |
-| `point` | number[2] | No | [x, y] world-space application point (defaults to center of mass) |
 
 **Example:**
 ```json
@@ -7708,7 +7700,6 @@ Apply instant impulse to a 2D physics body
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Target entity ID |
 | `impulse` | number[2] | Yes | [x, y] impulse vector |
-| `point` | number[2] | No | [x, y] world-space application point (defaults to center of mass) |
 
 **Example:**
 ```json

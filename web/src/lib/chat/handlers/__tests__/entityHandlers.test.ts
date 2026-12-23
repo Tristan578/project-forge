@@ -144,24 +144,12 @@ describe('despawn_entity', () => {
     expect(data.deleted).toBe(1);
   });
 
-  it('deletes multiple entities via entityIds', async () => {
-    const { result, store } = await invokeHandler(transformHandlers, 'despawn_entity', {
-      entityIds: ['ent-1', 'ent-2', 'ent-3'],
-    });
-    expect(result.success).toBe(true);
-    expect(store.setSelection).toHaveBeenCalledWith(['ent-1', 'ent-2', 'ent-3'], 'ent-1', null);
-    const data = result.result as { deleted: number };
-    expect(data.deleted).toBe(3);
+  it.each([{}, { entityIds: ['ent-1', 'ent-2'] }])('refuses a call without entityId: %j', async (args) => {
+    const { result, store } = await invokeHandler(transformHandlers, 'despawn_entity', args);
+    expect(result.success).toBe(false);
+    expect(store.deleteSelectedEntities).not.toHaveBeenCalled();
   });
 
-  it('does not call setSelection or delete when no ids given', async () => {
-    const { result, store } = await invokeHandler(transformHandlers, 'despawn_entity', {});
-    expect(result.success).toBe(true);
-    expect(store.setSelection).not.toHaveBeenCalled();
-    expect(store.deleteSelectedEntities).not.toHaveBeenCalled();
-    const data = result.result as { deleted: number };
-    expect(data.deleted).toBe(0);
-  });
 });
 
 // ===========================================================================
@@ -169,13 +157,13 @@ describe('despawn_entity', () => {
 // ===========================================================================
 
 describe('delete_entities', () => {
-  it('deletes entity via entityId', async () => {
+  // The approval card lists `entityIds`, so another spelling must not delete anything.
+  it('refuses a call without entityIds', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'delete_entities', {
       entityId: 'ent-5',
     });
-    expect(result.success).toBe(true);
-    expect(store.setSelection).toHaveBeenCalledWith(['ent-5'], 'ent-5', null);
-    expect(store.deleteSelectedEntities).toHaveBeenCalledTimes(1);
+    expect(result.success).toBe(false);
+    expect(store.deleteSelectedEntities).not.toHaveBeenCalled();
   });
 
   it('deletes multiple entities via entityIds', async () => {
@@ -489,11 +477,12 @@ describe('toggle_grid', () => {
 describe('set_snap_settings', () => {
   it('calls store.setSnapSettings with args', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'set_snap_settings', {
-      translateSnap: 0.5,
-      rotateSnap: 15,
+      translationSnap: 0.5,
+      rotationSnapDegrees: 15,
+      invented: 1,
     });
     expect(result.success).toBe(true);
-    expect(store.setSnapSettings).toHaveBeenCalledWith({ translateSnap: 0.5, rotateSnap: 15 });
+    expect(store.setSnapSettings).toHaveBeenCalledWith({ translationSnap: 0.5, rotationSnapDegrees: 15 });
   });
 });
 

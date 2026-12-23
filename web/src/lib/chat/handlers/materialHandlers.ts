@@ -4,13 +4,15 @@
 
 import { z } from 'zod';
 import type { ToolHandler, MaterialData, LightData } from './types';
-import { zEntityId, zVec3, parseArgs } from './types';
+import type { DepthOfFieldData, MotionBlurData, PostProcessingData, SsaoData } from '@/stores/slices/types';
+import { zEntityId, zVec2, zVec3, zVec4, parseArgs } from './types';
+import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import { parseHandlerArgs } from '@/lib/validation/parseArgs';
 import { entityId, boundedString } from '@/lib/validation/validators';
 import { getPresetById } from '@/lib/materialPresets';
 
 // Accepted update keys follow the declared engine schema, even for partial snapshots.
-const MATERIAL_UPDATE_FIELDS = {
+export const MATERIAL_UPDATE_FIELDS = {
   baseColor: true,
   metallic: true,
   perceptualRoughness: true,
@@ -47,7 +49,7 @@ const MATERIAL_UPDATE_FIELDS = {
   attenuationColor: true,
 } satisfies Record<keyof MaterialData, true>;
 
-const LIGHT_UPDATE_FIELDS = {
+export const LIGHT_UPDATE_FIELDS = {
   lightType: true,
   color: true,
   intensity: true,
@@ -59,6 +61,36 @@ const LIGHT_UPDATE_FIELDS = {
   innerAngle: true,
   outerAngle: true,
 } satisfies Record<keyof LightData, true>;
+
+/** The settings of one post-processing effect, as far as the caller gave them. */
+const zSettings = z.record(z.string(), z.unknown());
+
+// What the Scene Settings panel starts these effects with. They are off as `null`,
+// so there is nothing in the store to complete a partial request from.
+const DEFAULT_SSAO: SsaoData = { quality: 'medium' };
+const DEFAULT_DEPTH_OF_FIELD: DepthOfFieldData = {
+  mode: 'gaussian',
+  focalDistance: 10,
+  apertureFStops: 5.6,
+  sensorHeight: 0.024,
+  maxCircleOfConfusionDiameter: 0.1,
+  maxDepth: 100,
+};
+const DEFAULT_MOTION_BLUR: MotionBlurData = { shutterAngle: 0.5, samples: 4 };
+
+const isSettings = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** `base` with the known keys of `patch` applied, also inside its groups (color grading). */
+function completeSettings<T extends object>(base: T, patch: Record<string, unknown>): T {
+  const merged = { ...base } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined || !Object.hasOwn(base, key)) continue;
+    const existing = merged[key];
+    merged[key] = isSettings(existing) && isSettings(value) ? completeSettings(existing, value) : value;
+  }
+  return merged as T;
+}
 
 /** Longest slice of a refused value echoed back in the error text. */
 const MAX_ECHOED_VALUE_CHARS = 64;
@@ -166,11 +198,24 @@ export const materialHandlers: Record<string, ToolHandler> = {
   },
 
   set_custom_shader: async (args, { store }) => {
-    const p = parseArgs(z.object({ entityId: zEntityId, shaderType: z.string().min(1) }), args);
+    const p = parseArgs(z.object({
+      entityId: zEntityId,
+      shaderType: z.string().min(1),
+      customColor: zVec4.optional(),
+      noiseScale: z.number().optional(),
+      emissionStrength: z.number().optional(),
+      dissolveThreshold: z.number().optional(),
+      dissolveEdgeWidth: z.number().optional(),
+      scanLineFrequency: z.number().optional(),
+      scanLineSpeed: z.number().optional(),
+      scrollSpeed: zVec2.optional(),
+      distortionStrength: z.number().optional(),
+      toonBands: z.number().int().positive().optional(),
+      fresnelPower: z.number().optional(),
+    }), args);
     if (p.error) return p.error;
-    const params = { ...args } as Record<string, unknown>;
-    delete params.entityId;
-    store.updateShaderEffect(p.data.entityId, { shaderType: p.data.shaderType, ...params } as Parameters<typeof store.updateShaderEffect>[1]);
+    const { entityId: _entityId, ...params } = p.data;
+    store.updateShaderEffect(p.data.entityId, omitUndefinedValues(params));
     return { success: true, result: { message: `Applied ${p.data.shaderType} shader to ${p.data.entityId}` } };
   },
 
@@ -234,16 +279,37 @@ export const materialHandlers: Record<string, ToolHandler> = {
   },
 
   update_environment: async (args, { store }) => {
-    store.updateEnvironment(args as Record<string, unknown>);
+    const p = parseArgs(z.object({
+      clearColor: zVec3.optional(),
+      fogEnabled: z.boolean().optional(),
+      fogColor: zVec3.optional(),
+      fogStart: z.number().optional(),
+      fogEnd: z.number().optional(),
+      skyboxBrightness: z.number().optional(),
+      iblIntensity: z.number().optional(),
+      iblRotationDegrees: z.number().optional(),
+    }), args);
+    if (p.error) return p.error;
+    store.updateEnvironment(omitUndefinedValues(p.data));
     return { success: true };
   },
 
   set_skybox: async (args, { store }) => {
-    const p = parseArgs(z.object({ preset: z.string().min(1).optional() }), args);
+    const p = parseArgs(z.object({
+      preset: z.string().min(1).optional(),
+      brightness: z.number().optional(),
+      iblIntensity: z.number().optional(),
+      rotation: z.number().optional(),
+    }), args);
     if (p.error) return p.error;
-    if (p.data.preset) {
-      store.setSkybox(p.data.preset);
+    const { preset, brightness, iblIntensity, rotation } = p.data;
+    const changes = omitUndefinedValues({ brightness, iblIntensity, rotation });
+    const hasChanges = Object.keys(changes).length > 0;
+    if (!preset && !hasChanges) {
+      return { success: false, error: 'Nothing to change: give a preset, brightness, iblIntensity or rotation.' };
     }
+    if (preset) store.setSkybox(preset);
+    if (hasChanges) store.updateSkybox(changes);
     return { success: true };
   },
 
@@ -267,7 +333,31 @@ export const materialHandlers: Record<string, ToolHandler> = {
   },
 
   update_post_processing: async (args, { store }) => {
-    store.updatePostProcessing(args as Record<string, unknown>);
+    const p = parseArgs(z.object({
+      bloom: zSettings.optional(),
+      chromaticAberration: zSettings.optional(),
+      colorGrading: zSettings.optional(),
+      sharpening: zSettings.optional(),
+      ssao: zSettings.nullable().optional(),
+      depthOfField: zSettings.nullable().optional(),
+      motionBlur: zSettings.nullable().optional(),
+    }), args);
+    if (p.error) return p.error;
+    // The engine reads each effect as a complete set of values and refuses the whole
+    // update when one is missing, so "turn the bloom on" has to carry the rest.
+    const { bloom, chromaticAberration, colorGrading, sharpening, ssao, depthOfField, motionBlur } = p.data;
+    const current = store.postProcessing;
+    const update: Partial<PostProcessingData> = {};
+    if (bloom) update.bloom = completeSettings(current.bloom, bloom);
+    if (chromaticAberration) update.chromaticAberration = completeSettings(current.chromaticAberration, chromaticAberration);
+    if (colorGrading) update.colorGrading = completeSettings(current.colorGrading, colorGrading);
+    if (sharpening) update.sharpening = completeSettings(current.sharpening, sharpening);
+    if (ssao !== undefined) update.ssao = ssao && completeSettings(current.ssao ?? DEFAULT_SSAO, ssao);
+    if (depthOfField !== undefined) {
+      update.depthOfField = depthOfField && completeSettings(current.depthOfField ?? DEFAULT_DEPTH_OF_FIELD, depthOfField);
+    }
+    if (motionBlur !== undefined) update.motionBlur = motionBlur && completeSettings(current.motionBlur ?? DEFAULT_MOTION_BLUR, motionBlur);
+    store.updatePostProcessing(update);
     return { success: true };
   },
 

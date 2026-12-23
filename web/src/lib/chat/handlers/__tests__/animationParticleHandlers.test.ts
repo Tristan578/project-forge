@@ -4,19 +4,64 @@
  * @vitest-environment jsdom
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { animationParticleHandlers } from '../animationParticleHandlers';
 import { invokeHandler } from './handlerTestUtils';
 
 describe('animationParticleHandlers', () => {
   // --- Particle handlers ---
   describe('set_particle', () => {
-    it('calls setParticle with entityId stripped from data', async () => {
+    it('applies a named preset, which replaces every other field', async () => {
       const { result, store } = await invokeHandler(animationParticleHandlers, 'set_particle', {
         entityId: 'ent-1', preset: 'fire', maxParticles: 500,
       });
       expect(result.success).toBe(true);
-      expect(store.setParticle).toHaveBeenCalledWith('ent-1', { preset: 'fire', maxParticles: 500 });
+      expect(store.setParticlePreset).toHaveBeenCalledWith('ent-1', 'fire');
+      expect(store.setParticle).not.toHaveBeenCalled();
+    });
+
+    it('sends single values to the store, which completes them', async () => {
+      const { store } = await invokeHandler(animationParticleHandlers, 'set_particle', {
+        entityId: 'ent-1', maxParticles: 500, blendMode: 'additive',
+      });
+      expect(store.setParticle).toHaveBeenCalledWith('ent-1', { maxParticles: 500, blendMode: 'additive' });
+    });
+
+    it('does not reset the effect of an object that is not selected', async () => {
+      const nodes = { 'ent-1': { entityId: 'ent-1', name: 'Fire', parentId: null, children: [], components: ['ParticleData'], visible: true } };
+      const other = await invokeHandler(animationParticleHandlers, 'set_particle', { entityId: 'ent-1', maxParticles: 500 },
+        { primaryId: 'ent-2', sceneGraph: { nodes, rootIds: ['ent-1'] } });
+      expect(other.result.success).toBe(false);
+      expect(other.result.error).toContain('select_entity');
+      expect(other.store.setParticle).not.toHaveBeenCalled();
+
+      const selected = await invokeHandler(animationParticleHandlers, 'set_particle', { entityId: 'ent-1', maxParticles: 500 },
+        { primaryId: 'ent-1', sceneGraph: { nodes, rootIds: ['ent-1'] } });
+      expect(selected.result.success).toBe(true);
+    });
+  });
+
+  describe('tools that read the selected object', () => {
+    it.each(['get_particle', 'get_animation_state', 'list_animations', 'get_animation_clip'])(
+      '%s refuses another object instead of answering with the selected one',
+      async (tool) => {
+        const { result } = await invokeHandler(animationParticleHandlers, tool, { entityId: 'other' }, { primaryId: 'selected' });
+        expect(result.success).toBe(false);
+        expect(result.error).toContain('other');
+        const own = await invokeHandler(animationParticleHandlers, tool, { entityId: 'selected' }, { primaryId: 'selected' });
+        expect(own.result.success).toBe(true);
+      },
+    );
+  });
+
+  describe('create_animation_clip speed and autoplay', () => {
+    it('sets them on the new clip, and only when they are given', async () => {
+      const given = await invokeHandler(animationParticleHandlers, 'create_animation_clip', { entityId: 'e', speed: 2, autoplay: false },
+        { createAnimationClip: vi.fn(), setClipProperty: vi.fn() });
+      expect(given.store.setClipProperty).toHaveBeenCalledWith('e', undefined, undefined, 2, false);
+      const plain = await invokeHandler(animationParticleHandlers, 'create_animation_clip', { entityId: 'e' },
+        { createAnimationClip: vi.fn(), setClipProperty: vi.fn() });
+      expect(plain.store.setClipProperty).not.toHaveBeenCalled();
     });
   });
 

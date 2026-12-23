@@ -4,16 +4,51 @@
  */
 
 import { z } from 'zod';
-import { zEntityId, parseArgs } from './types';
+import { notSelectedError, ownEntry, zEntityId, zVec3, parseArgs } from './types';
 import type { ToolHandler } from './types';
 import type { ParticlePreset } from '@/stores/editorStore';
+import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
+
+/** The tools below read the selected object; naming another one is refused. */
+const zSelectedEntity = z.object({ entityId: zEntityId.optional() });
 
 export const animationParticleHandlers: Record<string, ToolHandler> = {
   set_particle: async (args, ctx) => {
-    const p = parseArgs(z.object({ entityId: zEntityId }).passthrough(), args);
+    const p = parseArgs(
+      z.object({
+        entityId: zEntityId,
+        preset: z.enum(['fire', 'smoke', 'sparks', 'rain', 'snow', 'explosion', 'magic_sparkle', 'dust', 'trail', 'custom']).optional(),
+        maxParticles: z.number().int().positive().optional(),
+        lifetimeMin: z.number().optional(),
+        lifetimeMax: z.number().optional(),
+        velocityMin: zVec3.optional(),
+        velocityMax: zVec3.optional(),
+        acceleration: zVec3.optional(),
+        linearDrag: z.number().optional(),
+        sizeStart: z.number().optional(),
+        sizeEnd: z.number().optional(),
+        blendMode: z.enum(['additive', 'alpha_blend', 'premultiply']).optional(),
+        orientation: z.enum(['billboard', 'velocity_aligned', 'fixed']).optional(),
+        worldSpace: z.boolean().optional(),
+      }),
+      args,
+    );
     if (p.error) return p.error;
-    const { entityId, ...rest } = p.data as { entityId: string } & Record<string, unknown>;
-    ctx.store.setParticle(entityId, rest);
+    const { entityId, preset, ...fields } = p.data;
+    // A named preset replaces every other field, as the tool describes.
+    if (preset !== undefined && preset !== 'custom') {
+      ctx.store.setParticlePreset(entityId, preset);
+      return { success: true, result: { message: `Applied ${preset} preset to entity: ${entityId}` } };
+    }
+    // The engine takes a complete particle effect. The store completes the request
+    // from the selected object's effect, so an existing effect on another object
+    // would be reset by a change to one value.
+    const node = ownEntry(ctx.store.sceneGraph.nodes, entityId);
+    if (node?.components.includes('ParticleData')) {
+      const refusal = notSelectedError(ctx.store, entityId, 'particle effect');
+      if (refusal) return refusal;
+    }
+    ctx.store.setParticle(entityId, omitUndefinedValues({ preset, ...fields }));
     return { success: true, result: { message: `Set particles on entity: ${entityId}` } };
   },
 
@@ -65,7 +100,11 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
     };
   },
 
-  get_particle: async (_args, ctx) => {
+  get_particle: async (args, ctx) => {
+    const p = parseArgs(zSelectedEntity, args);
+    if (p.error) return p.error;
+    const refusal = notSelectedError(ctx.store, p.data.entityId, 'particle effect');
+    if (refusal) return refusal;
     const particle = ctx.store.primaryParticle;
     const enabled = ctx.store.particleEnabled;
     return { success: true, result: { particle, enabled } };
@@ -133,13 +172,21 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
     };
   },
 
-  get_animation_state: async (_args, ctx) => {
+  get_animation_state: async (args, ctx) => {
+    const p = parseArgs(zSelectedEntity, args);
+    if (p.error) return p.error;
+    const refusal = notSelectedError(ctx.store, p.data.entityId, 'animation state');
+    if (refusal) return refusal;
     const anim = ctx.store.primaryAnimation;
     if (!anim) return { success: true, result: { hasAnimation: false } };
     return { success: true, result: { hasAnimation: true, ...anim } };
   },
 
-  list_animations: async (_args, ctx) => {
+  list_animations: async (args, ctx) => {
+    const p = parseArgs(zSelectedEntity, args);
+    if (p.error) return p.error;
+    const refusal = notSelectedError(ctx.store, p.data.entityId, 'animations');
+    if (refusal) return refusal;
     const anim = ctx.store.primaryAnimation;
     if (!anim || anim.availableClips.length === 0) {
       return { success: true, result: { clips: [], count: 0 } };
@@ -192,11 +239,23 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
   // --- Keyframe animation clip commands (Phase D-2) ---
   create_animation_clip: async (args, ctx) => {
     const p = parseArgs(
-      z.object({ entityId: zEntityId, duration: z.number().positive().optional(), playMode: z.string().optional() }),
+      z.object({
+        entityId: zEntityId,
+        duration: z.number().positive().optional(),
+        playMode: z.string().optional(),
+        speed: z.number().finite().optional(),
+        autoplay: z.boolean().optional(),
+      }),
       args,
     );
     if (p.error) return p.error;
-    ctx.store.createAnimationClip(p.data.entityId, p.data.duration, p.data.playMode);
+    const { entityId, duration, playMode, speed, autoplay } = p.data;
+    ctx.store.createAnimationClip(entityId, duration, playMode);
+    // The engine's create command has no speed or autoplay. It applies clip
+    // properties after new clips, so both reach the clip that was just made.
+    if (speed !== undefined || autoplay !== undefined) {
+      ctx.store.setClipProperty(entityId, undefined, undefined, speed, autoplay);
+    }
     return { success: true, result: { message: 'Animation clip created' } };
   },
 
@@ -287,7 +346,11 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
     return { success: true, result: { message: 'Animation clip removed' } };
   },
 
-  get_animation_clip: async (_args, ctx) => {
+  get_animation_clip: async (args, ctx) => {
+    const p = parseArgs(zSelectedEntity, args);
+    if (p.error) return p.error;
+    const refusal = notSelectedError(ctx.store, p.data.entityId, 'animation clip');
+    if (refusal) return refusal;
     const clipState = ctx.store.primaryAnimationClip;
     return { success: true, result: clipState ?? { message: 'No animation clip on selected entity' } };
   },

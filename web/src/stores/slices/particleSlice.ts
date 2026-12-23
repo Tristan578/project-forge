@@ -46,9 +46,33 @@ export function setParticleDispatcher(dispatcher: (command: string, payload: unk
   dispatchCommand = dispatcher;
 }
 
+/** The effect of an object that has none yet; the engine's `ParticleData::default()`. */
+export const DEFAULT_PARTICLE: ParticleData = {
+  preset: 'custom',
+  spawnerMode: { type: 'continuous', rate: 50 },
+  maxParticles: 1000,
+  lifetimeMin: 1,
+  lifetimeMax: 2,
+  emissionShape: { type: 'point' },
+  velocityMin: [0, 1, 0],
+  velocityMax: [0, 2, 0],
+  acceleration: [0, 0, 0],
+  linearDrag: 0,
+  sizeStart: 0.1,
+  sizeEnd: 0,
+  sizeKeyframes: [],
+  colorGradient: [
+    { position: 0, color: [1, 1, 1, 1] },
+    { position: 1, color: [1, 1, 1, 0] },
+  ],
+  blendMode: 'alpha_blend',
+  orientation: 'billboard',
+  worldSpace: true,
+};
+
 // `sceneModified` lives in the scene slice; a user-originated quality change is a
 // saved-scene edit, so it must mark the scene dirty for autosave and New Scene.
-export const createParticleSlice: StateCreator<ParticleSlice & { sceneModified: boolean }, [], [], ParticleSlice> = (set, get) => ({
+export const createParticleSlice: StateCreator<ParticleSlice & { sceneModified: boolean; primaryId: string | null }, [], [], ParticleSlice> = (set, get) => ({
   primaryParticle: null,
   particleEnabled: false,
   postProcessing: {
@@ -64,7 +88,11 @@ export const createParticleSlice: StateCreator<ParticleSlice & { sceneModified: 
   qualityProfileCustom: false,
 
   setParticle: (entityId, data) => {
-    if (dispatchCommand) dispatchCommand('set_particle', { entityId, ...data });
+    // `set_particle` reads a complete effect and refuses anything less, so a change
+    // to one value is sent together with the rest of the effect.
+    const { primaryId, primaryParticle } = get();
+    const current = (entityId === primaryId ? primaryParticle : null) ?? DEFAULT_PARTICLE;
+    if (dispatchCommand) dispatchCommand('set_particle', { entityId, ...current, ...data });
   },
   removeParticle: (entityId) => {
     if (dispatchCommand) dispatchCommand('remove_particle', { entityId });

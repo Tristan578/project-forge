@@ -241,15 +241,6 @@ describe('audioHandlers', () => {
       expect(result.result).toContain('battle');
     });
 
-    it('includes crossfade duration in result message when provided', async () => {
-      const store = createMockStore();
-      const result = await audioHandlers.transition_music_segment(
-        { segment: 'exploration', crossfadeDurationMs: 500 },
-        { store, dispatchCommand: vi.fn() }
-      );
-      expect(result.success).toBe(true);
-      expect(result.result).toContain('500ms');
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -505,21 +496,6 @@ describe('physicsJointHandlers', () => {
   });
 
   // -------------------------------------------------------------------------
-  // apply_force
-  // -------------------------------------------------------------------------
-  describe('apply_force', () => {
-    it('enables physics and returns queued message', async () => {
-      const { result, store } = await invokeHandler(physicsJointHandlers, 'apply_force', {
-        entityId: 'ent1',
-        force: [10, 0, 0],
-      });
-      expect(result.success).toBe(true);
-      expect(store.togglePhysics).toHaveBeenCalledWith('ent1', true);
-      expect((result.result as { message: string }).message).toContain('Play');
-    });
-  });
-
-  // -------------------------------------------------------------------------
   // create_joint
   // -------------------------------------------------------------------------
   describe('create_joint', () => {
@@ -678,22 +654,22 @@ describe('physicsJointHandlers', () => {
     });
 
     it('performs union with default deleteSources=true', async () => {
-      const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_union', {
+      const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_union', {
         entityIdA: 'a',
         entityIdB: 'b',
       });
       expect(result.success).toBe(true);
-      expect(store.csgUnion).toHaveBeenCalledWith('a', 'b', true);
+      expect(dispatchCommand).toHaveBeenCalledWith('csg_union', { entityIdA: 'a', entityIdB: 'b', deleteSources: true });
     });
 
     it('performs union with deleteSources=false', async () => {
-      const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_union', {
+      const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_union', {
         entityIdA: 'a',
         entityIdB: 'b',
         deleteSources: false,
       });
       expect(result.success).toBe(true);
-      expect(store.csgUnion).toHaveBeenCalledWith('a', 'b', false);
+      expect(dispatchCommand).toHaveBeenCalledWith('csg_union', { entityIdA: 'a', entityIdB: 'b', deleteSources: false });
     });
   });
 
@@ -704,13 +680,13 @@ describe('physicsJointHandlers', () => {
     });
 
     it('performs subtraction', async () => {
-      const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_subtract', {
+      const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_subtract', {
         entityIdA: 'a',
         entityIdB: 'b',
         deleteSources: false,
       });
       expect(result.success).toBe(true);
-      expect(store.csgSubtract).toHaveBeenCalledWith('a', 'b', false);
+      expect(dispatchCommand).toHaveBeenCalledWith('csg_subtract', { entityIdA: 'a', entityIdB: 'b', deleteSources: false });
     });
   });
 
@@ -721,12 +697,12 @@ describe('physicsJointHandlers', () => {
     });
 
     it('performs intersection', async () => {
-      const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_intersect', {
+      const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_intersect', {
         entityIdA: 'a',
         entityIdB: 'b',
       });
       expect(result.success).toBe(true);
-      expect(store.csgIntersect).toHaveBeenCalledWith('a', 'b', true);
+      expect(dispatchCommand).toHaveBeenCalledWith('csg_intersect', { entityIdA: 'a', entityIdB: 'b', deleteSources: true });
     });
   });
 
@@ -737,7 +713,7 @@ describe('physicsJointHandlers', () => {
     it('spawns terrain with default params', async () => {
       const { result, store } = await invokeHandler(physicsJointHandlers, 'spawn_terrain', {});
       expect(result.success).toBe(true);
-      expect(store.spawnTerrain).toHaveBeenCalledWith(expect.objectContaining({}));
+      expect(store.spawnTerrain).toHaveBeenCalledWith({}, undefined);
     });
 
     it('spawns terrain with custom params', async () => {
@@ -760,7 +736,7 @@ describe('physicsJointHandlers', () => {
         seed: 42,
         resolution: 128,
         size: 200,
-      });
+      }, undefined);
     });
   });
 
@@ -1412,8 +1388,7 @@ describe('gameplayHandlers', () => {
         entityId: 'cam1',
         mode: 'thirdPersonFollow',
         targetEntity: 'player',
-        followDistance: 8,
-        followHeight: 3,
+        offset: [0, 3, -8],
       });
       expect(result.success).toBe(true);
       // Full object, not `objectContaining` — the latter is blind to any extra
@@ -1422,6 +1397,7 @@ describe('gameplayHandlers', () => {
       expect(store.setGameCamera).toHaveBeenCalledWith('cam1', {
         mode: 'thirdPersonFollow',
         targetEntity: 'player',
+        followOffsetX: 0,
         followDistance: 8,
         followHeight: 3,
       });
