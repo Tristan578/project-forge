@@ -113,6 +113,8 @@ export interface ScriptRunnerOutput {
   /** Returns `false` when the game was already won. */
   win: () => boolean;
   score: (score: number) => void;
+  /** Scripts were stopped alone, and the game goes on. The names of their objects, the new one last. */
+  scriptsStopped: (names: readonly string[]) => void;
   /** Each full frame, as the engine sent it, and the time in the game. */
   frame: (frame: PlayFrame, elapsedMs: number) => void;
   /** The scripts cannot go on, and have been stopped. Called once at most. */
@@ -257,6 +259,8 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
   let started = false;
   /** Messages since the last answer, and how many were too many. */
   let messages = 0;
+  /** The name of each object whose script was stopped alone. */
+  const stoppedScripts = new Map<string, string>();
   let dropped = 0;
 
   const isStopped = () => stopped;
@@ -434,13 +438,16 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
         });
         break;
       case 'script_timeout':
-        // The worker has stopped this script; without this the author is never told.
+        // The worker has stopped this script; without this nobody is told.
+        if (!scriptIds.has(msg.entityId) || stoppedScripts.has(msg.entityId)) break;
+        stoppedScripts.set(msg.entityId, (Object.hasOwn(entityInfos, msg.entityId) && entityInfos[msg.entityId].name) || msg.entityId);
         output.log({
           entityId: msg.entityId,
           level: 'error',
-          message: `Script stopped in ${msg.hookName}: ${msg.message}`,
+          message: `The script of "${stoppedScripts.get(msg.entityId)}" was stopped in ${msg.hookName}. ${msg.message}`,
           timestamp: Date.now(),
         });
+        output.scriptsStopped([...stoppedScripts.values()]);
         break;
       case 'ui':
         output.hud(msg.elements);
@@ -540,9 +547,11 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     activeSkin,
   }]));
 
+  const scripts = game.scripts();
+  const scriptIds = new Set(scripts.map(({ entityId }) => entityId));
   const init = () => post({
     type: 'init',
-    scripts: game.scripts(),
+    scripts,
     entities: {},
     entityInfos,
     inputState: { pressed: {}, justPressed: {}, justReleased: {}, axes: {} },

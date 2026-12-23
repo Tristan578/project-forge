@@ -15,6 +15,8 @@ export const STARTED = 'The game has started.';
 export interface Screen {
   hud: (elements: readonly HudElement[]) => void;
   won: (won: boolean) => void;
+  /** Name the objects whose scripts were stopped while the game goes on. */
+  scriptsStopped: (names: readonly string[]) => void;
   /** Cover the game while something loads. */
   loading: (loading: boolean) => void;
   /** Tell a screen reader what happens. Saying the same again is not heard. */
@@ -27,10 +29,11 @@ export interface Screen {
 const IGNORE_KEYS_MS = 1000;
 
 export function createScreen(onPlayAgain: () => void): Screen {
-  const [hud, win, winAgain, busy, status, stopped, reason, again] =
-    ['hud', 'win', 'win-again', 'busy', 'status', 'stopped', 'stopped-reason', 'again'].map(byId);
+  const [hud, win, winAgain, notice, noticeText, noticeAgain, busy, status, stopped, reason, again] =
+    ['hud', 'win', 'win-again', 'notice', 'notice-text', 'notice-again', 'busy', 'status', 'stopped', 'stopped-reason', 'again'].map(byId);
   let shownAt = -Infinity;
   winAgain.addEventListener('click', onPlayAgain);
+  noticeAgain.addEventListener('click', onPlayAgain);
   again.addEventListener('click', (event) => {
     // A click that no pointer made comes from a key, and has no count.
     if (event.detail === 0 && performance.now() - shownAt < IGNORE_KEYS_MS) return;
@@ -54,6 +57,14 @@ export function createScreen(onPlayAgain: () => void): Screen {
     won: (won) => {
       win.textContent = won ? 'You Win!' : '';
       winAgain.hidden = !won;
+    },
+    scriptsStopped: (names) => {
+      notice.hidden = names.length === 0;
+      const which = names.length === 1
+        ? `The script of "${names[0].slice(0, 60)}" was stopped, because it`
+        : `The scripts of ${names.length} objects were stopped, because they`;
+      noticeText.textContent = names.length === 0 ? '' : `${which} took too long. The game may not work as it should.`;
+      if (names.length > 0) status.textContent = noticeText.textContent;
     },
     loading: (loading) => { busy.hidden = !loading; },
     say: (text) => { status.textContent = text; },

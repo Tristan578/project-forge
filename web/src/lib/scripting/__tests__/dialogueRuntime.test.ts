@@ -4,6 +4,7 @@
  * script worker, all real. Only the thread between the last two is replaced, by a queue
  * that copies each message as a real worker does.
  */
+import * as toasts from '@/lib/toast';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { handleGameEvent } from '@/hooks/events/gameEvents';
@@ -694,10 +695,11 @@ describe('limits on scripts', () => {
   });
 
   it.each([
-    ['takes too long', 'var end = Date.now() + 700; while (Date.now() < end) {}', 'frame time limit exceeded'],
+    ['takes too long', 'var end = Date.now() + 700; while (Date.now() < end) {}', 'more than 500 ms again and again'],
     ['never ends', 'while (true) {}', 'Infinite loop detected'],
   ])('stop a script whose callback %s, with all its callbacks', (_name, body, reason) => {
-    RealWorker.limits = { frameTimeLimitMs: 500, loopIterationLimit: reason.includes('loop') ? 1000 : 1e9 };
+    const toast = vi.spyOn(toasts, 'showError').mockReturnValue(undefined as never);
+    RealWorker.limits = { frameTimeLimitMs: 500, maxSlowRuns: 1, loopIterationLimit: reason.includes('loop') ? 1000 : 1e9 };
     setScripts(`function onStart() {
       forge.dialogue.onStart(function () { ${body} });
       forge.dialogue.onEnd(function () { forge.log("still here"); });
@@ -714,6 +716,9 @@ describe('limits on scripts', () => {
     tick();
     expect(logs().join()).toContain(reason);
     expect(logs()).not.toContain('still here');
+    // Also outside the script console, which shows it only while the object is selected.
+    expect(toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('The script of "e0" was stopped'));
+    toast.mockRestore();
     // The other script goes on.
     expect(logs()).toContain('end active=false visits=0');
   });

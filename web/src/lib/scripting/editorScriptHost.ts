@@ -23,6 +23,7 @@ import {
   SCRIPT_SANDBOX_UNSUPPORTED_MESSAGE,
   type ScriptWorkerLike,
 } from '@/lib/scripting/sandboxOrigin';
+import { showError } from '@/lib/toast';
 import type { GameCameraData, ScriptLogEntry } from '@/stores/slices/types';
 import { connectDialogue, dialogueVariables } from './dialogueBridge';
 import type { Dispatch, ScriptDialogue, ScriptGameState, ScriptRunnerHost, ScriptRunnerOutput } from './scriptRunner';
@@ -257,6 +258,11 @@ const output: Omit<ScriptRunnerOutput, 'log' | 'failed'> = {
     return true;
   },
   score: (score) => useEditorStore.getState().setGameScore(score),
+  // The script console shows it as well, but only while the object is selected.
+  scriptsStopped: (names) => {
+    if (names.length === 1) showError(`The script of "${names[0]}" was stopped, because it took too long. Select the object and open its script to see why.`);
+    if (names.length === 2) showError('More scripts were stopped, because they took too long. Select each object and open its script to see why.');
+  },
   // Fan the raw engine play-tick out to the record/replay bus (#9902).
   // This is the ONE place a per-frame engine snapshot exists on the main
   // thread; the input-trace recorder and the replay observer read it here
