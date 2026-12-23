@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use super::engine_mode::{PlaySystemSet, in_play_mode};
+use super::engine_mode::{ModeRestoreSet, PlaySystemSet, in_play_mode};
 
 // ---------------------------------------------------------------------------
 // Types
@@ -705,7 +705,7 @@ impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InputMap>()
             .init_resource::<InputState>()
-            .configure_sets(Update, PlaySystemSet.run_if(in_play_mode))
+            .configure_sets(Update, PlaySystemSet.run_if(in_play_mode).before(ModeRestoreSet))
             .add_systems(Update, capture_input.in_set(PlaySystemSet));
     }
 }

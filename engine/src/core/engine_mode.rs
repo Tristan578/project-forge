@@ -167,15 +167,10 @@ pub struct ModeRestoreSet;
 
 /// Systems that write `Physics2dData` / `Physics2dEnabled` from queued commands.
 ///
-/// Ordered AFTER [`ModeRestoreSet`]. The restore establishes the baseline, and a
-/// user edit that arrived in the same frame then applies on top of it. The other
-/// precedence — restore last — silently obliterates a change the user just made,
-/// with no feedback, which is the worse of the two failures.
-///
-/// Membership also buys a sync point. Bevy inserts an `ApplyDeferred` at every
-/// explicit ordering edge (`auto_insert_apply_deferred` is at its default here),
-/// so the restore's deferred inserts are FLUSHED before these systems run: they
-/// see the restored component and patch it, instead of racing a pending insert.
+/// Part of [`PlayCommandSet`], so BEFORE [`ModeRestoreSet`]: the snapshot of Play
+/// holds an edit that was sent with it, and Stop reverts what a script sent last.
+/// An edit that the author sends in the very frame of Stop is reverted too. The
+/// engine cannot tell the two apart (#10616; #9274 had chosen the other order).
 ///
 /// Ordering only, no run condition — these systems are always-active and
 /// metadata-only, and gating them to Edit mode would drop commands during Play.
@@ -190,12 +185,15 @@ pub struct Physics2dWriteSet;
 /// become an undo step (#10579). Applied before it, the restore reverts them.
 /// The edge also flushes deferred spawns, so that the restore can see them.
 ///
-/// Not here: `Physics2dWriteSet`, which is after the restore by an earlier
-/// decision (#9274). Ordering only, no run condition.
+/// Ordering only, no run condition.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PlayCommandSet;
 
 /// Systems that should only run during Play (not Paused, not Edit).
+///
+/// Ordered BEFORE [`ModeRestoreSet`], so that in the frame of Stop nothing of the
+/// game changes the scene after the restore, and the restore sees every object
+/// that the game made (#10641).
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PlaySystemSet;
 

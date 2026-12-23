@@ -56,6 +56,7 @@ vi.stubGlobal('localStorage', localStorageMock as Storage);
 function resetStore() {
   useDialogueStore.setState({
     dialogueTrees: {},
+    runtimeVariables: {},
     runtime: {
       activeTreeId: null,
       currentNodeId: null,
@@ -655,10 +656,10 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       // auto-chains through action_b to final_text.
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.stepA).toBe(true);
-      expect(updatedTree.variables.stepB).toBe(true);
-      expect(updatedTree.variables.counter).toBe(10);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables.stepA).toBe(true);
+      expect(variables.stepB).toBe(true);
+      expect(variables.counter).toBe(10);
       expect(useDialogueStore.getState().runtime.currentNodeId).toBe('final_text');
       expect(useDialogueStore.getState().runtime.displayedText).toBe('Actions done');
     });
@@ -688,11 +689,11 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.items).toEqual(['gem']);
-      expect(updatedTree.variables.score).toBe(8);
-      expect(updatedTree.variables.found_gem).toBe(true);
-      expect(updatedTree.variables._triggeredEvents).toEqual(['gem_collected']);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables.items).toEqual(['gem']);
+      expect(variables.score).toBe(8);
+      expect(variables.found_gem).toBe(true);
+      expect(variables._triggeredEvents).toEqual(['gem_collected']);
     });
   });
 
@@ -1064,8 +1065,8 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.items).toEqual(['potion']);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables.items).toEqual(['potion']);
     });
   });
 
@@ -1094,8 +1095,8 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.counter).toBe(7);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables.counter).toBe(7);
     });
 
     it('increment handles negative amounts correctly', () => {
@@ -1118,8 +1119,8 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.health).toBe(75);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables.health).toBe(75);
     });
   });
 
@@ -1148,8 +1149,8 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.items).toEqual(['sword', 'shield']);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables.items).toEqual(['sword', 'shield']);
     });
   });
 
@@ -1485,7 +1486,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       useDialogueStore.getState().startDialogue(treeId);
 
       expect(
-        useDialogueStore.getState().dialogueTrees[treeId].variables.n
+        useDialogueStore.getState().runtimeVariables[treeId].n
       ).toBe(MAX_DIALOGUE_HOPS);
       expect(useDialogueStore.getState().runtime.isActive).toBe(false);
     });
@@ -1523,7 +1524,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       expect(useDialogueStore.getState().runtime.isActive).toBe(true);
       expect(useDialogueStore.getState().runtime.currentNodeId).toBe('done');
       expect(useDialogueStore.getState().runtime.displayedText).toBe('Three times is enough.');
-      expect(useDialogueStore.getState().dialogueTrees[treeId].variables.n).toBe(3);
+      expect(useDialogueStore.getState().runtimeVariables[treeId].n).toBe(3);
       expect(errorSpy).not.toHaveBeenCalled();
     });
 

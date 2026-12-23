@@ -540,19 +540,19 @@ fn scene_graph_emit_is_ordered_after_the_build() {
     );
 }
 
-/// The 2D physics command systems must be ordered after the mode-restore.
+/// The 2D physics command systems must run before the mode change.
 ///
 /// `apply_physics2d_toggles` and `apply_physics2d_updates` are `.chain()`ed so
 /// that enabling and configuring a body in the same frame is deterministic. But
-/// `bridge::core_systems::apply_mode_change_requests` inserts and removes the
-/// SAME `Physics2dData` / `Physics2dEnabled` on a Play->Edit snapshot restore,
-/// and carried no ordering relationship to either — so a mode transition landing
-/// in the same frame as a 2D physics edit was exactly the coin flip the
-/// `.chain()` was added to remove (PF-1172 / #9274).
+/// `bridge::core_systems::apply_mode_change_requests` reads the SAME
+/// `Physics2dData` / `Physics2dEnabled` for the snapshot of Play, and writes them
+/// back on Stop. Without an edge between them, a mode change in the frame of a 2D
+/// physics edit is the coin flip the `.chain()` was added to remove (PF-1172 / #9274).
 ///
-/// The chosen precedence is restore-then-edit: the snapshot establishes the
-/// baseline and a same-frame user edit applies on top. Restore-last would
-/// silently obliterate a change the user just made, with no feedback.
+/// #9274 chose the other order, to keep an edit that is sent in the frame of Stop.
+/// But the engine cannot tell it from a command of the game, which then stayed in
+/// the authored scene (#10616), and an edit sent with Play missed the snapshot, so
+/// Stop undid it (#10641).
 ///
 /// The 2D writer roster is DERIVED from `bridge/physics.rs` rather than listed
 /// here, so a future `apply_physics2d_*` system that writes these components and
@@ -560,12 +560,11 @@ fn scene_graph_emit_is_ordered_after_the_build() {
 /// the guarantee — a set nobody orders constrains nothing — so the edge itself is
 /// asserted too.
 #[test]
-fn physics2d_writers_are_ordered_after_the_mode_restore() {
+fn physics2d_writers_run_before_the_mode_change() {
     assert!(
-        BRIDGE_SRC.contains("configure_sets(Update, Physics2dWriteSet.after(ModeRestoreSet))"),
-        "bridge/mod.rs no longer orders `Physics2dWriteSet` after `ModeRestoreSet`, so \
-         membership in the set constrains nothing and a Play->Edit restore can again \
-         race a same-frame 2D physics edit.",
+        bridge_code_without_comments().contains("configure_sets(Update, Physics2dWriteSet.in_set(PlayCommandSet))"),
+        "`Physics2dWriteSet` left `PlayCommandSet`, whose edge puts it before \
+         `ModeRestoreSet`. A mode change can again race a 2D physics edit of the same frame.",
     );
 
     assert!(
@@ -651,7 +650,7 @@ fn physics2d_writers_are_ordered_after_the_mode_restore() {
 /// The three 2D **joint** appliers must carry `Physics2dWriteSet` membership AND
 /// be chained in create -> update -> remove order.
 ///
-/// Sibling to `physics2d_writers_are_ordered_after_the_mode_restore` rather than
+/// Sibling to `physics2d_writers_run_before_the_mode_change` rather than
 /// an extension of it: that test's roster is deliberately scoped to the systems
 /// writing `Physics2dData`/`Physics2dEnabled` ("the joint/force/raycast 2D
 /// systems are deliberately NOT here"), so it never looked at this tuple at all.
@@ -736,8 +735,8 @@ fn joint2d_appliers_carry_the_physics2d_write_set() {
         assert!(
             members.contains(name),
             "`{name}` is registered in bridge/mod.rs OUTSIDE any group carrying \
-             `.in_set(Physics2dWriteSet)`, so the `Physics2dWriteSet.after(ModeRestoreSet)` \
-             edge does not apply to it. It writes `PhysicsJoint2d`, which \
+             `.in_set(Physics2dWriteSet)`, so its order against `ModeRestoreSet` \
+             is not fixed. It writes `PhysicsJoint2d`, which \
              `apply_mode_change_requests` inserts and removes on a Play->Edit restore, so \
              a Stop landing in the same frame as a 2D joint command resolves by \
              topological accident. 2D joint systems found: {appliers:?}.",
@@ -1124,4 +1123,52 @@ fn a_restart_in_one_frame_keeps_the_snapshot_and_stop_restores_the_buses() {
     let body = bridge_system_body("core_systems.rs", "apply_mode_change_requests");
     assert!(body.contains("if!restored{"));
     assert!(body.contains("*bus_config=snapshot.audio_buses.clone();"));
+}
+
+/// Stop must have the last word (#10641). A play system that runs after the restore
+/// changes the authored scene, and one whose spawn is still queued leaves its object
+/// behind, because the restore did not see it.
+#[test]
+fn no_play_system_changes_the_scene_after_the_restore() {
+    use super::engine_mode::{ModeRestoreSet, PlaySystemSet};
+
+    #[derive(Resource)]
+    struct Probe {
+        stop: bool,
+        spawned: u32,
+        value: u32,
+    }
+    #[derive(Component)]
+    struct MadeByTheGame;
+
+    fn game(mut probe: ResMut<Probe>, mut commands: Commands) {
+        probe.value += 1;
+        probe.spawned += 1;
+        commands.spawn(MadeByTheGame);
+    }
+    fn stop(mut probe: ResMut<Probe>, mut mode: ResMut<EngineMode>, made: Query<Entity, With<MadeByTheGame>>, mut commands: Commands) {
+        if probe.stop {
+            probe.value = 0;
+            made.iter().for_each(|entity| commands.entity(entity).despawn());
+            *mode = EngineMode::Edit;
+        }
+    }
+
+    // Without an edge, the order of registration decides.
+    for stop_first in [true, false] {
+        let mut app = build_full_app();
+        app.insert_resource(EngineMode::Play).insert_resource(Probe { stop: false, spawned: 0, value: 0 });
+        if stop_first {
+            app.add_systems(Update, stop.in_set(ModeRestoreSet)).add_systems(Update, game.in_set(PlaySystemSet));
+        } else {
+            app.add_systems(Update, game.in_set(PlaySystemSet)).add_systems(Update, stop.in_set(ModeRestoreSet));
+        }
+        app.update();
+        app.world_mut().resource_mut::<Probe>().stop = true;
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(world.resource::<Probe>().spawned, 2, "inert fixture: the game must also run in the frame of Stop");
+        assert_eq!(world.resource::<Probe>().value, 0, "stop_first: {stop_first}");
+        assert_eq!(world.query::<&MadeByTheGame>().iter(world).count(), 0, "stop_first: {stop_first}");
+    }
 }

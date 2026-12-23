@@ -27,6 +27,7 @@ describe('dialogueStore', () => {
     // Reset store
     useDialogueStore.setState({
       dialogueTrees: {},
+      runtimeVariables: {},
       runtime: {
         activeTreeId: null,
         currentNodeId: null,
@@ -661,8 +662,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.testKey).toBe('testValue');
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables.testKey).toBe('testValue');
       expect(useDialogueStore.getState().runtime.currentNodeId).toBe('node_after');
     });
 
@@ -684,8 +685,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.items).toEqual(['sword']);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables.items).toEqual(['sword']);
     });
 
     it('remove_item action works', () => {
@@ -710,8 +711,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.items).toEqual(['key', 'shield']);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables.items).toEqual(['key', 'shield']);
     });
 
     it('increment action works', () => {
@@ -734,8 +735,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.score).toBe(15);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables.score).toBe(15);
     });
 
     it('increment action initializes to amount if not number', () => {
@@ -756,8 +757,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.newScore).toBe(5);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables.newScore).toBe(5);
     });
 
     it('trigger_event action stores event', () => {
@@ -778,8 +779,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables._triggeredEvents).toEqual(['boss_defeated']);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables._triggeredEvents).toEqual(['boss_defeated']);
     });
   });
 
@@ -1176,8 +1177,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().advanceDialogue();
 
       expect(useDialogueStore.getState().runtime.isActive).toBe(false);
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.completed).toBe(true);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables.completed).toBe(true);
     });
 
     it('add_item does not duplicate existing item', () => {
@@ -1200,8 +1201,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables.items).toEqual(['sword']);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables.items).toEqual(['sword']);
     });
 
     it('remove_item from non-array items does nothing', () => {
@@ -1250,8 +1251,8 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const updatedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(updatedTree.variables._triggeredEvents).toEqual(['event_a', 'event_b', 'event_c']);
+      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      expect(variables._triggeredEvents).toEqual(['event_a', 'event_b', 'event_c']);
     });
   });
 

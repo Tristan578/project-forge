@@ -451,12 +451,9 @@ impl Plugin for SelectionPlugin {
             // matches nothing and `set_joint_2d` returns Ok having done
             // nothing at all.
             //
-            // The set's `.after(ModeRestoreSet)` edge also inserts an
-            // `ApplyDeferred`, so the restore's deferred inserts are flushed
-            // before these systems read. #9550 relocated these three out of
-            // the editor-only block, which moved them from after
-            // `apply_mode_change_requests` to before it; that tie-break was
-            // never pinned on either side of the move, so this is the pin.
+            // The set runs before the restore, and the edge also inserts an
+            // `ApplyDeferred`, so what these systems insert is flushed before the
+            // snapshot of Play or the restore of Stop reads it.
             //
             // `.chain()` for the SAME reason, one level down: these three
             // order against each other, not just against the restore.
@@ -540,9 +537,9 @@ impl Plugin for SelectionPlugin {
             // In `ModeRestoreSet` because it is a BASELINE writer: on Play->Edit
             // it re-inserts and removes Physics2dData / Physics2dEnabled (among
             // much else) wholesale from the pre-Play snapshot. The 2D physics
-            // command systems write the same components and are ordered after
+            // command systems write the same components and are ordered before
             // this set, so a snapshot restore and a same-frame edit no longer
-            // resolve by topological accident (PF-1172 / #9274).
+            // resolve by topological accident (PF-1172 / #9274, #10616).
             .add_systems(Update, core_systems::apply_mode_change_requests.in_set(ModeRestoreSet))
             .add_systems(Update, scripts::apply_input_binding_updates)
             .add_systems(Update, physics::apply_physics_updates)
@@ -574,15 +571,12 @@ impl Plugin for SelectionPlugin {
             // transition landing in the same frame as a 2D physics edit was the
             // same coin flip the `.chain()` was added to remove.
             //
-            // `Physics2dWriteSet.after(ModeRestoreSet)` is configured below:
-            // restore establishes the baseline, the edit applies on top. The
-            // edge also inserts an `ApplyDeferred`, so the restore's deferred
-            // inserts are flushed before these systems read.
+            // `Physics2dWriteSet` is in `PlayCommandSet`, which `GameCameraPlugin`
+            // orders before `ModeRestoreSet`: see the set for the reason.
             // Configured HERE, in the always-active block, not alongside the
-            // editor-only `configure_sets` further down: both sides of this edge
-            // are always-active systems, so the constraint must exist in
-            // `runtime` builds too.
-            .configure_sets(Update, Physics2dWriteSet.after(ModeRestoreSet))
+            // editor-only `configure_sets` further down: these systems are always
+            // active, so the constraint must exist in `runtime` builds too.
+            .configure_sets(Update, Physics2dWriteSet.in_set(PlayCommandSet))
             .add_systems(Update, (
                 physics::apply_physics2d_toggles,
                 physics::apply_physics2d_updates,

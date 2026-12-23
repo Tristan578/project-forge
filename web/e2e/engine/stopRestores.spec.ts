@@ -67,3 +67,45 @@ test('Stop puts back what a script deleted, in its place, and leaves the undo hi
   await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().undo(); });
   await expect.poll(async () => (await history()).undoDescription, soon).toBe("Create 'Vandal'");
 });
+
+// #10616 and #10641. Both orders are in the bridge, which no native test compiles.
+test('Stop keeps a 2D physics edit that was sent with Play, and undoes those of a script @engine-smoke', async ({ page, editor }) => {
+  await editor.load();
+  const crate = await page.evaluate(() => {
+    const { spawnEntity, setCompletionMode } = (window.__EDITOR_STORE as Store).getState();
+    if (!setCompletionMode('sandbox').ok) throw new Error('The scene did not become a sandbox');
+    const id = spawnEntity('cube', 'Crate', [1, 2, 3]);
+    if (!id) throw new Error('The engine did not spawn Crate');
+    return id;
+  });
+  await expect.poll(async () => (await graph(page, [crate]))[0], soon).not.toBeNull();
+  // The script switches the physics on every frame, so a command is on its way when Play stops.
+  await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState()
+    .setScript(id, `let n = 0;
+      function onUpdate() { forge.physics2d.setEnabled('${id}', ++n % 2 === 0); if (n === 10) forge.log('switched'); }`, true), crate);
+  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().undoDescription), soon).toContain('Script');
+
+  const physics = async () => {
+    const { entities } = JSON.parse(await save(page)) as { entities: { entityId: string; physics2dEnabled?: boolean; physics2dData?: { mass: number } }[] };
+    const { physics2dEnabled, physics2dData } = entities.find(({ entityId }) => entityId === crate)!;
+    return { enabled: physics2dEnabled, mass: physics2dData?.mass };
+  };
+  const mode = () => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().engineMode);
+  for (const [round, mass] of [3, 5].entries()) {
+    expect(await page.evaluate(([id, value]) => {
+      const { setPhysics2d, play } = (window.__EDITOR_STORE as Store).getState();
+      setPhysics2d(id, {
+        bodyType: 'dynamic', colliderShape: 'box', size: [1, 1], radius: 0.5, vertices: [], mass: value, friction: 0.5,
+        restitution: 0, gravityScale: 1, isSensor: false, lockRotation: false, continuousDetection: false,
+        oneWayPlatform: false, surfaceVelocity: [0, 0],
+      }, true);
+      return play();
+    }, [crate, mass] as const), 'Play was refused').toBe(true);
+    await expect.poll(mode, soon).toBe('play');
+    await expect.poll(() => page.evaluate(() =>
+      (window.__EDITOR_STORE as Store).getState().scriptLogs.filter(({ message }) => message === 'switched').length), soon).toBe(round + 1);
+    await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().stop(); });
+    await expect.poll(mode, soon).toBe('edit');
+    expect(await physics()).toEqual({ enabled: true, mass });
+  }
+});

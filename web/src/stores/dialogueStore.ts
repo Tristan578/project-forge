@@ -107,6 +107,12 @@ interface DialogueStore {
 
   // Runtime
   runtime: DialogueRuntimeState;
+  /**
+   * The variables of each conversation as the running game left them, by tree id.
+   * The first change copies them from the tree, whose own `variables` stay as the
+   * author wrote them (#10641). Never stored. See {@link resetRuntime}.
+   */
+  runtimeVariables: Record<string, Record<string, unknown>>;
 
   // Editor
   selectedTreeId: string | null;
@@ -132,6 +138,10 @@ interface DialogueStore {
   selectChoice: (choiceId: string) => void;
   skipTypewriter: () => void;
   endDialogue: () => void;
+  /** For scripts. Lasts until {@link resetRuntime}. */
+  setRuntimeVariable: (treeId: string, key: string, value: unknown) => void;
+  /** Play starts or stops: end the conversation and forget what the game did to the variables. */
+  resetRuntime: () => void;
 
   // Editor
   selectTree: (treeId: string | null) => void;
@@ -675,6 +685,15 @@ function executeActions(actions: DialogueAction[], variables: Record<string, unk
   }
 }
 
+/** The variables a conversation runs with: those of the game, else the author's. */
+function currentVariables(
+  { runtimeVariables }: Pick<DialogueStore, 'runtimeVariables'>,
+  tree: DialogueTree,
+  treeId: string,
+): Record<string, unknown> {
+  return Object.hasOwn(runtimeVariables, treeId) ? runtimeVariables[treeId] : tree.variables;
+}
+
 // ============================================================================
 // Store
 // ============================================================================
@@ -690,6 +709,7 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     currentChoices: [],
     history: [],
   },
+  runtimeVariables: {},
   selectedTreeId: null,
   selectedNodeId: null,
 
@@ -773,8 +793,10 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
         return state;
       }
 
+      const { [treeId]: _ofTheOldOnes, ...otherVariables } = state.runtimeVariables;
       return {
         dialogueTrees: { ...state.dialogueTrees, [treeId]: updated },
+        ...(updates.variables ? { runtimeVariables: otherVariables } : {}),
       };
     });
     get().saveToLocalStorage();
@@ -1036,6 +1058,22 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     });
   },
 
+  setRuntimeVariable: (treeId: string, key: string, value: unknown) => {
+    const tree = getTree(get().dialogueTrees, treeId);
+    if (!tree || isUnsafeVariableKey(key)) return;
+    set((state) => ({
+      runtimeVariables: {
+        ...state.runtimeVariables,
+        [treeId]: { ...currentVariables(state, tree, treeId), [key]: value },
+      },
+    }));
+  },
+
+  resetRuntime: () => {
+    get().endDialogue();
+    set({ runtimeVariables: {} });
+  },
+
   // Editor
   selectTree: (treeId: string | null) => {
     set({ selectedTreeId: treeId, selectedNodeId: null });
@@ -1206,18 +1244,19 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     // a "go back" link is ordinary authoring. Walk iteratively under a hop cap
     // instead.
     //
-    // A hop cap rather than a visited-node set: `executeActions` mutates
-    // `tree.variables` in place and `evaluateCondition` reads that same
-    // object, so "increment a counter, loop back, stop once it reaches three"
+    // A hop cap rather than a visited-node set: `executeActions` changes the
+    // variables of the running game and `evaluateCondition` reads them, so "increment a counter, loop back, stop once it reaches three"
     // is a legitimate authored pattern that terminates on its own. A
     // visited-set would refuse it the second time through.
     for (let hops = 0; hops < MAX_DIALOGUE_HOPS; hops++) {
       const { runtime, dialogueTrees } = get();
+      const treeId = runtime.activeTreeId;
 
-      if (!runtime.activeTreeId || !runtime.currentNodeId) return;
+      if (!treeId || !runtime.currentNodeId) return;
 
-      const tree = getTree(dialogueTrees, runtime.activeTreeId);
+      const tree = getTree(dialogueTrees, treeId);
       if (!tree) return;
+      const variables = currentVariables(get(), tree, treeId);
 
       const currentNode = tree.nodes.find(n => n.id === runtime.currentNodeId);
       if (!currentNode) {
@@ -1262,7 +1301,7 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
           // Filter choices by condition
           const availableChoices = choicesOf(currentNode).filter(c => {
             if (!c.condition) return true;
-            return evaluateCondition(c.condition, tree.variables);
+            return evaluateCondition(c.condition, variables);
           });
 
           set(state => ({
@@ -1276,7 +1315,7 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
 
         case 'condition': {
           // Evaluate and route
-          const result = evaluateCondition(currentNode.condition, tree.variables);
+          const result = evaluateCondition(currentNode.condition, variables);
           const nextNodeId = result ? currentNode.onTrue : currentNode.onFalse;
 
           if (!nextNodeId) {
@@ -1294,7 +1333,10 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
 
         case 'action': {
           // Execute actions and route
-          executeActions(currentNode.actions, tree.variables);
+          // On a copy: the tree is the author's work, and it is saved.
+          const changed = structuredClone(variables);
+          executeActions(currentNode.actions, changed);
+          set(state => ({ runtimeVariables: { ...state.runtimeVariables, [treeId]: changed } }));
 
           if (!currentNode.next) {
             get().endDialogue();
