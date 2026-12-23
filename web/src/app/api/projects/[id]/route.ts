@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { getProject, updateProject, deleteProject } from '@/lib/projects/service';
+import { saveProject } from '@/lib/projects/scenes';
+import { zSceneItems } from '@/lib/projects/sceneList';
+import { readSceneId } from '@/lib/scenes/sceneSetKeys';
 import { captureException } from '@/lib/monitoring/sentry-server';
-import { notFound, internalError } from '@/lib/api/errors';
+import { apiError, notFound, internalError } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 
 const updateProjectSchema = z.object({
@@ -11,7 +14,19 @@ const updateProjectSchema = z.object({
   sceneData: z.record(z.string(), z.unknown()).optional(),
   thumbnail: z.string().max(500_000).nullable().optional(),
   entityCount: z.number().int().nonnegative().optional(),
-});
+  // A save of all scenes (#10600).
+  baseRevision: z.number().int().nonnegative().optional(),
+  saveId: z.string().min(1).max(64).optional(),
+  scenes: zSceneItems.optional(),
+}).refine(
+  ({ baseRevision, saveId, sceneData, scenes }) => (baseRevision === undefined
+    ? saveId === undefined && scenes === undefined
+    : saveId !== undefined && sceneData !== undefined),
+  'baseRevision, saveId and sceneData belong together',
+).refine(
+  ({ sceneData, scenes }) => scenes === undefined || scenes.some(({ id, version }) => version === null && id === readSceneId(sceneData)),
+  'The open scene must be in the list, without a version',
+);
 
 /**
  * GET /api/projects/[id]
@@ -45,6 +60,10 @@ async function GET_impl(req: NextRequest, { params }: { params: Promise<{ id: st
  * PUT /api/projects/[id]
  * Update a project.
  * Body: { name?: string, sceneData?: object, thumbnail?: string, entityCount?: number }
+ *
+ * With `baseRevision` and `saveId` it saves the open scene and the list of `scenes` together,
+ * and answers `{ saveRevision, updatedAt }`. 409 `SAVE_CONFLICT`: someone else has saved since.
+ * 409 `SCENES_MISSING`: content has to be sent to `/scenes/[version]` first.
  */
 async function PUT_impl(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const mid = await withApiMiddleware(req, {
@@ -71,9 +90,30 @@ async function PUT_impl(req: NextRequest, { params }: { params: Promise<{ id: st
   if (body.entityCount !== undefined) updates.entityCount = body.entityCount;
 
   try {
+    if (body.baseRevision !== undefined) {
+      const { baseRevision, saveId, scenes, sceneData, ...rest } = body;
+      const result = await saveProject(mid.userId!, id, { ...rest, sceneData: sceneData!, baseRevision, saveId: saveId!, scenes });
+      switch (result.status) {
+        case 'saved':
+          return NextResponse.json({ saveRevision: result.saveRevision, updatedAt: result.updatedAt });
+        case 'not_found':
+          return notFound('Project not found');
+        case 'conflict':
+          return apiError(409, 'This project was saved in another tab or on another computer.', 'SAVE_CONFLICT',
+            { saveRevision: result.saveRevision, saveId: result.saveId });
+        case 'missing':
+          return apiError(409, 'Some scenes have to be sent first.', 'SCENES_MISSING', { versions: result.versions });
+        case 'list_required':
+          return apiError(409, 'Another scene of this project is stored as the open one. Send the list of scenes.', 'SCENES_REQUIRED');
+      }
+    }
+
     const project = await updateProject(mid.userId!, id, updates);
 
     if (!project) {
+      if (body.sceneData !== undefined && await getProject(mid.userId!, id)) {
+        return apiError(409, 'This project was saved by a newer version of the editor. Reload the page.', 'EDITOR_OUTDATED');
+      }
       return notFound('Project not found');
     }
 

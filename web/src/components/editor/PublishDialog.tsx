@@ -15,6 +15,8 @@ interface PublishDialogProps {
 export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
   const sceneName = useEditorStore((s) => s.sceneName);
   const projectId = useEditorStore((s) => s.projectId);
+  const scenes = useEditorStore((s) => s.scenes);
+  const startScene = scenes.length > 1 ? scenes.find(({ isStartScene }) => isStartScene) : undefined;
 
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [title, setTitle] = useState('');
@@ -128,6 +130,11 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
         ) : (
           // Form
           <div className="space-y-4">
+            {startScene && (
+              <p className="rounded bg-zinc-800 p-3 text-xs text-zinc-300">
+                A published game is one scene: your start scene, <strong className="break-words">{startScene.name}</strong>, as you last saved it to the cloud.
+              </p>
+            )}
             <div>
               <label className="mb-1 block text-xs text-zinc-400">Title</label>
               <input type="text" value={title} onChange={(e) => setTitle(e.target.value)}

@@ -14,6 +14,7 @@ import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import type { GameUIData, UIScreen } from '@/stores/uiBuilderTypes';
 import { showPersistentInfo } from '@/lib/toast';
 import { screensWithoutScene } from '@/lib/ui/screenScenes';
+import { canonical } from '@/lib/utils/canonicalJson';
 import { nestsDeeperThan } from '@/lib/utils/nesting';
 import { readDialogueFromSceneData, withDialogue } from './sceneDialogue';
 import { readGameUiFromSceneData, withGameUi } from './sceneGameUi';
@@ -110,11 +111,6 @@ export const isSetEditedSinceOpen = (): boolean =>
 // Keeping both
 // ---------------------------------------------------------------------------
 
-/** Text that is the same for the same content, whatever the order of the keys. */
-const canonical = (value: unknown) => JSON.stringify(value, (_key, item: unknown) => (
-  typeof item === 'object' && item !== null && !Array.isArray(item)
-    ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)))
-    : item));
 // Neither the name nor the scenes make it another screen.
 const screenContent = (screen: UIScreen) => canonical({ ...screen, id: '', name: '', sceneIds: null, standsFor: undefined });
 const treeContent = (tree: DialogueTree) => canonical({ ...tree, id: '', name: '' });
@@ -571,6 +567,17 @@ export function withOffersOf(restored: ProjectScenes, projectId: string | null):
   });
   useEarlierSetsStore.setState({ sets: project.earlierSets ?? [], hidden: project.earlierHidden ?? false });
   return project;
+}
+
+/**
+ * Offer the live set the next time this project is opened. For an author who gives way to a
+ * newer version of the project: that one has a set of its own.
+ * @throws When it cannot be stored.
+ */
+export function keepSetForLater(projectId: string, sceneId: string, sceneName: string): void {
+  updateList(projectId, (project) => ({
+    ...project, earlierSets: [...(project.earlierSets ?? []), { sceneId, sceneName, ...storedSet(liveSet()) }], earlierHidden: false,
+  }));
 }
 
 // ---------------------------------------------------------------------------

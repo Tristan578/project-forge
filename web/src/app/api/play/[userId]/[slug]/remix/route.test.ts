@@ -118,6 +118,8 @@ describe('POST /api/play/[userId]/[slug]/remix', () => {
       formatVersion: 1,
       thumbnail: null,
       theme: null,
+      saveRevision: 0,
+      scenes: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
@@ -186,6 +188,8 @@ describe('POST /api/play/[userId]/[slug]/remix', () => {
       formatVersion: 1,
       thumbnail: null,
       theme: null,
+      saveRevision: 0,
+      scenes: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });

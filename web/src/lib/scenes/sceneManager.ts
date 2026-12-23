@@ -162,6 +162,9 @@ function isValidSceneEntry(value: unknown, requireEngine = true): value is Scene
   );
 }
 
+/** Whether this is a scene that came out of storage. The engine has not checked its content. */
+export const isStoredSceneEntry = (value: unknown): value is SceneEntry => isValidSceneEntry(value, false);
+
 /**
  * Check container identity, timestamps, one start scene, and full SceneFile
  * payloads before any persistence write or checkpoint eviction.
@@ -297,6 +300,14 @@ export function saveProjectScenes(project: ProjectScenes, projectId: string | nu
   // Single, all-or-nothing write. On quota/interruption this throws having
   // written nothing, so the prior value remains the last valid project.
   localStorage.setItem(storageKey(SCENES_STORAGE_KEY, projectId), serialized);
+}
+
+/** Move a stored list that cannot be read out of the way, so that the project can have one again. */
+export function setDamagedProjectScenesAside(projectId: string): void {
+  const key = storageKey(SCENES_STORAGE_KEY, projectId);
+  const stored = localStorage.getItem(key);
+  if (stored !== null) localStorage.setItem(`${key}:damaged`, stored);
+  localStorage.removeItem(key);
 }
 
 /** Whether this browser has a scene list for the project. */

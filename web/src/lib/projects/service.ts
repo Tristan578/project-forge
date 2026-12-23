@@ -3,7 +3,7 @@
  * Enforces per-tier project limits defined in `limits.ts`.
  */
 
-import { eq, and, desc, count } from 'drizzle-orm';
+import { eq, and, desc, count, isNull, sql } from 'drizzle-orm';
 import { getDb, queryWithResilience } from '../db/client';
 import { projects, users, type Project } from '../db/schema';
 import { PROJECT_LIMITS } from './limits';
@@ -88,6 +88,11 @@ export async function createProject(
 
 /**
  * Update an existing project. Only updates provided fields.
+ *
+ * With `sceneData` this is the save of an older editor, which knows neither the list of scenes
+ * nor that someone else may have saved. It is refused once the project has a list (#10600);
+ * `saveProject` in `./scenes` is the save of today's editor.
+ * @returns `null` if there is no such project, or if that save is refused.
  */
 export async function updateProject(
   userId: string,
@@ -104,9 +109,13 @@ export async function updateProject(
       .update(projects)
       .set({
         ...updates,
+        ...(updates.sceneData === undefined ? {} : { saveRevision: sql`${projects.saveRevision} + 1` }),
         updatedAt: new Date(),
       })
-      .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
+      .where(and(
+        eq(projects.id, projectId), eq(projects.userId, userId),
+        updates.sceneData === undefined ? undefined : isNull(projects.scenes),
+      ))
       .returning()
   );
 

@@ -7,6 +7,7 @@ import { publishedGames, projects } from '@/lib/db/schema';
 import { eq, ne, and, or, isNotNull, inArray } from 'drizzle-orm';
 import { moderateContent } from '@/lib/moderation/contentFilter';
 import { checkTrademark } from '@/lib/moderation/trademarkFilter';
+import { getSceneToPublish } from '@/lib/projects/scenes';
 import { PUBLISH_LIMITS } from '@/lib/projects/limits';
 import { logger } from '@/lib/logging/logger';
 import { extractRequestId } from '@/lib/logging/requestContext';
@@ -243,11 +244,12 @@ async function POST_impl(request: NextRequest) {
 
   const gameUrl = `/play/${clerkId}/${slug}`;
 
-  if (!isPublishedSceneData(project.sceneData)) {
+  const startScene = await getSceneToPublish(project);
+  if (!isPublishedSceneData(startScene)) {
     return NextResponse.json({ error: 'Project has invalid scene data' }, { status: 422 });
   }
   // The other scenes, and the screens that show only there, are not part of this game.
-  const publishedScene = withOwnScreensOnly(project.sceneData);
+  const publishedScene = withOwnScreensOnly(startScene);
   const previous = existingSlug[0];
   const expectedVersion = previous?.version ?? 0;
   let bundle: { key: string } | null = null;
