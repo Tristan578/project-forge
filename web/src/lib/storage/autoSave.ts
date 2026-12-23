@@ -91,14 +91,63 @@ function isRecoveryCopyDue(state: AutoSaveState): state is AutoSaveState & { pro
 }
 
 /**
+ * Opening a project spawns its entities, which the engine reports like any edit.
+ * Without a way to tell them apart, a project that was only looked at would replace
+ * its real recovery copy, or offer one that holds nothing new.
+ *
+ * - `opening`: the project's scene is not in the engine yet. Nothing is kept.
+ * - `settling`: it is. The next export shows the project as it was opened.
+ * - `open`: every export that differs from that one is kept.
+ */
+let phase: 'opening' | 'settling' | 'open' = 'open';
+/** The project as it was opened, until a copy is kept. */
+let openedScene: string | null = null;
+/** Set while the editor is offering a stored copy, which must not be replaced. */
+let copyOffered = false;
+
+/** A project is about to be opened. Other loads are unsaved changes to the project. */
+export function recoveryProjectOpening(): void {
+  phase = 'opening';
+  openedScene = null;
+}
+
+/** The engine has applied a scene. */
+export function recoverySceneLoaded(): void {
+  if (phase === 'opening') phase = 'settling';
+}
+
+/** Whether the next export is the one that shows the project as it was opened. */
+export function isRecoverySettling(): boolean {
+  return phase === 'settling';
+}
+
+/**
+ * Keep the stored copy as it is while the editor offers it.
+ * @returns A function that ends the hold.
+ */
+export function holdRecoveryCopy(): () => void {
+  copyOffered = true;
+  return () => { copyOffered = false; };
+}
+
+/**
  * Keep an exported scene for crash recovery, if it has edits.
  *
  * Called for every export, with the state from BEFORE the export clears
  * `sceneModified`. Whoever asked for the export, clearing that flag means no later
  * tick will ask again, so this is the only chance to keep these edits.
+ * @param uiEdited Whether the game UI was edited since the scene was loaded, which
+ *   is known even in the export that shows the project as it was opened.
  */
-export function keepRecoveryCopy(sceneJson: string, sceneName: string, state: AutoSaveState): void {
-  if (!isRecoveryCopyDue(state)) return;
+export function keepRecoveryCopy(sceneJson: string, sceneName: string, state: AutoSaveState, uiEdited: boolean): void {
+  if (phase === 'opening') return;
+  if (phase === 'settling') {
+    phase = 'open';
+    if (!uiEdited) openedScene = sceneJson;
+  }
+  if (copyOffered || sceneJson === openedScene || !isRecoveryCopyDue(state)) return;
+  // From here even going back to the opened scene is worth keeping: the stored copy is older.
+  openedScene = null;
   void saveAutoSaveEntry({ sceneJson, sceneName, savedAt: new Date().toISOString(), projectId: state.projectId });
 }
 

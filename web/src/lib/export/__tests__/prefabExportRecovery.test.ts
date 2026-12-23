@@ -15,7 +15,7 @@ import type { GetFn, SetFn } from '@/hooks/events/types';
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: { getState: vi.fn(), setState: vi.fn(), subscribe: vi.fn() },
 }));
-vi.mock('@/lib/storage/autoSave', () => ({ keepRecoveryCopy: vi.fn() }));
+vi.mock('@/lib/storage/autoSave', () => ({ keepRecoveryCopy: vi.fn(), recoverySceneLoaded: vi.fn(), isRecoverySettling: vi.fn(() => false) }));
 vi.mock('@/lib/export/scriptBundler', () => ({ bundleScripts: vi.fn(() => ({ code: '' })) }));
 vi.mock('@/lib/export/zipExporter', () => ({ exportAsZip: vi.fn(async () => new Blob(['game'])) }));
 
@@ -63,7 +63,7 @@ describe('game export and editor recovery isolation', () => {
     expect(recovery.prefabDefinitions.map((prefab: { id: string }) => prefab.id)).toEqual([source.id, child.id]);
     expect(recovery.prefabDefinitions[0].snapshot.name).toBe('Original');
     expect(recovery.prefabDefinitions[0].children[0].prefabId).toBe(child.id);
-    expect(keepRecoveryCopy).toHaveBeenCalledWith(JSON.stringify(recovery), 'Scene', editor);
+    expect(keepRecoveryCopy).toHaveBeenCalledWith(JSON.stringify(recovery), 'Scene', editor, false);
     expect(takeStagedPrefabDataForExport(requestId)).toBeUndefined();
   });
 });

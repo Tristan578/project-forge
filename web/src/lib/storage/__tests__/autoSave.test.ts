@@ -5,7 +5,11 @@ import {
   loadAutoSaveEntry,
   deleteAutoSaveEntry,
   startAutoSave,
+  holdRecoveryCopy,
+  isRecoverySettling,
   keepRecoveryCopy,
+  recoveryProjectOpening,
+  recoverySceneLoaded,
   AUTO_SAVE_INTERVAL_MS,
   type AutoSaveEntry,
   type AutoSaveState,
@@ -142,7 +146,7 @@ describe('autoSave', () => {
 
   describe('keepRecoveryCopy', () => {
     it('writes the exported scene for the open project', () => {
-      keepRecoveryCopy('{"test":true}', 'My Scene', makeState());
+      keepRecoveryCopy('{"test":true}', 'My Scene', makeState(), false);
       expect(mockSave).toHaveBeenCalledTimes(1);
       expect(mockSave.mock.calls[0][0]).toBe('forge:autosave:proj-123');
       expect(JSON.parse(mockSave.mock.calls[0][1])).toMatchObject({
@@ -151,8 +155,54 @@ describe('autoSave', () => {
     });
 
     it.each(NOT_DUE)('writes nothing when %s', (_name, state) => {
-      keepRecoveryCopy('{}', 'My Scene', makeState(state));
+      keepRecoveryCopy('{}', 'My Scene', makeState(state), false);
       expect(mockSave).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('opening a project', () => {
+    const kept = () => mockSave.mock.calls.map((call) => (JSON.parse(call[1]) as AutoSaveEntry).sceneJson);
+    const exportScene = (json: string, uiEdited = false) => keepRecoveryCopy(json, 'My Scene', makeState(), uiEdited);
+
+    it('keeps nothing until the project differs from how it was opened', () => {
+      recoveryProjectOpening();
+      exportScene('starter scene');
+      recoverySceneLoaded();
+      expect(isRecoverySettling()).toBe(true);
+      exportScene('as opened');
+      expect(isRecoverySettling()).toBe(false);
+      exportScene('as opened');
+      expect(kept()).toEqual([]);
+
+      exportScene('edited');
+      // Undone: the stored copy still has the edit, so it has to be replaced.
+      exportScene('as opened');
+      expect(kept()).toEqual(['edited', 'as opened']);
+    });
+
+    it('keeps UI edits made before the project had settled', () => {
+      recoveryProjectOpening();
+      recoverySceneLoaded();
+      exportScene('opened, with a new HUD', true);
+      expect(kept()).toEqual(['opened, with a new HUD']);
+    });
+
+    it('counts any other load as an unsaved change', () => {
+      recoveryProjectOpening();
+      recoverySceneLoaded();
+      exportScene('as opened');
+      recoverySceneLoaded();
+      exportScene('imported file');
+      expect(kept()).toEqual(['imported file']);
+    });
+
+    it('does not replace a stored copy that is being offered', () => {
+      const release = holdRecoveryCopy();
+      exportScene('edited');
+      expect(kept()).toEqual([]);
+      release();
+      exportScene('edited');
+      expect(kept()).toEqual(['edited']);
     });
   });
 

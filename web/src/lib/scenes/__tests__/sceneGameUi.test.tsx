@@ -9,6 +9,7 @@ import { WidgetPropertyPanel } from '@/components/editor/ui-builder/WidgetProper
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 import { createCheckpoint, listCheckpoints, saveProjectScenes } from '@/lib/scenes/sceneManager';
+import { recoveryProjectOpening } from '@/lib/storage/autoSave';
 import { uiBuilderHandlers } from '@/lib/chat/handlers/uiBuilderHandlers';
 import { showPersistentError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
@@ -169,6 +170,26 @@ describe('saving and reopening', () => {
     expect(ui().serialize()).toEqual({ version: 1, screens: [], globalTheme: THEME });
   });
 
+  it('does not take a project that was only opened for one with edits', () => {
+    vi.useFakeTimers();
+    recoveryProjectOpening();
+    useEditorStore.setState({ projectId: 'p1', engineMode: 'edit', saveScene: () => { save(); } });
+    const graph = () => handleTransformEvent('SCENE_GRAPH_UPDATE', { nodes: {}, rootIds: [] }, vi.fn(), vi.fn() as never);
+    store.getState().loadScene(JSON.stringify(sceneFixture('Scene')));
+    loaded();
+    // The engine reports the project's own entities as it spawns them, like any edit.
+    graph();
+    vi.advanceTimersByTime(5_000);
+    expect(useEditorStore.getState().sceneModified).toBe(false);
+    expect(idb).not.toHaveBeenCalled();
+
+    ui().createScreen('HUD');
+    graph();
+    vi.advanceTimersByTime(5_000);
+    useEditorStore.setState({ projectId: null });
+    expect(idb).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves a scene without game UI exactly as the engine wrote it', () => {
     expect(save()).toBe(JSON.stringify(engineExport('Scene')));
   });
@@ -299,7 +320,7 @@ describe('unreadable game UI', () => {
     const binding = { stateKey: 'k', direction: template, transform: { type: 'format', template } };
     const widgets = [{ id: 'w', type: 'text', config: { binding, content: template } }];
     const read = readGameUiFromSceneData(sceneWith(JSON.stringify({ screens: [{ id: 's', widgets }] })))!;
-    const { config } = read.screens[0].widgets[0] as { config: { binding: never } };
+    const { config } = read.screens[0].widgets[0] as unknown as { config: { binding: never } };
     expect(config).toMatchObject({ content: 'Text', binding: { stateKey: 'k', direction: 'read' } });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(() => render(<DataBindingEditor screenId="s" widgetId="w" property="binding" binding={config.binding} />)).not.toThrow();

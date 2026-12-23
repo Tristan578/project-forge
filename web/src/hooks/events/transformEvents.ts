@@ -5,7 +5,7 @@ import { notifyCaptureWorkloadChange, observeCaptureGraph } from '@/lib/perf/cap
 
 import { useEditorStore, type SceneGraph, type TransformData, type SnapSettings, type CameraPreset, type CoordinateMode, type EngineMode } from '@/stores/editorStore';
 import { saveAutoSave } from '@/lib/sceneFile';
-import { keepRecoveryCopy } from '@/lib/storage/autoSave';
+import { isRecoverySettling, keepRecoveryCopy, recoverySceneLoaded } from '@/lib/storage/autoSave';
 import { invalidateSceneCache } from '@/lib/ai/cachedContext';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
@@ -27,8 +27,12 @@ const TRANSFORM_DEBOUNCE_MS = DEBOUNCE_TRANSFORM_AUTOSAVE_MS;
 // Debounced auto-save: triggers export_scene command after inactivity
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
 function scheduleAutoSave() {
+  // While a project settles, keep the first deadline: pushing it back for each edit
+  // would let those edits count as part of the project as it was opened.
+  if (autoSaveTimer && isRecoverySettling()) return;
   if (autoSaveTimer) clearTimeout(autoSaveTimer);
   autoSaveTimer = setTimeout(() => {
+    autoSaveTimer = null;
     const state = useEditorStore.getState();
     if (state.autoSaveEnabled && state.engineMode === 'edit') {
       state.saveScene();
@@ -245,7 +249,7 @@ export function handleTransformEvent(
       );
 
       // Before `sceneModified` is cleared below, because it decides whether to write.
-      keepRecoveryCopy(json, name, state);
+      keepRecoveryCopy(json, name, state, useUIBuilderStore.getState().editedSinceLoad());
 
       if (state.autoSaveEnabled) {
         // Auto-save to localStorage with quota management and LRU eviction
@@ -272,6 +276,7 @@ export function handleTransformEvent(
 
     case 'SCENE_LOADED': {
       const payload = castPayload<{ name: string }>(data);
+      recoverySceneLoaded();
       useEditorStore.setState({
         sceneName: payload.name,
         // The game UI is loaded when the engine accepts the scene, and can be edited
