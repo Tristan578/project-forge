@@ -652,7 +652,20 @@ pub fn emit_play_tick(entities: &[(String, [f32; 3], [f32; 3], [f32; 3], String,
 
 /// Emit a quality settings changed event.
 pub fn emit_quality_changed(settings: &crate::core::quality::QualitySettings) {
-    emit_event("QUALITY_CHANGED", settings);
+    /// The profile plus whether its values differ from the standard profile of
+    /// its `preset` label, so the editor can tell an imported nonstandard
+    /// profile from the standard preset.
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct QualityChangedPayload<'a> {
+        #[serde(flatten)]
+        settings: &'a crate::core::quality::QualitySettings,
+        custom: bool,
+    }
+    emit_event(
+        "QUALITY_CHANGED",
+        &QualityChangedPayload { settings, custom: settings.is_custom() },
+    );
 }
 
 /// Emit a delta play-tick event.
@@ -979,6 +992,39 @@ pub fn emit_skeletal_animation2d_playing(entity_id: &str, animation_name: &str) 
         entity_id,
         animation_name,
     });
+}
+
+/// Emit the skeletal animation 2D clip an entity holds. Sent whenever the
+/// component changes, which includes every clip a loaded scene restores, so the
+/// browser's mirror matches what a save will write (#10498).
+#[cfg(not(feature = "runtime"))]
+pub fn emit_skeletal_animation2d_updated(
+    entity_id: &str,
+    animation: &crate::core::skeletal_animation2d::SkeletalAnimation2d,
+) {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SkeletalAnimation2dUpdatedPayload<'a> {
+        entity_id: &'a str,
+        animation: &'a crate::core::skeletal_animation2d::SkeletalAnimation2d,
+    }
+
+    emit_event("SKELETAL_ANIMATION2D_UPDATED", &SkeletalAnimation2dUpdatedPayload {
+        entity_id,
+        animation,
+    });
+}
+
+/// Emit that an entity no longer holds a skeletal animation 2D clip (#10498).
+#[cfg(not(feature = "runtime"))]
+pub fn emit_skeletal_animation2d_removed(entity_id: &str) {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SkeletalAnimation2dRemovedPayload<'a> {
+        entity_id: &'a str,
+    }
+
+    emit_event("SKELETAL_ANIMATION2D_REMOVED", &SkeletalAnimation2dRemovedPayload { entity_id });
 }
 
 /// Emit a skeleton2d skin changed event.

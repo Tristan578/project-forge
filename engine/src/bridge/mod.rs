@@ -633,6 +633,11 @@ impl Plugin for SelectionPlugin {
                 audio::apply_audio_bus_effects_updates,
             ))
             .add_systems(Update, query::apply_quality_presets)
+            // The one emitter for `QualitySettings` changes — see its doc
+            // comment. Change detection tolerates running before its writers
+            // (the change is caught on the next frame), so it needs no explicit
+            // ordering against the preset/undo/load systems.
+            .add_systems(Update, query::emit_quality_on_change)
             // Entity factory and particle systems (always-active, split to stay under tuple limit)
             .add_systems(Update, entity_factory::apply_spawn_requests)
             .add_systems(Update, entity_factory::apply_delete_requests)
@@ -939,6 +944,12 @@ impl Plugin for SelectionPlugin {
                     sprite::emit_tilemap_on_selection,
                     visibility::sync_visibility,
                 ).chain().in_set(EditorEmitSet))
+                // Not in the selection-emit tuple above: that tuple is one entry
+                // short of Bevy's limit, and this emitter is not selection-scoped.
+                // Not gated on edit mode either: Play→Stop removes clips made
+                // during Play, and `RemovedComponents` only keeps a removal for
+                // a couple of frames, so a gated reader could miss it.
+                .add_systems(Update, skeleton2d::emit_skeletal_animation2d_changes)
                 .add_systems(Update, animation::poll_animation_state.in_set(EditorSystemSet))
                 .add_systems(Update, procedural::apply_csg_requests.in_set(EditorSystemSet))
                 .add_systems(Update, (
@@ -988,8 +999,15 @@ impl Plugin for SelectionPlugin {
                     edit_mode::emit_edit_mode_selection,
                 ))
                 .add_systems(Update, (
-                    skeleton2d::apply_skeletal_animation2d_creates,
-                    skeleton2d::apply_keyframe2d_adds,
+                    // Chained: the create inserts the clip through deferred
+                    // Commands, and the keyframe drain looks the clip up. With
+                    // no order, a create and a keyframe sent in the same frame
+                    // dropped the keyframe silently (#10498). `.chain()` also
+                    // adds the sync point that applies the insert in between.
+                    (
+                        skeleton2d::apply_skeletal_animation2d_creates,
+                        skeleton2d::apply_keyframe2d_adds,
+                    ).chain(),
                     skeleton2d::apply_ik_chain2d_creates,
                     skeleton2d::apply_auto_weight_skeleton2d,
                     skeleton2d::apply_add_mesh_attachment_requests,

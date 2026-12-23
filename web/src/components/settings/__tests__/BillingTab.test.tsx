@@ -93,6 +93,47 @@ describe('BillingTab', () => {
     });
   });
 
+  describe('Manage Subscription from a restricted region', () => {
+    const billing = { tier: 'hobbyist', stripeCustomerId: 'cus_123', billingCycleStart: '2024-01-01', nextRefillDate: '2024-02-01' };
+    const mockFetch = (portal: Array<{ ok: boolean; status: number; json?: () => Promise<unknown> }>) => {
+      const queue = [...portal];
+      global.fetch = vi.fn((input: RequestInfo | URL) =>
+        String(input).startsWith('/api/billing/portal')
+          ? Promise.resolve(queue.shift())
+          : Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(billing) }),
+      ) as unknown as typeof fetch;
+    };
+
+    it('retries with flow=cancel on a 451 and tells the user only cancelling is available', async () => {
+      setupUserStore('hobbyist');
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+      mockFetch([
+        { ok: false, status: 451 },
+        { ok: true, status: 200, json: () => Promise.resolve({ url: 'https://billing.stripe.com/p/session' }) },
+      ]);
+      render(<BillingTab />);
+      const button = await screen.findByText('Manage Subscription');
+      button.click();
+      await waitFor(() => expect(open).toHaveBeenCalledWith('https://billing.stripe.com/p/session', '_blank'));
+      const urls = vi.mocked(global.fetch).mock.calls.map((c) => String(c[0]));
+      expect(urls).toContain('/api/billing/portal');
+      expect(urls).toContain('/api/billing/portal?flow=cancel');
+      expect((await screen.findByRole('status')).textContent).toContain('only cancel');
+      open.mockRestore();
+    });
+
+    it('shows an error when even the cancel flow is refused', async () => {
+      setupUserStore('hobbyist');
+      const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+      mockFetch([{ ok: false, status: 451 }, { ok: false, status: 451 }]);
+      render(<BillingTab />);
+      (await screen.findByText('Manage Subscription')).click();
+      expect((await screen.findByRole('alert')).textContent).toContain('not available in your region');
+      expect(open).not.toHaveBeenCalled();
+      open.mockRestore();
+    });
+  });
+
   it('shows upgrade message for starter tier', async () => {
     render(<BillingTab />);
     await waitFor(() => {

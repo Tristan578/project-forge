@@ -2800,4 +2800,26 @@ describe('scriptWorker', () => {
       expect.objectContaining({ type: 'log', message: 'top:' + JSON.stringify(entries) }),
     );
   });
+
+  it('delivers entities with hostile ids through a tick delta (#10401)', async () => {
+    const handler = await setupWorker();
+    const source = `function onUpdate() {
+      var ids = ["__proto__", "constructor", "prototype"];
+      forge.log("seen:" + JSON.stringify(ids.map(function (i) { var t = forge.getTransform(i); return t ? t.position[0] : null; })));
+    }`;
+    await handler(initMsg([{ entityId: 'e1', enabled: true, source }]));
+
+    const changed = Object.create(null);
+    for (const id of ['__proto__', 'constructor', 'prototype']) {
+      changed[id] = { position: [4, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
+    }
+    await handler({ data: {
+      type: 'tick', dt: 0.016,
+      entitiesDelta: { changed, removed: [], isKeyframe: false },
+    } });
+
+    expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'log', message: 'seen:[4,4,4]' }));
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).position).toBeUndefined();
+  });
 });
