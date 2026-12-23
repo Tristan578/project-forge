@@ -20,9 +20,9 @@ interface FileScript {
 
 type Entity = { entityId?: unknown; scriptData?: { source: string; template?: unknown } };
 
-const entitiesOf = (scene: unknown): Entity[] => {
+const entitiesOf = (scene: unknown): (Entity | null)[] => {
   const entities = (scene as { entities?: unknown } | null)?.entities;
-  return Array.isArray(entities) ? entities as Entity[] : [];
+  return Array.isArray(entities) ? entities as (Entity | null)[] : [];
 };
 
 /**
@@ -43,14 +43,21 @@ export function turnOffFileScripts(json: string): { json: string; turnedOff: Fil
   const { sceneData } = quarantineRemixedScripts(scene);
   if (sceneData === scene) return { json, turnedOff: [] };
 
-  const before = entitiesOf(scene);
-  const turnedOff = entitiesOf(sceneData).flatMap(({ entityId, scriptData }, index): FileScript[] => {
-    // The sanitizer returns what it did not change by reference.
-    if (!scriptData || scriptData === before[index].scriptData || typeof entityId !== 'string') return [];
+  // The sanitizer returns what it did not change by reference, and can leave objects out,
+  // so what it changed is what was not there before.
+  const before = new Set(entitiesOf(scene).map((entity) => entity?.scriptData));
+  // The engine also reads a script from a list, `[source, enabled]`. One that was off there stays off.
+  const offInList = new Set(entitiesOf(scene)
+    .filter((entity) => Array.isArray(entity?.scriptData) && entity.scriptData[1] !== true)
+    .map((entity) => entity?.entityId));
+  const turnedOff = entitiesOf(sceneData).flatMap((entity): FileScript[] => {
+    const { entityId, scriptData } = entity ?? {};
+    if (!scriptData || before.has(scriptData) || offInList.has(entityId) || typeof entityId !== 'string') return [];
     const { source, template } = scriptData;
     return [{ entityId, source, ...(typeof template === 'string' ? { template } : {}) }];
   });
   try {
+    // `null` when the whole file is a list, which `loadScene` refuses.
     return { json: JSON.stringify(sceneData), turnedOff };
   } catch {
     // Too deep to write. The engine could still read the original, with its scripts on.

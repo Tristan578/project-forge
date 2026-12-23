@@ -412,6 +412,37 @@ describe('a scene file from outside', () => {
     expect(engine.sent).not.toContain('load_scene');
   });
 
+  // Serde reads a struct from a list of its fields too, so these are forms the engine accepts.
+  it.each(['picked', 'loaded by the assistant'])('leaves no script on that is written as a list, %s', async (how) => {
+    const engine = attachEngine();
+    const listed = scene('File', [
+      Object.values(entity('whole', { scriptData: ['whole()', true] })),
+      ...JSON.parse(FILE).entities,
+      entity('list', { scriptData: ['list()', true, null] }),
+      entity('listOff', { scriptData: ['listOff()', false] }),
+    ]);
+    const notice = vi.spyOn(toast, 'warning').mockReturnValue('');
+    if (how === 'picked') await pick(engine, listed);
+    else await sceneManagementHandlers.load_scene({ json: listed }, { store: state() } as never);
+    await engine.tick();
+    const sent = JSON.parse(engine.payloads.find(({ command }) => command === 'load_scene')!.json as string);
+    expect(sent.entities.some(Array.isArray)).toBe(false);
+    state().play();
+    await engine.tick();
+    expect(started()).toEqual({ a: false, b: false, off: false, list: false, listOff: false });
+    if (how !== 'picked') return;
+    // Exactly the scripts that were on, although the objects before them were left out.
+    (notice.mock.calls[0][1] as unknown as Notice).action.onClick();
+    expect(engine.payloads.filter(({ command }) => command === 'set_script').map(({ entityId }) => entityId)).toEqual(['a', 'b', 'list']);
+  });
+
+  it('refuses a scene that is a list as a whole', async () => {
+    const engine = attachEngine();
+    const result = await sceneManagementHandlers.load_scene({ json: JSON.stringify(Object.values(JSON.parse(FILE))) }, { store: state() } as never);
+    expect(result).toMatchObject({ success: false, error: expect.stringMatching(/^The scene was not loaded\..*The current scene is unchanged\.$/) });
+    expect(engine.sent).not.toContain('load_scene');
+  });
+
   it('is treated the same when the assistant or a connected agent loads it, without the offer', async () => {
     const engine = attachEngine();
     const notice = vi.spyOn(toast, 'warning');

@@ -21,4 +21,9 @@ describe('turnOffFileScripts', () => {
     vi.mocked(quarantineRemixedScripts).mockReturnValueOnce({ sceneData: safe, quarantined: 0 });
     expect(turnOffFileScripts(FILE)).toEqual({ json: JSON.stringify(safe), turnedOff: [] });
   });
+
+  it('reports what was on in a file whose entity list has gaps', () => {
+    const scripts = [null, { entityId: 'a', scriptData: ['a()', true] }, { entityId: 'b', scriptData: ['b()', 'true'] }];
+    expect(turnOffFileScripts(JSON.stringify({ entities: scripts })).turnedOff).toEqual([{ entityId: 'a', source: 'a()' }]);
+  });
 });
