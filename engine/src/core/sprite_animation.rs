@@ -13,6 +13,8 @@ use bevy::image::TextureAtlasLayout;
 use bevy::prelude::*;
 
 use super::asset_manager::TextureHandleMap;
+use super::engine_mode::EngineMode;
+use super::finite::DEFAULT_FRAME_SECONDS;
 use super::sprite::{
     AnimParam, AnimationStateMachineData, AnimationStateMachineRuntime, FloatOp, FrameDuration,
     SliceMode, SpriteAnimationPlayback, SpriteAnimatorData, SpriteSheetData, TransitionCondition,
@@ -67,6 +69,10 @@ fn sync_sprite_sheet_atlas(
             continue;
         }
         let Some(image) = texture_handles.0.get(&sheet.asset_id) else {
+            // Do not keep the slicing of the sheet this one replaced.
+            if sprite.texture_atlas.is_some() {
+                sprite.texture_atlas = None;
+            }
             continue;
         };
 
@@ -109,8 +115,9 @@ fn sync_sprite_sheet_atlas(
 }
 
 /// Start playback from the authored values whenever they are set: by a command, a
-/// scene load, an undo, a copy, or Stop putting back what Play changed.
-fn start_sprite_playback(
+/// scene load, an undo, a copy, or Stop putting back what Play changed. A change of
+/// speed alone carries on from the frame on screen.
+pub fn start_sprite_playback(
     mut animators: Query<
         (&SpriteAnimatorData, &mut SpriteAnimationPlayback),
         Changed<SpriteAnimatorData>,
@@ -121,9 +128,19 @@ fn start_sprite_playback(
     >,
 ) {
     for (animator, mut playback) in animators.iter_mut() {
-        playback.clip = animator.current_clip.clone();
-        playback.frame = animator.frame_index;
-        playback.playing = animator.playing;
+        let only_speed_changed = playback.started_from.as_ref().is_some_and(|from| {
+            from.speed != animator.speed
+                && *animator == SpriteAnimatorData { speed: animator.speed, ..from.clone() }
+        });
+        if !only_speed_changed {
+            *playback = SpriteAnimationPlayback {
+                clip: animator.current_clip.clone(),
+                frame: animator.frame_index,
+                playing: animator.playing,
+                ..default()
+            };
+        }
+        playback.started_from = Some(animator.clone());
     }
     for (mut machine, mut runtime) in machines.iter_mut() {
         runtime.state = machine.current_state.clone();
@@ -138,7 +155,29 @@ fn start_sprite_playback(
     }
 }
 
-/// Advance the frame of every playing sprite and show it.
+/// Set one parameter of a running state machine, which stays in its state and frame.
+///
+/// While editing, this also changes the authored value. During Play it does not. A
+/// trigger is a pulse, so it is never authored as set.
+pub fn set_animation_param(
+    mode: EngineMode,
+    machine: &mut Mut<AnimationStateMachineData>,
+    runtime: &mut AnimationStateMachineRuntime,
+    name: String,
+    value: AnimParam,
+) {
+    if mode.is_edit() {
+        let authored = match &value {
+            AnimParam::Trigger { .. } => AnimParam::Trigger { value: false },
+            other => other.clone(),
+        };
+        // Not a change to `start_sprite_playback`, which would restart the machine.
+        machine.bypass_change_detection().parameters.insert(name.clone(), authored);
+    }
+    runtime.parameters.insert(name, value);
+}
+
+/// Show the current frame of every sprite, and advance those that play.
 fn animate_sprite_frames(
     time: Res<Time>,
     mut query: Query<(
@@ -149,9 +188,6 @@ fn animate_sprite_frames(
     )>,
 ) {
     for (animator, sheet, mut playback, mut sprite) in query.iter_mut() {
-        if !playback.playing || sprite.texture_atlas.is_none() {
-            continue;
-        }
         let Some(clip) = playback.clip.as_ref().and_then(|name| sheet.clips.get(name)) else {
             continue;
         };
@@ -164,13 +200,15 @@ fn animate_sprite_frames(
         let duration = match &clip.frame_durations {
             FrameDuration::Uniform { duration } => *duration,
             FrameDuration::PerFrame { durations } => {
-                durations.get(current).copied().unwrap_or(0.1)
+                durations.get(current).copied().unwrap_or(DEFAULT_FRAME_SECONDS)
             }
         };
 
         playback.frame = current;
-        playback.elapsed += time.delta_secs() * animator.speed;
-        if duration > 0.0 && playback.elapsed >= duration {
+        if playback.playing {
+            playback.elapsed += time.delta_secs() * animator.speed;
+        }
+        if playback.playing && duration > 0.0 && playback.elapsed >= duration {
             playback.elapsed -= duration;
             playback.frame = if clip.ping_pong {
                 if current == 0 {

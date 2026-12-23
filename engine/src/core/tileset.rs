@@ -58,6 +58,7 @@ pub struct TileMetadata {
 #[serde(rename_all = "camelCase")]
 pub struct TileAnimation {
     pub frame_ids: Vec<u32>,
+    #[serde(deserialize_with = "super::finite::frame_seconds")]
     pub frame_duration: f32,
 }
 

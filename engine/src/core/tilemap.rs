@@ -31,6 +31,7 @@ pub struct TilemapLayer {
     pub name: String,
     pub tiles: Vec<Option<u32>>,
     pub visible: bool,
+    #[serde(deserialize_with = "super::finite::or_one")]
     pub opacity: f32,
     pub is_collision: bool,
     /// Per-cell collision shape, parallel to `tiles` (index `i` describes the

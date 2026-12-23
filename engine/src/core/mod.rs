@@ -32,6 +32,7 @@ pub mod engine_mode;
 pub mod entity_factory;
 pub mod entity_id;
 pub mod environment;
+pub mod finite;
 pub mod game_camera;
 pub mod game_components;
 pub mod gizmo;

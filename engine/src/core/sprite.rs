@@ -18,12 +18,14 @@ pub struct SpriteData {
     /// Asset ID of the texture to render
     pub texture_asset_id: Option<String>,
     /// Color tint to apply to the sprite (RGBA, 0-1 range)
+    #[serde(deserialize_with = "super::finite::color_or_one")]
     pub color_tint: [f32; 4],
     /// Flip sprite horizontally
     pub flip_x: bool,
     /// Flip sprite vertically
     pub flip_y: bool,
     /// Custom size in world units (None = use texture dimensions)
+    #[serde(default, deserialize_with = "super::finite::size_or_none")]
     pub custom_size: Option<[f32; 2]>,
     /// Sorting layer name for draw order
     pub sorting_layer: String,
@@ -116,8 +118,11 @@ pub enum SliceMode {
     Grid {
         columns: u32,
         rows: u32,
+        #[serde(deserialize_with = "super::finite::pair_or_zero")]
         tile_size: [f32; 2],
+        #[serde(deserialize_with = "super::finite::pair_or_zero")]
         padding: [f32; 2],
+        #[serde(deserialize_with = "super::finite::pair_or_zero")]
         offset: [f32; 2],
     },
     /// Manual region-based slicing.
@@ -130,9 +135,13 @@ pub enum SliceMode {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FrameRect {
     pub index: usize,
+    #[serde(deserialize_with = "super::finite::or_zero")]
     pub x: f32,
+    #[serde(deserialize_with = "super::finite::or_zero")]
     pub y: f32,
+    #[serde(deserialize_with = "super::finite::or_zero")]
     pub width: f32,
+    #[serde(deserialize_with = "super::finite::or_zero")]
     pub height: f32,
 }
 
@@ -154,9 +163,15 @@ pub struct SpriteSheetData {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum FrameDuration {
     /// All frames share the same duration (in seconds).
-    Uniform { duration: f32 },
+    Uniform {
+        #[serde(deserialize_with = "super::finite::frame_seconds")]
+        duration: f32,
+    },
     /// Each frame has its own duration (in seconds).
-    PerFrame { durations: Vec<f32> },
+    PerFrame {
+        #[serde(deserialize_with = "super::finite::frame_seconds_list")]
+        durations: Vec<f32>,
+    },
 }
 
 /// A named animation clip within a sprite sheet.
@@ -191,6 +206,7 @@ pub struct SpriteAnimatorData {
     /// Whether the clip plays.
     pub playing: bool,
     /// Playback speed multiplier (1.0 = normal).
+    #[serde(deserialize_with = "super::finite::or_one")]
     pub speed: f32,
 }
 
@@ -219,6 +235,8 @@ pub struct SpriteAnimationPlayback {
     pub elapsed: f32,
     /// Direction for ping-pong: true = forward, false = backward.
     pub forward: bool,
+    /// The settings this playback was started from.
+    pub started_from: Option<SpriteAnimatorData>,
 }
 
 // ========== Animation State Machine ==========
@@ -228,7 +246,10 @@ pub struct SpriteAnimationPlayback {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AnimParam {
     Bool { value: bool },
-    Float { value: f32 },
+    Float {
+        #[serde(deserialize_with = "super::finite::or_zero")]
+        value: f32,
+    },
     Trigger { value: bool },
 }
 
@@ -250,7 +271,12 @@ pub enum TransitionCondition {
     /// Transitions when a bool parameter matches.
     ParamBool { name: String, value: bool },
     /// Transitions when a float parameter satisfies a comparison.
-    ParamFloat { name: String, op: FloatOp, threshold: f32 },
+    ParamFloat {
+        name: String,
+        op: FloatOp,
+        #[serde(deserialize_with = "super::finite::or_zero")]
+        threshold: f32,
+    },
     /// Transitions when a trigger parameter is set (auto-resets).
     ParamTrigger { name: String },
 }
@@ -262,6 +288,7 @@ pub struct StateTransition {
     pub to_state: String,
     pub condition: TransitionCondition,
     /// Transition blend duration in seconds (0 = instant).
+    #[serde(deserialize_with = "super::finite::or_zero")]
     pub duration: f32,
 }
 

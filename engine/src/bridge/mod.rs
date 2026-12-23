@@ -88,7 +88,7 @@ use crate::core::{
 // NOT editor-only: `apply_reverb_zone_commands` is registered in the
 // always-active block, so this import cannot ride the `runtime`-gated group
 // below. The set carries ordering only, never a run condition.
-use crate::core::engine_mode::{ModeRestoreSet, Physics2dWriteSet, ResyncDrainSet, in_play_mode};
+use crate::core::engine_mode::{ModeRestoreSet, Physics2dWriteSet, ResyncDrainSet, SpriteAnimationWriteSet, in_play_mode};
 
 // Editor-only imports
 #[cfg(not(feature = "runtime"))]
@@ -681,8 +681,16 @@ impl Plugin for SelectionPlugin {
                 sprite::apply_sprite_animator_removals,
                 sprite::apply_animation_state_machine_updates,
                 sprite::apply_animation_state_machine_removals,
-            ))
-            .add_systems(Update, core::sprite_animation::sprite_animation_systems())
+            ).in_set(SpriteAnimationWriteSet))
+            // After playback starts, or starting it would drop the parameter.
+            .add_systems(Update, sprite::apply_animation_param_updates
+                .in_set(SpriteAnimationWriteSet)
+                .after(core::sprite_animation::start_sprite_playback))
+            // Before the restore on Stop: whatever is still queued then was sent while
+            // the game was playing, by a script, and must not outlive it.
+            .configure_sets(Update, SpriteAnimationWriteSet.before(ModeRestoreSet))
+            .add_systems(Update, core::sprite_animation::sprite_animation_systems()
+                .after(sprite::apply_animation_state_machine_updates))
             // Tilemap rendering pipeline (always-active): apply updates, build tile sprites
             .add_systems(Update, sprite::apply_tilemap_data_updates)
             .add_systems(Update, sprite::apply_tilemap_data_removals)

@@ -29,7 +29,8 @@ use crate::core::{
         SpriteData, SpriteEnabled, SpriteSheetData,
         z_from_sorting, z_from_sorting_with_config,
     },
-    sprite_animation::atlas_grid_fits,
+    engine_mode::EngineMode,
+    sprite_animation::{atlas_grid_fits, set_animation_param},
     tilemap::{
         apply_tile_collision_shape_edit, tile_flat_index, Grid2dConfig, TilemapData, TilemapEnabled,
         TilemapOrigin, TilemapRenderState,
@@ -538,6 +539,19 @@ pub(super) fn apply_animation_state_machine_updates(
         } else {
             commands.entity(entity).insert(update.state_machine_data);
         }
+    }
+}
+
+/// System that processes single state machine parameters.
+pub(super) fn apply_animation_param_updates(
+    mut pending: ResMut<PendingCommands>,
+    mode: Res<EngineMode>,
+    mut query: Query<(&EntityId, &mut AnimationStateMachineData, &mut AnimationStateMachineRuntime)>,
+) {
+    for update in pending.animation_param_updates.drain(..) {
+        let found = query.iter_mut().find(|(eid, ..)| eid.0 == update.entity_id);
+        let Some((_, mut machine, mut runtime)) = found else { continue };
+        set_animation_param(*mode, &mut machine, &mut runtime, update.name, update.value);
     }
 }
 

@@ -56,7 +56,8 @@ pub(super) fn apply_array_requests(
 
     let aux_index = build_aux_index(&aux_queries);
 
-    for request in pending.array_requests.drain(..) {
+    let requests = std::mem::take(&mut pending.array_requests);
+    for request in requests {
         let Some((src_eid, src_name, src_transform, src_entity_type, mesh_h, mat_h, pl, dl, sl, mat_data, light_data, phys_data, phys_enabled, asset_ref)) = query.iter().find(|(eid, ..)| eid.0 == request.entity_id) else {
             emit_procedural_mesh_error(&format!("Source entity not found: {}", request.entity_id));
             continue;
@@ -166,6 +167,12 @@ pub(super) fn apply_array_requests(
                 base,
                 &src_aux,
             ));
+        }
+
+        for snapshot in &created_snapshots {
+            if let Some(resync) = crate::core::component_resync::sprite_animation_resync(snapshot) {
+                pending.queue_component_resync(resync);
+            }
         }
 
         history.push(UndoableAction::ArrayEntity {

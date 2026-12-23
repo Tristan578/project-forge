@@ -1230,6 +1230,19 @@ mod project_type_persistence_tests {
     }
 
     #[test]
+    fn the_scene_load_and_export_use_the_live_tilesets() {
+        let export = fn_body(BRIDGE_SCENE_IO, "bridge/scene_io.rs", "apply_scene_export");
+        assert_eq!(count_executable(export, "Res<TilesetRegistry>"), 1, "{export}");
+        let args = export.split("scene_file::build_scene_file(").nth(1).expect("the export builds a scene file");
+        assert_eq!(count_executable(args.split(");").next().unwrap(), "tilesets.0.clone(),"), 1, "{args}");
+
+        let load = fn_body(BRIDGE_SCENE_IO, "bridge/scene_io.rs", "apply_scene_load");
+        let written: Vec<&str> =
+            executable_lines(load).filter(|line| line.contains("*tilesets =")).collect();
+        assert_eq!(written, vec!["*tilesets = TilesetRegistry::from_scene(scene_file.tilesets);"]);
+    }
+
+    #[test]
     fn apply_project_type_changes_resolves_each_request_and_reports_the_resource_inside_the_loop() {
         // `PROJECT_TYPE_CHANGED` is how `spriteSlice.projectType` follows the
         // engine instead of only the AI handlers (#10227). The rule is

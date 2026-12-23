@@ -7,9 +7,10 @@ use std::time::Duration;
 use bevy::image::TextureAtlasLayout;
 use bevy::prelude::*;
 
-use super::{atlas_grid_fits, sprite_animation_systems};
+use super::{atlas_grid_fits, set_animation_param, sprite_animation_systems};
 use crate::core::asset_manager::TextureHandleMap;
-use crate::core::component_resync::ResyncReport;
+use crate::core::component_resync::{ComponentResync, ResyncReport};
+use crate::core::engine_mode::EngineMode;
 use crate::core::entity_factory::{
     apply_delete_requests, apply_duplicate_requests, apply_undo_requests, spawn_from_snapshot,
 };
@@ -21,7 +22,7 @@ use crate::core::pending_commands::{
     DeleteRequest, DuplicateRequest, EntityType, PendingCommands,
 };
 use crate::core::quality::QualitySettings;
-use crate::core::scene_file::{parse_scene_file, test_scene_json, SceneFile};
+use crate::core::scene_file::{build_scene_file, parse_scene_file, test_scene_json, SceneFile};
 use crate::core::selection::{Selection, SelectionChangedEvent};
 use crate::core::sprite::*;
 use crate::core::tilemap::{TilemapData, TilemapRenderState};
@@ -263,6 +264,115 @@ fn a_trigger_fires_once_and_is_not_saved_as_set() {
     );
 }
 
+fn set_param(world: &mut World, entity: Entity, mode: EngineMode, name: &str, value: AnimParam) {
+    let mut query =
+        world.query::<(&mut AnimationStateMachineData, &mut AnimationStateMachineRuntime)>();
+    let (mut machine, mut runtime) = query.get_mut(world, entity).unwrap();
+    set_animation_param(mode, &mut machine, &mut runtime, name.into(), value);
+}
+
+fn state(world: &World, entity: Entity) -> &str {
+    &world.get::<AnimationStateMachineRuntime>(entity).unwrap().state
+}
+
+#[test]
+fn changing_a_parameter_leaves_the_running_machine_where_it_is() {
+    for mode in [EngineMode::Play, EngineMode::Edit] {
+        let mut hero = hero_snapshot();
+        hero.animation_state_machine_data = Some(machine());
+        let (mut world, mut schedule) = engine_with(hero);
+        let hero = entity(&mut world, HERO);
+        world.entity_mut(hero).insert(Sprite::default());
+        tick(&mut world, &mut schedule);
+        assert_eq!(state(&world, hero), "running");
+
+        // A script does this every frame.
+        let mut frames = std::collections::HashSet::new();
+        for step in 0..4 {
+            let value = 3.0 + step as f32;
+            set_param(&mut world, hero, mode, "speed", AnimParam::Float { value });
+            tick(&mut world, &mut schedule);
+            assert_eq!(state(&world, hero), "running");
+            frames.insert(shown_frame(&world, hero));
+        }
+        assert_eq!(frames.len(), 3, "the run clip goes on through all of its frames");
+
+        let mut authored = machine();
+        if mode.is_edit() {
+            authored.parameters.insert("speed".into(), AnimParam::Float { value: 6.0 });
+        }
+        assert_eq!(world.get::<AnimationStateMachineData>(hero), Some(&authored));
+    }
+}
+
+#[test]
+fn a_fired_trigger_does_not_fire_again_with_the_next_parameter() {
+    for mode in [EngineMode::Play, EngineMode::Edit] {
+        let mut hero = hero_snapshot();
+        let mut calm = machine();
+        calm.parameters.insert("speed".into(), AnimParam::Float { value: 0.0 });
+        hero.animation_state_machine_data = Some(calm);
+        let (mut world, mut schedule) = engine_with(hero);
+        let hero = entity(&mut world, HERO);
+        tick(&mut world, &mut schedule);
+        assert_eq!(state(&world, hero), "standing");
+
+        set_param(&mut world, hero, mode, "go", AnimParam::Trigger { value: true });
+        tick(&mut world, &mut schedule);
+        assert_eq!(state(&world, hero), "running");
+        set_param(&mut world, hero, mode, "tired", AnimParam::Bool { value: true });
+        for _ in 0..3 {
+            tick(&mut world, &mut schedule);
+            assert_eq!(state(&world, hero), "standing");
+        }
+        let saved = world.get::<AnimationStateMachineData>(hero).unwrap();
+        assert_eq!(saved.parameters["go"], AnimParam::Trigger { value: false });
+    }
+}
+
+#[test]
+fn changing_only_the_speed_does_not_restart_the_clip() {
+    let (mut world, mut schedule) = engine_with(hero_snapshot());
+    let hero = entity(&mut world, HERO);
+    world.entity_mut(hero).insert(Sprite::default());
+    tick(&mut world, &mut schedule);
+    let before = shown_frame(&world, hero);
+    assert_ne!(before, Some(5), "the clip has left its first frame");
+    world.get_mut::<SpriteAnimatorData>(hero).unwrap().speed = 0.0;
+    tick(&mut world, &mut schedule);
+    assert_eq!(shown_frame(&world, hero), before);
+
+    // Playing the same clip again does restart it.
+    world.get_mut::<SpriteAnimatorData>(hero).unwrap().playing = true;
+    tick(&mut world, &mut schedule);
+    assert_eq!(shown_frame(&world, hero), Some(5));
+}
+
+#[test]
+fn a_stopped_animation_shows_its_authored_frame() {
+    let mut hero = hero_snapshot();
+    hero.sprite_animator_data.as_mut().unwrap().playing = false;
+    let (mut world, mut schedule) = engine_with(hero);
+    let hero = entity(&mut world, HERO);
+    world.entity_mut(hero).insert(Sprite::default());
+    for _ in 0..3 {
+        tick(&mut world, &mut schedule);
+        assert_eq!(shown_frame(&world, hero), Some(5));
+    }
+}
+
+#[test]
+fn a_new_sheet_without_a_texture_does_not_keep_the_old_slicing() {
+    let (mut world, mut schedule) = engine_with(hero_snapshot());
+    let hero = entity(&mut world, HERO);
+    world.entity_mut(hero).insert(Sprite::default());
+    tick(&mut world, &mut schedule);
+    assert!(shown_frame(&world, hero).is_some());
+    world.get_mut::<SpriteSheetData>(hero).unwrap().asset_id = "not loaded".into();
+    tick(&mut world, &mut schedule);
+    assert_eq!(shown_frame(&world, hero), None);
+}
+
 #[test]
 fn an_impossible_grid_is_not_built() {
     assert!(atlas_grid_fits(64, 64));
@@ -324,6 +434,18 @@ fn a_duplicate_keeps_the_animation() {
     let copy = query.iter(&world).find(|(_, id)| id.0 != HERO).expect("a copy").0;
     assert_eq!(animation_of(&world, copy), [true; 3]);
     assert!(world.get::<SpriteAnimationPlayback>(copy).is_some());
+
+    // The browser is told, or the copy could not be inspected or scripted.
+    let copy_id = world.get::<EntityId>(copy).unwrap().0.clone();
+    let reports = &world.resource::<PendingCommands>().component_resyncs;
+    assert_eq!(reports.len(), 1);
+    match &reports[0] {
+        ComponentResync::SpriteAnimation { entity_id, sheet: s, animator: a, machine: m } => {
+            assert_eq!(entity_id, &copy_id);
+            assert_eq!((s, a, m), (&Some(sheet()), &Some(animator()), &Some(machine())));
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 fn tileset(asset_id: &str) -> TilesetData {
@@ -343,12 +465,100 @@ fn tileset(asset_id: &str) -> TilesetData {
     }
 }
 
+/// Array and scene load are in the wasm-only bridge, so only their source can be read here.
+#[test]
+fn array_reports_the_animation_of_every_copy() {
+    let body = crate::core::parity_util::block_of(
+        include_str!("../bridge/mesh_ops.rs"),
+        "pub(super) fn apply_array_requests(",
+    );
+    let copies = body.split("for snapshot in &created_snapshots {").nth(1).expect("a loop over the copies");
+    assert!(copies.contains("sprite_animation_resync(snapshot)"));
+    assert!(copies.contains("pending.queue_component_resync(resync)"));
+}
+
 #[test]
 fn tilesets_are_saved_with_the_scene() {
-    let mut scene = parse_scene_file(&test_scene_json()).unwrap();
-    scene.tilesets = HashMap::from([("atlas".to_string(), tileset("atlas"))]);
+    let tilesets = HashMap::from([("atlas".to_string(), tileset("atlas"))]);
+    let scene = build_scene_file(
+        "Dungeon",
+        Default::default(),
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+        HashMap::new(),
+        tilesets.clone(),
+        &Default::default(),
+        &Default::default(),
+        &Default::default(),
+        Vec::new(),
+        None,
+        None,
+    );
     let registry = TilesetRegistry::from_scene(save_and_load(&scene).tilesets);
-    assert_eq!(registry.0, scene.tilesets);
+    assert_eq!(registry.0, tilesets);
+}
+
+#[test]
+fn numbers_too_large_for_f32_do_not_lock_the_scene() {
+    let mut hero = hero_snapshot();
+    hero.sprite_data.as_mut().unwrap().custom_size = Some([1.0, 2.0]);
+    hero.animation_state_machine_data = Some(machine());
+    hero.tilemap_data = Some(TilemapData {
+        layers: vec![crate::core::tilemap::TilemapLayer {
+            name: "Ground".into(),
+            tiles: vec![Some(1)],
+            visible: true,
+            opacity: 0.5,
+            is_collision: false,
+            collision_shapes: Vec::new(),
+        }],
+        ..Default::default()
+    });
+    let mut boss = hero_snapshot();
+    boss.entity_id = "boss".into();
+    boss.sprite_sheet_data.as_mut().unwrap().slice_mode = SliceMode::Manual { regions: sheet().frames };
+    let mut scene = parse_scene_file(&test_scene_json()).unwrap();
+    scene.entities = vec![hero, boss];
+    scene.tilesets = HashMap::from([("atlas".to_string(), tileset("atlas"))]);
+    let good = serde_json::to_value(&scene).unwrap();
+
+    /// Every place under `value` that holds a fraction, as a JSON pointer.
+    fn floats(value: &serde_json::Value, at: String, found: &mut Vec<String>) {
+        match value {
+            serde_json::Value::Number(n) if n.is_f64() => found.push(at),
+            serde_json::Value::Array(items) => {
+                items.iter().enumerate().for_each(|(i, v)| floats(v, format!("{at}/{i}"), found))
+            }
+            serde_json::Value::Object(fields) => {
+                fields.iter().for_each(|(k, v)| floats(v, format!("{at}/{k}"), found))
+            }
+            _ => {}
+        }
+    }
+    let mut places = Vec::new();
+    floats(&good["tilesets"], "/tilesets".into(), &mut places);
+    for entity in 0..2 {
+        for part in
+            ["spriteData", "spriteSheetData", "spriteAnimatorData", "animationStateMachineData", "tilemapData"]
+        {
+            floats(&good["entities"][entity][part], format!("/entities/{entity}/{part}"), &mut places);
+        }
+    }
+    for field in [
+        "color_tint", "custom_size", "tile_size", "padding", "offset", "regions", "width", "speed",
+        "duration", "durations", "value", "threshold", "opacity", "frameDuration",
+    ] {
+        assert!(places.iter().any(|p| p.contains(field)), "{field} is not covered: {places:?}");
+    }
+
+    for place in places {
+        let mut huge = good.clone();
+        *huge.pointer_mut(&place).unwrap() = serde_json::json!(1e39);
+        let loaded = parse_scene_file(&huge.to_string()).unwrap_or_else(|e| panic!("{place}: {e}"));
+        let saved = serde_json::to_string(&loaded).unwrap();
+        parse_scene_file(&saved).unwrap_or_else(|e| panic!("{place} after a save: {e}"));
+    }
 }
 
 #[test]

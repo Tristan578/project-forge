@@ -212,7 +212,8 @@ fn route_domain(command: &str) -> u8 {
         // two to domain 4, whose arms are inline `Not yet implemented` stubs, so
         // a real handler sat unreachable and every sprite state machine the
         // editor configured was silently discarded (PF-1178).
-        | "set_animation_state_machine" | "remove_animation_state_machine" => 10,
+        | "set_animation_state_machine" | "remove_animation_state_machine"
+        | "set_animation_param" => 10,
 
         // --- edit_mode domain ---
         "enter_edit_mode" | "exit_edit_mode" | "set_selection_mode"

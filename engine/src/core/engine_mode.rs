@@ -135,6 +135,14 @@ pub struct ModeRestoreSet;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Physics2dWriteSet;
 
+/// Systems that write sprite sheets, animators and state machines from queued commands.
+///
+/// Ordered BEFORE [`ModeRestoreSet`], unlike [`Physics2dWriteSet`]: scripts send these
+/// every frame, and one that lands in the frame of Stop belongs to the game that just
+/// ended. Ordering only, no run condition.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SpriteAnimationWriteSet;
+
 /// Systems that should only run during Play (not Paused, not Edit).
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PlaySystemSet;
@@ -510,7 +518,9 @@ pub fn restore_scene(
             // Inserting these two also starts playback again from the authored
             // values: see `sprite_animation::start_sprite_playback`.
             if let Some(ref animator) = snap.sprite_animator_data {
-                commands.entity(entity).insert(animator.clone());
+                commands
+                    .entity(entity)
+                    .insert((animator.clone(), SpriteAnimationPlayback::default()));
             } else {
                 commands
                     .entity(entity)

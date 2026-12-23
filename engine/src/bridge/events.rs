@@ -1075,6 +1075,31 @@ pub fn emit_sprite_changed(entity_id: &str, sprite_data: Option<&crate::core::sp
     });
 }
 
+/// Emit an entity's sprite sheet, animator and state machine. The fields are named as
+/// in a saved scene, so the browser reads both with the same code.
+pub fn emit_sprite_animation_changed(
+    entity_id: &str,
+    sheet: Option<crate::core::sprite::SpriteSheetData>,
+    animator: Option<crate::core::sprite::SpriteAnimatorData>,
+    machine: Option<crate::core::sprite::AnimationStateMachineData>,
+) {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SpriteAnimationPayload<'a> {
+        entity_id: &'a str,
+        sprite_sheet_data: Option<crate::core::sprite::SpriteSheetData>,
+        sprite_animator_data: Option<crate::core::sprite::SpriteAnimatorData>,
+        animation_state_machine_data: Option<crate::core::sprite::AnimationStateMachineData>,
+    }
+
+    emit_event("SPRITE_ANIMATION_CHANGED", &SpriteAnimationPayload {
+        entity_id,
+        sprite_sheet_data: sheet,
+        sprite_animator_data: animator,
+        animation_state_machine_data: machine,
+    });
+}
+
 /// Emit a tilemap changed event for an entity.
 pub fn emit_tilemap_changed(entity_id: &str, tilemap_data: Option<&crate::core::tilemap::TilemapData>) {
     #[derive(Serialize)]
