@@ -13,6 +13,18 @@ interface EdgeMap {
 }
 
 /**
+ * How much work one compilation may do: a step for each character of a compiled value,
+ * and `EXEC_NODE_COST` for each action. A value or an action that is used in two places is
+ * compiled in both, so a chain of 40 `Add` nodes with both inputs from the one before
+ * would otherwise take 2^40 steps. A graph can come from the AI, and is compiled to show
+ * its code before anyone has approved it.
+ */
+const MAX_WORK = 2_000_000;
+const EXEC_NODE_COST = 100;
+
+class GraphTooLarge extends Error {}
+
+/**
  * Compiles a visual script graph into executable TypeScript code.
  */
 export function compileGraph(graph: VisualScriptGraph): CompileResult {
@@ -47,11 +59,16 @@ export function compileGraph(graph: VisualScriptGraph): CompileResult {
   // Compile each event handler
   const compiler = new GraphCompiler(nodeMap, edgeMap, errors, warnings);
 
-  for (const eventNode of eventNodes) {
-    const handler = compiler.compileEventHandler(eventNode);
-    if (handler) {
-      lines.push('', handler);
+  try {
+    for (const eventNode of eventNodes) {
+      const handler = compiler.compileEventHandler(eventNode);
+      if (handler) {
+        lines.push('', handler);
+      }
     }
+  } catch (error) {
+    if (!(error instanceof GraphTooLarge)) throw error;
+    return { success: false, code: '', errors: [{ nodeId: '', message: 'This visual script is too large to compile. Use fewer nodes, or store repeated values in a variable.' }], warnings };
   }
 
   return {
@@ -111,12 +128,19 @@ function generateStateVariables(nodes: VisualScriptNode[]): string[] {
 }
 
 class GraphCompiler {
+  private work = 0;
+
   constructor(
     private nodeMap: Map<string, VisualScriptNode>,
     private edgeMap: EdgeMap,
     private errors: CompileError[],
     private warnings: CompileWarning[]
   ) {}
+
+  private spend(steps: number): void {
+    this.work += steps;
+    if (this.work > MAX_WORK) throw new GraphTooLarge();
+  }
 
   compileEventHandler(eventNode: VisualScriptNode): string | null {
     switch (eventNode.type) {
@@ -195,6 +219,7 @@ class GraphCompiler {
   }
 
   private compileExecNode(node: VisualScriptNode, indent: string, visited: Set<string>): string | null {
+    this.spend(EXEC_NODE_COST);
     // Track this node as visited during its subtree traversal
     visited.add(node.id);
 
@@ -402,6 +427,12 @@ class GraphCompiler {
   }
 
   private resolveInput(nodeId: string, portId: string, node: VisualScriptNode, dataAncestors?: Set<string>): string {
+    const value = this.compileInput(nodeId, portId, node, dataAncestors);
+    this.spend(1 + value.length);
+    return value;
+  }
+
+  private compileInput(nodeId: string, portId: string, node: VisualScriptNode, dataAncestors?: Set<string>): string {
     const key = `${nodeId}:${portId}`;
     const incoming = this.edgeMap.byTarget.get(key);
 
