@@ -717,7 +717,7 @@ impl Plugin for SelectionPlugin {
             // first, leaving the loaded scene's dimension unapplied for a
             // frame — long enough for the SCENE_LOADED handler's follow-up
             // export (`checkpointRecovery.matchesExpected`) to read the OLD
-            // type. `apply_scene_export` is ordered after this system below
+            // type. `apply_scene_export` runs after this system, in `PostUpdate`,
             // for the same reason. Pinned by `scene_file.rs`'s
             // `project_type_persistence_tests`.
             .add_systems(Update, sprite::apply_project_type_changes.after(scene_io::apply_scene_load))
@@ -726,14 +726,7 @@ impl Plugin for SelectionPlugin {
             // 2D play-mode systems: camera bounds clamping + pixel-perfect snapping
             .add_systems(Update, sprite::clamp_camera_2d_bounds.in_set(PlaySystemSet))
             .add_systems(Update, sprite::apply_pixel_perfect_snapping.in_set(PlaySystemSet))
-            .add_systems(PostUpdate, (
-                scene_graph::detect_entity_added,
-                scene_graph::detect_entity_removed,
-                scene_graph::detect_name_changed,
-                scene_graph::detect_visibility_changed,
-                scene_graph::detect_parent_changed,
-                scene_graph::build_scene_graph,
-            ).chain())
+            .add_systems(PostUpdate, scene_graph::build_scene_graph)
             // Skeletal 2D: init skinned meshes (runs when SkinnedMeshInitialized marker absent).
             // [Copilot mod.rs :399] Explicitly ordered before the skinning chain so that
             // newly-inserted SkinnedMesh2d and BoneWorldTransforms2d components are visible
@@ -965,12 +958,6 @@ impl Plugin for SelectionPlugin {
                     core::terrain::collect_terrain_changes,
                     procedural::emit_terrain_changes,
                 ).chain().in_set(EditorSystemSet))
-                // `.after(apply_project_type_changes)` is load-bearing (#10227):
-                // the export writes `Res<ProjectType>` into `metadata.projectType`,
-                // and a load queued in the same frame must have been applied by
-                // the drain before the export reads the resource, or the
-                // exported scene carries the type of the scene it REPLACED.
-                .add_systems(Update, scene_io::apply_scene_export.after(sprite::apply_project_type_changes))
                 .add_systems(Update, (
                     scene_io::apply_new_scene,
                     scene_io::apply_gltf_import,
@@ -1018,8 +1005,8 @@ impl Plugin for SelectionPlugin {
                 .add_systems(Update, sprite::render_2d_grid)
                 // `.after(build_scene_graph)` is load-bearing, not tidiness.
                 //
-                // `build_scene_graph` rebuilds `cache.data` and sets
-                // `cache.dirty`; `emit_scene_graph_updates` emits when dirty.
+                // `build_scene_graph` rebuilds `cache.data` and sets `cache.dirty` when
+                // something changed; `emit_scene_graph_updates` emits when dirty.
                 // The two live in SEPARATE `add_systems(PostUpdate, ...)` calls
                 // and `.chain()` orders only within its own tuple, so nothing
                 // ordered the groups against each other. Bevy was free to run
@@ -1036,7 +1023,16 @@ impl Plugin for SelectionPlugin {
                 .add_systems(PostUpdate, (
                     core_systems::emit_scene_graph_updates,
                     core_systems::emit_history_updates,
-                ).chain().after(scene_graph::build_scene_graph));
+                    // Last, so that the export holds every edit of its frame, and no event
+                    // about such an edit follows it: the browser takes the scene as saved
+                    // when the export arrives (#10628). It also has to follow
+                    // `apply_project_type_changes` (#10227), which runs in `Update`.
+                    scene_io::apply_scene_export,
+                ).chain().after(scene_graph::build_scene_graph))
+                // Before these two take their requests.
+                .add_systems(Update, scene_graph::send_graph_of_next_scene
+                    .before(scene_io::apply_scene_load)
+                    .before(scene_io::apply_new_scene));
         }
     }
 }
