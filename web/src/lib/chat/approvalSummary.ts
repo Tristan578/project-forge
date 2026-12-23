@@ -46,6 +46,10 @@ function quoted(value: unknown, fallback: string): string {
   return typeof value === 'string' && value.length > 0 ? `"${value}"` : fallback;
 }
 
+/** Menus, HUDs and dialogue belong to the project, and are kept unless the call says otherwise (#10571). */
+const replacesMenus = (input: Record<string, unknown>, source: string) => (input.menus === 'file'
+  ? `, and replace the menus, HUDs and dialogue of the whole project with the ${source}'s` : '');
+
 /**
  * One sentence saying what this call will do, in the user's vocabulary.
  *
@@ -73,7 +77,7 @@ export function describeToolAction(
     case 'clear_world':
       return 'Delete every entity in the current world';
     case 'load_scene':
-      return 'Replace the current scene with the contents of a scene file';
+      return `Replace the current scene with the contents of a scene file${replacesMenus(input, 'file')}`;
     case 'switch_scene':
       return `Leave the current scene and open ${quoted(input.sceneId, 'another scene')}`;
     case 'load_scene_with_transition':
@@ -89,7 +93,7 @@ export function describeToolAction(
     case 'start_from_idea':
       return `Replace the current scene with a new game scaffolded from ${quoted(input.title, 'an idea')}`;
     case 'restore_checkpoint':
-      return `Discard the current project and restore checkpoint ${quoted(input.checkpointId, '')}`.trim();
+      return `Discard the current project and restore checkpoint ${quoted(input.checkpointId, '')}`.trim() + replacesMenus(input, 'checkpoint');
     case 'delete_checkpoint':
       return `Permanently delete the recovery checkpoint ${quoted(input.checkpointId, '')}`.trim();
 
@@ -119,7 +123,7 @@ export function describeToolAction(
     case 'delete_audio_bus':
       return `Delete the audio bus ${quoted(input.busName, '')}`.trim();
     case 'delete_ui_screen':
-      return `Delete the UI screen ${quoted(input.screenId, '')} and its widgets`.trim();
+      return `Delete the UI screen ${quoted(input.screenId, '')} and its widgets, in every scene`;
     case 'remove_ui_widget':
       return `Delete the widget ${quoted(input.widgetId, '')} from ${quoted(input.screenId, 'a screen')}`;
 

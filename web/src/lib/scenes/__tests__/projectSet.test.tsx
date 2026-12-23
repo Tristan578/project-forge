@@ -145,6 +145,16 @@ afterEach(() => {
 });
 
 describe('one set for all scenes', () => {
+  it.each(['by hand', 'by the AI'])('does not read a copy that a scene in the list still has: %s', async (way) => {
+    ui().createScreen('HUD');
+    saveProjectScenes({ ...oldList({ a: null, b: sceneWith([screenJson('old', 'Old copy')]) }), shared: {} }, P);
+    editor().setScenes([{ id: 'a', name: 'Scene a', isStartScene: true }, { id: 'b', name: 'Scene b', isStartScene: false }], 'a');
+    if (way === 'by hand') await editor().switchScene('b');
+    else await call('switch_scene', { sceneId: 'b' });
+    expect(editor().activeSceneId).toBe('b');
+    expect(screens()).toEqual(['HUD']);
+  });
+
   it('is there after a switch, and an edit or a delete in one scene applies to all', async () => {
     const hud = ui().createScreen('HUD');
     ui().createScreen('Shop');
@@ -316,6 +326,12 @@ describe('joining the sets that scenes had of their own', () => {
     expect(moved.scriptData.source).toBe(`forge.dialogue.start("${second.id}"); var t = "tt";`);
   });
 
+  it('tells apart two screens that look the same', async () => {
+    saveProjectScenes(oldList({ a: null, b: sceneWith([screenJson('two', 'Two')]), c: null }), P);
+    await reopen(sceneWith([screenJson('one', 'One'), screenJson('two', 'Two')]));
+    expect(ui().screens.map(({ sceneIds }) => sceneIds)).toEqual([['a'], ['a', 'b']]);
+  });
+
   it('happens once: a screen deleted later does not come back', async () => {
     saveProjectScenes(oldList({ a: null, b: sceneWith([screenJson('menu', 'Menu')]) }), P);
     await reopen(sceneWith([HUD_1]));
@@ -432,6 +448,20 @@ describe('a file with a set of its own', () => {
       screenJson('z', 'Mine', { sceneIds: [here, 'gone'] }), screenJson('w', 'All'),
     ], [], { sceneId: 'theirs' }));
     expect(['Its scene', 'Another', 'Mine', 'All'].map((name) => screenNamed(name).sceneIds)).toEqual([[here], [here], [here], null]);
+  });
+
+  it('shows the screens of a backup\'s scene also in the scene it is opened into', async () => {
+    editor().createNewScene('Two');
+    const [main, two] = [idOf('Main'), idOf('Two')];
+    load(sceneWith([screenJson('x', 'Title', { sceneIds: [two] })], [], { sceneId: two }));
+    expect(screenNamed('Title').sceneIds).toEqual([two, main]);
+  });
+
+  it('is nothing to talk about when neither has any', () => {
+    ui().loadScreens(null);
+    dialogue().loadTrees({});
+    load(sceneFixture('None'));
+    expect(outcome()).toEqual({ kind: 'unchanged', added: [], twice: [] });
   });
 
   it('lets the AI choose, and tells it what happened', async () => {
