@@ -135,7 +135,7 @@ interface Merge {
   treeIds: ReadonlyMap<string, string>;
   /** What `base` did not have, as it came. */
   missing: ProjectSet;
-  /** The same, as it is in the set now. */
+  /** What came in, as it is in the set now: its new screens, and all its trees. */
   joined: ProjectSet;
 }
 
@@ -200,12 +200,11 @@ function mergeSets(base: ProjectSet, incoming: ProjectSet, { rename, standsIn, s
   ];
 
   const trees: Trees = { ...base.trees };
-  const newTrees: Trees = {};
   const treeIds = new Map<string, string>();
   const ownTrees = new Map(listTrees(trees).map((tree) => [treeContent(tree), tree.id]));
   for (const tree of listTrees(incoming.trees)) {
     if (!Object.hasOwn(trees, tree.id)) {
-      trees[tree.id] = newTrees[tree.id] = missing.trees[tree.id] = tree;
+      trees[tree.id] = missing.trees[tree.id] = tree;
       added.push(tree.name);
       continue;
     }
@@ -217,14 +216,18 @@ function mergeSets(base: ProjectSet, incoming: ProjectSet, { rename, standsIn, s
       continue;
     }
     const id = newId('tree');
-    trees[id] = newTrees[id] = { ...tree, id, name: rename(tree.name) };
+    trees[id] = { ...tree, id, name: rename(tree.name) };
     missing.trees[tree.id] = tree;
     treeIds.set(tree.id, id);
     twice.push(rename(tree.name));
   }
+  const joinedTrees = Object.fromEntries(listTrees(incoming.trees).map(({ id }) => {
+    const now = treeIds.get(id) ?? id;
+    return [now, trees[now]];
+  }));
   return {
     set: { ui: { version: 1, screens, globalTheme: base.ui.globalTheme ?? incoming.ui.globalTheme }, trees },
-    added, twice, shown, overlaps, treeIds, missing, joined: { ui: { ...incoming.ui, screens: newScreens }, trees: newTrees },
+    added, twice, shown, overlaps, treeIds, missing, joined: { ui: { ...incoming.ui, screens: newScreens }, trees: joinedTrees },
   };
 }
 
@@ -323,6 +326,16 @@ function withOpenScene(project: ProjectScenes, stored: boolean, sceneData: unkno
   return { ...project, activeSceneId: entry.id, scenes: stored ? [...project.scenes, entry] : [entry] };
 }
 
+/** Two entries of the list can look like the same scene now. Say so, before the author deletes the wrong one. */
+function tellAboutAddedScene(before: ProjectScenes, after: ProjectScenes, sceneData: unknown): void {
+  if (readSceneId(sceneData) !== null || after.scenes.length <= before.scenes.length) return;
+  showPersistentInfo(
+    `It is not certain which of your scenes was opened, so it was added to the list as ${quote([after.scenes[after.scenes.length - 1].name])}. `
+    + 'Compare it with the others before you delete one.',
+    { id: 'scene-added' },
+  );
+}
+
 /** Show the list, and offer what its scenes had of their own. */
 function showList(project: ProjectScenes, setScenes: SetScenes): void {
   setScenes(project.scenes.map(({ id, name, isStartScene }) => ({ id, name, isStartScene })), project.activeSceneId);
@@ -351,7 +364,9 @@ export function openProjectSet({ projectId, sceneData, setScenes }: OpenedProjec
   try {
     const stored = hasStoredProjectScenes(projectId);
     // Before the open scene is looked for, because its content is compared without the sets.
-    const list = withOpenScene(withEarlierSets(loadProjectScenes(projectId)), stored, sceneData, 'from the cloud');
+    const before = withEarlierSets(loadProjectScenes(projectId));
+    const list = withOpenScene(before, stored, sceneData, 'from the cloud');
+    tellAboutAddedScene(before, list, sceneData);
     const { project: opened, unreadable } = withoutWhatIsSaved(list);
     project = withLiveSet(opened);
     if (unreadable.length > 0) {
@@ -397,8 +412,11 @@ export function openLocalSet(setScenes: SetScenes): void {
 /** A copy of the project was opened that can be another of its scenes. Make that one the open scene. */
 export function adoptOpenScene(json: string, projectId: string | null, setScenes: SetScenes): void {
   try {
-    const project = withOpenScene(withEarlierSets(loadProjectScenes(projectId)), hasStoredProjectScenes(projectId), JSON.parse(json), 'recovered');
+    const before = withEarlierSets(loadProjectScenes(projectId));
+    const sceneData: unknown = JSON.parse(json);
+    const project = withOpenScene(before, hasStoredProjectScenes(projectId), sceneData, 'recovered');
     saveOpenedProjectScenes(project, projectId);
+    tellAboutAddedScene(before, project, sceneData);
     showList(project, setScenes);
   } catch (error) {
     console.error('[Scenes] The open scene could not be marked in the scene list:', error);
@@ -422,6 +440,10 @@ function readQuietly(earlier: EarlierSet) {
   return read;
 }
 
+/** Scenes that go on with the project's version: the one it was opened in, and the one that is in the engine now. */
+const scenesWithProjectSet = (all: EarlierSet[], activeSceneId: string | null) =>
+  new Set([activeSceneId, ...all.flatMap(({ sceneId, opened }) => (opened ? [sceneId] : []))]);
+
 /**
  * What adding these does to the project's set. A screen shows only in the scenes that had it,
  * or in every scene when its own was deleted, because it would show nowhere otherwise.
@@ -434,11 +456,11 @@ function mergeEarlier(earlier: EarlierSet, all: EarlierSet[], { activeSceneId, s
     if (known.has(other.sceneId)) for (const key of readQuietly(other).keys) scenesOf.get(key)?.add(other.sceneId);
   }
   const isGone = !known.has(earlier.sceneId);
+  const unchanged = scenesWithProjectSet(all, activeSceneId);
   const screens = ui.screens.map((screen, index) => ({ ...screen, sceneIds: isGone ? null : [...scenesOf.get(keys[index])!] }));
   return mergeSets(liveSet(), { ui: { ...ui, screens }, trees }, {
     rename: (name) => `${name} (${earlier.sceneName})`,
-    // The open scene uses the project's version already.
-    standsIn: ({ sceneIds }) => (sceneIds ?? []).filter((id) => id !== activeSceneId),
+    standsIn: ({ sceneIds }) => (sceneIds ?? []).filter((id) => !unchanged.has(id)),
     showIn: isGone ? [] : [earlier.sceneId],
   });
 }
@@ -476,6 +498,7 @@ function withoutWhatIsSaved(project: ProjectScenes): { project: ProjectScenes; u
   const live = liveSet();
   const earlierSets = project.earlierSets.flatMap((stored): EarlierSet[] => {
     const { added: _added, ...earlier } = stored;
+    if (earlier.sceneId === project.activeSceneId) earlier.opened = true;
     const { value, hasProblems } = readQuietly(earlier);
     if (hasProblems) {
       if (!earlier.reported) unreadable.push(earlier.sceneName);
@@ -486,7 +509,7 @@ function withoutWhatIsSaved(project: ProjectScenes): { project: ProjectScenes; u
     for (const id of treeIds.keys()) missing.trees[id] = value.trees[id];
     const { globalTheme } = missing.ui;
     if (globalTheme !== null && canonical(globalTheme) === canonical(live.ui.globalTheme)) missing.ui.globalTheme = null;
-    return isEmpty(missing) ? [] : [{ sceneId: earlier.sceneId, sceneName: earlier.sceneName, ...storedSet(missing) }];
+    return isEmpty(missing) ? [] : [{ sceneId: earlier.sceneId, sceneName: earlier.sceneName, ...(earlier.opened ? { opened: true } : {}), ...storedSet(missing) }];
   });
   return { project: { ...project, earlierSets }, unreadable };
 }
@@ -512,9 +535,11 @@ export function addEarlierSet(sceneId: string, projectId: string | null): SetOut
   try {
     updateList(projectId, (list) => {
       let project = list;
-      const earlierSets = (list.earlierSets ?? []).flatMap((earlier): EarlierSet[] => {
-        if (earlier.sceneId !== sceneId || earlier.added) return [earlier];
-        const { set, added, twice, shown, treeIds, joined } = mergeEarlier(earlier, list.earlierSets ?? [], list);
+      let earlierSets = list.earlierSets ?? [];
+      const unchanged = scenesWithProjectSet(earlierSets, list.activeSceneId);
+      for (const earlier of list.earlierSets ?? []) {
+        if (earlier.sceneId !== sceneId || earlier.added) continue;
+        const { set, added, twice, shown, treeIds, joined } = mergeEarlier(earlier, earlierSets, list);
         const { globalTheme } = useUIBuilderStore.getState();
         applyEdit(set);
         if (globalTheme === null && set.ui.globalTheme !== null) useUIBuilderStore.setState({ globalTheme: set.ui.globalTheme });
@@ -522,16 +547,33 @@ export function addEarlierSet(sceneId: string, projectId: string | null): SetOut
         outcome.added.push(...added);
         outcome.twice.push(...twice);
         outcome.shown.push(...shown);
-        // The scene that is open is in the engine, and goes on with the project's version.
-        const scenes = project.scenes.map((entry) => {
-          if (entry.id !== sceneId || entry.id === project.activeSceneId || !entry.data) return entry;
-          const { value, checkScripts } = withTreeIds(entry.data, treeIds);
-          outcome.checkScripts ||= checkScripts;
-          return { ...entry, data: value };
+        const { trees } = readQuietly(earlier).value;
+        earlierSets = earlierSets.flatMap((other): EarlierSet[] => {
+          const read = readQuietly(other);
+          // Another scene that had the same conversation uses it under its new id, too.
+          const ids = other === earlier ? treeIds : new Map([...treeIds].filter(([id]) =>
+            Object.hasOwn(read.value.trees, id) && canonical(read.value.trees[id]) === canonical(trees[id])));
+          if (ids.size > 0 && !unchanged.has(other.sceneId)) {
+            project = {
+              ...project,
+              scenes: project.scenes.map((entry) => {
+                if (entry.id !== other.sceneId || !entry.data) return entry;
+                const { value, checkScripts } = withTreeIds(entry.data, ids);
+                outcome.checkScripts ||= checkScripts;
+                return { ...entry, data: value };
+              }),
+            };
+          }
+          if (other === earlier) {
+            return projectId === null ? [] : [{ sceneId, sceneName: earlier.sceneName, ...(earlier.opened ? { opened: true } : {}), added: true, ...storedSet(joined) }];
+          }
+          // A copy that cannot be read completely stays as it is.
+          if (ids.size === 0 || unchanged.has(other.sceneId) || read.hasProblems) return [other];
+          // So does its copy, or adding it after a closed tab would give the conversation a third id.
+          const now = listTrees(read.value.trees).map((tree) => set.trees[ids.get(tree.id) ?? ''] ?? tree);
+          return [{ ...other, ...storedSet({ ...read.value, trees: Object.fromEntries(now.map((tree) => [tree.id, tree])) }) }];
         });
-        project = { ...project, scenes };
-        return projectId === null ? [] : [{ sceneId, sceneName: earlier.sceneName, added: true, ...storedSet(joined) }];
-      });
+      }
       return withLiveSet({ ...project, earlierSets });
     });
   } catch (error) {

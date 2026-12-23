@@ -23,6 +23,8 @@ export interface StoredProjectSet {
 export interface EarlierSet extends StoredProjectSet {
   sceneId: string;
   sceneName: string;
+  /** The project was opened in this scene, so the scene has used the project's version since. */
+  opened?: boolean;
   /** It is in the project, but perhaps not in the cloud yet. */
   added?: boolean;
   /** It cannot be read, and the author has been told. */
