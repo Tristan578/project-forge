@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
 import { setDialogueReporter, useDialogueStore } from '@/stores/dialogueStore';
+import { connectDialogue, dialogueVariables } from './dialogueBridge';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { audioManager } from '@/lib/audio/audioManager';
 import { extractWaveform } from '@/lib/audio/waveformExtractor';
@@ -106,6 +107,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
   const collisionEventCallbackRef = useRef<((event: { entityA: string; entityB: string; started: boolean }) => void) | null>(null);
   const gameEventCallbackRef = useRef<((event: ScriptGameEvent) => void) | null>(null);
   const routerRef = useRef<AsyncChannelRouter | null>(null);
+  const disconnectDialogueRef = useRef<(() => void) | null>(null);
   const entityDeltaRef = useRef<DeltaSerializer | null>(null);
   const entityInfoDeltaRef = useRef<DeltaSerializer | null>(null);
   // Command names already reported as refused this play session. `dispatchCommand`
@@ -218,6 +220,8 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
     // promises now instead of leaving a restarted session inheriting the
     // previous one's queue alignment (#9271).
     resetRaycast2dQueue();
+    disconnectDialogueRef.current?.();
+    disconnectDialogueRef.current = null;
     // Nulled BEFORE the worker is touched, so nothing below can leave it stale.
     const worker = workerRef.current;
     workerRef.current = null;
@@ -281,7 +285,6 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       sandboxRuntimeFailuresRef.current = 0;
       // A message from the last session can arrive after it was reset at Stop.
       useUIBuilderStore.getState().resetRuntimeScreens();
-      useDialogueStore.getState().resetRuntime();
       // Transport only (#8700). Both branches run the same scriptWorker.ts and
       // receive/emit the same messages; everything below this line is shared.
       // NEXT_PUBLIC_SCRIPT_ISOLATION is read inside getScriptIsolationMode() as a
@@ -378,6 +381,8 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       const setHudElements = useEditorStore.getState().setHudElements;
 
       worker.onmessage = async (e) => {
+        // Sent before Stop, arrived after it.
+        if (workerRef.current !== worker) return;
         // Clear watchdog on any response — worker is alive
         if (watchdogRef.current) {
           clearTimeout(watchdogRef.current);
@@ -663,7 +668,9 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
         locales: store.locales,
         sourceLocale: store.sourceLocale,
         previewLocale: store.previewLocale,
+        dialogueVariables: dialogueVariables(),
       });
+      disconnectDialogueRef.current = connectDialogue((message) => worker.postMessage(message));
 
       // Send scene info to worker
       const sceneNames = store.scenes.map(s => s.name);
@@ -903,6 +910,9 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
         workerRef.current.terminate();
         workerRef.current = null;
       }
+      disconnectDialogueRef.current?.();
+      disconnectDialogueRef.current = null;
+      useDialogueStore.getState().resetRuntime();
       clearGroundedStates();
       resetPlayTickBus();
       // Any 2D raycast still awaiting an engine answer will never get one:

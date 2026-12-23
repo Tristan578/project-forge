@@ -749,6 +749,9 @@ pub struct GameComponentRuntime {
     pub projectile_states: std::collections::HashMap<String, ProjectileState>,
     /// Trigger fired flags (for one_shot triggers): entity_id -> bool
     pub trigger_fired: std::collections::HashMap<String, bool>,
+    /// Entities whose dialogue trigger has fired. Not `trigger_fired`, which a trigger
+    /// zone on the same entity uses.
+    pub dialogue_fired: std::collections::HashSet<String>,
     /// Double jump tracking: entity_id -> jumps_remaining
     pub double_jump_states: std::collections::HashMap<String, u32>,
     /// Named game events emitted this frame (consumed by scripts)
@@ -2172,6 +2175,25 @@ fn system_win_condition(
     }
 }
 
+/// What a dialogue trigger does this frame, given whether its dialogue has `fired`.
+///
+/// Returns whether to start the dialogue now, and the new value of `fired`. With
+/// `auto_start` that means once for each time the player comes near, so it is forgotten
+/// when they leave, unless the trigger is `one_shot`.
+fn dialogue_trigger_step(auto_start: bool, one_shot: bool, in_range: bool, pressed: bool, fired: bool) -> (bool, bool) {
+    if !in_range {
+        return (false, fired && one_shot);
+    }
+    let start = if auto_start { !fired } else { pressed && !(one_shot && fired) };
+    (start, fired || start)
+}
+
+/// The input action a trigger waits for. The inspector used to write `e`, the key, where
+/// the name of an action belongs, so scenes saved then wait for an action that no one has.
+fn interaction_action(name: &str) -> &str {
+    if name == "e" { "interact" } else { name }
+}
+
 /// DialogueTrigger system: check player proximity to dialogue triggers
 fn system_dialogue_trigger(
     runtime: Option<ResMut<GameComponentRuntime>>,
@@ -2194,35 +2216,79 @@ fn system_dialogue_trigger(
 
             let distance = player_pos.distance(trigger_transform.translation);
 
-            if distance <= data.interaction_radius {
-                // Check if one-shot already fired
-                if data.one_shot && runtime.trigger_fired.get(&trigger_id.0).copied().unwrap_or(false) {
-                    continue;
-                }
+            let was_fired = runtime.dialogue_fired.contains(&trigger_id.0);
+            let (start, fired) = dialogue_trigger_step(
+                data.auto_start,
+                data.one_shot,
+                distance <= data.interaction_radius,
+                input.is_action_just_pressed(interaction_action(&data.interaction_key)),
+                was_fired,
+            );
+            if fired && !was_fired {
+                runtime.dialogue_fired.insert(trigger_id.0.clone());
+            } else if was_fired && !fired {
+                runtime.dialogue_fired.remove(&trigger_id.0);
+            }
 
-                let should_trigger = if data.auto_start {
-                    // For auto_start, only trigger once per entry (use trigger_fired)
-                    !runtime.trigger_fired.get(&trigger_id.0).copied().unwrap_or(false)
-                } else {
-                    input.is_action_just_pressed(&data.interaction_key)
-                };
-
-                if should_trigger {
-                    runtime.pending_events.push(GameEvent {
-                        event_name: "dialogue_trigger".to_string(),
-                        source_entity_id: Some(trigger_id.0.clone()),
-                        target_entity_id: Some(data.dialogue_tree_id.clone()),
-                    });
-
-                    if data.one_shot || data.auto_start {
-                        runtime.trigger_fired.insert(trigger_id.0.clone(), true);
-                    }
-                }
-            } else if data.auto_start {
-                // Reset auto_start trigger when leaving radius
-                runtime.trigger_fired.remove(&trigger_id.0);
+            if start {
+                runtime.pending_events.push(GameEvent {
+                    event_name: "dialogue_trigger".to_string(),
+                    source_entity_id: Some(trigger_id.0.clone()),
+                    target_entity_id: Some(data.dialogue_tree_id.clone()),
+                });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod dialogue_trigger_tests {
+    use super::{dialogue_trigger_step, interaction_action};
+
+    /// Which frames start the dialogue, for a list of `(in_range, pressed)`.
+    fn starts(auto_start: bool, one_shot: bool, frames: &[(bool, bool)]) -> Vec<bool> {
+        let mut fired = false;
+        frames
+            .iter()
+            .map(|&(in_range, pressed)| {
+                let (start, now) = dialogue_trigger_step(auto_start, one_shot, in_range, pressed, fired);
+                fired = now;
+                start
+            })
+            .collect()
+    }
+
+    /// Near, still near, away, near again.
+    const VISITS: [(bool, bool); 4] = [(true, false), (true, false), (false, false), (true, false)];
+    /// Two presses near, one press away, one more near.
+    const PRESSES: [(bool, bool); 5] =
+        [(true, true), (true, false), (true, true), (false, true), (true, true)];
+
+    #[test]
+    fn auto_start_fires_once_for_each_visit() {
+        assert_eq!(starts(true, false, &VISITS), [true, false, false, true]);
+    }
+
+    #[test]
+    fn one_shot_auto_start_never_fires_again() {
+        assert_eq!(starts(true, true, &VISITS), [true, false, false, false]);
+    }
+
+    #[test]
+    fn interaction_fires_for_each_press_in_range() {
+        assert_eq!(starts(false, false, &PRESSES), [true, false, true, false, true]);
+        assert_eq!(starts(false, false, &VISITS), [false; 4]);
+    }
+
+    #[test]
+    fn one_shot_interaction_fires_once() {
+        assert_eq!(starts(false, true, &PRESSES), [true, false, false, false, false]);
+    }
+
+    #[test]
+    fn old_scenes_that_name_the_key_use_the_action() {
+        assert_eq!(interaction_action("e"), "interact");
+        assert_eq!(interaction_action("use"), "use");
     }
 }
 

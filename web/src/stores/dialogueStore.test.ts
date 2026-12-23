@@ -1291,7 +1291,7 @@ describe('dialogueStore', () => {
       expect(useDialogueStore.getState().runtime.currentNodeId).toBe('choice');
     });
 
-    it('selectChoice with null nextNodeId does nothing', () => {
+    it('selectChoice with null nextNodeId ends the dialogue, as the editor says', () => {
       const treeId = useDialogueStore.getState().addTree('Test', 'Start');
       const tree = useDialogueStore.getState().dialogueTrees[treeId];
       const startNodeId = tree.startNodeId;
@@ -1311,8 +1311,7 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().advanceDialogue();
 
       useDialogueStore.getState().selectChoice('c1');
-      // Should remain on the choice node since nextNodeId is null
-      expect(useDialogueStore.getState().runtime.currentNodeId).toBe('choice');
+      expect(useDialogueStore.getState().runtime.isActive).toBe(false);
     });
 
     it('skipTypewriter does nothing when not on text node', () => {

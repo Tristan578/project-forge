@@ -81,7 +81,7 @@ forge.dialogue.end();
 forge.dialogue.setVariable("my_tree_id", "hasKey", true);
 const hasKey = forge.dialogue.getVariable("my_tree_id", "hasKey");
 
-// Listen for events
+// Listen for events. Each script can have one callback of each kind.
 forge.dialogue.onStart((treeId) => {
   forge.log("Dialogue started: " + treeId);
 });

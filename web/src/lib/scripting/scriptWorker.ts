@@ -306,10 +306,37 @@ const screenVisibility: Record<string, boolean> = {};
 const widgetValues: Record<string, unknown> = {};
 
 // Shared state (synced from main thread)
-const _sharedState: Record<string, unknown> & { cameraMode: string; dialogueActive: boolean } = {
+const _sharedState: { cameraMode: string; dialogueActive: boolean } = {
   cameraMode: 'thirdPersonFollow',
   dialogueActive: false,
 };
+
+/** Each dialogue tree's variables, by tree id. The main thread reports every change. */
+let dialogueVariables: Record<string, Record<string, unknown>> = {};
+// Keyed by script entity id, like `gameWinCallbacks` below.
+const dialogueStartCallbacks: Map<string, (treeId: string) => void> = new Map();
+const dialogueEndCallbacks: Map<string, () => void> = new Map();
+const dialogueChoiceCallbacks: Map<string, (choiceId: string, choiceText: string) => void> = new Map();
+
+function resetDialogue(variables: Record<string, Record<string, unknown>> = {}) {
+  _sharedState.dialogueActive = false;
+  dialogueVariables = variables;
+  dialogueStartCallbacks.clear();
+  dialogueEndCallbacks.clear();
+  dialogueChoiceCallbacks.clear();
+}
+
+/** Call every script's callback. One that throws is reported and does not stop the others. */
+function runCallbacks<Args extends unknown[]>(callbacks: Map<string, (...args: Args) => void>, name: string, ...args: Args) {
+  for (const [eid, callback] of callbacks) {
+    try {
+      callback(...args);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      (self as unknown as Worker).postMessage({ type: 'error', entityId: eid, line: 0, message: `${name} callback error: ${message}` });
+    }
+  }
+}
 
 // Collision callback registries
 const collisionEnterCallbacks: Map<string, (otherId: string) => void> = new Map();
@@ -1159,18 +1186,24 @@ function buildForgeApi(scriptEntityId: string) {
       },
       setVariable: (treeId: string, key: string, value: unknown) => {
         (self as unknown as Worker).postMessage({ type: 'dialogue_set_variable', treeId, key, value });
+        // Here too, so that the script can read back what it has just set. The main thread
+        // refuses the same two: a tree that does not exist, and `__proto__`.
+        if (Object.hasOwn(dialogueVariables, treeId) && key !== '__proto__') {
+          dialogueVariables[treeId] = { ...dialogueVariables[treeId], [key]: value };
+        }
       },
       getVariable: (treeId: string, key: string) => {
-        return _sharedState[`dialogue_var_${treeId}_${key}`];
+        const variables = Object.hasOwn(dialogueVariables, treeId) ? dialogueVariables[treeId] : {};
+        return Object.hasOwn(variables, key) ? variables[key] : undefined;
       },
       onStart: (callback: (treeId: string) => void) => {
-        _sharedState._dialogueOnStart = callback;
+        dialogueStartCallbacks.set(scriptEntityId, callback);
       },
       onEnd: (callback: () => void) => {
-        _sharedState._dialogueOnEnd = callback;
+        dialogueEndCallbacks.set(scriptEntityId, callback);
       },
       onChoice: (callback: (choiceId: string, choiceText: string) => void) => {
-        _sharedState._dialogueOnChoice = callback;
+        dialogueChoiceCallbacks.set(scriptEntityId, callback);
       },
     },
 
@@ -1551,6 +1584,7 @@ self.onmessage = (e: MessageEvent) => {
       }
       uiElements.clear();
       uiDirty = false;
+      resetDialogue(msg.dialogueVariables);
 
       for (const s of msg.scripts) {
         if (!s.enabled) continue;
@@ -1794,6 +1828,7 @@ self.onmessage = (e: MessageEvent) => {
       (self as unknown as Record<string, unknown>).__collision2dEnterCallbacks = [];
       (self as unknown as Record<string, unknown>).__collision2dExitCallbacks = [];
       gameWinCallbacks.clear();
+      resetDialogue();
       gameScore = 0;
       // Send final UI clear
       (self as unknown as Worker).postMessage({ type: 'ui', elements: [] });
@@ -1860,6 +1895,8 @@ self.onmessage = (e: MessageEvent) => {
           }
         }
       }
+      // As in GAME_EVENT: the next tick would drop them.
+      flushCommands();
       break;
     }
 
@@ -1868,15 +1905,30 @@ self.onmessage = (e: MessageEvent) => {
       // Currently only `game_win` is surfaced to scripts (via forge.game.onWin).
       const eventName = msg.eventName;
       if (eventName === 'game_win') {
-        for (const [eid, cb] of gameWinCallbacks) {
-          try {
-            cb();
-          } catch (err) {
-            const msg_ = err instanceof Error ? err.message : String(err);
-            (self as unknown as Worker).postMessage({ type: 'error', entityId: eid, line: 0, message: `onWin callback error: ${msg_}` });
-          }
-        }
+        runCallbacks(gameWinCallbacks, 'onWin');
       }
+      // A tick starts with an empty queue, so what the callbacks asked for has to go now.
+      flushCommands();
+      break;
+    }
+
+    case 'DIALOGUE_EVENT': {
+      const { event } = msg;
+      if (event.type === 'start') {
+        _sharedState.dialogueActive = true;
+        runCallbacks(dialogueStartCallbacks, 'dialogue.onStart', event.treeId);
+      } else if (event.type === 'end') {
+        _sharedState.dialogueActive = false;
+        runCallbacks(dialogueEndCallbacks, 'dialogue.onEnd');
+      } else if (event.type === 'choice') {
+        runCallbacks(dialogueChoiceCallbacks, 'dialogue.onChoice', event.choiceId, event.choiceText);
+      }
+      flushCommands();
+      break;
+    }
+
+    case 'DIALOGUE_VARIABLES': {
+      dialogueVariables = msg.replace ? msg.changed : { ...dialogueVariables, ...msg.changed };
       break;
     }
 

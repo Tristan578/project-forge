@@ -9,6 +9,7 @@ import { useEditorStore, type GameComponentData, firePlayTick } from '@/stores/e
 import { parseGameCameraWire } from '@/lib/game/gameCameraPayload';
 import { parseEmittedGameComponent } from '@/lib/engine/gameComponentWire';
 import { pruneEntityAdjustments } from '@/lib/engine/gameComponentCorrections';
+import { useDialogueStore } from '@/stores/dialogueStore';
 import { getScriptGameEventCallback } from '@/lib/scripting/useScriptRunner';
 import { setCharacterGrounded } from '@/lib/scripting/groundedRegistry';
 import { parseSkippedCharacters, describeSkippedCharacters } from '@/lib/engine/characterDiagnostics';
@@ -149,6 +150,12 @@ export function handleGameEvent(
       const payload = castPayload<{ eventName: string; sourceEntityId: string | null; targetEntityId: string | null }>(data);
       if (payload.eventName === 'game_win') {
         useEditorStore.getState().setGameWon(true);
+      }
+      // A Dialogue Trigger names its tree as the target. One that fired in the last frame
+      // before Stop must not open a dialogue in the next session.
+      if (payload.eventName === 'dialogue_trigger' && payload.targetEntityId
+        && useEditorStore.getState().engineMode !== 'edit') {
+        useDialogueStore.getState().triggerDialogue(payload.targetEntityId);
       }
       getScriptGameEventCallback()?.(payload);
       return true;

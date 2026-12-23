@@ -331,7 +331,7 @@ describe('GameComponentInspector', () => {
 
     expect(mockAddGameComponent).toHaveBeenCalledWith('ent-1', expect.objectContaining({
       type: 'dialogueTrigger',
-      dialogueTrigger: expect.objectContaining({ triggerRadius: 3, requireInteract: true }),
+      dialogueTrigger: expect.objectContaining({ triggerRadius: 3, requireInteract: true, interactKey: 'interact' }),
     }));
   });
 
@@ -489,7 +489,7 @@ describe('GameComponentInspector', () => {
     expect(screen.getByText('Goal ID').textContent).toBe('Goal ID');
   });
 
-  it('renders DialogueTrigger section with interact key when requireInteract is true', () => {
+  it('renders DialogueTrigger section with the interact action when requireInteract is true', () => {
     setupStore({
       primaryGameComponents: [
         { type: 'dialogueTrigger', dialogueTrigger: { treeId: '', triggerRadius: 3, requireInteract: true, interactKey: 'e', oneShot: false } },
@@ -497,7 +497,7 @@ describe('GameComponentInspector', () => {
     });
     render(<GameComponentInspector />);
     expect(screen.getByText('Dialogue Trigger').textContent).toBe('Dialogue Trigger');
-    expect(screen.getByText('Key').textContent).toBe('Key');
+    expect(screen.getByText('Action').textContent).toBe('Action');
   });
 
   it('offers the walkable stored trees and survives an unwalkable one', () => {

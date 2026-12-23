@@ -709,7 +709,7 @@ function DialogueTriggerSection({ data, onChange, onRemove }: DialogueTriggerSec
       <SliderRow label="Radius" value={data.triggerRadius} min={0.5} max={20} step={0.5} precision={1} onChange={(v) => onChange({ ...data, triggerRadius: v })} tooltipTerm="gcTriggerRadius" field="triggerRadius" />
       <CheckboxRow label="Require Interact" checked={data.requireInteract} onChange={(v) => onChange({ ...data, requireInteract: v })} tooltipTerm="gcRequireInteract" field="requireInteract" />
       {data.requireInteract && (
-        <TextInputRow label="Key" value={data.interactKey} onChange={(v) => onChange({ ...data, interactKey: v || 'e' })} tooltipTerm="gcInteractKey" field="interactKey" />
+        <TextInputRow label="Action" value={data.interactKey} onChange={(v) => onChange({ ...data, interactKey: v || 'interact' })} tooltipTerm="gcInteractKey" field="interactKey" />
       )}
       <CheckboxRow label="One Shot" checked={data.oneShot} onChange={(v) => onChange({ ...data, oneShot: v })} tooltipTerm="gcOneShot" field="oneShot" />
     </ComponentSection>
@@ -798,7 +798,7 @@ export function GameComponentInspector() {
         component = { type: 'winCondition', winCondition: { conditionType: 'score', targetScore: 10, targetEntityId: null } };
         break;
       case 'dialogue_trigger':
-        component = { type: 'dialogueTrigger', dialogueTrigger: { treeId: '', triggerRadius: 3, requireInteract: true, interactKey: 'e', oneShot: false } };
+        component = { type: 'dialogueTrigger', dialogueTrigger: { treeId: '', triggerRadius: 3, requireInteract: true, interactKey: 'interact', oneShot: false } };
         break;
       default:
         return;

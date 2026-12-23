@@ -91,6 +91,12 @@ export interface DialogueRuntimeState {
   history: DialogueHistoryEntry[];
 }
 
+/** What scripts are told about the running dialogue (`lib/scripting/dialogueBridge.ts`). */
+export type DialogueEvent =
+  | { type: 'start'; treeId: string }
+  | { type: 'end' }
+  | { type: 'choice'; choiceId: string; choiceText: string };
+
 export interface DialogueHistoryEntry {
   speaker: string;
   text: string;
@@ -113,6 +119,8 @@ interface DialogueStore {
    * from the authored `variables`, because those are saved. Read with `variablesOf`.
    */
   runtimeVariables: Record<string, Record<string, unknown>>;
+  /** Trees whose trigger fired while another dialogue was running. */
+  waitingTreeIds: string[];
 
   // Editor
   selectedTreeId: string | null;
@@ -134,6 +142,11 @@ interface DialogueStore {
 
   // Runtime actions
   startDialogue: (treeId: string) => void;
+  /**
+   * Start a tree because its Dialogue Trigger fired. It waits for a dialogue that is
+   * running, because a trigger can be set to fire only once.
+   */
+  triggerDialogue: (treeId: string) => void;
   advanceDialogue: () => void;
   selectChoice: (choiceId: string) => void;
   skipTypewriter: () => void;
@@ -916,11 +929,24 @@ function tellAuthor(message: string): void {
   reportToAuthor?.(message);
 }
 
+const dialogueListeners = new Set<(event: DialogueEvent) => void>();
+
+/** Hear about each dialogue that starts or ends, and each choice. Returns a function that stops it. */
+export function onDialogueEvent(listener: (event: DialogueEvent) => void): () => void {
+  dialogueListeners.add(listener);
+  return () => { dialogueListeners.delete(listener); };
+}
+
+function announce(event: DialogueEvent): void {
+  for (const listener of dialogueListeners) listener(event);
+}
+
 export const useDialogueStore = create<DialogueStore>((set, get) => ({
   dialogueTrees: NO_TREES,
   loadedTrees: NO_TREES,
   runtime: IDLE,
   runtimeVariables: {},
+  waitingTreeIds: [],
   selectedTreeId: null,
   selectedNodeId: null,
 
@@ -1156,6 +1182,11 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     const startNode = tree.nodes.find(n => n.id === tree.startNodeId);
     if (!startNode) return;
 
+    // The one that this replaces, if any.
+    if (get().runtime.isActive) {
+      set({ runtime: IDLE });
+      announce({ type: 'end' });
+    }
     set({
       runtime: {
         activeTreeId: treeId,
@@ -1168,8 +1199,18 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
       },
     });
 
+    announce({ type: 'start', treeId });
+
     // Process the start node
     get().processCurrentNode();
+  },
+
+  triggerDialogue: (treeId) => {
+    const { dialogueTrees, runtime, waitingTreeIds, startDialogue } = get();
+    if (!runtime.isActive) startDialogue(treeId);
+    else if (runtime.activeTreeId !== treeId && !waitingTreeIds.includes(treeId) && getTree(dialogueTrees, treeId)) {
+      set({ waitingTreeIds: [...waitingTreeIds, treeId] });
+    }
   },
 
   advanceDialogue: () => {
@@ -1212,7 +1253,13 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     if (!currentNode || currentNode.type !== 'choice') return;
 
     const choice = choicesOf(currentNode).find(c => c.id === choiceId);
-    if (!choice || !choice.nextNodeId) return;
+    if (!choice) return;
+    announce({ type: 'choice', choiceId: choice.id, choiceText: choice.text });
+    // The editor offers this as "(End)".
+    if (!choice.nextNodeId) {
+      get().endDialogue();
+      return;
+    }
 
     set(state => ({
       runtime: {
@@ -1247,7 +1294,14 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
   },
 
   endDialogue: () => {
+    const wasActive = get().runtime.isActive;
     set({ runtime: IDLE });
+    if (wasActive) announce({ type: 'end' });
+    while (!get().runtime.isActive && get().waitingTreeIds.length > 0) {
+      const [next, ...waitingTreeIds] = get().waitingTreeIds;
+      set({ waitingTreeIds });
+      get().startDialogue(next);
+    }
   },
 
   setRuntimeVariable: (treeId, key, value) => {
@@ -1261,7 +1315,12 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     }));
   },
 
-  resetRuntime: () => set({ runtime: IDLE, runtimeVariables: {} }),
+  resetRuntime: () => {
+    // First, or the end of this dialogue would start the next.
+    set({ waitingTreeIds: [] });
+    get().endDialogue();
+    set({ runtimeVariables: {} });
+  },
 
   // Editor
   selectTree: (treeId: string | null) => {
@@ -1279,15 +1338,11 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     return { dialogueTrees: { ...state.dialogueTrees, ...Object.fromEntries(added.map((tree) => [tree.id, tree])) } };
   }),
 
-  loadTrees: (trees) => set({
-    dialogueTrees: trees,
-    loadedTrees: trees,
-    selectedTreeId: null,
-    selectedNodeId: null,
+  loadTrees: (trees) => {
     // A dialogue of the previous scene would stay on screen with nothing left to show.
-    runtime: IDLE,
-    runtimeVariables: {},
-  }),
+    get().resetRuntime();
+    set({ dialogueTrees: trees, loadedTrees: trees, selectedTreeId: null, selectedNodeId: null });
+  },
 
   editedSinceLoad: () => get().dialogueTrees !== get().loadedTrees,
 
