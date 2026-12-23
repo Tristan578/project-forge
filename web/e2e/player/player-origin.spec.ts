@@ -595,7 +595,7 @@ test('a script that never returns stops the game with a message, and the page st
   await expect.poll(async () => (await commandsOf(frame, 'play')).length).toBe(2);
 });
 
-test('a script that posts without end ends the game, which can be played again', async ({ page, world, browserName }) => {
+test('a script that posts without end ends the game, which can be played again, but in WebKit only after a reload (#10636)', async ({ page, world, browserName }) => {
   const frame = await playScript(page, world, `function onStart() {
     var F = (0).constructor.constructor; var post = F('return postMessage')();
     F('return setInterval')()(function () { for (var i = 0; i < 20000; i += 1) post({ type: 'x' }); }, 1);

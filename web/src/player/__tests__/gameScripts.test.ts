@@ -315,6 +315,11 @@ describe('scripts of a published game', () => {
       mode('play');
     }
   }
+  it('that restart the game say nothing about it to a screen reader', async () => {
+    document.getElementById('status')!.textContent = 'before';
+    await restartOften(1, 1500);
+    expect(text('status')).toBe('before');
+  });
   it('that restart the game again and again stop it', async () => {
     await restartOften(20, 100);
     expect(stoppedReason()).toBe('This game was stopped, because it kept starting again.');
@@ -334,11 +339,13 @@ describe('scripts of a published game', () => {
     document.getElementById('again')!.dispatchEvent(new MouseEvent('click', { detail: 1 }));
     const busy = document.getElementById('busy')!;
     expect(busy.hidden).toBe(true);
+    expect(text('status')).toBe('Loading game...');
     await passed(300);
     expect(busy.hidden).toBe(false);
     ready();
     await passed();
     expect(busy.hidden).toBe(true);
+    expect(text('status')).toBe('The game has started.');
   });
 
   it.each([['refuses', () => ({ success: false, error: 'no camera' })], ['throws', () => { throw new Error('dead'); }]])(

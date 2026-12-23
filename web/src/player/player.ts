@@ -11,7 +11,7 @@ import { envelope, PROTOCOL_VERSION, readPageMessage, type FrameMessage, type Pa
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
 import { readSceneScripts } from '@/lib/scripting/sceneScripts';
 import { createGameScripts, type GameScripts } from './gameScripts';
-import { createScreen } from './screen';
+import { createScreen, LOADING, STARTED } from './screen';
 
 const CANVAS_ID = 'play-canvas';
 
@@ -47,7 +47,7 @@ export function runPlayer(siteOrigins: readonly string[]): void {
     const abort = new AbortController();
     let stage: PlayerFailure = 'engine';
     running = abort;
-    status.textContent = 'Starting engine...';
+    screen.say(LOADING);
     // Before the button that has the focus goes away.
     status.focus();
     start.hidden = true;
@@ -85,7 +85,7 @@ export function runPlayer(siteOrigins: readonly string[]): void {
         status.textContent = '';
         return;
       }
-      status.textContent = 'The game has started.';
+      screen.say(STARTED);
       canvas.focus();
       post({ type: 'status', state: 'playing' });
     } catch (error) {

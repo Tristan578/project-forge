@@ -54,7 +54,7 @@ it('says it is ready, waits for a click, and plays what the page sent', async ()
   button().click();
   // The button is gone, so the focus is on the text that says what happens.
   expect(document.activeElement?.id).toBe('status');
-  expect(said()).toBe('Starting engine...');
+  expect(said()).toBe('Loading game...');
   button().click();
   await settle();
   expect(said()).toBe('The game has started.');

@@ -8,11 +8,17 @@ import type { HudElement } from '@/stores/slices/types';
 
 const byId = (id: string) => document.getElementById(id) as HTMLElement;
 
+/** What is seen is in index.html, and hidden from screen readers. */
+export const LOADING = 'Loading game...';
+export const STARTED = 'The game has started.';
+
 export interface Screen {
   hud: (elements: readonly HudElement[]) => void;
   won: (won: boolean) => void;
   /** Cover the game while something loads. */
   loading: (loading: boolean) => void;
+  /** Tell a screen reader what happens. Saying the same again is not heard. */
+  say: (text: string) => void;
   /** Cover the game with a message and a button that starts it again, or uncover it with `null`. */
   stopped: (message: string | null) => void;
 }
@@ -21,8 +27,8 @@ export interface Screen {
 const IGNORE_KEYS_MS = 1000;
 
 export function createScreen(onPlayAgain: () => void): Screen {
-  const [hud, win, winAgain, busy, stopped, reason, again] =
-    ['hud', 'win', 'win-again', 'busy', 'stopped', 'stopped-reason', 'again'].map(byId);
+  const [hud, win, winAgain, busy, status, stopped, reason, again] =
+    ['hud', 'win', 'win-again', 'busy', 'status', 'stopped', 'stopped-reason', 'again'].map(byId);
   let shownAt = -Infinity;
   winAgain.addEventListener('click', onPlayAgain);
   again.addEventListener('click', (event) => {
@@ -50,6 +56,7 @@ export function createScreen(onPlayAgain: () => void): Screen {
       winAgain.hidden = !won;
     },
     loading: (loading) => { busy.hidden = !loading; },
+    say: (text) => { status.textContent = text; },
     stopped: (message) => {
       stopped.hidden = message === null;
       reason.textContent = message ?? '';

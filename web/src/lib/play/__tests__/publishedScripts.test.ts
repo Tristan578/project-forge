@@ -40,11 +40,21 @@ it('follows the flag', async () => {
   fetchFlags.mockImplementation(flag(true));
   expect(await scripts.arePublishedScriptsOn()).toBe(true);
   fetchFlags.mockImplementation(flag(false));
-  vi.advanceTimersByTime(31_000);
-  // This one still has the last value, and starts the read.
-  await scripts.arePublishedScriptsOn();
-  await vi.advanceTimersByTimeAsync(0);
+  vi.advanceTimersByTime(30_000);
+  expect(await scripts.arePublishedScriptsOn()).toBe(true);
+  // The next visitor gets the new value, not the last one, also on a server that was quiet.
+  vi.advanceTimersByTime(1);
   expect(await scripts.arePublishedScriptsOn()).toBe(false);
+});
+
+it('answers two visitors who come at once from one read', async () => {
+  let answer = (_response: Response) => {};
+  fetchFlags.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+  const both = Promise.all([scripts.arePublishedScriptsOn(), scripts.arePublishedScriptsOn()]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(fetchFlags).toHaveBeenCalledTimes(1);
+  answer(await flag(true)());
+  expect(await both).toEqual([true, true]);
 });
 
 it('goes off a few minutes after PostHog can no longer be read, and does not wait for it each time', async () => {
@@ -52,7 +62,9 @@ it('goes off a few minutes after PostHog can no longer be read, and does not wai
   expect(await scripts.arePublishedScriptsOn()).toBe(true);
   fetchFlags.mockReset().mockRejectedValue(new Error('offline'));
   await vi.advanceTimersByTimeAsync(scripts.SCRIPTS_FLAG_MAX_AGE_MS);
-  expect(await scripts.arePublishedScriptsOn()).toBe(true);
+  // The first one asks PostHog, and the others do not wait for it.
+  for (let i = 0; i < 3; i += 1) expect(await scripts.arePublishedScriptsOn()).toBe(true);
+  expect(fetchFlags).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(1);
   expect(await scripts.arePublishedScriptsOn()).toBe(false);
   const reads = fetchFlags.mock.calls.length;

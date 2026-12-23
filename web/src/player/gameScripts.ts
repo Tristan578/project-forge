@@ -23,7 +23,7 @@ import { startScriptRunner, type ScriptRunner } from '@/lib/scripting/scriptRunn
 import type { ScriptFailure } from '@/lib/play/playerMessages';
 import type { GameCameraData } from '@/stores/slices/types';
 import { loadLockedWorker, WorkerRefused, type LoadingWorker } from './lockedWorker';
-import type { Screen } from './screen';
+import { LOADING, STARTED, type Screen } from './screen';
 
 /** Lines that one session may write to the browser's console. */
 const MAX_LOG_LINES = 200;
@@ -77,6 +77,8 @@ export function createGameScripts(
   const frames = createPlayTickFrames();
   let runner: ScriptRunner | null = null;
   let playAgain = false;
+  /** The visitor asked for the next start, and hears of it. A script that starts the game again says nothing. */
+  let asked = false;
   let ended = false;
   let won = false;
   let startedAt = 0;
@@ -115,6 +117,7 @@ export function createGameScripts(
     setTimeout(() => { if (!ended) send('stop', {}); });
     screen.hud([]);
     screen.won(false);
+    screen.say('');
     screen.stopped(WORDS[reason]);
     failed(reason);
   }
@@ -233,6 +236,7 @@ export function createGameScripts(
   }
   async function begin() {
     screen.stopped(null);
+    if (asked) screen.say(LOADING);
     const slow = setTimeout(() => screen.loading(true), SHOW_LOADING_AFTER_MS);
     const mayPlay = await ready();
     clearTimeout(slow);
@@ -241,7 +245,11 @@ export function createGameScripts(
     playAgain = false;
     try {
       const refusal = refusalOf(send('play', {}));
-      if (refusal === null) return;
+      if (refusal === null) {
+        if (asked) screen.say(STARTED);
+        asked = false;
+        return;
+      }
       console.error('[SpawnForge player] The engine refused to play again:', refusal);
     } catch (error) {
       console.error('[SpawnForge player] The engine could not play again:', error);
@@ -254,6 +262,7 @@ export function createGameScripts(
     ready,
     restart: () => {
       quickRestarts = 0;
+      asked = true;
       playFromStart();
     },
     stop: () => {
