@@ -95,11 +95,11 @@ assert_extraction_is_real() {
   for sentinel in 'web=true' 'engine=true' 'mcp=true' 'ci=true' 'docs=true' \
                   'design=true' 'hooks=true' 'deps=true' 'agentic=true' \
                   'onboarding=true' 'codex=true' 'ghaw=true' 'api=true' \
-                  'skills=true' 'observatory=true' 'any-code='; do
+                  'skills=true' 'observatory=true' 'player-changes.mjs' 'any-code='; do
     grep -qF "$sentinel" "$STEP_BODY" || { echo "  FAIL: extracted body has no '$sentinel'"; missing=1; }
   done
   [ "$missing" -eq 0 ] || exit 1
-  pass "step body extracted from ci.yml ($body_lines lines, all 16 outputs present)"
+  pass "step body extracted from ci.yml ($body_lines lines, all 17 outputs present)"
 }
 readonly -f assert_extraction_is_real
 
@@ -112,8 +112,8 @@ run_gate() {
   : > "$out"
   CHANGED="$changed" GITHUB_OUTPUT="$out" bash -c '
     CHANGED="$CHANGED"
-    source "$1"
-  ' _ "$STEP_BODY" > /dev/null 2>&1
+    cd "$2" && source "$1"
+  ' _ "$STEP_BODY" "$REPO_ROOT" > /dev/null 2>&1
   cat "$out"
   rm -f "$out"
 }
@@ -258,6 +258,22 @@ assert_output "empty diff leaves Observatory false" "" observatory false
 # The CI/deps arms run the job without falsely marking its own source changed.
 assert_output "workflow change triggers CI arm" ".github/workflows/ci.yml" ci true
 assert_output "root lockfile triggers dependencies arm" "package-lock.json" deps true
+
+# The player's browsers (#10605). The step asks scripts/player-changes.mjs, which has the list.
+echo "--- Player filters ---"
+for path in web/src/player/main.ts web/src/app/play/page.tsx infra/player-host/worker.js web/e2e/player/player-origin.spec.ts package-lock.json .github/workflows/player-host-test.yml; do
+  assert_output "player path fires its tests" "$path" player true
+done
+assert_output "one player path among others is enough" $'docs/README.md\nweb/src/player/main.ts' player true
+for path in docs/README.md engine/src/lib.rs web/src/app/page.tsx web/src/components/editor/Toolbar.tsx .github/workflows/ci.yml scripts/check-ci-success.sh; do
+  assert_output "a change elsewhere does not wait for the browsers" "$path" player false
+done
+assert_output "a list without files runs the player's tests" "" player true
+if CHANGED=docs/README.md GITHUB_OUTPUT="$TMPDIR_TEST/player-err" bash -e -c 'cd "$2" && source "$1"' _ "$STEP_BODY" "$TMPDIR_TEST" > /dev/null 2>&1; then
+  fail "the step passes although it could not ask whether the player changed"
+else
+  pass "the step fails when it cannot ask whether the player changed"
+fi
 
 # All aggregate measurement inputs must reach the successful CI producer.
 echo "--- aggregate coverage measurement inputs ---"
