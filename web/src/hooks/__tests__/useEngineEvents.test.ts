@@ -123,8 +123,9 @@ describe('useEngineEvents', () => {
       const { unmount } = renderHook(() => useEngineEvents({ wasmModule }));
       unmount();
       wasmModule.handle_command.mockReturnValue({ success: true });
-      vi.advanceTimersToNextFrame();
+      vi.advanceTimersByTime(ENGINE_GLOBAL_TIMEOUT_MS * 3);
       expect(setCommandDispatcher).not.toHaveBeenCalled();
+      expect(captureMessage).not.toHaveBeenCalled();
     });
 
     it('reports an engine that never starts once, and goes on asking', () => {
