@@ -38,7 +38,7 @@ The export is not a model to copy: it runs scripts unisolated, which is acceptab
 
 1. **The engine reports a script only for the selected entity** (`emit_script_on_selection`), so nothing fills `allScripts` when a scene loads. The player must read scripts from the scene JSON. The editor has the same gap when a project is reopened (§8).
 2. **Imported models, textures and sounds are not in the scene.** It holds their ids, names and sizes; the bytes stay in the browser that imported them (`GltfMemoryDir`, `audioManager`). No player can show or play them until they are stored with the project. This is the largest gap that this spec does not close.
-3. **`/api/play` sends only the scene keys in `PLAYER_SCENE_KEYS`**. PR 3 adds `completionMode`, PR 4 adds the game UI and dialogue to it, and PR 5 the music. It leaves out the `assets` list (#10560), because it holds upload names and AI prompts, and empties `assetRef.assetName` for the same reason. When asset bytes are stored, the player needs a separate list with only an id, a type and an address.
+3. **`/api/play` sends only the scene keys in `PLAYER_SCENE_KEYS`**. PR 4 adds the game UI and dialogue to it, and PR 5 the music. PR 3 needs nothing new: the scripts are part of each object, and `completionMode` only decides whether the editor lets Play start. It leaves out the `assets` list (#10560), because it holds upload names and AI prompts, and empties `assetRef.assetName` for the same reason. When asset bytes are stored, the player needs a separate list with only an id, a type and an address.
 4. **The runner is tied to the editor.** `useScriptRunner.ts` is a React hook that reads the editor store throughout, and `/play` must not import the editor's code (`loadPlayEngine.ts`).
 
 ## 3. Goals and limits
@@ -168,6 +168,8 @@ Uses PR 1 and PR 2. Passes on ticks, input, collisions, game events, ground cont
 - Given a worker file served without its policy, when a game starts, then its scripts do not run and the failure is reported.
 - Given the switch is off, when a scripted game is opened, then it behaves as it does today.
 - `CLAUDE.md` (SEC-2) and `docs/capability-matrix.md`, which already say that published games run scripts, are made accurate in this PR.
+
+How it works: `src/player/gameScripts.ts` is the player's `ScriptRunnerHost`. The worker checks its own policy first (`policyProbe.ts`), with `data:` addresses, so that being offline does not look like being locked in, and gets no script until it has. When scripts stop answering, or may not run, the player stops the engine and says so over the game, with "Play again"; the page's header stays. `forge.scene.restart()` starts the game again, `forge.scene.load()`, game UI, dialogue, sound, sprite animation, `forge.i18n` texts and the services of ours do nothing yet, or fail with a reason in the browser's console.
 
 ### PR 4: Game UI and dialogue
 

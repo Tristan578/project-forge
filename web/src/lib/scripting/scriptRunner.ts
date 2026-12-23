@@ -24,6 +24,7 @@ import type {
 import type { DialogueConnection, DialogueMessage } from './dialogueBridge';
 import {
   createFrameAllowance, MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME,
+  MAX_MESSAGES_PER_FRAME,
   MAX_WAITING_TICKS_OF_WORK,
 } from './scriptLimits';
 import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
@@ -282,6 +283,7 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
   const worker = createWorker((message) => fail({ notice: message, log: message }));
 
   const allowances = {
+    messages: createFrameAllowance(MAX_MESSAGES_PER_FRAME, MAX_WAITING_TICKS_OF_WORK),
     commands: createFrameAllowance(MAX_COMMANDS_PER_FRAME),
     dialogue: createFrameAllowance(MAX_DIALOGUE_MESSAGES_PER_FRAME),
     dialogueStarts: createFrameAllowance(MAX_DIALOGUE_STARTS_PER_FRAME),
@@ -304,6 +306,11 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     // Clear watchdog on any response — worker is alive
     clearWatchdog();
     const msg = readWorkerMessage(e.data);
+    // Not the answer to a tick, which gives the next allowance.
+    if (msg?.type !== 'tick_done' && allowances.messages.take(1) === 0) {
+      reportLimit('messages', 'Scripts sent too many messages in one frame. The others were ignored.');
+      return;
+    }
     if (msg === null) {
       const type = isRecord(e.data) && typeof e.data.type === 'string' ? ` ("${e.data.type.slice(0, 40)}")` : '';
       reportLimit('message', `A script sent something the editor could not read${type}. It was ignored.`);

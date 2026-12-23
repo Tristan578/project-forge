@@ -39,6 +39,19 @@ namespace set).
 | `forge.setVisibility(entityId, visible)` | `void` | Show or hide an entity |
 | `forge.setEmissive(entityId, r, g, b, intensity?)` | `void` | Set emissive glow (RGB + intensity) |
 
+## In a published game
+
+Published games run the same scripts, on a web domain of their own, once that is switched on (`published-game-scripts`). These parts do not work there yet:
+
+| Part | What happens |
+|---|---|
+| `forge.ai`, `forge.asset`, `forge.leaderboard`, `forge.audio.detectLoopPoints` and `getWaveform` | The call fails with a reason |
+| `forge.scene.load` | Nothing. Only the scene that was open when you published is in the game |
+| `forge.ui.showScreen` and other game UI, `forge.dialogue`, sound, `forge.sprite` animation | Nothing |
+| `forge.i18n` | Returns the source text |
+
+`forge.log` writes to the browser's console. A script that does not answer for 5 seconds stops the game, and the player can start it again.
+
 ## forge.scene
 
 | Function | Returns | Description |

@@ -52,6 +52,8 @@ interface GameData {
   version: number;
   creatorName: string;
   sceneData: unknown;
+  /** Whether published games run their scripts now. Only the player's frame does. */
+  scripts?: boolean;
 }
 
 interface GamePlayerProps {
@@ -304,13 +306,19 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
         // The player has two addresses to try, and only one of them can be skipped.
         reportSkippedOrigin(`${describeOrigin(player?.engineRoot ?? '')}, in the player`);
         break;
+      case 'scripts-stopped':
+        // The frame tells the visitor. An unprotected worker is ours to repair at once.
+        captureException(new Error(`Scripts of a published game stopped: ${message.reason}`), {
+          surface: 'play', phase: 'scripts', reason: message.reason, userId, slug,
+        });
+        break;
       case 'refused':
         reportRefused(message.command, new Error(`Engine refused ${message.command}`));
         break;
       default:
         break;
     }
-  }, [handleRenderError, reportSkippedOrigin, reportRefused, player]);
+  }, [handleRenderError, reportSkippedOrigin, reportRefused, player, userId, slug]);
 
   const onFrameFailed = useCallback((reason: FrameFailure) => {
     captureException(new Error(`Game player failed: ${reason}`), { surface: 'play', phase: 'player-frame', reason, userId, slug });
@@ -488,6 +496,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
             player={player}
             title={gameData.title}
             scene={gameData.sceneData}
+            scripts={gameData.scripts === true}
             onMessage={onFrameMessage}
             onFailed={onFrameFailed}
           />

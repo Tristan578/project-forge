@@ -21,6 +21,8 @@ export interface StartPublishedGameOptions {
   engine: Pick<PlayEngineLoadOptions, 'cdnRoot' | 'onOriginSkipped' | 'onOriginUsed'>;
   /** From here the engine owns the canvas, and a second start on the same page is not safe. */
   onCanvasTaken?: () => void;
+  /** Every other event of the engine. It takes no command while it reports one. */
+  onEvent?: (type: string, payload: unknown) => void;
   /** The payload of the engine's `RENDER_ERROR`. */
   onRenderError: (payload: unknown) => void;
   /** The engine refused a command that the game can do without. */
@@ -35,7 +37,7 @@ export interface StartPublishedGameOptions {
  * @throws {SceneLoadCancelled} When `signal` ends the start during the scene load.
  */
 export async function startPublishedGame({
-  canvasId, scene, signal, engine, onCanvasTaken, onRenderError, onRefused, onStage,
+  canvasId, scene, signal, engine, onCanvasTaken, onEvent, onRenderError, onRefused, onStage,
 }: StartPublishedGameOptions): Promise<PlayEngineRuntime | null> {
   // ONE deadline across the whole sequence. Bounding each await separately
   // would let a slow-but-not-hung load spend the full budget twice over and
@@ -51,6 +53,8 @@ export async function startPublishedGame({
         (window as unknown as Record<string, unknown>).__forgeInputState = payload.data ?? payload;
       } else if (payload?.type === RENDER_ERROR_EVENT) {
         onRenderError(payload.payload);
+      } else if (typeof payload?.type === 'string') {
+        onEvent?.(payload.type, payload.payload);
       }
     } catch {
       // ignore parse errors

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCharacterGrounded, clearGroundedStates } from '../groundedRegistry';
 import { createPlayTickFrames, type PlayTickDeltaPayload } from '../playTickFrames';
 import { readSceneScripts } from '../sceneScripts';
-import { MAX_COMMANDS_PER_FRAME } from '../scriptLimits';
+import { MAX_COMMANDS_PER_FRAME, MAX_MESSAGES_PER_FRAME } from '../scriptLimits';
 import { startScriptRunner, WATCHDOG_TIMEOUT_MS, type ScriptRunnerHost, type ScriptRunnerOutput } from '../scriptRunner';
 
 type Posted = Record<string, unknown> & { type: string };
@@ -140,6 +140,17 @@ describe('startScriptRunner', () => {
     engine.handle_command.mockClear();
     await say({ type: 'commands', commands: Array(5000).fill({ cmd: 'set_visibility', entityId: 'a', visible: true }) });
     expect(engine.handle_command.mock.calls.length).toBe(MAX_COMMANDS_PER_FRAME - 3);
+  });
+
+  it('takes a limited number of messages of any kind in a frame, and goes on with the next', async () => {
+    const { say, runner, output } = setUp();
+    for (let i = 0; i < 5000; i += 1) await say(i % 2 ? { type: 'camera_shake', intensity: 1, duration: 1 } : { type: 'ui', elements: [] });
+    expect(output.cameraShake.mock.calls.length + output.hud.mock.calls.length).toBe(MAX_MESSAGES_PER_FRAME);
+    expect(output.log).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: expect.stringContaining('too many messages') }));
+    runner.tick(frame());
+    await say({ type: 'tick_done' });
+    await say({ type: 'game_set_score', score: 3 });
+    expect(output.score).toHaveBeenCalledWith(3);
   });
 
   it('answers a call on a channel that the host does not have with a reason', async () => {

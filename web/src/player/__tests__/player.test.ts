@@ -9,7 +9,7 @@ import { runPlayer } from '../player';
 vi.mock('@/lib/play/startPublishedGame', () => ({ startPublishedGame: vi.fn() }));
 
 const SITE = 'https://site.example';
-const START: PageMessage = { type: 'start', title: 'My game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1' };
+const START = { type: 'start', title: 'My game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1', scripts: false } satisfies PageMessage;
 const handle_command = vi.fn();
 let posted: { message: Record<string, unknown>; to: unknown }[];
 let listeners: AbortController;
@@ -114,4 +114,20 @@ it('stops the engine, or a start that is still going', async () => {
   expect(vi.mocked(startPublishedGame).mock.calls[0][0].signal.aborted).toBe(true);
   expect(states().at(-1)).toBe('ended');
   expect(said()).toBe('The game has stopped.');
+});
+
+it.each([[true, 'run()', 1], [false, 'run()', 0], [true, '', 0]])('with scripts allowed: %s, and the script %j, starts %i worker', async (scripts, source, count) => {
+  const Worker = vi.fn(function (this: object) { Object.assign(this, { postMessage: vi.fn(), terminate: vi.fn() }); });
+  vi.stubGlobal('Worker', Worker);
+  try {
+    say({ ...START, scripts, scene: { entities: source ? [{ entityId: 'a', scriptData: { source, enabled: true } }] : [] } });
+    button().click();
+    await settle();
+    const { onEvent } = vi.mocked(startPublishedGame).mock.calls[0][0];
+    onEvent?.('ENGINE_MODE_CHANGED', { mode: 'play' });
+    expect(Worker).toHaveBeenCalledTimes(count);
+    say({ type: 'stop' });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

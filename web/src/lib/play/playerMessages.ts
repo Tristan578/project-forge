@@ -17,7 +17,8 @@ export type PlayerFailure = (typeof FAILURES)[number];
 
 /** From the page to the frame. */
 export type PageMessage =
-  | { type: 'start'; title: string; scene: unknown; engineRoot: string | null }
+  /** `scripts`: whether the scene's scripts may run. */
+  | { type: 'start'; title: string; scene: unknown; engineRoot: string | null; scripts: boolean }
   | { type: 'stop' };
 
 /** From the frame to the page. */
@@ -33,7 +34,9 @@ export type FrameMessage =
   /** An engine address failed, and the next one is tried. */
   | { type: 'origin-skipped' }
   /** The engine refused a command that the game can do without. */
-  | { type: 'refused'; command: OptionalCommand };
+  | { type: 'refused'; command: OptionalCommand }
+  /** The scripts cannot go on, so the player has stopped the game and says so itself. */
+  | { type: 'scripts-stopped'; reason: ScriptFailure };
 
 const STATES = ['waiting', 'loading', 'playing', 'ended'] as const satisfies readonly PlayerState[];
 const BACKENDS = ['webgpu', 'webgl2', 'unknown'] as const;
@@ -41,6 +44,13 @@ export type EngineBackend = (typeof BACKENDS)[number];
 /** The commands that the player sends and a game can do without. */
 const OPTIONAL_COMMANDS = ['set_quality'] as const;
 export type OptionalCommand = (typeof OPTIONAL_COMMANDS)[number];
+
+/**
+ * `timeout`: they did not answer. `worker`: their worker did not start. `unprotected`: it
+ * started without the policy that keeps it off the network, so nothing was run in it.
+ */
+const SCRIPT_FAILURES = ['timeout', 'worker', 'unprotected'] as const;
+export type ScriptFailure = (typeof SCRIPT_FAILURES)[number];
 
 const MAX_TITLE = 500;
 const MAX_DETAIL = 2000;
@@ -68,6 +78,7 @@ export function readPageMessage(data: unknown): PageMessage | null {
     title: typeof fields.title === 'string' ? fields.title.slice(0, MAX_TITLE) : '',
     scene: fields.scene,
     engineRoot: typeof fields.engineRoot === 'string' ? fields.engineRoot : null,
+    scripts: fields.scripts === true,
   };
 }
 
@@ -95,6 +106,8 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
       return { type: 'origin-skipped' };
     case 'refused':
       return isOneOf(OPTIONAL_COMMANDS, fields.command) ? { type: 'refused', command: fields.command } : null;
+    case 'scripts-stopped':
+      return isOneOf(SCRIPT_FAILURES, fields.reason) ? { type: 'scripts-stopped', reason: fields.reason } : null;
     default:
       return null;
   }

@@ -27,7 +27,7 @@ const say = (message: FrameMessage, from: { origin?: string; source?: Window | n
 
 async function open() {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-    ok: true, json: async () => ({ game: { id: '1', title: 'My game', slug: 'g', creatorName: 'Ada', sceneData: SCENE } }),
+    ok: true, json: async () => ({ game: { id: '1', title: 'My game', slug: 'g', creatorName: 'Ada', sceneData: SCENE, scripts: true } }),
   }));
   render(<GamePlayer userId="u" slug="g" player={PLAYER} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
@@ -63,7 +63,7 @@ describe('a player on its own origin', () => {
     say(READY);
     say(READY);
     expect(post).toHaveBeenCalledExactlyOnceWith(
-      envelope({ type: 'start', title: 'My game', scene: SCENE, engineRoot: PLAYER.engineRoot }), PLAYER.origin,
+      envelope({ type: 'start', title: 'My game', scene: SCENE, engineRoot: PLAYER.engineRoot, scripts: true }), PLAYER.origin,
     );
     expect(screen.queryByText('Loading game...')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(PLAYER_FRAME_READY_TIMEOUT_MS); });
@@ -77,6 +77,15 @@ describe('a player on its own origin', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     say({ type: 'failed', reason: 'scene' });
     expect(screen.getByRole('alert').textContent).toContain('The scene of this game could not be opened.');
+  });
+
+  it('reports scripts that stopped, and leaves the page as it is', async () => {
+    await open();
+    say(READY);
+    say({ type: 'scripts-stopped', reason: 'unprotected' });
+    expect(captureException).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ phase: 'scripts', reason: 'unprotected' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(frame()).not.toBeNull();
   });
 
   it('counts its first failure only', async () => {

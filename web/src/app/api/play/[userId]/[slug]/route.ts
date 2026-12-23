@@ -7,6 +7,7 @@ import { captureException } from '@/lib/monitoring/sentry-server';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { extractRequestId } from '@/lib/logging/requestContext';
+import { arePublishedScriptsOn } from '@/lib/play/publishedScripts';
 import { isPublishToR2Enabled } from '@/lib/config/assetStorage';
 import { readPublishedGameBundle, isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
 
@@ -180,6 +181,8 @@ async function GET_impl(
         // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank stored displayName is unset, same as absent; falls back to a display placeholder
         creatorName: user.displayName || 'Unknown Creator',
         sceneData: toPlayerScene(sceneData),
+        // Only the player on an origin of its own runs them. The page itself never does.
+        scripts: arePublishedScriptsOn(),
       },
     });
     // Every load must recheck publication/moderation status before exposing data.

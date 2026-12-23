@@ -29,13 +29,15 @@ interface PlayerFrameProps {
   player: GamePlayerAddress;
   title: string;
   scene: unknown;
+  /** Whether the game's scripts may run. */
+  scripts: boolean;
   /** Every message but `ready` and `failed`. */
   onMessage: (message: FrameMessage) => void;
   /** Called at most once. The frame is not listened to after it. */
   onFailed: (reason: FrameFailure) => void;
 }
 
-export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene, onMessage, onFailed }: PlayerFrameProps) {
+export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene, scripts, onMessage, onFailed }: PlayerFrameProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
 
@@ -60,11 +62,12 @@ export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene,
           return;
         }
         setReady(true);
-        frame.postMessage(envelope({ type: 'start', title, scene, engineRoot }), origin);
+        frame.postMessage(envelope({ type: 'start', title, scene, engineRoot, scripts }), origin);
       } else if (message?.type === 'failed') {
         fail(message.reason);
       } else if (message) {
-        const isReport = message.type === 'render-error' || message.type === 'origin-skipped' || message.type === 'refused';
+        const isReport = message.type === 'render-error' || message.type === 'origin-skipped' || message.type === 'refused'
+          || message.type === 'scripts-stopped';
         if (isReport && ++reports > MAX_REPORTS) return;
         onMessage(message);
       }
@@ -75,7 +78,7 @@ export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene,
     };
     window.addEventListener('message', listen);
     return stop;
-  }, [origin, engineRoot, title, scene, onMessage, onFailed]);
+  }, [origin, engineRoot, title, scene, scripts, onMessage, onFailed]);
 
   return (
     <>

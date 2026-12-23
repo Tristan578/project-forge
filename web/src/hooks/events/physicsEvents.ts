@@ -4,7 +4,7 @@
 
 import { useEditorStore, type PhysicsData, type JointData } from '@/stores/editorStore';
 import { getScriptCollisionCallback } from '@/lib/scripting/useScriptRunner';
-import { deliverRaycast2dAnswer } from '@/lib/scripting/raycast2dRegistry';
+import { deliverRaycast2dAnswer, readRaycast2dHit } from '@/lib/scripting/raycast2dRegistry';
 import { audioManager } from '@/lib/audio/audioManager';
 import { parseJoint2dWire, parsePhysics2dWire } from '@/lib/physics/physics2dPayload';
 import { castPayload, type SetFn, type GetFn, type EventPayload } from './types';
@@ -428,27 +428,8 @@ export function handlePhysicsEvent(
      * emits exactly one event per accepted request, so dropping one would shift
      * every later answer onto the wrong request.
      */
-    case 'RAYCAST2D_HIT': {
-      const payload = castPayload<{
-        entityId?: unknown;
-        pointX?: unknown;
-        pointY?: unknown;
-        normalX?: unknown;
-        normalY?: unknown;
-        distance?: unknown;
-      }>(data);
-      const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-      const hit =
-        typeof payload.entityId === 'string' && payload.entityId.length > 0
-          ? {
-              entityId: payload.entityId,
-              point: { x: num(payload.pointX), y: num(payload.pointY) },
-              normal: { x: num(payload.normalX), y: num(payload.normalY) },
-              distance: num(payload.distance),
-            }
-          : null;
-      return deliverRaycast2dAnswer(hit);
-    }
+    case 'RAYCAST2D_HIT':
+      return deliverRaycast2dAnswer(readRaycast2dHit(data));
 
     /** `Raycast2dMissPayload` is an empty struct — there is nothing to read. */
     case 'RAYCAST2D_MISS':

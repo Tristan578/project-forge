@@ -8,6 +8,11 @@
 export const MAX_SCRIPT_SOURCE_BYTES = 512 * 1024;
 /** Engine commands, for all scripts together. */
 export const MAX_COMMANDS_PER_FRAME = 100;
+/**
+ * Messages of every kind from the worker. Far more than a script needs: each call of
+ * `forge.log` is one, and commands come together in one.
+ */
+export const MAX_MESSAGES_PER_FRAME = 1000;
 /** Dialogues that scripts may start. Each can run thousands of actions. */
 export const MAX_DIALOGUE_STARTS_PER_FRAME = 10;
 /** All `forge.dialogue` messages, those included. */
