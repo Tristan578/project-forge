@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { invokeHandler } from './handlerTestUtils';
+import { REPARENT_ANSWER_TIMEOUT_MS, settleReparent } from '@/lib/engine/reparentResults';
 import { transformHandlers } from '../transformHandlers';
 import { create } from 'zustand';
 import { createSceneGraphSlice, type SceneGraphSlice } from '@/stores/slices/sceneGraphSlice';
@@ -198,6 +199,24 @@ describe('transformHandlers', () => {
     });
     expect(result.success).toBe(true);
     expect(store.reparentEntity).toHaveBeenCalledWith('child2', 'parent2', undefined);
+  });
+
+  it('reparent_entity gives the reason when the engine refuses the move', async () => {
+    const { result } = await invokeHandler(transformHandlers, 'reparent_entity', { entityId: 'a', newParentId: 'b' }, {
+      reparentEntity: () => settleReparent('a', false, 'An object cannot be put into itself, or into an object that it contains'),
+    });
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('cannot be put into itself');
+  });
+
+  it('reparent_entity does not claim a move that the engine has not confirmed', async () => {
+    vi.useFakeTimers();
+    const call = invokeHandler(transformHandlers, 'reparent_entity', { entityId: 'a', newParentId: 'b' }, { reparentEntity: vi.fn() });
+    await vi.advanceTimersByTimeAsync(REPARENT_ANSWER_TIMEOUT_MS);
+    const { result } = await call;
+    vi.useRealTimers();
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('not confirmed');
   });
 
   it('set_visibility calls toggleVisibility when state differs', async () => {

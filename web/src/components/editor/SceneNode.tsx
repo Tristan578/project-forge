@@ -38,16 +38,16 @@ interface SceneNodeProps {
   draggedEntityId?: string | null | undefined;
   /** Entities that cannot receive the dragged entity. */
   invalidTargetIds?: Set<string> | undefined;
-  /** Current applicable drop target and zone. */
+  /** Where a drop would land, in any row of the tree. */
   dropTarget?: DropTarget | null | undefined;
   /** Begins dragging the supplied entity identity/name. */
   onDragStart?: ((entityId: string, entityName: string) => void) | undefined;
   /** Ends the active hierarchy drag. */
   onDragEnd?: (() => void) | undefined;
-  /** Updates the candidate target, drop zone and nesting depth. */
-  onDragOver?: ((entityId: string, zone: DropZone, depth: number) => void) | undefined;
-  /** Completes a drop on the supplied entity. */
-  onDrop?: ((entityId: string) => void) | undefined;
+  /** Updates the candidate place, or null where nothing can be dropped. */
+  onDragOver?: ((target: DropTarget | null) => void) | undefined;
+  /** Drops at the last candidate place. */
+  onDrop?: (() => void) | undefined;
   // Filter-related props
   /** Optional search text highlighted within entity names. */
   filterTerm?: string | undefined;
@@ -319,18 +319,24 @@ export function SceneNode({
     onDragEnd?.();
   }, [onDragEnd]);
 
-  const handleDragOver = useCallback((e: React.DragEvent) => {
+  const firstChildId = showChildGroup ? visibleChildIds[0] : undefined;
+  const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
+    // The tree around the rows takes this event for a drop at the top level.
+    e.stopPropagation();
 
     if (isInvalidTarget || isBeingDragged) {
       e.dataTransfer.dropEffect = 'none';
+      onDragOver?.(null);
       return;
     }
 
     e.dataTransfer.dropEffect = 'move';
     const zone = getDropZone(e);
-    onDragOver?.(node.entityId, zone, depth);
-  }, [isInvalidTarget, isBeingDragged, getDropZone, node.entityId, depth, onDragOver]);
+    // Below an open row comes its first child, so that is where the object goes.
+    if (zone === 'after' && firstChildId !== undefined) onDragOver?.({ entityId: firstChildId, zone: 'before', depth: depth + 1 });
+    else onDragOver?.({ entityId: node.entityId, zone, depth });
+  };
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -338,8 +344,8 @@ export function SceneNode({
 
     if (isInvalidTarget || isBeingDragged) return;
 
-    onDrop?.(node.entityId);
-  }, [isInvalidTarget, isBeingDragged, node.entityId, onDrop]);
+    onDrop?.();
+  }, [isInvalidTarget, isBeingDragged, onDrop]);
 
   // Get selection styling. The focus ring is driven by React state (not
   // :focus-visible) so it renders reliably for programmatic/keyboard focus,
@@ -394,6 +400,8 @@ export function SceneNode({
         {/* Drop indicator BEFORE */}
         {isDropTarget && dropTarget?.zone === 'before' && (
           <div
+            aria-hidden="true"
+            data-drop-line={dropTarget.zone}
             className="h-0.5 bg-blue-500 rounded-full"
             style={{ marginLeft: `${depth * 16 + 8}px` }}
           />
@@ -483,9 +491,11 @@ export function SceneNode({
           )}
         </div>
 
-        {/* Drop indicator AFTER (only if not expanded or no children) */}
-        {isDropTarget && dropTarget?.zone === 'after' && !isExpanded && (
+        {/* Drop indicator AFTER. An open row has none: see handleDragOver. */}
+        {isDropTarget && dropTarget?.zone === 'after' && (
           <div
+            aria-hidden="true"
+            data-drop-line={dropTarget.zone}
             className="h-0.5 bg-blue-500 rounded-full"
             style={{ marginLeft: `${depth * 16 + 8}px` }}
           />
@@ -512,7 +522,7 @@ export function SceneNode({
                   isDragging={isDragging}
                   draggedEntityId={draggedEntityId}
                   invalidTargetIds={invalidTargetIds}
-                  dropTarget={dropTarget?.entityId === childId ? dropTarget : null}
+                  dropTarget={dropTarget}
                   onDragStart={onDragStart}
                   onDragEnd={onDragEnd}
                   onDragOver={onDragOver}
