@@ -13,6 +13,8 @@ pub const MAX_IMAGE_SIDE: u32 = 8192;
 pub const MAX_COLOUR_PROFILE: u32 = 1 << 18;
 /// Deflate makes data at most this much smaller.
 const MOST_COMPRESSION: u64 = 1032;
+/// Opening an image takes as long for each part of it as for this many bytes in one part.
+const PART_COST: u64 = 128;
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -34,7 +36,7 @@ pub fn refuse<T>(code: &'static str, text: impl Into<String>) -> Result<T, Refus
 /// Returns its pixels, with 16-bit ones counted twice because they take twice the memory.
 pub fn inspect_image(bytes: &[u8], mime_type: &str) -> Result<u64, Refusal> {
     let format = if mime_type == "image/png" { ImageFormat::Png } else { ImageFormat::Jpeg };
-    if format == ImageFormat::Png && png_profile_size(bytes) > MAX_COLOUR_PROFILE {
+    if format == ImageFormat::Png && parts(bytes).profile > MAX_COLOUR_PROFILE {
         return refuse("colour_profile", "an image holds a very large colour profile. Save it without one");
     }
     // This reads the header only.
@@ -53,28 +55,73 @@ pub fn inspect_image(bytes: &[u8], mime_type: &str) -> Result<u64, Refusal> {
     Ok(u64::from(width) * u64::from(height) * bytes_per_channel)
 }
 
-/// What has to be read and unpacked before the pixels, each time the image is opened.
-/// This opens nothing.
+/// What has to be read and unpacked each time the image is opened, in bytes. This opens
+/// nothing, but it reads the whole image: check how many bytes that is before.
 pub fn bytes_to_read(bytes: &[u8]) -> u64 {
-    bytes.len() as u64 + u64::from(png_profile_size(bytes)) * MOST_COMPRESSION
+    let parts = parts(bytes);
+    bytes.len() as u64 + u64::from(parts.profile) * MOST_COMPRESSION + parts.count * PART_COST
 }
 
-/// The compressed size of the largest `iCCP` chunk before the pixels.
-fn png_profile_size(bytes: &[u8]) -> u32 {
-    let mut rest = bytes.strip_prefix(PNG_SIGNATURE).unwrap_or_default();
-    let mut largest = 0;
+/// What an image file is made of: the chunks of a PNG, the segments of a JPEG. They can be
+/// empty, so that a file has millions.
+#[derive(Default)]
+struct Parts {
+    count: u64,
+    /// The compressed size of the largest `iCCP` chunk before the pixels of a PNG.
+    profile: u32,
+}
+
+fn parts(bytes: &[u8]) -> Parts {
+    #[cfg(test)]
+    WALKS.set(WALKS.get() + 1);
+    match (bytes.strip_prefix(PNG_SIGNATURE), bytes.strip_prefix(b"\xff\xd8")) {
+        (Some(chunks), _) => png_parts(chunks),
+        (_, Some(segments)) => jpeg_parts(segments),
+        _ => Parts::default(),
+    }
+}
+
+fn png_parts(mut rest: &[u8]) -> Parts {
+    let mut parts = Parts::default();
+    let mut before_pixels = true;
     while let Some((head, after)) = rest.split_first_chunk::<8>() {
         let [a, b, c, d, kind @ ..] = *head;
         let length = u32::from_be_bytes([a, b, c, d]);
+        parts.count += 1;
         match &kind {
-            b"IDAT" => break,
-            b"iCCP" => largest = largest.max(length),
+            b"IDAT" => before_pixels = false,
+            b"iCCP" if before_pixels => parts.profile = parts.profile.max(length),
             _ => {}
         }
         // Its checksum takes 4 bytes.
         rest = after.get(length as usize..).and_then(|rest| rest.get(4..)).unwrap_or_default();
     }
-    largest
+    parts
+}
+
+fn jpeg_parts(mut rest: &[u8]) -> Parts {
+    let mut parts = Parts::default();
+    while let [0xff, kind, after @ ..] = rest {
+        rest = match (kind, after) {
+            // One that fills up space before the next segment.
+            (0xff, _) => &rest[1..],
+            // The pixels.
+            (0xda, _) => break,
+            // These have no length.
+            (0x01 | 0xd0..=0xd9, _) => after,
+            (_, [high, low, ..]) => after.get(usize::from(u16::from_be_bytes([*high, *low])).max(2)..).unwrap_or_default(),
+            _ => break,
+        };
+        parts.count += 1;
+    }
+    parts
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often the parts of an image were read, for `gltf_inspect`: that is work for the
+    /// whole image, and many textures can share one.
+    pub static WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

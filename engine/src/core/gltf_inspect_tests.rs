@@ -16,6 +16,7 @@ use bevy::world_serialization::{WorldAssetRoot, WorldSerializationPlugin};
 use serde_json::{json, Value};
 
 use super::*;
+use base64::prelude::BASE64_STANDARD;
 use crate::core::asset_import_guard::{fixtures::glb, inspect_gltf_bytes, GltfRefusal};
 use crate::core::asset_manager::load_model;
 use crate::core::gltf_file::{has_cameras, with_known_image_types, MAX_JSON_OBJECTS, MAX_JSON_VALUES};
@@ -647,6 +648,45 @@ fn many_animations_of_one_name_are_checked_at_once() {
     let started = std::time::Instant::now();
     assert_eq!(verdict(&model), Ok(()));
     assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+}
+
+/// `count` textures, each with its own image, and all images the same 1 MB of data. A PNG
+/// can be made of parts without content, 12 bytes each.
+fn textures_of_one_image(count: usize) -> (Result<(), String>, usize) {
+    use crate::core::image_inspect::WALKS;
+    let png = BASE64_STANDARD.decode(PNG.split_once(',').unwrap().1).unwrap();
+    let mut image = png[..33].to_vec();
+    // The checksum of an empty part.
+    let empty = [&[0; 4][..], b"npTy", &crc(b"npTy").to_be_bytes()].concat();
+    image.extend(empty.repeat(1_000_000 / 12));
+    image.extend(&png[33..]);
+    let mut model = json!({
+        "asset": { "version": "2.0" },
+        "bufferViews": [{ "buffer": 0, "byteLength": image.len() }],
+        "buffers": [{ "byteLength": image.len(), "uri": format!("data:application/octet-stream;base64,{}", BASE64_STANDARD.encode(&image)) }],
+    });
+    model["images"] = vec![json!({ "bufferView": 0, "mimeType": "image/png" }); count].into();
+    model["textures"] = (0..count).map(|index| json!({ "source": index })).collect();
+    WALKS.set(0);
+    (verdict(&model), WALKS.get())
+}
+
+fn crc(bytes: &[u8]) -> u32 {
+    !bytes.iter().fold(u32::MAX, |crc, byte| {
+        (0..8).fold(crc ^ u32::from(*byte), |crc, _| if crc & 1 == 1 { crc >> 1 ^ 0xedb8_8320 } else { crc >> 1 })
+    })
+}
+
+/// With 49 MB behind 10,000 images, reading the parts of each took minutes.
+#[test]
+fn an_image_is_read_once_and_only_when_all_textures_together_are_not_too_much() {
+    // Once for the cost, and once to look for a profile.
+    assert_eq!(textures_of_one_image(1), (Ok(()), 2));
+    assert_eq!(textures_of_one_image(80), (Ok(()), 2));
+    // Many small parts take longer than as many bytes in one.
+    assert_eq!(textures_of_one_image(200), (Err("image_bytes".into()), 1));
+    // Too many bytes, whatever they are.
+    assert_eq!(textures_of_one_image(MAX_OBJECTS), (Err("image_bytes".into()), 0));
 }
 
 /// Without this, 26 MB of empty objects would take several GB before they are counted.

@@ -83,17 +83,13 @@ impl Inspector<'_> {
         }
         // `ChunkedUnevenCore::new_width_inferred` drops the keyframes whose time it has
         // already or cannot use, and spreads their weights over the others.
-        let input = &self.root.accessors[sampler.input.value()];
-        if let Some(view) = input.buffer_view {
-            let offset = input.byte_offset.map_or(0, |offset| offset.0);
-            let mut times = self.elements(view, offset, 4, input.count.0).map(|time| {
-                f32::from_le_bytes([time[0], time[1], time[2], time[3]])
-            });
-            let mut last = f32::NEG_INFINITY;
-            // The first can be minus infinity, which is not larger than itself.
-            if !times.all(|time| std::mem::replace(&mut last, time) < time && time.is_finite()) {
-                return damaged("key_times", "the keyframes of an animation are not in order");
-            }
+        let times = self.values_of(sampler.input, 4, 0.0, |time| {
+            f32::from_le_bytes([time[0], time[1], time[2], time[3]])
+        });
+        let mut last = f32::NEG_INFINITY;
+        // The first can be minus infinity, which is not larger than itself.
+        if !times.iter().all(|&time| std::mem::replace(&mut last, time) < time && time.is_finite()) {
+            return damaged("key_times", "the keyframes of an animation are not in order");
         }
         // Bevy finds what to move by its name and those of its parents. Where there are no
         // shape keys, `commit` fails and leaves the weights behind for the next object.
