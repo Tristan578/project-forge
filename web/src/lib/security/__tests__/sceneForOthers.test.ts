@@ -185,15 +185,20 @@ describe('toRemixScene', () => {
   // Without a limit, a crafted scene kept the server busy for minutes.
   it('compares object names with a limited number of the names that scripts look for', () => {
     const lookups = (count: number) => Array.from({ length: count }, (_, i) => `forge.scene.findByName("part${i}");`).join('\n');
-    const nameOf = (source: string) => {
+    const nameOf = (source: string, name = 'private.glb') => {
       const { sceneData } = toRemixScene({ entities: [
-        { entityId: 'a', name: 'private.glb', assetRef: { assetId: 'a', assetName: 'private.glb' } },
+        { entityId: 'a', name, assetRef: { assetId: 'a', assetName: name } },
         { entityId: 's', name: 'S', scriptData: { source, enabled: true } },
       ] });
       return (sceneData as { entities: { name: string }[] }).entities[0].name;
     };
     expect(nameOf(lookups(200))).toBe('Model');
     expect(nameOf(lookups(201))).toBe('private.glb');
+    // Nor very long ones.
+    expect(nameOf(`forge.scene.findByName("${'x'.repeat(256)}");`)).toBe('Model');
+    expect(nameOf(`forge.scene.findByName("${'x'.repeat(257)}");`)).toBe('private.glb');
+    expect(nameOf('', 'a'.repeat(256))).toBe('Model');
+    expect(nameOf('', 'a'.repeat(257))).toBe('a'.repeat(257));
     // The same name many times is one name.
     expect(nameOf('forge.scene.findByName("x");'.repeat(500))).toBe('Model');
   });

@@ -162,9 +162,11 @@ type Renamer = ReturnType<typeof createRenamer>;
 
 /**
  * Each object's name is compared with each name that scripts look for, and the publisher
- * chooses how many there are of both. Above this, every object keeps its name.
+ * chooses how many there are of both, and how long they are. Above these limits, a name is
+ * kept without comparing.
  */
 const MAX_WANTED_NAMES = 200;
+const MAX_NAME_LENGTH = 256;
 
 /**
  * Whether a script in the scene may look an object up by its name, which it then has to
@@ -182,9 +184,12 @@ function objectNamesInScripts(entities: readonly unknown[]): (objectName: string
     for (const match of literal) wanted.add(match[2].toLowerCase());
     if (calls > literal.length || wanted.size > MAX_WANTED_NAMES) return () => true;
   }
+  const parts = [...wanted];
+  if (parts.some((part) => part.length > MAX_NAME_LENGTH)) return () => true;
   return (objectName) => {
+    if (objectName.length > MAX_NAME_LENGTH) return true;
     const name = objectName.toLowerCase();
-    return [...wanted].some((part) => name.includes(part));
+    return parts.some((part) => name.includes(part));
   };
 }
 
