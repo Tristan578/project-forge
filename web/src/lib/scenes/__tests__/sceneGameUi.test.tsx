@@ -6,12 +6,14 @@ import { UIPreviewRenderer } from '@/components/editor/ui-builder/UIPreviewRende
 import { DataBindingEditor } from '@/components/editor/ui-builder/DataBindingEditor';
 import { UIRuntimeRenderer } from '@/components/editor/ui-builder/UIRuntimeRenderer';
 import { WidgetPropertyPanel } from '@/components/editor/ui-builder/WidgetPropertyPanel';
+import { WidgetStyleEditor } from '@/components/editor/ui-builder/WidgetStyleEditor';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 import { createCheckpoint, listCheckpoints, saveProjectScenes } from '@/lib/scenes/sceneManager';
+import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { recoveryProjectOpening } from '@/lib/storage/autoSave';
 import { uiBuilderHandlers } from '@/lib/chat/handlers/uiBuilderHandlers';
-import { showPersistentError } from '@/lib/toast';
+import { dismissToast, showPersistentError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { createSceneTestStore } from '@/stores/slices/__tests__/sceneSliceTestStore';
@@ -25,7 +27,7 @@ vi.mock('@/lib/storage/indexedDBFallback', () => ({
   saveToIndexedDB: idb, loadFromIndexedDB: vi.fn(), deleteFromIndexedDB: vi.fn(),
 }));
 vi.mock('@/lib/toast', async (original) => ({
-  ...(await original<typeof import('@/lib/toast')>()), showPersistentError: vi.fn(),
+  ...(await original<typeof import('@/lib/toast')>()), showPersistentError: vi.fn(), dismissToast: vi.fn(),
 }));
 
 const ui = () => useUIBuilderStore.getState();
@@ -141,8 +143,27 @@ describe('saving and reopening', () => {
     expect(render(<UIPreviewRenderer screen={ui().screens[0]} />).getByText('{score}').textContent).toBe('{score}');
   });
 
+  it.each([['0.5', '0.50'], [null, '1.00'], ['half', '1.00']])('can style a widget saved with opacity %j', (opacity, shown) => {
+    const widgets = [{ id: 'w', type: 'text', style: { opacity } }];
+    ui().loadScreens(readGameUiFromSceneData(sceneWith(JSON.stringify({ screens: [{ id: 's', widgets }] }))));
+    ui().setActiveScreen('s');
+    ui().selectWidget('w');
+    expect(render(<WidgetStyleEditor />).container.textContent).toContain(shown);
+  });
+
+  it('keeps the music in every copy of the scene, as cloud saves do', () => {
+    useMusicArrangementStore.getState().hydrate(null);
+    useMusicArrangementStore.getState().addTrack('Theme tune');
+    const json = save();
+    expect(sessionStorage.getItem('forge:scene-last-json')).toBe(json);
+    useMusicArrangementStore.getState().hydrate(null);
+    store.getState().loadScene(json);
+    expect(useMusicArrangementStore.getState().arrangement.tracks.map((track) => track.name)).toEqual(['Theme tune']);
+    useMusicArrangementStore.getState().hydrate(null);
+  });
+
   it('keeps fields and widget types that this version does not know', () => {
-    const widget = { id: 'w', type: 'hologram', tooltip: 'Hi', style: { letterSpacing: 2 }, config: { beam: null, colors: ['red'] } };
+    const widget = { id: 'w', type: 'hologram', tooltip: 'Hi', style: { letterSpacing: 2, shadow: { x: 1 } }, config: { beam: null, colors: ['red'] } };
     const screens = [{ id: 's', cursor: 'none', widgets: [widget] }];
     const read = readGameUiFromSceneData(sceneWith(JSON.stringify({ screens })))!;
     expect(read.screens[0]).toMatchObject({ cursor: 'none', widgets: [widget] });
@@ -308,6 +329,15 @@ describe('unreadable game UI', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('withdraws the message when a healthy scene is opened', () => {
+    readGameUiFromSceneData(sceneWith('{'));
+    expect(showPersistentError).toHaveBeenCalledOnce();
+    vi.mocked(dismissToast).mockClear();
+    readGameUiFromSceneData(sceneWith(null));
+    readGameUiFromSceneData(sceneWith(null));
+    expect(dismissToast).toHaveBeenCalledExactlyOnceWith('game-ui-unreadable');
+  });
+
   it('refuses a UI nested so deeply that it could be loaded but never saved', () => {
     const nested = (depth: number) => `{"screens":[{"id":"s","widgets":[{"id":"w","type":"text","config":{"junk":${'['.repeat(depth)}${']'.repeat(depth)}}}]}]}`;
     expect(readGameUiFromSceneData(sceneWith(nested(50)))?.screens).toHaveLength(1);
@@ -333,7 +363,8 @@ describe('unreadable game UI', () => {
       ['button', { action: 5, label: bad, hoverStyle: 'x' }, { action: { type: 'none' }, label: 'Button', hoverStyle: { opacity: 0.8 } }],
       ['button', { label: 'No action' }, { label: 'No action' }],
       ['progress_bar', { valueBinding: bad, min: [], showLabel: 'yes' }, { valueBinding: { stateKey: 'health' }, min: 0, showLabel: false }],
-      ['grid', { cellTemplate: { id: 1 }, itemBinding: 3 }, { cellTemplate: null }],
+      ['grid', { cellTemplate: { id: 1 }, itemBinding: 3 }, { cellTemplate: null, itemBinding: null }],
+      ['text', { binding: 3, hasOwnProperty: 1 }, { binding: null }],
       ['minimap', { trackedEntityIds: ['a', 1, null], trackedEntityTags: 'x' }, { trackedEntityIds: ['a'], trackedEntityTags: [] }],
       ['image', { src: bad, alt: null }, { src: null, alt: '' }],
     ];

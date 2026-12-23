@@ -3,13 +3,13 @@
 Save scenes as `.forge` files, auto-save to browser storage, and manage cloud projects.
 
 ## Overview
-SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes can be saved locally, auto-saved to browser localStorage, or stored in the cloud (with an account).
+SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes can be saved locally, auto-saved to browser storage, or stored in the cloud (with an account).
 
 ## Saving Scenes
 
 ### Editor UI
 - **Ctrl+S** or click **Save** in the toolbar — downloads a `.forge` file
-- Auto-save to localStorage happens periodically
+- Auto-save to browser storage happens on its own (see [Auto-Save](#auto-save))
 
 ### MCP Commands
 ```json

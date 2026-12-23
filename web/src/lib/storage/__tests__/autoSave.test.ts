@@ -53,7 +53,7 @@ const NOT_DUE: Array<[string, Partial<AutoSaveState>]> = [
   ['no project is open', { projectId: null }],
   ['nothing has changed', { sceneModified: false }],
   ['the game is running', { engineMode: 'play' }],
-  ['the game is paused', { engineMode: 'pause' }],
+  ['the game is paused', { engineMode: 'paused' }],
 ];
 
 // ---------------------------------------------------------------------------

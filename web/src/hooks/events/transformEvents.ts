@@ -11,6 +11,7 @@ import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/e
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMode';
 import { foldGameUiIntoSceneJson } from '@/lib/scenes/sceneGameUi';
+import { foldArrangementIntoSceneJson, useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { completionModeAtSceneBoundary } from '@/stores/slices/sceneGraphSlice';
 import type { SceneNode } from '@/stores/slices/types';
@@ -239,13 +240,18 @@ export function handleTransformEvent(
       // race a load always finishes before that load is dispatched. A scene
       // whose mode was never chosen passes through byte-identical.
       //
-      // The game UI (#10557) is editor-only too, and is folded live like the mode.
-      const json = foldGameUiIntoSceneJson(
-        foldCompletionModeIntoSceneJson(
-          foldExportedSceneJson(rawJson, requestId),
-          state.sceneGraph?.completionMode,
+      // The game UI (#10557) and the music arrangement are editor-only too, and are
+      // folded live like the mode. Loading a scene without them clears them, so a
+      // recovery copy that left the music out would erase it on restore.
+      const json = foldArrangementIntoSceneJson(
+        foldGameUiIntoSceneJson(
+          foldCompletionModeIntoSceneJson(
+            foldExportedSceneJson(rawJson, requestId),
+            state.sceneGraph?.completionMode,
+          ),
+          useUIBuilderStore.getState().serialize(),
         ),
-        useUIBuilderStore.getState().serialize(),
+        useMusicArrangementStore.getState().serialize(),
       );
 
       // Before `sceneModified` is cleared below, because it decides whether to write.

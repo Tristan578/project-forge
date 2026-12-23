@@ -16,7 +16,7 @@
 
 import { DEFAULT_WIDGET_STYLE, getWidgetDefaults } from '@/components/editor/ui-builder/widgetDefaults';
 import { normalizeConstraints } from '@/components/editor/ui-builder/widgetRenderer';
-import { showPersistentError } from '@/lib/toast';
+import { dismissToast, showPersistentError } from '@/lib/toast';
 import type {
   GameUIData, UIScreen, UITheme, UIWidget, UIWidgetBase, WidgetType,
 } from '@/stores/uiBuilderTypes';
@@ -90,9 +90,9 @@ function readFields<T extends object>(value: unknown, defaults: T): T {
 function readStyle(value: unknown, defaults: Fields): Fields {
   const style = { ...defaults };
   for (const [key, field] of Object.entries(isObject(value) ? value : {})) {
-    const usable = Array.isArray(defaults[key])
+    const usable = !Object.hasOwn(defaults, key) || (Array.isArray(defaults[key])
       ? Array.isArray(field) && field.length === 4 && field.every(Number.isFinite)
-      : field === null || typeof field === 'boolean' || isText(field);
+      : field === null || typeof field === 'boolean' || isText(field));
     if (usable) style[key] = field;
   }
   return style;
@@ -117,12 +117,14 @@ function readConfig(value: unknown, defaults: Fields): Fields {
   if (!isObject(value)) return defaults;
   const config: Fields = {};
   for (const [key, field] of Object.entries(value)) {
-    const fallback = defaults[key];
+    const fallback = Object.hasOwn(defaults, key) ? defaults[key] : undefined;
     if (isObject(field) && typeof field.stateKey === 'string') config[key] = readBinding(field);
     else if (key === 'cellTemplate') config[key] = readWidget(field);
     else if (key === 'action') config[key] = isObject(field) && typeof field.type === 'string' ? field : fallback;
     else if (fallback === undefined) config[key] = field;
-    else if (Array.isArray(fallback)) config[key] = strings(field);
+    else if (key === 'trackedEntityIds' || key === 'trackedEntityTags') config[key] = strings(field);
+    else if (Array.isArray(fallback)) config[key] = Array.isArray(field) ? field : fallback;
+    else if (key === 'binding' || key === 'itemBinding') config[key] = null;
     // A binding that was removed is saved as null, so null must not become the default.
     else if (isObject(fallback)) config[key] = field === null || (isObject(field) && !('stateKey' in fallback)) ? field : fallback;
     else if (typeof fallback === 'boolean') config[key] = typeof field === 'boolean' ? field : fallback;
@@ -166,9 +168,21 @@ function readScreen(value: unknown): UIScreen | null {
   };
 }
 
+/** The messages on screen. They stay until closed, so each is withdrawn once it stops being true. */
+const shown = new Set<string>();
+
+function show(id: string, message: string): void {
+  shown.add(id);
+  showPersistentError(message, { id });
+}
+
+function withdraw(id: string): void {
+  if (shown.delete(id)) dismissToast(id);
+}
+
 function reportUnreadable(message: string, detail: unknown): void {
   console.warn('[Scenes]', message, detail);
-  showPersistentError(message, { id: 'game-ui-unreadable' });
+  show('game-ui-unreadable', message);
 }
 
 /** Read each item, leaving out and reporting the ones that cannot be used. */
@@ -189,6 +203,8 @@ function readList<T>(items: unknown[], read: (item: unknown) => T | null): T[] {
  * @returns The UI, safe to draw and to save again, or `null` when the scene has none.
  */
 export function readGameUiFromSceneData(sceneData: unknown): GameUIData | null {
+  // A message about the scene that was open before no longer applies.
+  withdraw('game-ui-unreadable');
   const raw = isObject(sceneData) ? sceneData[GAME_UI_SCENE_KEY] : null;
   if (typeof raw !== 'string') return null;
   try {
@@ -229,12 +245,14 @@ export function foldGameUiIntoSceneJson(json: string, ui: GameUIData): string {
   try {
     const scene: unknown = JSON.parse(json);
     if (!isObject(scene)) throw new Error('The scene is not an object.');
-    return JSON.stringify(withGameUi(scene, ui));
+    const folded = JSON.stringify(withGameUi(scene, ui));
+    withdraw('game-ui-not-saved');
+    return folded;
   } catch (error) {
     console.error('[Scenes] The game UI could not be added to the saved scene:', error);
-    showPersistentError(
-      'Your menus and HUD could not be saved with the scene. Keep this tab open, and undo your last UI change before you save again.',
-      { id: 'game-ui-not-saved' },
+    show(
+      'game-ui-not-saved',
+      'Your menus and HUD could not be saved with the scene. Keep this tab open, and remove your latest UI changes before you save again.',
     );
     return json;
   }

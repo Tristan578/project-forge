@@ -7,6 +7,7 @@
  * Key format: `forge:autosave:<projectId>` with a sibling timestamp key.
  */
 
+import type { EngineMode } from '@/stores/slices/types';
 import { saveToIndexedDB, loadFromIndexedDB, deleteFromIndexedDB } from './indexedDBFallback';
 
 /** Shape of the data blob persisted to IndexedDB. */
@@ -79,7 +80,7 @@ export interface AutoSaveState {
   projectId: string | null;
   sceneModified: boolean;
   autoSaveEnabled: boolean;
-  engineMode: string;
+  engineMode: EngineMode;
 }
 
 /**
