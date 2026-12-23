@@ -558,6 +558,7 @@
         "responses": {
           "204": { "description": "Deleted, with its files and every game published from it" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "description": "`MODERATION_HOLD`: a game made from this project is under review" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "description": "`PROJECT_PUBLISHED`: people can play a game made from this project. Repeat with `deletePublished=true` to delete both" }
         }

@@ -115,8 +115,12 @@ export async function updateProject(
   return result[0] ?? null;
 }
 
-/** `published`: people can play the project's game, and `deletePublished` was not given. */
-export type DeleteProjectResult = 'deleted' | 'not_found' | 'published';
+/**
+ * `published`: people can play the project's game, and `deletePublished` was not given.
+ * `held`: a game of the project is held by moderation. Deleting it would also delete the
+ * reports, so nothing the person agrees to changes this.
+ */
+export type DeleteProjectResult = 'deleted' | 'not_found' | 'published' | 'held';
 
 /**
  * Delete a project, its stored files, and every game published from it.
@@ -130,16 +134,21 @@ export async function deleteProject(
 ): Promise<DeleteProjectResult> {
   const sql = getNeonSql();
   const force = options.deletePublished === true;
-  // The same condition guards every statement: this person's project, and no public game
-  // unless they agreed. FOR UPDATE keeps a game from being published in between.
+  // The same condition guards every statement: this person's project, no held game, and no
+  // public one unless they agreed. FOR UPDATE keeps a game from being published, reported
+  // or taken down in between.
   const target = sql`
     SELECT p.id FROM projects p
     WHERE p.id = ${projectId}::uuid AND p.user_id = ${userId}::uuid
+      AND NOT EXISTS (SELECT 1 FROM published_games g WHERE g.project_id = p.id AND g.flagged_at IS NOT NULL)
       AND (${force}::boolean OR NOT EXISTS (
         SELECT 1 FROM published_games g WHERE g.project_id = p.id AND g.status IN ('published', 'processing')))`;
   const games = sql`SELECT id FROM published_games WHERE project_id IN (${target})`;
   const results = await queryWithResilience(() => sql.transaction([
     sql`SELECT id FROM projects WHERE id = ${projectId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`,
+    sql`
+      SELECT flagged_at IS NOT NULL AS held FROM published_games
+      WHERE project_id = ${projectId}::uuid AND user_id = ${userId}::uuid ORDER BY id FOR UPDATE`,
     sql`SELECT blob_id FROM project_assets WHERE project_id IN (${target})`,
     sql`SELECT id FROM asset_uploads WHERE project_id IN (${target})`,
     // None of these cascades from published_games or projects.
@@ -160,12 +169,12 @@ export async function deleteProject(
     sql`DELETE FROM projects WHERE id IN (${target}) RETURNING id`,
   ]));
   if (results[0].length === 0) return 'not_found';
-  if (results.at(-1)!.length === 0) return 'published';
+  if (results.at(-1)!.length === 0) return results[1].some((game) => game.held) ? 'held' : 'published';
 
   // Storage last: if it fails, the project is gone all the same, and what is left is
   // marked for a later attempt.
-  await releaseAssetBlobs([...new Set(results[1].map((row) => row.blob_id as string))]);
-  await deleteUploadObjects(results[2].map((row) => row.id as string));
+  await releaseAssetBlobs([...new Set(results[2].map((row) => row.blob_id as string))]);
+  await deleteUploadObjects(results[3].map((row) => row.id as string));
   for (const game of results.at(-2)!) {
     await deletePublishedGameBundle(game.cdn_bundle_key as string | null, game.clerk_id as string, game.slug as string);
   }

@@ -87,7 +87,7 @@ The scene names its models and textures by id. The files themselves are stored w
 - Published games, remixes and downloaded `.forge` files do not carry the files yet.
 - A file can be up to 50 MB, and an image up to 8192 pixels on each side. All your files together can take 500 MB on Starter, 5 GB on Hobbyist, 25 GB on Creator and 100 GB on Pro.
 - A file that was imported before files were stored is listed in the Assets panel. Import it again there, and it comes back everywhere it was used.
-- Deleting a project deletes its files, and any game published from it. The dashboard asks first when people can play such a game.
+- Deleting a project deletes its files, and any game published from it. The dashboard asks first when people can play such a game. A project cannot be deleted while a game made from it is under review after reports.
 
 Where the server is not set up to store files, the editor says that they will not survive a reload.
 

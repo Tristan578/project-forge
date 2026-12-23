@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { DashboardLayout } from '../DashboardLayout';
 import { emptySceneFile } from '@/lib/scenes/sceneValidation';
-import { showError } from '@/lib/toast';
+import { showError, showPersistentError } from '@/lib/toast';
 
-vi.mock('@/lib/toast', () => ({ showError: vi.fn() }));
+vi.mock('@/lib/toast', () => ({ showError: vi.fn(), showPersistentError: vi.fn() }));
 
 vi.mock('lucide-react', () => ({
   Settings: (props: Record<string, unknown>) => <span data-testid="settings-icon" {...props} />,
@@ -102,6 +102,15 @@ describe('DashboardLayout', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
       expect(deletes()).toHaveLength(1);
+      expect(screen.getByTestId('project-card')).toBeDefined();
+    });
+
+    it('says why a project with a held game stays', async () => {
+      mockFetch.mockResolvedValueOnce(answer(false, { code: 'MODERATION_HOLD', error: 'Under review.' }));
+      render(<DashboardLayout initialProjects={[project]} />);
+      fireEvent.click(screen.getByText('mock-delete'));
+      await vi.waitFor(() => expect(showPersistentError).toHaveBeenCalledWith('Under review.', { id: 'project-held:p1' }));
+      expect(showError).not.toHaveBeenCalled();
       expect(screen.getByTestId('project-card')).toBeDefined();
     });
 

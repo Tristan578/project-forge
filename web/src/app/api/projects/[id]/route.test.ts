@@ -221,6 +221,19 @@ describe('DELETE /api/projects/[id]', () => {
     expect(deleteProject).toHaveBeenLastCalledWith('user_1', 'p1', { deletePublished: true });
   });
 
+  it('says why a project with a held game stays', async () => {
+    vi.mocked(deleteProject).mockResolvedValue('held');
+    const { DELETE } = await import('./route');
+    const res = await DELETE(
+      new NextRequest('http://localhost:3000/api/projects/p1?deletePublished=true', { method: 'DELETE' }),
+      { params: Promise.resolve({ id: 'p1' }) },
+    );
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.code).toBe('MODERATION_HOLD');
+    expect(body.error).toContain('support@spawnforge.ai');
+  });
+
   it('should return 404 when project not found', async () => {
     vi.mocked(deleteProject).mockResolvedValue('not_found');
 

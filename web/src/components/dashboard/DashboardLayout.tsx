@@ -6,7 +6,7 @@ import { UserButton } from '@clerk/nextjs';
 import { BarChart3, Settings, Plus } from 'lucide-react';
 import { Button } from '@spawnforge/ui';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
-import { showError } from '@/lib/toast';
+import { showError, showPersistentError } from '@/lib/toast';
 import { ProjectCard } from './ProjectCard';
 import { NewProjectDialog } from './NewProjectDialog';
 import { emptySceneFile } from '@/lib/scenes/sceneValidation';
@@ -106,7 +106,12 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
         setProjects((prev) => prev.filter((p) => p.id !== id));
         return;
       }
-      const body = (await res.json().catch(() => null)) as { code?: string } | null;
+      const body = (await res.json().catch(() => null)) as { code?: string; error?: string } | null;
+      if (body?.code === 'MODERATION_HOLD' && body.error) {
+        // It says what to do, so it stays until it is closed.
+        showPersistentError(body.error, { id: `project-held:${id}` });
+        return;
+      }
       if (body?.code === 'PROJECT_PUBLISHED' && !deletePublished) {
         const agreed = await confirm(
           'People can play a game made from this project. Deleting the project also deletes the game, with its likes, ratings and comments. This cannot be undone.',

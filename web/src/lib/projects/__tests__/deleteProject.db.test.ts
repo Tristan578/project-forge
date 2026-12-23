@@ -78,6 +78,22 @@ describe('deleteProject', () => {
     expect(await sql()`SELECT 1 FROM game_tags`).toHaveLength(1);
   });
 
+  it.each(['flagged', 'unpublished', 'published'])('keeps a held game and its reports, whatever was agreed to (%s)', async (status) => {
+    const project = await seedProject(ana);
+    const [held] = [await seedGame(ana, project, status), await seedGame(ana, project, 'published')];
+    await sql()`UPDATE published_games SET flagged_at = now() WHERE id = ${held}`;
+    await sql()`INSERT INTO game_reports (game_id, reporter_id, reason) VALUES (${held}, ${ben.id}, 'other')`;
+    for (const deletePublished of [false, true]) {
+      expect(await deleteProject(ana.id, project, { deletePublished })).toBe('held');
+    }
+    expect(await exists(project)).toBe(true);
+    expect(await sql()`SELECT 1 FROM published_games`).toHaveLength(2);
+    expect(await sql()`SELECT 1 FROM game_reports`).toHaveLength(1);
+
+    await sql()`UPDATE published_games SET flagged_at = NULL WHERE id = ${held}`;
+    expect(await deleteProject(ana.id, project, { deletePublished: true })).toBe('deleted');
+  });
+
   it('deletes the game, everything about it, and its files', async () => {
     const [project, other, remix] = [await seedProject(ana), await seedProject(ana), await seedProject(ben)];
     const key = bundle(ana, 'maze');
