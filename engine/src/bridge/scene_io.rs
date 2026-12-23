@@ -532,7 +532,7 @@ pub(super) fn apply_scene_load(
     *post_processing_settings = scene_file.post_processing;
 
     // 9.6. Restore audio bus config
-    *bus_config = scene_file.audio_buses;
+    *bus_config = scene_file.audio_buses.repaired();
 
     // While a game runs, Stop would put the last scene back over this one, and a
     // save would store the objects of that one (#10615).

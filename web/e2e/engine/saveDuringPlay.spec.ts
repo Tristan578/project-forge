@@ -132,9 +132,10 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
   expect(await stored(page)).toEqual(opened);
   expect((await buses(page)).find(({ name }) => name === 'music')?.volume).toBe(0.2);
 
-  // Opened again, the first save has the mixer of the author.
+  // Opened again, both the panel and the next save have the mixer of the author.
   await page.evaluate((json) => (window.__EDITOR_STORE as Store).getState().loadScene(json), JSON.stringify(before));
   await expect.poll(() => buses(page), soon).toEqual(mixer);
+  expect(await stored(page)).toEqual(before);
 });
 
 // The browser alone used to go to Edit mode. The engine still played, so every later save
@@ -164,6 +165,7 @@ test('an edit after a script timed out is in the save @engine-smoke', async ({ p
   }, crate);
   await expect.poll(() => names(page), soon).toEqual(expect.arrayContaining(['Crate after', 'New']));
   expect((await stored(page)).entities.map(({ name }) => name)).toEqual(expect.arrayContaining(['Crate after', 'New']));
-  // The engine left Play too: it starts again when asked.
+  // The engine ignores Play while it plays, and only its own answer sets the mode. So
+  // this proves that the engine left Play, and not only the browser.
   await play(page);
 });

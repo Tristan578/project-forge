@@ -325,7 +325,7 @@ Scope: `scene:read` | Token cost: 0
 
 ### `load_scene`
 
-Load a scene from a JSON string (.forge format). Replaces the entire current scene.
+Load a scene from a JSON string (.forge format). Replaces the entire current scene. Its scripts arrive turned off, and the person turns on those they trust in the Scripts panel.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -2897,7 +2897,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `delete_audio_bus`
 
-Delete a custom audio bus (cannot delete master/default buses)
+Delete an audio bus. The master and sfx buses cannot be deleted. Sounds of a deleted bus play on sfx.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -5467,9 +5467,7 @@ Set which entity is the active game camera for play mode
 ```json
 {
   "command": "set_active_game_camera",
-  "params": {
-    "entityId": "entity_1"
-  }
+  "params": {}
 }
 ```
 

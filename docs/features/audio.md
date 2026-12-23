@@ -63,7 +63,7 @@ The mixer provides 5 default buses:
 - **Ambient** — ambient sounds
 - **Voice** — speech
 
-The mixer is saved with the project: volumes, mute, solo, effects, and buses you add or delete. Stop puts it back as it was before Play, so balance the sound before Play or after Stop.
+The mixer is saved with the scene: volumes, mute, solo, effects, and buses you add or delete. A new scene starts with the default mixer. The Master and SFX buses cannot be deleted. Sounds of a deleted bus play on SFX. Stop puts it back as it was before Play, so balance the sound before Play or after Stop.
 
 ### Bus Controls
 ```json

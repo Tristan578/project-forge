@@ -133,6 +133,22 @@ describe('AudioMixerPanel', () => {
     expect(mockCreateAudioBus).toHaveBeenCalledWith('ambient', 1.0);
   });
 
+  it('keeps the dialog open and says why when the name is taken', () => {
+    render(<AudioMixerPanel />);
+    fireEvent.click(screen.getByText('Add Bus'));
+    const input = screen.getByRole('textbox', { name: /new bus name/i });
+    fireEvent.change(input, { target: { value: ' music ' } });
+    fireEvent.click(screen.getByText('Create'));
+    expect(screen.getByRole('alert').textContent).toBe('There is already a bus with this name.');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(mockCreateAudioBus).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: 'music 2' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByText('Create'));
+    expect(mockCreateAudioBus).toHaveBeenCalledWith('music 2', 1.0);
+  });
+
   it('does not create bus with empty name', () => {
     render(<AudioMixerPanel />);
     fireEvent.click(screen.getByText('Add Bus'));

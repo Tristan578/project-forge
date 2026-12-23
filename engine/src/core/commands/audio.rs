@@ -286,9 +286,8 @@ fn handle_delete_audio_bus(payload: serde_json::Value) -> super::CommandResult {
     let data: DeleteAudioBusPayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid delete_audio_bus payload: {}", e))?;
 
-    // Reject deletion of "master"
-    if data.bus_name == "master" {
-        return Err("Cannot delete the 'master' bus".to_string());
+    if crate::core::audio::PERMANENT_BUSES.contains(&data.bus_name.as_str()) {
+        return Err(format!("Cannot delete the '{}' bus: other sounds need it", data.bus_name));
     }
 
     let delete = AudioBusDelete {
