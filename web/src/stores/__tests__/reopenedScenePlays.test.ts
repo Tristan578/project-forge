@@ -564,6 +564,30 @@ it('exports the scripts of a reopened project', async () => {
   });
 });
 
+const SAVED = scene('Saved', [
+  entity('hero', {
+    spriteData: {
+      texture_asset_id: 'hero.png', color_tint: [1, 0.5, 0, 1], flip_x: true, flip_y: false, custom_size: [32, 48],
+      sorting_layer: 'Foreground', sorting_order: 7, anchor: 'BottomCenter',
+    },
+    joint2dData: {
+      target_entity_id: 'cart', joint_type: { Spring: { rest_length: 2.5, stiffness: 60, damping: 0.75 } },
+      local_anchor1: [0.5, -0.5], local_anchor2: [0, 1],
+    },
+  }),
+  entity('cave', {
+    reverbZoneData: {
+      shape: { type: 'sphere', radius: 9 }, preset: 'cave', wetMix: 0.8, decayTime: 3, preDelay: 20, blendRadius: 2, priority: 4,
+    },
+    reverbZoneEnabled: true,
+  }),
+  entity('hills', {
+    terrainData: {
+      noiseType: 'simplex', octaves: 3, frequency: 0.05, amplitude: 0.4, heightScale: 12, seed: 9, resolution: 128, size: 80,
+    },
+  }),
+]);
+
 describe('deleting an object (#10574)', () => {
   async function openGame() {
     const engine = attachEngine();
@@ -625,6 +649,54 @@ describe('deleting an object (#10574)', () => {
     expect(holds().scripts).toContain('spawning');
   });
 
+  it.each([['Stop reports the scene again', true], ['the next change after Stop does', false]])(
+    'forgets an object deleted in the frame that starts Play, once %s, and never runs its script',
+    async (_when, atStop) => {
+      const engine = await openGame();
+      // The bridge reports the mode in `Update` and the graph after it, in `PostUpdate`.
+      state().play();
+      engine.remove('coin');
+      await engine.tick();
+      expect(Object.keys(started())).toEqual(['player']);
+      engine.remove('rig');
+      await engine.tick();
+
+      state().stop();
+      if (atStop) engine.bringBack(GAME, 'rig');
+      await engine.tick();
+      if (!atStop) {
+        engine.bringBack(GAME, 'rig');
+        await engine.tick();
+      }
+      expect(holds()).toMatchObject({ scripts: ['player'], components: ['player', 'goal'], skeletons: ['rig'] });
+    },
+  );
+
+  it('does not let a late graph of the last scene remove data of the next one', async () => {
+    const engine = await openGame();
+    engine.remove('coin');
+    state().loadScene(scene('Next', [entity('coin', script('next()'))]));
+    expect(holds().scripts).toEqual(['coin']);
+    await engine.tick();
+    expect(holds().scripts).toEqual(['coin']);
+    // And deletions count again from there.
+    engine.remove('coin');
+    await engine.tick();
+    expect(holds()).toEqual(NOTHING);
+  });
+
+  it('forgets the sprite, joint, reverb zone, terrain and field markers of a deleted object', async () => {
+    const engine = attachEngine();
+    state().loadScene(SAVED);
+    await engine.tick();
+    useEditorStore.setState({ gameComponentAdjustments: { hero: {}, cave: {} } });
+    for (const id of ['hero', 'cave', 'hills']) engine.remove(id);
+    await engine.tick();
+    const { sprites, joints2d, reverbZones, reverbZonesEnabled, terrainData, gameComponentAdjustments } = state();
+    expect([sprites, joints2d, reverbZones, reverbZonesEnabled, terrainData, gameComponentAdjustments])
+      .toEqual([{}, {}, {}, {}, {}, {}]);
+  });
+
   it('leaves an object that a running game removes alone, because Stop restores it', async () => {
     const engine = await openGame();
     const before = holds();
@@ -641,30 +713,6 @@ describe('deleting an object (#10574)', () => {
 });
 
 describe('what the AI reads and edits after a reload (#10574)', () => {
-  const SAVED = scene('Saved', [
-    entity('hero', {
-      spriteData: {
-        texture_asset_id: 'hero.png', color_tint: [1, 0.5, 0, 1], flip_x: true, flip_y: false, custom_size: [32, 48],
-        sorting_layer: 'Foreground', sorting_order: 7, anchor: 'BottomCenter',
-      },
-      joint2dData: {
-        target_entity_id: 'cart', joint_type: { Spring: { rest_length: 2.5, stiffness: 60, damping: 0.75 } },
-        local_anchor1: [0.5, -0.5], local_anchor2: [0, 1],
-      },
-    }),
-    entity('cave', {
-      reverbZoneData: {
-        shape: { type: 'sphere', radius: 9 }, preset: 'cave', wetMix: 0.8, decayTime: 3, preDelay: 20, blendRadius: 2, priority: 4,
-      },
-      reverbZoneEnabled: true,
-    }),
-    entity('hills', {
-      terrainData: {
-        noiseType: 'simplex', octaves: 3, frequency: 0.05, amplitude: 0.4, heightScale: 12, seed: 9, resolution: 128, size: 80,
-      },
-    }),
-  ]);
-
   it('changes one property of an unselected sprite and keeps the rest', async () => {
     const engine = attachEngine();
     state().loadScene(SAVED);

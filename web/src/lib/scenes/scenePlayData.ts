@@ -21,7 +21,7 @@ import { parseSkeletonWire2d } from '@/lib/skeleton2d/skeletonPayload';
 import { parseSpriteWire, parseTilemapWire } from '@/lib/sprite/sprite2dPayload';
 import type {
   GameCameraData, GameComponentData, Joint2dData, Physics2dData, ReverbZoneData, ScriptData, SkeletalAnimation2d,
-  SkeletonData2d,  SpriteData, TerrainDataState, TilemapData,
+  SkeletonData2d, SpriteData, TerrainDataState, TilemapData,
 } from '@/stores/slices/types';
 
 type Fields = Record<string, unknown>;

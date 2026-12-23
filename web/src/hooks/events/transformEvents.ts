@@ -13,7 +13,9 @@ import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMod
 import { foldGameUiIntoSceneJson } from '@/lib/scenes/sceneGameUi';
 import { foldArrangementIntoSceneJson, useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
-import { forgetDeletedCameras, forgetEntities, removedEntityIds, restoreCameras } from '@/lib/scenes/deletedEntities';
+import {
+  forgetEntities, isGraphOfOpenScene, rememberEntitiesBeforePlay, restoreCameras, sceneOpened, takeRemovedEntityIds,
+} from '@/lib/scenes/deletedEntities';
 import { completionModeAtSceneBoundary } from '@/stores/slices/sceneGraphSlice';
 import type { SceneNode } from '@/stores/slices/types';
 import { castPayload, type SetFn, type GetFn } from './types';
@@ -81,8 +83,10 @@ export function handleTransformEvent(
       const before = useEditorStore.getState();
       if (before.engineMode === 'edit') {
         observeCaptureGraph(before.sceneGraph, payload);
-        // Not while a game runs: what it removes, Stop restores.
-        const removed = removedEntityIds(before.sceneGraph, payload);
+      }
+      // Not while a game runs: what it removes, Stop restores.
+      if (before.engineMode === 'edit' && isGraphOfOpenScene()) {
+        const removed = takeRemovedEntityIds(before.sceneGraph, payload);
         if (removed.length > 0) useEditorStore.setState(forgetEntities(before, removed));
         // Also disconnects the sound from the bus graph, where it would otherwise stay.
         for (const id of removed) releaseEntityAudio(id);
@@ -116,10 +120,9 @@ export function handleTransformEvent(
       if (removedNode) {
         useEditorStore.getState().onLightNodeRemoved(removedNode.components);
       }
-      // The engine emits no audio event for a deleted entity, so this is the
-      // only point at which its gain/panner chain can be disconnected from the
-      // bus graph. Entity ids are fresh uuids and never reused, so a missed
-      // release is a node that stays connected for the life of the tab.
+      // The engine never sends this event (#10576). It reports a deleted entity by
+      // leaving it out of the next SCENE_GRAPH_UPDATE, which is where its data and
+      // its sound are really released (#10574).
       useEditorStore.getState().setEntityAudio(payload.entityId, null);
       releaseEntityAudio(payload.entityId);
       useEditorStore.setState({ sceneModified: true });
@@ -209,6 +212,8 @@ export function handleTransformEvent(
 
     case 'ENGINE_MODE_CHANGED': {
       const payload = castPayload<{ mode: EngineMode }>(data);
+      const { engineMode, sceneGraph } = useEditorStore.getState();
+      if (engineMode === 'edit' && payload.mode !== 'edit') rememberEntitiesBeforePlay(sceneGraph);
       useEditorStore.setState({ engineMode: payload.mode });
       return true;
     }
@@ -292,7 +297,7 @@ export function handleTransformEvent(
     case 'SCENE_LOADED': {
       const payload = castPayload<{ name: string }>(data);
       recoverySceneLoaded();
-      forgetDeletedCameras();
+      sceneOpened();
       useEditorStore.setState({
         sceneName: payload.name,
         // The game UI is loaded when the engine accepts the scene, and can be edited

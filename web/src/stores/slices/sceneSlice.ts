@@ -59,6 +59,7 @@ import {
 } from '@/lib/scenes/sceneCompletionMode';
 import { readGameUiFromSceneData, withGameUi } from '@/lib/scenes/sceneGameUi';
 import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
+import { sceneAccepted } from '@/lib/scenes/deletedEntities';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { recoverySceneReplaced } from '@/lib/storage/autoSave';
 import { showError } from '@/lib/toast';
@@ -728,6 +729,7 @@ function syncEditorDataFromLoadedScene(
   set: OpenedSceneSetter,
   keepUserEdits = false,
 ): void {
+  sceneAccepted();
   let scene: unknown = null;
   try {
     scene = JSON.parse(json);
@@ -1366,6 +1368,7 @@ export const createSceneSlice: StateCreator<
     // scene left behind (#10058).
     useMusicArrangementStore.getState().hydrate(null);
     useUIBuilderStore.getState().loadScreens(null);
+    sceneAccepted();
     setOpenedScene(set, null);
     recoverySceneReplaced();
     return true;
@@ -1877,6 +1880,7 @@ export const createSceneSlice: StateCreator<
         // recovery must still know that its prior capture is untrusted.
         set({ sceneLoadError: { reason: engineLoadRejectionReason(outcome.error), at: Date.now() } });
       }
+      if (outcome.accepted) sceneAccepted();
       return outcome.accepted;
     };
     // `dispatchRestoreLoad`, plus the arrangement and game UI sync `loadScene`/`newScene`/
