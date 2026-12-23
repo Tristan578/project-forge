@@ -10,6 +10,7 @@ import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
 import { showError } from '@/lib/toast';
+import { commitPendingEdits } from '@/lib/workspace/commitPendingEdits';
 import { Save, FolderOpen, FilePlus, Download, Cloud, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
 import { ExportDialog } from './ExportDialog';
 import { SceneBrowser } from './SceneBrowser';
@@ -218,16 +219,12 @@ export function SceneToolbar() {
   // Ctrl+S shortcut
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key === 's') {
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
         // Delegate rather than re-inline the download path: it used to be a copy
         // of handleSave's body, which is one more place the request-id wiring
         // could be forgotten.
-        if (projectId) {
-          handleCloudSave();
-        } else {
-          handleSave();
-        }
+        commitPendingEdits(projectId ? handleCloudSave : handleSave);
       }
       if (e.ctrlKey && e.shiftKey && e.key === 'N') {
         e.preventDefault();

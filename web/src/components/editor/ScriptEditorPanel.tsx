@@ -9,6 +9,7 @@ import { SCRIPT_TEMPLATES } from '@/lib/scripting/scriptTemplates';
 import { FORGE_TYPE_DEFINITIONS } from '@/lib/scripting/forgeTypes';
 import type { VisualScriptGraph } from '@/lib/scripting/visualScriptTypes';
 import { compileGraph } from '@/lib/scripting/graphCompiler';
+import { COMMIT_EDITS_EVENT } from '@/lib/workspace/commitPendingEdits';
 
 // Dynamic import Monaco with SSR disabled (it accesses browser APIs)
 const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false });
@@ -74,6 +75,17 @@ export function ScriptEditorPanel() {
     setScript(primaryId, localSource, localEnabled);
     setIsDirty(false);
   }, [primaryId, localSource, localEnabled, setScript]);
+
+  // The code is a draft until it is saved; Ctrl+S and Ctrl+P save it first.
+  useEffect(() => {
+    if (!isDirty) return;
+    const commit = (e: Event) => {
+      e.preventDefault();
+      handleSave();
+    };
+    window.addEventListener(COMMIT_EDITS_EVENT, commit);
+    return () => window.removeEventListener(COMMIT_EDITS_EVENT, commit);
+  }, [isDirty, handleSave]);
 
   const handleAddScript = useCallback(() => {
     if (!primaryId) return;
