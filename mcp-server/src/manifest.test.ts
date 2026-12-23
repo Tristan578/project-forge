@@ -16,7 +16,8 @@ const EXPECTED_CATEGORIES = [
  * checked against the data rather than inferred from it.
  *
  * A command is destructive when undoing it would make the user re-AUTHOR
- * content, rather than re-issue the inverse command with the same arguments:
+ * content, rather than re-issue the inverse command with the same arguments
+ * (1 to 3), or when it lets code run (4):
  *
  *   1. it deletes or overwrites authored content — an entity, scene, prefab,
  *      cutscene, dialogue tree, tilemap layer (or the tiles painted into one,
@@ -26,7 +27,10 @@ const EXPECTED_CATEGORIES = [
  *      `switch_scene`, `load_template`, and the `*_from_description` /
  *      `start_from_idea` scaffolders;
  *   3. it has an irreversible effect outside the editor session —
- *      `publish_game`, `delete_leaderboard`, `delete_asset`.
+ *      `publish_game`, `delete_leaderboard`, `delete_asset`;
+ *   4. it can turn a script on. That destroys nothing, but the script runs as
+ *      the person who presses Play, so they decide (#10581).
+ *      `web/src/lib/chat/__tests__/scriptToolApproval.test.ts` finds these.
  *
  * Detaching a COMPONENT from an entity is not destructive under this
  * criterion: re-attaching it is a single command carrying the same parameters.
@@ -68,9 +72,13 @@ const DESTRUCTIVE_RULE_EXEMPT: Record<string, string> = {
  * this manifest) — change both together.
  */
 const EXPECTED_DESTRUCTIVE_COMMANDS = [
+  'apply_script_template',
+  'attach_script_to_entity',
   'clear_tiles',
   'clear_world',
+  'configure_game_mechanics',
   'create_scene_from_description',
+  'create_script',
   'delete_asset',
   'delete_audio_bus',
   'delete_checkpoint',
@@ -96,6 +104,8 @@ const EXPECTED_DESTRUCTIVE_COMMANDS = [
   'resize_tilemap',
   'restore_checkpoint',
   'set_script',
+  'set_visual_script',
+  'setup_character',
   'setup_game_from_description',
   'start_from_idea',
   'switch_scene',

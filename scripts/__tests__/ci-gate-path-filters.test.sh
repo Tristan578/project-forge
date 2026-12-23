@@ -203,6 +203,21 @@ assert_output "api route fires api" "web/src/app/api/generate/gdd/route.ts" api 
 assert_output "published spec fires api" "docs/api/openapi.json" api true
 assert_output "SKILL.md fires skills" ".claude/skills/kanban/SKILL.md" skills true
 
+# ---- The Lighthouse delta gate runs on its own changes (#10446) -------------
+#
+# The job needs BOTH outputs: any-code runs the quality-gates workflow at all,
+# and web-build-inputs runs the job inside it.
+echo "--- Lighthouse delta gate files (#10446) ---"
+for gate_file in .github/workflows/quality-gates.yml scripts/lighthouse-delta.mjs \
+                 scripts/__tests__/lighthouse-delta.test.mjs .lighthouserc.js; do
+  assert_output "$gate_file runs the job" "$gate_file" web-build-inputs true
+  assert_output "$gate_file runs quality gates" "$gate_file" any-code true
+done
+# Controls: other workflow and script changes must not pay for two web builds.
+assert_output "another workflow does NOT run the job" ".github/workflows/ci.yml" web-build-inputs false
+assert_output "another script does NOT run the job" "scripts/check-npm-audit.sh" web-build-inputs false
+assert_output "near-miss config does NOT run the job" "docs/.lighthouserc.js" web-build-inputs false
+
 # ---- exactOptionalPropertyTypes pin (#7592, #10230) -------------------------
 #
 # The pin runs in CI Self-Defense Tests, which is gated on needs-ci. Every

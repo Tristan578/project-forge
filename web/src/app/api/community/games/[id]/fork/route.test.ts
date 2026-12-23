@@ -232,6 +232,32 @@ describe('POST /api/community/games/[id]/fork', () => {
     expect(insert).not.toHaveBeenCalled();
   });
 
+  it.each(['snapshot', 'older project'])('leaves the creator\'s file names behind (%s)', async (from) => {
+    const scene = {
+      assets: { a1: { id: 'a1', name: 'private.glb', kind: 'gltf_model', fileSize: 1, source: { type: 'upload', filename: 'private.glb' } } },
+      entities: [{ entityId: 'e1', assetRef: { assetId: 'a1', assetName: 'private.glb', assetType: 'gltf_model' } }],
+    };
+    const game = { id: 'game-1', projectId: 'proj-1', userId: 'creator-1', title: 'Game', status: 'published' };
+    const rows = [
+      [{ ...game, publishedSceneData: from === 'snapshot' ? scene : null }],
+      ...(from === 'snapshot' ? [] : [[{ sceneData: scene, entityCount: 1, formatVersion: 3 }]]),
+      [{ tier: 'creator' }],
+      [],
+    ];
+    const select = vi.fn();
+    for (const row of rows) select.mockReturnValueOnce(mockDbChain(row));
+    const values = vi.fn().mockReturnThis();
+    const insert = vi.fn().mockReturnValue({ values, returning: vi.fn().mockResolvedValue([{ id: 'fork-project' }]) });
+    vi.mocked(getDb).mockReturnValue({ select, insert } as never);
+    expect((await requestFork()).status).toBe(201);
+    const { sceneData } = values.mock.calls[0][0];
+    expect(JSON.stringify(sceneData)).not.toContain('private');
+    expect(sceneData).toMatchObject({
+      assets: { a1: { id: 'a1', kind: 'gltf_model', source: { type: 'upload', filename: '' } } },
+      entities: [{ assetRef: { assetId: 'a1', assetName: '' } }],
+    });
+  });
+
   it('quarantines scripts in the legacy fallback and preserves its project metadata', async () => {
     // The second screen belongs to a scene that is not in the game (#10571).
     const source = {

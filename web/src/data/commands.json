@@ -2406,7 +2406,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -2532,7 +2532,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -8205,7 +8205,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -8305,7 +8305,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -9111,7 +9111,7 @@
         "properties": {
           "scriptId": {
             "type": "string",
-            "description": "Library script ID or name"
+            "description": "Library script ID, from list_library_scripts. A name is not accepted"
           },
           "entityId": {
             "type": "string",
@@ -9125,7 +9125,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -9172,7 +9172,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {

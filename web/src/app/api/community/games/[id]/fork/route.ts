@@ -10,7 +10,7 @@ import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
-import { quarantineRemixedScripts } from '@/lib/security/remixSanitizer';
+import { toRemixScene } from '@/lib/security/sceneForOthers';
 
 export const dynamic = 'force-dynamic';
 
@@ -69,8 +69,8 @@ async function POST_impl(
     if (!isPublishedSceneData(sourceScene)) {
       throw new Error('Invalid publication snapshot');
     }
-    // #10575 adds `toRemixScene` here. It leaves out other things, so both are needed.
-    const { sceneData, quarantined } = quarantineRemixedScripts(withOwnScreensOnly(sourceScene));
+    // Both leave something out: the screens of other scenes, and the creator's file names and prompts.
+    const { sceneData, quarantined } = toRemixScene(withOwnScreensOnly(sourceScene));
     // The editor could not open the copy.
     if (isTooBigToSend(sceneData)) {
       return NextResponse.json({ error: 'This game is too big to copy.' }, { status: 413 });

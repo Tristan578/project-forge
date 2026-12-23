@@ -23,9 +23,10 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 ### Editor UI
 Click **Load** in the toolbar and select a `.forge` file.
 
-### MCP Commands
+### AI assistant
+The assistant in the editor can load scene JSON, after you approve it. An agent connected over MCP cannot, because a scene file can hold scripts.
 ```json
-{"command": "load_scene", "params": {"sceneData": "..."}}
+{"command": "load_scene", "params": {"json": "..."}}
 ```
 
 ## New Scene
