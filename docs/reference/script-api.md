@@ -56,6 +56,8 @@ Published games run the same scripts, on a web domain of their own, once that is
 - scripts that send messages without end, which also ends Play in the editor
 - a script that calls `forge.scene.restart()` within a second of the start, five times in a row
 
+A script whose `onUpdate` or callbacks take more than 100 ms again and again is stopped alone, here and in the editor. The message names its object, and the rest of the game goes on. One slow moment does not count.
+
 `forge.scene.reset()` ends a published game, with a button to play it again.
 
 ## forge.scene

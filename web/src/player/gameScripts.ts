@@ -117,6 +117,7 @@ export function createGameScripts(
     setTimeout(() => { if (!ended) send('stop', {}); });
     screen.hud([]);
     screen.won(false);
+    screen.scriptsStopped([]);
     screen.say('');
     screen.stopped(WORDS[reason]);
     failed(reason);
@@ -148,6 +149,7 @@ export function createGameScripts(
     won = false;
     screen.hud([]);
     screen.won(false);
+    screen.scriptsStopped([]);
     const { scripts, tooLarge } = readSceneScripts(scene);
     for (const entityId of tooLarge) log('error', `The script of "${entityId}" is too large to run.`);
 
@@ -206,6 +208,7 @@ export function createGameScripts(
           else playFromStart();
         },
         win,
+        scriptsStopped: screen.scriptsStopped,
         // The score is shown by the scripts themselves, as in the editor.
         score: () => {},
         frame: () => {},

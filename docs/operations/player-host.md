@@ -116,7 +116,7 @@ Published games run their creators' scripts only when the player is on and the P
 
 **Turn it on:** in PostHog, open Feature flags and create `published-game-scripts`, or open it. It must be a boolean flag with one condition set: no filters, and 100% of users. The site cannot evaluate anything else, such as 10% or a filter, and then answers off. Enable it and save.
 
-**Turn it off:** disable the flag there, or set it to 0%.
+**Turn it off:** disable the flag there, or set it to 0%. New visitors get no scripts within 30 seconds. **While PostHog cannot be read it can take 3 minutes,** see below.
 
 **What to expect:** a server reads the flag again before it answers when its last read is more than 30 seconds old. A change therefore arrives everywhere within 30 seconds. Games that are open keep running until they are closed or loaded again.
 

@@ -245,6 +245,29 @@ describe('scripts of a published game', () => {
     expect(FakeWorker.made).toHaveLength(2);
   });
 
+  it('that were stopped alone are named, the game goes on, and it can be played again', async () => {
+    const { mode, tick } = await playing();
+    const notice = document.getElementById('notice')!;
+    expect(notice.hidden).toBe(true);
+    worker().say({ type: 'script_timeout', entityId: 'hero', hookName: 'onUpdate', message: '<b>' });
+    expect(notice.hidden).toBe(false);
+    expect(text('notice-text')).toBe('The script of "Hero" was stopped, because it took too long. The game may not work as it should.');
+    expect(text('status')).toBe(text('notice-text'));
+    expect(document.activeElement?.id).not.toBe('notice-again');
+    expect(stoppedReason()).toBeNull();
+    expect(failed).not.toHaveBeenCalled();
+    tick({ hero: at(1) });
+    expect(worker().posted.at(-1)!.type).toBe('tick');
+    createScreen(() => {}).scriptsStopped(['Hero', 'Enemy']);
+    expect(text('notice-text')).toContain('The scripts of 2 objects were stopped');
+    document.getElementById('notice-again')!.click();
+    mode('edit');
+    ready();
+    await passed();
+    mode('play');
+    expect(notice.hidden).toBe(true);
+  });
+
   it('that send messages without end stop the game', async () => {
     const { tick } = await playing();
     tick();

@@ -366,6 +366,11 @@ let gameScore = 0;
 const callbackOwners = new WeakMap<object, string>();
 /** Scripts that were stopped for good. Their callbacks are not called, and they cannot register more. */
 const removedScripts: Set<string> = new Set();
+/**
+ * How often each script was too slow. A fast run takes back a tenth, so that one slow moment
+ * of the browser or the phone is forgotten, and a script that is always slow is not.
+ */
+const slowRuns: Map<string, number> = new Map();
 
 function own(scriptId: string, callback: unknown): callback is object {
   if (removedScripts.has(scriptId)) return false;
@@ -389,7 +394,7 @@ function removeScripts(ids: readonly string[]) {
 
 /**
  * Run one part of a script under the limits. One that throws is reported; one that loops
- * forever or takes too long is also stopped.
+ * forever, or is too slow again and again, is also stopped.
  * @param name What a report calls it, as in "onUpdate error".
  * @returns Whether the script has to be removed.
  */
@@ -407,10 +412,17 @@ function runLimited(entityId: string, name: string, run: () => void): boolean {
     post({ type: 'error', line: 0, message: `${name} error: ${message}` });
   }
   const elapsed = performance.now() - started;
+  const slowBefore = slowRuns.get(entityId) ?? 0;
   if (elapsed > frameTimeLimitMs) {
-    post({ type: 'error', line: 0, message: `Script frame time limit exceeded: ${elapsed.toFixed(1)} ms (limit: ${frameTimeLimitMs} ms). Script '${entityId}' terminated.` });
-    return true;
+    slowRuns.set(entityId, slowBefore + 1);
+    if (slowBefore + 1 >= maxSlowRuns) {
+      post({ type: 'script_timeout', hookName: name, message: `It took more than ${frameTimeLimitMs} ms again and again (${Math.round(elapsed)} ms the last time).` });
+      return true;
+    }
+    post({ type: 'log', level: 'warn', message: `${name} took ${Math.round(elapsed)} ms (limit: ${frameTimeLimitMs} ms). The script is stopped if it stays this slow.` });
+    return false;
   }
+  if (slowBefore > 0) slowRuns.set(entityId, Math.max(slowBefore - FORGIVEN_BY_FAST_RUN, 0));
   if (elapsed > frameTimeWarnMs) {
     post({ type: 'log', level: 'warn', message: `Script ${name} took ${elapsed.toFixed(1)} ms (budget: ${frameTimeWarnMs} ms).` });
   }
@@ -1486,10 +1498,14 @@ function buildForgeApi(scriptEntityId: string) {
 const SCRIPT_MEMORY_LIMIT_MB = 50;
 const SCRIPT_FRAME_TIME_LIMIT_MS = 100;
 const SCRIPT_FRAME_TIME_WARN_MS = 16;
+/** A script that is over the limit this often, less what its fast runs take back, is stopped. */
+const SCRIPT_MAX_SLOW_RUNS = 10;
+const FORGIVEN_BY_FAST_RUN = 0.1;
 
 let memoryLimitMb = SCRIPT_MEMORY_LIMIT_MB;
 let frameTimeLimitMs = SCRIPT_FRAME_TIME_LIMIT_MS;
 let frameTimeWarnMs = SCRIPT_FRAME_TIME_WARN_MS;
+let maxSlowRuns = SCRIPT_MAX_SLOW_RUNS;
 
 /**
  * Returns current JS heap usage in MB using the Chrome-only
@@ -1674,6 +1690,7 @@ self.onmessage = (e: MessageEvent) => {
       uiDirty = false;
       resetDialogue(msg.dialogueVariables);
       removedScripts.clear();
+      slowRuns.clear();
       commandsThisTick = 0;
 
       for (const s of msg.scripts) {
@@ -1701,8 +1718,8 @@ self.onmessage = (e: MessageEvent) => {
           }
           const hookElapsed = performance.now() - hookStart;
           if (hookElapsed > onStartTimeoutMs && !startScriptsToRemove.includes(script.entityId)) {
-            (self as unknown as Worker).postMessage({ type: 'script_timeout', entityId: script.entityId, hookName: 'onStart', message: `onStart exceeded timeout: ${hookElapsed.toFixed(1)} ms (limit: ${onStartTimeoutMs} ms). Script terminated.` });
-            startScriptsToRemove.push(script.entityId);
+            // It has ended, and it does not run again.
+            (self as unknown as Worker).postMessage({ type: 'log', level: 'warn', entityId: script.entityId, message: `onStart took ${Math.round(hookElapsed)} ms. Until it ends, the game does not respond.` });
           }
         }
       }
@@ -1987,6 +2004,7 @@ self.onmessage = (e: MessageEvent) => {
       if (typeof msg.memoryLimitMb === 'number') memoryLimitMb = msg.memoryLimitMb;
       if (typeof msg.frameTimeLimitMs === 'number') frameTimeLimitMs = msg.frameTimeLimitMs;
       if (typeof msg.frameTimeWarnMs === 'number') frameTimeWarnMs = msg.frameTimeWarnMs;
+      if (typeof msg.maxSlowRuns === 'number') maxSlowRuns = msg.maxSlowRuns;
       if (typeof msg.loopIterationLimit === 'number') loopIterationLimit = msg.loopIterationLimit;
       if (typeof msg.onStartTimeoutMs === 'number') onStartTimeoutMs = msg.onStartTimeoutMs;
       if (typeof msg.onDestroyTimeoutMs === 'number') onDestroyTimeoutMs = msg.onDestroyTimeoutMs;

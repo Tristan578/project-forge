@@ -28,7 +28,7 @@ function setUp(changes: Partial<ScriptRunnerHost> = {}) {
   };
   const output = {
     log: vi.fn(), localCommand: vi.fn(() => false), hud: vi.fn(), uiScreen: vi.fn(), uiWidget: vi.fn(), camera: vi.fn(),
-    cameraShake: vi.fn(), loadScene: vi.fn(), restartScene: vi.fn(), win: vi.fn(() => true), score: vi.fn(), frame: vi.fn(), failed: vi.fn(),
+    cameraShake: vi.fn(), loadScene: vi.fn(), restartScene: vi.fn(), win: vi.fn(() => true), score: vi.fn(), scriptsStopped: vi.fn(), frame: vi.fn(), failed: vi.fn(),
   } satisfies ScriptRunnerOutput;
   const engine = { handle_command: vi.fn((): unknown => ({ success: true })) };
   let fail: (message: string) => void = () => {};
@@ -220,6 +220,23 @@ describe('startScriptRunner', () => {
       vi.advanceTimersByTime(100);
     }
     expect(output.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'timeout' }));
+  });
+
+  it('says which scripts were stopped, each once, and only of objects that have one', async () => {
+    const { say, output } = setUp({ game: {
+      scripts: () => ['a', 'b'].map((entityId) => ({ entityId, source: '', enabled: true })),
+      entities: () => [{ entityId: 'a', name: 'Hero', type: 'Cube' }, { entityId: 'other', name: 'Other', type: 'Cube' }],
+      scenes: () => ({ current: 'Main', all: ['Main'] }), localization: () => ({ locales: {}, sourceLocale: 'en', previewLocale: null }),
+      skeletons2d: () => ({}), tilemaps: () => ({}), physics2d: () => ({}),
+    } });
+    const stopped = (entityId: string) => say({ type: 'script_timeout', entityId, hookName: 'onUpdate', message: 'Too slow.' });
+    await stopped('a');
+    await stopped('a');
+    await stopped('constructor');
+    await stopped('other');
+    await stopped('b');
+    expect(output.scriptsStopped.mock.calls).toEqual([[['Hero']], [['Hero', 'b']]]);
+    expect(output.log).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'a', level: 'error', message: 'The script of "Hero" was stopped in onUpdate. Too slow.' }));
   });
 
   it('answers a call on a channel that the host does not have with a reason', async () => {
