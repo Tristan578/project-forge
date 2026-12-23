@@ -10,7 +10,7 @@ import { noticeFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts'
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
-import { showError } from '@/lib/toast';
+import { showError, showInfo } from '@/lib/toast';
 import { Save, FolderOpen, FilePlus, Download, Cloud, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
 import { ExportDialog } from './ExportDialog';
 import { SceneBrowser } from './SceneBrowser';
@@ -233,6 +233,11 @@ export function SceneToolbar() {
         } else {
           handleSave();
         }
+        // The engine answers with the scene from before Play (#10615). A refusal has
+        // its own message.
+        if (engineMode !== 'edit' && !sceneLoadError) {
+          showInfo('Saving your scene as it was before you pressed Play. What the game changes is not saved.');
+        }
       }
       if (e.ctrlKey && e.shiftKey && e.key === 'N') {
         e.preventDefault();
@@ -241,7 +246,7 @@ export function SceneToolbar() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [handleSave, runNewScene, projectId, handleCloudSave]);
+  }, [handleSave, runNewScene, projectId, handleCloudSave, engineMode, sceneLoadError]);
 
   const handleExport = useCallback(() => {
     setShowExportDialog(true);

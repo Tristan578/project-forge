@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use serde::Serialize;
 
 use super::asset_manager::AssetRef;
-use super::audio::{AudioData, AudioEnabled};
+use super::audio::{AudioBusConfig, AudioData, AudioEnabled};
 use super::csg::CsgMeshData;
 use super::entity_factory::Undeletable;
 use super::entity_id::{EntityId, EntityName, EntityVisible};
@@ -67,6 +67,43 @@ pub struct SceneSnapshot {
     /// Selection state at snapshot time.
     pub selected_ids: Vec<String>,
     pub primary_id: Option<String>,
+    /// The audio mixer. A script can change it, and it is saved with the scene.
+    pub audio_buses: AudioBusConfig,
+}
+
+impl SceneSnapshot {
+    /// The scene as its author made it, while a game runs or is paused. In Edit
+    /// mode this is `None`: the live scene is the author's (#10615).
+    ///
+    /// It holds the parts of a saved scene that a game can change: the objects and
+    /// the audio buses. The others (environment, quality, input bindings, assets
+    /// and so on) are only changed by the author and stay changed after Stop, so a
+    /// save reads them live.
+    pub fn authored(&self, mode: EngineMode) -> Option<&Self> {
+        (!mode.is_edit()).then_some(self)
+    }
+
+    /// For a scene that is opened while a game runs: from then on that is the
+    /// scene that Stop goes back to and that a save stores.
+    pub fn of_opened_scene(entities: &[EntitySnapshot], audio_buses: &AudioBusConfig) -> Self {
+        let mut children: Vec<(String, Vec<String>)> = Vec::new();
+        let mut index_of: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for entity in entities {
+            let Some(parent_id) = entity.parent_id.as_deref() else { continue };
+            let index = *index_of.entry(parent_id).or_insert_with(|| {
+                children.push((parent_id.to_string(), Vec::new()));
+                children.len() - 1
+            });
+            children[index].1.push(entity.entity_id.clone());
+        }
+        Self {
+            entities: entities.to_vec(),
+            children,
+            selected_ids: Vec::new(),
+            primary_id: None,
+            audio_buses: audio_buses.clone(),
+        }
+    }
 }
 
 /// Marker component for entities spawned during Play mode.
@@ -201,6 +238,7 @@ pub fn snapshot_scene(
     // entity deleted during Play comes back stripped on Stop.
     tilemap_skeleton2d_query: &Query<(&EntityId, Option<&TilemapData>, Option<&TilemapEnabled>, Option<&super::skeleton2d::SkeletonData2d>, Option<&super::skeleton2d::SkeletonEnabled2d>, Option<&super::skeletal_animation2d::SkeletalAnimation2d>, Option<&LodData>, Option<&super::terrain::TerrainData>, Option<&super::terrain::TerrainMeshData>, Option<&super::animation_clip::AnimationClipData>)>,
     selection: &Selection,
+    audio_buses: &AudioBusConfig,
 ) -> SceneSnapshot {
     use std::collections::HashMap;
 
@@ -328,6 +366,7 @@ pub fn snapshot_scene(
         children,
         selected_ids: selection.selected_ids(),
         primary_id: selection.primary_id.clone(),
+        audio_buses: audio_buses.clone(),
     }
 }
 
@@ -756,6 +795,7 @@ mod scene_round_trip_tests {
             &procedural_joint_gc_camera_query,
             &tilemap_skeleton2d_query,
             &selection,
+            &AudioBusConfig::default(),
         );
     }
 

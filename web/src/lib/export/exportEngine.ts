@@ -166,6 +166,13 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
         resolve(uiData);
       } catch (err) {
         console.error('[Export] Failed to parse scene data:', err);
+        // The store follows the running game. Only the engine still knows the scene
+        // from before Play, so there is nothing to fall back to (#10615).
+        const { engineMode } = useEditorStore.getState();
+        if (engineMode === 'play' || engineMode === 'paused') {
+          reject(new Error('The scene could not be read while the game is running. Press Stop, then export again.'));
+          return;
+        }
         resolve(buildSceneFromStore());
       }
     };

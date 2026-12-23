@@ -608,7 +608,7 @@ impl Plugin for SelectionPlugin {
             ))
             .add_systems(Update, (
                 audio::apply_audio_playback,
-                audio::apply_audio_bus_updates,
+                audio::apply_audio_bus_updates.in_set(PlayCommandSet),
             ))
             // One system for set/toggle/remove — see its doc comment: they
             // all write the same two components, so as separate systems the
@@ -663,7 +663,7 @@ impl Plugin for SelectionPlugin {
             // Scene load (always-active): an exported game boots by handing its
             // scene to the runtime engine through `load_scene`, so the drain
             // must exist in a `runtime` build too (#10195).
-            .add_systems(Update, scene_io::apply_scene_load)
+            .add_systems(Update, scene_io::apply_scene_load.before(ModeRestoreSet))
             // Animation systems (always-active, split to stay under tuple limit)
             .add_systems(Update, (
                 animation::register_gltf_animations,
@@ -974,9 +974,17 @@ impl Plugin for SelectionPlugin {
                 // and a load queued in the same frame must have been applied by
                 // the drain before the export reads the resource, or the
                 // exported scene carries the type of the scene it REPLACED.
-                .add_systems(Update, scene_io::apply_scene_export.after(sprite::apply_project_type_changes))
+                //
+                // After `PlayCommandSet`, so that a save holds the edits sent before it.
+                // Before `ModeRestoreSet`, because the restore of Stop is queued: an
+                // export later in that frame would find half of what the game left
+                // (#10615). Before it, the mode still says that a game is running.
+                .add_systems(Update, scene_io::apply_scene_export
+                    .after(sprite::apply_project_type_changes)
+                    .after(PlayCommandSet)
+                    .before(ModeRestoreSet))
+                .add_systems(Update, scene_io::apply_new_scene.before(ModeRestoreSet))
                 .add_systems(Update, (
-                    scene_io::apply_new_scene,
                     scene_io::apply_gltf_import,
                     scene_io::apply_texture_load,
                     scene_io::apply_remove_texture,

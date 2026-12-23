@@ -33,9 +33,9 @@ mod restore_scene_removal_tests {
 
     use crate::core::animation_clip::{AnimationClipData, PlayMode};
     use crate::core::asset_manager::AssetRef;
-    use crate::core::audio::{AudioData, AudioEnabled};
+    use crate::core::audio::{AudioBusConfig, AudioData, AudioEnabled};
     use crate::core::csg::CsgMeshData;
-    use crate::core::engine_mode::{restore_scene, snapshot_scene, RuntimeEntity, SceneSnapshot};
+    use crate::core::engine_mode::{restore_scene, snapshot_scene, EngineMode, RuntimeEntity, SceneSnapshot};
     use crate::core::entity_factory::Undeletable;
     use crate::core::entity_id::{EntityId, EntityName, EntityVisible};
     use crate::core::game_camera::{ActiveGameCamera, GameCameraData};
@@ -139,6 +139,7 @@ mod restore_scene_removal_tests {
             &procedural_joint_gc_camera_query,
             &tilemap_skeleton2d_query,
             &selection,
+            &AudioBusConfig::default(),
         );
     }
 
@@ -720,6 +721,8 @@ mod restore_scene_removal_tests {
                 EntityName(id.into()),
                 EntityVisible(true),
                 Transform::from_xyz(x, 0.0, 0.0),
+                // Every cube has one, and a restored cube gets one.
+                MaterialData::default(),
             ))
             .id();
         if let Some(parent) = parent {
@@ -838,5 +841,80 @@ mod restore_scene_removal_tests {
         world.entity_mut(tree_).insert(ChildOf(made));
         press_stop(&mut world);
         assert_eq!(tree(&mut world), before);
+    }
+
+    // ---------------------------------------------------------------------
+    // Saving during Play (#10615)
+    // ---------------------------------------------------------------------
+
+    /// What a save stores of the objects, sorted by id.
+    fn stored(snapshot: &SceneSnapshot, mode: EngineMode) -> Vec<serde_json::Value> {
+        let authored = snapshot.authored(mode).expect("a running game has an authored scene");
+        let mut entities = authored.entities.clone();
+        entities.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
+        entities.iter().map(|e| serde_json::to_value(e).unwrap()).collect()
+    }
+
+    #[test]
+    fn what_a_save_stores_is_not_changed_by_the_game() {
+        let mut world = village();
+        let window = entity(&mut world, "window");
+        world.entity_mut(window).insert((authored_script(), authored_material(), authored_game_camera()));
+        press_play(&mut world);
+        let before = stored(world.resource::<SceneSnapshot>(), EngineMode::Play);
+        assert_eq!(before.len(), 7);
+        assert_eq!((&before[6]["entityId"], &before[6]["parentId"]), (&"window".into(), &"wall".into()));
+        assert_eq!(before[6]["scriptData"]["source"], authored_script().source);
+
+        // The game moves, changes, deletes and makes objects.
+        world.entity_mut(window).insert((Transform::from_xyz(99.0, 0.0, 0.0), MaterialData::default()));
+        let (door, tree_) = (entity(&mut world, "door"), entity(&mut world, "tree"));
+        world.entity_mut(door).despawn();
+        named(&mut world, "bullet", 8.0, Some(tree_));
+
+        for mode in [EngineMode::Play, EngineMode::Paused] {
+            assert_eq!(stored(world.resource::<SceneSnapshot>(), mode), before);
+        }
+        // After Stop the live scene is stored, and it is the same.
+        press_stop(&mut world);
+        assert!(world.resource::<SceneSnapshot>().authored(EngineMode::Edit).is_none());
+        press_play(&mut world);
+        assert_eq!(stored(world.resource::<SceneSnapshot>(), EngineMode::Play), before);
+    }
+
+    #[test]
+    fn a_scene_opened_during_play_is_what_stop_goes_back_to_and_what_a_save_stores() {
+        let mut world = village();
+        press_play(&mut world);
+        let opened = world.resource::<SceneSnapshot>().entities.clone();
+        let mut buses = AudioBusConfig::default();
+        buses.buses[0].volume = 0.25;
+
+        // Another scene is open when Play starts, and `opened` is loaded over it.
+        let mut world = test_world();
+        named(&mut world, "old", 1.0, None);
+        press_play(&mut world);
+        let old = entity(&mut world, "old");
+        world.entity_mut(old).despawn();
+        world.insert_resource(SceneSnapshot::of_opened_scene(&opened, &buses));
+
+        let snapshot = world.resource::<SceneSnapshot>();
+        assert_eq!(snapshot.authored(EngineMode::Play).unwrap().audio_buses.buses[0].volume, 0.25);
+        assert_eq!(stored(snapshot, EngineMode::Play).len(), opened.len());
+        // Children are attached in the order of the file, so that is their order.
+        for (parent, children) in &snapshot.children {
+            let in_file: Vec<_> =
+                opened.iter().filter(|e| e.parent_id.as_ref() == Some(parent)).map(|e| e.entity_id.clone()).collect();
+            assert_eq!(children, &in_file);
+        }
+        assert_eq!(snapshot.children.len(), 2, "house and wall have children");
+        press_stop(&mut world);
+        let mut expected = tree(&mut village());
+        expected.retain(|line| !line.contains("part"));
+        expected.sort();
+        // A scene file does not hold the order of siblings, only their parent.
+        let mut found = tree(&mut world);
+        found.sort();
+        assert_eq!(found, expected);
     }
 }

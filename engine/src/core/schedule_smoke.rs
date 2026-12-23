@@ -1019,6 +1019,7 @@ fn script_commands_are_applied_before_the_mode_restore() {
         "core_systems::apply_pending_transforms",
         "core_systems::apply_pending_visibility",
         "audio::apply_audio_updates",
+        "audio::apply_audio_bus_updates",
         "particles::apply_particle_toggles",
         "particles::apply_particle_preset_requests",
         "sprite::apply_paint_tile_requests",
@@ -1067,4 +1068,56 @@ fn deletes_are_applied_before_undo() {
 #[test]
 fn the_history_follows_the_engine_mode() {
     assert!(bridge_code_without_comments().contains(".add_systems(First, core::history::follow_engine_mode)"));
+}
+
+/// The body of `name` in `bridge/<file>`, without comments and white space.
+fn bridge_system_body(file: &str, name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bridge").join(file);
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+    super::parity_util::block_of(&source, &format!("fn {name}(")).split_whitespace().collect()
+}
+
+/// A save while a game runs must hold the author's scene (#10615). Every save,
+/// recovery copy, publish and export is an answer of this one system.
+#[test]
+fn an_export_during_play_takes_the_authored_scene() {
+    let body = bridge_system_body("scene_io.rs", "apply_scene_export");
+    assert!(body.contains("snapshot.authored(*mode)"), "apply_scene_export does not look at the engine mode");
+    // The live objects and buses may only be read on the other branch.
+    for live in ["entity_query.iter()", "&*bus_config"] {
+        assert_eq!(body.matches(live).count(), 1, "`{live}` must be read once in apply_scene_export");
+    }
+    assert!(body.contains("authored.is_none().then(||entity_query.iter())"), "live objects are read during Play");
+    assert!(body.contains("authored.map_or(&*bus_config,|scene|&scene.audio_buses)"), "live buses are read during Play");
+}
+
+/// Between a scene load and the mode change, after what the author sent before it.
+/// Later, the restore of Stop is still queued and half of the game would be saved.
+#[test]
+fn an_export_runs_before_the_mode_change() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(
+        "scene_io::apply_scene_export.after(sprite::apply_project_type_changes).after(PlayCommandSet).before(ModeRestoreSet)"
+    ));
+    assert!(code.contains("scene_io::apply_scene_load.before(ModeRestoreSet)"));
+    assert!(code.contains("scene_io::apply_new_scene.before(ModeRestoreSet)"));
+}
+
+/// Stop would otherwise put the last scene back over the new one, and a save
+/// would store the objects of the one with the settings of the other.
+#[test]
+fn a_scene_opened_during_play_becomes_the_authored_scene() {
+    for system in ["apply_scene_load", "apply_new_scene"] {
+        let body = bridge_system_body("scene_io.rs", system);
+        assert!(body.contains("*snapshot=SceneSnapshot::of_opened_scene("), "`{system}` keeps the old snapshot");
+    }
+}
+
+/// A Stop and a Play can be drained together. The restore is still queued then, so
+/// a new snapshot would hold what the game left.
+#[test]
+fn a_restart_in_one_frame_keeps_the_snapshot_and_stop_restores_the_buses() {
+    let body = bridge_system_body("core_systems.rs", "apply_mode_change_requests");
+    assert!(body.contains("if!restored{"));
+    assert!(body.contains("*bus_config=snapshot.audio_buses.clone();"));
 }

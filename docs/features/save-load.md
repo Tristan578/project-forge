@@ -10,6 +10,8 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 ### Editor UI
 - **Ctrl+S** or click **Save** in the toolbar — downloads a `.forge` file
 - Auto-save to browser storage happens on its own (see [Auto-Save](#auto-save))
+- While a game runs or is paused, every save, recovery copy, publish and export stores the scene as it was before you pressed Play. What the game moves, changes, makes or deletes is not saved, and neither are changes to its audio mixer
+- If you open another scene during Play, that scene is what is saved, and what Stop goes back to
 
 ### MCP Commands
 ```json
