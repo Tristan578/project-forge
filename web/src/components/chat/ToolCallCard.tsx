@@ -6,7 +6,26 @@ import { InlineAlert } from '@spawnforge/ui';
 import type { ToolCallStatus } from '@/stores/chatStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { describeToolAction } from '@/lib/chat/approvalSummary';
+import { getScript } from '@/stores/scriptLibraryStore';
 import { describeCorrection, readCorrections } from '@/lib/engine/gameComponentCorrections';
+
+/**
+ * The library script that an `attach_script_to_entity` call would run. Its arguments hold
+ * only an id, and the assistant can add a script to the library without asking, so this is
+ * the one place where the person sees the code.
+ */
+function LibraryScriptSource({ scriptId }: { scriptId: unknown }) {
+  const script = typeof scriptId === 'string' ? getScript(scriptId) : undefined;
+  if (!script) {
+    return <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">This script is not in your library, so nothing will be added.</p>;
+  }
+  return (
+    <div data-testid="approval-script" className="mb-1.5">
+      <p className="mb-1 text-[11px] text-zinc-300">The script “{script.name}”:</p>
+      <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-zinc-900/60 px-2 py-1.5 text-[11px] text-zinc-300">{script.source}</pre>
+    </div>
+  );
+}
 
 interface ToolCallCardProps {
   toolCall: ToolCallStatus;
@@ -530,6 +549,7 @@ export function ToolCallCard({
                 {action}
               </p>
             )}
+            {toolCall.name === 'attach_script_to_entity' && <LibraryScriptSource scriptId={toolCall.input.scriptId} />}
             <p className="mb-1 text-[10px] uppercase tracking-wide text-rose-200/80">
               This action will run with these arguments
             </p>

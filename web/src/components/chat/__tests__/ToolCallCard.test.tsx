@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@/test/utils/componentTestUtils';
 import { ToolCallCard } from '../ToolCallCard';
+import { saveScript } from '@/stores/scriptLibraryStore';
 import { TOOL_CALL_STATUSES, type ToolCallStatus, type ToolCallStatusName } from '@/stores/chatStore';
 
 vi.mock('lucide-react', () => ({
@@ -259,6 +260,19 @@ describe('ToolCallCard', () => {
       expect(summary.textContent).toContain('"Player"');
       expect(summary.textContent).toContain('Delete');
       expect(summary.textContent).not.toContain('entityIds');
+    });
+
+    it('shows the code of a library script, which the arguments only name by id', () => {
+      const { id } = saveScript('Door opener', 'forge.log("opened")');
+      const attach = (scriptId: string) => ({ ...gated, name: 'attach_script_to_entity', input: { scriptId, entityId: 'e-1' } });
+      const { rerender } = render(<ToolCallCard toolCall={attach(id)} />);
+      expect(screen.getByTestId('approval-script').textContent).toContain('Door opener');
+      expect(screen.getByTestId('approval-script').textContent).toContain('forge.log("opened")');
+
+      rerender(<ToolCallCard toolCall={attach('gone')} />);
+      expect(screen.getByTestId('approval-script').textContent).toContain('not in your library');
+      rerender(<ToolCallCard toolCall={gated} />);
+      expect(screen.queryByTestId('approval-script')).toBeNull();
     });
 
     it('falls back to the id when the scene graph does not know the entity', () => {

@@ -55,6 +55,9 @@ describe('describeToolAction', () => {
     const describeCall = (name: string, input: Record<string, unknown>) => describeToolAction(name, input, lookup);
     expect(describeCall('create_script', { entityId: 'e1', source: 'x' })).toBe('Put a new script on "Door", which runs when you press Play');
     expect(describeCall('create_script', { source: 'x', enabled: false })).toBe('Put a new script on the selected entity, turned off');
+    // The model writes the source, so the label must not make it sound like one of ours.
+    expect(describeCall('apply_script_template', { entityId: 'e1', template: 'collectible', source: 'x' }))
+      .toBe('Put the script shown below, labelled "collectible", on "Door", which runs when you press Play');
     expect(describeCall('set_script', { entityId: 'e1', source: 'x' })).toContain('runs when you press Play');
     expect(describeCall('configure_game_mechanics', { entityConfigs: [{ entityName: 'Door', script: { source: 'x' } }, { entityName: 'Wall' }] }))
       .toBe('Change game settings, and put scripts on "Door", which run when you press Play');

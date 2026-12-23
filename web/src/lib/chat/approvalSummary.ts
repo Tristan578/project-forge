@@ -112,7 +112,8 @@ export function describeToolAction(
     case 'create_script':
       return `Put a new script on ${input.entityId === undefined ? 'the selected entity' : entityLabel(input.entityId, lookup)}${runsInPlay(input)}`;
     case 'apply_script_template':
-      return `Put a script from the template ${quoted(input.template, '')} on ${entityLabel(input.entityId, lookup)}, which runs when you press Play`;
+      // The tool runs the `source` it was given. `template` is only a label for it.
+      return `Put the script shown below, labelled ${quoted(input.template, '"template"')}, on ${entityLabel(input.entityId, lookup)}, which runs when you press Play`;
     case 'attach_script_to_entity':
       return `Put the library script ${quoted(input.scriptId, '')} on ${entityLabel(input.entityId, lookup)}, which runs when you press Play`;
     case 'set_visual_script':
