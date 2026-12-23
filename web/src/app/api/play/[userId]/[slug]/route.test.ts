@@ -334,7 +334,8 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(data.game.slug).toBe('awesome-game');
     expect(data.game.version).toBe(3);
     expect(data.game.creatorName).toBe('GameMaker');
-    expect(data.game.sceneData).toEqual({ ...sceneData, gameUi: JSON.stringify({ screens: [{ id: 'a', sceneIds: null }] }) });
+    // Neither the screens nor the scene's id: the player does not use them yet (#10569).
+    expect(data.game.sceneData).toEqual({ entities: [], metadata: {} });
   });
 
   it('serves scene data from the R2 bundle and does NOT query projects when the read succeeds', async () => {
