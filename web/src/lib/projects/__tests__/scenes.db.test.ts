@@ -19,7 +19,8 @@ vi.mock('@/lib/db/client', () => ({
 }));
 
 import { deleteProject, getProject, updateProject } from '../service';
-import { exportScenes, getSceneContents, getSceneToPublish, getSceneVersion, saveProject, storeSceneVersion, type ProjectSave } from '../scenes';
+import { SCENE_LIMITS } from '../limits';
+import { exportScenes, getPublishedScene, getSceneToPublish, getSceneVersion, saveProject, storeSceneVersion, type ProjectSave } from '../scenes';
 
 const sql = () => state.harness.neonSql;
 const v = (digit: string) => digit.repeat(64);
@@ -64,8 +65,7 @@ describe('saving a project', () => {
     expect(await project()).toMatchObject({
       name: 'Renamed', sceneData: { entities: ['open'] }, scenes: { saveId: 'save-1', items: LIST }, saveRevision: 1,
     });
-    expect((await getSceneContents(await project())).map(({ name, data }) => [name, (data as { entities: string[] }).entities[0]]))
-      .toEqual([['Menu', 'open'], ['Level 1', 'one'], ['Level 2', 'two']]);
+    expect(await storedVersions()).toEqual(['b', 'c']);
   });
 
   it('lets only one of two saves of the same base through', async () => {
@@ -110,10 +110,54 @@ describe('saving a project', () => {
 
   it('does nothing for anyone else', async () => {
     expect(await saveProject(ben.id, id, save({ scenes: LIST.slice(0, 2) }))).toEqual({ status: 'not_found' });
-    expect(await storeSceneVersion(ben.id, id, v('d'), scene('x'))).toBe(false);
+    expect(await storeSceneVersion(ben.id, id, v('d'), scene('x'))).toBe('not_found');
+    // The same answer for a version that is there, and for a project that is not.
+    expect(await storeSceneVersion(ben.id, id, v('b'), scene('one'))).toBe('not_found');
+    expect(await storeSceneVersion(ben.id, randomUUID(), v('b'), scene('one'))).toBe('not_found');
+    expect(await saveProject(ben.id, id, save())).toEqual({ status: 'not_found' });
     expect(await getSceneVersion(ben.id, id, v('b'))).toBeNull();
     expect(await getSceneVersion(ana.id, id, v('b'))).toEqual({ data: scene('one') });
     expect(await storedVersions()).toEqual(['b']);
+  });
+});
+
+describe('the limits', () => {
+  const MB = 1_000_000;
+  const sized = (version: string, bytes: number) => sql()`
+    INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${id}, ${version}, '{}'::jsonb, ${bytes})`;
+
+  it('refuse content when the project is full, also what no list names', async () => {
+    await sized(v('1'), SCENE_LIMITS.bytesStored - 1500);
+    expect(await storeSceneVersion(ana.id, id, v('2'), scene('more'))).toBe('project_full');
+    // What is there can still be sent again.
+    expect(await storeSceneVersion(ana.id, id, v('b'), scene('one'))).toBe('stored');
+    expect(await storedVersions()).toEqual(['1', 'b']);
+  });
+
+  it('count a tiny content as more than it is', async () => {
+    await sized(v('1'), SCENE_LIMITS.bytesStored - 1999);
+    expect(await storeSceneVersion(ana.id, id, v('2'), {})).toBe('project_full');
+  });
+
+  it('make room by removing what no list has named for an hour', async () => {
+    await saveProject(ana.id, id, save({ scenes: LIST.slice(0, 2) }));
+    await sized(v('1'), 60 * MB);
+    await sized(v('2'), 39 * MB);
+    await sql()`UPDATE project_scenes SET stored_at = now() - interval '2 hours' WHERE version IN (${v('1')}, ${v('b')})`;
+    await storeSceneVersion(ana.id, id, v('3'), scene('fits'));
+    expect(await storedVersions()).toEqual(['1', '2', '3', 'b']);
+    expect(await storeSceneVersion(ana.id, id, v('4'), scene('y'.repeat(MB)))).toBe('stored');
+    expect(await storedVersions()).toEqual(['2', '3', '4', 'b']);
+  });
+
+  it('count a content in the list as often as it is listed', async () => {
+    await sized(v('1'), 20 * MB);
+    const listed = (times: number) => save({
+      scenes: [{ ...LIST[0], isStart: true }, ...Array.from({ length: times }, (_, index) => ({ id: `x${index}`, name: 'X', isStart: false, version: v('1') }))],
+    });
+    expect(await saveProject(ana.id, id, listed(3))).toEqual({ status: 'too_big' });
+    expect((await project()).saveRevision).toBe(0);
+    expect(await saveProject(ana.id, id, listed(2))).toMatchObject({ status: 'saved' });
   });
 });
 
@@ -131,30 +175,51 @@ describe('an editor from before', () => {
 });
 
 describe('what is made from a project', () => {
-  it('publishes the start scene, with the menus and conversations of the project', async () => {
-    expect(await getSceneToPublish(await project())).toEqual(scene('old'));
-    await saveProject(ana.id, id, save({ scenes: LIST.slice(0, 2) }));
-    expect(await getSceneToPublish(await project())).toEqual(scene('one', { sceneId: 'b', gameUi: '{"screens":[]}' }));
-    await saveProject(ana.id, id, save({ baseRevision: 1, scenes: LIST.slice(0, 2).map((item) => ({ ...item, isStart: item.id === 'a' })) }));
-    expect(await getSceneToPublish(await project())).toMatchObject({ sceneId: 'a', entities: ['open'] });
+  it('publishes the start scene, or the one asked for, with the menus and conversations of the project', async () => {
+    const published = async (sceneId?: string) => getSceneToPublish(await project(), sceneId);
+    expect(await published()).toEqual({ sceneData: scene('old') });
+    expect(await published('a')).toEqual({ problem: 'not_saved' });
+    await saveProject(ana.id, id, save({ scenes: [...LIST.slice(0, 2), { id: 'e', name: 'Empty', isStart: false, version: null }] }));
+    expect(await published()).toEqual({ sceneData: scene('one', { sceneId: 'b', gameUi: '{"screens":[]}' }) });
+    expect(await published('a')).toMatchObject({ sceneData: { sceneId: 'a', entities: ['open'] } });
+    expect(await published('e')).toEqual({ problem: 'empty' });
+    expect(await published('z')).toEqual({ problem: 'not_saved' });
+  });
+
+  it('knows which scene people play now', async () => {
+    expect(await getPublishedScene(id)).toBeNull();
+    await sql()`INSERT INTO published_games (user_id, project_id, slug, title, status, published_scene_data)
+      VALUES (${ana.id}, ${id}, 'game', 'Game', 'published', '{"sceneId":"b","metadata":{"name":"Level"}}'::jsonb)`;
+    expect(await getPublishedScene(id)).toEqual({ id: 'b', name: 'Level' });
   });
 
   it('puts all scenes into the export of a person\'s data', async () => {
     await saveProject(ana.id, id, save({ scenes: LIST.slice(0, 2) }));
     expect([...await exportScenes(ana.id)]).toEqual([[id, {
       sceneData: save().sceneData,
-      scenes: [{ id: 'a', name: 'Menu', isStart: false, open: true }, { id: 'b', name: 'Level 1', isStart: true, data: scene('one') }],
+      scenes: [{ ...LIST[0], open: true }, { ...LIST[1], open: false }],
+      contents: { [v('b')]: scene('one') },
     }]]);
     expect([...await exportScenes(ben.id)]).toEqual([]);
   });
 
+  it('puts a content that many scenes have into the export once', async () => {
+    await storeSceneVersion(ana.id, id, v('c'), scene('x'.repeat(200_000)));
+    const copies = Array.from({ length: 199 }, (_, index) => ({ id: `copy${index}`, name: 'Copy', isStart: false, version: v('c') }));
+    await saveProject(ana.id, id, save({ scenes: [{ ...LIST[0], isStart: true }, ...copies] }));
+    const exported = (await exportScenes(ana.id)).get(id)!;
+    expect(exported.scenes).toHaveLength(200);
+    expect(Object.keys(exported.contents)).toEqual([v('c')]);
+    expect(JSON.stringify(exported).length).toBeLessThan(300_000);
+  });
+
   it('says where to download them when they do not fit into a response', async () => {
-    await storeSceneVersion(ana.id, id, v('b'), scene('one'));
     await storeSceneVersion(ana.id, id, v('c'), scene('x'.repeat(3_600_000)));
     await saveProject(ana.id, id, save());
     const exported = (await exportScenes(ana.id)).get(id);
     expect(exported?.sceneData).toEqual({ download: `/api/projects/${id}` });
-    expect(exported?.scenes[2]).toEqual({ id: 'c', name: 'Level 2', isStart: false, download: `/api/projects/${id}/scenes/${v('c')}` });
+    expect(exported?.contents[v('c')]).toEqual({ download: `/api/projects/${id}/scenes/${v('c')}` });
+    expect(JSON.stringify(exported).length).toBeLessThan(2000);
   });
 
   it('deletes the scenes with the project', async () => {

@@ -16,6 +16,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
   const sceneName = useEditorStore((s) => s.sceneName);
   const projectId = useEditorStore((s) => s.projectId);
   const scenes = useEditorStore((s) => s.scenes);
+  const setStartScene = useEditorStore((s) => s.setStartScene);
   const startScene = scenes.length > 1 ? scenes.find(({ isStartScene }) => isStartScene) : undefined;
 
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
@@ -81,11 +82,11 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
   const handlePublish = useCallback(async () => {
     if (!projectId || !title || !slug) return;
     const thumbnail = await captureCanvasThumbnail(EDITOR_CANVAS_ID);
-    const result = await publishGame(projectId, title, slug, description, tags, thumbnail);
+    const result = await publishGame(projectId, title, slug, description, tags, thumbnail, startScene?.id);
     if (result) {
       setPublishedUrl(result.url);
     }
-  }, [projectId, title, slug, description, tags, publishGame]);
+  }, [projectId, title, slug, description, tags, publishGame, startScene?.id]);
 
   if (!isOpen) return null;
 
@@ -131,9 +132,21 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
           // Form
           <div className="space-y-4">
             {startScene && (
-              <p className="rounded bg-zinc-800 p-3 text-xs text-zinc-300">
-                A published game is one scene: your start scene, <strong className="break-words">{startScene.name}</strong>, as you last saved it to the cloud.
-              </p>
+              <div>
+                <label htmlFor="publish-start-scene" className="mb-1 block text-xs text-zinc-400">Start scene</label>
+                <select
+                  id="publish-start-scene"
+                  value={startScene.id}
+                  onChange={(e) => setStartScene(e.target.value)}
+                  aria-describedby="publish-start-scene-help"
+                  className="w-full rounded border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-300 focus:border-blue-500 focus:outline-none"
+                >
+                  {scenes.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                </select>
+                <p id="publish-start-scene-help" className="mt-1 text-[10px] text-zinc-400">
+                  A published game is this one scene, as you last saved it to the cloud.
+                </p>
+              </div>
             )}
             <div>
               <label className="mb-1 block text-xs text-zinc-400">Title</label>

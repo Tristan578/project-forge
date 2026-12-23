@@ -4,11 +4,9 @@
  */
 
 import { z } from 'zod';
+import { SCENE_LIMITS } from './limits';
 
-/** Vercel refuses a request above 4.5 MB. The rest is for the envelope. */
-export const MAX_SAVE_BYTES = 4_400_000;
 export const MAX_SCENE_NAME_LENGTH = 200;
-const MAX_SCENES = 500;
 
 export const zSceneVersion = z.string().regex(/^[0-9a-f]{64}$/);
 
@@ -21,7 +19,7 @@ const zItem = z.object({
 });
 
 /** Scenes in order. */
-export const zSceneItems = z.array(zItem).min(1).max(MAX_SCENES)
+export const zSceneItems = z.array(zItem).min(1).max(SCENE_LIMITS.scenes, `A project can have at most ${SCENE_LIMITS.scenes} scenes`)
   .refine((items) => new Set(items.map(({ id }) => id)).size === items.length, 'Two scenes have the same id')
   .refine((items) => items.filter(({ isStart }) => isStart).length === 1, 'Exactly one scene must be the start scene');
 

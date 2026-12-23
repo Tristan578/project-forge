@@ -570,6 +570,7 @@
               }
             }
           },
+          "413": { "description": "The open scene is too big, or PROJECT_TOO_BIG: all scenes together are" },
           "409": {
             "description": "Nothing was stored. SAVE_CONFLICT: someone else has saved since (details.saveRevision, details.saveId). SCENES_MISSING: send the contents in details.versions first. SCENES_REQUIRED: send the list of scenes. EDITOR_OUTDATED: sceneData without baseRevision for a project that has a list.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
@@ -617,6 +618,8 @@
         },
         "responses": {
           "204": { "description": "Stored" },
+          "413": { "description": "SCENE_TOO_BIG, or PROJECT_FULL: the stored scenes of the project are over the limit" },
+          "422": { "description": "WRONG_VERSION: the content has another hash" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "404": { "$ref": "#/components/responses/NotFound" }
         }
@@ -911,7 +914,8 @@
                     "pattern": "^[a-z0-9][a-z0-9-]*[a-z0-9]$",
                     "description": "URL-safe identifier. Lowercase alphanumeric and hyphens only."
                   },
-                  "description": { "type": "string" }
+                  "description": { "type": "string" },
+                  "sceneId": { "type": "string", "maxLength": 64, "description": "The scene that the game consists of. Default: the start scene of the project" }
                 }
               }
             }
@@ -934,7 +938,8 @@
           "400": { "description": "Missing required fields or invalid slug format" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "description": "Publish limit reached for tier" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "description": "SCENE_NOT_READY: the scene is not in the cloud yet, or is empty" }
         }
       }
     },

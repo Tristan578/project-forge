@@ -12,6 +12,7 @@ import {
   createScene as createSceneIn,
   deleteScene as deleteSceneIn,
   duplicateScene as duplicateSceneIn,
+  setStartScene as setStartSceneIn,
   switchScene as switchSceneIn,
   saveCurrentSceneData,
   readPrefabInstances,
@@ -106,9 +107,10 @@ export interface SceneLoadError {
 const PREFAB_LOAD_REJECTION =
   'This scene could not be opened: its prefab data is invalid or its prefab references form a cycle.';
 
-/** The engine itself answered `{ success: false }` — e.g. the scene JSON is too large. */
+/** The file is no scene, or nests so deeply that reading it is not safe. The engine was not asked. */
 const UNREADABLE_LOAD_REJECTION = 'This scene could not be opened: the file could not be read.';
 
+/** The engine itself answered `{ success: false }` — e.g. the scene JSON is too large. */
 const ENGINE_LOAD_REJECTION =
   'This scene could not be opened: the engine refused to load it.';
 
@@ -422,6 +424,8 @@ export interface SceneSlice {
   deleteScene: (sceneId: string) => void;
   /** Persist the live scene first, so duplicating the ACTIVE scene copies its current contents. */
   duplicateScene: (sceneId: string) => Promise<void>;
+  /** Choose the scene that the game starts with. */
+  setStartScene: (sceneId: string) => void;
   /**
    * Capture a named recovery checkpoint of the whole project (scene.FR-3.OP-02).
    * Reads the live scene back out of the engine first — same guard as switch /
@@ -1777,6 +1781,12 @@ export const createSceneSlice: StateCreator<
     get().setScenes(toSceneList(result.project), result.project.activeSceneId);
     const lost = describeScreensWithoutScene(sceneId, result.project.scenes);
     if (lost) showPersistentInfo(lost, { id: 'screens-without-scene' });
+  },
+  setStartScene: (sceneId) => {
+    const project = setStartSceneIn(loadProjectScenes(get().projectId), sceneId);
+    if (!project.scenes.some(({ id }) => id === sceneId)) return;
+    saveProjectScenes(project, get().projectId);
+    get().setScenes(toSceneList(project), project.activeSceneId);
   },
   duplicateScene: async (sceneId) => {
     if (!dispatchCommand) return;

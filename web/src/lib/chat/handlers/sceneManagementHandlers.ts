@@ -66,13 +66,14 @@ function captureFailure(capture: SceneCapture, action: string): ExecutionResult 
 /** What to do with the menus, HUDs and dialogue of a file or checkpoint; see `SetChoice`. */
 const zSetChoice = z.enum(['both', 'project', 'incoming']);
 
-function describeSetOutcome({ kind, added, twice, checkScripts }: SetOutcome): string {
+function describeSetOutcome({ kind, added, twice, shown, checkScripts }: SetOutcome): string {
   if (kind === 'unchanged') return 'The project\'s UI screens and dialogue trees are unchanged.';
   const names = (list: string[]) => list.slice(0, 20).map((name) => JSON.stringify(name.slice(0, 80))).join(', ');
   if (kind === 'replaced') return `The project's UI screens and dialogue trees were replaced with: ${names(added) || 'none'}.`;
   return [
     added.length > 0 ? `Added to the project's UI screens and dialogue trees: ${names(added)}.` : '',
     twice.length > 0 ? `Different versions of the same ones were kept as: ${names(twice)}.` : '',
+    shown.length > 0 ? `The project had these, and they now show in this scene, too: ${names(shown)}.` : '',
     checkScripts ? 'Some scripts of this scene still name the first version of a dialogue tree. Check them.' : '',
   ].filter(Boolean).join(' ');
 }

@@ -9,7 +9,8 @@ import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { getWasmModule } from '@/hooks/useEngine';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
-import { showError } from '@/lib/toast';
+import { cloudSession, keepRecoveryCopyHere } from '@/lib/projects/cloudScenes';
+import { showError, showPersistentInfo } from '@/lib/toast';
 import {
   loadAutoSaveEntry,
   deleteAutoSaveEntry,
@@ -68,6 +69,26 @@ export function AutoSaveRecovery() {
       // Discard entries older than 24 h
       if (now - savedAt > STALE_THRESHOLD_MS) {
         void deleteAutoSaveEntry(projectId);
+        return;
+      }
+
+      // The copy is based on an older version than the cloud's, whichever of the two is later.
+      if (cloudSession(projectId)?.savedElsewhere) {
+        try {
+          if (keepRecoveryCopyHere(projectId, loaded)) {
+            void deleteAutoSaveEntry(projectId);
+            showPersistentInfo(
+              'The project was saved somewhere else after your last changes here. They are kept in this browser: '
+              + 'see "Only in this browser" in the Scene Browser, and the offers in the UI Builder and the Dialogue Editor.',
+              { id: 'recovery-kept' },
+            );
+            return;
+          }
+        } catch (error) {
+          console.error('[Scenes] The recovery copy could not be kept apart:', error);
+        }
+        // Never deleted unseen: the person decides about it below.
+        setEntry(loaded);
         return;
       }
 

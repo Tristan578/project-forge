@@ -1,4 +1,3 @@
-import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, queryWithResilience } from '@/lib/db/client';
 import { publishedGames, projects, gameForks, users } from '@/lib/db/schema';
@@ -6,6 +5,7 @@ import { eq, and } from 'drizzle-orm';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { PROJECT_LIMITS } from '@/lib/projects/limits';
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
@@ -65,6 +65,7 @@ async function POST_impl(
     if (!isPublishedSceneData(sourceScene)) {
       throw new Error('Invalid publication snapshot');
     }
+    // #10575 adds `toRemixScene` here. It leaves out other things, so both are needed.
     const { sceneData, quarantined } = quarantineRemixedScripts(withOwnScreensOnly(sourceScene));
 
     // Check project limit for user's tier

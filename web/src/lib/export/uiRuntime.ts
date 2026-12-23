@@ -225,7 +225,8 @@ export function generateUIRuntimeCode(uiData: string): string {
   // By id or by name, and a second version before the one it stands for in this scene.
   function findScreen(target) {
     const second = uiData.screens.find(function(s) {
-      return (s.standsFor || []).some(function(first) {
+      const shows = !s.sceneIds || s.sceneIds.includes(uiData.sceneId);
+      return shows && (s.standsFor || []).some(function(first) {
         return first.sceneId === uiData.sceneId && (first.id === target || first.name === target);
       });
     });

@@ -2,6 +2,7 @@ CREATE TABLE "project_scenes" (
 	"project_id" uuid NOT NULL,
 	"version" text NOT NULL,
 	"data" jsonb NOT NULL,
+	"byte_size" integer NOT NULL,
 	"stored_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "project_scenes_project_id_version_pk" PRIMARY KEY("project_id","version")
 );

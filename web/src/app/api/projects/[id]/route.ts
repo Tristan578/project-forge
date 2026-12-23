@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { getProject, updateProject, deleteProject } from '@/lib/projects/service';
-import { saveProject } from '@/lib/projects/scenes';
+import { getPublishedScene, saveProject } from '@/lib/projects/scenes';
+import { SCENE_LIMITS } from '@/lib/projects/limits';
 import { zSceneItems } from '@/lib/projects/sceneList';
 import { readSceneId } from '@/lib/scenes/sceneSetKeys';
 import { captureException } from '@/lib/monitoring/sentry-server';
@@ -49,6 +50,8 @@ async function GET_impl(req: NextRequest, { params }: { params: Promise<{ id: st
       return notFound('Project not found');
     }
 
+    // Only a project from before needs it. From then on its list says which scene is the first.
+    if (project.scenes === null) return NextResponse.json({ ...project, publishedScene: await getPublishedScene(id) });
     return NextResponse.json(project);
   } catch (error) {
     captureException(error, { route: '/api/projects/[id]', method: 'GET' });
@@ -64,6 +67,7 @@ async function GET_impl(req: NextRequest, { params }: { params: Promise<{ id: st
  * With `baseRevision` and `saveId` it saves the open scene and the list of `scenes` together,
  * and answers `{ saveRevision, updatedAt }`. 409 `SAVE_CONFLICT`: someone else has saved since.
  * 409 `SCENES_MISSING`: content has to be sent to `/scenes/[version]` first.
+ * 413 `PROJECT_TOO_BIG`: all scenes together are over the limit.
  */
 async function PUT_impl(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const mid = await withApiMiddleware(req, {
@@ -103,6 +107,8 @@ async function PUT_impl(req: NextRequest, { params }: { params: Promise<{ id: st
             { saveRevision: result.saveRevision, saveId: result.saveId });
         case 'missing':
           return apiError(409, 'Some scenes have to be sent first.', 'SCENES_MISSING', { versions: result.versions });
+        case 'too_big':
+          return apiError(413, `The scenes of a project can be at most ${SCENE_LIMITS.bytesListed / 1_000_000} MB together.`, 'PROJECT_TOO_BIG');
         case 'list_required':
           return apiError(409, 'Another scene of this project is stored as the open one. Send the list of scenes.', 'SCENES_REQUIRED');
       }

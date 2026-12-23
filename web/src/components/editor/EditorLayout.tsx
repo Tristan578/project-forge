@@ -14,7 +14,7 @@ import { PanelsMenu } from './PanelsMenu';
 import { TokenBalance } from '../settings/TokenBalance';
 import { DrawerPanel } from './DrawerPanel';
 import { MobileToolbar } from './MobileToolbar';
-import { Button } from '@spawnforge/ui';
+import { Button, useDialogLayer } from '@spawnforge/ui';
 
 // ThemeAmbient: SSR must be disabled — reads data-sf-theme from DOM at runtime
 const ThemeAmbient = dynamic(
@@ -302,9 +302,11 @@ function ChatOverlay() {
   const setChatOverlayOpen = useWorkspaceStore((s) => s.setChatOverlayOpen);
 
   // Close on Escape key
+  const takesKey = useDialogLayer(chatOverlayOpen);
   useEffect(() => {
     if (!chatOverlayOpen) return;
     const handleKey = (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         setChatOverlayOpen(false);
@@ -312,7 +314,7 @@ function ChatOverlay() {
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [chatOverlayOpen, setChatOverlayOpen]);
+  }, [chatOverlayOpen, setChatOverlayOpen, takesKey]);
 
   if (!chatOverlayOpen) return null;
 

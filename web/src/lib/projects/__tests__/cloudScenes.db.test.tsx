@@ -30,8 +30,17 @@ vi.mock('@/lib/toast', async (original) => ({
   showPersistentError: vi.fn(), showPersistentInfo: vi.fn(), showError: vi.fn(), dismissToast: vi.fn(),
 }));
 
+const idb = vi.hoisted(() => new Map<string, string>());
+vi.mock('@/lib/storage/indexedDBFallback', () => ({
+  saveToIndexedDB: vi.fn(async (key: string, value: string) => { idb.set(key, value); return true; }),
+  loadFromIndexedDB: vi.fn(async (key: string) => idb.get(key) ?? null),
+  deleteFromIndexedDB: vi.fn(async (key: string) => { idb.delete(key); }),
+}));
+
 import { GET, PUT } from '@/app/api/projects/[id]/route';
 import { GET as GET_SCENE, PUT as PUT_SCENE } from '@/app/api/projects/[id]/scenes/[version]/route';
+import { AutoSaveRecovery } from '@/components/editor/AutoSaveRecovery';
+import { EarlierSetsOffer } from '@/components/editor/EarlierSetsOffer';
 import { SceneBrowser } from '@/components/editor/SceneBrowser';
 import { SceneToolbar } from '@/components/editor/SceneToolbar';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
@@ -44,8 +53,9 @@ import { useEditorStore } from '@/stores/editorStore';
 import { useScenesOnlyHereStore } from '@/stores/scenesOnlyHereStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import * as autoSave from '@/lib/storage/autoSave';
 import { loadCloudScenes, openCloudScenes, type CloudProject } from '../cloudScenes';
-import { MAX_SAVE_BYTES } from '../sceneList';
+import { SCENE_LIMITS } from '../limits';
 
 const editor = () => useEditorStore.getState();
 const sql = () => state.harness.neonSql;
@@ -166,6 +176,8 @@ beforeAll(async () => { state.harness = await createTestHarness(); });
 afterAll(async () => { await state.harness.close(); });
 beforeEach(async () => {
   localStorage.clear();
+  idb.clear();
+  useUIBuilderStore.getState().loadScreens(null);
   vi.clearAllMocks();
   fault = undefined;
   requests = [];
@@ -245,6 +257,45 @@ describe('a save', () => {
     expect(here()).toEqual(['Main: later']);
   });
 
+  it('of an older project makes the published scene the start scene, and otherwise keeps it', async () => {
+    const entry = (sceneId: string, name: string, isStartScene: boolean) => ({
+      id: sceneId, name, isStartScene, data: level(name, name), createdAt: '2020-01-01T00:00:00Z', updatedAt: '2020-01-01T00:00:00Z',
+    });
+    const start = async (scenes = [entry('a', 'Main', true), entry('b', 'Cave', false), entry('c', 'Tower', false)]) => {
+      localStorage.clear();
+      localStorage.setItem(`forge-project-scenes:v2:project:${id}`, JSON.stringify({ version: '1.0', activeSceneId: 'c', scenes }));
+      await open();
+      return list().scenes.find(({ isStartScene }) => isStartScene)!.name;
+    };
+    await sql()`UPDATE projects SET scene_data = ${JSON.stringify(level('Tower', 'Tower'))}::jsonb WHERE id = ${id}`;
+    expect(await start()).toBe('Main');
+    const publish = (data: object) => sql()`
+      INSERT INTO published_games (user_id, project_id, slug, title, status, published_scene_data)
+      VALUES (${user.id}, ${id}, ${randomUUID()}, 'Game', 'published', ${JSON.stringify(data)}::jsonb)`;
+    await publish(level('x', 'Cave'));
+    expect(await start()).toBe('Cave');
+    // The author's own choice stays.
+    expect(await start([entry('a', 'Main', false), entry('b', 'Cave', false), entry('c', 'Tower', true)])).toBe('Tower');
+    await sql()`DELETE FROM published_games`;
+    await publish(level('x', 'Untitled'));
+    // The engine's default name says nothing. The scene that the cloud has is what was published last.
+    expect(await start([entry('a', 'Main', true), { ...entry('b', 'Cave', false), data: level('Cave', 'Untitled') }, entry('c', 'Tower', false)])).toBe('Tower');
+  });
+
+  it('says which limit a project is over', async () => {
+    await saveTwoLevels();
+    await goTo('Level 2');
+    edit('level 2');
+    await goTo('Main');
+    await sql()`INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${id}, ${'9'.repeat(64)}, '{}'::jsonb, ${SCENE_LIMITS.bytesStored})`;
+    await save('error');
+    expect(failed()).toContain('The stored scenes of a project can be at most 100 MB');
+    const copies = Array.from({ length: SCENE_LIMITS.scenes }, (_, index) => ({ ...list().scenes[1], id: `x${index}` }));
+    saveProjectScenes({ ...list(), scenes: [...list().scenes, ...copies] }, id);
+    await save('error');
+    expect(failed()).toContain('A project can have at most 200 scenes, and this one has 202');
+  });
+
   it('waits for the one before it', async () => {
     await saveTwoLevels();
     const send = async (mark: string) => {
@@ -306,7 +357,7 @@ describe('a save', () => {
 
   it('names the scene that is too big', async () => {
     await saveTwoLevels();
-    saveProjectScenes({ ...list(), scenes: list().scenes.map((s) => (s.name === 'Level 2' ? { ...s, data: level('x'.repeat(MAX_SAVE_BYTES)) } : s)) }, id);
+    saveProjectScenes({ ...list(), scenes: list().scenes.map((s) => (s.name === 'Level 2' ? { ...s, data: level('x'.repeat(SCENE_LIMITS.bytesPerRequest)) } : s)) }, id);
     await save('error');
     expect(failed()).toContain('The scene "Level 2" is too big');
   });
@@ -350,7 +401,8 @@ describe('two computers', () => {
     const answer = await (await fetch(`/api/projects/${id}`)).json() as CloudProject;
     const loaded = await loadCloudScenes(id, { ...answer, saveRevision: revision - 1, scenes: { ...(answer.scenes as object), items: list().scenes.map(({ id: sceneId, name, isStartScene }) => ({ id: sceneId, name, isStart: isStartScene, version: null })) } });
     openCloudScenes(loaded, editor().setScenes);
-    useUIBuilderStore.getState().createScreen('My menu', 'blank');
+    const menu = useUIBuilderStore.getState().createScreen('My menu', 'blank');
+    useUIBuilderStore.getState().updateScreen(menu, { sceneIds: ['elsewhere'] });
     edit('mine');
     vi.clearAllMocks();
     await save('error');
@@ -386,7 +438,11 @@ describe('two computers', () => {
     expect(list().scenes.map(({ name }) => name)).toEqual(['Main', 'Level 2', 'Their level']);
     expect(here()).toEqual(['Main: mine']);
     expect(told()).toContain('other versions of scenes than the cloud: "Main"');
-    expect(offeredSets()).toMatchObject([{ names: ['My menu'] }]);
+    expect(offeredSets(editor())).toMatchObject([{ sceneName: 'Your earlier version', names: ['My menu'], isGone: false }]);
+    // It was the whole project's, so it shows where it did.
+    render(<EarlierSetsOffer />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add to this project: Your earlier version' }));
+    expect(useUIBuilderStore.getState().screens).toMatchObject([{ name: 'My menu', sceneIds: ['elsewhere'] }]);
   });
 
   it('keep a scene that only an old browser has, without a note about the cloud, as an offer', async () => {
@@ -403,6 +459,55 @@ describe('two computers', () => {
     expect(here()).toEqual(['Main: main 1']);
     await save();
     expect(await cloudMarks()).toEqual({ Main: 'newer', 'Level 2': 'level 1' });
+  });
+
+  it('that each have a list from before get the first one\'s, and are offered the scenes of their own', async () => {
+    const store = (ids: string[], names: string[]) => localStorage.setItem(`forge-project-scenes:v2:project:${id}`, JSON.stringify({
+      version: '1.0', activeSceneId: ids[0],
+      scenes: ids.map((sceneId, index) => ({
+        id: sceneId, name: names[index], isStartScene: index === 0, createdAt: '2020-01-01T00:00:00Z', updatedAt: '2020-01-01T00:00:00Z',
+        data: { ...level(names[index], names[index]), ...(sceneId === 'y2' ? { gameUi: JSON.stringify({ version: 1, screens: [{ id: 'm', name: 'Cave menu', widgets: [] }], globalTheme: null }) } : {}) },
+      })),
+    }));
+    store(['x1', 'x2'], ['Main', 'Tower']);
+    await open();
+    await save();
+    leave();
+    // The same first scene has another id here.
+    store(['y1', 'y2'], ['Main', 'Cave']);
+    await open();
+    expect(list().scenes.map(({ id: sceneId }) => sceneId)).toEqual(['x1', 'x2']);
+    expect(here()).toEqual(['Main: Main', 'Cave: Cave']);
+    render(<SceneBrowser isOpen onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add as a scene: Cave' }));
+    // It keeps its id, so the menu that it had can be added for it.
+    expect(idOf('Cave')).toBe('y2');
+    expect(offeredSets(editor())).toMatchObject([{ sceneName: 'Cave', names: ['Cave menu'], isGone: false }]);
+  });
+
+  it.each(['earlier', 'later'])('keep a recovery copy that is %s than the other\'s save as an offer, and never restore it over that', async (when) => {
+    await saveTwoLevels();
+    const mine = leave();
+    const { activeSceneId } = editor();
+    const copy = {
+      ...level('from the crash'), sceneId: activeSceneId,
+      gameUi: JSON.stringify({ version: 1, screens: [{ id: 'm', name: 'Crash menu', widgets: [] }], globalTheme: null }),
+    };
+    await open();
+    edit('newer');
+    await save();
+    leave();
+    comeBack(mine);
+    const savedAt = new Date(Date.now() + (when === 'later' ? 60_000 : -60_000)).toISOString();
+    vi.spyOn(autoSave, 'loadAutoSaveEntry').mockResolvedValue({ projectId: id, sceneJson: JSON.stringify(copy), sceneName: 'Main', savedAt } as never);
+    const deleted = vi.spyOn(autoSave, 'deleteAutoSaveEntry').mockResolvedValue(undefined as never);
+    await open();
+    render(<AutoSaveRecovery />);
+    await waitFor(() => expect(deleted).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(marks()).toMatchObject({ Main: 'newer' });
+    expect(here()).toEqual(['Main: from the crash']);
+    expect(offeredSets(editor())).toMatchObject([{ names: ['Crash menu'] }]);
   });
 
   it('see deletions, and are not offered what they have not changed', async () => {

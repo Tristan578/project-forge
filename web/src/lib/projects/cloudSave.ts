@@ -7,7 +7,8 @@ import {
 } from '@/lib/scenes/sceneManager';
 import { readSceneId, splitProjectSet } from '@/lib/scenes/sceneSetKeys';
 import { cloudSession, forEachParallel, writeNote, type CloudSession } from './cloudScenes';
-import { MAX_SAVE_BYTES, MAX_SCENE_NAME_LENGTH, type SceneItem } from './sceneList';
+import { SCENE_LIMITS } from './limits';
+import { MAX_SCENE_NAME_LENGTH, type SceneItem } from './sceneList';
 import { sceneVersion } from './sceneVersion';
 
 export interface CloudSaveResult {
@@ -31,9 +32,15 @@ class SaveError extends Error {}
 const TRY_AGAIN = 'Your project was not saved to the cloud. What was saved before is unchanged.';
 
 async function send(url: string, body: string, tooBig: string): Promise<Response> {
-  if (new TextEncoder().encode(body).length > MAX_SAVE_BYTES) throw new SaveError(tooBig);
+  if (new TextEncoder().encode(body).length > SCENE_LIMITS.bytesPerRequest) throw new SaveError(tooBig);
   const response = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body });
-  if (response.status === 413) throw new SaveError(tooBig);
+  if (response.status === 413) {
+    // Vercel has no code. Ours say which limit it was.
+    const answer = await response.json().catch(() => null) as { code?: string; error?: string } | null;
+    throw new SaveError(answer?.error && ['PROJECT_TOO_BIG', 'PROJECT_FULL'].includes(answer.code ?? '')
+      ? `${TRY_AGAIN} ${answer.error} ${answer.code === 'PROJECT_FULL' ? 'Wait an hour, then save again, or make scenes smaller.' : 'Make scenes smaller, or delete some.'}`
+      : tooBig);
+  }
   if (response.status === 401) throw new SaveError(`${TRY_AGAIN} You are signed out. Sign in in another tab, then save again.`);
   if (response.status === 429) throw new SaveError(`${TRY_AGAIN} You saved very often. Wait a minute, then save again.`);
   return response;
@@ -74,6 +81,9 @@ async function saveAll({ session, name, sceneData, list, kept }: Save): Promise<
   const openId = readSceneId(sceneData);
   if (list === null && session.complete) {
     throw new SaveError(`${TRY_AGAIN} The list of its scenes could not be read from this browser's storage. Reload the page.`);
+  }
+  if (list !== null && session.complete && list.scenes.length > SCENE_LIMITS.scenes) {
+    throw new SaveError(`${TRY_AGAIN} A project can have at most ${SCENE_LIMITS.scenes} scenes, and this one has ${list.scenes.length}. Delete some in the Scene Browser.`);
   }
   const versions = new Map<string, string>();
   const byVersion = new Map<string, { name: string; data: SceneFileData }>();

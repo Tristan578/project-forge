@@ -4,7 +4,7 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
 import { replaceNewerSave, saveSceneToCloud } from '@/lib/projects/cloudSave';
-import { keepSetForLater, planFileSet, type SetChoice } from '@/lib/scenes/projectSet';
+import { keepSetForLater, planFileSet, rememberAddedSets, type SetChoice } from '@/lib/scenes/projectSet';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
@@ -107,12 +107,14 @@ export function SceneToolbar() {
         // survives save → reopen through the same project payload.
         const arrangement = useMusicArrangementStore.getState().serialize();
         setCloudSaveStatus('saving');
+        const forgetAdded = rememberAddedSets(projectId);
         void saveSceneToCloud(projectId, name, json, arrangement).then((result) => {
           // Another project can be open by now.
           if (useEditorStore.getState().projectId !== projectId) return;
           if (result.ok && result.savedAt) {
             setCloudSaveStatus('saved');
             setLastCloudSave(result.savedAt);
+            forgetAdded();
             dismissToast(CLOUD_SAVE_TOAST);
             if (result.message) showPersistentInfo(result.message, { id: CLOUD_SAVE_TOAST });
             return;
@@ -173,8 +175,8 @@ export function SceneToolbar() {
   const handleOpenNewer = () => {
     if (!conflict) return;
     try {
-      if (conflict.kept && activeSceneId !== null) {
-        keepSetForLater(conflict.projectId, activeSceneId, scenes.find(({ id }) => id === activeSceneId)?.name ?? sceneName);
+      if (conflict.kept) {
+        keepSetForLater(conflict.projectId);
       }
     } catch (error) {
       console.error('[Scenes] The menus and conversations could not be kept in this browser:', error);

@@ -1,10 +1,10 @@
-import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, queryWithResilience } from '@/lib/db/client';
 import { publishedGames, projects, users, gameForks } from '@/lib/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { safeAuth } from '@/lib/auth/safe-auth';
 import { createProject } from '@/lib/projects/service';
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
@@ -123,6 +123,7 @@ async function POST_impl(
 
     // Disable the creator's scripts before the scene lands in someone else's
     // project. Source text is preserved; the remixer opts in to running it.
+    // #10575 adds `toRemixScene` here. It leaves out other things, so both are needed.
     const { sceneData, quarantined } = quarantineRemixedScripts(withOwnScreensOnly(publishedScene));
 
     // Create the remixed project (respects tier-based project limits)

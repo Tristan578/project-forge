@@ -209,6 +209,8 @@ export const projectScenes = pgTable(
     projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
     version: text('version').notNull(),
     data: jsonb('data').notNull(),
+    // Of the content as JSON text, for the limits.
+    byteSize: integer('byte_size').notNull(),
     storedAt: timestamp('stored_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [primaryKey({ columns: [table.projectId, table.version] })]

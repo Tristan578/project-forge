@@ -3,7 +3,7 @@
  * cloud from then on. See `specs/2026-12-23-project-scenes-in-the-cloud.md`.
  */
 
-import { openProjectSet } from '@/lib/scenes/projectSet';
+import { keepSetForLater, openProjectSet } from '@/lib/scenes/projectSet';
 import {
   hasStoredProjectScenes, loadProjectScenes, saveOpenedProjectScenes, setDamagedProjectScenesAside, withEarlierSets,
   type ProjectScenes, type SceneEntry, type SceneFileData,
@@ -12,6 +12,7 @@ import { keepScenesHere, showScenesOnlyHere } from '@/lib/scenes/scenesOnlyHere'
 import { readSceneId, splitProjectSet } from '@/lib/scenes/sceneSetKeys';
 import { isSceneFileEnvelope } from '@/lib/scenes/sceneValidation';
 import { showPersistentError, showPersistentInfo } from '@/lib/toast';
+import { canonical } from '@/lib/utils/canonicalJson';
 import { readSceneList, type SceneItem } from './sceneList';
 import { sceneVersion } from './sceneVersion';
 
@@ -22,6 +23,8 @@ export interface CloudProject {
   /** Missing in the answer of a server from before. */
   saveRevision?: number | undefined;
   scenes?: unknown;
+  /** For a project without a list: the scene that people play now. */
+  publishedScene?: { id: string | null; name: string | null } | null | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -42,6 +45,8 @@ export interface CloudSession {
   hasList: boolean;
   /** Whether this browser holds all of the project's scenes. If not, a save leaves the list alone. */
   complete: boolean;
+  /** The project was saved without this browser since it was last open here. */
+  savedElsewhere: boolean;
   /** Saves whose answer got lost. */
   unconfirmed: Set<string>;
 }
@@ -157,6 +162,24 @@ const quoteNames = (scenes: SceneEntry[]) => {
   return names.slice(0, 5).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '');
 };
 
+/**
+ * In a project from before, what people play is the scene that was open when it was published.
+ * That one becomes the start scene, so that publishing again does not change which scene the
+ * game is. A start scene that the author chose stays.
+ */
+function keepPublishedStart(projectId: string, { publishedScene }: CloudProject, setScenes: SetScenes): void {
+  const list = loadProjectScenes(projectId);
+  if (!publishedScene || !list.scenes[0].isStartScene) return;
+  const { id, name } = publishedScene;
+  const named = name === null || name === 'Untitled' ? [] : list.scenes.filter((entry) => entry.name === name || entry.data?.metadata?.name === name);
+  // The next best is what publishing would have taken until now: the scene that the cloud has.
+  const start = list.scenes.find((entry) => entry.id === id) ?? (named.length === 1 ? named[0] : list.scenes.find((entry) => entry.id === list.activeSceneId));
+  if (!start || start.isStartScene) return;
+  const scenes = list.scenes.map((entry) => ({ ...entry, isStartScene: entry === start }));
+  saveOpenedProjectScenes({ ...list, scenes }, projectId);
+  setScenes(scenes.map(({ id: sceneId, name: sceneName, isStartScene }) => ({ id: sceneId, name: sceneName, isStartScene })), list.activeSceneId);
+}
+
 type SetScenes = Parameters<typeof openProjectSet>[0]['setScenes'];
 
 /**
@@ -166,6 +189,8 @@ type SetScenes = Parameters<typeof openProjectSet>[0]['setScenes'];
 export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): void {
   const { projectId, project, items, contents, open, local, versions } = loaded;
   const note = readNote(projectId);
+  // Asked once, before the note changes below.
+  const current = isCurrent(loaded);
   const changedHere = (id: string) => (note === null || versions.get(id) !== note.versions[id]);
   const aside: SceneEntry[] = [];
   let complete = true;
@@ -179,7 +204,7 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
   };
 
   showScenesOnlyHere(projectId);
-  if (!isCurrent(loaded) && items !== null) {
+  if (!current && items !== null) {
     // The cloud's list is the project. What was here and is not there is kept apart first.
     const inCloud = new Set(items.map(({ id, version }) => (id === open?.id ? open.version : version)));
     const stamp = project.updatedAt ?? new Date().toISOString();
@@ -205,6 +230,8 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
 
   openProjectSet({ projectId, sceneData: project.sceneData, setScenes });
 
+  if (complete && items === null && note === null) attempt(() => keepPublishedStart(projectId, project, setScenes));
+
   // The engine shows the cloud's version of the open scene, so the list gets that one, too.
   if (complete && open) {
     attempt(() => {
@@ -214,7 +241,7 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
       const version = versions.get(entry.id);
       // A list from before has no note. Its time is all there is to tell which one is later.
       const isLater = note === null ? Date.parse(entry.updatedAt) > Date.parse(project.updatedAt ?? '') : changedHere(entry.id);
-      if (isCurrent(loaded) && version !== undefined && version !== open.version && isLater) {
+      if (current && version !== undefined && version !== open.version && isLater) {
         keepScenesHere(projectId, [entry]);
         aside.push(entry);
       }
@@ -230,6 +257,7 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
 
   session = project.saveRevision === undefined ? null : {
     projectId, revision: project.saveRevision, complete, hasList: items !== null, unconfirmed: new Set(),
+    savedElsewhere: !current,
     known: new Set((items ?? []).flatMap(({ version }) => version ?? [])),
   };
   if (!complete && items !== null && items.length > 1) {
@@ -246,4 +274,30 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
       { id: 'scenes-only-here' },
     );
   }
+}
+
+/**
+ * Keep a recovery copy apart, as one of the versions that only this browser has. For a copy
+ * that is based on an older version of the project than the cloud's: restoring it would put
+ * the old menus, and an old scene, in the place of newer ones.
+ * @returns `false` for a copy that cannot be read. It is still where it was.
+ * @throws When the browser cannot store it. The copy is still where it was then, too.
+ */
+export function keepRecoveryCopyHere(projectId: string, { sceneJson, sceneName, savedAt }: { sceneJson: string; sceneName: string; savedAt: string }): boolean {
+  let file: unknown;
+  try {
+    file = JSON.parse(sceneJson);
+  } catch {
+    return false;
+  }
+  if (!isSceneFileEnvelope(file)) return false;
+  const { scene, shared } = splitProjectSet(file as unknown as SceneFileData);
+  const list = loadProjectScenes(projectId);
+  const id = readSceneId(file) ?? 'recovered';
+  const known = list.scenes.find((entry) => entry.id === id);
+  if (canonical(known?.data) !== canonical(scene)) {
+    keepScenesHere(projectId, [{ id, name: known?.name ?? sceneName, isStartScene: false, data: scene, createdAt: savedAt, updatedAt: savedAt }]);
+  }
+  keepSetForLater(projectId, shared);
+  return true;
 }

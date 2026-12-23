@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useDialogLayer } from '@spawnforge/ui';
 import { X, RotateCcw } from 'lucide-react';
 import {
   getMergedBindings,
@@ -40,8 +41,10 @@ export function KeyboardShortcutsPanel({ open, onClose }: KeyboardShortcutsPanel
   }
 
   // Close on Escape (only if not editing a binding)
+  const takesKey = useDialogLayer(open);
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (editingAction) {
         e.preventDefault();
         e.stopPropagation();
@@ -63,13 +66,14 @@ export function KeyboardShortcutsPanel({ open, onClose }: KeyboardShortcutsPanel
 
       if (e.key === 'Escape') onClose();
     },
-    [editingAction, onClose, refreshBindings]
+    [editingAction, onClose, refreshBindings, takesKey]
   );
 
   useEffect(() => {
     if (!open) return;
 
     const handleFocusTrap = (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (e.key === 'Tab') {
         const dialog = dialogRef.current;
         if (!dialog) return;
@@ -93,7 +97,7 @@ export function KeyboardShortcutsPanel({ open, onClose }: KeyboardShortcutsPanel
       document.removeEventListener('keydown', handleKeyDown, true);
       document.removeEventListener('keydown', handleFocusTrap);
     };
-  }, [open, handleKeyDown]);
+  }, [open, handleKeyDown, takesKey]);
 
   // Auto-focus dialog on open
   useEffect(() => {

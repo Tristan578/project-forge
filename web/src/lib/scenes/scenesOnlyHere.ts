@@ -61,11 +61,13 @@ export function addSceneFromHere(projectId: string, keptId: string): string {
   const taken = new Set(project.scenes.map(({ name }) => name));
   let name = entry.name;
   for (let n = 1; taken.has(name); n += 1) name = `${entry.name} (from this browser${n > 1 ? ` ${n}` : ''})`;
-  const id = generateSceneId();
+  // Under its old id, screens that show only there and menus that it had find it again.
+  const [oldId] = entry.id.split(':');
+  const id = project.scenes.some((scene) => scene.id === oldId) ? generateSceneId() : oldId;
   const list = { ...project, scenes: [...project.scenes, { ...entry, id, name, isStartScene: false, updatedAt: new Date().toISOString() }] };
   // Before the screens change, because the engine checks the scene here.
   saveProjectScenes(list, projectId);
-  saveProjectScenes(showScreensInCopy(list, entry.id.split(':')[0], id), projectId);
+  if (id !== oldId) saveProjectScenes(showScreensInCopy(list, oldId, id), projectId);
   useEditorStore.getState().setScenes(list.scenes.map((scene) => ({ id: scene.id, name: scene.name, isStartScene: scene.isStartScene })), list.activeSceneId);
   deleteSceneHere(projectId, keptId);
   return name;

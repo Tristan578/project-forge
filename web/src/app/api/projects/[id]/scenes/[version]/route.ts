@@ -2,15 +2,20 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { getSceneVersion, storeSceneVersion } from '@/lib/projects/scenes';
+import { SCENE_LIMITS } from '@/lib/projects/limits';
 import { zSceneVersion } from '@/lib/projects/sceneList';
+import { sceneVersion } from '@/lib/projects/sceneVersion';
 import { captureException } from '@/lib/monitoring/sentry-server';
-import { notFound, internalError } from '@/lib/api/errors';
+import { apiError, notFound, internalError } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 
 type Params = { params: Promise<{ id: string; version: string }> };
 
 const zParams = z.object({ id: z.uuid(), version: zSceneVersion });
-const zBody = z.object({ data: z.record(z.string(), z.unknown()) });
+// As it is, not copied key by key: the hash is of exactly what was sent.
+const zBody = z.object({
+  data: z.custom<object>((value) => typeof value === 'object' && value !== null && !Array.isArray(value), 'A scene must be an object'),
+});
 
 /**
  * GET /api/projects/[id]/scenes/[version]
@@ -41,12 +46,14 @@ async function GET_impl(req: NextRequest, { params }: Params) {
  * Store the content of one scene under the SHA-256 of that content. It becomes part of the
  * project when `PUT /api/projects/[id]` lists it.
  * Body: { data: object }
+ *
+ * 413 `SCENE_TOO_BIG` or `PROJECT_FULL`; 422 `WRONG_VERSION` when the hash is another one.
  */
 async function PUT_impl(req: NextRequest, { params }: Params) {
   const mid = await withApiMiddleware(req, {
     requireAuth: true,
     rateLimit: true,
-    rateLimitConfig: { key: (id) => `user:scene-put:${id}`, max: 600, windowSeconds: 60, distributed: false },
+    rateLimitConfig: { key: (id) => `user:scene-put:${id}`, max: 240, windowSeconds: 60, distributed: false },
     validate: zBody,
   });
   if (mid.error) return mid.error;
@@ -54,8 +61,19 @@ async function PUT_impl(req: NextRequest, { params }: Params) {
   if (!target.success) return notFound('Project not found');
 
   try {
-    const stored = await storeSceneVersion(mid.userId!, target.data.id, target.data.version, (mid.body as z.infer<typeof zBody>).data);
-    return stored ? new NextResponse(null, { status: 204 }) : notFound('Project not found');
+    const { data } = mid.body as z.infer<typeof zBody>;
+    if (new TextEncoder().encode(JSON.stringify(data)).length > SCENE_LIMITS.bytesPerRequest) {
+      return apiError(413, `A scene can be at most ${SCENE_LIMITS.bytesPerRequest / 1_000_000} MB.`, 'SCENE_TOO_BIG');
+    }
+    if (await sceneVersion(data) !== target.data.version) return apiError(422, 'This is not the hash of this scene.', 'WRONG_VERSION');
+    switch (await storeSceneVersion(mid.userId!, target.data.id, target.data.version, data)) {
+      case 'stored':
+        return new NextResponse(null, { status: 204 });
+      case 'not_found':
+        return notFound('Project not found');
+      case 'project_full':
+        return apiError(413, `The stored scenes of a project can be at most ${SCENE_LIMITS.bytesStored / 1_000_000} MB, with versions that were replaced lately.`, 'PROJECT_FULL');
+    }
   } catch (error) {
     captureException(error, { route: '/api/projects/[id]/scenes/[version]', method: 'PUT' });
     return internalError();

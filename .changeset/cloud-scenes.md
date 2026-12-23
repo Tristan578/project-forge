@@ -8,6 +8,6 @@ For a project from before, open it in the browser where you made its scenes and 
 
 If the project was saved in another tab or on another computer in the meantime, the editor asks before it replaces anything. Versions of scenes that only your browser has are listed in the Scene Browser, where you can add or delete them. Tabs that were open before this update have to be reloaded.
 
-A published game is now made from the start scene, and the publish dialog names it. Until now it was the scene that was open at the last save.
+A published game is now made from the start scene. The publish dialog names it and lets you choose another. Until now it was the scene that was open at the last save. In projects you published before, the published scene becomes the start scene.
 
 The export of your personal data now contains your projects' scenes.

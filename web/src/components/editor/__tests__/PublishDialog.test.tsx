@@ -30,6 +30,7 @@ vi.mock('lucide-react', () => ({
 describe('PublishDialog', () => {
   const mockOnClose = vi.fn();
   const mockPublishGame = vi.fn();
+  const mockSetStartScene = vi.fn();
   const mockCheckSlug = vi.fn().mockResolvedValue(true);
 
   function setupStore({
@@ -41,7 +42,7 @@ describe('PublishDialog', () => {
   } = {}) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(useEditorStore).mockImplementation((selector: any) => {
-      const state = { sceneName, projectId, scenes };
+      const state = { sceneName, projectId, scenes, setStartScene: mockSetStartScene };
       return typeof selector === 'function' ? selector(state) : state;
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -70,15 +71,18 @@ describe('PublishDialog', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('names the scene that is published when there are several (#10600)', () => {
+  it('names the scene that is published when there are several, and lets the author choose (#10600)', async () => {
     const scenes = [{ id: 'a', name: 'Cave', isStartScene: false }, { id: 'b', name: 'Title', isStartScene: true }];
     setupStore({ scenes });
     const { unmount } = render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.getByText(/A published game is one scene/).textContent).toContain('your start scene, Title,');
+    const select = screen.getByLabelText<HTMLSelectElement>('Start scene');
+    expect(select.selectedOptions[0].textContent).toBe('Title');
+    fireEvent.change(select, { target: { value: 'a' } });
+    expect(mockSetStartScene).toHaveBeenCalledWith('a');
     unmount();
     setupStore({ scenes: scenes.slice(1) });
     render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.queryByText(/A published game is one scene/)).toBeNull();
+    expect(screen.queryByLabelText('Start scene')).toBeNull();
   });
 
   it('renders Publish Game heading when open', () => {

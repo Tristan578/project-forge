@@ -1,4 +1,3 @@
-import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withApiMiddleware } from '@/lib/api/middleware';
@@ -9,6 +8,7 @@ import { moderateContent } from '@/lib/moderation/contentFilter';
 import { checkTrademark } from '@/lib/moderation/trademarkFilter';
 import { getSceneToPublish } from '@/lib/projects/scenes';
 import { PUBLISH_LIMITS } from '@/lib/projects/limits';
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { logger } from '@/lib/logging/logger';
 import { extractRequestId } from '@/lib/logging/requestContext';
 import { captureException } from '@/lib/monitoring/sentry-server';
@@ -29,6 +29,8 @@ const publishSchema = z.object({
   // non-array tags are silently ignored (not rejected) to match legacy behavior.
   thumbnail: z.unknown().optional(),
   tags: z.unknown().optional(),
+  // The scene that the game consists of. Without it, the project's start scene (#10600).
+  sceneId: z.string().max(64).optional(),
 });
 
 // projects.id and published_games.project_id are uuid columns, but publishSchema
@@ -244,11 +246,21 @@ async function POST_impl(request: NextRequest) {
 
   const gameUrl = `/play/${clerkId}/${slug}`;
 
-  const startScene = await getSceneToPublish(project);
+  const found = await getSceneToPublish(project, body.sceneId);
+  if ('problem' in found) {
+    return NextResponse.json({
+      error: found.problem === 'empty'
+        ? 'This scene is empty. Choose another scene, or add something to it and save the project.'
+        : 'This scene is not in the cloud yet. Save the project, then publish it.',
+      code: 'SCENE_NOT_READY',
+    }, { status: 409 });
+  }
+  const startScene = found.sceneData;
   if (!isPublishedSceneData(startScene)) {
     return NextResponse.json({ error: 'Project has invalid scene data' }, { status: 422 });
   }
   // The other scenes, and the screens that show only there, are not part of this game.
+  // #10575 adds `toPlayerScene` here. It leaves out other things, so both are needed.
   const publishedScene = withOwnScreensOnly(startScene);
   const previous = existingSlug[0];
   const expectedVersion = previous?.version ?? 0;
