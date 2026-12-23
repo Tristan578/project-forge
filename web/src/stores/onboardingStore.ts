@@ -58,6 +58,9 @@ export interface OnboardingState {
   featureVisibilityTier: VisibilityTier;
   firstInteractions: Record<string, boolean>;
   onboardingCompleted: boolean;
+  /** The first changes to a built game have been suggested (#10173). */
+  firstChangesShown: boolean;
+  markFirstChangesShown: () => void;
   dismissWizard: () => void;
 
   // Actions
@@ -112,6 +115,7 @@ export const useOnboardingStore = create<OnboardingState>()(
       featureVisibilityTier: 'novice',
       firstInteractions: {},
       onboardingCompleted: false,
+      firstChangesShown: false,
 
       // Actions
       startTutorial: (id: string) => {
@@ -259,6 +263,10 @@ export const useOnboardingStore = create<OnboardingState>()(
           isNewUser: false,
           lastVisitTimestamp: Date.now(),
         });
+      },
+
+      markFirstChangesShown: () => {
+        set({ firstChangesShown: true });
       },
 
       dismissWizard: () => {

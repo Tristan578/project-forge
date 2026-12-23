@@ -6,4 +6,6 @@ Start a new project from your idea. "Describe your game" on the dashboard takes 
 
 The plan of a generated game is described in everyday words, without "scenes", "entities" and "assets", and the price of planning also says what it costs with your own Anthropic key.
 
+After you have played a game that AI built for the first time, the editor suggests three first things to change.
+
 A template that is opened in a project no longer gives the project the template's name.

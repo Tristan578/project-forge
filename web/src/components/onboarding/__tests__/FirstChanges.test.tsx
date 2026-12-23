@@ -1,0 +1,66 @@
+import { StrictMode } from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@/test/utils/componentTestUtils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { revealChat } from '@/lib/chat/revealChat';
+import { useChatStore } from '@/stores/chatStore';
+import { useEditorStore } from '@/stores/editorStore';
+import { useOnboardingStore } from '@/stores/onboardingStore';
+import { FirstChanges } from '../FirstChanges';
+
+vi.mock('@/lib/chat/revealChat', () => ({ revealChat: vi.fn() }));
+
+type State = Partial<ReturnType<typeof useEditorStore.getState>>;
+const set = (state: State) => act(() => { useEditorStore.setState(state); });
+const playAndStop = () => {
+  set({ engineMode: 'play' });
+  set({ engineMode: 'paused' });
+  set({ engineMode: 'play' });
+  expect(suggestions()).toEqual([]);
+  set({ engineMode: 'edit' });
+};
+const suggestions = () => screen.queryAllByRole('button').map((button) => button.textContent).filter(Boolean);
+const THREE = ['Change a color', 'Add an enemy', 'Move a platform'];
+
+describe('FirstChanges (#10173)', () => {
+  const sendMessage = vi.fn();
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useEditorStore.setState({ engineMode: 'edit', orchestratorStatus: 'completed' });
+    useOnboardingStore.setState({ firstChangesShown: false });
+    useChatStore.setState({ composerDraft: '', sendMessage });
+    render(<StrictMode><FirstChanges /></StrictMode>);
+  });
+  afterEach(cleanup);
+
+  it('suggests three changes after the first time that a built game was played', () => {
+    expect(suggestions()).toEqual([]);
+    playAndStop();
+    expect(suggestions()).toEqual(THREE);
+    expect(useOnboardingStore.getState().firstChangesShown).toBe(true);
+  });
+
+  it('begins the sentence in the chat, and sends nothing', () => {
+    playAndStop();
+    fireEvent.click(screen.getByRole('button', { name: 'Add an enemy' }));
+    expect(useChatStore.getState().composerDraft).toBe('Add an enemy that ');
+    expect(revealChat).toHaveBeenCalledTimes(1);
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(suggestions()).toEqual([]);
+  });
+
+  it('does so once', () => {
+    playAndStop();
+    fireEvent.click(screen.getByRole('button', { name: 'Close suggestions' }));
+    expect(suggestions()).toEqual([]);
+    playAndStop();
+    expect(suggestions()).toEqual([]);
+    expect(localStorage.getItem('forge-onboarding-v2')).toContain('"firstChangesShown":true');
+  });
+
+  it.each(['idle', 'failed', 'cancelled', 'awaiting_approval'] as const)('says nothing when the build is %s', (orchestratorStatus) => {
+    set({ orchestratorStatus });
+    playAndStop();
+    expect(suggestions()).toEqual([]);
+    expect(useOnboardingStore.getState().firstChangesShown).toBe(false);
+  });
+});

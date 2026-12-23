@@ -36,6 +36,7 @@ const FeedbackDialog = lazy(() => import('./FeedbackDialog').then(m => ({ defaul
 // executor all hang off this import, so an ordinary tab never loads them.
 const McpBridgeIndicator = lazy(() => import('./McpBridgeIndicator').then(m => ({ default: m.McpBridgeIndicator })));
 const BehaviorTreePanel = lazy(() => import('./BehaviorTreePanel').then(m => ({ default: m.BehaviorTreePanel })));
+const FirstChanges = lazy(() => import('../onboarding/FirstChanges').then(m => ({ default: m.FirstChanges })));
 const TemplateStart = lazy(() => import('../onboarding/TemplateStart').then(m => ({ default: m.TemplateStart })));
 const QuickStartDialog = lazy(() => import('../onboarding/QuickStartDialog').then(m => ({ default: m.QuickStartDialog })));
 
@@ -726,6 +727,7 @@ export function EditorLayout() {
           <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} isHeld={holdsWelcome} />
           <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} idea={idea} />
           {templateStart}
+          <FirstChanges />
           <ShaderEditorPanel />
           <KeyboardShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
           <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
@@ -795,6 +797,7 @@ export function EditorLayout() {
         <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} isHeld={holdsWelcome} />
         <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} idea={idea} />
         {templateStart}
+        <FirstChanges />
         <ShaderEditorPanel />
         <KeyboardShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
