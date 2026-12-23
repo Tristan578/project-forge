@@ -217,7 +217,7 @@ function dataUri(value: unknown): { type: string; bytes: Uint8Array } {
 }
 const undecodable = (): never => damaged('undecodable', 'a part of its data cannot be decoded');
 
-interface View { buffer: Uint8Array; offset: number; length: number; stride: number | null }
+interface View { buffer: Uint8Array; source: number; offset: number; length: number; stride: number | null }
 interface Accessor {
   count: number; type: unknown; component: unknown; normalized: boolean; size: number;
   view: View | null; offset: number; hasBounds: boolean;
@@ -308,7 +308,7 @@ class Model {
       if (offset + length > buffer.length) dataMissing();
       const stride = has(view.byteStride) ? whole(view.byteStride) : null;
       if (stride !== null && (stride < 4 || stride > 252)) notGltf();
-      return { buffer, offset, length, stride };
+      return { buffer, source: view.buffer as number, offset, length, stride };
     });
     const fits = (view: View, offset: number, size: number, count: number) => {
       const stride = view.stride ?? size;
@@ -330,6 +330,8 @@ class Model {
           indices: { view: item(this.views, indices.bufferView), offset: whole(indices.byteOffset ?? 0), size: COMPONENT_BYTES.get(indices.componentType)! },
           values: { view: item(this.views, values.bufferView), offset: whole(values.byteOffset ?? 0), size },
         };
+        // More changes than elements would be work that nothing counts.
+        ok &&= changes <= count;
         for (const part of [sparseData.indices, sparseData.values]) ok &&= fits(part.view, part.offset, part.size, changes);
       } else if (view === null) notGltf();
       if (!ok) dataMissing();
@@ -342,17 +344,32 @@ class Model {
   }
 
   private checkTextures(): void {
-    const images = new Map<unknown, { type: string; bytes: Uint8Array }>();
+    const images = new Map<unknown, { type: string; bytes: Uint8Array; same: string }>();
     for (const { source } of this.textures) {
-      if (!images.has(source)) images.set(source, this.readImage(item(this.images, source), whole(source)));
+      if (images.has(source)) continue;
+      const index = whole(source);
+      const image = this.readImage(item(this.images, index), index);
+      // Many images can be the same bytes. Those are looked at once in each step below.
+      const view = has(this.images[index].bufferView) ? this.views[this.images[index].bufferView as number] : null;
+      images.set(source, { ...image, same: view ? `${view.source} ${view.offset} ${view.length} ${image.type}` : `image ${index}` });
     }
+    // Each step reads more of the images than the one before, so the limit is checked before it.
     const ofEachTexture = (cost: (image: { type: string; bytes: Uint8Array }, index: number) => number) => {
-      const costs = new Map([...images].map(([index, image]) => [index, cost(image, index as number)]));
-      return this.textures.reduce((sum, { source }) => sum + costs.get(source)!, 0);
+      const costs = new Map<string, number>();
+      return this.textures.reduce((sum, { source }) => {
+        const image = images.get(source)!;
+        const known = costs.get(image.same) ?? cost(image, source as number);
+        costs.set(image.same, known);
+        return sum + known;
+      }, 0);
     };
-    if (ofEachTexture(({ bytes }) => bytesToRead(bytes)) > MAX_IMAGE_BYTES) {
-      refuse('image_bytes', 'the textures in the model take too long to read. Use fewer, or save their images without colour profiles');
-    }
+    const limit = (total: number) => {
+      if (total > MAX_IMAGE_BYTES) {
+        refuse('image_bytes', 'the textures in the model take too long to read. Use fewer, or save their images without colour profiles');
+      }
+    };
+    limit(ofEachTexture(({ bytes }) => bytes.length));
+    limit(ofEachTexture(({ bytes }) => bytesToRead(bytes)));
     const pixels = ofEachTexture(({ bytes, type }, index) => {
       try {
         return inspectImage(bytes, type);
@@ -619,15 +636,13 @@ function checkWeights(
   if (output.count !== input.count * ofNode[node]) {
     damaged('animated_shape_keys', 'an animation does not match the shape keys it moves');
   }
-  if (input.view) {
-    const { data, stride } = elementsOf({ view: input.view, offset: input.offset, size: 4 });
-    let last = -Infinity;
-    for (let at = 0; at < input.count; at += 1) {
-      const time = data.getFloat32(at * stride, true);
-      // This is false for what is not a number too.
-      if (!(last < time && time < Infinity)) damaged('key_times', 'the keyframes of an animation are not in order');
-      last = time;
-    }
+  const times = new Float32Array(input.count);
+  forEachElement(input, (at, data, offset) => { times[at] = data.getFloat32(offset, true); });
+  let last = -Infinity;
+  for (const time of times) {
+    // This is false for what is not a number too.
+    if (!(last < time && time < Infinity)) damaged('key_times', 'the keyframes of an animation are not in order');
+    last = time;
   }
   if (ambiguous.has(node)) {
     refuse('same_name', 'two objects in the model have the same name and different shape keys. Give them different names');
@@ -647,6 +662,21 @@ function elementsOf({ view, offset, size }: Elements): { data: DataView; stride:
 
 const wholeNumber = (data: DataView, at: number, size: number): number =>
   size === 1 ? data.getUint8(at) : size === 2 ? data.getUint16(at, true) : data.getUint32(at, true);
+
+/** Each element that is not zero because nothing says what it is, then the changes of a sparse list. */
+function forEachElement({ view, offset, size, count, sparse }: Accessor, visit: (index: number, data: DataView, at: number) => void): void {
+  if (view) {
+    const { data, stride } = elementsOf({ view, offset, size });
+    for (let index = 0; index < count; index += 1) visit(index, data, index * stride);
+  }
+  if (sparse) {
+    const [changed, values] = [elementsOf(sparse.indices), elementsOf(sparse.values)];
+    for (let n = 0; n < sparse.count; n += 1) {
+      const index = wholeNumber(changed.data, n * changed.stride, sparse.indices.size);
+      if (index < count) visit(index, values.data, n * values.stride);
+    }
+  }
+}
 
 function readIndices({ view, offset, size }: Accessor): (at: number) => number {
   // A list that is not sparse has a view.
@@ -668,17 +698,7 @@ function largestFan(positions: Accessor, indices: Accessor | null): number {
       places[vertex * 3 + axis] = bits === 0x80000000 ? 0 : bits;
     }
   };
-  if (positions.view) {
-    const { data, stride } = elementsOf({ view: positions.view, offset: positions.offset, size: 12 });
-    for (let vertex = 0; vertex < count; vertex += 1) put(vertex, data, vertex * stride);
-  }
-  if (positions.sparse) {
-    const [changed, values] = [elementsOf(positions.sparse.indices), elementsOf(positions.sparse.values)];
-    for (let n = 0; n < positions.sparse.count; n += 1) {
-      const vertex = wholeNumber(changed.data, n * changed.stride, positions.sparse.indices.size);
-      if (vertex < count) put(vertex, values.data, n * values.stride);
-    }
-  }
+  forEachElement(positions, put);
 
   // The first vertex in each place, in a hash table: a file can have millions of them.
   const size = 2 ** Math.ceil(Math.log2(count * 2));

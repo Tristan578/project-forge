@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { AssetRefusedError, inspectAsset } from '../inspect';
+import { AssetRefusedError, inspectAsset, withinTime } from '../inspect';
 import { MAX_COLOUR_PROFILE } from '../inspectImage';
 import { MODEL_LIMITS } from '../inspectModel';
 import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
@@ -217,8 +217,59 @@ describe('models', () => {
     expect(refusal(withImages(1, 1, png(9000, 1)), 'model')).toMatch(/^Image 1 of the model is 9000 x 1/);
   });
 
+  /** Textures that each have an image of their own, all with the same bytes: parts without content. */
+  function texturesOfOneImage(textures: number, image: Uint8Array, type: string): Uint8Array {
+    const each = <T,>(make: (index: number) => T) => Array.from({ length: textures }, (_, index) => make(index));
+    return glb({
+      asset: { version: '2.0' }, buffers: [{ byteLength: image.length }], bufferViews: [{ buffer: 0, byteLength: image.length }],
+      images: each(() => ({ bufferView: 0, mimeType: type })), textures: each((source) => ({ source })),
+    }, image);
+  }
+  const emptyParts = (bytes: number) => {
+    const whole = png(1, 1);
+    const count = Math.floor(bytes / 12);
+    const parts = Buffer.alloc(count * 12);
+    for (let at = 0; at < parts.length; at += 12) parts.write('npTy', at + 4, 'latin1');
+    return Buffer.concat([whole.subarray(0, 33), parts, whole.subarray(33)]);
+  };
+
+  // These took 22 seconds and 3 minutes, and were accepted.
+  it.each([[100, 'image_bytes'], [1_000, 'image_bytes'], [10_000, 'image_bytes'], [50, null]])(
+    'reads an image of many empty parts once for %s textures', (textures, refused) => {
+      const file = texturesOfOneImage(textures, emptyParts(1_000_000), 'image/png');
+      const started = performance.now();
+      let code: string | null = null;
+      try {
+        inspectAsset('model', file);
+      } catch (error) {
+        code = (error as AssetRefusedError).code;
+      }
+      expect(code).toBe(refused);
+      expect(performance.now() - started).toBeLessThan(2_000);
+    });
+
+  it('counts the empty parts of a JPEG as well', () => {
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(1_000_000, Buffer.from([0xff, 0xfe, 0, 2]))]);
+    expect(refusal(texturesOfOneImage(40, jpeg, 'image/jpeg'), 'model')).toContain('take too long to read');
+    expect(refusal(texturesOfOneImage(1, jpeg, 'image/jpeg'), 'model')).toContain('is damaged');
+  });
+
   it('refuses a file that is cut short, without failing', () => {
     const file = withImages(1, 1, png(4, 4));
     for (let end = 0; end < file.length; end += 1) expect(refusal(file.subarray(0, end), 'model')).not.toBeNull();
+  });
+});
+
+describe('a check that takes too long', () => {
+  it('is stopped, and refuses the file', () => {
+    const started = performance.now();
+    expect(() => withinTime(() => { for (;;); }, 50)).toThrow(AssetRefusedError);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it('leaves the result and the errors of others as they are', () => {
+    expect(withinTime(() => 'image/png', 1_000)).toBe('image/png');
+    const error = new AssetRefusedError('No.', 'mode');
+    expect(() => withinTime(() => { throw error; }, 1_000)).toThrow(error);
   });
 });
