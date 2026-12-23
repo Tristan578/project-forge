@@ -1359,6 +1359,35 @@ jobs:
       - name: Install dependencies for migrations
         run: npm ci
 
+      # The published-game player on a domain of its own. Off until the owner sets
+      # the repository variable PLAYER_ORIGIN (docs/operations/player-host.md).
+      # Here, before the migrations: a host that is not ready must stop this run
+      # while nothing in production has changed. Only a host that passes the check
+      # gives the deployment below a build id, so the site cannot refer to a
+      # player that is not there.
+      - name: Build the published-game player
+        if: vars.PLAYER_ORIGIN != ''
+        working-directory: web
+        run: node scripts/build-player.cjs "$GITHUB_SHA"
+
+      - name: Upload the published-game player
+        if: vars.PLAYER_ORIGIN != ''
+        env:
+          PLAYER_BUILD: ${{ github.sha }}
+          R2_ACCOUNT_ID: ${{ secrets.ASSET_R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.PLAYER_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.PLAYER_R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: bash scripts/upload-player-to-r2.sh
+
+      - name: Check the host of the published-game player
+        id: player
+        if: vars.PLAYER_ORIGIN != ''
+        env:
+          PLAYER_ORIGIN: ${{ vars.PLAYER_ORIGIN }}
+          PLAYER_BUILD: ${{ github.sha }}
+        run: node scripts/check-player-host.mjs
+
       # ---------------------------------------------------------------------
       # Production schema-migration safety (#9456)
       #
@@ -1574,21 +1603,6 @@ jobs:
           node scripts/populate-engine-fallback.mjs engine web/public
           bash scripts/generate-wasm-manifests.sh web/public
 
-      # Only a finished upload gives the deployment below a build id, so the site
-      # cannot refer to a player that is not there. Off until the owner sets the
-      # repository variable PLAYER_ORIGIN (docs/operations/player-host.md).
-      - name: Upload the published-game player
-        id: player
-        if: vars.PLAYER_ORIGIN != ''
-        env:
-          PLAYER_ORIGIN: ${{ vars.PLAYER_ORIGIN }}
-          PLAYER_BUILD: ${{ github.sha }}
-          R2_ACCOUNT_ID: ${{ secrets.ASSET_R2_ACCOUNT_ID }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.ASSET_R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.ASSET_R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-        run: bash scripts/upload-player-to-r2.sh
-
       - name: Verify production upload contains the engine
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_TEAM_ID }}
@@ -1674,6 +1688,7 @@ jobs:
           PRODUCTION_URL: https://www.spawnforge.ai
           SMOKE_FORCE_CANARY: ${{ steps.canary.outputs.canary_state == 'canary' }}
           SMOKE_EXPECT_COMMIT: ${{ github.sha }}
+          SMOKE_PLAYER_ORIGIN: ${{ steps.player.outputs.build != '' && vars.PLAYER_ORIGIN || '' }}
         # Use dedicated smoke config — no local webServer, hits live URL directly
         run: npx playwright test --config playwright.smoke.config.ts --project=chromium
 
