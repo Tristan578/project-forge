@@ -59,7 +59,7 @@ fn every_component_of_a_model_is_known_to_reflection() {
             components.insert(info.type_id().expect("a Rust type"), info.name().to_string());
         }
     }
-    // The 21 above, and what they require.
+    // What is spawned above, and what it requires.
     assert!(components.len() > 35, "found only {}", components.len());
 
     let app = App::new();
