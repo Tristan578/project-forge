@@ -9,7 +9,7 @@ import { parseArgs, sceneDispatchThrewResult } from './types';
 import { captureActiveScene, type SceneCapture } from '@/lib/scenes/captureScene';
 import { newSceneExportRequestId } from '@/lib/engine/sceneExportWire';
 import { EngineDispatchThrewError } from '@/lib/scenes/engineDispatchThrew';
-import { turnOffFileScripts } from '@/lib/scenes/fileScripts';
+import { noticeFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, type SceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
 import { stripControlChars } from '@/lib/chat/sanitizer';
@@ -124,11 +124,13 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
       return { success: false, error: `The scene was not loaded. ${sceneLoadRefusalForModel(ctx.store.sceneLoadRefusal())} The current scene is unchanged.` };
     }
     if (turnedOff.length === 0) return { success: true, result: { message: 'Scene load triggered' } };
+    // The person did not pick this scene, so they are told here too, and not only by the assistant.
+    noticeFileScripts(turnedOff, { offer: false });
     return {
       success: true,
       result: {
         message: `Scene load triggered. ${turnedOff.length} of its scripts were turned off, because scripts run as the user and can use their tokens. `
-          + 'Tell the user. Do not turn them on yourself: the user can read each one in the Script panel and turn on those they trust.',
+          + 'Tell the user. Do not turn them on yourself: the user can read each one in the Scripts panel and turn on those they trust.',
         scriptsTurnedOff: turnedOff.length,
       },
     };

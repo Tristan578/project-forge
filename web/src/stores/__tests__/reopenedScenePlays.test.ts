@@ -104,10 +104,17 @@ function attachEngine() {
   const payloads: Record<string, unknown>[] = [];
   const frame: (() => void)[] = [];
   const replies: Record<string, unknown> = {};
+  /** The scripts as the engine has them. Stop puts back those from before Play, and says nothing about it. */
+  let scripts: Record<string, boolean> = {};
+  let beforePlay = scripts;
   let corrupt = false;
   const report = (type: string, payload: unknown) => emit({ type, payload });
   const adopt = (next: typeof current) => {
     current = next;
+    scripts = Object.fromEntries(next.entities.flatMap((e) => {
+      const { scriptData } = e as unknown as { scriptData?: { enabled: boolean } };
+      return scriptData ? [[e.entityId, scriptData.enabled]] : [];
+    }));
     report('SELECTION_CHANGED', { selectedIds: [], primaryId: null, primaryName: null });
     report('SCENE_LOADED', { name: next.metadata.name });
     report('SCENE_GRAPH_UPDATE', {
@@ -129,7 +136,17 @@ function attachEngine() {
         frame.push(() => adopt(wrong ? JSON.parse(scene('Wrong', [])) : next));
       }
       if (command === 'new_scene') frame.push(() => adopt(JSON.parse(scene('Untitled', []))));
-      if (command === 'play') frame.push(() => report('ENGINE_MODE_CHANGED', { mode: 'play' }));
+      if (command === 'set_script') frame.push(() => { scripts = { ...scripts, [body.entityId]: (payload as { enabled: boolean }).enabled }; });
+      if (command === 'play') frame.push(() => { beforePlay = scripts; report('ENGINE_MODE_CHANGED', { mode: 'play' }); });
+      if (command === 'stop') {
+        frame.push(() => {
+          scripts = beforePlay;
+          const count = sent.length;
+          report('ENGINE_MODE_CHANGED', { mode: 'edit' });
+          // It cannot take a command while it reports.
+          expect(sent).toHaveLength(count);
+        });
+      }
       if (command === 'export_scene') {
         frame.push(() => report('SCENE_EXPORTED', {
           json: JSON.stringify(current), name: current.metadata.name, requestId: body.requestId,
@@ -146,7 +163,7 @@ function attachEngine() {
   const tick = async () => { await act(async () => { for (const step of frame.splice(0)) step(); }); };
   /** Accept the checkpoint, then end up holding something else. */
   const corruptNextRestore = () => { corrupt = true; };
-  return { sent, payloads, replies, tick, corruptNextRestore };
+  return { sent, payloads, replies, tick, engineScripts: () => scripts, corruptNextRestore };
 }
 
 const state = () => useEditorStore.getState();
@@ -349,7 +366,7 @@ describe('a scene file from outside', () => {
     const sent = JSON.parse(engine.payloads.find(({ command }) => command === 'load_scene')!.json as string);
     expect(sent.entities.map((e: { scriptData?: { enabled: boolean } }) => e.scriptData?.enabled)).toEqual([undefined, false, false, false]);
     expect(notice).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/^2 scripts in this file were turned off/),
+      expect.stringMatching(/^2 scripts in this file \(on "a" and "b"\) were turned off\..* in the Scripts panel\.$/),
       expect.objectContaining({ duration: Infinity, closeButton: true }),
     );
     expect(state().play()).toBe(true);
@@ -370,6 +387,48 @@ describe('a scene file from outside', () => {
     state().play();
     await engine.tick();
     expect(started()).toEqual({ a: true, b: true, off: false });
+  });
+
+  it.each(['play', 'paused'] as const)('turns them on after Stop when the person says so in %s', async (mode) => {
+    const engine = attachEngine();
+    const notice = await pick(engine, FILE);
+    state().play();
+    await engine.tick();
+    act(() => { useEditorStore.setState({ engineMode: mode }); });
+    (notice.mock.calls[0][1] as unknown as Notice).action.onClick();
+    expect(engine.sent).not.toContain('set_script');
+    expect(state().allScripts).toMatchObject({ a: { enabled: false }, b: { enabled: false } });
+    expect(toast.getHistory().at(-1)).toMatchObject({ title: 'The scripts turn on when the game stops.' });
+
+    state().stop();
+    await engine.tick();
+    await engine.tick();
+    // The engine and the editor agree, so a save keeps the choice.
+    expect(engine.engineScripts()).toEqual({ a: true, b: true, off: false });
+    expect(state().allScripts).toMatchObject({ a: { enabled: true }, b: { enabled: true }, off: { enabled: false } });
+  });
+
+  it('forgets the choice when another scene opens before the game stops', async () => {
+    const engine = attachEngine();
+    const notice = await pick(engine, FILE);
+    state().play();
+    await engine.tick();
+    (notice.mock.calls[0][1] as unknown as Notice).action.onClick();
+    state().loadScene(FILE.replaceAll('"enabled":true', '"enabled":false'));
+    await engine.tick();
+    state().stop();
+    await engine.tick();
+    expect(engine.sent).not.toContain('set_script');
+  });
+
+  it('keeps the offer when a template cannot be opened', async () => {
+    const engine = attachEngine();
+    const notice = await pick(engine, FILE);
+    const dismiss = vi.spyOn(toast, 'dismiss');
+    expect(await state().loadTemplate('no-such-template')).toMatchObject({ success: false });
+    expect(dismiss).not.toHaveBeenCalled();
+    (notice.mock.calls[0][1] as unknown as Notice).action.onClick();
+    expect(engine.sent.filter((command) => command === 'set_script')).toHaveLength(2);
   });
 
   it('takes the offer away when another scene opens, even one with the same objects', async () => {
@@ -431,6 +490,8 @@ describe('a scene file from outside', () => {
     await engine.tick();
     expect(started()).toEqual({ a: false, b: false, off: false, list: false, listOff: false });
     if (how !== 'picked') return;
+    state().stop();
+    await engine.tick();
     // Exactly the scripts that were on, although the objects before them were left out.
     (notice.mock.calls[0][1] as unknown as Notice).action.onClick();
     expect(engine.payloads.filter(({ command }) => command === 'set_script').map(({ entityId }) => entityId)).toEqual(['a', 'b', 'list']);
@@ -443,12 +504,13 @@ describe('a scene file from outside', () => {
     expect(engine.sent).not.toContain('load_scene');
   });
 
-  it('is treated the same when the assistant or a connected agent loads it, without the offer', async () => {
+  it('is treated the same when the assistant or a connected agent loads it, and tells the person without the offer', async () => {
     const engine = attachEngine();
-    const notice = vi.spyOn(toast, 'warning');
+    const notice = vi.spyOn(toast, 'warning').mockReturnValue('');
     const result = await sceneManagementHandlers.load_scene({ json: FILE }, { store: state() } as never);
     expect(result).toMatchObject({ success: true, result: { scriptsTurnedOff: 2 } });
-    expect(notice).not.toHaveBeenCalled();
+    expect(notice).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^2 scripts in this scene .*Scripts panel\.$/), expect.anything());
+    expect(notice.mock.calls[0][1]).not.toHaveProperty('action');
     await engine.tick();
     state().play();
     await engine.tick();

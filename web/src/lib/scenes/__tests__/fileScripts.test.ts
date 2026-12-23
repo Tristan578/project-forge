@@ -24,6 +24,6 @@ describe('turnOffFileScripts', () => {
 
   it('reports what was on in a file whose entity list has gaps', () => {
     const scripts = [null, { entityId: 'a', scriptData: ['a()', true] }, { entityId: 'b', scriptData: ['b()', 'true'] }];
-    expect(turnOffFileScripts(JSON.stringify({ entities: scripts })).turnedOff).toEqual([{ entityId: 'a', source: 'a()' }]);
+    expect(turnOffFileScripts(JSON.stringify({ entities: scripts })).turnedOff).toEqual([{ entityId: 'a', name: '', source: 'a()' }]);
   });
 });

@@ -35,10 +35,10 @@ export function showPersistentError(message: string, options?: { id?: string }):
   });
 }
 
-/** A warning that stays until it is dismissed or its one action is used. */
+/** A warning that stays until it is dismissed or its action, if it has one, is used. */
 export function showPersistentWarning(
   message: string,
-  options: { id: string; action: { label: string; onClick: () => void } },
+  options: { id: string; action?: { label: string; onClick: () => void } },
 ): void {
   toast.warning(message, { duration: Infinity, closeButton: true, ...options });
 }

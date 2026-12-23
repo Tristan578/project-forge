@@ -9,16 +9,18 @@
  * copies, checkpoints, scene switches) do not pass through here.
  */
 import { quarantineRemixedScripts } from '@/lib/security/remixSanitizer';
-import { dismissToast, showPersistentWarning } from '@/lib/toast';
+import { dismissToast, showInfo, showPersistentWarning } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 
 interface FileScript {
   entityId: string;
+  /** The object's name, from the file. */
+  name: string;
   source: string;
   template?: string;
 }
 
-type Entity = { entityId?: unknown; scriptData?: { source: string; template?: unknown } };
+type Entity = { entityId?: unknown; name?: unknown; scriptData?: { source: string; template?: unknown } };
 
 const entitiesOf = (scene: unknown): (Entity | null)[] => {
   const entities = (scene as { entities?: unknown } | null)?.entities;
@@ -46,15 +48,16 @@ export function turnOffFileScripts(json: string): { json: string; turnedOff: Fil
   // The sanitizer returns what it did not change by reference, and can leave objects out,
   // so what it changed is what was not there before.
   const before = new Set(entitiesOf(scene).map((entity) => entity?.scriptData));
-  // The engine also reads a script from a list, `[source, enabled]`. One that was off there stays off.
+  // Engine builds from before #10573 also read a script from a list, `[source, enabled]`. One that
+  // was off there stays off.
   const offInList = new Set(entitiesOf(scene)
     .filter((entity) => Array.isArray(entity?.scriptData) && entity.scriptData[1] !== true)
     .map((entity) => entity?.entityId));
   const turnedOff = entitiesOf(sceneData).flatMap((entity): FileScript[] => {
-    const { entityId, scriptData } = entity ?? {};
+    const { entityId, name, scriptData } = entity ?? {};
     if (!scriptData || before.has(scriptData) || offInList.has(entityId) || typeof entityId !== 'string') return [];
     const { source, template } = scriptData;
-    return [{ entityId, source, ...(typeof template === 'string' ? { template } : {}) }];
+    return [{ entityId, name: typeof name === 'string' ? name : '', source, ...(typeof template === 'string' ? { template } : {}) }];
   });
   try {
     // `null` when the whole file is a list, which `loadScene` refuses.
@@ -69,45 +72,83 @@ const scripts = (count: number) => `${count} ${count === 1 ? 'script' : 'scripts
 
 let notices = 0;
 
+const NAMED = 3;
+const NAME_LENGTH = 40;
+
+/** ` (on "Coin" and "Door")`, when there are few enough to read. The names come from the file, so they are cut. */
+function objectNames(turnedOff: readonly FileScript[]): string {
+  if (turnedOff.length > NAMED || turnedOff.some(({ name }) => !name.trim())) return '';
+  const names = turnedOff.map(({ name }) => `"${name.length > NAME_LENGTH ? `${name.slice(0, NAME_LENGTH)}...` : name}"`);
+  return ` (on ${new Intl.ListFormat('en').format(names)})`;
+}
+
+const LATER = 'You can read them and turn them on one at a time in the Scripts panel.';
+
+/** Run `then` when no game runs any more, unless another scene opens first. */
+function onceStopped(scene: number, then: () => void): void {
+  const unsubscribe = useEditorStore.subscribe(({ engineMode, openedSceneCount }) => {
+    if (openedSceneCount !== scene) unsubscribe();
+    else if (engineMode === 'edit') {
+      unsubscribe();
+      // The engine reports this from inside its own frame, and takes no command there.
+      queueMicrotask(() => { if (useEditorStore.getState().openedSceneCount === scene) then(); });
+    }
+  });
+}
+
 /**
- * Tell the person which scripts were turned off, with one action that turns them back on.
+ * Tell the person which scripts were turned off, and offer to turn them back on.
  * Call it once the engine has accepted the scene. The notice goes away when another scene
- * opens, because the action would no longer be about what is on screen.
+ * opens, because it would no longer be about what is on screen.
  * @param turnedOff From {@link turnOffFileScripts}. Shows nothing when it is empty.
+ * @param offer Whether to offer the action. Not for a scene that the person did not pick.
  */
-export function offerFileScripts(turnedOff: readonly FileScript[]): void {
+export function noticeFileScripts(turnedOff: readonly FileScript[], { offer }: { offer: boolean }): void {
   if (turnedOff.length === 0) return;
   const one = turnedOff.length === 1;
-  const revision = useEditorStore.getState().sceneOperationRevision;
+  const scene = useEditorStore.getState().openedSceneCount;
   notices += 1;
   // A new id each time: sonner closes a toast a frame later, which would close a new one with the same id.
   const id = `file-scripts-${notices}`;
 
   const unsubscribe = useEditorStore.subscribe((state) => {
-    if (state.sceneOperationRevision === revision) return;
+    if (state.openedSceneCount === scene) return;
     unsubscribe();
     dismissToast(id);
   });
 
-  showPersistentWarning(
-    `${scripts(turnedOff.length)} in this file ${one ? 'was' : 'were'} turned off. Scripts run as you and can use your `
-      + `tokens, so turn ${one ? 'it' : 'them'} on only if you made this file or trust who did.`,
-    {
-      id,
-      action: {
-        label: `Turn on ${scripts(turnedOff.length)}`,
-        onClick: () => {
-          unsubscribe();
-          const { sceneOperationRevision, setScript } = useEditorStore.getState();
-          if (sceneOperationRevision !== revision) return;
-          for (const { entityId, source, template } of turnedOff) {
-            const { allScripts } = useEditorStore.getState();
-            // Not one that was edited or removed since: that is no longer the file's script.
-            if (!Object.hasOwn(allScripts, entityId) || allScripts[entityId].source !== source) continue;
-            setScript(entityId, source, true, template);
-          }
-        },
+  const turnOn = () => {
+    for (const { entityId, source, template } of turnedOff) {
+      const { allScripts, setScript } = useEditorStore.getState();
+      // Not one that was edited or removed since: that is no longer the file's script.
+      if (!Object.hasOwn(allScripts, entityId) || allScripts[entityId].source !== source) continue;
+      setScript(entityId, source, true, template);
+    }
+  };
+
+  const found = `${scripts(turnedOff.length)} in this ${offer ? 'file' : 'scene'}${objectNames(turnedOff)} ${one ? 'was' : 'were'} turned off. `
+    + `Scripts run as you and can use your tokens, so turn ${one ? 'it' : 'them'} on only if you made this ${offer ? 'file' : 'scene'} `
+    + `or trust who did. ${one ? 'You can read it and turn it on in the Scripts panel.' : LATER}`;
+  if (!offer) {
+    showPersistentWarning(found, { id });
+    return;
+  }
+  showPersistentWarning(found, {
+    id,
+    action: {
+      label: `Turn on ${scripts(turnedOff.length)}`,
+      onClick: () => {
+        unsubscribe();
+        const { openedSceneCount, engineMode } = useEditorStore.getState();
+        if (openedSceneCount !== scene) return;
+        if (engineMode === 'edit') {
+          turnOn();
+          return;
+        }
+        // Stop puts back the scripts from before Play, so turning them on now would not last.
+        showInfo(`${one ? 'The script turns' : 'The scripts turn'} on when the game stops.`);
+        onceStopped(scene, turnOn);
       },
     },
-  );
+  });
 }

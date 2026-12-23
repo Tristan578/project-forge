@@ -2165,7 +2165,7 @@
     },
     {
       "name": "load_scene",
-      "description": "Load a scene from a JSON string (.forge format). Replaces the entire current scene.",
+      "description": "Load a scene from a JSON string (.forge format). Replaces the entire current scene. Its scripts arrive turned off, and the person turns on those they trust in the Scripts panel.",
       "category": "scene",
       "parameters": {
         "type": "object",

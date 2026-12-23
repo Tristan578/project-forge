@@ -22,7 +22,7 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 ### Editor UI
 Click **Load** in the toolbar and select a `.forge` file.
 
-**Scripts in a file start turned off.** Scripts run as you when you press Play and can use your tokens, and a file can come from anyone. If the file has scripts that were on, a notice says how many were turned off and offers to turn exactly those back on. Do that for your own backups, and for files from people you trust. Scenes that an AI assistant or a connected agent loads from JSON follow the same rule, without the offer: turn on the scripts you trust in the Script panel. Your cloud projects, recovery copies, checkpoints and scene switches keep their scripts as they were.
+**Scripts in a file start turned off.** Scripts run as you when you press Play and can use your tokens, and a file can come from anyone. If the file has scripts that were on, a notice says how many were turned off and offers to turn exactly those back on. Do that for your own backups, and for files from people you trust. Scenes that an AI assistant or a connected agent loads from JSON follow the same rule, without the offer: read them and turn on the ones you trust in the Scripts panel. If you use the offer while a game is running, the scripts turn on when it stops. Your cloud projects, recovery copies, checkpoints and scene switches keep their scripts as they were.
 
 ### MCP Commands
 ```json

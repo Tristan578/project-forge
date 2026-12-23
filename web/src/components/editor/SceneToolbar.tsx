@@ -6,7 +6,7 @@ import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
 import { saveSceneToCloud } from '@/lib/projects/cloudSave';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
-import { offerFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts';
+import { noticeFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
@@ -173,7 +173,7 @@ export function SceneToolbar() {
       showSceneLoadRefusal(`The scene was not loaded. ${describeSceneLoadRefusal(refusal)} The current scene is unchanged.`, refusal);
       return;
     }
-    offerFileScripts(file.turnedOff);
+    noticeFileScripts(file.turnedOff, { offer: true });
   }, [loadScene, sceneLoadRefusal]);
 
   /**

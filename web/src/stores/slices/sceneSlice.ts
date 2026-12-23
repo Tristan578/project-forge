@@ -126,6 +126,8 @@ export interface SceneSlice {
   sceneModified: boolean;
   /** Invalidates asynchronous scene work when another scene is requested. */
   sceneOperationRevision: number;
+  /** Goes up when the engine has accepted another scene. Unlike the revision, not for a request that fails. */
+  openedSceneCount: number;
   /** Whether periodic local saves are enabled. */
   autoSaveEnabled: boolean;
   /** Stored project scene summaries for the Scene Browser. */
@@ -697,6 +699,13 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
   return saveCurrentSceneData(project, capture.data);
 }
 
+type OpenedSceneSetter = (update: (state: SceneSliceDeps & SceneSlice) => Partial<SceneSliceDeps & SceneSlice>) => void;
+
+/** Replace the per-entity data with that of `scene`, which the engine now has instead of the last one. */
+function setOpenedScene(set: OpenedSceneSetter, scene: unknown): void {
+  set((state) => ({ ...readPlayDataFromSceneData(scene), openedSceneCount: state.openedSceneCount + 1 }));
+}
+
 /**
  * Restore the music arrangement and the game UI (#10557) carried by a
  * just-loaded scene, or clear them when the scene has none. Without this,
@@ -716,7 +725,7 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
  */
 function syncEditorDataFromLoadedScene(
   json: string,
-  set: (state: ScenePlayData) => void,
+  set: OpenedSceneSetter,
   keepUserEdits = false,
 ): void {
   let scene: unknown = null;
@@ -725,7 +734,7 @@ function syncEditorDataFromLoadedScene(
   } catch {
     // Read as a scene that has none of them.
   }
-  set(readPlayDataFromSceneData(scene));
+  setOpenedScene(set, scene);
   if (keepUserEdits) return;
   useMusicArrangementStore.getState().hydrate(readArrangementFromSceneData(scene));
   useUIBuilderStore.getState().loadScreens(readGameUiFromSceneData(scene));
@@ -1073,6 +1082,7 @@ export const createSceneSlice: StateCreator<
   sceneName: 'Untitled',
   sceneModified: false,
   sceneOperationRevision: 0,
+  openedSceneCount: 0,
   autoSaveEnabled: true,
   scenes: [],
   activeSceneId: null,
@@ -1356,7 +1366,7 @@ export const createSceneSlice: StateCreator<
     // scene left behind (#10058).
     useMusicArrangementStore.getState().hydrate(null);
     useUIBuilderStore.getState().loadScreens(null);
-    set(readPlayDataFromSceneData(null));
+    setOpenedScene(set, null);
     recoverySceneReplaced();
     return true;
   },
@@ -1948,7 +1958,7 @@ export const createSceneSlice: StateCreator<
           // The game UI and the per-entity data are different: the restore replaced
           // them, and `prior` has them.
           useUIBuilderStore.getState().loadScreens(readGameUiFromSceneData(prior));
-          set(readPlayDataFromSceneData(prior));
+          setOpenedScene(set, prior);
           await applyCheckpointScene(prior, dispatchRestoreLoad, requestSceneExport, isCurrent);
           // Confirmed by the same SCENE_LOADED wait as the success path above —
           // the prior scene is back, so its name/dirty flag come back with it.
