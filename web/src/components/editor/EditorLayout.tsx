@@ -64,6 +64,7 @@ import { useUserStore } from '@/stores/userStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
+import { useProjectAssetSync } from '@/hooks/useProjectAssetSync';
 import { useGenerationPolling } from '@/hooks/useGenerationPolling';
 import { createReplaySessionRegistry } from '@/lib/playtest/replaySessionRegistry';
 import { startAutoSave } from '@/lib/storage/autoSave';
@@ -359,6 +360,9 @@ export function EditorLayout() {
 
   // Start generation job polling
   useGenerationPolling();
+
+  // Store and restore the project's files
+  useProjectAssetSync();
 
   // Milestone celebrations
   const { activeCelebration, dismissCelebration } = useCelebrations();

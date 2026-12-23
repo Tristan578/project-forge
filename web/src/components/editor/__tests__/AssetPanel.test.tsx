@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { AssetPanel } from '../AssetPanel';
 import { useEditorStore } from '@/stores/editorStore';
+import { useProjectAssets } from '@/lib/assets/projectAssets';
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
@@ -210,6 +211,8 @@ describe('AssetPanel generation gate (#9117)', () => {
 
 describe('AssetPanel', () => {
   beforeEach(() => {
+    // The engine has these files; one it does not have is listed by ProjectFilesStatus too.
+    useProjectAssets.setState({ present: new Set(['asset-1', 'asset-2']) });
     vi.clearAllMocks();
   });
 

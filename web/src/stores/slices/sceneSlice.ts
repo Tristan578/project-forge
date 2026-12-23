@@ -50,6 +50,7 @@ import {
   type Prefab,
 } from '@/lib/prefabs/prefabStore';
 import type { PrefabInstance } from '@/lib/prefabs/prefabInstance';
+import { noteSceneTextures } from '@/lib/assets/textureKinds';
 import { stageSceneAudio, clearStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import {
   clearStagedSceneCompletionMode,
@@ -156,7 +157,8 @@ export interface SceneSlice {
   /** Recovery guidance from the latest checkpoint failure. */
   checkpointError: string | null;
   /** Status of the current or latest cloud-save request. */
-  cloudSaveStatus: 'idle' | 'saving' | 'saved' | 'error';
+  /** `files_missing`: the scene is saved, but not all of its files (#10565). */
+  cloudSaveStatus: 'idle' | 'saving' | 'saved' | 'files_missing' | 'error';
   /** ISO timestamp of the latest successful cloud save. */
   lastCloudSave: string | null;
   /**
@@ -376,7 +378,7 @@ export interface SceneSlice {
   /** Trigger the export whose event drives the cloud-save PUT. See {@link saveScene} for `requestId`. */
   saveToCloud: (requestId?: string) => void;
   /** Update the cloud-save status. */
-  setCloudSaveStatus: (status: 'idle' | 'saving' | 'saved' | 'error') => void;
+  setCloudSaveStatus: (status: 'idle' | 'saving' | 'saved' | 'files_missing' | 'error') => void;
   /** Set the ISO-8601 timestamp of the most recent successful cloud save (PF-540). */
   setLastCloudSave: (timestamp: string) => void;
   /**
@@ -899,6 +901,7 @@ function dispatchSceneLoad(
 ): SceneLoadOutcome {
   if (!dispatchCommand) return { accepted: false, error: null };
   const rollbackAudio = stageSceneAudio(json);
+  noteSceneTextures(json);
   const rollbackMode = stageSceneCompletionMode(
     modeOverride ? modeOverride.completionMode : readCompletionModeFromSceneJson(json),
   );

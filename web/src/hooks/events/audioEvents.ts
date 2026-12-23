@@ -2,6 +2,7 @@
  * Event handlers for scripts, audio, audio buses, reverb zones.
  */
 
+import { assetPresent, restoreFailed } from '@/lib/assets/projectAssets';
 import { useEditorStore, type ScriptData, type AudioData, type AudioBusDef, type ReverbZoneData, type ReverbShape, type InputBinding, type InputPreset, type AssetMetadata } from '@/stores/editorStore';
 import { forgetImportedAudioAsset, ingestImportedAudioAsset, syncEntityAudioInstance } from '@/lib/audio/entityAudioGraph';
 import { castPayload, type SetFn, type GetFn } from './types';
@@ -215,6 +216,7 @@ export function handleAudioEvent(
         fileSize: payload.fileSize,
         source: { type: 'upload', filename: payload.name },
       });
+      assetPresent(payload.assetId);
       if (payload.kind === 'audio') {
         // This is the first moment JS learns the asset id the engine minted, and
         // the only correlation back to the bytes it dropped is `name`.
@@ -224,6 +226,17 @@ export function handleAudioEvent(
           () => useEditorStore.getState().entityAudio
         );
       }
+      return true;
+    }
+
+    case 'ASSET_RESTORED': {
+      assetPresent(castPayload<{ assetId: string }>(data).assetId);
+      return true;
+    }
+
+    case 'ASSET_RESTORE_FAILED': {
+      const payload = castPayload<{ assetId: string; reason: string }>(data);
+      restoreFailed(payload.assetId, payload.reason);
       return true;
     }
 

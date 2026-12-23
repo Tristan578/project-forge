@@ -4,13 +4,16 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
 import { saveSceneToCloud } from '@/lib/projects/cloudSave';
+import {
+  filesNotStored, filesNotStoredMessage, noticeFilesAreNotKept, uploadsSettled, useProjectAssets,
+} from '@/lib/assets/projectAssets';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
-import { showError } from '@/lib/toast';
-import { Save, FolderOpen, FilePlus, Download, Cloud, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
+import { dismissToast, showError, showPersistentError } from '@/lib/toast';
+import { Save, FolderOpen, FilePlus, Download, Cloud, CloudAlert, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
 import { ExportDialog } from './ExportDialog';
 import { SceneBrowser } from './SceneBrowser';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
@@ -37,6 +40,9 @@ import {
 // and that helper is where the lockout claim is narrowed to that class — a
 // plain error (a storage write refused) set no lockout and is reported as the
 // failure it is. Same sentence the Scene Browser's `switchScene` shows.
+
+const FILES_NOT_STORED_TOAST = 'files-not-stored';
+const FILES_MISSING_LABEL = 'Scene saved, but not all of its files';
 
 export function SceneToolbar() {
   const sceneName = useEditorStore((s) => s.sceneName);
@@ -96,10 +102,19 @@ export function SceneToolbar() {
         // Persist the music arrangement alongside the scene (#9854) so it
         // survives save → reopen through the same project payload.
         const arrangement = useMusicArrangementStore.getState().serialize();
-        void saveSceneToCloud(projectId, name, json, arrangement).then((result) => {
+        void saveSceneToCloud(projectId, name, json, arrangement).then(async (result) => {
           if (result.ok && result.savedAt) {
-            setCloudSaveStatus('saved');
             setLastCloudSave(result.savedAt);
+            // The scene first: a file that fails must not cost the person their edits.
+            await uploadsSettled();
+            // Another project may be open by now, with files of its own.
+            if (useEditorStore.getState().projectId !== projectId) return;
+            const missing = filesNotStored();
+            setCloudSaveStatus(missing.length > 0 ? 'files_missing' : 'saved');
+            if (missing.length === 0) dismissToast(FILES_NOT_STORED_TOAST);
+            // Where nothing is stored at all, that is said once, not on every save.
+            else if (useProjectAssets.getState().storage === 'off') noticeFilesAreNotKept();
+            else showPersistentError(filesNotStoredMessage(missing), { id: FILES_NOT_STORED_TOAST });
           } else {
             setCloudSaveStatus('error');
           }
@@ -328,18 +343,21 @@ export function SceneToolbar() {
           title={
             cloudSaveStatus === 'saved' ? 'Saved to cloud' :
             cloudSaveStatus === 'saving' ? 'Saving to cloud...' :
+            cloudSaveStatus === 'files_missing' ? FILES_MISSING_LABEL :
             cloudSaveStatus === 'error' ? 'Cloud save error' :
             'Not saved'
           }
         >
           {cloudSaveStatus === 'saved' && <Cloud size={13} className="text-green-500" aria-hidden="true" />}
           {cloudSaveStatus === 'saving' && <Loader2 size={13} className="animate-spin text-blue-500" aria-hidden="true" />}
+          {cloudSaveStatus === 'files_missing' && <CloudAlert size={13} className="text-amber-500" aria-hidden="true" />}
           {cloudSaveStatus === 'error' && <CloudOff size={13} className="text-red-500" aria-hidden="true" />}
           {/* Visually hidden text for aria-live announcement — DOM text content
               is required for screen readers to detect changes in live regions. */}
           <span className="sr-only">
             {cloudSaveStatus === 'saved' ? 'Saved to cloud' :
              cloudSaveStatus === 'saving' ? 'Saving to cloud...' :
+             cloudSaveStatus === 'files_missing' ? FILES_MISSING_LABEL :
              cloudSaveStatus === 'error' ? 'Cloud save error' :
              'Not saved'}
           </span>

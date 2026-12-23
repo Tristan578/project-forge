@@ -10,6 +10,8 @@ import { GenerateTextureDialog } from './GenerateTextureDialog';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import { linearToHex, hexToLinear } from '@/lib/colorUtils';
 import { readTextureFile, fileReadFailureMessage, textureLoadFailureMessage } from '@/lib/engine/textureFormatGuard';
+import { importProjectFile } from '@/lib/assets/projectAssets';
+import { textureKindForSlot } from '@/lib/assets/textureKinds';
 import { showError } from '@/lib/toast';
 import { CustomWgslEditor } from './CustomWgslEditor';
 
@@ -97,7 +99,9 @@ function TextureSlot({ label, slot, textureRef, entityId, tooltipTerm }: Texture
     // is caught rather than left to propagate because this is an event
     // handler, where a rejection reaches nobody.
     try {
-      loadTexture(dataUrl, file.name, entityId, slot);
+      importProjectFile(file, textureKindForSlot(slot), (assetId) => assetId
+        ? loadTexture(dataUrl, file.name, entityId, slot, assetId)
+        : loadTexture(dataUrl, file.name, entityId, slot));
     } catch (error) {
       showError(textureLoadFailureMessage(file.name, error));
     }
