@@ -196,6 +196,20 @@ fn a_deleted_child_returns_to_its_place_under_its_parent() {
 }
 
 #[test]
+fn a_child_named_before_its_deleted_parent_keeps_its_place_and_is_not_counted() {
+    let mut world = furnished();
+    delete(&mut world, &["shade", "lamp"]);
+    let description = world.resource::<HistoryStack>().undo_description();
+    assert_eq!(description.as_deref(), Some("Delete 'name of lamp'"));
+    undo(&mut world);
+    assert_eq!(children_of(&mut world, "lamp"), ["bulb", "shade"]);
+
+    delete(&mut world, &["shade", "chair"]);
+    let description = world.resource::<HistoryStack>().undo_description();
+    assert_eq!(description.as_deref(), Some("Delete 2 objects"));
+}
+
+#[test]
 fn several_deleted_siblings_return_in_their_order() {
     let mut world = base_world();
     spawn(&mut world, "root", 0.0, None);

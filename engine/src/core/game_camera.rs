@@ -2028,6 +2028,25 @@ mod history_tests {
     }
 
     #[test]
+    fn an_edit_right_after_an_undo_is_a_step_of_its_own_and_ends_redo() {
+        let mut editor = Editor::new();
+        let set = |height| SetGameCameraRequest { entity_id: "a".into(), mode: top_down(height), target_entity: None };
+        // All within one stream: no idle frames in between.
+        editor.app.world_mut().resource_mut::<PendingCommands>().set_game_camera_requests.push(set(1.0));
+        editor.frame();
+        editor.app.world_mut().resource_mut::<PendingCommands>().set_active_game_camera_requests
+            .push(SetActiveGameCameraRequest { entity_id: Some("a".into()) });
+        editor.frame();
+        queue_undo_from_bridge();
+        editor.frame();
+        editor.app.world_mut().resource_mut::<PendingCommands>().set_game_camera_requests.push(set(2.0));
+        editor.frame();
+        assert!(!editor.app.world().resource::<HistoryStack>().can_redo());
+        editor.undo();
+        assert_eq!(editor.cameras(), (on("a", 1.0), None));
+    }
+
+    #[test]
     fn a_running_game_adds_no_steps() {
         let mut editor = Editor::new();
         editor.app.insert_resource(EngineMode::Play);
