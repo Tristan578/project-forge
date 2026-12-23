@@ -102,5 +102,32 @@ for (const merge of ['combine', 'union'] as const) {
     await expect.poll(() => parents(page), soon).toEqual(whole);
     const { entities } = JSON.parse(await save(page)) as { entities: SavedEntity[] };
     expect(entities.filter(({ name }) => ['Shelf', 'Box', 'Cup', 'Tray'].includes(name))).toHaveLength(4);
+
+    if (merge === 'combine') {
+      // A light has no shape. It is not used up, and the author is told.
+      const lamp = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().spawnEntity('point_light', 'Lamp', [3, 3, 3]));
+      if (!lamp) throw new Error('The engine did not spawn Lamp');
+      await expect.poll(() => parents(page), soon).toEqual({ ...whole, Lamp: null });
+      await page.evaluate((all) => (window.__EDITOR_STORE as Store).getState().combineMeshes(all), [lamp, ids[1], ids[3]]);
+      await expect.poll(() => parents(page), soon).toEqual({ ...merged, Lamp: null });
+      await expect(page.getByText('Not combined: Lamp.', { exact: false })).toBeVisible(soon);
+      await act('undo');
+      await expect.poll(() => parents(page), soon).toEqual({ ...whole, Lamp: null });
+      const lamps = (JSON.parse(await save(page)) as { entities: SavedEntity[] }).entities.filter(({ name }) => name === 'Lamp');
+      expect(lamps.map(({ entityId }) => entityId)).toEqual([lamp]);
+      return;
+    }
+    // Box covers 10.5 to 11.5 and Tray 11 to 12.
+    for (const [cut, name, from, to] of [['csgSubtract', 'Subtract Result', 10.5, 11], ['csgIntersect', 'Intersect Result', 11, 11.5]] as const) {
+      await page.evaluate(([action, box, tray]) => (window.__EDITOR_STORE as Store).getState()[action](box, tray), [cut, ids[1], ids[3]] as const);
+      await expect.poll(() => parents(page), soon).toEqual({ ...others, Shelf: null, Cup: name, [name]: null });
+      const cutScene = await saved(page);
+      expect(cutScene.Cup.transform.position[0]).toBeCloseTo(13, 3);
+      const [left, right] = range(cutScene[name].csgMeshData!.positions, 0);
+      expect(left).toBeCloseTo(from, 3);
+      expect(right).toBeCloseTo(to, 3);
+      await act('undo');
+      await expect.poll(() => parents(page), soon).toEqual(whole);
+    }
   });
 }

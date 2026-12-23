@@ -4151,7 +4151,7 @@
     },
     {
       "name": "csg_union",
-      "description": "Combine two mesh entities using CSG union (boolean add)",
+      "description": "Combine two mesh entities using CSG union (boolean add). The originals are deleted unless deleteSources is false; their children move under the new entity and keep their place in the world.",
       "category": "mesh",
       "parameters": {
         "type": "object",
@@ -4185,7 +4185,7 @@
     },
     {
       "name": "csg_subtract",
-      "description": "Subtract mesh B from mesh A using CSG boolean subtraction",
+      "description": "Subtract mesh B from mesh A using CSG boolean subtraction. The originals are deleted unless deleteSources is false; their children move under the new entity and keep their place in the world.",
       "category": "mesh",
       "parameters": {
         "type": "object",
@@ -4219,7 +4219,7 @@
     },
     {
       "name": "csg_intersect",
-      "description": "Compute the intersection of two mesh entities using CSG boolean intersection",
+      "description": "Compute the intersection of two mesh entities using CSG boolean intersection. The originals are deleted unless deleteSources is false; their children move under the new entity and keep their place in the world.",
       "category": "mesh",
       "parameters": {
         "type": "object",
@@ -4440,7 +4440,7 @@
     },
     {
       "name": "combine_meshes",
-      "description": "Merge multiple mesh entities into a single entity",
+      "description": "Merge multiple mesh entities into a single entity. The originals are deleted unless deleteSources is false; their children move under the new entity and keep their place in the world. Entities without a shape of their own (lights, imported models) are left out and stay in the scene.",
       "category": "mesh",
       "parameters": {
         "type": "object",

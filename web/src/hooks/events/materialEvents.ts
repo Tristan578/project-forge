@@ -5,7 +5,7 @@
 import { useEditorStore, type MaterialData, type EnvironmentData, type PostProcessingData } from '@/stores/editorStore';
 import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
-import { showPersistentError } from '@/lib/toast';
+import { showInfo, showPersistentError } from '@/lib/toast';
 import { textureApplyFailureMessage } from '@/lib/engine/textureFormatGuard';
 
 export function handleMaterialEvent(
@@ -90,8 +90,13 @@ export function handleMaterialEvent(
     }
 
     case 'PROCEDURAL_MESH_CREATED': {
-      const payload = castPayload<{ entityId: string; name: string; operation: string }>(data);
+      const payload = castPayload<{ entityId: string; name: string; operation: string; leftOut?: string[] }>(data);
       console.log(`Procedural mesh ${payload.operation} completed: ${payload.name} (${payload.entityId})`);
+      if (payload.leftOut?.length) {
+        const more = payload.leftOut.length - 3;
+        const names = payload.leftOut.slice(0, 3).join(', ') + (more > 0 ? ` and ${more} more` : '');
+        showInfo(`Not combined: ${names}. Lights, imported models and other objects without a shape of their own stay in the scene.`);
+      }
       return true;
     }
 

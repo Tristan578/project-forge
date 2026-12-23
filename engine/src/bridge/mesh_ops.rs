@@ -207,7 +207,7 @@ pub(super) fn apply_combine_requests(
     mut history: ResMut<HistoryStack>,
 ) {
     use crate::core::history::UndoableAction;
-    use super::events::{emit_procedural_mesh_created, emit_procedural_mesh_error};
+    use super::events::{emit_meshes_combined, emit_procedural_mesh_error};
 
     let aux_index = build_aux_index(&aux_queries);
 
@@ -215,6 +215,7 @@ pub(super) fn apply_combine_requests(
         let mut mesh_list: Vec<(Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u32>, Transform)> = Vec::new();
         // Only for `delete_sources`: undo must not add a second copy of a source that stayed.
         let mut sources: Vec<(Entity, HistEntitySnapshot)> = Vec::new();
+        let mut left_out: Vec<String> = Vec::new();
         // The merged entity inherits from ONE source: the first that actually
         // contributed geometry. N sources cannot all win, and "first with
         // geometry" is the only choice a user can predict from the selection
@@ -224,27 +225,16 @@ pub(super) fn apply_combine_requests(
 
         for entity_id in &request.entity_ids {
             if let Some((entity, eid, ename, transform, visible, entity_type, mesh_handle, mat_data, light_data, phys_data, phys_enabled, asset_ref)) = query.iter().find(|(_, eid, ..)| &eid.0 == entity_id) {
-                let mut contributed_geometry = false;
-                if let Some(mh) = mesh_handle {
-                    if let Some(mesh) = meshes.get(&mh.0) {
-                        use bevy::mesh::VertexAttributeValues;
-                        let positions: Vec<[f32; 3]> = match mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
-                            Some(VertexAttributeValues::Float32x3(v)) => v.clone(),
-                            _ => vec![],
-                        };
-                        let normals: Vec<[f32; 3]> = match mesh.attribute(Mesh::ATTRIBUTE_NORMAL) {
-                            Some(VertexAttributeValues::Float32x3(v)) => v.clone(),
-                            _ => vec![],
-                        };
-                        let indices: Vec<u32> = match mesh.indices() {
-                            Some(bevy::mesh::Indices::U32(v)) => v.clone(),
-                            Some(bevy::mesh::Indices::U16(v)) => v.iter().map(|i| *i as u32).collect(),
-                            None => vec![],
-                        };
-                        mesh_list.push((positions, normals, indices, hierarchy.world_transform(entity)));
-                        contributed_geometry = true;
-                    }
-                }
+                // Lights and imported models have no mesh of their own. They add
+                // nothing to the result, so they stay, and the person is told.
+                let geometry = mesh_handle
+                    .and_then(|handle| meshes.get(&handle.0))
+                    .and_then(crate::core::procedural_mesh::mesh_geometry);
+                let Some((positions, normals, indices)) = geometry else {
+                    left_out.push(ename.0.clone());
+                    continue;
+                };
+                mesh_list.push((positions, normals, indices, hierarchy.world_transform(entity)));
 
                 let src_base = BaseComponentData {
                     visible: visible.0,
@@ -255,7 +245,7 @@ pub(super) fn apply_combine_requests(
                     asset_ref,
                 };
                 let src_aux = aux_index.get(&eid.0).cloned().unwrap_or_default();
-                if contributed_geometry && primary_aux.is_none() {
+                if primary_aux.is_none() {
                     primary_aux = Some(src_aux.clone());
                     primary_base = Some(src_base);
                 }
@@ -370,7 +360,7 @@ pub(super) fn apply_combine_requests(
             primary_name: Some(name.clone()),
         });
 
-        emit_procedural_mesh_created(&entity_id_str, &name, "combine");
+        emit_meshes_combined(&entity_id_str, &name, &left_out);
     }
 }
 
