@@ -3,6 +3,7 @@
 //! Stores audio configuration on entities. All playback execution happens in JS
 //! via the Web Audio API. This component is metadata-only.
 
+use super::pending::audio::AudioBusChange;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -114,6 +115,46 @@ impl Default for AudioBusConfig {
                 },
             ],
         }
+    }
+}
+
+impl AudioBusConfig {
+    /// Apply one change. A change of a bus that does not exist, a second bus with
+    /// the same name and the deletion of the master bus do nothing.
+    pub fn apply(&mut self, change: AudioBusChange) {
+        match change {
+            AudioBusChange::Update(update) => {
+                let Some(bus) = self.bus_mut(&update.bus_name) else { return };
+                if let Some(volume) = update.volume {
+                    bus.volume = volume.clamp(0.0, 1.0);
+                }
+                bus.muted = update.muted.unwrap_or(bus.muted);
+                bus.soloed = update.soloed.unwrap_or(bus.soloed);
+            }
+            AudioBusChange::Create(create) => {
+                if self.bus_mut(&create.name).is_none() {
+                    self.buses.push(AudioBusDef {
+                        name: create.name,
+                        volume: create.volume.clamp(0.0, 1.0),
+                        muted: create.muted,
+                        soloed: create.soloed,
+                        effects: vec![],
+                    });
+                }
+            }
+            AudioBusChange::Delete(delete) => {
+                self.buses.retain(|bus| bus.name == "master" || bus.name != delete.bus_name);
+            }
+            AudioBusChange::Effects(update) => {
+                if let Some(bus) = self.bus_mut(&update.bus_name) {
+                    bus.effects = update.effects;
+                }
+            }
+        }
+    }
+
+    fn bus_mut(&mut self, name: &str) -> Option<&mut AudioBusDef> {
+        self.buses.iter_mut().find(|bus| bus.name == name)
     }
 }
 

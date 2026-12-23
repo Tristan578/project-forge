@@ -52,6 +52,8 @@ pub struct RemoveTextureRequest {
 #[derive(Debug, Clone, Default)]
 pub struct SceneExportRequest {
     pub request_id: Option<String>,
+    /// The editor that asks shows Edit mode. See `SceneSnapshot::authored`.
+    pub editing: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -215,6 +217,7 @@ mod export_correlation_tests {
     fn req(id: Option<&str>) -> SceneExportRequest {
         SceneExportRequest {
             request_id: id.map(str::to_owned),
+            editing: false,
         }
     }
 

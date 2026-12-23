@@ -26,6 +26,8 @@ describe('AudioMixerPanel', () => {
   const mockSetBusEffects = vi.fn();
   const mockCreateAudioBus = vi.fn();
 
+  let engineMode = 'edit';
+
   const defaultBuses = [
     { name: 'master', volume: 0.8, muted: false, soloed: false, effects: [] },
     { name: 'sfx', volume: 1.0, muted: false, soloed: false, effects: [] },
@@ -34,6 +36,7 @@ describe('AudioMixerPanel', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    engineMode = 'edit';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(useEditorStore).mockImplementation((selector: any) => {
       const state = {
@@ -41,6 +44,7 @@ describe('AudioMixerPanel', () => {
         updateAudioBus: mockUpdateAudioBus,
         setBusEffects: mockSetBusEffects,
         createAudioBus: mockCreateAudioBus,
+        engineMode,
       };
       return selector(state);
     });
@@ -48,6 +52,12 @@ describe('AudioMixerPanel', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it.each([['edit', false], ['play', true], ['paused', true]])('says in %s mode whether Stop undoes a change (%s)', (mode, told) => {
+    engineMode = mode;
+    render(<AudioMixerPanel />);
+    expect(screen.queryByText(/Stop puts the mixer back/) !== null).toBe(told);
   });
 
   it('renders the Audio Mixer header', () => {
@@ -148,6 +158,7 @@ describe('AudioMixerPanel', () => {
         updateAudioBus: mockUpdateAudioBus,
         setBusEffects: mockSetBusEffects,
         createAudioBus: mockCreateAudioBus,
+        engineMode,
       };
       return selector(state);
     });

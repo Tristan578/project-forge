@@ -946,5 +946,37 @@ describe('audioManager - Advanced', () => {
       expect(musicBus.volume).toBe(0.3);
       expect(musicBus.muted).toBe(true);
     });
+
+    // The engine answers every step of a slider with the whole mixer (#10627).
+    it('keeps the effects of a bus while a volume is dragged, and builds them again when they change', () => {
+      const reverb = (wet: number) => [{ effectType: 'delay', params: { time: 0.5, wet }, enabled: true }];
+      const mixer = (volume: number, wet: number) => ({
+        buses: [
+          { name: 'master', volume: 1, muted: false, soloed: false, effects: [] },
+          { name: 'music', volume, muted: false, soloed: false, effects: reverb(wet) },
+        ],
+      });
+      audioManager.applyBusConfig(mixer(0.5, 0.25));
+      const music = getInternal().buses.get('music')!;
+      const first = music.effects[0];
+      audioManager.applyBusConfig(mixer(0.4, 0.25));
+      expect(music.effects[0]).toBe(first);
+      expect(music.gainNode.gain.value).toBe(0.4);
+      audioManager.applyBusConfig(mixer(0.4, 0.75));
+      expect(music.effects[0]).not.toBe(first);
+    });
+
+    it('lets a fade go on when the answer holds nothing new, also with the rounding of the engine', () => {
+      audioManager.ensureContext();
+      const buses = [...getInternal().buses.values()].map(({ name, volume, muted, soloed }) => ({
+        name, volume: Math.fround(volume), muted, soloed, effects: [],
+      }));
+      const music = getInternal().buses.get('music')!;
+      music.gainNode.gain.value = 0.123; // on its way to `volume`
+      audioManager.applyBusConfig({ buses });
+      expect(music.gainNode.gain.value).toBe(0.123);
+      audioManager.applyBusConfig({ buses: buses.filter(({ name }) => name !== 'voice') });
+      expect(music.gainNode.gain.value).toBe(Math.fround(0.8));
+    });
   });
 });

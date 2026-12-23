@@ -32,10 +32,12 @@ export interface AudioSlice {
   pauseAudio: (entityId: string) => void;
   setEntityAudio: (entityId: string, audio: AudioData | null) => void;
   setAudioBuses: (buses: AudioBusDef[]) => void;
-  updateAudioBus: (busName: string, update: { volume?: number; muted?: boolean; soloed?: boolean }) => void;
-  createAudioBus: (name: string, volume?: number) => void;
-  deleteAudioBus: (busName: string) => void;
-  setBusEffects: (busName: string, effects: AudioEffectDef[]) => void;
+  // The mixer is saved by the engine, so these four send every change to it. They
+  // answer `false`, and do nothing, for a change that the engine would refuse.
+  updateAudioBus: (busName: string, update: { volume?: number; muted?: boolean; soloed?: boolean }) => boolean;
+  createAudioBus: (name: string, volume?: number) => boolean;
+  deleteAudioBus: (busName: string) => boolean;
+  setBusEffects: (busName: string, effects: AudioEffectDef[]) => boolean;
   toggleMixerPanel: () => void;
   crossfadeAudio: (fromEntityId: string, toEntityId: string, durationMs: number) => void;
   setReverbZone: (entityId: string, data: ReverbZoneData, enabled: boolean) => void;
@@ -65,7 +67,9 @@ export function setAudioDispatcher(dispatcher: (command: string, payload: unknow
   dispatchCommand = dispatcher;
 }
 
-export const createAudioSlice: StateCreator<AudioSlice, [], [], AudioSlice> = (set, get) => ({
+const clampVolume = (volume: number) => Math.min(1, Math.max(0, volume));
+
+export const createAudioSlice: StateCreator<AudioSlice & { sceneModified?: boolean }, [], [], AudioSlice> = (set, get) => ({
   entityAudio: {},
   audioBuses: [
     { name: 'master', volume: 1.0, muted: false, soloed: false, effects: [] },
@@ -105,28 +109,45 @@ export const createAudioSlice: StateCreator<AudioSlice, [], [], AudioSlice> = (s
       return { entityAudio: { ...state.entityAudio, [entityId]: audio } };
     });
   },
+  // State only: this is the engine's own answer, also after a load.
   setAudioBuses: (buses) => set({ audioBuses: buses }),
-  updateAudioBus: (busName, update) => {
-    const state = get();
-    const updated = state.audioBuses.map(bus =>
-      bus.name === busName ? { ...bus, ...update } : bus
-    );
-    set({ audioBuses: updated });
+  updateAudioBus: (busName, change) => {
+    const { audioBuses } = get();
+    if (!audioBuses.some(({ name }) => name === busName)) return false;
+    if (change.volume !== undefined && !Number.isFinite(change.volume)) return false;
+    const update = change.volume === undefined ? change : { ...change, volume: clampVolume(change.volume) };
+    set({
+      audioBuses: audioBuses.map((bus) => (bus.name === busName ? { ...bus, ...update } : bus)),
+      sceneModified: true,
+    });
+    if (dispatchCommand) dispatchCommand('update_audio_bus', { busName, ...update });
+    return true;
   },
   createAudioBus: (name, volume = 1.0) => {
-    const state = get();
-    set({ audioBuses: [...state.audioBuses, { name, volume, muted: false, soloed: false, effects: [] }] });
+    const { audioBuses } = get();
+    if (!name || !Number.isFinite(volume) || audioBuses.some((bus) => bus.name === name)) return false;
+    const bus = { name, volume: clampVolume(volume), muted: false, soloed: false, effects: [] };
+    set({ audioBuses: [...audioBuses, bus], sceneModified: true });
+    if (dispatchCommand) dispatchCommand('create_audio_bus', { name, volume: bus.volume });
+    return true;
   },
   deleteAudioBus: (busName) => {
-    const state = get();
-    set({ audioBuses: state.audioBuses.filter(bus => bus.name !== busName) });
+    const { audioBuses } = get();
+    if (busName === 'master' || !audioBuses.some(({ name }) => name === busName)) return false;
+    set({ audioBuses: audioBuses.filter(({ name }) => name !== busName), sceneModified: true });
+    if (dispatchCommand) dispatchCommand('delete_audio_bus', { busName });
+    return true;
   },
   setBusEffects: (busName, effects) => {
-    const state = get();
-    const updated = state.audioBuses.map(bus =>
-      bus.name === busName ? { ...bus, effects } : bus
-    );
-    set({ audioBuses: updated });
+    const { audioBuses } = get();
+    if (!audioBuses.some(({ name }) => name === busName)) return false;
+    if (effects.some(({ params }) => !Object.values(params).every(Number.isFinite))) return false;
+    set({
+      audioBuses: audioBuses.map((bus) => (bus.name === busName ? { ...bus, effects } : bus)),
+      sceneModified: true,
+    });
+    if (dispatchCommand) dispatchCommand('set_bus_effects', { busName, effects });
+    return true;
   },
   toggleMixerPanel: () => {
     const state = get();
@@ -227,13 +248,11 @@ export const createAudioSlice: StateCreator<AudioSlice, [], [], AudioSlice> = (s
     }
     const snapshot = audioManager.getSnapshot(name);
     if (snapshot) {
-      // Sync Zustand bus state to match the snapshot audioManager just applied
-      const state = get();
-      const updated = state.audioBuses.map(bus => {
-        const target = snapshot.busStates[bus.name];
-        return target ? { ...bus, volume: target.volume, muted: target.muted } : bus;
-      });
-      set({ audioBuses: updated });
+      // audioManager already fades to these. The answer of the engine then changes
+      // nothing in it, so the fade goes on.
+      for (const [busName, { volume, muted }] of Object.entries(snapshot.busStates)) {
+        get().updateAudioBus(busName, { volume, muted });
+      }
     }
   },
   deleteAudioSnapshot: (name) => {

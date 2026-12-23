@@ -1,11 +1,14 @@
 import type { Page } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
-import { E2E_TIMEOUT_INTERACTION_MS } from '../constants';
+import { E2E_TIMEOUT_INTERACTION_MS, E2E_TIMEOUT_NAV_MS } from '../constants';
 import { save } from '../lib/saveScene';
 
 type Store = typeof useEditorStore;
-interface SavedScene { entities: { entityId: string }[]; audioBuses: { buses: { name: string; volume: number }[] } }
+interface SavedScene {
+  entities: { entityId: string; name: string; transform: { position: number[] } }[];
+  audioBuses: { buses: { name: string; volume: number; effects: { effectType: string }[] }[] };
+}
 
 const soon = { timeout: E2E_TIMEOUT_INTERACTION_MS };
 
@@ -16,12 +19,20 @@ async function stored(page: Page): Promise<SavedScene> {
   return scene;
 }
 
+const buses = (page: Page) => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().audioBuses
+  .map(({ name, volume, effects }) => ({ name, volume: Math.round(volume * 100) / 100, effects: effects.map(({ effectType }) => effectType) })));
+
 const names = (page: Page) => page.evaluate(() =>
   Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).map(({ name }) => name).sort());
 const mode = (page: Page) => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().engineMode);
 const act = (page: Page, name: 'stop' | 'pause') => page.evaluate((action) => {
   (window.__EDITOR_STORE as Store).getState()[action]();
 }, name);
+
+async function play(page: Page) {
+  expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().play()), 'Play was refused').toBe(true);
+  await expect.poll(() => mode(page), soon).toBe('play');
+}
 
 // #10615. The export is in the bridge, which no native test compiles. A wrong answer here
 // replaces the creator's project with what a game did to it.
@@ -39,10 +50,19 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
   });
   await expect.poll(() => names(page), soon).toEqual(expect.arrayContaining(['Table', 'Lamp', 'Vandal']));
   await page.evaluate(([table, lamp, vandal]) => {
-    const { reparentEntity, setScript } = (window.__EDITOR_STORE as Store).getState();
+    const { reparentEntity, setScript, updateAudioBus, createAudioBus, deleteAudioBus, setBusEffects } =
+      (window.__EDITOR_STORE as Store).getState();
+    // What the mixer panel and the assistant call (#10627). In one frame, so in order.
+    deleteAudioBus('ambient');
+    createAudioBus('Dialogue', 0.5);
+    setBusEffects('Dialogue', [{ effectType: 'lowpass', params: { frequency: 900, q: 1 }, enabled: true }]);
+    updateAudioBus('music', { volume: 0.3 });
+    updateAudioBus('music', { volume: 0.6 });
     reparentEntity(lamp, table);
-    setScript(vandal, `let done = false;
+    setScript(vandal, `let done = false, told = false;
       function onUpdate() {
+        // The engine reports where Table is, so this proves that it moved.
+        if (!told && forge.getTransform('${table}')?.position[0] > 40) { told = true; forge.log('Table moved'); }
         if (done) return;
         done = true;
         forge.destroy('${lamp}');
@@ -57,8 +77,13 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
     expect(before.entities.find(({ entityId }) => entityId === ids[2])).toMatchObject({ scriptData: { enabled: true } });
     expect(before.entities.find(({ entityId }) => entityId === ids[1])).toMatchObject({ parentId: ids[0] });
   }).toPass(soon);
+  const mixer = [
+    { name: 'master', volume: 1, effects: [] }, { name: 'sfx', volume: 1, effects: [] }, { name: 'music', volume: 0.6, effects: [] },
+    { name: 'voice', volume: 1, effects: [] }, { name: 'Dialogue', volume: 0.5, effects: ['lowpass'] },
+  ];
+  expect(before?.audioBuses.buses.map(({ name, volume, effects }) => ({ name, volume, effects: effects.map(({ effectType }) => effectType) }))).toEqual(mixer);
 
-  expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().play()), 'Play was refused').toBe(true);
+  await play(page);
   // The game has deleted one object and made another.
   await expect.poll(async () => {
     const now = await names(page);
@@ -66,6 +91,8 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
   }, soon).toEqual([false, true]);
   await expect.poll(() => page.evaluate(() =>
     (window.__EDITOR_STORE as Store).getState().audioBuses.find(({ name }) => name === 'music')?.volume), soon).toBeCloseTo(0.05, 3);
+  await expect.poll(() => page.evaluate(() =>
+    (window.__EDITOR_STORE as Store).getState().scriptLogs.some(({ message }) => message === 'Table moved')), soon).toBe(true);
   expect(await stored(page)).toEqual(before);
 
   await act(page, 'pause');
@@ -88,4 +115,55 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
   await expect.poll(() => mode(page), soon).toBe('edit');
   await expect.poll(async () => (await names(page)).includes('Bullet'), soon).toBe(false);
   expect(await stored(page)).toEqual(before);
+  expect(await buses(page)).toEqual(mixer);
+
+  // Another scene, opened while the game runs, is what is saved and what Stop keeps.
+  const opened = structuredClone(before!);
+  opened.entities = opened.entities.filter(({ name }) => name !== 'Vandal');
+  opened.entities.find(({ name }) => name === 'Table')!.transform.position = [7, 2, 3];
+  opened.audioBuses.buses.find(({ name }) => name === 'music')!.volume = 0.2;
+  await play(page);
+  await expect.poll(async () => (await names(page)).includes('Bullet'), soon).toBe(true);
+  expect(await page.evaluate((json) => (window.__EDITOR_STORE as Store).getState().loadScene(json), JSON.stringify(opened))).toBe(true);
+  await expect.poll(async () => (await names(page)).some((name) => name === 'Vandal' || name === 'Bullet'), soon).toBe(false);
+  expect(await stored(page)).toEqual(opened);
+  await act(page, 'stop');
+  await expect.poll(() => mode(page), soon).toBe('edit');
+  expect(await stored(page)).toEqual(opened);
+  expect((await buses(page)).find(({ name }) => name === 'music')?.volume).toBe(0.2);
+
+  // Opened again, the first save has the mixer of the author.
+  await page.evaluate((json) => (window.__EDITOR_STORE as Store).getState().loadScene(json), JSON.stringify(before));
+  await expect.poll(() => buses(page), soon).toEqual(mixer);
+});
+
+// The browser alone used to go to Edit mode. The engine still played, so every later save
+// was the scene from before Play and the author's new work was gone.
+test('an edit after a script timed out is in the save @engine-smoke', async ({ page, editor }) => {
+  await editor.load();
+  const [crate, hang] = await page.evaluate(() => {
+    const { spawnEntity, setCompletionMode } = (window.__EDITOR_STORE as Store).getState();
+    if (!setCompletionMode('sandbox').ok) throw new Error('The scene did not become a sandbox');
+    return (['Crate', 'Hang'] as const).map((name, i) => {
+      const id = spawnEntity('cube', name, [i + 1, 2, 3]);
+      if (!id) throw new Error(`The engine did not spawn ${name}`);
+      return id;
+    });
+  });
+  await expect.poll(() => names(page), soon).toEqual(expect.arrayContaining(['Crate', 'Hang']));
+  // The loop guard ends a loop. It cannot see into a regular expression.
+  await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState()
+    .setScript(id, "function onUpdate() { /^(a+)+$/.test('a'.repeat(60) + 'b'); }", true), hang);
+  await play(page);
+  await expect.poll(() => mode(page), { timeout: E2E_TIMEOUT_NAV_MS }).toBe('edit');
+
+  await page.evaluate((id) => {
+    const { renameEntity, spawnEntity } = (window.__EDITOR_STORE as Store).getState();
+    renameEntity(id, 'Crate after');
+    if (!spawnEntity('cube', 'New', [9, 2, 3])) throw new Error('The engine did not spawn New');
+  }, crate);
+  await expect.poll(() => names(page), soon).toEqual(expect.arrayContaining(['Crate after', 'New']));
+  expect((await stored(page)).entities.map(({ name }) => name)).toEqual(expect.arrayContaining(['Crate after', 'New']));
+  // The engine left Play too: it starts again when asked.
+  await play(page);
 });

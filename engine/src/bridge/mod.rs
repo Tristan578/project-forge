@@ -608,7 +608,7 @@ impl Plugin for SelectionPlugin {
             ))
             .add_systems(Update, (
                 audio::apply_audio_playback,
-                audio::apply_audio_bus_updates.in_set(PlayCommandSet),
+                audio::apply_audio_bus_changes.in_set(PlayCommandSet),
             ))
             // One system for set/toggle/remove — see its doc comment: they
             // all write the same two components, so as separate systems the
@@ -620,12 +620,6 @@ impl Plugin for SelectionPlugin {
             // queue; without that, Bevy is free to run this first and the
             // editor mirror silently lags one frame behind every undo.
             .add_systems(Update, component_resync::apply_component_resyncs.in_set(ResyncDrainSet))
-            // Audio bus systems (always-active, split to stay under tuple limit)
-            .add_systems(Update, (
-                audio::apply_audio_bus_creates,
-                audio::apply_audio_bus_deletes,
-                audio::apply_audio_bus_effects_updates,
-            ))
             .add_systems(Update, query::apply_quality_presets)
             // The one emitter for `QualitySettings` changes — see its doc
             // comment. Change detection tolerates running before its writers

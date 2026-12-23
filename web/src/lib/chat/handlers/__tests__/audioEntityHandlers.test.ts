@@ -229,6 +229,29 @@ describe('audioEntityHandlers', () => {
     });
   });
 
+  // The store refuses what the engine would refuse. "Updated" would then be untrue.
+  it.each([
+    ['update_audio_bus', { busName: 'ghost', muted: true }, 'updateAudioBus', /no audio bus/],
+    ['create_audio_bus', { name: 'sfx' }, 'createAudioBus', /already a bus/],
+    ['delete_audio_bus', { busName: 'ghost' }, 'deleteAudioBus', /no audio bus/],
+    ['set_bus_effects', { busName: 'ghost', effects: [] }, 'setBusEffects', /no audio bus/],
+  ])('%s reports a refused change', async (tool, args, action, error) => {
+    const { result } = await invoke(tool, args, { [action]: vi.fn(() => false) });
+    expect(result).toEqual({ success: false, error: expect.stringMatching(error) });
+  });
+
+  it('refuses to delete the master bus, and a volume that is no number', async () => {
+    expect((await invoke('delete_audio_bus', { busName: 'master' })).result.success).toBe(false);
+    const { result, store } = await invoke('update_audio_bus', { busName: 'sfx', volume: 'loud' });
+    expect(result.success).toBe(false);
+    expect(store.updateAudioBus).not.toHaveBeenCalled();
+  });
+
+  it('says during Play that Stop undoes the change', async () => {
+    const { result } = await invoke('update_audio_bus', { busName: 'sfx', volume: 0.5 }, { engineMode: 'play' });
+    expect(result.result).toMatchObject({ message: expect.stringContaining('Stop undoes this change') });
+  });
+
   describe('get_audio_buses', () => {
     it('returns empty buses list', async () => {
       const { result } = await invoke('get_audio_buses');

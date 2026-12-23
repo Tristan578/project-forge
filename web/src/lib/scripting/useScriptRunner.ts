@@ -184,7 +184,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
    * worker and only re-resets already-empty state.
    *
    * Every path that stops Play from INSIDE the session (the watchdog, a sandbox
-   * boot failure) must call this before `setEngineMode('edit')`, not leave it to
+   * boot failure) must call this before `stop()`, not leave it to
    * the edit-mode branch of the effect below. That branch is guarded on
    * `workerRef.current`, and the play-mode branch on `!workerRef.current`: a
    * ref left pointing at a dead host makes the next Play start nothing, and a
@@ -316,7 +316,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
                 endPlaySession();
                 addScriptLog({ entityId: '*', level: 'error', message: creatorMessage, timestamp: Date.now() });
                 showError(creatorMessage);
-                useEditorStore.getState().setEngineMode('edit');
+                useEditorStore.getState().stop();
               },
             })
           : new Worker(
@@ -737,8 +737,9 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           // the edit-mode branch below skip everything else it would reset.
           watchdogRef.current = null;
           endPlaySession();
-          // Stop play mode via store action
-          useEditorStore.getState().setEngineMode('edit');
+          // The engine must stop too: a save while it still plays stores the
+          // scene from before Play. Its answer sets the mode.
+          useEditorStore.getState().stop();
         }, WATCHDOG_TIMEOUT_MS);
 
         // Gather 2D state for the worker (tilemap data can change during play via setTile)

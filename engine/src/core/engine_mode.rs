@@ -79,12 +79,23 @@ impl SceneSnapshot {
     /// the audio buses. The others (environment, quality, input bindings, assets
     /// and so on) are only changed by the author and stay changed after Stop, so a
     /// save reads them live.
-    pub fn authored(&self, mode: EngineMode) -> Option<&Self> {
-        (!mode.is_edit()).then_some(self)
+    ///
+    /// `editing` says that the editor shows Edit mode. The two can only disagree
+    /// through a bug. The author then changes the live scene, so the snapshot would
+    /// drop that work without a word: the live scene is the answer.
+    pub fn authored(&self, mode: EngineMode, editing: bool) -> Option<&Self> {
+        if editing && !mode.is_edit() {
+            tracing::error!("The editor shows Edit mode, but the engine is in {:?}; saving the live scene", mode);
+        }
+        (!mode.is_edit() && !editing).then_some(self)
     }
 
     /// For a scene that is opened while a game runs: from then on that is the
     /// scene that Stop goes back to and that a save stores.
+    ///
+    /// Only the author opens a scene. `forge.scene.load` plays a transition and
+    /// loads nothing. If it ever does, it must not come here, or a save during Play
+    /// would store the scene of the game over the one that is open.
     pub fn of_opened_scene(entities: &[EntitySnapshot], audio_buses: &AudioBusConfig) -> Self {
         let mut children: Vec<(String, Vec<String>)> = Vec::new();
         let mut index_of: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();

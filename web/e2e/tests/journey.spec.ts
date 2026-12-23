@@ -242,7 +242,7 @@ test.describe('Interactive Journey Gate [substituted: AI generation] [substitute
     await injectStore(
       page,
       '__EDITOR_STORE',
-      `window.__EDITOR_STORE.getState().setEngineMode('play')`,
+      `window.__EDITOR_STORE.setState({ engineMode: 'play' })`,
     );
 
     const mode = await readStore<string>(

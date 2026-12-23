@@ -43,7 +43,16 @@ interface BusState {
   soloed: boolean;
   effectiveMuted: boolean;
   effects: EffectInstance[];
+  /** The definitions that `effects` was built from. */
+  effectsKey?: string;
   duckGainNode: GainNode;
+}
+
+/** Equal for equal effects, also when the engine sends the parameters in another order. */
+function effectsKey(defs: Array<{ effectType: string; params: Record<string, number>; enabled: boolean }>): string {
+  return JSON.stringify(defs.map(({ effectType, params, enabled }) => [
+    effectType, enabled, Object.entries(params).map(([name, value]) => [name, Math.fround(value)]).sort(),
+  ]));
 }
 
 interface DuckingRule {
@@ -1054,6 +1063,9 @@ class AudioManager {
 
   /**
    * Apply full bus configuration from Rust (bulk sync).
+   *
+   * It comes for every step of a slider, so only what changed is touched: building
+   * the effects again interrupts the sound, and setting the gains ends a fade.
    */
   applyBusConfig(config: { buses: Array<{ name: string; volume: number; muted: boolean; soloed: boolean; effects: Array<{ effectType: string; params: Record<string, number>; enabled: boolean }> }> }): void {
     if (!this.ctx) {
@@ -1062,9 +1074,11 @@ class AudioManager {
 
     // Remove buses not in config (except default ones)
     const configNames = new Set(config.buses.map((b) => b.name));
+    let gainsChanged = false;
     for (const busName of this.buses.keys()) {
       if (!configNames.has(busName)) {
         this.deleteBus(busName);
+        gainsChanged = true;
       }
     }
 
@@ -1072,19 +1086,25 @@ class AudioManager {
     for (const busConfig of config.buses) {
       if (!this.buses.has(busConfig.name)) {
         this.createBus(busConfig.name, busConfig.volume);
+        gainsChanged = true;
       }
 
       const bus = this.buses.get(busConfig.name);
       if (bus) {
+        // The engine rounds a volume to an f32.
+        gainsChanged ||= Math.fround(bus.volume) !== Math.fround(busConfig.volume)
+          || bus.muted !== busConfig.muted
+          || bus.soloed !== busConfig.soloed;
         bus.volume = busConfig.volume;
         bus.muted = busConfig.muted;
         bus.soloed = busConfig.soloed;
-        // Apply effects
-        this.setBusEffects(busConfig.name, busConfig.effects);
+        if ((bus.effectsKey ?? '[]') !== effectsKey(busConfig.effects)) {
+          this.setBusEffects(busConfig.name, busConfig.effects);
+        }
       }
     }
 
-    this.recomputeEffectiveGains();
+    if (gainsChanged) this.recomputeEffectiveGains();
   }
 
   /**
@@ -1101,6 +1121,7 @@ class AudioManager {
     bus.effects = effectDefs
       .filter((def) => def.enabled)
       .map((def) => this.createEffectInstance(def));
+    bus.effectsKey = effectsKey(effectDefs);
 
     // Reconnect chain
     this.connectBusChain(bus);

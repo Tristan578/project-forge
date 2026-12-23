@@ -109,7 +109,8 @@ fn parse_export_request_id(payload: &serde_json::Value) -> Result<Option<String>
 /// Handle export_scene command — triggers scene serialization + event.
 fn handle_export_scene(payload: serde_json::Value) -> super::CommandResult {
     let request_id = parse_export_request_id(&payload)?;
-    if queue_scene_export_from_bridge(SceneExportRequest { request_id }) {
+    let editing = payload.get("editing").and_then(|value| value.as_bool()).unwrap_or(false);
+    if queue_scene_export_from_bridge(SceneExportRequest { request_id, editing }) {
         tracing::info!("Queued scene export");
         Ok(())
     } else {

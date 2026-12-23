@@ -315,6 +315,7 @@ export const AudioMixerPanel = memo(function AudioMixerPanel() {
   const updateAudioBus = useEditorStore((s) => s.updateAudioBus);
   const setBusEffects = useEditorStore((s) => s.setBusEffects);
   const createAudioBus = useEditorStore((s) => s.createAudioBus);
+  const running = useEditorStore((s) => s.engineMode === 'play' || s.engineMode === 'paused');
 
   const [newBusName, setNewBusName] = useState('');
   const [showAddBusDialog, setShowAddBusDialog] = useState(false);
@@ -352,6 +353,12 @@ export const AudioMixerPanel = memo(function AudioMixerPanel() {
           </button>
         </div>
       </div>
+
+      {running && (
+        <p role="status" className="px-3 py-2 border-b border-zinc-800 text-xs text-zinc-300">
+          Stop puts the mixer back as it was before Play. Changes you make now are not kept.
+        </p>
+      )}
 
       {/* Add Bus Dialog */}
       {showAddBusDialog && (

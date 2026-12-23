@@ -113,21 +113,6 @@ describe('audioSlice', () => {
       expect(dialogueBus?.volume).toBe(1.0);
     });
 
-    it('should allow creating duplicate bus names', () => {
-      const state = store.getState();
-      const originalSfxVolume = state.audioBuses.find((bus) => bus.name === 'sfx')?.volume;
-
-      store.getState().createAudioBus('sfx', 0.5);
-
-      const newState = store.getState();
-      expect(newState.audioBuses).toHaveLength(6); // Now 6 buses (duplicate allowed)
-
-      const sfxBuses = newState.audioBuses.filter((bus) => bus.name === 'sfx');
-      expect(sfxBuses).toHaveLength(2);
-      expect(sfxBuses[0].volume).toBe(originalSfxVolume); // Original sfx bus unchanged
-      expect(sfxBuses[1].volume).toBe(0.5); // New sfx bus
-    });
-
     it('should delete an audio bus', () => {
       store.getState().deleteAudioBus('voice');
 
@@ -138,14 +123,45 @@ describe('audioSlice', () => {
       expect(voiceBus).toBeUndefined();
     });
 
-    it('should delete master bus if requested', () => {
-      store.getState().deleteAudioBus('master');
+    // #10627: the engine saves the mixer, so a change that stays in the browser is lost.
+    it('sends every change to the engine and marks the scene as changed', () => {
+      const { createAudioBus, setBusEffects, updateAudioBus, deleteAudioBus } = store.getState();
+      const effects = [{ effectType: 'reverb', params: { wet: 0.5 }, enabled: true }];
+      expect([
+        createAudioBus('dialogue', 0.4), setBusEffects('dialogue', effects),
+        updateAudioBus('music', { volume: 0.3 }), updateAudioBus('sfx', { volume: 7, soloed: true }), deleteAudioBus('voice'),
+      ]).toEqual([true, true, true, true, true]);
+      expect(mockDispatch.mock.calls).toEqual([
+        ['create_audio_bus', { name: 'dialogue', volume: 0.4 }],
+        ['set_bus_effects', { busName: 'dialogue', effects }],
+        ['update_audio_bus', { busName: 'music', volume: 0.3 }],
+        ['update_audio_bus', { busName: 'sfx', volume: 1, soloed: true }],
+        ['delete_audio_bus', { busName: 'voice' }],
+      ]);
+      expect(store.getState()).toMatchObject({ sceneModified: true });
+    });
 
-      const state = store.getState();
-      expect(state.audioBuses).toHaveLength(4); // Now 4 buses
+    it.each<[string, (s: AudioSlice) => boolean]>([
+      ['a second bus with the same name', (s) => s.createAudioBus('sfx')],
+      ['a bus without a name', (s) => s.createAudioBus('')],
+      ['a bus with a volume that is no number', (s) => s.createAudioBus('new', NaN)],
+      ['deleting the master bus', (s) => s.deleteAudioBus('master')],
+      ['deleting an unknown bus', (s) => s.deleteAudioBus('ghost')],
+      ['changing an unknown bus', (s) => s.updateAudioBus('ghost', { muted: true })],
+      ['a volume that is no number', (s) => s.updateAudioBus('sfx', { volume: NaN })],
+      ['effects of an unknown bus', (s) => s.setBusEffects('ghost', [])],
+      ['an effect parameter that is no number', (s) => s.setBusEffects('sfx', [{ effectType: 'delay', params: { time: Infinity }, enabled: true }])],
+    ])('refuses %s, in the editor as in the engine', (_what, change) => {
+      const before = store.getState().audioBuses;
+      expect(change(store.getState())).toBe(false);
+      expect(store.getState().audioBuses).toBe(before);
+      expect(mockDispatch).not.toHaveBeenCalled();
+    });
 
-      const masterBus = state.audioBuses.find((bus) => bus.name === 'master');
-      expect(masterBus).toBeUndefined();
+    it('does not send back what the engine reports, as after a load', () => {
+      store.getState().setAudioBuses([{ name: 'master', volume: 0.5, muted: false, soloed: false, effects: [] }]);
+      expect(mockDispatch).not.toHaveBeenCalled();
+      expect(store.getState()).not.toHaveProperty('sceneModified');
     });
 
     it('should update audio bus volume', () => {
@@ -566,6 +582,7 @@ describe('audioSlice', () => {
       const state = store.getState();
       const musicBus = state.audioBuses.find(b => b.name === 'music');
       expect(musicBus?.volume).toBe(0.65);
+      expect(mockDispatch).toHaveBeenCalledWith('update_audio_bus', { busName: 'music', volume: 0.65, muted: false });
     });
 
     it('should have empty audioSnapshots in initial state', () => {

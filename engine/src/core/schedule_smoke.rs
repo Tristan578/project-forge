@@ -1019,7 +1019,7 @@ fn script_commands_are_applied_before_the_mode_restore() {
         "core_systems::apply_pending_transforms",
         "core_systems::apply_pending_visibility",
         "audio::apply_audio_updates",
-        "audio::apply_audio_bus_updates",
+        "audio::apply_audio_bus_changes",
         "particles::apply_particle_toggles",
         "particles::apply_particle_preset_requests",
         "sprite::apply_paint_tile_requests",
@@ -1086,7 +1086,7 @@ fn bridge_system_body(file: &str, name: &str) -> String {
 #[test]
 fn an_export_during_play_takes_the_authored_scene() {
     let body = bridge_system_body("scene_io.rs", "apply_scene_export");
-    assert!(body.contains("snapshot.authored(*mode)"), "apply_scene_export does not look at the engine mode");
+    assert!(body.contains("snapshot.authored(*mode,requests.iter().any(|request|request.editing))"), "apply_scene_export does not look at the engine mode");
     // The live objects and buses may only be read on the other branch.
     for live in ["entity_query.iter()", "&*bus_config"] {
         assert_eq!(body.matches(live).count(), 1, "`{live}` must be read once in apply_scene_export");

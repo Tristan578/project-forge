@@ -10,7 +10,7 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 ### Editor UI
 - **Ctrl+S** or click **Save** in the toolbar — downloads a `.forge` file
 - Auto-save to browser storage happens on its own (see [Auto-Save](#auto-save))
-- While a game runs or is paused, every save, recovery copy, publish and export stores the scene as it was before you pressed Play. What the game moves, changes, makes or deletes is not saved, and neither are changes to its audio mixer
+- While a game runs or is paused, every save, publish and export stores the scene as it was before you pressed Play. Changes made during Play are not saved: not what the game moves, makes or deletes, and not your own changes to objects or to the audio mixer. Stop undoes them. Quality, environment, ambient light, input and post-processing settings are different: a change you make to them during Play stays, and is saved
 - If you open another scene during Play, that scene is what is saved, and what Stop goes back to
 
 ### MCP Commands
@@ -48,6 +48,7 @@ The `.forge` file is a JSON document containing:
 - The project's dimension, 2D or 3D (see below)
 - The scene's completion mode, when one has been chosen (see below)
 - The scene's music arrangement
+- The audio mixer: the buses with their volume, mute, solo and effects
 - The scene's game UI: the screens, widgets and theme made in the UI builder (see below)
 
 ### Project type (2D or 3D)
@@ -74,7 +75,7 @@ Files can come from anyone, so the UI is checked on load. A widget without an id
 What scripts do to the UI during Play (`forge.ui`) is kept apart from what was authored. It is never saved, and it is dropped when Play stops. Once a script has changed the UI, edits made in the UI builder during that Play session are kept but appear in the game only after Stop.
 
 ## Auto-Save
-While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play.
+While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play. The last one can miss what you changed in the seconds before Play.
 
 ## Cloud Storage
 With a SpawnForge account, scenes save to the cloud:

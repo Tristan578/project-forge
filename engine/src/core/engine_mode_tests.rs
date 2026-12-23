@@ -129,6 +129,7 @@ mod restore_scene_removal_tests {
             Option<&crate::core::animation_clip::AnimationClipData>,
         )>,
         selection: Res<Selection>,
+        buses: Res<AudioBusConfig>,
         mut out: ResMut<SceneSnapshot>,
     ) {
         *out = snapshot_scene(
@@ -139,7 +140,7 @@ mod restore_scene_removal_tests {
             &procedural_joint_gc_camera_query,
             &tilemap_skeleton2d_query,
             &selection,
-            &AudioBusConfig::default(),
+            &buses,
         );
     }
 
@@ -182,6 +183,7 @@ mod restore_scene_removal_tests {
         world.insert_resource(Assets::<StandardMaterial>::default());
         world.insert_resource(Selection::default());
         world.insert_resource(SceneSnapshot::default());
+        world.insert_resource(AudioBusConfig::default());
         world
     }
 
@@ -902,7 +904,7 @@ mod restore_scene_removal_tests {
 
     /// What a save stores of the objects, sorted by id.
     fn stored(snapshot: &SceneSnapshot, mode: EngineMode) -> Vec<serde_json::Value> {
-        let authored = snapshot.authored(mode).expect("a running game has an authored scene");
+        let authored = snapshot.authored(mode, false).expect("a running game has an authored scene");
         let mut entities = authored.entities.clone();
         entities.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
         entities.iter().map(|e| serde_json::to_value(e).unwrap()).collect()
@@ -930,7 +932,7 @@ mod restore_scene_removal_tests {
         }
         // After Stop the live scene is stored, and it is the same.
         press_stop(&mut world);
-        assert!(world.resource::<SceneSnapshot>().authored(EngineMode::Edit).is_none());
+        assert!(world.resource::<SceneSnapshot>().authored(EngineMode::Edit, false).is_none());
         press_play(&mut world);
         assert_eq!(stored(world.resource::<SceneSnapshot>(), EngineMode::Play), before);
     }
@@ -952,7 +954,7 @@ mod restore_scene_removal_tests {
         world.insert_resource(SceneSnapshot::of_opened_scene(&opened, &buses));
 
         let snapshot = world.resource::<SceneSnapshot>();
-        assert_eq!(snapshot.authored(EngineMode::Play).unwrap().audio_buses.buses[0].volume, 0.25);
+        assert_eq!(snapshot.authored(EngineMode::Play, false).unwrap().audio_buses.buses[0].volume, 0.25);
         assert_eq!(stored(snapshot, EngineMode::Play).len(), opened.len());
         // Children are attached in the order of the file, so that is their order.
         for (parent, children) in &snapshot.children {
@@ -969,5 +971,24 @@ mod restore_scene_removal_tests {
         let mut found = tree(&mut world);
         found.sort();
         assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn a_save_from_an_editor_in_edit_mode_never_stores_the_scene_from_before_play() {
+        let snapshot = SceneSnapshot::default();
+        for mode in [EngineMode::Edit, EngineMode::Play, EngineMode::Paused] {
+            assert!(snapshot.authored(mode, true).is_none(), "{mode:?}");
+            assert_eq!(snapshot.authored(mode, false).is_some(), !mode.is_edit(), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn the_mixer_of_the_author_is_in_the_snapshot() {
+        let mut world = village();
+        world.resource_mut::<AudioBusConfig>().buses[2].volume = 0.6;
+        press_play(&mut world);
+        world.resource_mut::<AudioBusConfig>().buses[2].volume = 0.05;
+        let authored = world.resource::<SceneSnapshot>().authored(EngineMode::Play, false).unwrap();
+        assert_eq!(authored.audio_buses.buses[2].volume, 0.6);
     }
 }

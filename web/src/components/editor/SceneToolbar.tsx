@@ -236,7 +236,7 @@ export function SceneToolbar() {
         // The engine answers with the scene from before Play (#10615). A refusal has
         // its own message.
         if (engineMode !== 'edit' && !sceneLoadError) {
-          showInfo('Saving your scene as it was before you pressed Play. What the game changes is not saved.');
+          showInfo('Saving your scene as it was before Play. Changes made during Play are not saved.');
         }
       }
       if (e.ctrlKey && e.shiftKey && e.key === 'N') {
@@ -322,7 +322,7 @@ export function SceneToolbar() {
         onClick={handleSave}
         disabled={!isEdit}
         className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
-        title="Save (Ctrl+S)"
+        title={isEdit ? 'Save (Ctrl+S)' : 'Press Stop to save here. Ctrl+S saves the scene as it was before Play.'}
         aria-label="Save"
       >
         <Save size={13} />

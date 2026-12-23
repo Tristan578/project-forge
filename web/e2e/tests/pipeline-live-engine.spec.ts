@@ -26,15 +26,9 @@ import {
  * So this spec runs the REAL pipeline against the REAL WASM engine under
  * ANGLE/SwiftShader software WebGL2, and then clicks the REAL Play button. The
  * pass condition is a genuine round trip: nothing on the Play-button path writes
- * `engineMode`. `gameSlice.play()` only dispatches, so the two writers that
- * exist are `hooks/events/transformEvents.ts`, reacting to the engine's own
- * `ENGINE_MODE_CHANGED` event, and `gameSlice.setEngineMode` — whose two live
- * callers cannot forge a `'play'`. `useScriptRunner.ts` IS mounted by this flow
- * (`CanvasArea.tsx` calls it, `EditorLayout` renders `CanvasArea`), but the one
- * write it makes is `setEngineMode('edit')` from its infinite-loop watchdog
- * (`useScriptRunner.ts:493`). `QuickStartFlow.tsx` does write `'play'`, but only
- * from its own completion handler, and it is rendered on no route this flow
- * visits. Observing `engineMode === 'play'` therefore proves the engine accepted
+ * `engineMode`. `gameSlice.play()` only dispatches, and the one writer that
+ * exists is `hooks/events/transformEvents.ts`, reacting to the engine's own
+ * `ENGINE_MODE_CHANGED` event. Observing `engineMode === 'play'` therefore proves the engine accepted
  * the scene the pipeline built and entered play mode.
  *
  * The GDD is loaded from the SAME fixture the integration suite imports
