@@ -295,7 +295,7 @@ export function safeLocalStorageSet(
  * NOTE: In some environments (jsdom, older Safari) `DOMException` does not
  * extend `Error`, so we must not gate the check on `instanceof Error`.
  */
-function isQuotaError(err: unknown): boolean {
+export function isQuotaError(err: unknown): boolean {
   if (err === null || typeof err !== 'object') return false;
   const e = err as { name?: unknown; message?: unknown };
   const name = typeof e.name === 'string' ? e.name : '';

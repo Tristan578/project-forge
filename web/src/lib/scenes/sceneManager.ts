@@ -6,6 +6,7 @@
 import { sanitizeInstanceRecord, type PrefabInstance } from '../prefabs/prefabInstance';
 import { sanitizePrefabDefinition, type Prefab } from '../prefabs/prefabStore';
 import { emptySceneFile, isSceneFileEnvelope, isValidSceneFile } from './sceneValidation';
+import { isQuotaError } from '../storage/storageQuota';
 import { beforeListIsStored, listForTab, sceneListTab } from './sceneListTab';
 import { splitProjectSet, type EarlierSet, type StoredProjectSet } from './sceneSetKeys';
 import type { SceneProjectType } from './sceneProjectType';
@@ -665,7 +666,7 @@ function persistCheckpoints(checkpoints: SceneCheckpoint[], projectId: string | 
       localStorage.setItem(storageKey(CHECKPOINTS_STORAGE_KEY, projectId), JSON.stringify(candidate));
       return candidate;
     } catch (err) {
-      if (!(err instanceof DOMException) || err.name !== 'QuotaExceededError' || candidate.length <= 1) {
+      if (!isQuotaError(err) || candidate.length <= 1) {
         throw err instanceof Error || err instanceof DOMException ? err : new Error('Failed to persist checkpoint');
       }
       // Drop the oldest (tail) and retry — never the checkpoint just created.

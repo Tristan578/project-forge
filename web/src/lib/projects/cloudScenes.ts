@@ -13,6 +13,7 @@ import { followSceneList, sceneListTab, withoutListCheck } from '@/lib/scenes/sc
 import { keepScenesHere, keepScenesHereOrOffer, showScenesOnlyHere } from '@/lib/scenes/scenesOnlyHere';
 import { readSceneId, splitProjectSet } from '@/lib/scenes/sceneSetKeys';
 import { isSceneFileEnvelope } from '@/lib/scenes/sceneValidation';
+import { isQuotaError } from '@/lib/storage/storageQuota';
 import { showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { canonical } from '@/lib/utils/canonicalJson';
 import { useEditorStore } from '@/stores/editorStore';
@@ -241,8 +242,6 @@ function tellAboutFirstSave(projectId: string, scenes: SceneEntry[]): void {
 const CANNOT_OPEN_LIST = 'The list of scenes of this project could not be opened in this browser, so you can edit only the open one here. '
   + 'Reload the page. If that does not help, write to support@spawnforge.ai.';
 
-const isStorageFull = (error: unknown) => error instanceof DOMException && error.name === 'QuotaExceededError';
-
 const NO_ROOM = 'This browser has no room for all scenes of this project, so you can edit only the open one here. '
   + 'Free up browser storage, for example with old checkpoints in the Scene Browser, and reload the page.';
 
@@ -266,7 +265,7 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
     } catch (error) {
       console.error('[Scenes] The scenes of this project could not be stored in this browser:', error);
       complete = false;
-      reason = isStorageFull(error) ? NO_ROOM : CANNOT_OPEN_LIST;
+      reason = isQuotaError(error) ? NO_ROOM : CANNOT_OPEN_LIST;
     }
   };
 
@@ -396,6 +395,18 @@ function hasUnsavedScenes({ projectId, listed, contents }: LoadedProject): boole
   });
 }
 
+/** Whether the project's open scene, as this browser last stored it, is one that the cloud lacks. */
+export async function isOpenSceneOnlyHere(projectId: string): Promise<boolean> {
+  try {
+    const { scenes, activeSceneId } = loadProjectScenes(projectId);
+    const open = scenes.find(({ id }) => id === activeSceneId);
+    return Boolean(open?.data) && readNote(projectId)?.versions[open!.id] !== await sceneVersion(open!.data!);
+  } catch (error) {
+    console.error('[Scenes] Whether the open scene is in the cloud is not known:', error);
+    return true;
+  }
+}
+
 function tellAboutScenesAside(scenes: SceneEntry[]): void {
   showPersistentInfo(
     `This browser has other versions of scenes than the project: ${quoteNames(scenes)}. `
@@ -438,7 +449,7 @@ export function rebaseOn({ projectId }: CloudSession, { revision, updatedAt }: N
       store((list) => list);
     } catch (again) {
       console.error('[Scenes] The browser\'s list of scenes could not be brought up to date:', again);
-      tab.blocked = isStorageFull(again) ? NO_ROOM : CANNOT_OPEN_LIST;
+      tab.blocked = isQuotaError(again) ? NO_ROOM : CANNOT_OPEN_LIST;
     }
   }
 }

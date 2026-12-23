@@ -4,7 +4,7 @@ import { publishedGames, projects, users } from '@/lib/db/schema';
 import { eq, and, sql } from 'drizzle-orm';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
 import { captureException } from '@/lib/monitoring/sentry-server';
-import { getSceneToPublish } from '@/lib/projects/scenes';
+import { getSceneToPublish, isTooBigToSend } from '@/lib/projects/scenes';
 import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
@@ -112,6 +112,10 @@ async function GET_impl(
       }
       // #10575 adds `toPlayerScene` here. It leaves out other things, so both are needed.
       sceneData = withOwnScreensOnly(found.sceneData);
+      // Publishing checks this. A game from before is made from the project as it is now.
+      if (isTooBigToSend(sceneData)) {
+        return NextResponse.json({ error: 'This game is too big to load. Its creator has to make it smaller and publish it again.' }, { status: 413 });
+      }
     }
 
     // Increment play count (fire-and-forget)

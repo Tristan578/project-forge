@@ -222,6 +222,16 @@ describe('POST /api/community/games/[id]/fork', () => {
     expect(insert).not.toHaveBeenCalled();
   });
 
+  it('does not copy a legacy game that the editor could not open', async () => {
+    const insert = vi.fn();
+    const select = vi.fn()
+      .mockReturnValueOnce(mockDbChain([{ id: 'game-1', projectId: 'proj-1', userId: 'creator-1', title: 'Legacy', status: 'published', publishedSceneData: null }]))
+      .mockReturnValueOnce(mockDbChain([{ sceneData: { entities: ['x'.repeat(4_400_000)] }, entityCount: 1, formatVersion: 3 }]));
+    vi.mocked(getDb).mockReturnValue({ select, insert } as never);
+    expect((await requestFork()).status).toBe(413);
+    expect(insert).not.toHaveBeenCalled();
+  });
+
   it('quarantines scripts in the legacy fallback and preserves its project metadata', async () => {
     // The second screen belongs to a scene that is not in the game (#10571).
     const source = {

@@ -4,7 +4,7 @@ import { publishedGames, projects, users, gameForks } from '@/lib/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { safeAuth } from '@/lib/auth/safe-auth';
 import { createProject } from '@/lib/projects/service';
-import { getSceneToPublish } from '@/lib/projects/scenes';
+import { getSceneToPublish, isTooBigToSend } from '@/lib/projects/scenes';
 import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
 import { captureException } from '@/lib/monitoring/sentry-server';
@@ -129,6 +129,10 @@ async function POST_impl(
     // project. Source text is preserved; the remixer opts in to running it.
     // #10575 adds `toRemixScene` here. It leaves out other things, so both are needed.
     const { sceneData, quarantined } = quarantineRemixedScripts(withOwnScreensOnly(publishedScene));
+    // The editor could not open the copy.
+    if (isTooBigToSend(sceneData)) {
+      return NextResponse.json({ error: 'This game is too big to copy.' }, { status: 413 });
+    }
 
     // Create the remixed project (respects tier-based project limits)
     const remixedProject = await createProject(

@@ -11,7 +11,7 @@ import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefab
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
-import type { NewestSave } from '@/lib/projects/cloudScenes';
+import { isOpenSceneOnlyHere, type NewestSave } from '@/lib/projects/cloudScenes';
 import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
 import type { SceneEntry } from '@/lib/scenes/sceneManager';
 import { dismissToast, showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
@@ -69,6 +69,8 @@ export function SceneToolbar() {
   const saveToCloud = useEditorStore((s) => s.saveToCloud);
   const setCloudSaveStatus = useEditorStore((s) => s.setCloudSaveStatus);
   const setCloudModified = useEditorStore((s) => s.setCloudModified);
+  const openSceneModified = useEditorStore((s) => s.openSceneModified);
+  const setOpenSceneModified = useEditorStore((s) => s.setOpenSceneModified);
   const setLastCloudSave = useEditorStore((s) => s.setLastCloudSave);
   // Set while the engine is holding a scene it REJECTED rather than this
   // project's. `saveScene`/`saveToCloud` already refuse in that state, but a
@@ -101,6 +103,7 @@ export function SceneToolbar() {
       if (downloadId !== null && isSceneExportResponseFor(downloadId, e.detail)) {
         pendingDownloadRef.current = null;
         downloadSceneFile(e.detail.json, e.detail.name);
+        if (!projectId) setOpenSceneModified(false);
       }
 
       const cloudSaveId = pendingCloudSaveRef.current;
@@ -113,6 +116,7 @@ export function SceneToolbar() {
         setCloudSaveStatus('saving');
         // What changes from here on is not in this save.
         setCloudModified(false);
+        setOpenSceneModified(false);
         const forgetAdded = rememberAddedSets(projectId);
         void saveSceneToCloud(projectId, name, json, arrangement).then((result) => {
           // Another project can be open by now.
@@ -128,6 +132,7 @@ export function SceneToolbar() {
           }
           setCloudSaveStatus('error');
           setCloudModified(true);
+          setOpenSceneModified(true);
           if (result.conflict) setConflict({ projectId, ...result.conflict });
           else showPersistentError(result.message ?? 'Your project was not saved to the cloud. Try again.', { id: CLOUD_SAVE_TOAST });
         });
@@ -135,7 +140,7 @@ export function SceneToolbar() {
     };
     window.addEventListener(SCENE_EXPORTED_EVENT, handleExported as EventListener);
     return () => window.removeEventListener(SCENE_EXPORTED_EVENT, handleExported as EventListener);
-  }, [projectId, setCloudSaveStatus, setLastCloudSave, setCloudModified]);
+  }, [projectId, setCloudSaveStatus, setLastCloudSave, setCloudModified, setOpenSceneModified]);
 
   const handleSave = useCallback(() => {
     if (sceneLoadError) {
@@ -269,11 +274,12 @@ export function SceneToolbar() {
   }, [newScene, reportNewSceneFailure]);
 
   const handleNew = useCallback(async () => {
-    if (sceneModified || (projectId !== null && cloudModified)) {
-      if (!await confirm('Discard unsaved changes and create a new scene?')) return;
+    // Other scenes, menus and conversations stay, so only the open scene counts.
+    if (sceneModified || openSceneModified || (projectId !== null && await isOpenSceneOnlyHere(projectId))) {
+      if (!await confirm('Replace the open scene with a new one? Its unsaved changes will be lost.')) return;
     }
     runNewScene();
-  }, [runNewScene, sceneModified, cloudModified, projectId, confirm]);
+  }, [runNewScene, sceneModified, openSceneModified, projectId, confirm]);
 
   // Ctrl+S shortcut
   useEffect(() => {
@@ -291,12 +297,13 @@ export function SceneToolbar() {
       }
       if (e.ctrlKey && e.shiftKey && e.key === 'N') {
         e.preventDefault();
-        runNewScene();
+        // As the button does, which is off while the game runs.
+        if (engineMode === 'edit') void handleNew();
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [handleSave, runNewScene, projectId, handleCloudSave]);
+  }, [handleSave, handleNew, engineMode, projectId, handleCloudSave]);
 
   const handleExport = useCallback(() => {
     setShowExportDialog(true);

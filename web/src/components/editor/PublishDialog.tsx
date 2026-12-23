@@ -17,6 +17,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
   const sceneName = useEditorStore((s) => s.sceneName);
   const projectId = useEditorStore((s) => s.projectId);
   const scenes = useEditorStore((s) => s.scenes);
+  const activeSceneId = useEditorStore((s) => s.activeSceneId);
   const hasUnsavedChanges = useEditorStore((s) => s.sceneModified || s.cloudModified);
   const startSceneFieldId = useId();
   const setStartScene = useEditorStore((s) => s.setStartScene);
@@ -25,6 +26,8 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
   const startScene = scenes.length > 1
     ? scenes.find(({ id }) => id === chosenSceneId) ?? scenes.find(({ isStartScene }) => isStartScene)
     : undefined;
+  // The picture is of the canvas, and must not show a scene that nobody publishes.
+  const isPublishedSceneOpen = startScene === undefined || startScene.id === activeSceneId;
 
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen);
   const [title, setTitle] = useState('');
@@ -89,13 +92,13 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
 
   const handlePublish = useCallback(async () => {
     if (!projectId || !title || !slug) return;
-    const thumbnail = await captureCanvasThumbnail(EDITOR_CANVAS_ID);
-    const result = await publishGame(projectId, title, slug, description, tags, thumbnail, startScene?.id);
+    const picture = isPublishedSceneOpen ? { thumbnail: await captureCanvasThumbnail(EDITOR_CANVAS_ID), thumbnailSceneId: activeSceneId ?? undefined } : undefined;
+    const result = await publishGame(projectId, title, slug, description, tags, startScene?.id, picture);
     if (result) {
       if (startScene && !startScene.isStartScene) setStartScene(startScene.id);
       setPublishedUrl(result.url);
     }
-  }, [projectId, title, slug, description, tags, publishGame, startScene, setStartScene]);
+  }, [projectId, title, slug, description, tags, publishGame, startScene, setStartScene, isPublishedSceneOpen, activeSceneId]);
 
   if (!isOpen) return null;
 
@@ -160,6 +163,12 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
                 <p id={`${startSceneFieldId}-help`} className="mt-1 text-[10px] text-zinc-400">
                   A published game is this one scene, as you last saved it to the cloud. Publishing makes it the start scene of the project.
                 </p>
+                {!isPublishedSceneOpen && (
+                  <p className="mt-1 text-xs text-zinc-300">
+                    The picture of the game is taken from the open scene, and that is another one. The game keeps the picture it has of this scene, or gets none.
+                    For a new picture, close this, open &quot;{startScene.name}&quot;, and publish then.
+                  </p>
+                )}
               </div>
             )}
             <div>

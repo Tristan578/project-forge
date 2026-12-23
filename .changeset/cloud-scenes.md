@@ -12,4 +12,8 @@ A free account can store 100 MB of scenes in all its projects together, and a pa
 
 A published game is now made from the start scene. The publish dialog names it and lets you choose another. Until now it was the scene that was open at the last save. In projects you published before, the published scene becomes the start scene.
 
+The picture of a published game never shows a scene that you did not publish: it is taken only when the published scene is the open one.
+
+Ctrl+Shift+N asks before it replaces the open scene, as the button does. Both ask only when the open scene has changes that you would lose.
+
 The export of your personal data now contains your projects' scenes.

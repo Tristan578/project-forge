@@ -127,12 +127,21 @@ async function saveAll(session: CloudSession, name: string, { sceneData, mine, l
     }
   }
 
-  const store = (wanted: string[]) => forEachParallel(wanted, async (version) => {
-    const { name: sceneName, data } = byVersion.get(version)!;
-    const response = await send(`/api/projects/${projectId}/scenes/${version}`, JSON.stringify({ data }), tooBig(sceneName));
-    if (!response.ok) throw new SaveError(`${TRY_AGAIN} The scene ${quoted(sceneName)} could not be sent. Try again.`);
-    session.known.add(version);
-  });
+  let isUpdating = false;
+  const store = (wanted: string[]) => {
+    isUpdating = false;
+    return forEachParallel(wanted, async (version) => {
+      const { name: sceneName, data } = byVersion.get(version)!;
+      const response = await send(`/api/projects/${projectId}/scenes/${version}`, JSON.stringify({ data }), tooBig(sceneName));
+      // A server from before has no such address, and answers with a page. Ours says it in JSON.
+      if (response.status === 404 && !response.headers.get('content-type')?.includes('json')) {
+        isUpdating = true;
+        return;
+      }
+      if (!response.ok) throw new SaveError(`${TRY_AGAIN} The scene ${quoted(sceneName)} could not be sent. Try again.`);
+      session.known.add(version);
+    });
+  };
   await store([...byVersion.keys()].filter((version) => !session.known.has(version)));
 
   const saveId = crypto.randomUUID();
@@ -173,7 +182,7 @@ async function saveAll(session: CloudSession, name: string, { sceneData, mine, l
       if (scenes === undefined) {
         return {
           ok: true, savedAt, isPartial: true,
-          message: `Only the open scene, ${quoted(mine.name)}, and the menus and conversations were saved. Changes to other scenes are not in the cloud. ${reason} ${leftOut}`.trim(),
+          message: isUpdating ? `${BY_OLD_SERVER} ${leftOut}`.trim() : `Only the open scene, ${quoted(mine.name)}, and the menus and conversations were saved. Changes to other scenes are not in the cloud. ${reason} ${leftOut}`.trim(),
         };
       }
       session.hasList = true;
@@ -182,7 +191,7 @@ async function saveAll(session: CloudSession, name: string, { sceneData, mine, l
         isFirst ? `All ${scenes.length} scenes of this project are now in the cloud. Until now it had only the open one.` : '',
         leftOut === '' ? '' : `The project was saved, but not everything that this browser has. ${leftOut}`,
       ].filter(Boolean).join(' ');
-      return { ok: true, savedAt, ...(message === '' ? {} : { message }) };
+      return { ok: true, savedAt, ...(leftOut === '' ? {} : { isPartial: true }), ...(message === '' ? {} : { message }) };
     }
     if (response.ok) {
       // A server from before, while a release is rolled out or back. It has stored the open scene and nothing else.
@@ -195,11 +204,15 @@ async function saveAll(session: CloudSession, name: string, { sceneData, mine, l
     const { details } = answer ?? {};
     if (answer?.code === 'SCENES_MISSING') {
       await store((details?.versions ?? []).filter((version) => byVersion.has(version)));
+      // The open scene can be saved all the same, and the list stays as it is.
+      if (isUpdating) scenes = undefined;
     } else if (answer?.code === 'SAVE_CONFLICT' && details?.saveRevision !== undefined) {
       const newest = { revision: details.saveRevision, updatedAt: Date.parse(details.updatedAt ?? '') };
       if (!details.saveId || !session.unconfirmed.has(details.saveId)) return { ok: false, error: 'conflict', conflict: { newest, mine } };
       // It was this tab's own.
       rebaseOn(session, newest);
+    } else if (answer?.code === 'SCENES_REQUIRED' && isUpdating) {
+      throw new SaveError(`${TRY_AGAIN} SpawnForge is being updated. Your scenes are safe in this browser. Save again in a few minutes.`);
     } else if (answer?.code === 'SCENES_REQUIRED') {
       throw new SaveError(`${TRY_AGAIN} The cloud has another scene open than you, and this browser has no room for the list of scenes that would tell it so. `
         + 'Download this scene as a file, free up browser storage and reload the page.');

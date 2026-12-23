@@ -90,6 +90,8 @@ function mockEditorStore(overrides: Record<string, unknown> = {}) {
     setLastCloudSave: vi.fn(),
     cloudModified: false,
     setCloudModified: vi.fn(),
+    openSceneModified: false,
+    setOpenSceneModified: vi.fn(),
     sceneLoadError: null,
     ...overrides,
   };

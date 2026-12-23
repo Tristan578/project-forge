@@ -289,6 +289,7 @@ export function handleTransformEvent(
       useEditorStore.setState({
         sceneModified: false,
         ...((state.sceneModified || editorDataEdited) && !isAsOpened && state.projectId !== null ? { cloudModified: true } : {}),
+        ...(state.sceneModified && !isAsOpened ? { openSceneModified: true } : {}),
       });
       useUIBuilderStore.getState().markSaved();
       useDialogueStore.getState().markSaved();
@@ -309,6 +310,7 @@ export function handleTransformEvent(
         // The game UI and dialogue belong to the project, and can hold edits that are
         // not saved anywhere, whichever scene was opened (#10557, #10571).
         sceneModified: editorDataEditedSinceLoad(),
+        openSceneModified: false,
         primaryMaterial: null,
         primaryLight: null,
         primaryPhysics: null,
