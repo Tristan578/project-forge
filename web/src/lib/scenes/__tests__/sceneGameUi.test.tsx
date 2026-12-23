@@ -191,24 +191,72 @@ describe('saving and reopening', () => {
     expect(ui().serialize()).toEqual({ version: 1, screens: [], globalTheme: THEME });
   });
 
-  it('does not take a project that was only opened for one with edits', () => {
-    vi.useFakeTimers();
-    recoveryProjectOpening();
-    useEditorStore.setState({ projectId: 'p1', engineMode: 'edit', saveScene: () => { save(); } });
+  describe('recovery copies while a project opens', () => {
+    /** The engine reports entities as it spawns them, like any edit. */
     const graph = () => handleTransformEvent('SCENE_GRAPH_UPDATE', { nodes: {}, rootIds: [] }, vi.fn(), vi.fn() as never);
-    store.getState().loadScene(JSON.stringify(sceneFixture('Scene')));
-    loaded();
-    // The engine reports the project's own entities as it spawns them, like any edit.
-    graph();
-    vi.advanceTimersByTime(5_000);
-    expect(useEditorStore.getState().sceneModified).toBe(false);
-    expect(idb).not.toHaveBeenCalled();
+    const copies = () => idb.mock.calls.map((call) => JSON.parse(JSON.parse(call[1]).sceneJson));
+    let exported: string;
+    beforeEach(() => {
+      vi.useFakeTimers();
+      exported = 'Project';
+      recoveryProjectOpening();
+      useEditorStore.setState({ projectId: 'p1', engineMode: 'edit', saveScene: () => { save(exported); } });
+      store.getState().loadScene(JSON.stringify(sceneFixture('Project')), { deferUntilEngineAttaches: true });
+      loaded();
+      graph();
+    });
+    afterEach(() => {
+      vi.advanceTimersByTime(5_000);
+      useEditorStore.setState({ projectId: null });
+    });
 
-    ui().createScreen('HUD');
-    graph();
-    vi.advanceTimersByTime(5_000);
-    useEditorStore.setState({ projectId: null });
-    expect(idb).toHaveBeenCalledTimes(1);
+    it('keeps none when nothing was edited, and one after the first edit', () => {
+      vi.advanceTimersByTime(5_000);
+      expect(useEditorStore.getState().sceneModified).toBe(false);
+      expect(idb).not.toHaveBeenCalled();
+      ui().createScreen('HUD');
+      graph();
+      vi.advanceTimersByTime(5_000);
+      expect(copies()).toHaveLength(1);
+    });
+
+    it('keeps UI edits made before the project has settled', () => {
+      ui().createScreen('HUD');
+      vi.advanceTimersByTime(5_000);
+      expect(copies()).toMatchObject([{ gameUi: expect.stringContaining('HUD') }]);
+    });
+
+    it('does not let steady edits put off the first export', () => {
+      const saveScene = vi.fn();
+      useEditorStore.setState({ saveScene });
+      for (let i = 0; i < 5; i += 1) {
+        vi.advanceTimersByTime(500);
+        graph();
+      }
+      expect(saveScene).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['a restored copy or an imported file', () => store.getState().loadScene(JSON.stringify(sceneFixture('Replacement')))],
+      ['a new scene', () => store.getState().newScene()],
+    ])('keeps %s, even straight after opening', (_name, replace) => {
+      exported = 'Replacement';
+      expect(replace()).toBe(true);
+      loaded();
+      graph();
+      vi.advanceTimersByTime(5_000);
+      expect(copies()).toMatchObject([{ metadata: { name: 'Replacement' } }]);
+    });
+
+    it('keeps a replacement when the project itself never loaded', () => {
+      recoveryProjectOpening();
+      exported = 'Replacement';
+      store.getState().loadScene(JSON.stringify(sceneFixture('Replacement')));
+      loaded();
+      graph();
+      vi.advanceTimersByTime(5_000);
+      expect(copies()).toHaveLength(1);
+    });
   });
 
   it('leaves a scene without game UI exactly as the engine wrote it', () => {
@@ -418,5 +466,10 @@ describe('unreadable game UI', () => {
     expect(foldGameUiIntoSceneJson('{broken', ui().serialize())).toBe('{broken');
     expect(foldGameUiIntoSceneJson('[]', ui().serialize())).toBe('[]');
     expect(showPersistentError).toHaveBeenCalledTimes(3);
+    // A later save that works withdraws the message.
+    ui().loadScreens(null);
+    ui().createScreen('HUD');
+    foldGameUiIntoSceneJson('{}', ui().serialize());
+    expect(dismissToast).toHaveBeenCalledWith('game-ui-not-saved');
   });
 });

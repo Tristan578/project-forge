@@ -62,6 +62,7 @@ import { recordEntityObservation, readEntityObservation } from '@/lib/game-creat
 import { useGenerationStore } from '@/stores/generationStore';
 import { useUserStore } from '@/stores/userStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useGenerationPolling } from '@/hooks/useGenerationPolling';
 import { createReplaySessionRegistry } from '@/lib/playtest/replaySessionRegistry';
@@ -623,12 +624,15 @@ export function EditorLayout() {
     }
   }, []);
 
-  // The engine reports its own edits, but it does not know about the game UI, so
-  // a change made only there has to mark the scene as unsaved itself (#10557).
+  // The engine reports its own edits, but it does not know about the game UI or the
+  // music, so a change made only there has to mark the scene as unsaved (#10557).
   useEffect(() => useUIBuilderStore.subscribe((now, before) => {
     if (now.screens !== before.screens || now.globalTheme !== before.globalTheme) {
       useEditorStore.getState().setSceneModified(true);
     }
+  }), []);
+  useEffect(() => useMusicArrangementStore.subscribe((now, before) => {
+    if (now.arrangement !== before.arrangement) useEditorStore.getState().setSceneModified(true);
   }), []);
 
   // Periodic IndexedDB auto-save (every 30 s)

@@ -26,6 +26,7 @@ import { useChatStore } from '@/stores/chatStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useEditorStore, setCommandDispatcher } from '@/stores/editorStore';
 import { useGenerationStore } from '@/stores/generationStore';
+import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { e2eHooksEnabled } from '@/lib/e2e/testHooks';
@@ -202,7 +203,7 @@ describe('EditorLayout E2E window hooks (PF-1215)', () => {
 });
 
 describe('EditorLayout and the game UI (#10557)', () => {
-  it('marks the scene as unsaved when only the UI changes, and stops on unmount', () => {
+  it('marks the scene as unsaved when only the UI or the music changes, and stops on unmount', () => {
     setupStores();
     const setSceneModified = vi.fn();
     vi.mocked(useEditorStore.getState).mockReturnValue({ setSceneModified } as never);
@@ -218,7 +219,12 @@ describe('EditorLayout and the game UI (#10557)', () => {
     ui.handleRuntimeScreenAction('show', screen);
     expect(setSceneModified).not.toHaveBeenCalled();
 
+    useMusicArrangementStore.getState().addTrack('Theme tune');
+    expect(setSceneModified).toHaveBeenCalledExactlyOnceWith(true);
+    setSceneModified.mockClear();
+
     unmount();
+    useMusicArrangementStore.getState().addTrack('Another');
     ui.renameScreen(screen, 'Menu');
     expect(setSceneModified).not.toHaveBeenCalled();
   });

@@ -99,6 +99,9 @@ function isRecoveryCopyDue(state: AutoSaveState): state is AutoSaveState & { pro
  * - `opening`: the project's scene is not in the engine yet. Nothing is kept.
  * - `settling`: it is. The next export shows the project as it was opened.
  * - `open`: every export that differs from that one is kept.
+ *
+ * Known limit: an entity edited while the project settles, about two seconds, is
+ * not kept until the next edit. Edits to the game UI are (see `uiEdited`).
  */
 let phase: 'opening' | 'settling' | 'open' = 'open';
 /** The project as it was opened, until a copy is kept. */
@@ -106,9 +109,19 @@ let openedScene: string | null = null;
 /** Set while the editor is offering a stored copy, which must not be replaced. */
 let copyOffered = false;
 
-/** A project is about to be opened. Other loads are unsaved changes to the project. */
+/** A project is about to be opened. */
 export function recoveryProjectOpening(): void {
   phase = 'opening';
+  openedScene = null;
+}
+
+/**
+ * Something other than opening the project replaced its scene: a restored copy, an
+ * imported file, a template, a checkpoint or a new scene. That is an unsaved change,
+ * even when it happens before the project has settled.
+ */
+export function recoverySceneReplaced(): void {
+  phase = 'open';
   openedScene = null;
 }
 

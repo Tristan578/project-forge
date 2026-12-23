@@ -20,6 +20,7 @@ import { render, cleanup, act, waitFor, screen } from '@testing-library/react';
 import EditorPage from '../page';
 import { useEditorStore } from '@/stores/editorStore';
 import { hasDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
+import { isRecoverySettling, recoverySceneLoaded, recoverySceneReplaced } from '@/lib/storage/autoSave';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 
 const routerPush = vi.fn();
@@ -194,7 +195,11 @@ describe('EditorPage reopen restores the completion mode (#9998)', () => {
 
     render(<EditorPage />);
 
+    recoverySceneReplaced();
     await waitFor(() => expect(useUIBuilderStore.getState().serialize()).toEqual(saved));
+    // Until the project settles, its own scene must not count as unsaved work.
+    recoverySceneLoaded();
+    expect(isRecoverySettling()).toBe(true);
   });
 
   it('opens a legacy project (no field) in the legacy win mode, not the previous project mode', async () => {

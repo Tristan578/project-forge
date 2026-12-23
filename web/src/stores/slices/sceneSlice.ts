@@ -59,6 +59,7 @@ import {
 } from '@/lib/scenes/sceneCompletionMode';
 import { readGameUiFromSceneData, withGameUi } from '@/lib/scenes/sceneGameUi';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { recoverySceneReplaced } from '@/lib/storage/autoSave';
 import { showError } from '@/lib/toast';
 import {
   buildTemplateSceneFile,
@@ -1222,6 +1223,8 @@ export const createSceneSlice: StateCreator<
     // exception: its caller hydrated from this same data when it deferred,
     // and the user may have edited the arrangement since.
     if (!replayingDeferredSceneLoad) syncEditorDataFromLoadedScene(json);
+    // Only the editor page opens the project, and only it asks for a deferred load.
+    if (!opts?.deferUntilEngineAttaches) recoverySceneReplaced();
     return true;
   },
   newScene: (opts) => {
@@ -1337,6 +1340,7 @@ export const createSceneSlice: StateCreator<
     // scene left behind (#10058).
     useMusicArrangementStore.getState().hydrate(null);
     useUIBuilderStore.getState().loadScreens(null);
+    recoverySceneReplaced();
     return true;
   },
   newSceneRefusal: () => lastNewSceneRefusal,
@@ -1565,6 +1569,7 @@ export const createSceneSlice: StateCreator<
     // Now, not after the wait below: an accepted template can still land after this
     // gives up on it, and must not land under the last scene's UI or music (#10557).
     syncEditorDataFromLoadedScene(sceneJson);
+    recoverySceneReplaced();
 
     const didApply = await applied;
     if (get().sceneOperationRevision !== operationRevision) return supersededResult;
@@ -1860,7 +1865,10 @@ export const createSceneSlice: StateCreator<
     // checkpoint never captures the arrangement either way (#10058).
     const dispatchRestoreLoadAndSyncEditorData = (json: string): boolean => {
       const accepted = dispatchRestoreLoad(json);
-      if (accepted) syncEditorDataFromLoadedScene(json);
+      if (accepted) {
+        syncEditorDataFromLoadedScene(json);
+        recoverySceneReplaced();
+      }
       return accepted;
     };
     try {

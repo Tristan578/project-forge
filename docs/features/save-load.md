@@ -43,6 +43,7 @@ The `.forge` file is a JSON document containing:
 - Post-processing settings
 - The project's dimension, 2D or 3D (see below)
 - The scene's completion mode, when one has been chosen (see below)
+- The scene's music arrangement
 - The scene's game UI: the screens, widgets and theme made in the UI builder (see below)
 
 ### Project type (2D or 3D)
