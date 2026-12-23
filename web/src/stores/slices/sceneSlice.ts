@@ -58,7 +58,8 @@ import {
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
 import {
-  adoptOpenScene, describeScreensWithoutScene, keepProjectSet, planCheckpointSet, planFileSet, showScreensInCopy, takeFileSet, withLiveSet,
+  adoptOpenScene, describeScreensWithoutScene, keepProjectSet, planCheckpointSet, planFileSet, showScreensInCopy, takeFileSet, UNCHANGED,
+  withOffersOf,
   type SetChoice, type SetOutcome,
 } from '@/lib/scenes/projectSet';
 import { withDialogue } from '@/lib/scenes/sceneDialogue';
@@ -106,6 +107,8 @@ const PREFAB_LOAD_REJECTION =
   'This scene could not be opened: its prefab data is invalid or its prefab references form a cycle.';
 
 /** The engine itself answered `{ success: false }` — e.g. the scene JSON is too large. */
+const UNREADABLE_LOAD_REJECTION = 'This scene could not be opened: the file could not be read.';
+
 const ENGINE_LOAD_REJECTION =
   'This scene could not be opened: the engine refused to load it.';
 
@@ -597,11 +600,13 @@ export interface LoadSceneOptions {
   /**
    * What to do with the menus, HUDs and dialogue in the file (#10571). They belong to the
    * project, so what is in the file is one more set of them.
-   * - `both` (default), `project`, `file`: see `SetChoice`.
+   * - `both` (default), `project`, `incoming`: see `SetChoice`.
    * - `ignore`: the file is a scene of this project, whose set is live already.
    * - `own`: the file IS the project: its stored scene, or its recovery copy.
    */
   projectSet?: SetChoice | 'ignore' | 'own';
+  /** The file is this project's recovery copy, so it can be another of its scenes. */
+  isRecoveryCopy?: boolean;
 }
 
 /** Outcome of {@link SceneSlice.loadTemplate}. */
@@ -714,7 +719,7 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
   return saveCurrentSceneData(project, capture.data);
 }
 
-let lastSetOutcome: SetOutcome = { kind: 'unchanged', added: [], twice: [] };
+let lastSetOutcome: SetOutcome = UNCHANGED;
 
 /**
  * Restore the music arrangement carried by a just-loaded scene, or clear it when the
@@ -1173,7 +1178,14 @@ export const createSceneSlice: StateCreator<
     // dispatcher the engine never loads, so mutating the store here would
     // desync it from what is actually rendered.
     const { projectSet = 'both' } = opts ?? {};
-    const plan = projectSet === 'ignore' || projectSet === 'own' ? null : planFileSet(json, projectSet, get());
+    const joins = projectSet !== 'ignore' && projectSet !== 'own';
+    // `json` must have its scripts turned off by now when it is a stranger's (#10573),
+    // because the plan rewrites the file and what it returns is what gets loaded.
+    const plan = joins ? planFileSet(json, projectSet, get(), opts?.isRecoveryCopy ? 'recovery' : 'file') : null;
+    if (joins && plan === null) {
+      rejectEditor(UNREADABLE_LOAD_REJECTION, { kind: 'unreadable' });
+      return false;
+    }
     const sceneJson = plan?.json ?? json;
     const snapshot = restorePrefabInstances(sceneJson);
     if (!snapshot) {
@@ -1245,14 +1257,12 @@ export const createSceneSlice: StateCreator<
     // exception: its caller hydrated from this same data when it deferred,
     // and the user may have edited the arrangement since. The same goes for the
     // project's menus, HUDs and dialogue.
-    lastSetOutcome = plan?.outcome ?? { kind: 'unchanged', added: [], twice: [] };
+    lastSetOutcome = plan?.outcome ?? UNCHANGED;
     if (!replayingDeferredSceneLoad) {
       syncArrangementFromLoadedScene(sceneJson);
       plan?.commit();
-      if (projectSet === 'own') {
-        takeFileSet(json);
-        adoptOpenScene(json, get());
-      }
+      if (projectSet === 'own') takeFileSet(json);
+      if (opts?.isRecoveryCopy) adoptOpenScene(json, get().projectId, get().setScenes);
     }
     // Only the editor page opens the project, and only it asks for a deferred load.
     if (!opts?.deferUntilEngineAttaches) recoverySceneReplaced();
@@ -1517,7 +1527,7 @@ export const createSceneSlice: StateCreator<
     }
     // A template with menus or dialogue of its own adds them to the project's (#10571).
     const setPlan = planFileSet(templateJson, 'both', get());
-    const { json: sceneJson } = setPlan;
+    const sceneJson = setPlan?.json ?? templateJson;
 
     const skipped = new Set(skippedEntityIds);
     const expectedEntityIds = template.sceneData.entities
@@ -1604,7 +1614,7 @@ export const createSceneSlice: StateCreator<
     // Now, not after the wait below: an accepted template can still land after this
     // gives up on it, and must not land under the last scene's music (#10557).
     syncArrangementFromLoadedScene(sceneJson);
-    setPlan.commit();
+    setPlan?.commit();
     recoverySceneReplaced();
 
     const didApply = await applied;
@@ -1950,7 +1960,7 @@ export const createSceneSlice: StateCreator<
       // `applyCheckpointScene` above only resolves once SCENE_LOADED confirms
       // the engine actually applied this scene — only now is the viewport
       // trustworthy enough to clear the save lockout (Sentry).
-      saveProjectScenes(withLiveSet(project), projectId);
+      saveProjectScenes(withOffersOf(project, projectId), projectId);
       get().setScenes(toSceneList(project), project.activeSceneId);
       set({ sceneModified: false, sceneLoadError: null });
       lastSetOutcome = plan.outcome;

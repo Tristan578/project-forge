@@ -219,6 +219,11 @@ export interface UIScreen {
   blockInput: boolean;
   /** The scenes it shows in, by id; `null` for every scene (`lib/ui/screenScenes.ts`). */
   sceneIds: string[] | null;
+  /**
+   * Set on a second version that was kept beside the project's own. In these scenes, a
+   * script that asks for the screen with this id or name gets this one.
+   */
+  standsFor?: Array<{ sceneId: string | null; id: string; name: string }>;
 }
 
 export interface UITheme {

@@ -223,7 +223,11 @@ describe('POST /api/community/games/[id]/fork', () => {
   });
 
   it('quarantines scripts in the legacy fallback and preserves its project metadata', async () => {
-    const source = { entities: [{ scriptData: { source: 'legacy-source', enabled: true } }] };
+    // The second screen belongs to a scene that is not in the game (#10571).
+    const source = {
+      entities: [{ scriptData: { source: 'legacy-source', enabled: true } }],
+      sceneId: 's', gameUi: JSON.stringify({ screens: [{ id: 'a', sceneIds: null }, { id: 'secret', sceneIds: ['other'] }] }),
+    };
     const select = vi.fn()
       .mockReturnValueOnce(mockDbChain([{
         id: 'game-1', projectId: 'proj-1', userId: 'creator-1', title: 'Legacy',
@@ -244,6 +248,7 @@ describe('POST /api/community/games/[id]/fork', () => {
       entityCount: 9, formatVersion: 3,
       sceneData: { entities: [{ scriptData: { source: 'legacy-source', enabled: false } }] },
     });
+    expect(values.mock.calls[0][0].sceneData.gameUi).not.toContain('secret');
     expect(source.entities[0].scriptData.enabled).toBe(true);
   });
 

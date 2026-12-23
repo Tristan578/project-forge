@@ -69,13 +69,17 @@ All scenes of a project share one set of screens, one UI theme and one set of di
 
 **Opening something with a set of its own.** When a `.forge` file or a checkpoint has screens or conversations that differ from the project's, the editor asks before it opens anything:
 
-- **Keep both** (default): adds them. Where the two differ, the second version gets "(from the file)" or "(from the checkpoint)" in its name, and the scene from the file goes on using it.
+- **Keep both** (default): adds what your project does not have. Where the two differ, the second version gets "(from the file)" or "(from the checkpoint)" in its name, and the scene from the file goes on using it. Your project keeps its theme. Two versions of a HUD can show on top of each other: delete one, or change **Show in**.
 - **Keep only the project's.**
-- **Use only the file's** (or the checkpoint's): replaces the project's in every scene. Choose this to get back menus that broke since. It cannot be undone.
+- **Use only the file's** (or the checkpoint's): replaces the project's in every scene. Choose this to go back to how menus were. It cannot be undone.
 
-There is no question when the project has none yet, or when nothing differs. A file without any never clears the project's. The AI's `load_scene` and `restore_checkpoint` have the same choice, `menus`: `both`, `project` or `file`.
+There is no question when the project has none yet, or when a file has nothing that the project lacks. A file without any never clears the project's. The AI's `load_scene` and `restore_checkpoint` have the same choice, `menus`: `both`, `project` or `incoming`.
 
-**Projects from before.** For a short time each scene had a set of its own. These are joined the first time the project is opened. Each screen still shows only in the scenes it was in. Different versions of the same one are both kept, the second with its scene's name. Save the project to keep the result.
+After a crash, the recovery copy brings back the menus and conversations as they were. If you have already changed some since you opened the project, the editor asks the same question.
+
+**Projects from before.** For a short time each scene had a set of its own. Opening a project adds none of them. The UI Builder and the Dialogue Editor list what other scenes in this browser still have and your project does not. **Add to this project** adds a scene's, and its screens show only in that scene. **Not now** hides the list, and nothing is deleted.
+
+**Who gets them.** A published game, a remix, a fork and an export are one scene. They have only the screens that show in it. They have all conversations of the project, also those of other scenes, because a script can start any of them. Do not keep secrets in a conversation.
 
 **The scene's id.** `sceneId` tells the editor which scene of the project a file is, because a screen can be limited to chosen scenes. The engine ignores it.
 

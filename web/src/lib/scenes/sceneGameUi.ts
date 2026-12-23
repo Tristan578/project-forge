@@ -151,6 +151,10 @@ function readWidget(value: unknown): UIWidget | null {
   } as unknown as UIWidget;
 }
 
+const readStandsFor = (value: unknown) => (Array.isArray(value) ? value : []).filter(isObject)
+  .filter(({ id, name }) => typeof id === 'string' && typeof name === 'string')
+  .map(({ sceneId, id, name }) => ({ sceneId: stringOrNull(sceneId), id: id as string, name: name as string }));
+
 function readScreen(value: unknown): UIScreen | null {
   if (!isObject(value) || typeof value.id !== 'string') return null;
   return {
@@ -159,6 +163,7 @@ function readScreen(value: unknown): UIScreen | null {
     // Without the key, and before there was one, a screen shows in every scene.
     sceneIds: Array.isArray(value.sceneIds) ? strings(value.sceneIds) : null,
     showOnKey: stringOrNull(value.showOnKey),
+    ...('standsFor' in value ? { standsFor: readStandsFor(value.standsFor) } : {}),
     widgets: readList(Array.isArray(value.widgets) ? value.widgets : [], readWidget),
   };
 }
@@ -180,6 +185,17 @@ function readList<T>(items: unknown[], read: (item: unknown) => T | null): T[] {
   return kept;
 }
 
+/** Everything finds a screen by its id, so a second one with the same id could never be used. */
+function oneForEachId(screens: UIScreen[]): UIScreen[] {
+  const byId = new Map([...screens].reverse().map((screen) => [screen.id, screen]));
+  if (byId.size === screens.length) return screens;
+  reportUnreadable(
+    'Some menus or HUDs in this file have the same id. The first of each was kept. Saving removes the others for good.',
+    { leftOut: screens.length - byId.size },
+  );
+  return screens.filter((screen) => byId.get(screen.id) === screen);
+}
+
 /**
  * Read the game UI from parsed, untrusted scene data. Never throws.
  * @param sceneData A parsed scene file or a project's `sceneData`.
@@ -196,7 +212,7 @@ export function readGameUiFromSceneData(sceneData: unknown): GameUIData | null {
     if (!isObject(data) || !Array.isArray(data.screens)) throw new Error('It has no list of screens.');
     return {
       version: 1,
-      screens: readList(data.screens, readScreen),
+      screens: oneForEachId(readList(data.screens, readScreen)),
       globalTheme: isObject(data.globalTheme) ? readFields(data.globalTheme, THEME_DEFAULTS) : null,
     };
   } catch (error) {

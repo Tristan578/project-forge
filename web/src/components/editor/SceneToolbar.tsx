@@ -4,7 +4,7 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
 import { saveSceneToCloud } from '@/lib/projects/cloudSave';
-import { planFileSet, projectSetSaved, type SetChoice } from '@/lib/scenes/projectSet';
+import { planFileSet, type SetChoice } from '@/lib/scenes/projectSet';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
@@ -103,7 +103,6 @@ export function SceneToolbar() {
         void saveSceneToCloud(projectId, name, json, arrangement).then((result) => {
           if (result.ok && result.savedAt) {
             setCloudSaveStatus('saved');
-            projectSetSaved(projectId);
             setLastCloudSave(result.savedAt);
           } else {
             setCloudSaveStatus('error');
@@ -153,8 +152,12 @@ export function SceneToolbar() {
     if (!json) return;
     // Its menus, HUDs and dialogue would join the project's (#10571). Ask before anything is loaded.
     let projectSet: SetChoice = 'both';
-    if (planFileSet(json, 'both', { scenes, activeSceneId }).differs) {
-      const choice = await useProjectSetChoiceStore.getState().ask('file');
+    // For a file that cannot be read this is `null`, and `loadScene` refuses it below.
+    // When #10573 turns the scripts of a file off, do it before this call: this and
+    // `loadScene` have to see the same file.
+    const plan = planFileSet(json, 'both', { scenes, activeSceneId });
+    if (plan?.differs) {
+      const choice = await useProjectSetChoiceStore.getState().ask({ source: 'file', ...plan });
       if (choice === null) return;
       projectSet = choice;
     }

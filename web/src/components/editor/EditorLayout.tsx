@@ -778,7 +778,7 @@ export function EditorLayout() {
       </main>
 
       <AutoSaveRecovery />
-        <ProjectSetChoiceDialog />
+      <ProjectSetChoiceDialog />
       <ChatOverlay />
       <SceneTransitionOverlay />
       <DialogueOverlay />

@@ -249,8 +249,7 @@ export function handleTransformEvent(
       //
       // The game UI (#10557), the music arrangement and the dialogue (#10562) are
       // editor-only too, and are folded live like the mode. Loading a scene without
-      // them clears them, so a recovery copy that left the music out would erase it on
-      // restore.
+      // music clears it, and a recovery copy is all that the project has after a crash.
       //
       // The scene's id goes in too, because a UI screen can be limited to a scene (#10571).
       const json = foldSceneIdIntoSceneJson(foldDialogueIntoSceneJson(

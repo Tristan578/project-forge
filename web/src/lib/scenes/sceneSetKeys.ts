@@ -19,6 +19,12 @@ export interface StoredProjectSet {
   dialogue?: string;
 }
 
+/** The set that a scene of an older list had of its own, until the author has decided about it. */
+export interface EarlierSet extends StoredProjectSet {
+  sceneId: string;
+  sceneName: string;
+}
+
 /** Take the project's set, and the id, out of a scene. What is not there is left out. */
 export function splitProjectSet<T extends object>(scene: T): { scene: T; shared: StoredProjectSet } {
   const { [GAME_UI_SCENE_KEY]: gameUi, [DIALOGUE_SCENE_KEY]: dialogue } = scene as Record<string, unknown>;
@@ -50,5 +56,28 @@ export function foldSceneIdIntoSceneJson(json: string, sceneId: string | null): 
   } catch {
     // The folds before this one have reported it.
     return json;
+  }
+}
+
+/**
+ * A copy of a scene that only has the UI screens that show in it, for a game that is
+ * published, remixed or exported: it is this one scene, and the others are the author's own
+ * business. Dialogue stays whole, because a script can start any of it.
+ */
+export function withOwnScreensOnly<T>(sceneData: T): T {
+  if (typeof sceneData !== 'object' || sceneData === null) return sceneData;
+  const raw = (sceneData as Record<string, unknown>)[GAME_UI_SCENE_KEY];
+  if (typeof raw !== 'string') return sceneData;
+  try {
+    const ui = JSON.parse(raw) as { screens?: unknown } | null;
+    if (!Array.isArray(ui?.screens)) return sceneData;
+    const sceneId = readSceneId(sceneData);
+    const own = ui.screens.filter((screen: { sceneIds?: unknown } | null) =>
+      !Array.isArray(screen?.sceneIds) || (sceneId !== null && screen.sceneIds.includes(sceneId)));
+    if (own.length === ui.screens.length) return sceneData;
+    return { ...sceneData, [GAME_UI_SCENE_KEY]: JSON.stringify({ ...ui, screens: own }) };
+  } catch {
+    // Unreadable where it is opened, too.
+    return sceneData;
   }
 }

@@ -47,7 +47,7 @@ function quoted(value: unknown, fallback: string): string {
 }
 
 /** Menus, HUDs and dialogue belong to the project, and are kept unless the call says otherwise (#10571). */
-const replacesMenus = (input: Record<string, unknown>, source: string) => (input.menus === 'file'
+const replacesMenus = (input: Record<string, unknown>, source: string) => (input.menus === 'incoming'
   ? `, and replace the menus, HUDs and dialogue of the whole project with the ${source}'s` : '');
 
 /**

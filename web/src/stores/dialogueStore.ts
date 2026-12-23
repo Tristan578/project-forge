@@ -105,6 +105,8 @@ interface DialogueStore {
   dialogueTrees: Record<string, DialogueTree>;
   /** `dialogueTrees` as they were last loaded or saved, to tell whether they were edited since. */
   loadedTrees: Record<string, DialogueTree>;
+  /** `dialogueTrees` as they were last loaded. Saving does not change it. */
+  openedTrees: Record<string, DialogueTree>;
 
   // Runtime
   runtime: DialogueRuntimeState;
@@ -158,6 +160,8 @@ interface DialogueStore {
   loadTrees: (trees: Record<string, DialogueTree>, unsaved?: boolean) => void;
   /** Whether a tree changed since the trees were loaded or saved. */
   editedSinceLoad: () => boolean;
+  /** Whether the author edited them since the project was opened, saved or not. */
+  editedSinceOpen: () => boolean;
   /** The trees have just been written with a scene. */
   markSaved: () => void;
 
@@ -925,6 +929,7 @@ function tellAuthor(message: string): void {
 export const useDialogueStore = create<DialogueStore>((set, get) => ({
   dialogueTrees: NO_TREES,
   loadedTrees: NO_TREES,
+  openedTrees: NO_TREES,
   runtime: IDLE,
   runtimeVariables: {},
   selectedTreeId: null,
@@ -1288,6 +1293,7 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
   loadTrees: (trees, unsaved = false) => set({
     dialogueTrees: trees,
     loadedTrees: unsaved ? {} : trees,
+    openedTrees: unsaved ? {} : trees,
     selectedTreeId: null,
     selectedNodeId: null,
     // A dialogue of the previous project would stay on screen with nothing left to show.
@@ -1296,6 +1302,8 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
   }),
 
   editedSinceLoad: () => get().dialogueTrees !== get().loadedTrees,
+
+  editedSinceOpen: () => get().dialogueTrees !== get().openedTrees,
 
   markSaved: () => set(({ dialogueTrees }) => ({ loadedTrees: dialogueTrees })),
 

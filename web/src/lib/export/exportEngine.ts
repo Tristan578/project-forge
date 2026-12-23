@@ -1,4 +1,4 @@
-import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY } from '@/lib/scenes/sceneSetKeys';
+import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { showsInScene } from '@/lib/ui/screenScenes';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { ARRANGEMENT_SCENE_DATA_KEY } from '@/lib/music/arrangementTypes';
@@ -50,11 +50,10 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
 
   throwIfAborted(signal);
 
-  // 3. Get UI data. The game is this one scene, so it draws only the screens that show
-  // there. The scene inside still carries them all (#10571).
+  // 3. Get UI data. The game is this one scene, so it has only the screens that show there (#10571).
   const ui = useUIBuilderStore.getState().serialize();
   const screens = ui.screens.filter((screen) => showsInScene(screen, store.activeSceneId));
-  const uiDataJson = screens.length > 0 ? JSON.stringify({ ...ui, screens }) : undefined;
+  const uiDataJson = screens.length > 0 ? JSON.stringify({ ...ui, screens, sceneId: store.activeSceneId }) : undefined;
 
   // 4. Get mobile touch config
   const mobileTouchConfig = store.mobileTouchConfig;
@@ -208,8 +207,7 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
 }
 
 function injectUIData(sceneData: Record<string, unknown>): unknown {
-  sceneData[GAME_UI_SCENE_KEY] = JSON.stringify(useUIBuilderStore.getState().serialize());
-  return sceneData;
+  return withOwnScreensOnly({ ...sceneData, [GAME_UI_SCENE_KEY]: JSON.stringify(useUIBuilderStore.getState().serialize()) });
 }
 
 function buildSceneFromStore(): unknown {

@@ -109,9 +109,7 @@ function EditorPageContent() {
         // ready yet.
         useMusicArrangementStore.getState().hydrate(readArrangementFromSceneData(project.sceneData));
         // And the project's menus, HUDs, dialogue and list of scenes (#10571).
-        openProjectSet({
-          projectId, sceneData: project.sceneData, savedAt: project.updatedAt, setScenes: useEditorStore.getState().setScenes,
-        });
+        openProjectSet({ projectId, sceneData: project.sceneData, setScenes: useEditorStore.getState().setScenes });
         // Same guarantee for the completion mode (#9998). When `loadScene`
         // reaches the engine it stages this very value for SCENE_LOADED, so
         // the two agree. When it defers (the cold open, #10192) the mode is

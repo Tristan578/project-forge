@@ -9,30 +9,36 @@
  */
 
 import { listTrees, useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
+import { useEarlierSetsStore } from '@/stores/earlierSetsStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import type { GameUIData, UIScreen } from '@/stores/uiBuilderTypes';
 import { showPersistentInfo } from '@/lib/toast';
 import { screensWithoutScene } from '@/lib/ui/screenScenes';
+import { nestsDeeperThan } from '@/lib/utils/nesting';
 import { readDialogueFromSceneData, withDialogue } from './sceneDialogue';
 import { readGameUiFromSceneData, withGameUi } from './sceneGameUi';
 import {
-  hasStoredProjectScenes, loadProjectScenes, saveOpenedProjectScenes, type ProjectScenes, type SceneEntry,
+  generateSceneId, hasStoredProjectScenes, loadProjectScenes, saveOpenedProjectScenes, withEarlierSets,
+  type ProjectScenes, type SceneEntry,
 } from './sceneManager';
 import { holdSceneMessages } from './sceneMessages';
-import { readSceneId, splitProjectSet, type StoredProjectSet } from './sceneSetKeys';
+import { readSceneId, splitProjectSet, type EarlierSet, type StoredProjectSet } from './sceneSetKeys';
 
 type Trees = Record<string, DialogueTree>;
 
 interface ProjectSet { ui: GameUIData; trees: Trees }
 
-/** What to do with the set of a file or a checkpoint. */
+/** What to do with a set that is not the project's. */
 export type SetChoice =
-  /** Join it with the project's. Nothing is lost. */
+  /** Add it to the project's. Nothing is lost. */
   | 'both'
   /** Leave it out. */
   | 'project'
   /** Replace the project's with it. */
-  | 'file';
+  | 'incoming';
+
+/** Where a set comes from that is not the project's. */
+export type SetSource = 'file' | 'checkpoint' | 'recovery';
 
 /** What opening it did to the project's set. */
 export interface SetOutcome {
@@ -41,9 +47,16 @@ export interface SetOutcome {
   added: string[];
   /** Names of what is now there twice, because the project's own version is different. */
   twice: string[];
+  /** Scripts name a conversation in a way that could not be changed to its second version. */
+  checkScripts: boolean;
 }
 
-const UNCHANGED: SetOutcome = { kind: 'unchanged', added: [], twice: [] };
+export const UNCHANGED: SetOutcome = { kind: 'unchanged', added: [], twice: [], checkScripts: false };
+
+/** The scene that is open, and all scenes of the project. */
+export interface OpenScene { activeSceneId: string | null; scenes: ReadonlyArray<{ id: string }> }
+
+type SetScenes = (scenes: Array<{ id: string; name: string; isStartScene: boolean }>, activeId: string | null) => void;
 
 // ---------------------------------------------------------------------------
 // Reading and writing
@@ -65,7 +78,16 @@ function applySet(set: ProjectSet, unsaved: boolean): void {
   useDialogueStore.getState().loadTrees(set.trees, unsaved);
 }
 
+/** Add to the set as the author does: it is an edit, and what came before can still be undone. */
+function applyEdit({ ui, trees }: ProjectSet): void {
+  useUIBuilderStore.setState({ screens: ui.screens });
+  useDialogueStore.setState({ dialogueTrees: trees });
+}
+
 const storedSet = (set: ProjectSet): StoredProjectSet => splitProjectSet(withDialogue(withGameUi({}, set.ui), set.trees)).shared;
+
+/** The list with the live set. */
+export const withLiveSet = (project: ProjectScenes): ProjectScenes => ({ ...project, shared: storedSet(liveSet()) });
 
 const isEmpty = ({ ui, trees }: ProjectSet) =>
   ui.screens.length === 0 && ui.globalTheme === null && Object.keys(trees).length === 0;
@@ -80,8 +102,12 @@ export function keepProjectSet(): () => void {
   };
 }
 
+/** Whether the author has changed the set since the project was opened, saved or not. */
+export const isSetEditedSinceOpen = (): boolean =>
+  useUIBuilderStore.getState().editedSinceOpen() || useDialogueStore.getState().editedSinceOpen();
+
 // ---------------------------------------------------------------------------
-// Joining
+// Keeping both
 // ---------------------------------------------------------------------------
 
 /** Text that is the same for the same content, whatever the order of the keys. */
@@ -90,307 +116,355 @@ const canonical = (value: unknown) => JSON.stringify(value, (_key, item: unknown
     ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)))
     : item));
 // Neither the name nor the scenes make it another screen.
-const screenContent = (screen: UIScreen) => canonical({ ...screen, id: '', name: '', sceneIds: null });
+const screenContent = (screen: UIScreen) => canonical({ ...screen, id: '', name: '', sceneIds: null, standsFor: undefined });
 const treeContent = (tree: DialogueTree) => canonical({ ...tree, id: '', name: '' });
 const newId = (prefix: string) => `${prefix}_${crypto.randomUUID()}`;
 
-interface Join extends SetOutcome {
+interface Merge {
   set: ProjectSet;
-  addedIds: string[];
+  added: string[];
+  twice: string[];
   /** Trees that are in the set under another id than they had. */
   treeIds: ReadonlyMap<string, string>;
 }
 
-interface JoinOptions {
+interface MergeOptions {
   /** The name of a second version. */
   rename: (name: string) => string;
-  /** Show a screen that is in both also where the incoming one shows. */
-  joinScenes?: boolean;
+  /** The scenes that the incoming set is used in. */
+  sceneIds: ReadonlyArray<string | null>;
 }
 
-function joinSets(base: ProjectSet, incoming: ProjectSet, { rename, joinScenes = false }: JoinOptions): Join {
-  const screens = [...base.ui.screens];
-  const trees: Trees = { ...base.trees };
-  const addedIds: string[] = [];
+/** Add what `base` does not have, or has another version of. Each item is written as text once. */
+function mergeSets(base: ProjectSet, incoming: ProjectSet, { rename, sceneIds }: MergeOptions): Merge {
   const added: string[] = [];
   const twice: string[] = [];
-  const treeIds = new Map<string, string>();
 
+  const screens = [...base.ui.screens];
+  const usedIds = new Set(screens.map(({ id }) => id));
+  // A second version that was kept before has other ids in its buttons than it came with.
+  const firstIds = new Map(screens.flatMap(({ id, standsFor }) => (standsFor?.[0] ? [[id, standsFor[0].id] as const] : [])));
+  const ownScreens = new Set([...screens, ...(firstIds.size > 0 ? withScreenIds(screens, firstIds) : [])].map(screenContent));
+  const screenIds = new Map<string, string>();
+  const seconds: UIScreen[] = [];
   for (const screen of incoming.ui.screens) {
-    const sameId = screens.some(({ id }) => id === screen.id);
-    if (!sameId) {
-      screens.push(screen);
+    if (!usedIds.has(screen.id)) {
+      seconds.push(screen);
       added.push(screen.name);
-      addedIds.push(screen.id);
       continue;
     }
-    const content = screenContent(screen);
-    const isSame = (other: UIScreen) => screenContent(other) === content;
-    const own = screens.findIndex((other) => other.id === screen.id && isSame(other));
-    // It can have been kept as a second version before.
-    const same = own !== -1 ? own : screens.findIndex(isSame);
-    if (same === -1) {
-      const second = { ...screen, id: newId('screen'), name: rename(screen.name) };
-      screens.push(second);
-      twice.push(second.name);
-      addedIds.push(second.id);
-    } else if (joinScenes) {
-      const { sceneIds } = screens[same];
-      const both = sceneIds === null || screen.sceneIds === null ? null : [...new Set([...sceneIds, ...screen.sceneIds])];
-      screens[same] = { ...screens[same], sceneIds: both };
-    }
+    // The project has it, perhaps as the second version that it was kept as before.
+    if (ownScreens.has(screenContent(screen))) continue;
+    const id = newId('screen');
+    screenIds.set(screen.id, id);
+    const standsFor = sceneIds.map((sceneId) => ({ sceneId, id: screen.id, name: screen.name }));
+    seconds.push({ ...screen, id, name: rename(screen.name), standsFor: [...(screen.standsFor ?? []), ...standsFor] });
+    twice.push(rename(screen.name));
   }
+  screens.push(...(screenIds.size > 0 ? withScreenIds(seconds, screenIds) : seconds));
 
+  const trees: Trees = { ...base.trees };
+  const treeIds = new Map<string, string>();
+  const ownTrees = new Map(listTrees(trees).map((tree) => [treeContent(tree), tree.id]));
   for (const tree of listTrees(incoming.trees)) {
     if (!Object.hasOwn(trees, tree.id)) {
       trees[tree.id] = tree;
       added.push(tree.name);
-      addedIds.push(tree.id);
       continue;
     }
     const content = treeContent(tree);
     if (treeContent(trees[tree.id]) === content) continue;
-    const same = listTrees(trees).find((other) => treeContent(other) === content);
-    if (same) {
-      treeIds.set(tree.id, same.id);
+    const kept = ownTrees.get(content);
+    if (kept !== undefined) {
+      treeIds.set(tree.id, kept);
       continue;
     }
-    const second = { ...tree, id: newId('tree'), name: rename(tree.name) };
-    trees[second.id] = second;
-    treeIds.set(tree.id, second.id);
-    twice.push(second.name);
-    addedIds.push(second.id);
+    const id = newId('tree');
+    trees[id] = { ...tree, id, name: rename(tree.name) };
+    treeIds.set(tree.id, id);
+    twice.push(rename(tree.name));
   }
-
-  return {
-    set: { ui: { version: 1, screens, globalTheme: base.ui.globalTheme ?? incoming.ui.globalTheme }, trees },
-    kind: 'joined', added, twice, addedIds, treeIds,
-  };
+  return { set: { ui: { version: 1, screens, globalTheme: base.ui.globalTheme ?? incoming.ui.globalTheme }, trees }, added, twice, treeIds };
 }
 
-const TREE_ID_FIELD = /^dialogue_?tree_?id$/i;
-const QUOTED = /(["'`])([A-Za-z0-9_-]{1,64})\1/g;
+/** The buttons of these screens open the versions that came with them. */
+const withScreenIds = (screens: UIScreen[], ids: ReadonlyMap<string, string>): UIScreen[] =>
+  JSON.parse(JSON.stringify(screens), (key, item: unknown) => (key === 'screenId' && typeof item === 'string' ? ids.get(item) ?? item : item)) as UIScreen[];
 
-/** A copy of `value` whose dialogue triggers and scripts use the trees' new ids. */
-function withTreeIds<T>(value: T, ids: ReadonlyMap<string, string>): T {
-  if (ids.size === 0) return value;
-  return JSON.parse(JSON.stringify(value), (key, item: unknown) => {
+const TREE_ID_FIELD = /^dialogue_?tree_?id$/i;
+/** Ids that the editor makes. Nothing else in a script looks like one. */
+const MADE_ID = /^tree_[A-Za-z0-9_-]{8,}$/;
+const QUOTED = /(forge\.dialogue\.\w+\(\s*)?(["'`])([A-Za-z0-9_-]{1,64})\2/g;
+
+/**
+ * A copy of `value` whose dialogue triggers and scripts use the trees' new ids. An id that
+ * could be any other word is changed only where a script hands it to `forge.dialogue`.
+ */
+function withTreeIds<T>(value: T, ids: ReadonlyMap<string, string>): { value: T; checkScripts: boolean } {
+  if (ids.size === 0) return { value, checkScripts: false };
+  let checkScripts = false;
+  const changed = JSON.parse(JSON.stringify(value), (key, item: unknown) => {
     if (typeof item !== 'string') return item;
     if (TREE_ID_FIELD.test(key)) return ids.get(item) ?? item;
     if (key !== 'source') return item;
-    return item.replace(QUOTED, (all, quote: string, id: string) => (ids.has(id) ? `${quote}${ids.get(id)}${quote}` : all));
+    return item.replace(QUOTED, (all, call: string | undefined, quote: string, id: string) => {
+      const next = ids.get(id);
+      if (next === undefined) return all;
+      if (call !== undefined || MADE_ID.test(id)) return `${call ?? ''}${quote}${next}${quote}`;
+      checkScripts = true;
+      return all;
+    });
   }) as T;
+  return { value: changed, checkScripts };
 }
 
-/** Show each screen that is not limited to scenes only in this one. */
-const limitTo = (set: ProjectSet, sceneId: string): ProjectSet =>
-  ({ ...set, ui: { ...set.ui, screens: set.ui.screens.map((screen) => ({ ...screen, sceneIds: screen.sceneIds ?? [sceneId] })) } });
+const quote = (names: string[]) => {
+  const different = [...new Set(names)];
+  const shown = different.slice(0, 5).map((name) => `"${name.slice(0, 40)}"`);
+  return shown.join(', ') + (different.length > shown.length ? ` and ${different.length - shown.length} more` : '');
+};
 
-/**
- * Join the sets that the scenes of an older list each had, into `base`. The game stays as it
- * was: a screen shows only in the scenes it was in.
- * @param options.baseScene The scene that `base` belonged to, when it is an older one too.
- * @param options.skip A scene whose set is left out.
- */
-function joinSceneSets(
-  base: ProjectSet,
-  project: ProjectScenes,
-  { baseScene, skip }: { baseScene?: string | undefined; skip?: SceneEntry | undefined } = {},
-): Join & { project: ProjectScenes } {
-  const several = project.scenes.length > 1;
-  // The author's own choice of scenes stays a choice, even when it is all of them.
-  const chosen = new Set(base.ui.screens.filter(({ sceneIds }) => sceneIds !== null).map(({ id }) => id));
-  let set = several && baseScene !== undefined ? limitTo(base, baseScene) : base;
-  const report = { added: [] as string[], twice: [] as string[], addedIds: [] as string[] };
-  const scenes = project.scenes.map((entry) => {
-    if (!entry.data) return entry;
-    let { data } = entry;
-    if (entry !== skip) {
-      const own = readSet(data);
-      for (const { id, sceneIds } of own.ui.screens) if (sceneIds !== null) chosen.add(id);
-      const join = joinSets(set, several ? limitTo(own, entry.id) : own, { rename: (name) => `${name} (${entry.name})`, joinScenes: true });
-      ({ set } = join);
-      report.added.push(...join.added);
-      report.twice.push(...join.twice);
-      report.addedIds.push(...join.addedIds);
-      data = withTreeIds(data, join.treeIds);
-    }
-    return { ...entry, data: splitProjectSet(data).scene };
-  });
-  const everywhere = (screen: UIScreen) => !chosen.has(screen.id) && project.scenes.every(({ id }) => screen.sceneIds?.includes(id));
-  const screens = set.ui.screens.map((screen) => (everywhere(screen) ? { ...screen, sceneIds: null } : screen));
-  set = { ...set, ui: { ...set.ui, screens } };
-  return { set, kind: 'joined', treeIds: new Map(), ...report, project: { ...project, scenes } };
-}
+const CHECK_SCRIPTS = 'Check the scripts of this scene: some name a conversation that is now there twice, and may start the first version.';
 
 // ---------------------------------------------------------------------------
 // Opening a project
 // ---------------------------------------------------------------------------
 
-interface OpenedProject {
-  projectId: string;
-  /** The project's scene as it is stored, parsed and untrusted. */
-  sceneData: unknown;
-  /** When it was stored. */
-  savedAt?: string | undefined;
-  setScenes: (scenes: Array<{ id: string; name: string; isStartScene: boolean }>, activeId: string | null) => void;
-}
-
-const sceneName = (sceneData: unknown): string => {
-  const name = (sceneData as { metadata?: { name?: unknown } } | null)?.metadata?.name;
-  return typeof name === 'string' && name.trim() !== '' ? name : 'Main';
+const metadataName = (scene: unknown): string | null => {
+  const name = (scene as { metadata?: { name?: unknown } } | null)?.metadata?.name;
+  return typeof name === 'string' && name.trim() !== '' ? name : null;
 };
 
-/** The list with the scene that was opened as the active one. */
-function withOpenScene(project: ProjectScenes, stored: boolean, fileId: string | null, sceneData: unknown): ProjectScenes {
-  if (fileId === null || project.activeSceneId === fileId) return project;
-  if (project.scenes.some(({ id }) => id === fileId)) return { ...project, activeSceneId: fileId };
-  const [first] = project.scenes;
-  const entry: SceneEntry = { ...first, id: fileId, name: sceneName(sceneData), data: null, isStartScene: !stored };
-  // Made on another computer: here it is one more scene, or the first.
-  return { ...project, activeSceneId: fileId, scenes: stored ? [...project.scenes, entry] : [entry] };
+/** The only scene in the list that this file can be, or `undefined` when that is not certain. */
+function findScene({ scenes }: ProjectScenes, sceneData: unknown): SceneEntry | undefined {
+  const only = <T>(found: T[]) => (found.length === 1 ? found[0] : undefined);
+  const entities = (scene: unknown) => (scene as { entities?: unknown[] } | null)?.entities;
+  if ((entities(sceneData)?.length ?? 0) > 0) {
+    const content = canonical(entities(sceneData));
+    const same = only(scenes.filter(({ data }) => canonical(entities(data)) === content));
+    if (same) return same;
+  }
+  const name = metadataName(sceneData);
+  return only(scenes.length === 1 && scenes[0].data === null ? scenes
+    : scenes.filter((entry) => name !== null && (entry.name === name || metadataName(entry.data) === name)));
 }
-
-/** The set of a project whose old sets were joined, when the join is not in the cloud yet. */
-function withUnsavedJoin(own: ProjectSet, shared: ProjectSet, joinedIds: ReadonlySet<string>, limitOwn: boolean): ProjectSet {
-  const sharedScreens = new Map(shared.ui.screens.map((screen) => [screen.id, screen]));
-  const screens = own.ui.screens.map((screen) => {
-    const known = limitOwn ? sharedScreens.get(screen.id) : undefined;
-    return known ? { ...screen, sceneIds: known.sceneIds } : screen;
-  });
-  const ownIds = new Set(screens.map(({ id }) => id));
-  return {
-    ui: { ...own.ui, screens: [...screens, ...shared.ui.screens.filter(({ id }) => joinedIds.has(id) && !ownIds.has(id))] },
-    trees: {
-      ...Object.fromEntries(listTrees(shared.trees).filter(({ id }) => joinedIds.has(id)).map((tree) => [tree.id, tree])),
-      ...own.trees,
-    },
-  };
-}
-
-const quote = (names: string[]) => {
-  const shown = [...new Set(names)].slice(0, 5).map((name) => `"${name.slice(0, 40)}"`);
-  return shown.join(', ') + (new Set(names).size > shown.length ? ' and more' : '');
-};
 
 /**
- * Take over the set of a project that is being opened, and its list of scenes. The first
- * time, that also joins the sets that each of its scenes had before.
+ * The list with the scene that was opened as the active one. A scene that the list does not
+ * have for certain becomes one more: taking it for another would write over that one later.
+ */
+function withOpenScene(project: ProjectScenes, stored: boolean, sceneData: unknown): ProjectScenes {
+  const fileId = readSceneId(sceneData);
+  const known = fileId !== null ? project.scenes.find(({ id }) => id === fileId) : findScene(project, sceneData);
+  if (known) return { ...project, activeSceneId: known.id };
+  if (!stored && fileId === null) return project;
+  const now = new Date().toISOString();
+  const entry: SceneEntry = {
+    id: fileId ?? generateSceneId(), name: metadataName(sceneData) ?? 'Main', data: null,
+    isStartScene: !stored, createdAt: now, updatedAt: now,
+  };
+  return { ...project, activeSceneId: entry.id, scenes: stored ? [...project.scenes, entry] : [entry] };
+}
+
+/** Show the list, and offer what its scenes had of their own. */
+function showList(project: ProjectScenes, setScenes: SetScenes): void {
+  setScenes(project.scenes.map(({ id, name, isStartScene }) => ({ id, name, isStartScene })), project.activeSceneId);
+  useEarlierSetsStore.setState({ sets: project.earlierSets ?? [], hidden: project.earlierHidden ?? false });
+}
+
+interface OpenedProject {
+  projectId: string;
+  /** The project's scene as it is stored, parsed and untrusted. Its set is the project's. */
+  sceneData: unknown;
+  setScenes: SetScenes;
+}
+
+/**
+ * Take over the set of a project that is being opened, and its list of scenes. Nothing is
+ * added to the set: what scenes in this browser had of their own is only offered.
  *
  * Never throws. A scene list that cannot be read or written costs the list, not the set.
  */
-export function openProjectSet({ projectId, sceneData, savedAt, setScenes }: OpenedProject): void {
-  const fileId = readSceneId(sceneData);
-  const { value, show } = holdSceneMessages(() => {
-    const own = readSet(sceneData);
-    try {
-      const stored = hasStoredProjectScenes(projectId);
-      const project = withOpenScene(loadProjectScenes(projectId), stored, fileId, sceneData);
-      if (project.shared) {
-        const joinedIds = new Set(project.joinedIds);
-        const set = joinedIds.size > 0 || fileId === null
-          ? withUnsavedJoin(own, readSet(project.shared), joinedIds, fileId === null) : own;
-        return { own, set, project };
-      }
-      // Nothing is newer than the cloud's scene, so this is an old copy of the same one.
-      const cloudIsNewest = savedAt !== undefined && project.scenes.every(({ updatedAt }) => Date.parse(updatedAt) <= Date.parse(savedAt));
-      const skip = cloudIsNewest ? project.scenes.find(({ id }) => id === project.activeSceneId) : undefined;
-      const join = joinSceneSets(own, project, { baseScene: fileId === null ? project.activeSceneId : undefined, skip });
-      return { own, set: join.set, project: { ...join.project, joinedIds: join.addedIds }, join };
-    } catch (error) {
-      console.error('[Scenes] The scene list of this project could not be opened:', error);
-      return { own, set: own, project: null };
-    }
-  });
-
-  const { own, set, project, join } = value;
+export function openProjectSet({ projectId, sceneData, setScenes }: OpenedProject): void {
+  const { value: own, show } = holdSceneMessages(() => readSet(sceneData));
   applySet(own, false);
-  if (canonical(set) !== canonical(own)) applySet(set, true);
   show();
-  if (!project) return;
+  useEarlierSetsStore.setState({ sets: [], hidden: false });
+  let project: ProjectScenes;
   try {
-    saveOpenedProjectScenes({ ...project, shared: storedSet(set) }, projectId);
+    const stored = hasStoredProjectScenes(projectId);
+    project = withLiveSet(withEarlierSets(withOpenScene(loadProjectScenes(projectId), stored, sceneData)));
+  } catch (error) {
+    console.error('[Scenes] The scene list of this project could not be opened:', error);
+    return;
+  }
+  try {
+    saveOpenedProjectScenes(project, projectId);
   } catch (error) {
     console.error('[Scenes] The scene list of this project could not be saved:', error);
   }
-  setScenes(project.scenes.map(({ id, name, isStartScene }) => ({ id, name, isStartScene })), project.activeSceneId);
-  if (join && join.added.length + join.twice.length > 0) {
+  showList(project, setScenes);
+  const offers = offeredSets();
+  if (offers.length > 0 && !project.earlierHidden) {
     showPersistentInfo(
-      'Menus, HUDs and conversations now belong to the whole project. '
-      + (join.added.length > 0 ? `Added from your other scenes: ${quote(join.added)}. ` : '')
-      + (join.twice.length > 0 ? `Different versions were found, and both are kept: ${quote(join.twice)}. ` : '')
-      + 'Each screen still shows only in the scenes it was in. Change that under "Show in" in the UI Builder. Save the project to keep this.',
-      { id: 'project-set-joined' },
+      `Scenes in this browser still have menus or conversations of their own: ${quote(offers.flatMap(({ names }) => names))}. `
+      + 'You can add them to the project in the UI Builder or the Dialogue Editor.',
+      { id: 'earlier-sets' },
     );
   }
 }
 
-/** The workspace without a project has no stored scene, so its set comes from its scene list. */
-export function openLocalSet(): void {
-  if (!isEmpty(liveSet())) return;
+/** Open the workspace without a project. It has no stored scene, so its set comes from its scene list. */
+export function openLocalSet(setScenes: SetScenes): void {
+  let project: ProjectScenes | null = null;
   try {
-    if (!hasStoredProjectScenes(null)) return;
-    const project = loadProjectScenes(null);
-    const { value, show } = holdSceneMessages(() => (project.shared
-      ? { set: readSet(project.shared), project }
-      : joinSceneSets(readSet(null), project)));
-    applySet(value.set, false);
-    show();
-    if (!project.shared) saveOpenedProjectScenes({ ...value.project, shared: storedSet(value.set) }, null);
+    if (hasStoredProjectScenes(null)) project = withEarlierSets(loadProjectScenes(null));
   } catch (error) {
     console.error('[Scenes] The menus and dialogue of the last session could not be opened:', error);
   }
+  const { value, show } = holdSceneMessages(() => readSet(project?.shared ?? null));
+  applySet(value, false);
+  show();
+  if (project) showList(project, setScenes);
 }
 
-/** The project was saved to the cloud, with everything that opening it had joined. */
-export function projectSetSaved(projectId: string): void {
+/** A copy of the project was opened that can be another of its scenes. Make that one the open scene. */
+export function adoptOpenScene(json: string, projectId: string | null, setScenes: SetScenes): void {
   try {
-    const project = loadProjectScenes(projectId);
-    if (!project.joinedIds?.length) return;
-    const { joinedIds: _saved, ...rest } = project;
-    saveOpenedProjectScenes(rest, projectId);
+    const project = withOpenScene(loadProjectScenes(projectId), hasStoredProjectScenes(projectId), JSON.parse(json));
+    saveOpenedProjectScenes(project, projectId);
+    showList(project, setScenes);
   } catch (error) {
-    console.error('[Scenes] The scene list of this project could not be updated:', error);
+    console.error('[Scenes] The open scene could not be marked in the scene list:', error);
   }
+}
+
+// ---------------------------------------------------------------------------
+// What scenes had of their own
+// ---------------------------------------------------------------------------
+
+const mergeEarlier = (earlier: EarlierSet) => mergeSets(liveSet(), limitTo(readSet(earlier), earlier.sceneId), {
+  rename: (name) => `${name} (${earlier.sceneName})`, sceneIds: [earlier.sceneId],
+});
+
+/** Show each screen only in this scene. */
+const limitTo = ({ ui, trees }: ProjectSet, sceneId: string): ProjectSet =>
+  ({ trees, ui: { ...ui, screens: ui.screens.map((screen) => ({ ...screen, sceneIds: [sceneId] })) } });
+
+/** What the project does not have of the sets that scenes had, by scene. */
+export function offeredSets(): Array<{ sceneId: string; sceneName: string; names: string[] }> {
+  return useEarlierSetsStore.getState().sets.flatMap((earlier) => {
+    const { added, twice } = holdSceneMessages(() => mergeEarlier(earlier)).value;
+    const names = [...added, ...twice];
+    return names.length === 0 ? [] : [{ sceneId: earlier.sceneId, sceneName: earlier.sceneName, names }];
+  });
+}
+
+/** Change the stored list, and what is offered. */
+function updateList(projectId: string | null, change: (project: ProjectScenes) => ProjectScenes): void {
+  const project = change(loadProjectScenes(projectId));
+  saveOpenedProjectScenes(project, projectId);
+  useEarlierSetsStore.setState({ sets: project.earlierSets ?? [], hidden: project.earlierHidden ?? false });
+}
+
+/**
+ * Add what this scene had to the project, as "Keep both" does for a file. It shows only there.
+ * @throws When the scene list cannot be stored. Nothing is added then.
+ */
+export function addEarlierSet(sceneId: string, projectId: string | null): SetOutcome {
+  const putBack = keepProjectSet();
+  const outcome: SetOutcome = { ...UNCHANGED, added: [], twice: [] };
+  try {
+    updateList(projectId, (list) => {
+      let project = list;
+      for (const earlier of list.earlierSets ?? []) {
+        if (earlier.sceneId !== sceneId) continue;
+        const { set, added, twice, treeIds } = mergeEarlier(earlier);
+        applyEdit(set);
+        outcome.kind = 'joined';
+        outcome.added.push(...added);
+        outcome.twice.push(...twice);
+        // The scene that is open is in the engine, and goes on with the project's version.
+        const scenes = project.scenes.map((entry) => {
+          if (entry.id !== sceneId || entry.id === project.activeSceneId || !entry.data) return entry;
+          const { value, checkScripts } = withTreeIds(entry.data, treeIds);
+          outcome.checkScripts ||= checkScripts;
+          return { ...entry, data: value };
+        });
+        project = { ...project, scenes };
+      }
+      return withLiveSet({ ...project, earlierSets: (list.earlierSets ?? []).filter((earlier) => earlier.sceneId !== sceneId) });
+    });
+  } catch (error) {
+    putBack();
+    throw error;
+  }
+  return outcome;
+}
+
+/** Hide the offer in this project, or show it again. What it offers stays stored. */
+export function hideEarlierSets(hidden: boolean, projectId: string | null): void {
+  updateList(projectId, (project) => ({ ...project, earlierHidden: hidden }));
 }
 
 // ---------------------------------------------------------------------------
 // Opening something with a set of its own
 // ---------------------------------------------------------------------------
 
-/** The scene that is open, and all scenes of the project. */
-export interface OpenScene { activeSceneId: string | null; scenes: ReadonlyArray<{ id: string }> }
-
 interface Plan {
-  /** Whether the author should be asked: it has something that the project has not. */
+  /** Whether the author should be asked. */
   differs: boolean;
+  /** What "Keep both" would add, for the question. */
+  names: string[];
+  /** Whether that leaves two versions of a screen that show in the same place. */
+  overlaps: boolean;
+  /** Whether it has another theme. "Keep both" keeps the project's. */
+  otherTheme: boolean;
   outcome: SetOutcome;
   /** Change the project's set. Call it once the scene has been accepted. */
   commit: () => void;
 }
 
-function planSet(incoming: ProjectSet, choice: SetChoice, source: string): Plan & { treeIds: ReadonlyMap<string, string> } {
+const SECOND: Record<SetSource, string> = { file: '(from the file)', checkpoint: '(from the checkpoint)', recovery: '(recovered)' };
+
+function planSet(
+  incoming: ProjectSet, choice: SetChoice, source: SetSource, sceneIds: ReadonlyArray<string | null>,
+): Plan & { treeIds: ReadonlyMap<string, string> } {
   const live = liveSet();
-  const none = { differs: false, outcome: UNCHANGED, commit: () => {}, treeIds: new Map<string, string>() };
-  if (isEmpty(incoming)) return none;
+  const none = {
+    differs: false, names: [], overlaps: false, otherTheme: false, outcome: UNCHANGED, commit: () => {}, treeIds: new Map<string, string>(),
+  };
+  // A file without any was made without thinking of them. A checkpoint is the project as it was.
+  if (isEmpty(incoming) && (source === 'file' || isEmpty(live))) return none;
   const all = [...incoming.ui.screens, ...listTrees(incoming.trees)].map(({ name }) => name);
   if (isEmpty(live)) {
-    return { ...none, outcome: { ...UNCHANGED, kind: 'joined', added: all }, commit: () => applySet(incoming, false) };
+    if (choice === 'project') return none;
+    return { ...none, outcome: { ...UNCHANGED, kind: 'joined', added: all }, commit: () => applySet(incoming, source !== 'file') };
   }
-  const join = joinSets(live, incoming, { rename: (name) => `${name} (from the ${source})` });
+  const same = canonical([incoming.ui.screens, incoming.ui.globalTheme, incoming.trees]) === canonical([live.ui.screens, live.ui.globalTheme, live.trees]);
+  if (same) return none;
+  const merge = mergeSets(live, incoming, { rename: (name) => `${name} ${SECOND[source]}`, sceneIds });
+  const names = [...merge.added, ...merge.twice];
   const { globalTheme } = incoming.ui;
   const otherTheme = globalTheme !== null && canonical(globalTheme) !== canonical(live.ui.globalTheme);
-  const adds = join.addedIds.length > 0;
-  if (!adds && !otherTheme) return none;
-  if (choice === 'project') return { ...none, differs: true };
-  if (choice === 'file') {
-    return { ...none, differs: true, outcome: { kind: 'replaced', added: all, twice: [] }, commit: () => applySet(incoming, true) };
+  const question = {
+    // An older copy of a file is not worth a question when the project has all of it.
+    differs: source !== 'file' || names.length > 0 || otherTheme,
+    names, otherTheme, overlaps: merge.set.ui.screens.some(({ name }) => merge.twice.includes(name)),
+  };
+  if (choice === 'project') return { ...none, ...question };
+  if (choice === 'incoming') {
+    return { ...none, ...question, outcome: { ...UNCHANGED, kind: 'replaced', added: all }, commit: () => applySet(incoming, true) };
   }
+  if (names.length === 0) return { ...none, ...question, treeIds: merge.treeIds };
   return {
-    differs: true,
-    outcome: adds ? { kind: 'joined', added: join.added, twice: join.twice } : UNCHANGED,
-    commit: adds || live.ui.globalTheme === null ? () => applySet(join.set, true) : () => {},
-    treeIds: join.treeIds,
+    ...question,
+    outcome: { ...UNCHANGED, kind: 'joined', added: merge.added, twice: merge.twice },
+    commit: () => {
+      applyEdit(merge.set);
+      if (live.ui.globalTheme === null && globalTheme !== null) useUIBuilderStore.setState({ globalTheme });
+    },
+    treeIds: merge.treeIds,
   };
 }
 
@@ -409,26 +483,38 @@ function toProjectScenes(set: ProjectSet, fileId: string | null, { activeSceneId
   return { ...set, ui: { ...set.ui, screens } };
 }
 
+/** The engine refuses a scene that nests deeper than this, and copying it here could overflow the stack. */
+const MAX_FILE_DEPTH = 128;
+
 /**
  * What opening a scene file does to the project's set.
- * @param json The file. Text that is no scene has no set, and the engine will refuse it.
- * @returns The plan, and the file to load: its dialogue triggers can need new ids.
+ * @returns The plan, and the file to load, because its dialogue triggers can need new ids.
+ *   `null` when the file is no scene, or cannot be read without risk.
  */
-export function planFileSet(json: string, choice: SetChoice, open: OpenScene): Plan & { json: string } {
-  let scene: unknown = null;
+export function planFileSet(
+  json: string, choice: SetChoice, open: OpenScene, source: 'file' | 'recovery' = 'file',
+): (Plan & { json: string }) | null {
+  let scene: unknown;
   try {
     scene = JSON.parse(json);
   } catch {
-    // No set.
+    return null;
   }
+  if (typeof scene !== 'object' || scene === null || nestsDeeperThan(scene, MAX_FILE_DEPTH)) return null;
   const { value, show } = holdSceneMessages(() => readSet(scene));
-  const plan = planSet(toProjectScenes(value, readSceneId(scene), open), choice, 'file');
+  // A recovery copy is of this project, so its scenes are right.
+  const incoming = source === 'recovery' ? value : toProjectScenes(value, readSceneId(scene), open);
+  const sceneId = source === 'recovery' ? readSceneId(scene) ?? open.activeSceneId : open.activeSceneId;
+  const { treeIds, ...plan } = planSet(incoming, choice, source, [sceneId]);
+  const { value: file, checkScripts } = withTreeIds(scene, treeIds);
   return {
     ...plan,
-    json: plan.treeIds.size > 0 ? JSON.stringify(withTreeIds(scene, plan.treeIds)) : json,
+    outcome: { ...plan.outcome, checkScripts },
+    json: treeIds.size > 0 ? JSON.stringify(file) : json,
     commit: () => {
       plan.commit();
       show();
+      if (checkScripts) showPersistentInfo(CHECK_SCRIPTS, { id: 'check-scripts' });
     },
   };
 }
@@ -450,42 +536,42 @@ export function takeFileSet(json: string): void {
  * What restoring a checkpoint does to the project's set.
  * @returns The plan, and the project to restore.
  */
-export function planCheckpointSet(project: ProjectScenes, choice: SetChoice): Plan & { project: ProjectScenes } {
-  const { value, show } = holdSceneMessages(() => (project.shared
-    ? { set: readSet(project.shared), project }
-    : joinSceneSets(readSet(null), project)));
-  const plan = planSet(value.set, choice, 'checkpoint');
+export function planCheckpointSet(checkpoint: ProjectScenes, choice: SetChoice): Plan & { project: ProjectScenes } {
+  const active = checkpoint.scenes.find(({ id }) => id === checkpoint.activeSceneId);
+  const project = withEarlierSets(checkpoint);
+  // One from before has a set in each scene. The one of its open scene was on screen.
+  const source = checkpoint.shared ?? active?.data;
+  const { value: incoming, show } = holdSceneMessages(() => readSet(source));
+  const inScenes = checkpoint.shared ? project.scenes : project.scenes.filter((entry) => entry.id === active?.id);
+  const { treeIds, ...plan } = !checkpoint.shared && isEmpty(incoming)
+    ? planSet(liveSet(), 'project', 'checkpoint', [])
+    : planSet(incoming, choice, 'checkpoint', inScenes.map(({ id }) => id));
+  const changed = withTreeIds(inScenes, treeIds);
+  const byId = new Map(changed.value.map((entry) => [entry.id, entry]));
   return {
     ...plan,
-    project: { ...value.project, scenes: withTreeIds(value.project.scenes, plan.treeIds) },
+    outcome: { ...plan.outcome, checkScripts: changed.checkScripts },
+    project: { ...project, scenes: project.scenes.map((entry) => byId.get(entry.id) ?? entry) },
     commit: () => {
       plan.commit();
       show();
+      if (changed.checkScripts) showPersistentInfo(CHECK_SCRIPTS, { id: 'check-scripts' });
     },
   };
 }
 
-/** A copy of the project was opened that was made in another of its scenes. Make that one the open scene. */
-export function adoptOpenScene(
-  json: string,
-  { projectId, activeSceneId, scenes, setScenes }: OpenScene & {
-    projectId: string | null;
-    scenes: Array<{ id: string; name: string; isStartScene: boolean }>;
-    setScenes: OpenedProject['setScenes'];
-  },
-): void {
-  try {
-    const id = readSceneId(JSON.parse(json));
-    if (id === null || id === activeSceneId || !scenes.some((scene) => scene.id === id)) return;
-    saveOpenedProjectScenes({ ...loadProjectScenes(projectId), activeSceneId: id }, projectId);
-    setScenes(scenes, id);
-  } catch (error) {
-    console.error('[Scenes] The open scene could not be marked in the scene list:', error);
-  }
+/** The restored list, with the live set and with what is still offered from the list it replaces. */
+export function withOffersOf(restored: ProjectScenes, projectId: string | null): ProjectScenes {
+  const { earlierSets = [], earlierHidden } = withEarlierSets(loadProjectScenes(projectId));
+  const all = new Map([...earlierSets, ...(restored.earlierSets ?? [])].map((earlier) => [canonical(earlier), earlier]));
+  const project = withLiveSet({
+    ...restored,
+    ...(all.size > 0 ? { earlierSets: [...all.values()] } : {}),
+    ...(earlierHidden === undefined ? {} : { earlierHidden }),
+  });
+  useEarlierSetsStore.setState({ sets: project.earlierSets ?? [], hidden: project.earlierHidden ?? false });
+  return project;
 }
-
-/** The list with the live set. */
-export const withLiveSet = (project: ProjectScenes): ProjectScenes => ({ ...project, shared: storedSet(liveSet()) });
 
 // ---------------------------------------------------------------------------
 // Scenes that change

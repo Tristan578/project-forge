@@ -3,7 +3,6 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, cleanup, fireEvent } from '@/test/utils/componentTestUtils';
-import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { AutoSaveRecovery } from '../AutoSaveRecovery';
 
 // ---------------------------------------------------------------------------
@@ -211,20 +210,6 @@ describe('AutoSaveRecovery', () => {
   // -------------------------------------------------------------------------
 
   describe('PF-587: loadScene rejection preserves the backup', () => {
-    it('keeps menus that were made after the project was opened beside those of the copy', async () => {
-      vi.mocked(loadAutoSaveEntry).mockResolvedValue(makeEntry());
-      vi.mocked(getWasmModule).mockReturnValue({} as never);
-      const loadScene = vi.fn(() => false);
-      mockStore({ loadScene, setSceneName: vi.fn() });
-      render(<AutoSaveRecovery />);
-      await flushPromises();
-      await flushPromises();
-      useUIBuilderStore.getState().createScreen('Made since');
-      fireEvent.click(screen.getByRole('button', { name: /restore/i }));
-      useUIBuilderStore.getState().loadScreens(null);
-      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'both' });
-    });
-
     it('keeps the auto-save entry and shows an error when loadScene returns false', async () => {
       vi.mocked(loadAutoSaveEntry).mockResolvedValue(makeEntry());
       vi.mocked(getWasmModule).mockReturnValue({} as never);
@@ -241,7 +226,7 @@ describe('AutoSaveRecovery', () => {
       // survive so the user gets another chance, and the failure is surfaced.
       // `rejectionStrandsEditor: false`: a restore over the intact current scene
       // must not raise the save-locking banner (#10056).
-      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'own' });
+      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'own', isRecoveryCopy: true });
       expect(vi.mocked(deleteAutoSaveEntry)).not.toHaveBeenCalled();
       expect(setSceneName).not.toHaveBeenCalled();
       // No refusal recorded (engine not attached): an ordinary, self-closing toast.
@@ -302,7 +287,7 @@ describe('AutoSaveRecovery', () => {
 
         fireEvent.click(screen.getByRole('button', { name: /restore/i }));
 
-        expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'own' });
+        expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'own', isRecoveryCopy: true });
         // The viewport may be half-applied, so the backup is the only trustworthy copy: keep it.
         expect(vi.mocked(deleteAutoSaveEntry)).not.toHaveBeenCalled();
         expect(setSceneName).not.toHaveBeenCalled();

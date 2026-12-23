@@ -83,8 +83,8 @@ export function SceneBrowser({ isOpen, onClose }: SceneBrowserProps) {
       const restore = async () => {
         // Its menus, HUDs and dialogue would join the project's (#10571).
         const snapshot = checkpoints.find((checkpoint) => checkpoint.id === checkpointId)?.snapshot;
-        const differs = snapshot !== undefined && planCheckpointSet(snapshot, 'both').differs;
-        const choice = differs ? await useProjectSetChoiceStore.getState().ask('checkpoint') : 'both';
+        const plan = snapshot === undefined ? null : planCheckpointSet(snapshot, 'both');
+        const choice = plan?.differs ? await useProjectSetChoiceStore.getState().ask({ source: 'checkpoint', ...plan }) : 'both';
         return choice === null ? null : restoreCheckpoint(checkpointId, choice);
       };
       void restore()

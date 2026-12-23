@@ -17,7 +17,7 @@
 
 ### 1. The live stores are the set
 
-`uiBuilderStore` and `dialogueStore` hold it. Loading a scene no longer touches them. Only these do: opening a project, restoring the recovery copy, and the author's choice in decision 5. Music, completion mode and prefab instances stay per scene.
+`uiBuilderStore` and `dialogueStore` hold it. Loading a scene no longer touches them. Only these do: opening a project, restoring the recovery copy, and the author's choice in decisions 4 and 5. Music, completion mode and prefab instances stay per scene.
 
 ### 2. The file format stays, with one new key
 
@@ -31,46 +31,49 @@ An older version reads such a file as before.
 
 ### 3. The browser's scene list holds one set
 
-`ProjectScenes.shared` = `{ gameUi?, dialogue? }`. `saveCurrentSceneData` moves the two keys out of the scene and into it, so the manual path, the AI's path and checkpoints all do the same. The key also marks the list as joined.
+`ProjectScenes.shared` = `{ gameUi?, dialogue? }`. `saveCurrentSceneData` moves the two keys out of the scene and into it, so the manual path, the AI's path and checkpoints all do the same.
 
-When a project opens, the file from the cloud decides. `shared` is not read then: what was never saved to the cloud is in the recovery copy, which the editor offers. Only the workspace without a project (`/dev`), which has no cloud file, takes its set from `shared`.
+When a project opens, the file from the cloud is the set, and nothing is added to it. `shared` is read in two places only: a checkpoint is a copy of the list and has its set there, and the workspace without a project (`/dev`) has no cloud file.
 
 Opening a project now also fills the Scene Browser. It used to say "No scenes yet" until a scene was added.
 
-### 4. Joining the old sets, once
+A cloud file without a `sceneId` is from before. It is matched to the one scene in the list with the same content, or else to the only one with its name. When that is not certain, it becomes one more scene in the list. That can be a duplicate, but it never writes over another scene.
 
-On the first open with this version, the sets inside the browser's stored scenes are joined into the project's:
-- Not there yet: added.
-- The same id and the same content: one copy.
-- The same id and different content: both are kept, the second under a new id. The scene it comes from is changed to use its own version (dialogue triggers, and tree ids in its scripts).
-- **The game stays the same.** A screen shows only in the scene or scenes it was in. A screen that was in all of them shows in every scene. Without this, a main menu would appear over every level.
-- The stored copy of the scene that is open is skipped when nothing in the list is newer than the cloud save: then it is an old version of the same scene, and joining it would bring back deleted screens.
-- The theme of the open scene stays. Another scene's is used only if there is none.
+### 4. What scenes had of their own is offered, never joined
 
-A message says what was joined. The result counts as an unsaved change. After it, the copies are removed, so a screen deleted later cannot come back.
+For a short time each scene had a set of its own. An earlier version of this branch joined those when a project was opened. Review showed three ways in which that lost work or brought back deleted screens, all for data that hardly anyone has. So:
 
-### 5. A file or checkpoint with a set of its own
+- The old copies move out of the scenes into `ProjectScenes.earlierSets`, where leaving a scene does not erase them.
+- The UI Builder and the Dialogue Editor offer what the project does not have, by scene, with **Add to this project** and **Not now**. A message on opening says so.
+- Adding takes the path of "Keep both" below. The screens show only in the scene they come from. It is an edit like any other.
+- "Not now" hides the offer in this project, with a way back. The copies stay stored.
 
-No question when it has none, when the project has none (it is taken), or when they are the same. Otherwise the author chooses, before anything is loaded:
+### 5. A set that is not the project's
 
-1. **Keep both** (default). Joined as in decision 4, except that a second version is named "… (from the file)".
+A file or a checkpoint can have one. There is no question when it has none, when the project has none (it is taken), or when a file has nothing that the project lacks. Otherwise the author chooses, before anything is loaded:
+
+1. **Keep both** (default). What the project lacks is added. The same id with different content is kept as a second version, named "… (from the file)", "… (from the checkpoint)" or "… (recovered)". The project keeps its theme.
 2. **Keep only the project's.**
 3. **Use only the file's / the checkpoint's.** For menus that broke since. This cannot be undone, and the dialog says so.
 
-Cancel leaves everything as it is. The AI has the same three as a parameter (`menus`: `both`, `project`, `file`), with the same default, and its result says what happened.
+The dialog names what would be added, and warns when two versions of a screen can show on top of each other. Cancel leaves everything as it is. The AI has the same three as a parameter (`menus`: `both`, `project`, `incoming`), with the same default, and its result says what happened.
 
-Opening one's own backup: unchanged screens are recognised, and only what differs is kept twice. Opening it again adds nothing.
+**The scene goes on with its own version.** Dialogue triggers, `forge.dialogue` calls and ids that the editor made are changed to the second conversation's id. Any other text in a script is left alone, and the author is told to check. For screens nothing is rewritten in scripts, because a name like "HUD" can mean anything: the second version remembers, by scene, which screen it stands for (`UIScreen.standsFor`), and a script that asks for that one there gets the second. Buttons of the incoming screens are changed to the new ids.
+
+Opening one's own backup again adds nothing. Each screen and conversation is compared as text once, so a file with thousands of them takes no time.
 
 A screen in a foreign file that is limited to that file's scene is limited to the scene it is opened into. Scene ids that the project does not know are dropped.
 
-The recovery copy is the project's own later state, so it replaces the set, unless the set was edited after the project was opened. Then both are kept.
+**The recovery copy** is the project's own later state. It replaces the set and opens its own scene. Only when the author has really edited since opening, which saving does not reset, does the editor ask as above.
 
-A checkpoint holds one set. One from before is joined first. A restore that fails puts back the set, with its undo history.
+**A checkpoint** holds one set. One from before has a set in each scene: that of its open scene is the checkpoint's, and the others are offered. A restore that fails puts back the set, with its undo history.
 
 ### 6. "Show in" and scenes that change
 
 `UIScreen.sceneIds`: `null` for every scene, or a list.
 - Rename: nothing changes, because ids are stable.
+- Back to every scene: the settings remember what was chosen before.
+- A screen that is called a main menu gets a hint that one scene is usually enough.
 - Duplicate: the copy shows the screens that its original shows.
 - New scene: shows only screens set to every scene.
 - Delete: a screen limited to that scene only does not start to appear everywhere. It shows nowhere, the editor says so at once, and its settings show a warning until another scene is chosen. The id stays, so restoring a checkpoint brings it back.
@@ -85,7 +88,7 @@ The screens as scripts changed them (a score, a hidden panel) stay for the whole
 
 ### 8. Exports and published games
 
-The scene inside carries the whole set and its `sceneId`. The exported game shows only the screens of its scene. Published pages draw no menus or dialogue yet; that is unchanged.
+A game is one scene. What is published, remixed, forked or exported has only the screens that show in that scene, because the others are the author's own business. Conversations go along as a whole, because a script can start any of them. Published pages draw no menus or dialogue yet; that is unchanged.
 
 ### 9. The AI
 

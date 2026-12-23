@@ -6,6 +6,9 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { AutoSaveRecovery } from '@/components/editor/AutoSaveRecovery';
+import { DialogueTreeEditor } from '@/components/editor/DialogueTreeEditor';
+import { EarlierSetsOffer } from '@/components/editor/EarlierSetsOffer';
 import { ProjectSetChoiceDialog } from '@/components/editor/ProjectSetChoiceDialog';
 import { SceneBrowser } from '@/components/editor/SceneBrowser';
 import { SceneToolbar } from '@/components/editor/SceneToolbar';
@@ -18,19 +21,26 @@ import { buildSceneContext } from '@/lib/chat/context';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 import { exportGame } from '@/lib/export/exportEngine';
 import { openSceneFilePicker } from '@/lib/sceneFile';
-import { showPersistentError, showPersistentInfo } from '@/lib/toast';
+import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
-import { openLocalSet, openProjectSet, planFileSet, projectSetSaved } from '../projectSet';
+import { openLocalSet, openProjectSet, planCheckpointSet, planFileSet } from '../projectSet';
+import { withOwnScreensOnly } from '../sceneSetKeys';
 import {
-  createCheckpoint, listCheckpoints, loadProjectScenes, saveProjectScenes, type ProjectScenes, type SceneFileData,
+  createCheckpoint, listCheckpoints, loadProjectScenes, saveCurrentSceneData, saveProjectScenes, type ProjectScenes, type SceneFileData,
 } from '../sceneManager';
 import { sceneFixture } from './sceneFixture';
 
-vi.mock('@/lib/storage/indexedDBFallback', () => ({ saveToIndexedDB: vi.fn(async () => true), loadFromIndexedDB: vi.fn(), deleteFromIndexedDB: vi.fn() }));
+const idb = vi.hoisted(() => new Map<string, string>());
+vi.mock('@/lib/storage/indexedDBFallback', () => ({
+  saveToIndexedDB: vi.fn(async (key: string, value: string) => { idb.set(key, value); return true; }),
+  loadFromIndexedDB: vi.fn(async (key: string) => idb.get(key) ?? null),
+  deleteFromIndexedDB: vi.fn(async (key: string) => { idb.delete(key); }),
+}));
+vi.mock('@/hooks/useEngine', async (original) => ({ ...(await original<typeof import('@/hooks/useEngine')>()), getWasmModule: () => ({}) }));
 vi.mock('@/lib/sceneFile', async (original) => ({ ...(await original<typeof import('@/lib/sceneFile')>()), openSceneFilePicker: vi.fn() }));
 vi.mock('@/lib/toast', async (original) => ({
   ...(await original<typeof import('@/lib/toast')>()),
@@ -109,19 +119,19 @@ const oldList = (scenes: Record<string, SceneFileData | null>, updatedAt = OLD):
 });
 
 /** Open a project the way the editor page does. */
-async function open(sceneData: unknown, savedAt?: string, projectId = P) {
+async function open(sceneData: unknown, projectId = P) {
   useEditorStore.setState({ projectId: null });
   editor().setProjectId(projectId);
   editor().loadScene(JSON.stringify(sceneData), { projectSet: 'own' });
-  openProjectSet({ projectId, sceneData, savedAt, setScenes: editor().setScenes });
+  openProjectSet({ projectId, sceneData, setScenes: editor().setScenes });
   await Promise.resolve();
 }
 /** Close the tab, and open what was saved in this browser or, with a fresh one, another. */
-async function reopen(sceneData: unknown, { otherBrowser = false, savedAt }: { otherBrowser?: boolean; savedAt?: string } = {}) {
+async function reopen(sceneData: unknown, { otherBrowser = false }: { otherBrowser?: boolean } = {}) {
   if (otherBrowser) localStorage.clear();
   ui().loadScreens(null);
   dialogue().loadTrees({});
-  await open(sceneData, savedAt);
+  await open(sceneData);
 }
 const call = (name: string, args: Record<string, unknown>) => executeToolCall(name, args, editor());
 
@@ -129,6 +139,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   localStorage.clear();
   sessionStorage.clear();
+  idb.clear();
   engine = { scene: sceneFixture('Start') as unknown as Record<string, unknown>, answer: 'apply' };
   attachEngine();
   ui().loadScreens(null);
@@ -224,10 +235,10 @@ describe('one set for all scenes', () => {
   it('is replaced by the set of another project, also by none', async () => {
     ui().createScreen('HUD');
     dialogue().addTree('Guard');
-    await open(sceneWith([screenJson('m', 'Menu')]), undefined, 'p2');
+    await open(sceneWith([screenJson('m', 'Menu')]), 'p2');
     expect(screens()).toEqual(['Menu']);
     expect(trees()).toEqual([]);
-    await open(sceneFixture('Empty'), undefined, 'p3');
+    await open(sceneFixture('Empty'), 'p3');
     expect(screens()).toEqual([]);
   });
 
@@ -289,109 +300,158 @@ describe('the scene list when a project opens', () => {
   });
 });
 
-describe('joining the sets that scenes had of their own', () => {
+describe('what scenes had of their own before', () => {
   const HUD_1 = screenJson('hud', 'HUD', { zIndex: 1 });
   const HUD_2 = screenJson('hud', 'HUD', { zIndex: 2 });
+  const add = (name: string) => fireEvent.click(screen.getByRole('button', { name: `Add to this project: ${name}` }));
+  const offered = () => screen.queryAllByRole('listitem').map((item) => item.textContent);
 
-  it('adds what other scenes had, and each screen shows where it did', async () => {
-    saveProjectScenes(oldList({
-      a: null,
-      b: sceneWith([screenJson('menu', 'Menu'), screenJson('all', 'Everywhere')], [treeJson('t', 'Hi', 'Baker')]),
-      c: sceneWith([screenJson('all', 'Everywhere')]),
-    }), P);
-    await reopen(sceneWith([HUD_1, screenJson('all', 'Everywhere')]));
-    expect(Object.fromEntries(ui().screens.map((s) => [s.name, s.sceneIds]))).toEqual({ HUD: ['a'], Everywhere: null, Menu: ['b'] });
-    expect(trees()).toEqual(['Baker']);
+  it('is never added by opening the project, and is offered with its scene', async () => {
+    saveProjectScenes(oldList({ a: null, b: sceneWith([screenJson('menu', 'Menu')], [treeJson('t', 'Hi', 'Baker')]), c: sceneWith([HUD_1]) }), P);
+    await reopen(sceneWith([HUD_1]));
+    expect(screens()).toEqual(['HUD']);
+    expect(trees()).toEqual([]);
+    expect(ui().editedSinceLoad()).toBe(false);
     expect(tell()).toContain('"Menu", "Baker"');
-    expect(editor().sceneModified).toBe(true);
-    expect(JSON.stringify(list().scenes)).not.toContain('Menu');
+
+    render(<EarlierSetsOffer />);
+    expect(offered()).toEqual(['Scene b Menu, BakerAdd to this project']);
+    add('Scene b');
+    expect(screenNamed('Menu').sceneIds).toEqual(['b']);
+    expect(trees()).toEqual(['Baker']);
+    expect(offered()).toEqual([]);
+    expect(screen.getByRole('status').textContent).toBe('Added. Screens show only in "Scene b".');
+    expect(list().earlierSets?.map(({ sceneId }) => sceneId)).toEqual(['c']);
+    // An edit like any other: not saved yet, and what came before can still be undone.
+    expect(ui().editedSinceOpen()).toBe(true);
+    ui().deleteScreen('menu');
+    await reopen(sceneWith([HUD_1]));
+    expect(offered()).toEqual([]);
+    expect(screens()).toEqual(['HUD']);
+  });
+
+  it('is offered in the UI Builder\'s neighbour, the Dialogue Editor, too, and can wait', async () => {
+    saveProjectScenes(oldList({ a: null, b: sceneWith([screenJson('menu', 'Menu')]) }), P);
+    await reopen(sceneWith([HUD_1]));
+    render(<DialogueTreeEditor />);
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    expect(offered()).toEqual([]);
+    vi.mocked(showPersistentInfo).mockClear();
+    await reopen(sceneWith([HUD_1]));
+    expect(showPersistentInfo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Show menus and conversations from other scenes' }));
+    expect(offered()).toEqual(['Scene b MenuAdd to this project']);
+  });
+
+  it('is not lost when the author leaves the scene before deciding', async () => {
+    saveProjectScenes(oldList({ a: sceneWith([HUD_2]), b: null }), P);
+    await reopen({ ...sceneWith([HUD_1]), sceneId: 'a' });
+    await editor().switchScene('b');
+    await editor().switchScene('a');
+    render(<EarlierSetsOffer />);
+    expect(offered()).toEqual(['Scene a HUD (Scene a)Add to this project']);
+  });
+
+  it('is kept apart by any save, and through the restore of a checkpoint', async () => {
+    const old = oldList({ a: sceneWith([screenJson('menu', 'Menu')]), b: null });
+    expect(saveCurrentSceneData(old, sceneFixture('Now')).earlierSets).toMatchObject([{ sceneId: 'a', gameUi: expect.stringContaining('Menu') }]);
+    const { id } = (await editor().createCheckpoint('Before'))!;
+    saveProjectScenes({ ...list(), earlierSets: [{ sceneId: 'a', sceneName: 'Scene a', gameUi: (old.scenes[0].data as unknown as { gameUi: string }).gameUi }] }, P);
+    expect(await editor().restoreCheckpoint(id)).toBe(true);
+    render(<EarlierSetsOffer />);
+    expect(offered()).toEqual(['Scene a MenuAdd to this project']);
   });
 
   it('keeps two versions, and the scene goes on with its own', async () => {
     const npc = entity({
       gameComponents: { components: [{ type: 'dialogueTrigger', dialogueTreeId: 't' }] },
-      scriptData: { source: 'forge.dialogue.start("t"); var t = "tt";', enabled: true },
+      scriptData: { source: 'forge.dialogue.start("t"); var t = "tt"; other("t");', enabled: true },
     });
     saveProjectScenes(oldList({ a: null, b: { ...sceneWith([HUD_2], [treeJson('t', 'Second')]), entities: [npc] } }), P);
-    await reopen(sceneWith([HUD_1], [treeJson('t', 'First')]));
+    await reopen(sceneWith([HUD_1], [treeJson('t', 'First')], { sceneId: 'a' }));
+    render(<EarlierSetsOffer />);
+    add('Scene b');
     expect(screens()).toEqual(['HUD', 'HUD (Scene b)']);
-    expect(ui().screens.map(({ zIndex, sceneIds }) => [zIndex, sceneIds])).toEqual([[1, ['a']], [2, ['b']]]);
     expect(trees()).toEqual(['Tree t', 'Tree t (Scene b)']);
-    expect(tell()).toContain('both are kept: "HUD (Scene b)", "Tree t (Scene b)"');
-
+    // One word in the script could be anything, so it is left alone, and the author is told.
+    expect(screen.getByRole('status').textContent).toContain('Check the scripts of that scene');
     const second = Object.values(dialogue().dialogueTrees)[1];
-    expect(second.id).not.toBe('t');
-    const [moved] = list().scenes[1].data!.entities as Array<ReturnType<typeof entity> & { gameComponents: { components: unknown[] }; scriptData: { source: string } }>;
+    const [moved] = list().scenes[1].data!.entities as Array<{ gameComponents: { components: unknown[] }; scriptData: { source: string } }>;
     expect(moved.gameComponents.components).toEqual([{ type: 'dialogueTrigger', dialogueTreeId: second.id }]);
-    expect(moved.scriptData.source).toBe(`forge.dialogue.start("${second.id}"); var t = "tt";`);
+    expect(moved.scriptData.source).toBe(`forge.dialogue.start("${second.id}"); var t = "tt"; other("t");`);
   });
 
-  it('tells apart two screens that look the same', async () => {
-    saveProjectScenes(oldList({ a: null, b: sceneWith([screenJson('two', 'Two')]), c: null }), P);
-    await reopen(sceneWith([screenJson('one', 'One'), screenJson('two', 'Two')]));
-    expect(ui().screens.map(({ sceneIds }) => sceneIds)).toEqual([['a'], ['a', 'b']]);
-  });
-
-  it('happens once: a screen deleted later does not come back', async () => {
+  it('changes nothing when the browser cannot store it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     saveProjectScenes(oldList({ a: null, b: sceneWith([screenJson('menu', 'Menu')]) }), P);
     await reopen(sceneWith([HUD_1]));
-    ui().deleteScreen('menu');
-    const saved = await file();
-    projectSetSaved(P);
-    await reopen(saved);
+    render(<EarlierSetsOffer />);
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    add('Scene b');
+    full.mockRestore();
     expect(screens()).toEqual(['HUD']);
-    await editor().switchScene('b');
-    expect(screens()).toEqual(['HUD']);
+    expect(offered()).toHaveLength(1);
+    expect(showError).toHaveBeenCalledTimes(1);
   });
 
-  it('is not lost when the tab closes before the project is saved', async () => {
-    saveProjectScenes(oldList({ a: null, b: sceneWith([screenJson('menu', 'Menu')], [treeJson('t', 'Hi')]) }), P);
-    const cloud = sceneWith([HUD_1]);
+  // The second computer still has a list from before. The first has deleted a screen since.
+  it('does not bring back a screen that was deleted on another computer', async () => {
+    ui().loadScreens(null);
+    ui().createScreen('Kept');
+    const cloud = await file();
+    localStorage.clear();
+    saveProjectScenes(oldList({ a: sceneWith([screenJson('gone', 'Deleted there')]), b: null }), P);
     await reopen(cloud);
-    await reopen(cloud);
-    expect(Object.fromEntries(ui().screens.map((s) => [s.name, s.sceneIds]))).toEqual({ HUD: ['a'], Menu: ['b'] });
-    expect(trees()).toEqual(['Tree t']);
-    expect(ui().editedSinceLoad()).toBe(true);
+    expect(screens()).toEqual(['Kept']);
+    expect(await save()).not.toContain('Deleted there');
   });
 
-  it('leaves out the old copy of the scene that is open, unless the list is newer than the cloud', async () => {
-    const scenes = { a: sceneWith([HUD_2, screenJson('gone', 'Deleted since')]), b: null };
-    saveProjectScenes(oldList(scenes), P);
-    await reopen(sceneWith([HUD_1]), { savedAt: '2026-02-01T00:00:00.000Z' });
-    expect(screens()).toEqual(['HUD']);
-
-    saveProjectScenes(oldList(scenes, '2026-03-01T00:00:00.000Z'), P);
-    await reopen(sceneWith([HUD_1]), { savedAt: '2026-02-01T00:00:00.000Z' });
-    expect(screens()).toEqual(['HUD', 'HUD (Scene a)', 'Deleted since']);
-  });
-
-  it('says what could not be read, once', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    saveProjectScenes(oldList({ a: null, b: { ...sceneFixture('b'), gameUi: '{' } as SceneFileData }), P);
-    vi.mocked(showPersistentError).mockClear();
-    await reopen(sceneWith([HUD_1]));
-    expect(showPersistentError).toHaveBeenCalledTimes(1);
-    expect(screens()).toEqual(['HUD']);
-  });
-
-  it('brings back the set of the workspace without a project', async () => {
+  it('brings back the set of the workspace without a project, and not another project\'s', async () => {
     editor().setProjectId(null);
     ui().loadScreens(null);
     ui().createScreen('HUD');
     editor().createNewScene('Two');
     await editor().switchScene(idOf('Two'));
-    ui().loadScreens(null);
-    openLocalSet();
+    await open(sceneWith([screenJson('m', 'Menu')]), 'p2');
+    editor().setProjectId(null);
+    openLocalSet(editor().setScenes);
     expect(screens()).toEqual(['HUD']);
-    // Not over something that is there already.
-    ui().createScreen('More');
-    openLocalSet();
-    expect(screens()).toEqual(['HUD', 'More']);
+    expect(editor().activeSceneId).toBe(idOf('Two'));
+    localStorage.clear();
+    openLocalSet(editor().setScenes);
+    expect(screens()).toEqual([]);
+  });
+});
+
+describe('a cloud file from before, without a scene id', () => {
+  const cube = (name: string) => ({ ...sceneFixture('Game'), entities: [entity({ name })] }) as unknown as SceneFileData;
+
+  it('is the scene with the same content', async () => {
+    saveProjectScenes({ ...oldList({ a: cube('One'), b: cube('Two') }), activeSceneId: 'b' }, P);
+    await reopen(cube('One'));
+    expect(editor().activeSceneId).toBe('a');
+  });
+
+  it('is the only scene with its name', async () => {
+    const list_ = oldList({ a: cube('One'), b: { ...cube('Two'), metadata: { name: 'Level 2' } } as SceneFileData });
+    saveProjectScenes({ ...list_, activeSceneId: 'b' }, P);
+    await reopen(cube('Edited since'));
+    expect(editor().activeSceneId).toBe('a');
+  });
+
+  it('becomes one more scene when that is not certain, and writes over none', async () => {
+    const before = oldList({ a: cube('One'), b: cube('Two') });
+    saveProjectScenes(before, P);
+    await reopen(cube('Neither'));
+    expect(editor().scenes).toHaveLength(3);
+    expect(['a', 'b']).not.toContain(editor().activeSceneId);
+    await editor().switchScene('b');
+    expect(list().scenes.slice(0, 2).map(({ data }) => data)).toEqual(before.scenes.map(({ data }) => data));
   });
 });
 
 describe('a file with a set of its own', () => {
-  const load = (scene: unknown, projectSet?: 'both' | 'project' | 'file') =>
+  const load = (scene: unknown, projectSet?: 'both' | 'project' | 'incoming') =>
     editor().loadScene(JSON.stringify(scene), projectSet ? { projectSet } : undefined);
   const outcome = () => editor().sceneSetOutcome();
 
@@ -411,7 +471,7 @@ describe('a file with a set of its own', () => {
     load({ ...sceneWith([screenJson('hud', 'HUD', { zIndex: 9 }), screenJson('m', 'Menu')], [treeJson('t', 'Theirs')]), entities: [npc] });
     expect(screens()).toEqual(['HUD', 'HUD (from the file)', 'Menu']);
     expect(trees()).toEqual(['Tree t', 'Tree t (from the file)']);
-    expect(outcome()).toEqual({ kind: 'joined', added: ['Menu'], twice: ['HUD (from the file)', 'Tree t (from the file)'] });
+    expect(outcome()).toEqual({ kind: 'joined', added: ['Menu'], twice: ['HUD (from the file)', 'Tree t (from the file)'], checkScripts: false });
     expect(JSON.stringify(engine.scene)).toContain(Object.keys(dialogue().dialogueTrees)[1]);
     expect(ui().editedSinceLoad()).toBe(true);
   });
@@ -425,19 +485,19 @@ describe('a file with a set of its own', () => {
     load(backup);
     expect(ui().screens).toHaveLength(length);
     expect(trees()).toHaveLength(2);
-    expect(planFileSet(JSON.stringify(foreign), 'both', editor()).differs).toBe(false);
+    expect(planFileSet(JSON.stringify(foreign), 'both', editor())!.differs).toBe(false);
   });
 
   it('can leave the file\'s out, or replace the project\'s', () => {
     const other = sceneWith([screenJson('m', 'Menu')]);
     load(other, 'project');
     expect(screens()).toEqual(['HUD']);
-    load(other, 'file');
+    load(other, 'incoming');
     expect(screens()).toEqual(['Menu']);
     expect(trees()).toEqual([]);
     expect(ui().editedSinceLoad()).toBe(true);
     // A file without any never clears the project's.
-    load(sceneFixture('None'), 'file');
+    load(sceneFixture('None'), 'incoming');
     expect(screens()).toEqual(['Menu']);
   });
 
@@ -457,19 +517,26 @@ describe('a file with a set of its own', () => {
     expect(screenNamed('Title').sceneIds).toEqual([two, main]);
   });
 
+  it('can be left out also when the project has none', () => {
+    ui().loadScreens(null);
+    dialogue().loadTrees({});
+    load(sceneWith([screenJson('m', 'Menu')]), 'project');
+    expect(screens()).toEqual([]);
+  });
+
   it('is nothing to talk about when neither has any', () => {
     ui().loadScreens(null);
     dialogue().loadTrees({});
     load(sceneFixture('None'));
-    expect(outcome()).toEqual({ kind: 'unchanged', added: [], twice: [] });
+    expect(outcome()).toEqual({ kind: 'unchanged', added: [], twice: [], checkScripts: false });
   });
 
   it('lets the AI choose, and tells it what happened', async () => {
     const json = JSON.stringify(sceneWith([screenJson('m', 'Menu')]));
     expect(await call('load_scene', { json })).toMatchObject({ success: true, result: { message: expect.stringContaining('Added to the project\'s UI screens and dialogue trees: "Menu"') } });
-    expect(await call('load_scene', { json, menus: 'file' })).toMatchObject({ result: { message: expect.stringContaining('unchanged') } });
+    expect(await call('load_scene', { json })).toMatchObject({ result: { message: expect.stringContaining('unchanged') } });
     const other = JSON.stringify(sceneWith([screenJson('n', 'Only this')]));
-    expect(await call('load_scene', { json: other, menus: 'file' })).toMatchObject({ result: { message: expect.stringContaining('were replaced with: "Only this"') } });
+    expect(await call('load_scene', { json: other, menus: 'incoming' })).toMatchObject({ result: { message: expect.stringContaining('were replaced with: "Only this"') } });
     expect(await call('load_scene', { json, menus: 'neither' })).toMatchObject({ success: false });
   });
 });
@@ -495,20 +562,32 @@ describe('checkpoints', () => {
     ui().updateScreen(hud, { zIndex: 50 });
     expect(await editor().restoreCheckpoint(id, 'project')).toBe(true);
     expect(screens()).toEqual(['Broken']);
-    expect(await call('restore_checkpoint', { checkpointId: id, menus: 'file' })).toMatchObject({ success: true });
+    expect(await call('restore_checkpoint', { checkpointId: id, menus: 'incoming' })).toMatchObject({ success: true });
     expect(screens()).toEqual(['HUD']);
   });
 
-  it('from before are joined first, with the dialogue triggers of each scene', async () => {
+  it('from before have the set of their open scene, and the others are offered', async () => {
     dialogue().loadTrees({ t: treeJson('t', 'Mine') });
     const npc = entity({ gameComponents: { components: [{ type: 'dialogueTrigger', dialogueTreeId: 't' }] } });
     const { checkpoint } = createCheckpoint(oldList({
-      a: { ...sceneWith([screenJson('m', 'Menu')], [treeJson('t', 'Old')]), entities: [npc] }, b: sceneFixture('b'),
+      a: { ...sceneWith([screenJson('m', 'Menu')], [treeJson('t', 'Old')]), entities: [npc] }, b: sceneWith([screenJson('x', 'Of b')]),
     }), 'Old', P);
     expect(await editor().restoreCheckpoint(checkpoint.id)).toBe(true);
-    expect(screenNamed('Menu').sceneIds).toEqual(['a']);
+    expect(screens()).toEqual(['Menu']);
     const second = Object.keys(dialogue().dialogueTrees)[1];
     expect(JSON.stringify(list().scenes[0].data)).toContain(second);
+    render(<EarlierSetsOffer />);
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Scene b Of bAdd to this project']);
+  });
+
+  it('with fewer screens can remove the later ones', async () => {
+    ui().createScreen('HUD');
+    const { id, snapshot } = (await editor().createCheckpoint('Before'))!;
+    ui().createScreen('Later');
+    expect(planCheckpointSet(snapshot, 'both').differs).toBe(true);
+    expect(await editor().restoreCheckpoint(id, 'incoming')).toBe(true);
+    expect(screens()).toEqual(['HUD']);
+    expect(editor().sceneSetOutcome().kind).toBe('replaced');
   });
 
   it('that fail to restore put the set back, with what can be undone', async () => {
@@ -528,29 +607,36 @@ describe('checkpoints', () => {
 });
 
 describe('the question', () => {
-  it('starts with keeping both, warns before replacing, and can be cancelled', async () => {
-    render(<ProjectSetChoiceDialog />);
+  const question = { source: 'file' as const, names: ['HUD (from the file)', 'Menu'], overlaps: true, otherTheme: true };
+
+  it('says what would be added, starts with keeping both, and can be cancelled', async () => {
+    render(<><button type="button">Before</button><ProjectSetChoiceDialog /></>);
+    screen.getByText('Before').focus();
     expect(screen.queryByRole('dialog')).toBeNull();
-    let answer = useProjectSetChoiceStore.getState().ask('file');
+    let answer = useProjectSetChoiceStore.getState().ask(question);
     await act(async () => {});
-    expect(screen.getByRole('radio', { name: /^Keep both/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /^Keep both Adds 2: "HUD \(from the file\)", "Menu".*keeps its own theme/ })).toBeChecked();
+    expect(screen.getByText(/can show on top of each other/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open the file' }));
     expect(await answer).toBe('both');
-
-    answer = useProjectSetChoiceStore.getState().ask('checkpoint');
     await act(async () => {});
-    const replace = screen.getByRole('radio', { name: /^Use only the checkpoint's .*cannot be undone/ });
-    fireEvent.click(replace);
+    expect(document.activeElement).toBe(screen.getByText('Before'));
+
+    answer = useProjectSetChoiceStore.getState().ask({ ...question, source: 'checkpoint', overlaps: false, otherTheme: false });
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('radio', { name: /^Use only the checkpoint's .*cannot be undone.*go back/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Restore the checkpoint' }));
-    expect(await answer).toBe('file');
+    expect(await answer).toBe('incoming');
 
-    answer = useProjectSetChoiceStore.getState().ask('file');
+    // The next question starts with the safe answer again.
+    answer = useProjectSetChoiceStore.getState().ask(question);
     await act(async () => {});
+    expect(screen.getByRole('radio', { name: /^Keep both/ })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await answer).toBeNull();
   });
 
-  it('is asked before a checkpoint is restored, and cancelling changes nothing', async () => {
+  it.each(['Cancel', 'Restore the checkpoint'])('is asked before a checkpoint is restored: %s', async (reply) => {
     const hud = ui().createScreen('HUD');
     await editor().createCheckpoint('Before');
     ui().updateScreen(hud, { zIndex: 50 });
@@ -562,9 +648,10 @@ describe('the question', () => {
     };
     restore();
     await act(async () => {});
-    expect(screen.getByText('This checkpoint has its own menus and conversations')).toBeInTheDocument();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
-    expect(ui().screens[0].zIndex).toBe(50);
+    expect(screen.getByText('This checkpoint has other menus or conversations')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /^Use only the checkpoint's/ }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: reply })); });
+    await vi.waitFor(() => expect(ui().screens[0].zIndex).toBe(reply === 'Cancel' ? 50 : 0));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(listCheckpoints(P)).toHaveLength(1);
   });
@@ -589,6 +676,19 @@ describe('Show in', () => {
     expect(screen.getByText(/This screen shows in no scene/)).toBeInTheDocument();
     act(() => ui().uiUndo());
     expect(ui().screens.find((s) => s.id === id)!.sceneIds).toEqual([idOf('Two')]);
+  });
+
+  it('remembers the chosen scenes, and suggests one for a main menu', () => {
+    editor().createNewScene('Two');
+    ui().createScreen('Main Menu', 'main_menu');
+    render(<ScreenSettingsPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show it only in this scene' }));
+    expect(ui().screens[0].sceneIds).toEqual([idOf('Main')]);
+    fireEvent.click(chosen('Two'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Every scene' }));
+    expect(ui().screens[0].sceneIds).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Chosen scenes' }));
+    expect(ui().screens[0].sceneIds).toEqual([idOf('Main'), idOf('Two')]);
   });
 
   it.each(['by hand', 'by the AI'])('survives a rename, and a copy of a scene shows what the scene shows: %s', async (way) => {
@@ -675,6 +775,25 @@ describe('in Play', () => {
     expect((await save())).not.toContain('Score 7');
   });
 
+  it('gives the scene\'s scripts and buttons the version that came with it', () => {
+    make('HUD', 'Project', { zIndex: 1 });
+    const { id } = screenNamed('HUD');
+    const button = { id: 'b', type: 'button', config: { action: { type: 'show_screen', screenId: id } } };
+    const text = { id: 'w', type: 'text', config: { content: 'File' } };
+    const incoming = sceneWith([{ ...screenJson(id, 'HUD'), widgets: [text] }, { ...screenJson('menu', 'Menu'), widgets: [button] }]);
+    editor().loadScene(JSON.stringify(incoming));
+    const second = screenNamed('HUD (from the file)');
+    expect(JSON.stringify(screenNamed('Menu').widgets)).toContain(second.id);
+    render(<UIRuntimeRenderer />);
+    act(() => ui().handleRuntimeScreenAction('show', 'HUD', editor().activeSceneId));
+    expect([shown('File'), shown('Project')]).toEqual([true, false]);
+    act(() => ui().handleRuntimeScreenAction('show', 'HUD', 'another'));
+    expect(shown('Project')).toBe(true);
+    // Opening it again adds nothing, although the button has another target now.
+    editor().loadScene(JSON.stringify(incoming));
+    expect(ui().screens).toHaveLength(3);
+  });
+
   it('gives a script the screen of the open scene when two have one name', () => {
     make('HUD', 'First', { sceneIds: ['elsewhere'] });
     make('HUD', 'Second', { sceneIds: [editor().activeSceneId!] });
@@ -707,29 +826,67 @@ describe('the places that open and save', () => {
     expect(engine.scene.metadata).toMatchObject({ name: 'Without' });
   });
 
-  it('a cloud save ends the join, so that a deleted screen stays away', async () => {
-    saveProjectScenes(oldList({ a: null, b: sceneWith([screenJson('menu', 'Menu')]) }), P);
-    await reopen(sceneFixture('Start'));
-    expect(list().joinedIds).toEqual(['menu']);
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
-    render(<SceneToolbar />);
-    await act(async () => { fireEvent.keyDown(window, { key: 's', ctrlKey: true }); });
-    await vi.waitFor(() => expect(list().joinedIds).toBeUndefined());
-    vi.unstubAllGlobals();
-  });
+  describe('a recovery copy', () => {
+    /** Scene Two with a HUD, kept as the crash left it. The cloud has scene Main without one. */
+    async function crash() {
+      editor().createNewScene('Two');
+      const cloud = await file();
+      await editor().switchScene(idOf('Two'));
+      ui().createScreen('HUD');
+      useEditorStore.setState({ sceneModified: true });
+      await save();
+      const key = [...idb.keys()][0];
+      idb.set(key, JSON.stringify({ ...JSON.parse(idb.get(key)!), savedAt: new Date().toISOString() }));
+      useEditorStore.setState({ lastCloudSave: null });
+      await reopen(cloud);
+      return cloud;
+    }
+    const recover = async () => {
+      render(<><AutoSaveRecovery /><ProjectSetChoiceDialog /></>);
+      const button = await screen.findByRole('button', { name: /restore/i });
+      await act(async () => { fireEvent.click(button); });
+    };
 
-  it('a recovery copy opens the scene it was made in, with its set', async () => {
-    editor().createNewScene('Two');
-    const cloud = await file();
-    await editor().switchScene(idOf('Two'));
-    ui().createScreen('HUD');
-    const copy = await save();
-    await reopen(cloud);
-    expect(editor().activeSceneId).toBe(idOf('Main'));
-    editor().loadScene(copy, { projectSet: 'own' });
-    expect(screens()).toEqual(['HUD']);
-    expect(editor().activeSceneId).toBe(idOf('Two'));
-    expect(list().activeSceneId).toBe(idOf('Two'));
+    it.each(['before', 'after'])('replaces the set and opens its own scene, %s an automatic export', async (when) => {
+      await crash();
+      expect(screens()).toEqual([]);
+      if (when === 'after') await save();
+      await recover();
+      expect(screens()).toEqual(['HUD']);
+      expect(editor().activeSceneId).toBe(idOf('Two'));
+      expect(list().activeSceneId).toBe(idOf('Two'));
+    });
+
+    it.each(['before', 'after'])('asks when the author has edited since opening, %s an automatic export', async (when) => {
+      await crash();
+      ui().createScreen('Made since');
+      if (when === 'after') await save();
+      await recover();
+      expect(screen.getByText('This recovered copy has other menus or conversations')).toBeInTheDocument();
+      expect(screens()).toEqual(['Made since']);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Recover' })); });
+      expect(screens()).toEqual(['Made since', 'HUD']);
+      expect(editor().activeSceneId).toBe(idOf('Two'));
+    });
+
+    it('keeps the copy when the author cancels', async () => {
+      await crash();
+      ui().createScreen('Made since');
+      await recover();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel' })); });
+      expect(screens()).toEqual(['Made since']);
+      expect(idb.size).toBe(1);
+    });
+
+    it('does not lose menus that were added from other scenes', async () => {
+      saveProjectScenes({ ...oldList({ a: null, b: sceneWith([screenJson('menu', 'Menu')]) }) }, P);
+      await reopen({ ...sceneFixture('Start'), sceneId: 'a' });
+      render(<EarlierSetsOffer />);
+      fireEvent.click(screen.getByRole('button', { name: /^Add to this project/ }));
+      await save();
+      expect(ui().editedSinceLoad()).toBe(false);
+      expect(ui().editedSinceOpen()).toBe(true);
+    });
   });
 
   it('an exported game draws the screens of its scene', async () => {
@@ -744,5 +901,45 @@ describe('the places that open and save', () => {
     const drawn = html.slice(html.indexOf('window.__forgeUIData = '));
     expect(drawn).toContain('Here');
     expect(drawn).not.toContain('Elsewhere');
+  });
+});
+
+describe('files made to do harm, or by accident', () => {
+  it('many screens with one id, and many changed conversations, take no time', () => {
+    const many = Array.from({ length: 800 }, (_, i) => screenJson('one', `S${i}`));
+    ui().loadScreens(null);
+    const talks = (words: string) => Array.from({ length: 1000 }, (_, i) => treeJson(`t${i}`, words));
+    editor().loadScene(JSON.stringify(sceneWith([screenJson('one', 'Mine', { zIndex: 5 })], talks('Mine'))));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const stringify = vi.spyOn(JSON, 'stringify');
+    const plan = planFileSet(JSON.stringify(sceneWith(many, talks('Theirs'))), 'both', editor())!;
+    // Once for each item on both sides, with a few for the whole.
+    expect(stringify.mock.calls.length).toBeLessThan(4 * 1000 + 100);
+    expect(plan.names).toHaveLength(1001);
+  });
+
+  it('one nested too deeply is refused, with a message, and nothing is lost', async () => {
+    ui().createScreen('HUD');
+    const deep = `{"entities":${'['.repeat(50_000)}${']'.repeat(50_000)}}`;
+    render(<SceneToolbar />);
+    vi.mocked(openSceneFilePicker).mockResolvedValue(deep);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /load scene/i })); });
+    expect(vi.mocked(showPersistentError).mock.calls.flat().join()).toContain('The file could not be read. It is damaged');
+    expect(editor().sceneLoadError).toBeNull();
+    expect(screens()).toEqual(['HUD']);
+  });
+});
+
+describe('what a game takes with it', () => {
+  it('is the screens of its scene, and every conversation', () => {
+    const scene = sceneWith([
+      screenJson('a', 'All'), screenJson('b', 'Here', { sceneIds: ['s'] }), screenJson('c', 'Secret', { sceneIds: ['other'] }),
+    ], [treeJson('t', 'Hi')], { sceneId: 's' }) as unknown as { gameUi: string; dialogue: string };
+    const game = withOwnScreensOnly(scene);
+    expect(JSON.parse(game.gameUi).screens.map(({ name }: { name: string }) => name)).toEqual(['All', 'Here']);
+    expect(game.dialogue).toBe(scene.dialogue);
+    // Without an id nothing shows that it is limited to this scene.
+    expect(withOwnScreensOnly({ gameUi: scene.gameUi }).gameUi).not.toContain('Here');
+    for (const odd of [null, 'x', { gameUi: '{' }, { gameUi: 'null' }, { gameUi: null }]) expect(withOwnScreensOnly(odd)).toBe(odd);
   });
 });

@@ -1,3 +1,4 @@
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, queryWithResilience } from '@/lib/db/client';
 import { publishedGames, projects, users } from '@/lib/db/schema';
@@ -105,7 +106,7 @@ async function GET_impl(
       if (!isPublishedSceneData(project.sceneData)) {
         throw new Error('Invalid project scene data');
       }
-      sceneData = project.sceneData;
+      sceneData = withOwnScreensOnly(project.sceneData);
     }
 
     // Increment play count (fire-and-forget)

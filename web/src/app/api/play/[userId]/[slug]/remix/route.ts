@@ -1,3 +1,4 @@
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, queryWithResilience } from '@/lib/db/client';
 import { publishedGames, projects, users, gameForks } from '@/lib/db/schema';
@@ -122,7 +123,7 @@ async function POST_impl(
 
     // Disable the creator's scripts before the scene lands in someone else's
     // project. Source text is preserved; the remixer opts in to running it.
-    const { sceneData, quarantined } = quarantineRemixedScripts(publishedScene);
+    const { sceneData, quarantined } = quarantineRemixedScripts(withOwnScreensOnly(publishedScene));
 
     // Create the remixed project (respects tier-based project limits)
     const remixedProject = await createProject(

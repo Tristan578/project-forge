@@ -1,3 +1,4 @@
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, queryWithResilience } from '@/lib/db/client';
 import { publishedGames, projects, gameForks, users } from '@/lib/db/schema';
@@ -64,7 +65,7 @@ async function POST_impl(
     if (!isPublishedSceneData(sourceScene)) {
       throw new Error('Invalid publication snapshot');
     }
-    const { sceneData, quarantined } = quarantineRemixedScripts(sourceScene);
+    const { sceneData, quarantined } = quarantineRemixedScripts(withOwnScreensOnly(sourceScene));
 
     // Check project limit for user's tier
     const [user] = await queryWithResilience(() => getDb()

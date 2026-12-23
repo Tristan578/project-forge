@@ -118,7 +118,10 @@ test('a HUD made in one scene is in the others, and still one after save, reload
   const saved = await save(page);
   const names = (json: string) => JSON.parse(JSON.parse(json).gameUi).screens.map((screen: { name: string }) => screen.name);
   expect(names(saved)).toEqual(['Shared HUD']);
+  // As on another computer: nothing but the file can bring the HUD back.
+  await page.evaluate(() => localStorage.clear());
   await editor.load();
+  expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().scenes)).toEqual([]);
   await load(page, saved);
   await openUiBuilder(page);
   await page.getByRole('button', { name: 'No screen selected' }).click();

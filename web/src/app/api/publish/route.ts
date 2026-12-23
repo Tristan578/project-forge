@@ -1,3 +1,4 @@
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withApiMiddleware } from '@/lib/api/middleware';
@@ -245,12 +246,14 @@ async function POST_impl(request: NextRequest) {
   if (!isPublishedSceneData(project.sceneData)) {
     return NextResponse.json({ error: 'Project has invalid scene data' }, { status: 422 });
   }
+  // The other scenes, and the screens that show only there, are not part of this game.
+  const publishedScene = withOwnScreensOnly(project.sceneData);
   const previous = existingSlug[0];
   const expectedVersion = previous?.version ?? 0;
   let bundle: { key: string } | null = null;
   if (isPublishToR2Enabled()) {
     try {
-      bundle = await writePublishedGameBundle(clerkId, slug, project.sceneData, {
+      bundle = await writePublishedGameBundle(clerkId, slug, publishedScene, {
         schemaVersion: 1,
         version: expectedVersion + 1,
         publishedAt: new Date().toISOString(),
@@ -275,7 +278,7 @@ async function POST_impl(request: NextRequest) {
   try {
     publication = await commitPublication({
       userId: user.id, projectId, slug, title, description, thumbnail, gameUrl,
-      expectedVersion, bundleKey: bundle?.key ?? null, sceneData: project.sceneData,
+      expectedVersion, bundleKey: bundle?.key ?? null, sceneData: publishedScene,
       tags: [...new Set(validTags)],
     });
   } catch (error) {

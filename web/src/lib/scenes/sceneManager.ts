@@ -6,7 +6,7 @@
 import { sanitizeInstanceRecord, type PrefabInstance } from '../prefabs/prefabInstance';
 import { sanitizePrefabDefinition, type Prefab } from '../prefabs/prefabStore';
 import { emptySceneFile, isSceneFileEnvelope, isValidSceneFile } from './sceneValidation';
-import { splitProjectSet, type StoredProjectSet } from './sceneSetKeys';
+import { splitProjectSet, type EarlierSet, type StoredProjectSet } from './sceneSetKeys';
 import type { SceneProjectType } from './sceneProjectType';
 import type { CompletionMode } from '@/lib/playMode/completionMode';
 
@@ -67,12 +67,14 @@ export interface ProjectScenes {
   activeSceneId: string;
   scenes: SceneEntry[];
   /**
-   * The project's menus, HUDs and dialogue, once for all scenes (#10571). Without the key
-   * the list is from before, when each scene had its own; opening the project joins those.
+   * The project's menus, HUDs and dialogue, once for all scenes (#10571). In a project from
+   * the cloud, the cloud's file decides, and this is what checkpoints take with them.
    */
   shared?: StoredProjectSet;
-  /** What that join added, by id, until it is saved to the cloud. Opening the project adds it again. */
-  joinedIds?: string[];
+  /** What scenes had of their own before that. Offered to the author, and never added by itself. */
+  earlierSets?: EarlierSet[];
+  /** The author does not want to see that offer now. */
+  earlierHidden?: boolean;
 }
 
 /**
@@ -120,7 +122,7 @@ function isTimestamp(value: unknown): value is string {
 export const MAX_CHECKPOINTS = 10;
 
 /** Generate a unique scene ID */
-function generateSceneId(): string {
+export function generateSceneId(): string {
   return `scene_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
@@ -176,7 +178,8 @@ function isValidProjectScenes(value: unknown, requireEngine = true): value is Pr
   if (!ids.has(candidate.activeSceneId)) return false; // activeSceneId names no scene
   if (candidate.scenes.filter((scene) => scene.isStartScene).length !== 1) return false;
   if (candidate.shared !== undefined && (typeof candidate.shared !== 'object' || candidate.shared === null)) return false;
-  if (candidate.joinedIds !== undefined && !Array.isArray(candidate.joinedIds)) return false;
+  if (candidate.earlierSets !== undefined && !(Array.isArray(candidate.earlierSets) && candidate.earlierSets.every((earlier: unknown) =>
+    typeof earlier === 'object' && earlier !== null && typeof (earlier as EarlierSet).sceneId === 'string' && typeof (earlier as EarlierSet).sceneName === 'string'))) return false;
   return true;
 }
 
@@ -425,16 +428,30 @@ export function getActiveScene(project: ProjectScenes): SceneEntry | undefined {
   return project.scenes.find(s => s.id === project.activeSceneId);
 }
 
+/** Take the sets that scenes of an older list have of their own out of them, and keep them apart. */
+export function withEarlierSets(project: ProjectScenes): ProjectScenes {
+  const found: EarlierSet[] = [];
+  const scenes = project.scenes.map((entry) => {
+    if (!entry.data) return entry;
+    const { scene, shared } = splitProjectSet(entry.data);
+    if (Object.keys(shared).length === 0) return entry;
+    found.push({ sceneId: entry.id, sceneName: entry.name, ...shared });
+    return { ...entry, data: scene };
+  });
+  return found.length === 0 ? project : { ...project, scenes, earlierSets: [...(project.earlierSets ?? []), ...found] };
+}
+
 /**
  * Save current scene data into the project. An export carries the project's menus, HUDs and
  * dialogue; the list holds those once, not in each scene (#10571).
  */
 export function saveCurrentSceneData(project: ProjectScenes, sceneData: SceneFileData): ProjectScenes {
   const { scene, shared } = splitProjectSet(sceneData);
+  const list = withEarlierSets(project);
   return {
-    ...project,
+    ...list,
     shared,
-    scenes: project.scenes.map(s =>
+    scenes: list.scenes.map(s =>
       s.id === project.activeSceneId
         ? { ...s, data: scene, updatedAt: new Date().toISOString() }
         : s

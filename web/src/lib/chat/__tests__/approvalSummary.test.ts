@@ -52,8 +52,8 @@ describe('describeToolAction', () => {
 
   it('says when opening something replaces the menus and dialogue of the whole project', () => {
     const replaced = /replace the menus, HUDs and dialogue of the whole project/;
-    expect(describeToolAction('load_scene', { json: '{}', menus: 'file' }, noNames)).toMatch(replaced);
-    expect(describeToolAction('restore_checkpoint', { checkpointId: 'c', menus: 'file' }, noNames)).toMatch(replaced);
+    expect(describeToolAction('load_scene', { json: '{}', menus: 'incoming' }, noNames)).toMatch(replaced);
+    expect(describeToolAction('restore_checkpoint', { checkpointId: 'c', menus: 'incoming' }, noNames)).toMatch(replaced);
     expect(describeToolAction('load_scene', { json: '{}' }, noNames)).not.toMatch(replaced);
   });
 

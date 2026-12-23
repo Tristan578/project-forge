@@ -63,20 +63,21 @@ function captureFailure(capture: SceneCapture, action: string): ExecutionResult 
   return { success: false, error: `Could not ${action}: ${capture.reason}` };
 }
 
-/** AI tool handlers that validate arguments and delegate scene operations to the editor store. */
 /** What to do with the menus, HUDs and dialogue of a file or checkpoint; see `SetChoice`. */
-const zSetChoice = z.enum(['both', 'project', 'file']);
+const zSetChoice = z.enum(['both', 'project', 'incoming']);
 
-function describeSetOutcome({ kind, added, twice }: SetOutcome): string {
+function describeSetOutcome({ kind, added, twice, checkScripts }: SetOutcome): string {
   if (kind === 'unchanged') return 'The project\'s UI screens and dialogue trees are unchanged.';
   const names = (list: string[]) => list.slice(0, 20).map((name) => JSON.stringify(name.slice(0, 80))).join(', ');
-  if (kind === 'replaced') return `The project's UI screens and dialogue trees were replaced with: ${names(added)}.`;
+  if (kind === 'replaced') return `The project's UI screens and dialogue trees were replaced with: ${names(added) || 'none'}.`;
   return [
     added.length > 0 ? `Added to the project's UI screens and dialogue trees: ${names(added)}.` : '',
     twice.length > 0 ? `Different versions of the same ones were kept as: ${names(twice)}.` : '',
+    checkScripts ? 'Some scripts of this scene still name the first version of a dialogue tree. Check them.' : '',
   ].filter(Boolean).join(' ');
 }
 
+/** AI tool handlers that validate arguments and delegate scene operations to the editor store. */
 export const sceneManagementHandlers: Record<string, ToolHandler> = {
   validate_scene: async (args): Promise<ExecutionResult> => {
     const p = parseArgs(z.object({ json: z.string().min(1).max(50 * 1024 * 1024) }), args);
