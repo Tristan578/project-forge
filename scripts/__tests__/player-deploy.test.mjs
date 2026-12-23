@@ -10,7 +10,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { SCRIPT_WORKER_POLICY, playerPolicy } from '../../infra/player-host/worker.js';
-import { CHECK_LABEL, STOP, checkPlayerHost, committedSettings } from '../check-player-host.mjs';
+import { CHECK_LABEL, STOP, checkPlayerHost, committedSettings, pulledSiteEngine } from '../check-player-host.mjs';
 import { PLAYER_PATHS, isPlayerPath } from '../player-changes.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -81,7 +81,7 @@ const settings = { PLAYER_DOMAIN: 'player.test', SITE_ORIGINS: 'https://www.spaw
 const GAME = `https://${CHECK_LABEL}.player.test`;
 
 /** Check a host that is right but for `answers`: headers for an address, or a status. */
-function check(answers = {}, given = settings) {
+function check(answers = {}, given = settings, siteEngine = 'https://engine.test') {
   const asked = [];
   const served = {
     [`${GAME}/${SHA}/index.html`]: { 'content-security-policy': playerPolicy(settings) },
@@ -94,7 +94,7 @@ function check(answers = {}, given = settings) {
     const answer = served[url] ?? 404;
     return typeof answer === 'number' ? new Response(null, { status: answer }) : new Response('', { headers: answer });
   };
-  return { asked, done: checkPlayerHost({ origin: BASE, build: SHA, settings: given, fetch, attempts: 2, pauseMs: 0 }) };
+  return { asked, done: checkPlayerHost({ origin: BASE, build: SHA, settings: given, siteEngine, fetch, attempts: 2, pauseMs: 0 }) };
 }
 const engineFile = `https://engine.test/${SHA}/engine-pkg-webgl2/forge_engine.js`;
 
@@ -130,7 +130,7 @@ test('refuses a domain that the site refuses, before it asks anyone', async () =
   for (const origin of ['https://play.spawnforge.ai', 'https://spawnforge.ai', 'https://player.test/', 'http://player.test', 'https://*.test']) {
     const asked = [];
     const fetch = async (url) => { asked.push(url); return new Response(''); };
-    await assert.rejects(checkPlayerHost({ origin, build: SHA, settings, fetch }), /PLAYER_ORIGIN cannot be used: /, origin);
+    await assert.rejects(checkPlayerHost({ origin, build: SHA, settings, siteEngine: 'https://engine.test', fetch }), /PLAYER_ORIGIN cannot be used: /, origin);
     assert.deepEqual(asked, []);
   }
   await assert.rejects(check({}, { ...settings, PLAYER_DOMAIN: '' }).done, /PLAYER_DOMAIN in infra\/player-host\/wrangler\.toml is ""/);
@@ -139,6 +139,36 @@ test('refuses a domain that the site refuses, before it asks anyone', async () =
 test('refuses settings that leave out the site or the engine', async () => {
   await assert.rejects(check({}, { ...settings, SITE_ORIGINS: 'https://spawnforge.ai' }).done, /does not have https:\/\/www\.spawnforge\.ai/);
   await assert.rejects(check({}, { ...settings, ENGINE_ORIGIN: '' }).done, /ENGINE_ORIGIN .* is empty/);
+});
+
+test('refuses a site that would send the player to no engine, or to another one', async () => {
+  // The page gives the player this address, and the player's policy allows only ENGINE_ORIGIN.
+  for (const siteEngine of ['', 'https://other.test', 'http://engine.test', 'https://engine.test.evil.test', 'engine.test']) {
+    const { asked, done } = check({}, settings, siteEngine);
+    await assert.rejects(done, (error) => {
+      assert.match(error.message, /NEXT_PUBLIC_ENGINE_CDN_URL of the Vercel project/);
+      assert.ok(error.message.includes(siteEngine ? `"${siteEngine}"` : 'empty, missing or marked Sensitive'));
+      assert.ok(error.message.includes('https://engine.test') && error.message.includes('delete that variable'));
+      return true;
+    });
+    assert.deepEqual(asked, []);
+  }
+});
+
+test('asks for the engine where the site will', async () => {
+  await check({}, settings, 'https://engine.test/').done;
+  const inFolder = check({ [`https://engine.test/v/${SHA}/engine-pkg-webgl2/forge_engine.js`]: { 'access-control-allow-origin': '*' }, [engineFile]: 404 }, settings, 'https://engine.test/v/');
+  await inFolder.done;
+  assert.equal(inFolder.asked.at(-1)[0], `https://engine.test/v/${SHA}/engine-pkg-webgl2/forge_engine.js`);
+  // The same address as in the page.
+  assert.match(read('web/src/lib/engine/loadPlayEngine.ts'), /NEXT_PUBLIC_ENGINE_CDN_URL \?\? ''\)\.replace\(\/\\\/\+\$\/, ''\)/);
+});
+
+test('reads only the address of the engine from what Vercel gave the deployment', () => {
+  assert.ok(at('Pull Vercel environment (production)') < CHECK);
+  assert.equal(pulledSiteEngine('# Vercel\nSECRET="a"\nNEXT_PUBLIC_ENGINE_CDN_URL="https://engine.test"\n'), 'https://engine.test');
+  assert.equal(pulledSiteEngine('SECRET="a"\n'), '');
+  assert.equal(pulledSiteEngine('NEXT_PUBLIC_ENGINE_CDN_URL=""\n'), '');
 });
 
 test('reads the settings that are committed', () => {
