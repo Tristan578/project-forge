@@ -31,7 +31,7 @@
  */
 
 import { useEffect, useRef } from 'react';
-import Link from 'next/link';
+import { LeavePlayLink } from './LeavePlay';
 import { Button, InlineAlert } from '@spawnforge/ui';
 import {
   RENDER_ERROR_CLASS_LABEL,
@@ -91,12 +91,12 @@ export function PlayRenderErrorNotice({ notice, skippedCount, onDismiss }: PlayR
           Reload game
         </Button>
         {stopped ? (
-          <Link
+          <LeavePlayLink
             href="/"
             className={`${TARGET} inline-flex items-center rounded-[var(--sf-radius-md)] px-4 text-sm underline-offset-2 hover:underline focus-visible:outline-2`}
           >
             Back to SpawnForge
-          </Link>
+          </LeavePlayLink>
         ) : (
           <Button variant="ghost" onClick={onDismiss} className={TARGET}>
             Dismiss

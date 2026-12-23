@@ -36,8 +36,10 @@ describe('ProjectFilesStatus', () => {
 
   it('shows what is going on', () => {
     useProjectAssets.setState({ stored: new Set(['hero']), restoring: { done: 3, total: 12 }, uploading: new Set(['x']) });
-    render(<ProjectFilesStatus />);
-    expect(screen.getByRole('status').textContent).toBe('Loading files, 3 of 12Storing 1 file…');
+    const { container } = render(<ProjectFilesStatus />);
+    expect(container.textContent).toContain('Loading files, 3 of 12');
+    // The count would be read out for every file.
+    expect(screen.getByRole('status').textContent).toBe("Loading your project's filesStoring 1 file…");
   });
 
   it('does not call a file missing before the list has been read', () => {
@@ -59,8 +61,18 @@ describe('ProjectFilesStatus', () => {
     render(<ProjectFilesStatus />);
     expect(screen.getByText('a.png: The image is damaged.')).toBeDefined();
     expect(screen.getByText('b.png: it could not be downloaded')).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Try to store these files again' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Try to load these files again' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Do not store a.png' }));
+    expect(useProjectAssets.getState().failedUploads).toEqual({});
+  });
+
+  it('offers no second try for a model that cannot be shown', () => {
+    useProjectAssets.setState({ stored: new Set(['hero']), unusable: { hero: { name: 'hero.glb', reason: 'It is damaged.' } } });
+    render(<ProjectFilesStatus />);
+    expect(screen.getByText('hero.glb: It is damaged.')).toBeDefined();
+    expect(screen.getByText(/Import a repaired copy/)).toBeDefined();
+    expect(screen.queryAllByRole('button')).toEqual([]);
   });
 
   it('takes a missing file again', async () => {

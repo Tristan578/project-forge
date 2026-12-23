@@ -17,6 +17,9 @@ import { textureKindForId } from './textureKinds';
 const PARALLEL_TRANSFERS = 4;
 /** A larger file is several times its size in memory while the engine takes it. */
 const ONE_AT_A_TIME_BYTES = 10 * 1024 * 1024;
+const BUSY_WAIT_MS = 2_000;
+/** Together a little less than an upload may take before it expires. */
+const BUSY_TRIES = 60;
 
 export const NOT_KEPT_NOTICE = 'Files you import here will not survive a reload.';
 
@@ -41,11 +44,13 @@ interface ProjectAssetsState {
   /** Files being put back, or null when that is done. */
   restoring: { done: number; total: number } | null;
   failedRestores: Readonly<Record<string, FailedFile>>;
+  /** Models that the engine has and cannot show. Loading the same file again changes nothing. */
+  unusable: Readonly<Record<string, FailedFile>>;
 }
 
 const CLOSED: ProjectAssetsState = {
   projectId: null, storage: 'off', listFailed: false, stored: new Set(), present: new Set(),
-  uploading: new Set(), failedUploads: {}, restoring: null, failedRestores: {},
+  uploading: new Set(), failedUploads: {}, restoring: null, failedRestores: {}, unusable: {},
 };
 
 export const useProjectAssets = create<ProjectAssetsState>(() => CLOSED);
@@ -60,6 +65,10 @@ let noticeShown = false;
 /** What was imported in this tab, so that a failed upload can be tried again. */
 const files = new Map<string, { file: File; kind: ProjectAssetKind }>();
 const uploads = new Set<Promise<void>>();
+/** In which session the engine was given each file. Its answers have only the id. */
+const givenIn = new Map<string, number>();
+/** Files that a save has already said are not stored. */
+const toldNotStored = new Set<string>();
 
 const plus = (ids: ReadonlySet<string>, id: string) => new Set(ids).add(id);
 const minus = (ids: ReadonlySet<string>, id: string) => new Set([...ids].filter((other) => other !== id));
@@ -83,6 +92,7 @@ export function openProjectAssets(projectId: string | null): void {
   session += 1;
   started = false;
   files.clear();
+  toldNotStored.clear();
   set({ ...CLOSED, projectId, storage: projectId ? 'unknown' : 'off' });
   if (engineHasScene) startRestore();
 }
@@ -181,6 +191,7 @@ async function restoreFile(projectId: string, file: ListedFile, mine: number): P
     }
     const data = await toDataUrl(await response.blob());
     if (mine !== session) return null;
+    givenIn.set(file.assetId, session);
     const result = useEditorStore.getState().restoreAsset(file.assetId, file.kind, data);
     return result.success ? null : result.error ?? 'the engine refused it';
   } catch (error) {
@@ -202,10 +213,33 @@ function toDataUrl(blob: Blob): Promise<string> {
 
 /** The engine has the bytes of this file, from an import or put back. */
 export function assetPresent(assetId: string): void {
-  set((state) => ({ present: plus(state.present, assetId), failedRestores: without(state.failedRestores, assetId) }));
+  if (isOfAnotherProject(assetId)) return;
+  set((state) => ({
+    present: plus(state.present, assetId),
+    failedRestores: without(state.failedRestores, assetId), unusable: without(state.unusable, assetId),
+  }));
+}
+
+/** An answer about a file of the project that was open before. A remix has the same ids. */
+const isOfAnotherProject = (assetId: string) => (givenIn.get(assetId) ?? session) !== session;
+
+/** The engine has the bytes of this model, and found out later that it cannot show it. */
+export function modelUnusable(assetId: string, reason: string, name: string): void {
+  if (isOfAnotherProject(assetId)) return;
+  set((state) => ({ unusable: { ...state.unusable, [assetId]: { name, reason } } }));
+}
+
+/** The person has deleted the file from the scene. Nothing is left to try again. */
+export function forgetAsset(assetId: string): void {
+  files.delete(assetId);
+  set((state) => ({
+    failedUploads: without(state.failedUploads, assetId), failedRestores: without(state.failedRestores, assetId),
+    unusable: without(state.unusable, assetId),
+  }));
 }
 
 export function restoreFailed(assetId: string, reason: string, name?: string): void {
+  if (isOfAnotherProject(assetId)) return;
   const shown = name ?? useEditorStore.getState().assetRegistry[assetId]?.name ?? assetId;
   set((state) => ({ failedRestores: { ...state.failedRestores, [assetId]: { name: shown, reason } } }));
 }
@@ -241,6 +275,7 @@ export async function importAgain(assetId: string, file: File): Promise<void> {
       editor.importAudio(data.split(',')[1] ?? '', asset.name, assetId);
       return;
     }
+    givenIn.set(assetId, session);
     const result = editor.restoreAsset(assetId, kind, data);
     if (!result.success) reason = result.error ?? 'the engine refused it';
   } catch {
@@ -280,6 +315,11 @@ function upload(assetId: string): void {
       }));
     },
     (error: unknown) => {
+      if (mine === session && !files.has(assetId)) {
+        // Deleted from the scene in the meantime.
+        set((state) => ({ uploading: minus(state.uploading, assetId) }));
+        return;
+      }
       const reason = error instanceof UploadError ? error.message : 'The upload was interrupted.';
       if (!(error instanceof UploadError)) console.error('[assets] upload failed', error);
       showPersistentError(`"${boundDisplayName(held.file.name)}" is not stored with your project: ${reason}`, { id: `asset-upload:${assetId}` });
@@ -295,7 +335,11 @@ function upload(assetId: string): void {
 }
 
 /** Its message is written for the person. */
-class UploadError extends Error {}
+class UploadError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
+}
 
 let running = 0;
 const queue: (() => void)[] = [];
@@ -329,7 +373,19 @@ async function sendFile(projectId: string, assetId: string, { file, kind }: { fi
   const sent = await fetch(target.url, { method: 'PUT', headers: target.headers, body: bytes });
   // 412: these bytes are there already.
   if (!sent.ok && sent.status !== 412) throw new UploadError(`The storage answered ${sent.status}.`);
-  return (await post(`/api/projects/${projectId}/assets/uploads/${uploadId}`, {})) !== 'off';
+  return (await complete(`/api/projects/${projectId}/assets/uploads/${uploadId}`)) !== 'off';
+}
+
+/** The server checks two files of a person at a time, also those of another tab. */
+async function complete(url: string): Promise<Record<string, unknown> | 'off'> {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return await post(url, {});
+    } catch (error) {
+      if (!(error instanceof UploadError) || error.code !== 'UPLOAD_BUSY' || tries >= BUSY_TRIES) throw error;
+      await new Promise((resolve) => { setTimeout(resolve, BUSY_WAIT_MS); });
+    }
+  }
 }
 
 async function post(url: string, body: unknown): Promise<Record<string, unknown> | 'off'> {
@@ -339,7 +395,7 @@ async function post(url: string, body: unknown): Promise<Record<string, unknown>
   if (response.ok) return (await response.json()) as Record<string, unknown>;
   const { code, error } = await errorOf(response);
   if (code === 'ASSET_STORAGE_UNAVAILABLE') return 'off';
-  throw new UploadError(error ?? `The server answered ${response.status}.`);
+  throw new UploadError(error ?? `The server answered ${response.status}.`, code);
 }
 
 // --- Saving ------------------------------------------------------------------
@@ -349,10 +405,20 @@ export async function uploadsSettled(): Promise<void> {
   while (uploads.size > 0) await Promise.all(uploads);
 }
 
-/** The files of the open scene that would be missing after a reload. */
+/** The files of the open scene that would be missing after a reload, as far as is known. */
 export function filesNotStored(): { id: string; name: string }[] {
-  const { stored } = get();
-  return Object.values(useEditorStore.getState().assetRegistry).filter(({ id }) => !stored.has(id));
+  const { stored, storage, listFailed, failedUploads } = get();
+  const used = Object.values(useEditorStore.getState().assetRegistry);
+  // Until the list has been read, any other file may be stored.
+  if (storage === 'unknown' || listFailed) return used.filter(({ id }) => Object.hasOwn(failedUploads, id));
+  return used.filter(({ id }) => !stored.has(id));
+}
+
+/** @returns Whether one of these files is new to the person. They are told of each once. */
+export function shouldTellNotStored(missing: { id: string }[]): boolean {
+  const isNew = missing.some(({ id }) => !toldNotStored.has(id));
+  for (const { id } of missing) toldNotStored.add(id);
+  return isNew;
 }
 
 /** Whether closing the tab now would lose a file that is meant to be stored. */

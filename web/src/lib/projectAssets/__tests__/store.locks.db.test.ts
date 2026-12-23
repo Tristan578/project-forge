@@ -3,6 +3,7 @@
 // so `store.db.test.ts` would pass without them. Runs where the engine-journeys job of
 // ci.yml has set up its database, and is skipped everywhere else.
 import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { neon } from '@neondatabase/serverless';
 import { drizzle } from 'drizzle-orm/neon-http';
 import { describe, expect, it, vi } from 'vitest';
@@ -27,7 +28,7 @@ vi.mock('@/lib/storage/r2', async (importOriginal) => ({
   presignUpload: async (key: string) => ({ url: key, headers: {} }),
   readFileFromR2: async (key: string) => {
     reading.most = Math.max(reading.most, (reading.now += 1));
-    await new Promise((resolve) => { setTimeout(resolve, reading.takes); });
+    await sleep(reading.takes);
     reading.now -= 1;
     return { bytes: bucket.get(key)!, etag: 'etag' };
   },

@@ -23,7 +23,7 @@ interface ChecklistTask {
 
 /** The task is to save the scene; files that are not stored are reported elsewhere. */
 const isSceneSaved = (status: ReturnType<typeof useEditorStore.getState>['cloudSaveStatus']) =>
-  status === 'saved' || status === 'files_missing';
+  status === 'saved' || status === 'storing_files' || status === 'files_missing';
 
 const CHECKLIST_TASKS: ChecklistTask[] = [
   {

@@ -655,11 +655,12 @@ impl Plugin for SelectionPlugin {
         app
             // glTF scene spawn system (always-active): spawns loaded glTF scenes as children
             // A restore first: otherwise an entity spawned this frame could be marked as
-            // having no bytes just after they arrived.
+            // having no bytes just after they arrived. But after a scene load, which can
+            // forget files: both wait in one frame when the tab was in the background.
             .add_systems(Update, (
                 scene_io::apply_asset_restores,
                 scene_io::apply_gltf_scene_spawn,
-            ).chain())
+            ).chain().after(scene_io::apply_scene_load))
             // Scene load (always-active): an exported game boots by handing its
             // scene to the runtime engine through `load_scene`, so the drain
             // must exist in a `runtime` build too (#10195).

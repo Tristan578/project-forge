@@ -158,7 +158,7 @@ export interface SceneSlice {
   checkpointError: string | null;
   /** Status of the current or latest cloud-save request. */
   /** `files_missing`: the scene is saved, but not all of its files (#10565). */
-  cloudSaveStatus: 'idle' | 'saving' | 'saved' | 'files_missing' | 'error';
+  cloudSaveStatus: 'idle' | 'saving' | 'storing_files' | 'saved' | 'files_missing' | 'error';
   /** ISO timestamp of the latest successful cloud save. */
   lastCloudSave: string | null;
   /**
@@ -378,7 +378,7 @@ export interface SceneSlice {
   /** Trigger the export whose event drives the cloud-save PUT. See {@link saveScene} for `requestId`. */
   saveToCloud: (requestId?: string) => void;
   /** Update the cloud-save status. */
-  setCloudSaveStatus: (status: 'idle' | 'saving' | 'saved' | 'files_missing' | 'error') => void;
+  setCloudSaveStatus: (status: 'idle' | 'saving' | 'storing_files' | 'saved' | 'files_missing' | 'error') => void;
   /** Set the ISO-8601 timestamp of the most recent successful cloud save (PF-540). */
   setLastCloudSave: (timestamp: string) => void;
   /**
@@ -1346,6 +1346,8 @@ export const createSceneSlice: StateCreator<
       lastNewSceneRefusal = 'engine_refused';
       return false;
     }
+    // What is imported into it belongs to this project, so its next load must keep that.
+    filesOfProject = openProjectId;
     // From here the engine holds (or is about to apply) the empty scene, and
     // the cleared registry, the dropped audio stash and the staged mode all
     // describe it correctly. A throw below — a store subscriber, the

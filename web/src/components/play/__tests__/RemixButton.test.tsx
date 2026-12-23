@@ -7,18 +7,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@/test/utils/componentTestUtils';
 import { RemixButton } from '../RemixButton';
 
-const pushMock = vi.fn();
+const pushMock = vi.hoisted(() => vi.fn());
 
 vi.mock('lucide-react', () => ({
   GitFork: (props: Record<string, unknown>) => <span data-testid="fork-icon" {...props} />,
   Loader2: (props: Record<string, unknown>) => <span data-testid="loader-icon" {...props} />,
 }));
 
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({
-    push: pushMock,
-  }),
-}));
+// A full page load: the editor must not run under the policy of the play page.
+vi.mock('../LeavePlay', () => ({ leavePlay: pushMock }));
 
 describe('RemixButton', () => {
   beforeEach(() => {

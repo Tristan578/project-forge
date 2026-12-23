@@ -96,6 +96,20 @@ describe('models', () => {
     expect(problem.message).toBe(`${text[0].toUpperCase()}${text.slice(1)}.`);
   });
 
+  // A rule without a shared case would be missing on one side, and no case would show it.
+  it('has the rules of the engine', () => {
+    const codes = (...paths: string[]) => {
+      const source = paths.map((path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')).join('\n');
+      return new Set([...source.matchAll(/(?:\b(?:refuse|damaged)(?:::<\w+>)?\(|return \[)\s*["'](\w+)["']/g)].map(([, code]) => code));
+    };
+    const engine = codes(...['gltf_file', 'gltf_inspect', 'gltf_animations', 'image_inspect'].map((file) => `../../../../../engine/src/core/${file}.rs`));
+    const server = codes('../inspectModel.ts', '../inspectImage.ts');
+    expect(engine.size).toBeGreaterThan(30);
+    // `asset_import_guard.rs` refuses this one, with a type instead of a code.
+    expect([...server].filter((code) => !engine.has(code)).sort()).toEqual(['ktx2']);
+    expect([...engine].filter((code) => !server.has(code)).sort()).toEqual([]);
+  });
+
   it('has the limits of the engine', () => {
     expect({ ...MODEL_LIMITS, MAX_IMAGE_SIDE: PROJECT_ASSET_LIMITS.imageSide, MAX_COLOUR_PROFILE }).toEqual(limits);
   });

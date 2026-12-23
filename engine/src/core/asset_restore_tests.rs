@@ -224,5 +224,5 @@ fn an_entity_without_bytes_waits_for_them() {
     let restore = registration.find("scene_io::apply_asset_restores,").expect("registered");
     let tail = &registration[restore..];
     let spawn = tail.find("scene_io::apply_gltf_scene_spawn,").expect("registered after it");
-    assert!(tail[spawn..].starts_with("scene_io::apply_gltf_scene_spawn,\n            ).chain())"));
+    assert!(tail[spawn..].starts_with("scene_io::apply_gltf_scene_spawn,\n            ).chain().after(scene_io::apply_scene_load))"));
 }

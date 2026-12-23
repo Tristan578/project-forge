@@ -156,7 +156,8 @@ export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCard
           onClick={() => setShowConfirm(false)}
         >
           <div className="text-center">
-            <p className="mb-3 text-sm text-white">Delete this project?</p>
+            <p className="mb-1 text-sm text-white">Delete this project?</p>
+            <p className="mb-3 text-xs text-zinc-300">A game you published from it goes too, with its likes and comments.</p>
             <div className="flex gap-2">
               <button
                 onClick={(e) => {

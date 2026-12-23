@@ -293,6 +293,8 @@ describe('SceneToolbar', () => {
       ['on', { a: { id: 'a', name: 'hero.glb' } }, 'files_missing', 'Your scene is saved, but one file is not: "hero.glb". It will be missing when you reopen it.'],
       ['off', { a: { id: 'a', name: 'hero.glb' } }, 'files_missing', null],
       ['on', {}, 'saved', null],
+      // The list could not be read, so the file may well be stored.
+      ['unknown', { a: { id: 'a', name: 'hero.glb' } }, 'saved', null],
     ] as const)('does not say "Saved" while a file is not stored (storage %s, %o)', async (storage, registry, status, message) => {
       Object.assign(mockAssetRegistry, registry);
       useProjectAssets.setState({ storage });

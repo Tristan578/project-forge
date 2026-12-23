@@ -5,7 +5,7 @@
 import { useEditorStore, type MaterialData, type EnvironmentData, type PostProcessingData } from '@/stores/editorStore';
 import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
-import { restoreFailed } from '@/lib/assets/projectAssets';
+import { modelUnusable } from '@/lib/assets/projectAssets';
 import { showInfo, showPersistentError } from '@/lib/toast';
 import { boundDisplayName, modelLoadFailureMessage, textureApplyFailureMessage } from '@/lib/engine/textureFormatGuard';
 
@@ -91,7 +91,7 @@ export function handleMaterialEvent(
       showPersistentError(modelLoadFailureMessage(payload.name, payload.reason), {
         id: `model-load-failed:${payload.name}`,
       });
-      restoreFailed(payload.assetId, payload.reason, payload.name);
+      modelUnusable(payload.assetId, payload.reason, payload.name);
       return true;
     }
 

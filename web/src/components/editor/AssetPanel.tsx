@@ -26,6 +26,8 @@ import {
 import { defaultTextureSlot } from '@/lib/engine/textureSlot';
 import { importProjectFile } from '@/lib/assets/projectAssets';
 import { textureKindForSlot } from '@/lib/assets/textureKinds';
+import { useProjectAssets } from '@/lib/assets/projectAssets';
+import { showInfo } from '@/lib/toast';
 import { ProjectFilesStatus } from './ProjectFilesStatus';
 import { createBatchFailureReporter, type BatchFailureReporter } from '@/lib/assets/batchFailureReporter';
 
@@ -76,9 +78,14 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** Another scene of the project, or a recovery copy, can still need the file. */
+const STILL_STORED_NOTICE =
+  'Removed from this scene. The file is still stored with your project, and counts towards your storage until you delete the project.';
+
 function AssetCard({ asset }: { asset: AssetMetadata }) {
   const placeAsset = useEditorStore((s) => s.placeAsset);
   const deleteAsset = useEditorStore((s) => s.deleteAsset);
+  const isStored = useProjectAssets((s) => s.stored.has(asset.id));
 
   const icon = asset.kind === 'gltf_model' ? <Box size={20} /> : asset.kind === 'audio' ? <Music size={20} /> : <ImageIcon size={20} />;
   const canPlace = asset.kind === 'gltf_model';
@@ -94,6 +101,7 @@ function AssetCard({ asset }: { asset: AssetMetadata }) {
         onClick={(e) => {
           e.stopPropagation();
           deleteAsset(asset.id);
+          if (isStored) showInfo(STILL_STORED_NOTICE);
         }}
         aria-label={`Delete asset ${asset.name}`}
         title="Delete asset"

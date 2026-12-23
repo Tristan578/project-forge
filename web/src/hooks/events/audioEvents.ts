@@ -2,7 +2,7 @@
  * Event handlers for scripts, audio, audio buses, reverb zones.
  */
 
-import { assetPresent, restoreFailed } from '@/lib/assets/projectAssets';
+import { assetPresent, forgetAsset, restoreFailed } from '@/lib/assets/projectAssets';
 import { useEditorStore, type ScriptData, type AudioData, type AudioBusDef, type ReverbZoneData, type ReverbShape, type InputBinding, type InputPreset, type AssetMetadata } from '@/stores/editorStore';
 import { forgetImportedAudioAsset, ingestImportedAudioAsset, syncEntityAudioInstance } from '@/lib/audio/entityAudioGraph';
 import { castPayload, type SetFn, type GetFn } from './types';
@@ -243,6 +243,7 @@ export function handleAudioEvent(
     case 'ASSET_DELETED': {
       const payload = castPayload<{ assetId: string }>(data);
       useEditorStore.getState().removeAssetFromRegistry(payload.assetId);
+      forgetAsset(payload.assetId);
       // A name alias outliving its asset would resolve to an id with no decoded
       // buffer, which reads as a permanently silent entity rather than an error.
       forgetImportedAudioAsset(payload.assetId);

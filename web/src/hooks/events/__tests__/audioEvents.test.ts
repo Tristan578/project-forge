@@ -32,6 +32,11 @@ vi.mock('@/lib/audio/entityAudioGraph', () => ({
   forgetImportedAudioAsset: vi.fn(),
 }));
 
+vi.mock('@/lib/assets/projectAssets', () => ({ assetPresent: vi.fn(), forgetAsset: vi.fn(), restoreFailed: vi.fn() }));
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { assetPresent, restoreFailed } from '@/lib/assets/projectAssets';
 import { useEditorStore } from '@/stores/editorStore';
 import {
   syncEntityAudioInstance,
@@ -768,6 +773,20 @@ describe('handleAudioEvent', () => {
       );
 
       expect(vi.mocked(ingestImportedAudioAsset)).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('files that the engine takes back', () => {
+    it('are listened for under the names and fields that it sends', () => {
+      const source = readFileSync(join(process.cwd(), '../engine/src/bridge/events.rs'), 'utf8');
+      const emitter = source.split('pub fn emit_asset_restore_result(')[1]?.split('\n}\n')[0] ?? '';
+      expect(emitter).toContain('emit_event("ASSET_RESTORED", &serde_json::json!({ "assetId": asset_id }))');
+      expect(emitter.replace(/\s+/g, ' ')).toContain('"ASSET_RESTORE_FAILED", &serde_json::json!({ "assetId": asset_id, "reason": reason }),');
+      const send = (type: string, data: Record<string, unknown>) => handleAudioEvent(type, data, mockSetGet.set, mockSetGet.get);
+      expect(send('ASSET_RESTORED', { assetId: 'a' })).toBe(true);
+      expect(assetPresent).toHaveBeenCalledExactlyOnceWith('a');
+      expect(send('ASSET_RESTORE_FAILED', { assetId: 'b', reason: 'damaged' })).toBe(true);
+      expect(restoreFailed).toHaveBeenCalledExactlyOnceWith('b', 'damaged');
     });
   });
 

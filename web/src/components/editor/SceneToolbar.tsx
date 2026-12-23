@@ -5,7 +5,7 @@ import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
 import { saveSceneToCloud } from '@/lib/projects/cloudSave';
 import {
-  filesNotStored, filesNotStoredMessage, noticeFilesAreNotKept, uploadsSettled, useProjectAssets,
+  filesNotStored, filesNotStoredMessage, noticeFilesAreNotKept, shouldTellNotStored, uploadsSettled, useProjectAssets,
 } from '@/lib/assets/projectAssets';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
@@ -42,6 +42,7 @@ import {
 // failure it is. Same sentence the Scene Browser's `switchScene` shows.
 
 const FILES_NOT_STORED_TOAST = 'files-not-stored';
+const STORING_FILES_LABEL = 'Scene saved. Storing files...';
 const FILES_MISSING_LABEL = 'Scene saved, but not all of its files';
 
 export function SceneToolbar() {
@@ -106,7 +107,7 @@ export function SceneToolbar() {
           if (result.ok && result.savedAt) {
             setLastCloudSave(result.savedAt);
             // The scene first: a file that fails must not cost the person their edits.
-            if (useProjectAssets.getState().uploading.size > 0) setCloudSaveStatus('saving');
+            if (useProjectAssets.getState().uploading.size > 0) setCloudSaveStatus('storing_files');
             await uploadsSettled();
             // Another project may be open by now, with files of its own.
             if (useEditorStore.getState().projectId !== projectId) return;
@@ -115,7 +116,7 @@ export function SceneToolbar() {
             if (missing.length === 0) dismissToast(FILES_NOT_STORED_TOAST);
             // Where nothing is stored at all, that is said once, not on every save.
             else if (useProjectAssets.getState().storage === 'off') noticeFilesAreNotKept();
-            else showPersistentError(filesNotStoredMessage(missing), { id: FILES_NOT_STORED_TOAST });
+            else if (shouldTellNotStored(missing)) showPersistentError(filesNotStoredMessage(missing), { id: FILES_NOT_STORED_TOAST });
           } else {
             setCloudSaveStatus('error');
           }
@@ -344,13 +345,14 @@ export function SceneToolbar() {
           title={
             cloudSaveStatus === 'saved' ? 'Saved to cloud' :
             cloudSaveStatus === 'saving' ? 'Saving to cloud...' :
-            cloudSaveStatus === 'files_missing' ? FILES_MISSING_LABEL :
+            cloudSaveStatus === 'storing_files' ? STORING_FILES_LABEL :
+             cloudSaveStatus === 'files_missing' ? FILES_MISSING_LABEL :
             cloudSaveStatus === 'error' ? 'Cloud save error' :
             'Not saved'
           }
         >
           {cloudSaveStatus === 'saved' && <Cloud size={13} className="text-green-500" aria-hidden="true" />}
-          {cloudSaveStatus === 'saving' && <Loader2 size={13} className="animate-spin text-blue-500" aria-hidden="true" />}
+          {(cloudSaveStatus === 'saving' || cloudSaveStatus === 'storing_files') && <Loader2 size={13} className="animate-spin text-blue-500" aria-hidden="true" />}
           {cloudSaveStatus === 'files_missing' && <CloudAlert size={13} className="text-amber-500" aria-hidden="true" />}
           {cloudSaveStatus === 'error' && <CloudOff size={13} className="text-red-500" aria-hidden="true" />}
           {/* Visually hidden text for aria-live announcement — DOM text content
@@ -358,6 +360,7 @@ export function SceneToolbar() {
           <span className="sr-only">
             {cloudSaveStatus === 'saved' ? 'Saved to cloud' :
              cloudSaveStatus === 'saving' ? 'Saving to cloud...' :
+             cloudSaveStatus === 'storing_files' ? STORING_FILES_LABEL :
              cloudSaveStatus === 'files_missing' ? FILES_MISSING_LABEL :
              cloudSaveStatus === 'error' ? 'Cloud save error' :
              'Not saved'}

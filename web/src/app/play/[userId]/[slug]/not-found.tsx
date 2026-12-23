@@ -1,5 +1,5 @@
 /** React not-found fallback for a play render whose published metadata disappears. */
-import Link from 'next/link';
+import { LeavePlayLink } from '@/components/play/LeavePlay';
 import { ArrowLeft } from 'lucide-react';
 import { GAME_NOT_FOUND_HEADING, GAME_NOT_FOUND_DESCRIPTION } from '@/lib/play/notFoundDocument';
 
@@ -25,13 +25,13 @@ export default function GameNotFound() {
           {GAME_NOT_FOUND_DESCRIPTION}
         </p>
         <div className="flex items-center justify-center gap-2">
-          <Link
+          <LeavePlayLink
             href="/"
             className="inline-flex items-center gap-2 rounded bg-zinc-800 px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-700 min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950"
           >
             <ArrowLeft size={14} aria-hidden="true" />
             Back to SpawnForge
-          </Link>
+          </LeavePlayLink>
         </div>
       </div>
     </div>

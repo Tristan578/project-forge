@@ -17,7 +17,10 @@ export function textureKindForSlot(slot: string): TextureKind {
 }
 
 const dataTextures = new Set<string>();
-const DATA_TEXTURE_FIELD = new RegExp(`"(?:${DATA_TEXTURE_SLOTS.join('|')})_texture"\\s*:\\s*"([0-9a-f-]{36})"`, 'gi');
+/** The fields of `MaterialData`, which a scene spells in camelCase. */
+export const DATA_TEXTURE_FIELDS = DATA_TEXTURE_SLOTS.map((slot) =>
+  `${slot}_texture`.replace(/_(.)/g, (_, letter: string) => letter.toUpperCase()));
+const DATA_TEXTURE_FIELD = new RegExp(`"(?:${DATA_TEXTURE_FIELDS.join('|')})"\\s*:\\s*"([0-9a-f-]{36})"`, 'gi');
 
 /** Remember which ids a scene uses for numbers. Takes the JSON as text, to avoid parsing it again. */
 export function noteSceneTextures(sceneJson: string): void {

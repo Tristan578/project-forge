@@ -142,6 +142,39 @@ describe('opening a project', () => {
     server.list = () => answer(500);
     await open();
     expect(state()).toMatchObject({ listFailed: true, storage: 'unknown' });
+    scene(meta('a'), meta('b'));
+    expect(assets.filesNotStored()).toEqual([]);
+    // Only what failed in this tab is known.
+    assets.useProjectAssets.setState({ failedUploads: { b: { name: 'b.png', reason: 'no' } } });
+    expect(assets.filesNotStored().map(({ id }) => id)).toEqual(['b']);
+  });
+
+  it('does not take an answer about the last project for one about this one', async () => {
+    server.list = () => answer(200, { assets: [listed('a')] });
+    await open();
+    server.list = healthy.list;
+    assets.openProjectAssets('project-2');
+    await idle();
+    // The engine answers late. A remix has the ids of its original.
+    assets.assetPresent('a');
+    assets.restoreFailed('a', 'no');
+    assets.modelUnusable('a', 'no', 'a.glb');
+    expect(state()).toMatchObject({ present: new Set(), failedRestores: {}, unusable: {} });
+    server.list = () => answer(200, { assets: [listed('a')] });
+    await assets.restoreFiles();
+    assets.assetPresent('a');
+    expect(state().present).toEqual(new Set(['a']));
+  });
+
+  it('still names a model that cannot be shown after another try', async () => {
+    server.list = () => answer(200, { assets: [listed('a', { kind: 'model', name: 'a.glb' })] });
+    await open();
+    assets.assetPresent('a');
+    assets.modelUnusable('a', 'It needs an extension.', 'a.glb');
+    await assets.restoreFiles();
+    expect(state().unusable).toEqual({ a: { name: 'a.glb', reason: 'It needs an extension.' } });
+    assets.forgetAsset('a');
+    expect(state().unusable).toEqual({});
   });
 });
 
@@ -182,6 +215,33 @@ describe('importing', () => {
     await assets.uploadsSettled();
     expect(state().failedUploads).toEqual({});
     expect(state().stored.size).toBe(1);
+  });
+
+  it('waits while the server checks other files', async () => {
+    await open();
+    let tries = 0;
+    server.complete = () => ((tries += 1) < 3 ? answer(429, { code: 'UPLOAD_BUSY', error: 'Busy.' }) : healthy.complete());
+    assets.importProjectFile(png(), 'texture', () => ({ success: true }));
+    await assets.uploadsSettled();
+    expect(tries).toBe(3);
+    expect(state().stored.size).toBe(1);
+  }, 10_000);
+
+  it('drops a failed file that is deleted from the scene, also while it is sent', async () => {
+    await open();
+    server.complete = () => answer(422, { code: 'ASSET_REFUSED', error: 'No.' });
+    const ids: string[] = [];
+    const importOne = () => assets.importProjectFile(png(), 'texture', (id) => { ids.push(id!); return { success: true }; });
+    importOne();
+    await assets.uploadsSettled();
+    expect(assets.hasUnfinishedUploads()).toBe(true);
+    assets.forgetAsset(ids[0]);
+    expect(assets.hasUnfinishedUploads()).toBe(false);
+    importOne();
+    assets.forgetAsset(ids[1]);
+    await assets.uploadsSettled();
+    expect(assets.hasUnfinishedUploads()).toBe(false);
+    expect(toast.showPersistentError).toHaveBeenCalledOnce();
   });
 
   it('sends a few files at a time', async () => {
@@ -240,6 +300,13 @@ describe('files from before they were stored', () => {
     expect(assets.filesNotStored().map(({ id }) => id)).toEqual(['sound']);
     await assets.importAgain('sound', new File(['bytes'], 'other.wav'));
     expect(importAudio).toHaveBeenCalledWith('Ynl0ZXM=', 'jump.wav', 'sound');
+  });
+
+  it('are told of once', async () => {
+    await open();
+    expect(assets.shouldTellNotStored([{ id: 'a' }])).toBe(true);
+    expect(assets.shouldTellNotStored([{ id: 'a' }])).toBe(false);
+    expect(assets.shouldTellNotStored([{ id: 'a' }, { id: 'b' }])).toBe(true);
   });
 
   it('are named after a save', () => {
