@@ -16,7 +16,8 @@
  * scores in one of two modes, about 20 points apart. Which mode a run gets is
  * decided by a race between the first paint and the page's own scripts: when
  * the paint loses, Lighthouse's simulated throttling counts those scripts as
- * blocking it. In 55 CI jobs about one warm run in five was slow, and more
+ * blocking it, and the largest paint goes from 1.4 s to 5.0 s. FCP and TBT stay
+ * the same (22 runs in CI, #10590). In 55 CI jobs about one warm run in five was slow, and more
  * than half of the first runs on a fresh server. A median of three reports the
  * slow mode whenever two runs draw it, on either side.
  *
