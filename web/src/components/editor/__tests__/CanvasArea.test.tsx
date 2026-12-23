@@ -66,11 +66,13 @@ import { useViewport } from '@/hooks/useViewport';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { useRenderErrorStore } from '@/stores/renderErrorStore';
 
+const mockStop = vi.fn();
 function mockEditorStore(overrides: Record<string, unknown> = {}) {
   const state: Record<string, unknown> = {
     hudElements: [],
     engineMode: 'edit',
     gameWon: false,
+    stop: mockStop,
     selectedIds: new Set(['entity-1']),
     primaryId: 'entity-1',
     ...overrides,
@@ -261,7 +263,7 @@ describe('CanvasArea', () => {
     const { container } = render(<CanvasArea />);
     const canvas = container.querySelector('canvas')!;
     fireEvent.keyDown(canvas, { key: 'Escape' });
-    expect(mockHandleCommand).toHaveBeenCalledWith('stop', {});
+    expect(mockStop).toHaveBeenCalledOnce();
   });
 
   it('keyboard shortcuts are no-op in play mode (except Escape)', () => {
@@ -319,7 +321,7 @@ describe('CanvasArea', () => {
     const { container } = render(<CanvasArea />);
     const canvas = container.querySelector('canvas')!;
     fireEvent.keyDown(canvas, { key: 'Escape' });
-    expect(mockHandleCommand).toHaveBeenCalledWith('stop', {});
+    expect(mockStop).toHaveBeenCalledOnce();
   });
 
   // -- Win overlay (#8764) — the visible "you won" surface for the core journey --

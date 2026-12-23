@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import { createPresetWidgets } from './uiBuilderPresets';
-import { screensAtStart, showsInScene } from '@/lib/ui/screenScenes';
-import { getWidgetDefaults, DEFAULT_WIDGET_STYLE } from '@/components/editor/ui-builder/widgetDefaults';
+import { getWidgetDefaults, DEFAULT_WIDGET_STYLE } from '@/lib/gameUi/widgetDefaults';
 
 // Re-export all types so existing consumers don't break
 export type {
@@ -50,8 +49,6 @@ import type {
 interface UIBuilderState {
   /** The project's screens as authored, and as saved. Every scene shares them (#10571). */
   screens: UIScreen[];
-  /** The screens as scripts have changed them during Play; `null` until one does. */
-  runtimeScreens: UIScreen[] | null;
   /** What was last loaded or saved, to compare with. */
   loaded: Pick<GameUIData, 'screens' | 'globalTheme'>;
   /** What was last loaded. Saving does not change it. */
@@ -117,19 +114,6 @@ interface UIBuilderState {
   uiUndo: () => void;
   uiRedo: () => void;
   pushUndoAction: (action: UIUndoAction) => void;
-
-  /** Drop what scripts changed. Called when Play starts and when it ends. */
-  resetRuntimeScreens: () => void;
-  /** `sceneId` is the open scene. Two screens can have one name, and that scene's comes first. */
-  handleRuntimeScreenAction: (action: string, target: string, sceneId?: string | null) => void;
-  handleRuntimeWidgetAction: (msg: {
-    action: string;
-    screen: string;
-    widget: string;
-    text?: string;
-    visible?: boolean;
-    style?: Record<string, unknown>;
-  }, sceneId?: string | null) => void;
 }
 
 const MAX_UNDO_STACK = 50;
@@ -139,23 +123,12 @@ function nextId(prefix: string): string {
   return `${prefix}_${Date.now()}_${++idCounter}`;
 }
 
-/** A screen by id, or by name with the one that shows in this scene first. */
-function findScreen(screens: UIScreen[], target: string, sceneId: string | null | undefined): UIScreen | undefined {
-  // Only where it shows: the author can have moved the second version to another scene.
-  const second = screens.find((s) => showsInScene(s, sceneId) && s.standsFor?.some((first) =>
-    first.sceneId === (sceneId ?? null) && (first.id === target || first.name === target)));
-  if (second) return second;
-  const named = screens.filter((s) => s.name === target);
-  return screens.find((s) => s.id === target) ?? named.find((s) => showsInScene(s, sceneId)) ?? named[0];
-}
-
 const NOTHING_LOADED: UIBuilderState['loaded'] = { screens: [], globalTheme: null };
 
 export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
   screens: NOTHING_LOADED.screens,
   loaded: NOTHING_LOADED,
   opened: NOTHING_LOADED,
-  runtimeScreens: null,
   activeScreenId: null,
   selectedWidgetId: null,
   hoveredWidgetId: null,
@@ -703,7 +676,6 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
       globalTheme: loaded.globalTheme,
       loaded: unsaved ? { ...NOTHING_LOADED, screens: [] } : loaded,
       opened: unsaved ? { ...NOTHING_LOADED, screens: [] } : loaded,
-      runtimeScreens: null,
       activeScreenId: null,
       selectedWidgetId: null,
       undoStack: [],
@@ -737,7 +709,6 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
   clearAll: () => {
     set({
       screens: [],
-      runtimeScreens: null,
       activeScreenId: null,
       selectedWidgetId: null,
       copiedWidget: null,
@@ -971,106 +942,5 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
       undoStack: [...state.undoStack.slice(-MAX_UNDO_STACK + 1), action],
       redoStack: [],
     }));
-  },
-
-  resetRuntimeScreens: () => set({ runtimeScreens: null }),
-
-  handleRuntimeScreenAction: (action, target, sceneId) => {
-    // It names no screen, so it must not need one.
-    if (action === 'hide_all') {
-      set((state) => ({
-        runtimeScreens: (state.runtimeScreens ?? screensAtStart(state.screens)).map((s) => ({ ...s, visible: false })),
-      }));
-      return;
-    }
-    const screen = findScreen(get().runtimeScreens ?? get().screens, target, sceneId);
-    if (!screen) return;
-
-    switch (action) {
-      case 'show':
-        set((state) => ({
-          runtimeScreens: (state.runtimeScreens ?? screensAtStart(state.screens)).map((s) =>
-            s.id === screen.id ? { ...s, visible: true } : s
-          ),
-        }));
-        break;
-      case 'hide':
-        set((state) => ({
-          runtimeScreens: (state.runtimeScreens ?? screensAtStart(state.screens)).map((s) =>
-            s.id === screen.id ? { ...s, visible: false } : s
-          ),
-        }));
-        break;
-      case 'toggle':
-        set((state) => ({
-          runtimeScreens: (state.runtimeScreens ?? screensAtStart(state.screens)).map((s) =>
-            s.id === screen.id ? { ...s, visible: !s.visible } : s
-          ),
-        }));
-        break;
-    }
-  },
-
-  handleRuntimeWidgetAction: (msg, sceneId) => {
-    const screen = findScreen(get().runtimeScreens ?? get().screens, msg.screen, sceneId);
-    if (!screen) return;
-
-    const widget = screen.widgets.find((w) => w.id === msg.widget || w.name === msg.widget);
-    if (!widget) return;
-
-    switch (msg.action) {
-      case 'set_text':
-        if (widget.type === 'text' && msg.text !== undefined) {
-          set((state) => ({
-            runtimeScreens: (state.runtimeScreens ?? screensAtStart(state.screens)).map((s) =>
-              s.id === screen.id
-                ? {
-                    ...s,
-                    widgets: s.widgets.map((w) =>
-                      w.id === widget.id
-                        ? ({ ...w, config: { ...w.config, content: msg.text as string } } as UIWidget)
-                        : w
-                    ),
-                  }
-                : s
-            ),
-          }));
-        }
-        break;
-      case 'set_visible':
-        if (msg.visible !== undefined) {
-          set((state) => ({
-            runtimeScreens: (state.runtimeScreens ?? screensAtStart(state.screens)).map((s) =>
-              s.id === screen.id
-                ? {
-                    ...s,
-                    widgets: s.widgets.map((w) =>
-                      w.id === widget.id ? { ...w, visible: msg.visible as boolean } : w
-                    ),
-                  }
-                : s
-            ),
-          }));
-        }
-        break;
-      case 'set_style':
-        if (msg.style) {
-          set((state) => ({
-            runtimeScreens: (state.runtimeScreens ?? screensAtStart(state.screens)).map((s) =>
-              s.id === screen.id
-                ? {
-                    ...s,
-                    widgets: s.widgets.map((w) =>
-                      w.id === widget.id
-                        ? { ...w, style: { ...w.style, ...msg.style } as WidgetStyle }
-                        : w
-                    ),
-                  }
-                : s
-            ),
-          }));
-        }
-        break;
-    }
   },
 }));

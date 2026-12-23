@@ -465,7 +465,7 @@ describe('WidgetPropertyPanel', () => {
       it('renders Action select with all action type options', () => {
         setupStore(makeWidget('button'));
         render(<WidgetPropertyPanel />);
-        const options = ['None', 'Show Screen', 'Hide Screen', 'Toggle Screen', 'Set State', 'Call Function', 'Reset Scene'];
+        const options = ['None', 'Show Screen', 'Hide Screen', 'Toggle Screen', 'Set State', 'Call Function', 'Restart game'];
         for (const label of options) {
           expect(screen.getByRole('option', { name: label })).not.toBeNull();
         }

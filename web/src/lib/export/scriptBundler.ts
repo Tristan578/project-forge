@@ -109,6 +109,21 @@ export function bundleScripts(
     },
   };
 
+  // The callbacks of buttons, by the name that a button calls and then by script.
+  const _buttons = new Map();
+  const forgeFor = function(entityId) {
+    return Object.assign({}, forge, { ui: { onButton: function(name, callback) {
+      if (typeof callback !== 'function') return;
+      if (!_buttons.has(name)) _buttons.set(name, new Map());
+      _buttons.get(name).set(entityId, callback);
+    } } });
+  };
+  window.__forgeCallButton = function(name) {
+    for (const [id, callback] of _buttons.get(name) || []) {
+      try { callback(); } catch(e) { console.error('[Script ' + id + '] button error:', e); }
+    }
+  };
+
   // Flush commands to WASM engine
   window.__forgeFlushCommands = function() {
     const cmds = pendingCommands.splice(0);
@@ -125,7 +140,7 @@ ${enabledScripts.map(([entityId, script]) => {
     ${resetFn}
     var fn = new Function('forge', '__loopLimit', '__resetGuards', ${[...SHADOWED_GLOBALS].map(g => JSON.stringify(g)).join(', ')}, ${JSON.stringify(guardedSource)} + '; return { onStart: typeof onStart === "function" ? function(){__resetGuards();onStart();} : null, onUpdate: typeof onUpdate === "function" ? function(dt){__resetGuards();onUpdate(dt);} : null, onDestroy: typeof onDestroy === "function" ? function(){__resetGuards();onDestroy();} : null };');
     return fn(forge, __loopLimit, __resetGuards, ${[...SHADOWED_GLOBALS].map(() => 'undefined').join(', ')});
-  })(forge);`;
+  })(forgeFor(${JSON.stringify(entityId)}));`;
   }).join('\n')}
 
   // Lifecycle management

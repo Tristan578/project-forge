@@ -14,7 +14,7 @@ import { SceneBrowser } from '@/components/editor/SceneBrowser';
 import { SceneToolbar } from '@/components/editor/SceneToolbar';
 import { ScreenList } from '@/components/editor/ui-builder/ScreenList';
 import { ScreenSettingsPanel } from '@/components/editor/ui-builder/ScreenSettingsPanel';
-import { UIRuntimeRenderer } from '@/components/editor/ui-builder/UIRuntimeRenderer';
+import { createGameScreens } from '@/lib/gameUi/gameScreens';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { executeToolCall } from '@/lib/chat/executor';
 import { buildSceneContext } from '@/lib/chat/context';
@@ -154,6 +154,16 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+/** A game that plays in this scene. `shown` lists the screens that are open, after a script has asked for one more. */
+function gameIn(sceneId: string | null) {
+  const game = createGameScreens(ui().screens, sceneId, () => {});
+  const shown = (ask?: string) => {
+    if (ask !== undefined) game.act('show', ask);
+    return game.open().map(({ name }) => name);
+  };
+  return { game, shown };
+}
 
 describe('one set for all scenes', () => {
   it.each(['by hand', 'by the AI'])('does not read a copy that a scene in the list still has: %s', async (way) => {
@@ -399,8 +409,7 @@ describe('what scenes had of their own before', () => {
     expect(screenNamed('HUD (Scene a)').standsFor).toEqual([]);
     expect(JSON.stringify(list().scenes[0].data)).toContain('"dialogueTreeId":"t"');
     await editor().switchScene('a');
-    act(() => ui().handleRuntimeScreenAction('show', 'HUD', 'a'));
-    expect(ui().runtimeScreens?.filter(({ visible }) => visible).map(({ name }) => name)).toEqual(['HUD']);
+    expect(gameIn('a').shown('HUD')).toEqual(['HUD']);
   });
 
   it('gives every scene that had the same conversation its new id, also after a closed tab', async () => {
@@ -966,33 +975,23 @@ describe('Show in', () => {
 });
 
 describe('in Play', () => {
-  const shown = (text: string) => screen.queryByText(text) !== null;
   const make = (name: string, words: string, extra: object) => {
     const id = ui().createScreen(name);
     const widget = ui().addWidget(id, 'text');
     ui().updateWidget(id, widget, { config: { content: words } } as never);
     ui().updateScreen(id, extra);
-    return widget;
+    return id;
   };
 
-  it('shows a screen from the start, only in its scenes, and keeps what scripts wrote', async () => {
+  it('shows a screen from the start, only in its scenes', () => {
     editor().createNewScene('Two');
-    const score = make('HUD', 'Score 0', { showOnStart: true });
+    make('HUD', 'Score 0', { showOnStart: true });
     make('Menu', 'Welcome', { showOnStart: true, sceneIds: [idOf('Main')] });
     make('Hidden', 'Later', {});
-    useEditorStore.setState({ engineMode: 'play' });
-    render(<UIRuntimeRenderer />);
-    expect([shown('Score 0'), shown('Welcome'), shown('Later')]).toEqual([true, true, false]);
-
-    act(() => ui().handleRuntimeWidgetAction({ action: 'set_text', screen: 'HUD', widget: score, text: 'Score 7' }));
-    // The others are not hidden by that.
-    expect([shown('Score 7'), shown('Welcome')]).toEqual([true, true]);
-    await act(async () => { await editor().switchScene(idOf('Two')); });
-    expect([shown('Score 7'), shown('Welcome')]).toEqual([true, false]);
-    // Not even when a script asks for it here.
-    act(() => ui().handleRuntimeScreenAction('show', 'Menu', editor().activeSceneId));
-    expect(shown('Welcome')).toBe(false);
-    expect((await save())).not.toContain('Score 7');
+    expect(gameIn(idOf('Main')).shown()).toEqual(['HUD', 'Menu']);
+    expect(gameIn(idOf('Two')).shown()).toEqual(['HUD']);
+    // Not even when a script asks for it there.
+    expect(gameIn(idOf('Two')).shown('Menu')).toEqual(['HUD']);
   });
 
   it('gives the scene\'s scripts and buttons the version that came with it', () => {
@@ -1004,19 +1003,12 @@ describe('in Play', () => {
     editor().loadScene(JSON.stringify(incoming));
     const second = screenNamed('HUD (from the file)');
     expect(JSON.stringify(screenNamed('Menu').widgets)).toContain(second.id);
-    render(<UIRuntimeRenderer />);
-    act(() => ui().handleRuntimeScreenAction('show', 'HUD', editor().activeSceneId));
-    expect([shown('File'), shown('Project')]).toEqual([true, false]);
-    act(() => ui().handleRuntimeScreenAction('show', 'HUD', 'another'));
-    expect(shown('Project')).toBe(true);
+    expect(gameIn(editor().activeSceneId).shown('HUD')).toEqual([second.name]);
+    expect(gameIn('another').shown('HUD')).toEqual(['HUD']);
     // The author moves the second version to another scene. Here the scripts get the first again.
-    act(() => {
-      ui().resetRuntimeScreens();
-      ui().updateScreen(second.id, { sceneIds: ['another'] });
-      ui().handleRuntimeScreenAction('show', 'HUD', editor().activeSceneId);
-    });
-    expect([shown('File'), shown('Project')]).toEqual([false, true]);
-    act(() => ui().updateScreen(second.id, { sceneIds: null }));
+    ui().updateScreen(second.id, { sceneIds: ['another'] });
+    expect(gameIn(editor().activeSceneId).shown('HUD')).toEqual(['HUD']);
+    ui().updateScreen(second.id, { sceneIds: null });
     // Opening it again adds nothing, although the button has another target now.
     editor().loadScene(JSON.stringify(incoming));
     expect(ui().screens).toHaveLength(3);
@@ -1024,10 +1016,10 @@ describe('in Play', () => {
 
   it('gives a script the screen of the open scene when two have one name', () => {
     make('HUD', 'First', { sceneIds: ['elsewhere'] });
-    make('HUD', 'Second', { sceneIds: [editor().activeSceneId!] });
-    render(<UIRuntimeRenderer />);
-    act(() => ui().handleRuntimeScreenAction('show', 'HUD', editor().activeSceneId));
-    expect(shown('Second')).toBe(true);
+    const second = make('HUD', 'Second', { sceneIds: [editor().activeSceneId!] });
+    const { game, shown } = gameIn(editor().activeSceneId);
+    expect(shown('HUD')).toEqual(['HUD']);
+    expect(game.open()[0].id).toBe(second);
   });
 });
 

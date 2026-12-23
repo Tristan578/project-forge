@@ -368,7 +368,7 @@ export function WidgetPropertyPanel() {
                 <option value="toggle_screen">Toggle Screen</option>
                 <option value="set_state">Set State</option>
                 <option value="call_function">Call Function</option>
-                <option value="scene_reset">Reset Scene</option>
+                <option value="scene_reset">Restart game</option>
               </select>
             </label>
           </div>

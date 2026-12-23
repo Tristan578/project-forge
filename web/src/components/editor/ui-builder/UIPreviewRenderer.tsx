@@ -1,7 +1,7 @@
 'use client';
 
 import type { UIScreen, UIWidget } from '@/stores/uiBuilderStore';
-import { widgetPositionCSS } from './widgetRenderer';
+import { widgetPositionCSS } from '@/lib/gameUi/widgetRenderer';
 
 /** Text to draw: a property can hold a binding, which React cannot draw. */
 function displayText(value: unknown): React.ReactNode {

@@ -54,6 +54,7 @@ export function CanvasArea() {
   const hudElements = useEditorStore((s) => s.hudElements);
   const engineMode = useEditorStore((s) => s.engineMode);
   const gameWon = useEditorStore((s) => s.gameWon);
+  const stop = useEditorStore((s) => s.stop);
   const rightPanelTab = useChatStore((s) => s.rightPanelTab);
 
   // Connect engine events to Zustand store
@@ -78,7 +79,7 @@ export function CanvasArea() {
     if (engineMode === 'play' || engineMode === 'paused') {
       if (e.key === 'Escape') {
         // Not for a key that is held since it closed a dialogue.
-        if (!e.repeat) getWasmModule()?.handle_command('stop', {});
+        if (!e.repeat) stop();
         e.preventDefault();
       }
       return;
@@ -99,7 +100,7 @@ export function CanvasArea() {
       handler(getWasmModule());
       e.preventDefault();
     }
-  }, [engineMode, keyMap]);
+  }, [engineMode, keyMap, stop]);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-zinc-900">

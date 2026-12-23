@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import type { GameSession } from '@/lib/gameSession/gameSession';
+import { setRunningSession } from '@/lib/gameSession/runningSession';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createMockSetGet, createMockActions, type StoreState } from './eventTestUtils';
 
@@ -160,11 +162,8 @@ describe('handleTransformEvent', () => {
 
   describe('SCENE_GRAPH_UPDATE', () => {
     it('calls setFullGraph with payload and marks scene as modified', () => {
-      const sceneGraph = {
-        entities: [
-          { id: 'entity-1', name: 'Cube', entityType: 'cube', parentId: null },
-        ],
-      };
+      vi.mocked(useEditorStore.getState).mockReturnValue({ ...useEditorStore.getState(), engineMode: 'edit', sceneGraph: { nodes: {}, rootIds: [] } });
+      const sceneGraph = { nodes: { 'entity-1': { entityId: 'entity-1', name: 'Cube', parentId: null, children: [], components: ['cube'], visible: true } }, rootIds: ['entity-1'] };
 
       const result = handleTransformEvent(
         'SCENE_GRAPH_UPDATE',
@@ -176,6 +175,13 @@ describe('handleTransformEvent', () => {
       expect(result).toBe(true);
       expect(actions.setFullGraph).toHaveBeenCalledWith(sceneGraph);
       expect(useEditorStore.setState).toHaveBeenCalledWith({ sceneModified: true });
+    });
+
+    it('does not take what a running game does for an edit', () => {
+      vi.mocked(useEditorStore.getState).mockReturnValue({ ...useEditorStore.getState(), engineMode: 'play' });
+      handleTransformEvent('SCENE_GRAPH_UPDATE', { nodes: {}, rootIds: [] }, mockSetGet.set, mockSetGet.get);
+      expect(actions.setFullGraph).toHaveBeenCalled();
+      expect(useEditorStore.setState).not.toHaveBeenCalledWith({ sceneModified: true });
     });
 
     it('calls recomputeLightState with the full graph payload', () => {
@@ -190,6 +196,22 @@ describe('handleTransformEvent', () => {
       handleTransformEvent('SCENE_GRAPH_UPDATE', sceneGraph, mockSetGet.set, mockSetGet.get);
 
       expect(actions.recomputeLightState).toHaveBeenCalledWith(sceneGraph);
+    });
+  });
+
+  describe('ENGINE_MODE_CHANGED', () => {
+    it('belongs to the game while that starts again, and the editor stays in Play', () => {
+      const engineMode = vi.fn(() => true);
+      const isRestarting = vi.fn(() => true);
+      setRunningSession({ isRestarting, engineMode } as unknown as GameSession);
+      handleTransformEvent('ENGINE_MODE_CHANGED', { mode: 'edit' }, mockSetGet.set, mockSetGet.get);
+      expect(engineMode).toHaveBeenCalledExactlyOnceWith('edit');
+      expect(useEditorStore.setState).not.toHaveBeenCalled();
+
+      isRestarting.mockReturnValue(false);
+      handleTransformEvent('ENGINE_MODE_CHANGED', { mode: 'edit' }, mockSetGet.set, mockSetGet.get);
+      expect(useEditorStore.setState).toHaveBeenCalledWith({ engineMode: 'edit' });
+      setRunningSession(null);
     });
   });
 

@@ -16,7 +16,8 @@
  *  - The output does NOT contain stray import/export statements
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { bundleScripts } from '@/lib/export/scriptBundler';
 import { generateUIRuntimeCode } from '@/lib/export/uiRuntime';
 
 // ── helpers ────────────────────────────────────────────────────────────────────
@@ -169,8 +170,23 @@ describe('generateUIRuntimeCode: button action types', () => {
     expect(generate()).toContain("action.type === 'set_state'");
   });
 
-  it('handles call_function action via window.forge', () => {
-    expect(generate()).toContain("action.type === 'call_function'");
+  it('runs what each script registered with forge.ui.onButton when a button calls it', () => {
+    const script = (word: string) => ({ enabled: true, source: `
+      function onStart() {
+        forge.ui.onButton("buy", () => forge.log("old"));
+        forge.ui.onButton("buy", () => { forge.log("${word}"); if ("${word}" === "a") throw new Error("oops"); });
+      }` });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    document.body.innerHTML = '<div id="forge-ui-root"></div>';
+    (0, eval)(bundleScripts({ one: script('a'), two: script('b') }).code);
+    (window as unknown as { __forgeScriptStart: () => void }).__forgeScriptStart();
+    const button = { id: 'b', type: 'button', x: 0, y: 0, width: 9, height: 9, style: {}, config: { label: 'Buy', action: { type: 'call_function', functionName: 'buy' } } };
+    (0, eval)(generate(JSON.stringify({ screens: [{ id: 's', visible: true, widgets: [button] }] })));
+    document.getElementById('ui-widget-s-b')!.click();
+    expect(log.mock.calls).toEqual([['[Script] a'], ['[Script] b']]);
+    expect(error).toHaveBeenCalledOnce();
+    vi.restoreAllMocks();
   });
 
   it('handles scene_reset action via window.forge', () => {

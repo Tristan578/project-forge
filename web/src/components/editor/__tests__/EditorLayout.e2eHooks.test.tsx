@@ -212,12 +212,11 @@ describe('EditorLayout and the game UI (#10557)', () => {
     ui.loadScreens(null);
     const { unmount } = render(<EditorLayout />);
 
-    // Selecting is not a change; neither is what a script does in Play.
-    const screen = ui.createScreen('HUD');
+    // Selecting is not a change.
+    ui.createScreen('HUD');
     expect(setSceneModified).toHaveBeenLastCalledWith(true);
     setSceneModified.mockClear();
     ui.setActiveScreen(null);
-    ui.handleRuntimeScreenAction('show', screen);
     expect(setSceneModified).not.toHaveBeenCalled();
 
     useMusicArrangementStore.getState().addTrack('Theme tune');

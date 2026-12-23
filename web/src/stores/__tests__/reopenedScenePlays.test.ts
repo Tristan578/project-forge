@@ -273,7 +273,8 @@ describe('reopening a project and pressing Play', () => {
     await engine.tick();
     state().play();
     await engine.tick();
-    expect((init()?.scripts as { enabled: boolean }[]).map(({ enabled }) => enabled)).toEqual([false, false]);
+    expect(state().engineMode).toBe('play');
+    expect(init()).toBeUndefined();
   });
 });
 
@@ -360,8 +361,8 @@ describe('the store follows the scene', () => {
   });
 });
 
-/** Which scripts the worker was started with, and whether each is on. */
-const started = () => Object.fromEntries((init()?.scripts as { entityId: string; enabled: boolean }[])
+/** Which scripts the worker was started with, and whether each is on. There is no worker when all are off. */
+const started = () => Object.fromEntries(((init()?.scripts ?? []) as { entityId: string; enabled: boolean }[])
   .map(({ entityId, enabled }) => [entityId, enabled]));
 
 describe('a scene file from outside', () => {
@@ -393,7 +394,7 @@ describe('a scene file from outside', () => {
     );
     expect(state().play()).toBe(true);
     await engine.tick();
-    expect(started()).toEqual({ a: false, b: false, off: false });
+    expect([state().engineMode, started()]).toEqual(['play', {}]);
   });
 
   it('turns exactly those back on when the person says so', async () => {
@@ -510,7 +511,7 @@ describe('a scene file from outside', () => {
     expect(sent.entities.some(Array.isArray)).toBe(false);
     state().play();
     await engine.tick();
-    expect(started()).toEqual({ a: false, b: false, off: false, list: false, listOff: false });
+    expect([state().engineMode, started()]).toEqual(['play', {}]);
     if (how !== 'picked') return;
     state().stop();
     await engine.tick();
@@ -536,7 +537,7 @@ describe('a scene file from outside', () => {
     await engine.tick();
     state().play();
     await engine.tick();
-    expect(started()).toEqual({ a: false, b: false, off: false });
+    expect([state().engineMode, started()]).toEqual(['play', {}]);
   });
 });
 

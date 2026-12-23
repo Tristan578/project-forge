@@ -1,5 +1,5 @@
 import type { WidgetType, WidgetStyle, UIWidgetBase, UIWidget, ScreenPreset } from './uiBuilderTypes';
-import { getWidgetDefaults, DEFAULT_WIDGET_STYLE } from '@/components/editor/ui-builder/widgetDefaults';
+import { getWidgetDefaults, DEFAULT_WIDGET_STYLE } from '@/lib/gameUi/widgetDefaults';
 
 let presetIdCounter = 0;
 

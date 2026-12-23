@@ -4,7 +4,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { UIPreviewRenderer } from '@/components/editor/ui-builder/UIPreviewRenderer';
 import { DataBindingEditor } from '@/components/editor/ui-builder/DataBindingEditor';
-import { UIRuntimeRenderer } from '@/components/editor/ui-builder/UIRuntimeRenderer';
+import { createGameScreens } from '@/lib/gameUi/gameScreens';
 import { WidgetPropertyPanel } from '@/components/editor/ui-builder/WidgetPropertyPanel';
 import { WidgetStyleEditor } from '@/components/editor/ui-builder/WidgetStyleEditor';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
@@ -346,16 +346,15 @@ describe('scripts changing the UI in Play', () => {
     const screen = ui().createScreen('HUD');
     const text = ui().addWidget(screen, 'text');
     const before = structuredClone(ui().screens);
+    const game = createGameScreens(ui().screens, null, () => {});
 
-    ui().handleRuntimeScreenAction('show', 'HUD');
-    ui().handleRuntimeWidgetAction({ action: 'set_text', screen: 'HUD', widget: text, text: 'Score: 37' });
-    ui().handleRuntimeWidgetAction({ action: 'set_style', screen: 'HUD', widget: text, style: { color: '#ff0000' } });
-    expect(render(<UIRuntimeRenderer />).getByText('Score: 37').textContent).toBe('Score: 37');
+    game.act('show', 'HUD');
+    game.change({ action: 'set_text', screen: 'HUD', widget: text, text: 'Score: 37' });
+    game.change({ action: 'set_style', screen: 'HUD', widget: text, style: { color: '#ff0000' } });
+    expect(game.open()).toHaveLength(1);
+    expect(game.override(screen, { id: text })).toEqual({ text: 'Score: 37', style: { color: '#ff0000' } });
     expect(ui().screens).toEqual(before);
     expect(save()).not.toContain('Score: 37');
-
-    ui().resetRuntimeScreens();
-    expect(render(<UIRuntimeRenderer />, { container: document.createElement('div') }).container.innerHTML).toBe('');
   });
 });
 

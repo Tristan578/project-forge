@@ -15,8 +15,8 @@
  * from anyone, and the renderers assume that every field has its declared type.
  */
 
-import { DEFAULT_WIDGET_STYLE, getWidgetDefaults } from '@/components/editor/ui-builder/widgetDefaults';
-import { normalizeConstraints } from '@/components/editor/ui-builder/widgetRenderer';
+import { DEFAULT_WIDGET_STYLE, getWidgetDefaults } from '@/lib/gameUi/widgetDefaults';
+import { normalizeConstraints } from '@/lib/gameUi/widgetRenderer';
 import { nestsDeeperThan } from '@/lib/utils/nesting';
 import type {
   GameUIData, UIScreen, UITheme, UIWidget, UIWidgetBase, WidgetType,
