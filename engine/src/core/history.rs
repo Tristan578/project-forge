@@ -5,6 +5,7 @@
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 use super::animation_clip::AnimationClipData;
 use super::asset_manager::AssetRef;
@@ -233,6 +234,15 @@ impl EntitySnapshot {
     }
 }
 
+/// One object of a delete, with what undo needs to put it back in its place.
+#[derive(Debug, Clone)]
+pub struct DeletedEntity {
+    /// `snapshot.parent_id` names the parent it had, deleted with it or not.
+    pub snapshot: EntitySnapshot,
+    /// Position among its siblings, for an object whose parent was not deleted.
+    pub sibling_index: Option<usize>,
+}
+
 /// An action that can be undone/redone.
 #[derive(Debug, Clone)]
 pub enum UndoableAction {
@@ -261,9 +271,10 @@ pub enum UndoableAction {
         snapshot: EntitySnapshot,
     },
 
-    /// Entity was deleted (stores snapshot for respawn on undo)
+    /// Objects were deleted together, with everything under them (#10579).
+    /// Parents come before their children. See `core::entity_tree`.
     Delete {
-        snapshot: EntitySnapshot,
+        deleted: Vec<DeletedEntity>,
     },
 
     /// Entity was duplicated
@@ -481,7 +492,15 @@ impl UndoableAction {
             }
             UndoableAction::Rename { new_name, .. } => format!("Rename to '{}'", new_name),
             UndoableAction::Spawn { snapshot } => format!("Create '{}'", snapshot.name),
-            UndoableAction::Delete { snapshot } => format!("Delete '{}'", snapshot.name),
+            UndoableAction::Delete { deleted } => {
+                // What the person deleted, not what came along under it.
+                let ids: HashSet<&str> = deleted.iter().map(|d| d.snapshot.entity_id.as_str()).collect();
+                let is_top = |d: &&DeletedEntity| !d.snapshot.parent_id.as_deref().is_some_and(|p| ids.contains(p));
+                match deleted.iter().filter(is_top).collect::<Vec<_>>().as_slice() {
+                    [only] => format!("Delete '{}'", only.snapshot.name),
+                    several => format!("Delete {} objects", several.len()),
+                }
+            }
             UndoableAction::Duplicate { snapshot, .. } => format!("Duplicate '{}'", snapshot.name),
             UndoableAction::VisibilityChange { new_visible, .. } => {
                 if *new_visible {
