@@ -20,7 +20,7 @@ use base64::prelude::BASE64_STANDARD;
 use crate::core::asset_import_guard::{fixtures::glb, inspect_gltf_bytes, GltfRefusal};
 use crate::core::asset_manager::load_model;
 use crate::core::gltf_file::{has_cameras, with_known_image_types, MAX_JSON_OBJECTS, MAX_JSON_VALUES};
-use crate::core::image_inspect::{MAX_COLOUR_PROFILE, MAX_IMAGE_SIDE};
+use crate::core::image_inspect::{MAX_COLOUR_PROFILE, MAX_IMAGE_SIDE, MAX_UNPACKED_PROFILE};
 
 /// One model that uses everything the loader reads, and ways to break it. The server's
 /// tests read the same file, once #10565 brings them.
@@ -110,7 +110,7 @@ fn the_limits_are_those_of_the_shared_file() {
             "MAX_PIXELS": MAX_PIXELS, "MAX_IMAGE_SIDE": MAX_IMAGE_SIDE, "MAX_COLOUR_PROFILE": MAX_COLOUR_PROFILE,
             "MAX_JSON_OBJECTS": MAX_JSON_OBJECTS, "MAX_JSON_VALUES": MAX_JSON_VALUES, "MAX_FAN": MAX_FAN,
             "MAX_SHAPE_KEYS": MAX_SHAPE_KEYS,
-            "MAX_IMAGE_BYTES": MAX_IMAGE_BYTES,
+            "MAX_IMAGE_BYTES": MAX_IMAGE_BYTES, "MAX_SCANNED": MAX_SCANNED, "MAX_UNPACKED_PROFILE": MAX_UNPACKED_PROFILE,
         })
     );
     assert_eq!(MAX_SHAPE_KEYS, MAX_MORPH_WEIGHTS);
@@ -119,9 +119,15 @@ fn the_limits_are_those_of_the_shared_file() {
 /// The checks are of no use when they read a file with another version of the parser.
 #[test]
 fn there_is_one_version_of_each_parser() {
-    for name in ["gltf", "gltf-json", "image", "bevy_mikktspace"] {
-        let lock = include_str!("../../Cargo.lock").replace('\r', "");
+    let lock = include_str!("../../Cargo.lock").replace('\r', "");
+    for name in ["gltf", "gltf-json", "image", "bevy_mikktspace", "png", "zune-jpeg", "fdeflate"] {
         assert_eq!(lock.matches(&format!("\nname = \"{name}\"\n")).count(), 1, "{name}");
+    }
+    // Read the new version for work that grows faster than the file, and then change the list
+    // at the top of image_inspect.rs and this one.
+    for (name, version) in [("image", "0.25.9"), ("png", "0.18.1"), ("zune-jpeg", "0.5.15"), ("fdeflate", "0.3.7")] {
+        assert!(lock.contains(&format!("\nname = \"{name}\"\nversion = \"{version}\"\n")), "{name}");
+        assert!(include_str!("image_inspect.rs").contains(&format!("| `{name}` {version} |")), "{name}");
     }
 }
 
@@ -678,11 +684,26 @@ fn crc(bytes: &[u8]) -> u32 {
 }
 
 /// With 49 MB behind 10,000 images, reading the parts of each took minutes.
+/// Bevy opens the image of each texture again, so the work of a JPEG counts for each too.
+#[test]
+fn the_scans_of_all_textures_count_together() {
+    let model = |textures: usize| {
+        let jpeg = crate::core::image_inspect::fixtures::jpeg(4096, 4096, 3, 10);
+        json!({
+            "asset": { "version": "2.0" }, "textures": vec![json!({ "source": 0 }); textures],
+            "images": [{ "uri": format!("data:image/jpeg;base64,{}", BASE64_STANDARD.encode(jpeg)) }],
+        })
+    };
+    // 16 million pixels, 10 scans, 3 colours: 4 times that is just below the most.
+    assert_eq!(verdict(&model(4)), Ok(()));
+    assert_eq!(verdict(&model(5)).unwrap_err(), "image_bytes");
+}
+
 #[test]
 fn an_image_is_read_once_and_only_when_all_textures_together_are_not_too_much() {
     // Once for the cost, and once to look for a profile.
     assert_eq!(textures_of_one_image(1), (Ok(()), 2));
-    assert_eq!(textures_of_one_image(80), (Ok(()), 2));
+    assert_eq!(textures_of_one_image(10), (Ok(()), 2));
     // Many small parts take longer than as many bytes in one.
     assert_eq!(textures_of_one_image(200), (Err("image_bytes".into()), 1));
     // Too many bytes, whatever they are.
