@@ -232,6 +232,21 @@ function spend(work: Work, steps: number): boolean {
   return work.left >= 0;
 }
 
+/** What looking at one node, or copying one variable, costs next to the steps of a walk. */
+const LOOKUP_COST = 40;
+/** What dialogue has cost since `takeDialogueWork` was last called. */
+let workDone = 0;
+
+/**
+ * The steps that dialogue took since the last call. One walk has a limit of its own; this is
+ * for a caller that can start many, to keep to one for all of them together.
+ */
+export function takeDialogueWork(): number {
+  const steps = workDone;
+  workDone = 0;
+  return steps;
+}
+
 const textCost = (value: unknown) => (typeof value === 'string' ? Math.floor(value.length / 100) : 0);
 
 /** `===`, paid for. Only text of the same length is compared character by character. */
@@ -1307,6 +1322,7 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
   setRuntimeVariable: (treeId, key, value) => {
     const tree = getTree(get().dialogueTrees, treeId);
     if (!tree || isUnsafeVariableKey(key)) return;
+    workDone += LOOKUP_COST * (tree.nodes.length + Object.keys(variablesOf(get(), treeId, tree)).length);
     set((state) => ({
       runtimeVariables: {
         ...state.runtimeVariables,
@@ -1434,6 +1450,8 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
 
     /** Leave the walk at `nodeId`, showing what `update` says. */
     const stopAt = (update: Partial<DialogueRuntimeState>) => {
+      const copied = changed ? Object.keys(changed).length : 0;
+      workDone += MAX_DIALOGUE_WORK - work.left + LOOKUP_COST * (tree.nodes.length + copied);
       const events = changed?.[EVENTS_KEY];
       if (Array.isArray(events) && owned.has(events) && events.length > MAX_DIALOGUE_LIST) {
         events.splice(0, events.length - MAX_DIALOGUE_LIST);

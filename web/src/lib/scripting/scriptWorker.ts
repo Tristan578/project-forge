@@ -1248,7 +1248,7 @@ function buildForgeApi(scriptEntityId: string) {
         // Here too, so that the script can read back what it has just set. The main thread
         // refuses the same two: a tree that does not exist, and `__proto__`.
         if (Object.hasOwn(dialogueVariables, treeId) && key !== '__proto__') {
-          dialogueVariables[treeId] = { ...dialogueVariables[treeId], [key]: value };
+          dialogueVariables[treeId][key] = value;
         }
       },
       getVariable: (treeId: string, key: string) => {
@@ -1946,7 +1946,12 @@ self.onmessage = (e: MessageEvent) => {
     }
 
     case 'DIALOGUE_VARIABLES': {
-      dialogueVariables = msg.replace ? msg.changed : { ...dialogueVariables, ...msg.changed };
+      if (msg.replace) dialogueVariables = msg.changed;
+      else {
+        for (const [treeId, changed] of Object.entries(msg.changed as typeof dialogueVariables)) {
+          if (Object.hasOwn(dialogueVariables, treeId)) Object.assign(dialogueVariables[treeId], changed);
+        }
+      }
       break;
     }
 

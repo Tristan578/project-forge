@@ -1,11 +1,11 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
-import { setDialogueReporter, useDialogueStore } from '@/stores/dialogueStore';
+import { MAX_DIALOGUE_WORK, setDialogueReporter, takeDialogueWork, useDialogueStore } from '@/stores/dialogueStore';
 import {
   createFrameAllowance, MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME,
 } from './scriptLimits';
 import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
-import { connectDialogue, dialogueVariables } from './dialogueBridge';
+import { connectDialogue, dialogueVariables, type DialogueConnection } from './dialogueBridge';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { audioManager } from '@/lib/audio/audioManager';
 import { extractWaveform } from '@/lib/audio/waveformExtractor';
@@ -111,7 +111,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
   const collisionEventCallbackRef = useRef<((event: { entityA: string; entityB: string; started: boolean }) => void) | null>(null);
   const gameEventCallbackRef = useRef<((event: ScriptGameEvent) => void) | null>(null);
   const routerRef = useRef<AsyncChannelRouter | null>(null);
-  const disconnectDialogueRef = useRef<(() => void) | null>(null);
+  const dialogueConnectionRef = useRef<DialogueConnection | null>(null);
   const entityDeltaRef = useRef<DeltaSerializer | null>(null);
   const entityInfoDeltaRef = useRef<DeltaSerializer | null>(null);
   // Command names already reported as refused this play session. `dispatchCommand`
@@ -231,8 +231,8 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
     // promises now instead of leaving a restarted session inheriting the
     // previous one's queue alignment (#9271).
     resetRaycast2dQueue();
-    disconnectDialogueRef.current?.();
-    disconnectDialogueRef.current = null;
+    dialogueConnectionRef.current?.stop();
+    dialogueConnectionRef.current = null;
     // Nulled BEFORE the worker is touched, so nothing below can leave it stale.
     const worker = workerRef.current;
     workerRef.current = null;
@@ -396,9 +396,12 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
         dialogue: createFrameAllowance(MAX_DIALOGUE_MESSAGES_PER_FRAME),
         dialogueStarts: createFrameAllowance(MAX_DIALOGUE_STARTS_PER_FRAME),
       };
+      /** What scripts have made dialogue do in this frame. All their calls share one walk's worth. */
+      let dialogueWork = 0;
       /** Whether one more message about dialogue is allowed. A refusal is reported once per session. */
       const allowDialogue = (type: string): boolean => {
-        if (allowances.dialogue.take(1) === 1 && (type !== 'dialogue_start' || allowances.dialogueStarts.take(1) === 1)) return true;
+        // Ending a dialogue is how a script stops the work, so that is never too much.
+        if (allowances.dialogue.take(1) === 1 && (type === 'dialogue_end' || dialogueWork < MAX_DIALOGUE_WORK) && (type !== 'dialogue_start' || allowances.dialogueStarts.take(1) === 1)) return true;
         reportLimit('dialogue', 'Scripts used forge.dialogue too often in one frame. Extra calls were ignored.');
         return false;
       };
@@ -416,8 +419,12 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           reportLimit('message', 'A script sent something the editor could not read. It was ignored.');
           return;
         }
+        // What was done before was not asked for by this script message.
+        takeDialogueWork();
         try {
-          await handleMessage(msg);
+          const handled = handleMessage(msg);
+          dialogueWork += takeDialogueWork();
+          await handled;
         } catch (error) {
           console.error(`[ScriptRunner] Failed to handle '${msg.type}' from the script worker:`, error);
           reportLimit(`failed:${msg.type}`, `Something a script asked for failed (${msg.type}).`);
@@ -728,7 +735,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
         previewLocale: store.previewLocale,
         dialogueVariables: dialogueVariables(),
       });
-      disconnectDialogueRef.current = connectDialogue((message) => worker.postMessage(message));
+      dialogueConnectionRef.current = connectDialogue((message) => worker.postMessage(message));
 
       // Send scene info to worker
       const sceneNames = store.scenes.map(s => s.name);
@@ -861,6 +868,8 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           : null;
 
         for (const allowance of Object.values(allowances)) allowance.tick();
+        dialogueWork = 0;
+        dialogueConnectionRef.current?.sendVariables();
         worker.postMessage({
           type: 'tick',
           dt,
@@ -969,8 +978,8 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
         workerRef.current.terminate();
         workerRef.current = null;
       }
-      disconnectDialogueRef.current?.();
-      disconnectDialogueRef.current = null;
+      dialogueConnectionRef.current?.stop();
+      dialogueConnectionRef.current = null;
       useDialogueStore.getState().resetRuntime();
       clearGroundedStates();
       resetPlayTickBus();

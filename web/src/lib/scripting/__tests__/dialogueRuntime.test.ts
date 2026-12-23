@@ -345,6 +345,79 @@ describe('limits on scripts', () => {
     stop();
   });
 
+  it.each([
+    ['walks', tree('big', [
+      text('n', 'Hi', 'a'),
+      { id: 'a', type: 'condition', condition: { type: 'or', conditions: Array.from({ length: 900 }, () => ({ type: 'has_item', itemId: 'none' })) }, onTrue: 'n', onFalse: 'n' },
+    ], { items: Array.from({ length: 1000 }, (_, i) => i) })],
+    ['nodes', tree('big', [text('n', 'Hi', 'n'), ...Array.from({ length: 25_000 }, (_, i) => ({ id: `${i}`, type: 'end' }))])],
+    ['variables', tree('big', [text('n', 'Hi', 'a'), { id: 'a', type: 'action', actions: [], next: 'n' }],
+      Object.fromEntries(Array.from({ length: 25_000 }, (_, i) => [`k${i}`, i])))],
+  ])('let all dialogue calls of a frame do the work of about one walk: %s', (_name, big) => {
+    useDialogueStore.getState().loadTrees({ big });
+    mode('play');
+    const lines = vi.fn();
+    const stop = useDialogueStore.subscribe((now, before) => { if (now.runtime.history.length > before.runtime.history.length) lines(); });
+    const flood = () => act(() => {
+      RealWorker.worker!.onmessage!({ data: { type: 'dialogue_start', treeId: 'big' } });
+      for (let i = 0; i < 60; i += 1) RealWorker.worker!.onmessage!({ data: { type: 'dialogue_advance' } });
+      for (let i = 0; i < 30; i += 1) RealWorker.worker!.onmessage!({ data: { type: 'dialogue_set_variable', treeId: 'big', key: `new${i}`, value: i } });
+    });
+    flood();
+    const first = lines.mock.calls.length;
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThanOrEqual(3);
+    expect(logs().filter((line) => line.includes('forge.dialogue too often'))).toHaveLength(1);
+    // A script can still end it, and the next frame has a budget of its own.
+    act(() => { RealWorker.worker!.onmessage!({ data: { type: 'dialogue_end' } }); });
+    expect(runtime().isActive).toBe(false);
+    tick();
+    flood();
+    expect(lines.mock.calls.length).toBeGreaterThan(first);
+    stop();
+  });
+
+  it('count the copy that each set variable makes', () => {
+    const variables = Object.fromEntries(Array.from({ length: 25_000 }, (_, i) => [`k${i}`, i]));
+    useDialogueStore.getState().loadTrees({ big: tree('big', [text('n', 'Hi')], variables) });
+    mode('play');
+    act(() => {
+      for (let i = 0; i < 90; i += 1) RealWorker.worker!.onmessage!({ data: { type: 'dialogue_set_variable', treeId: 'big', key: `new${i}`, value: i } });
+    });
+    expect(Object.keys(useDialogueStore.getState().runtimeVariables.big)).toHaveLength(25_001);
+  });
+
+  it('send the worker only the variables that changed, once for a tick', () => {
+    mode('play');
+    const post = vi.spyOn(RealWorker.prototype, 'postMessage');
+    const sent = () => post.mock.calls.map(([message]) => message as Message).filter((message) => message.type === 'DIALOGUE_VARIABLES');
+    dialogue(() => {
+      for (let i = 1; i <= 20; i += 1) useDialogueStore.getState().setRuntimeVariable('gate', 'gold', i);
+      useDialogueStore.getState().setRuntimeVariable('gate', 'visits', 0);
+    });
+    expect(sent()).toEqual([]);
+    tick();
+    tick();
+    expect(sent()).toEqual([{ type: 'DIALOGUE_VARIABLES', changed: { gate: { gold: 20 } }, replace: false }]);
+    // Another scene has other trees, and none of the old variables.
+    dialogue(() => useDialogueStore.getState().loadTrees({ other: tree('other', [text('o', 'Other')], { a: 1 }) }));
+    tick();
+    expect(sent().at(-1)).toEqual({ type: 'DIALOGUE_VARIABLES', changed: { other: { a: 1 } }, replace: true });
+    // Also when nothing was changed in the last one.
+    dialogue(() => useDialogueStore.getState().loadTrees({ third: tree('third', [text('o', 'Third')], { b: 2 }) }));
+    tick();
+    expect(sent().at(-1)).toEqual({ type: 'DIALOGUE_VARIABLES', changed: { third: { b: 2 } }, replace: true });
+    post.mockRestore();
+  });
+
+  it('let a script see a variable that something else changed, from the next tick', () => {
+    setScripts('function onUpdate() { forge.log("gold " + forge.dialogue.getVariable("gate", "gold") + " " + forge.dialogue.getVariable("gate", "visits")); }');
+    mode('play');
+    dialogue(() => useDialogueStore.getState().setRuntimeVariable('gate', 'gold', 8));
+    tick();
+    expect(logs()).toEqual(['gold 8 0']);
+  });
+
   it('are enforced on the main thread too', () => {
     mode('play');
     engine.mockClear();
