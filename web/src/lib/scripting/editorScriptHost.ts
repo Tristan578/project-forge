@@ -12,6 +12,7 @@ import {
   createLeaderboardHandler,
 } from '@/lib/scripting/channels';
 import { handleLocalScriptCommand } from '@/lib/scripting/localScriptCommands';
+import { entitiesGoneSincePlay } from '@/lib/scenes/deletedEntities';
 import { publishPlayTick } from '@/lib/playtest/playTickBus';
 import { getScriptIsolationMode, resolveScriptTransport } from '@/lib/scripting/sandboxConfig';
 import {
@@ -154,11 +155,13 @@ const editorChannels = (dispatchCommand: Dispatch): ReturnType<ScriptRunnerHost[
 
 const game: ScriptGameState = {
   scripts: () => {
-    const { primaryId, primaryScript, allScripts } = useEditorStore.getState();
-    const scripts = primaryScript && primaryId
+    const { primaryId, primaryScript, allScripts, sceneGraph } = useEditorStore.getState();
+    // Deleted in the frame that started Play. The graph without them is already here.
+    const gone = new Set(entitiesGoneSincePlay(sceneGraph));
+    const scripts = primaryScript && primaryId && !gone.has(primaryId)
       ? [{ entityId: primaryId, source: primaryScript.source, enabled: primaryScript.enabled }] : [];
     for (const [entityId, { source, enabled }] of Object.entries(allScripts)) {
-      if (!scripts.some((script) => script.entityId === entityId)) scripts.push({ entityId, source, enabled });
+      if (!gone.has(entityId) && !scripts.some((script) => script.entityId === entityId)) scripts.push({ entityId, source, enabled });
     }
     return scripts;
   },
