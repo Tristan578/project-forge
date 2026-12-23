@@ -76,8 +76,8 @@ describe('saving a project', () => {
     expect(await getSceneVersion(ana.id, id, v('a'))).toEqual({ data: scene('open') });
   });
 
-  // PGlite has one connection, so these run one after the other. That proves the check of the base and
-  // not the locks, for which `saveProject` and `storeSceneVersion` wait on a real server.
+  // PGlite has one connection, so these run one after the other. That proves the check of the base.
+  // `scenes.locks.db.test.ts` tests the locks.
   it('lets only one of two saves of the same base through', async () => {
     const scenes = LIST.slice(0, 2);
     const results = await Promise.all(['one', 'two'].map((saveId) => saveProject(ana.id, id, save({ saveId, scenes }))));

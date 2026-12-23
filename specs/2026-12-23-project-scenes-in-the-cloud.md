@@ -131,7 +131,7 @@ When scenes can be loaded in Play, a published game can take all of them from th
 ## Tests
 
 - Database (PGlite): both steps, a missing scene, two saves at once, cleaning up, older clients, deletion, export.
-- PGlite has one connection. So these tests show that a save checks its base, and not that two at once wait for each other. Try that once on a Neon branch, or in the database of the engine journeys in CI. Its Playwright tests cannot call `saveProject`, because `lib/db/client` is `server-only`. It takes a step of its own in that job, with Vitest and the real client.
+- PGlite has one connection, so these tests show that a save checks its base, and not that two at once wait for each other. `scenes.locks.db.test.ts` shows that, with several connections: two saves of one project, uploads and saves near the limit, and a save while the project is deleted. It runs in the engine-journeys job in CI, which has a Postgres of its own, and is skipped elsewhere.
 - Two tabs, each with modules of its own and one shared storage: refused saves, all changes to the list, the same scene open in both.
 - Client, with the real scene list and stores: another computer, first save of an older project, failure at each step, two tabs, lost answer, an old browser, full storage.
 - Never run against a real database.
