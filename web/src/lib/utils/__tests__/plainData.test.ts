@@ -22,7 +22,7 @@ describe('countPlainData', () => {
 
   it.each([
     ['a port', () => new MessageChannel().port1], ['a stream', () => new ReadableStream()], ['a function', () => () => 1],
-    ['a symbol', () => Symbol('a')], ['a bigint', () => 10n], ['a date', () => new Date()], ['a map', () => new Map()],
+    ['a symbol', () => Symbol('a')], ['a bigint', () => BigInt(10)], ['a date', () => new Date()], ['a map', () => new Map()],
   ])('refuses %s, also inside a list', (_name, make) => {
     const value = make();
     expect(countPlainData(value, 100)).toBeNull();
