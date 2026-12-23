@@ -634,6 +634,24 @@ describe('after a server from before has saved', () => {
     expect(editor().cloudModified).toBe(false);
   });
 
+  it('a page that it answered itself opens, also with a damaged list, and says what a save leaves out', async () => {
+    await saveTwoLevels();
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const { saveRevision: _revision, scenes: _scenes, ...project } = await (await real(url)).json() as Record<string, unknown>;
+      return new Response(JSON.stringify(init?.method === 'PUT' ? { id } : project));
+    });
+    await open();
+    expect(marks()).toEqual({ Main: 'main 1', 'Level 2': 'level 1' });
+    expect(editor().cloudModified).toBe(true);
+    await save();
+    expect(told()).toContain('because SpawnForge is being updated');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    localStorage.setItem(`forge-project-scenes:v2:project:${id}`, '{damaged');
+    await open();
+    expect(markOf(engine)).toBe('main 1');
+  });
+
   it('a list that cannot be opened is not blamed on the storage', async () => {
     await saveTwoLevels();
     leave();

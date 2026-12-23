@@ -379,7 +379,14 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
 
 /** Whether the browser's list, as it was just opened, differs from the cloud's: in content, names, order or start scene. */
 function hasUnsavedScenes({ projectId, listed, contents }: LoadedProject): boolean {
-  const { scenes } = loadProjectScenes(projectId);
+  let scenes: SceneEntry[];
+  try {
+    ({ scenes } = loadProjectScenes(projectId));
+  } catch (error) {
+    // A damaged list, when a server from before has answered. Opening the set has gone on without it.
+    console.error('[Scenes] The list of scenes could not be compared with the cloud\'s:', error);
+    return false;
+  }
   if (listed === null) return scenes.length > 1;
   return scenes.length !== listed.length || scenes.some(({ id, name, isStartScene, data }, index) => {
     const item = listed[index];
