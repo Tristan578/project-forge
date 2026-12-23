@@ -58,6 +58,7 @@ import {
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
 import { readGameUiFromSceneData, withGameUi } from '@/lib/scenes/sceneGameUi';
+import { readSpriteAnimationFromSceneData, type SceneSpriteAnimation } from '@/lib/sprite/spriteAnimationWire';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { recoverySceneReplaced } from '@/lib/storage/autoSave';
 import { showError } from '@/lib/toast';
@@ -601,13 +602,13 @@ export type TemplateLoadResult =
 export const TEMPLATE_APPLY_TIMEOUT_MS = 10_000;
 
 /**
- * State `loadTemplate` and `createNewScene` read and write across slice
- * boundaries.
+ * State this slice reads and writes across slice boundaries. `loadScene` replaces
+ * the `SceneSpriteAnimation` fields, which belong to `spriteSlice`.
  *
  * Widening the generic is how a slice reaches a neighbour without depending on
  * its whole interface — `createScriptSlice` does the same for `primaryId`.
  */
-export type TemplateApplyDeps = {
+export type TemplateApplyDeps = SceneSpriteAnimation & {
   sceneGraph: SceneGraph;
   nodeCount: number;
   /**
@@ -697,20 +698,31 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
 }
 
 /**
- * Restore the music arrangement and the game UI (#10557) carried by a
- * just-loaded scene, or clear them when the scene has none. Without this,
- * `loadScene`/`newScene` left whatever was in those stores from the PREVIOUS
- * scene, which then rode along into the new scene's next cloud save (#10058).
- * `json` is untrusted (AI/chat input, a local file pick, an auto-save entry), so
+ * Replace what the editor keeps outside the engine's own events with what a
+ * just-loaded scene carries, or clear it when the scene has none: the music
+ * arrangement, the game UI (#10557), and the sprite animation data and tilesets
+ * (#10559). Without this, `loadScene`/`newScene` left whatever was in those stores
+ * from the PREVIOUS scene, which then rode along into the new scene's next cloud
+ * save (#10058).
+ * @param json Untrusted (AI/chat input, a local file pick, an auto-save entry), so
  * a parse failure clears rather than throws.
+ * @param set Writes the sprite data, which lives in this store.
+ * @param keepUserEdits Leave the arrangement and the game UI alone. The sprite data
+ * is replaced even so: the engine owns it, and has just replaced its own copy.
  */
-function syncEditorDataFromLoadedScene(json: string): void {
+function syncEditorDataFromLoadedScene(
+  json: string,
+  set: (state: SceneSpriteAnimation) => void,
+  keepUserEdits = false,
+): void {
   let scene: unknown = null;
   try {
     scene = JSON.parse(json);
   } catch {
-    // Read as a scene that has neither.
+    // Read as a scene that has none of them.
   }
+  set(readSpriteAnimationFromSceneData(scene));
+  if (keepUserEdits) return;
   useMusicArrangementStore.getState().hydrate(readArrangementFromSceneData(scene));
   useUIBuilderStore.getState().loadScreens(readGameUiFromSceneData(scene));
 }
@@ -1222,7 +1234,7 @@ export const createSceneSlice: StateCreator<
     // `syncEditorDataFromLoadedScene` (#10058). A deferred replay is the one
     // exception: its caller hydrated from this same data when it deferred,
     // and the user may have edited the arrangement since.
-    if (!replayingDeferredSceneLoad) syncEditorDataFromLoadedScene(json);
+    syncEditorDataFromLoadedScene(json, set, replayingDeferredSceneLoad);
     // Only the editor page opens the project, and only it asks for a deferred load.
     if (!opts?.deferUntilEngineAttaches) recoverySceneReplaced();
     return true;
@@ -1340,6 +1352,7 @@ export const createSceneSlice: StateCreator<
     // scene left behind (#10058).
     useMusicArrangementStore.getState().hydrate(null);
     useUIBuilderStore.getState().loadScreens(null);
+    set(readSpriteAnimationFromSceneData(null));
     recoverySceneReplaced();
     return true;
   },
@@ -1568,7 +1581,7 @@ export const createSceneSlice: StateCreator<
 
     // Now, not after the wait below: an accepted template can still land after this
     // gives up on it, and must not land under the last scene's UI or music (#10557).
-    syncEditorDataFromLoadedScene(sceneJson);
+    syncEditorDataFromLoadedScene(sceneJson, set);
     recoverySceneReplaced();
 
     const didApply = await applied;
@@ -1866,7 +1879,7 @@ export const createSceneSlice: StateCreator<
     const dispatchRestoreLoadAndSyncEditorData = (json: string): boolean => {
       const accepted = dispatchRestoreLoad(json);
       if (accepted) {
-        syncEditorDataFromLoadedScene(json);
+        syncEditorDataFromLoadedScene(json, set);
         recoverySceneReplaced();
       }
       return accepted;
@@ -1931,8 +1944,10 @@ export const createSceneSlice: StateCreator<
           // clear it — a checkpoint capture never carries an arrangement, so
           // the sync would read as "this scene has none" and wipe out the very
           // arrangement the rollback is putting the user back onto (#10058).
-          // The game UI is different: the restore replaced it, and `prior` has it.
+          // The game UI and the sprite animation are different: the restore replaced
+          // them, and `prior` has them.
           useUIBuilderStore.getState().loadScreens(readGameUiFromSceneData(prior));
+          set(readSpriteAnimationFromSceneData(prior));
           await applyCheckpointScene(prior, dispatchRestoreLoad, requestSceneExport, isCurrent);
           // Confirmed by the same SCENE_LOADED wait as the success path above —
           // the prior scene is back, so its name/dirty flag come back with it.

@@ -14,9 +14,9 @@
  * handled. `__tests__/spriteEvents.test.ts` pins each one as unhandled:
  *   SPRITE_SHEET_UPDATED, SPRITE_ANIMATOR_UPDATED, ANIMATION_STATE_MACHINE_UPDATED,
  *   TILEMAP_REMOVED, TILESET_LOADED
- * Sprite sheets, sprite animators, animation state machines and tilesets
- * therefore have no engine→store path at all; that is an engine-side emitter
- * gap, tracked separately from this file. `PROJECT_TYPE_CHANGED` left that
+ * The engine never reports sprite sheets, sprite animators, animation state
+ * machines or tilesets. Loading a scene puts them in the store from the scene JSON
+ * instead (`lib/sprite/spriteAnimationWire.ts`, #10559). `PROJECT_TYPE_CHANGED` left that
  * list in #10227: `apply_project_type_changes` now emits it for every request
  * it processes, and the arm below is what lets a reopened 2D project come back
  * as 2D without an AI turn.

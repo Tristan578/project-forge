@@ -12,6 +12,7 @@ import { create } from 'zustand';
 import { vi } from 'vitest';
 import { createSceneSlice, type SceneSlice, type TemplateApplyDeps } from '../sceneSlice';
 import type { SceneNode } from '../types';
+import { readSpriteAnimationFromSceneData } from '@/lib/sprite/spriteAnimationWire';
 
 export type SceneTestState = SceneSlice & TemplateApplyDeps;
 
@@ -26,6 +27,7 @@ export function createSceneTestStore() {
     nodeCount: 0,
     // The engine's default; a test that models a 2D project sets '2d'.
     projectType: '3d',
+    ...readSpriteAnimationFromSceneData(null),
     setScript,
     setInputPreset,
     addGameComponent,

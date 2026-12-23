@@ -106,6 +106,19 @@ describe('TilesetPanel', () => {
     expect(screen.getByTitle('Tile 15')).toBeInTheDocument();
   });
 
+  it('does not request the asset id of a saved tileset as an image address', () => {
+    setupStore({ tilesets: { a: { ...fakeTileset, assetId: 'https://example.com/a.png' } }, activeTilesetId: 'a' });
+    render(<TilesetPanel />);
+    expect(screen.getByTitle('Tile 0').style.backgroundImage).toBe('none');
+  });
+
+  it('draws a limited number of tiles when a scene file claims a huge grid', () => {
+    setupStore({ tilesets: { a: { ...fakeTileset, gridSize: [4_000_000_000, 4_000_000_000] } }, activeTilesetId: 'a' });
+    const { container } = render(<TilesetPanel />);
+    expect(container.querySelectorAll('[title^="Tile "]')).toHaveLength(10_000);
+    expect(screen.getByText(/Showing the first 10,000 of/)).toBeInTheDocument();
+  });
+
   it('does not render tile grid when no active tileset', () => {
     setupStore({ tilesets: { 'ts-1': fakeTileset }, activeTilesetId: null });
     render(<TilesetPanel />);

@@ -12,6 +12,9 @@ interface TileSelection {
   endY: number;
 }
 
+/** A scene file can claim any grid, and each tile is an element on the page. */
+const MAX_TILES_SHOWN = 10_000;
+
 export function TilesetPanel() {
   const tilesets = useEditorStore((s) => s.tilesets ?? {});
   const activeTilesetId = useEditorStore((s) => s.activeTilesetId);
@@ -24,6 +27,7 @@ export function TilesetPanel() {
 
   const activeTileset = activeTilesetId ? tilesets[activeTilesetId] : null;
   const tilesetEntries = Object.entries(tilesets);
+  const tileCount = activeTileset ? activeTileset.gridSize[0] * activeTileset.gridSize[1] : 0;
 
   const handleImportClick = useCallback(() => {
     fileInputRef.current?.click();
@@ -151,7 +155,7 @@ export function TilesetPanel() {
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseUp}
           >
-            {Array.from({ length: activeTileset.gridSize[0] * activeTileset.gridSize[1] }).map((_, i) => {
+            {Array.from({ length: Math.min(tileCount, MAX_TILES_SHOWN) }).map((_, i) => {
               const tileX = i % activeTileset.gridSize[0];
               const tileY = Math.floor(i / activeTileset.gridSize[0]);
               const tileId = i;
@@ -174,7 +178,9 @@ export function TilesetPanel() {
                   onMouseDown={() => activeTilesetId && handleTileMouseDown(activeTilesetId, tileX, tileY)}
                   onMouseMove={() => handleTileMouseMove(tileX, tileY)}
                   style={{
-                    backgroundImage: activeTileset.assetId
+                    // Imported here, this is the image itself. From a scene file it is an
+                    // asset id, which must not be requested as an address.
+                    backgroundImage: activeTileset.assetId.startsWith('data:image/')
                       ? `url(${activeTileset.assetId})`
                       : 'none',
                     backgroundPosition: `-${tileX * activeTileset.tileSize[0]}px -${tileY * activeTileset.tileSize[1]}px`,
@@ -185,6 +191,11 @@ export function TilesetPanel() {
               );
             })}
           </div>
+          {tileCount > MAX_TILES_SHOWN && (
+            <p className="mt-2 text-xs text-zinc-400">
+              Showing the first {MAX_TILES_SHOWN.toLocaleString('en-US')} of {tileCount.toLocaleString('en-US')} tiles.
+            </p>
+          )}
         </div>
       )}
     </div>

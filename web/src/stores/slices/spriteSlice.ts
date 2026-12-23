@@ -5,6 +5,7 @@
 import { StateCreator } from 'zustand';
 import type { CommandResponse } from '@/hooks/useEngine';
 import { buildSetSpriteDataPayload } from '@/lib/sprite/sprite2dPayload';
+import { buildSetAnimationStateMachinePayload, buildSetSpriteSheetPayload } from '@/lib/sprite/spriteAnimationWire';
 import type { ProjectType, SpriteData, Camera2dData, SortingLayerData, Grid2dSettings, SpriteSheetData, SpriteAnimatorData, AnimationStateMachineData, TilesetData, TilemapData, CollisionShape } from './types';
 import { applyCollisionShapeToLayers } from '@/lib/tilemap/collisionShapes';
 
@@ -183,7 +184,7 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
   },
   setSpriteSheet: (entityId, data) => {
     set(state => ({ spriteSheets: { ...state.spriteSheets, [entityId]: data } }));
-    if (dispatchCommand) dispatchCommand('set_sprite_sheet', { entityId, ...data });
+    if (dispatchCommand) dispatchCommand('set_sprite_sheet', buildSetSpriteSheetPayload(entityId, data));
   },
   removeSpriteSheet: (entityId) => {
     set(state => {
@@ -205,7 +206,7 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
   },
   setAnimationStateMachine: (entityId, data) => {
     set(state => ({ animationStateMachines: { ...state.animationStateMachines, [entityId]: data } }));
-    if (dispatchCommand) dispatchCommand('set_animation_state_machine', { entityId, ...data });
+    if (dispatchCommand) dispatchCommand('set_animation_state_machine', buildSetAnimationStateMachinePayload(entityId, data));
   },
   removeAnimationStateMachine: (entityId) => {
     set(state => {
