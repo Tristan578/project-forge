@@ -61,6 +61,7 @@ test('a HUD made in the UI builder is still there after save, reload and open @e
 // only the real one can show that Play works in a scene where nothing was selected.
 test('a saved game with a script and a goal plays after a reload, with nothing selected @engine-smoke', async ({ page, editor }) => {
   const MARKER = 'reopened: onUpdate ran';
+  const SCRIPT = `let frames = 0; function onUpdate() { frames += 1; if (frames <= 5) forge.log('${MARKER}'); }`;
   const playing = () => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().engineMode);
   const markers = () => page.evaluate((marker) =>
     (window.__EDITOR_STORE as Store).getState().scriptLogs.filter(({ message }) => message === marker).length, MARKER);
@@ -76,13 +77,13 @@ test('a saved game with a script and a goal plays after a reload, with nothing s
   });
   // The engine drops a script for an object it has not finished spawning.
   await expect.poll(() => inGraph(entityId), { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(true);
-  await page.evaluate(({ id, marker }) => {
+  await page.evaluate(({ id, script }) => {
     const state = (window.__EDITOR_STORE as Store).getState();
-    state.setScript(id, `let frames = 0; function onUpdate() { frames += 1; if (frames <= 5) forge.log(${JSON.stringify(marker)}); }`, true);
+    state.setScript(id, script, true);
     state.addGameComponent(id, {
       type: 'winCondition', winCondition: { conditionType: 'score', targetScore: 100, targetEntityId: null },
     });
-  }, { id: entityId, marker: MARKER });
+  }, { id: entityId, script: SCRIPT });
   // The engine wrote both, so what is loaded below is a real scene file. It applies
   // them on its next frame, so the first save can come too early.
   let saved = '';
