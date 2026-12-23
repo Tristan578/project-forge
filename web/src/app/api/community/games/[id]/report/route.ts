@@ -22,11 +22,12 @@
  *    moderator review (see the constant's docblock).
  *
  * KNOWN WINDOW — the CDN, not the database, decides what the GALLERY shows for
- * the first few minutes after an auto-hide: the listing sets `max-age=60,
- * s-maxage=300` by hand (the featured list 60 and 300 the other way round). A `force-dynamic` route handler has no
- * Next.js cache entry, so `revalidatePath()` here would purge nothing — it would
- * be a check on an adjacent property, green while the listing is still served.
- * The hide is therefore authoritative in the database immediately and in the
+ * the first few minutes after an auto-hide. The listing sets `max-age=60,
+ * s-maxage=300` by hand, and the featured list `s-maxage=60,
+ * stale-while-revalidate=300`. A `force-dynamic` route handler has no Next.js
+ * cache entry, so `revalidatePath()` here would purge nothing — it would be a
+ * check on an adjacent property, green while the listing is still served. The
+ * hide is therefore authoritative in the database immediately and in the
  * gallery within at most 360s. The game itself has no such window: GET
  * /api/play/[userId]/[slug] answers `private, no-store` and rechecks the status
  * on every request.

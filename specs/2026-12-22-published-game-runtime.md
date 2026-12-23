@@ -144,7 +144,7 @@ No change in behaviour. Moves the logic of `useScriptRunner.ts` into a plain mod
 
 ### PR 3: Run scripts, HUD and win message in published games
 
-Uses PR 1 and PR 2. Passes on ticks, input, collisions, game events, ground contact and raycast answers, and handles camera calls. Behind a switch that turns scripts off for all published games without a deployment: a boolean in the PostHog flag evaluator that already serves the provider kill switches (`lib/flags/posthogFlags.ts`), read by `/api/play` and sent with the game.
+Uses PR 1 and PR 2. Passes on ticks, input, collisions, game events, ground contact and raycast answers, and handles camera calls. Behind a switch that turns scripts off for all published games without a deployment: a boolean in the PostHog flag evaluator that already serves the provider kill switches (`lib/flags/posthogFlags.ts`), read by `/api/play` and sent with the game. Call it `published-game-scripts`. The evaluator needs `POSTHOG_PERSONAL_API_KEY` and `NEXT_PUBLIC_POSTHOG_KEY`, and answers with the caller's default when they are missing, the flag is unknown or nothing is cached, so the default must be **off**. A change takes effect within about 30 seconds and does not stop games that are already open.
 
 - Given a game whose script moves an entity when `jump` is pressed, when a signed-out visitor plays it, then the entity moves.
 - Given a script that calls `forge.game.win()` or shows HUD text, when it runs, then the visitor sees the same message and text as in the editor.
@@ -175,7 +175,7 @@ Drives `audioManager` from `AUDIO_PLAYBACK` in the player. **Blocked on storing 
 
 ### Order
 
-PR 1 and PR 2 can be built at the same time. PR 3 needs both. PR 4 and PR 5 need PR 3, and are independent of each other. **PR 3 is the point where most published games become playable.**
+PR 1 and PR 2 can be built at the same time, except that PR 2's check of the player's bundle needs the bundle from PR 1. PR 3 needs both. PR 4 and PR 5 need PR 3, and are independent of each other. **PR 3 is the point where most published games become playable.**
 
 ## 7. Tests that must exist
 
@@ -185,7 +185,7 @@ PR 1 and PR 2 can be built at the same time. PR 3 needs both. PR 4 and PR 5 need
 
 ## 8. Problems found while writing this
 
-1. **Scripts in a reopened project do not run in the editor's Play mode until their entity is selected** (§2.1, from the code; not reproduced in a browser). Worth confirming before PR 2, which should fix it.
+1. **Scripts in a reopened project do not run in the editor's Play mode until their entity is selected** (§2.1, from the code; not reproduced in a browser). Being fixed on its own in #10563, so that PR 2 changes no behaviour.
 2. **The ZIP, PWA and embed exports contain no game UI.** Only the single-file export includes it (#9883).
 3. **Publishing covers only the open scene.** `forge.scene.load()` cannot work in a published game until every scene is published. PR 3 must make it fail with a reason.
 4. **The leaderboard API needs sign-in** although its design is anonymous. Opening it is a separate decision, because it accepts writes.

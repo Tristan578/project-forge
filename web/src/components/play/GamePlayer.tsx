@@ -433,8 +433,9 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
                 Try again
               </button>
             )}
-            {/* The game never arrived (too many requests, no connection, a server
-                error), so there is no engine to restart: load the page again. */}
+            {/* There is no engine to restart: the game never arrived (too many
+                requests, no connection, a server error), or the engine failed
+                after it took the canvas. Load the page again. */}
             {!canRetry && error !== 'Game not found' && (
               <button
                 onClick={() => window.location.reload()}
