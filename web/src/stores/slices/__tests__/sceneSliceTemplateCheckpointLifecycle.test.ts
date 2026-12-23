@@ -104,16 +104,17 @@ describe('template load lifecycle through engine events (checkpoint interactions
     return { result, json: await queued };
   }
 
-  it('waits for a fresh nodes map after SCENE_LOADED when reloading the same template', async () => {
+  it('waits for SCENE_LOADED, and for no new graph, when reloading the same template', async () => {
     const { loadTemplate: readTemplate } = await import('@/data/templates');
     const template = await readTemplate('2d-platformer');
     // The outgoing scene even has the same IDs and count as the incoming one.
-    // SCENE_LOADED clones its graph while retaining its old nodes map.
+    // The engine sends no graph then, because it is the one it has sent already (#10628).
     applyScene(buildTemplateSceneFile(template!).sceneJson);
     const { result, json } = await queueTemplate();
     let finished = false;
     void result.then(() => { finished = true; });
-    deliver('SCENE_LOADED', { name: JSON.parse(json).sceneName });
+    // Any other change of the store says nothing about the scene.
+    harness.store.setState({ sceneName: 'Renamed' });
     await Promise.resolve();
     await Promise.resolve();
 
@@ -121,7 +122,7 @@ describe('template load lifecycle through engine events (checkpoint interactions
     expect(harness.setScript).not.toHaveBeenCalled();
     expect(harness.addGameComponent).not.toHaveBeenCalled();
 
-    applyScene(json, false);
+    deliver('SCENE_LOADED', { name: JSON.parse(json).sceneName });
     expect(await result).toMatchObject({ success: true });
     expect(harness.setScript).toHaveBeenCalled();
   });

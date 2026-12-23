@@ -293,8 +293,8 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     let accepted: boolean;
     try {
       accepted = result.sceneToLoad
-        ? ctx.store.loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' })
-        : ctx.store.newScene();
+        ? ctx.store.loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore', isSwitch: true })
+        : ctx.store.newScene({ isSwitch: true });
     } catch (error) {
       // `loadScene`/`newScene` attempt audio and best-effort prefab registry
       // rollback before rethrowing, but not this handler's captured

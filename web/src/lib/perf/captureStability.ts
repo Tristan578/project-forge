@@ -31,6 +31,20 @@ export function observeCaptureCommand(command: string): void {
   notifyCaptureWorkloadChange();
 }
 
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((value, index) => value === b[index]);
+
+/** Whether two graphs have the same nodes, with the same names, parents, children and components. */
+export function hasSameNodes(previous: SceneGraph, next: SceneGraph): boolean {
+  const ids = Object.keys(next.nodes);
+  return Object.keys(previous.nodes).length === ids.length && ids.every((id) => {
+    const a = previous.nodes[id];
+    const b = next.nodes[id];
+    return a && a.entityId === b.entityId && a.name === b.name
+      && a.parentId === b.parentId && a.visible === b.visible
+      && sameList(a.children, b.children) && sameList(a.components, b.components);
+  });
+}
+
 /**
  * Full graph events can repeat without an edit. Compare the engine-owned
  * fields only: completionMode is frontend-only and absent from engine replies.
@@ -38,16 +52,5 @@ export function observeCaptureCommand(command: string): void {
  */
 export function observeCaptureGraph(previous: SceneGraph, next: SceneGraph): void {
   if (listeners.size === 0) return;
-  const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((value, index) => value === b[index]);
-  const ids = Object.keys(next.nodes);
-  const unchanged = sameList(previous.rootIds, next.rootIds)
-    && Object.keys(previous.nodes).length === ids.length
-    && ids.every((id) => {
-      const a = previous.nodes[id];
-      const b = next.nodes[id];
-      return a && a.entityId === b.entityId && a.name === b.name
-        && a.parentId === b.parentId && a.visible === b.visible
-        && sameList(a.children, b.children) && sameList(a.components, b.components);
-    });
-  if (!unchanged) notifyCaptureWorkloadChange();
+  if (!sameList(previous.rootIds, next.rootIds) || !hasSameNodes(previous, next)) notifyCaptureWorkloadChange();
 }

@@ -503,8 +503,9 @@ describe('a save', () => {
     await saveTwoLevels();
     expect(mark()).toBe(false);
     await open();
-    // The engine reports what it has opened as if it were edits.
-    act(() => { useEditorStore.setState({ sceneModified: true }); });
+    // The engine sends the graph of what it has opened.
+    act(() => { handleTransformEvent('SCENE_GRAPH_UPDATE', { nodes: {}, rootIds: ['opened'] }, vi.fn(), vi.fn() as never); });
+    expect(mark()).toBe(false);
     await act(async () => { editor().saveScene('opened'); await Promise.resolve(); });
     expect(mark()).toBe(false);
     act(() => editor().setStartScene(idOf('Level 2')));

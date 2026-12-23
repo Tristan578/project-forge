@@ -37,7 +37,7 @@ import {
 } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal, type NewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { clearSceneLoadRefusal, describeSceneLoadRefusal, showSceneLoadRefusal, type SceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
-import { applyCheckpointScene, captureCheckpointScene } from '@/lib/scenes/checkpointRecovery';
+import { applyCheckpointScene, captureCheckpointScene, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
 import {
   loadPrefabInstances,
   savePrefabInstancesToStorage,
@@ -67,7 +67,7 @@ import { withDialogue } from '@/lib/scenes/sceneDialogue';
 import { withGameUi } from '@/lib/scenes/sceneGameUi';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
-import { recoverySceneReplaced } from '@/lib/storage/autoSave';
+import { recoverySceneReplaced, recoverySceneSwitched } from '@/lib/storage/autoSave';
 import { SceneListError } from '@/lib/scenes/sceneListTab';
 import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import {
@@ -293,11 +293,12 @@ export interface SceneSlice {
    *   that clears the outgoing scene's mode, so writing it any earlier would be
    *   wiped. `scene_create` passes the brief's mode here; omitted, the new
    *   scene is legacy `win`.
+   * @param opts.isSwitch It is a scene of the project that has no content yet.
    * @returns Whether the engine accepted a new scene.
    * @throws {EngineDispatchThrewError} The engine call threw; prefab rollback
    *   may remain partial.
    */
-  newScene: (opts?: { completionMode?: CompletionMode | undefined }) => boolean;
+  newScene: (opts?: { completionMode?: CompletionMode | undefined; isSwitch?: boolean | undefined }) => boolean;
   /**
    * Why the most recent {@link newScene} call answered `false`, or `null` if
    * it answered `true`, threw, or has not been called.
@@ -618,6 +619,8 @@ export interface LoadSceneOptions {
   projectSet?: SetChoice | 'ignore' | 'own';
   /** The file is this project's recovery copy, so it can be another of its scenes. */
   isRecoveryCopy?: boolean;
+  /** Another scene of the project, as it is stored: not a change of the project. */
+  isSwitch?: boolean;
 }
 
 /**
@@ -688,9 +691,9 @@ export type TemplateApplyDeps = {
  *
  * The watch is armed BEFORE the command goes out, because a synchronous
  * dispatcher (the test doubles, and a same-frame engine) can finish the load
- * before `dispatchCommand` returns. Require the expected entities in a new
- * nodes map: SCENE_LOADED clones the outgoing graph before the actual graph
- * update arrives, so graph identity alone can report success too early.
+ * before `dispatchCommand` returns. Require the expected entities, in a new nodes
+ * map or after SCENE_LOADED: the engine sends no graph when the template replaces
+ * a scene with the same one (#10628), and a graph from before says nothing.
  */
 function watchForSceneApplied(
   api: StoreApi<SceneSlice & TemplateApplyDeps>,
@@ -714,17 +717,28 @@ function watchForSceneApplied(
 
   const applied = new Promise<boolean>((resolve) => {
     settle = resolve;
-    unsubscribe = api.subscribe((state) => {
+    let isLoaded = false;
+    const check = (state: SceneSlice & TemplateApplyDeps) => {
       if (state.sceneOperationRevision !== operationRevision) {
         finish(false);
         return;
       }
       if (
-        state.sceneGraph.nodes !== previousNodes
+        (isLoaded || state.sceneGraph.nodes !== previousNodes)
         && state.nodeCount === expectedEntityIds.length
         && expectedEntityIds.every((id) => state.sceneGraph.nodes[id] !== undefined)
       ) finish(true);
-    });
+    };
+    const onLoaded = () => {
+      isLoaded = true;
+      check(api.getState());
+    };
+    const unsubscribeStore = api.subscribe(check);
+    if (typeof window !== 'undefined') window.addEventListener(SCENE_LOADED_EVENT, onLoaded);
+    unsubscribe = () => {
+      unsubscribeStore();
+      if (typeof window !== 'undefined') window.removeEventListener(SCENE_LOADED_EVENT, onLoaded);
+    };
     timer = setTimeout(() => finish(false), timeoutMs);
   });
 
@@ -759,6 +773,16 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
 }
 
 let lastSetOutcome: SetOutcome = UNCHANGED;
+
+/** The engine accepted another scene in place of the open one. Unless it is the project's own, the cloud lacks it. */
+function noteReplaced(get: () => SceneSlice, set: (partial: Partial<SceneSlice>) => void, isSwitch = false): void {
+  if (isSwitch) {
+    recoverySceneSwitched();
+    return;
+  }
+  recoverySceneReplaced();
+  if (get().projectId !== null) set({ cloudModified: true });
+}
 
 /**
  * Restore the music arrangement carried by a just-loaded scene, or clear it when the
@@ -1304,7 +1328,7 @@ export const createSceneSlice: StateCreator<
       if (opts?.isRecoveryCopy) adoptOpenScene(json, get().projectId, get().setScenes);
     }
     // Only the editor page opens the project, and only it asks for a deferred load.
-    if (!opts?.deferUntilEngineAttaches) recoverySceneReplaced();
+    if (!opts?.deferUntilEngineAttaches) noteReplaced(get, set, opts?.isSwitch);
     return true;
   },
   newScene: (opts) => {
@@ -1420,7 +1444,7 @@ export const createSceneSlice: StateCreator<
     // scene left behind (#10058).
     // The menus, HUDs and dialogue belong to the project, and stay (#10571).
     useMusicArrangementStore.getState().hydrate(null);
-    recoverySceneReplaced();
+    noteReplaced(get, set, opts?.isSwitch);
     return true;
   },
   newSceneRefusal: () => lastNewSceneRefusal,
@@ -1656,7 +1680,7 @@ export const createSceneSlice: StateCreator<
     // gives up on it, and must not land under the last scene's music (#10557).
     syncArrangementFromLoadedScene(sceneJson);
     setPlan?.commit();
-    recoverySceneReplaced();
+    noteReplaced(get, set);
 
     const didApply = await applied;
     if (get().sceneOperationRevision !== operationRevision) return supersededResult;
@@ -1754,8 +1778,8 @@ export const createSceneSlice: StateCreator<
         // viewport rather than being folded into a no-op (#10079). `newScene()`
         // sets the same lockout on its own throw path, so both branches below
         // leave saving locked identically (#10079 follow-up, Sentry).
-        ? get().loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' })
-        : get().newScene();
+        ? get().loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore', isSwitch: true })
+        : get().newScene({ isSwitch: true });
     } catch (error) {
       // `loadScene`/`newScene` attempted audio and prefab registry rollback
       // before rethrowing; prefab storage restoration is best-effort — and
@@ -1980,7 +2004,7 @@ export const createSceneSlice: StateCreator<
         syncArrangementFromLoadedScene(json);
         putBackSet = keepProjectSet();
         commitSet();
-        recoverySceneReplaced();
+        noteReplaced(get, set);
       }
       return accepted;
     };

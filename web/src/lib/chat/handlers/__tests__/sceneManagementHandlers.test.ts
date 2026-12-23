@@ -663,7 +663,7 @@ describe('switch_scene', () => {
     // A rejected switch target must not strand the outgoing scene (#10056),
     // but a THROWN dispatch must (`strandOnThrow: true`) so saving locks over
     // a viewport the throw may have wrecked (#10079).
-    expect(store.loadScene).toHaveBeenCalledWith(JSON.stringify(sceneData), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' });
+    expect(store.loadScene).toHaveBeenCalledWith(JSON.stringify(sceneData), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore', isSwitch: true });
     expect(store.setScenes).toHaveBeenCalled();
   });
 
@@ -873,7 +873,7 @@ describe('switch_scene', () => {
     expect(result.error).not.toContain('unchanged');
     expect(store.loadScene).toHaveBeenCalledWith(
       JSON.stringify(sceneData),
-      { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' },
+      { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore', isSwitch: true },
     );
     // The pre-switch (outgoing) project is persisted rather than discarded.
     expect(mockSaveProjectScenes).toHaveBeenCalledWith(baseProject, undefined);
