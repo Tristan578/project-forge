@@ -1,5 +1,6 @@
 /** Scene JSON can come from anyone: what is usable loads, the rest is left out (#10563). */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { parseSkeletonWire2d } from '@/lib/skeleton2d/skeletonPayload';
 import { readPlayDataFromSceneData } from '../scenePlayData';
 
 const EMPTY = readPlayDataFromSceneData(null);
@@ -26,7 +27,8 @@ describe('readPlayDataFromSceneData', () => {
     });
   });
 
-  it('keeps the usable components of an entity', () => {
+  it('keeps the usable components of an entity, and says once which type it cannot use', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { allGameComponents } = read(
       { entityId: 'mixed', gameComponents: { components: [null, { type: 'toString' }, HEALTH, { type: 'fromTheFuture' }] } },
       // The hole is the input under test.
@@ -37,6 +39,8 @@ describe('readPlayDataFromSceneData', () => {
     expect(Object.keys(allGameComponents)).toEqual(['mixed', 'hole']);
     expect(allGameComponents.mixed).toMatchObject([{ type: 'health', health: { maxHp: 40 } }]);
     expect(allGameComponents.hole).toHaveLength(1);
+    expect(warn.mock.calls.filter(([message]) => String(message).includes('"fromTheFuture"'))).toHaveLength(1);
+    warn.mockRestore();
   });
 
   it.each([
@@ -66,14 +70,17 @@ describe('readPlayDataFromSceneData', () => {
     expect(physics2dEnabled).toEqual({ a: true, b: false });
   });
 
-  it('survives data that breaks a parser, and keeps the rest of the entity', () => {
-    const data = read({
-      entityId: 'a',
-      scriptData: { source: 'a()', enabled: true },
-      skeleton2dData: { bones: [null], ikConstraints: [{ boneChain: 4 }] },
-      tilemapData: { tilesetAssetId: 't', layers: [null] },
+  it('leaves out only the field whose parser throws, or refuses it', () => {
+    const throws = { get bones(): never { throw new Error('unreadable'); } };
+    expect(() => parseSkeletonWire2d(throws)).toThrow('unreadable');
+    const data = read(
+      { entityId: 'a', scriptData: { source: 'a()', enabled: true }, skeleton2dData: throws },
+      { entityId: 'b', scriptData: { source: 'b()', enabled: true }, tilemapData: { tilesetAssetId: 't', layers: [null] } },
+    );
+    expect(data).toEqual({
+      ...EMPTY,
+      allScripts: { a: { source: 'a()', enabled: true, template: null }, b: { source: 'b()', enabled: true, template: null } },
     });
-    expect(data).toMatchObject({ allScripts: { a: { source: 'a()' } }, tilemaps: {} });
   });
 
   it.each(['__proto__', 'constructor', 'prototype', '', 7])('ignores an entity called %j', (entityId) => {

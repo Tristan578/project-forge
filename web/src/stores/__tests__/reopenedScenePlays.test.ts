@@ -14,6 +14,7 @@ import { createElement } from 'react';
 import { toast } from 'sonner';
 import { SceneToolbar } from '@/components/editor/SceneToolbar';
 import { useEngineEvents } from '@/hooks/useEngineEvents';
+import { handlers2d } from '@/lib/chat/handlers/handlers2d';
 import { sceneManagementHandlers } from '@/lib/chat/handlers/sceneManagementHandlers';
 import { exportGame } from '@/lib/export/exportEngine';
 import { exportAsZip } from '@/lib/export/zipExporter';
@@ -78,7 +79,9 @@ const GAME = scene('Game', [
   entity('map', {
     tilemapData: {
       tilesetAssetId: 'tiles', tileSize: [16, 16], mapSize: [2, 1], origin: 'TopLeft',
-      layers: [{ name: 'Ground', tiles: [3, null], visible: true, opacity: 1, isCollision: true }],
+      layers: [{
+        name: 'Ground', tiles: [3, null], visible: true, opacity: 1, isCollision: true, collisionShapes: ['slopeLeft', 'none'],
+      }],
     },
     tilemapEnabled: true,
   }),
@@ -88,7 +91,7 @@ const GAME = scene('Game', [
         name: 'root', parentBone: null, localPosition: [1, 2, 0], localRotation: 0, localScale: [1, 1],
         length: 5, color: [1, 1, 1, 1],
       }],
-      slots: [], skins: {}, activeSkin: 'default', ikConstraints: [],
+      slots: [], skins: { default: { name: 'default', attachments: {} } }, activeSkin: 'default', ikConstraints: [],
     },
     skeleton2dEnabled: true,
   }),
@@ -419,6 +422,17 @@ describe('a scene file from outside', () => {
     state().play();
     await engine.tick();
     expect(started()).toEqual({ a: false, b: false, off: false });
+  });
+});
+
+it('keeps the collision shapes of a tilemap when the assistant changes one tile', async () => {
+  const engine = attachEngine();
+  state().loadScene(GAME);
+  await engine.tick();
+  const args = { entityId: 'map', layerIndex: 0, x: 1, y: 0, tileIndex: 9 };
+  expect(await handlers2d.set_tile(args, { store: state() } as never)).toMatchObject({ success: true });
+  expect(engine.payloads.at(-1)).toMatchObject({
+    command: 'set_tilemap_data', layers: [{ tiles: [3, 9], collisionShapes: ['slopeLeft', 'none'] }],
   });
 });
 

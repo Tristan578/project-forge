@@ -12,7 +12,7 @@
  * cost the rest. Values go through the parsers that read the engine's own events, so a
  * loaded scene and a selected entity give the store the same shapes.
  */
-import { parseEmittedGameComponent } from '@/lib/engine/gameComponentWire';
+import { parseEmittedGameComponents } from '@/lib/engine/gameComponentWire';
 import { parseGameCameraWire } from '@/lib/game/gameCameraPayload';
 import { defaultPhysics2dData, parsePhysics2dWire } from '@/lib/physics/physics2dPayload';
 import { parseSkeletonWire2d } from '@/lib/skeleton2d/skeletonPayload';
@@ -55,9 +55,7 @@ function readScript(value: unknown): ScriptData | null {
 }
 
 function readComponents(value: unknown): GameComponentData[] | null {
-  if (!isObject(value) || !Array.isArray(value.components)) return null;
-  const components = Array.from(value.components, parseEmittedGameComponent)
-    .filter((component) => component !== null);
+  const components = parseEmittedGameComponents(isObject(value) ? value.components : null);
   return components.length > 0 ? components : null;
 }
 

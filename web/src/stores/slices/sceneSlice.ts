@@ -703,6 +703,11 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
  * `loadScene`/`newScene` left whatever was in those stores from the PREVIOUS
  * scene, which then rode along into the new scene's next cloud save (#10058).
  * The scripts, components and other per-entity data that Play reads come along (#10563).
+ *
+ * Call it only once the engine has accepted the scene. After a refusal the last scene is
+ * still open, so its data stays. If the engine throws, this does not run either: the store
+ * keeps the last scene's data although the engine may hold part of the new one, and saving
+ * is locked until a reload, so the mix is never written.
  * @param json Untrusted (AI/chat input, a local file pick, an auto-save entry), so
  * a parse failure clears rather than throws.
  * @param set Writes the per-entity data, which lives in this store.
