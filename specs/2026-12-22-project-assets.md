@@ -1,6 +1,6 @@
 # Spec: Imported files are stored with the project
 
-> **Status:** Draft for owner approval. Decisions needed are in §12.
+> **Status:** Accepted on 2026-12-22. The decisions are in §12. PR 1 is being built.
 > **Date:** 2026-12-22
 > **Ticket:** #10565 (parent #10153)
 > **Related:** #10408 (generated sheets are never sliced), #10560 (`/api/play` leaves out the asset list), `specs/2026-12-22-published-game-runtime.md` (#10564), #9883 (complete exports)
@@ -68,7 +68,7 @@ One additive migration. No existing table changes.
 1. The editor makes the asset id, hands the file to the engine at once, and computes its SHA-256. Importing feels as fast as now.
 2. `POST /api/projects/[id]/assets` with the id, kind, name, type, size and hash. The server checks ownership, type, size and quota, then returns a presigned PUT that lasts 5 minutes. If **this user** already has a checked file with that hash, it links it and no upload is needed.
 3. The browser sends the bytes to R2.
-4. `POST /api/projects/[id]/assets/[assetId]/complete`. The server reads the object, checks it (§5.2), copies it to its final key unless that content is stored already, and adds the rows.
+4. `POST /api/projects/[id]/assets/uploads/[uploadId]`. The server reads the object, checks it (§5.2), copies it to its final key unless that content is stored already, and adds the rows.
 
 The hash shortcut in step 2 is limited to the user's own files. Otherwise anyone who knew a file's hash could claim it, or find out that it exists.
 
@@ -105,7 +105,7 @@ Cloudflare's docs confirm the signed `content-type` and `if-none-match: *`. They
 
 ### 5.3 Settings outside the code
 
-- **CSP:** `connect-src` gains the exact bucket host, `https://<bucket>.<account>.r2.cloudflarestorage.com`, on editor and play pages only. No wildcard. Presigned URLs do not work on a custom domain.
+- **CSP:** `connect-src` gains the exact bucket host, `https://<bucket>.<account>.r2.cloudflarestorage.com`, and only while the feature is on. No wildcard. It is on every page but `/play`, because the editor is opened by navigating inside the app, and the browser keeps the policy of the page that was loaded first. Presigned URLs do not work on a custom domain.
 - **Bucket CORS:** `GET` and `PUT` from our own origins, with the four signed headers. An expired URL answers without CORS headers, so the browser sees only a network error. The client must then ask for a new URL once.
 - **`infra/asset-postprocess`:** if it is deployed, it reads every new object in the bucket and writes a `.status.json` beside it. Its notifications should be limited to `assets/`. Deletion covers those files regardless, through `withStatusSidecars`.
 
@@ -177,7 +177,7 @@ If a used file is not stored, publishing stops, names it, and asks. The creator 
 
 ## 9. Quotas
 
-Nothing on the site promises storage today. Proposed limits, **for the owner to set**. The cost uses R2's new rate of $0.0185 per GB-month, which applies to existing customers from March 2027:
+Nothing on the site promises storage today. The limits (§12) are in one constant, `web/src/lib/config/projectAssets.ts`. The cost uses R2's new rate of $0.0185 per GB-month, which applies to existing customers from March 2027:
 
 | Plan | Total | Cost to us if full, per month |
 |---|---|---|
@@ -193,7 +193,7 @@ Every project also has a limit of 2,000 files.
 - **Generated files count but are never refused.** The person has paid for them. Over the limit, further uploads are refused.
 - **After a downgrade** nothing is deleted. New uploads are refused until the total fits.
 - The check and the reservation run in one transaction, behind a lock per user, so parallel uploads cannot pass the limit together.
-- The limits live beside `PROJECT_LIMITS`, and the Assets panel shows the use.
+- The Assets panel shows the use (PR 5).
 
 ## 10. Deletion
 
@@ -217,7 +217,7 @@ If step 2 fails, the row remains and a daily cron tries again. An object is ther
 
 - **Unused files are never deleted automatically.** The server cannot see the scenes and checkpoints kept in the browser (§2, item 8). The panel marks a file "not used in this scene" and the person decides.
 - **Remixes after an account is deleted.** Another person's remix keeps the files, as it keeps the scene. Terms §5.2 already excepts content shared publicly.
-- **Published projects cannot be deleted today.** `published_games.project_id` has no cascade and `deleteProject` deletes only the project row, so the request fails. PR 5 must fix this.
+- **Published projects could not be deleted.** `published_games.project_id` has no cascade and `deleteProject` deleted only the project row, so the request failed. PR 1 fixes this, because the same function now deletes files. It asks first when the game is public.
 - The cron needs `CRON_SECRET`. `CLAUDE.md` records it as unset in production on 2026-09-05.
 
 ## 11. Without storage, and tests
@@ -241,12 +241,16 @@ If step 2 fails, the row remains and a daily cron tries again. An object is ther
 
 CI cannot prove the production bucket's CORS rule, lifecycle rule or checksum handling. PR 1 records one manual upload and reload on staging.
 
-## 12. Decisions for the owner
+## 12. Decisions
 
-1. The limits in §9, and the 250 MB limit for a published game.
-2. That remixes keep files after the original's owner deletes their account (§10).
-3. Changes to the live bucket before PR 1 is released: the CORS rule, the one-day rule on `uploads/`, and the notification prefix.
-4. `CRON_SECRET` in production, before PR 5.
+Made on 2026-12-22 by the lead, for the owner:
+
+1. The limits in §9, and 250 MB for a published game, kept in one config constant.
+2. Remixes keep their files when the original's owner deletes their account (§10).
+3. The feature has its own switch, `PROJECT_ASSETS_ENABLED`, and stays off until storage is set up. Until then the editor says that imported files will not survive a reload.
+4. Nobody but the owner changes production. The CORS rule, the expiry of `uploads/`, the notification prefix and `CRON_SECRET` are steps in the runbook, `docs/operations/project-assets.md`.
+5. PR 1 is split in two: first the engine part, then storage and the editor.
+6. The remix leak (§14, item 1), marketplace uploads and scenes that exist only in the browser are handled apart from this spec.
 
 ## 13. Plan
 
@@ -256,7 +260,7 @@ Each PR ships alone.
 
 The tables, the upload and list routes, `restore_asset` for models and textures, ids for `load_texture`, `projectAssets.ts` for the pickers and drag and drop, the local R2 setup, and quota checks. Account and project deletion are included, because files must not be stored before they can be erased.
 
-This is the largest PR. If it needs splitting, the engine part (`restore_asset` and texture ids) can go first. It changes nothing for users on its own.
+It is split in two (§12). The engine part (`restore_asset` and texture ids) goes first, and changes nothing for users on its own. The second part also fixes the deletion of published projects.
 
 - Given a GLB and a PNG imported in the editor, when the project is saved and opened in a fresh browser, then the same entities show them, with their transforms, and the Assets panel lists them.
 - Given a normal map, when it is restored, then it is decoded as data and not as colour.
@@ -303,11 +307,10 @@ Sounds are delivered here too. Playing them is PR 5 of the runtime spec.
 
 ### PR 5: Clean-up and control
 
-The daily cron, deletion of a file, storage use in the Assets panel, data export, and deletion of published projects.
+The daily cron, deletion of a file, storage use in the Assets panel, and data export.
 
 - Given a storage failure during any deletion, when the cron next runs, then the object is removed.
 - Given a link added while the same blob is being deleted, when both finish, then no row points to a missing object. This runs against real Postgres, with two connections.
-- Given a published project, when it is deleted after a warning, then its game and files go too.
 - Given a data export, when it is downloaded, then it lists the person's files with working links.
 
 ### Order
@@ -319,9 +322,10 @@ Adding stored files to the HTML, ZIP and PWA exports belongs to #9883, which can
 ## 14. Problems found while writing this
 
 1. **Remix and fork give the creator's asset list to the remixer.** They copy the published scene with `assets`, which holds upload names and AI prompts. #10560 closed this for players only. It is live now, so it may deserve its own fix before PR 4.
-2. **Deleting a project that was ever published, forked or used for generation fails**, because of foreign keys without a cascade. Read from the migration, not run.
+2. **Deleting a project that was ever published, forked or used for generation failed**, because of foreign keys without a cascade. Fixed in PR 1.
 3. **Marketplace uploads over 4.5 MB must fail in production** (§2, item 9). Read from the code and Vercel's limit, not run.
 4. **A project's other scenes are only in the browser** (§2, item 8). Clearing browser data loses them.
+5. **Importing any model stopped the engine for good.** Found while building PR 1, in a real browser, and confirmed with an engine that CI built without this work. The Bevy feature that registers types for reflection was off, and spawning a glTF scene needs it. Fixed in PR 1.
 
 ## 15. Sources
 
