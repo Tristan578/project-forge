@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { envelope, readFrameMessage, readPageMessage, type FrameMessage, type PageMessage } from '../playerMessages';
+import { envelope, PROTOCOL_VERSION, readFrameMessage, readPageMessage, type FrameMessage, type PageMessage } from '../playerMessages';
 
 describe('player messages', () => {
   it.each<PageMessage>([
@@ -12,12 +12,13 @@ describe('player messages', () => {
   });
 
   it.each<FrameMessage>([
-    { type: 'ready' },
+    { type: 'ready', version: PROTOCOL_VERSION },
     { type: 'status', state: 'playing' },
-    { type: 'status', state: 'failed', reason: 'No camera' },
+    { type: 'failed', reason: 'scene' },
     { type: 'render-error', payload: { outcome: 'stopped' } },
     { type: 'engine', backend: 'webgl2', fromCdn: true },
-    { type: 'problem', kind: 'refused', text: 'set_quality' },
+    { type: 'origin-skipped' },
+    { type: 'refused', command: 'set_quality' },
   ])('the page reads $type', (message) => {
     expect(readFrameMessage(envelope(message))).toEqual(message);
     expect(readPageMessage(envelope(message))).toBeNull();
@@ -27,15 +28,20 @@ describe('player messages', () => {
     null, 'ready', 7, [], {}, { type: 'ready' }, { type: 'stop', channel: 'other' },
     envelope({ type: 'navigate' } as never), envelope({ type: 'constructor' } as never),
     envelope({ type: 'status', state: 'won' } as never), envelope({ type: 'engine', backend: 'x' } as never),
-    envelope({ type: 'problem', kind: 'x' } as never), envelope({ type: 'start', title: 'No scene' } as never),
+    envelope({ type: 'failed', reason: 'Sign in again' } as never), envelope({ type: 'refused', command: 'x' } as never),
+    envelope({ type: 'start', title: 'No scene' } as never),
   ])('ignores %j', (data) => {
     expect(readFrameMessage(data)).toBeNull();
     expect(readPageMessage(data)).toBeNull();
   });
 
-  it('keeps text short, and text only', () => {
-    const long = readFrameMessage(envelope({ type: 'status', state: 'failed', reason: 'x'.repeat(9999) }));
-    expect(long).toMatchObject({ reason: 'x'.repeat(500) });
-    expect(readFrameMessage(envelope({ type: 'status', state: 'failed', reason: { html: 1 } } as never))).toMatchObject({ reason: '' });
+  it('passes on no field that it does not know', () => {
+    const more = { text: '<b>', later: 1 };
+    expect(readFrameMessage(envelope({ type: 'failed', reason: 'start', ...more } as never))).toEqual({ type: 'failed', reason: 'start' });
+    expect(readPageMessage(envelope({ type: 'stop', ...more } as never))).toEqual({ type: 'stop' });
+  });
+
+  it('reads a player that names no version as another version', () => {
+    expect(readFrameMessage(envelope({ type: 'ready' } as never))).toEqual({ type: 'ready', version: 0 });
   });
 });

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
-import { envelope, type PageMessage } from '@/lib/play/playerMessages';
+import { envelope, PROTOCOL_VERSION, type PageMessage } from '@/lib/play/playerMessages';
 import { runPlayer } from '../player';
 
 vi.mock('@/lib/play/startPublishedGame', () => ({ startPublishedGame: vi.fn() }));
@@ -41,15 +41,24 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const said = () => document.getElementById('status')!.textContent;
+
 it('says it is ready, waits for a click, and plays what the page sent', async () => {
-  expect(posted.map(({ message }) => message.type)).toEqual(['ready']);
+  expect(posted.map(({ message }) => message)).toEqual([envelope({ type: 'ready', version: PROTOCOL_VERSION })]);
   expect(button().hidden).toBe(true);
   say(START);
   expect(button().hidden).toBe(false);
+  expect(said()).toBe('Click to play');
+  expect(document.querySelector('canvas')).toHaveAttribute('aria-label', 'My game, game');
   expect(startPublishedGame).not.toHaveBeenCalled();
   button().click();
+  // The button is gone, so the focus is on the text that says what happens.
+  expect(document.activeElement?.id).toBe('status');
+  expect(said()).toBe('Starting engine...');
   button().click();
   await settle();
+  expect(said()).toBe('The game has started.');
+  expect(document.activeElement?.id).toBe('play-canvas');
   expect(startPublishedGame).toHaveBeenCalledTimes(1);
   expect(vi.mocked(startPublishedGame).mock.calls[0][0]).toMatchObject({
     canvasId: 'play-canvas', scene: { entities: [] }, engine: { cdnRoot: 'https://cdn.example/1' },
@@ -69,26 +78,32 @@ it('ignores another origin, another window and a second game', () => {
   expect(states()).toEqual(['waiting']);
 });
 
-it('passes on why a game cannot start, and what went wrong on the way', async () => {
-  vi.mocked(startPublishedGame).mockImplementation(async ({ engine, onRenderError, onRefused }) => {
-    engine.onOriginSkipped?.('https://cdn.example/1/engine-pkg-webgl2/', new Error('no https://cdn.example/1/x.js'));
-    engine.onOriginUsed?.('/engine-pkg-webgl2/');
-    onRenderError({ outcome: 'stopped' });
-    onRefused('set_quality', new Error('Engine refused set_quality: no'));
-    throw new Error('No camera');
-  });
-  say(START);
-  button().click();
-  await settle();
-  const messages = posted.map(({ message: { channel: _channel, ...message } }) => message);
-  expect(messages).toEqual(expect.arrayContaining([
-    { type: 'problem', kind: 'origin-skipped', text: 'cdn.example: no <url>' },
-    { type: 'engine', backend: 'webgl2', fromCdn: false },
-    { type: 'render-error', payload: { outcome: 'stopped' } },
-    { type: 'problem', kind: 'refused', text: 'Engine refused set_quality: no' },
-  ]));
-  expect(messages.at(-1)).toEqual({ type: 'status', state: 'failed', reason: 'No camera' });
-});
+it.each([['engine', []], ['scene', ['scene']], ['start', ['scene', 'start']]] as const)(
+  'sends a code when the %s fails, and what went wrong on the way, but no text', async (reason, stages) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(startPublishedGame).mockImplementation(async ({ engine, onRenderError, onRefused, onStage }) => {
+      engine.onOriginSkipped?.('https://cdn.example/1/engine-pkg-webgl2/', new Error('secret'));
+      engine.onOriginUsed?.('/engine-pkg-webgl2/');
+      onRenderError({ outcome: 'stopped' });
+      onRefused('set_quality', new Error('secret'));
+      stages.forEach((stage) => onStage?.(stage));
+      throw new Error('secret');
+    });
+    say(START);
+    button().click();
+    await vi.waitFor(() => expect(posted.at(-1)?.message).toMatchObject({ type: 'failed' }));
+    const messages = posted.map(({ message: { channel: _channel, ...message } }) => message);
+    expect(messages).toEqual(expect.arrayContaining([
+      { type: 'origin-skipped' },
+      { type: 'engine', backend: 'webgl2', fromCdn: false },
+      { type: 'render-error', payload: { outcome: 'stopped' } },
+      { type: 'refused', command: 'set_quality' },
+    ]));
+    expect(messages.at(-1)).toEqual({ type: 'failed', reason });
+    expect(JSON.stringify(messages)).not.toContain('secret');
+    expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ message: 'secret' }));
+  },
+);
 
 it('stops the engine, or a start that is still going', async () => {
   say(START);
@@ -98,4 +113,5 @@ it('stops the engine, or a start that is still going', async () => {
   expect(handle_command).toHaveBeenCalledWith('stop', {});
   expect(vi.mocked(startPublishedGame).mock.calls[0][0].signal.aborted).toBe(true);
   expect(states().at(-1)).toBe('ended');
+  expect(said()).toBe('The game has stopped.');
 });

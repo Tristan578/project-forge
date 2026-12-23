@@ -68,6 +68,21 @@ test.describe('Deployment identity @smoke @production', () => {
   });
 });
 
+test.describe('Published-game player @smoke @production', () => {
+  // A site that shows games on the player's domain and does not allow it shows an error for
+  // every game. The policy of the first page counts, because the router can go on to /play.
+  test('the pages of this deployment may frame the player', async ({ request }) => {
+    const base = process.env.SMOKE_PLAYER_ORIGIN;
+    test.skip(!base, 'SMOKE_PLAYER_ORIGIN is only set by CD, when the deployment has a player');
+    const player = base!.replace('://', '://*.');
+    for (const path of ['/play/user_release_smoke_absent_20260916/no-such-published-game', '/', '/community']) {
+      const policy = (await request.get(`${PROD_URL}${path}`)).headers()['content-security-policy'] ?? '';
+      const frames = policy.split(';').find((directive) => directive.trim().startsWith('frame-src ')) ?? '';
+      expect(frames.trim().split(' '), path).toContain(player);
+    }
+  });
+});
+
 test.describe('Production Smoke Tests @smoke @production', () => {
   test('landing page loads with 200', async ({ request }) => {
     const res = await request.get(PROD_URL);

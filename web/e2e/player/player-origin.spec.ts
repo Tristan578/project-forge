@@ -4,7 +4,7 @@
  *
  * Real: the page's `PlayerFrame` under the policy of `/play`, the player's bundle, the
  * script worker's bundle, and the host's handler with its headers. Two sites on this
- * machine: the page on `localhost`, the player on `127.0.0.1`.
+ * machine: the page on `127.0.0.1`, and each game on a name of its own under `localhost`.
  * Substituted: the rest of the page, the engine, and Cloudflare.
  *
  * Every test that says "nothing got out" has a control in which the same thing does.
@@ -18,7 +18,8 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { buildPlayContentSecurityPolicy } from '../../src/lib/security/csp';
+import { gameLabel } from '../../src/lib/play/gamePlayer';
+import { buildCspRouteRules, cspSourceToRegExp } from '../../src/lib/security/csp';
 
 const WEB_ROOT = path.resolve(__dirname, '..', '..');
 const requireCjs = createRequire(__filename);
@@ -31,10 +32,18 @@ const { bundleScriptWorker } = requireCjs(path.join(WEB_ROOT, 'scripts', 'sandbo
 
 interface World {
   site: string;
+  /** The player's base. Games run on names under it. */
   player: string;
   /** Another website. It answers every request, and writes down each one it gets. */
   stranger: { origin: string; received: string[] };
 }
+
+const originOf = (player: string, game: string) => player.replace('://', `://${gameLabel('owner', game)}.`);
+
+/** The policy that the site's own rules give a page: the last one that matches. */
+const policyFor = (pathname: string, player: string | null) =>
+  buildCspRouteRules({ devUnsafeEval: false, ...(player ? { playerSource: player.replace('://', '://*.') } : {}) })
+    .findLast(({ source }) => cspSourceToRegExp(source).test(pathname))!.headers[0].value;
 
 const SCENE = { formatVersion: 3, metadata: { name: 'Game' }, entities: [] };
 
@@ -89,19 +98,24 @@ const test = base.extend<object, { world: World }>({
     });
     const stranger = { origin: `http://127.0.0.1:${await listen(strangerServer, '127.0.0.1')}`, received };
 
-    // The page. `?player=` says which player it frames.
+    // The site. `/play` shows the games of `?games=`. Any other page shows nothing until
+    // `enterPlay` goes to `/play` as the router does, without loading a document.
     const bundle = await esbuild.build({
       stdin: {
         contents: `
           import { createElement } from 'react';
           import { createRoot } from 'react-dom/client';
           import { PlayerFrame } from './src/components/play/PlayerFrame';
-          const origin = new URLSearchParams(location.search).get('player');
           window.messages = [];
-          createRoot(document.getElementById('root')).render(createElement(PlayerFrame, {
-            origin, url: origin + '/dev/index.html', title: 'My game', scene: ${JSON.stringify(SCENE)},
-            onMessage: (message) => window.messages.push(message),
-          }));`,
+          const show = () => {
+            const frames = JSON.parse(new URLSearchParams(location.search).get('frames'));
+            createRoot(document.getElementById('root')).render(frames.map((origin, key) => createElement(PlayerFrame, {
+              key, player: { origin, url: origin + '/dev/index.html', engineRoot: null }, title: 'My game', scene: ${JSON.stringify(SCENE)},
+              onMessage: (message) => window.messages.push(message), onFailed: (failed) => window.messages.push({ failed }),
+            })));
+          };
+          window.enterPlay = (search) => { history.pushState(null, '', '/play/u/g' + search); show(); };
+          if (location.pathname.startsWith('/play/')) show();`,
         resolveDir: WEB_ROOT,
         loader: 'tsx',
       },
@@ -113,7 +127,7 @@ const test = base.extend<object, { world: World }>({
       },
     });
     const siteServer = createServer((request, response) => {
-      const url = new URL(request.url ?? '/', 'http://localhost');
+      const url = new URL(request.url ?? '/', 'http://127.0.0.1');
       if (url.pathname === '/page.js') {
         response.writeHead(200, { 'content-type': 'text/javascript' }).end(bundle.outputFiles[0].text);
         return;
@@ -126,13 +140,14 @@ const test = base.extend<object, { world: World }>({
       response.writeHead(200, {
         'content-type': 'text/html',
         'set-cookie': 'readable=yes; Path=/',
-        'content-security-policy': buildPlayContentSecurityPolicy({ playerOrigin: url.searchParams.get('player') ?? undefined }),
+        'content-security-policy': policyFor(url.pathname, base),
       }).end('<!doctype html><style>iframe{width:600px;height:400px}</style><div id="root"></div><script src="/page.js"></script>');
     });
-    const site = `http://localhost:${await listen(siteServer, 'localhost')}`;
+    let base: string | null = null;
+    const site = `http://127.0.0.1:${await listen(siteServer, '127.0.0.1')}`;
 
     const { servePlayer } = await import(pathToFileURL(path.join(WEB_ROOT, 'scripts', 'serve-player.mjs')).href) as {
-      servePlayer(options: object): Promise<{ origin: string; close(): Promise<void> }>;
+      servePlayer(options: object): Promise<{ base: string; close(): Promise<void> }>;
     };
     const player = await servePlayer({
       directories: [files],
@@ -142,7 +157,9 @@ const test = base.extend<object, { world: World }>({
       },
     });
 
-    await use({ site, player: player.origin, stranger });
+    base = player.base;
+
+    await use({ site, player: base, stranger });
 
     await player.close();
     for (const server of [siteServer, strangerServer]) {
@@ -155,16 +172,27 @@ const test = base.extend<object, { world: World }>({
 
 test.beforeEach(({ world }) => { world.stranger.received.length = 0; });
 
-const messages = (page: Page) =>
-  page.evaluate(() => (window as unknown as { messages: { type: string; state?: string; reason?: string }[] }).messages);
+interface Heard { type?: string; state?: string; failed?: string }
+const messages = (page: Page) => page.evaluate(() => (window as unknown as { messages: Heard[] }).messages);
 const states = async (page: Page) => (await messages(page)).filter(({ type }) => type === 'status').map(({ state }) => state);
+const framesOf = (origins: string[]) => `?frames=${encodeURIComponent(JSON.stringify(origins))}`;
 
-/** Open the page, and wait until the player has the game. */
-async function open(page: Page, { site, player }: World): Promise<Frame> {
-  await page.goto(`${site}/play?player=${player}`);
-  await expect.poll(() => states(page)).toEqual(['waiting']);
-  return page.frames().find((frame) => frame.url().startsWith(player))!;
+/** The frames of `games` on the page, once each has its game. */
+async function framed(page: Page, { player }: World, games: string[]): Promise<Frame[]> {
+  await expect.poll(() => states(page)).toEqual(games.map(() => 'waiting'));
+  // In the order of the page: two games can have one origin.
+  const handles = await page.locator('iframe').elementHandles();
+  const frames = await Promise.all(handles.map(async (handle) => (await handle.contentFrame())!));
+  expect(frames.map((frame) => new URL(frame.url()).origin)).toEqual(games.map((game) => originOf(player, game)));
+  return frames;
 }
+
+/** Open `/play` with these games. */
+async function openAll(page: Page, world: World, games: string[]): Promise<Frame[]> {
+  await page.goto(`${world.site}/play/u/g${framesOf(games.map((game) => originOf(world.player, game)))}`);
+  return framed(page, world, games);
+}
+const open = async (page: Page, world: World): Promise<Frame> => (await openAll(page, world, ['one']))[0];
 
 test('plays the game in a frame on the other origin, after a click in the frame', async ({ page, world }) => {
   const problems: string[] = [];
@@ -175,12 +203,26 @@ test('plays the game in a frame on the other origin, after a click in the frame'
   await frame.getByRole('button', { name: 'Click to play' }).click();
   await expect.poll(() => states(page)).toEqual(['waiting', 'loading', 'playing']);
 
-  expect(await frame.evaluate(() => location.origin)).toBe(world.player);
+  expect(await frame.evaluate(() => location.origin)).toBe(originOf(world.player, 'one'));
+  await expect(frame.getByRole('application', { name: 'My game, game' })).toBeVisible();
+  await expect(frame.getByRole('status')).toHaveText('The game has started.');
   expect(await frame.evaluate(() => (window as unknown as { commands: unknown }).commands))
     .toEqual([['load_scene', { json: JSON.stringify(SCENE) }], ['play', {}]]);
   await expect(frame.locator('canvas')).toBeFocused();
   expect(problems).toEqual([]);
 });
+
+// After sign-in, or from a link, the router goes to /play without loading a document, so the
+// policy of the page before stays in force.
+for (const from of ['/', '/community/x', '/sign-in', '/editor/x', '/api-docs']) {
+  test(`plays when /play is entered from ${from} without a new document`, async ({ page, world }) => {
+    await page.goto(`${world.site}${from}`);
+    await page.evaluate((search) => (window as unknown as { enterPlay(s: string): void }).enterPlay(search), framesOf([originOf(world.player, 'one')]));
+    const [frame] = await framed(page, world, ['one']);
+    await frame.getByRole('button', { name: 'Click to play' }).click();
+    await expect.poll(() => states(page)).toEqual(['waiting', 'loading', 'playing']);
+  });
+}
 
 test('has no cookie of ours, and cannot call our API', async ({ page, world }) => {
   const frame = await open(page, world);
@@ -218,18 +260,18 @@ test('neither side listens to a third', async ({ page, world }) => {
   });
   const third = await expect.poll(() => page.frames().length).toBe(3).then(() => page.frames().at(-1)!);
   await third.evaluate(() => {
-    const channel = 'spawnforge-player/1';
-    window.parent.postMessage({ channel, type: 'status', state: 'failed', reason: 'Sign in again' }, '*');
+    const channel = 'spawnforge-player';
+    window.parent.postMessage({ channel, type: 'failed', reason: 'scene' }, '*');
     window.parent.frames[0].postMessage({ channel, type: 'stop' }, '*');
   });
   // Unknown types from the right windows.
-  await page.evaluate((player) => window.frames[0].postMessage({ channel: 'spawnforge-player/1', type: 'navigate' }, player), world.player);
-  await frame.evaluate(() => window.parent.postMessage({ channel: 'spawnforge-player/1', type: 'navigate' }, '*'));
+  await page.evaluate((player) => window.frames[0].postMessage({ channel: 'spawnforge-player', type: 'navigate' }, player), originOf(world.player, 'one'));
+  await frame.evaluate(() => window.parent.postMessage({ channel: 'spawnforge-player', type: 'navigate' }, '*'));
   await page.waitForTimeout(300);
   expect(await messages(page)).toEqual(before);
 
   // The control: the same `stop` from the page is obeyed.
-  await page.evaluate((player) => window.frames[0].postMessage({ channel: 'spawnforge-player/1', type: 'stop' }, player), world.player);
+  await page.evaluate((player) => window.frames[0].postMessage({ channel: 'spawnforge-player', type: 'stop' }, player), originOf(world.player, 'one'));
   await expect.poll(() => states(page)).toEqual(['waiting', 'ended']);
 });
 
@@ -242,29 +284,27 @@ test('no other website can frame it', async ({ page, world }) => {
       const frame = document.createElement('iframe');
       frame.src = url;
       document.body.append(frame);
-    }, `${world.player}/dev/index.html`);
+    }, `${originOf(world.player, 'one')}/dev/index.html`);
     await page.waitForTimeout(1500);
     return page.evaluate(() => (window as unknown as { heard: { type?: string }[] }).heard.map(({ type }) => type));
   };
   await page.goto(`${world.stranger.origin}/`);
   expect(await frameIt()).toEqual([]);
-  // The control: our own page, with the same code, hears it.
-  await page.goto(`${world.site}/play?player=${world.player}`);
-  expect(await frameIt()).toContain('ready');
+  // The control: a page of ours that shows no player hears it, with the same code.
+  await page.goto(`${world.site}/community/x`);
+  expect(await frameIt()).toEqual(['ready']);
 });
 
 test('a player that cannot be reached is reported', async ({ page, world }) => {
   await page.clock.install();
-  // A port that was free a moment ago, on the player's host.
+  // A name under `localhost` with a port that was free a moment ago.
   const probe = createServer();
   const port = await listen(probe, '127.0.0.1');
   await new Promise((resolve) => { probe.close(resolve); });
-  await page.goto(`${world.site}/play?player=http://127.0.0.1:${port}`);
+  await page.goto(`${world.site}/play/u/g${framesOf([originOf(`http://localhost:${port}`, 'one')])}`);
   await expect(page.getByRole('status')).toHaveText('Loading game...');
   await page.clock.fastForward(21_000);
-  await expect.poll(() => messages(page)).toEqual([
-    { type: 'status', state: 'failed', reason: expect.stringContaining('could not be reached') },
-  ]);
+  await expect.poll(() => messages(page)).toEqual([{ failed: 'unreachable' }]);
 });
 
 /** Uses every way out of a worker that a script has, after it escapes the hiding of names. */
@@ -346,4 +386,73 @@ test('a script that never ends does not stop the frame, which can end it', async
   }));
   expect(answered).toBe(true);
   await expect(frame.getByRole('button', { name: 'Click to play' })).toBeEnabled();
+});
+
+/** What an escaped script of one game can leave behind, and what one of another game finds. */
+const LEAVE = `
+function onStart() {
+  var F = (0).constructor.constructor;
+  var ways = {
+    indexedDB: function () { return new Promise(function (yes, no) {
+      var open = F('return indexedDB')().open('left', 1);
+      open.onupgradeneeded = function () { open.result.createObjectStore('s').put('secret', 'k'); };
+      open.onsuccess = function () { open.result.close(); yes(); }; open.onerror = no;
+    }); },
+    caches: function () { return F('return caches')().open('left').then(function (cache) {
+      var R = F('return Response')(); return cache.put('/left', new R('secret'));
+    }); },
+    files: function () { return F('return navigator')().storage.getDirectory().then(function (root) {
+      return root.getFileHandle('left', { create: true });
+    }); },
+  };
+  var names = Object.keys(ways);
+  Promise.all(names.map(function (name) {
+    return new Promise(function (yes, no) { Promise.resolve(ways[name]()).then(yes, no); }).then(function () { return name; }, function () { return ''; });
+  })).then(function (left) { forge.log('done ' + left.filter(Boolean).join(' ')); });
+}`;
+const FIND = `
+function onStart() {
+  var F = (0).constructor.constructor;
+  var ways = {
+    indexedDB: function () { return F('return indexedDB')().databases().then(function (all) { return all.some(function (one) { return one.name === 'left'; }); }); },
+    caches: function () { return F('return caches')().has('left'); },
+    files: function () { return F('return navigator')().storage.getDirectory().then(function (root) { return root.getFileHandle('left'); }); },
+  };
+  var names = Object.keys(ways);
+  Promise.all(names.map(function (name) {
+    return ways[name]().then(function (found) { return found ? name : ''; }, function () { return ''; });
+  })).then(function (found) { forge.log('done ' + found.filter(Boolean).join(' ')); });
+}`;
+
+test('a game does not find what another game stored', async ({ page, world, browserName }) => {
+  const [one, two, sameAsOne] = await openAll(page, world, ['one', 'two', 'one']);
+  const left = (await runScript(one, 'unrevoked', LEAVE)).at(-1);
+  // Playwright's WebKit has no private file system on Windows.
+  expect(left).toMatch(browserName === 'webkit' ? /^done indexedDB caches( files)?$/ : /^done indexedDB caches files$/);
+  // The control: on one shared origin, the next game finds all of it.
+  expect((await runScript(sameAsOne, 'unrevoked', FIND)).at(-1)).toBe(left);
+  expect((await runScript(two, 'unrevoked', FIND)).at(-1)).toBe('done ');
+});
+
+test('a game cannot talk to another open game', async ({ page, world }) => {
+  const [one, two, sameAsOne] = await openAll(page, world, ['one', 'two', 'one']);
+  const LISTEN = `
+    function onStart() {
+      var B = (0).constructor.constructor('return BroadcastChannel')();
+      var heard = 'nothing';
+      new B('games').onmessage = function (event) { heard = event.data; };
+      forge.log('listening');
+      (0).constructor.constructor('return setTimeout')()(function () { forge.log('done ' + heard); }, 3000);
+    }`;
+  const SAY = `
+    function onStart() {
+      var F = (0).constructor.constructor; var B = F('return BroadcastChannel')(); var channel = new B('games');
+      var left = 25; var again = F('return setInterval')()(function () { channel.postMessage('hello'); if (--left === 0) { F('return clearInterval')()(again); forge.log('done'); } }, 100);
+    }`;
+  const [other, same] = await Promise.all([
+    runScript(two, 'unrevoked', LISTEN), runScript(sameAsOne, 'unrevoked', LISTEN), runScript(one, 'unrevoked', SAY),
+  ]);
+  // The control: on one shared origin it is heard.
+  expect(same.at(-1)).toBe('done hello');
+  expect(other.at(-1)).toBe('done nothing');
 });

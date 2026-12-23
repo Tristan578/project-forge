@@ -7,8 +7,9 @@ import { ShareButtons } from './ShareButtons';
 import { RemixButton } from './RemixButton';
 import { ReportGameDialog } from './ReportGameDialog';
 import { PlayRenderErrorNotice } from './PlayRenderErrorNotice';
-import { PlayerFrame } from './PlayerFrame';
-import { backendOf, describeSkippedOrigin, isCdnOrigin } from '@/lib/engine/loadPlayEngine';
+import { PlayerFrame, type FrameFailure } from './PlayerFrame';
+import type { GamePlayerAddress } from '@/lib/play/gamePlayer';
+import { backendOf, describeSkippedOrigin, isCdnOrigin, PLAY_ENGINE_LOAD_FAILED_MESSAGE } from '@/lib/engine/loadPlayEngine';
 import { SceneLoadCancelled } from '@/lib/engine/playSceneLoad';
 import type { FrameMessage } from '@/lib/play/playerMessages';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
@@ -34,6 +35,15 @@ function getServerShareUrlSnapshot(): string {
   return '';
 }
 
+/** The player's frame sends only a code, so the words are ours. */
+const FRAME_FAILURE_MESSAGE: Record<FrameFailure, string> = {
+  engine: PLAY_ENGINE_LOAD_FAILED_MESSAGE,
+  scene: 'The scene of this game could not be opened.',
+  start: 'The game could not start.',
+  unreachable: 'The game player could not be reached. Check your connection and try again. Your network may be blocking it.',
+  version: 'SpawnForge was updated. Reload the page to play.',
+};
+
 interface GameData {
   id: string;
   title: string;
@@ -48,8 +58,8 @@ interface GamePlayerProps {
   userId: string;
   slug: string;
   isAuthenticated?: boolean;
-  /** The player on its own origin (`playerFromEnv`). Without it the game runs in this page. */
-  player?: { origin: string; url: string } | null;
+  /** The player on an origin of its own. Without it the game runs in this page. */
+  player?: GamePlayerAddress | null;
 }
 
 export function GamePlayer({ userId, slug, isAuthenticated = false, player = null }: GamePlayerProps) {
@@ -278,8 +288,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
     }
   }, [gameData, userId, slug, handleRenderError, reportSkippedOrigin, reportRefused]);
 
-  // What the player's frame tells this page. It is checked and shortened by
-  // `readFrameMessage`, and only shown as text or reported.
+  // What the player's frame tells this page, already checked by `readFrameMessage`.
   const onFrameMessage = useCallback((message: FrameMessage) => {
     switch (message.type) {
       case 'render-error':
@@ -289,25 +298,25 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
         engineBackendRef.current = message.backend;
         setTag('wasm.source', message.fromCdn ? 'cdn' : 'same-origin');
         break;
-      case 'problem':
-        if (message.kind === 'origin-skipped') reportSkippedOrigin(message.text);
-        else reportRefused('unknown', new Error(message.text));
+      case 'origin-skipped':
+        reportSkippedOrigin('an address');
         break;
-      case 'status': {
-        if (message.state !== 'failed') break;
-        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank reason would show no error at all
-        const reason = message.reason || 'The game could not start.';
-        captureException(new Error(reason), { surface: 'play', phase: 'player-frame', userId, slug });
-        // A retry gets a new frame, and so a new engine. That is always safe.
-        setRenderError({ notice: null, skippedCount: 0 });
-        setCanRetry(true);
-        setError(reason);
+      case 'refused':
+        reportRefused(message.command, new Error(`Engine refused ${message.command}`));
         break;
-      }
       default:
         break;
     }
-  }, [handleRenderError, reportSkippedOrigin, reportRefused, userId, slug]);
+  }, [handleRenderError, reportSkippedOrigin, reportRefused]);
+
+  const onFrameFailed = useCallback((reason: FrameFailure) => {
+    captureException(new Error(`Game player failed: ${reason}`), { surface: 'play', phase: 'player-frame', reason, userId, slug });
+    setRenderError({ notice: null, skippedCount: 0 });
+    // A retry gets a new frame, and so a new engine. That is always safe, but it would
+    // get the same player, so another version needs the page to load again.
+    setCanRetry(reason !== 'version');
+    setError(FRAME_FAILURE_MESSAGE[reason]);
+  }, [userId, slug]);
 
   const dismissRenderError = useCallback(() => {
     setRenderError((prev) => (prev.notice?.outcome === 'stopped' ? prev : { ...prev, notice: null }));
@@ -335,6 +344,8 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
   useEffect(() => {
     function onFullscreenChange() {
       setIsFullscreen(!!document.fullscreenElement);
+      // The button has the focus now, and the keys should go to the game.
+      containerRef.current?.querySelector('iframe')?.focus();
     }
 
     document.addEventListener('fullscreenchange', onFullscreenChange);
@@ -471,11 +482,11 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
       <div className="relative flex-1">
         {player && gameData ? (
           <PlayerFrame
-            origin={player.origin}
-            url={player.url}
+            player={player}
             title={gameData.title}
             scene={gameData.sceneData}
             onMessage={onFrameMessage}
+            onFailed={onFrameFailed}
           />
         ) : (
           <canvas id={CANVAS_ID} className="block h-full w-full" />

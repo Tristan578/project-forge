@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import worker, { SCRIPT_WORKER_POLICY, pathToKey, siteOrigins } from './worker.js';
 
 const SHA = 'a'.repeat(40);
+const GAME = `g${'0'.repeat(40)}`;
 const files = ['index.html', 'player.js', 'player.css', 'script-worker.js'].map((name) => `${SHA}/${name}`);
 
 function host(vars = {}) {
@@ -19,7 +20,8 @@ function host(vars = {}) {
       },
     },
   };
-  const ask = (path, method = 'GET') => worker.fetch(new Request(`https://player.test${path}`, { method }), env);
+  const ask = (path, method = 'GET', name = `${GAME}.player.test`) =>
+    worker.fetch(new Request(`https://${name}${path}`, { method }), env);
   return { ask, asked };
 }
 const directive = (response, name) =>
@@ -41,12 +43,27 @@ test('serves every file of a build, with its type, no cookie and no sniffing', a
 test('only our pages may frame the player, and nobody without the setting', async () => {
   assert.equal(directive(await host().ask(`/${SHA}/index.html`), 'frame-ancestors'),
     'frame-ancestors https://www.example.test https://example.test');
-  for (const SITE_ORIGINS of [undefined, '', '*', 'https:', 'http://example.test', "https://a.test; script-src *", 'https://a.test/path']) {
+  for (const SITE_ORIGINS of [undefined, '', '*', 'https:', 'http://example.test', "https://a.test; script-src *", 'https://a.test/path', 'https://*.a.test', 'https://a.test.', 'https://a_b.test']) {
     const response = await host({ SITE_ORIGINS }).ask(`/${SHA}/index.html`);
-    assert.doesNotMatch(directive(response, 'frame-ancestors'), /\*|example|path/, String(SITE_ORIGINS));
+    assert.doesNotMatch(directive(response, 'frame-ancestors'), /\*|example|path|test/, String(SITE_ORIGINS));
     assert.doesNotMatch(response.headers.get('content-security-policy'), /script-src \*/);
   }
   assert.equal(directive(await host({ SITE_ORIGINS: '' }).ask(`/${SHA}/index.html`), 'frame-ancestors'), "frame-ancestors 'none'");
+});
+
+test('serves only names that a game can have', async () => {
+  const { ask, asked } = host();
+  for (const name of ['player.test', 'www.player.test', `${GAME.slice(0, -1)}.player.test`, `x.${GAME}.player.test`, `${GAME}`]) {
+    assert.equal((await ask(`/${SHA}/index.html`, 'GET', name)).status, 404, name);
+    assert.equal((await ask('/site-origins.json', 'GET', name)).status, 404, name);
+  }
+  assert.deepEqual(asked, []);
+});
+
+test('an answer without a file can load nothing and be framed by nobody', async () => {
+  for (const [path, method] of [['/nothing', 'GET'], [`/${SHA}/player.js`, 'POST']]) {
+    assert.equal((await host().ask(path, method)).headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'");
+  }
 });
 
 test('tells the player the same list', async () => {
@@ -70,6 +87,7 @@ test('the script worker cannot reach the network', async () => {
   assert.equal(directive(response, 'connect-src'), "connect-src 'none'");
   assert.equal(directive(response, 'worker-src'), "worker-src 'none'");
   assert.equal(directive(response, 'script-src'), "script-src 'unsafe-eval'");
+  assert.equal(directive(response, 'frame-ancestors'), "frame-ancestors 'none'");
 });
 
 test('keeps the files of a commit, and asks again for its page and for other builds', async () => {

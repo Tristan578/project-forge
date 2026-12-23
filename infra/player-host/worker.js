@@ -4,6 +4,8 @@
 //
 // What it must keep true (asserted by worker.test.mjs):
 //   * GET/HEAD only, no listing, no API, no secrets, and never a Set-Cookie.
+//   * Every game has a name of its own directly under the domain, so that a script that
+//     escapes finds nothing that another game stored. No other name is served.
 //   * Only our own pages may frame the player. SITE_ORIGINS says which. Without
 //     it nobody may.
 //   * script-worker.js carries the policy that keeps a creator's script off the
@@ -12,7 +14,10 @@
 //
 // web/scripts/serve-player.mjs runs this same handler for local work and tests.
 
-/** The files of one build. Nothing else in the bucket is reachable, except a local engine. */
+/** `gameLabel` in web/src/lib/play/gamePlayer.ts makes these. */
+const GAME_HOST = /^g[0-9a-f]{40}\./;
+/** The files of one build. The build id has the same rule as in web/src/lib/play/playerOrigin.ts and
+ * web/scripts/build-player.cjs. Nothing else in the bucket is reachable, except a local engine. */
 const BUILD_FILE = /^[A-Za-z0-9._-]{1,64}\/(index\.html|player\.js|player\.css|script-worker\.js)$/;
 const ENGINE_FILE = /^engine-pkg-(webgpu|webgl2)\/[A-Za-z0-9._-]+\.(js|wasm)$/;
 const COMMIT = /^[0-9a-f]{40}\//;
@@ -24,6 +29,9 @@ const CONTENT_TYPES = {
   wasm: 'application/wasm',
 };
 
+/** The same rule as in web/src/lib/play/playerOrigin.ts. */
+const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/;
+
 /** A bare https origin, or an http one on this machine. Anything else could change the policy it is put in. */
 function bareOrigin(text) {
   let url;
@@ -34,7 +42,7 @@ function bareOrigin(text) {
   }
   const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
-  return url.origin === text ? text : null;
+  return url.origin === text && HOST.test(url.hostname) ? text : null;
 }
 
 /** @returns {string[]} The origins whose pages may frame the player and talk to it. */
@@ -62,7 +70,9 @@ export function playerPolicy(env) {
 
 /** Lets a script compile (`'unsafe-eval'`) and nothing else: no request, import or nested worker. */
 export const SCRIPT_WORKER_POLICY =
-  "default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'; worker-src 'none'";
+  "default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'; worker-src 'none'; frame-ancestors 'none'";
+
+const NOTHING_POLICY = "default-src 'none'; frame-ancestors 'none'";
 
 /** @returns {string | null} The object to serve, or null for a path that is not one of ours. */
 export function pathToKey(pathname) {
@@ -79,12 +89,16 @@ function headersFor(name, env, cacheControl) {
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
     'Cross-Origin-Resource-Policy': 'same-origin',
+    // Games are of one site. This asks the browser to keep them apart all the same.
+    'Origin-Agent-Cluster': '?1',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   });
 }
 
 const refuse = (status, text, extra = {}) =>
-  new Response(text, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...extra } });
+  new Response(text, { status, headers: {
+    'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': NOTHING_POLICY, ...extra,
+  } });
 
 export default {
   /**
@@ -96,9 +110,11 @@ export default {
       return refuse(405, 'Method Not Allowed', { Allow: 'GET, HEAD' });
     }
     const head = request.method === 'HEAD';
-    const { pathname } = new URL(request.url);
+    const { pathname, hostname } = new URL(request.url);
+    if (!GAME_HOST.test(hostname)) return refuse(404, 'Not Found');
 
     // The player asks who may talk to it, so that this list and frame-ancestors cannot differ.
+    // Always an array of origins, at this address: old builds of the player keep reading it.
     if (pathname === '/site-origins.json') {
       const body = JSON.stringify(siteOrigins(env));
       return new Response(head ? null : body, { headers: headersFor('site-origins.json', env, 'no-store') });

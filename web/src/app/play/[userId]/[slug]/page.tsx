@@ -7,7 +7,7 @@ import { loadPublishedGameMetadata } from '@/lib/play/gameMetadata';
 import { GAME_NOT_FOUND_PAGE_TITLE } from '@/lib/play/notFoundDocument';
 import { safeAuth } from '@/lib/auth/safe-auth';
 import { GamePlayer } from '@/components/play/GamePlayer';
-import { playerFromEnv } from '@/lib/play/playerOrigin';
+import { playerForGame } from '@/lib/play/gamePlayer';
 import { Breadcrumbs } from '@/components/marketing/Breadcrumbs';
 import { SITE_URL } from '@/lib/constants';
 
@@ -125,7 +125,7 @@ export default async function PlayPage({ params }: PlayPageProps) {
           userId={userId}
           slug={slug}
           isAuthenticated={!!viewerClerkId}
-          player={playerFromEnv()}
+          player={playerForGame(userId, slug)}
         />
       </div>
     </>

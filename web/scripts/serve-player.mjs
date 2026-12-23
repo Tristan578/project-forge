@@ -1,11 +1,12 @@
 /**
  * Serve the player on this machine with the handler that production uses.
  *
- *     node scripts/serve-player.mjs            # from web/: builds "dev", then http://127.0.0.1:4100
+ *     node scripts/serve-player.mjs            # from web/: builds "dev", then http://localhost:4100
  *
- * Then start the site on http://localhost:3000 with PLAYER_ORIGIN=http://127.0.0.1:4100
- * and NEXT_PUBLIC_PLAYER_BUILD=dev. Two names for this machine are two sites. Two ports of
- * one name are not: they share cookies.
+ * Then start the site with PLAYER_ORIGIN=http://localhost:4100 and
+ * NEXT_PUBLIC_PLAYER_BUILD=dev, and open it on http://127.0.0.1:3000. Each game runs on a
+ * name under `localhost`, which browsers send to this machine. Two names are two sites. Two
+ * ports of one name are not: they share cookies.
  */
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -34,13 +35,13 @@ const bucketOf = (directories) => ({
  * @param {{ directories: string[], siteOrigins: string, engineOrigin?: string, port?: number,
  *   alter?: (pathname: string, headers: Headers) => void }} options `alter` changes the headers of
  *   an answer, so that a test can show what happens without one of them.
- * @returns {Promise<{ origin: string, close(): Promise<void> }>}
+ * @returns {Promise<{ base: string, close(): Promise<void> }>}
  */
 export async function servePlayer({ directories, siteOrigins, engineOrigin = '', port = 0, alter }) {
   const env = { PLAYER_BUCKET: bucketOf(directories), SITE_ORIGINS: siteOrigins, ENGINE_ORIGIN: engineOrigin };
   const server = createServer(async (request, response) => {
     try {
-      const answer = await worker.fetch(new Request(`http://127.0.0.1${request.url}`, { method: request.method }), env);
+      const answer = await worker.fetch(new Request(`http://${request.headers.host}${request.url}`, { method: request.method }), env);
       const headers = new Headers(answer.headers);
       alter?.(request.url, headers);
       response.writeHead(answer.status, Object.fromEntries(headers));
@@ -55,7 +56,7 @@ export async function servePlayer({ directories, siteOrigins, engineOrigin = '',
     server.listen(port, '127.0.0.1', resolve);
   });
   return {
-    origin: `http://127.0.0.1:${server.address().port}`,
+    base: `http://localhost:${server.address().port}`,
     close: () => new Promise((resolve) => {
       server.close(() => resolve());
       server.closeAllConnections();
@@ -66,11 +67,11 @@ export async function servePlayer({ directories, siteOrigins, engineOrigin = '',
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   await playerBuild.buildPlayer('dev');
   const cdn = process.env.NEXT_PUBLIC_ENGINE_CDN_URL;
-  const { origin } = await servePlayer({
+  const { base } = await servePlayer({
     directories: [playerBuild.OUTPUT, path.join(WEB_ROOT, 'public')],
-    siteOrigins: process.env.SITE_ORIGINS ?? 'http://localhost:3000',
+    siteOrigins: process.env.SITE_ORIGINS ?? 'http://127.0.0.1:3000',
     engineOrigin: cdn ? new URL(cdn).origin : '',
     port: Number(process.env.PORT ?? 4100),
   });
-  console.log(`Player on ${origin}`);
+  console.log(`Player on ${base}`);
 }

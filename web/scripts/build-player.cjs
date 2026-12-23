@@ -24,6 +24,7 @@ const OUTPUT = path.join(WEB_ROOT, 'player-dist');
  * @returns {Promise<{ directory: string, inputs: string[] }>} Where it is, and the files of our own in player.js.
  */
 async function buildPlayer(build, output = OUTPUT) {
+  // The same rule as in src/lib/play/playerOrigin.ts and infra/player-host/worker.js.
   if (!/^(?!\.+$)[A-Za-z0-9._-]{1,64}$/.test(build)) throw new Error(`build-player: "${build}" is not a build id`);
   const directory = path.join(output, build);
   const [player, worker] = await Promise.all([

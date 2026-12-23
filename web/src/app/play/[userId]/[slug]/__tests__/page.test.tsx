@@ -222,6 +222,21 @@ describe('PlayPage 404 on missing game (PF-1029)', () => {
       .rejects.toThrow('database unreachable');
   });
 
+  it('shows the game in the player, on an origin of its own, when the player is set', async () => {
+    vi.stubEnv('PLAYER_ORIGIN', 'https://player.example');
+    vi.stubEnv('NEXT_PUBLIC_PLAYER_BUILD', 'abc');
+    try {
+      limitResults = [[USER_ROW], [GAME_ROW]];
+      const tree = await renderPlayPage();
+      const { GamePlayer } = await import('@/components/play/GamePlayer');
+      const { player } = findComponent(tree, GamePlayer)!.props as { player: { origin: string; url: string } };
+      expect(player.origin).toMatch(/^https:\/\/g[0-9a-f]{40}\.player\.example$/);
+      expect(player.url).toBe(`${player.origin}/abc/index.html`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('does NOT call notFound() when a published game exists', async () => {
     // Guards the guard: proves the 404 is conditional on absence, not always on.
     limitResults = [[USER_ROW], [GAME_ROW]];

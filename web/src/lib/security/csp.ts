@@ -1,6 +1,6 @@
 import { SWAGGER_UI_CDN_ORIGIN } from './swagger-assets';
 import { POSTHOG_ORIGINS } from './posthog-origins';
-import { playerFromEnv } from '../play/playerOrigin';
+import { playerFrameSource } from '../play/playerOrigin';
 export { POSTHOG_API_ORIGIN, POSTHOG_ASSET_ORIGIN, POSTHOG_ORIGINS } from './posthog-origins';
 export {
   SWAGGER_UI_CDN_ORIGIN,
@@ -109,6 +109,12 @@ export interface CspOptions {
   clerkPublishableKey?: string | undefined;
   /** Admit the pinned Swagger UI CDN assets. Only `/api-docs` may set this. */
   allowSwaggerUiCdn?: boolean;
+  /**
+   * The names under the published-game player's domain. EVERY page needs it, not only `/play`:
+   * a policy belongs to the document that was loaded, and the router can enter `/play` from
+   * any page without loading another, as it does after sign-in.
+   */
+  playerSource?: string | undefined;
 }
 
 /**
@@ -136,6 +142,7 @@ export function buildContentSecurityPolicy({
   engineCdn = '',
   clerkPublishableKey,
   allowSwaggerUiCdn = false,
+  playerSource,
 }: CspOptions): string {
   const cdnDirective = engineCdn ? ` ${engineCdn}` : '';
   const evalToken = allowUnsafeEval ? " 'unsafe-eval'" : '';
@@ -168,7 +175,7 @@ export function buildContentSecurityPolicy({
     `img-src 'self' data: blob: https://img.clerk.com ${clerkImageOrigin}`,
     "font-src 'self' data:",
     `connect-src 'self' ${clerkOrigins} ${POSTHOG_SOURCES} https://api.anthropic.com https://api.meshy.ai https://api.elevenlabs.io https://api.hyper3d.ai${cdnDirective}`,
-    `frame-src 'self' ${clerkOrigins} https://challenges.cloudflare.com`,
+    `frame-src 'self' ${clerkOrigins} https://challenges.cloudflare.com${playerSource ? ` ${playerSource}` : ''}`,
     "worker-src 'self' blob:",
     "media-src 'self' blob:",
     "form-action 'self'",
@@ -300,8 +307,8 @@ export interface PlayCspOptions {
    * Callers pass {@link isDevEvalAllowed}; never `true` in a production build.
    */
   devUnsafeEval?: boolean;
-  /** The published-game player's own origin, which may be framed. See `playerFromEnv`. */
-  playerOrigin?: string | undefined;
+  /** The names under the published-game player's domain, which may be framed. See `playerFrameSource`. */
+  playerSource?: string | undefined;
 }
 
 /**
@@ -365,7 +372,7 @@ export function buildPlayContentSecurityPolicy({
   nonce,
   clerkPublishableKey,
   devUnsafeEval = false,
-  playerOrigin,
+  playerSource,
 }: PlayCspOptions = {}): string {
   // Fail closed rather than emit a header built from an unexpected value: the
   // nonce is interpolated directly into the directive.
@@ -395,7 +402,7 @@ export function buildPlayContentSecurityPolicy({
     // audio decoded to blob URLs.
     "worker-src 'self' blob:",
     "media-src 'self' blob:",
-    `frame-src 'self'${clerk}${playerOrigin ? ` ${playerOrigin}` : ''}`,
+    `frame-src 'self'${clerk}${playerSource ? ` ${playerSource}` : ''}`,
     "form-action 'self'",
     "base-uri 'self'",
     "object-src 'none'",
@@ -475,7 +482,7 @@ export function playCspOptionsFromEnv(): Omit<PlayCspOptions, 'nonce'> {
     engineCdn: process.env.NEXT_PUBLIC_ENGINE_CDN_URL ?? '',
     clerkPublishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
     devUnsafeEval: isDevEvalAllowed(),
-    playerOrigin: playerFromEnv()?.origin,
+    playerSource: playerFrameSource(),
   };
 }
 
@@ -502,12 +509,13 @@ export function buildCspRouteRules({
   engineCdn = '',
   clerkPublishableKey,
   devUnsafeEval = isDevEvalAllowed(),
-  playerOrigin,
+  playerSource,
 }: Omit<PlayCspOptions, 'nonce'> = {}): CspRouteRule[] {
   const globalCsp = buildContentSecurityPolicy({
     allowUnsafeEval: true,
     engineCdn,
     clerkPublishableKey,
+    playerSource,
   });
   // The eval-free routes drop 'unsafe-eval' in every real build; under the dev
   // server they must keep it or Fast Refresh's eval aborts hydration.
@@ -515,16 +523,18 @@ export function buildCspRouteRules({
     allowUnsafeEval: devUnsafeEval,
     engineCdn,
     clerkPublishableKey,
+    playerSource,
   });
   const apiDocsCsp = buildContentSecurityPolicy({
     allowUnsafeEval: devUnsafeEval,
     engineCdn,
     clerkPublishableKey,
+    playerSource,
     allowSwaggerUiCdn: true,
   });
   // No nonce: a static `headers()` rule cannot carry a per-request value. The
   // proxy emits the nonce-bearing policy that supersedes this one on /play.
-  const playCsp = buildPlayContentSecurityPolicy({ engineCdn, clerkPublishableKey, devUnsafeEval, playerOrigin });
+  const playCsp = buildPlayContentSecurityPolicy({ engineCdn, clerkPublishableKey, devUnsafeEval, playerSource });
   const csp = (value: string): CspRouteRule['headers'] => [
     { key: 'Content-Security-Policy', value },
   ];

@@ -9,6 +9,7 @@ import { ENGINE_GLOBAL_TIMEOUT_MS, PLAY_ENGINE_SETTLE_MS } from '@/lib/config/ti
 import { loadPlayEngine, type PlayEngineLoadOptions, type PlayEngineRuntime } from '@/lib/engine/loadPlayEngine';
 import { loadSceneWhenReady, refusalOf, settleDelay } from '@/lib/engine/playSceneLoad';
 import { RENDER_ERROR_EVENT } from '@/lib/engine/renderErrorWire';
+import type { OptionalCommand, PlayerFailure } from '@/lib/play/playerMessages';
 import { readProjectTypeFromSceneData } from '@/lib/scenes/sceneProjectType';
 
 export interface StartPublishedGameOptions {
@@ -23,7 +24,9 @@ export interface StartPublishedGameOptions {
   /** The payload of the engine's `RENDER_ERROR`. */
   onRenderError: (payload: unknown) => void;
   /** The engine refused a command that the game can do without. */
-  onRefused: (command: string, error: Error) => void;
+  onRefused: (command: OptionalCommand, error: Error) => void;
+  /** What is being done from here on, and so what failed if this throws. The engine comes first. */
+  onStage?: (stage: PlayerFailure) => void;
 }
 
 /**
@@ -32,7 +35,7 @@ export interface StartPublishedGameOptions {
  * @throws {SceneLoadCancelled} When `signal` ends the start during the scene load.
  */
 export async function startPublishedGame({
-  canvasId, scene, signal, engine, onCanvasTaken, onRenderError, onRefused,
+  canvasId, scene, signal, engine, onCanvasTaken, onRenderError, onRefused, onStage,
 }: StartPublishedGameOptions): Promise<PlayEngineRuntime | null> {
   // ONE deadline across the whole sequence. Bounding each await separately
   // would let a slow-but-not-hung load spend the full budget twice over and
@@ -58,6 +61,7 @@ export async function startPublishedGame({
   onCanvasTaken?.();
   runtime.init_engine(canvasId);
 
+  onStage?.('scene');
   // Load scene data. The payload is an OBJECT carrying the scene JSON —
   // the engine deserialises whatever JS value it is handed, so a JSON
   // string has no `json` field and is refused — and the engine only
@@ -65,6 +69,7 @@ export async function startPublishedGame({
   // within a bound (#10196).
   await loadSceneWhenReady((command, payload) => runtime.handle_command(command, payload), scene, { signal });
   if (signal.aborted) return null;
+  onStage?.('start');
 
   // A 2D game's sprites render only through the engine's 2D camera, which
   // exists only in 2D mode — and `/play` never asked for it, so every
