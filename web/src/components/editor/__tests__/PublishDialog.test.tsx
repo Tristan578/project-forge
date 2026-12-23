@@ -39,10 +39,11 @@ describe('PublishDialog', () => {
     isPublishing = false,
     publishError = null as string | null,
     scenes = [] as Array<{ id: string; name: string; isStartScene: boolean }>,
+    cloudModified = false,
   } = {}) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(useEditorStore).mockImplementation((selector: any) => {
-      const state = { sceneName, projectId, scenes, setStartScene: mockSetStartScene };
+      const state = { sceneName, projectId, scenes, setStartScene: mockSetStartScene, sceneModified: false, cloudModified };
       return typeof selector === 'function' ? selector(state) : state;
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -91,6 +92,16 @@ describe('PublishDialog', () => {
     setupStore({ scenes: scenes.slice(1) });
     render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
     expect(screen.queryByLabelText('Start scene')).toBeNull();
+  });
+
+  it('says when the project has changes that are not in the game', () => {
+    setupStore({ cloudModified: true });
+    const { unmount } = render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
+    expect(screen.getByText(/You have changes that are not in the cloud yet/)).toBeInTheDocument();
+    unmount();
+    setupStore();
+    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
+    expect(screen.queryByText(/You have changes/)).toBeNull();
   });
 
   it('renders Publish Game heading when open', () => {

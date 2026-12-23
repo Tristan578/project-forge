@@ -121,6 +121,7 @@ export function SceneToolbar() {
             setCloudSaveStatus('saved');
             setLastCloudSave(result.savedAt);
             forgetAdded();
+            if (result.isPartial) setCloudModified(true);
             dismissToast(CLOUD_SAVE_TOAST);
             if (result.message) showPersistentInfo(result.message, { id: CLOUD_SAVE_TOAST });
             return;
@@ -183,8 +184,9 @@ export function SceneToolbar() {
       keepScenesHere(conflict.projectId, [conflict.mine]);
       keepSetForLater(conflict.projectId);
     } catch (error) {
-      console.error('[Scenes] The menus and conversations could not be kept in this browser:', error);
-      showError('This browser has no room to keep your menus and conversations. Download the scene, or free up browser storage, and try again.');
+      console.error('[Scenes] The scene, or the menus and conversations, could not be kept in this browser:', error);
+      showError(`This browser has no room to keep your version of the scene "${conflict.mine.name.slice(0, 40)}", or your menus and conversations. `
+        + 'Nothing was changed. Cancel and download the scene as a file, or free up browser storage, and try again.');
       return;
     }
     window.location.reload();
@@ -267,11 +269,11 @@ export function SceneToolbar() {
   }, [newScene, reportNewSceneFailure]);
 
   const handleNew = useCallback(async () => {
-    if (sceneModified) {
+    if (sceneModified || (projectId !== null && cloudModified)) {
       if (!await confirm('Discard unsaved changes and create a new scene?')) return;
     }
     runNewScene();
-  }, [runNewScene, sceneModified, confirm]);
+  }, [runNewScene, sceneModified, cloudModified, projectId, confirm]);
 
   // Ctrl+S shortcut
   useEffect(() => {

@@ -6,7 +6,7 @@ Saving a project now stores all its scenes in the cloud, not only the open one. 
 
 For a project from before, open it in the browser where you made its scenes and save it once. The editor names the scenes that are only there, and tells you when all of them are in the cloud.
 
-If the project was saved in another tab or on another computer in the meantime, the editor asks before it replaces anything. Versions of scenes that only your browser has are listed in the Scene Browser, where you can add or delete them. Tabs that were open before this update have to be reloaded.
+If the project was saved in another tab or on another computer in the meantime, the editor asks before it replaces anything. Versions of scenes that only your browser has are listed in the Scene Browser, where you can add or delete them. Save and reload tabs that were open before this update: until then, an old tab can still change the list of scenes that all tabs of a browser share, and its saves are refused once a new one has saved the project.
 
 A free account can store 100 MB of scenes in all its projects together, and a paid plan 100 MB for each project.
 

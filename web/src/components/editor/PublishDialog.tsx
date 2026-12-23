@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useId } from 'react';
 import { X, Globe, Loader2, Check, AlertCircle, Copy, Tag } from 'lucide-react';
+import { InlineAlert } from '@spawnforge/ui';
 import { usePublishStore } from '@/stores/publishStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { captureCanvasThumbnail } from '@/lib/thumbnail/captureCanvas';
@@ -16,6 +17,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
   const sceneName = useEditorStore((s) => s.sceneName);
   const projectId = useEditorStore((s) => s.projectId);
   const scenes = useEditorStore((s) => s.scenes);
+  const hasUnsavedChanges = useEditorStore((s) => s.sceneModified || s.cloudModified);
   const startSceneFieldId = useId();
   const setStartScene = useEditorStore((s) => s.setStartScene);
   // Only a choice until the game is published: closing the dialog changes nothing in the project.
@@ -138,6 +140,11 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
         ) : (
           // Form
           <div className="space-y-4">
+            {hasUnsavedChanges && (
+              <InlineAlert variant="warning">
+                You have changes that are not in the cloud yet. The game is made from what you last saved. To include them, close this and save first.
+              </InlineAlert>
+            )}
             {startScene && (
               <div>
                 <label htmlFor={startSceneFieldId} className="mb-1 block text-xs text-zinc-400">Start scene</label>

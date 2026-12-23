@@ -117,10 +117,10 @@ While a project has unsaved edits, the editor keeps a recovery copy in the brows
 With a SpawnForge account, projects are stored in the cloud. **Save** (Ctrl+S) stores the whole project: all its scenes, with their names, their order and the start scene, and its menus and conversations. Opening the project on another computer brings all of it back.
 
 - **Save to be safe.** Nothing is sent to the cloud by itself. Scenes that you edited and did not save are only in this browser.
-- **All or nothing.** If a save fails, what was stored before is unchanged, and the editor says why.
+- **All or nothing.** If a save fails, what was stored before is unchanged, and the editor says why. Two exceptions store only the open scene, and the editor tells you: when this browser has no room for the list of scenes, and while SpawnForge is being updated.
 - **Limits.** A project can have 200 scenes. The open scene, together with the project's menus and conversations, can be up to about 4.4 MB, and so can each other scene. All scenes together can be up to 50 MB. The editor says which limit was hit, and names a scene that is too big.
 - **Storage.** A free account can store 100 MB of scenes in all its projects together. A paid plan has 100 MB for each project. Versions that you replaced in the last hour can count, too.
-- **Unsaved changes.** An asterisk (*) next to the scene's name means that the cloud lacks something. Changes to the list of scenes count, such as a new scene or another start scene.
+- **Unsaved changes.** An asterisk (*) next to the scene's name means that the cloud lacks something. It is there again when you close the project without saving and open it later. Changes to the list of scenes count, such as a new scene or another start scene.
 
 **Projects from before.** The cloud used to store only the scene that was open. The others are still in the browser where you made them. Open the project there and save it once. The editor names the scenes that are only in this browser, and tells you when all scenes are in the cloud.
 
@@ -129,7 +129,7 @@ With a SpawnForge account, projects are stored in the cloud. **Save** (Ctrl+S) s
 - **Open the newer version** reloads the page. Your own version of the scene stays in this browser.
 - **Replace it with mine** saves your version over it. What was changed there can be lost, and this cannot be undone.
 
-Until you decide, an older tab cannot switch, add or delete scenes, because all tabs share the browser's list.
+Until you decide, an older tab cannot switch, add or delete scenes, because all tabs share the browser's list. Save in that tab before you reload it: a reload can lose its latest changes.
 
 If an old tab says that the project could not be saved, reload it: it can be from before this change.
 

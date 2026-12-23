@@ -60,7 +60,9 @@ The dialog says when the newer version was saved.
 
 **Two tabs** share the browser's list of scenes, but each has a version of the project of its own. The list says which save it is based on (`basedOn`). A tab that is based on another one can neither read nor change it: it cannot switch, add, copy, rename or delete scenes, by hand or through the AI, and says why. This is checked in `sceneManager`, where every change goes through (`sceneListTab.ts`). A save changes the list only after the server has accepted it. A tab that was refused, and opens the newer version, puts its own scene aside (decision 6).
 
-Tabs that are based on the same save can both change the list. Each knows which scene it has open, whatever the other one has. When one stores its scene over a version that it has not seen, that one is put aside first.
+Tabs that are based on the same save can both change the list. Each knows which scene it has open, whatever the other one has. When one stores its scene over a version that it has not seen, that one is put aside first. When it has only looked at the scene, the stored version stays instead. Contents are compared without the order of keys and entities, which the database and the engine change.
+
+The number never goes down: an answer that arrives after another tab's newer save changes nothing in the list.
 
 A save whose answer got lost is recognised by its `saveId`, so the author is not asked about their own save. Saves of one tab run one after another.
 
@@ -68,7 +70,9 @@ A save whose answer got lost is recognised by its `saveId`, so the author is not
 
 - A project from before has no list. Its first save from the browser that has its scenes sends them all, and says so once.
 - Older tabs can go on saving a project that has no list. Once it has one, their save is refused. Such a tab does not know whether it replaces something newer, and it would leave the list and the open scene in disagreement. The answer is 409, which such a tab shows as "Cloud save error". Its last export stays in the browser's storage.
-- **An older server**, after a rollback or while a release is rolling out, knows only `scene_data`. It can put another scene there, and does not count the save. When the project is opened, `scene_data` counts for the scene that it holds, whatever the list says. `savedAt` shows such a save when an open tab wants to replace it. The scene that was open before has its row, so it is not lost. What such a server itself saves over is gone, as it always was. An open tab is asked before it replaces what an older server has saved. In a project that has no list yet, that is not noticed.
+- **An older server**, after a rollback or while a release is rolling out, knows only `scene_data`. It can put another scene there, and does not count the save. When the project is opened, `scene_data` counts for the scene that it holds, whatever the list says. `savedAt` shows such a save when an open tab wants to replace it. The scene that was open before has its row, so it is not lost. What such a server itself saves over is gone, as it always was. An open tab is asked before it replaces what an older server has saved. In a project that has no list yet, `updatedAt` alone shows it. A rename from the dashboard looks the same, so the author can be asked once without need.
+- **A scene that the list lacks** can come from such a server, too. It is added to the list on opening, as one more scene, and to the cloud's with the next save.
+- **A page of the new version that an older server answers** says that only the open scene was saved, and keeps the unsaved mark.
 - The migration only adds: two columns and a table. It has the next free number on its branch. Whichever of this and #10565 is merged second regenerates its own.
 
 ### 6. Opening a project
@@ -98,6 +102,10 @@ In a project from before, only times could tell which version of the open scene 
 
 A project from before says once, when it is opened, which scenes are only in this browser.
 
+**The unsaved mark** is set again on opening when the browser's list differs from the cloud's in content, names, order or start scene, and in a project from before as long as it has several scenes that the cloud lacks.
+
+Only full storage is called that. If the list cannot be opened for another reason, the editor says so, and the cloud's list stays as it is.
+
 ### 7. Publishing
 
 A published game stays one scene, because `forge.scene.load` only plays a transition today. It is now the **start scene**, as last saved. The dialog names it when there are several, and lets the author choose another, which becomes the start scene when the game is published. Until now it was whichever scene was open at the last save. In a project from before, the scene that is published now becomes the start scene, if there is one. Otherwise it is the first in the list.
@@ -123,7 +131,7 @@ When scenes can be loaded in Play, a published game can take all of them from th
 ## Tests
 
 - Database (PGlite): both steps, a missing scene, two saves at once, cleaning up, older clients, deletion, export.
-- PGlite has one connection. So these tests show that a save checks its base, and not that two at once wait for each other. Try that once on a Neon branch.
+- PGlite has one connection. So these tests show that a save checks its base, and not that two at once wait for each other. Try that once on a Neon branch, or in the database of the engine journeys in CI. Its Playwright tests cannot call `saveProject`, because `lib/db/client` is `server-only`. It takes a step of its own in that job, with Vitest and the real client.
 - Two tabs, each with modules of its own and one shared storage: refused saves, all changes to the list, the same scene open in both.
 - Client, with the real scene list and stores: another computer, first save of an older project, failure at each step, two tabs, lost answer, an old browser, full storage.
 - Never run against a real database.

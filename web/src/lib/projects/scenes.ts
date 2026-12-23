@@ -10,7 +10,7 @@ import { getDb, getNeonSql, queryWithResilience } from '../db/client';
 import { projects, projectScenes, type Project } from '../db/schema';
 import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY, readSceneId, SCENE_ID_KEY, splitProjectSet } from '../scenes/sceneSetKeys';
 import { SCENE_LIMITS, SCENE_STORAGE_LIMITS, type SceneStorageTier } from './limits';
-import { readSceneList, type SceneItem } from './sceneList';
+import { cutName, readSceneList, type SceneItem } from './sceneList';
 
 /** How long content stays that no list names: a save may still be sending the list for it. */
 const UNLISTED_FOR = '1 day';
@@ -140,6 +140,8 @@ export async function saveProject(userId: string, tier: SceneStorageTier, projec
   const listed = JSON.stringify(allListed);
   const others = JSON.stringify([...new Set(allListed)].filter((version) => version !== openVersion));
   const openId = readSceneId(save.sceneData);
+  const metadata = save.sceneData.metadata as { name?: unknown } | undefined;
+  const openName = cutName(typeof metadata?.name === 'string' && metadata.name.trim() !== '' ? metadata.name : 'Scene');
   const list = save.scenes === undefined ? null : JSON.stringify({ items: save.scenes });
   const content = JSON.stringify(splitProjectSet(save.sceneData).scene);
   const bytes = byteLength(content);
@@ -167,9 +169,10 @@ export async function saveProject(userId: string, tier: SceneStorageTier, projec
       AND s.version NOT IN (SELECT jsonb_array_elements_text(${others}::jsonb))), 0)`;
   // Someone who has less than they store, after a change of plan, can still save what does not add to it.
   const fits = sql`(${used} - ${frees} + ${adds} <= ${limit}::integer OR ${adds} <= ${frees})`;
+  // Without a list, only the time shows that a server from before has saved, or that the project was
+  // renamed. It does no harm to ask in the second case.
   const isBase = sql`(p.save_revision = ${save.baseRevision}::integer AND (
-    p.scenes IS NULL
-    OR (p.scenes->>'savedAt')::bigint = ${milliseconds(sql`p.updated_at`)}
+    (p.scenes->>'savedAt')::bigint = ${milliseconds(sql`p.updated_at`)}
     OR ${milliseconds(sql`p.updated_at`)} = ${save.baseUpdatedAt}::bigint))`;
   const knowsOpenScene = sql`(${list}::jsonb IS NOT NULL OR p.scenes IS NULL OR p.scene_data->>${SCENE_ID_KEY} = ${openId}::text)`;
 
@@ -188,7 +191,10 @@ export async function saveProject(userId: string, tier: SceneStorageTier, projec
           scene_data = ${JSON.stringify(save.sceneData)}::jsonb,
           scenes = COALESCE(${list}::jsonb, p.scenes || jsonb_build_object('items', (
             SELECT jsonb_agg(CASE WHEN item->>'id' = ${openId}::text THEN item || jsonb_build_object('version', ${openVersion}::text) ELSE item END ORDER BY position)
-            FROM jsonb_array_elements(p.scenes->'items') WITH ORDINALITY AS listed(item, position))))
+            FROM jsonb_array_elements(p.scenes->'items') WITH ORDINALITY AS listed(item, position))
+            -- A server from before can have put a scene there that the list lacks.
+            || CASE WHEN p.scenes->'items' @> jsonb_build_array(jsonb_build_object('id', ${openId}::text)) THEN '[]'::jsonb
+              ELSE jsonb_build_array(jsonb_build_object('id', ${openId}::text, 'name', ${openName}::text, 'isStart', false, 'version', ${openVersion}::text)) END))
             || jsonb_build_object('saveId', ${saveId}::text, 'openId', ${openId}::text, 'savedAt', ${milliseconds(now)}),
           save_revision = save_revision + 1,
           updated_at = ${now}

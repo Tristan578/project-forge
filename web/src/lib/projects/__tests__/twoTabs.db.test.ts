@@ -46,10 +46,10 @@ const markOf = (scene: unknown) => (scene as { entities?: Array<{ name: string }
 /** Open the project in a new tab. */
 async function openTab() {
   vi.resetModules();
-  const [{ useEditorStore }, { setSceneDispatcher }, { handleTransformEvent }, cloudScenes, cloudSave, sceneManager, onlyHere, wire, projectSet, { executeToolCall }, autoSave] = await Promise.all([
+  const [{ useEditorStore }, { setSceneDispatcher }, { handleTransformEvent }, cloudScenes, cloudSave, sceneManager, onlyHere, wire, projectSet, { executeToolCall }] = await Promise.all([
     import('@/stores/editorStore'), import('@/stores/slices/sceneSlice'), import('@/hooks/events/transformEvents'), import('../cloudScenes'), import('../cloudSave'),
     import('@/lib/scenes/sceneManager'), import('@/lib/scenes/scenesOnlyHere'), import('@/lib/engine/sceneExportWire'), import('@/lib/scenes/projectSet'),
-    import('@/lib/chat/executor'), import('@/lib/storage/autoSave'),
+    import('@/lib/chat/executor'),
   ]);
   const editor = () => useEditorStore.getState();
   let engine: Record<string, unknown> = {};
@@ -79,7 +79,7 @@ async function openTab() {
   const list = () => sceneManager.loadProjectScenes(id);
   const idOf = (name: string) => editor().scenes.find((scene) => scene.name === name)!.id;
   const tab = {
-    editor, idOf, list, projectSet, autoSave,
+    editor, idOf, list, cloudScenes,
     edit: (mark: string) => { engine = { ...engine, entities: level(mark).entities }; },
     shows: () => markOf(engine),
     marks: () => Object.fromEntries(list().scenes.map(({ name, data }) => [name, markOf(data)])),
@@ -237,6 +237,68 @@ describe('two tabs that are based on the same save', () => {
     b.edit('main by B');
     await b.goTo('Level 2');
     expect(b.marks()).toEqual({ Main: 'main by B', 'Level 2': 'by A' });
+  });
+
+  it('one that has only looked at a scene does not put its old version back', async () => {
+    const a = await openTab();
+    const b = await openTab();
+    b.edit('by B');
+    await b.goTo('Main');
+    await a.goTo('Main');
+    expect(a.marks()).toEqual({ Main: 'main 1', 'Level 2': 'by B' });
+    expect(a.here()).toEqual([]);
+    expect(await b.save()).toMatchObject({ ok: true });
+    expect(await cloudMarks()).toEqual({ Main: 'main 1', 'Level 2': 'by B' });
+  });
+
+  it('one does not take its own version for the other\'s after storing it without a change', async () => {
+    const a = await openTab();
+    // This stores the open scene again, without a change, and stays in it.
+    await a.editor().duplicateScene(a.idOf('Level 2'));
+    a.edit('changed');
+    await a.goTo('Main');
+    expect(a.marks()).toMatchObject({ 'Level 2': 'changed' });
+    expect(a.here()).toEqual([]);
+  });
+
+  it('a late answer does not take the list from the tab that has saved since', async () => {
+    const a = await openTab();
+    const b = await openTab();
+    const real = globalThis.fetch;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let isStored = () => {};
+    const reached = new Promise<void>((resolve) => { isStored = resolve; });
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const answer = await real(url, init);
+      isStored();
+      await held;
+      return answer;
+    });
+    a.edit('by A');
+    const late = a.save();
+    await reached;
+    vi.stubGlobal('fetch', real);
+    b.edit('by B');
+    b.replace((await b.save()).conflict!);
+    expect(await b.save()).toMatchObject({ ok: true });
+    release();
+    expect(await late).toMatchObject({ ok: true });
+    // B is up to date, and A is the older tab.
+    await b.goTo('Main');
+    expect(b.shows()).toBe('main 1');
+    a.edit('later');
+    expect((await a.save()).conflict).toBeDefined();
+  });
+
+  it('the number of the save never goes down', async () => {
+    const a = await openTab();
+    const session = a.cloudScenes.cloudSession(id)!;
+    const { revision } = session;
+    const before = stored();
+    a.cloudScenes.rebaseOn(session, { revision: revision - 1, updatedAt: 0 });
+    expect(session.revision).toBe(revision);
+    expect(stored()).toBe(before);
   });
 
   it('a scene that the other one deleted comes back with what was open', async () => {

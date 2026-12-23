@@ -8,13 +8,14 @@
  * A leaf module: `sceneManager` is reachable from API routes and must not load a store.
  */
 
+import { isSameScene } from './sceneContent';
 import type { ProjectScenes, SceneEntry } from './sceneManager';
 
 /** The list cannot be changed in this tab. The message is for the author. */
 export class SceneListError extends Error {}
 
 export const SAVED_ELSEWHERE = 'This project was saved in another tab since you opened it here, so its scenes cannot be changed in this tab. '
-  + 'Save, and choose which version to keep, or reload the page.';
+  + 'Save first: the editor then asks which version to keep. Reloading instead can lose your latest changes.';
 const LIST_IS_GONE = 'The list of scenes is no longer in this browser\'s storage. Reload the page to get it back from the cloud. '
   + 'Download the open scene first if it has changes.';
 const NO_ROOM_FOR_BOTH = 'Another version of this scene is only in this browser, and there is no room to keep both, so nothing was changed. '
@@ -26,8 +27,11 @@ export interface SceneListTab {
   revision: number;
   /** Why the list cannot be used at all, or `null`. */
   blocked: string | null;
-  /** The scene in this tab's engine. `seen` is the time of its entry when this tab opened or stored it. */
-  open: { id: string; name: string; seen: string | null } | null;
+  /**
+   * The scene in this tab's engine. `seen` is the time of its entry, and `data` its content, when
+   * this tab opened or stored it. `seen` is `null` when the list has a version that this tab has not opened.
+   */
+  open: { id: string; name: string; seen: string | null; data: SceneEntry['data'] } | null;
   /** Keep a version of a scene that is about to be replaced and that this tab has not seen. @throws When there is no room. */
   keepAside: (entry: SceneEntry) => void;
   /** Something in the list changed that the cloud does not have. */
@@ -74,7 +78,11 @@ export function listForTab(list: ProjectScenes, isStored: boolean, projectId: st
   return { ...list, activeSceneId: open.id, scenes: [...list.scenes, entry] };
 }
 
-const listed = ({ scenes }: ProjectScenes) => JSON.stringify(scenes.map(({ id, name, isStartScene, data }) => [id, name, isStartScene, data]));
+/** Whether two lists have the same scenes, in the same order. */
+const isSameList = (a: ProjectScenes, b: ProjectScenes) => a.scenes.length === b.scenes.length && a.scenes.every((entry, index) => {
+  const other = b.scenes[index];
+  return entry.id === other.id && entry.name === other.name && entry.isStartScene === other.isStartScene && isSameScene(entry.data, other.data);
+});
 
 /**
  * Check a list that this tab is about to store.
@@ -92,8 +100,15 @@ export function beforeListIsStored(next: ProjectScenes, stored: ProjectScenes | 
   const find = (list: ProjectScenes, id: string | undefined) => list.scenes.find((entry) => entry.id === id);
   const before = find(stored, own.open?.id);
   const after = find(next, own.open?.id);
-  const isReplaced = after !== undefined && JSON.stringify(before?.data ?? null) !== JSON.stringify(after.data);
-  if (before?.data && isReplaced && before.updatedAt !== own.open?.seen) {
+  const hasOther = before?.data != null && before.updatedAt !== own.open?.seen;
+  let list = next;
+  let isReplaced = after !== undefined && !isSameScene(before?.data ?? null, after.data);
+  if (hasOther && isReplaced && own.open?.seen != null && isSameScene(after!.data, own.open.data)) {
+    // Another tab has changed this scene, and this one has only looked at it.
+    list = { ...next, scenes: next.scenes.map((entry) => (entry === after ? { ...entry, data: before.data, updatedAt: before.updatedAt } : entry)) };
+    isReplaced = false;
+  }
+  if (hasOther && isReplaced) {
     try {
       own.keepAside(before);
     } catch (error) {
@@ -102,12 +117,15 @@ export function beforeListIsStored(next: ProjectScenes, stored: ProjectScenes | 
     }
   }
   return {
-    list: { ...next, basedOn: own.revision },
+    list: { ...list, basedOn: own.revision },
     done: () => {
-      const active = find(next, next.activeSceneId);
-      if (active && (active.id !== own.open?.id || isReplaced)) own.open = { id: active.id, name: active.name, seen: active.updatedAt };
-      else if (active && own.open) own.open = { ...own.open, name: active.name };
-      if (listed(next) !== listed(stored)) own.onChange();
+      const active = find(list, list.activeSceneId);
+      if (active) {
+        // Without another tab's version there, whatever is stored now is this tab's.
+        const isOwn = active.id !== own.open?.id || isReplaced || !hasOther;
+        own.open = isOwn ? { id: active.id, name: active.name, seen: active.updatedAt, data: active.data } : { ...own.open!, name: active.name };
+      }
+      if (!isSameList(list, stored)) own.onChange();
     },
   };
 }

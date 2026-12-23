@@ -56,7 +56,7 @@ beforeEach(async () => {
   ana = await seedUser(sql(), { clerkId: 'user_ana' });
   ben = await seedUser(sql(), { clerkId: 'user_ben' });
   id = randomUUID();
-  await sql()`INSERT INTO projects (id, user_id, name, scene_data) VALUES (${id}, ${ana.id}, 'Game', ${JSON.stringify(scene('old'))}::jsonb)`;
+  await sql()`INSERT INTO projects (id, user_id, name, scene_data, updated_at) VALUES (${id}, ${ana.id}, 'Game', ${JSON.stringify(scene('old'))}::jsonb, 'epoch')`;
   await storeSceneVersion(ana.id, id, v('b'), scene('one'));
 });
 
@@ -158,6 +158,25 @@ describe('the open scene', () => {
     expect(await saveProject(ana.id, id, { ...next, baseUpdatedAt: at.getTime() })).toMatchObject({ status: 'saved' });
     // The scene that was open before is still there.
     expect(await getSceneVersion(ana.id, id, v('b'))).not.toBeNull();
+  });
+
+  it('that a server from before has replaced in a project without a list is noticed, too', async () => {
+    // That server does not count its saves.
+    await sql()`UPDATE projects SET scene_data = ${JSON.stringify(scene('old server'))}::jsonb, updated_at = '2026-01-01T00:00:00Z' WHERE id = ${id}`;
+    expect(await saveProject(ana.id, id, open('1'))).toMatchObject({ status: 'conflict', saveRevision: 0 });
+    expect(await saveProject(ana.id, id, open('1', { baseUpdatedAt: Date.parse('2026-01-01T00:00:00Z') }))).toMatchObject({ status: 'saved' });
+  });
+
+  it('that the list lacks is added to it by an editor that has no list', async () => {
+    await saveProject(ana.id, id, open('1'));
+    const added = scene('new', { sceneId: 'n', metadata: { name: 'Level 3' } });
+    await sql()`UPDATE projects SET scene_data = ${JSON.stringify(added)}::jsonb WHERE id = ${id}`;
+    const { scenes: _, ...withoutList } = save();
+    expect(await saveProject(ana.id, id, { ...withoutList, baseRevision: 1, sceneData: added, openVersion: v('9') })).toMatchObject({ status: 'saved' });
+    expect((await project()).scenes).toMatchObject({
+      openId: 'n', items: [{ ...LIST[0], version: v('1') }, LIST[1], { id: 'n', name: 'Level 3', isStart: false, version: v('9') }],
+    });
+    expect(await storedVersions()).toEqual(['1', '9', 'b']);
   });
 
   it('is not taken for replaced after a rename', async () => {

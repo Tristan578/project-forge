@@ -8,6 +8,7 @@ import {
   hasStoredProjectScenes, loadProjectScenes, saveOpenedProjectScenes, setDamagedProjectScenesAside, withEarlierSets,
   type ProjectScenes, type SceneEntry, type SceneFileData,
 } from '@/lib/scenes/sceneManager';
+import { isSameScene } from '@/lib/scenes/sceneContent';
 import { followSceneList, sceneListTab, withoutListCheck } from '@/lib/scenes/sceneListTab';
 import { keepScenesHere, keepScenesHereOrOffer, showScenesOnlyHere } from '@/lib/scenes/scenesOnlyHere';
 import { readSceneId, splitProjectSet } from '@/lib/scenes/sceneSetKeys';
@@ -16,7 +17,7 @@ import { showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { canonical } from '@/lib/utils/canonicalJson';
 import { useEditorStore } from '@/stores/editorStore';
 import { useScenesOnlyHereStore } from '@/stores/scenesOnlyHereStore';
-import { readSceneList, type SceneItem } from './sceneList';
+import { cutName, readSceneList, type SceneItem } from './sceneList';
 import { sceneVersion } from './sceneVersion';
 
 /** What `GET /api/projects/[id]` answers, as far as it matters here. */
@@ -95,7 +96,10 @@ export function writeNote(projectId: string, note: CloudNote): void {
 export interface LoadedProject {
   projectId: string;
   project: CloudProject;
+  /** The project's scenes: the cloud's list, and the open scene if that lacks it. */
   items: SceneItem[] | null;
+  /** The cloud's list. */
+  listed: SceneItem[] | null;
   /** By version. */
   contents: Map<string, SceneFileData>;
   /** The open scene without the project's menus and dialogue, and its version. */
@@ -137,6 +141,16 @@ function readLocal(projectId: string): { local: ProjectScenes | null; damaged: b
 const isCurrent = ({ project, items, local }: LoadedProject) =>
   items === null || (local !== null && local.basedOn === project.saveRevision);
 
+const nameOf = ({ metadata }: SceneFileData): string => (metadata?.name.trim() ? cutName(metadata.name) : 'Scene');
+
+/** A name that no scene in the list has. */
+function freeName(name: string, items: ReadonlyArray<{ name: string }>): string {
+  const taken = new Set(items.map((item) => item.name));
+  let free = name;
+  for (let n = 1; taken.has(free); n += 1) free = `${name} (from the cloud${n > 1 ? ` ${n}` : ''})`;
+  return free;
+}
+
 /**
  * Load the scenes that this browser does not have.
  * @throws When one cannot be loaded. The project must not be opened then: it would look as if
@@ -151,7 +165,11 @@ export async function loadCloudScenes(projectId: string, project: CloudProject):
   const open = scene && { id: readSceneId(project.sceneData), scene, version: await sceneVersion(scene) };
   // What is open is in `sceneData`, whatever the list says: a server from before does not know the
   // list, and can have put a later version or another scene there. The one before has its row.
-  const items = stored?.items.map((item) => (open && item.id === open.id ? { ...item, version: open.version } : item)) ?? null;
+  const listed = stored?.items.map((item) => (open && item.id === open.id ? { ...item, version: open.version } : item)) ?? null;
+  // It can also have put a scene there that the list lacks. That is one more scene of the project.
+  const added = listed && open && open.id !== null && !listed.some(({ id }) => id === open.id)
+    ? [{ id: open.id, name: freeName(nameOf(open.scene), listed), isStart: false, version: open.version }] : [];
+  const items = listed && [...listed, ...added];
   if (open) contents.set(open.version, open.scene);
   for (;;) {
     // Read again after loading, because another tab can have changed the list in the meantime.
@@ -163,7 +181,7 @@ export async function loadCloudScenes(projectId: string, project: CloudProject):
       versions.set(id, version);
       if (!contents.has(version)) contents.set(version, data);
     }
-    const loaded: LoadedProject = { projectId, project, items, contents, open, local, damaged, versions };
+    const loaded: LoadedProject = { projectId, project, items, listed, contents, open, local, damaged, versions };
     const missing = isCurrent(loaded) ? [] : (items ?? []).flatMap(({ version }) => (version !== null && !contents.has(version) ? [version] : []));
     if (missing.length === 0) return loaded;
     await forEachParallel([...new Set(missing)], async (version) => {
@@ -219,6 +237,12 @@ function tellAboutFirstSave(projectId: string, scenes: SceneEntry[]): void {
   );
 }
 
+/** For anything else than full storage. Freeing space would not help then, so nothing may say so. */
+const CANNOT_OPEN_LIST = 'The list of scenes of this project could not be opened in this browser, so you can edit only the open one here. '
+  + 'Reload the page. If that does not help, write to support@spawnforge.ai.';
+
+const isStorageFull = (error: unknown) => error instanceof DOMException && error.name === 'QuotaExceededError';
+
 const NO_ROOM = 'This browser has no room for all scenes of this project, so you can edit only the open one here. '
   + 'Free up browser storage, for example with old checkpoints in the Scene Browser, and reload the page.';
 
@@ -235,12 +259,14 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
   const aside: SceneEntry[] = [];
   const revision = project.saveRevision;
   let complete = true;
+  let reason = NO_ROOM;
   const attempt = (change: () => void) => {
     try {
       change();
     } catch (error) {
       console.error('[Scenes] The scenes of this project could not be stored in this browser:', error);
       complete = false;
+      reason = isStorageFull(error) ? NO_ROOM : CANNOT_OPEN_LIST;
     }
   };
 
@@ -262,6 +288,8 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
     };
     const only = (local?.scenes ?? []).filter(({ id }) => versions.has(id) && !inCloud.has(versions.get(id)!) && changedHere(id));
     attempt(() => {
+      const unreadable = list.scenes.filter(({ data }) => data !== null && !isSceneFileEnvelope(data));
+      if (unreadable.length > 0) throw new Error(`These scenes cannot be read by this version of the editor: ${quoteNames(unreadable)}`);
       if (loaded.damaged) setDamagedProjectScenesAside(projectId);
       keepScenesHereOrOffer(projectId, only);
       saveOpenedProjectScenes(list, projectId);
@@ -313,10 +341,10 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
     followSceneList({
       projectId,
       revision,
-      blocked: complete ? null : NO_ROOM,
+      blocked: complete ? null : reason,
       // The version in the list is one that this tab has not opened, so nothing may replace it unseen.
-      open: active ? { id: active.id, name: active.name, seen: isOtherInList ? null : active.updatedAt }
-        : openName !== undefined && open?.id ? { id: open.id, name: openName, seen: null } : null,
+      open: active ? { id: active.id, name: active.name, seen: isOtherInList ? null : active.updatedAt, data: open?.scene ?? active.data }
+        : openName !== undefined && open?.id ? { id: open.id, name: openName, seen: null, data: open.scene } : null,
       keepAside: (entry) => {
         keepScenesHereOrOffer(projectId, [entry]);
         tellAboutScenesAside([entry]);
@@ -330,7 +358,7 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
     + 'There is no room to keep them next to the cloud\'s. ';
   if (!complete) {
     showPersistentError(
-      `${NO_ROOM} ${newer}${items === null ? 'Saving stores only the open scene until then.' : 'The other scenes in the cloud stay as they are.'}`
+      `${reason} ${newer}${items === null ? 'Saving stores only the open scene until then.' : 'The other scenes in the cloud stay as they are.'}`
       + (newer === '' ? '' : ' You can download those versions in the Scene Browser.'),
       { id: 'scenes-do-not-fit' },
     );
@@ -345,6 +373,20 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
     tellAboutFirstSave(projectId, loadProjectScenes(projectId).scenes.filter(({ id, data }) => id !== active?.id && data !== null));
   }
   if (aside.length > 0) tellAboutScenesAside(aside);
+  // Edits that were not saved the last time are still not saved.
+  useEditorStore.setState({ cloudModified: complete ? hasUnsavedScenes(loaded) : items === null || withoutRoom.length > 0 });
+}
+
+/** Whether the browser's list, as it was just opened, differs from the cloud's: in content, names, order or start scene. */
+function hasUnsavedScenes({ projectId, listed, contents }: LoadedProject): boolean {
+  const { scenes } = loadProjectScenes(projectId);
+  if (listed === null) return scenes.length > 1;
+  return scenes.length !== listed.length || scenes.some(({ id, name, isStartScene, data }, index) => {
+    const item = listed[index];
+    // A version that nobody has loaded is another one than the browser's.
+    const inCloud = item.version === null ? null : contents.get(item.version);
+    return id !== item.id || cutName(name) !== item.name || isStartScene !== item.isStart || inCloud === undefined || !isSameScene(data, inCloud);
+  });
 }
 
 function tellAboutScenesAside(scenes: SceneEntry[]): void {
@@ -366,6 +408,8 @@ export interface NewestSave { revision: number; updatedAt: number }
 export function rebaseOn({ projectId }: CloudSession, { revision, updatedAt }: NewestSave, change: (list: ProjectScenes) => ProjectScenes = (list) => list): void {
   const tab = sceneListTab(projectId);
   if (!session || session.projectId !== projectId) return;
+  // A late answer. Another save is known already, and the list is based on that.
+  if (revision < session.revision) return;
   session.revision = revision;
   session.updatedAt = updatedAt;
   session.savedElsewhere = false;
@@ -374,6 +418,8 @@ export function rebaseOn({ projectId }: CloudSession, { revision, updatedAt }: N
   if (tab.blocked !== null) return;
   const store = (what: (list: ProjectScenes) => ProjectScenes) => withoutListCheck(() => {
     const list = loadProjectScenes(projectId);
+    // Another tab has saved after this. The list is that tab's now, and this one is the older one.
+    if ((list.basedOn ?? 0) > revision) return;
     saveOpenedProjectScenes({ ...what(list), basedOn: revision }, projectId);
   });
   try {
@@ -385,7 +431,7 @@ export function rebaseOn({ projectId }: CloudSession, { revision, updatedAt }: N
       store((list) => list);
     } catch (again) {
       console.error('[Scenes] The browser\'s list of scenes could not be brought up to date:', again);
-      tab.blocked = NO_ROOM;
+      tab.blocked = isStorageFull(again) ? NO_ROOM : CANNOT_OPEN_LIST;
     }
   }
 }
