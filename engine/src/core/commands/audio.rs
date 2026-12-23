@@ -454,6 +454,27 @@ mod tests {
         assert_eq!(mixer.buses.len(), 5);
     }
 
+    /// The load runs before the mixer changes: see `an_export_runs_before_the_mode_change`
+    /// in `schedule_smoke.rs`. What is still queued then must be for the new scene.
+    #[test]
+    fn a_mixer_change_belongs_to_the_scene_that_was_open_when_it_was_sent() {
+        let scene = crate::core::scene_file::test_scene_json();
+        for (command, payload) in [("load_scene", json!({ "json": scene })), ("new_scene", json!({}))] {
+            let mut pending = crate::core::pending::PendingCommands::default();
+            crate::core::pending::register_pending_commands(&mut pending as *mut _);
+            let _guard = PendingGuard;
+            let send = |command: &str, payload| assert_eq!(super::super::dispatch(command, payload), Ok(()), "{command}");
+            send("update_audio_bus", json!({ "busName": "music", "volume": 0.1 }));
+            send(command, payload);
+            send("update_audio_bus", json!({ "busName": "sfx", "volume": 0.2 }));
+            let changed: Vec<_> = pending.audio_bus_changes.iter().map(|change| match change {
+                AudioBusChange::Update(update) => update.bus_name.as_str(),
+                other => panic!("unexpected {other:?}"),
+            }).collect();
+            assert_eq!(changed, ["sfx"], "{command}");
+        }
+    }
+
     #[test]
     fn a_mixer_value_that_json_cannot_hold_is_refused() {
         // 1e300 is a JSON number, and infinity as an f32.

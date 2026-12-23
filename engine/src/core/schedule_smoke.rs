@@ -1103,8 +1103,8 @@ fn an_export_runs_before_the_mode_change() {
     assert!(code.contains(
         "scene_io::apply_scene_export.after(sprite::apply_project_type_changes).after(PlayCommandSet).before(ModeRestoreSet)"
     ));
-    assert!(code.contains("scene_io::apply_scene_load.before(ModeRestoreSet)"));
-    assert!(code.contains("scene_io::apply_new_scene.before(ModeRestoreSet)"));
+    assert!(code.contains("scene_io::apply_scene_load.before(audio::apply_audio_bus_changes).before(ModeRestoreSet)"));
+    assert!(code.contains("scene_io::apply_new_scene.before(audio::apply_audio_bus_changes).before(ModeRestoreSet)"));
 }
 
 /// Stop would otherwise put the last scene back over the new one, and a save

@@ -3,7 +3,7 @@
  */
 
 import { StateCreator } from 'zustand';
-import type { AudioData, AudioBusDef, AudioEffectDef, ReverbZoneData } from './types';
+import type { AudioData, AudioBusDef, EngineMode, AudioEffectDef, ReverbZoneData } from './types';
 import { audioManager } from '@/lib/audio/audioManager';
 import type { AudioSnapshot } from '@/lib/audio/audioManager';
 
@@ -70,9 +70,13 @@ export function setAudioDispatcher(dispatcher: (command: string, payload: unknow
 /** Every sound ends in "master", and one without a bus of its own plays on "sfx". The engine refuses both too. */
 export const PERMANENT_BUSES: ReadonlySet<string> = new Set(['master', 'sfx']);
 
+/** Stop undoes a change that is made during Play, so it leaves nothing to save. */
+const unsaved = ({ engineMode }: { engineMode?: EngineMode }) =>
+  engineMode === 'play' || engineMode === 'paused' ? {} : { sceneModified: true };
+
 const clampVolume = (volume: number) => Math.min(1, Math.max(0, volume));
 
-export const createAudioSlice: StateCreator<AudioSlice & { sceneModified?: boolean }, [], [], AudioSlice> = (set, get) => ({
+export const createAudioSlice: StateCreator<AudioSlice & { sceneModified?: boolean; engineMode?: EngineMode }, [], [], AudioSlice> = (set, get) => ({
   entityAudio: {},
   audioBuses: [
     { name: 'master', volume: 1.0, muted: false, soloed: false, effects: [] },
@@ -121,7 +125,7 @@ export const createAudioSlice: StateCreator<AudioSlice & { sceneModified?: boole
     const update = change.volume === undefined ? change : { ...change, volume: clampVolume(change.volume) };
     set({
       audioBuses: audioBuses.map((bus) => (bus.name === busName ? { ...bus, ...update } : bus)),
-      sceneModified: true,
+      ...unsaved(get()),
     });
     if (dispatchCommand) dispatchCommand('update_audio_bus', { busName, ...update });
     return true;
@@ -130,14 +134,14 @@ export const createAudioSlice: StateCreator<AudioSlice & { sceneModified?: boole
     const { audioBuses } = get();
     if (!name || !Number.isFinite(volume) || audioBuses.some((bus) => bus.name === name)) return false;
     const bus = { name, volume: clampVolume(volume), muted: false, soloed: false, effects: [] };
-    set({ audioBuses: [...audioBuses, bus], sceneModified: true });
+    set({ audioBuses: [...audioBuses, bus], ...unsaved(get()) });
     if (dispatchCommand) dispatchCommand('create_audio_bus', { name, volume: bus.volume });
     return true;
   },
   deleteAudioBus: (busName) => {
     const { audioBuses } = get();
     if (PERMANENT_BUSES.has(busName) || !audioBuses.some(({ name }) => name === busName)) return false;
-    set({ audioBuses: audioBuses.filter(({ name }) => name !== busName), sceneModified: true });
+    set({ audioBuses: audioBuses.filter(({ name }) => name !== busName), ...unsaved(get()) });
     if (dispatchCommand) dispatchCommand('delete_audio_bus', { busName });
     return true;
   },
@@ -147,7 +151,7 @@ export const createAudioSlice: StateCreator<AudioSlice & { sceneModified?: boole
     if (effects.some(({ params }) => !Object.values(params).every(Number.isFinite))) return false;
     set({
       audioBuses: audioBuses.map((bus) => (bus.name === busName ? { ...bus, effects } : bus)),
-      sceneModified: true,
+      ...unsaved(get()),
     });
     if (dispatchCommand) dispatchCommand('set_bus_effects', { busName, effects });
     return true;
