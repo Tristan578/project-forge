@@ -100,6 +100,7 @@ Cloudflare's docs confirm the signed `content-type` and `if-none-match: *`. They
 - The type comes from the first bytes, not from the name or the header.
 - Models get the checks of `inspect_gltf_bytes`, ported to TypeScript, with one set of test files run by both. A glTF that points to outside files is refused, because the engine could not load it.
 - The pixel limit also covers images inside models. A small PNG can decode to gigabytes and crash a visitor's tab.
+- **Sheets and tilesets need a lower tile limit first.** The engine allows up to 1,048,576 tiles for each sheet and tileset (`MAX_ATLAS_TILES` in `sprite_animation.rs`), and builds the list only when the image is loaded. Images are missing after a reload today, so that rarely happens. Once they are stored, one small image and a scene with thousands of sheets, each at the limit, would use about 16 MB for each sheet in every visitor's tab. PR 1 must limit the total for a scene, and refuse tiles that lie outside the image.
 - R2 calls in `r2.ts` stop after 3 seconds. Reading and copying a file needs a longer limit of its own.
 
 ### 5.3 Settings outside the code
@@ -263,6 +264,7 @@ This is the largest PR. If it needs splitting, the engine part (`restore_asset` 
 - Given files that arrive before or after `SCENE_LOADED`, when both are done, then the result is the same.
 - Given an upload that fails, when the scene is saved, then the message names the file and Retry works.
 - Given a file over the size, pixel or plan limit, a KTX2 texture, or a wrong type with a false name, when it is sent straight to the API, then the server refuses it and no row or final object remains.
+- Given a scene with many sheets at the tile limit, when it opens, then the engine stays within a fixed total and says which sheets it left out.
 - Given another user's project, when its files are requested, then the answer is 404.
 - Given a deleted account, or a deleted project that was never published, when it is gone, then its objects are too, except those that other rows use.
 - Given no storage, when a file is imported, then the editor says that it will not survive a reload.
