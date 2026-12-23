@@ -10,8 +10,13 @@
  * - `toRemixScene` for someone who gets a copy to edit, who also needs the records of
  *   the assets, the prefabs and the music.
  *
- * What stays in both, because the game itself uses it: entity names, which start as the
- * file name, and the text of scripts.
+ * What stays in both, because the game itself uses it: the names the creator gave to
+ * objects, the text of scripts, and asset URLs. An object made from a model starts with
+ * the name of its asset, so with a file name or the start of a prompt. `toRemixScene`
+ * replaces that name too, unless a script may look the object up by it.
+ *
+ * `toRemixScene` copies fields it does not know. When you add scene data that can hold a
+ * file name or a prompt, handle it here.
  */
 
 import { quarantineRemixedScripts, type QuarantineResult } from './remixSanitizer';
@@ -102,25 +107,58 @@ const MAX_DEPTH = 256;
  * always gets the same new one, so a sound or clip that points at an asset by name still
  * finds it.
  */
-function createRenamer(assetIds: readonly string[]): {
+function createRenamer(assetIds: readonly string[], scriptsMayFind: (objectName: string) => boolean): {
   isAssetId: (id: string) => boolean;
+  /** An object's name, with the asset's name it still starts with replaced. */
+  objectName: (name: string, assetName: unknown) => string;
   rename: (name: string, kind?: unknown) => string;
   known: (name: unknown) => string | undefined;
 } {
   const ids = new Set(assetIds);
   const labels = new Map<string, string>();
+  const counts = new Map<string, number>();
   return {
+    objectName: (name, assetName) => {
+      if (typeof assetName !== 'string' || assetName === '' || scriptsMayFind(name)) return name;
+      // Duplicating an object adds " (Copy)".
+      return name === assetName || name.startsWith(`${assetName} (`)
+        ? (labels.get(assetName) ?? 'Model') + name.slice(assetName.length)
+        : name;
+    },
     isAssetId: (id) => ids.has(id),
     known: (name) => (typeof name === 'string' ? labels.get(name) : undefined),
     rename: (name, kind) => {
-      const label = labels.get(name) ?? `${KIND_LABELS[String(kind)] ?? 'Asset'} ${labels.size + 1}`;
-      labels.set(name, label);
-      return label;
+      const existing = labels.get(name);
+      if (existing !== undefined) return existing;
+      const word = KIND_LABELS[String(kind)] ?? 'Asset';
+      const count = (counts.get(word) ?? 0) + 1;
+      counts.set(word, count);
+      labels.set(name, `${word} ${count}`);
+      return `${word} ${count}`;
     },
   };
 }
 
 type Renamer = ReturnType<typeof createRenamer>;
+
+/**
+ * Whether a script in the scene may look an object up by its name, which it then has to
+ * keep. `forge.scene.findByName` matches part of a name and ignores case. A script that
+ * works out the name, or goes through all of them, may find any.
+ */
+function objectNamesInScripts(sceneData: Fields): (objectName: string) => boolean {
+  const wanted: string[] = [];
+  let any = false;
+  for (const entity of Array.isArray(sceneData.entities) ? sceneData.entities : []) {
+    const source: unknown = isRecord(entity) && isRecord(entity.scriptData) ? entity.scriptData.source : null;
+    if (typeof source !== 'string') continue;
+    const calls = source.match(/\b(findByName|getEntities|getEntityName)/g)?.length ?? 0;
+    const literal = [...source.matchAll(/\bfindByName(?:Exact)?\(\s*(["'])([^"'\\\n]*)\1\s*\)/g)];
+    wanted.push(...literal.map((match) => match[2].toLowerCase()));
+    if (calls > literal.length) any = true;
+  }
+  return (objectName) => any || wanted.some((part) => objectName.toLowerCase().includes(part));
+}
 
 function toRemixAsset(asset: unknown, { rename }: Renamer): unknown {
   if (!isRecord(asset)) return asset;
@@ -141,6 +179,9 @@ function renameReferences(value: unknown, renamer: Renamer, depth = 0): unknown 
   if (!isRecord(value)) return value;
   return Object.fromEntries(Object.entries(value).map(([key, field]) => {
     if (key === 'assetRef' && isRecord(field)) return [key, withoutAssetName(field)];
+    if (key === 'name' && typeof field === 'string' && isRecord(value.assetRef)) {
+      return [key, renamer.objectName(field, value.assetRef.assetName)];
+    }
     // A music clip is named after its asset until the creator renames it.
     if (key === 'name' && field === value.sourceUrl) return [key, renameReference(field, renamer)];
     if (TEXTURE_ID.test(key) && typeof field === 'string' && field !== '' && !renamer.isAssetId(field)) {
@@ -180,7 +221,7 @@ function renameInJson(json: string, renamer: Renamer): string | null {
  */
 export function toRemixScene(sceneData: Fields): QuarantineResult {
   const { assets, ...rest } = sceneData;
-  const renamer = createRenamer(isRecord(assets) ? Object.keys(assets) : []);
+  const renamer = createRenamer(isRecord(assets) ? Object.keys(assets) : [], objectNamesInScripts(sceneData));
   const remix: Fields = {};
   // First, so that the references below find the new names.
   if (isRecord(assets)) {

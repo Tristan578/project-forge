@@ -60,24 +60,24 @@ describe('toRemixScene', () => {
       ...source,
       assets: {
         [MODEL]: { ...upload(MODEL, 'gltf_model', 'Model 1'), source: { type: 'upload', filename: '' } },
-        [SOUND]: { ...upload(SOUND, 'audio', 'Sound 2'), source: { type: 'upload', filename: '' } },
-        [SHEET]: { ...upload(SHEET, 'texture', 'Texture 3'), source: { type: 'upload', filename: '' } },
-        ai: { ...source.assets.ai, name: 'Texture 4', source: { type: 'generated', provider: 'p', prompt: '' } },
-        web: { ...source.assets.web, name: 'Texture 5' },
+        [SOUND]: { ...upload(SOUND, 'audio', 'Sound 1'), source: { type: 'upload', filename: '' } },
+        [SHEET]: { ...upload(SHEET, 'texture', 'Texture 1'), source: { type: 'upload', filename: '' } },
+        ai: { ...source.assets.ai, name: 'Texture 2', source: { type: 'generated', provider: 'p', prompt: '' } },
+        web: { ...source.assets.web, name: 'Texture 3' },
       },
       entities: [
         { ...hero, assetRef: { ...hero!.assetRef, assetName: '' }, scriptData: { source: 'forge.log("hi")', enabled: false } },
         // By name, as before, so they still find the asset.
-        { ...radio, audioData: { assetId: 'Sound 2', volume: 0.7 } },
-        { ...bell, audioData: { assetId: 'Asset 6', volume: 1 } },
-        { ...sprite, spriteSheet: { asset_id: 'Texture 3' }, tilemapData: { tilesetAssetId: 'Asset 7' } },
+        { ...radio, audioData: { assetId: 'Sound 1', volume: 0.7 } },
+        { ...bell, audioData: { assetId: 'Asset 1', volume: 1 } },
+        { ...sprite, spriteSheet: { asset_id: 'Texture 1' }, tilemapData: { tilesetAssetId: 'Asset 2' } },
         hole,
       ],
-      tilesets: { 'Asset 7': { assetId: 'Asset 7', columns: 4 } },
-      prefabDefinitions: [{ ...source.prefabDefinitions[0], snapshot: { entityType: 'cube', audio: { assetId: 'Sound 2' } } }],
+      tilesets: { 'Asset 2': { assetId: 'Asset 2', columns: 4 } },
+      prefabDefinitions: [{ ...source.prefabDefinitions[0], snapshot: { entityType: 'cube', audio: { assetId: 'Sound 1' } } }],
       musicArrangement: {
         ...source.musicArrangement,
-        clips: [{ ...source.musicArrangement.clips[0], sourceUrl: 'Sound 2', name: 'Sound 2' }, source.musicArrangement.clips[1]],
+        clips: [{ ...source.musicArrangement.clips[0], sourceUrl: 'Sound 1', name: 'Sound 1' }, source.musicArrangement.clips[1]],
       },
     });
     expect(quarantined).toBe(1);
@@ -106,10 +106,10 @@ describe('toRemixScene', () => {
     expect(JSON.stringify(sceneData)).not.toContain('private');
     const { gameUi: ui, dialogue: trees } = sceneData as { gameUi: string; dialogue: string };
     expect(JSON.parse(ui)).toEqual({ screens: [{ id: 's', name: 'HUD', widgets: [
-      { type: 'image', config: { assetId: 'Model 1', src: 'Texture 5' } },
+      { type: 'image', config: { assetId: 'Model 1', src: 'Texture 3' } },
       { type: 'image', config: { assetId: null, src: 'https://cdn.test/a.png' } },
     ] }] });
-    expect(JSON.parse(trees)).toEqual({ trees: { t: { nodes: [{ type: 'text', text: 'Hello', portrait: 'Texture 5', voiceAsset: 'Sound 2' }] } } });
+    expect(JSON.parse(trees)).toEqual({ trees: { t: { nodes: [{ type: 'text', text: 'Hello', portrait: 'Texture 3', voiceAsset: 'Sound 1' }] } } });
   });
 
   it('leaves out a game UI it cannot read', () => {
@@ -126,6 +126,46 @@ describe('toRemixScene', () => {
     expect([slot1.textureId, slot2.textureId]).toEqual([SHEET, '']);
     expect(slot0.textureId).toMatch(/^Texture \d+$/);
     expect(slot3).toEqual(slot0);
+  });
+
+  describe('the name of an object that still has the name of its asset', () => {
+    const auto = 'Model_statue_of_private_Rober';
+    const names = (source: string | null, ...objects: string[]) => {
+      const { sceneData } = toRemixScene({
+        assets: { [MODEL]: upload(MODEL, 'gltf_model', auto) },
+        entities: [
+          ...objects.map((name) => ({ entityId: name, name, assetRef: { assetId: MODEL, assetName: auto, assetType: 'gltf_model' } })),
+          { entityId: 'p', name: 'Player', ...(source === null ? {} : { scriptData: { source, enabled: true } }) },
+        ],
+      });
+      return (sceneData as { entities: { name: string }[] }).entities.slice(0, -1).map((entity) => entity.name);
+    };
+
+    it('is replaced, on its duplicates too, but not a name the creator gave', () => {
+      expect(names(null, auto, `${auto} (Copy)`, 'Dad')).toEqual(['Model 1', 'Model 1 (Copy)', 'Dad']);
+      expect(names('forge.scene.findByName("Player");', auto)).toEqual(['Model 1']);
+    });
+
+    it.each([
+      ['part of it', 'forge.scene.findByName("STATUE")'],
+      ['all of it', `forge.scene.findByNameExact('${auto}')`],
+      ['a name it works out', 'forge.scene.findByName(kind + "x")'],
+      ['every object', 'forge.scene.getEntities().forEach(f)'],
+    ])('stays when a script looks for %s', (_what, source) => {
+      expect(names(source, auto)).toEqual([auto]);
+    });
+  });
+
+  it('turns off the scripts inside prefabs, without counting them', () => {
+    const script = { source: 'x()', enabled: true };
+    const { sceneData, quarantined } = toRemixScene({
+      entities: [],
+      prefabDefinitions: [{ id: 'p', snapshot: { script, children: [{ snapshot: { script } }] } }],
+      prefabInstances: [{ overrides: { script } }],
+    });
+    expect(JSON.stringify(sceneData)).not.toContain('"enabled":true');
+    expect(JSON.stringify(sceneData).match(/"enabled":false/g)).toHaveLength(3);
+    expect(quarantined).toBe(0);
   });
 
   it('survives odd and hostile data', () => {

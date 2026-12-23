@@ -1,8 +1,8 @@
 /**
  * Quarantine untrusted script source when a scene crosses a user boundary.
  *
- * `/api/play/[userId]/[slug]/remix` copies a published game's
- * `projects.sceneData` verbatim into a *different* user's project. That JSON
+ * Remix and fork copy a published game's scene into a *different* user's project,
+ * through `toRemixScene` (`sceneForOthers.ts`), which calls this. That JSON
  * carries `entities[].scriptData.source` — arbitrary TypeScript authored by the
  * publisher (`engine/src/core/scripting.rs` → `ScriptData`, serialized through
  * `scene_io.rs` → `build_scene_file`). Once the remixed project opens in the
@@ -54,9 +54,15 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 const SCRIPT_FIELD = 'scriptData';
 
 /**
+ * Where a prefab keeps its script (`lib/prefabs/prefabStore.ts`). Placing a prefab does
+ * not restore the script today. It is turned off so that it stays off when that changes.
+ */
+const PREFAB_SCRIPT_FIELD = 'script';
+
+/**
  * Does this value look like an engine `ScriptData` payload?
  *
- * Shape check only — the caller must ALSO have found it under `SCRIPT_FIELD`.
+ * Shape check only — the caller must ALSO have found it under one of the two fields above.
  * A string `source` on its own is far too common to key on: `AssetMetadata`
  * entries under `assets` carry one too, and stamping `enabled: false` onto a
  * texture record would corrupt the scene. Both gates together mean a match
@@ -69,7 +75,7 @@ function isScriptData(value: unknown): value is ScriptDataLike {
 export interface QuarantineResult {
   /** A structurally-shared copy of the input with every script disabled. */
   sceneData: unknown;
-  /** How many scripts were switched off. Zero means nothing was rewritten. */
+  /** How many scripts of objects in the scene were switched off. Prefab scripts are not counted. */
   quarantined: number;
 }
 
@@ -115,14 +121,14 @@ export function quarantineRemixedScripts(sceneData: unknown): QuarantineResult {
     const next: Record<string, unknown> = {};
 
     for (const [key, value] of Object.entries(node)) {
-      if (key === SCRIPT_FIELD && isScriptData(value)) {
+      if ((key === SCRIPT_FIELD || key === PREFAB_SCRIPT_FIELD) && isScriptData(value)) {
         // Already disabled? Leave the object alone so the count reflects what
         // this call actually neutralised, not how many scripts exist.
         if (value.enabled === false) {
           next[key] = value;
           continue;
         }
-        quarantined += 1;
+        if (key === SCRIPT_FIELD) quarantined += 1;
         changed = true;
         next[key] = { ...value, enabled: false };
         continue;

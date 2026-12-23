@@ -3,6 +3,9 @@
  * `sceneForOthers.ts`, or is listed here as one that only serves the scene's owner
  * (#10569). A new route that hands a scene to someone else fails until it does.
  *
+ * Limits: it checks that the file calls the module, not that every path in it does, and
+ * it does not see a read written in raw SQL.
+ *
  * @vitest-environment node
  */
 import { readFileSync, readdirSync } from 'node:fs';
@@ -62,11 +65,11 @@ const readers = files.filter((file) => results.get(file)!.readsScene);
 describe('scenes given to other people', () => {
   it('go through sceneForOthers', () => {
     const unprotected = readers.filter((file) => !(file in OWNER_ONLY) && !results.get(file)!.protects);
-    expect(unprotected, 'Pass the scene through toPlayerScene or toRemixScene, or list the file as owner-only').toEqual([]);
+    expect(unprotected, 'Use toRemixScene for a copy in someone else\'s project, toPlayerScene only for playing, or list the file as owner-only').toEqual([]);
   });
 
   it('finds the readers there are, and no exemption is left over', () => {
-    expect(readers).toEqual(expect.arrayContaining([
+    expect(readers, 'A file that no longer reads a scene must be removed from OWNER_ONLY').toEqual(expect.arrayContaining([
       ...Object.keys(OWNER_ONLY),
       'app/api/play/[userId]/[slug]/route.ts',
       'app/api/play/[userId]/[slug]/remix/route.ts',
@@ -76,7 +79,7 @@ describe('scenes given to other people', () => {
 
   // It turns scripts off but keeps the creator's file names and prompts.
   it('are never only quarantined', () => {
-    expect(files.filter((file) => results.get(file)!.quarantinesAlone).toSorted())
+    expect(files.filter((file) => results.get(file)!.quarantinesAlone).toSorted(), 'Use toRemixScene instead')
       .toEqual(['lib/security/remixSanitizer.ts', 'lib/security/sceneForOthers.ts']);
   });
 
