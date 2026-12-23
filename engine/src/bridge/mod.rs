@@ -651,7 +651,9 @@ impl Plugin for SelectionPlugin {
             // Scene load (always-active): an exported game boots by handing its
             // scene to the runtime engine through `load_scene`, so the drain
             // must exist in a `runtime` build too (#10195).
-            .add_systems(Update, scene_io::apply_scene_load.before(ModeRestoreSet))
+            .add_systems(Update, scene_io::apply_scene_load
+                .before(audio::apply_audio_bus_changes)
+                .before(ModeRestoreSet))
             // Animation systems (always-active, split to stay under tuple limit)
             .add_systems(Update, (
                 animation::register_gltf_animations,
@@ -971,7 +973,9 @@ impl Plugin for SelectionPlugin {
                     .after(sprite::apply_project_type_changes)
                     .after(PlayCommandSet)
                     .before(ModeRestoreSet))
-                .add_systems(Update, scene_io::apply_new_scene.before(ModeRestoreSet))
+                .add_systems(Update, scene_io::apply_new_scene
+                    .before(audio::apply_audio_bus_changes)
+                    .before(ModeRestoreSet))
                 .add_systems(Update, (
                     scene_io::apply_gltf_import,
                     scene_io::apply_texture_load,

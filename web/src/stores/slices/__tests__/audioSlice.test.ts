@@ -161,6 +161,16 @@ describe('audioSlice', () => {
       expect(mockDispatch).not.toHaveBeenCalled();
     });
 
+    it.each([['edit', true], ['play', undefined], ['paused', undefined]])('in %s mode, a change marks the scene as unsaved: %s', (engineMode, unsaved) => {
+      store.setState({ engineMode } as Partial<AudioSlice>);
+      store.getState().createAudioBus('new');
+      store.getState().updateAudioBus('new', { muted: true });
+      store.getState().setBusEffects('new', []);
+      store.getState().deleteAudioBus('new');
+      expect(mockDispatch).toHaveBeenCalledTimes(4);
+      expect((store.getState() as { sceneModified?: boolean }).sceneModified).toBe(unsaved);
+    });
+
     it('protects the same buses as the engine', () => {
       const engine = readFileSync(join(process.cwd(), '../engine/src/core/audio.rs'), 'utf8');
       const listed = /PERMANENT_BUSES: \[&str; \d+\] = \[([^\]]+)\]/.exec(engine)?.[1].match(/\w+/g);
