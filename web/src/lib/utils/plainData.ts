@@ -1,6 +1,8 @@
 /** How deeply a value may nest. Copying a deeper one could overflow the stack. */
 const MAX_DEPTH = 32;
 
+const PLAIN_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'boolean', 'undefined', 'object']);
+
 /** Text counts as one value more for every so many characters. */
 const TEXT_PER_VALUE = 100;
 const textSize = (text: string) => Math.floor(text.length / TEXT_PER_VALUE);
@@ -21,8 +23,10 @@ export function countPlainData(value: unknown, limit: number): number | null {
     if (depth > MAX_DEPTH || count > limit) return null;
     const next: unknown[] = [];
     for (const item of level) {
+      // By list, so that a kind that is not known here is refused. A `bigint` can be of any
+      // size, and cannot be written as JSON.
+      if (!PLAIN_TYPES.has(typeof item)) return null;
       if (typeof item === 'string') count += textSize(item);
-      if (typeof item === 'function' || typeof item === 'symbol') return null;
       if (typeof item !== 'object' || item === null) continue;
       // Not `instanceof`: a copy from another thread can have another realm's prototypes.
       if (!Array.isArray(item) && Object.prototype.toString.call(item) !== '[object Object]') return null;
