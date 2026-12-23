@@ -6,6 +6,7 @@
  */
 
 import {
+  boolean,
   pgTable,
   uuid,
   text,
@@ -693,7 +694,7 @@ export const projectAssets = pgTable(
     blobId: uuid('blob_id').notNull().references(() => assetBlobs.id),
     kind: text('kind').notNull(),
     name: text('name').notNull(),
-    // 'upload' | 'generated' | 'remix'. Remixed files do not count towards a quota.
+    // 'upload' | 'remix'. Remixed files do not count towards a quota.
     origin: text('origin').notNull().default('upload'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -703,7 +704,7 @@ export const projectAssets = pgTable(
   ]
 );
 
-/** Uploads in progress. They count towards the quota until they expire. */
+/** Uploads in progress. They count towards the quota until their objects are gone. */
 export const assetUploads = pgTable(
   'asset_uploads',
   {
@@ -716,6 +717,10 @@ export const assetUploads = pgTable(
     sha256: text('sha256').notNull(),
     byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    // Set while the server reads and checks the file.
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    // It is over, but its object could not be emptied yet.
+    closed: boolean('closed').notNull().default(false),
   },
   (table) => [index('idx_asset_uploads_user').on(table.userId)]
 );

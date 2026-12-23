@@ -190,6 +190,14 @@ export async function presignUpload(
   };
 }
 
+/** Replace an object with an empty one, or write an empty one where there is none. */
+export async function emptyInR2(key: string): Promise<void> {
+  await withR2Deadline((abortSignal) => getR2Client().send(
+    new PutObjectCommand({ Bucket: getBucket(), Key: key, Body: '', ContentType: 'application/octet-stream' }),
+    { abortSignal },
+  ));
+}
+
 /**
  * Read a whole object of at most `maxBytes`.
  * @returns Its bytes, and the ETag to name in {@link copyInR2}; null when there is no such object.

@@ -41,10 +41,10 @@ describe.skipIf(!process.env.ASSET_R2_ENDPOINT)('files in a local bucket', () =>
   it('stores, lists and deletes a file', async () => {
     const image = png(4, 1 + Math.floor(Math.random() * 8000));
     const { user, projectId, uploadId, put } = await start(image);
-    expect(await completeAssetUpload(user.id, projectId, uploadId)).toBe(false); // nothing sent yet
+    expect(await completeAssetUpload(user.id, projectId, uploadId)).toBe('not_found'); // nothing sent yet
     expect((await put(image)).status).toBe(200);
     expect((await put(image)).status).toBe(412);
-    expect(await completeAssetUpload(user.id, projectId, uploadId)).toBe(true);
+    expect(await completeAssetUpload(user.id, projectId, uploadId)).toBe('stored');
 
     const [file] = (await listProjectAssets(user.id, projectId))!;
     const got = await fetch(file.url);

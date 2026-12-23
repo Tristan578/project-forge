@@ -27,8 +27,13 @@ async function POST_impl(req: NextRequest, { params }: { params: Promise<{ id: s
   const { id, uploadId } = await params;
   if (!uuid.safeParse(id).success || !uuid.safeParse(uploadId).success) return notFound('Upload not found');
   try {
-    const stored = await completeAssetUpload(mid.userId!, id, uploadId);
-    return stored ? NextResponse.json({ status: 'stored' }) : notFound('Upload not found');
+    const status = await completeAssetUpload(mid.userId!, id, uploadId);
+    if (status === 'busy') {
+      const response = apiError(429, 'Other files of yours are being checked. Try again in a moment.', 'UPLOAD_BUSY');
+      response.headers.set('Retry-After', '2');
+      return response;
+    }
+    return status === 'stored' ? NextResponse.json({ status }) : notFound('Upload not found');
   } catch (error) {
     if (error instanceof AssetRefusedError) return apiError(422, error.message, 'ASSET_REFUSED');
     captureException(error, { route: '/api/projects/[id]/assets/uploads/[uploadId]' });

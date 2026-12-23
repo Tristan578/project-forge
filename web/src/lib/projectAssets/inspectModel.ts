@@ -9,7 +9,7 @@
  */
 
 import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
-import { inspectImage } from './inspectImage';
+import { bytesToRead, inspectImage } from './inspectImage';
 import { AssetRefusedError, refuse } from './refused';
 
 /** Named as in the engine. A test compares them. */
@@ -22,6 +22,8 @@ export const MODEL_LIMITS = {
   MAX_TEXT: 2 ** 26,
   /** Of all textures; each decodes its image again. */
   MAX_PIXELS: PROJECT_ASSET_LIMITS.modelPixels,
+  /** What is read and unpacked for all textures before their pixels are. */
+  MAX_IMAGE_BYTES: 2 ** 30,
   /** Objects and lists in the JSON. */
   MAX_JSON_OBJECTS: 2 ** 19,
   /** Everything in the JSON. */
@@ -30,7 +32,7 @@ export const MODEL_LIMITS = {
   MAX_FAN: 1024,
   MAX_SHAPE_KEYS: 256,
 } as const;
-const { MAX_OBJECTS, MAX_DEPTH, MAX_VALUES, MAX_TEXT, MAX_PIXELS, MAX_JSON_OBJECTS, MAX_JSON_VALUES, MAX_FAN, MAX_SHAPE_KEYS } = MODEL_LIMITS;
+const { MAX_OBJECTS, MAX_DEPTH, MAX_VALUES, MAX_TEXT, MAX_PIXELS, MAX_IMAGE_BYTES, MAX_JSON_OBJECTS, MAX_JSON_VALUES, MAX_FAN, MAX_SHAPE_KEYS } = MODEL_LIMITS;
 
 /** The extensions that the engine's parser knows (`ENABLED_EXTENSIONS` in `gltf-json`). */
 const EXTENSIONS: ReadonlySet<unknown> = new Set([
@@ -174,20 +176,29 @@ function textLength(...values: unknown[]): number {
 /** The engine decodes percent escapes before it looks at an address, so `%2Ektx2` counts too. */
 function decodeUri(uri: string): string {
   if (!uri.includes('%')) return uri;
-  const source = Buffer.from(uri);
-  const out: number[] = [];
-  for (let at = 0; at < source.length; at += 1) {
-    const escape = source.toString('latin1', at, at + 3);
-    if (/^%[0-9a-f]{2}$/i.test(escape)) {
-      out.push(parseInt(escape.slice(1), 16));
+  // An address can hold the whole file, so this is done in place.
+  const bytes = Buffer.from(uri);
+  let length = 0;
+  for (let at = 0; at < bytes.length; at += 1) {
+    const [high, low] = bytes[at] === 0x25 ? [hexDigit(bytes[at + 1]), hexDigit(bytes[at + 2])] : [-1, -1];
+    if (high >= 0 && low >= 0) {
+      bytes[length] = high * 16 + low;
       at += 2;
-    } else out.push(source[at]);
+    } else bytes[length] = bytes[at];
+    length += 1;
   }
   try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(out));
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, length));
   } catch {
     return damaged('address', 'the address of a file in it is not text');
   }
+}
+
+function hexDigit(byte: number | undefined): number {
+  if (byte === undefined) return -1;
+  if (byte >= 0x30 && byte <= 0x39) return byte - 0x30;
+  const letter = byte | 0x20;
+  return letter >= 0x61 && letter <= 0x66 ? letter - 0x57 : -1;
 }
 
 const baseType = (declared: string): string => declared.split(';')[0].trim().toLowerCase();
@@ -331,19 +342,31 @@ class Model {
   }
 
   private checkTextures(): void {
-    const pixelsOf = new Map<unknown, number>();
-    let total = 0;
+    const images = new Map<unknown, { type: string; bytes: Uint8Array }>();
     for (const { source } of this.textures) {
-      const pixels = pixelsOf.get(source) ?? this.pixels(item(this.images, source));
-      pixelsOf.set(source, pixels);
-      total += pixels;
-      if (total > MAX_PIXELS) {
-        refuse('pixels', 'the textures in the model are too large together. Make them smaller, or use fewer');
+      if (!images.has(source)) images.set(source, this.readImage(item(this.images, source), whole(source)));
+    }
+    const ofEachTexture = (cost: (image: { type: string; bytes: Uint8Array }, index: number) => number) => {
+      const costs = new Map([...images].map(([index, image]) => [index, cost(image, index as number)]));
+      return this.textures.reduce((sum, { source }) => sum + costs.get(source)!, 0);
+    };
+    if (ofEachTexture(({ bytes }) => bytesToRead(bytes)) > MAX_IMAGE_BYTES) {
+      refuse('image_bytes', 'the textures in the model take too long to read. Use fewer, or save their images without colour profiles');
+    }
+    const pixels = ofEachTexture(({ bytes, type }, index) => {
+      try {
+        return inspectImage(bytes, type);
+      } catch (error) {
+        if (!(error instanceof AssetRefusedError)) throw error;
+        throw new AssetRefusedError(error.message.replace(/^An image/, `Image ${index + 1} of the model`), error.code);
       }
+    });
+    if (pixels > MAX_PIXELS) {
+      refuse('pixels', 'the textures in the model are too large together. Make them smaller, or use fewer');
     }
   }
 
-  private pixels({ bufferView, mimeType, uri }: Fields): number {
+  private readImage({ bufferView, mimeType, uri }: Fields, index: number): { type: string; bytes: Uint8Array } {
     let image: { type: string; bytes: Uint8Array };
     if (has(bufferView) && typeof mimeType === 'string') {
       const { buffer, offset, length } = item(this.views, bufferView);
@@ -356,9 +379,9 @@ class Model {
     const type = image.type.toLowerCase().replace(/^image\/jpg$/, 'image/jpeg');
     if (type !== 'image/png' && type !== 'image/jpeg') {
       const shown = type.replace(/[^a-z0-9/+.-]/g, '').slice(0, 40);
-      refuse('image_type', `a texture in the model is of the type ${shown}. ${USE_OTHER_TEXTURES}`);
+      refuse('image_type', `image ${index + 1} of the model is of the type ${shown}. ${USE_OTHER_TEXTURES}`);
     }
-    return inspectImage(image.bytes, type);
+    return { type, bytes: image.bytes };
   }
 
   private is(accessor: Accessor, type: string, components: number[]): boolean {
@@ -476,7 +499,7 @@ class Model {
 
   private checkAnimations(): void {
     const mismatch = () => damaged('animation', 'an animation does not match what it moves');
-    let paths: ReturnType<Model['paths']> | undefined;
+    let shapeKeys: ShapeKeys | undefined;
     for (const animation of this.animations) {
       const samplers = list(animation.samplers).map((sampler) => ({
         input: item(this.accessors, sampler.input), output: item(this.accessors, sampler.output), interpolation: sampler.interpolation ?? 'LINEAR',
@@ -490,63 +513,41 @@ class Model {
               : mismatch();
         if (whole(node) >= this.nodes.length || !this.is(sampler.input, 'SCALAR', [F32]) || !this.is(sampler.output, shape[0], [...shape[1]])) mismatch();
         if (!['LINEAR', 'STEP', 'CUBICSPLINE'].includes(sampler.interpolation as string)) notGltf();
-        if (path === 'weights') this.checkWeights(sampler, node as number, paths ??= this.paths());
+        // Before the keyframes are read: channels can share them.
         this.uses(sampler.input.count + sampler.output.count);
+        if (path === 'weights') checkWeights(sampler, node as number, shapeKeys ??= this.allShapeKeys());
       }
     }
   }
 
-  /** The most shape keys that a part of the node's mesh has. */
-  private shapeKeysOf(node: number): number {
-    const { mesh } = this.nodes[node];
-    if (!has(mesh)) return 0;
-    return list(item(this.meshes, mesh).primitives).reduce((most, part) => Math.max(most, shapeKeys(part).length), 0);
-  }
-
-  /** Each keyframe holds one weight for each shape key of the node. */
-  private checkWeights(
-    { input, output, interpolation }: { input: Accessor; output: Accessor; interpolation: unknown }, node: number,
-    { ofNode, nodes }: ReturnType<Model['paths']>,
-  ): void {
-    if (interpolation === 'CUBICSPLINE') {
-      refuse('smooth_shape_keys', 'the model has a smooth animation of shape keys, which is not supported. Export its animations with linear keyframes');
-    }
-    const own = this.shapeKeysOf(node);
-    if (own === 0 || output.count !== input.count * own) {
-      damaged('animated_shape_keys', 'an animation does not match the shape keys it moves');
-    }
-    if (input.view) {
-      const { data, stride } = elementsOf({ view: input.view, offset: input.offset, size: 4 });
-      const timeAt = (at: number) => data.getFloat32(at * stride, true);
-      for (let at = 1; at < input.count; at += 1) {
-        // This is false for what is not a number too.
-        const inOrder = timeAt(at - 1) < timeAt(at) && timeAt(at) < Infinity;
-        if (!inOrder) damaged('key_times', 'the keyframes of an animation are not in order');
-      }
-    }
-    if (nodes[ofNode.get(node) ?? -1]?.some((other) => this.shapeKeysOf(other) !== own)) {
-      refuse('same_name', 'two objects in the model have the same name and different shape keys. Give them different names');
-    }
-  }
-
-  /** Which nodes have the same names from the root down. `checkScenes` has checked the trees. */
-  private paths(): { ofNode: Map<number, number>; nodes: number[][] } {
+  /**
+   * Worked out once: many channels can move many objects of the same name. `checkScenes`
+   * has checked the trees.
+   */
+  private allShapeKeys(): ShapeKeys {
+    const ofMesh = this.meshes.map((mesh) =>
+      list(mesh.primitives).reduce((most, part) => Math.max(most, shapeKeys(part).length), 0));
+    const ofNode = this.nodes.map(({ mesh }) => has(mesh) ? item(ofMesh, mesh) : 0);
+    // Each path is the names from the root down: the number of its parent's, and a name.
     const ids = new Map<string, number>();
-    const ofNode = new Map<number, number>();
-    const nodes: number[][] = [];
+    // For each path, the shape keys of its first object, and whether another differs.
+    const paths: { keys: number; differs: boolean }[] = [];
+    const places: { index: number; path: number }[] = [];
     for (const scene of list(this.root.scenes)) {
       const open = wholes(scene.nodes).map((index) => ({ index, parent: -1 }));
       for (let next = open.pop(); next; next = open.pop()) {
-        const node = this.nodes[next.index];
-        const key = `${next.parent} ${typeof node.name === 'string' ? node.name : `GltfNode${next.index}`}`;
+        const { index } = next;
+        const node = this.nodes[index];
+        const key = `${next.parent} ${typeof node.name === 'string' ? node.name : `GltfNode${index}`}`;
         const path = ids.get(key) ?? ids.size;
         ids.set(key, path);
-        (nodes[path] ??= []).push(next.index);
-        ofNode.set(next.index, path);
+        paths[path] ??= { keys: ofNode[index], differs: false };
+        paths[path].differs ||= paths[path].keys !== ofNode[index];
+        places.push({ index, path });
         for (const child of wholes(node.children)) open.push({ index: child, parent: path });
       }
     }
-    return { ofNode, nodes };
+    return { ofNode, ambiguous: new Set(places.filter(({ path }) => paths[path].differs).map(({ index }) => index)) };
   }
 
   /** Each scene is a tree, and holds the bones of its own skeletons. */
@@ -595,6 +596,42 @@ class Model {
 function strings(value: unknown): string[] {
   if (value === undefined) return [];
   return Array.isArray(value) && value.every((name) => typeof name === 'string') ? value : notGltf();
+}
+
+interface ShapeKeys {
+  /** How many each node has. */
+  ofNode: number[];
+  /** The nodes whose names, from the root down, are also those of a node with another number. */
+  ambiguous: ReadonlySet<number>;
+}
+
+/** Each keyframe holds one weight for each shape key of the node. */
+function checkWeights(
+  { input, output, interpolation }: { input: Accessor; output: Accessor; interpolation: unknown }, node: number,
+  { ofNode, ambiguous }: ShapeKeys,
+): void {
+  if (interpolation === 'CUBICSPLINE') {
+    refuse('smooth_shape_keys', 'the model has a smooth animation of shape keys, which is not supported. Export its animations with linear keyframes');
+  }
+  if (ofNode[node] === 0) {
+    refuse('no_shape_keys', 'an animation in the model moves the shape keys of an object that has none. Remove that part of the animation, and export the model again');
+  }
+  if (output.count !== input.count * ofNode[node]) {
+    damaged('animated_shape_keys', 'an animation does not match the shape keys it moves');
+  }
+  if (input.view) {
+    const { data, stride } = elementsOf({ view: input.view, offset: input.offset, size: 4 });
+    let last = -Infinity;
+    for (let at = 0; at < input.count; at += 1) {
+      const time = data.getFloat32(at * stride, true);
+      // This is false for what is not a number too.
+      if (!(last < time && time < Infinity)) damaged('key_times', 'the keyframes of an animation are not in order');
+      last = time;
+    }
+  }
+  if (ambiguous.has(node)) {
+    refuse('same_name', 'two objects in the model have the same name and different shape keys. Give them different names');
+  }
 }
 
 const shapeKeys = (part: Fields): Fields[] => has(part.targets) ? list(part.targets) : [];

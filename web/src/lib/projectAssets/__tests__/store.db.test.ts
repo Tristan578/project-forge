@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   harness: null as unknown as TestHarness,
   bucket: new Map<string, Uint8Array>(),
   failDeletes: false,
+  /** Called before a file is read. */
+  reading: null as ((key: string) => Promise<void> | void) | null,
 }));
 
 vi.mock('@/lib/db/client', () => ({
@@ -23,8 +25,13 @@ vi.mock('@/lib/storage/r2', async (importOriginal) => ({
   presignUpload: async (key: string) => ({ url: `https://bucket.test/${key}`, headers: {} }),
   getSignedDownloadUrl: async (key: string) => `https://bucket.test/${key}`,
   readFileFromR2: async (key: string) => {
+    await state.reading?.(key);
     const bytes = state.bucket.get(key);
     return bytes ? { bytes, etag: 'etag' } : null;
+  },
+  emptyInR2: async (key: string) => {
+    if (state.failDeletes) throw new Error('down');
+    state.bucket.set(key, new Uint8Array(0));
   },
   copyInR2: async (from: string, to: string) => { state.bucket.set(to, state.bucket.get(from)!); },
   deleteManyFromR2: async (keys: string[]) => {
@@ -42,6 +49,8 @@ import { deleteProject } from '@/lib/projects/service';
 import { png } from './files';
 
 const sql = () => state.harness.neonSql;
+/** Objects that hold something. */
+const objects = () => [...state.bucket.values()].filter(({ length }) => length > 0).length;
 let ana: SeededUser;
 let ben: SeededUser;
 
@@ -61,7 +70,7 @@ async function store(user: SeededUser, projectId: string, bytes: Uint8Array): Pr
   const begun = await beginAssetUpload(user, projectId, asset);
   if (begun.status === 'upload') {
     state.bucket.set(`uploads/${begun.uploadId}`, bytes);
-    expect(await completeAssetUpload(user.id, projectId, begun.uploadId)).toBe(true);
+    expect(await completeAssetUpload(user.id, projectId, begun.uploadId)).toBe('stored');
   } else {
     expect(begun.status).toBe('stored');
   }
@@ -74,6 +83,7 @@ afterAll(async () => { await state.harness.close(); });
 beforeEach(async () => {
   await state.harness.truncateAll();
   state.bucket.clear();
+  state.reading = null;
   state.failDeletes = false;
   ana = await seedUser(sql());
   ben = await seedUser(sql());
@@ -87,8 +97,10 @@ describe('storing a file', () => {
     expect(listed).toEqual([{
       assetId: id, kind: 'texture', name: 'wood.png', byteSize: png(4, 4).length, url: expect.any(String),
     }]);
-    // Only the checked copy is left.
-    expect([...state.bucket.keys()]).toEqual([new URL(listed![0].url).pathname.slice(1)]);
+    // Only the checked copy is left. An empty object keeps the signed address from taking
+    // another file.
+    expect(objects()).toBe(1);
+    expect(state.bucket.get(new URL(listed![0].url).pathname.slice(1))).toEqual(png(4, 4));
     expect(await sql()`SELECT 1 FROM asset_uploads`).toHaveLength(0);
   });
 
@@ -99,7 +111,7 @@ describe('storing a file', () => {
     expect((await beginAssetUpload(ben, theirs, describeFile(png(4, 4)))).status).toBe('upload');
     await store(ben, theirs, png(4, 4));
     expect(await blobs()).toHaveLength(1);
-    expect(state.bucket.size).toBe(1);
+    expect(objects()).toBe(1);
   });
 
   it('does not store an image as a model by naming content already stored', async () => {
@@ -117,7 +129,7 @@ describe('storing a file', () => {
     if (begun.status !== 'upload') throw new Error(begun.status);
     state.bucket.set(`uploads/${begun.uploadId}`, sent);
     await expect(completeAssetUpload(ana.id, project, begun.uploadId)).rejects.toThrow(AssetRefusedError);
-    expect(state.bucket.size).toBe(0);
+    expect(objects()).toBe(0);
     expect(await blobs()).toHaveLength(0);
     expect(await sql()`SELECT 1 FROM asset_uploads`).toHaveLength(0);
   });
@@ -128,7 +140,7 @@ describe('storing a file', () => {
     expect(await listProjectAssets(ben.id, project)).toBeNull();
     const begun = await beginAssetUpload(ana, project, describeFile(png(4, 4)));
     if (begun.status !== 'upload') throw new Error(begun.status);
-    expect(await completeAssetUpload(ben.id, project, begun.uploadId)).toBe(false);
+    expect(await completeAssetUpload(ben.id, project, begun.uploadId)).toBe('not_found');
   });
 });
 
@@ -154,6 +166,61 @@ describe('limits', () => {
     for (let i = 0; i < 11; i += 1) {
       expect((await beginAssetUpload(ana, project, file)).status).toBe('upload');
     }
+  });
+
+  it('counts a replaced upload until its object is empty', async () => {
+    const project = await seedProject(ana);
+    const first = claim(50 * MB);
+    const begun = await beginAssetUpload(ana, project, first);
+    if (begun.status !== 'upload') throw new Error(begun.status);
+    state.bucket.set(`uploads/${begun.uploadId}`, png(4, 4));
+    const again = () => beginAssetUpload(ana, project, { ...claim(460 * MB), assetId: first.assetId });
+
+    // The signed address of the first one still works, and accepts nothing over an object.
+    state.failDeletes = true;
+    expect(await again()).toMatchObject({ status: 'over_quota', usedBytes: 50 * MB });
+    expect(await completeAssetUpload(ana.id, project, begun.uploadId)).toBe('not_found');
+    state.failDeletes = false;
+    expect((await again()).status).toBe('upload');
+    expect(state.bucket.get(`uploads/${begun.uploadId}`)).toHaveLength(0);
+  });
+
+  it('checks two files of one person at a time, and each file once', async () => {
+    const project = await seedProject(ana);
+    const uploads = await Promise.all([4, 5, 6].map(async (size) => {
+      const begun = await beginAssetUpload(ana, project, describeFile(png(size, 4)));
+      if (begun.status !== 'upload') throw new Error(begun.status);
+      state.bucket.set(`uploads/${begun.uploadId}`, png(size, 4));
+      return begun.uploadId;
+    }));
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    let reads = 0;
+    state.reading = () => { reads += 1; return gate; };
+    const complete = (index: number) => completeAssetUpload(ana.id, project, uploads[index]);
+    const [first, second] = [complete(0), complete(1)];
+    await vi.waitFor(() => expect(reads).toBe(2));
+    expect(await complete(0)).toBe('busy');
+    expect(await complete(2)).toBe('busy');
+    expect(reads).toBe(2);
+    open();
+    expect([await first, await second, await complete(2)]).toEqual(['stored', 'stored', 'stored']);
+  });
+
+  it('lets a file be tried again when the check broke off, or its bytes were not there', async () => {
+    const project = await seedProject(ana);
+    const begun = await beginAssetUpload(ana, project, describeFile(png(4, 4)));
+    if (begun.status !== 'upload') throw new Error(begun.status);
+    expect(await completeAssetUpload(ana.id, project, begun.uploadId)).toBe('not_found');
+    state.bucket.set(`uploads/${begun.uploadId}`, png(4, 4));
+    state.reading = () => { throw new Error('storage is down'); };
+    await expect(completeAssetUpload(ana.id, project, begun.uploadId)).rejects.toThrow('storage is down');
+    state.reading = null;
+    // As if the function had died while it held the claim.
+    await sql()`UPDATE asset_uploads SET claimed_at = now()`;
+    expect(await completeAssetUpload(ana.id, project, begun.uploadId)).toBe('busy');
+    await sql()`UPDATE asset_uploads SET claimed_at = now() - interval '2 minutes'`;
+    expect(await completeAssetUpload(ana.id, project, begun.uploadId)).toBe('stored');
   });
 
   it('counts a file once per person, and does not count remixed files', async () => {
@@ -184,9 +251,9 @@ describe('deleting', () => {
     await store(ana, mine, png(4, 4));
     await store(ben, theirs, png(4, 4));
     expect(await deleteProject(ana.id, mine)).toBe('deleted');
-    expect(state.bucket.size).toBe(1);
+    expect(objects()).toBe(1);
     expect(await deleteProject(ben.id, theirs)).toBe('deleted');
-    expect(state.bucket.size).toBe(0);
+    expect(objects()).toBe(0);
     expect(await blobs()).toHaveLength(0);
   });
 
@@ -203,7 +270,52 @@ describe('deleting', () => {
     expect(await blobs()).toHaveLength(2);
     await releaseAssetBlobs([left.id as string]);
     expect(await blobs()).toHaveLength(1);
-    expect(state.bucket.size).toBe(1);
+    expect(objects()).toBe(1);
+  });
+
+  // If the function dies after the commit, only the mark tells that the object is unused.
+  it('marks unused content in the transaction that deletes the project or the account', async () => {
+    const marks = async () => (await blobs()).map((row) => row.deleting_at !== null).sort();
+    for (const remove of [(id: string) => deleteProject(ana.id, id), () => deleteUserAccount(ana.id)]) {
+      const [mine, theirs] = [await seedProject(ana), await seedProject(ben)];
+      await store(ana, mine, png(4, 4));
+      await store(ana, mine, png(5, 5));
+      await store(ben, theirs, png(4, 4));
+      const transaction = state.harness.neonSql.transaction.bind(state.harness.neonSql);
+      let after: boolean[] = [];
+      const spy = vi.spyOn(state.harness.neonSql, 'transaction').mockImplementationOnce(async (statements) => {
+        const results = await transaction(statements);
+        after = await marks();
+        return results;
+      });
+      await remove(mine);
+      spy.mockRestore();
+      expect(after).toEqual([false, true]);
+      expect(await marks()).toEqual([false]);
+      await deleteProject(ben.id, theirs);
+    }
+  });
+
+  it('stores nothing when the project goes while its file is checked', async () => {
+    const project = await seedProject(ana);
+    const begun = await beginAssetUpload(ana, project, describeFile(png(4, 4)));
+    if (begun.status !== 'upload') throw new Error(begun.status);
+    state.bucket.set(`uploads/${begun.uploadId}`, png(4, 4));
+    state.reading = async () => { state.reading = null; await deleteProject(ana.id, project); state.bucket.set(`uploads/${begun.uploadId}`, png(4, 4)); };
+    expect(await completeAssetUpload(ana.id, project, begun.uploadId)).toBe('not_found');
+    expect(objects()).toBe(0);
+    expect(await blobs()).toHaveLength(0);
+  });
+
+  it('keeps one object when two people send the same new file at once', async () => {
+    const [mine, theirs] = [await seedProject(ana), await seedProject(ben)];
+    const [a, b] = [await beginAssetUpload(ana, mine, describeFile(png(4, 4))), await beginAssetUpload(ben, theirs, describeFile(png(4, 4)))];
+    if (a.status !== 'upload' || b.status !== 'upload') throw new Error('both should upload');
+    for (const { uploadId } of [a, b]) state.bucket.set(`uploads/${uploadId}`, png(4, 4));
+    expect(await completeAssetUpload(ana.id, mine, a.uploadId)).toBe('stored');
+    expect(await completeAssetUpload(ben.id, theirs, b.uploadId)).toBe('stored');
+    expect(objects()).toBe(1);
+    expect(await blobs()).toHaveLength(1);
   });
 
   it('removes the files of a deleted account, but not those that others use', async () => {
@@ -216,7 +328,7 @@ describe('deleting', () => {
     state.bucket.set(`uploads/${begun.uploadId}`, png(6, 6));
     await deleteUserAccount(ana.id);
     expect(await sql()`SELECT 1 FROM users WHERE id = ${ana.id}`).toHaveLength(0);
-    expect(state.bucket.size).toBe(1);
+    expect(objects()).toBe(1);
     expect(await listProjectAssets(ben.id, theirs)).toHaveLength(1);
   });
 });

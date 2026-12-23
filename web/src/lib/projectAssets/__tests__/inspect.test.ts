@@ -141,6 +141,33 @@ describe('models', () => {
     expect(refusal(cone(MODEL_LIMITS.MAX_FAN + 1, shares, {}), 'model')).toBeNull();
   });
 
+  // Before, it compared all objects of one name for each channel: 70 seconds for 12 MB.
+  it('checks many animations of one name at once', () => {
+    const nodes = base.nodes as unknown[];
+    const many = Array.from({ length: 4_900 }, () => ({ name: 'a', mesh: 0 }));
+    const channel = { sampler: 3, target: { node: nodes.length, path: 'weights' } };
+    const [animation] = base.animations as { samplers: unknown[] }[];
+    const file = encode(changed({
+      '/nodes': [...nodes, ...many], '/scenes/1/nodes': many.map((_, n) => nodes.length + n),
+      '/meshes/3': { primitives: [{ attributes: { POSITION: 0, NORMAL: 1 }, targets: [{ POSITION: 7 }] }] },
+      ...Object.fromEntries(many.map((_, n) => [`/nodes/${nodes.length + n}/mesh`, 3])),
+      '/animations/0': { ...animation, channels: Array(200_000).fill(channel) },
+    }));
+    const started = performance.now();
+    expect(refusal(file, 'model')).toBeNull();
+    expect(performance.now() - started).toBeLessThan(10_000);
+  });
+
+  // Before, one escape turned every byte of the address into a number of its own: 1.3 GB.
+  it('decodes a long address without a copy of each byte', () => {
+    const [, data] = (base.buffers as { uri: string }[])[0].uri.split(',');
+    const long = `data:application/octet-stream;base6%34,${data.replace(/=+$/, '')}${'A'.repeat(20 * 1024 * 1024)}`;
+    const file = encode(changed({ '/buffers/0/uri': long.slice(0, long.length - ((long.length - long.indexOf(',') - 1) % 4)) }));
+    const before = process.memoryUsage().rss;
+    expect(refusal(file, 'model')).toBeNull();
+    expect(process.memoryUsage().rss - before).toBeLessThan(400 * 1024 * 1024);
+  });
+
   it('reads the binary part of a GLB', () => {
     const [kind, data] = (base.buffers as { uri: string }[])[0].uri.split(',');
     expect(kind).toContain('base64');
@@ -173,7 +200,7 @@ describe('models', () => {
     // An image that no texture uses is never decoded.
     expect(refusal(withImages(3, 2, png(8192, 8192)), 'model')).toBeNull();
     expect(refusal(withImages(1, 3, png(8192, 8192)), 'model')).toContain('too large together');
-    expect(refusal(withImages(1, 1, png(9000, 1)), 'model')).toContain('9000 x 1');
+    expect(refusal(withImages(1, 1, png(9000, 1)), 'model')).toMatch(/^Image 1 of the model is 9000 x 1/);
   });
 
   it('refuses a file that is cut short, without failing', () => {

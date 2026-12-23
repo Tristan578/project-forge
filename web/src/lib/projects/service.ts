@@ -5,7 +5,7 @@
 
 import { eq, and, desc, count } from 'drizzle-orm';
 import { getDb, getNeonSql, queryWithResilience } from '../db/client';
-import { deleteUploadObjects, releaseAssetBlobs } from '../projectAssets/store';
+import { emptyUploadObjects, markBlobsOfProjects, releaseAssetBlobs } from '../projectAssets/store';
 import { deletePublishedGameBundle } from '../storage/publishedGameStorage';
 import { projects, users, type Project } from '../db/schema';
 import { PROJECT_LIMITS } from './limits';
@@ -144,13 +144,16 @@ export async function deleteProject(
       AND (${force}::boolean OR NOT EXISTS (
         SELECT 1 FROM published_games g WHERE g.project_id = p.id AND g.status IN ('published', 'processing')))`;
   const games = sql`SELECT id FROM published_games WHERE project_id IN (${target})`;
-  const results = await queryWithResilience(() => sql.transaction([
+  const blobs = markBlobsOfProjects(sql, target);
+  const [, ...results] = await queryWithResilience(() => sql.transaction([
+    blobs.lock,
     sql`SELECT id FROM projects WHERE id = ${projectId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`,
     sql`
       SELECT flagged_at IS NOT NULL AS held FROM published_games
       WHERE project_id = ${projectId}::uuid AND user_id = ${userId}::uuid ORDER BY id FOR UPDATE`,
     sql`SELECT blob_id FROM project_assets WHERE project_id IN (${target})`,
     sql`SELECT id FROM asset_uploads WHERE project_id IN (${target})`,
+    blobs.mark,
     // None of these cascades from published_games or projects.
     sql`DELETE FROM game_ratings WHERE game_id IN (${games})`,
     sql`DELETE FROM game_comments WHERE game_id IN (${games})`,
@@ -174,7 +177,7 @@ export async function deleteProject(
   // Storage last: if it fails, the project is gone all the same, and what is left is
   // marked for a later attempt.
   await releaseAssetBlobs([...new Set(results[2].map((row) => row.blob_id as string))]);
-  await deleteUploadObjects(results[3].map((row) => row.id as string));
+  await emptyUploadObjects(results[3].map((row) => row.id as string));
   for (const game of results.at(-2)!) {
     await deletePublishedGameBundle(game.cdn_bundle_key as string | null, game.clerk_id as string, game.slug as string);
   }

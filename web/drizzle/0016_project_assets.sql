@@ -17,7 +17,9 @@ CREATE TABLE "asset_uploads" (
 	"name" text NOT NULL,
 	"sha256" text NOT NULL,
 	"byte_size" bigint NOT NULL,
-	"expires_at" timestamp with time zone NOT NULL
+	"expires_at" timestamp with time zone NOT NULL,
+	"claimed_at" timestamp with time zone,
+	"closed" boolean DEFAULT false NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "project_assets" (

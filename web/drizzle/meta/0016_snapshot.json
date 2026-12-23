@@ -1,5 +1,5 @@
 {
-  "id": "161b3c5c-7e2e-4c1d-8475-ec9235cd2cc6",
+  "id": "63817e04-9ae1-4b4a-8fac-1a5553e89e3c",
   "prevId": "93cc8fa7-2ae0-4786-a2d3-4b8ac5a31f19",
   "version": "7",
   "dialect": "postgresql",
@@ -496,6 +496,19 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "closed": {
+          "name": "closed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
