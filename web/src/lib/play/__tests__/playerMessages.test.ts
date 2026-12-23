@@ -35,6 +35,13 @@ describe('player messages', () => {
     expect(readPageMessage(data)).toBeNull();
   });
 
+  it('cuts the engine\'s own words about a render error', () => {
+    const read = (payload: unknown) => readFrameMessage(envelope({ type: 'render-error', payload } as never));
+    expect(read({ outcome: 'stopped', detail: 'x'.repeat(5000) })).toEqual({ type: 'render-error', payload: { outcome: 'stopped', detail: 'x'.repeat(2000) } });
+    expect(read('text')).toBeNull();
+    expect(read(null)).toBeNull();
+  });
+
   it('passes on no field that it does not know', () => {
     const more = { text: '<b>', later: 1 };
     expect(readFrameMessage(envelope({ type: 'failed', reason: 'start', ...more } as never))).toEqual({ type: 'failed', reason: 'start' });

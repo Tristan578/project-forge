@@ -10,7 +10,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
 import { SCRIPT_WORKER_POLICY, playerPolicy } from '../../infra/player-host/worker.js';
-import { CHECK_LABEL, checkPlayerHost, committedSettings } from '../check-player-host.mjs';
+import { CHECK_LABEL, STOP, checkPlayerHost, committedSettings } from '../check-player-host.mjs';
 import { PLAYER_PATHS, isPlayerPath } from '../player-changes.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -44,6 +44,9 @@ const upload = (env = {}) => spawnSync('bash', [posix(path.join(ROOT, 'scripts/u
   },
 });
 
+let failures = 0;
+const failingAws = () => standIn(`aws-failing-${failures += 1}`, 'exit 1');
+
 test('uploads the four files under the commit', () => {
   const { status, stderr } = upload();
   assert.equal(status, 0, stderr);
@@ -51,11 +54,19 @@ test('uploads the four files under the commit', () => {
 });
 
 test('a failed upload stops, and says which key to look at', () => {
-  const failing = standIn('aws-failing', 'exit 1');
+  const failing = failingAws();
   const { status, stderr } = upload({ AWS_CLI: failing.file });
   assert.equal(status, 1);
   assert.match(stderr, /script-worker\.js could not be uploaded to spawnforge-player\..*PLAYER_R2_ACCESS_KEY_ID/);
   assert.equal(failing.calls().filter((line) => line.startsWith('s3://')).length, 1);
+});
+
+test('a missing key says which secrets, and how to deploy meanwhile', () => {
+  const { status, stderr } = upload({ AWS_ACCESS_KEY_ID: '' });
+  assert.equal(status, 1);
+  assert.match(stderr, /PLAYER_R2_ACCESS_KEY_ID and PLAYER_R2_SECRET_ACCESS_KEY are not both set/);
+  assert.ok(stderr.includes(STOP));
+  assert.ok(upload({ AWS_CLI: failingAws().file }).stderr.includes(STOP));
 });
 
 test('a build that is not a commit is not uploaded', () => {
@@ -66,7 +77,7 @@ test('a build that is not a commit is not uploaded', () => {
 
 // ---- The check of the host
 
-const settings = { SITE_ORIGINS: 'https://www.spawnforge.ai https://spawnforge.ai', ENGINE_ORIGIN: 'https://engine.test' };
+const settings = { PLAYER_DOMAIN: 'player.test', SITE_ORIGINS: 'https://www.spawnforge.ai https://spawnforge.ai', ENGINE_ORIGIN: 'https://engine.test' };
 const GAME = `https://${CHECK_LABEL}.player.test`;
 
 /** Check a host that is right but for `answers`: headers for an address, or a status. */
@@ -115,13 +126,26 @@ for (const [name, answers, message] of [
   });
 }
 
+test('refuses a domain that the site refuses, before it asks anyone', async () => {
+  for (const origin of ['https://play.spawnforge.ai', 'https://spawnforge.ai', 'https://player.test/', 'http://player.test', 'https://*.test']) {
+    const asked = [];
+    const fetch = async (url) => { asked.push(url); return new Response(''); };
+    await assert.rejects(checkPlayerHost({ origin, build: SHA, settings, fetch }), /PLAYER_ORIGIN cannot be used: /, origin);
+    assert.deepEqual(asked, []);
+  }
+  await assert.rejects(check({}, { ...settings, PLAYER_DOMAIN: '' }).done, /PLAYER_DOMAIN in infra\/player-host\/wrangler\.toml is ""/);
+});
+
 test('refuses settings that leave out the site or the engine', async () => {
   await assert.rejects(check({}, { ...settings, SITE_ORIGINS: 'https://spawnforge.ai' }).done, /does not have https:\/\/www\.spawnforge\.ai/);
   await assert.rejects(check({}, { ...settings, ENGINE_ORIGIN: '' }).done, /ENGINE_ORIGIN .* is empty/);
 });
 
 test('reads the settings that are committed', () => {
-  assert.deepEqual(committedSettings(), { SITE_ORIGINS: 'https://www.spawnforge.ai https://spawnforge.ai', ENGINE_ORIGIN: 'https://engine.spawnforge.ai' });
+  assert.deepEqual(Object.keys(committedSettings('PLAYER_DOMAIN = "a.test"\nSITE_ORIGINS = ""\n')), ['PLAYER_DOMAIN', 'SITE_ORIGINS']);
+  const { PLAYER_DOMAIN, ...others } = committedSettings();
+  assert.equal(typeof PLAYER_DOMAIN, 'string');
+  assert.deepEqual(others, { SITE_ORIGINS: 'https://www.spawnforge.ai https://spawnforge.ai', ENGINE_ORIGIN: 'https://engine.spawnforge.ai' });
 });
 
 // ---- cd.yml
@@ -194,9 +218,19 @@ test('the workflow always reports, and knows every file of the player', async ()
   assert.equal(workflow.jobs.test['continue-on-error'], undefined);
 
   const { buildPlayer } = createRequire(import.meta.url)(path.join(ROOT, 'web/scripts/build-player.cjs'));
-  const { inputs } = await buildPlayer('test', path.join(work, 'built'));
-  assert.ok(inputs.length > 5);
-  assert.deepEqual(inputs.map((input) => `web/${input}`).filter((input) => !isPlayerPath(input)), []);
+  // The work is skipped only after a clear "no". A step without an id, or one that says
+  // nothing, must not make the check green.
+  const { steps: all } = workflow.jobs.test;
+  const decide = all.findIndex(({ id }) => id === 'changes');
+  assert.match(all[decide].run, /player-changes\.mjs/);
+  assert.ok(all.length > decide + 5);
+  for (const step of all.slice(decide + 1)) assert.equal(step.if, "steps.changes.outputs.changed != 'false'", step.name);
+
+  const { inputs, workerInputs } = await buildPlayer('test', path.join(work, 'built'));
+  assert.ok(inputs.length > 5 && workerInputs.length > 5);
+  // Packages change with package-lock.json, which is in the list.
+  const ours = [...inputs, ...workerInputs].filter((input) => !input.includes('node_modules/'));
+  assert.deepEqual(ours.map((input) => `web/${input}`).filter((input) => !isPlayerPath(input)), []);
   for (const file of ['web/src/components/play/GamePlayer.tsx', 'web/src/app/play/[userId]/[slug]/page.tsx', 'web/src/proxy.ts']) {
     assert.ok(isPlayerPath(file), file);
   }

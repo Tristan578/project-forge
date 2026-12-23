@@ -230,7 +230,8 @@ describe('PlayPage 404 on missing game (PF-1029)', () => {
       const tree = await renderPlayPage();
       const { GamePlayer } = await import('@/components/play/GamePlayer');
       const { player } = findComponent(tree, GamePlayer)!.props as { player: { origin: string; url: string } };
-      expect(player.origin).toMatch(/^https:\/\/g[0-9a-f]{40}\.player\.example$/);
+      const { gameLabel } = await import('@/lib/play/gamePlayer');
+      expect(player.origin).toBe(`https://${gameLabel('user_abc', 'cave-escape')}.player.example`);
       expect(player.url).toBe(`${player.origin}/abc/index.html`);
     } finally {
       vi.unstubAllEnvs();

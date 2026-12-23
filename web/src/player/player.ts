@@ -52,7 +52,7 @@ export function runPlayer(siteOrigins: readonly string[]): void {
           onOriginSkipped: () => post({ type: 'origin-skipped' }),
           onOriginUsed: (path) => post({ type: 'engine', backend: backendOf(path), fromCdn: isCdnOrigin(path) }),
         },
-        onRenderError: (payload) => post({ type: 'render-error', payload }),
+        onRenderError: (payload) => post({ type: 'render-error', payload: payload as Record<string, unknown> }),
         onRefused: (command) => post({ type: 'refused', command }),
         onStage: (next) => { stage = next; },
       });

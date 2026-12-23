@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PLAYER_FRAME_READY_TIMEOUT_MS } from '@/lib/config/timeouts';
-import { captureException, captureMessage, setTag } from '@/lib/monitoring/sentry-client';
+import { addBreadcrumb, captureException, captureMessage, setTag } from '@/lib/monitoring/sentry-client';
 import { envelope, PROTOCOL_VERSION, type FrameMessage } from '@/lib/play/playerMessages';
 import { GamePlayer } from '../GamePlayer';
 
@@ -119,6 +119,7 @@ describe('a player on its own origin', () => {
     expect(setTag).toHaveBeenCalledWith('wasm.source', 'cdn');
     say({ type: 'origin-skipped' });
     expect(captureMessage).toHaveBeenCalledTimes(1);
+    expect(addBreadcrumb).toHaveBeenCalledWith(expect.objectContaining({ message: 'Play engine load skipped cdn.example, in the player' }));
     say({ type: 'render-error', payload: { errorClass: 'validation', outcome: 'stopped', detail: 'x', occurrence: 1 } });
     expect(screen.getByTestId('play-render-error')).toHaveAttribute('data-outcome', 'stopped');
     expect(captureException).toHaveBeenLastCalledWith(expect.any(Error), expect.objectContaining({ engineBackend: 'webgl2' }));
