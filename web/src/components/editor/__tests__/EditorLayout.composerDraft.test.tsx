@@ -51,7 +51,7 @@ vi.mock('@/hooks/useResponsiveLayout', async (importOriginal) => ({
 vi.mock('@/hooks/useGenerationPolling', () => ({ useGenerationPolling: vi.fn() }));
 vi.mock('@/lib/storage/autoSave', () => ({
   startAutoSave: vi.fn(() => ({ stop: vi.fn() })),
-  setLastExportedScene: vi.fn(),
+  keepRecoveryCopy: vi.fn(),
 }));
 vi.mock('@clerk/nextjs', () => ({ UserButton: () => null }));
 

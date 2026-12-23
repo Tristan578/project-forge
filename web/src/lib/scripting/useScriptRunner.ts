@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
 import { useDialogueStore, getTree } from '@/stores/dialogueStore';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { audioManager } from '@/lib/audio/audioManager';
 import { extractWaveform } from '@/lib/audio/waveformExtractor';
 import { AsyncChannelRouter } from '@/lib/scripting/asyncChannelRouter';
@@ -225,6 +226,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       worker.terminate();
     }
     useEditorStore.getState().setHudElements([]);
+    useUIBuilderStore.getState().resetRuntimeScreens();
   }, []);
 
   const dispatchCommand = useCallback(
@@ -270,6 +272,8 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       // reported again if the author hits Play without having fixed it.
       reportedFailuresRef.current.clear();
       sandboxRuntimeFailuresRef.current = 0;
+      // A message from the last session can arrive after it was reset at Stop.
+      useUIBuilderStore.getState().resetRuntimeScreens();
       // Transport only (#8700). Both branches run the same scriptWorker.ts and
       // receive/emit the same messages; everything below this line is shared.
       // NEXT_PUBLIC_SCRIPT_ISOLATION is read inside getScriptIsolationMode() as a
