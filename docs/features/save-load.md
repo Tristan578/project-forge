@@ -135,6 +135,8 @@ If an old tab says that the project could not be saved, reload it: it can be fro
 
 **Only in this browser.** The Scene Browser lists versions of scenes that this browser has and the project does not, for example after you opened a newer version. **Add as a scene** puts one into the project, next to the others. **Delete** removes it for good. Nothing is added or deleted by itself.
 
+**When the browser is full.** The project still opens. If this browser holds another version of a scene and there is no room to keep both, the editor says so and replaces neither. You cannot go to another scene until there is room, and saves leave that version out. In the Scene Browser you can **Download** it, delete old checkpoints to free up space, and **Try again**.
+
 **Publishing.** A published game is one scene: the start scene, as you last saved it to the cloud. The publish dialog names it, and you can choose another there, which becomes the start scene when you publish. The others are not part of the game. In a project from before, the scene that is published now becomes the start scene.
 
 ## Tips

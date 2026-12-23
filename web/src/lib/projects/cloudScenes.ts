@@ -9,12 +9,13 @@ import {
   type ProjectScenes, type SceneEntry, type SceneFileData,
 } from '@/lib/scenes/sceneManager';
 import { followSceneList, sceneListTab, withoutListCheck } from '@/lib/scenes/sceneListTab';
-import { keepScenesHere, showScenesOnlyHere } from '@/lib/scenes/scenesOnlyHere';
+import { keepScenesHere, keepScenesHereOrOffer, showScenesOnlyHere } from '@/lib/scenes/scenesOnlyHere';
 import { readSceneId, splitProjectSet } from '@/lib/scenes/sceneSetKeys';
 import { isSceneFileEnvelope } from '@/lib/scenes/sceneValidation';
 import { showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { canonical } from '@/lib/utils/canonicalJson';
 import { useEditorStore } from '@/stores/editorStore';
+import { useScenesOnlyHereStore } from '@/stores/scenesOnlyHereStore';
 import { readSceneList, type SceneItem } from './sceneList';
 import { sceneVersion } from './sceneVersion';
 
@@ -262,7 +263,7 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
     const only = (local?.scenes ?? []).filter(({ id }) => versions.has(id) && !inCloud.has(versions.get(id)!) && changedHere(id));
     attempt(() => {
       if (loaded.damaged) setDamagedProjectScenesAside(projectId);
-      keepScenesHere(projectId, only);
+      keepScenesHereOrOffer(projectId, only);
       saveOpenedProjectScenes(list, projectId);
       aside.push(...only);
     });
@@ -273,8 +274,8 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
   if (complete && items === null && note === null) attempt(() => keepPublishedStart(projectId, project, setScenes));
 
   let active: SceneEntry | undefined;
-  /** The list has a later version of the open scene than the engine, and there was no room to keep it apart. */
-  let isLaterInList = false;
+  /** The list has another version of the open scene than the engine, and there was no room to keep it apart. */
+  let isOtherInList = false;
   if (complete && revision !== undefined) {
     attempt(() => {
       const list = loadProjectScenes(projectId);
@@ -283,19 +284,19 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
       let scenes = list.scenes;
       if (entry && open) {
         const version = versions.get(entry.id);
-        // A list from before has no note. Its time is all there is to tell which one is later.
-        const isLater = note === null ? Date.parse(entry.updatedAt) > Date.parse(project.updatedAt ?? '') : changedHere(entry.id);
-        if (current && version !== undefined && version !== open.version && isLater) {
+        // A list from before has no note. Only its time could tell which one is later, and clocks can be
+        // wrong, so the author decides.
+        if (current && version !== undefined && version !== open.version && changedHere(entry.id)) {
           try {
-            keepScenesHere(projectId, [entry]);
+            keepScenesHereOrOffer(projectId, [entry]);
             aside.push(entry);
           } catch (error) {
-            console.error('[Scenes] The later version of the open scene could not be kept apart:', error);
-            isLaterInList = true;
+            console.error('[Scenes] The version of the open scene in this browser could not be kept apart:', error);
+            isOtherInList = true;
           }
         }
         // The engine shows the cloud's version of the open scene, so the list gets that one, too.
-        if (!isLaterInList) scenes = scenes.map((other) => (other === entry ? { ...entry, data: open.scene } : other));
+        if (!isOtherInList) scenes = scenes.map((other) => (other === entry ? { ...entry, data: open.scene } : other));
       }
       saveOpenedProjectScenes({ ...list, scenes, basedOn: revision }, projectId);
       const stored = Object.fromEntries((items ?? []).flatMap(({ id, version }) => (version === null ? [] : [[id, version]])));
@@ -314,25 +315,29 @@ export function openCloudScenes(loaded: LoadedProject, setScenes: SetScenes): vo
       revision,
       blocked: complete ? null : NO_ROOM,
       // The version in the list is one that this tab has not opened, so nothing may replace it unseen.
-      open: active ? { id: active.id, name: active.name, seen: isLaterInList ? null : active.updatedAt }
+      open: active ? { id: active.id, name: active.name, seen: isOtherInList ? null : active.updatedAt }
         : openName !== undefined && open?.id ? { id: open.id, name: openName, seen: null } : null,
       keepAside: (entry) => {
-        keepScenesHere(projectId, [entry]);
+        keepScenesHereOrOffer(projectId, [entry]);
         tellAboutScenesAside([entry]);
       },
       onChange: () => useEditorStore.setState({ cloudModified: true }),
     });
   }
 
+  const { withoutRoom } = useScenesOnlyHereStore.getState();
+  const newer = withoutRoom.length === 0 ? '' : `This browser holds other versions, with changes that the cloud does not have, of: ${quoteNames(withoutRoom)}. `
+    + 'There is no room to keep them next to the cloud\'s. ';
   if (!complete) {
     showPersistentError(
-      `${NO_ROOM} ${items === null ? 'Saving stores only the open scene until then.' : 'The other scenes in the cloud stay as they are.'}`,
+      `${NO_ROOM} ${newer}${items === null ? 'Saving stores only the open scene until then.' : 'The other scenes in the cloud stay as they are.'}`
+      + (newer === '' ? '' : ' You can download those versions in the Scene Browser.'),
       { id: 'scenes-do-not-fit' },
     );
-  } else if (isLaterInList && active) {
+  } else if (isOtherInList) {
     showPersistentError(
-      `A later version of "${active.name.slice(0, 40)}" is only in this browser, and there is no room to keep both. The cloud's version is open. `
-      + 'You cannot leave this scene until there is room, so that the later one is not lost. Free up browser storage and reload the page.',
+      `${newer}The cloud's version is open. You cannot go to another scene before there is room, so that nothing is lost. `
+      + 'In the Scene Browser you can download the browser\'s version, delete old checkpoints to free up space, and try again.',
       { id: 'scenes-do-not-fit' },
     );
   }

@@ -25,6 +25,7 @@ vi.mock('@/lib/rateLimit', async (original) => ({
   ...(await original<typeof import('@/lib/rateLimit')>()),
   rateLimit: async () => ({ allowed: true, remaining: 1, resetAt: 0 }),
 }));
+vi.mock('@/lib/sceneFile', async (original) => ({ ...(await original<typeof import('@/lib/sceneFile')>()), downloadSceneFile: vi.fn() }));
 vi.mock('@/lib/toast', async (original) => ({
   ...(await original<typeof import('@/lib/toast')>()),
   showPersistentError: vi.fn(), showPersistentInfo: vi.fn(), showError: vi.fn(), dismissToast: vi.fn(),
@@ -48,7 +49,8 @@ import { sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
 import { loadProjectScenes, saveProjectScenes, type ProjectScenes, type SceneFileData } from '@/lib/scenes/sceneManager';
 import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
 import { offeredSets } from '@/lib/scenes/projectSet';
-import { showPersistentError, showPersistentInfo } from '@/lib/toast';
+import { downloadSceneFile } from '@/lib/sceneFile';
+import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import { useScenesOnlyHereStore } from '@/stores/scenesOnlyHereStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
@@ -273,17 +275,24 @@ describe('a save', () => {
     expect(told()).toBe('');
   });
 
-  it('of an older project offers what was edited here after its last save', async () => {
-    const entry = { id: 'a', name: 'Main', isStartScene: true, data: level('later', 'Main'), createdAt: '2020-01-01T00:00:00Z' };
-    const store = (updatedAt: string) => localStorage.setItem(`forge-project-scenes:v2:project:${id}`,
-      JSON.stringify({ version: '1.0', activeSceneId: 'a', scenes: [{ ...entry, updatedAt }] }));
-    store('2020-01-01T00:00:00Z');
+  it('of an older project offers the version in this browser once when it differs, whatever the clocks say', async () => {
+    const entry = { id: 'a', name: 'Main', isStartScene: true, createdAt: '2020-01-01T00:00:00Z' };
+    const store = (updatedAt: string, data: SceneFileData) => localStorage.setItem(`forge-project-scenes:v2:project:${id}`,
+      JSON.stringify({ version: '1.0', activeSceneId: 'a', scenes: [{ ...entry, updatedAt, data }] }));
+    for (const updatedAt of ['2020-01-01T00:00:00Z', new Date(Date.now() + 60_000).toISOString()]) {
+      leave();
+      store(updatedAt, level('here', 'Main'));
+      await open();
+      expect(here()).toEqual(['Main: here']);
+      vi.mocked(showPersistentInfo).mockClear();
+      await open();
+      expect(here()).toEqual(['Main: here']);
+      expect(told()).toBe('');
+    }
+    leave();
+    store('2020-01-01T00:00:00Z', sceneFixture('Main') as SceneFileData);
     await open();
     expect(here()).toEqual([]);
-    leave();
-    store(new Date(Date.now() + 60_000).toISOString());
-    await open();
-    expect(here()).toEqual(['Main: later']);
   });
 
   it('of an older project makes the published scene the start scene, and otherwise keeps it', async () => {
@@ -693,7 +702,7 @@ describe('this browser', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await open();
     expect(markOf(engine)).toBe('main 1');
-    expect(failed()).toContain('A later version of "Main" is only in this browser');
+    expect(failed()).toContain('This browser holds other versions, with changes that the cloud does not have, of: "Main"');
     await goTo('Level 2');
     expect(markOf(engine)).toBe('main 1');
     expect(marks()).toMatchObject({ Main: 'main 2' });
@@ -703,10 +712,49 @@ describe('this browser', () => {
     await save();
     expect(await cloudMarks()).toEqual({ Main: 'main 1b', 'Level 2': 'level 1' });
     expect(marks()).toMatchObject({ Main: 'main 2' });
+    expect(told()).toContain('not everything that this browser has. Left out: the other version, only in this browser, of "Main"');
+
+    render(<SceneBrowser isOpen onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Download that version: Main' }));
+    expect(markOf(JSON.parse(vi.mocked(downloadSceneFile).mock.calls[0][0]))).toBe('main 2');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(showError).toHaveBeenCalledWith('There is still not enough room. Nothing was changed.');
+    expect(here()).toEqual([]);
     full = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByText('Kept in this browser. You can leave the open scene again.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    vi.mocked(showPersistentInfo).mockClear();
+    await save();
+    expect(told()).not.toContain('Left out');
     await goTo('Level 2');
     expect(here()).toEqual(['Main: main 2']);
     expect(marks()).toEqual({ Main: 'main 1b', 'Level 2': 'level 1' });
+  });
+
+  it('says which of its scenes are newer when there is no room for the project of the cloud', async () => {
+    await saveTwoLevels();
+    await goTo('Level 2');
+    edit('level 2 here');
+    await goTo('Main');
+    await saveElsewhere('theirs');
+    const before = localStorage.getItem(`forge-project-scenes:v2:project:${id}`);
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function store(this: Storage, key, value) {
+      if (key.includes('scenes')) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await open();
+    expect(markOf(engine)).toBe('theirs');
+    expect(failed()).toContain('so you can edit only the open one here');
+    expect(failed()).toContain('with changes that the cloud does not have, of: "Level 2"');
+    edit('main 3');
+    await save();
+    expect(told()).toContain('Only the open scene, "Main"');
+    expect(told()).toContain('Left out: the other version, only in this browser, of "Level 2"');
+    expect(await cloudMarks()).toEqual({ Main: 'main 3', 'Level 2': 'level 1' });
+    expect(localStorage.getItem(`forge-project-scenes:v2:project:${id}`)).toBe(before);
   });
 
   it('without room for all scenes keeps the ones in the cloud', async () => {

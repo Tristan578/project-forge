@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Button } from '@spawnforge/ui';
-import { addSceneFromHere, deleteSceneHere } from '@/lib/scenes/scenesOnlyHere';
+import { Button, InlineAlert } from '@spawnforge/ui';
+import { downloadSceneFile } from '@/lib/sceneFile';
+import { addSceneFromHere, deleteSceneHere, retryKeepingScenes } from '@/lib/scenes/scenesOnlyHere';
 import { SceneListError } from '@/lib/scenes/sceneListTab';
 import { showError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
@@ -11,6 +12,7 @@ import { useScenesOnlyHereStore } from '@/stores/scenesOnlyHereStore';
 /** Offers the versions of scenes that this browser has and the project does not (#10600). */
 export function ScenesOnlyHere({ busy }: { busy: boolean }) {
   const scenes = useScenesOnlyHereStore((s) => s.scenes);
+  const withoutRoom = useScenesOnlyHereStore((s) => s.withoutRoom);
   const projectId = useEditorStore((s) => s.projectId);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [result, setResult] = useState('');
@@ -39,10 +41,40 @@ export function ScenesOnlyHere({ busy }: { busy: boolean }) {
     setConfirming(null);
   };
 
-  if (projectId === null || (scenes.length === 0 && result === '')) return null;
+  if (projectId === null || (scenes.length === 0 && withoutRoom.length === 0 && result === '')) return null;
   return (
     <section aria-label="Only in this browser" className="border-t border-[var(--sf-border)] px-4 py-3 text-xs">
       <p ref={statusRef} tabIndex={-1} role="status" className={result ? 'mb-2 text-[var(--sf-text-secondary)]' : 'sr-only'}>{result}</p>
+      {withoutRoom.length > 0 && (
+        <InlineAlert variant="warning" className="mb-3">
+          <p>
+            This browser holds another version, with changes that the project does not have, of the scenes below. There is no room to keep it next to the project&apos;s.
+            Until there is, you cannot leave the open scene, and a save leaves these versions out.
+          </p>
+          <ul className="my-2 space-y-2">
+            {withoutRoom.map(({ id, name, data, updatedAt }) => (
+              <li key={id} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 truncate">{name} ({new Date(updatedAt).toLocaleString()})</span>
+                <Button size="sm" variant="outline" aria-label={`Download that version: ${name}`} onClick={() => downloadSceneFile(JSON.stringify(data), `${name} (this browser)`)}>
+                  Download
+                </Button>
+              </li>
+            ))}
+          </ul>
+          <p>Free up browser storage, for example by deleting old checkpoints below, then:</p>
+          <Button
+            size="sm" className="mt-2" disabled={busy}
+            onClick={() => change(
+              () => (retryKeepingScenes(projectId)
+                ? 'Kept in this browser. Reload the page to get the project\'s other scenes.'
+                : 'Kept in this browser. You can leave the open scene again.'),
+              'There is still not enough room. Nothing was changed.',
+            )}
+          >
+            Try again
+          </Button>
+        </InlineAlert>
+      )}
       {scenes.length > 0 && (
         <>
           <h3 className="font-semibold text-[var(--sf-text)]">Only in this browser</h3>

@@ -18,7 +18,7 @@ export const SAVED_ELSEWHERE = 'This project was saved in another tab since you 
 const LIST_IS_GONE = 'The list of scenes is no longer in this browser\'s storage. Reload the page to get it back from the cloud. '
   + 'Download the open scene first if it has changes.';
 const NO_ROOM_FOR_BOTH = 'Another version of this scene is only in this browser, and there is no room to keep both, so nothing was changed. '
-  + 'Free up browser storage, for example with old checkpoints in the Scene Browser, and try again.';
+  + 'In the Scene Browser you can download the other version, delete old checkpoints to free up space, and try again.';
 
 export interface SceneListTab {
   projectId: string;

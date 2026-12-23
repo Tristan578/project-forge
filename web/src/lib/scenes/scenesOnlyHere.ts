@@ -8,6 +8,7 @@ import { useScenesOnlyHereStore } from '@/stores/scenesOnlyHereStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { canonical } from '@/lib/utils/canonicalJson';
 import { showScreensInCopy } from './projectSet';
+import { sceneListTab } from './sceneListTab';
 import { generateSceneId, isStoredSceneEntry, loadProjectScenes, saveProjectScenes, type SceneEntry } from './sceneManager';
 
 const storageKey = (projectId: string) => `forge-scenes-only-here:v1:project:${encodeURIComponent(projectId)}`;
@@ -31,7 +32,7 @@ function write(projectId: string, scenes: SceneEntry[]): void {
 
 /** Show what is stored for a project that is being opened. `null` for the workspace without one. */
 export function showScenesOnlyHere(projectId: string | null): void {
-  useScenesOnlyHereStore.setState({ scenes: projectId === null ? [] : read(projectId) });
+  useScenesOnlyHereStore.setState({ scenes: projectId === null ? [] : read(projectId), withoutRoom: [] });
 }
 
 /** Keep these, unless the same content is kept already. @throws When the browser cannot store it. */
@@ -41,6 +42,34 @@ export function keepScenesHere(projectId: string, scenes: SceneEntry[]): void {
   const more = scenes.filter(({ data }) => !contents.has(canonical(data)));
   // One scene can be kept in several versions, so each gets an id of its own.
   if (more.length > 0) write(projectId, [...kept, ...more.map((entry) => ({ ...entry, id: `${entry.id}:${generateSceneId()}`, isStartScene: false }))]);
+}
+
+/** Like `keepScenesHere`, and when there is no room, the Scene Browser offers what to do about it. @throws Then, too. */
+export function keepScenesHereOrOffer(projectId: string, scenes: SceneEntry[]): void {
+  try {
+    keepScenesHere(projectId, scenes);
+  } catch (error) {
+    const { withoutRoom } = useScenesOnlyHereStore.getState();
+    const others = withoutRoom.filter(({ id }) => !scenes.some((entry) => entry.id === id));
+    useScenesOnlyHereStore.setState({ withoutRoom: [...others, ...scenes] });
+    throw error;
+  }
+  useScenesOnlyHereStore.setState(({ withoutRoom }) => ({ withoutRoom: withoutRoom.filter(({ id }) => !scenes.some((entry) => entry.id === id)) }));
+}
+
+/**
+ * Try again to keep apart what there was no room for. From then on the author can leave the open scene.
+ * @returns Whether the page has to be reloaded to get the project's other scenes.
+ * @throws When there is still no room. Nothing has changed then.
+ */
+export function retryKeepingScenes(projectId: string): boolean {
+  const { withoutRoom } = useScenesOnlyHereStore.getState();
+  keepScenesHere(projectId, withoutRoom);
+  const tab = sceneListTab(projectId);
+  const open = withoutRoom.find(({ id }) => id === tab?.open?.id);
+  if (tab?.open && open) tab.open = { ...tab.open, seen: open.updatedAt };
+  useScenesOnlyHereStore.setState({ withoutRoom: [] });
+  return tab?.blocked != null;
 }
 
 /** Delete one for good. @throws When the browser cannot store it. */

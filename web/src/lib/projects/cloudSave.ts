@@ -5,6 +5,7 @@ import type { MusicArrangement } from '@/lib/music/arrangementTypes';
 import { loadProjectScenes, type ProjectScenes, type SceneEntry, type SceneFileData } from '@/lib/scenes/sceneManager';
 import { SceneListError, sceneListTab } from '@/lib/scenes/sceneListTab';
 import { readSceneId, splitProjectSet } from '@/lib/scenes/sceneSetKeys';
+import { useScenesOnlyHereStore } from '@/stores/scenesOnlyHereStore';
 import { cloudSession, forEachParallel, rebaseOn, writeNote, type CloudSession, type NewestSave } from './cloudScenes';
 import { SCENE_LIMITS } from './limits';
 import { cutName, hasUnstorableText, type SceneItem } from './sceneList';
@@ -164,18 +165,22 @@ async function saveAll(session: CloudSession, name: string, { sceneData, mine, l
         }),
       }));
       const savedAt = answer.updatedAt ?? new Date().toISOString();
+      const { withoutRoom } = useScenesOnlyHereStore.getState();
+      const leftOut = withoutRoom.length === 0 ? '' : `Left out: the other version, only in this browser, of ${withoutRoom.map(({ name: other }) => quoted(other)).join(', ')}. `
+        + 'See the Scene Browser.';
       if (scenes === undefined) {
         return {
           ok: true, savedAt,
-          message: `Only the open scene, ${quoted(mine.name)}, and the menus and conversations were saved. Changes to other scenes are not in the cloud. ${reason}`,
+          message: `Only the open scene, ${quoted(mine.name)}, and the menus and conversations were saved. Changes to other scenes are not in the cloud. ${reason} ${leftOut}`.trim(),
         };
       }
       session.hasList = true;
       writeNote(projectId, { versions: Object.fromEntries(versions) });
-      return {
-        ok: true, savedAt,
-        ...(isFirst ? { message: `All ${scenes.length} scenes of this project are now in the cloud. Until now it had only the open one.` } : {}),
-      };
+      const message = [
+        isFirst ? `All ${scenes.length} scenes of this project are now in the cloud. Until now it had only the open one.` : '',
+        leftOut === '' ? '' : `The project was saved, but not everything that this browser has. ${leftOut}`,
+      ].filter(Boolean).join(' ');
+      return { ok: true, savedAt, ...(message === '' ? {} : { message }) };
     }
     // From 500 on, nobody knows whether it was stored.
     if (response.status < 500) session.unconfirmed.delete(saveId);

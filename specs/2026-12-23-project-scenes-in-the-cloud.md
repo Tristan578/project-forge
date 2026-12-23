@@ -78,7 +78,7 @@ The browser's list says which save it is based on. Next to it, the browser notes
 - **The list is based on the cloud's save:** the browser's list is the project with later edits. It is used as it is.
 - **It is based on another one, or there is none:** the cloud's list is the project. A scene here that was changed since the note, or that the cloud lacks, is put aside.
 - **No list in the cloud:** the browser's list is used, as before.
-- The open scene always comes from the cloud. If the browser has a later version of it, that is put aside too.
+- The open scene always comes from the cloud. If the browser has another version of it, changed since the last save, that is put aside too.
 
 What is put aside is shown in the Scene Browser under "Only in this browser", with **Add as a scene** and **Delete**. A message on opening says so.
 
@@ -92,7 +92,9 @@ What is put aside is shown in the Scene Browser under "Only in this browser", wi
 
 All scenes are loaded before the editor opens. If one cannot be loaded, the project does not open, and can be opened again. If they do not fit into the browser's storage, only the open scene can be edited there. The editor says so, and a save leaves the others in the cloud as they are, and says that, too.
 
-If there is no room to put a later version of the open scene aside, it stays in the list, and the author cannot leave the scene until there is room. Leaving would replace the only copy.
+If there is no room to put another version of the open scene aside, the project opens all the same, because the work in the cloud must not be locked. That version stays in the list, and no switch or save replaces it. The author cannot leave the scene until there is room. The Scene Browser says so, and offers to download that version and to try again after freeing up space. Each save says that it leaves it out.
+
+In a project from before, only times could tell which version of the open scene is later, and clocks can be wrong. So the browser's version is offered whenever it differs.
 
 A project from before says once, when it is opened, which scenes are only in this browser.
 
