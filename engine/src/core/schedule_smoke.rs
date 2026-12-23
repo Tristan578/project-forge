@@ -1003,3 +1003,34 @@ fn skybox_appliers_are_chained_with_the_creators_before_the_mutators() {
          mutators left. Found (name, byte offset): {positions:?}",
     );
 }
+
+/// Scripts change sprite animation every frame. A change that is still queued when the
+/// game stops must be applied before the restore, or it would outlive the game.
+#[test]
+fn sprite_animation_writers_are_ordered_before_the_mode_restore() {
+    // Without spaces, so that the layout of the registration does not matter.
+    let bridge: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(
+        bridge.contains("configure_sets(Update,SpriteAnimationWriteSet.before(ModeRestoreSet))"),
+        "bridge/mod.rs no longer orders `SpriteAnimationWriteSet` before `ModeRestoreSet`",
+    );
+    assert!(bridge.contains("core_systems::apply_mode_change_requests.in_set(ModeRestoreSet)"));
+
+    let source = include_str!("../bridge/sprite.rs");
+    let writers: Vec<&str> = source
+        .split("fn apply_")
+        .skip(1)
+        .filter_map(|rest| rest.split('(').next())
+        .filter(|name| {
+            ["sprite_sheet_", "sprite_animator_", "animation_"].iter().any(|family| name.starts_with(family))
+        })
+        .collect();
+    assert!(writers.len() >= 7, "found only {writers:?}");
+    for writer in writers {
+        let registered = bridge
+            .split("add_systems(")
+            .find(|call| call.contains(&format!("sprite::apply_{writer}")) && !call.starts_with("Update,core::"))
+            .unwrap_or_else(|| panic!("apply_{writer} is not registered"));
+        assert!(registered.contains(".in_set(SpriteAnimationWriteSet)"), "apply_{writer} left the set");
+    }
+}

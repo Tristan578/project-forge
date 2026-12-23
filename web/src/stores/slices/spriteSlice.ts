@@ -58,11 +58,14 @@ export interface SpriteSlice {
   removeSortingLayer: (name: string) => void;
   toggleLayerVisibility: (name: string) => void;
   setGrid2d: (settings: Partial<Grid2dSettings>) => void;
-  setSpriteSheet: (entityId: string, data: SpriteSheetData) => void;
+  /** @returns False if the engine refused the data. The store then keeps what it had. */
+  setSpriteSheet: (entityId: string, data: SpriteSheetData) => boolean;
   removeSpriteSheet: (entityId: string) => void;
-  setSpriteAnimator: (entityId: string, data: SpriteAnimatorData) => void;
+  /** @returns False if the engine refused the data. The store then keeps what it had. */
+  setSpriteAnimator: (entityId: string, data: SpriteAnimatorData) => boolean;
   removeSpriteAnimator: (entityId: string) => void;
-  setAnimationStateMachine: (entityId: string, data: AnimationStateMachineData) => void;
+  /** @returns False if the engine refused the data. The store then keeps what it had. */
+  setAnimationStateMachine: (entityId: string, data: AnimationStateMachineData) => boolean;
   removeAnimationStateMachine: (entityId: string) => void;
   /**
    * Set one parameter without restarting the machine, which `setAnimationStateMachine`
@@ -119,6 +122,8 @@ let dispatchCommand: SpriteDispatcher | null = null;
 export function setSpriteDispatcher(dispatcher: SpriteDispatcher | null): void {
   dispatchCommand = dispatcher;
 }
+
+const isRefusal = (response: CommandResponse | void | undefined): boolean => response?.success === false;
 
 /** The parameter as authored: a trigger is never authored as set. */
 const authoredParam = (param: AnimParamData): AnimParamData =>
@@ -208,8 +213,9 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
     set({ grid2d: { ...state.grid2d, ...settings } });
   },
   setSpriteSheet: (entityId, data) => {
+    if (dispatchCommand && isRefusal(dispatchCommand('set_sprite_sheet', buildSetSpriteSheetPayload(entityId, data)))) return false;
     set(state => ({ spriteSheets: { ...state.spriteSheets, [entityId]: data } }));
-    if (dispatchCommand) dispatchCommand('set_sprite_sheet', buildSetSpriteSheetPayload(entityId, data));
+    return true;
   },
   removeSpriteSheet: (entityId) => {
     set(state => {
@@ -219,8 +225,9 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
     if (dispatchCommand) dispatchCommand('remove_sprite_sheet', { entityId });
   },
   setSpriteAnimator: (entityId, data) => {
+    if (dispatchCommand && isRefusal(dispatchCommand('set_sprite_animator', { entityId, ...data }))) return false;
     set(state => ({ spriteAnimators: { ...state.spriteAnimators, [entityId]: data } }));
-    if (dispatchCommand) dispatchCommand('set_sprite_animator', { entityId, ...data });
+    return true;
   },
   removeSpriteAnimator: (entityId) => {
     set(state => {
@@ -230,11 +237,12 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
     if (dispatchCommand) dispatchCommand('remove_sprite_animator', { entityId });
   },
   setAnimationStateMachine: (entityId, data) => {
+    if (dispatchCommand && isRefusal(dispatchCommand('set_animation_state_machine', buildSetAnimationStateMachinePayload(entityId, data)))) return false;
     const parameters = Object.fromEntries(
       Object.entries(data.parameters).map(([name, param]) => [name, authoredParam(param)]),
     );
     set(state => ({ animationStateMachines: { ...state.animationStateMachines, [entityId]: { ...data, parameters } } }));
-    if (dispatchCommand) dispatchCommand('set_animation_state_machine', buildSetAnimationStateMachinePayload(entityId, data));
+    return true;
   },
   removeAnimationStateMachine: (entityId) => {
     set(state => {
@@ -247,7 +255,7 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
     const machines = get().animationStateMachines;
     if (!Object.hasOwn(machines, entityId)) return false;
     const response = dispatchCommand ? dispatchCommand('set_animation_param', { entityId, name, param }) : undefined;
-    if (response?.success === false) return false;
+    if (isRefusal(response)) return false;
     const machine = machines[entityId];
     const parameters = { ...machine.parameters, [name]: authoredParam(param) };
     set({ animationStateMachines: { ...machines, [entityId]: { ...machine, parameters } } });

@@ -956,4 +956,20 @@ describe('spriteSlice', () => {
       });
     });
   });
+
+  // Otherwise the panel shows a value that the engine does not have.
+  it('keeps what it had when the engine refuses sprite animation', () => {
+    const animator = { spriteSheetId: 's', currentClip: 'run', frameIndex: 0, playing: true, speed: 1 };
+    const { setSpriteSheet, setSpriteAnimator, setAnimationStateMachine } = store.getState();
+    expect(setSpriteSheet('e', sheetNamed('old'))).toBe(true);
+    expect(setSpriteAnimator('e', animator)).toBe(true);
+    expect(setAnimationStateMachine('e', machineWith({ currentState: 'old' }))).toBe(true);
+    const before = store.getState();
+
+    setSpriteDispatcher(() => ({ success: false, error: 'speed: 1e39 is too large' }));
+    expect(setSpriteSheet('e', sheetNamed('new'))).toBe(false);
+    expect(setSpriteAnimator('e', { ...animator, speed: 1e39 })).toBe(false);
+    expect(setAnimationStateMachine('e', machineWith({ currentState: 'new' }))).toBe(false);
+    expect(store.getState()).toBe(before);
+  });
 });

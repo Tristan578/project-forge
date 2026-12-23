@@ -201,6 +201,7 @@ pub fn parse_scene_file(json: &str) -> Result<SceneFile, String> {
     if json.len() > MAX_SCENE_JSON_BYTES {
         return Err("Scene JSON exceeds the 50 MiB limit".to_string());
     }
+    super::finite::start_load();
     // One typed parse, straight from text. `materialData.attenuationDistance`
     // arrives as `null` for every default material (serde_json writes `null`
     // for `f32::INFINITY`); the field-level deserializer on

@@ -466,7 +466,9 @@ const spriteAnimHandlers: Record<string, ToolHandler> = {
       }
 
       const data: SpriteSheetData = { assetId, sliceMode, frames, clips };
-      ctx.store.setSpriteSheet(entityId, data);
+      if (ctx.store.setSpriteSheet(entityId, data) === false) {
+        return { success: false, error: 'The engine refused the sprite sheet. A number in it may be too large.' };
+      }
 
       return { success: true, result: { message: `Sliced sprite sheet for entity ${entityId}`, frameCount: frames.length } };
     } catch (err) {
@@ -503,10 +505,10 @@ const spriteAnimHandlers: Record<string, ToolHandler> = {
         pingPong: false,
       };
 
-      ctx.store.setSpriteSheet(entityId, {
-        ...existing,
-        clips: { ...existing.clips, [clipName]: clip },
-      });
+      const clips = { ...existing.clips, [clipName]: clip };
+      if (ctx.store.setSpriteSheet(entityId, { ...existing, clips }) === false) {
+        return { success: false, error: 'The engine refused the clip. A number in it may be too large.' };
+      }
 
       return { success: true, result: { message: `Created animation clip "${clipName}"` } };
     } catch (err) {
@@ -537,7 +539,9 @@ const spriteAnimHandlers: Record<string, ToolHandler> = {
         playing,
         speed,
       };
-      ctx.store.setSpriteAnimator(entityId, data);
+      if (ctx.store.setSpriteAnimator(entityId, data) === false) {
+        return { success: false, error: 'The engine refused the sprite animator. A number in it may be too large.' };
+      }
 
       return { success: true, result: { message: `Set sprite animator on entity ${entityId}` } };
     } catch (err) {
@@ -555,12 +559,10 @@ const spriteAnimHandlers: Record<string, ToolHandler> = {
         return { success: false, error: `No sprite animator for entity ${entityId}` };
       }
 
-      ctx.store.setSpriteAnimator(entityId, {
-        ...existing,
-        currentClip: clipName,
-        playing: true,
-        frameIndex: 0,
-      });
+      const playing = { ...existing, currentClip: clipName, playing: true, frameIndex: 0 };
+      if (ctx.store.setSpriteAnimator(entityId, playing) === false) {
+        return { success: false, error: 'The engine refused to play the animation.' };
+      }
 
       return { success: true, result: { message: `Playing animation "${clipName}"` } };
     } catch (err) {
@@ -589,7 +591,9 @@ const spriteAnimHandlers: Record<string, ToolHandler> = {
         currentState,
         parameters: parameters as Record<string, AnimParamData>,
       };
-      ctx.store.setAnimationStateMachine(entityId, data);
+      if (ctx.store.setAnimationStateMachine(entityId, data) === false) {
+        return { success: false, error: 'The engine refused the state machine. A number in it may be too large.' };
+      }
 
       return { success: true, result: { message: `Set animation state machine on entity ${entityId}` } };
     } catch (err) {

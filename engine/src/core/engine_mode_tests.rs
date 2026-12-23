@@ -676,6 +676,32 @@ mod restore_scene_removal_tests {
         assert_eq!(get(&world, entity), Some(authored.2));
     }
 
+    /// A change of speed alone does not restart a clip. Stop must, even when the speed is
+    /// all that the game changed.
+    #[test]
+    fn a_clip_starts_again_on_stop_after_only_its_speed_changed() {
+        use bevy::ecs::system::RunSystemOnce;
+        let start = crate::core::sprite_animation::start_sprite_playback;
+        let mut world = test_world();
+        let entity = spawn_bare(&mut world);
+        let animator = SpriteAnimatorData {
+            current_clip: Some("run".into()), frame_index: 3, playing: true, ..Default::default()
+        };
+        world.entity_mut(entity).insert(animator);
+        world.run_system_once(start).unwrap();
+        press_play(&mut world);
+
+        world.get_mut::<SpriteAnimationPlayback>(entity).unwrap().frame = 7;
+        world.get_mut::<SpriteAnimatorData>(entity).unwrap().speed = 9.0;
+        world.run_system_once(start).unwrap();
+        assert_eq!(world.get::<SpriteAnimationPlayback>(entity).unwrap().frame, 7, "it plays on");
+
+        press_stop(&mut world);
+        world.run_system_once(start).unwrap();
+        let playback = world.get::<SpriteAnimationPlayback>(entity).unwrap();
+        assert_eq!((playback.clip.as_deref(), playback.frame), (Some("run"), 3));
+    }
+
     #[test]
     fn sprite_animation_created_during_play_does_not_survive_stop() {
         let mut world = test_world();

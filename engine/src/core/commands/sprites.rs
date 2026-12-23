@@ -827,6 +827,14 @@ fn handle_set_animation_state_machine(payload: serde_json::Value) -> super::Comm
 /// Handle set_animation_param command. The state machine keeps running.
 /// Payload: { entityId, name, param: { type, value } }
 fn handle_set_animation_param(payload: serde_json::Value) -> super::CommandResult {
+    if queue_animation_param_update_from_bridge(parse_animation_param(payload)?) {
+        Ok(())
+    } else {
+        Err("PendingCommands resource not initialized".to_string())
+    }
+}
+
+fn parse_animation_param(payload: serde_json::Value) -> Result<AnimationParamUpdate, String> {
     check_command(&payload)?;
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -837,12 +845,7 @@ fn handle_set_animation_param(payload: serde_json::Value) -> super::CommandResul
     }
     let Payload { entity_id, name, param } = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid animation parameter: {}", e))?;
-
-    if queue_animation_param_update_from_bridge(AnimationParamUpdate { entity_id, name, value: param }) {
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
-    }
+    Ok(AnimationParamUpdate { entity_id, name, value: param })
 }
 
 /// Handle remove_animation_state_machine command.
@@ -1041,6 +1044,29 @@ mod too_large_number_tests {
             let error = super::dispatch(command, &payload).unwrap().unwrap_err();
             assert!(error.contains(field) && error.contains("too large"), "{command}: {error}");
         }
+    }
+}
+
+#[cfg(test)]
+mod animation_param_command_tests {
+    use super::parse_animation_param;
+    use crate::core::sprite::AnimParam;
+    use serde_json::json;
+
+    /// The payload is the one `setAnimationParam` in `spriteSlice.ts` sends.
+    #[test]
+    fn a_parameter_of_each_type_is_read() {
+        for (param, expected) in [
+            (json!({ "type": "bool", "value": true }), AnimParam::Bool { value: true }),
+            (json!({ "type": "float", "value": 1.5 }), AnimParam::Float { value: 1.5 }),
+            (json!({ "type": "trigger", "value": true }), AnimParam::Trigger { value: true }),
+        ] {
+            let update =
+                parse_animation_param(json!({ "entityId": "hero", "name": "go", "param": param })).unwrap();
+            assert_eq!((update.entity_id.as_str(), update.name.as_str()), ("hero", "go"));
+            assert_eq!(update.value, expected);
+        }
+        assert!(parse_animation_param(json!({ "entityId": "hero", "name": "go" })).is_err());
     }
 }
 
