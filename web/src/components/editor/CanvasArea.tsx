@@ -13,7 +13,7 @@ import { InitOverlay } from './InitOverlay';
 import { RenderErrorNotice } from './RenderErrorNotice';
 import { ViewPresetButtons } from './ViewPresetButtons';
 import { UICanvasOverlay } from './ui-builder/UICanvasOverlay';
-import { UIRuntimeRenderer } from './ui-builder/UIRuntimeRenderer';
+import { GameUi } from './GameUi';
 import { EDITOR_CANVAS_ID } from '@/lib/engine/canvasId';
 
 // Shared with engine recovery and the replay runner: see `lib/engine/canvasId`.
@@ -114,6 +114,9 @@ export function CanvasArea() {
         className={`block h-full w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-purple-500/50${isReady ? '' : ' invisible'}`}
       />
 
+      {/* The game's menus and HUDs. First, so that everything below is above them. */}
+      {engineMode !== 'edit' && <GameUi canvasId={CANVAS_ID} />}
+
       {/* Game HUD overlay - visible during play mode */}
       {engineMode !== 'edit' && hudElements.length > 0 && (
         <div className="pointer-events-none absolute inset-0">
@@ -161,9 +164,6 @@ export function CanvasArea() {
 
       {/* UI Builder Canvas Overlay - visible in edit mode when UI tab active */}
       {engineMode === 'edit' && rightPanelTab === 'ui' && <UICanvasOverlay />}
-
-      {/* UI Runtime Renderer - visible in play/paused mode */}
-      {engineMode !== 'edit' && <UIRuntimeRenderer />}
 
       {/* Initialization overlay with progress and error handling */}
       <InitOverlay />

@@ -213,7 +213,7 @@ describe('EditorLayout and the game UI (#10557)', () => {
     const { unmount } = render(<EditorLayout />);
 
     // Selecting is not a change.
-    ui.createScreen('HUD');
+    const screen = ui.createScreen('HUD');
     expect(setSceneModified).toHaveBeenLastCalledWith(true);
     setSceneModified.mockClear();
     ui.setActiveScreen(null);

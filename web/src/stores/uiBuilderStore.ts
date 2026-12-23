@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { createPresetWidgets } from './uiBuilderPresets';
+import { createPresetWidgets, PRESET_SCREENS } from './uiBuilderPresets';
 import { getWidgetDefaults, DEFAULT_WIDGET_STYLE } from '@/lib/gameUi/widgetDefaults';
 
 // Re-export all types so existing consumers don't break
@@ -161,7 +161,8 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
 
     // Apply preset widgets if provided
     if (preset && preset !== 'blank') {
-      screen.widgets = createPresetWidgets(preset);
+      Object.assign(screen, PRESET_SCREENS[preset]);
+      screen.widgets = createPresetWidgets(preset, screenId);
     }
 
     set((state) => ({
@@ -210,14 +211,24 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
 
     const newScreenId = nextId('screen');
     const { standsFor: _first, ...own } = screen;
+    const newIds = new Map(screen.widgets.map(({ id }) => [id, nextId('widget')]));
     const newScreen: UIScreen = {
       ...own,
       id: newScreenId,
       name: `${screen.name} (copy)`,
-      widgets: screen.widgets.map((w) => ({
-        ...w,
-        id: nextId('widget'),
-      })),
+      widgets: screen.widgets.map((w) => {
+        const copy = {
+          ...w,
+          id: newIds.get(w.id)!,
+          parentWidgetId: newIds.get(w.parentWidgetId ?? '') ?? null,
+          children: w.children.flatMap((id) => newIds.get(id) ?? []),
+        };
+        if (copy.type !== 'button') return copy;
+        // A button that closes its own screen closes the copy there.
+        const { action } = copy.config;
+        const own = action !== null && 'screenId' in action && action.screenId === screenId;
+        return own ? { ...copy, config: { ...copy.config, action: { ...action, screenId: newScreenId } } } : copy;
+      }),
     };
 
     set((state) => ({

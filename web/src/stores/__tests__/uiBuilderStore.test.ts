@@ -101,6 +101,28 @@ describe('uiBuilderStore', () => {
       expect(state.screens[0].widgets.length).toBeGreaterThan(0);
     });
 
+    it('starts menus and HUDs as such, and their buttons close their own screen, also in a copy', () => {
+      const { createScreen, duplicateScreen } = useUIBuilderStore.getState();
+      const id = createScreen('Main', 'main_menu');
+      const copyId = duplicateScreen(id);
+      const { screens } = useUIBuilderStore.getState();
+      expect(screens[0]).toMatchObject({ showOnStart: true, blockInput: true });
+      const target = (index: number) => screens[index].widgets.flatMap((w) => (w.type === 'button' && w.config.action.type === 'hide_screen' ? [w.config.action.screenId] : []));
+      expect([target(0), target(1)]).toEqual([[id], [copyId]]);
+    });
+
+    it('keeps the widgets of a copy in the panels of the copy', () => {
+      const { createScreen, addWidget, reparentWidget, duplicateScreen } = useUIBuilderStore.getState();
+      const id = createScreen('S');
+      const [panel, text] = [addWidget(id, 'panel'), addWidget(id, 'text')];
+      reparentWidget(id, text, panel);
+      duplicateScreen(id);
+      const [first, second] = useUIBuilderStore.getState().screens[1].widgets;
+      expect(second.parentWidgetId).toBe(first.id);
+      expect(first.children).toEqual([second.id]);
+      expect(first.id).not.toBe(panel);
+    });
+
     it('should delete screen', () => {
       const { createScreen, deleteScreen } = useUIBuilderStore.getState();
       const screenId = createScreen('Test Screen');

@@ -57,9 +57,7 @@ vi.mock('../ui-builder/UICanvasOverlay', () => ({
   UICanvasOverlay: () => null,
 }));
 
-vi.mock('../ui-builder/UIRuntimeRenderer', () => ({
-  UIRuntimeRenderer: () => null,
-}));
+vi.mock('../GameUi', () => ({ GameUi: () => <div data-testid="game-ui" /> }));
 
 import { useEditorStore } from '@/stores/editorStore';
 import { useViewport } from '@/hooks/useViewport';
@@ -337,6 +335,16 @@ describe('CanvasArea', () => {
     expect(overlay?.className).toContain('pointer-events-none');
     expect(container.textContent).toContain('You Win!');
     expect(container.textContent).toContain('Press Esc to return to the editor');
+  });
+
+  it('puts the game\'s own screens below everything of the editor', () => {
+    mockEditorStore({ engineMode: 'play', gameWon: true, hudElements: [{ id: 'a', text: 'A', x: 0, y: 0, visible: true }] });
+    const { container, getByTestId } = render(<CanvasArea />);
+    // Later elements are above it: it is the first one after the canvas, and has an order of its own.
+    expect(container.querySelector('canvas')!.nextElementSibling).toBe(getByTestId('game-ui'));
+    cleanup();
+    mockEditorStore({ engineMode: 'edit' });
+    expect(render(<CanvasArea />).queryByTestId('game-ui')).toBeNull();
   });
 
   it('does not show the win overlay in play mode when gameWon is false', () => {

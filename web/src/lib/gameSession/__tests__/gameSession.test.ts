@@ -169,12 +169,12 @@ describe('starting again', () => {
     expect(commands()).toEqual(['stop', 'play']);
     expect(await engineDoes('play')).toBe(true);
     expect(session.isRestarting()).toBe(false);
-    expect(host.begin.mock.calls).toEqual([[false], [true]]);
+    expect(vi.mocked(host.begin).mock.calls).toEqual([[false], [true]]);
     expect(open()).toEqual(['HUD']);
     expect(session.ui()!.state.get('score')).toBeUndefined();
     expect(workers).toHaveLength(2);
     expect(await engineDoes('edit')).toBe(false);
-    expect([host.failed, host.leave].map((call) => call.mock.calls)).toEqual([[], []]);
+    expect([host.failed, host.leave].map((call) => vi.mocked(call).mock.calls)).toEqual([[], []]);
   });
 
   it.each(['stop', 'play'])('is a Stop with a message when the engine does not answer %s', async (command) => {
