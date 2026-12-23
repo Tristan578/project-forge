@@ -63,7 +63,6 @@ import {
 } from '@/lib/scenes/projectSet';
 import { withDialogue } from '@/lib/scenes/sceneDialogue';
 import { withGameUi } from '@/lib/scenes/sceneGameUi';
-import { readSceneId } from '@/lib/scenes/sceneSetKeys';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { recoverySceneReplaced } from '@/lib/storage/autoSave';

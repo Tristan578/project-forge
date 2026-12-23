@@ -44,8 +44,9 @@ The `.forge` file is a JSON document containing:
 - The project's dimension, 2D or 3D (see below)
 - The scene's completion mode, when one has been chosen (see below)
 - The scene's music arrangement
-- The scene's game UI: the screens, widgets and theme made in the UI builder (see below)
-- The scene's dialogue trees (see below)
+- The project's game UI: the screens, widgets and theme made in the UI builder (see below)
+- The project's dialogue trees (see below)
+- The scene's id in the project, `sceneId`
 
 ### Project type (2D or 3D)
 Whether the project is 2D or 3D. In 2D mode the engine renders through an orthographic 2D camera — the only camera sprites are visible through — and the editor shows the 2D inspector sections and the tilemap tools. It is set by the AI (`set_project_type`), by a generated game's brief, or by loading a 2D template.
@@ -63,19 +64,36 @@ It is stored as an optional top-level `completionMode` key of the `.forge` file.
 
 **Migration rule for older files.** A file with no `completionMode` key, at any `formatVersion`, is a `win` game. It opens in win mode, keeps the win-condition requirement it always had, and re-saves without gaining the key, so nothing is added and nothing is dropped. A value that is not one of the four modes is read as `win` and logged as a warning. The mode is never guessed from entity names.
 
+### Menus, HUDs and dialogue belong to the project
+All scenes of a project share one set of screens, one UI theme and one set of dialogue trees. Every save writes the whole set into the scene file, so a file is complete by itself. Switching to another scene, making or copying one, or loading a template does not change the set.
+
+**Opening something with a set of its own.** When a `.forge` file or a checkpoint has screens or conversations that differ from the project's, the editor asks before it opens anything:
+
+- **Keep both** (default): adds them. Where the two differ, the second version gets "(from the file)" or "(from the checkpoint)" in its name, and the scene from the file goes on using it.
+- **Keep only the project's.**
+- **Use only the file's** (or the checkpoint's): replaces the project's in every scene. Choose this to get back menus that broke since. It cannot be undone.
+
+There is no question when the project has none yet, or when nothing differs. A file without any never clears the project's. The AI's `load_scene` and `restore_checkpoint` have the same choice, `menus`: `both`, `project` or `file`.
+
+**Projects from before.** For a short time each scene had a set of its own. These are joined the first time the project is opened. Each screen still shows only in the scenes it was in. Different versions of the same one are both kept, the second with its scene's name. Save the project to keep the result.
+
+**The scene's id.** `sceneId` tells the editor which scene of the project a file is, because a screen can be limited to chosen scenes. The engine ignores it.
+
 ### Game UI
-The screens and theme made in the UI builder are stored in the top-level `gameUi` key, as a JSON string. The engine accepts the key but does not use it and always exports `null`, so the editor adds the UI to every save and reads it back on every load: the `.forge` download, auto-save, cloud save, scene switching and checkpoints. A file with no `gameUi`, or `null`, has no game UI, and opening it clears the screens of the scene that was open before. Each scene has its own UI.
+The screens and theme made in the UI builder are stored in the top-level `gameUi` key, as a JSON string. The engine accepts the key but does not use it and always exports `null`, so the editor adds the UI to every save and reads it back on every load: the `.forge` download, auto-save, cloud save and checkpoints. A file with no `gameUi`, or `null`, has no game UI.
+
+A screen shows in every scene, unless **Show in** in its settings names some. It is stored as `sceneIds`, a list of scene ids, or `null` for every scene. If all of them were deleted, the screen shows nowhere until you choose again.
 
 Files can come from anyone, so the UI is checked on load. A widget without an id or a type, or a screen without an id, is left out and the editor says so. A value that could not be drawn becomes its default. Everything else is kept as it was, including fields this version does not know.
 
 What scripts do to the UI during Play (`forge.ui`) is kept apart from what was authored. It is never saved, and it is dropped when Play stops. Once a script has changed the UI, edits made in the UI builder during that Play session are kept but appear in the game only after Stop.
 
 ### Dialogue
-The dialogue trees are stored in the top-level `dialogue` key, as a JSON string: `{"version":1,"trees":{…}}`, by tree id. The engine ignores the key, so the editor adds the trees to every save and reads them back on every load: the `.forge` download, auto-save, cloud save, scene switching and checkpoints. Each scene has its own trees. A file with no `dialogue` key has none, and opening it clears the trees of the scene that was open before. Restoring a checkpoint made before scenes held dialogue clears them too.
+The dialogue trees are stored in the top-level `dialogue` key, as a JSON string: `{"version":1,"trees":{…}}`, by tree id. The engine ignores the key, so the editor adds the trees to every save and reads them back on every load: the `.forge` download, auto-save, cloud save and checkpoints. A file with no `dialogue` key has none.
 
 **Who can see it.** People who remix or fork a published game get its dialogue with the rest of the scene. People who only play the game do not: the dialogue is not sent to them, because published games have no dialogue player yet. Exported HTML and ZIP games leave it out for the same reason.
 
-**Dialogue made before this.** Dialogue used to be stored in the browser, under one key (`forge_dialogue_trees`) shared by every project. It is not added to any project by itself, because it can belong to any of them. While that key holds trees that are not in the open scene, the Dialogue Editor says how many "conversations from before" there are and lists them. Pick the ones to add to this scene, and repeat it in every scene that uses the conversation. They keep their ids, so scripts and triggers still find them. The browser key is never changed or removed, so the same tree can be added to any number of scenes and projects. **Hide in this project** puts the offer away; while no tree is selected, **Show conversations from before** brings it back.
+**Dialogue made before this.** Dialogue used to be stored in the browser, under one key (`forge_dialogue_trees`) shared by every project. It is not added to any project by itself, because it can belong to any of them. While that key holds trees that are not in the open project, the Dialogue Editor says how many "conversations from before" there are and lists them. Pick the ones to add to this project. They keep their ids, so scripts and triggers still find them. The browser key is never changed or removed, so the same tree can be added to any number of projects. **Hide in this project** puts the offer away; while no tree is selected, **Show conversations from before** brings it back.
 
 Files can come from anyone, so the trees are checked on load. A tree that cannot be walked, or that is nested too deeply to be saved again, is left out and the editor says so. Text and links of the wrong type are repaired, and a tree whose id is not a plain identifier (letters, digits, `_` and `-`, at most 64) gets a new one.
 
