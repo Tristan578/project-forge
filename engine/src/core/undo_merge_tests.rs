@@ -213,3 +213,15 @@ fn the_geometry_of_a_nested_source_is_placed_where_the_object_is_in_the_world() 
         assert!(pose.abs_diff_eq(entry(&scene, id).3, 1e-3), "'{id}' is placed wrongly");
     }
 }
+
+#[test]
+fn a_source_under_another_source_is_recorded_as_deleted_and_not_as_moved() {
+    let mut app = app();
+    merge(&mut app, &["table", "leg"], true, false);
+    let action = app.world_mut().resource_mut::<HistoryStack>().pop_undo();
+    let Some(UndoableAction::CombineMeshes { replaced, .. }) = action else { panic!("no merge was recorded") };
+    let deleted: Vec<_> = replaced.deleted.iter().map(|d| d.snapshot.entity_id.as_str()).collect();
+    let moved: Vec<_> = replaced.moved.iter().map(|m| (m.entity_id.as_str(), m.parent_id.as_str(), m.sibling_index)).collect();
+    assert_eq!(deleted, ["table", "leg"]);
+    assert_eq!(moved, [("vase", "table", 0), ("cloth", "table", 2), ("screw", "leg", 0)]);
+}
