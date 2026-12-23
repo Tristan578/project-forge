@@ -101,6 +101,8 @@ export function SceneToolbar() {
       if (downloadId !== null && isSceneExportResponseFor(downloadId, e.detail)) {
         pendingDownloadRef.current = null;
         downloadSceneFile(e.detail.json, e.detail.name);
+        // Without a project the file is the author's only save. The copy that auto-save makes is not one.
+        if (!projectId) setCloudModified(false);
       }
 
       const cloudSaveId = pendingCloudSaveRef.current;
@@ -269,11 +271,11 @@ export function SceneToolbar() {
   }, [newScene, reportNewSceneFailure]);
 
   const handleNew = useCallback(async () => {
-    if (sceneModified || (projectId !== null && cloudModified)) {
+    if (sceneModified || cloudModified) {
       if (!await confirm('Discard unsaved changes and create a new scene?')) return;
     }
     runNewScene();
-  }, [runNewScene, sceneModified, cloudModified, projectId, confirm]);
+  }, [runNewScene, sceneModified, cloudModified, confirm]);
 
   // Ctrl+S shortcut
   useEffect(() => {
@@ -346,7 +348,7 @@ export function SceneToolbar() {
           title="Click to rename scene"
         >
           {sceneName}
-          {(sceneModified || (projectId !== null && cloudModified)) && <span className="ml-0.5 text-yellow-500">*</span>}
+          {(sceneModified || cloudModified) && <span className="ml-0.5 text-yellow-500">*</span>}
         </button>
       )}
 

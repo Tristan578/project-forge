@@ -245,6 +245,31 @@ describe('the automatic export', () => {
   });
 });
 
+describe('without a project', () => {
+  it('an edit stays unsaved after the automatic copy, until the author downloads a file', () => {
+    useEditorStore.setState({ projectId: null });
+    event('SCENE_LOADED', { name: 'File' });
+    later();
+    expect(marks()).toEqual(SAVED);
+    getCommandDispatcher()!('update_material', {});
+    later();
+    expect(marks()).toEqual({ scene: false, cloud: true });
+    // The file that is opened has everything.
+    editor().loadScene(JSON.stringify(sceneFixture('File')));
+    event('SCENE_LOADED', { name: 'File' });
+    later();
+    expect(marks()).toEqual(SAVED);
+  });
+});
+
+describe('the undo of the scene before', () => {
+  it('ends with it, which the engine does not report', () => {
+    history(true, true);
+    event('SCENE_LOADED', { name: 'Next' });
+    expect([editor().canUndo, editor().canRedo]).toEqual([false, false]);
+  });
+});
+
 describe('opening a project', () => {
   // The engine sends no graph when the project has the same objects as the scene before it, or none.
   describe.each([['with', true], ['without', false]])('%s a graph from the engine', (_name, isSent) => {

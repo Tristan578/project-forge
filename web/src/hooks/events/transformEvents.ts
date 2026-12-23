@@ -265,7 +265,7 @@ export function handleTransformEvent(
       useEditorStore.setState({
         // An edit made while the engine was writing this export may not be in it.
         sceneModified: isEditedSince,
-        ...((state.sceneModified || editorDataEdited) && state.projectId !== null ? { cloudModified: true } : {}),
+        ...(state.sceneModified || editorDataEdited ? { cloudModified: true } : {}),
       });
       useUIBuilderStore.getState().markSaved();
       useDialogueStore.getState().markSaved();
@@ -288,6 +288,11 @@ export function handleTransformEvent(
         // not saved anywhere, whichever scene was opened (#10557, #10571).
         // The assistant can also have built on the scene in the same moment as it asked for it.
         sceneModified: isEditedSince || editorDataEditedSinceLoad(),
+        // The engine drops its history with the scene, and does not report that.
+        canUndo: false,
+        canRedo: false,
+        undoDescription: null,
+        redoDescription: null,
         primaryMaterial: null,
         primaryLight: null,
         primaryPhysics: null,

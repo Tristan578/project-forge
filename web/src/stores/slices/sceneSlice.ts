@@ -136,8 +136,8 @@ export interface SceneSlice {
   /** Whether the active viewport has unsaved edits. */
   sceneModified: boolean;
   /**
-   * The project has changes that the cloud lacks (#10600). `sceneModified` cannot say that: every
-   * automatic export for the recovery copy clears it.
+   * The project has changes that the cloud lacks (#10600) or, without a project, that no downloaded
+   * file has. `sceneModified` cannot say that: every automatic export for the recovery copy clears it.
    */
   cloudModified: boolean;
   /** Invalidates asynchronous scene work when another scene is requested. */
@@ -774,14 +774,15 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
 
 let lastSetOutcome: SetOutcome = UNCHANGED;
 
-/** The engine accepted another scene in place of the open one. Unless it is the project's own, the cloud lacks it. */
+/** The engine accepted another scene in place of the open one. Unless it is the project's own, the project in the cloud lacks it. */
 function noteReplaced(get: () => SceneSlice, set: (partial: Partial<SceneSlice>) => void, isSwitch = false): void {
   if (isSwitch) {
     recoverySceneSwitched();
     return;
   }
   recoverySceneReplaced();
-  if (get().projectId !== null) set({ cloudModified: true });
+  // Without a project the author still has the file it came from.
+  set({ cloudModified: get().projectId !== null });
 }
 
 /**

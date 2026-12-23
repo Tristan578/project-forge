@@ -1200,6 +1200,10 @@ describe('handleTransformEvent', () => {
       expect(useEditorStore.setState).toHaveBeenCalledWith({
         sceneName: 'LoadedScene',
         sceneModified: false,
+        canUndo: false,
+        canRedo: false,
+        undoDescription: null,
+        redoDescription: null,
         primaryMaterial: null,
         primaryLight: null,
         primaryPhysics: null,
