@@ -128,6 +128,8 @@ async function GET_impl(
     // The gated API reads the private immutable object. The identical Postgres
     // snapshot is the fallback; legacy rows still use their project until republished.
     let sceneData: Record<string, unknown> | undefined;
+    // What the creator published, and not the project as it is now.
+    let isPublishedCopy = true;
 
     if (game.cdnBundleKey && isPublishToR2Enabled()) {
       try {
@@ -162,6 +164,7 @@ async function GET_impl(
         throw new Error('Invalid project scene data');
       }
       sceneData = project.sceneData;
+      isPublishedCopy = false;
     }
 
     // Increment play count (fire-and-forget)
@@ -182,7 +185,8 @@ async function GET_impl(
         creatorName: user.displayName || 'Unknown Creator',
         sceneData: toPlayerScene(sceneData),
         // Only the player on an origin of its own runs them. The page itself never does.
-        scripts: await arePublishedScriptsOn(),
+        // Nor does a draft run them: its creator has not published those scripts (#10633).
+        scripts: isPublishedCopy && await arePublishedScriptsOn(),
       },
     });
     // Every load must recheck publication/moderation status before exposing data.

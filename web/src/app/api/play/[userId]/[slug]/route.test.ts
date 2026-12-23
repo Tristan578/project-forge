@@ -168,6 +168,24 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect((await res.json()).game.scripts).toBe(true);
   });
 
+  it.each([['its bundle', true], ['its own copy', true], ['the draft of its project', false], ['the draft, because its bundle cannot be read', false]])(
+    'with the switch on, a game that is served from %s runs its scripts: %s', async (source, expected) => {
+      vi.mocked(arePublishedScriptsOn).mockResolvedValue(true);
+      const scene = { formatVersion: 3, entities: [{ entityId: 'e', scriptData: { source: 'never published', enabled: true } }] };
+      const hasBundle = source.includes('bundle');
+      isPublishToR2EnabledMock.mockReturnValue(hasBundle);
+      if (expected) readBundleMock.mockResolvedValue({ sceneData: scene });
+      else readBundleMock.mockRejectedValue(new Error('gone'));
+      const { res } = await load([
+        [creatorRow], [{ ...publishedRow, publishedSceneData: source === 'its own copy' ? scene : null }], [{ sceneData: scene }],
+      ]);
+      const { game } = await res.json();
+      expect(game.scripts).toBe(expected);
+      expect(game.sceneData).toEqual(scene);
+      vi.mocked(arePublishedScriptsOn).mockResolvedValue(false);
+    },
+  );
+
   it.each(['r2', 'postgres', 'legacy project'])(
     'leaves out the upload names and AI prompts that the editor recorded (%s)',
     async (source) => {
