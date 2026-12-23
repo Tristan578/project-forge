@@ -20,7 +20,9 @@ const graph = (page: Page, ids: string[]) => page.evaluate((wanted) => {
 test('Stop puts back what a script deleted, in its place, and leaves the undo history alone @engine-smoke', async ({ page, editor }) => {
   await editor.load();
   const ids = await page.evaluate(() => {
-    const { spawnEntity } = (window.__EDITOR_STORE as Store).getState();
+    const { spawnEntity, setCompletionMode } = (window.__EDITOR_STORE as Store).getState();
+    // Without a goal, Play refuses a scene that is not a sandbox.
+    if (!setCompletionMode('sandbox').ok) throw new Error('The scene did not become a sandbox');
     return (['Table', 'Lamp', 'Book', 'Vandal'] as const).map((name, i) => {
       const id = spawnEntity('cube', name, [i + 1, 2, 3]);
       if (!id) throw new Error(`The engine did not spawn ${name}`);
@@ -53,11 +55,15 @@ test('Stop puts back what a script deleted, in its place, and leaves the undo hi
   await expect.poll(async () => (await history()).undoDescription, soon).toContain('Script');
   const before = { positions: await positions(), history: await history() };
 
-  await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().play(); });
+  expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().play()), 'Play was refused').toBe(true);
   await expect.poll(async () => (await graph(page, [lamp]))[0], soon).toBeNull();
   await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().stop(); });
 
   await expect.poll(() => graph(page, ids), soon).toEqual(whole);
   expect(await positions()).toEqual(before.positions);
   expect(await history()).toEqual(before.history);
+
+  // An extra step can have the same description. Under the script is the last cube.
+  await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().undo(); });
+  await expect.poll(async () => (await history()).undoDescription, soon).toBe("Create 'Vandal'");
 });

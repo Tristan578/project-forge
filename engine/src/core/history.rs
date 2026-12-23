@@ -661,6 +661,12 @@ impl HistoryStack {
         action
     }
 
+    /// Forget every step, because another scene takes the place of this one.
+    /// A game that is running keeps running, so its steps stay out of the history.
+    pub fn clear(&mut self) {
+        *self = Self { dirty: true, playing: self.playing, ..Self::default() };
+    }
+
     /// Push an action onto the redo stack (after undo).
     pub fn push_redo(&mut self, action: UndoableAction) {
         self.redo_stack.push(action);
@@ -878,6 +884,22 @@ mod tests {
         app.update();
         app.world_mut().resource_mut::<HistoryStack>().push(rename_action(4));
         assert_eq!(app.world().resource::<HistoryStack>().undo_stack.len(), 2);
+    }
+
+    #[test]
+    fn a_scene_loaded_by_a_running_game_does_not_open_the_history() {
+        let mut app = app();
+        app.world_mut().resource_mut::<HistoryStack>().push(rename_action(0));
+        app.world_mut().resource_mut::<HistoryStack>().push_redo(rename_action(1));
+        app.insert_resource(EngineMode::Play);
+        app.update();
+        let mut history = app.world_mut().resource_mut::<HistoryStack>();
+        history.dirty = false;
+        history.clear();
+        assert!(history.dirty, "the editor would keep offering an undo");
+        // Later in the same frame, before `First` runs again.
+        history.push(rename_action(2));
+        assert_eq!((history.undo_stack.len(), history.redo_stack.len()), (0, 0));
     }
 
     #[test]

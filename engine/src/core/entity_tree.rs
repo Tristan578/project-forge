@@ -139,6 +139,18 @@ pub fn restore_hierarchy(
         let mut query = world.query::<(Entity, &EntityId)>();
         let entities: HashMap<String, Entity> = query.iter(world).map(|(e, id)| (id.0.clone(), e)).collect();
 
+        // The editor camera can have children, but is not in `parents`. A game can
+        // have put it under one of them, and that link would close a loop.
+        let recorded: HashSet<&str> = parents.iter().map(|(id, _)| id.as_str()).collect();
+        for (id, ids) in &children {
+            let Some(&entity) = entities.get(id).filter(|_| !recorded.contains(id.as_str()) && !ids.is_empty()) else { continue };
+            let Some(parent) = world.get::<ChildOf>(entity).map(ChildOf::parent) else { continue };
+            let stays = children.iter().any(|(old, ids)| ids.contains(id) && entities.get(old) == Some(&parent));
+            if !stays {
+                move_to_top_level(world, entity);
+            }
+        }
+
         for (id, parent_id) in &parents {
             let Some(&entity) = entities.get(id) else { continue };
             let parent = parent_id.as_ref().and_then(|id| entities.get(id)).copied();

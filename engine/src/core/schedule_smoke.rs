@@ -1068,6 +1068,10 @@ fn deletes_are_applied_before_undo() {
 #[test]
 fn the_history_follows_the_engine_mode() {
     assert!(bridge_code_without_comments().contains(".add_systems(First, core::history::follow_engine_mode)"));
+    // A scene that is loaded during Play must not make the history forget the game.
+    let scene_io = include_str!("../bridge/scene_io.rs");
+    assert!(!scene_io.contains("*history = "), "use `HistoryStack::clear`");
+    assert_eq!(scene_io.lines().filter(|line| line.trim() == "history.clear();").count(), 2);
 }
 
 /// The body of `name` in `bridge/<file>`, without comments and white space.

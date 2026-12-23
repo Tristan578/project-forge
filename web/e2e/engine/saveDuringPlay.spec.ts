@@ -19,7 +19,7 @@ async function stored(page: Page): Promise<SavedScene> {
 const names = (page: Page) => page.evaluate(() =>
   Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).map(({ name }) => name).sort());
 const mode = (page: Page) => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().engineMode);
-const act = (page: Page, name: 'play' | 'stop' | 'pause') => page.evaluate((action) => {
+const act = (page: Page, name: 'stop' | 'pause') => page.evaluate((action) => {
   (window.__EDITOR_STORE as Store).getState()[action]();
 }, name);
 
@@ -28,7 +28,9 @@ const act = (page: Page, name: 'play' | 'stop' | 'pause') => page.evaluate((acti
 test('a save during Play and Pause stores the scene from before Play @engine-smoke', async ({ page, editor }) => {
   await editor.load();
   const ids = await page.evaluate(() => {
-    const { spawnEntity } = (window.__EDITOR_STORE as Store).getState();
+    const { spawnEntity, setCompletionMode } = (window.__EDITOR_STORE as Store).getState();
+    // Without a goal, Play refuses a scene that is not a sandbox.
+    if (!setCompletionMode('sandbox').ok) throw new Error('The scene did not become a sandbox');
     return (['Table', 'Lamp', 'Vandal'] as const).map((name, i) => {
       const id = spawnEntity('cube', name, [i + 1, 2, 3]);
       if (!id) throw new Error(`The engine did not spawn ${name}`);
@@ -56,7 +58,7 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
     expect(before.entities.find(({ entityId }) => entityId === ids[1])).toMatchObject({ parentId: ids[0] });
   }).toPass(soon);
 
-  await act(page, 'play');
+  expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().play()), 'Play was refused').toBe(true);
   // The game has deleted one object and made another.
   await expect.poll(async () => {
     const now = await names(page);
