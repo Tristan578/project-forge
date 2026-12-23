@@ -52,7 +52,7 @@ One additive migration. No existing table changes.
 | `asset_blobs` | `id` uuid, `sha256`, `byte_size`, `content_type`, `object_key`, `deleting_at`, `created_at` | One row per content. `sha256` is unique among rows where `deleting_at` is null |
 | `project_assets` | `project_id`, `asset_id` uuid, `blob_id`, `kind`, `name`, `origin`, `created_at` | Key: `(project_id, asset_id)`. Goes when its project goes |
 | `published_game_assets` | `game_id`, `asset_id`, `blob_id`, `kind` | Key: `(game_id, asset_id)`. No name |
-| `asset_uploads` | `id`, `user_id`, `project_id`, `asset_id`, `kind`, `name`, `byte_size`, `sha256`, `expires_at` | Uploads in progress. They count towards the quota until they expire |
+| `asset_uploads` | `id`, `user_id`, `project_id`, `asset_id`, `kind`, `name`, `byte_size`, `sha256`, `expires_at`, `claimed_at`, `closed` | Uploads in progress. They count towards the quota until their object is empty (§5) |
 
 - `asset_id` is the id that the scene already uses, unique per project only. A remix keeps the same ids, so its scene needs no edits.
 - `kind` is `model`, `texture`, `data_texture`, `audio` or `skybox`. `data_texture` is for normal, roughness and similar maps, which the engine must not decode as colour. Today that comes from the material slot, which is not known when a file is put back.
@@ -68,7 +68,9 @@ One additive migration. No existing table changes.
 1. The editor makes the asset id, hands the file to the engine at once, and computes its SHA-256. Importing feels as fast as now.
 2. `POST /api/projects/[id]/assets` with the id, kind, name, type, size and hash. The server checks ownership, type, size and quota, then returns a presigned PUT that lasts 5 minutes. If **this user** already has a checked file with that hash, it links it and no upload is needed.
 3. The browser sends the bytes to R2.
-4. `POST /api/projects/[id]/assets/uploads/[uploadId]`. The server reads the object, checks it (§5.2), copies it to its final key unless that content is stored already, and adds the rows.
+4. `POST /api/projects/[id]/assets/uploads/[uploadId]`. The server reads the object, checks it (§5.2), copies it to its final key unless that content is stored already, and adds the rows. It claims the upload in SQL before reading it, and checks two files of a person at a time.
+
+An upload that has ended, was refused, expired or was replaced leaves an **empty object** under its key. The signed address accepts nothing over an object, so it cannot be used again, and the row can go.
 
 The hash shortcut in step 2 is limited to the user's own files. Otherwise anyone who knew a file's hash could claim it, or find out that it exists.
 
@@ -105,7 +107,7 @@ Cloudflare's docs confirm the signed `content-type` and `if-none-match: *`. They
 
 ### 5.3 Settings outside the code
 
-- **CSP:** `connect-src` gains the exact bucket host, `https://<bucket>.<account>.r2.cloudflarestorage.com`, and only while the feature is on. No wildcard. It is on every page but `/play`, because the editor is opened by navigating inside the app, and the browser keeps the policy of the page that was loaded first. Presigned URLs do not work on a custom domain.
+- **CSP:** `connect-src` gains the exact bucket host, `https://<bucket>.<account>.r2.cloudflarestorage.com`, and only while the feature is on. No wildcard. It is on every page but `/play`, because the editor is opened by navigating inside the app, and the browser keeps the policy of the page that was loaded first. For the same reason, everything under `/play` leaves with a full page load (`LeavePlay.tsx`). Presigned URLs do not work on a custom domain.
 - **Bucket CORS:** `GET` and `PUT` from our own origins, with the four signed headers. An expired URL answers without CORS headers, so the browser sees only a network error. The client must then ask for a new URL once.
 - **`infra/asset-postprocess`:** if it is deployed, it reads every new object in the bucket and writes a `.status.json` beside it. Its notifications should be limited to `assets/`. Deletion covers those files regardless, through `withStatusSidecars`.
 
