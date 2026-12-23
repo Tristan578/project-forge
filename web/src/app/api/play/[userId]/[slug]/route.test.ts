@@ -1,4 +1,4 @@
-vi.mock('@/lib/play/publishedScripts', () => ({ arePublishedScriptsOn: vi.fn(() => false) }));
+vi.mock('@/lib/play/publishedScripts', () => ({ arePublishedScriptsOn: vi.fn(async () => false) }));
 vi.mock('server-only', () => ({}));
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -163,7 +163,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
   });
 
   it('says whether published games run their scripts, from the switch', async () => {
-    vi.mocked(arePublishedScriptsOn).mockReturnValueOnce(true);
+    vi.mocked(arePublishedScriptsOn).mockResolvedValueOnce(true);
     const { res } = await load([[creatorRow], [{ ...publishedRow, publishedSceneData: { formatVersion: 3, entities: [] } }]]);
     expect((await res.json()).game.scripts).toBe(true);
   });

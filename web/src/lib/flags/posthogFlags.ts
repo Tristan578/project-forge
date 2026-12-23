@@ -107,6 +107,8 @@ interface FlagCache {
 
 let cache: FlagCache | null = null;
 let refreshInFlight: Promise<void> | null = null;
+/** When the last read began, also one that failed. */
+let lastAttemptAt = -Infinity;
 const warnedUnsupportedKeys = new Set<string>();
 
 /**
@@ -131,6 +133,7 @@ export function isFlagEvaluationEnabled(): boolean {
  */
 export async function primeFlagsCache(): Promise<void> {
   if (!isFlagEvaluationEnabled()) return;
+  lastAttemptAt = Date.now();
 
   try {
     const projectKey = process.env.NEXT_PUBLIC_POSTHOG_KEY as string;
@@ -158,14 +161,18 @@ export async function primeFlagsCache(): Promise<void> {
   }
 }
 
-function scheduleBackgroundRefreshIfStale(): void {
-  if (!isFlagEvaluationEnabled() || refreshInFlight) return;
-  const isStale = !cache || Date.now() - cache.fetchedAt > POLL_TTL_MS;
-  if (!isStale) return;
-
-  refreshInFlight = primeFlagsCache().finally(() => {
+function refresh(): Promise<void> {
+  refreshInFlight ??= primeFlagsCache().finally(() => {
     refreshInFlight = null;
   });
+  return refreshInFlight;
+}
+
+const cacheAge = (): number => (cache ? Date.now() - cache.fetchedAt : Infinity);
+
+function scheduleBackgroundRefreshIfStale(): void {
+  if (!isFlagEvaluationEnabled() || refreshInFlight) return;
+  if (cacheAge() > POLL_TTL_MS) void refresh();
 }
 
 function warnUnsupported(key: string): void {
@@ -232,6 +239,19 @@ export function getBooleanFlag(key: string, fallback: boolean, context?: FlagCon
     return fallback;
   }
   return result;
+}
+
+/**
+ * The same decision, for a flag whose last known value must not live on when PostHog
+ * cannot be read: the answer is `fallback` unless the flags were read less than `maxAgeMs`
+ * ago. Reads them first when they are older, which takes at most `POLL_TIMEOUT_MS`, so that
+ * a quiet server does not answer `fallback` to its first visitor. After a read that failed
+ * it does not try again for `POLL_TTL_MS`, so an outage does not slow every request down.
+ */
+export async function getFreshBooleanFlag(key: string, fallback: boolean, maxAgeMs: number, context?: FlagContext): Promise<boolean> {
+  if (!isFlagEvaluationEnabled()) return fallback;
+  if (cacheAge() > maxAgeMs && (refreshInFlight || Date.now() - lastAttemptAt > POLL_TTL_MS)) await refresh();
+  return cacheAge() > maxAgeMs ? fallback : getBooleanFlag(key, fallback, context);
 }
 
 /** Flag-key prefix for per-provider kill switches. */

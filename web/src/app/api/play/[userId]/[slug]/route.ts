@@ -182,7 +182,7 @@ async function GET_impl(
         creatorName: user.displayName || 'Unknown Creator',
         sceneData: toPlayerScene(sceneData),
         // Only the player on an origin of its own runs them. The page itself never does.
-        scripts: arePublishedScriptsOn(),
+        scripts: await arePublishedScriptsOn(),
       },
     });
     // Every load must recheck publication/moderation status before exposing data.
