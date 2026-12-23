@@ -342,62 +342,23 @@ describe('publishStore', () => {
   });
 
   describe('checkSlug', () => {
-    it('should return true for available slug', async () => {
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ available: true }),
-      });
+    const answer = (status: number, body: object = {}) => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+      return usePublishStore.getState().checkSlug('my game!', 'p 1');
+    };
 
-      const { checkSlug } = usePublishStore.getState();
-      const result = await checkSlug('my-game');
-
-      expect(result).toBe(true);
-      expect(global.fetch).toHaveBeenCalledWith('/api/publish/check-slug?slug=my-game');
+    it('says what is known about a link', async () => {
+      expect(await answer(200, { available: true, address: '/play/me/x' })).toEqual({ status: 'free', suggestion: null, address: '/play/me/x' });
+      expect(global.fetch).toHaveBeenCalledWith('/api/publish/check-slug?slug=my%20game!&projectId=p%201');
+      expect(await answer(200, { available: true, isThisGame: true, address: '/play/me/x' })).toMatchObject({ status: 'this_game' });
+      expect(await answer(200, { available: false, suggestion: 'x-2', address: '/play/me/x' })).toMatchObject({ status: 'taken', suggestion: 'x-2' });
     });
 
-    it('should return false for unavailable slug', async () => {
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ available: false }),
-      });
-
-      const { checkSlug } = usePublishStore.getState();
-      const result = await checkSlug('taken-slug');
-
-      expect(result).toBe(false);
-    });
-
-    it('should encode special characters in slug', async () => {
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ available: true }),
-      });
-
-      const { checkSlug } = usePublishStore.getState();
-      await checkSlug('my game!');
-
-      expect(global.fetch).toHaveBeenCalledWith('/api/publish/check-slug?slug=my%20game!');
-    });
-
-    it('should handle non-ok response', async () => {
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-        ok: false,
-        status: 500,
-      });
-
-      const { checkSlug } = usePublishStore.getState();
-      const result = await checkSlug('my-game');
-
-      expect(result).toBe(false);
-    });
-
-    it('should handle network error', async () => {
+    it('does not take a failure for a link that is taken', async () => {
+      expect(await answer(401)).toEqual({ status: 'signed_out' });
+      expect(await answer(500)).toEqual({ status: 'unknown' });
       (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('Network error'));
-
-      const { checkSlug } = usePublishStore.getState();
-      const result = await checkSlug('my-game');
-
-      expect(result).toBe(false);
+      expect(await usePublishStore.getState().checkSlug('x', 'p')).toEqual({ status: 'unknown' });
     });
   });
 
@@ -418,19 +379,6 @@ describe('publishStore', () => {
       expect(state.publications).toHaveLength(2);
       expect(state.publications[0].slug).toBe('game-1');
       expect(state.publications[1].slug).toBe('game-2');
-    });
-
-    it('should handle empty slug', async () => {
-      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ available: false }),
-      });
-
-      const { checkSlug } = usePublishStore.getState();
-      const result = await checkSlug('');
-
-      expect(result).toBe(false);
-      expect(global.fetch).toHaveBeenCalledWith('/api/publish/check-slug?slug=');
     });
 
     it('should handle publication with null description', async () => {

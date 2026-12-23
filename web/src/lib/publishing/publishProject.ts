@@ -1,0 +1,75 @@
+/**
+ * Publishing a game (#10651, #10653): save the project, then publish what was saved. The dialog
+ * and the assistant both come here. See `specs/2026-12-23-publish-button.md`.
+ */
+
+import { EDITOR_CANVAS_ID } from '@/lib/engine/canvasId';
+import { saveOpenProject } from '@/lib/projects/saveOpenProject';
+import { captureCanvasThumbnail } from '@/lib/thumbnail/captureCanvas';
+import { useEditorStore } from '@/stores/editorStore';
+import { usePublishStore } from '@/stores/publishStore';
+
+export interface PublishRequest {
+  title: string;
+  slug: string;
+  description?: string | undefined;
+  tags?: string[] | undefined;
+  /** The scene that becomes the game, and the start scene of the project. Without it, the start scene. */
+  sceneId?: string | undefined;
+}
+
+export type PublishOutcome =
+  | { status: 'published'; url: string; sceneName: string | null; note: string | null }
+  /** Nothing was published. */
+  | { status: 'stopped'; message: string };
+
+const NOTHING = 'Nothing was published.';
+
+/** The scene that a game is made of. `null` for a project with one scene, which is the open one. */
+export function sceneToPublish(sceneId?: string): { id: string; name: string; isStartScene: boolean } | null {
+  const { scenes } = useEditorStore.getState();
+  if (scenes.length < 2) return null;
+  return scenes.find(({ id }) => id === sceneId) ?? scenes.find(({ isStartScene }) => isStartScene) ?? null;
+}
+
+/** Save the project and publish it. @param onStep Called when each of the two begins. Never throws. */
+export async function publishProject(
+  { title, slug, description, tags, sceneId }: PublishRequest, onStep: (step: 'saving' | 'publishing') => void = () => {},
+): Promise<PublishOutcome> {
+  const { projectId, activeSceneId, engineMode, scenes, setStartScene } = useEditorStore.getState();
+  const stop = (reason: string): PublishOutcome => ({ status: 'stopped', message: `${NOTHING} ${reason}` });
+  if (projectId === null) return stop('This game is not a project in the cloud yet. Create a project on your dashboard, and open the game there.');
+  if (engineMode !== 'edit') return stop('Stop the game first, then publish.');
+
+  const scene = sceneToPublish(sceneId);
+  const isOpen = scene === null || scene.id === activeSceneId;
+  // As it is on the screen now. A picture of another scene would show what nobody publishes.
+  const thumbnail = isOpen ? await captureCanvasThumbnail(EDITOR_CANVAS_ID).catch(() => null) : null;
+  // Before the save, so that the project in the cloud has the same start scene as the game.
+  const startBefore = scenes.find(({ isStartScene }) => isStartScene)?.id;
+  const isNewStart = scene !== null && !scene.isStartScene;
+  if (isNewStart) setStartScene(scene.id);
+  const giveUp = (reason: string): PublishOutcome => {
+    if (isNewStart && startBefore !== undefined && useEditorStore.getState().projectId === projectId) setStartScene(startBefore);
+    return stop(reason);
+  };
+
+  onStep('saving');
+  const save = await saveOpenProject({ quiet: true });
+  if (save.status === 'failed') return giveUp(save.message);
+  if (save.status === 'cancelled') return giveUp('The project has a newer version, and you kept both as they are.');
+  const { leftOut, revision, message } = save.result;
+  if (!isOpen && leftOut !== undefined && (leftOut === 'others' || leftOut.includes(scene.id))) {
+    return (leftOut === 'others' ? giveUp : stop)(`The scene "${scene.name.slice(0, 40)}", which the game starts with, could not be saved as you have it here. ${message ?? ''}`.trim());
+  }
+  if (useEditorStore.getState().projectId !== projectId) return stop('Another project was opened in the meantime.');
+
+  onStep('publishing');
+  const publication = await usePublishStore.getState().publishGame(projectId, title, slug, description, tags, scene?.id, {
+    ...(thumbnail === null ? {} : { thumbnail, thumbnailSceneId: activeSceneId ?? undefined }),
+    saveRevision: revision,
+  });
+  // The new start scene is saved by now, so it stays.
+  if (!publication) return stop(usePublishStore.getState().publishError ?? 'The server could not do it. Try again.');
+  return { status: 'published', url: publication.url, sceneName: scene?.name ?? null, note: leftOut === undefined ? null : message ?? null };
+}

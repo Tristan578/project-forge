@@ -75,6 +75,7 @@ vi.mock('../ScriptEditorPanel', () => ({ ScriptEditorPanel: () => <div data-test
 vi.mock('../UIBuilderPanel', () => ({ UIBuilderPanel: () => <div data-testid="ui-builder">UI</div> }));
 vi.mock('../ShaderEditorPanel', () => ({ ShaderEditorPanel: () => null }));
 vi.mock('../PlayControls', () => ({ PlayControls: () => <div data-testid="play-controls">Play</div> }));
+vi.mock('../PublishDialog', () => ({ PublishDialog: () => <div role="dialog">Publish your game</div> }));
 vi.mock('../SceneToolbar', () => ({ SceneToolbar: () => <div data-testid="scene-toolbar">Toolbar</div> }));
 vi.mock('../LayoutMenu', () => ({ LayoutMenu: () => <div data-testid="layout-menu">Layout</div> }));
 vi.mock('../PanelsMenu', () => ({ PanelsMenu: () => <div data-testid="panels-menu">Panels</div> }));
@@ -165,7 +166,7 @@ function setupStores(mode: 'desktop' | 'compact' = 'desktop') {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => {
-    const state = { sceneName: 'My Game' };
+    const state = { sceneName: 'My Game', engineMode: 'edit' };
     return selector(state);
   });
 
@@ -259,6 +260,13 @@ describe('EditorLayout', () => {
     setupStores('compact');
     render(<EditorLayout />);
     expect(screen.getByTestId('canvas-area')).toBeInTheDocument();
+  });
+
+  it.each(['desktop', 'compact'] as const)('has a Publish button that opens the dialog in the %s layout (#10653)', (mode) => {
+    setupStores(mode);
+    render(<EditorLayout />);
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    expect(screen.getByRole('dialog').textContent).toBe('Publish your game');
   });
 
   it('renders mobile toolbar in compact mode', () => {

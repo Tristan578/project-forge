@@ -216,21 +216,24 @@ export const scriptLibraryHandlers: Record<string, ToolHandler> = {
     return { success: true, result: { costs: TOKEN_COSTS, monthlyAllocations: TIER_MONTHLY_TOKENS, packages: TOKEN_PACKAGES } };
   },
 
-  publish_game: async (args, ctx) => {
+  publish_game: async (args, _ctx) => {
     const p = parseArgs(z.object({
       title: z.string().min(1),
       slug: z.string().min(1),
       description: z.string().optional(),
     }), args);
     if (p.error) return p.error;
-    const { usePublishStore } = await import('@/stores/publishStore');
-    const result = await usePublishStore.getState().publishGame(
-      ctx.store.projectId ?? '', p.data.title, p.data.slug, p.data.description
-    );
-    const start = ctx.store.scenes.length > 1 ? ctx.store.scenes.find(({ isStartScene }) => isStartScene) : undefined;
-    return result
-      ? { success: true, result: { message: `Published: ${result.url}${start ? `. The game is the start scene, ${JSON.stringify(start.name.slice(0, 80))}, as last saved.` : ''}`, url: result.url } }
-      : { success: false, error: usePublishStore.getState().publishError ?? 'Publish failed' };
+    // The same as the Publish button: it saves first.
+    const { publishProject } = await import('@/lib/publishing/publishProject');
+    const outcome = await publishProject(p.data);
+    if (outcome.status === 'stopped') return { success: false, error: outcome.message };
+    const { url, sceneName, note } = outcome;
+    const message = [
+      `The project was saved and published: ${url}.`,
+      sceneName === null ? '' : `The game is the start scene, ${JSON.stringify(sceneName.slice(0, 80))}.`,
+      note ?? '',
+    ].filter(Boolean).join(' ');
+    return { success: true, result: { message, url } };
   },
 
   unpublish_game: async (args, _ctx) => {

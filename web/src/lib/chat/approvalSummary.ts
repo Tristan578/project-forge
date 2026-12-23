@@ -137,7 +137,7 @@ export function describeToolAction(
 
     // --- outside the editor session --------------------------------------
     case 'publish_game':
-      return `Publish this game publicly as ${quoted(input.title, 'an untitled game')}`;
+      return `Save this project and publish the game publicly as ${quoted(input.title, 'an untitled game')}`;
     case 'delete_leaderboard':
       return `Delete the leaderboard ${quoted(input.name, '')} and every score on it`.trim();
 

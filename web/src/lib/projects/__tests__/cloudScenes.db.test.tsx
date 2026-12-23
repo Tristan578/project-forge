@@ -39,6 +39,8 @@ vi.mock('@/lib/storage/indexedDBFallback', () => ({
 }));
 
 import { GET, PUT } from '@/app/api/projects/[id]/route';
+import { GET as LIST_GAMES } from '@/app/api/publish/list/route';
+import { POST as PUBLISH } from '@/app/api/publish/route';
 import { GET as GET_SCENE, PUT as PUT_SCENE } from '@/app/api/projects/[id]/scenes/[version]/route';
 import { AutoSaveRecovery } from '@/components/editor/AutoSaveRecovery';
 import { EarlierSetsOffer } from '@/components/editor/EarlierSetsOffer';
@@ -52,6 +54,7 @@ import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
 import { offeredSets } from '@/lib/scenes/projectSet';
 import { downloadSceneFile } from '@/lib/sceneFile';
 import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
+import { publishProject } from '@/lib/publishing/publishProject';
 import { useEditorStore } from '@/stores/editorStore';
 import { useScenesOnlyHereStore } from '@/stores/scenesOnlyHereStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
@@ -82,6 +85,7 @@ const route = async (url: string, init: RequestInit = {}): Promise<Response> => 
   if (problem === 'slow') await held;
   const [, , , projectId, , version] = url.split('/');
   const request = new NextRequest(`http://localhost${url}`, { method, ...(init.body ? { body: init.body as string } : {}) });
+  if (url.startsWith('/api/publish')) return (method === 'POST' ? await PUBLISH(request) : await LIST_GAMES()) as Response;
   const answer = version === undefined
     ? await (method === 'PUT' ? PUT : GET)(request, { params: Promise.resolve({ id: projectId }) })
     : await (method === 'PUT' ? PUT_SCENE : GET_SCENE)(request, { params: Promise.resolve({ id: projectId, version }) });
@@ -891,6 +895,56 @@ describe('after a server from before has saved', () => {
     expect(await screen.findByRole('dialog', { name: 'There is a newer version of this project' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Replace it with mine' }));
     await waitFor(async () => expect(await cloudMarks()).toMatchObject({ Main: 'main 2' }));
+  });
+});
+
+describe('publishing', () => {
+  const publish = (sceneId?: string) => act(() => publishProject({ title: 'Game', slug: 'my-game', sceneId }));
+  const played = async () => markOf((await sql()`SELECT published_scene_data FROM published_games`)[0]?.published_scene_data);
+
+  it('publishes what is on the screen, without a save before', async () => {
+    await saveTwoLevels();
+    edit('main 2');
+    expect(await publish()).toMatchObject({ status: 'published', url: '/play/clerk/my-game', sceneName: 'Main', note: null });
+    expect(await played()).toBe('main 2');
+    expect(await cloudMarks()).toMatchObject({ Main: 'main 2' });
+    // Another scene that was edited and left, while this one is open.
+    await goTo('Level 2');
+    edit('level 2');
+    await goTo('Main');
+    expect(await publish(idOf('Level 2'))).toMatchObject({ status: 'published', sceneName: 'Level 2' });
+    expect(await played()).toBe('level 2');
+    expect((await cloud()).scenes!.items.find(({ isStart }) => isStart)?.name).toBe('Level 2');
+    expect(editor().cloudModified).toBe(false);
+  });
+
+  it('asks about a newer version first, and publishes after the answer', async () => {
+    await saveTwoLevels();
+    await saveElsewhere('theirs');
+    edit('mine');
+    const answer = async (name: string) => {
+      const outcome = publishProject({ title: 'Game', slug: 'my-game' });
+      fireEvent.click(await screen.findByRole('button', { name }));
+      return act(() => outcome);
+    };
+    expect(await answer('Cancel')).toMatchObject({ status: 'stopped' });
+    expect(await played()).toBeUndefined();
+    expect(await answer('Replace it with mine')).toMatchObject({ status: 'published' });
+    expect(await played()).toBe('mine');
+  });
+
+  it('publishes nothing when another computer saves between the two steps, or when the save fails', async () => {
+    await saveTwoLevels();
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url === '/api/publish') await saveElsewhere('theirs');
+      return real(url, init);
+    });
+    expect(await publish()).toMatchObject({ status: 'stopped', message: expect.stringContaining('was saved in another tab or on another computer in the meantime') });
+    vi.stubGlobal('fetch', real);
+    fault = (_url, method) => (method === 'PUT' ? 'offline' : undefined);
+    expect(await publish()).toMatchObject({ status: 'stopped', message: expect.stringContaining('Check your connection') });
+    expect(await played()).toBeUndefined();
   });
 });
 

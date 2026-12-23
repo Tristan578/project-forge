@@ -19,6 +19,10 @@ export interface CloudSaveResult {
   message?: string;
   /** Saved, but other scenes that the cloud lacks were left out. */
   isPartial?: boolean;
+  /** Which scenes the cloud has in another version than the author: these, or all but the open one. */
+  leftOut?: 'others' | string[];
+  /** The number of this save. Missing when a server from before has stored it. */
+  revision?: number;
   /** The project was saved in another tab or on another computer since. The author decides. */
   conflict?: {
     /** Pass it to `replaceNewerSave` to replace that save. */
@@ -182,7 +186,7 @@ async function saveAll(session: CloudSession, { sceneData, mine, list, before, r
         + 'See the Scene Browser.';
       if (scenes === undefined) {
         return {
-          ok: true, savedAt, isPartial: true,
+          ok: true, savedAt, isPartial: true, leftOut: 'others', revision: answer.saveRevision,
           message: isUpdating ? `${BY_OLD_SERVER} ${leftOut}`.trim() : `Only the open scene, ${quoted(mine.name)}, and the menus and conversations were saved. Changes to other scenes are not in the cloud. ${reason} ${leftOut}`.trim(),
         };
       }
@@ -192,13 +196,13 @@ async function saveAll(session: CloudSession, { sceneData, mine, list, before, r
         isFirst ? `All ${scenes.length} scenes of this project are now in the cloud. Until now it had only the open one.` : '',
         leftOut === '' ? '' : `The project was saved, but not everything that this browser has. ${leftOut}`,
       ].filter(Boolean).join(' ');
-      return { ok: true, savedAt, ...(leftOut === '' ? {} : { isPartial: true }), ...(message === '' ? {} : { message }) };
+      return { ok: true, savedAt, revision: answer.saveRevision, ...(leftOut === '' ? {} : { isPartial: true, leftOut: withoutRoom.map(({ id }) => id) }), ...(message === '' ? {} : { message }) };
     }
     if (response.ok) {
       // A server from before, while a release is rolled out or back. It has stored the open scene and nothing else.
       session.unconfirmed.clear();
       session.updatedAt = Date.parse(answer?.updatedAt ?? '');
-      return { ok: true, savedAt: answer?.updatedAt ?? new Date().toISOString(), isPartial: true, message: BY_OLD_SERVER };
+      return { ok: true, savedAt: answer?.updatedAt ?? new Date().toISOString(), isPartial: true, leftOut: 'others', message: BY_OLD_SERVER };
     }
     // From 500 on, nobody knows whether it was stored.
     if (response.status < 500) session.unconfirmed.delete(saveId);
@@ -250,7 +254,7 @@ async function saveOpenScene(projectId: string, sceneData: unknown): Promise<Clo
     body: JSON.stringify({ sceneData }),
   });
   if (res.ok) {
-    return { ok: true, savedAt: new Date().toISOString(), ...(hasOtherScenes(projectId) ? { isPartial: true, message: BY_OLD_SERVER } : {}) };
+    return { ok: true, savedAt: new Date().toISOString(), ...(hasOtherScenes(projectId) ? { isPartial: true, leftOut: 'others' as const, message: BY_OLD_SERVER } : {}) };
   }
   const text = await res.text().catch(() => '');
   return {

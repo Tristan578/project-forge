@@ -267,6 +267,8 @@ describe('SceneToolbar', () => {
       expect(mockStagePrefabInstancesForExport.mock.invocationCallOrder[0]).toBeLessThan(
         saveToCloud.mock.invocationCallOrder[0]
       );
+      // The answer, so that nothing waits for one after this test.
+      emitExport({ json: '{}', name: 'S', requestId });
     });
 
     it('downloads the already-folded JSON unmodified, without re-reading the live registry', () => {

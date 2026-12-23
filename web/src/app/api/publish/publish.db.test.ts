@@ -644,6 +644,21 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     expect((await stored(owner.id))[0].published_scene_data).toEqual({});
   });
 
+  it('publishes the save that the author means, and never over another game', async () => {
+    const owner = await seedUser(harness().neonSql, { tier: 'creator' });
+    const projectId = await seedProject(owner.id);
+    await harness().neonSql`UPDATE projects SET save_revision = 4 WHERE id = ${projectId}::uuid`;
+    expect(await publish(owner, validBody({ projectId, saveRevision: 3 }))).toMatchObject({ status: 409, json: { code: 'PROJECT_CHANGED' } });
+    expect(await stored(owner.id)).toEqual([]);
+    expect((await publish(owner, validBody({ projectId, saveRevision: 4 }))).status).toBe(200);
+    const other = await seedProject(owner.id);
+    expect(await publish(owner, validBody({ projectId: other }))).toMatchObject({ status: 409, json: { code: 'LINK_TAKEN' } });
+    expect(await stored(owner.id)).toHaveLength(1);
+    expect((await publish(owner, validBody({ projectId }))).status).toBe(200);
+    await harness().neonSql`UPDATE published_games SET status = 'unpublished' WHERE user_id = ${owner.id}::uuid`;
+    expect((await publish(owner, validBody({ projectId: other }))).status).toBe(200);
+  });
+
   it('has a picture only of the scene that it consists of', async () => {
     const owner = await seedUser(harness().neonSql, { tier: 'creator' });
     const projectId = await seedProject(owner.id);

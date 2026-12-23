@@ -950,7 +950,8 @@
                   "description": { "type": "string" },
                   "sceneId": { "type": "string", "maxLength": 64, "description": "The scene that the game consists of. Default: the start scene of the project" },
                   "thumbnail": { "type": "string", "nullable": true, "description": "A data URL of a JPEG, PNG or WebP image, at most 200 KB. Without one, a game of the same scene keeps the image it has" },
-                  "thumbnailSceneId": { "type": "string", "maxLength": 64, "description": "The scene that the thumbnail shows. The image is dropped when the game consists of another one" }
+                  "thumbnailSceneId": { "type": "string", "maxLength": 64, "description": "The scene that the thumbnail shows. The image is dropped when the game consists of another one" },
+                  "saveRevision": { "type": "integer", "minimum": 0, "description": "The save to publish. Refused with 409 PROJECT_CHANGED when there is a newer one. Default: the last save" }
                 }
               }
             }
@@ -974,7 +975,7 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "description": "Publish limit reached for tier" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "description": "SCENE_NOT_READY: the scene is not in the cloud yet, or is empty" },
+          "409": { "description": "SCENE_NOT_READY: the scene is not in the cloud yet, or is empty. PROJECT_CHANGED: the project was saved again since. LINK_TAKEN: another published game of this person has the slug" },
           "413": { "description": "GAME_TOO_BIG: the scene, with the menus and conversations of the project, is over 4.4 MB" }
         }
       }

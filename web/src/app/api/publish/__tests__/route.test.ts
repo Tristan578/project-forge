@@ -356,7 +356,7 @@ describe('POST /api/publish', () => {
         const res = await POST(makeRequest(validBody({ slug })));
         expect(res.status).toBe(400);
         const body = await res.json();
-        expect(body.error).toBe('Invalid slug format');
+        expect(body.error).toContain('Invalid link');
       });
     }
   });
@@ -567,6 +567,8 @@ describe('POST /api/publish', () => {
       const existingPublication = {
         id: 'pub-existing',
         slug: 'my-awesome-game',
+        projectId: validBody().projectId,
+        status: 'published',
         version: 2,
         flaggedAt: null,
       };

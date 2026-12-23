@@ -1,201 +1,175 @@
-/**
- * Render tests for PublishDialog component.
- *
- * @vitest-environment jsdom
- */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
-import { PublishDialog } from '../PublishDialog';
-import { usePublishStore } from '@/stores/publishStore';
+// @vitest-environment jsdom
+/** The Publish button and its dialog (#10653), with the real stores. `publishProject` has tests of its own. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { publishProject, type PublishOutcome } from '@/lib/publishing/publishProject';
 import { useEditorStore } from '@/stores/editorStore';
-import { captureCanvasThumbnail } from '@/lib/thumbnail/captureCanvas';
+import { usePublishStore } from '@/stores/publishStore';
+import { useSaveConflictStore } from '@/stores/saveConflictStore';
+import { PublishButton } from '../PublishButton';
 
-vi.mock('@/lib/thumbnail/captureCanvas', () => ({ captureCanvasThumbnail: vi.fn(async () => 'data:image/png;base64,x') }));
+vi.mock('@/lib/publishing/publishProject', () => ({ publishProject: vi.fn() }));
 
-vi.mock('@/stores/publishStore', () => ({
-  usePublishStore: vi.fn(() => ({})),
-}));
+let games: object[];
+let links: Record<string, object | number>;
+const asked: string[] = [];
+const PUBLISHED: PublishOutcome = { status: 'published', url: '/play/me/my-game', sceneName: null, note: null };
+const open = async () => {
+  render(<PublishButton />);
+  fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+  await act(async () => { await Promise.resolve(); });
+};
+const field = (name: string | RegExp) => screen.getByLabelText<HTMLInputElement>(name);
+/** The one in the dialog. The other is behind it. */
+const submit = () => screen.getAllByRole('button', { name: 'Publish' }).at(-1)!;
+const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
 
-vi.mock('@/stores/editorStore', () => ({
-  useEditorStore: vi.fn(() => ({})),
-}));
+beforeEach(() => {
+  games = [];
+  links = {};
+  asked.length = 0;
+  vi.mocked(publishProject).mockReset().mockResolvedValue(PUBLISHED);
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url === '/api/publish/list') return new Response(JSON.stringify({ publications: games }));
+    const slug = new URL(url, 'http://x').searchParams.get('slug')!;
+    asked.push(slug);
+    const answer = links[slug] ?? { available: true };
+    if (typeof answer === 'number') return new Response('{}', { status: answer });
+    return new Response(JSON.stringify({ address: `/play/me/${slug}`, ...answer }));
+  });
+  useEditorStore.setState({ projectId: 'p', sceneName: 'My Game', engineMode: 'edit', scenes: [], activeSceneId: 'a' });
+  usePublishStore.setState({ publications: [] });
+});
+afterEach(() => {
+  cleanup();
+  useSaveConflictStore.setState({ conflict: null });
+  vi.unstubAllGlobals();
+});
 
-vi.mock('lucide-react', () => ({
-  X: (props: Record<string, unknown>) => <span data-testid="x-icon" {...props} />,
-  Globe: (props: Record<string, unknown>) => <span data-testid="globe-icon" {...props} />,
-  Loader2: (props: Record<string, unknown>) => <span data-testid="loader-icon" {...props} />,
-  Check: (props: Record<string, unknown>) => <span data-testid="check-icon" {...props} />,
-  AlertCircle: (props: Record<string, unknown>) => <span data-testid="alert-icon" {...props} />,
-  Copy: (props: Record<string, unknown>) => <span data-testid="copy-icon" {...props} />,
-  Tag: (props: Record<string, unknown>) => <span data-testid="tag-icon" {...props} />,
-}));
+describe('the Publish button', () => {
+  it('is off while the game runs, and says why', () => {
+    useEditorStore.setState({ engineMode: 'play' });
+    render(<PublishButton />);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Publish' }).disabled).toBe(true);
+    expect(screen.getByTitle('Stop the game first, then publish')).toBeTruthy();
+  });
 
-describe('PublishDialog', () => {
-  const mockOnClose = vi.fn();
-  const mockPublishGame = vi.fn();
-  const mockSetStartScene = vi.fn();
-  const mockCheckSlug = vi.fn().mockResolvedValue(true);
+  it('says what is needed when the game is not in the cloud', async () => {
+    useEditorStore.setState({ projectId: null });
+    await open();
+    expect(screen.getByRole('dialog').textContent).toContain('this game has to be a project in the cloud. You need an account for that');
+    expect(screen.getByRole('link', { name: 'Go to your projects' }).getAttribute('href')).toBe('/dashboard');
+  });
 
-  function setupStore({
-    sceneName = 'My Game',
-    projectId = 'proj-1',
-    isPublishing = false,
-    publishError = null as string | null,
-    scenes = [] as Array<{ id: string; name: string; isStartScene: boolean }>,
-    cloudModified = false,
-    activeSceneId = 'b' as string | null,
-  } = {}) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(useEditorStore).mockImplementation((selector: any) => {
-      const state = { sceneName, projectId, scenes, activeSceneId, setStartScene: mockSetStartScene, sceneModified: false, cloudModified };
-      return typeof selector === 'function' ? selector(state) : state;
+  it('says so when the person is not signed in, and checks again', async () => {
+    links['my-game'] = 401;
+    await open();
+    expect(await screen.findByText('You are signed out.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Sign in in another tab' }).getAttribute('target')).toBe('_blank');
+    expect(submit()).toHaveProperty('disabled', true);
+    delete links['my-game'];
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
+  });
+});
+
+describe('the link', () => {
+  it('fills itself in from the title, and takes a free one', async () => {
+    links['cafe-run'] = { available: false, suggestion: 'cafe-run-2' };
+    await open();
+    expect(field('Link').value).toBe('my-game');
+    type('Title', 'Café Run');
+    expect(field('Link').value).toBe('cafe-run');
+    await waitFor(() => expect(field('Link').value).toBe('cafe-run-2'));
+    expect(screen.getByText(`${window.location.origin}/play/me/cafe-run-2`)).toBeTruthy();
+    fireEvent.click(submit());
+    await waitFor(() => expect(publishProject).toHaveBeenCalled());
+    expect(vi.mocked(publishProject).mock.calls[0][0]).toMatchObject({ title: 'Café Run', slug: 'cafe-run-2' });
+  });
+
+  it('that the author has typed stays, with a free one to choose', async () => {
+    links.mine = { available: false, suggestion: 'mine-2' };
+    await open();
+    type('Link', 'Mine');
+    fireEvent.click(await screen.findByRole('button', { name: 'Use mine-2' }));
+    expect(field('Link').value).toBe('mine-2');
+    type('Title', 'Another title');
+    expect(field('Link').value).toBe('mine-2');
+    await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
+    // Only the last of several is asked about.
+    asked.length = 0;
+    for (const link of ['aaa', 'aaab', 'aaabc']) type('Link', link);
+    await waitFor(() => expect(asked).toEqual(['aaabc']));
+    type('Link', 'a');
+    expect(screen.getByText(/3 to 50 lowercase letters/)).toBeTruthy();
+    expect(submit()).toHaveProperty('disabled', true);
+  });
+
+  it('of a published game stays, with everything else about it', async () => {
+    games = [{ projectId: 'other', slug: 'other', title: 'Other', status: 'published' }, { projectId: 'p', slug: 'old', title: 'Old', description: 'Fun', tags: ['maze'], status: 'published' }];
+    links.old = { available: true, isThisGame: true };
+    await open();
+    await waitFor(() => expect(field('Link').value).toBe('old'));
+    expect(await screen.findByText(/This replaces the version that people play now/)).toBeTruthy();
+    fireEvent.click(submit());
+    await waitFor(() => expect(publishProject).toHaveBeenCalled());
+    expect(vi.mocked(publishProject).mock.calls[0][0]).toEqual({ title: 'Old', slug: 'old', description: 'Fun', tags: ['maze'], sceneId: undefined });
+  });
+});
+
+describe('publishing', () => {
+  it('shows each step, and cannot be closed or sent twice meanwhile', async () => {
+    let finish: (outcome: PublishOutcome) => void = () => {};
+    vi.mocked(publishProject).mockImplementation((_request, onStep) => {
+      onStep!('saving');
+      return new Promise((resolve) => { finish = resolve; });
     });
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(usePublishStore).mockImplementation((selector: any) => {
-      const state = {
-        isPublishing,
-        publishError,
-        publishGame: mockPublishGame,
-        checkSlug: mockCheckSlug,
-      };
-      return typeof selector === 'function' ? selector(state) : state;
-    });
-  }
-
-  beforeEach(() => {
-    vi.clearAllMocks();
+    await open();
+    await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
+    fireEvent.click(submit());
+    expect(screen.getByRole('button', { name: 'Saving…' })).toHaveProperty('disabled', true);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    // The question about a newer version is in front of it.
+    act(() => useSaveConflictStore.setState({ conflict: { projectId: 'p' } as never }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => useSaveConflictStore.setState({ conflict: null }));
+    await act(async () => finish({ status: 'stopped', message: 'Nothing was published. No connection.' }));
+    expect(screen.getByRole('alert').textContent).toContain('Nothing was published. No connection.');
+    expect(field('Title').value).toBe('My Game');
+    expect(publishProject).toHaveBeenCalledOnce();
   });
 
-  afterEach(() => {
-    cleanup();
+  it('says which scene is published when another one is open, and lets the author choose', async () => {
+    useEditorStore.setState({ activeSceneId: 'cave', scenes: [{ id: 'title', name: 'Title', isStartScene: true }, { id: 'cave', name: 'Cave', isStartScene: false }] });
+    await open();
+    expect(screen.getByText(/You have "Cave" open, but "Title" is what people will play/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Start scene'), { target: { value: 'cave' } });
+    expect(screen.queryByText(/is what people will play/)).toBeNull();
+    expect(useEditorStore.getState().scenes[0].isStartScene).toBe(true);
+    await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
+    fireEvent.click(submit());
+    await waitFor(() => expect(vi.mocked(publishProject).mock.calls[0]?.[0]).toMatchObject({ sceneId: 'cave' }));
   });
 
-  it('returns null when not open', () => {
-    setupStore();
-    const { container } = render(<PublishDialog isOpen={false} onClose={mockOnClose} />);
-    expect(container.firstChild).toBeNull();
-  });
-
-  it('names the scene that is published when there are several, and lets the author choose (#10600)', async () => {
-    const scenes = [{ id: 'a', name: 'Cave', isStartScene: false }, { id: 'b', name: 'Title', isStartScene: true }];
-    setupStore({ scenes });
-    // Opening it fills in the title and the address.
-    const { unmount, rerender } = render(<PublishDialog isOpen={false} onClose={mockOnClose} />);
-    rerender(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    const select = screen.getByLabelText<HTMLSelectElement>('Start scene');
-    expect(select.selectedOptions[0].textContent).toBe('Title');
-    fireEvent.change(select, { target: { value: 'a' } });
-    // Closing the dialog now would change nothing.
-    expect(select.selectedOptions[0].textContent).toBe('Cave');
-    expect(mockSetStartScene).not.toHaveBeenCalled();
-    mockPublishGame.mockResolvedValue({ url: '/play/x' });
-    fireEvent.click(screen.getByRole('button', { name: /^Publish$/ }));
-    await vi.waitFor(() => expect(mockSetStartScene).toHaveBeenCalledWith('a'));
-    expect(mockPublishGame.mock.calls[0].slice(5)).toEqual(['a', undefined]);
-    unmount();
-    setupStore({ scenes: scenes.slice(1) });
-    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.queryByLabelText('Start scene')).toBeNull();
-  });
-
-  it('sends a picture of the canvas only when the open scene is the published one', async () => {
-    const scenes = [{ id: 'a', name: 'Cave', isStartScene: false }, { id: 'b', name: 'Title', isStartScene: true }];
-    mockPublishGame.mockResolvedValue({ url: '/play/x' });
-    const publish = async (activeSceneId: string | null, list = scenes) => {
-      vi.mocked(captureCanvasThumbnail).mockClear();
-      mockPublishGame.mockClear();
-      setupStore({ scenes: list, activeSceneId });
-      const { rerender, unmount } = render(<PublishDialog isOpen={false} onClose={mockOnClose} />);
-      rerender(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-      const isTold = screen.queryByText(/The picture of the game is taken from the open scene, and that is another one/) !== null;
-      fireEvent.click(screen.getByRole('button', { name: /^Publish$/ }));
-      await vi.waitFor(() => expect(mockPublishGame).toHaveBeenCalled());
-      unmount();
-      return { isTold, captures: vi.mocked(captureCanvasThumbnail).mock.calls.length, sent: mockPublishGame.mock.calls[0].slice(5) };
-    };
-    expect(await publish('a')).toEqual({ isTold: true, captures: 0, sent: ['b', undefined] });
-    expect(await publish('b')).toEqual({ isTold: false, captures: 1, sent: ['b', { thumbnail: 'data:image/png;base64,x', thumbnailSceneId: 'b' }] });
-    expect(await publish('b', scenes.slice(1))).toEqual({ isTold: false, captures: 1, sent: [undefined, { thumbnail: 'data:image/png;base64,x', thumbnailSceneId: 'b' }] });
-  });
-
-  it('says when the project has changes that are not in the game', () => {
-    setupStore({ cloudModified: true });
-    const { unmount } = render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.getByText(/You have changes that are not in the cloud yet/)).toBeInTheDocument();
-    unmount();
-    setupStore();
-    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.queryByText(/You have changes/)).toBeNull();
-  });
-
-  it('renders Publish Game heading when open', () => {
-    setupStore();
-    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.getByText('Publish Game')).toBeInTheDocument();
-  });
-
-  it('renders title input with placeholder', () => {
-    setupStore({ sceneName: 'My Scene' });
-    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.getByPlaceholderText('My Awesome Game')).toBeInTheDocument();
-  });
-
-  it('renders URL Slug label', () => {
-    setupStore();
-    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.getByText('URL Slug')).toBeInTheDocument();
-  });
-
-  it('renders Description textarea', () => {
-    setupStore();
-    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.getByPlaceholderText('A brief description of your game')).toBeInTheDocument();
-  });
-
-  it('renders Tags section', () => {
-    setupStore();
-    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.getByPlaceholderText('e.g. platformer, puzzle')).toBeInTheDocument();
-  });
-
-  it('calls onClose when Cancel is clicked', () => {
-    setupStore();
-    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    fireEvent.click(screen.getByText('Cancel'));
-    expect(mockOnClose).toHaveBeenCalled();
-  });
-
-  it('calls onClose when X is clicked', () => {
-    setupStore();
-    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    fireEvent.click(screen.getByTestId('x-icon').closest('button')!);
-    expect(mockOnClose).toHaveBeenCalled();
-  });
-
-  it('shows Publish button', () => {
-    setupStore();
-    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.getByText('Publish')).toBeInTheDocument();
-  });
-
-  it('shows Publishing... when isPublishing', () => {
-    setupStore({ isPublishing: true });
-    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.getByText('Publishing...')).toBeInTheDocument();
-  });
-
-  it('shows error message when publishError set', () => {
-    setupStore({ publishError: 'Slug already taken' });
-    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    expect(screen.getByText('Slug already taken')).toBeInTheDocument();
-  });
-
-  it('adds tag when Add button is clicked', () => {
-    setupStore();
-    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
-    const tagInput = screen.getByPlaceholderText('e.g. platformer, puzzle');
-    fireEvent.change(tagInput, { target: { value: 'platformer' } });
-    fireEvent.click(screen.getByText('Add'));
-    expect(screen.getByText('platformer')).toBeInTheDocument();
+  it.each([true, false])('ends with the link, Copy, and Share where the browser has it (%s)', async (hasShare) => {
+    const writeText = vi.fn(async () => {});
+    const share = vi.fn(async () => { throw new DOMException('closed', 'AbortError'); });
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator) as Navigator, { clipboard: { writeText }, ...(hasShare ? { share } : {}) }));
+    vi.mocked(publishProject).mockResolvedValue({ ...PUBLISHED, sceneName: 'Title', note: 'Not all scenes.' } as PublishOutcome);
+    await open();
+    await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
+    fireEvent.click(submit());
+    const address = `${window.location.origin}/play/me/my-game`;
+    expect((await screen.findByRole('link', { name: address })).getAttribute('href')).toBe(address);
+    expect(screen.getByRole('dialog').textContent).toContain('Not all scenes.');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(await screen.findByText('The link is copied.')).toBeTruthy();
+    expect(writeText).toHaveBeenCalledWith(address);
+    expect(screen.queryByRole('button', { name: 'Share' }) !== null).toBe(hasShare);
+    if (!hasShare) return;
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    await waitFor(() => expect(share).toHaveBeenCalledWith({ title: 'My Game', url: address }));
+    expect(screen.queryByText(/could not share/)).toBeNull();
   });
 });
