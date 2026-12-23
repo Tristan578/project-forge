@@ -153,12 +153,19 @@ export function SceneToolbar() {
   const handleLoad = useCallback(async () => {
     const json = await openSceneFilePicker();
     if (!json) return;
+    // First of all, so that everything below sees the same file (#10573).
+    let file: ReturnType<typeof turnOffFileScripts>;
+    try {
+      file = turnOffFileScripts(json);
+    } catch {
+      const refusal = { kind: 'unreadable' } as const;
+      showSceneLoadRefusal(`The scene was not loaded. ${describeSceneLoadRefusal(refusal)} The current scene is unchanged.`, refusal);
+      return;
+    }
     // Its menus, HUDs and dialogue would join the project's (#10571). Ask before anything is loaded.
     let projectSet: SetChoice = 'both';
     // For a file that cannot be read this is `null`, and `loadScene` refuses it below.
-    // When #10573 turns the scripts of a file off, do it before this call: this and
-    // `loadScene` have to see the same file.
-    const plan = planFileSet(json, 'both', { scenes, activeSceneId });
+    const plan = planFileSet(file.json, 'both', { scenes, activeSceneId });
     if (plan?.differs) {
       const choice = await useProjectSetChoiceStore.getState().ask({ source: 'file', ...plan });
       if (choice === null) return;
@@ -168,9 +175,7 @@ export function SceneToolbar() {
     // so this must not strand the editor: the toast below is the whole report
     // and saving of the current scene stays enabled (#10056).
     let accepted: boolean;
-    let file: ReturnType<typeof turnOffFileScripts>;
     try {
-      file = turnOffFileScripts(json);
       accepted = loadScene(file.json, { rejectionStrandsEditor: false, projectSet });
     } catch (error) {
       // A THROWN dispatch is re-raised after `loadScene` has locked saving

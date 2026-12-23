@@ -162,7 +162,6 @@ async function GET_impl(
       if (!isPublishedSceneData(project.sceneData)) {
         throw new Error('Invalid project scene data');
       }
-      // #10575 adds `toPlayerScene` here. It leaves out other things, so both are needed.
       sceneData = withOwnScreensOnly(project.sceneData);
     }
 
