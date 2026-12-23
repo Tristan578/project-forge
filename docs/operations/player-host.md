@@ -97,7 +97,39 @@ If games do not start, turn it off as below, and look for the cause afterwards.
 - **For something urgent,** roll back to a deployment from before: `vercel rollback <that deployment's address> --yes --scope tnolan`. Games then run in our own page. Delete the variable as well, or the next deployment turns it on again. A rollback also stops new deployments from going live by themselves until a rolling release completes, and it does not undo a database change: see [deploy-migration-rollback.md](deploy-migration-rollback.md).
 - **Otherwise,** delete the repository variable `PLAYER_ORIGIN` and deploy again.
 
+To stop only the scripts of published games, see the next section.
+
 Never delete old builds from the bucket while a site that uses them can still be rolled back to.
+
+## Scripts in published games
+
+Published games run their creators' scripts only when the player is on and the PostHog flag `published-game-scripts` is on. It is one switch for all games, and it needs no deployment.
+
+**Before you turn it on the first time:**
+
+- `PLAYER_ORIGIN` is set and step 7 is done. Without the player domain no script runs, whatever the flag says.
+- Vercel has `NEXT_PUBLIC_POSTHOG_KEY` and `POSTHOG_PERSONAL_API_KEY` for production. The second one is a personal API key of the same PostHog project that can read feature flags. Without both the answer is always off. A new or changed variable needs a deployment.
+- Games that were published before we kept a copy at publishing (`published_games.published_scene_data` is empty) show the project as it is now. Their scripts run in that state too, also changes that the creator has not published. Ask those creators to publish again, or accept it.
+
+**Turn it on:** in PostHog, open Feature flags and create `published-game-scripts`, or open it. It must be a boolean flag with one condition set: no filters, and 100% of users. The site cannot evaluate anything else, such as 10% or a filter, and then answers off. Enable it and save.
+
+**Turn it off:** disable the flag there, or set it to 0%.
+
+**What to expect:** servers read the flag about every 30 seconds while they have visitors, so allow a minute. Games that are open keep running until they are closed or loaded again.
+
+**Check it.** This prints `"scripts":true` or `"scripts":false` for a game that you know. Servers can differ for a minute, so ask a few times:
+
+```bash
+curl -s https://www.spawnforge.ai/api/play/<creator id>/<game address> | grep -o '"scripts":[a-z]*'
+```
+
+The two parts are the ones in the game's own address, `/play/<creator id>/<game address>`.
+
+**When PostHog cannot be read,** a server goes on with its last answer for up to 3 minutes and then answers off, until it can read the flag again. Disabling the flag may not work during that time, because servers cannot see it. After 3 minutes no newly opened game runs scripts.
+
+**When one game does harm,** or you cannot wait: unpublish that game or hold it in moderation, which works at once for everyone who opens it from then on. To stop all scripts without PostHog, turn the player off as described above.
+
+A change of the script worker's policy in `worker.js` stops the scripts of every player that is already deployed, because the player accepts only the policy that it was built with. Games then say that their scripts could not be started safely. Deploy the site right after the host, or turn the flag off first.
 
 ## If the engine address fails
 
@@ -112,4 +144,6 @@ node scripts/serve-player.mjs    # builds the player and serves it on http://loc
 PORTLESS=0 PLAYER_ORIGIN=http://localhost:4100 NEXT_PUBLIC_PLAYER_BUILD=dev npm run dev:raw
 ```
 
-Open the site on `http://127.0.0.1:3000`, not on `localhost`. Games run on names such as `g1f0....localhost`, which browsers send to your own machine. `/play` needs a database with a published game, and the engine in `web/public/engine-pkg-webgl2/` (from `build_wasm.ps1`) or `NEXT_PUBLIC_ENGINE_CDN_URL`. The first time, Next can take longer to compile than the page waits, and it says that loading took too long: reload it. Run the first command again after a change to the player. The tests are `npx playwright test --config playwright.player.config.ts` and need neither command.
+Open the site on `http://127.0.0.1:3000`, not on `localhost`. Games run on names such as `g1f0....localhost`, which browsers send to your own machine. `/play` needs a database with a published game, and the engine in `web/public/engine-pkg-webgl2/` (from `build_wasm.ps1`) or `NEXT_PUBLIC_ENGINE_CDN_URL`. Scripts do not run there by themselves. Add `PUBLISHED_GAME_SCRIPTS=on` to the second command to run them without PostHog. Only `next dev` reads that variable, and a build ignores it. Do not use the keys of the production PostHog project for this: its flag counts for everyone. The files of the `dev` build are readable in the browser's tools.
+
+The first time, Next can take longer to compile than the page waits, and it says that loading took too long: reload it. Run the first command again after a change to the player. The tests are `npx playwright test --config playwright.player.config.ts` and need neither command.

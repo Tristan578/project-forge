@@ -50,7 +50,13 @@ Published games run the same scripts, on a web domain of their own, once that is
 | `forge.ui.showScreen` and other game UI, `forge.dialogue`, sound, `forge.sprite` animation | Nothing |
 | `forge.i18n` | Returns the source text |
 
-`forge.log` writes to the browser's console. A script that does not answer for 5 seconds stops the game, and the player can start it again.
+`forge.log` writes to the browser's console. These stop the game with a message, and the player can start it again:
+
+- a script that does not answer for 5 seconds
+- scripts that send messages without end, which also ends Play in the editor
+- a script that calls `forge.scene.restart()` within a second of the start, five times in a row
+
+`forge.scene.reset()` ends a published game, with a button to play it again.
 
 ## forge.scene
 
