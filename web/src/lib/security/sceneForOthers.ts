@@ -161,23 +161,31 @@ function createRenamer(sceneData: Fields): {
 type Renamer = ReturnType<typeof createRenamer>;
 
 /**
+ * Each object's name is compared with each name that scripts look for, and the publisher
+ * chooses how many there are of both. Above this, every object keeps its name.
+ */
+const MAX_WANTED_NAMES = 200;
+
+/**
  * Whether a script in the scene may look an object up by its name, which it then has to
  * keep. `forge.scene.findByName` matches part of a name and ignores case. A script that
  * works out the name, goes through all of them, or reads the name of what it hit in 2D
  * (`otherEntityName`), may find any.
  */
 function objectNamesInScripts(entities: readonly unknown[]): (objectName: string) => boolean {
-  const wanted: string[] = [];
-  let any = false;
+  const wanted = new Set<string>();
   for (const entity of entities) {
     const source: unknown = isRecord(entity) && isRecord(entity.scriptData) ? entity.scriptData.source : null;
     if (typeof source !== 'string') continue;
     const calls = source.match(/\b(findByName(Exact)?|getEntities|getEntityName|otherEntityName)\b/g)?.length ?? 0;
     const literal = [...source.matchAll(/\bfindByName(?:Exact)?\(\s*(["'])([^"'\\\n]*)\1\s*\)/g)];
-    wanted.push(...literal.map((match) => match[2].toLowerCase()));
-    if (calls > literal.length) any = true;
+    for (const match of literal) wanted.add(match[2].toLowerCase());
+    if (calls > literal.length || wanted.size > MAX_WANTED_NAMES) return () => true;
   }
-  return (objectName) => any || wanted.some((part) => objectName.toLowerCase().includes(part));
+  return (objectName) => {
+    const name = objectName.toLowerCase();
+    return [...wanted].some((part) => name.includes(part));
+  };
 }
 
 function toRemixAsset(asset: unknown, { rename }: Renamer): unknown {
