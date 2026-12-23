@@ -12,8 +12,9 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { toWireComponent } from '@/lib/engine/gameComponentWire';
 import { buildSetGameCameraPayload } from '@/lib/game/gameCameraPayload';
-import { buildSetPhysics2dPayload } from '@/lib/physics/physics2dPayload';
+import { buildSetJoint2dPayload, buildSetPhysics2dPayload } from '@/lib/physics/physics2dPayload';
 import { buildWireSkeletonData2d } from '@/lib/skeleton2d/skeletonPayload';
+import { buildSetSpriteDataPayload } from '@/lib/sprite/sprite2dPayload';
 import { TILE_COLLISION_SHAPES } from '@/stores/slices/types';
 import { readPlayDataFromSceneData } from '../scenePlayData';
 
@@ -151,6 +152,56 @@ it('2D bodies keep every field', () => {
   expect([bodyType, colliderShape]).toEqual(['kinematic', 'convex_polygon']);
   const { body_type: _type, collider_shape: _shape, ...expected } = physics2dData;
   expect(rest).toEqual(Object.fromEntries(Object.entries(expected).map(([key, value]) => [camel(key), value])));
+});
+
+it('sprites keep every field', () => {
+  const spriteData = {
+    texture_asset_id: 'hero.png', color_tint: [0.1, 0.2, 0.3, 0.4], flip_x: true, flip_y: true, custom_size: [3, 4],
+    sorting_layer: 'Foreground', sorting_order: 7, anchor: 'BottomRight',
+  };
+  expect(sorted(Object.keys(spriteData))).toEqual(sorted(fields(rust('sprite.rs'), 'pub struct SpriteData')));
+  expect(buildSetSpriteDataPayload('e', load({ spriteData }).sprites.e)).toEqual({
+    entityId: 'e', ...Object.fromEntries(Object.entries(spriteData).map(([key, value]) => [camel(key), value])),
+  });
+});
+
+describe('2D joints', () => {
+  const source = rust('physics_2d.rs');
+  const types = body(source, 'pub enum JointType2d');
+  const samples: Record<string, Record<string, unknown>> = {
+    Revolute: { limits: [-1, 1], motor_velocity: 2, motor_max_force: 30 },
+    Prismatic: { axis: [0, 1], limits: [0, 3], motor_velocity: 1, motor_max_force: 9 },
+    Rope: { max_distance: 4.5 },
+    Spring: { rest_length: 2.5, stiffness: 60, damping: 0.75 },
+  };
+
+  it('cover every type, and the data around it', () => {
+    expect(Object.keys(samples)).toEqual([...types.matchAll(/^ {4}([A-Z]\w+) \{/gm)].map(([, name]) => name));
+    expect(fields(source, 'pub struct PhysicsJoint2d')).toEqual(['target_entity_id', 'joint_type', 'local_anchor1', 'local_anchor2']);
+  });
+
+  it.each(Object.entries(samples))('keep every setting of %s', (variant, settings) => {
+    expect(sorted(Object.keys(settings))).toEqual(sorted(fields(types, variant)));
+    const joint2dData = { target_entity_id: 'b', joint_type: { [variant]: settings }, local_anchor1: [1, 2], local_anchor2: [3, 4] };
+    expect(buildSetJoint2dPayload('e', load({ joint2dData }).joints2d.e)).toMatchObject({
+      targetEntityId: 'b', jointType: variant.toLowerCase(), localAnchor1: [1, 2], localAnchor2: [3, 4],
+      ...Object.fromEntries(Object.entries(settings).map(([key, value]) => [camel(key), value])),
+    });
+  });
+});
+
+it('reverb zones and terrain keep every field', () => {
+  const reverbZoneData = {
+    shape: { type: 'box', size: [1, 2, 3] }, preset: 'cave', wetMix: 0.8, decayTime: 3, preDelay: 20, blendRadius: 2, priority: 4,
+  };
+  const terrainData = {
+    noiseType: 'simplex', octaves: 3, frequency: 0.05, amplitude: 0.4, heightScale: 12, seed: 9, resolution: 128, size: 80,
+  };
+  expect(sorted(Object.keys(reverbZoneData))).toEqual(sorted(fields(rust('reverb_zone.rs'), 'pub struct ReverbZoneData').map(camel)));
+  expect(sorted(Object.keys(terrainData))).toEqual(sorted(fields(rust('terrain.rs'), 'pub struct TerrainData').map(camel)));
+  const loaded = load({ reverbZoneData, terrainData });
+  expect(loaded.reverbZones.e).toEqual(reverbZoneData);
+  expect(loaded.terrainData.e).toEqual(terrainData);
 });
 
 it('scripts keep every field', () => {

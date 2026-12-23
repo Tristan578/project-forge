@@ -13,6 +13,7 @@ import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMod
 import { foldGameUiIntoSceneJson } from '@/lib/scenes/sceneGameUi';
 import { foldArrangementIntoSceneJson, useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { forgetDeletedCameras, forgetEntities, removedEntityIds, restoreCameras } from '@/lib/scenes/deletedEntities';
 import { completionModeAtSceneBoundary } from '@/stores/slices/sceneGraphSlice';
 import type { SceneNode } from '@/stores/slices/types';
 import { castPayload, type SetFn, type GetFn } from './types';
@@ -77,8 +78,16 @@ export function handleTransformEvent(
 
     case 'SCENE_GRAPH_UPDATE': {
       const payload = castPayload<SceneGraph>(data);
-      if (useEditorStore.getState().engineMode === 'edit') {
-        observeCaptureGraph(useEditorStore.getState().sceneGraph, payload);
+      const before = useEditorStore.getState();
+      if (before.engineMode === 'edit') {
+        observeCaptureGraph(before.sceneGraph, payload);
+        // Not while a game runs: what it removes, Stop restores.
+        const removed = removedEntityIds(before.sceneGraph, payload);
+        if (removed.length > 0) useEditorStore.setState(forgetEntities(before, removed));
+        // Also disconnects the sound from the bus graph, where it would otherwise stay.
+        for (const id of removed) releaseEntityAudio(id);
+        const cameras = restoreCameras(useEditorStore.getState(), payload);
+        if (cameras) useEditorStore.setState(cameras);
       }
       useEditorStore.getState().setFullGraph(payload);
       useEditorStore.getState().recomputeLightState(payload);
@@ -283,6 +292,7 @@ export function handleTransformEvent(
     case 'SCENE_LOADED': {
       const payload = castPayload<{ name: string }>(data);
       recoverySceneLoaded();
+      forgetDeletedCameras();
       useEditorStore.setState({
         sceneName: payload.name,
         // The game UI is loaded when the engine accepts the scene, and can be edited
