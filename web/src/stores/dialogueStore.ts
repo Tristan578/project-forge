@@ -193,11 +193,48 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
  */
 export const MAX_DIALOGUE_HOPS = 1000;
 
-/** How many actions one walk may run. The hop cap alone lets a loop run any number of them. */
-export const MAX_DIALOGUE_ACTIONS = 10_000;
+/**
+ * How much work one `processCurrentNode` walk may do, on top of the hop cap, which lets
+ * each hop be as large as the tree makes it.
+ *
+ * Every action, every condition (nested ones too), every item looked at or copied, and
+ * every 100 characters of compared text is one step. All of them take well under a
+ * microsecond, so a walk ends in a fraction of a second. **Anything new that a walk can
+ * repeat has to be paid for with `spend`, or take the same time for every tree.**
+ */
+export const MAX_DIALOGUE_WORK = 1_000_000;
 
-/** How many items, and how many triggered events, a running dialogue keeps. */
+/** A line in the developer console is far slower than the other steps. */
+const LOG_COST = 1000;
+
+/** How many items, triggered events and spoken lines a running dialogue keeps. */
 export const MAX_DIALOGUE_LIST = 1000;
+
+/** What is left of `MAX_DIALOGUE_WORK` in this walk. */
+interface Work { left: number }
+
+/** Pay for some work. Returns false once there is nothing left, and then the walk stops. */
+function spend(work: Work, steps: number): boolean {
+  work.left -= steps;
+  return work.left >= 0;
+}
+
+const textCost = (value: unknown) => (typeof value === 'string' ? Math.floor(value.length / 100) : 0);
+
+/** `===`, paid for. Only text of the same length is compared character by character. */
+function isSame(a: unknown, b: unknown, work: Work): boolean {
+  if (typeof a === 'string' && typeof b === 'string' && a.length === b.length) spend(work, textCost(a));
+  return a === b;
+}
+
+/** Where an item is in a list, or -1. Looks at the first `MAX_DIALOGUE_LIST` only. */
+function findItem(items: readonly unknown[], item: unknown, work: Work): number {
+  const end = Math.min(items.length, MAX_DIALOGUE_LIST);
+  for (let i = 0; i < end && spend(work, 1); i += 1) {
+    if (isSame(items[i], item, work)) return i;
+  }
+  return -1;
+}
 
 /**
  * How deeply `evaluateCondition` will descend through nested `and`/`or` groups
@@ -492,11 +529,12 @@ export function variablesOf(
 function allOf(
   conditions: Condition[],
   variables: Record<string, unknown>,
+  work: Work,
   depth: number
 ): boolean {
   if (!Array.isArray(conditions)) return false;
   for (let i = 0; i < conditions.length; i += 1) {
-    if (!evaluateCondition(conditions[i], variables, depth)) return false;
+    if (!evaluateCondition(conditions[i], variables, work, depth)) return false;
   }
   return true;
 }
@@ -504,11 +542,12 @@ function allOf(
 function anyOf(
   conditions: Condition[],
   variables: Record<string, unknown>,
+  work: Work,
   depth: number
 ): boolean {
   if (!Array.isArray(conditions)) return false;
-  for (let i = 0; i < conditions.length; i += 1) {
-    if (evaluateCondition(conditions[i], variables, depth)) return true;
+  for (let i = 0; i < conditions.length && work.left >= 0; i += 1) {
+    if (evaluateCondition(conditions[i], variables, work, depth)) return true;
   }
   return false;
 }
@@ -713,40 +752,43 @@ const isComparable = (value: unknown) => typeof value === 'number' || typeof val
 function evaluateCondition(
   condition: Condition | null | undefined,
   variables: Record<string, unknown>,
+  work: Work,
   depth = 0
 ): boolean {
+  // The caller stops the dialogue when the work has run out, so this answer is not used.
+  if (!spend(work, 1)) return false;
   if (!isPlainRecord(condition)) return false;
-  if (depth > MAX_CONDITION_DEPTH) {
-    console.warn('[dialogue] condition nesting exceeded the depth limit — treating as false');
-    return false;
-  }
   // `condition` is whatever the tree's JSON put there. The `and`/`or` arms below
   // check that `conditions` is an array but cannot vouch for its elements, so
   // `{ type: 'and', conditions: [null] }` clears that check and arrives here.
   if (!isPlainRecord(condition)) return false;
   switch (condition.type) {
     case 'equals':
-      return readVariable(variables, condition.variable) === condition.value;
+      return isSame(readVariable(variables, condition.variable), condition.value, work);
     case 'not_equals':
-      return readVariable(variables, condition.variable) !== condition.value;
+      return !isSame(readVariable(variables, condition.variable), condition.value, work);
     case 'greater':
+      // Text is read as a number.
+      spend(work, textCost(condition.value));
       return typeof readVariable(variables, condition.variable) === 'number' &&
              isComparable(condition.value) &&
              readVariable(variables, condition.variable) as number > condition.value;
     case 'less':
+      // Text is read as a number.
+      spend(work, textCost(condition.value));
       return typeof readVariable(variables, condition.variable) === 'number' &&
              isComparable(condition.value) &&
              readVariable(variables, condition.variable) as number < condition.value;
     case 'has_item': {
       const items = readVariable(variables, 'items');
-      return Array.isArray(items) && items.includes(condition.itemId);
+      return Array.isArray(items) && findItem(items, condition.itemId, work) !== -1;
     }
     case 'and':
       if (depth >= MAX_CONDITION_DEPTH) return false;
-      return allOf(condition.conditions, variables, depth + 1);
+      return allOf(condition.conditions, variables, work, depth + 1);
     case 'or':
       if (depth >= MAX_CONDITION_DEPTH) return false;
-      return anyOf(condition.conditions, variables, depth + 1);
+      return anyOf(condition.conditions, variables, work, depth + 1);
     default:
       // Also the over-depth answer, and for the same reason: a condition this
       // runtime cannot evaluate is not a condition it should treat as met.
@@ -762,10 +804,11 @@ function evaluateCondition(
  * It is copied the first time only, because the authored list must stay as it is. A copy
  * for each action would let a small tree that loops freeze the tab.
  */
-function ownList(variables: Record<string, unknown>, key: string, owned: WeakSet<unknown[]>): unknown[] {
+function ownList(variables: Record<string, unknown>, key: string, owned: WeakSet<unknown[]>, work: Work): unknown[] {
   const current = readVariable(variables, key);
   if (Array.isArray(current) && owned.has(current)) return current;
   const copy: unknown[] = Array.isArray(current) ? current.slice(0, MAX_DIALOGUE_LIST) : [];
+  spend(work, copy.length);
   owned.add(copy);
   variables[key] = copy;
   return copy;
@@ -779,33 +822,42 @@ function executeActions(
   actions: DialogueAction[],
   variables: Record<string, unknown>,
   owned: WeakSet<unknown[]>,
+  work: Work,
 ): void {
   // A non-array `actions` is not merely skipped work: `for…of` over a number
   // throws, and over a string it silently iterates characters.
   if (!Array.isArray(actions)) return;
   for (const action of actions) {
+    if (!spend(work, 1)) return;
     if (!isPlainRecord(action)) continue;
     switch (action.type) {
       case 'set_state':
-        if (isUnsafeVariableKey(action.key)) break;
+        if (isUnsafeVariableKey(action.key)) {
+          spend(work, LOG_COST);
+          break;
+        }
         variables[action.key] = action.value;
         break;
       case 'add_item': {
-        const items = ownList(variables, 'items', owned);
-        if (items.length < MAX_DIALOGUE_LIST && !items.includes(action.itemId)) items.push(action.itemId);
+        const items = ownList(variables, 'items', owned, work);
+        if (items.length < MAX_DIALOGUE_LIST && findItem(items, action.itemId, work) === -1) items.push(action.itemId);
         break;
       }
       case 'remove_item': {
         if (Array.isArray(readVariable(variables, 'items'))) {
-          const items = ownList(variables, 'items', owned);
-          const index = items.indexOf(action.itemId);
+          const items = ownList(variables, 'items', owned, work);
+          const index = findItem(items, action.itemId, work);
           if (index !== -1) items.splice(index, 1);
         }
         break;
       }
       case 'increment': {
+        if (isUnsafeVariableKey(action.key)) {
+          spend(work, LOG_COST);
+          break;
+        }
         // A file can hold an object here, and adding one can throw.
-        if (isUnsafeVariableKey(action.key) || !Number.isFinite(action.amount)) break;
+        if (!Number.isFinite(action.amount)) break;
         const current = readVariable(variables, action.key);
         if (typeof current === 'number') {
           variables[action.key] = current + action.amount;
@@ -817,7 +869,7 @@ function executeActions(
       case 'trigger_event': {
         // Event triggering would be handled by external system
         // For now, just store the event name
-        const events = ownList(variables, '_triggeredEvents', owned);
+        const events = ownList(variables, '_triggeredEvents', owned, work);
         events.push(action.eventName);
         if (events.length > MAX_DIALOGUE_LIST) events.shift();
         break;
@@ -841,6 +893,18 @@ const IDLE: DialogueRuntimeState = {
 };
 
 const NO_TREES: Record<string, DialogueTree> = {};
+
+let reportToAuthor: ((message: string) => void) | null = null;
+
+/** Where to write why a dialogue was stopped, besides the toast, which goes away. */
+export function setDialogueReporter(report: ((message: string) => void) | null): void {
+  reportToAuthor = report;
+}
+
+function tellAuthor(message: string): void {
+  showError(message);
+  reportToAuthor?.(message);
+}
 
 export const useDialogueStore = create<DialogueStore>((set, get) => ({
   dialogueTrees: NO_TREES,
@@ -1279,33 +1343,45 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
     // instead.
     //
     // A hop cap rather than a visited-node set: `executeActions` changes
-    // the variables that `evaluateCondition` reads, so "increment a counter, loop back, stop once it reaches three"
-    // is a legitimate authored pattern that terminates on its own. A
+    // the variables that `evaluateCondition` reads, so "increment
+    // a counter, loop back, stop once it reaches three" is a legitimate authored pattern that terminates on its own. A
     // visited-set would refuse it the second time through.
-    // The variables are copied once for the walk, and put in the store when it stops.
-    let own: Record<string, unknown> | null = null;
+    //
+    // The walk keeps its own state and puts it in the store when it stops. What it needs
+    // from the tree is looked up once: a check or a search of all the nodes for each hop
+    // would let a large tree freeze the tab.
+    const { runtime, dialogueTrees } = get();
+    const { activeTreeId } = runtime;
+    if (!activeTreeId || !runtime.currentNodeId) return;
+    const tree = getTree(dialogueTrees, activeTreeId);
+    if (!tree) return;
+
+    const nodes = new Map<string, DialogueNode>();
+    // The first of two nodes with one id counts, as it does for `find`.
+    for (const node of tree.nodes) if (!nodes.has(node.id)) nodes.set(node.id, node);
+
+    const authored = variablesOf(get(), activeTreeId, tree);
+    /** The variables, once an action changes them. The lists in `owned` are copies too. */
+    let changed: Record<string, unknown> | null = null;
     const owned = new WeakSet<unknown[]>();
-    let actionsRun = 0;
-    const keepVariables = () => {
-      const { activeTreeId } = get().runtime;
-      const changed = own;
-      own = null;
-      if (changed === null || activeTreeId === null) return;
-      set(state => ({ runtimeVariables: { ...state.runtimeVariables, [activeTreeId]: changed } }));
+    const work: Work = { left: MAX_DIALOGUE_WORK };
+    let nodeId: string = runtime.currentNodeId;
+
+    /** Leave the walk at `nodeId`, showing what `update` says. */
+    const stopAt = (update: Partial<DialogueRuntimeState>) => set(state => ({
+      runtime: { ...state.runtime, currentNodeId: nodeId, ...update },
+      ...(changed ? { runtimeVariables: { ...state.runtimeVariables, [activeTreeId]: changed } } : {}),
+    }));
+    const end = () => {
+      stopAt({});
+      get().endDialogue();
     };
 
-    for (let hops = 0; hops < MAX_DIALOGUE_HOPS && actionsRun <= MAX_DIALOGUE_ACTIONS; hops++) {
-      const { runtime, dialogueTrees } = get();
-
-      if (!runtime.activeTreeId || !runtime.currentNodeId) return;
-
-      const tree = getTree(dialogueTrees, runtime.activeTreeId);
-      if (!tree) return;
-      const variables: Record<string, unknown> = own ?? variablesOf(get(), runtime.activeTreeId, tree);
-
-      const currentNode = tree.nodes.find(n => n.id === runtime.currentNodeId);
-      // Every other node stops the walk.
-      if (currentNode?.type !== 'condition' && currentNode?.type !== 'action') keepVariables();
+    for (let hops = 0; hops < MAX_DIALOGUE_HOPS && work.left >= 0; hops++) {
+      const variables: Record<string, unknown> = changed ?? authored;
+      // An id can be any text, and finding it compares all of it.
+      spend(work, textCost(nodeId));
+      const currentNode: DialogueNode | undefined = nodes.get(nodeId);
       if (!currentNode) {
         // A `next`/`onTrue`/`onFalse`/`nextNodeId` naming a node that is not in
         // the tree — trivially producible by `importTree`, or by deleting a
@@ -1314,93 +1390,69 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
         // an empty box with no text, no choices and no way on but Esc. That is
         // the same stuck state the `default` arm below exists to avoid, so it
         // gets the same treatment.
-        console.error(
-          'Dialogue routed to a node that is not in the tree; ending dialogue:',
-          runtime.currentNodeId
-        );
-        get().endDialogue();
+        console.error('Dialogue routed to a node that is not in the tree; ending dialogue:', nodeId);
+        end();
         return;
       }
 
       // Captured while the node is still the full union — inside `default` it
       // narrows to `never`, and reading through a cast there is how a guard for
       // malformed data ends up unable to name the malformed data.
-      const { id: nodeId, type: nodeType } = currentNode;
+      const { type: nodeType } = currentNode;
 
       switch (currentNode.type) {
         case 'text': {
           // Add to history and set displayed text
-          set(state => ({
-            runtime: {
-              ...state.runtime,
-              displayedText: currentNode.text,
-              typewriterComplete: true,
-              history: [
-                ...state.runtime.history,
-                { speaker: currentNode.speaker, text: currentNode.text },
-              ],
-            },
-          }));
+          stopAt({
+            displayedText: currentNode.text,
+            typewriterComplete: true,
+            history: [
+              ...get().runtime.history.slice(1 - MAX_DIALOGUE_LIST),
+              { speaker: currentNode.speaker, text: currentNode.text },
+            ],
+          });
           return;
         }
 
         case 'choice': {
           // Filter choices by condition
-          const availableChoices = choicesOf(currentNode).filter(c => {
-            if (!c.condition) return true;
-            return evaluateCondition(c.condition, variables);
-          });
-
-          set(state => ({
-            runtime: {
-              ...state.runtime,
-              currentChoices: availableChoices,
-            },
-          }));
+          const currentChoices = choicesOf(currentNode).filter(c =>
+            !c.condition || evaluateCondition(c.condition, variables, work));
+          // Without the work to check them all, some would be hidden for no reason.
+          if (work.left < 0) break;
+          stopAt({ currentChoices });
           return;
         }
 
         case 'condition': {
           // Evaluate and route
-          const result = evaluateCondition(currentNode.condition, variables);
-          const nextNodeId = result ? currentNode.onTrue : currentNode.onFalse;
-
-          if (!nextNodeId) {
-            keepVariables();
-            get().endDialogue();
+          const result = evaluateCondition(currentNode.condition, variables, work);
+          if (work.left < 0) break;
+          const next = result ? currentNode.onTrue : currentNode.onFalse;
+          if (!next) {
+            end();
             return;
           }
-          set(state => ({
-            runtime: {
-              ...state.runtime,
-              currentNodeId: nextNodeId,
-            },
-          }));
-          continue;
+          nodeId = next;
+          break;
         }
 
         case 'action': {
           // Execute actions and route
-          own ??= { ...variables };
-          executeActions(actionsOf(currentNode).slice(0, MAX_DIALOGUE_ACTIONS), own, owned);
-          actionsRun += actionsOf(currentNode).length;
-
+          const own: Record<string, unknown> = changed ?? { ...variables };
+          changed = own;
+          executeActions(currentNode.actions, own, owned, work);
+          if (work.left < 0) break;
           if (!currentNode.next) {
-            keepVariables();
-            get().endDialogue();
+            end();
             return;
           }
-          set(state => ({
-            runtime: {
-              ...state.runtime,
-              currentNodeId: currentNode.next,
-            },
-          }));
-          continue;
+          nodeId = currentNode.next;
+          break;
         }
 
         case 'end': {
-          get().endDialogue();
+          end();
           return;
         }
 
@@ -1420,35 +1472,36 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
           // who is playtesting in the editor and not watching a devtools tab.
           // It names the node as well as the type — the console line cannot,
           // because it is the pair Sentry groups on.
-          showError(
+          tellAuthor(
             `Dialogue stopped: node "${nodeId}" has an unrecognised type `
             + `"${String(nodeType)}".`,
           );
-          get().endDialogue();
+          end();
           return;
         }
       }
     }
 
-    // The cap is a backstop for a cycle that never resolves, not a limit any
+    // The limits are a backstop for a cycle that never resolves, not something any
     // real conversation should approach. End the dialogue rather than leave
     // the player stuck on a node that will never render.
-    keepVariables();
+    const reason = work.left < 0
+      ? 'it takes too many actions and condition checks'
+      : `it passes ${MAX_DIALOGUE_HOPS} condition and action nodes`;
     console.error(
-      `Dialogue exceeded ${MAX_DIALOGUE_HOPS} node transitions or ${MAX_DIALOGUE_ACTIONS} actions without reaching ` +
-        'text, a choice, or an end — the tree most likely contains a cycle of ' +
-        'condition/action nodes. Ending dialogue.'
+      `Dialogue exceeded ${work.left < 0 ? `${MAX_DIALOGUE_WORK} steps` : `${MAX_DIALOGUE_HOPS} node transitions`} `
+      + 'without reaching text, a choice, or an end. Ending dialogue.',
     );
     // Console is not a channel an author playtesting in the editor watches.
     // `useScriptRunner` already toasts the sibling failure — a script that would
     // not terminate — and this is the same shape: a runtime hazard we detected
     // and gave up on. A dialogue that closes itself with nothing said is
     // indistinguishable from one that ended normally.
-    showError(
-      `Dialogue stopped: node "${get().runtime.currentNodeId}" never reaches anything `
-      + 'to show. Check for a condition or action loop.',
+    tellAuthor(
+      `Dialogue "${tree.name}" stopped at node "${nodeId}": ${reason} before it reaches anything to show. `
+      + 'If its nodes lead back to each other, give the loop a way out. Otherwise put a text node in between.',
     );
-    get().endDialogue();
+    end();
   },
 }));
 

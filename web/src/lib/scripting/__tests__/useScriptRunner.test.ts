@@ -580,6 +580,18 @@ describe('useScriptRunner', () => {
     expect(useDialogueStore.getState().runtimeVariables).toEqual({});
   });
 
+  it('says in the script console why a dialogue was stopped', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    useDialogueStore.getState().loadTrees({ t: {
+      id: 't', name: 'Loop', startNodeId: 'n', variables: {}, nodes: [{ id: 'n', type: 'action', actions: [], next: 'n' }],
+    } });
+    useDialogueStore.getState().startDialogue('t');
+    expect(mockAddScriptLog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      entityId: '*', level: 'error', message: expect.stringContaining('Dialogue "Loop" stopped at node "n"'),
+    }));
+  });
+
   it('keeps what a script does to a dialogue in the running game, until Stop', () => {
     mockEngineMode = 'play';
     const tree = {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
-import { useDialogueStore } from '@/stores/dialogueStore';
+import { setDialogueReporter, useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { audioManager } from '@/lib/audio/audioManager';
 import { extractWaveform } from '@/lib/audio/waveformExtractor';
@@ -256,6 +256,12 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
     },
     [wasmModule, reportDispatchFailure]
   );
+
+  // A dialogue that had to be stopped says why in the script console.
+  useEffect(() => {
+    setDialogueReporter((message) => addScriptLog({ entityId: '*', level: 'error', message, timestamp: Date.now() }));
+    return () => setDialogueReporter(null);
+  }, [addScriptLog]);
 
   // Sandboxed transport only: fetch the bundled worker text now, not at Play.
   // The 5 s watchdog starts on the first tick, and a cold chunk load of ~150 KB

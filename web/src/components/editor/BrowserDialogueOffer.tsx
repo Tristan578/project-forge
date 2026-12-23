@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { readBrowserDialogue } from '@/lib/scenes/sceneDialogue';
 import { safeGetItem, safeSetItem } from '@/lib/storage/safeLocalStorage';
 import { useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
@@ -33,6 +33,7 @@ interface BrowserDialogueOfferProps {
  */
 export function BrowserDialogueOffer({ treeList }: BrowserDialogueOfferProps) {
   const dialogueTrees = useDialogueStore((s) => s.dialogueTrees);
+  const loadedTrees = useDialogueStore((s) => s.loadedTrees);
   const selectedTreeId = useDialogueStore((s) => s.selectedTreeId);
   const addTrees = useDialogueStore((s) => s.addTrees);
   const projectId = useEditorStore((s) => s.projectId);
@@ -45,6 +46,23 @@ export function BrowserDialogueOffer({ treeList }: BrowserDialogueOfferProps) {
   /** What the author chose since the panel opened, by project; before that, storage says. */
   const [dismissals, setDismissals] = useState<Readonly<Record<string, boolean>>>({});
   const summary = useRef<HTMLElement>(null);
+  const focusSummary = useRef(false);
+
+  // Another scene was opened. What was said and picked was about the last one.
+  const [scene, setScene] = useState(loadedTrees);
+  if (scene !== loadedTrees) {
+    setScene(loadedTrees);
+    setPicked(new Set());
+    setResult('');
+    setToggled(null);
+  }
+
+  // The summary is not there yet when the offer is asked for again.
+  useEffect(() => {
+    if (!focusSummary.current) return;
+    focusSummary.current = false;
+    summary.current?.focus();
+  });
 
   // A tree keeps its id when it is added, so that scripts and triggers still find it.
   const offered = Object.values(trees).filter((tree) => !Object.hasOwn(dialogueTrees, tree.id));
@@ -76,10 +94,10 @@ export function BrowserDialogueOffer({ treeList }: BrowserDialogueOfferProps) {
 
   let offer = null;
   if (dismissed) {
-    offer = offered.length > 0 && selectedTreeId === null && (
+    offer = (offered.length > 0 || unreadable) && selectedTreeId === null && (
       <button
         type="button"
-        onClick={() => { setDismissed(false); setToggled(true); }}
+        onClick={() => { setDismissed(false); setToggled(true); focusSummary.current = true; }}
         className="mb-3 text-[10px] text-blue-400 hover:text-blue-300"
       >
         Show conversations from before

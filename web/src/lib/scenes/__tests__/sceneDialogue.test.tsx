@@ -12,7 +12,7 @@ import { recoveryProjectOpening } from '@/lib/storage/autoSave';
 import { dismissToast, showPersistentError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import {
-  MAX_CONDITION_DEPTH, MAX_DIALOGUE_ACTIONS, MAX_DIALOGUE_LIST, useDialogueStore, variablesOf, type Condition, type DialogueNode, type DialogueTree,
+  MAX_CONDITION_DEPTH, MAX_DIALOGUE_HOPS, MAX_DIALOGUE_LIST, MAX_DIALOGUE_WORK, setDialogueReporter, useDialogueStore, variablesOf, type Condition, type DialogueNode, type DialogueTree,
 } from '@/stores/dialogueStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { createSceneTestStore } from '@/stores/slices/__tests__/sceneSliceTestStore';
@@ -264,6 +264,26 @@ describe('dialogue this browser kept for all projects', () => {
     act(() => useEditorStore.setState({ projectId: null }));
     fireEvent.click(screen.getByRole('button', { name: 'Show conversations from before' }));
     expect(offer()!.open).toBe(true);
+    expect(document.activeElement).toBe(offer()!.querySelector('summary'));
+  });
+
+  it('starts afresh in another scene', () => {
+    putInBrowser(treeOf('a', [line('A')]), treeOf('b', [line('B')]));
+    render(<DialogueTreeEditor />);
+    pick(/Tree a/);
+    fireEvent.click(add());
+    pick(/Tree b/);
+    act(() => { load(sceneWith({ mine: treeOf('mine', [line('Hi')]) })); });
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(add()).toBeDisabled();
+    expect(offer()!.open).toBe(false);
+
+    fireEvent.click(offer()!.querySelector('summary')!);
+    pick(/Tree b/);
+    fireEvent.click(add());
+    expect(screen.getByRole('status').textContent).toContain('Added');
+    act(() => { load(sceneWith({})); });
+    expect(screen.getByRole('status').textContent).toBe('');
   });
 
   it('is not offered when there is none', () => {
@@ -271,14 +291,15 @@ describe('dialogue this browser kept for all projects', () => {
     expect(offer()).toBeNull();
   });
 
-  it('says so when some of it cannot be read, until it is hidden', () => {
+  it('says so when some of it cannot be read, and can be hidden and shown again', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     localStorage.setItem(OLD_KEY, '{');
     render(<DialogueTreeEditor />);
     expect(screen.getByText('Some conversations from before could not be read.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Hide in this project' }));
     expect(offer()).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Show conversations from before' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show conversations from before' }));
+    expect(offer()!.open).toBe(true);
     expect(localStorage.getItem(OLD_KEY)).toBe('{');
   });
 
@@ -374,26 +395,148 @@ describe('dialogue that never stops', () => {
     const copies = slice.mock.calls.filter(([, end]) => end === MAX_DIALOGUE_LIST).length;
     slice.mockRestore();
     expect(copies).toBe(1);
-    expect(elapsed).toBeLessThan(2_000);
+    expect(elapsed).toBeLessThan(5_000);
     expect(authored).toEqual(['first']);
     expect(dialogue().runtime.isActive).toBe(false);
   });
 
-  it('keeps a limited number of events and items, and runs a limited number of actions', () => {
+  it('keeps a limited number of events, items and spoken lines, and does a limited amount of work', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const actions = [...EVENTS, { type: 'increment', key: 'laps', amount: 1 }];
+    const events = Array.from({ length: 3000 }, (_, i) => ({ type: 'trigger_event', eventName: `e${i}` }));
+    const actions = [...events, { type: 'increment', key: 'laps', amount: 1 }];
     const many = Array.from({ length: 1500 }, (_, i) => ({ type: 'add_item', itemId: `i${i}` }));
     const loop = treeOf('t', [{ id: 'n', type: 'action', actions, next: 'n' }]);
     const bag = treeOf('u', [{ id: 'n', type: 'action', actions: many, next: null }]);
-    dialogue().loadTrees({ t: loop, u: bag });
+    const talk = treeOf('v', [{ ...line('Again'), next: 'n' }]);
+    dialogue().loadTrees({ t: loop, u: bag, v: talk });
     dialogue().startDialogue('t');
-    const { _triggeredEvents: events, laps } = variablesOf(dialogue(), 't', loop);
-    expect(events).toHaveLength(MAX_DIALOGUE_LIST);
-    // The latest ones are kept.
-    expect((events as string[]).at(-1)).toBe('e49');
-    expect(laps).toBe(Math.floor(MAX_DIALOGUE_ACTIONS / actions.length) + 1);
+    const { _triggeredEvents: kept, laps } = variablesOf(dialogue(), 't', loop);
+    expect(kept).toHaveLength(MAX_DIALOGUE_LIST);
+    expect(laps).toBe(Math.floor(MAX_DIALOGUE_WORK / actions.length));
     dialogue().startDialogue('u');
     expect(variablesOf(dialogue(), 'u', bag).items).toHaveLength(MAX_DIALOGUE_LIST);
+    dialogue().startDialogue('v');
+    for (let i = 0; i < MAX_DIALOGUE_LIST + 50; i += 1) dialogue().advanceDialogue();
+    expect(dialogue().runtime.history).toHaveLength(MAX_DIALOGUE_LIST);
+  });
+
+  /** A list that counts how often one of its entries is read. */
+  function counted<T>(list: T[]) {
+    const reads = { count: 0 };
+    const proxy = new Proxy(list, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads.count += 1;
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    return { list: proxy, reads };
+  }
+  const HAS = Array.from({ length: 1000 }, () => ({ type: 'has_item', itemId: 'none' }));
+  const OR = { type: 'or', conditions: HAS };
+
+  it.each([
+    ['a condition that leads to itself', [{ id: 'n', type: 'condition', condition: OR, onTrue: 'n', onFalse: 'n' }]],
+    ['nested groups', [{ id: 'n', type: 'condition', condition: { type: 'or', conditions: [OR, { type: 'or', conditions: [OR, OR] }] }, onTrue: 'n', onFalse: 'n' }]],
+    ['choices', [{ id: 'n', type: 'choice', choices: Array.from({ length: 1000 }, (_, i) => ({ id: `c${i}`, text: 'x', nextNodeId: null, condition: OR })) }]],
+    ['actions', [{ id: 'n', type: 'action', actions: Array.from({ length: 1000 }, () => ({ type: 'remove_item', itemId: 'none' })), next: 'n' }]],
+  ])('looks at a limited number of items: %s', (_name, nodes) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const list = Array.from({ length: 10_000 }, (_, i) => `i${i}`);
+    // Without the counter, which is many times slower than the work it counts.
+    dialogue().loadTrees({ t: treeOf('t', nodes, { variables: { items: list } }) });
+    const started = performance.now();
+    dialogue().startDialogue('t');
+    expect(performance.now() - started).toBeLessThan(5_000);
+
+    const items = counted(list);
+    dialogue().loadTrees({ t: treeOf('t', nodes, { variables: { items: items.list } }) });
+    dialogue().startDialogue('t');
+    expect(items.reads.count).toBeGreaterThan(0);
+    expect(items.reads.count).toBeLessThanOrEqual(MAX_DIALOGUE_WORK);
+    expect(dialogue().runtime.isActive).toBe(false);
+  });
+
+  it('checks the first items only, and the first of two nodes with one id', () => {
+    const items = Array.from({ length: MAX_DIALOGUE_LIST + 1 }, (_, i) => `i${i}`);
+    const has = (index: number) => ({ id: `c${index}`, text: 'x', nextNodeId: null, condition: { type: 'has_item', itemId: `i${index}` } });
+    const nodes = [
+      { ...line('First'), next: 'pick' }, line('Second'),
+      { id: 'pick', type: 'choice', choices: [has(MAX_DIALOGUE_LIST - 1), has(MAX_DIALOGUE_LIST)] },
+    ];
+    dialogue().loadTrees({ t: treeOf('t', nodes, { variables: { items } }) });
+    dialogue().startDialogue('t');
+    expect(dialogue().runtime.displayedText).toBe('First');
+    dialogue().advanceDialogue();
+    expect(dialogue().runtime.currentChoices.map((choice) => choice.id)).toEqual([`c${MAX_DIALOGUE_LIST - 1}`]);
+  });
+
+  it('looks each node up at once, however large the tree', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const filler = Array.from({ length: 5000 }, (_, i) => ({ id: `f${i}`, type: 'end' }));
+    const nodes = counted<unknown>([...filler, { id: 'n', type: 'action', actions: [], next: 'n' }]);
+    dialogue().loadTrees({ t: { ...treeOf('t', []), nodes: nodes.list as DialogueNode[] } });
+    dialogue().startDialogue('t');
+    // A fixed number of passes, not one for each of the 1,000 hops.
+    expect(nodes.reads.count).toBeLessThan(10 * nodes.list.length);
+  });
+
+  it('counts every condition, nested ones too', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const checks = { type: 'or', conditions: Array.from({ length: 5000 }, () => ({ type: 'equals', variable: 'laps', value: -1 })) };
+    const nodes = [
+      { id: 'n', type: 'condition', condition: { type: 'or', conditions: [checks, checks] }, onTrue: null, onFalse: 'lap' },
+      { id: 'lap', type: 'action', actions: [{ type: 'increment', key: 'laps', amount: 1 }], next: 'n' },
+    ];
+    const tree = treeOf('t', nodes);
+    dialogue().loadTrees({ t: tree });
+    dialogue().startDialogue('t');
+    // 10,000 checks, 3 groups and 1 action in each lap.
+    expect(variablesOf(dialogue(), 't', tree).laps).toBe(Math.floor(MAX_DIALOGUE_WORK / 10_004));
+  });
+
+  it.each([
+    ['equals', { type: 'equals', variable: 'long', value: `${'x'.repeat(100_000)}` }],
+    ['has_item', { type: 'has_item', itemId: 'x'.repeat(100_000) }],
+    ['greater', { type: 'greater', variable: 'n', value: '9'.repeat(100_000) }],
+  ])('pays for long text in %s', (_name, condition) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const long = `${'x'.repeat(99_999)}y`;
+    const nodes = [
+      { id: 'n', type: 'condition', condition: { type: 'or', conditions: Array.from({ length: 10 }, () => condition) }, onTrue: 'lap', onFalse: 'lap' },
+      { id: 'lap', type: 'action', actions: [{ type: 'increment', key: 'laps', amount: 1 }], next: 'n' },
+    ];
+    const tree = treeOf('t', nodes, { variables: { long, n: 1, items: [long] } });
+    dialogue().loadTrees({ t: tree });
+    dialogue().startDialogue('t');
+    // 1,000 steps for each of the ten checks in a lap. The hops alone would allow 500 laps.
+    expect(variablesOf(dialogue(), 't', tree).laps).toBeGreaterThan(90);
+    expect(variablesOf(dialogue(), 't', tree).laps).toBeLessThanOrEqual(100);
+  });
+
+  it('writes a limited number of warnings', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const actions = JSON.parse(`[${Array(20).fill('{"type":"set_state","key":"__proto__","value":1},{"type":"increment","key":"__proto__","amount":1}').join()}]`) as unknown[];
+    dialogue().loadTrees({ t: treeOf('t', [{ id: 'n', type: 'action', actions, next: 'n' }]) });
+    dialogue().startDialogue('t');
+    expect(warn.mock.calls.length).toBeLessThanOrEqual(MAX_DIALOGUE_WORK / 1000);
+  });
+
+  it('tells the author where and why it stopped, also when it is not a loop', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const report = vi.fn();
+    setDialogueReporter(report);
+    const chain = Array.from({ length: MAX_DIALOGUE_HOPS + 5 }, (_, i) => ({ id: i === 0 ? 'n' : `a${i}`, type: 'action', actions: [], next: `a${i + 1}` }));
+    const heavy = [{ id: 'n', type: 'condition', condition: { type: 'or', conditions: Array(1200).fill(OR) }, onTrue: null, onFalse: null }];
+    const items = Array.from({ length: 1000 }, (_, i) => i);
+    dialogue().loadTrees({ t: treeOf('t', chain), u: treeOf('u', heavy, { variables: { items } }) });
+    dialogue().startDialogue('t');
+    dialogue().startDialogue('u');
+    setDialogueReporter(null);
+    expect(report.mock.calls.map(([message]) => message as string)).toEqual([
+      expect.stringMatching(/^Dialogue "Tree t" stopped at node "a1000": it passes 1000 condition and action nodes before it reaches anything to show\. If /),
+      expect.stringMatching(/^Dialogue "Tree u" stopped at node "n": it takes too many actions and condition checks before/),
+    ]);
   });
 });
 

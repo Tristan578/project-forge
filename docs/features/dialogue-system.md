@@ -95,6 +95,10 @@ forge.dialogue.onChoice((choiceId, choiceText) => {
 });
 ```
 
+## Limits
+
+A dialogue is stopped when it passes 1,000 Condition and Action nodes, or takes about a million small steps (actions, conditions, items looked at), before it reaches something to show. The script console says at which node. This is almost always a loop without a way out.
+
 ## Tips
 
 - One dialogue tree can be reused across multiple **Dialogue Trigger** components — useful for shared NPC lines.
