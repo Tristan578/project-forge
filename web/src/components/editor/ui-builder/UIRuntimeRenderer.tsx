@@ -4,7 +4,7 @@ import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { UIPreviewRenderer } from './UIPreviewRenderer';
 
 export function UIRuntimeRenderer() {
-  const screens = useUIBuilderStore((s) => s.screens);
+  const screens = useUIBuilderStore((s) => s.runtimeScreens ?? s.screens);
 
   // Only render visible screens in play mode
   const visibleScreens = screens.filter((s) => s.visible);

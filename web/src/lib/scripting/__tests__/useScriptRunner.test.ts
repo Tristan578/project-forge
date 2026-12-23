@@ -8,6 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import type { MockInstance } from 'vitest';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { renderHook, act } from '@testing-library/react';
 
 // ---------------------------------------------------------------------------
@@ -1418,6 +1419,29 @@ describe('useScriptRunner', () => {
     rerender({ mode: 'edit' });
 
     expect(mockResetPlayTickBus).toHaveBeenCalledTimes(1);
+  });
+
+  // #10557: screens as scripts changed them must not outlive the Play session.
+  it('drops what scripts did to the game UI when play starts and when it stops', () => {
+    const ui = useUIBuilderStore.getState();
+    ui.loadScreens(null);
+    ui.createScreen('HUD');
+    ui.handleRuntimeScreenAction('show', 'HUD');
+    expect(useUIBuilderStore.getState().runtimeScreens).not.toBeNull();
+
+    const { rerender } = renderHook(
+      ({ mode }) => {
+        mockEngineMode = mode;
+        return useScriptRunner({ wasmModule: mockWasmModule });
+      },
+      { initialProps: { mode: 'play' as string } },
+    );
+    expect(useUIBuilderStore.getState().runtimeScreens).toBeNull();
+
+    ui.handleRuntimeScreenAction('show', 'HUD');
+    rerender({ mode: 'edit' });
+    expect(useUIBuilderStore.getState().runtimeScreens).toBeNull();
+    expect(useUIBuilderStore.getState().screens[0].visible).toBe(false);
   });
 
   it('resets the record/replay bus on unmount', () => {
