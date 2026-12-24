@@ -3,12 +3,13 @@
  *
  * Allows users to describe changes like "make the enemies faster" or
  * "change the background to sunset" and have the AI produce a structured
- * modification plan that maps to SpawnForge engine commands.
+ * modification plan. Its steps are tools of the assistant, and run as they do there (#10694).
  */
 
 import type { SceneContext, EntitySummary } from './sceneContext';
-import { AI_MODEL_PRIMARY } from './models';
-import { DEFAULT_MAX_TOKENS } from '@/lib/constants';
+import { fetchAI } from './client';
+import type { ExecutionResult } from '@/lib/chat/handlers/types';
+import { buildStoreComponent, ENGINE_COMPONENT_TYPES, gameComponentFields } from '@/lib/engine/gameComponentWire';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -44,33 +45,75 @@ export interface ModificationPlan {
 // System prompt
 // ---------------------------------------------------------------------------
 
+const COMPONENT_TYPES = ENGINE_COMPONENT_TYPES.join(' | ');
+
+/**
+ * The changes that a plan can make: a tool and the parameters that the model is told about.
+ * A `*` marks a required one. `gameModifierCommands.test.ts` compares them with the manifest.
+ *
+ * Nothing else runs, whatever the model answers. A script is left to the chat, which shows
+ * it and asks before it turns it on.
+ */
+export const MODIFIER_COMMANDS: Record<string, Record<string, string>> = {
+  update_transform: { 'entityId*': 'id', position: '[x, y, z]', rotation: '[x, y, z] in degrees', scale: '[x, y, z]' },
+  update_material: {
+    'entityId*': 'id', baseColor: '[r, g, b, a] 0-1', metallic: '0-1', perceptualRoughness: '0-1',
+    emissive: '[r, g, b, a] 0-1', alphaMode: 'opaque | blend | mask', unlit: 'boolean',
+  },
+  update_light: { 'entityId*': 'id', color: '[r, g, b] 0-1', intensity: 'lumens', range: 'number', shadowsEnabled: 'boolean' },
+  update_physics: {
+    'entityId*': 'id', bodyType: 'dynamic | fixed | kinematic_position | kinematic_velocity',
+    restitution: '0-1', friction: '0-1', density: 'number', gravityScale: 'number', isSensor: 'boolean',
+  },
+  update_ambient_light: { color: '[r, g, b] 0-1', brightness: 'number' },
+  update_environment: { clearColor: '[r, g, b] 0-1', fogEnabled: 'boolean', fogColor: '[r, g, b] 0-1', fogStart: 'number', fogEnd: 'number' },
+  set_skybox: { preset: 'studio | sunset | overcast | night | bright_day', brightness: '100-5000' },
+  update_post_processing: {
+    bloom: '{ enabled, intensity 0-1 }', chromaticAberration: '{ enabled, intensity 0-0.2 }',
+    colorGrading: '{ enabled, global: { exposure, temperature, tint, postSaturation } }', sharpening: '{ enabled, sharpeningStrength 0-1 }',
+  },
+  spawn_entity: {
+    'entityType*': 'cube | sphere | plane | cylinder | cone | torus | capsule | point_light | directional_light | spot_light',
+    name: 'string', id: 'a new id, if a later step changes this object', position: '[x, y, z]',
+  },
+  delete_entities: { 'entityIds*': '[id, ...]' },
+  rename_entity: { 'entityId*': 'id', 'name*': 'string' },
+  set_visibility: { 'entityId*': 'id', 'visible*': 'boolean' },
+  add_game_component: { 'entityId*': 'id', 'componentType*': COMPONENT_TYPES, properties: 'object' },
+  update_game_component: { 'entityId*': 'id', 'componentType*': COMPONENT_TYPES, 'properties*': 'only the values that change' },
+  remove_game_component: { 'entityId*': 'id', 'componentName*': COMPONENT_TYPES },
+};
+
+const commandList = Object.entries(MODIFIER_COMMANDS)
+  .map(([name, params]) => `- ${name}: { ${Object.entries(params).map(([param, hint]) => `${param}: ${hint}`).join(', ')} }`)
+  .join('\n');
+
+const componentProperties = ENGINE_COMPONENT_TYPES
+  .map((type) => {
+    const component = buildStoreComponent(type);
+    return `- ${type}: ${component ? Object.keys(gameComponentFields(component)).join(', ') : ''}`;
+  })
+  .join('\n');
+
 export const MODIFIER_SYSTEM_PROMPT = `You are a game modification assistant for SpawnForge, a browser-based 2D/3D game engine.
 Given the current scene context and a user's modification request, produce a JSON modification plan.
 
 The plan must be a JSON object with these fields:
 - "steps": array of modification steps, each with:
   - "action": "update" | "add" | "remove"
-  - "entityId": entity ID string (required for update/remove, omit for add)
-  - "component": component being modified (e.g. "transform", "material", "light", "physics", "audio", "script", "game_component", "environment")
-  - "changes": object with the property changes (command-specific payload fields)
-  - "command": the SpawnForge engine command name to execute (e.g. "set_transform", "set_material", "set_ambient_light", "spawn_entity", "despawn_entity")
-- "affectedEntities": array of entity ID strings that will be modified
-- "summary": human-readable summary of changes (1-2 sentences)
-- "confidence": number 0-1 indicating confidence in the plan
+  - "command": one of the commands below
+  - "entityId": the id of the object that the step changes; leave it out for a step about the whole scene or a new object
+  - "component": what is modified, in one word, such as "transform", "material" or "light"
+  - "changes": object with the other parameters of the command
+- "affectedEntities": array of the ids of all objects that change
+- "summary": what changes, for the user (1-2 sentences). If a part of the request cannot be done with these commands, say so here
+- "confidence": number 0-1
 
-Available engine commands include:
-- set_transform: { entityId, position?, rotation?, scale? }
-- set_material: { entityId, baseColor?, metallic?, perceptualRoughness?, emissive?, ... }
-- set_light: { entityId, color?, intensity?, range?, shadowsEnabled? }
-- set_physics: { entityId, bodyType?, restitution?, friction?, density?, gravityScale? }
-- set_ambient_light: { color?, brightness? }
-- set_environment: { clearColor?, fogEnabled?, fogColor?, fogStart?, fogEnd? }
-- set_skybox: { preset? } (presets: "studio", "sunset", "overcast", "night", "bright_day")
-- spawn_entity: { entityType, name?, position? }
-- despawn_entity: { entityId }
-- set_post_processing: { bloom?, chromaticAberration?, colorGrading?, sharpening? }
-- set_script: { entityId, source, enabled? }
-- set_game_component: { entityId, componentType, config }
+Commands, with * for a required parameter. There are no others:
+${commandList}
+
+Properties of the game components:
+${componentProperties}
 
 When the scope is "selected", only modify entities in the selectedIds list.
 When the scope is "scene", modify any entity in the scene.
@@ -81,16 +124,6 @@ IMPORTANT: Return ONLY valid JSON. No markdown, no explanation, just the JSON ob
 // ---------------------------------------------------------------------------
 // Plan generation
 // ---------------------------------------------------------------------------
-
-/** Options for AI-based plan generation. */
-export interface PlanGenerationOptions {
-  /** Fetch function for calling the AI API. Defaults to global fetch. */
-  fetchFn?: typeof fetch;
-  /** API endpoint for chat completions. */
-  apiEndpoint?: string;
-  /** AI model to use. */
-  model?: string;
-}
 
 /**
  * Filter entities by scope.
@@ -166,7 +199,7 @@ export function parseModificationPlan(responseText: string): ModificationPlan {
   try {
     parsed = JSON.parse(cleaned);
   } catch {
-    throw new Error(`Failed to parse AI response as JSON: ${cleaned.slice(0, 200)}`);
+    throw new Error('The AI did not answer with a plan. Try again, or ask for the change in the chat.');
   }
 
   if (!parsed || typeof parsed !== 'object') {
@@ -185,13 +218,10 @@ export function parseModificationPlan(responseText: string): ModificationPlan {
     if (!rawStep || typeof rawStep !== 'object') continue;
     const step = rawStep as Record<string, unknown>;
 
-    const action = step.action as string;
-    if (!['update', 'add', 'remove'].includes(action)) {
-      continue; // Skip invalid steps
-    }
-
+    const { action } = step;
     steps.push({
-      action: action as 'update' | 'add' | 'remove',
+      // Only a label. A step is not dropped for it, because nobody would hear of that.
+      action: action === 'add' || action === 'remove' ? action : 'update',
       entityId: typeof step.entityId === 'string' ? step.entityId : undefined,
       component: typeof step.component === 'string' ? step.component : 'unknown',
       changes: (step.changes && typeof step.changes === 'object')
@@ -216,49 +246,10 @@ export function parseModificationPlan(responseText: string): ModificationPlan {
   return { steps, affectedEntities, summary, confidence };
 }
 
-/**
- * Plan a modification by calling the AI API.
- */
-export async function planModification(
-  request: ModificationRequest,
-  sceneContext: SceneContext,
-  options: PlanGenerationOptions = {},
-): Promise<ModificationPlan> {
-  const {
-    fetchFn = fetch,
-    apiEndpoint = '/api/chat',
-    model = AI_MODEL_PRIMARY,
-  } = options;
-
-  const userPrompt = buildModificationPrompt(request, sceneContext);
-
-  const response = await fetchFn(apiEndpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      system: MODIFIER_SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: userPrompt }],
-      max_tokens: DEFAULT_MAX_TOKENS,
-    }),
-  });
-
-  if (!response.ok) {
-    throw new Error(`AI API returned ${response.status}: ${response.statusText}`);
-  }
-
-  const data = await response.json() as { content?: string; text?: string; choices?: Array<{ message?: { content?: string } }> };
-
-  // Handle various response formats
-  const text = data.content
-    ?? data.text
-    ?? data.choices?.[0]?.message?.content
-    ?? '';
-
-  if (!text) {
-    throw new Error('AI API returned empty response');
-  }
-
+/** Ask the model for a plan. */
+export async function planModification(request: ModificationRequest, sceneContext: SceneContext): Promise<ModificationPlan> {
+  const text = await fetchAI(buildModificationPrompt(request, sceneContext), { systemOverride: MODIFIER_SYSTEM_PROMPT });
+  if (!text) throw new Error('The AI gave no answer. Try again.');
   return parseModificationPlan(text);
 }
 
@@ -271,41 +262,58 @@ export interface StepExecutionResult {
   step: ModificationStep;
   success: boolean;
   error?: string;
+  /** What a successful step left out, or when its change shows. */
+  note?: string;
+}
+
+/** Whether a step names something that a plan can do. */
+export function isKnownStep(step: ModificationStep): boolean {
+  return Object.hasOwn(MODIFIER_COMMANDS, step.command);
+}
+
+/** The objects that a step deletes. */
+export function deletedBy(step: ModificationStep): string[] {
+  if (step.command !== 'delete_entities') return [];
+  const ids = step.changes.entityIds;
+  if (Array.isArray(ids)) return ids.filter((id): id is string => typeof id === 'string');
+  return step.entityId ? [step.entityId] : [];
+}
+
+function argumentsOf(step: ModificationStep): Record<string, unknown> {
+  if (step.command === 'delete_entities') return { ...step.changes, entityIds: deletedBy(step) };
+  const takesEntity = Object.hasOwn(MODIFIER_COMMANDS[step.command], 'entityId*');
+  return { ...step.changes, ...(takesEntity && step.entityId && { entityId: step.entityId }) };
+}
+
+function noteOf(result: unknown): string | undefined {
+  if (typeof result !== 'object' || result === null) return undefined;
+  const { note, warning, ignoredParameters } = result as { note?: unknown; warning?: unknown; ignoredParameters?: { names?: string[] } };
+  const parts = [note, warning].filter((part): part is string => typeof part === 'string');
+  if (ignoredParameters?.names?.length) parts.push(`Not changed, because there is no such value: ${ignoredParameters.names.join(', ')}.`);
+  return parts.length > 0 ? parts.join(' ') : undefined;
 }
 
 /**
- * Execute a modification plan by dispatching engine commands.
- * Returns results for each step.
+ * Run the steps of a plan one after the other.
+ * @param run Runs a tool of the assistant. A step that fails does not stop the others.
  */
-export function executeModificationPlan(
+export async function executeModificationPlan(
   plan: ModificationPlan,
-  dispatch: (cmd: string, payload: unknown) => void,
-): StepExecutionResult[] {
+  run: (tool: string, args: Record<string, unknown>) => Promise<ExecutionResult>,
+): Promise<StepExecutionResult[]> {
   const results: StepExecutionResult[] = [];
-
   for (const step of plan.steps) {
+    if (!isKnownStep(step)) {
+      results.push({ step, success: false, error: `There is no command "${step.command}", so this change was not made.` });
+      continue;
+    }
     try {
-      if (!step.command) {
-        results.push({ step, success: false, error: 'Missing command name' });
-        continue;
-      }
-
-      // Build the command payload from the step
-      const payload: Record<string, unknown> = { ...step.changes };
-      if (step.entityId) {
-        payload.entityId = step.entityId;
-      }
-
-      dispatch(step.command, payload);
-      results.push({ step, success: true });
+      const { success, error, result } = await run(step.command, argumentsOf(step));
+      const note = noteOf(result);
+      results.push(success ? { step, success, ...(note && { note }) } : { step, success, error: error ?? 'The change was not made.' });
     } catch (err) {
-      results.push({
-        step,
-        success: false,
-        error: err instanceof Error ? err.message : 'Unknown error',
-      });
+      results.push({ step, success: false, error: err instanceof Error ? err.message : 'The change was not made.' });
     }
   }
-
   return results;
 }

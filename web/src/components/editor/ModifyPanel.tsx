@@ -5,6 +5,8 @@ import { Wand2, ChevronDown, ChevronUp, AlertCircle, CheckCircle, Loader2 } from
 import { useEditorStore, getCommandDispatcher } from '@/stores/editorStore';
 import { buildSceneContext, type SceneContextStore } from '@/lib/ai/sceneContext';
 import {
+  deletedBy,
+  isKnownStep,
   planModification,
   executeModificationPlan,
   type ModificationPlan,
@@ -59,7 +61,7 @@ export function ModifyPanel() {
     }
   }, [description, scope, sceneGraph, selectedIds, ambientLight, environment, engineMode]);
 
-  const handleApply = useCallback(() => {
+  const handleApply = useCallback(async () => {
     if (!plan) return;
 
     const dispatch = getCommandDispatcher();
@@ -71,8 +73,8 @@ export function ModifyPanel() {
 
     setPanelState('executing');
     try {
-      const stepResults = executeModificationPlan(plan, dispatch);
-      setResults(stepResults);
+      const { executeToolCall } = await import('@/lib/chat/executor');
+      setResults(await executeModificationPlan(plan, (tool, args) => executeToolCall(tool, args, useEditorStore.getState())));
       setPanelState('done');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to execute modification plan');
@@ -91,6 +93,9 @@ export function ModifyPanel() {
 
   const successCount = results.filter((r) => r.success).length;
   const failCount = results.filter((r) => !r.success).length;
+  const nameOf = (id: string | undefined) => (id !== undefined && Object.hasOwn(sceneGraph.nodes, id) ? `"${sceneGraph.nodes[id].name}"` : 'an object');
+  const deleted = plan?.steps.flatMap(deletedBy) ?? [];
+  const unknown = plan?.steps.filter((step) => !isKnownStep(step)) ?? [];
 
   return (
     <div className="flex flex-col gap-3 p-3">
@@ -224,14 +229,21 @@ export function ModifyPanel() {
                       {step.entityId && (
                         <span className="ml-1 text-zinc-400">({step.entityId})</span>
                       )}
-                      {result && !result.success && result.error && (
-                        <p className="mt-0.5 text-red-400">{result.error}</p>
-                      )}
                     </div>
                   </div>
                 );
               })}
             </div>
+          )}
+
+          {/* Before Apply, also with the steps closed: what cannot be seen in the summary. */}
+          {panelState === 'planned' && deleted.length > 0 && (
+            <p className="mt-2 text-xs text-amber-300">Deletes {deleted.map(nameOf).join(', ')}.</p>
+          )}
+          {panelState === 'planned' && unknown.length > 0 && (
+            <p className="mt-2 text-xs text-amber-300">
+              {unknown.length === 1 ? 'One change cannot' : `${unknown.length} changes cannot`} be made here: {unknown.map((step) => step.component).join(', ')}.
+            </p>
           )}
 
           {/* Apply / Done buttons */}
@@ -269,6 +281,15 @@ export function ModifyPanel() {
                   <span className="ml-2 text-red-400">{failCount} failed</span>
                 )}
               </div>
+              {results.some((r) => r.error ?? r.note) && (
+                <ul role="alert" className="mb-2 space-y-1 text-xs">
+                  {results.map((r, i) => (r.error ?? r.note) && (
+                    <li key={i} className={r.success ? 'text-amber-300' : 'text-red-400'}>
+                      {r.step.component}{r.step.entityId ? ` of ${nameOf(r.step.entityId)}` : ''}: {r.error ?? r.note}
+                    </li>
+                  ))}
+                </ul>
+              )}
               <button
                 onClick={handleReset}
                 className="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"

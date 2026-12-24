@@ -14,12 +14,13 @@ vi.mock('@/lib/ai/sceneContext', () => ({
   buildSceneContext: vi.fn(() => ({ entities: [], selectedIds: [] })),
 }));
 
-vi.mock('@/lib/ai/gameModifier', () => ({
+vi.mock('@/lib/ai/gameModifier', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/ai/gameModifier')>(),
   planModification: vi.fn(),
-  executeModificationPlan: vi.fn(() => [
-    { stepIndex: 0, success: true, entityId: 'ent-1', appliedCommands: 1 },
-  ]),
 }));
+
+const runTool = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/chat/executor', () => ({ executeToolCall: runTool }));
 
 vi.mock('lucide-react', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('lucide-react');
@@ -40,6 +41,7 @@ function mockStore(overrides: Record<string, unknown> = {}) {
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => selector(state));
+  Object.assign(useEditorStore, { getState: () => state });
 }
 
 describe('ModifyPanel', () => {
@@ -141,6 +143,36 @@ describe('ModifyPanel', () => {
     await waitFor(() => screen.getByText('Increase enemy speed by 50%'));
     expect(screen.getByText('Increase enemy speed by 50%')).toBeInTheDocument();
     expect(screen.getByText('Confidence: 92%')).toBeInTheDocument();
+  });
+
+  it('names what a plan deletes, and what it cannot do, before and after Apply', async () => {
+    mockStore({ sceneGraph: { nodes: { tree: { name: 'Tree' }, rock: { name: 'Rock' } } } });
+    const step = { action: 'update' as const, changes: {} };
+    vi.mocked(planModification).mockResolvedValue({
+      summary: 'Remove the tree, let it rain, paint the rock',
+      steps: [
+        { ...step, command: 'delete_entities', entityId: 'tree', component: 'object' },
+        { ...step, command: 'set_weather', component: 'rain' },
+        { ...step, command: 'update_material', entityId: 'rock', component: 'material', changes: { baseColor: [1, 0, 0, 1] } },
+      ],
+      affectedEntities: ['tree'],
+      confidence: 1,
+    });
+    runTool.mockResolvedValueOnce({ success: true }).mockResolvedValueOnce({ success: false, error: 'Rock has no material' });
+    render(<ModifyPanel />);
+    fireEvent.change(screen.getByLabelText('What would you like to change?'), { target: { value: 'autumn' } });
+    fireEvent.click(screen.getByText('Plan Changes'));
+    expect(await screen.findByText('Deletes "Tree".')).toBeInTheDocument();
+    expect(screen.getByText('One change cannot be made here: rain.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Apply Changes'));
+    const failed = await screen.findByRole('alert');
+    expect(failed).toHaveTextContent('rain: There is no command "set_weather", so this change was not made.');
+    expect(failed).toHaveTextContent('material of "Rock": Rock has no material');
+    expect(runTool.mock.calls.map(([tool, args]) => [tool, args])).toEqual([
+      ['delete_entities', { entityIds: ['tree'] }],
+      ['update_material', { entityId: 'rock', baseColor: [1, 0, 0, 1] }],
+    ]);
   });
 
   it('renders scope selector with Selected and Entire Scene buttons', () => {
