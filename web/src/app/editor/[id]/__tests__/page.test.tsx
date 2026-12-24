@@ -29,6 +29,7 @@ import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { setCommandDispatcher } from '@/stores/editorStore';
 import { _forgetProjectPlans, BUILD_LEFT_MESSAGE } from '@/stores/slices/orchestratorSlice';
 import { runPipeline } from '@/lib/game-creation/pipelineRunner';
+import { requestProjectSave, SAVE_PROJECT_EVENT } from '@/lib/projects/requestSave';
 import type { OrchestratorPlan } from '@/lib/game-creation/types';
 
 const routerPush = vi.fn();
@@ -171,6 +172,18 @@ describe('EditorPage cold open (#10192, deferred scene load ownership)', () => {
     expect(state()).toMatchObject({ orchestratorError: BUILD_LEFT_MESSAGE, planReturned: true, currentPlan: plan });
     cleanup();
     _forgetProjectPlans();
+  });
+
+  it('starts a save that was asked for before the person leaves (#10663)', async () => {
+    const onSave = vi.fn(() => { expect(useEditorStore.getState().projectId).toBe('project-a'); });
+    window.addEventListener(SAVE_PROJECT_EVENT, onSave);
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ name: 'A', sceneData: emptySceneFile('A', '3d') }))) as unknown as typeof fetch;
+    const page = render(<EditorPage />);
+    await waitFor(() => expect(useEditorStore.getState().projectId).toBe('project-a'));
+    requestProjectSave();
+    page.unmount();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    window.removeEventListener(SAVE_PROJECT_EVENT, onSave);
   });
 
   // The choice from the dashboard stays in the tab. The project can have been built and saved in

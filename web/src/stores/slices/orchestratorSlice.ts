@@ -263,7 +263,13 @@ const _waiting = new Map<string | null, Waiting>();
 let _design: Design | null = null;
 
 /** The running build. `before` is its plan as it was, because the runner writes to the plan. */
-let _build: { plan: OrchestratorPlan; before: OrchestratorPlan; left: boolean } | null = null;
+let _build: {
+  plan: OrchestratorPlan;
+  before: OrchestratorPlan;
+  left: boolean;
+  /** Takes the unfinished scenes out of the project again. */
+  forgetScenes?: () => void;
+} | null = null;
 
 /** Exposed for testing: forget the plans of all projects. */
 export function _forgetProjectPlans(): void {
@@ -275,7 +281,7 @@ export function _forgetProjectPlans(): void {
 
 /** The plan of a build that was stopped because its project was closed. */
 export const BUILD_LEFT_MESSAGE =
-  'The build was stopped when you left the project, and the tokens held for it were returned. You can build this plan again.';
+  'The build was stopped when you left the project, and the tokens held for it are being returned. You can build this plan again.';
 
 /**
  * What a refused build reservation reports when the balance is short (402).
@@ -658,6 +664,7 @@ export const createOrchestratorSlice: StateCreator<
       // A cancelled run must not leave the next one auto-approving: the next
       // run may be chat-initiated and never passes through an opt-in.
       autoApproveGateIds: [],
+      savesWhenBuilt: false,
     });
   },
 
@@ -667,7 +674,10 @@ export const createOrchestratorSlice: StateCreator<
     if (build && get().currentPlan === build.plan) {
       build.left = true;
       _build = null;
+      const { savesWhenBuilt } = get();
       get().cancelPipeline();
+      // Building again makes them anew. Half of a game would stay in the project beside it.
+      build.forgetScenes?.();
       set({
         ...NO_RUN,
         orchestratorStatus: 'awaiting_approval',
@@ -676,7 +686,7 @@ export const createOrchestratorSlice: StateCreator<
         tokenEstimate: build.before.tokenEstimate,
         orchestratorError: BUILD_LEFT_MESSAGE,
         autoApproveGateIds: QUICK_START_AUTO_GATES,
-        savesWhenBuilt: get().savesWhenBuilt,
+        savesWhenBuilt,
         planReturned: true,
       });
       _abortController = null;
@@ -728,6 +738,7 @@ export const createOrchestratorSlice: StateCreator<
       orchestratorError: null,
       orchestratorWarnings: [],
       autoApproveGateIds: [],
+      savesWhenBuilt: false,
     });
   },
 
@@ -742,7 +753,7 @@ export const createOrchestratorSlice: StateCreator<
     // goes through `settle()` so the guard never outlives this call.
     if (_inFlightPlan === currentPlan) return;
     _inFlightPlan = currentPlan;
-    const build = { plan: currentPlan, before: structuredClone(currentPlan), left: false };
+    const build: NonNullable<typeof _build> = { plan: currentPlan, before: structuredClone(currentPlan), left: false };
     _build = build;
     const settle = () => {
       if (_inFlightPlan === currentPlan) _inFlightPlan = null;
@@ -871,6 +882,8 @@ export const createOrchestratorSlice: StateCreator<
       // (which dispatches) keeps store and engine in step, and it has to happen
       // before the first step rather than inside one, because scene, camera and
       // character steps all depend on it.
+      const { forgetBuiltScenes } = await import('@/lib/projects/leftBuild');
+
       // Another project can have been opened since the reservation (#10663).
       if (build.left) return;
       useEditorStore.getState().setProjectType(currentPlan.gdd.projectType);
@@ -886,6 +899,9 @@ export const createOrchestratorSlice: StateCreator<
         if (build.left) throw new Error('The project of this build is no longer open.');
         return call(...args);
       };
+      const { projectId: builtProject, activeSceneId: openBefore } = useEditorStore.getState();
+      const addedScenes: string[] = [];
+      build.forgetScenes = () => forgetBuiltScenes(builtProject, addedScenes, openBefore);
       const batchDispatcher = getCommandBatchDispatcher();
       const ctx: ExecutorContext = {
         dispatchCommand: whileOpen(dispatcher),
@@ -900,6 +916,7 @@ export const createOrchestratorSlice: StateCreator<
         projectType: currentPlan.gdd.projectType,
         userTier: tier as UserTier,
         signal,
+        sceneAdded: (sceneId) => { addedScenes.push(sceneId); },
         resolveStepOutput: () => undefined, // overridden by runPipeline
         resolveStepOutputs: () => [], // overridden by runPipeline
         // Confirmed-effect query (#9899). Each call FIRES a fresh
@@ -1063,7 +1080,8 @@ export const createOrchestratorSlice: StateCreator<
       }
 
       // Release unused tokens — prorate by completed steps (fire-and-forget)
-      if (reservationId) {
+      // For a build that was left, `cancelPipeline` has asked for all of them.
+      if (reservationId && !build.left) {
         const estimated = currentPlan.tokenEstimate.totalEstimated;
         const actualUsed = totalSteps > 0
           ? Math.round(estimated * (completedSteps / totalSteps))

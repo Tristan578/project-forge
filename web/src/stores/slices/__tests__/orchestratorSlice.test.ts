@@ -62,6 +62,8 @@ vi.mock('@/lib/monitoring/sentry-client', () => ({
  * object is a module-level singleton rather than a fresh literal per call.
  */
 const mockEditorState = {
+  projectId: 'a',
+  activeSceneId: 'mine',
   setProjectType: vi.fn(),
 };
 
@@ -70,6 +72,9 @@ vi.mock('@/stores/editorStore', () => ({
   getCommandBatchDispatcher: vi.fn().mockReturnValue(null),
   useEditorStore: { getState: vi.fn(() => mockEditorState) },
 }));
+
+const forgetBuiltScenes = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/projects/leftBuild', () => ({ forgetBuiltScenes }));
 
 vi.mock('@/stores/userStore', () => ({
   useUserStore: {
@@ -1248,6 +1253,7 @@ describe('orchestratorSlice', () => {
       const { getCommandDispatcher } = await import('@/stores/editorStore');
       const dispatcher = vi.fn();
       vi.mocked(getCommandDispatcher).mockReturnValueOnce(dispatcher);
+      forgetBuiltScenes.mockClear();
       mockFetch.mockImplementation(async () => ({ ok: true, json: async () => ({ reservationId: 'r1' }) }));
       const plan = makeMockPlan();
       state().setPlan(plan);
@@ -1256,6 +1262,7 @@ describe('orchestratorSlice', () => {
       vi.mocked(runPipeline).mockImplementationOnce(async (running, _executors, ctx) => {
         running.steps[0].status = 'completed';
         const kept = ctx.getStore();
+        ctx.sceneAdded?.('half');
         ctx.dispatchCommand('spawn_entity', {});
         await new Promise<void>((resolve) => { finish = resolve; });
         // What a step that waited for a picture does when it is there.
@@ -1276,7 +1283,8 @@ describe('orchestratorSlice', () => {
       expect(dispatcher).toHaveBeenCalledTimes(1);
       // Everything that was held is given back, before anything else can be.
       expect(budgetCalls().filter(({ action }) => action === 'reserve')).toHaveLength(1);
-      expect(budgetCalls().find(({ action }) => action === 'release')).toMatchObject({ reservationId: 'r1', actualUsed: 0 });
+      expect(budgetCalls().filter(({ action }) => action === 'release')).toEqual([expect.objectContaining({ reservationId: 'r1', actualUsed: 0 })]);
+      expect(forgetBuiltScenes).toHaveBeenCalledExactlyOnceWith('a', ['half'], 'mine');
 
       if (next === 'b') {
         expect(state()).toMatchObject({ orchestratorStatus: 'idle', currentPlan: null, orchestratorError: null });
@@ -1326,6 +1334,12 @@ describe('orchestratorSlice', () => {
       expect(state()).toMatchObject({ orchestratorStatus: 'idle', orchestratorError: null, planReturned: false });
       state().openOrchestratorProject('a');
       expect(state()).toMatchObject({ orchestratorStatus: 'failed', orchestratorError: 'No answer.', planReturned: true });
+    });
+
+    it.each(['cancelPipeline', 'resetOrchestrator'] as const)('saves no later game unasked after %s', (end) => {
+      state().setSavesWhenBuilt(true);
+      state()[end]();
+      expect(state().savesWhenBuilt).toBe(false);
     });
 
     it('does not carry a finished or failed game along', () => {

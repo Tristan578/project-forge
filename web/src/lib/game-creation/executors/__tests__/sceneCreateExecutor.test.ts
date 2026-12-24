@@ -65,6 +65,16 @@ describe('sceneCreateExecutor', () => {
     expect(updated.scenes[1].data?.metadata?.name).toBe('New B scene');
   });
 
+  it('says which scene it adds, before that is stored (#10663)', async () => {
+    const stored: number[] = [];
+    const sceneAdded = vi.fn((_id: string) => { stored.push(loadProjectScenes('p').scenes.length); });
+    saveProjectScenes(createInitialProject(), 'p');
+    const ctx = makeCtx({ sceneAdded, store: { projectId: 'p', setScenes: vi.fn(), newScene: vi.fn(), sceneGraph: { nodes: {} } } });
+    await sceneCreateExecutor.execute({ name: 'New' }, ctx);
+    expect(sceneAdded).toHaveBeenCalledExactlyOnceWith(loadProjectScenes('p').scenes[1].id);
+    expect(stored).toEqual([1]);
+  });
+
   it('has correct name', () => {
     expect(sceneCreateExecutor.name).toBe('scene_create');
   });

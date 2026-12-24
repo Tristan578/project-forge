@@ -88,7 +88,9 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
       await Promise.resolve();
       if (cancelled) return;
       const isPlanThere = () => isOrchestratorRunLive(useEditorStore.getState().orchestratorStatus);
-      if (!isPlanThere() && await hasRecoveryCopy(projectId)) {
+      // Planned while the person was away. They are to hear how that ended, whatever else there is.
+      const hasFailedAway = useEditorStore.getState().orchestratorStatus === 'failed';
+      if (!isPlanThere() && !hasFailedAway && await hasRecoveryCopy(projectId)) {
         if (!cancelled) setWaiting(null);
         return;
       }
@@ -204,7 +206,10 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
   // Once it is being built, a reload must not offer it again.
   const isBuilding = useEditorStore((s) => s.orchestratorStatus === 'executing');
   useEffect(() => {
-    if (projectId && idea !== null && isBuilding) clearProjectStart(projectId);
+    if (!projectId || idea === null || !isBuilding) return;
+    clearProjectStart(projectId);
+    // Again, because stopping a build ends it, and the person can try again in the same dialog.
+    useEditorStore.getState().setSavesWhenBuilt(true);
   }, [projectId, idea, isBuilding]);
 
   // The first build of a described project is the project. It has cost tokens, and until it is

@@ -395,6 +395,9 @@ function hasUnsavedScenes({ projectId, listed, contents }: LoadedProject): boole
   });
 }
 
+/** Whether any version of this scene was in the cloud when this browser last saved or opened the project. */
+export const isSceneInCloud = (projectId: string, sceneId: string): boolean => Object.hasOwn(readNote(projectId)?.versions ?? {}, sceneId);
+
 /** Whether the project's open scene, as this browser last stored it, is one that the cloud lacks. */
 export async function isOpenSceneOnlyHere(projectId: string): Promise<boolean> {
   try {

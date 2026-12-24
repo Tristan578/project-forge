@@ -135,6 +135,7 @@ export const sceneCreateExecutor: ExecutorDefinition = {
         // the user needs. A refused restore must not replace it.
       }
     };
+    ctx.sceneAdded?.(sceneId);
     saveProjectScenes({ ...withScene, activeSceneId: sceneId }, projectId);
     ctx.getStore().setScenes(
       withScene.scenes.map((s) => ({ id: s.id, name: s.name, isStartScene: s.isStartScene })),

@@ -229,6 +229,16 @@ describe('useProjectStart with a description (#10149)', () => {
     }));
   });
 
+  it('says that also when this browser kept unsaved work', async () => {
+    vi.mocked(loadAutoSaveEntry).mockResolvedValue({ projectId: 'p1' } as unknown as Awaited<ReturnType<typeof loadAutoSaveEntry>>);
+    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    profile(50);
+    useEditorStore.setState({ orchestratorStatus: 'failed', orchestratorError: 'Too many.' });
+    const { result } = start();
+    await waitFor(() => expect(result.current.idea).toMatchObject({ text: TEXT, note: expect.stringContaining('Too many.') }));
+    vi.mocked(loadAutoSaveEntry).mockResolvedValue(null);
+  });
+
   it('shows a plan that is there also when this browser kept unsaved work', async () => {
     vi.mocked(loadAutoSaveEntry).mockResolvedValue({ projectId: 'p1' } as unknown as Awaited<ReturnType<typeof loadAutoSaveEntry>>);
     stashProjectStart('p1', { kind: 'description', text: TEXT });

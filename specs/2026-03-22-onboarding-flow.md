@@ -161,9 +161,9 @@ A template goes the same way, as its id. The project is created empty, because a
 There is one orchestrator for the browser tab, so opening a project tells it which one is open (`openOrchestratorProject`), and leaving the editor page tells it that none is.
 
 - A plan that waits for "Build it", or is still being made, stays with its project. Coming back shows it again, without paying for it twice. A toast says what is there until the person opens the plan, builds it or discards it. If planning failed meanwhile, it says why.
-- A build needs its scene in the engine, so leaving stops it: also for the dashboard and the settings, not only for another project. The tokens held for it are returned, and its plan waits as it was before the build. Nothing that such a build still finishes reaches the engine or the store.
+- A build needs its scene in the engine, so leaving stops it: also for the dashboard and the settings, not only for another project. The tokens held for it are returned, and its plan waits as it was before the build. The unfinished scenes leave the project's list, and a recovery copy of them is dropped, unless the person saved them to the cloud. Nothing that such a build still finishes reaches the engine or the store.
 - The dialog and the orchestrator panel say that leaving stops the build. The browser asks before it closes or reloads the tab.
-- The first build of a described project that succeeds is saved, also when an earlier one was stopped. The plan carries that, because the description is gone once a build has started.
+- The first build of a described project that succeeds is saved, also when an earlier one was stopped. The plan carries that, because the description is gone once a build has started. Discarding the plan ends it.
 - All of this is kept in memory. A reload or a closed tab drops plans that were not built. The description stays until the first build starts.
 
 ## Technical Implementation
