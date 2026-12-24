@@ -174,11 +174,11 @@ describe('template load lifecycle through engine events (checkpoint interactions
     },
   );
 
-  it('reports a timeout honestly when the accepted template lands later', async () => {
+  it('completes a template that lands after the wait, and has said that it is late', async () => {
     const { result, json } = await queueTemplate();
     await vi.advanceTimersByTimeAsync(50);
     expect(await result).toMatchObject({
-      success: false, error: expect.stringContaining('may appear without its scripts or gameplay setup'),
+      success: false, error: expect.stringContaining('taking longer than usual'),
     });
 
     // A timeout unsubscribes the waiter; it cannot remove the Rust load request.
@@ -189,7 +189,8 @@ describe('template load lifecycle through engine events (checkpoint interactions
     expect(harness.store.getState().sceneName).toBe(JSON.parse(json).sceneName);
     expect(harness.store.getState().sceneGraph.nodes.player).toBeDefined();
     expect(JSON.parse(sessionStorage.getItem('forge:scene-last-json')!)).toEqual(exported);
-    expect(harness.setScript).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(harness.setScript).toHaveBeenCalled());
+    expect(harness.addGameComponent).toHaveBeenCalled();
   });
 
   it('preserves a newer accepted scene when an older template times out', async () => {

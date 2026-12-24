@@ -541,6 +541,7 @@ describe('playCspOptionsFromEnv — shared by both writers of the /play header',
       'clerkPublishableKey',
       'devUnsafeEval',
       'engineCdn',
+      'playerSource',
     ]);
     expect(playCspOptionsFromEnv()).not.toHaveProperty('nonce');
   });

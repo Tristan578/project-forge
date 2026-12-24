@@ -1,7 +1,14 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
-import { setDialogueReporter, useDialogueStore } from '@/stores/dialogueStore';
+import { MAX_DIALOGUE_WORK, setDialogueReporter, takeDialogueWork, useDialogueStore } from '@/stores/dialogueStore';
+import {
+  createFrameAllowance, MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME,
+  MAX_WAITING_TICKS_OF_WORK,
+} from './scriptLimits';
+import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
+import { connectDialogue, dialogueVariables, type DialogueConnection } from './dialogueBridge';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { entitiesGoneSincePlay } from '@/lib/scenes/deletedEntities';
 import { audioManager } from '@/lib/audio/audioManager';
 import { extractWaveform } from '@/lib/audio/waveformExtractor';
 import { AsyncChannelRouter } from '@/lib/scripting/asyncChannelRouter';
@@ -65,6 +72,8 @@ export const WATCHDOG_TIMEOUT_MS = 5000;
  * devtools before a single "suppressed" line. See `reportSandboxRuntimeFailure`.
  */
 export const SANDBOX_RUNTIME_ERROR_CONSOLE_LIMIT = 5;
+/** The length of a frame whose real length is not known. */
+const FRAME_SECONDS = 1 / 60;
 const OCCLUSION_RAYCAST_INTERVAL_MS = 250; // Check occlusion 4x per second
 
 // Module-level collision callback (replaces window.__scriptCollisionCallback)
@@ -101,11 +110,13 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
   const watchdogRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const addScriptLog = useEditorStore((s) => s.addScriptLog);
   const elapsedRef = useRef(0);
-  const lastTickRef = useRef(0);
+  /** When the last tick came, or `null` when the game has been paused since. */
+  const lastTickRef = useRef<number | null>(null);
   const lastOcclusionCheckRef = useRef(0);
   const collisionEventCallbackRef = useRef<((event: { entityA: string; entityB: string; started: boolean }) => void) | null>(null);
   const gameEventCallbackRef = useRef<((event: ScriptGameEvent) => void) | null>(null);
   const routerRef = useRef<AsyncChannelRouter | null>(null);
+  const dialogueConnectionRef = useRef<DialogueConnection | null>(null);
   const entityDeltaRef = useRef<DeltaSerializer | null>(null);
   const entityInfoDeltaRef = useRef<DeltaSerializer | null>(null);
   // Command names already reported as refused this play session. `dispatchCommand`
@@ -149,6 +160,13 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       message,
       timestamp: Date.now(),
     });
+  }, [addScriptLog]);
+
+  /** Tell the author, once per session, that scripts went over a limit. */
+  const reportLimit = useCallback((limit: string, message: string) => {
+    if (reportedFailuresRef.current.has(`limit:${limit}`)) return;
+    reportedFailuresRef.current.add(`limit:${limit}`);
+    addScriptLog({ entityId: '*', level: 'error', message, timestamp: Date.now() });
   }, [addScriptLog]);
 
   /**
@@ -218,6 +236,8 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
     // promises now instead of leaving a restarted session inheriting the
     // previous one's queue alignment (#9271).
     resetRaycast2dQueue();
+    dialogueConnectionRef.current?.stop();
+    dialogueConnectionRef.current = null;
     // Nulled BEFORE the worker is touched, so nothing below can leave it stale.
     const worker = workerRef.current;
     workerRef.current = null;
@@ -281,7 +301,6 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       sandboxRuntimeFailuresRef.current = 0;
       // A message from the last session can arrive after it was reset at Stop.
       useUIBuilderStore.getState().resetRuntimeScreens();
-      useDialogueStore.getState().resetRuntime();
       // Transport only (#8700). Both branches run the same scriptWorker.ts and
       // receive/emit the same messages; everything below this line is shared.
       // NEXT_PUBLIC_SCRIPT_ISOLATION is read inside getScriptIsolationMode() as a
@@ -377,18 +396,72 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
 
       const setHudElements = useEditorStore.getState().setHudElements;
 
+      const allowances = {
+        commands: createFrameAllowance(MAX_COMMANDS_PER_FRAME),
+        dialogue: createFrameAllowance(MAX_DIALOGUE_MESSAGES_PER_FRAME),
+        dialogueStarts: createFrameAllowance(MAX_DIALOGUE_STARTS_PER_FRAME),
+        /** What scripts make dialogue do. All their calls in a frame share one walk's worth. */
+        dialogueWork: createFrameAllowance(MAX_DIALOGUE_WORK, MAX_WAITING_TICKS_OF_WORK),
+      };
+      /** Whether one more message about dialogue is allowed. A refusal is reported once per session. */
+      const allowDialogue = (type: string): boolean => {
+        // Ending a dialogue is how a script stops the work, so that is never too much.
+        if (allowances.dialogue.take(1) === 1
+          && (type === 'dialogue_end' || allowances.dialogueWork.left() > 0)
+          && (type !== 'dialogue_start' || allowances.dialogueStarts.take(1) === 1)) return true;
+        reportLimit('dialogue', 'Scripts used forge.dialogue too often in one frame. Extra calls were ignored.');
+        return false;
+      };
+
       worker.onmessage = async (e) => {
+        // Sent before Stop, arrived after it.
+        if (workerRef.current !== worker) return;
         // Clear watchdog on any response — worker is alive
         if (watchdogRef.current) {
           clearTimeout(watchdogRef.current);
           watchdogRef.current = null;
         }
-        const msg = e.data;
+        const msg = readWorkerMessage(e.data);
+        if (msg === null) {
+          const type = isRecord(e.data) && typeof e.data.type === 'string' ? ` ("${e.data.type.slice(0, 40)}")` : '';
+          reportLimit('message', `A script sent something the editor could not read${type}. It was ignored.`);
+          return;
+        }
+        // The game has ended, but a message sent before that can still arrive. Its
+        // commands would change the authored scene (#10579). Logs still count.
+        if (useEditorStore.getState().engineMode === 'edit' && msg.type !== 'log' && msg.type !== 'error') return;
+        // What was done before was not asked for by this script message.
+        takeDialogueWork();
+        try {
+          const handled = handleMessage(msg);
+          allowances.dialogueWork.take(takeDialogueWork());
+          await handled;
+        } catch (error) {
+          console.error(`[ScriptRunner] Failed to handle '${msg.type}' from the script worker:`, error);
+          reportLimit(`failed:${msg.type}`, `Something a script asked for failed (${msg.type}).`);
+        }
+      };
+
+      const handleMessage = async (msg: WorkerMessage) => {
+        if (msg.type.startsWith('dialogue_') && !allowDialogue(msg.type)) {
+          if (msg.type === 'dialogue_set_variable') dialogueConnectionRef.current?.scriptRefused(msg);
+          return;
+        }
         switch (msg.type) {
-          case 'commands':
-            for (const cmd of msg.commands) {
+          case 'commands': {
+            // The worker has the same limit, but a script may have got past the worker.
+            const allowed = allowances.commands.take(msg.commands.length);
+            if (allowed < msg.commands.length) {
+              reportLimit('commands', 'Scripts sent too many commands in one frame. Extra commands were dropped.');
+            }
+            for (const cmd of msg.commands.slice(0, allowed)) {
+              if (!isRecord(cmd) || typeof cmd.cmd !== 'string') continue;
               const { cmd: cmdName, ...payload } = cmd;
-              if (handleLocalScriptCommand(cmdName, payload, () => useEditorStore.getState())) {
+              try {
+                if (handleLocalScriptCommand(cmdName, payload, () => useEditorStore.getState())) continue;
+              } catch (error) {
+                // One bad command must not take the rest of the frame with it.
+                reportDispatchFailure(cmdName, { success: false, error: error instanceof Error ? error.message : 'it failed' });
                 continue;
               }
               if (!isScriptAllowedCommand(cmdName)) {
@@ -416,6 +489,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
               dispatchCommand(cmdName, payload);
             }
             break;
+          }
           case 'log':
             addScriptLog({
               entityId: msg.entityId,
@@ -432,8 +506,17 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
               timestamp: Date.now(),
             });
             break;
+          case 'script_timeout':
+            // The worker has stopped this script; without this the author is never told.
+            addScriptLog({
+              entityId: msg.entityId,
+              level: 'error',
+              message: `Script stopped in ${msg.hookName}: ${msg.message}`,
+              timestamp: Date.now(),
+            });
+            break;
           case 'ui':
-            setHudElements(msg.elements ?? []);
+            setHudElements(msg.elements);
             break;
           case 'ui_screen': {
             try {
@@ -524,7 +607,8 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           case 'dialogue_set_variable': {
             // The running game's value, never the authored one, which is saved with the
             // scene. The store ignores an id that names no tree, `__proto__` included.
-            useDialogueStore.getState().setRuntimeVariable(msg.treeId, msg.key, msg.value);
+            if (useDialogueStore.getState().setRuntimeVariable(msg.treeId, msg.key, msg.value)) dialogueConnectionRef.current?.scriptSet(msg);
+            else dialogueConnectionRef.current?.scriptRefused(msg);
             break;
           }
           case 'game_win': {
@@ -543,14 +627,14 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
             break;
           }
           case 'game_set_score': {
-            const score = typeof msg.score === 'number' ? msg.score : 0;
-            useEditorStore.getState().setGameScore(score);
+            useEditorStore.getState().setGameScore(msg.score);
             break;
           }
           case 'async_request': {
             // Route async request through the channel router
             if (routerRef.current) {
-              void routerRef.current.handleRequest(msg as unknown as AsyncRequest);
+              // The router looks the channel up, and answers for one it does not know.
+              void routerRef.current.handleRequest({ ...msg, channel: msg.channel as AsyncRequest['channel'] });
             }
             break;
           }
@@ -561,9 +645,10 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
             // clear above: it is not a command, a log, or an error.
             break;
           case 'tick_done':
-            // The worker finished a tick. Its whole job is the watchdog clear
-            // above: a script that never calls forge.* posts nothing else, and
-            // without this Play stopped after 5 s (#10286).
+            // The worker finished a tick. It is needed for the watchdog clear
+            // above, because a script that never calls forge.* posts nothing else
+            // and Play stopped after 5 s (#10286), and for the limits.
+            for (const allowance of Object.values(allowances)) allowance.tickDone();
             break;
         }
       };
@@ -571,8 +656,10 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       // Gather scripts
       const store = useEditorStore.getState();
       const scripts: { entityId: string; source: string; enabled: boolean }[] = [];
+      // Deleted in the frame that started Play. The graph without them is already here.
+      const gone = new Set(entitiesGoneSincePlay(store.sceneGraph));
 
-      if (store.primaryScript && store.primaryId) {
+      if (store.primaryScript && store.primaryId && !gone.has(store.primaryId)) {
         scripts.push({
           entityId: store.primaryId,
           source: store.primaryScript.source,
@@ -581,7 +668,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       }
 
       for (const [eid, script] of Object.entries(store.allScripts)) {
-        if (!scripts.find(s => s.entityId === eid)) {
+        if (!gone.has(eid) && !scripts.find(s => s.entityId === eid)) {
           scripts.push({ entityId: eid, source: script.source, enabled: script.enabled });
         }
       }
@@ -663,7 +750,9 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
         locales: store.locales,
         sourceLocale: store.sourceLocale,
         previewLocale: store.previewLocale,
+        dialogueVariables: dialogueVariables(),
       });
+      dialogueConnectionRef.current = connectDialogue((message) => worker.postMessage(message));
 
       // Send scene info to worker
       const sceneNames = store.scenes.map(s => s.name);
@@ -686,7 +775,8 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
 
       setPlayTickCallback((data: unknown) => {
         const now = performance.now();
-        const dt = (now - lastTickRef.current) / 1000;
+        // The first frame after a pause. The pause itself is not time in the game.
+        const dt = lastTickRef.current === null ? FRAME_SECONDS : (now - lastTickRef.current) / 1000;
         lastTickRef.current = now;
         elapsedRef.current += dt;
 
@@ -795,6 +885,11 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           ? entityInfoDeltaRef.current.computeDelta(entityInfosSnapshot)
           : null;
 
+        for (const allowance of Object.values(allowances)) allowance.tick();
+        // Paid for out of what the scripts may cause in this frame.
+        takeDialogueWork();
+        dialogueConnectionRef.current?.sendVariables();
+        allowances.dialogueWork.take(takeDialogueWork());
         worker.postMessage({
           type: 'tick',
           dt,
@@ -870,15 +965,18 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       workerRef.current = worker;
     }
 
+    if (engineMode === 'paused') lastTickRef.current = null;
+
     // Stop worker when leaving Play mode
     if (engineMode === 'edit' && workerRef.current) {
       endPlaySession();
     }
-  }, [engineMode, wasmModule, dispatchCommand, addScriptLog, reportSandboxRuntimeFailure, endPlaySession]);
+  }, [engineMode, wasmModule, dispatchCommand, addScriptLog, reportSandboxRuntimeFailure, reportLimit, reportDispatchFailure, endPlaySession]);
 
-  // Export collision callback via module-level variable (not window global)
+  // Export collision callback via module-level variable (not window global).
+  // It stays through a pause: the engine's last step before one is reported after it.
   useEffect(() => {
-    if (engineMode === 'play' && collisionEventCallbackRef.current) {
+    if (engineMode !== 'edit' && collisionEventCallbackRef.current) {
       _scriptCollisionCallback = collisionEventCallbackRef.current;
     } else {
       _scriptCollisionCallback = null;
@@ -887,7 +985,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
 
   // Export game-event callback via module-level variable (mirrors collision bridge)
   useEffect(() => {
-    if (engineMode === 'play' && gameEventCallbackRef.current) {
+    if (engineMode !== 'edit' && gameEventCallbackRef.current) {
       _scriptGameEventCallback = gameEventCallbackRef.current;
     } else {
       _scriptGameEventCallback = null;
@@ -903,6 +1001,9 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
         workerRef.current.terminate();
         workerRef.current = null;
       }
+      dialogueConnectionRef.current?.stop();
+      dialogueConnectionRef.current = null;
+      useDialogueStore.getState().resetRuntime();
       clearGroundedStates();
       resetPlayTickBus();
       // Any 2D raycast still awaiting an engine answer will never get one:

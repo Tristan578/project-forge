@@ -46,14 +46,6 @@ function EditorPageContent() {
     injectWasmPreloadHint();
   }, []);
 
-  // Prefetch Monaco editor chunks so the script panel opens instantly
-  useEffect(() => {
-    // A failed prefetch is not fatal — the script panel imports Monaco again on open.
-    import('@monaco-editor/react').catch((err: unknown) => {
-      console.warn('Failed to prefetch the Monaco editor chunk:', err);
-    });
-  }, []);
-
   // Whoever leaves for the dashboard or the settings leaves the project, too. A build that went on
   // would end without the editor that saves it, and its tokens would be spent for nothing (#10663).
   useEffect(() => () => {

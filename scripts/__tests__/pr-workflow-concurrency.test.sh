@@ -25,6 +25,7 @@ check_workflow pr-workitem-check.yml pr-workitem-check
 check_workflow doc-check.yml doc-check
 check_workflow changeset-gate-tests.yml changeset-gate-tests
 check_workflow engine-cdn-test.yml engine-cdn-test
+check_workflow player-host-test.yml player-host-test
 
 if grep -qF 'edited' "$ROOT/.github/workflows/pr-workitem-check.yml"; then
   printf 'FAIL: pr-workitem-check.yml still reruns when PR descriptions are edited\n' >&2

@@ -68,10 +68,12 @@ for (const dimension of ['2d', '3d']) test(`every ${dimension} template opens wi
         requestAnimationFrame(function next() { if ((frames -= 1) > 0) requestAnimationFrame(next); else resolve(); });
       }));
       const errors = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().scriptLogs
-        .filter(({ level }) => level === 'error').map(({ message }) => message)
-        // Software rendering on a busy machine, and no fault of the template.
-        .filter((message) => !message.includes('time limit exceeded')));
-      expect(errors, `${entry.name}: script errors`).toEqual([]);
+        .filter(({ level }) => level === 'error').map(({ message }) => message));
+      // A script that took too long says more about a busy machine with software rendering than about
+      // the template. It is in the report, so that one that is always too slow can be seen.
+      const slow = errors.filter((message) => message.includes('time limit exceeded'));
+      for (const message of slow) test.info().annotations.push({ type: 'slow-script', description: `${entry.name}: ${message}` });
+      expect(errors.filter((message) => !slow.includes(message)), `${entry.name}: script errors`).toEqual([]);
       await page.getByRole('button', { name: 'Stop', exact: true }).click();
       await expect.poll(() => engineMode(page)).toBe('edit');
     });

@@ -221,7 +221,7 @@ describe('template load lifecycle through engine events', () => {
     const { result, json } = await queueTemplate();
     await vi.advanceTimersByTimeAsync(50);
     expect(await result).toMatchObject({
-      success: false, error: expect.stringContaining('may appear without its scripts or gameplay setup'),
+      success: false, error: expect.stringContaining('taking longer than usual'),
     });
 
     // A timeout unsubscribes the waiter; it cannot remove the Rust load request.

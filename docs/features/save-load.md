@@ -23,6 +23,8 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 ### Editor UI
 Click **Load** in the toolbar and select a `.forge` file.
 
+**Scripts in a file start turned off.** Scripts run as you when you press Play and can use your tokens, and a file can come from anyone. If the file has scripts that were on, a notice says how many were turned off and offers to turn exactly those back on. Do that for your own backups, and for files from people you trust. Scenes that the AI assistant loads from JSON follow the same rule, without the offer: read them and turn on the ones you trust in the Scripts panel. If you use the offer while a game is running, the scripts turn on when it stops. Your cloud projects, recovery copies, checkpoints and scene switches keep their scripts as they were.
+
 ### AI assistant
 The assistant in the editor can load scene JSON, after you approve it. An agent connected over MCP cannot, because a scene file can hold scripts.
 ```json
@@ -145,6 +147,7 @@ If an old tab says that the project could not be saved, reload it: it can be fro
 - Auto-save is browser-local — clearing browser data loses auto-saved work
 - Save frequently to `.forge` files for reliable backups
 - All entity state is preserved: transforms, materials, physics config, scripts, audio settings, particle settings, and more
+- A reopened project can be played at once. Nothing has to be selected first for its scripts and win condition to work
 
 ## Related
 - [Export](./export.md) — exporting as a playable game
