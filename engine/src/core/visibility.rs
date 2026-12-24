@@ -36,3 +36,21 @@ pub fn handle_set_visibility(
     }
     Err(format!("Entity not found: {}", entity_id))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hidden_entity_is_not_drawn_and_a_shown_one_is_again() {
+        let mut app = App::new();
+        app.add_systems(Update, sync_visibility);
+        // Spawned hidden, as a saved scene brings it back.
+        let entity = app.world_mut().spawn((EntityVisible(false), Visibility::Inherited)).id();
+        app.update();
+        assert_eq!(app.world().get::<Visibility>(entity), Some(&Visibility::Hidden));
+        app.world_mut().get_mut::<EntityVisible>(entity).unwrap().0 = true;
+        app.update();
+        assert_eq!(app.world().get::<Visibility>(entity), Some(&Visibility::Inherited));
+    }
+}

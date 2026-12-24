@@ -8,3 +8,4 @@ A 2D game made from a description is now a real 2D game that can be played and w
 - Add Entity offers Sprite in a 2D project. The assistant's `create_sprite` tool now makes a sprite that can be seen; it used to make a shape that a 2D view does not draw. Its `entityType` option is gone, and it has a new `size` option.
 - In Play the 2D view follows what the game camera follows. Zoom, bounds and pixel snapping are now saved with a 2D scene.
 - The Physics Feel panel now also changes 2D bodies.
+- Hiding an object now works in Play and in published and exported games, 2D and 3D. A script's `forge.setVisibility` used to change nothing on screen there, and an object saved hidden was drawn in the published game.

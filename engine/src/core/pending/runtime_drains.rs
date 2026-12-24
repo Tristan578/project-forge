@@ -472,6 +472,18 @@ pub(super) mod scan {
 mod tests {
     use super::scan::*;
 
+    /// Hiding an object is something a game does, not only the editor (#10464).
+    /// The system that carries it out must be registered once, in the block an
+    /// exported game has too.
+    #[test]
+    fn hiding_an_object_works_in_an_exported_game() {
+        let system = "visibility::sync_visibility";
+        assert_eq!(BRIDGE_MOD.matches(system).count(), 1, "registered exactly once");
+        assert!(runtime_view(BRIDGE_MOD).contains(system), "registered for the editor only");
+        let line = BRIDGE_MOD.lines().find(|line| line.contains(system)).unwrap_or_default();
+        assert!(!line.contains("in_set(Editor"), "an editor set runs in Edit mode only: {line}");
+    }
+
     /// Queues a runtime build fills and never drains, each with the reason it
     /// is tolerated for now. Checked in BOTH directions below: an entry that
     /// gains a runtime drain fails ("remove it"), and an undrained queue
