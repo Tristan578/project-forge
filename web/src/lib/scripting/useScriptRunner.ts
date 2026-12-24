@@ -385,6 +385,9 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           watchdogRef.current = null;
         }
         const msg = e.data;
+        // The game has ended, but a message sent before that can still arrive. Its
+        // commands would change the authored scene (#10579). Logs still count.
+        if (useEditorStore.getState().engineMode === 'edit' && msg.type !== 'log' && msg.type !== 'error') return;
         switch (msg.type) {
           case 'commands':
             for (const cmd of msg.commands) {

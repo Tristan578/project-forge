@@ -82,6 +82,13 @@ export function handleGameEvent(
       return true;
     }
 
+    case 'GAME_CAMERA_REMOVED': {
+      const payload = castPayload<{ entityId: string }>(data);
+      if (typeof payload.entityId !== 'string' || payload.entityId === '') return true;
+      useEditorStore.getState().setEntityGameCamera(payload.entityId, null);
+      return true;
+    }
+
     case 'ACTIVE_GAME_CAMERA_CHANGED': {
       const payload = castPayload<{ entityId: string | null }>(data);
       useEditorStore.getState().setActiveGameCameraId(payload.entityId);

@@ -1,18 +1,19 @@
 //! Entity factory - systems for spawning, deleting, and duplicating entities.
 
 use bevy::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::animation_clip::AnimationClipData;
 use super::asset_manager::AssetRef;
 use super::audio::{AudioData, AudioEnabled};
 use super::csg;
 use super::entity_id::{EntityId, EntityName, EntityVisible};
+use super::entity_tree::{attach_restored, collect_trees, despawn_recorded, snapshot_to_restore, world_transform};
 use super::game_camera::ActiveGameCamera;
 use super::terrain::{self, TerrainEnabled};
 use super::tilemap::TilemapEnabled;
 // Re-export history types for backward compatibility (bridge/mod.rs accesses these via entity_factory::)
-pub use super::history::{EntitySnapshot, HistoryStack, TransformSnapshot, UndoableAction};
+pub use super::history::{DeletedEntity, EntitySnapshot, HistoryStack, TransformSnapshot, UndoableAction};
 use super::lighting::LightData;
 use super::material::MaterialData;
 use super::particles::{ParticleData, ParticleEnabled};
@@ -20,7 +21,6 @@ use super::pending_commands::{EntityType, PendingCommands};
 use super::physics::{JointData, PhysicsData, PhysicsEnabled};
 use super::quality::QualitySettings;
 use super::scripting::ScriptData;
-use super::selection::{Selection, SelectionChangedEvent};
 use super::shader_effects::ShaderEffectData;
 use super::component_resync::{ComponentResync, ResyncReport};
 use super::component_carry::{
@@ -522,14 +522,19 @@ pub fn apply_terrain_sculpts(
 // ---------------------------------------------------------------------------
 
 /// System that processes pending delete requests.
+///
+/// Despawning a parent despawns what is under it, so one request records whole
+/// trees, as one history step (#10579).
+///
 /// Uses pre-indexed HashMaps for O(n) batch performance instead of O(n^2) nested loops.
 pub fn apply_delete_requests(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
     query: Query<(Entity, &EntityId, &EntityName, &Transform, &EntityVisible, Option<&EntityType>, Option<&MaterialData>, Option<&LightData>, Option<&PhysicsData>, Option<&PhysicsEnabled>, Option<&AssetRef>), Without<Undeletable>>,
     aux_queries: AuxQueries,
-    mut selection: ResMut<Selection>,
-    mut selection_events: MessageWriter<SelectionChangedEvent>,
+    hierarchy: Query<(Option<&ChildOf>, Option<&Children>)>,
+    id_query: Query<&EntityId>,
+    transforms: Query<&Transform>,
     mut history: ResMut<HistoryStack>,
 ) {
     if pending.delete_requests.is_empty() {
@@ -544,63 +549,71 @@ pub fn apply_delete_requests(
     let aux_index = build_aux_index(&aux_queries);
 
     let empty_aux = AuxComponentData::default();
-    let mut deleted_any = false;
+    // Despawning is deferred, so a second request in this frame still finds what
+    // the first one deleted.
+    let mut already_deleted: HashSet<Entity> = HashSet::new();
 
     for request in pending.delete_requests.drain(..) {
-        for entity_id_to_delete in &request.entity_ids {
-            // O(1) lookup instead of O(n) linear scan
-            if let Some(&(entity, eid, name, transform, visible, ent_type, mat_data, light_data, phys_data, phys_enabled, asset_ref)) =
-                entity_index.get(entity_id_to_delete)
-            {
-                let entity_type = ent_type.copied().unwrap_or(EntityType::Cube);
-                let aux = aux_index.get(&eid.0).unwrap_or(&empty_aux);
-
-                let snapshot = snapshot_entity(
-                    &eid.0,
-                    entity_type,
-                    &name.0,
-                    transform,
-                    BaseComponentData {
-                        visible: visible.0,
-                        material_data: mat_data,
-                        light_data,
-                        physics_data: phys_data,
-                        physics_enabled: phys_enabled.is_some(),
-                        asset_ref,
-                    },
-                    aux,
-                );
-                history.push(UndoableAction::Delete { snapshot });
-
-                commands.entity(entity).despawn();
-
-                // Remove from selection if present
-                if selection.entity_ids.contains(entity_id_to_delete) {
-                    selection.entities.remove(&entity);
-                    selection.entity_ids.remove(entity_id_to_delete);
-                    deleted_any = true;
-                }
-            }
-        }
-    }
-
-    // Clear primary selection if it was deleted
-    if deleted_any {
-        if let Some(ref primary_id) = selection.primary_id {
-            if !selection.entity_ids.contains(primary_id) {
-                // Primary was deleted, pick a new one or clear
-                selection.primary = selection.entities.iter().next().copied();
-                selection.primary_id = selection.entity_ids.iter().next().cloned();
-            }
-        }
-
-        // Emit selection changed event
-        selection_events.write(SelectionChangedEvent {
-            selected_ids: selection.selected_ids(),
-            primary_id: selection.primary_id.clone(),
-            primary_name: None, // Will be populated by the event system
+        let requested: Vec<Entity> = request
+            .entity_ids
+            .iter()
+            .filter_map(|id| entity_index.get(id).map(|row| row.0))
+            .collect();
+        let trees = collect_trees(&requested, &hierarchy, |entity| {
+            query.contains(entity) && !already_deleted.contains(&entity)
         });
+
+        let mut deleted = Vec::with_capacity(trees.len());
+        for (entity, sibling_index) in trees {
+            let Ok((_, eid, name, transform, visible, ent_type, mat_data, light_data, phys_data, phys_enabled, asset_ref)) =
+                query.get(entity)
+            else {
+                continue;
+            };
+            let entity_type = ent_type.copied().unwrap_or(EntityType::Cube);
+            let aux = aux_index.get(&eid.0).unwrap_or(&empty_aux);
+
+            let mut snapshot = snapshot_entity(
+                &eid.0,
+                entity_type,
+                &name.0,
+                transform,
+                BaseComponentData {
+                    visible: visible.0,
+                    material_data: mat_data,
+                    light_data,
+                    physics_data: phys_data,
+                    physics_enabled: phys_enabled.is_some(),
+                    asset_ref,
+                },
+                aux,
+            );
+            snapshot.parent_id = hierarchy
+                .get(entity)
+                .ok()
+                .and_then(|(parent, _)| id_query.get(parent?.parent()).ok())
+                .map(|id| id.0.clone());
+
+            already_deleted.insert(entity);
+            // Only the objects at the top of a tree have a place among siblings.
+            let world_transform = sibling_index
+                .and_then(|_| {
+                    let parent_of = |e| Some(hierarchy.get(e).ok()?.0?.parent());
+                    world_transform(entity, |e| transforms.get(e).ok().copied(), parent_of)
+                })
+                .map(|pose| TransformSnapshot::from(&pose));
+            deleted.push(DeletedEntity { snapshot, sibling_index, world_transform });
+        }
+
+        if !deleted.is_empty() {
+            despawn_recorded(&mut commands, ids_of(&deleted));
+            history.push(UndoableAction::Delete { deleted });
+        }
     }
+}
+
+fn ids_of(deleted: &[DeletedEntity]) -> Vec<String> {
+    deleted.iter().map(|d| d.snapshot.entity_id.clone()).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -1856,25 +1869,27 @@ fn execute_undo(
         }
         UndoableAction::Spawn { snapshot } => {
             // Delete the spawned entity
-            for (entity, eid, _, _, _) in query.iter() {
-                if eid.0 == snapshot.entity_id {
-                    commands.entity(entity).despawn();
-                    break;
+            despawn_recorded(commands, vec![snapshot.entity_id.clone()]);
+        }
+        UndoableAction::Delete { deleted } => {
+            // Respawn everything with its original id, then rebuild the hierarchy.
+            // Stop puts back what a running game deleted but leaves that game's
+            // history steps, so an object can be there already.
+            let live: HashMap<&str, Entity> = query.iter().map(|row| (row.1 .0.as_str(), row.0)).collect();
+            let coming_back: HashSet<&str> = deleted.iter().map(|d| d.snapshot.entity_id.as_str()).collect();
+            let mut restored: HashMap<&str, Entity> = HashMap::new();
+            for entry in deleted {
+                let id = entry.snapshot.entity_id.as_str();
+                if !live.contains_key(id) {
+                    let snapshot = snapshot_to_restore(entry, |p| live.contains_key(p) || coming_back.contains(p));
+                    restored.insert(id, spawn_from_snapshot(commands, meshes, materials, &snapshot, ResyncReport::Each));
                 }
             }
-        }
-        UndoableAction::Delete { snapshot } => {
-            // Respawn the deleted entity with its original entity_id
-            spawn_from_snapshot(commands, meshes, materials, snapshot, ResyncReport::Each);
+            attach_restored(commands, deleted, &restored, |id| live.get(id).copied());
         }
         UndoableAction::Duplicate { snapshot, .. } => {
             // Delete the duplicated entity
-            for (entity, eid, _, _, _) in query.iter() {
-                if eid.0 == snapshot.entity_id {
-                    commands.entity(entity).despawn();
-                    break;
-                }
-            }
+            despawn_recorded(commands, vec![snapshot.entity_id.clone()]);
         }
         UndoableAction::VisibilityChange { entity_id, old_visible, .. } => {
             // Restore old visibility
@@ -2025,12 +2040,7 @@ fn execute_undo(
             sources_deleted,
         } => {
             // 1. Delete the result entity
-            for (entity, eid, _, _, _) in query.iter() {
-                if eid.0 == result_snapshot.entity_id {
-                    commands.entity(entity).despawn();
-                    break;
-                }
-            }
+            despawn_recorded(commands, vec![result_snapshot.entity_id.clone()]);
 
             // 2. Restore source entities if they were deleted
             if *sources_deleted {
@@ -2058,41 +2068,19 @@ fn execute_undo(
         }
         UndoableAction::ExtrudeShape { snapshot } => {
             // Delete the extruded entity
-            for (entity, eid, _, _, _) in query.iter() {
-                if eid.0 == snapshot.entity_id {
-                    commands.entity(entity).despawn();
-                    break;
-                }
-            }
+            despawn_recorded(commands, vec![snapshot.entity_id.clone()]);
         }
         UndoableAction::LatheShape { snapshot } => {
             // Delete the lathed entity
-            for (entity, eid, _, _, _) in query.iter() {
-                if eid.0 == snapshot.entity_id {
-                    commands.entity(entity).despawn();
-                    break;
-                }
-            }
+            despawn_recorded(commands, vec![snapshot.entity_id.clone()]);
         }
         UndoableAction::ArrayEntity { created_snapshots, .. } => {
             // Delete all created array copies
-            for snap in created_snapshots {
-                for (entity, eid, _, _, _) in query.iter() {
-                    if eid.0 == snap.entity_id {
-                        commands.entity(entity).despawn();
-                        break;
-                    }
-                }
-            }
+            despawn_recorded(commands, created_snapshots.iter().map(|snap| snap.entity_id.clone()).collect());
         }
         UndoableAction::CombineMeshes { source_snapshots, result_snapshot } => {
             // Delete the combined result entity
-            for (entity, eid, _, _, _) in query.iter() {
-                if eid.0 == result_snapshot.entity_id {
-                    commands.entity(entity).despawn();
-                    break;
-                }
-            }
+            despawn_recorded(commands, vec![result_snapshot.entity_id.clone()]);
             // Restore source entities
             for snap in source_snapshots {
                 spawn_from_snapshot(commands, meshes, materials, snap, ResyncReport::Each);
@@ -2389,6 +2377,32 @@ fn execute_undo(
                 }
             }
         }
+        UndoableAction::GameCameraChange { entity_id, old_camera, removed_active, .. } => {
+            if query.iter().any(|row| &row.1 .0 == entity_id) {
+                let (id, camera, was_active) = (entity_id.clone(), old_camera.clone(), *removed_active);
+                commands.queue(move |world: &mut World| {
+                    super::game_camera::write_camera(world, &id, camera);
+                    if was_active {
+                        super::game_camera::write_active_camera(world, Some(&id));
+                    }
+                });
+                queue_resync(
+                    ComponentResync::GameCamera { entity_id: entity_id.clone(), data: old_camera.clone() },
+                    "undo",
+                );
+                if *removed_active {
+                    queue_resync(
+                        ComponentResync::ActiveGameCamera { entity_id: Some(entity_id.clone()) },
+                        "undo",
+                    );
+                }
+            }
+        }
+        UndoableAction::ActiveGameCameraChange { old_id, .. } => {
+            let id = old_id.clone();
+            commands.queue(move |world: &mut World| super::game_camera::write_active_camera(world, id.as_deref()));
+            queue_resync(ComponentResync::ActiveGameCamera { entity_id: old_id.clone() }, "undo");
+        }
         // Global-resource action, handled by `apply_undo_requests` before it
         // delegates here — `execute_undo` carries no `ResMut<QualitySettings>`.
         // Present only to keep the match exhaustive.
@@ -2459,14 +2473,9 @@ fn execute_redo(
             // Respawn the entity with its original ID
             spawn_from_snapshot(commands, meshes, materials, snapshot, ResyncReport::Each);
         }
-        UndoableAction::Delete { snapshot } => {
-            // Delete the entity again
-            for (entity, eid, _, _, _) in query.iter() {
-                if eid.0 == snapshot.entity_id {
-                    commands.entity(entity).despawn();
-                    break;
-                }
-            }
+        UndoableAction::Delete { deleted } => {
+            // Delete the same objects again
+            despawn_recorded(commands, ids_of(deleted));
         }
         UndoableAction::Duplicate { snapshot, .. } => {
             // Recreate the duplicate with its original ID
@@ -2621,22 +2630,8 @@ fn execute_redo(
         } => {
             // 1. Delete source entities if they were originally deleted
             if *sources_deleted {
-                if let Some(ref snap_a) = source_a_snapshot {
-                    for (entity, eid, _, _, _) in query.iter() {
-                        if eid.0 == snap_a.entity_id {
-                            commands.entity(entity).despawn();
-                            break;
-                        }
-                    }
-                }
-                if let Some(ref snap_b) = source_b_snapshot {
-                    for (entity, eid, _, _, _) in query.iter() {
-                        if eid.0 == snap_b.entity_id {
-                            commands.entity(entity).despawn();
-                            break;
-                        }
-                    }
-                }
+                let sources = [source_a_snapshot, source_b_snapshot];
+                despawn_recorded(commands, sources.into_iter().flatten().map(|snap| snap.entity_id.clone()).collect());
             }
 
             // 2. Restore the result entity from snapshot
@@ -2672,14 +2667,7 @@ fn execute_redo(
         }
         UndoableAction::CombineMeshes { source_snapshots, result_snapshot } => {
             // Delete source entities
-            for snap in source_snapshots {
-                for (entity, eid, _, _, _) in query.iter() {
-                    if eid.0 == snap.entity_id {
-                        commands.entity(entity).despawn();
-                        break;
-                    }
-                }
-            }
+            despawn_recorded(commands, source_snapshots.iter().map(|snap| snap.entity_id.clone()).collect());
             // Re-create the combined result entity
             spawn_from_snapshot(commands, meshes, materials, result_snapshot, ResyncReport::Each);
         }
@@ -2941,6 +2929,32 @@ fn execute_redo(
                     break;
                 }
             }
+        }
+        UndoableAction::GameCameraChange { entity_id, new_camera, removed_active, .. } => {
+            if query.iter().any(|row| &row.1 .0 == entity_id) {
+                let (id, camera, was_active) = (entity_id.clone(), new_camera.clone(), *removed_active);
+                commands.queue(move |world: &mut World| {
+                    super::game_camera::write_camera(world, &id, camera);
+                    if was_active {
+                        super::game_camera::write_active_camera(world, None);
+                    }
+                });
+                queue_resync(
+                    ComponentResync::GameCamera { entity_id: entity_id.clone(), data: new_camera.clone() },
+                    "redo",
+                );
+                if *removed_active {
+                    queue_resync(
+                        ComponentResync::ActiveGameCamera { entity_id: None },
+                        "redo",
+                    );
+                }
+            }
+        }
+        UndoableAction::ActiveGameCameraChange { new_id, .. } => {
+            let id = new_id.clone();
+            commands.queue(move |world: &mut World| super::game_camera::write_active_camera(world, id.as_deref()));
+            queue_resync(ComponentResync::ActiveGameCamera { entity_id: new_id.clone() }, "redo");
         }
         // See `execute_undo`: applied by `apply_redo_requests`, not here.
         UndoableAction::QualityChange { .. } => {}

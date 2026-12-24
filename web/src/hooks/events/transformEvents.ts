@@ -17,7 +17,7 @@ import { foldArrangementIntoSceneJson, useMusicArrangementStore } from '@/lib/mu
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import {
-  forgetEntities, isGraphOfOpenScene, rememberEntitiesBeforePlay, restoreCameras, sceneOpened, takeRemovedEntityIds,
+  forgetEntities, isGraphOfOpenScene, rememberEntitiesBeforePlay, sceneOpened, takeRemovedEntityIds,
 } from '@/lib/scenes/deletedEntities';
 import { completionModeAtSceneBoundary } from '@/stores/slices/sceneGraphSlice';
 import type { SceneNode } from '@/stores/slices/types';
@@ -97,8 +97,6 @@ export function handleTransformEvent(
         if (removed.length > 0) useEditorStore.setState(forgetEntities(before, removed));
         // Also disconnects the sound from the bus graph, where it would otherwise stay.
         for (const id of removed) releaseEntityAudio(id);
-        const cameras = restoreCameras(useEditorStore.getState(), payload);
-        if (cameras) useEditorStore.setState(cameras);
       }
       useEditorStore.getState().setFullGraph(payload);
       useEditorStore.getState().recomputeLightState(payload);
