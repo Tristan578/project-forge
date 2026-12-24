@@ -58,7 +58,7 @@ const ENTITY_FACTORY_SOURCE: &str = include_str!("entity_factory.rs");
 const ENGINE_MODE_SOURCE: &str = include_str!("engine_mode.rs");
 const SCENE_IO_SOURCE: &str = include_str!("../bridge/scene_io.rs");
 const PROCEDURAL_SOURCE: &str = include_str!("../bridge/procedural.rs");
-const SPRITE_SOURCE: &str = include_str!("../bridge/sprite.rs");
+const SPRITE_SOURCE: &str = include_str!("sprite.rs");
 
 /// `EntitySnapshot` had 38 `pub` fields when these gates were written. The
 /// floor only guards against the field parser silently reading nothing; it is
@@ -408,9 +408,9 @@ const LATHE: Producer = Producer {
 
 const SPRITE: Producer = Producer {
     label: "sprite spawn snapshot",
-    file: "engine/src/bridge/sprite.rs",
+    file: "engine/src/core/sprite.rs",
     source: SPRITE_SOURCE,
-    marker: "pub(super) fn apply_spawn_sprite_requests(",
+    marker: "pub fn apply_spawn_sprite_requests(",
     prefix: "snapshot.",
     exempt: &[FRESH_SPAWN_EXEMPT, SPRITE_EXEMPT],
     delegate: None,

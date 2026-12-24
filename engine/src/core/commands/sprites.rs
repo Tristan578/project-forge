@@ -27,8 +27,39 @@ fn handle_set_project_type(payload: serde_json::Value) -> super::CommandResult {
 }
 
 /// Handle spawn_sprite command.
-/// Payload: { name?, textureAssetId?, position?, sortingLayer?, sortingOrder? }
+/// Payload: { id?, name?, textureAssetId?, position?, customSize?, colorTint?, sortingLayer?, sortingOrder? }
+///
+/// `id` lets the caller address the sprite before the engine reports it, the
+/// same as `spawn_entity` (#10464).
 fn handle_spawn_sprite(payload: serde_json::Value) -> super::CommandResult {
+    if queue_spawn_sprite_from_bridge(parse_spawn_sprite(&payload)?) {
+        Ok(())
+    } else {
+        Err("PendingCommands resource not initialized".to_string())
+    }
+}
+
+/// `N` finite numbers under `key`: absent or `null` is `None`, anything else is
+/// refused so a sprite never appears with a size or colour nobody asked for.
+fn finite_numbers<const N: usize>(payload: &serde_json::Value, key: &str) -> Result<Option<[f32; N]>, String> {
+    let Some(value) = payload.get(key).filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let refuse = || format!("{key} must be a list of {N} finite numbers");
+    let list = value.as_array().filter(|list| list.len() == N).ok_or_else(refuse)?;
+    let mut out = [0.0; N];
+    for (slot, item) in out.iter_mut().zip(list) {
+        let number = item.as_f64().ok_or_else(refuse)? as f32;
+        if !number.is_finite() {
+            return Err(refuse());
+        }
+        *slot = number;
+    }
+    Ok(Some(out))
+}
+
+fn parse_spawn_sprite(payload: &serde_json::Value) -> Result<SpawnSpriteRequest, String> {
+    let id = payload.get("id").and_then(|v| v.as_str()).map(|s| s.to_string());
     let name = payload.get("name")
         .and_then(|v| v.as_str())
         .map(|s| s.to_string());
@@ -59,16 +90,60 @@ fn handle_spawn_sprite(payload: serde_json::Value) -> super::CommandResult {
         .and_then(|v| v.as_i64())
         .map(|i| i as i32);
 
-    if queue_spawn_sprite_from_bridge(SpawnSpriteRequest {
+    Ok(SpawnSpriteRequest {
+        id,
         name,
         texture_asset_id,
         position,
         sorting_layer,
         sorting_order,
-    }) {
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
+        custom_size: finite_numbers::<2>(payload, "customSize")?,
+        color_tint: finite_numbers::<4>(payload, "colorTint")?,
+    })
+}
+
+#[cfg(test)]
+mod spawn_sprite_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_full_payload_reaches_the_request() {
+        let request = parse_spawn_sprite(&json!({
+            "id": "fox-1",
+            "name": "Fox",
+            "textureAssetId": "builtin:fox",
+            "position": [-17.5, 0.5, 0],
+            "customSize": [1, 1],
+            "colorTint": [1, 0.5, 0.25, 1],
+            "sortingLayer": "Default",
+            "sortingOrder": 10,
+        }))
+        .expect("a valid payload");
+        assert_eq!(request.id.as_deref(), Some("fox-1"));
+        assert_eq!(request.position, Some([-17.5, 0.5, 0.0]));
+        assert_eq!(request.custom_size, Some([1.0, 1.0]));
+        assert_eq!(request.color_tint, Some([1.0, 0.5, 0.25, 1.0]));
+        assert_eq!(request.sorting_order, Some(10));
+    }
+
+    #[test]
+    fn a_payload_without_the_new_fields_still_works() {
+        let request = parse_spawn_sprite(&json!({ "name": "Old", "customSize": null })).unwrap();
+        assert!(request.id.is_none() && request.custom_size.is_none() && request.color_tint.is_none());
+    }
+
+    #[test]
+    fn a_malformed_size_or_colour_is_refused_not_guessed() {
+        for payload in [
+            json!({ "customSize": [1] }),
+            json!({ "customSize": "big" }),
+            json!({ "customSize": [1, 1e300] }),
+            json!({ "colorTint": [1, 1, 1] }),
+            json!({ "colorTint": [1, 1, null, 1] }),
+        ] {
+            assert!(parse_spawn_sprite(&payload).is_err(), "{payload} must be refused");
+        }
     }
 }
 

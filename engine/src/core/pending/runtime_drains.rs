@@ -61,10 +61,12 @@ pub(super) mod scan {
         ("bridge/skeleton2d.rs", include_str!("../../bridge/skeleton2d.rs")),
         ("bridge/sprite.rs", include_str!("../../bridge/sprite.rs")),
         ("core/camera.rs", include_str!("../camera.rs")),
+        ("core/camera_2d.rs", include_str!("../camera_2d.rs")),
         ("core/camera_presets.rs", include_str!("../camera_presets.rs")),
         ("core/entity_factory.rs", include_str!("../entity_factory.rs")),
         ("core/game_camera.rs", include_str!("../game_camera.rs")),
         ("core/reparent.rs", include_str!("../reparent.rs")),
+        ("core/sprite.rs", include_str!("../sprite.rs")),
         ("core/simulation_clock.rs", include_str!("../simulation_clock.rs")),
     ];
 
