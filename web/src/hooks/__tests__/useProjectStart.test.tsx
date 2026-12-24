@@ -13,7 +13,12 @@ import { createFakeEngineDispatcher } from '@/stores/slices/__tests__/sceneSlice
 import { useOnboardingAttemptStore } from '@/stores/onboardingAttemptStore';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useUserStore } from '@/stores/userStore';
+import { runPipeline } from '@/lib/game-creation/pipelineRunner';
+import type { OrchestratorPlan } from '@/lib/game-creation/types';
+import { _forgetProjectPlans } from '@/stores/slices/orchestratorSlice';
 import { useProjectStart } from '../useProjectStart';
+
+vi.mock('@/lib/game-creation/pipelineRunner', () => ({ runPipeline: vi.fn() }));
 
 vi.mock('@/lib/analytics/posthog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/analytics/posthog')>()), trackEvent: vi.fn(),
@@ -41,7 +46,7 @@ beforeEach(() => {
   sessionStorage.clear();
   _forgetProjectStartsInMemory();
   useUserStore.setState({ tier: 'starter', spendableTokens: 0, activeFeatures: null, profileLoaded: false, createdAt: null, tokenBalance: null, fetchBalance });
-  useEditorStore.setState({ projectId: 'p1', orchestratorStatus: 'idle' });
+  useEditorStore.setState({ projectId: 'p1', orchestratorStatus: 'idle', orchestratorError: null, savesWhenBuilt: false });
   useOnboardingAttemptStore.getState().endAttempt();
 });
 afterEach(cleanup);
@@ -159,6 +164,79 @@ describe('useProjectStart with a description (#10149)', () => {
     await waitFor(() => expect(openQuickStart).toHaveBeenCalledTimes(1));
     expect(useEditorStore.getState().orchestratorStatus).toBe('awaiting_approval');
     expect(readProjectStart('p1')?.tries).toBe(0);
+  });
+
+  it('saves the game that is built after coming back, when its first build was stopped (#10663)', async () => {
+    const onSave = vi.fn();
+    window.addEventListener(SAVE_PROJECT_EVENT, onSave);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ reservationId: 'r1' }))));
+    setCommandDispatcher(() => ({ success: true }));
+    let finish!: () => void;
+    vi.mocked(runPipeline).mockImplementation(async (plan, _executors, _ctx, callbacks) => {
+      callbacks?.onPlanStatusChange?.('executing');
+      await new Promise<void>((resolve) => { finish = resolve; });
+      callbacks?.onPlanStatusChange?.('completed');
+      return plan;
+    });
+    const editor = () => useEditorStore.getState();
+    const build = async (leave: boolean) => {
+      vi.mocked(runPipeline).mockClear();
+      let run!: Promise<void>;
+      act(() => { run = editor().runPipelineFromPlan(); });
+      await waitFor(() => expect(runPipeline).toHaveBeenCalled());
+      if (leave) { cleanup(); editor().openOrchestratorProject(null); }
+      await act(async () => { finish(); await run; });
+    };
+    _forgetProjectPlans();
+    editor().openOrchestratorProject('p1');
+    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    profile(50);
+    const { result } = start();
+    await waitFor(() => expect(result.current.idea).not.toBeNull());
+    act(() => {
+      editor().setPlan({
+        id: 'plan', projectId: 'x', gdd: { projectType: '3d' }, steps: [{ id: 's1', executor: 'scene_create', status: 'pending' }],
+        tokenEstimate: { totalEstimated: 10, totalVarianceHigh: 12 }, approvalGates: [], warnings: [],
+      } as unknown as OrchestratorPlan);
+    });
+    await build(true);
+    await frames();
+    expect(onSave).not.toHaveBeenCalled();
+    // The description is gone, because a build had started.
+    expect(readProjectStart('p1')).toBeNull();
+
+    editor().openOrchestratorProject('p1');
+    start();
+    await build(false);
+    await frames();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    // The next one is the person's own to save.
+    await build(false);
+    await frames();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    _forgetProjectPlans();
+    vi.unstubAllGlobals();
+    window.removeEventListener(SAVE_PROJECT_EVENT, onSave);
+  });
+
+  it('says why the planning failed that went on while the person was away, and does not begin again', async () => {
+    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    profile(50);
+    useEditorStore.setState({ orchestratorStatus: 'failed', orchestratorError: 'Too many games at once.' });
+    const { result } = start();
+    await waitFor(() => expect(result.current.idea).toEqual({
+      text: TEXT, agreed: false, note: 'Your game could not be planned while you were away. Too many games at once.',
+    }));
+  });
+
+  it('shows a plan that is there also when this browser kept unsaved work', async () => {
+    vi.mocked(loadAutoSaveEntry).mockResolvedValue({ projectId: 'p1' } as unknown as Awaited<ReturnType<typeof loadAutoSaveEntry>>);
+    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    profile(50);
+    useEditorStore.setState({ orchestratorStatus: 'awaiting_approval' });
+    start();
+    await waitFor(() => expect(openQuickStart).toHaveBeenCalledTimes(1));
+    vi.mocked(loadAutoSaveEntry).mockResolvedValue(null);
   });
 
   it('does nothing for a project that has none, or for another project', () => {

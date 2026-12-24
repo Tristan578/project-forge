@@ -13,7 +13,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
+import { act, render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
+import { toast } from 'sonner';
 import { EditorLayout } from '../EditorLayout';
 import { useChatStore } from '@/stores/chatStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -124,7 +125,7 @@ vi.mock('../../onboarding/QuickStartDialog', () => ({
     ) : null,
 }));
 
-function setupStores(mode: 'desktop' | 'compact', projectId: string | null = null) {
+function setupStores(mode: 'desktop' | 'compact', projectId: string | null = null, plan: { orchestratorStatus: string; planReturned?: boolean } = { orchestratorStatus: 'idle' }) {
   vi.mocked(useResponsiveLayout).mockReturnValue({
     mode,
     isMobile: mode === 'compact',
@@ -149,7 +150,7 @@ function setupStores(mode: 'desktop' | 'compact', projectId: string | null = nul
       projectId,
       sceneName: 'My Game',
       // Read by the real OnboardingGate.
-      orchestratorStatus: 'idle',
+      ...plan,
       // Read by the real MobileToolbar.
       gizmoMode: 'translate',
       setGizmoMode: vi.fn(),
@@ -275,7 +276,7 @@ describe('EditorLayout opens a project that was started from a description (#101
     useOnboardingStore.setState({ isNewUser: true, onboardingCompleted: false });
     useOnboardingAttemptStore.getState().endAttempt();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(useEditorStore.getState).mockReturnValue({ orchestratorStatus: 'idle' } as any);
+    vi.mocked(useEditorStore.getState).mockReturnValue({ orchestratorStatus: 'idle', setSavesWhenBuilt: vi.fn() } as any);
     useUserStore.setState({
       tier: 'starter', spendableTokens: 50, activeFeatures: null, profileLoaded: false, createdAt: null,
       fetchBalance: vi.fn(async () => {}),
@@ -295,5 +296,25 @@ describe('EditorLayout opens a project that was started from a description (#101
     render(<EditorLayout />);
     expect(await screen.findByText('planning: a cat cafe')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Welcome wizard' })).toBeNull();
+  });
+});
+
+/** #10663: the plan that waited is offered by the layout, and the offer opens the dialog. */
+describe('EditorLayout offers a plan that waited for the person (#10663)', () => {
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+  it.each([['desktop'], ['compact']] as const)('on %s', async (mode) => {
+    localStorage.clear();
+    sessionStorage.clear();
+    _forgetProjectStartsInMemory();
+    const info = vi.spyOn(toast, 'info');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(useEditorStore.getState).mockReturnValue({ forgetPlanReturned: vi.fn() } as any);
+    setupStores(mode, 'p1', { orchestratorStatus: 'awaiting_approval', planReturned: true });
+    render(<EditorLayout />);
+    expect(info).toHaveBeenCalledWith('The plan for your game is ready.', expect.anything());
+    const { onClick } = info.mock.calls[0][1]?.action as unknown as { onClick: () => void };
+    act(() => onClick());
+    expect(await screen.findByTestId('quick-start-dialog')).toBeInTheDocument();
   });
 });

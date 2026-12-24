@@ -399,7 +399,7 @@ export function EditorLayout() {
   const openQuickStart = useCallback(() => setQuickStartOpen(true), []);
   // What the person chose on the dashboard for this project (#10149).
   const { holdsWelcome, idea, forgetIdea, isOpeningTemplate, skipTemplate, templateFailure, dismissTemplateFailure } = useProjectStart(openQuickStart);
-  useWaitingPlan(openQuickStart);
+  useWaitingPlan(openQuickStart, quickStartOpen);
   const closeQuickStart = useCallback(() => {
     setQuickStartOpen(false);
     forgetIdea();

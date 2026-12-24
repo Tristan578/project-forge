@@ -557,6 +557,9 @@ export function OrchestratorPanel() {
             Cancel
           </button>
         )}
+        {status === 'executing' && (
+          <p className="mt-2 text-center text-xs text-[var(--sf-text-secondary)]">Leaving this project stops the build.</p>
+        )}
 
         {(status === 'completed' || status === 'failed' || status === 'cancelled') && (
           <button

@@ -1298,6 +1298,36 @@ describe('orchestratorSlice', () => {
       expect(state().orchestratorStatus).toBe('idle');
     });
 
+    it('does not touch the project that is open now when it was left right after the reservation', async () => {
+      const { useUserStore } = await import('@/stores/userStore');
+      mockEditorState.setProjectType.mockClear();
+      mockFetch.mockImplementation(async () => ({ ok: true, json: async () => ({ reservationId: 'r1' }) }));
+      // The last thing the build waits for before its first step.
+      const read = vi.mocked(useUserStore.getState).getMockImplementation();
+      vi.mocked(useUserStore.getState).mockImplementation(() => {
+        state().openOrchestratorProject('b');
+        return read!();
+      });
+      state().setPlan(makeMockPlan());
+      await state().runPipelineFromPlan();
+      vi.mocked(useUserStore.getState).mockImplementation(read!);
+      expect(mockEditorState.setProjectType).not.toHaveBeenCalled();
+      expect(runPipeline).not.toHaveBeenCalled();
+      expect(budgetCalls().find(({ action }) => action === 'release')).toMatchObject({ reservationId: 'r1', actualUsed: 0 });
+    });
+
+    it('tells a planning that failed while the person was away', async () => {
+      let answer!: (value: unknown) => void;
+      mockFetch.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      const design = state().startDecomposition('cats', '3d');
+      state().openOrchestratorProject(null);
+      answer({ ok: false, status: 500, json: async () => ({ message: 'No answer.' }) });
+      await design;
+      expect(state()).toMatchObject({ orchestratorStatus: 'idle', orchestratorError: null, planReturned: false });
+      state().openOrchestratorProject('a');
+      expect(state()).toMatchObject({ orchestratorStatus: 'failed', orchestratorError: 'No answer.', planReturned: true });
+    });
+
     it('does not carry a finished or failed game along', () => {
       state().setPlan(makeMockPlan());
       state().setOrchestratorStatus('completed');

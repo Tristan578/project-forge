@@ -124,6 +124,12 @@ export interface OrchestratorSlice {
    */
   autoApproveGateIds: readonly string[];
 
+  /** The project is nothing but this game, so the first build that succeeds is to be saved (#10150). */
+  savesWhenBuilt: boolean;
+
+  /** The person left the project and is back, and has not looked at its plan yet (#10663). */
+  planReturned: boolean;
+
   // Actions
   startDecomposition: (
     prompt: string,
@@ -150,12 +156,15 @@ export interface OrchestratorSlice {
   cancelPipeline: () => void;
   resetOrchestrator: () => void;
   runPipelineFromPlan: () => Promise<void>;
+  setSavesWhenBuilt: (saves: boolean) => void;
+  forgetPlanReturned: () => void;
   /**
-   * Call it before a project's scene is loaded, also when that project is opened again (#10663).
+   * Call it before a project's scene is loaded, also when that project is opened again, and with
+   * `null` when the editor is left (#10663).
    *
    * A plan belongs to the project that it was made for. It waits there, and a design that is
    * still being made goes on for it. A build cannot go on, because it needs its scene in the
-   * engine: it is stopped, and its plan waits to be built again.
+   * engine: it is stopped, and its plan waits to be built again. All of it is gone with the tab.
    */
   openOrchestratorProject: (projectId: string | null) => void;
 }
@@ -165,6 +174,7 @@ type RunState = Pick<
   OrchestratorSlice,
   | 'orchestratorStatus' | 'currentPlan' | 'currentStepIndex' | 'stepStatuses' | 'pendingGate'
   | 'tokenEstimate' | 'reservationId' | 'orchestratorError' | 'orchestratorWarnings' | 'autoApproveGateIds'
+  | 'savesWhenBuilt'
 >;
 
 const NO_RUN: RunState = {
@@ -178,6 +188,7 @@ const NO_RUN: RunState = {
   orchestratorError: null,
   orchestratorWarnings: [],
   autoApproveGateIds: [],
+  savesWhenBuilt: false,
 };
 
 const runStateOf = (slice: OrchestratorSlice): RunState => ({
@@ -191,6 +202,7 @@ const runStateOf = (slice: OrchestratorSlice): RunState => ({
   orchestratorError: slice.orchestratorError,
   orchestratorWarnings: slice.orchestratorWarnings,
   autoApproveGateIds: slice.autoApproveGateIds,
+  savesWhenBuilt: slice.savesWhenBuilt,
 });
 
 /** A game that is being designed. It writes to `away` while its project is not open. */
@@ -457,6 +469,10 @@ export const createOrchestratorSlice: StateCreator<
 > = (set, get) => ({
   // Initial state
   ...NO_RUN,
+  planReturned: false,
+
+  setSavesWhenBuilt: (saves) => set({ savesWhenBuilt: saves }),
+  forgetPlanReturned: () => set({ planReturned: false }),
 
   // ---------------------------------------------------------------------------
   // Actions
@@ -660,6 +676,8 @@ export const createOrchestratorSlice: StateCreator<
         tokenEstimate: build.before.tokenEstimate,
         orchestratorError: BUILD_LEFT_MESSAGE,
         autoApproveGateIds: QUICK_START_AUTO_GATES,
+        savesWhenBuilt: get().savesWhenBuilt,
+        planReturned: true,
       });
       _abortController = null;
     }
@@ -676,7 +694,7 @@ export const createOrchestratorSlice: StateCreator<
     _design = waiting?.design ?? null;
     _abortController = waiting?.abort ?? null;
     _openProject = projectId;
-    set(waiting?.state ?? NO_RUN);
+    set({ ...(waiting?.state ?? NO_RUN), planReturned: waiting !== undefined });
   },
 
   resetOrchestrator: () => {
@@ -853,6 +871,8 @@ export const createOrchestratorSlice: StateCreator<
       // (which dispatches) keeps store and engine in step, and it has to happen
       // before the first step rather than inside one, because scene, camera and
       // character steps all depend on it.
+      // Another project can have been opened since the reservation (#10663).
+      if (build.left) return;
       useEditorStore.getState().setProjectType(currentPlan.gdd.projectType);
 
       // A fresh run must not read a spawn/transform observation left in the cache

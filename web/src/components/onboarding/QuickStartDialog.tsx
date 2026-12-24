@@ -723,13 +723,15 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
               : 'Describe it in your own words, or leave it blank for our take.'
             : planGate && !startingBuild
               ? reviewError && reviewError !== BUILD_LEFT_MESSAGE
-                ? 'No build tokens were taken. Close keeps this plan for later.'
-                : 'The build starts, and its tokens are taken, only when you press Build it. Close keeps this plan for later.'
+                ? 'No build tokens were taken. Close keeps this plan until you reload or close this tab.'
+                : 'The build starts, and its tokens are taken, only when you press Build it. Close keeps this plan until you reload or close this tab.'
               : status === 'completed'
                 ? 'Your game is built.'
                 : status === 'failed' || status === 'cancelled'
                   ? 'Nothing is running now.'
-                  : 'Building. You can keep working while this runs.'
+                  : starting || status === 'decomposing' || status === 'planning'
+                    ? 'Planning. You can keep working while this runs.'
+                    : 'Building. You can keep working in this project. Leaving it stops the build.'
       }
       className="max-w-lg"
       actions={actions}

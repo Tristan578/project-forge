@@ -53,6 +53,10 @@ function EditorPageContent() {
     });
   }, []);
 
+  // Whoever leaves for the dashboard or the settings leaves the project, too. A build that went on
+  // would end without the editor that saves it, and its tokens would be spent for nothing (#10663).
+  useEffect(() => () => { useEditorStore.getState().openOrchestratorProject(null); }, []);
+
   useEffect(() => {
     // Set by the cleanup: a fetch that settles after this mount is gone (or
     // after the project changed) must not touch the store, and above all must

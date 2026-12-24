@@ -11,6 +11,7 @@ import { SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
 import { useEditorStore } from '@/stores/editorStore';
 import { useOnboardingAttemptStore } from '@/stores/onboardingAttemptStore';
 import { useOnboardingStore } from '@/stores/onboardingStore';
+import { PLANNING_FAILED_AWAY } from '@/hooks/useWaitingPlan';
 import { isOrchestratorRunLive } from '@/stores/slices/orchestratorSlice';
 import type { TemplateLoadResult } from '@/stores/slices/sceneSlice';
 import { useUserStore } from '@/stores/userStore';
@@ -86,16 +87,18 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
       // React runs an effect twice in development. This one must begin once.
       await Promise.resolve();
       if (cancelled) return;
-      if (await hasRecoveryCopy(projectId)) {
+      const isPlanThere = () => isOrchestratorRunLive(useEditorStore.getState().orchestratorStatus);
+      if (!isPlanThere() && await hasRecoveryCopy(projectId)) {
         if (!cancelled) setWaiting(null);
         return;
       }
       if (cancelled) return;
+      useEditorStore.getState().setSavesWhenBuilt(true);
       // The plan says whether the balance is enough for the build, and reads it from the store.
       if (useUserStore.getState().tokenBalance === null) await useUserStore.getState().fetchBalance();
       if (cancelled) return;
       // The person left the project while its game was being planned, and is back.
-      if (isOrchestratorRunLive(useEditorStore.getState().orchestratorStatus)) {
+      if (isPlanThere()) {
         useOnboardingAttemptStore.getState().startAttempt();
         setIdea({ text, agreed: false });
         setWaiting(null);
@@ -104,12 +107,16 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
       }
       const { profileLoaded: loaded, createdAt, canUseAI } = useUserStore.getState();
       const isRefused = loaded && createdAt !== null && !canUseAI();
-      const agreed = tries === 0 && !isRefused;
+      const { orchestratorStatus, orchestratorError } = useEditorStore.getState();
+      // Opening a project clears this, unless its planning went on while the person was away.
+      const failure = orchestratorStatus === 'failed' ? `${PLANNING_FAILED_AWAY} ${orchestratorError ?? ''}`.trim() : null;
+      const agreed = tries === 0 && !isRefused && !failure;
+      const note = failure ?? (tries > 0 ? RELOADED : undefined);
       // Also when the person has to press the button first: a reload after that must not plan again.
       countProjectStartTry(projectId);
       useOnboardingStore.getState().selectPath('ai');
       useOnboardingAttemptStore.getState().startAttempt();
-      setIdea({ text, agreed, ...(tries > 0 ? { note: RELOADED } : {}) });
+      setIdea({ text, agreed, ...(note ? { note } : {}) });
       setWaiting(null);
       openQuickStart();
     };
@@ -202,14 +209,14 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
 
   // The first build of a described project is the project. It has cost tokens, and until it is
   // saved the project in the cloud is empty. The person can close the dialog while it runs.
-  const [savesBuildOf, setSavesBuildOf] = useState<string | null>(null);
-  if (projectId && idea !== null && isBuilding && savesBuildOf !== projectId) setSavesBuildOf(projectId);
-  const isBuilt = useEditorStore((s) => s.orchestratorStatus === 'completed');
+  // It can also leave the project and build the plan after coming back, so the plan carries this.
+  const isBuiltToSave = useEditorStore((s) => s.orchestratorStatus === 'completed' && s.savesWhenBuilt);
   useEffect(() => {
-    if (!isBuilt || savesBuildOf !== projectId || !projectId) return;
+    if (!isBuiltToSave || !projectId) return;
+    useEditorStore.getState().setSavesWhenBuilt(false);
     requestProjectSave();
     void useUserStore.getState().fetchBalance();
-  }, [isBuilt, savesBuildOf, projectId]);
+  }, [isBuiltToSave, projectId]);
 
   const forgetIdea = useCallback(() => {
     if (projectId && idea !== null) clearProjectStart(projectId);
