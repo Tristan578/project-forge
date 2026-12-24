@@ -20,6 +20,7 @@ const mockSearchScripts = vi.fn();
 vi.mock('@/stores/scriptLibraryStore', () => ({
   saveScript: (...args: unknown[]) => mockSaveScript(...args),
   getScript: (...args: unknown[]) => mockGetScript(...args),
+  getScriptById: (...args: unknown[]) => mockGetScript(...args),
   updateScript: (...args: unknown[]) => mockUpdateScript(...args),
   deleteScript: (...args: unknown[]) => mockDeleteScript(...args),
   searchScripts: (...args: unknown[]) => mockSearchScripts(...args),
@@ -394,7 +395,7 @@ describe('scriptLibraryHandlers', () => {
         entityId: 'ent-1',
       });
       expect(result.success).toBe(false);
-      expect(result.error).toContain('not found');
+      expect(result.error).toContain('No library script has the id "missing"');
     });
   });
 

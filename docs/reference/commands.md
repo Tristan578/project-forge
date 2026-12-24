@@ -2527,7 +2527,7 @@ Copy a script from the library and attach it to an entity
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `scriptId` | string | Yes | Library script ID or name |
+| `scriptId` | string | Yes | Library script ID, from list_library_scripts. A name is not accepted |
 | `entityId` | string | Yes | Entity to attach the script to |
 
 **Example:**
