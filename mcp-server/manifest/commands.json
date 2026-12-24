@@ -5970,7 +5970,10 @@
         "type": "object",
         "properties": {
           "entityId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Entity ID to make active camera (or null to clear)"
           }
         },

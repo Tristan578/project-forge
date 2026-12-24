@@ -60,6 +60,7 @@ import {
 } from '@/lib/scenes/sceneCompletionMode';
 import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
 import { starterSceneFile } from '@/lib/scenes/starterScene';
+import { sceneAccepted } from '@/lib/scenes/deletedEntities';
 import {
   adoptOpenScene, describeScreensWithoutScene, keepProjectSet, planCheckpointSet, planFileSet, showScreensInCopy, takeFileSet, UNCHANGED,
   withOffersOf,
@@ -796,6 +797,7 @@ function syncEditorDataFromLoadedScene(
   set: OpenedSceneSetter,
   keepUserEdits = false,
 ): void {
+  sceneAccepted();
   let scene: unknown = null;
   try {
     scene = JSON.parse(json);
@@ -1450,6 +1452,7 @@ export const createSceneSlice: StateCreator<
     // scene left behind (#10058).
     // The menus, HUDs and dialogue belong to the project, and stay (#10571).
     useMusicArrangementStore.getState().hydrate(null);
+    sceneAccepted();
     setOpenedScene(set, null);
     recoverySceneReplaced();
     return true;
@@ -1996,6 +1999,7 @@ export const createSceneSlice: StateCreator<
         // recovery must still know that its prior capture is untrusted.
         set({ sceneLoadError: { reason: engineLoadRejectionReason(outcome.error), at: Date.now() } });
       }
+      if (outcome.accepted) sceneAccepted();
       return outcome.accepted;
     };
     // `dispatchRestoreLoad`, plus the arrangement sync `loadScene`/`newScene`/
