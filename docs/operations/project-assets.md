@@ -8,7 +8,7 @@ Models and textures imported in the editor are stored in the private assets buck
 
 Only the owner can do these steps. None of them has been done or tested on the production bucket.
 
-1. **Database.** Migration `0016_project_assets.sql` adds three tables and changes nothing else. The production deploy applies it by itself, before the new code is live. Any other database needs `npm run db:migrate` first, even while the feature is off: the code that deletes projects and accounts reads these tables. A development or preview database that ran an earlier draft of this migration lacks two columns: drop the three tables there, remove its row from `drizzle.__drizzle_migrations`, and migrate again.
+1. **Database.** Migration `0017_project_assets.sql` adds three tables and changes nothing else. The production deploy applies it by itself, before the new code is live. Any other database needs `npm run db:migrate` first, even while the feature is off: the code that deletes projects and accounts reads these tables. A development or preview database that ran an earlier draft of this migration lacks two columns: drop the three tables there, remove its row from `drizzle.__drizzle_migrations`, and migrate again.
 2. **Bucket CORS.** In Cloudflare, open the assets bucket, then Settings, then CORS policy. Add this rule to those already there:
 
    ```json

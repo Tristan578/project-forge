@@ -4,7 +4,8 @@
 
 import { StateCreator } from 'zustand';
 import { decodeBase64ToArrayBuffer, queueAudioImport } from '@/lib/audio/entityAudioGraph';
-import { boundDisplayName, checkTexturePayload } from '@/lib/engine/textureFormatGuard';
+import { checkTexturePayload } from '@/lib/engine/textureFormatGuard';
+import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import type { ProjectAssetKind } from '@/lib/config/projectAssets';
 import { showPersistentError } from '@/lib/toast';
 import type { AssetMetadata } from './types';

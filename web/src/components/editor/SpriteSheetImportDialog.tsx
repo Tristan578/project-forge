@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { X, Upload, Grid, Image as ImageIcon } from 'lucide-react';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useEditorStore } from '@/stores/editorStore';
 import {
   loadImageFile,
@@ -222,6 +223,7 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
   // -----------------------------------------------------------------------
   // Render
   // -----------------------------------------------------------------------
+  const dialogRef = useDialogA11y();
   if (!isOpen) return null;
 
   const totalFrames = rows * cols;
@@ -231,7 +233,7 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
   const clipCount = Object.keys(clips).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" role="dialog" aria-modal="true" aria-labelledby="sprite-import-dialog-title">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" role="dialog" aria-modal="true" aria-labelledby="sprite-import-dialog-title">
       <div className="w-full max-w-2xl rounded-lg bg-zinc-900 shadow-xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-700 px-4 py-3">
