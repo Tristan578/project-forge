@@ -215,6 +215,16 @@ describe('GamePlayer', () => {
     });
   });
 
+  it.each([
+    ['Too many requests. Try again in 2 minutes.', 1],
+    ['Game not found', 0],
+  ])('after "%s" offers %i way to load the page again', async (error, count) => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, json: () => Promise.resolve({ error }) });
+    render(<GamePlayer userId="user-1" slug="some-game" />);
+    await screen.findByText(error);
+    expect(screen.queryAllByRole('button', { name: 'Reload the page' })).toHaveLength(count);
+  });
+
   it('shows network error message on fetch exception', async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error('Network failure'));
     render(<GamePlayer userId="user-1" slug="some-game" />);

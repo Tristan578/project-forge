@@ -124,6 +124,7 @@ export function createMockStore(overrides: Record<string, unknown> = {}): ToolCa
     // Scene
     sceneName: 'Untitled',
     sceneModified: false,
+    cloudModified: false,
     scenes: [],
     activeSceneId: null,
     saveScene: vi.fn(),

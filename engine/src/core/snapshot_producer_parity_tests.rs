@@ -208,12 +208,6 @@ const CSG_SOURCE_EXEMPT: &[(&str, &str)] = &[(
     "SourceHierarchy::record writes it, together with the position among the siblings",
 )];
 
-/// The Edit -> Play scene snapshot taken by `engine_mode::snapshot_scene`.
-const ENGINE_MODE_EXEMPT: &[(&str, &str)] = &[(
-    "parent_id",
-    "restore_scene runs no reparent pass, so a recorded parent_id could never be applied on the way back to Edit",
-)];
-
 /// Fields that NO fresh-spawn producer records, because the entity is being
 /// created in the same block and nothing inserts the corresponding component.
 ///
@@ -359,7 +353,7 @@ const ENGINE_MODE: Producer = Producer {
     source: ENGINE_MODE_SOURCE,
     marker: "pub fn snapshot_scene(",
     prefix: "snap.",
-    exempt: &[ENGINE_MODE_EXEMPT],
+    exempt: &[],
     delegate: None,
 };
 

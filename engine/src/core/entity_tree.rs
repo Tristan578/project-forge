@@ -266,6 +266,66 @@ pub fn world_transform(
     Some(Transform::from_matrix(pose)).filter(Transform::is_finite)
 }
 
+/// Put every object back under its parent, and the children of each parent back in
+/// their order, after a game has ended (#10608).
+///
+/// `parents` lists every object, with `None` for the top level. Children without an
+/// `EntityId` are parts of their parent and keep their position.
+pub fn restore_hierarchy(
+    commands: &mut Commands,
+    parents: Vec<(String, Option<String>)>,
+    children: Vec<(String, Vec<String>)>,
+) {
+    commands.queue(move |world: &mut World| {
+        let mut query = world.query::<(Entity, &EntityId)>();
+        let entities: HashMap<String, Entity> = query.iter(world).map(|(e, id)| (id.0.clone(), e)).collect();
+
+        // The editor camera can have children, but is not in `parents`. A game can
+        // have put it under one of them, and that link would close a loop.
+        let recorded: HashSet<&str> = parents.iter().map(|(id, _)| id.as_str()).collect();
+        for (id, ids) in &children {
+            let Some(&entity) = entities.get(id).filter(|_| !recorded.contains(id.as_str()) && !ids.is_empty()) else { continue };
+            let Some(parent) = world.get::<ChildOf>(entity).map(ChildOf::parent) else { continue };
+            let stays = children.iter().any(|(old, ids)| ids.contains(id) && entities.get(old) == Some(&parent));
+            if !stays {
+                move_to_top_level(world, entity);
+            }
+        }
+
+        for (id, parent_id) in &parents {
+            let Some(&entity) = entities.get(id) else { continue };
+            let parent = parent_id.as_ref().and_then(|id| entities.get(id)).copied();
+            if parent == world.get::<ChildOf>(entity).map(ChildOf::parent) {
+                continue;
+            }
+            match parent {
+                Some(parent) => world.entity_mut(entity).insert(ChildOf(parent)),
+                None => world.entity_mut(entity).remove::<ChildOf>(),
+            };
+        }
+
+        for (parent_id, ids) in &children {
+            let Some(&parent) = entities.get(parent_id) else { continue };
+            let Some(now) = world.get::<Children>(parent) else { continue };
+            let now: Vec<Entity> = now.iter().collect();
+            // The editor camera is not in `parents`, so it can be listed and not be here.
+            let here: HashSet<Entity> = now.iter().copied().collect();
+            let ordered: Vec<Entity> =
+                ids.iter().filter_map(|id| entities.get(id)).copied().filter(|e| here.contains(e)).collect();
+            // The slots of the listed children, filled in the old order.
+            let listed: HashSet<Entity> = ordered.iter().copied().collect();
+            let mut next = ordered.into_iter();
+            let wanted: Vec<Entity> =
+                now.iter().map(|e| if listed.contains(e) { next.next().unwrap_or(*e) } else { *e }).collect();
+            if wanted != now {
+                for (index, child) in wanted.into_iter().enumerate() {
+                    world.entity_mut(parent).insert_child(index, child);
+                }
+            }
+        }
+    });
+}
+
 /// Despawn exactly the objects with these ids, and take them out of the selection.
 ///
 /// Despawning is recursive, and `ids` may not be all there is under them: moving

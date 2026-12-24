@@ -1812,8 +1812,8 @@ struct MarkerState {
 
 /// Respawn everything with its original id, then rebuild the hierarchy.
 ///
-/// Stop puts back what a running game deleted but leaves that game's history
-/// steps, so an object can be there already.
+/// An object that is there already is left alone: a second one with the same id
+/// could not be told apart from it.
 fn restore_deleted(
     deleted: &[DeletedEntity],
     moved: &[MovedChild],

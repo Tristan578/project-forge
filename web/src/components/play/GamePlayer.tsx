@@ -420,9 +420,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
         <div className="max-w-md text-center">
           <div aria-hidden="true" className="mb-4 text-6xl">:(</div>
           <h1 className="mb-2 text-xl font-semibold text-zinc-200">
-            {error === 'Game not found' || error === 'This game is not currently published'
-              ? 'Game Not Found'
-              : 'Something Went Wrong'}
+            {error === 'Game not found' ? 'Game Not Found' : 'Something Went Wrong'}
           </h1>
           <p className="mb-6 text-sm text-zinc-400">{error}</p>
           <div className="flex items-center justify-center gap-2">
@@ -433,6 +431,18 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
               >
                 <RotateCw size={14} />
                 Try again
+              </button>
+            )}
+            {/* There is no engine to restart: the game never arrived (too many
+                requests, no connection, a server error), or the engine failed
+                after it took the canvas. Load the page again. */}
+            {!canRetry && error !== 'Game not found' && (
+              <button
+                onClick={() => window.location.reload()}
+                className="inline-flex items-center gap-2 rounded bg-zinc-700 px-4 py-2 text-sm text-zinc-100 hover:bg-zinc-600"
+              >
+                <RotateCw size={14} />
+                Reload the page
               </button>
             )}
             <Link
