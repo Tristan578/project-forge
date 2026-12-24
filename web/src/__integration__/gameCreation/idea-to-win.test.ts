@@ -7,7 +7,7 @@
  * seven categories), the real `EXECUTOR_REGISTRY`, the real `runPipeline`, the
  * real Zustand slices, and the real `validateWinnability`. The engine boundary
  * is a fake WASM `dispatchCommand`, which is a recorder that also
- * mirrors `spawn_entity` back into the scene graph the way the engine's
+ * mirrors `spawn_entity` and `spawn_sprite` back into the scene graph the way the engine's
  * SCENE_GRAPH event would. Nothing in the pipeline is stubbed, because the
  * pipeline is the thing under test.
  *
@@ -372,7 +372,7 @@ async function runGame(h: TestHarness, gdd: OrchestratorGDD): Promise<RunResult>
       h.store.setState(completionModeAtSceneBoundary(h.getState().sceneGraph));
       return;
     }
-    if (command === 'spawn_entity') {
+    if (command === 'spawn_entity' || command === 'spawn_sprite') {
       if (typeof p.id !== 'string' || typeof p.name !== 'string') return;
       h.simulateEntitySpawned({
         entityId: p.id,
@@ -604,15 +604,16 @@ describe('game creation: idea -> plan -> playable game', () => {
     const playerId = plannedIdOf(plan, 'Runner');
     const exitId = plannedIdOf(plan, 'ExitDoor');
     const coinId = plannedIdOf(plan, 'Coin');
-    const cameraId = plannedIdOf(plan, 'LevelCamera');
+    const cameraId = plannedIdOf(plan, 'Game Camera');
 
-    // 2D entities are textured planes — an appearance override must not turn
-    // one back into a 3D primitive.
-    const spawns = commandsOf(h, 'spawn_entity');
-    expect(spawns).toContainEqual({ entityType: 'plane', name: 'Runner', id: playerId });
-    expect(spawns).toContainEqual({ entityType: 'plane', name: 'ExitDoor', id: exitId });
+    // A 2D camera draws sprites only, so nothing may be spawned as a mesh.
+    expect(commandsOf(h, 'spawn_entity')).toEqual([]);
+    const spawns = commandsOf(h, 'spawn_sprite');
+    expect(spawns).toContainEqual(expect.objectContaining({ name: 'Runner', id: playerId, textureAssetId: 'builtin:hero' }));
+    expect(spawns).toContainEqual(expect.objectContaining({ name: 'ExitDoor', id: exitId, textureAssetId: 'builtin:door' }));
 
-    const worldSpawns = spawns.filter(p => Array.isArray(p.position));
+    // The level's own pieces are plain colours, sized by a second command.
+    const worldSpawns = spawns.filter(p => Array.isArray(p.colorTint));
     expect(worldSpawns.length).toBeGreaterThan(0);
     const resizes = commandsOf(h, 'update_transform');
     expect(resizes.map(r => r.entityId).sort()).toEqual(worldSpawns.map(s => s.id).sort());
@@ -631,7 +632,7 @@ describe('game creation: idea -> plan -> playable game', () => {
     expect(components).toContainEqual({
       entityId: coinId,
       componentType: 'collectible',
-      properties: { value: 10, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 90 },
+      properties: { value: 10, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 0 },
     });
 
     // Bound to the exit's engine UUID, never its authored name — a name
