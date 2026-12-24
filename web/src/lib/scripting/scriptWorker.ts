@@ -5,6 +5,7 @@
 import { injectLoopGuards } from './loopGuards';
 import { SHADOWED_GLOBALS } from './sandboxGlobals';
 import { MAX_COMMANDS_PER_FRAME, MAX_SCRIPT_SOURCE_BYTES } from './scriptLimits';
+import { createSlowScripts } from './slowScripts';
 import { createScriptScreens } from './scriptScreens';
 import { revokeNetworkGlobalsIfWorker } from './revokeNetworkGlobals';
 import { MAX_COMMAND_PAYLOAD_CONTAINERS } from '../engine/commandPayloadGuard';
@@ -371,6 +372,8 @@ let gameScore = 0;
 const callbackOwners = new WeakMap<object, string>();
 /** Scripts that were stopped for good. Their callbacks are not called, and they cannot register more. */
 const removedScripts: Set<string> = new Set();
+/** Which scripts are too slow, by the one rule in `slowScripts.ts`. */
+const slowScripts = createSlowScripts();
 
 function own(scriptId: string, callback: unknown): callback is object {
   if (removedScripts.has(scriptId)) return false;
@@ -394,7 +397,7 @@ function removeScripts(ids: readonly string[]) {
 
 /**
  * Run one part of a script under the limits. One that throws is reported; one that loops
- * forever or takes too long is also stopped.
+ * forever is also stopped. How long it takes counts for `slowScripts`.
  * @param name What a report calls it, as in "onUpdate error".
  * @returns Whether the script has to be removed.
  */
@@ -412,14 +415,25 @@ function runLimited(entityId: string, name: string, run: () => void): boolean {
     post({ type: 'error', line: 0, message: `${name} error: ${message}` });
   }
   const elapsed = performance.now() - started;
-  if (elapsed > frameTimeLimitMs) {
-    post({ type: 'error', line: 0, message: `Script frame time limit exceeded: ${elapsed.toFixed(1)} ms (limit: ${frameTimeLimitMs} ms). Script '${entityId}' terminated.` });
-    return true;
-  }
+  slowScripts.ran(entityId, elapsed);
   if (elapsed > frameTimeWarnMs) {
     post({ type: 'log', level: 'warn', message: `Script ${name} took ${elapsed.toFixed(1)} ms (budget: ${frameTimeWarnMs} ms).` });
   }
   return false;
+}
+
+/** Stop the scripts that leave the game no time, and name those that are a burden. */
+function judgeSlowScripts() {
+  for (const { entityId, isStopped, updatesPerSecond } of slowScripts.tick(performance.now())) {
+    const post = (message: Record<string, unknown>) => (self as unknown as Worker).postMessage({ entityId, ...message });
+    const rate = `${updatesPerSecond.toFixed(1)} updates a second`;
+    if (isStopped) {
+      post({ type: 'script_timeout', hookName: 'onUpdate or a callback', message: `For five seconds it took nearly all the time, and the game managed only ${rate}.` });
+      removeScripts([entityId]);
+    } else {
+      post({ type: 'script_slow', message: `It takes more than half of the time, and the game manages ${rate}. A game runs smoothly at 60.` });
+    }
+  }
 }
 
 /** Run a callback under the same limits as `onUpdate`. */
@@ -1494,11 +1508,9 @@ function buildForgeApi(scriptEntityId: string) {
 // Tests may override them by posting a 'set_limits' message before 'init'.
 
 const SCRIPT_MEMORY_LIMIT_MB = 50;
-const SCRIPT_FRAME_TIME_LIMIT_MS = 100;
 const SCRIPT_FRAME_TIME_WARN_MS = 16;
 
 let memoryLimitMb = SCRIPT_MEMORY_LIMIT_MB;
-let frameTimeLimitMs = SCRIPT_FRAME_TIME_LIMIT_MS;
 let frameTimeWarnMs = SCRIPT_FRAME_TIME_WARN_MS;
 
 /**
@@ -1531,9 +1543,10 @@ function terminateDueToMemory(heapMb: number) {
 // ─── Infinite Loop Watchdog ──────────────────────────────────────
 const DEFAULT_LOOP_ITERATION_LIMIT = 1_000_000;
 let loopIterationLimit = DEFAULT_LOOP_ITERATION_LIMIT;
-const DEFAULT_ON_START_TIMEOUT_MS = 1000;
+/** A start that takes longer is reported. It runs only once, so it is not stopped for that. */
+const ON_START_WARN_MS = 1000;
 const DEFAULT_ON_DESTROY_TIMEOUT_MS = 1000;
-let onStartTimeoutMs = DEFAULT_ON_START_TIMEOUT_MS;
+let onStartWarnMs = ON_START_WARN_MS;
 let onDestroyTimeoutMs = DEFAULT_ON_DESTROY_TIMEOUT_MS;
 
 
@@ -1687,6 +1700,7 @@ self.onmessage = (e: MessageEvent) => {
       buttonCallbacks.clear();
       gameScreens.reset(msg.ui);
       removedScripts.clear();
+      slowScripts.reset();
       commandsThisTick = 0;
 
       for (const s of msg.scripts) {
@@ -1713,9 +1727,9 @@ self.onmessage = (e: MessageEvent) => {
             }
           }
           const hookElapsed = performance.now() - hookStart;
-          if (hookElapsed > onStartTimeoutMs && !startScriptsToRemove.includes(script.entityId)) {
-            (self as unknown as Worker).postMessage({ type: 'script_timeout', entityId: script.entityId, hookName: 'onStart', message: `onStart exceeded timeout: ${hookElapsed.toFixed(1)} ms (limit: ${onStartTimeoutMs} ms). Script terminated.` });
-            startScriptsToRemove.push(script.entityId);
+          if (hookElapsed > onStartWarnMs && !startScriptsToRemove.includes(script.entityId)) {
+            // It has ended, and it does not run again.
+            (self as unknown as Worker).postMessage({ type: 'log', level: 'warn', entityId: script.entityId, message: `onStart took ${Math.round(hookElapsed)} ms. Until it ends, the game does not respond.` });
           }
         }
       }
@@ -1737,6 +1751,7 @@ self.onmessage = (e: MessageEvent) => {
 
     case 'tick': {
       commandsThisTick = 0;
+      judgeSlowScripts();
       gameScreens.nextFrame();
       // Process async responses before running scripts (so promises resolve)
       if (msg.asyncResponses) {
@@ -2026,10 +2041,9 @@ self.onmessage = (e: MessageEvent) => {
     case 'set_limits': {
       // Allows tests (and advanced tooling) to override resource limits at runtime.
       if (typeof msg.memoryLimitMb === 'number') memoryLimitMb = msg.memoryLimitMb;
-      if (typeof msg.frameTimeLimitMs === 'number') frameTimeLimitMs = msg.frameTimeLimitMs;
       if (typeof msg.frameTimeWarnMs === 'number') frameTimeWarnMs = msg.frameTimeWarnMs;
       if (typeof msg.loopIterationLimit === 'number') loopIterationLimit = msg.loopIterationLimit;
-      if (typeof msg.onStartTimeoutMs === 'number') onStartTimeoutMs = msg.onStartTimeoutMs;
+      if (typeof msg.onStartWarnMs === 'number') onStartWarnMs = msg.onStartWarnMs;
       if (typeof msg.onDestroyTimeoutMs === 'number') onDestroyTimeoutMs = msg.onDestroyTimeoutMs;
       break;
     }

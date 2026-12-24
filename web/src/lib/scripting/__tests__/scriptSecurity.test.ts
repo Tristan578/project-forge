@@ -1622,86 +1622,76 @@ describe('Script Sandbox Security: Frame Time Limit Detection', () => {
     workerOnMessage = mockSelf.onmessage;
   });
 
-  it('terminates a script that exceeds the frame time limit and emits an error', () => {
-    // Set a 10ms termination limit
-    sendToWorker({ type: 'set_limits', frameTimeLimitMs: 10, frameTimeWarnMs: 5 });
+  const start = (source: string) => sendToWorker({ type: 'init', scripts: [
+    { entityId: 'slow', enabled: true, source }, { entityId: 'other', enabled: true, source: 'function onUpdate() { forge.log("other"); }' },
+  ], entities: {}, entityInfos: {} });
+  /** One update after the other. Each script takes the time that it adds to `clock.now` itself. */
+  const update = (count: number, between = 1) => {
+    for (let i = 0; i < count; i += 1) {
+      sendToWorker({ type: 'tick', dt: 0.016, elapsed: 0.016, entities: {} });
+      mockNow += between;
+    }
+  };
+  const said = (words: string) => getMessages('log').filter(({ message }) => message === words).length;
+  /** What the scripts call to let time pass. */
+  const spend = (ms: number) => { mockNow += ms; };
 
-    sendToWorker({
-      type: 'init',
-      scripts: [{
-        entityId: 'slow',
-        enabled: true,
-        source: `function onUpdate(_dt) {}`,
-      }],
-      entities: { slow: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } },
-      entityInfos: { slow: { name: 'Slow', type: 'Cube', colliderRadius: 1 } },
-    });
-    clearMessages();
-
-    // Simulate a slow frame: performance.now() returns 0 when the script starts,
-    // then 20ms when we check after — well over the 10ms limit.
-    let callCount = 0;
-    vi.stubGlobal('performance', {
-      now: () => {
-        // First call: frame start time (0ms); second call: elapsed check (20ms)
-        return callCount++ === 0 ? 0 : 20;
-      },
-      memory: undefined,
-    });
-
-    sendToWorker({
-      type: 'tick',
-      dt: 0.016,
-      elapsed: 0.016,
-      entities: { slow: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } },
-    });
-
-    const errors = getMessages('error');
-    const timeError = errors.find(e =>
-      typeof e.message === 'string' && e.message.includes('frame time limit exceeded'),
-    );
-    expect(timeError).toBeDefined();
+  // The rule itself is tested in slowScripts.test.ts.
+  it('stops only the script that leaves the game no time, with its callbacks, and says why', () => {
+    (globalThis as unknown as { spend: typeof spend }).spend = spend;
+    start('forge.game.onWin(function () { forge.log("won"); }); function onUpdate() { spend(500); forge.log("slow"); }');
+    update(30);
+    expect(getMessages('script_timeout')).toEqual([{
+      type: 'script_timeout', entityId: 'slow', hookName: 'onUpdate or a callback',
+      message: 'For five seconds it took nearly all the time, and the game managed only 2.0 updates a second.',
+    }]);
+    expect(said('slow')).toBe(10);
+    expect(said('other')).toBe(30);
+    sendToWorker({ type: 'GAME_EVENT', eventName: 'game_win' });
+    expect(said('won')).toBe(0);
   });
 
-  it('frame time error message includes elapsed ms and entity id', () => {
-    sendToWorker({ type: 'set_limits', frameTimeLimitMs: 10, frameTimeWarnMs: 5 });
+  it('counts callbacks with the updates, and fast ones do not excuse a slow update', () => {
+    start('forge.game.onWin(function () { spend(1); }); function onUpdate() { spend(500); }');
+    for (let i = 0; i < 12; i += 1) {
+      update(1);
+      for (let hit = 0; hit < 10; hit += 1) sendToWorker({ type: 'GAME_EVENT', eventName: 'game_win' });
+    }
+    expect(getMessages('script_timeout')).toHaveLength(1);
+  });
 
-    sendToWorker({
-      type: 'init',
-      scripts: [{
-        entityId: 'slow-entity',
-        enabled: true,
-        source: `function onUpdate(_dt) {}`,
-      }],
-      entities: { 'slow-entity': { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } },
-      entityInfos: { 'slow-entity': { name: 'SlowEntity', type: 'Cube', colliderRadius: 1 } },
-    });
-    clearMessages();
+  it('names a script that is a burden once, and lets it go on', () => {
+    start('function onUpdate() { spend(120); forge.log("slow"); }');
+    update(200);
+    expect(getMessages('script_timeout')).toEqual([]);
+    expect(getMessages('script_slow')).toEqual([{
+      type: 'script_slow', entityId: 'slow', message: 'It takes more than half of the time, and the game manages 8.3 updates a second. A game runs smoothly at 60.',
+    }]);
+    expect(said('slow')).toBe(200);
+  });
 
-    let callCount = 0;
-    vi.stubGlobal('performance', {
-      now: () => callCount++ === 0 ? 0 : 50,
-      memory: undefined,
-    });
+  it('lets a script go on after one long moment, and begins anew with each game', () => {
+    start('var n = 0; function onUpdate() { n += 1; if (n === 3) spend(4900); }');
+    update(500);
+    for (let game = 0; game < 3; game += 1) {
+      start('function onUpdate() { spend(1000); }');
+      update(4);
+    }
+    expect([...getMessages('script_timeout'), ...getMessages('script_slow')]).toEqual([]);
+  });
 
-    sendToWorker({
-      type: 'tick',
-      dt: 0.016,
-      elapsed: 0.016,
-      entities: { 'slow-entity': { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } },
-    });
-
-    const errors = getMessages('error');
-    const timeError = errors.find(e =>
-      typeof e.message === 'string' && e.message.includes('frame time limit exceeded'),
-    );
-    expect(timeError).toBeDefined();
-    expect(timeError!.message as string).toContain('slow-entity');
-    expect(timeError!.message as string).toContain('ms');
+  it('lets a script go on whose start took long', () => {
+    let calls = 0;
+    vi.stubGlobal('performance', { now: () => (calls++ === 0 ? 0 : 3000), memory: undefined });
+    sendToWorker({ type: 'init', scripts: [{ entityId: 'a', enabled: true, source: 'function onStart() {} function onUpdate() { forge.log("alive"); }' }], entities: {}, entityInfos: {} });
+    expect(getMessages('script_timeout')).toEqual([]);
+    expect(getMessages('log').map(({ message }) => message)).toEqual(['onStart took 3000 ms. Until it ends, the game does not respond.']);
+    sendToWorker({ type: 'tick', dt: 0.016, elapsed: 0.016, entities: {} });
+    expect(getMessages('log').at(-1)).toMatchObject({ message: 'alive' });
   });
 
   it('emits a warn-level log when frame time exceeds warn threshold but not limit', () => {
-    sendToWorker({ type: 'set_limits', frameTimeLimitMs: 100, frameTimeWarnMs: 10 });
+    sendToWorker({ type: 'set_limits', frameTimeWarnMs: 10 });
 
     sendToWorker({
       type: 'init',
@@ -1718,7 +1708,8 @@ describe('Script Sandbox Security: Frame Time Limit Detection', () => {
     let callCount = 0;
     vi.stubGlobal('performance', {
       // Returns 20ms elapsed — above 10ms warn threshold, below 100ms limit
-      now: () => callCount++ === 0 ? 0 : 20,
+      // The first two are the start of the update and of the script.
+      now: () => callCount++ < 2 ? 0 : 20,
       memory: undefined,
     });
 
@@ -1744,7 +1735,7 @@ describe('Script Sandbox Security: Frame Time Limit Detection', () => {
   });
 
   it('does not warn or error for a fast frame', () => {
-    sendToWorker({ type: 'set_limits', frameTimeLimitMs: 100, frameTimeWarnMs: 16 });
+    sendToWorker({ type: 'set_limits', frameTimeWarnMs: 16 });
 
     sendToWorker({
       type: 'init',
@@ -1785,56 +1776,9 @@ describe('Script Sandbox Security: Frame Time Limit Detection', () => {
     expect(warnLog).toBeUndefined();
   });
 
-  it('terminated script is removed so subsequent ticks do not run it', () => {
-    sendToWorker({ type: 'set_limits', frameTimeLimitMs: 10, frameTimeWarnMs: 5 });
-
-    sendToWorker({
-      type: 'init',
-      scripts: [{
-        entityId: 'to-remove',
-        enabled: true,
-        source: `function onUpdate(_dt) { forge.log('alive'); }`,
-      }],
-      entities: { 'to-remove': { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } },
-      entityInfos: { 'to-remove': { name: 'ToRemove', type: 'Cube', colliderRadius: 1 } },
-    });
-    clearMessages();
-
-    // Tick 1: slow — exceeds limit, script is removed
-    let call1Count = 0;
-    vi.stubGlobal('performance', {
-      now: () => call1Count++ === 0 ? 0 : 50,
-      memory: undefined,
-    });
-
-    sendToWorker({
-      type: 'tick',
-      dt: 0.016,
-      elapsed: 0.016,
-      entities: { 'to-remove': { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } },
-    });
-    clearMessages();
-
-    // Tick 2: normal speed — script should be gone, no log
-    vi.stubGlobal('performance', {
-      now: () => 0,
-      memory: undefined,
-    });
-
-    sendToWorker({
-      type: 'tick',
-      dt: 0.016,
-      elapsed: 0.032,
-      entities: { 'to-remove': { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } },
-    });
-
-    // No 'alive' log — script was terminated after tick 1
-    expect(getMessages('log').find(l => l.message === 'alive')).toBeUndefined();
-  });
-
   it('frame time limits are configurable via set_limits', () => {
     // Override both thresholds
-    sendToWorker({ type: 'set_limits', frameTimeLimitMs: 200, frameTimeWarnMs: 50 });
+    sendToWorker({ type: 'set_limits', frameTimeWarnMs: 50 });
 
     sendToWorker({
       type: 'init',

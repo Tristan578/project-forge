@@ -9,7 +9,6 @@
  */
 import { AsyncChannelRouter, type AsyncHandler } from '@/lib/scripting/asyncChannelRouter';
 import type { AsyncRequest } from '@/lib/scripting/asyncTypes';
-import { audioManager } from '@/lib/audio/audioManager';
 import { DeltaSerializer, type SceneSnapshot } from '@/lib/engine/deltaSerializer';
 import type { LocaleBundle } from '@/lib/i18n/gameLocalization';
 import { readStateValue, sizeOfValue, type StateValue } from '@/lib/gameUi/values';
@@ -26,7 +25,7 @@ import type {
 import type { DialogueConnection, DialogueMessage } from './dialogueBridge';
 import {
   createFrameAllowance, MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME,
-  MANY_MESSAGES, MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME, MAX_STATE_SIZE_PER_FRAME, MAX_WAITING_TICKS_OF_WORK,
+  MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME, MAX_STATE_SIZE_PER_FRAME,
 } from './scriptLimits';
 import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
 
@@ -85,6 +84,8 @@ export interface ScriptGameState {
   skeletons2d: () => Record<string, SkeletonData2d>;
   tilemaps: () => Record<string, TilemapData>;
   physics2d: () => Record<string, Physics2dData>;
+  /** Which entities have a sound that plays. By default none. */
+  soundsPlaying?: () => Record<string, boolean>;
 }
 
 type Message<T extends WorkerMessage['type']> = Extract<WorkerMessage, { type: T }>;
@@ -116,6 +117,10 @@ export interface ScriptRunnerOutput {
   /** Returns `false` when the game was already won. */
   win: () => boolean;
   score: (score: number) => void;
+  /** Scripts were stopped alone, and the game goes on. The names of their objects, the new one last. */
+  scriptsStopped: (names: readonly string[]) => void;
+  /** The script of this object is a burden, and goes on. */
+  scriptSlow?: (name: string) => void;
   /** Each full frame, as the engine sent it, and the time in the game. */
   frame: (frame: PlayFrame, elapsedMs: number) => void;
   /** The scripts cannot go on, and have been stopped. Called once at most. */
@@ -188,6 +193,24 @@ const tilemapStates = (tilemaps: Record<string, TilemapData>) => Object.fromEntr
   Object.entries(tilemaps).map(([id, { tileSize, mapSize, layers, origin }]) =>
     [id, { tileSize, mapSize, layers: layers.map(({ tiles }) => ({ tiles })), origin }]),
 );
+
+/** The longest time that an update tells the scripts has passed. */
+const LONGEST_STEP_SECONDS = 0.25;
+
+type Keys = Record<string, boolean>;
+interface InputFrame { pressed?: Keys; justPressed?: Keys; justReleased?: Keys; axes?: Record<string, number> }
+
+/** The input of a frame, with the presses of the frames before it that no update has seen. */
+function mergeInput(missed: InputFrame | null, next: unknown): InputFrame {
+  const input = (isRecord(next) ? next : {}) as InputFrame;
+  if (!missed) return input;
+  const either = (a: Keys = {}, b: Keys = {}): Keys => {
+    const merged: Keys = { ...b };
+    for (const [name, value] of Object.entries(a)) if (value) merged[name] = true;
+    return merged;
+  };
+  return { ...input, justPressed: either(missed.justPressed, input.justPressed), justReleased: either(missed.justReleased, input.justReleased) };
+}
 
 /** Start the scripts of a game. One runner is one session: from Play to Stop. */
 export function startScriptRunner({ engine, createWorker, channels, game, output, dialogue, ui }: ScriptRunnerHost): ScriptRunner {
@@ -265,11 +288,16 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
   };
 
   let worker: ScriptWorkerLike | null = null;
-  /** When each frame was sent that the worker has not answered. */
-  const unanswered: number[] = [];
+  /** An update was sent, and the worker has not answered it. It gets one at a time. */
+  let isUpdating = false;
   let started = false;
   /** Messages since the last answer, and how many were too many. */
   let messages = 0;
+  /** The name of each object whose script was stopped alone. */
+  const stoppedScripts = new Map<string, string>();
+  const slowScripts = new Set<string>();
+  /** Short enough for a message. */
+  const nameOf = (entityId: string) => ((Object.hasOwn(entityInfos, entityId) && entityInfos[entityId].name) || entityId).slice(0, 60);
   let dropped = 0;
 
   const isStopped = () => stopped;
@@ -320,7 +348,7 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     state: createFrameAllowance(MAX_STATE_SIZE_PER_FRAME),
     dialogueStarts: createFrameAllowance(MAX_DIALOGUE_STARTS_PER_FRAME),
     /** What scripts make dialogue do. All their calls in a frame share one walk's worth. */
-    dialogueWork: createFrameAllowance(Math.min(dialogue?.workPerFrame ?? 0, MAX_DIALOGUE_WORK), MAX_WAITING_TICKS_OF_WORK),
+    dialogueWork: createFrameAllowance(Math.min(dialogue?.workPerFrame ?? 0, MAX_DIALOGUE_WORK)),
   };
   /** Whether one more message about dialogue is allowed. A refusal is reported once per session. */
   const allowDialogue = (type: string): boolean => {
@@ -344,9 +372,8 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
       return true;
     }
     if (data.type !== 'tick_done') return false;
-    const sentAt = unanswered.shift();
-    if (sentAt === undefined) return false;
-    if (messages > MANY_MESSAGES && performance.now() - sentAt > WATCHDOG_TIMEOUT_MS) endFlood();
+    if (!isUpdating) return false;
+    isUpdating = false;
     messages = 0;
     dropped = Math.max(dropped - MAX_MESSAGES_PER_FRAME, 0);
     return true;
@@ -448,13 +475,22 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
         });
         break;
       case 'script_timeout':
-        // The worker has stopped this script; without this the author is never told.
+        // The worker has stopped this script; without this nobody is told.
+        if (!scriptIds.has(msg.entityId) || stoppedScripts.has(msg.entityId)) break;
+        stoppedScripts.set(msg.entityId, nameOf(msg.entityId));
         output.log({
           entityId: msg.entityId,
           level: 'error',
-          message: `Script stopped in ${msg.hookName}: ${msg.message}`,
+          message: `The script of "${stoppedScripts.get(msg.entityId)}" was stopped in ${msg.hookName}. ${msg.message}`,
           timestamp: Date.now(),
         });
+        output.scriptsStopped([...stoppedScripts.values()]);
+        break;
+      case 'script_slow':
+        if (!scriptIds.has(msg.entityId) || slowScripts.has(msg.entityId)) break;
+        slowScripts.add(msg.entityId);
+        output.log({ entityId: msg.entityId, level: 'warn', message: `The script of "${nameOf(msg.entityId)}" is slow. ${msg.message}`, timestamp: Date.now() });
+        output.scriptSlow?.(nameOf(msg.entityId));
         break;
       case 'ui':
         output.hud(msg.elements);
@@ -535,7 +571,6 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
         // The worker finished a tick. `isAnswer` above clears the watchdog with
         // it, because a script that never calls forge.* posts nothing else
         // and Play stopped after 5 s (#10286). It is needed for the limits too.
-        for (const allowance of Object.values(allowances)) allowance.tickDone();
         break;
     }
   };
@@ -568,9 +603,11 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     activeSkin,
   }]));
 
+  const scripts = game.scripts();
+  const scriptIds = new Set(scripts.map(({ entityId }) => entityId));
   const init = () => post({
     type: 'init',
-    scripts: game.scripts(),
+    scripts,
     entities: {},
     entityInfos,
     inputState: { pressed: {}, justPressed: {}, justReleased: {}, axes: {} },
@@ -614,13 +651,17 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
   /** When the last tick came, or `null` when the game has been paused since. */
   let lastTick: number | null = performance.now();
 
+  /** Play that the scripts have not heard of, because they were busy with an update. */
+  let missedSeconds = 0;
+  let missedInput: InputFrame | null = null;
+
   const tick = (tickData: PlayFrame) => {
     if (stopped) return;
     const now = performance.now();
     // The first frame after a pause. The pause itself is not time in the game.
-    const dt = lastTick === null ? FRAME_SECONDS : (now - lastTick) / 1000;
+    const passed = lastTick === null ? FRAME_SECONDS : (now - lastTick) / 1000;
     lastTick = now;
-    elapsed += dt;
+    elapsed += passed;
     output.frame(tickData, elapsed * 1000);
     // Whoever reads the frame may end the game.
     if (isStopped()) return;
@@ -634,6 +675,19 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
         log: 'Script execution timed out (possible infinite loop). Play mode stopped.',
       });
     }, WATCHDOG_TIMEOUT_MS);
+
+    const inputState = mergeInput(missedInput, tickData.inputState);
+    missedSeconds += passed;
+    // One update at a time. Slow scripts would otherwise fall further and further behind the game.
+    if (isUpdating) {
+      missedInput = inputState;
+      return;
+    }
+    // A step after a freeze is no longer than this, or things would jump through walls. The
+    // engine does the same. `elapsed` is the true time.
+    const dt = Math.min(missedSeconds, LONGEST_STEP_SECONDS);
+    missedSeconds = 0;
+    missedInput = null;
 
     // Flush any pending async responses into the tick message
     const asyncResponses = router.flush();
@@ -677,7 +731,7 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     const entitiesDelta = entityDelta.computeDelta(entitiesSnapshot);
     const entityInfosDelta = entityInfoDelta.computeDelta(entityInfosSnapshot);
 
-    unanswered.push(now);
+    isUpdating = true;
     for (const allowance of Object.values(allowances)) allowance.tick();
     // Paid for out of what the scripts may cause in this frame.
     dialogue?.takeWork();
@@ -697,8 +751,8 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
       // against, so sending it would desynchronise the two paths.
       entityInfos: entityInfosDelta ? undefined : entityInfosSnapshot,
       entityInfosDelta: entityInfosDelta ?? undefined,
-      inputState: tickData.inputState,
-      audioPlayingStates: audioManager.getPlayingStates(),
+      inputState,
+      audioPlayingStates: game.soundsPlaying?.() ?? {},
       // Tilemap data can change during play via setTile.
       tilemapStates: tilemapStates(game.tilemaps()),
       // Kinematic ground contact, accumulated from CHARACTER_GROUNDED_CHANGED.

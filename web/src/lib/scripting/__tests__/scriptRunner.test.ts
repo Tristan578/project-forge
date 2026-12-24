@@ -28,7 +28,7 @@ function setUp(changes: Partial<ScriptRunnerHost> = {}) {
   };
   const output = {
     log: vi.fn(), localCommand: vi.fn(() => false), hud: vi.fn(), uiScreen: vi.fn(), uiWidget: vi.fn(), uiState: vi.fn(), camera: vi.fn(),
-    cameraShake: vi.fn(), loadScene: vi.fn(), restartScene: vi.fn(), win: vi.fn(() => true), score: vi.fn(), frame: vi.fn(), failed: vi.fn(),
+    cameraShake: vi.fn(), loadScene: vi.fn(), restartScene: vi.fn(), win: vi.fn(() => true), score: vi.fn(), scriptsStopped: vi.fn(), scriptSlow: vi.fn(), frame: vi.fn(), failed: vi.fn(),
   } satisfies ScriptRunnerOutput;
   const engine = { handle_command: vi.fn((): unknown => ({ success: true })) };
   let fail: (message: string) => void = () => {};
@@ -56,6 +56,11 @@ function setUp(changes: Partial<ScriptRunnerHost> = {}) {
   const of = (type: string) => posted.filter((message) => message.type === type);
   return { runner, worker, output, engine, posted, say, of, fail: (message: string) => fail(message) };
 }
+
+const setUpInput = () => {
+  const { runner, say, of, output } = setUp();
+  return { say, output, posted: of, tick: (input: object) => runner.tick({ entities: {}, entityInfos: {}, inputState: input }) };
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -87,6 +92,7 @@ describe('startScriptRunner', () => {
     const delta = (changedEntities: object) => runner.tick(frames.merge({ inputState, changedEntities } as PlayTickDeltaPayload));
     vi.advanceTimersByTime(100);
     delta({ a: at(1), b: at(2) });
+    await say({ type: 'tick_done' });
     vi.advanceTimersByTime(100);
     delta({ a: at(3) });
     expect(output.frame.mock.calls[1]).toEqual([expect.objectContaining({ entities: { a: at(3), b: at(2) } }), expect.closeTo(200, 0)]);
@@ -181,21 +187,6 @@ describe('startScriptRunner', () => {
     expect(output.failed).not.toHaveBeenCalled();
   });
 
-  it('ends scripts that send more than the browser hands over, however slowly it does', async () => {
-    const { say, runner, output } = setUp();
-    // A frame is sent each 16 ms, and the messages of one frame take 100 ms to arrive.
-    let answered = 0;
-    for (let ms = 0; ms < 20_000 && output.failed.mock.calls.length === 0; ms += 16) {
-      runner.tick(frame());
-      vi.advanceTimersByTime(16);
-      if (ms / 100 < answered) continue;
-      for (let i = 0; i < 0.9 * MAX_MESSAGES_PER_FRAME; i += 1) await say({ type: 'ui', elements: [] });
-      await say({ type: 'tick_done' });
-      answered += 1;
-    }
-    expect(output.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'flood' }));
-  });
-
   it('goes on with scripts that are only slow', async () => {
     const { say, runner, output } = setUp();
     let answered = 0;
@@ -220,6 +211,82 @@ describe('startScriptRunner', () => {
       vi.advanceTimersByTime(100);
     }
     expect(output.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'timeout' }));
+  });
+
+  it('sends one update at a time, and the next one has all the time and the presses in between', async () => {
+    const { tick, say, posted } = setUpInput();
+    const keys = (justPressed: object, justReleased: object, pressed: object) => ({ pressed, justPressed, justReleased, axes: {} });
+    await say({ type: 'init_done' });
+    tick(keys({}, {}, {}));
+    vi.advanceTimersByTime(16);
+    tick(keys({ jump: true }, {}, { jump: true }));
+    vi.advanceTimersByTime(16);
+    tick(keys({}, { jump: true }, {}));
+    expect(posted('tick')).toHaveLength(1);
+    await say({ type: 'tick_done' });
+    vi.advanceTimersByTime(16);
+    tick(keys({ fire: true, jump: false }, {}, { fire: true }));
+    expect(posted('tick')).toHaveLength(2);
+    expect(posted('tick')[1]).toMatchObject({ dt: expect.closeTo(0.048), inputState: keys({ jump: true, fire: true }, { jump: true }, { fire: true }) });
+    // Each press is told once.
+    await say({ type: 'tick_done' });
+    tick(keys({}, {}, { fire: true }));
+    expect(posted('tick')[2].inputState).toEqual(keys({}, {}, { fire: true }));
+  });
+
+  it('gives a step after a freeze at most a quarter of a second, and the true time', async () => {
+    const { tick, say, posted } = setUpInput();
+    await say({ type: 'init_done' });
+    tick({});
+    for (let i = 0; i < 40; i += 1) {
+      vi.advanceTimersByTime(100);
+      tick({});
+    }
+    await say({ type: 'tick_done' });
+    vi.advanceTimersByTime(100);
+    tick({});
+    expect(posted('tick')[1]).toMatchObject({ dt: 0.25, elapsed: expect.closeTo(4.1, 0) });
+  });
+
+  it('still ends the game when an update that was sent before the start was answered never ends', async () => {
+    const { tick, say, output } = setUpInput();
+    tick({});
+    await say({ type: 'init_done' });
+    tick({});
+    vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS);
+    expect(output.failed).toHaveBeenCalledWith(expect.objectContaining({ reason: 'timeout' }));
+  });
+
+  it('does not take a slow script that writes many lines for one that posts without end', async () => {
+    const { tick, say, output } = setUpInput();
+    await say({ type: 'init_done' });
+    for (let update = 0; update < 5; update += 1) {
+      for (let frame = 0; frame < 250; frame += 1) tick({});
+      for (let line = 0; line < 200; line += 1) await say({ type: 'log', entityId: 'a', level: 'info', message: 'x' });
+      vi.advanceTimersByTime(4000);
+      await say({ type: 'tick_done' });
+    }
+    expect(output.failed).not.toHaveBeenCalled();
+  });
+
+  it('says which scripts were stopped, each once, and only of objects that have one', async () => {
+    const { say, output } = setUp({ game: {
+      scripts: () => ['a', 'b'].map((entityId) => ({ entityId, source: '', enabled: true })),
+      entities: () => [{ entityId: 'a', name: 'Hero', type: 'Cube' }, { entityId: 'other', name: 'Other', type: 'Cube' }],
+      scenes: () => ({ current: 'Main', all: ['Main'] }), localization: () => ({ locales: {}, sourceLocale: 'en', previewLocale: null }),
+      skeletons2d: () => ({}), tilemaps: () => ({}), physics2d: () => ({}),
+    } });
+    const stopped = (entityId: string) => say({ type: 'script_timeout', entityId, hookName: 'onUpdate', message: 'Too slow.' });
+    await stopped('a');
+    await stopped('a');
+    await stopped('constructor');
+    await stopped('other');
+    await stopped('b');
+    expect(output.scriptsStopped.mock.calls).toEqual([[['Hero']], [['Hero', 'b']]]);
+    expect(output.log).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'a', level: 'error', message: 'The script of "Hero" was stopped in onUpdate. Too slow.' }));
+    for (const entityId of ['a', 'a', 'other']) await say({ type: 'script_slow', entityId, message: 'Slow.' });
+    expect(output.scriptSlow.mock.calls).toEqual([['Hero']]);
+    expect(output.log).toHaveBeenLastCalledWith(expect.objectContaining({ entityId: 'a', level: 'warn', message: 'The script of "Hero" is slow. Slow.' }));
   });
 
   it('answers a call on a channel that the host does not have with a reason', async () => {

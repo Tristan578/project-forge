@@ -115,6 +115,7 @@ export function createPlayedGame(
     dropWorker();
     screen.hud([]);
     screen.won(false);
+    screen.scriptsStopped([]);
     screen.say('');
     screen.stopped(WORDS[reason]);
     failed(reason);
@@ -200,6 +201,7 @@ export function createPlayedGame(
         loadScene: () => sayOnce('forge.scene.load does not work in a published game yet: it has only the scene that was open when it was published.'),
         // The score is shown by the scripts themselves, as in the editor.
         score: () => {},
+        scriptsStopped: screen.scriptsStopped,
       },
     };
   };
@@ -232,6 +234,7 @@ export function createPlayedGame(
       return valueOfCollectible(Object.hasOwn(allGameComponents, entityId) ? allGameComponents[entityId] : []);
     },
     begin: () => {
+      screen.scriptsStopped([]);
       screen.hud([]);
       screen.won(false);
       if (asked) screen.say(STARTED);
@@ -282,7 +285,10 @@ export function createPlayedGame(
         // The engine forgets its last frame then, also in a pause, and sends a full one after it.
         if (mode !== 'play') frames.reset();
         // `forge.scene.reset()`, which goes back to the editor there.
-        if (!session.engineMode(mode) && mode === 'edit' && wasPlaying) screen.stopped('The game has ended.');
+        if (!session.engineMode(mode) && mode === 'edit' && wasPlaying) {
+          screen.scriptsStopped([]);
+          screen.stopped('The game has ended.');
+        }
         return;
       }
       if (type === 'RAYCAST2D_HIT') deliverRaycast2dAnswer(readRaycast2dHit(payload));

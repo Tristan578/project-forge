@@ -19,6 +19,7 @@ export type WorkerMessage =
   | { type: 'log'; entityId: string; level: ScriptLogEntry['level']; message: string }
   | { type: 'error'; entityId: string; line: number; message: string }
   | { type: 'script_timeout'; entityId: string; hookName: string; message: string }
+  | { type: 'script_slow'; entityId: string; message: string }
   | { type: 'ui'; elements: HudElement[] }
   /** `count` numbers what scripts ask of the screens, so that they know what has been done. */
   | { type: 'ui_screen'; action: string; target: string; count: number }
@@ -120,6 +121,8 @@ export function readWorkerMessage(data: unknown): WorkerMessage | null {
       return { type: data.type, entityId: readEntityId(data.entityId), line: readNumber(data.line, 0), message: readText(data.message) };
     case 'script_timeout':
       return { type: data.type, entityId: readEntityId(data.entityId), hookName: readText(data.hookName), message: readText(data.message) };
+    case 'script_slow':
+      return { type: data.type, entityId: readEntityId(data.entityId), message: readText(data.message) };
     case 'ui': {
       const elements = Array.isArray(data.elements) ? data.elements.slice(0, MAX_HUD_ELEMENTS) : [];
       return { type: data.type, elements: elements.map(readHudElement).filter((element) => element !== null) };
