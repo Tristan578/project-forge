@@ -576,7 +576,8 @@ export const config = {
     // Skip Next.js internals, Vercel's own `/_vercel/*` endpoints (the Web
     // Analytics and Speed Insights scripts and their beacons, which the layout
     // loads on every page and which must not meet the auth redirect), engine
-    // WASM, and the static files in public/, which all sit at the top level.
+    // WASM, the code editor's files (`/monaco/`), and the static files in
+    // public/, which all sit at the top level.
     // The extension exclusion is anchored to a SINGLE top-level segment
     // (`[^/?]*` ... `$`): it used to be `[^?]*`, which skipped ANY path
     // containing `.html`, `.js`, ... anywhere, so a dynamic page such as
@@ -587,7 +588,7 @@ export const config = {
     // appears), so a top-level extension-suffixed path is only ever a public
     // file or a 404. proxyGeoBlock.test.ts evaluates this array with Next.js's
     // own matcher compiler against every dynamic route and every file in public/.
-    '/((?!_next|_vercel|monitoring|engine-pkg-webgl2|engine-pkg-webgpu|[^/?]*\\.(?:html?|css|js|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)$).*)',
+    '/((?!_next|_vercel|monitoring|engine-pkg-webgl2|engine-pkg-webgpu|monaco/|[^/?]*\\.(?:html?|css|js|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)$).*)',
     // Always run for API routes
     '/(api|trpc)/:path*',
     // Always run for /play. The first entry now matches every nested
