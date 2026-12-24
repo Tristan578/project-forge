@@ -205,8 +205,10 @@ export function SceneToolbar() {
     let file: ReturnType<typeof turnOffFileScripts>;
     try {
       file = turnOffFileScripts(json);
-    } catch (error) {
-      showError(sceneDispatchFailureMessage('The scene could not be opened', error));
+    } catch {
+      // It is nested too deeply, which `loadScene` refuses in the same words.
+      const refusal = { kind: 'unreadable' } as const;
+      showSceneLoadRefusal(`The scene was not loaded. ${describeSceneLoadRefusal(refusal)} The current scene is unchanged.`, refusal);
       return;
     }
     // Its menus, HUDs and dialogue would join the project's (#10571). Ask before anything is loaded.
