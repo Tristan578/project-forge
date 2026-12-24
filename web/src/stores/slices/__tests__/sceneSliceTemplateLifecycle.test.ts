@@ -203,7 +203,7 @@ describe('template load lifecycle through engine events', () => {
       applyScene(json, false);
 
       expect(await result).toEqual({
-        success: true, entityCount: scene.entities.length, skippedEntityIds: ['camera'],
+        success: true, entityCount: scene.entities.length, skippedEntityIds: [],
       });
       const expectedIds = new Set(scene.entities.map((entity) => entity.entityId));
       expect(harness.setScript.mock.calls).toEqual(

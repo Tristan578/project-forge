@@ -15,6 +15,8 @@ use crate::core::shader_effects::ShaderEffectData;
 pub struct MaterialUpdate {
     pub entity_id: String,
     pub material_data: MaterialData,
+    /// The colour, if the command states one: `material_data` has a default otherwise.
+    pub base_color: Option<[f32; 4]>,
 }
 
 #[derive(Debug, Clone)]

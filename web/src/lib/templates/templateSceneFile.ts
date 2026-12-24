@@ -42,6 +42,7 @@ import {
 } from '@/lib/chat/handlers/helpers';
 import { buildStoreComponent } from '@/lib/engine/gameComponentWire';
 import { COMPLETION_MODE_SCENE_KEY } from '@/lib/scenes/sceneCompletionMode';
+import { defaultPhysics2dData } from '@/lib/physics/physics2dPayload';
 import { SCENE_PROJECT_TYPE_KEY } from '@/lib/scenes/sceneProjectType';
 import type { GameComponentData } from '@/stores/slices/types';
 
@@ -161,6 +162,62 @@ function buildInputBindings(declared: unknown): EngineInputBindings | undefined 
   return { actions, preset };
 }
 
+/**
+ * The 2D parts of an entity, in the engine's spelling: `SpriteData` and
+ * `Physics2dData` keep Rust's field names in a scene file, and a camera mode is
+ * its variant's name around its fields. Absent parts are left out, not `null`.
+ */
+function build2dParts(entity: EntitySnapshotData): Record<string, unknown> {
+  const { sprite, physics2d, gameCamera } = entity;
+  const body = physics2d ? { ...defaultPhysics2dData(), ...physics2d } : null;
+  return {
+    ...(sprite
+      ? {
+          spriteData: {
+            texture_asset_id: sprite.textureAssetId,
+            color_tint: sprite.colorTint,
+            flip_x: false,
+            flip_y: false,
+            custom_size: [1, 1],
+            sorting_layer: 'Default',
+            sorting_order: sprite.sortingOrder,
+            anchor: 'Center',
+          },
+        }
+      : {}),
+    ...(body
+      ? {
+          physics2dEnabled: true,
+          physics2dData: {
+            body_type: body.bodyType,
+            collider_shape: body.colliderShape,
+            size: body.size,
+            radius: body.radius,
+            vertices: body.vertices,
+            mass: body.mass,
+            friction: body.friction,
+            restitution: body.restitution,
+            gravity_scale: body.gravityScale,
+            is_sensor: body.isSensor,
+            lock_rotation: body.lockRotation,
+            continuous_detection: body.continuousDetection,
+            one_way_platform: body.oneWayPlatform,
+            surface_velocity: body.surfaceVelocity,
+          } satisfies Record<string, unknown>,
+        }
+      : {}),
+    ...(gameCamera
+      ? {
+          activeGameCamera: true,
+          gameCameraData: {
+            mode: { SideScroller: { z_offset: 10, follow_y: true, y_bounds: null, damping: 5 } },
+            target_entity: gameCamera.targetEntity,
+          },
+        }
+      : {}),
+  };
+}
+
 export interface TemplateSceneFile {
   /** Serialized `SceneFile` ready for `load_scene`'s `json` field. */
   sceneJson: string;
@@ -217,6 +274,7 @@ export function buildTemplateSceneFile(template: GameTemplate): TemplateSceneFil
       : null,
     physicsData: entity.physics ? buildPhysicsFromPartial(entity.physics.data) : null,
     physicsEnabled: entity.physics?.enabled === true,
+    ...build2dParts(entity),
   }));
 
   const sceneFile = {
@@ -252,6 +310,7 @@ export function buildTemplateSceneFile(template: GameTemplate): TemplateSceneFil
     inputBindings: buildInputBindings(source.inputBindings),
     [COMPLETION_MODE_SCENE_KEY]: template.completionMode,
     assets: source.assets ?? {},
+    ...(source.camera2d ? { camera2d: { zoom: source.camera2d.zoom, pixel_perfect: false, bounds: null } } : {}),
     entities,
   };
 

@@ -1,0 +1,217 @@
+/**
+ * Each 2D starter game is finished here the way a person finishes it: with the
+ * keys its hint names, in the real engine (#10464, #9815).
+ *
+ * `templates.spec.ts` shows that every template opens and runs without a script
+ * error. That was already true of 2D games in which nobody could jump.
+ */
+import type { Page } from '@playwright/test';
+import { test, expect } from '../fixtures/editor.fixture';
+import { E2E_TIMEOUT_PIPELINE_LIVE_MS } from '../constants';
+
+interface GameState {
+  engineMode: string;
+  gameWon: boolean;
+  scriptLogs: Array<{ level: string; message: string }>;
+  hudElements: Array<{ id: string; text: string }>;
+  loadTemplate: (id: string) => Promise<{ success: boolean; error?: string }>;
+}
+
+interface GameWindow {
+  __EDITOR_STORE: { getState: () => GameState; setState: (state: Record<string, unknown>) => void };
+  __FORGE_DISPATCH: (command: string, payload: Record<string, unknown>) => boolean;
+  __FORGE_READ_ENTITY_OBSERVATION?: (id: string) => { transform?: { position: number[] } } | undefined;
+}
+
+/**
+ * What the player does, one after the other.
+ * - `to`: hold the arrow keys until `who` is there. With `jump`, press Space first.
+ * - `press`: press a key `times` times.
+ * - `sweep`: keep a key down until the round is over, going from side to side.
+ * - `strike`: walk right as far as `from`, pressing a key again and again until the round is over.
+ */
+type Move =
+  | { to: [number, number?]; jump?: boolean; secondJump?: boolean; standing?: number }
+  | { press: string; times?: number }
+  | { sweep: string }
+  | { strike: string; from: number };
+
+interface Game { id: string; moves: Move[]; who?: string; won: { game: true } | { hud: string } }
+
+const GAMES: Game[] = [
+  {
+    id: '2d-platformer',
+    won: { game: true },
+    // Over the slimes by way of the platforms.
+    moves: [
+      { to: [-10] },
+      { to: [-7], jump: true, standing: 2.5 },
+      { to: [-4.3] },
+      { to: [-1], jump: true, standing: 4 },
+      { to: [1.8] },
+      { to: [5], standing: 2.5 },
+      { to: [15.6] },
+    ],
+  },
+  {
+    id: '2d-topdown',
+    won: { game: true },
+    // Along the walls: right side, top, left side, and down to the last corner.
+    moves: [
+      { to: [3, 0] }, { to: [3, -6.2] }, { to: [8, -6.2] }, { to: [8, -5] }, { to: [9, -5] }, { to: [9, 6] },
+      { to: [0, 6] }, { to: [-9, 6] }, { to: [-10.5, 6] }, { to: [-10.5, -6] }, { to: [-9, -6] },
+    ],
+  },
+  {
+    id: '2d-metroidvania',
+    won: { game: true },
+    moves: [
+      { to: [-5.5] },
+      { to: [-8.3], jump: true, standing: 2.5 },
+      { to: [-9.2] },
+      { to: [-12.3], jump: true, standing: 4.5 },
+      { to: [-13.3] },
+      { to: [-16.3], jump: true, standing: 6.5 },
+      { to: [-19] },
+      // Off the ledges to the right, over the slime, and to the cliff.
+      { to: [-14.8] }, { to: [-12.5], standing: 4.5 }, { to: [-9], standing: 2.5 }, { to: [-7.9] },
+      { to: [7.6] },
+      { to: [9.3], jump: true, secondJump: true, standing: 4.5 },
+      { to: [18.6] },
+    ],
+  },
+  // One swap makes three in a column.
+  { id: '2d-puzzle', who: 'cursor', won: { game: true }, moves: [{ press: 'ArrowDown', times: 2 }, { press: 'KeyJ' }, { press: 'ArrowRight' }, { press: 'KeyJ' }] },
+  { id: '2d-shmup', won: { game: true }, moves: [{ sweep: 'KeyJ' }] },
+  {
+    id: '2d-fighter',
+    who: 'player1',
+    won: { hud: 'PLAYER 1 WINS!' },
+    // Walk up and strike until the other one, pushed back with each hit, is down.
+    moves: [{ strike: 'KeyJ', from: 5 }],
+  },
+];
+
+/** Keys go to the game's canvas. What the engine reports is the only thing read back. */
+function playThrough(page: Page, game: Game): Promise<string[]> {
+  return page.evaluate(async ({ moves, who, won, keys }) => {
+    const game = window as unknown as GameWindow;
+    const canvas = document.querySelector<HTMLCanvasElement>('canvas#game-canvas');
+    if (!canvas) throw new Error('no game canvas');
+    const held = new Set<string>();
+    const send = (type: 'keydown' | 'keyup', code: string) => canvas.dispatchEvent(
+      new KeyboardEvent(type, { code, key: code === 'Space' ? ' ' : code, bubbles: true }));
+    const hold = (codes: string[]) => {
+      for (const code of [...held]) if (!codes.includes(code)) { held.delete(code); send('keyup', code); }
+      for (const code of codes) if (!held.has(code)) { held.add(code); send('keydown', code); }
+    };
+    const frames = async (count: number) => {
+      for (let i = 0; i < count; i += 1) await new Promise<void>(resolve => { requestAnimationFrame(() => resolve()); });
+    };
+    const over = () => {
+      const state = game.__EDITOR_STORE.getState();
+      return 'hud' in won ? state.hudElements.some(({ text }) => text === won.hud) : state.gameWon;
+    };
+    const at = () => {
+      game.__FORGE_DISPATCH('get_entity_details', { entityId: who });
+      const position = game.__FORGE_READ_ENTITY_OBSERVATION?.(who)?.transform?.position;
+      return position ? { x: position[0] ?? 0, y: position[1] ?? 0 } : null;
+    };
+    const log: string[] = [];
+    const until = async (what: string, done: () => boolean) => {
+      const end = performance.now() + 45_000;
+      while (!done() && !over()) {
+        if (performance.now() > end) throw new Error(`${what}: at ${JSON.stringify(at())}\n${log.join('\n')}`);
+        await frames(1);
+      }
+    };
+    await until('waiting for the player', () => at() !== null);
+    for (const move of moves) {
+      if (over()) break;
+      if ('press' in move) {
+        for (let i = 0; i < (move.times ?? 1); i += 1) {
+          hold([move.press]); await frames(4); hold([]); await frames(8);
+        }
+      } else if ('sweep' in move) {
+        let side = 1;
+        const end = performance.now() + 100_000;
+        while (!over() && performance.now() < end) {
+          const x = at()?.x ?? 0;
+          if (x * side > 6.5) side = -side;
+          hold([move.sweep, side > 0 ? 'ArrowRight' : 'ArrowLeft']);
+          await frames(1);
+        }
+      } else if ('strike' in move) {
+        const end = performance.now() + 100_000;
+        while (!over() && performance.now() < end) {
+          const walk = (at()?.x ?? 0) < move.from ? [keys.right] : [];
+          hold([...walk, move.strike]); await frames(3);
+          hold(walk); await frames(3);
+        }
+      } else {
+        const [x, y] = move.to;
+        const start = at() ?? { x: 0, y: 0 };
+        const across = x > start.x ? keys.right : keys.left;
+        if (move.jump) {
+          hold([across, 'Space']);
+          await until('leaving the ground', () => (at()?.y ?? 0) > start.y + 0.2);
+          hold([across]);
+          if (move.secondJump) {
+            await until('the top of the jump', () => (at()?.y ?? 0) > start.y + 1.8);
+            hold([across, 'Space']);
+            await frames(3);
+            hold([across]);
+          }
+        }
+        if (Math.abs(x - start.x) > 0.15) {
+          hold([across]);
+          await until(`going to x ${x}`, () => ((at()?.x ?? 0) - x) * (x > start.x ? 1 : -1) >= 0);
+        }
+        if (y !== undefined && Math.abs(y - start.y) > 0.15) {
+          hold([y > start.y ? 'ArrowUp' : 'ArrowDown']);
+          await until(`going to y ${y}`, () => ((at()?.y ?? 0) - y) * (y > start.y ? 1 : -1) >= 0);
+        }
+        hold([]);
+        const { standing } = move;
+        if (standing !== undefined) await until(`landing at ${standing}`, () => Math.abs((at()?.y ?? 0) - standing) < 0.1);
+      }
+      log.push(`${JSON.stringify(move)} -> ${JSON.stringify(at())}`);
+    }
+    hold([]);
+    await until('the end of the game', over).catch(error => { log.push(String(error)); });
+    return over() ? [] : log;
+  }, {
+    moves: game.moves,
+    who: game.who ?? 'player',
+    won: game.won,
+    keys: game.id === '2d-fighter' ? { left: 'KeyA', right: 'KeyD' } : { left: 'ArrowLeft', right: 'ArrowRight' },
+  });
+}
+
+test.describe('2D starter games @engine @engine-smoke', () => {
+  test.describe.configure({ timeout: 2 * E2E_TIMEOUT_PIPELINE_LIVE_MS });
+  for (const game of GAMES) {
+    test(`${game.id} can be played to the end`, async ({ page, editor }, testInfo) => {
+      await editor.load();
+      const opened = await page.evaluate(
+        id => (window as unknown as GameWindow).__EDITOR_STORE.getState().loadTemplate(id),
+        game.id,
+      );
+      expect(opened).toMatchObject({ success: true });
+      await page.getByRole('button', { name: 'Play', exact: true }).click();
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as GameWindow).__EDITOR_STORE.getState().engineMode))
+        .toBe('play');
+      const canvas = page.locator('canvas#game-canvas');
+      const missing = await playThrough(page, game);
+      await testInfo.attach('end', { body: await canvas.screenshot(), contentType: 'image/png' });
+      expect(missing, missing.join('\n')).toEqual([]);
+      const errors = await page.evaluate(() =>
+        (window as unknown as GameWindow).__EDITOR_STORE.getState().scriptLogs
+          .filter(({ level }) => level === 'error').map(({ message }) => message)
+          // Software rendering on a busy machine, and no fault of the game.
+          .filter(message => !message.includes('time limit exceeded')));
+      expect(errors).toEqual([]);
+    });
+  }
+});

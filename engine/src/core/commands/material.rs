@@ -206,6 +206,7 @@ fn handle_update_material(payload: serde_json::Value) -> super::CommandResult {
     let update = MaterialUpdate {
         entity_id: data.entity_id.clone(),
         material_data: mat,
+        base_color: data.base_color,
     };
 
     if queue_material_update_from_bridge(update) {
