@@ -94,6 +94,17 @@ describe('publishStore', () => {
       expect(global.fetch).toHaveBeenCalledWith('/api/publish/list');
     });
 
+    it('says whether the list arrived', async () => {
+      const fetched = global.fetch as ReturnType<typeof vi.fn>;
+      const ask = () => usePublishStore.getState().fetchPublications();
+      fetched.mockResolvedValueOnce(new Response('{}'));
+      expect(await ask()).toBe(true);
+      fetched.mockResolvedValueOnce(new Response('{}', { status: 500 }));
+      expect(await ask()).toBe(false);
+      fetched.mockRejectedValueOnce(new Error('offline'));
+      expect(await ask()).toBe(false);
+    });
+
     it('should handle empty publications list', async () => {
       (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
         ok: true,

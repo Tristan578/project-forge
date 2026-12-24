@@ -53,6 +53,8 @@ vi.mock('@/stores/userStore', () => ({
 // ---------------------------------------------------------------------------
 
 const mockPublishGame = vi.fn();
+const missingFromGame = vi.hoisted(() => vi.fn(async (): Promise<Array<{ part: string; text: string }> | null> => []));
+vi.mock('@/lib/publishing/gameContents', () => ({ missingFromGame, MISSING_IN_ANY_GAME: 'Some things are missing.' }));
 const mockPublishProject = vi.fn();
 vi.mock('@/lib/publishing/publishProject', () => ({ publishProject: (...args: unknown[]) => mockPublishProject(...args) }));
 const mockUnpublishGame = vi.fn();
@@ -740,16 +742,37 @@ describe('publish_game', () => {
   });
 
   it('saves and publishes like the button, and says which scene the game is', async () => {
+    mockFetchPublications.mockResolvedValue(true);
     mockPublishProject.mockResolvedValue({ status: 'published', url: '/play/me/my-game', sceneName: 'Title', note: 'Not all scenes.' });
     const { result } = await invokeHandler(scriptLibraryHandlers, 'publish_game', { title: 'My Game', slug: 'my-game' });
-    expect(mockPublishProject).toHaveBeenCalledWith({ title: 'My Game', slug: 'my-game' });
+    expect(mockPublishProject).toHaveBeenCalledWith({ title: 'My Game', slug: 'my-game', description: undefined });
     expect(result).toEqual({ success: true, result: {
       url: '/play/me/my-game',
       message: 'The project was saved and published: /play/me/my-game. The game is the start scene, "Title". Not all scenes.',
     } });
   });
 
+  it('keeps the description and tags of the game that it replaces, and tells what the game lacks', async () => {
+    mockFetchPublications.mockResolvedValue(true);
+    mockPublications = [{ projectId: 'p', slug: 'my-game', description: 'Fun', tags: ['maze'] }] as never;
+    missingFromGame.mockResolvedValueOnce([{ part: 'scripts', text: 'Scripts do not run.' }]);
+    mockPublishProject.mockResolvedValue({ status: 'published', url: '/x', sceneName: null, note: null });
+    const { result } = await invokeHandler(scriptLibraryHandlers, 'publish_game', { title: 'My Game', slug: 'my-game' }, { projectId: 'p' });
+    expect(mockPublishProject).toHaveBeenLastCalledWith({ title: 'My Game', slug: 'my-game', description: 'Fun', tags: ['maze'] });
+    expect((result.result as { message: string }).message).toContain('what the published game lacks: Scripts do not run.');
+    mockPublications = [];
+  });
+
+  it('publishes nothing while it is not known which games are published', async () => {
+    mockFetchPublications.mockResolvedValue(false);
+    mockPublishProject.mockClear();
+    const { result } = await invokeHandler(scriptLibraryHandlers, 'publish_game', { title: 'My Game', slug: 'my-game' });
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining('could not be loaded') });
+    expect(mockPublishProject).not.toHaveBeenCalled();
+  });
+
   it('says why nothing was published', async () => {
+    mockFetchPublications.mockResolvedValue(true);
     mockPublishProject.mockResolvedValue({ status: 'stopped', message: 'Nothing was published. Signed out.' });
     const { result } = await invokeHandler(scriptLibraryHandlers, 'publish_game', { title: 'My Game', slug: 'my-game' });
     expect(result).toMatchObject({ success: false, error: 'Nothing was published. Signed out.' });

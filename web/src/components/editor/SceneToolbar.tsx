@@ -12,6 +12,7 @@ import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
 import { isOpenSceneOnlyHere } from '@/lib/projects/cloudScenes';
+import { isPublishing } from '@/lib/publishing/publishProject';
 import { showError } from '@/lib/toast';
 import { Save, FolderOpen, FilePlus, FileDown, Download, Undo2, Redo2, Layers } from 'lucide-react';
 import { ExportDialog } from './ExportDialog';
@@ -227,6 +228,8 @@ export function SceneToolbar() {
         // Delegate rather than re-inline the download path: it used to be a copy
         // of handleSave's body, which is one more place the request-id wiring
         // could be forgotten.
+        // The project was saved a moment ago for this, and the author waits in the dialog.
+        if (isPublishing()) return;
         if (projectId) {
           handleCloudSave();
         } else {

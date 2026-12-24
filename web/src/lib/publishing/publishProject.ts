@@ -32,10 +32,26 @@ export function sceneToPublish(sceneId?: string): { id: string; name: string; is
   return scenes.find(({ id }) => id === sceneId) ?? scenes.find(({ isStartScene }) => isStartScene) ?? null;
 }
 
+let isRunning = false;
+/** Another save now would make the one that is being published an old one, and the server would refuse it. */
+export const isPublishing = (): boolean => isRunning;
+
+type OnStep = (step: 'saving' | 'publishing') => void;
+
 /** Save the project and publish it. @param onStep Called when each of the two begins. Never throws. */
-export async function publishProject(
-  { title, slug, description, tags, sceneId }: PublishRequest, onStep: (step: 'saving' | 'publishing') => void = () => {},
-): Promise<PublishOutcome> {
+export async function publishProject(request: PublishRequest, onStep: OnStep = () => {}): Promise<PublishOutcome> {
+  isRunning = true;
+  try {
+    return await saveAndPublish(request, onStep);
+  } catch (error) {
+    console.error('[Publish] Stopped by an error:', error);
+    return { status: 'stopped', message: 'Something went wrong, and the game may not be published. Try again.' };
+  } finally {
+    isRunning = false;
+  }
+}
+
+async function saveAndPublish({ title, slug, description, tags, sceneId }: PublishRequest, onStep: OnStep): Promise<PublishOutcome> {
   const { projectId, activeSceneId, engineMode, scenes, setStartScene } = useEditorStore.getState();
   const stop = (reason: string): PublishOutcome => ({ status: 'stopped', message: `${NOTHING} ${reason}` });
   if (projectId === null) return stop('This game is not a project in the cloud yet. Create a project on your dashboard, and open the game there.');
@@ -48,7 +64,11 @@ export async function publishProject(
   // Before the save, so that the project in the cloud has the same start scene as the game.
   const startBefore = scenes.find(({ isStartScene }) => isStartScene)?.id;
   const isNewStart = scene !== null && !scene.isStartScene;
-  if (isNewStart) setStartScene(scene.id);
+  // The game can have been started, or another project opened, while the picture was taken.
+  const now = useEditorStore.getState();
+  if (now.projectId !== projectId) return stop('Another project was opened in the meantime.');
+  if (now.engineMode !== 'edit') return stop('Stop the game first, then publish.');
+  if (isNewStart && !setStartScene(scene.id)) return stop('This browser could not store the new start scene. Free up browser storage, and try again.');
   const giveUp = (reason: string): PublishOutcome => {
     if (isNewStart && startBefore !== undefined && useEditorStore.getState().projectId === projectId) setStartScene(startBefore);
     return stop(reason);

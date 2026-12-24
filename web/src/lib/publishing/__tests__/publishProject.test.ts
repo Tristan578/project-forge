@@ -6,7 +6,7 @@ import { saveOpenProject } from '@/lib/projects/saveOpenProject';
 import { captureCanvasThumbnail } from '@/lib/thumbnail/captureCanvas';
 import { useEditorStore } from '@/stores/editorStore';
 import { usePublishStore } from '@/stores/publishStore';
-import { publishProject } from '../publishProject';
+import { isPublishing, publishProject } from '../publishProject';
 
 vi.mock('@/lib/projects/saveOpenProject', () => ({ saveOpenProject: vi.fn() }));
 vi.mock('@/lib/thumbnail/captureCanvas', () => ({ captureCanvasThumbnail: vi.fn(async () => 'data:image/png;base64,x') }));
@@ -14,6 +14,7 @@ vi.mock('@/lib/thumbnail/captureCanvas', () => ({ captureCanvasThumbnail: vi.fn(
 const publishGame = vi.fn();
 const setStartScene = vi.fn((id: string) => {
   useEditorStore.setState(({ scenes }) => ({ scenes: scenes.map((scene) => ({ ...scene, isStartScene: scene.id === id })) }));
+  return true;
 });
 const saved = (more: Partial<CloudSaveResult> = {}) => {
   vi.mocked(saveOpenProject).mockResolvedValue({ status: 'saved', result: { ok: true, savedAt: 'now', revision: 7, ...more } });
@@ -37,10 +38,12 @@ describe('publishing', () => {
     const steps: string[] = [];
     publishGame.mockImplementation(async () => {
       expect(saveOpenProject).toHaveBeenCalledExactlyOnceWith({ quiet: true });
+      expect(isPublishing()).toBe(true);
       return { url: '/play/me/game' };
     });
     expect(await publishProject({ ...GAME, tags: ['x'] }, (step) => steps.push(step))).toEqual({ status: 'published', url: '/play/me/game', sceneName: 'Title', note: null });
     expect(steps).toEqual(['saving', 'publishing']);
+    expect(isPublishing()).toBe(false);
     expect(publishGame).toHaveBeenCalledExactlyOnceWith('p', 'Game', 'game', undefined, ['x'], 'title', { thumbnail: 'data:image/png;base64,x', thumbnailSceneId: 'title', saveRevision: 7 });
   });
 
@@ -77,6 +80,20 @@ describe('publishing', () => {
   it.each([['others' as const], [['cave']]])('goes on when what was left out (%s) is not in the game, and says so', async (leftOut) => {
     saved({ isPartial: true, leftOut, message: 'Not all.' });
     expect(await publishProject(GAME)).toMatchObject({ status: 'published', note: 'Not all.' });
+  });
+
+  it('stops when the start scene cannot be stored, or the game starts while the picture is taken', async () => {
+    setStartScene.mockReturnValueOnce(false);
+    expect(await publishProject({ ...GAME, sceneId: 'cave' })).toMatchObject({ status: 'stopped', message: expect.stringContaining('could not store the new start scene') });
+    vi.mocked(captureCanvasThumbnail).mockImplementationOnce(async () => { useEditorStore.setState({ engineMode: 'play' }); return null; });
+    expect(await publishProject(GAME)).toMatchObject({ status: 'stopped', message: expect.stringContaining('Stop the game first') });
+    expect(saveOpenProject).not.toHaveBeenCalled();
+  });
+
+  it('ends after an error that nobody expected', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    vi.mocked(saveOpenProject).mockRejectedValue(new Error('x'));
+    expect(await publishProject(GAME)).toMatchObject({ status: 'stopped' });
   });
 
   it('says why the server refused, and does nothing in Play or without a project', async () => {

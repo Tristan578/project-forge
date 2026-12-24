@@ -448,8 +448,8 @@ export interface SceneSlice {
   deleteScene: (sceneId: string) => void;
   /** Persist the live scene first, so duplicating the ACTIVE scene copies its current contents. */
   duplicateScene: (sceneId: string) => Promise<void>;
-  /** Choose the scene that the game starts with. */
-  setStartScene: (sceneId: string) => void;
+  /** Choose the scene that the game starts with. @returns False when the list of scenes could not be stored. The author has been told. */
+  setStartScene: (sceneId: string) => boolean;
   /**
    * Capture a named recovery checkpoint of the whole project (scene.FR-3.OP-02).
    * Reads the live scene back out of the engine first — same guard as switch /
@@ -1910,11 +1910,12 @@ export const createSceneSlice: StateCreator<
   },
   setStartScene: (sceneId) => {
     const list = openSceneList(get().projectId);
-    if (!list) return;
+    if (!list) return false;
     const project = setStartSceneIn(list, sceneId);
-    if (!project.scenes.some(({ id }) => id === sceneId)) return;
-    if (!changeSceneList(() => saveProjectScenes(project, get().projectId))) return;
+    if (!project.scenes.some(({ id }) => id === sceneId)) return false;
+    if (!changeSceneList(() => saveProjectScenes(project, get().projectId))) return false;
     get().setScenes(toSceneList(project), project.activeSceneId);
+    return true;
   },
   duplicateScene: async (sceneId) => {
     if (!dispatchCommand) return;

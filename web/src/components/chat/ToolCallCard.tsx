@@ -1,11 +1,12 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Check, X, Loader2, ChevronDown, ChevronRight, Undo2, RotateCcw, Eye, XCircle, ShieldAlert, Ban } from 'lucide-react';
 import { InlineAlert } from '@spawnforge/ui';
 import type { ToolCallStatus } from '@/stores/chatStore';
 import { useEditorStore } from '@/stores/editorStore';
-import { describeToolAction } from '@/lib/chat/approvalSummary';
+import { usePublishStore } from '@/stores/publishStore';
+import { describeToolAction, type GameToPublish } from '@/lib/chat/approvalSummary';
 import { scriptsOf } from '@/lib/chat/approvalPin';
 import { describeCorrection, readCorrections } from '@/lib/engine/gameComponentCorrections';
 
@@ -377,6 +378,20 @@ function summarizeInput(name: string, input: Record<string, unknown>): string {
   }
 }
 
+/** For the question whether to publish: which scene it is, and whether people play an earlier version now. */
+function useGameToPublish(isAsked: boolean): GameToPublish | undefined {
+  const projectId = useEditorStore((s) => s.projectId);
+  const scenes = useEditorStore((s) => s.scenes);
+  const publications = usePublishStore((s) => s.publications);
+  const fetchPublications = usePublishStore((s) => s.fetchPublications);
+  useEffect(() => { if (isAsked) void fetchPublications(); }, [isAsked, fetchPublications]);
+  if (!isAsked) return undefined;
+  return {
+    startScene: scenes.length > 1 ? scenes.find(({ isStartScene }) => isStartScene)?.name : undefined,
+    liveLinks: publications.filter((game) => game.projectId === projectId && game.status === 'published').map(({ slug }) => slug),
+  };
+}
+
 export function ToolCallCard({
   toolCall,
   onApprove,
@@ -395,11 +410,13 @@ export function ToolCallCard({
   // graph the editor is already subscribed to, so a renamed entity is
   // described by its current name.
   const lookupEntityName = (entityId: string) => sceneNodes[entityId]?.name;
+  const gameToPublish = useGameToPublish(toolCall.name === 'publish_game');
   const pin = toolCall.approvalPin;
   const action = describeToolAction(
     toolCall.name,
     !pin?.entityId ? toolCall.input : { ...toolCall.input, entityId: pin.entityId },
     lookupEntityName,
+    gameToPublish,
   );
   const summary = action || summarizeInput(toolCall.name, toolCall.input);
 

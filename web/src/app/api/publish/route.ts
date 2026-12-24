@@ -124,7 +124,7 @@ async function POST_impl(request: NextRequest) {
   if (slugTm.matched) {
     reqLogAuth.warn('Publish blocked: trademarked IP in slug', { slug, matches: slugTm.matches });
     return NextResponse.json(
-      { error: `Game URL slug appears to reference a protected trademark/IP (${slugTm.matches.join(', ')}). Please choose an original slug.` },
+      { error: `The link has a protected name or trademark in it (${slugTm.matches.join(', ')}). Choose another link.` },
       { status: 422 },
     );
   }
@@ -159,7 +159,7 @@ async function POST_impl(request: NextRequest) {
 
   if (existingPublished.length >= maxPublished) {
     reqLogAuth.warn('Publish limit reached', { tier: user.tier, maxPublished });
-    return NextResponse.json({ error: `Publish limit reached (${maxPublished} for ${user.tier} tier)` }, { status: 403 });
+    return NextResponse.json({ error: `Your plan has room for ${maxPublished} published ${maxPublished === 1 ? 'game' : 'games'}, and you have that many. Take one down, or change your plan.` }, { status: 403 });
   }
 
   // Slug availability for this user AND the moderation hold, in one query.
@@ -225,8 +225,8 @@ async function POST_impl(request: NextRequest) {
     return NextResponse.json(
       {
         error:
-          'This game is under moderation review and cannot be republished. ' +
-          'You can appeal the decision at /api/moderation/appeal.',
+          'This game is being reviewed after a report, so it cannot be published again until that is decided. ' +
+          'Write to support if you think that it was reported by mistake.',
         code: 'MODERATION_HOLD',
       },
       { status: 403 },

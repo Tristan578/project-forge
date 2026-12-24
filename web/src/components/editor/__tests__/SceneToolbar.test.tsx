@@ -57,7 +57,10 @@ vi.mock('@/lib/projects/cloudSave', () => ({
 
 import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
+import { isPublishing } from '@/lib/publishing/publishProject';
 import { showError, showPersistentError } from '@/lib/toast';
+
+vi.mock('@/lib/publishing/publishProject', () => ({ isPublishing: vi.fn(() => false) }));
 import { EngineDispatchThrewError, ENGINE_THREW_RELOAD_GUIDANCE } from '@/lib/scenes/engineDispatchThrew';
 
 function mockEditorStore(overrides: Record<string, unknown> = {}) {
@@ -269,6 +272,18 @@ describe('SceneToolbar', () => {
       );
       // The answer, so that nothing waits for one after this test.
       emitExport({ json: '{}', name: 'S', requestId });
+    });
+
+    it('does not save while the project is being published', () => {
+      vi.mocked(isPublishing).mockReturnValueOnce(true);
+      const saveToCloud = vi.fn();
+      mockEditorStore({ projectId: 'proj_1', saveToCloud });
+      render(<SceneToolbar />);
+      const pressed = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+      act(() => { window.dispatchEvent(pressed); });
+      expect(saveToCloud).not.toHaveBeenCalled();
+      // The browser does not offer to save the page either.
+      expect(pressed.defaultPrevented).toBe(true);
     });
 
     it('downloads the already-folded JSON unmodified, without re-reading the live registry', () => {

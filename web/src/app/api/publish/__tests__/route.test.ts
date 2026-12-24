@@ -461,8 +461,7 @@ describe('POST /api/publish', () => {
         const res = await POST(makeRequest(validBody()));
         expect(res.status).toBe(403);
         const body = await res.json();
-        expect(body.error).toContain('Publish limit reached');
-        expect(body.error).toContain(tier);
+        expect(body.error).toContain(`Your plan has room for ${limit} published`);
       });
 
       it(`allows ${tier} tier to publish when under limit (${limit - 1} existing)`, async () => {

@@ -49,7 +49,13 @@ export function saveOpenProject({ quiet = false }: SaveOptions = {}): Promise<Sa
       if (!isSceneExportResponseFor(requestId, detail)) return;
       stopWaiting();
       if (useEditorStore.getState().projectId !== projectId) resolve(fail('Another project was opened before this one was saved.'));
-      else void store(projectId, detail, quiet).then(resolve);
+      else {
+        store(projectId, detail, quiet).then(resolve, (error: unknown) => {
+          console.error('[Save] The project was not saved:', error);
+          useEditorStore.setState({ cloudSaveStatus: 'error', cloudModified: true, openSceneModified: true });
+          resolve(fail('Your project was not saved to the cloud. Try again.'));
+        });
+      }
     };
     const timer = setTimeout(() => {
       stopWaiting();
@@ -57,8 +63,14 @@ export function saveOpenProject({ quiet = false }: SaveOptions = {}): Promise<Sa
     }, EXPORT_TIMEOUT_MS);
     window.addEventListener(SCENE_EXPORTED_EVENT, onExported);
     // As they are now, and not when the answer arrives (scene.FR-1 N1 BUG-3).
-    stagePrefabInstancesForExport(requestId, loadPrefabInstances());
-    saveToCloud(requestId);
+    try {
+      stagePrefabInstancesForExport(requestId, loadPrefabInstances());
+      saveToCloud(requestId);
+    } catch (error) {
+      stopWaiting();
+      console.error('[Save] The engine did not export the scene:', error);
+      resolve(fail('The editor could not hand over the scene, so nothing was saved. Try again, or reload the page.'));
+    }
   });
 }
 

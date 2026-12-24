@@ -4,10 +4,14 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button, Dialog, InlineAlert, Input, Textarea } from '@spawnforge/ui';
 import { X } from 'lucide-react';
 import { cleanLink, isValidLink, linkFromTitle, MAX_LINK_LENGTH } from '@/lib/publishing/gameLink';
+import { missingFromGame, MISSING_IN_ANY_GAME } from '@/lib/publishing/gameContents';
 import { publishProject, type PublishOutcome } from '@/lib/publishing/publishProject';
+import { PUBLISH_LIMITS } from '@/lib/projects/limits';
+import { copyText } from '@/lib/publishing/copyText';
 import { useEditorStore } from '@/stores/editorStore';
 import { usePublishStore, type LinkCheck } from '@/stores/publishStore';
 import { useSaveConflictStore } from '@/stores/saveConflictStore';
+import { useUserStore } from '@/stores/userStore';
 
 const MAX_TAGS = 5;
 /** How long to wait after the last key before the server is asked about a link. */
@@ -67,19 +71,27 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
   const isTouched = useRef(false);
   const isAsked = useSaveConflictStore((s) => s.conflict !== null);
 
+  /** Whether it is known which games are published. Without that, a second game could be made of this one. */
+  const [games, setGames] = useState<'loading' | 'known' | 'failed'>('loading');
+  const [listAttempt, setListAttempt] = useState(0);
+  const publications = usePublishStore((s) => s.publications);
+  const published = games === 'known' ? publications.find((game) => game.projectId === projectId && game.status !== 'unpublished') : undefined;
+
   // A game that is published already is published again under its link.
   useEffect(() => {
     let isGone = false;
-    void fetchPublications().then(() => {
+    void fetchPublications().then((isKnown) => {
+      if (isGone) return;
+      setGames(isKnown ? 'known' : 'failed');
       const game = usePublishStore.getState().publications.find((publication) => publication.projectId === projectId && publication.status !== 'unpublished');
-      if (isGone || isTouched.current || !game) return;
+      if (!isKnown || isTouched.current || !game) return;
       setTitle(game.title);
       setTypedLink(game.slug);
       setDescription(game.description ?? '');
       setTags(game.tags ?? []);
     });
     return () => { isGone = true; };
-  }, [fetchPublications, projectId]);
+  }, [fetchPublications, projectId, listAttempt]);
 
   const wanted = typedLink ?? linkFromTitle(title);
   const isWantedValid = isValidLink(wanted);
@@ -101,11 +113,29 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
   const link = typedLink === null && suggestion !== null ? suggestion : wanted;
   const isTaken = result?.status === 'taken' && link === wanted;
   const address = result && 'address' in result && result.address !== '' ? `${window.location.origin}${result.address.replace(/[^/]*$/, link)}` : null;
-  const canPublish = step === null && title.trim() !== '' && result !== null && !isTaken && 'address' in result;
 
   const start = scenes.length > 1 ? scenes.find((scene) => scene.id === chosenSceneId) ?? scenes.find(({ isStartScene }) => isStartScene) : undefined;
   const open = scenes.find((scene) => scene.id === activeSceneId);
   const isOtherOpen = start !== undefined && start.id !== activeSceneId;
+
+  /** What this game has and its link leaves out. `null` while it is looked up. */
+  const [missing, setMissing] = useState<{ sceneId: string | undefined; texts: string[] } | null>(null);
+  const startSceneId = start?.id;
+  useEffect(() => {
+    let isGone = false;
+    void missingFromGame(startSceneId).then((parts) => {
+      if (!isGone) setMissing({ sceneId: startSceneId, texts: parts === null ? [MISSING_IN_ANY_GAME] : parts.map(({ text }) => text) });
+    });
+    return () => { isGone = true; };
+  }, [startSceneId]);
+  const isLookedUp = missing !== null && missing.sceneId === startSceneId;
+
+  const limit = PUBLISH_LIMITS[useUserStore((s) => s.tier)];
+  // Until the profile has arrived, everyone looks like a free account.
+  const isPlanKnown = useUserStore((s) => s.profileLoaded);
+  // As the server counts them.
+  const isFull = isPlanKnown && games === 'known' && publications.filter(({ status, slug }) => (status === 'published' || status === 'flagged') && slug !== link).length >= limit;
+  const canPublish = step === null && games === 'known' && isLookedUp && !isFull && title.trim() !== '' && result !== null && !isTaken && 'address' in result;
 
   const change = (action: () => void) => {
     isTouched.current = true;
@@ -142,6 +172,12 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
                     : ''}
       </span>
       {address !== null && !isTaken && <span className="block break-all">{address}</span>}
+      {address !== null && result?.status === 'this_game' && <CopyLink address={address} />}
+      {published !== undefined && isWantedValid && link !== published.slug && (
+        <span className="mt-1 block text-[var(--sf-text)]">
+          This makes a second game. The one at &quot;{published.slug}&quot; stays public as it is, until you ask the assistant to take it down.
+        </span>
+      )}
       {isTaken && suggestion !== null && (
         <Button type="button" size="sm" variant="ghost" onClick={() => change(() => setTypedLink(suggestion))}>Use {suggestion}</Button>
       )}
@@ -171,7 +207,25 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
       )}
     >
       <form id={formId} onSubmit={(event) => { void publish(event); }} className="space-y-4 text-sm">
-        <p>Your project is saved first, so the game is what you see now. Anyone with the link can play it.</p>
+        <p>Your project is saved first, and then published as it is now. Anyone with the link can play it.</p>
+        {isLookedUp && missing.texts.length > 0 && (
+          <InlineAlert variant="warning">
+            <p className="font-medium">Not everything in this game is in the published one yet:</p>
+            <ul className="mt-1 list-disc space-y-1 pl-4">{missing.texts.map((text) => <li key={text}>{text}</li>)}</ul>
+          </InlineAlert>
+        )}
+        {games === 'failed' && (
+          <InlineAlert variant="error">
+            Your published games could not be loaded, so it is not known whether this one is among them.{' '}
+            <Button type="button" size="sm" variant="ghost" onClick={() => { setGames('loading'); setListAttempt((n) => n + 1); }}>Try again</Button>
+          </InlineAlert>
+        )}
+        {isFull && (
+          <InlineAlert variant="warning">
+            Your plan has room for {limit} published {limit === 1 ? 'game' : 'games'}, and you have that many. Ask the assistant to take one down, or{' '}
+            <a href="/pricing" target="_blank" rel="noreferrer" className="underline">compare the plans</a>.
+          </InlineAlert>
+        )}
         <span role="status" className="sr-only">{step === 'saving' ? 'Saving the project' : step === 'publishing' ? 'Publishing the game' : ''}</span>
         {start && (
           <div>
@@ -182,7 +236,7 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
               disabled={step !== null}
               onChange={(event) => { const { value } = event.target; change(() => setChosenSceneId(value)); }}
               aria-describedby={`${startId}-help`}
-              className="h-9 w-full rounded-[var(--sf-radius-md)] border border-[var(--sf-border-strong)] bg-[var(--sf-bg-app)] px-3 text-sm text-[var(--sf-text)]"
+              className="h-9 min-h-[44px] sm:min-h-0 w-full rounded-[var(--sf-radius-md)] border border-[var(--sf-border-strong)] bg-[var(--sf-bg-app)] px-3 text-sm text-[var(--sf-text)]"
             >
               {scenes.map((scene) => <option key={scene.id} value={scene.id}>{scene.name}</option>)}
             </select>
@@ -199,8 +253,9 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
         )}
         <div>
           <label htmlFor={titleId} className={LABEL}>Title</label>
-          <Input id={titleId} value={title} maxLength={200} disabled={step !== null} placeholder="My Awesome Game"
+          <Input id={titleId} value={title} maxLength={200} disabled={step !== null} placeholder="My Awesome Game" aria-describedby={`${titleId}-help`}
             onChange={(event) => { const { value } = event.target; change(() => setTitle(value)); }} />
+          <div id={`${titleId}-help`} className={HELP}>{title.trim() === '' ? 'Give your game a title.' : ''}</div>
         </div>
         <div>
           <label htmlFor={linkId} className={LABEL}>Link</label>
@@ -227,7 +282,7 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
               {tags.map((tag) => (
                 <li key={tag} className="flex items-center gap-1 rounded bg-[var(--sf-bg-elevated)] pl-2 text-xs">
                   {tag}
-                  <button type="button" aria-label={`Remove the tag ${tag}`} disabled={step !== null} className="flex h-6 w-6 items-center justify-center" onClick={() => change(() => setTags(tags.filter((other) => other !== tag)))}>
+                  <button type="button" aria-label={`Remove the tag ${tag}`} disabled={step !== null} className="flex h-6 min-h-[44px] w-6 min-w-[44px] items-center justify-center sm:min-h-0 sm:min-w-0" onClick={() => change(() => setTags(tags.filter((other) => other !== tag)))}>
                     <X size={12} aria-hidden="true" />
                   </button>
                 </li>
@@ -241,16 +296,21 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
   );
 }
 
+function CopyLink({ address }: { address: string }) {
+  const [told, setTold] = useState('');
+  return (
+    <span className="flex items-center gap-2">
+      <Button type="button" size="sm" variant="ghost" onClick={() => { void copyText(address).then(setTold); }}>Copy link</Button>
+      <span role="status">{told}</span>
+    </span>
+  );
+}
+
 function Published({ outcome, title, onClose }: { outcome: Extract<PublishOutcome, { status: 'published' }>; title: string; onClose: () => void }) {
   const [told, setTold] = useState('');
   const address = new URL(outcome.url, window.location.origin).href;
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(address);
-      setTold('The link is copied.');
-    } catch {
-      setTold('The browser did not allow copying. Select the link and copy it.');
-    }
+    setTold(await copyText(address));
   };
   const share = async () => {
     try {

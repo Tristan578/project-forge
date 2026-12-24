@@ -8,6 +8,7 @@ import { CanvasArea } from './CanvasArea';
 import { SceneHierarchy } from './SceneHierarchy';
 import { InspectorPanel } from './InspectorPanel';
 import { PlayControls } from './PlayControls';
+import { ProjectName } from './ProjectName';
 import { PublishButton } from './PublishButton';
 import { SaveConflictHost } from './SaveConflictHost';
 import { SceneToolbar } from './SceneToolbar';
@@ -361,6 +362,7 @@ export function EditorLayout() {
   const toggleChatOverlay = useWorkspaceStore((s) => s.toggleChatOverlay);
   // A new scene does not make it another project.
   const sceneName = useEditorStore((s) => s.projectName ?? s.sceneName);
+  const hasProjectName = useEditorStore((s) => s.projectId != null && s.projectName != null);
   const hydrateFromServer = useGenerationStore((s) => s.hydrateFromServer);
   const layout = useResponsiveLayout();
 
@@ -751,7 +753,7 @@ export function EditorLayout() {
         <div className="flex items-center gap-3">
           <span className="text-xs font-semibold text-zinc-400">SpawnForge</span>
           <div className="h-3 w-px bg-zinc-700" />
-          <SceneNameDisplay sceneName={sceneName} />
+          {hasProjectName ? <ProjectName /> : <SceneNameDisplay sceneName={sceneName} />}
           <SceneToolbar />
           {/* PF-1215: the only visible entry into the game-creation pipeline. */}
           <Button size="sm" data-testid="quick-start-trigger" onClick={openQuickStart}>

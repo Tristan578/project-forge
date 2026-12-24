@@ -42,7 +42,8 @@ interface PublishState {
   publishError: string | null;
 
   // Actions
-  fetchPublications: () => Promise<void>;
+  /** @returns Whether the list arrived. */
+  fetchPublications: () => Promise<boolean>;
   publishGame: (projectId: string, title: string, slug: string, description?: string, tags?: string[], sceneId?: string, extras?: PublishExtras) => Promise<PublishedGameInfo | null>;
   unpublishGame: (id: string) => Promise<boolean>;
   checkSlug: (slug: string, projectId: string) => Promise<LinkCheck>;
@@ -56,11 +57,12 @@ export const usePublishStore = create<PublishState>((set, get) => ({
   fetchPublications: async () => {
     try {
       const res = await fetch('/api/publish/list');
-      if (!res.ok) return;
+      if (!res.ok) return false;
       const data = await res.json() as { publications?: PublicationListItem[] };
       set({ publications: data.publications ?? [] });
+      return true;
     } catch {
-      // silently fail
+      return false;
     }
   },
 

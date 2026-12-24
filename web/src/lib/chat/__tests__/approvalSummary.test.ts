@@ -156,3 +156,14 @@ describe('describeToolAction', () => {
     expect(restore).not.toContain('delete');
   });
 });
+
+describe('publish_game', () => {
+  const input = { title: 'Maze', slug: 'maze' };
+  it('names the scene, the link, and that people play an earlier version now', () => {
+    expect(describeToolAction('publish_game', input, () => undefined)).toBe('Save this project and publish the game publicly as "Maze", at the link ending in "maze"');
+    expect(describeToolAction('publish_game', input, () => undefined, { startScene: 'Title', liveLinks: ['maze'] })).toBe(
+      'Save this project and publish its start scene "Title" publicly as "Maze", at the link ending in "maze". This replaces the version that people play now',
+    );
+    expect(describeToolAction('publish_game', input, () => undefined, { startScene: undefined, liveLinks: ['other'] })).not.toContain('replaces');
+  });
+});

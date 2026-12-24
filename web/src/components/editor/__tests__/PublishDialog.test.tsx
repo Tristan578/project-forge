@@ -2,15 +2,18 @@
 /** The Publish button and its dialog (#10653), with the real stores. `publishProject` has tests of its own. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { missingFromGame } from '@/lib/publishing/gameContents';
 import { publishProject, type PublishOutcome } from '@/lib/publishing/publishProject';
 import { useEditorStore } from '@/stores/editorStore';
 import { usePublishStore } from '@/stores/publishStore';
 import { useSaveConflictStore } from '@/stores/saveConflictStore';
+import { useUserStore } from '@/stores/userStore';
 import { PublishButton } from '../PublishButton';
 
 vi.mock('@/lib/publishing/publishProject', () => ({ publishProject: vi.fn() }));
+vi.mock('@/lib/publishing/gameContents', () => ({ missingFromGame: vi.fn(), MISSING_IN_ANY_GAME: 'Some things are missing.' }));
 
-let games: object[];
+let games: object[] | null;
 let links: Record<string, object | number>;
 const asked: string[] = [];
 const PUBLISHED: PublishOutcome = { status: 'published', url: '/play/me/my-game', sceneName: null, note: null };
@@ -28,9 +31,11 @@ beforeEach(() => {
   games = [];
   links = {};
   asked.length = 0;
+  vi.mocked(missingFromGame).mockReset().mockResolvedValue([]);
+  useUserStore.setState({ tier: 'starter', profileLoaded: true });
   vi.mocked(publishProject).mockReset().mockResolvedValue(PUBLISHED);
   vi.stubGlobal('fetch', async (url: string) => {
-    if (url === '/api/publish/list') return new Response(JSON.stringify({ publications: games }));
+    if (url === '/api/publish/list') return games === null ? new Response('{}', { status: 500 }) : new Response(JSON.stringify({ publications: games }));
     const slug = new URL(url, 'http://x').searchParams.get('slug')!;
     asked.push(slug);
     const answer = links[slug] ?? { available: true };
@@ -106,14 +111,81 @@ describe('the link', () => {
   });
 
   it('of a published game stays, with everything else about it', async () => {
+    useUserStore.setState({ tier: 'creator' });
     games = [{ projectId: 'other', slug: 'other', title: 'Other', status: 'published' }, { projectId: 'p', slug: 'old', title: 'Old', description: 'Fun', tags: ['maze'], status: 'published' }];
     links.old = { available: true, isThisGame: true };
     await open();
     await waitFor(() => expect(field('Link').value).toBe('old'));
     expect(await screen.findByText(/This replaces the version that people play now/)).toBeTruthy();
+    await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
     fireEvent.click(submit());
     await waitFor(() => expect(publishProject).toHaveBeenCalled());
     expect(vi.mocked(publishProject).mock.calls[0][0]).toEqual({ title: 'Old', slug: 'old', description: 'Fun', tags: ['maze'], sceneId: undefined });
+  });
+});
+
+describe('before anything is published', () => {
+  const part = (text: string) => ({ part: 'scripts' as const, text });
+
+  it('says what this game has and the link leaves out, also for another scene, and waits for that', async () => {
+    useEditorStore.setState({ activeSceneId: 'a', scenes: [{ id: 'a', name: 'A', isStartScene: true }, { id: 'b', name: 'B', isStartScene: false }] });
+    let answer: (parts: ReturnType<typeof part>[] | null) => void = () => {};
+    vi.mocked(missingFromGame).mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    await open();
+    await screen.findByText(`${window.location.origin}/play/me/my-game`);
+    expect(submit()).toHaveProperty('disabled', true);
+    await act(async () => answer([part('Scripts do not run.'), part('No sound.')]));
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Scripts do not run.', 'No sound.']);
+    expect(submit()).toHaveProperty('disabled', false);
+    fireEvent.change(screen.getByLabelText('Start scene'), { target: { value: 'b' } });
+    expect(missingFromGame).toHaveBeenLastCalledWith('b');
+    expect(screen.queryByText('No sound.')).toBeNull();
+    expect(submit()).toHaveProperty('disabled', true);
+    await act(async () => answer(null));
+    expect(screen.getByText('Some things are missing.')).toBeTruthy();
+    expect(submit()).toHaveProperty('disabled', false);
+  });
+
+  it('waits for the list of published games, and offers another try', async () => {
+    games = null;
+    await open();
+    expect(await screen.findByText(/it is not known whether this one is among them/)).toBeTruthy();
+    await screen.findByText(`${window.location.origin}/play/me/my-game`);
+    expect(submit()).toHaveProperty('disabled', true);
+    games = [{ projectId: 'p', slug: 'old', title: 'Old', status: 'published' }];
+    links.old = { available: true, isThisGame: true };
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(field('Link').value).toBe('old'));
+    await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
+    // Another link leaves the first one as it is.
+    type('Link', 'new');
+    expect(screen.getByText(/This makes a second game. The one at "old" stays public/)).toBeTruthy();
+  });
+
+  it('says that the plan is full, but not of a game that is published again', async () => {
+    games = [{ projectId: 'other', slug: 'other', title: 'Other', status: 'published' }];
+    await open();
+    expect(await screen.findByText(/Your plan has room for 1 published game, and you have that many/)).toBeTruthy();
+    expect(submit()).toHaveProperty('disabled', true);
+    act(() => useUserStore.setState({ tier: 'creator' }));
+    await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
+    act(() => useUserStore.setState({ tier: 'starter' }));
+    links.other = { available: true, isThisGame: true };
+    type('Link', 'other');
+    await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
+  });
+
+  it('asks for a title, and copies the link of a published game', async () => {
+    games = [{ projectId: 'p', slug: 'old', title: 'Old', status: 'published' }];
+    links.old = { available: true, isThisGame: true };
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator) as Navigator, { clipboard: { writeText } }));
+    await open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy link' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/play/me/old`));
+    type('Title', ' ');
+    expect(screen.getByText('Give your game a title.')).toBeTruthy();
+    expect(submit()).toHaveProperty('disabled', true);
   });
 });
 

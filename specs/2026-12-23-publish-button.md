@@ -29,9 +29,15 @@ It follows the title until the author types one. `check-slug` knows three answer
 
 A game that is published already comes with its title, link, description and tags.
 
-## Not included
+## What the link leaves out
 
-What a published game leaves out (`missingWhenPublished.ts`), and the notice about conversations that visitors can read, come with `2026-12-23-published-game-ui.md`. The place for both is above the buttons of the dialog.
+The page of a published game has no scripts, sound, menus, HUDs or conversations yet. The dialog names those that this game has, before Publish can be pressed, and the assistant is told to say it. The list is `missingWhenPublished.ts`. `PUBLISHED_GAMES_TODAY` in `gameContents.ts` says what the page can do, and whoever teaches it more changes that.
+
+## Holding back
+
+Publish waits until the list of published games has arrived. Without it, a game that is published already would look new, and get a second link. When the plan is full, the dialog says so before it saves.
+
+An edit and Publish in the same moment are in the game: the engine writes the export at the end of the frame, after every edit of that frame (#10628).
 
 ## Tests
 

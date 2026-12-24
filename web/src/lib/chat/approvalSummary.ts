@@ -22,6 +22,14 @@
 /** Resolve an entity id to its display name, or undefined if unknown. */
 export type EntityNameLookup = (entityId: string) => string | undefined;
 
+/** What the editor knows about a game that a call would publish. */
+export interface GameToPublish {
+  /** The name of the start scene, in a project with several. */
+  startScene: string | undefined;
+  /** The links under which this project can be played now. */
+  liveLinks: string[];
+}
+
 const MAX_LISTED_ENTITIES = 4;
 
 function shortId(id: string): string {
@@ -73,6 +81,7 @@ export function describeToolAction(
   name: string,
   input: Record<string, unknown>,
   lookup: EntityNameLookup,
+  game?: GameToPublish,
 ): string {
   switch (name) {
     // --- deletes entities -------------------------------------------------
@@ -171,7 +180,11 @@ export function describeToolAction(
 
     // --- outside the editor session --------------------------------------
     case 'publish_game':
-      return `Save this project and publish the game publicly as ${quoted(input.title, 'an untitled game')}`;
+      return [
+        `Save this project and publish ${game?.startScene ? `its start scene "${game.startScene}"` : 'the game'} publicly as ${quoted(input.title, 'an untitled game')}`,
+        typeof input.slug === 'string' && input.slug !== '' ? `, at the link ending in "${input.slug}"` : '',
+        game?.liveLinks.includes(String(input.slug)) ? '. This replaces the version that people play now' : '',
+      ].join('');
     case 'delete_leaderboard':
       return `Delete the leaderboard ${quoted(input.name, '')} and every score on it`.trim();
 

@@ -217,7 +217,7 @@ export const scriptLibraryHandlers: Record<string, ToolHandler> = {
     return { success: true, result: { costs: TOKEN_COSTS, monthlyAllocations: TIER_MONTHLY_TOKENS, packages: TOKEN_PACKAGES } };
   },
 
-  publish_game: async (args, _ctx) => {
+  publish_game: async (args, ctx) => {
     const p = parseArgs(z.object({
       title: z.string().min(1),
       slug: z.string().min(1),
@@ -226,13 +226,27 @@ export const scriptLibraryHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
     // The same as the Publish button: it saves first.
     const { publishProject } = await import('@/lib/publishing/publishProject');
-    const outcome = await publishProject(p.data);
+    const { missingFromGame, MISSING_IN_ANY_GAME } = await import('@/lib/publishing/gameContents');
+    const { usePublishStore } = await import('@/stores/publishStore');
+    // The description and tags of a game that has them stay, unless the call has new ones.
+    if (!await usePublishStore.getState().fetchPublications()) {
+      return { success: false, error: 'Nothing was published. The list of published games could not be loaded, so it is not known whether this one is among them. Check that you are signed in, and try again.' };
+    }
+    const { projectId } = ctx.store;
+    const before = usePublishStore.getState().publications.find((game) => game.projectId === projectId && game.slug === p.data.slug);
+    const missing = await missingFromGame();
+    const outcome = await publishProject({
+      ...p.data,
+      description: p.data.description ?? before?.description ?? undefined,
+      ...(before?.tags ? { tags: before.tags } : {}),
+    });
     if (outcome.status === 'stopped') return { success: false, error: outcome.message };
     const { url, sceneName, note } = outcome;
     const message = [
       `The project was saved and published: ${url}.`,
       sceneName === null ? '' : `The game is the start scene, ${JSON.stringify(sceneName.slice(0, 80))}.`,
       note ?? '',
+      ...(missing === null ? [MISSING_IN_ANY_GAME] : missing.length === 0 ? [] : ['Tell the person what the published game lacks:', ...missing.map(({ text }) => text)]),
     ].filter(Boolean).join(' ');
     return { success: true, result: { message, url } };
   },
