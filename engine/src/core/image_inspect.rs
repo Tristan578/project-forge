@@ -14,11 +14,13 @@
 //! | `zune-jpeg` 0.5.15 | All extended XMP segments are gone through again after each marker | `XMP_STEP` |
 //! | | Each Huffman table of 17 bytes takes 3 us to build | `TABLE_COST` |
 //! | | Each scan of 10 bytes goes over all pixels; 100 of them in 2 KB took 20 s | `MAX_SCANNED` |
+//! | | It goes over whole blocks: an image 1 pixel wide takes as long as one of 8 | `SCAN_BLOCK` |
 //! | | Sequential files can have any number of scans | `MAX_SCANNED` |
+//! | | 2 bits can hold a value, and each value takes 25 ns | `JPEG_BYTE_COST` |
 //! | | Empty segments, 80 ns each | `MARKER_COST` |
 //! | `png` 0.18.1 | Empty chunks up to 1.2 us each: text, animation frames | `CHUNK_COST` |
 //! | `fdeflate` 0.3.7 | A colour profile unpacks to 1,000 times its size | `MAX_UNPACKED_PROFILE` |
-//! | | A block without content is 12 bytes and takes 3 us | `DEFLATE_COST` |
+//! | | A block without content is 12 bytes and takes 4 us | `deflate_work` |
 //! | `image` 0.25.9 | Opens a JPEG twice, and unpacks no text. Reads EXIF only when asked, and Bevy does not ask | counted above |
 //!
 //! `ktx2` and `ruzstd` are compiled in for Bevy's own tables. `asset_import_guard` and
@@ -29,6 +31,8 @@ use std::io::Cursor;
 
 use image::{ImageDecoder, ImageFormat, ImageReader};
 
+use super::deflate_work::{cost_of, UNKNOWN_COST};
+
 /// The longest side of an image: what a WebGPU device must accept at least.
 pub const MAX_IMAGE_SIDE: u32 = 8192;
 /// A colour profile in a PNG is decompressed whole, to about 1,000 times its size.
@@ -37,8 +41,8 @@ pub const MAX_COLOUR_PROFILE: u32 = 1 << 18;
 pub const MAX_UNPACKED_PROFILE: usize = 1 << 24;
 /// What opening images may take, as the time to read this many bytes: one or two seconds.
 pub const MAX_IMAGE_BYTES: u64 = 1 << 30;
-/// Pixels that the scans of JPEG images go over, once for each colour in a scan. An ordinary
-/// progressive image has 10 scans with 14 colours in all.
+/// What the scans of JPEG images may take, as pixels that are gone over, once for each colour
+/// in a scan. An ordinary progressive image has 10 scans with 14 colours in all.
 pub const MAX_SCANNED: u64 = 1 << 31;
 
 // What takes longer than its size, as the time to read this many bytes.
@@ -51,10 +55,13 @@ const TABLE_COST: u64 = 3072;
 /// A chunk of a PNG, and one with pixels.
 const CHUNK_COST: u64 = 1024;
 const PIXEL_CHUNK_COST: u64 = 128;
-/// Each byte of compressed pixels, which can hold blocks without content.
-const PIXEL_BYTE_COST: u64 = 16;
-/// Each byte of a compressed profile.
-const DEFLATE_COST: u64 = 256;
+/// Each byte of a JPEG, in the unit of `MAX_SCANNED`: it can hold 4 values that are not zero,
+/// and an ordinary JPEG is turned into pixels again after each scan.
+const JPEG_BYTE_COST: u64 = 40;
+const PROGRESSIVE_BYTE_COST: u64 = 16;
+/// The largest block of pixels that a scan of a JPEG goes over whole: 8, and 4 times that
+/// when another colour has fewer pixels.
+const SCAN_BLOCK: u32 = 32;
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -82,12 +89,19 @@ pub struct Size {
 
 /// Refuse an image that cannot be decoded safely. `mime_type` is `image/png` or `image/jpeg`.
 pub fn inspect_image(bytes: &[u8], mime_type: &str) -> Result<Size, Refusal> {
-    let too_slow =
-        || refuse("image_parts", "an image takes too long to read. Save it again as PNG or JPEG, without extra data");
     let work = work_of(bytes)?;
     if work.opening > MAX_IMAGE_BYTES {
         return too_slow();
     }
+    size_of(bytes, mime_type, &work)
+}
+
+fn too_slow<T>() -> Result<T, Refusal> {
+    refuse("image_parts", "an image takes too long to read. Make it smaller, or save it again as PNG or JPEG without extra data")
+}
+
+/// The same, with a `work` that is known not to be too much.
+pub fn size_of(bytes: &[u8], mime_type: &str, work: &Work) -> Result<Size, Refusal> {
     let format = if mime_type == "image/png" { ImageFormat::Png } else { ImageFormat::Jpeg };
     // This reads the header only.
     let Ok(decoder) = ImageReader::with_format(Cursor::new(bytes), format).into_decoder() else {
@@ -103,32 +117,33 @@ pub fn inspect_image(bytes: &[u8], mime_type: &str) -> Result<Size, Refusal> {
     let color = decoder.color_type();
     let bytes_per_channel = u64::from(color.bytes_per_pixel() / color.channel_count());
     let area = u64::from(width) * u64::from(height);
-    let scanned = area * work.scanned_colours;
+    let [blocks_wide, blocks_high] = [width, height].map(|side| u64::from(side.next_multiple_of(SCAN_BLOCK)));
+    let scanned = blocks_wide * blocks_high * work.scanned_colours + work.scanned_bytes;
     if scanned > MAX_SCANNED {
         return too_slow();
     }
     Ok(Size { pixels: area * bytes_per_channel, scanned })
 }
 
-/// What opening the image takes, compared with `MAX_IMAGE_BYTES`. This opens nothing, but it
-/// reads the whole image: check how many bytes that is before.
-pub fn opening_cost(bytes: &[u8]) -> Result<u64, Refusal> {
-    work_of(bytes).map(|work| work.opening)
-}
-
-struct Work {
-    opening: u64,
-    /// The colours of all scans of a JPEG. Each goes over all pixels.
+/// What can be known of the work from the bytes alone.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Work {
+    /// Compared with `MAX_IMAGE_BYTES`.
+    pub opening: u64,
+    /// The colours of all scans of a JPEG. Each goes over all pixels, and whole blocks.
     scanned_colours: u64,
+    /// What the bytes of a JPEG take in the scans.
+    scanned_bytes: u64,
 }
 
-fn work_of(bytes: &[u8]) -> Result<Work, Refusal> {
+/// This opens nothing, but it reads the whole image: check how many bytes that is before.
+pub fn work_of(bytes: &[u8]) -> Result<Work, Refusal> {
     #[cfg(test)]
     WALKS.set(WALKS.get() + 1);
     let work = match (bytes.strip_prefix(PNG_SIGNATURE), bytes.starts_with(b"\xff\xd8")) {
-        (Some(chunks), _) => Work { opening: png_work(chunks)?, scanned_colours: 0 },
+        (Some(chunks), _) => Work { opening: png_work(chunks)?, ..Work::default() },
         (_, true) => jpeg_work(bytes),
-        _ => Work { opening: 0, scanned_colours: 0 },
+        _ => Work::default(),
     };
     Ok(Work { opening: work.opening.saturating_add(bytes.len() as u64), ..work })
 }
@@ -136,6 +151,7 @@ fn work_of(bytes: &[u8]) -> Result<Work, Refusal> {
 fn png_work(mut rest: &[u8]) -> Result<u64, Refusal> {
     let mut cost = 0;
     let (mut before_pixels, mut has_profile) = (true, false);
+    let mut pixels = Vec::new();
     while let Some((head, after)) = rest.split_first_chunk::<8>() {
         let [a, b, c, d, kind @ ..] = *head;
         let length = u32::from_be_bytes([a, b, c, d]) as usize;
@@ -143,7 +159,8 @@ fn png_work(mut rest: &[u8]) -> Result<u64, Refusal> {
         cost += match &kind {
             b"IDAT" => {
                 before_pixels = false;
-                PIXEL_CHUNK_COST + PIXEL_BYTE_COST * data.len() as u64
+                pixels.push(data);
+                PIXEL_CHUNK_COST
             }
             // The decoder looks at the first, and at none after the pixels.
             b"iCCP" if before_pixels && !has_profile => {
@@ -155,7 +172,8 @@ fn png_work(mut rest: &[u8]) -> Result<u64, Refusal> {
         // Its checksum takes 4 bytes.
         rest = after.get(length..).and_then(|rest| rest.get(4..)).unwrap_or_default();
     }
-    Ok(cost)
+    // The decoder reads what they hold together as one.
+    Ok(cost + cost_of(&pixels.concat(), MAX_IMAGE_BYTES))
 }
 
 /// `data` can be shorter than the chunk says.
@@ -172,7 +190,7 @@ fn profile_cost(length: usize, data: &[u8]) -> Result<u64, Refusal> {
         // The decoder goes on without it, after it has unpacked as much as this.
         Err(_) => MAX_UNPACKED_PROFILE,
     };
-    Ok(DEFLATE_COST * length as u64 + unpacked as u64)
+    Ok(UNKNOWN_COST * length as u64 + unpacked as u64)
 }
 
 /// The decoder looks for the next marker wherever the last segment ended, and skips what is
@@ -180,6 +198,7 @@ fn profile_cost(length: usize, data: &[u8]) -> Result<u64, Refusal> {
 /// 0x00 or 0xff, and none can be missed. In the pixels only restart markers look like that.
 fn jpeg_work(bytes: &[u8]) -> Work {
     let (mut markers, mut xmp, mut tables, mut scanned_colours) = (0_u64, 0_u64, 0_u64, 0);
+    let mut byte_cost = PROGRESSIVE_BYTE_COST;
     for (at, pair) in bytes.windows(2).enumerate() {
         let &[0xff, kind @ 1..=0xfe] = pair else { continue };
         markers += 1;
@@ -187,13 +206,19 @@ fn jpeg_work(bytes: &[u8]) -> Work {
         match (kind, after) {
             (0xc4, [high, low, ..]) => tables += u64::from(u16::from_be_bytes([*high, *low])) / 17,
             (0xe1, [_, _, name @ ..]) if name.starts_with(b"http://ns.adobe.com/xmp/extension/\0") => xmp += 1,
+            // It can also be in a small preview inside a progressive one: that does no harm.
+            (0xc0 | 0xc1, _) => byte_cost = JPEG_BYTE_COST,
             // Any other number of colours is an error.
             (0xda, [_, _, colours @ 1..=4, ..]) => scanned_colours += u64::from(*colours),
             _ => {}
         }
     }
     let steps = xmp.saturating_mul(markers).saturating_mul(XMP_STEP);
-    Work { opening: steps.saturating_add(markers * MARKER_COST + tables * TABLE_COST), scanned_colours }
+    Work {
+        opening: steps.saturating_add(markers * MARKER_COST + tables * TABLE_COST),
+        scanned_colours,
+        scanned_bytes: byte_cost * bytes.len() as u64,
+    }
 }
 
 #[cfg(test)]

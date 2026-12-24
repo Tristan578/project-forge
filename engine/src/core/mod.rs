@@ -15,6 +15,7 @@ pub mod asset_restore;
 pub mod gltf_file;
 pub mod gltf_inspect;
 pub mod image_inspect;
+pub mod deflate_work;
 pub mod audio;
 pub mod blend_tree2d;
 pub mod camera;

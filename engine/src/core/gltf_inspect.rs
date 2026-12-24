@@ -20,7 +20,7 @@ use gltf::json::mesh::{Mode, Primitive, Semantic};
 use gltf::json::validation::Checked;
 use gltf::json::{Accessor, Extras, Index, Root};
 
-use super::image_inspect::{inspect_image, opening_cost, refuse, Refusal, Size, MAX_IMAGE_BYTES, MAX_SCANNED};
+use super::image_inspect::{refuse, size_of, work_of, Refusal, Work, MAX_IMAGE_BYTES, MAX_SCANNED};
 use super::scene_file::MAX_SCENE_ENTITIES;
 
 // `docs/features/asset-pipeline.md` names these limits too.
@@ -35,6 +35,9 @@ pub const MAX_VALUES: u64 = 1 << 24;
 pub const MAX_TEXT: u64 = 1 << 26;
 /// Pixels of all textures, about 512 MB. Each texture decodes its image again.
 pub const MAX_PIXELS: u64 = 1 << 27;
+/// Textures that use one image, which is decoded for each. An image that several materials
+/// share has one texture, or one for each material when an exporter does not see that.
+pub const MAX_IMAGE_USES: usize = 64;
 /// Triangles around one point of a mesh that needs tangents: Bevy calls itself for each.
 pub const MAX_FAN: u32 = 1024;
 /// Shape keys of one mesh. `bevy_mesh::morph::MAX_MORPH_WEIGHTS`.
@@ -306,33 +309,45 @@ impl Inspector<'_> {
         // Each step reads more of the images than the one before, so the limit is checked
         // before it. Many images can be the same bytes; those are read once in each step.
         let same = |index: &usize| images.get(index).map(|(bytes, kind)| (bytes.as_ptr(), bytes.len(), *kind));
-        let too_slow = || {
-            refuse("image_bytes", "the textures in the model take too long to read. Use fewer, or save their images again without extra data")
-        };
-        let fits = |cost: &dyn Fn(&[u8]) -> Result<u64, Refusal>| {
-            let (mut costs, mut total) = (HashMap::new(), 0_u64);
-            for texture in &self.root.textures {
-                let index = texture.source.value();
-                total = total.saturating_add(match costs.entry(same(&index)) {
-                    Entry::Occupied(known) => *known.get(),
-                    Entry::Vacant(new) => *new.insert(cost(&images[&index].0).map_err(|problem| of_image(index, problem))?),
-                });
-                if total > MAX_IMAGE_BYTES {
-                    return too_slow();
-                }
+        let mut uses = HashMap::new();
+        for texture in &self.root.textures {
+            let count = uses.entry(same(&texture.source.value())).or_insert(0);
+            *count += 1;
+            if *count > MAX_IMAGE_USES {
+                return refuse(
+                    "image_uses",
+                    format!("more than {MAX_IMAGE_USES} textures in the model use the same image. Let materials share a texture, and export it again"),
+                );
             }
-            Ok(())
+        }
+        let too_slow = || {
+            refuse("image_bytes", "the textures in the model take too long to read. Use fewer, make them smaller, or save their images again without extra data")
         };
-        fits(&|bytes| Ok(bytes.len() as u64))?;
-        fits(&opening_cost)?;
+        let bytes_in_all: u64 = self.root.textures.iter().map(|texture| images[&texture.source.value()].0.len() as u64).sum();
+        if bytes_in_all > MAX_IMAGE_BYTES {
+            return too_slow();
+        }
+        let (mut works, mut opening) = (HashMap::new(), 0_u64);
+        for texture in &self.root.textures {
+            let index = texture.source.value();
+            let work: Work = match works.entry(same(&index)) {
+                Entry::Occupied(known) => *known.get(),
+                Entry::Vacant(new) => *new.insert(work_of(&images[&index].0).map_err(|problem| of_image(index, problem))?),
+            };
+            opening = opening.saturating_add(work.opening);
+            if opening > MAX_IMAGE_BYTES {
+                return too_slow();
+            }
+        }
         let (mut sizes, mut pixels, mut scanned) = (HashMap::new(), 0_u64, 0_u64);
         for texture in &self.root.textures {
             let index = texture.source.value();
-            let size: Size = match sizes.entry(same(&index)) {
+            let key = same(&index);
+            let size = match sizes.entry(key) {
                 Entry::Occupied(known) => *known.get(),
                 Entry::Vacant(new) => {
                     let (bytes, kind) = &images[&index];
-                    *new.insert(inspect_image(bytes, kind).map_err(|problem| of_image(index, problem))?)
+                    *new.insert(size_of(bytes, kind, &works[&key]).map_err(|problem| of_image(index, problem))?)
                 }
             };
             pixels = pixels.saturating_add(size.pixels);

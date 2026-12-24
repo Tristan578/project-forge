@@ -1,4 +1,7 @@
 use super::*;
+use crate::core::deflate_work::fixtures::{empty_block, stream};
+use crate::core::deflate_work::{BLOCK_COST, BYTE_COST, CODE_COST};
+use crate::core::gltf_inspect::MAX_PIXELS;
 
 fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
     let body = [kind, data].concat();
@@ -54,20 +57,23 @@ fn a_colour_profile_that_could_fill_the_memory_is_refused() {
     assert_eq!(code(&unpacks_to(MAX_UNPACKED_PROFILE + 1), "image/png"), "colour_profile");
     assert!(inspect_image(&unpacks_to(MAX_UNPACKED_PROFILE), "image/png").is_ok());
     // An ordinary one of 3 KB does not keep 400 small textures from being used together.
-    assert!(opening_cost(&unpacks_to(3144)).unwrap() * 400 < MAX_IMAGE_BYTES / 4);
+    assert!(work_of(&unpacks_to(3144)).unwrap().opening * 400 < MAX_IMAGE_BYTES / 4);
 }
 
 fn cost(bytes: &[u8]) -> u64 {
-    opening_cost(bytes).unwrap() - bytes.len() as u64
+    work_of(bytes).unwrap().opening - bytes.len() as u64
 }
 
 #[test]
 fn each_chunk_of_a_png_costs_something() {
     let plain = cost(&png(1, 1, 8, b""));
     assert_eq!(cost(&png(1, 1, 8, &chunk(b"tEXt", b"").repeat(10))), plain + 10 * CHUNK_COST);
-    // Compressed pixels can be blocks without content.
-    let pixels = chunk(b"IDAT", &[0; 100]);
-    assert_eq!(cost(&png(1, 1, 8, &pixels)), plain + PIXEL_CHUNK_COST + 100 * PIXEL_BYTE_COST);
+    // Compressed pixels can be blocks without content, and a block can go on in the next chunk.
+    let blocks = stream(|bits| (0..100).for_each(|at| empty_block(bits, at == 99)));
+    let pixels: Vec<u8> = blocks.chunks(50).flat_map(|part| chunk(b"IDAT", part)).collect();
+    let chunks = blocks.len().div_ceil(50) as u64;
+    assert!(cost(&png(1, 1, 8, &pixels)) >= chunks * PIXEL_CHUNK_COST + 100 * BLOCK_COST);
+    assert!(cost(&png(1, 1, 8, &pixels)) < plain + chunks * PIXEL_CHUNK_COST + 103 * BLOCK_COST);
     // The decoder reads the first profile, and none after the pixels.
     let profile = chunk(b"iCCP", &[b"p\0\0".to_vec(), fdeflate::compress_to_vec(&[1; 500])].concat());
     let with_one = cost(&png(1, 1, 8, &profile));
@@ -114,10 +120,16 @@ fn incomplete_xmp_segments_cost_their_square() {
 #[test]
 fn an_image_that_is_gone_over_too_often_is_refused() {
     // As the usual encoders do: 10 scans, 14 colours. Here there are 15.
-    assert_eq!(
-        inspect_image(&fixtures::jpeg(8192, 8192, 3, 5), "image/jpeg"),
-        Ok(Size { pixels: 1 << 26, scanned: 15 << 26 })
-    );
+    let scanned = |width, height, scans| {
+        let jpeg = fixtures::jpeg(width, height, 3, scans);
+        let size = inspect_image(&jpeg, "image/jpeg").unwrap();
+        assert_eq!(size.pixels, u64::from(width) * u64::from(height));
+        size.scanned - PROGRESSIVE_BYTE_COST * jpeg.len() as u64
+    };
+    assert_eq!(scanned(8192, 8192, 5), 15 << 26);
+    // The decoder goes over whole blocks: 1 pixel is as much as 32.
+    assert_eq!(scanned(1, 8192, 5), 15 * 32 * 8192);
+    assert_eq!(scanned(33, 1, 5), 15 * 64 * 32);
     assert_eq!(code(&fixtures::jpeg(8192, 8192, 3, 11), "image/jpeg"), "image_parts");
     assert!(inspect_image(&fixtures::jpeg(1024, 1024, 3, 99), "image/jpeg").is_ok());
 }
@@ -133,4 +145,60 @@ fn what_is_not_an_image_of_its_type_is_refused() {
     ] {
         assert_eq!(code(&bytes, mime_type), "image_damaged");
     }
+}
+
+/// The bytes of a JPEG can hold 4 values each, and an ordinary one does more for each.
+#[test]
+fn the_bytes_of_a_jpeg_count_for_its_scans() {
+    let jpeg = fixtures::jpeg(8, 8, 1, 1);
+    let mut longer = jpeg.clone();
+    longer.splice(jpeg.len() - 2..jpeg.len() - 2, [0; 1000]);
+    let scanned = |bytes: &[u8]| inspect_image(bytes, "image/jpeg").unwrap().scanned;
+    assert_eq!(scanned(&longer) - scanned(&jpeg), 1000 * PROGRESSIVE_BYTE_COST);
+    longer[3] = 0xc0;
+    let ordinary = scanned(&longer);
+    assert_eq!(ordinary, 32 * 32 + JPEG_BYTE_COST * longer.len() as u64);
+    // Four of 4,096 x 4,096 in the best quality, in a file of 48 MB.
+    assert!(4 * 3 * 4096 * 4096 + JPEG_BYTE_COST * 48_000_000 < MAX_SCANNED);
+    assert!(4 * 14 * 4096 * 4096 + PROGRESSIVE_BYTE_COST * 48_000_000 < MAX_SCANNED);
+}
+
+/// All images of one accepted model together may take 15 seconds, in a native build with the
+/// settings of the release. This compares the slowest file that was found for each cost with
+/// what is charged for it. When a cost, a limit or a decoder changes, measure again.
+#[test]
+fn no_accepted_model_takes_longer_than_15_seconds() {
+    // Nanoseconds that were measured, and the cost. Going through the codes is included.
+    let slowest = |measured: &[(f64, u64)]| measured.iter().map(|(time, cost)| time / *cost as f64).fold(0.0, f64::max);
+    let opening = slowest(&[
+        (79.0, MARKER_COST),
+        (11.0, XMP_STEP),
+        (3000.0, TABLE_COST),
+        (1280.0, CHUNK_COST),
+        (121.0, PIXEL_CHUNK_COST),
+        // A block without content.
+        (7600.0, 12 * BYTE_COST + CODE_COST + BLOCK_COST),
+        // A code of 8 bits. Shorter ones take less for each code.
+        (19.0, BYTE_COST + CODE_COST),
+        (350.0, UNKNOWN_COST),
+    ]);
+    // Over all pixels of 2,048 x 2,048 again: without values, and with as many as fit in 16
+    // bytes for each 64 pixels.
+    let scanning = slowest(&[
+        (2.6 * 64.0, 64),
+        (137.7 * 16.0, 64 + 16 * JPEG_BYTE_COST),
+        (49.7 * 16.0, 64 + 16 * PROGRESSIVE_BYTE_COST),
+    ]);
+    // A PNG with 8 bits that is interlaced and repeats 3 bytes at a time, and a JPEG.
+    let (png, jpeg) = (83.6, 38.5);
+    let seconds = |pixel: f64, scanned: f64| {
+        (pixel * MAX_PIXELS as f64 + scanned * MAX_SCANNED as f64 + opening * MAX_IMAGE_BYTES as f64) / 1e9
+    };
+    // Four detailed PNG images of 4,096 x 4,096 and 16 MB, with codes of 5 bits, are accepted.
+    let detailed: u64 = 16 << 20;
+    assert!(4 * detailed * (1 + BYTE_COST) + 4 * detailed * 8 / 5 * CODE_COST < MAX_IMAGE_BYTES);
+    // A pixel is in one or the other. A JPEG does not go over its pixels without its scans.
+    let worst = f64::max(seconds(png, 0.0), seconds(jpeg, scanning));
+    assert!(worst < 15.0, "{worst}");
+    assert!(worst > 10.0, "{worst}: the limits could be higher");
 }
