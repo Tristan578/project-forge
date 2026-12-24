@@ -554,6 +554,15 @@ describe('a save', () => {
     // Now only the other scenes and their order are unsaved.
     act(() => editor().setStartScene(idOf('Level 2')));
     expect(editor().cloudModified).toBe(true);
+    // A save that has not ended can still fail.
+    let finish = () => {};
+    held = new Promise<void>((resolve) => { finish = resolve; });
+    fault = (_url, method) => (method === 'PUT' ? 'slow' : undefined);
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(editor().cloudSaveStatus).toBe('saving'));
+    expect(await isAsked()).toBe(true);
+    finish();
+    await waitFor(() => expect(editor().cloudSaveStatus).toBe('saved'));
     // The game runs.
     act(() => { useEditorStore.setState({ engineMode: 'play' }); });
     expect(await isAsked()).toBe(false);
@@ -606,7 +615,13 @@ describe('a save', () => {
     await saveTwoLevels();
     saveProjectScenes({ ...list(), scenes: list().scenes.map((s) => (s.name === 'Level 2' ? { ...s, data: level('x'.repeat(SCENE_LIMITS.bytesPerRequest)) } : s)) }, id);
     await save('error');
-    expect(failed()).toContain('The scene "Level 2" is too big');
+    expect(failed()).toContain('The scene "Level 2" is too big. Split it into smaller scenes, or remove large terrains and meshes.');
+    // The open one is sent with the menus and conversations.
+    act(() => editor().deleteScene(idOf('Level 2')));
+    edit('x'.repeat(SCENE_LIMITS.bytesPerRequest));
+    await save('error');
+    expect(failed()).toContain('The scene "Main" is too big, together with the menus and conversations of the project. Split it');
+    expect(failed()).toContain('or shorten its menus and conversations.');
   });
 
   it('whose answer got lost is not taken for someone else\'s', async () => {

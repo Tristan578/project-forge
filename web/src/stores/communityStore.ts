@@ -221,7 +221,11 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
       const res = await fetch(`/api/community/games/${gameId}/fork`, {
         method: 'POST',
       });
-      if (!res.ok) throw new Error('Failed to fork game');
+      if (!res.ok) {
+        // It says why, such as a game that is too big or a plan without room for another project.
+        const answer = await res.json().catch(() => null) as { error?: unknown } | null;
+        throw new Error(typeof answer?.error === 'string' && answer.error !== '' ? answer.error : 'The game could not be copied. Try again.');
+      }
 
       const data: { projectId: string; quarantinedScripts?: unknown } = await res.json();
       const count = data.quarantinedScripts;

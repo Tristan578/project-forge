@@ -279,11 +279,12 @@ export function SceneToolbar() {
 
   const handleNew = useCallback(async () => {
     // Other scenes, menus and conversations stay, so only the open scene counts.
-    if (sceneModified || openSceneModified || (projectId !== null && await isOpenSceneOnlyHere(projectId))) {
+    // A save that is under way can still fail, and then the scene is in no other place.
+    if (sceneModified || openSceneModified || cloudSaveStatus === 'saving' || (projectId !== null && await isOpenSceneOnlyHere(projectId))) {
       if (!await confirm('Replace the open scene with a new one? Its unsaved changes will be lost.')) return;
     }
     runNewScene();
-  }, [runNewScene, sceneModified, openSceneModified, projectId, confirm]);
+  }, [runNewScene, sceneModified, openSceneModified, cloudSaveStatus, projectId, confirm]);
 
   // Ctrl+S shortcut
   useEffect(() => {
