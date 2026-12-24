@@ -11,7 +11,7 @@ describe('Aseprite Vercel function trace', () => {
     // #10069 (next-config-tracing.test.ts pins the full contract) because
     // /api/bridges/aseprite/status shares the same bridge manager and hit the
     // same 250 MB trace limit that /execute alone used to guard against.
-    expect(config).toContain("'*': ['./public/engine-pkg-*/**']");
+    expect(config).toContain("'*': ['./public/engine-pkg-*/**', './public/monaco/**']");
     expect(deployIgnore).not.toMatch(/^web\/public\/engine-pkg-/m);
   });
 });
