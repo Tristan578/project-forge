@@ -94,14 +94,12 @@ describe('extractTranslatableStrings', () => {
     const scene: SceneForExtraction = {
       dialogueTrees: {
         'tree1': {
-          nodes: {
-            'node1': {
+          nodes: [{
               id: 'node1',
               type: 'text',
               text: 'Hello, traveller!',
-              speakerName: 'Innkeeper',
-            },
-          },
+              speaker: 'Innkeeper',
+          }],
         },
       },
     };
@@ -117,16 +115,14 @@ describe('extractTranslatableStrings', () => {
     const scene: SceneForExtraction = {
       dialogueTrees: {
         'tree1': {
-          nodes: {
-            'node1': {
+          nodes: [{
               id: 'node1',
               type: 'choice',
               choices: [
-                { id: 'c1', label: 'Fight' },
-                { id: 'c2', label: 'Run away' },
+                { id: 'c1', text: 'Fight' },
+                { id: 'c2', text: 'Run away' },
               ],
-            },
-          },
+          }],
         },
       },
     };

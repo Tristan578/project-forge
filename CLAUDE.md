@@ -103,12 +103,27 @@ sandbox below is the only control there.
 | Global shadowing (21 names) | `sandboxGlobals.ts` → `SHADOWED_GLOBALS` | `sandboxGlobals.test.ts`, `scriptSandbox.test.ts` |
 | Capability revocation | `revokeNetworkGlobalsIfWorker()` | `revokeNetworkGlobals.test.ts` |
 | Command allowlist (main thread) | `scriptAllowlist.ts`, `useScriptRunner.ts` | `scriptSandbox.test.ts`, `scriptSecurity.test.ts` |
-| Per-frame command cap | `MAX_COMMANDS_PER_FRAME` | `scriptSecurity.test.ts` |
+| Per-frame command cap, one budget for hooks and callbacks, in the worker and again on the main thread | `MAX_COMMANDS_PER_FRAME` in `scriptLimits.ts`, `useScriptRunner.ts` | `scriptSecurity.test.ts`, `dialogueRuntime.test.ts`, `scriptLimits.test.ts` |
+| Every message from the worker is checked field by field before use (main thread), except the parts named below | `workerMessage.ts` | `workerMessage.test.ts`, `dialogueRuntime.test.ts` |
+| Per-frame limit on `forge.dialogue` calls, and on the work they cause together (main thread) | `scriptLimits.ts`, `useScriptRunner.ts` | `dialogueRuntime.test.ts` |
 | Loop watchdog | `loopGuards.ts` | `loopGuards.test.ts`, `loopWatchdog.test.ts` |
 | Source size cap (512 KiB) | `MAX_SCRIPT_SOURCE_BYTES` | `scriptWorker.ts` |
 | Sandboxed origin — **opt-in, off by default, not for production until WebKit works** (`NEXT_PUBLIC_SCRIPT_ISOLATION=sandboxed-origin`) | `sandboxOrigin.ts`, `buildSandboxFrameContentSecurityPolicy()` in `csp.ts` | `sandboxOrigin.test.ts`, `sandboxConfig.test.ts`, `sandboxWorkerLoader.test.ts`, `e2e/tests/script-sandbox-isolation.spec.ts` |
 
-There is **no rate limiter**. Earlier comments claimed one; it has never existed.
+There is **no general rate limiter**: only engine commands and `forge.dialogue` calls
+are limited. Every other message a worker posts (UI, camera, scene, log) is
+handled however often it comes; async requests have a concurrency limit only.
+
+The main thread keeps the limits of ticks that the worker has not answered yet, so
+that a slow worker loses nothing. A worker that a script has taken over can use that
+for a burst: commands and `forge.dialogue` calls of up to 31 frames at once, and
+the work of up to 5.
+
+Three parts of a message are not checked field by field: the payload of a command
+(the allowlist and `commandPayloadGuard.ts` check its name, depth and size, and the
+engine parses it), the value of a dialogue variable (it must be plain data of at most
+10,000 values, `plainData.ts`), and the arguments of an async request (its
+channel's handler gets them as they are).
 
 **Known escape.** Parameter shadowing does not survive the constructor chain:
 `(0).constructor.constructor('return fetch')()` still resolves. This is stated
