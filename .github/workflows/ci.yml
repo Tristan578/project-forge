@@ -2783,6 +2783,17 @@ jobs:
       fail-fast: false
       matrix:
         project: [firefox, webkit, mobile-iphone, mobile-pixel]
+        # The one engine a project runs on, and so the only one its job
+        # installs. All three together are 140 MB of OS packages.
+        include:
+          - project: firefox
+            engine: firefox
+          - project: webkit
+            engine: webkit
+          - project: mobile-iphone
+            engine: webkit
+          - project: mobile-pixel
+            engine: chromium
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -2800,17 +2811,17 @@ jobs:
       - name: Build @spawnforge/ui
         run: cd packages/ui && npm run build
 
-      - name: Cache Playwright browsers (all engines)
+      - name: Cache the Playwright browser of this project
         id: playwright-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          # A browser-set segment in the key: the chromium-only jobs cache
+          # The engine is part of the key: the chromium-only jobs cache
           # under `playwright-<os>-<lockfile>`, and restoring THAT here would
           # report cache-hit and skip the Firefox/WebKit install (#9610).
-          key: playwright-all-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-${{ matrix.engine }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
 
-      # Three engines' apt deps make this the slowest install in CI: on
+      # WebKit's apt deps make this the slowest install in CI: on
       # 2026-10-01 a slow runner needed 445s for the deps step alone, and nine
       # job runs failed when the 660s default budget ran out while a timed-out
       # attempt's orphaned apt-get was still finishing the install. The job's
@@ -2818,13 +2829,13 @@ jobs:
       # step: scripts/__tests__/install-playwright-ci.test.sh checks that each
       # step's budget + 45s (15s kill grace + 30s step startup) fits its
       # timeout-minutes, and fails on a budget set at job or workflow level.
-      - name: Install Playwright browsers (chromium, firefox, webkit)
+      - name: Install the Playwright browser of this project
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         timeout-minutes: 18
         working-directory: web
         env:
           PLAYWRIGHT_INSTALL_BUDGET_SECONDS: '1020'
-        run: bash ../scripts/install-playwright-ci.sh browsers chromium firefox webkit
+        run: bash ../scripts/install-playwright-ci.sh browsers ${{ matrix.engine }}
 
       - name: Install Playwright OS deps (cache hit)
         if: steps.playwright-cache.outputs.cache-hit == 'true'
@@ -2832,7 +2843,7 @@ jobs:
         working-directory: web
         env:
           PLAYWRIGHT_INSTALL_BUDGET_SECONDS: '1020'
-        run: bash ../scripts/install-playwright-ci.sh deps chromium firefox webkit
+        run: bash ../scripts/install-playwright-ci.sh deps ${{ matrix.engine }}
 
       - name: Build for cross-browser E2E
         working-directory: web
