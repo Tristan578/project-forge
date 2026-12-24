@@ -1,18 +1,33 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Bug, Move, Palette, X } from 'lucide-react';
+import { Bug, Move, Palette, PersonStanding, X, type LucideIcon } from 'lucide-react';
 import { revealChat } from '@/lib/chat/revealChat';
 import { useChatStore } from '@/stores/chatStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 
-/** The person finishes the sentence, so that the change is theirs. */
-const CHANGES = [
+interface Change {
+  label: string;
+  draft: string;
+  icon: LucideIcon;
+  /** Left out: in every game. */
+  isPossible?: () => boolean;
+}
+
+function hasPlatform(): boolean {
+  return Object.values(useEditorStore.getState().sceneGraph.nodes).some(({ name }) => /platform/i.test(name));
+}
+
+/** The person finishes the sentence, so that the change is theirs. The first three that fit the game are shown. */
+const CHANGES: readonly Change[] = [
   { label: 'Change a color', draft: 'Change the color of ', icon: Palette },
   { label: 'Add an enemy', draft: 'Add an enemy that ', icon: Bug },
-  { label: 'Move a platform', draft: 'Move the platform ', icon: Move },
-] as const;
+  { label: 'Move a platform', draft: 'Move the platform ', icon: Move, isPossible: hasPlatform },
+  { label: 'Change the player', draft: 'Make the player ', icon: PersonStanding },
+];
+
+const SHOWN = 3;
 
 /**
  * Whether the person has just come back from playing a game that AI built, for the first time.
@@ -75,7 +90,7 @@ export function FirstChanges() {
             </button>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
-            {CHANGES.map(({ label, draft, icon: Icon }) => (
+            {CHANGES.filter(({ isPossible }) => isPossible?.() ?? true).slice(0, SHOWN).map(({ label, draft, icon: Icon }) => (
               <button
                 key={label}
                 type="button"

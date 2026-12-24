@@ -113,7 +113,7 @@ describe('EditorPage cold open (#10192, deferred scene load ownership)', () => {
   // The choice from the dashboard stays in the tab. The project can have been built and saved in
   // another one meanwhile, and the template would replace that work (#10150).
   it.each([
-    ['drops a waiting template when the project was saved since', { ...emptySceneFile('A', '3d'), entities: [{ entityId: 'mine' }] }, null],
+    ['drops a waiting template when the project was saved since', { ...emptySceneFile('A', '3d'), entities: [{ entityId: 'mine' }], inputBindings: { actions: {}, preset: null } }, null],
     ['keeps it for a project that is still as it was created', emptySceneFile('A', '3d'), { kind: 'template', templateId: 'platformer' }],
   ])('%s', async (_what, sceneData, start) => {
     stashProjectStart('project-a', { kind: 'template', templateId: 'platformer' });

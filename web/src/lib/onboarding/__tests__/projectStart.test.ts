@@ -50,9 +50,8 @@ describe('projectStart (#10149, #10150)', () => {
     const fresh = emptySceneFile('Star Run', '2d');
     it.each([
       ['as it was created', fresh, true],
-      ['with an object', { ...fresh, entities: [{ entityId: 'a' }] }, false],
-      ['saved without objects, but with menus', { ...fresh, gameUi: '{}' }, false],
-      ['damaged', { ...fresh, entities: null }, false],
+      ['with the objects that a new project can start with', { ...fresh, entities: [{ entityId: 'ground' }] }, true],
+      ['saved by the editor, also without objects', { ...fresh, inputBindings: { actions: {}, preset: null } }, false],
       ['missing', null, false],
     ])('%s', (_what, sceneData, stays) => {
       stashProjectStart('p1', IDEA);
