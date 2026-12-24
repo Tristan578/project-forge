@@ -109,7 +109,7 @@ fn the_limits_are_those_of_the_shared_file() {
             "MAX_OBJECTS": MAX_OBJECTS, "MAX_DEPTH": MAX_DEPTH, "MAX_VALUES": MAX_VALUES, "MAX_TEXT": MAX_TEXT,
             "MAX_PIXELS": MAX_PIXELS, "MAX_IMAGE_SIDE": MAX_IMAGE_SIDE, "MAX_COLOUR_PROFILE": MAX_COLOUR_PROFILE,
             "MAX_JSON_OBJECTS": MAX_JSON_OBJECTS, "MAX_JSON_VALUES": MAX_JSON_VALUES, "MAX_FAN": MAX_FAN,
-            "MAX_SHAPE_KEYS": MAX_SHAPE_KEYS, "MAX_IMAGE_USES": MAX_IMAGE_USES,
+            "MAX_SHAPE_KEYS": MAX_SHAPE_KEYS, "MAX_IMAGE_USES": MAX_IMAGE_USES, "MAX_DECODING": MAX_DECODING,
             "MAX_IMAGE_BYTES": MAX_IMAGE_BYTES, "MAX_SCANNED": MAX_SCANNED, "MAX_UNPACKED_PROFILE": MAX_UNPACKED_PROFILE,
         })
     );
@@ -759,7 +759,7 @@ fn many_textures_can_have_an_image_of_their_own_but_not_share_one() {
 /// Each took tens of seconds: a JPEG 1 pixel wide with 1,000 scans, and a PNG of 11 KB.
 #[test]
 fn a_small_image_cannot_take_long_by_being_used_often() {
-    use crate::core::{deflate_work::fixtures::{empty_block, stream}, image_inspect::fixtures::jpeg};
+    use crate::core::image_inspect::fixtures::jpeg;
     let used = |image: &[u8], kind: &str, copies: usize| {
         let uri = format!("data:image/{kind};base64,{}", BASE64_STANDARD.encode(image));
         verdict(&json!({
@@ -768,13 +768,45 @@ fn a_small_image_cannot_take_long_by_being_used_often() {
         }))
     };
     assert_eq!(used(&jpeg(1, 8192, 1, 1000), "jpeg", 1).unwrap_err(), "image_bytes");
+    let image = image_of_blocks();
+    assert_eq!(used(&image, "png", 1), Ok(()));
+    assert_eq!(used(&image, "png", 2).unwrap_err(), "image_bytes");
+}
+
+/// 11 KB, of which the 950 blocks have no content.
+fn image_of_blocks() -> Vec<u8> {
+    use crate::core::deflate_work::fixtures::{empty_block, stream};
     let part = |kind: &[u8; 4], data: &[u8]| {
         let body = [&kind[..], data].concat();
         [&(data.len() as u32).to_be_bytes()[..], &body, &crc(&body).to_be_bytes()].concat()
     };
     let png = BASE64_STANDARD.decode(PNG.split_once(',').unwrap().1).unwrap();
     let blocks = stream(|bits| (0..950).for_each(|at| empty_block(bits, at == 949)));
-    let image = [&png[..33], &part(b"IDAT", &blocks), &part(b"IEND", b"")].concat();
-    assert_eq!(used(&image, "png", 4), Ok(()));
-    assert_eq!(used(&image, "png", 5).unwrap_err(), "image_bytes");
+    [&png[..33], &part(b"IDAT", &blocks), &part(b"IEND", b"")].concat()
+}
+
+/// Each limit can be nearly used up alone, but not all of them in one model.
+#[test]
+fn the_time_of_all_images_is_added() {
+    use crate::core::image_inspect::fixtures::jpeg;
+    let mut large = image_of_blocks();
+    // 8,192 x 8,064, which leaves pixels for the others.
+    large[16..24].copy_from_slice(&[0, 0, 32, 0, 0, 0, 0x1f, 0x80]);
+    let checksum = crc(&large[12..29]).to_be_bytes();
+    large[29..33].copy_from_slice(&checksum);
+    let (scans, blocks) = (("jpeg", jpeg(4096, 4096, 3, 10), 4), ("png", image_of_blocks(), 60));
+    let large = ("png", large, 1);
+    let model = |parts: &[&(&str, Vec<u8>, usize)]| {
+        let uri = |kind: &str, image: &[u8]| format!("data:image/{kind};base64,{}", BASE64_STANDARD.encode(image));
+        verdict(&json!({
+            "asset": { "version": "2.0" },
+            "images": parts.iter().map(|(kind, image, _)| json!({ "uri": uri(kind, image) })).collect::<Vec<_>>(),
+            "textures": parts.iter().enumerate()
+                .flat_map(|(source, (_, _, uses))| vec![json!({ "source": source }); *uses]).collect::<Vec<_>>(),
+        }))
+    };
+    for two in [[&scans, &blocks], [&scans, &large], [&large, &blocks]] {
+        assert_eq!(model(&two), Ok(()));
+    }
+    assert_eq!(model(&[&scans, &large, &blocks]).unwrap_err(), "image_bytes");
 }

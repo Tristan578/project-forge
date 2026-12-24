@@ -1,6 +1,6 @@
 use super::*;
 use crate::core::deflate_work::fixtures::{empty_block, stream};
-use crate::core::deflate_work::{BLOCK_COST, BYTE_COST, CODE_COST};
+use crate::core::deflate_work::{BLOCK_COST, BYTE_COST, CODE_COST, UNKNOWN_COST};
 use crate::core::gltf_inspect::MAX_PIXELS;
 
 fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
@@ -27,8 +27,9 @@ fn code(bytes: &[u8], mime_type: &str) -> &'static str {
 
 #[test]
 fn the_pixels_are_counted_by_the_memory_they_take() {
-    assert_eq!(inspect_image(&png(30, 20, 8, b""), "image/png"), Ok(Size { pixels: 600, scanned: 0 }));
-    assert_eq!(inspect_image(&png(30, 20, 16, b""), "image/png"), Ok(Size { pixels: 1200, scanned: 0 }));
+    let pixels = |bits| inspect_image(&png(30, 20, bits, b""), "image/png").map(|size| (size.pixels, size.scanned));
+    assert_eq!(pixels(8), Ok((600, 0)));
+    assert_eq!(pixels(16), Ok((1200, 0)));
 }
 
 /// A grey image of this size is about 2 MB as a file, and 6.4 GB in memory.
@@ -165,7 +166,7 @@ fn the_bytes_of_a_jpeg_count_for_its_scans() {
 
 /// All images of one accepted model together may take 15 seconds, in a native build with the
 /// settings of the release. This compares the slowest file that was found for each cost with
-/// what is charged for it. When a cost, a limit or a decoder changes, measure again.
+/// the time that is charged for it. When a cost or a decoder changes, measure again.
 #[test]
 fn no_accepted_model_takes_longer_than_15_seconds() {
     // Nanoseconds that were measured, and the cost. Going through the codes is included.
@@ -176,11 +177,13 @@ fn no_accepted_model_takes_longer_than_15_seconds() {
         (3000.0, TABLE_COST),
         (1280.0, CHUNK_COST),
         (121.0, PIXEL_CHUNK_COST),
-        // A block without content.
-        (7600.0, 12 * BYTE_COST + CODE_COST + BLOCK_COST),
-        // A code of 8 bits. Shorter ones take less for each code.
-        (19.0, BYTE_COST + CODE_COST),
-        (350.0, UNKNOWN_COST),
+        // A block without content, whose pixels have 63 codes of 6 bits and 63 of 12: 20 us in
+        // the decoder, and 10 here.
+        (30_000.0, BLOCK_COST + CODE_COST),
+        // A code of 8 bits. Shorter ones take less for each code. The bytes of a file count 1.
+        (19.0, 1 + BYTE_COST + CODE_COST),
+        // Such blocks again, in 14 bytes each.
+        (1400.0, UNKNOWN_COST),
     ]);
     // Over all pixels of 2,048 x 2,048 again: without values, and with as many as fit in 16
     // bytes for each 64 pixels.
@@ -190,15 +193,46 @@ fn no_accepted_model_takes_longer_than_15_seconds() {
         (49.7 * 16.0, 64 + 16 * PROGRESSIVE_BYTE_COST),
     ]);
     // A PNG with 8 bits that is interlaced and repeats 3 bytes at a time, and a JPEG.
-    let (png, jpeg) = (83.6, 38.5);
-    let seconds = |pixel: f64, scanned: f64| {
-        (pixel * MAX_PIXELS as f64 + scanned * MAX_SCANNED as f64 + opening * MAX_IMAGE_BYTES as f64) / 1e9
+    for (measured, charged) in
+        [(opening, OPENING_TIME), (scanning, SCAN_TIME), (83.6, PNG_PIXEL_TIME), (38.5, JPEG_PIXEL_TIME)]
+    {
+        assert!(measured <= charged as f64 / 10.0, "{measured} {charged}");
+        assert!(measured > charged as f64 / 12.0, "{measured} {charged}: this could be lower");
+    }
+    // All of them count for the one limit, so a model takes no longer than that.
+    assert_eq!(MAX_DECODING, 15 * 10_000_000_000);
+}
+
+/// By the same figures: number, millions of bytes, colours that are scanned (0 for a PNG).
+#[test]
+fn ordinary_models_stay_within_the_limits() {
+    let model = |images: &[(u64, u64, u64)]| {
+        let [mut opening, mut pixels, mut scanned, mut time] = [0; 4];
+        for (count, bytes, colours) in images {
+            let bytes = bytes * 1_000_000;
+            // Each code of a PNG has 5 bits, and each table is for 16,000 codes, as zlib does it.
+            let codes = bytes * 8 / 5;
+            let is_png = *colours == 0;
+            let open = if is_png { bytes * (1 + BYTE_COST) + codes * CODE_COST + codes / 16_000 * BLOCK_COST } else { bytes };
+            let byte_cost = if *colours == 3 { JPEG_BYTE_COST } else { PROGRESSIVE_BYTE_COST };
+            let scan = if is_png { 0 } else { colours * 4096 * 4096 + bytes * byte_cost };
+            opening += count * open;
+            pixels += count * 4096 * 4096;
+            scanned += count * scan;
+            let pixel_time = if is_png { PNG_PIXEL_TIME } else { JPEG_PIXEL_TIME };
+            time += count * (open * OPENING_TIME + scan * SCAN_TIME + 4096 * 4096 * pixel_time);
+        }
+        opening <= MAX_IMAGE_BYTES && pixels <= MAX_PIXELS && scanned <= MAX_SCANNED && time <= MAX_DECODING
     };
-    // Four detailed PNG images of 4,096 x 4,096 and 16 MB, with codes of 5 bits, are accepted.
-    let detailed: u64 = 16 << 20;
-    assert!(4 * detailed * (1 + BYTE_COST) + 4 * detailed * 8 / 5 * CODE_COST < MAX_IMAGE_BYTES);
-    // A pixel is in one or the other. A JPEG does not go over its pixels without its scans.
-    let worst = f64::max(seconds(png, 0.0), seconds(jpeg, scanning));
-    assert!(worst < 15.0, "{worst}");
-    assert!(worst > 10.0, "{worst}: the limits could be higher");
+    // All are 4,096 x 4,096. Four detailed PNG images, and eight that are less so.
+    assert!(model(&[(4, 16, 0)]));
+    assert!(model(&[(8, 6, 0)]));
+    // Eight ordinary JPEG images, and four progressive ones.
+    assert!(model(&[(8, 5, 3)]));
+    assert!(model(&[(4, 10, 14)]));
+    // Colours as JPEG, and what must be exact as PNG.
+    assert!(model(&[(4, 4, 3), (4, 8, 0)]));
+    assert!(model(&[(4, 3, 14), (4, 8, 0)]));
+    // Too much of everything.
+    assert!(!model(&[(4, 10, 14), (4, 16, 0)]));
 }

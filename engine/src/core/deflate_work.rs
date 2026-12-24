@@ -1,7 +1,7 @@
 //! What unpacking compressed pixels takes, found without unpacking them.
 //!
-//! A block can bring its own tables and then no content: 12 bytes that take the decoder 4 us,
-//! 50 times as long as ordinary pixels. How many there are cannot be seen from the size of
+//! A block can bring its own tables and then no content: 15 bytes that take the decoder 20 us,
+//! 200 times as long as ordinary pixels. How many there are cannot be seen from the size of
 //! the data or of the image, so this goes through all codes. It writes nothing, and follows
 //! `fdeflate` 0.3.7. What it cannot follow it does not guess, but counts as the worst.
 //! The server has the same in `deflateWork.ts`, which comes with #10565.
@@ -10,38 +10,15 @@
 pub const BYTE_COST: u64 = 1;
 /// Each code. Going through them here takes longer than in the decoder.
 pub const CODE_COST: u64 = 8;
-/// A block with its own tables, and any other.
-pub const BLOCK_COST: u64 = 4096;
+/// A block with its own tables, and any other. The slowest tables have 64 codes of 6 bits: the decoder prepares every pair of them.
+pub const BLOCK_COST: u64 = 16384;
 pub const PLAIN_BLOCK_COST: u64 = 64;
 /// Each byte that may hold any number of blocks.
-pub const UNKNOWN_COST: u64 = 384;
+pub const UNKNOWN_COST: u64 = 1024;
 
 /// The cost of a zlib stream. The count ends when it is more than `most`.
 pub fn cost_of(stream: &[u8], most: u64) -> u64 {
-    let mut walk = Walk {
-        // Two bytes say how it is compressed.
-        bits: Bits { bytes: stream, at: 2, buffer: 0, held: 0 },
-        own: Default::default(),
-        fixed: Default::default(),
-        cost: BYTE_COST * stream.len() as u64,
-        most,
-    };
-    let mut lengths = [8; 288];
-    lengths[144..256].fill(9);
-    lengths[256..280].fill(7);
-    walk.fixed[0].set(&lengths);
-    walk.fixed[1].set(&[5; 30]);
-    loop {
-        match walk.block() {
-            Some(false) => {}
-            // The decoder does not read what follows the last block.
-            Some(true) => return walk.cost,
-            None => {
-                let rest = stream.len().saturating_sub(walk.bits.at);
-                return walk.cost.saturating_add(UNKNOWN_COST * rest as u64);
-            }
-        }
-    }
+    Walk::new(stream, most).run()
 }
 
 struct Walk<'a> {
@@ -53,7 +30,38 @@ struct Walk<'a> {
     most: u64,
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
+    fn new(stream: &'a [u8], most: u64) -> Self {
+        let mut walk = Walk {
+            // Two bytes say how it is compressed.
+            bits: Bits { bytes: stream, at: 2, buffer: 0, held: 0 },
+            own: Default::default(),
+            fixed: Default::default(),
+            cost: BYTE_COST * stream.len() as u64,
+            most,
+        };
+        let mut lengths = [8; 288];
+        lengths[144..256].fill(9);
+        lengths[256..280].fill(7);
+        walk.fixed[0].set(&lengths);
+        walk.fixed[1].set(&[5; 30]);
+        walk
+    }
+
+    fn run(&mut self) -> u64 {
+        loop {
+            match self.block() {
+                Some(false) => {}
+                // The decoder does not read what follows the last block.
+                Some(true) => return self.cost,
+                None => {
+                    let rest = self.bits.bytes.len().saturating_sub(self.bits.at);
+                    return self.cost.saturating_add(UNKNOWN_COST * rest as u64);
+                }
+            }
+        }
+    }
+
     /// Whether it was the last one. `None` when it cannot be read, or the cost is too much.
     fn block(&mut self) -> Option<bool> {
         let bits = &mut self.bits;
