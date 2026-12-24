@@ -56,7 +56,8 @@ for (const [width, height] of [[360, 640], [640, 360], [1440, 900]] as const) {
         window.running = window.gameUi.play([{ ...window.gameUi.preset(kind), visible: true }]);
         window.running.session.write('score', 1234);
         window.running.session.write('health', 50);
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        // Frames and not a time: a busy machine draws fewer.
+        for (let count = 0; count < 5; count += 1) await new Promise(requestAnimationFrame);
         const texts = document.createTreeWalker(document.getElementById('ui')!, NodeFilter.SHOW_TEXT);
         const sizes: [string, number][] = [];
         const outside: string[] = [];
