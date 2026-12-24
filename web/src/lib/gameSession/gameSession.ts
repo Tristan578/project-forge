@@ -23,6 +23,8 @@ import type { GameUIData } from '@/stores/uiBuilderTypes';
 export const RESTART_TIMEOUT_MS = 5000;
 /** A restart that a script asks for this soon after the start is one of a row, and this many in a row end the game. */
 export const QUICK_RESTART_MS = 1000;
+/** How long scripts have to show an end screen of their own after a win. */
+export const SHOW_WIN_AFTER_MS = 300;
 export const MAX_QUICK_RESTARTS = 5;
 
 const NO_SCREENS = 'This game has no menus or HUDs here.';
@@ -81,6 +83,10 @@ export interface GameSession {
    */
   engineMode: (mode: string) => boolean;
   isRestarting: () => boolean;
+  /** The game stands still because of a menu, and not because the person paused it. */
+  isPausedByMenu: () => boolean;
+  /** The game was won, and has shown no menu of its own since. */
+  showsWin: () => boolean;
   tick: (frame: PlayFrame) => void;
   collision: (event: ScriptCollisionEvent) => void;
   gameEvent: (event: ScriptGameEvent) => void;
@@ -112,13 +118,22 @@ export function createGameSession(host: GameSessionHost): GameSession {
   let ui: SessionUi | null = null;
   let state: GameState | null = null;
   let post: ((message: object) => void) | null = null;
+  /** What has changed on the screens since the scripts last heard of them. */
+  let screenNews: (() => object | null) | null = null;
   let won = false;
   /** What the player has collected, or what a script has said last. */
   let score = 0;
   /** Ends the listening to the health of the player. */
   let endHealth = () => {};
-  /** A menu that pauses the game is open, and the engine has been told. */
+  /** The pause is that of a menu, and closing it ends the pause. */
   let pausedByMenu = false;
+  /** The engine has reported that pause. */
+  let menuPauseSeen = false;
+  /** The game was paused for the menu that is open, or need not be. */
+  let menuIsHandled = false;
+  /** The win is announced, unless the game does that itself with a menu. */
+  let winShown = false;
+  let winTimer: ReturnType<typeof setTimeout> | undefined;
   let pauseTimer: ReturnType<typeof setTimeout> | undefined;
   let startedAt = 0;
   let quickRestarts = 0;
@@ -130,20 +145,39 @@ export function createGameSession(host: GameSessionHost): GameSession {
   const listeners = new Set<() => void>();
   const isPlaying = () => phase === 'playing';
   const takesInput = () => isPlaying() && (!paused || pausedByMenu);
-  /** Pause while a menu that asks for it is open. A pause of the person's own is left to them. */
-  const followMenus = () => {
-    if (!isPlaying()) return;
-    const wanted = ui?.screens.open().some(({ pausesGame }) => pausesGame) ?? false;
-    if (wanted === pausedByMenu || (wanted && paused)) return;
-    pausedByMenu = wanted;
+  const sendPause = (command: 'pause' | 'resume') => {
     try {
-      const refusal = refusalOf(host.send(wanted ? 'pause' : 'resume', {}));
-      if (refusal !== null) console.error('[GameSession] The engine refused to pause or go on:', refusal);
+      const refusal = refusalOf(host.send(command, {}));
+      if (refusal !== null) console.error(`[GameSession] The engine refused to ${command}:`, refusal);
     } catch (error) {
-      console.error('[GameSession] The engine could not pause or go on:', error);
+      console.error(`[GameSession] The engine could not ${command}:`, error);
     }
   };
+  /**
+   * Pause while a menu that asks for it is open. The person has the last word: their own pause
+   * stays when the menu closes, and a game that they resume behind it is not paused again.
+   */
+  const followMenus = () => {
+    if (!isPlaying()) return;
+    if (!ui?.screens.open().some(({ pausesGame }) => pausesGame)) {
+      menuIsHandled = false;
+      if (!pausedByMenu) return;
+      // At once, because another menu can open before the engine answers.
+      pausedByMenu = menuPauseSeen = paused = false;
+      sendPause('resume');
+      return;
+    }
+    if (menuIsHandled) return;
+    menuIsHandled = true;
+    if (paused) return;
+    pausedByMenu = true;
+    menuPauseSeen = false;
+    sendPause('pause');
+  };
+  const hasMenu = () => ui?.screens.open().some(({ blockInput }) => blockInput) ?? false;
   const changed = () => {
+    // A menu that opens now is the game's own end screen.
+    if (winShown && hasMenu()) winShown = false;
     for (const listener of listeners) listener();
     // Not from inside the engine's own report, which this can be, and once for all of a task.
     clearTimeout(pauseTimer);
@@ -159,11 +193,15 @@ export function createGameSession(host: GameSessionHost): GameSession {
     attempt += 1;
     clearTimeout(timer);
     clearTimeout(pauseTimer);
+    clearTimeout(winTimer);
     pausedByMenu = false;
+    menuIsHandled = false;
+    winShown = false;
     endHealth();
     runner?.stop();
     runner = null;
     post = null;
+    screenNews = null;
     state = null;
   };
   const clear = () => {
@@ -207,6 +245,12 @@ export function createGameSession(host: GameSessionHost): GameSession {
     if (won) return false;
     won = true;
     host.won();
+    // Its scripts hear of the win and may open a screen for it.
+    winTimer = setTimeout(() => {
+      if (!isPlaying() || hasMenu()) return;
+      winShown = true;
+      changed();
+    }, SHOW_WIN_AFTER_MS);
     return true;
   };
 
@@ -275,7 +319,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
           sentProvided = JSON.stringify(given);
           return { keys, screens: describeScreens(all), sceneId, visible: screens.visible(), provided: given };
         },
-        beforeTick: () => {
+        beforeTick: screenNews = () => {
           const given = provided();
           const written = JSON.stringify(given);
           if (screens.version() === sentVersion && seen === sentSeen && written === sentProvided) return null;
@@ -362,6 +406,9 @@ export function createGameSession(host: GameSessionHost): GameSession {
     }
     const count = state?.number() ?? null;
     if (count === null) return false;
+    // While a menu pauses the game no frame tells the scripts which screens are open.
+    const screens = screenNews?.();
+    if (screens) post(screens);
     post({ type: 'UI_BUTTON', functionName: name, count });
     return true;
   };
@@ -376,11 +423,16 @@ export function createGameSession(host: GameSessionHost): GameSession {
   return {
     report: reportOnce,
     isRestarting: () => phase === 'stopping' || phase === 'starting',
+    isPausedByMenu: () => pausedByMenu,
+    showsWin: () => winShown,
     engineMode: (mode) => {
       inEdit = mode === 'edit';
       if (mode === 'play') {
-        // Also when the person resumes a game that a menu has paused. They have the last word until it closes.
-        if (phase === 'playing') paused = false;
+        if (phase === 'playing') {
+          paused = false;
+          // Not the menu, which would have closed. The next pause is the person's own.
+          if (menuPauseSeen) pausedByMenu = menuPauseSeen = false;
+        }
         if (phase === 'playing' || phase === 'stopping') return phase === 'stopping';
         const again = phase === 'starting';
         if (!again) quickRestarts = 0;
@@ -394,6 +446,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
       }
       if (mode === 'paused') {
         paused = true;
+        menuPauseSeen = pausedByMenu;
         lastFrame = null;
         runner?.pause();
         return phase === 'stopping';

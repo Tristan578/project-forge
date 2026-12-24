@@ -7,7 +7,7 @@
  * reports for that screen is older.
  */
 import { findScreen } from '@/lib/ui/screenScenes';
-import { readStateValue, sameValue, sizeOfValue, type StateValue } from '@/lib/gameUi/values';
+import { readStateValue, sameValue, sizeOfValue, VALUES_IN_WORDS, type StateValue } from '@/lib/gameUi/values';
 import { findWidget, widgetValue, type KnownScreen } from '@/lib/gameUi/widgetValues';
 import { MAX_STATE_SIZE_PER_FRAME } from './scriptLimits';
 import type { ScriptUi } from './scriptRunner';
@@ -57,7 +57,7 @@ export function createScriptScreens(post: (message: object) => void, getState: (
       // A script can make an object that throws when it is read.
     }
     if (value === undefined) {
-      warnOnce(`Menus and HUDs cannot show "${key}" of forge.state. They show text of up to 1,000 characters, numbers, true or false, and lists of up to 200 of those or of simple records.`);
+      warnOnce(`Menus and HUDs cannot show "${key}" of forge.state. They show ${VALUES_IN_WORDS}.`);
     }
     return value;
   };

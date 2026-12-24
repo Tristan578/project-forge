@@ -228,6 +228,8 @@ export function handleTransformEvent(
       const session = getRunningSession();
       if (session?.isRestarting()) {
         session.engineMode(payload.mode);
+        // The last game may have been paused, by a menu or by the person. The new one plays.
+        if (payload.mode === 'play') useEditorStore.setState({ engineMode: 'play' });
         return true;
       }
       const { engineMode, sceneGraph } = useEditorStore.getState();

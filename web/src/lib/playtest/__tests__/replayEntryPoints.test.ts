@@ -18,7 +18,8 @@
  * dispatcher answers `pause` / `resume` the way the real engine does: the
  * store's `engineMode` moves to 'paused' / 'play' and its subscribers hear it.
  */
-import { announceRestart } from '@/lib/gameSession/runningSession';
+import type { GameSession } from '@/lib/gameSession/gameSession';
+import { announceRestart, setRunningSession } from '@/lib/gameSession/runningSession';
 import { replayCancelReasonClause } from '../replayCancelReason';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CommandResponse } from '@/hooks/useEngine';
@@ -389,6 +390,17 @@ describe('leaving Play mode — or pausing or resuming it from the toolbar — c
     expect(engine.commandLog).toEqual(['pin_frame_rate', 'pause', 'resume', 'unpin_frame_rate']);
     expect(getActiveReplaySession()).toBeNull();
     expect(storeSubscribers.size, 'the watch is removed with the run').toBe(0);
+  });
+
+  it('says that a menu paused the game, and not the toolbar', async () => {
+    const engine = makeEngine();
+    const session = startReplaySession('manual', { trace: holdRightTrace(), ...request }, {}, { dispatch: engine.dispatch });
+    await engine.frame();
+    setRunningSession({ isPausedByMenu: () => true } as unknown as GameSession);
+    engine.toolbar.pause();
+    setRunningSession(null);
+    expect(await settlesWithin(session.handle.result)).toMatchObject({ status: 'cancelled', reason: 'menu-paused' });
+    expect(replayCancelReasonClause('menu-paused')).toBe(' because a menu paused the game');
   });
 
   it('cancels when the game starts again, although the editor stays in Play', async () => {
