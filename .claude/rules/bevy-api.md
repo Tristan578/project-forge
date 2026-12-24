@@ -71,6 +71,7 @@ The engine is on **Bevy 0.19.1** (wgpu 29) since #8887. Read the 0.19 section fi
 Must enable these features for import paths to work through `bevy::`:
 - `bevy_post_process` — for `bevy::post_process::bloom::*`, ChromaticAberration
 - `bevy_anti_alias` — for `bevy::anti_alias::contrast_adaptive_sharpening::*`
+- `reflect_auto_register` — for spawning any glTF scene. The spawner copies components by reflection and panics on an unregistered type, which stops the engine. Nothing fails at compile time
 - `bevy_core_pipeline`, `bevy_render`, `bevy_pbr`, `bevy_sprite`, `bevy_asset`, `bevy_gizmos`, `bevy_log`, `bevy_picking`, `bevy_gltf`, `bevy_world_serialization` (was `bevy_scene` before 0.19), `bevy_winit`
 
 ## Retained from 0.14→0.16 Migration

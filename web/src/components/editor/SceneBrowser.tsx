@@ -2,8 +2,11 @@
 
 import { useCallback, useState } from 'react';
 import { Button } from '@spawnforge/ui';
+import { planCheckpointSet } from '@/lib/scenes/projectSet';
+import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { X, Plus, Trash2, Copy, CheckCircle2, Save, RotateCcw } from 'lucide-react';
+import { ScenesOnlyHere } from './ScenesOnlyHere';
 import type { SceneCheckpoint } from '@/lib/scenes/sceneManager';
 
 interface SceneBrowserProps {
@@ -78,16 +81,23 @@ export function SceneBrowser({ isOpen, onClose }: SceneBrowserProps) {
       if (busy) return;
       setBusy(true);
       setActionError(null);
-      void restoreCheckpoint(checkpointId)
+      const restore = async () => {
+        // Its menus, HUDs and dialogue would join the project's (#10571).
+        const snapshot = checkpoints.find((checkpoint) => checkpoint.id === checkpointId)?.snapshot;
+        const plan = snapshot === undefined ? null : planCheckpointSet(snapshot, 'both');
+        const choice = plan?.differs ? await useProjectSetChoiceStore.getState().ask({ source: 'checkpoint', ...plan }) : 'both';
+        return choice === null ? null : restoreCheckpoint(checkpointId, choice);
+      };
+      void restore()
         .then((restored) => {
-          if (!restored) setActionError('The checkpoint was not restored. The previous save is intact; review the error before editing.');
+          if (restored === false) setActionError('The checkpoint was not restored. The previous save is intact; review the error before editing.');
           setRestoreConfirmId(null);
           refreshCheckpoints();
         })
         .catch(() => setActionError('The checkpoint could not be restored. Reload the project before editing.'))
         .finally(() => setBusy(false));
     },
-    [busy, restoreCheckpoint, refreshCheckpoints]
+    [busy, checkpoints, restoreCheckpoint, refreshCheckpoints]
   );
 
   const handleDeleteCheckpoint = useCallback(
@@ -281,6 +291,8 @@ export function SceneBrowser({ isOpen, onClose }: SceneBrowserProps) {
             );
           })}
         </div>
+
+        <ScenesOnlyHere key={projectId} busy={busy} />
 
         {/* Checkpoints */}
         <div className="border-t border-[var(--sf-border)] px-4 py-3">

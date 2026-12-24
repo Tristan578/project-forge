@@ -14,7 +14,7 @@
     "| **Human/UI** | A person using the editor's panels, inspectors and dialogs. |",
     "| **In-app AI** | The built-in chat assistant and the game-creation pipeline, which call manifest commands through `web/src/lib/chat/executor.ts`. The model is offered every manifest command with a `:write` scope plus the `query` category (`getChatTools()`): 299 of the 383. |",
     "| **Scripting** | A user-authored game script calling the `forge.*` API (`web/src/lib/scripting/forgeTypes.ts`), which dispatches only the names in `scriptAllowlist.ts`. |",
-    "| **External MCP** | An MCP client (Claude Code, Claude Desktop, any MCP host) attached to the editor through `mcp-server/` and its relay. The bridge is an allowlist (`web/src/lib/mcp/bridgeAllowlist.ts`) that permits 325 of the 383 command names and withholds the `scripting`, `generation`, `export`, `publishing`, `security` and `economy` categories and the `ai:generate` / `project:manage` scopes by design. |",
+    "| **External MCP** | An MCP client (Claude Code, Claude Desktop, any MCP host) attached to the editor through `mcp-server/` and its relay. The bridge is an allowlist (`web/src/lib/mcp/bridgeAllowlist.ts`) that permits 323 of the 383 command names and withholds the `scripting`, `generation`, `export`, `publishing`, `security` and `economy` categories and the `ai:generate` / `project:manage` scopes by design, as well as `configure_game_mechanics` and `load_scene`, which can carry a script. |",
     "",
     "## Legend",
     "",
