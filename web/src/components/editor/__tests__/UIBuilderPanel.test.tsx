@@ -57,6 +57,8 @@ function setupStores(overrides: {
     selector({
       activeScreenId: overrides.activeScreenId ?? null,
       selectedWidgetId: overrides.selectedWidgetId ?? null,
+      setPanelShown: vi.fn(),
+      selectWidget: vi.fn(),
       uiUndo: mockUiUndo,
       uiRedo: mockUiRedo,
     })
@@ -134,12 +136,12 @@ describe('UIBuilderPanel', () => {
     expect(screen.queryByTestId('screen-settings-panel')).toBeNull();
   });
 
-  // ── UI Settings button ────────────────────────────────────────────────
+  // ── button for the settings of the screen ────────────────────────────────────────────────
 
-  it('renders the UI Settings button', () => {
+  it('renders the button for the settings of the screen', () => {
     setupStores();
     render(<UIBuilderPanel />);
-    expect(screen.getByTitle('UI Settings')).toBeInTheDocument();
+    expect(screen.getByTitle('Screen settings')).toBeInTheDocument();
   });
 
   // ── Keyboard shortcuts ─────────────────────────────────────────────────

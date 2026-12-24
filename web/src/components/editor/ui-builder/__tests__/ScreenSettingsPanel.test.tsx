@@ -113,10 +113,10 @@ describe('ScreenSettingsPanel', () => {
     expect(checkbox.checked).toBe(true);
   });
 
-  it('calls updateScreen with blockInput when Block 3D input is toggled', () => {
+  it('calls updateScreen with blockInput when it is made a menu', () => {
     setupStore();
     render(<ScreenSettingsPanel />);
-    const checkbox = screen.getByLabelText('Block 3D input') as HTMLInputElement;
+    const checkbox = screen.getByLabelText(/^Is a menu/) as HTMLInputElement;
     fireEvent.click(checkbox);
     expect(mockUpdateScreen).toHaveBeenCalledWith('screen1', { blockInput: true });
   });

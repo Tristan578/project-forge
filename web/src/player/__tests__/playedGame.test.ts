@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLAYER_SCRIPTS_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { MAX_DROPPED_MESSAGES } from '@/lib/scripting/scriptLimits';
 import { WATCHDOG_TIMEOUT_MS } from '@/lib/scripting/scriptRunner';
+import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
 import { createPlayedGame } from '../playedGame';
 import { createScreen } from '../screen';
 
@@ -187,13 +188,20 @@ describe('scripts of a published game', () => {
     expect(worker().terminate).toHaveBeenCalled();
   });
 
-  it.each([['the engine', 'a script'], ['a script', 'the engine']])('hear of a win once when %s wins and then %s', async (first) => {
-    const { scripts } = await playing();
-    const engineWins = () => scripts.onEvent('GAME_EVENT', { eventName: 'game_win', sourceEntityId: null, targetEntityId: null });
-    const scriptWins = () => worker().say({ type: 'game_win' });
-    for (const win of first === 'the engine' ? [engineWins, scriptWins] : [scriptWins, engineWins]) win();
-    expect(text('win')).toBe('You Win!');
-    expect(worker().posted.filter(({ eventName }) => eventName === 'game_win')).toHaveLength(1);
+  winsOncePerGame(async () => {
+    const { scripts, mode } = await playing();
+    return {
+      engineWins: () => scripts.onEvent('GAME_EVENT', { eventName: 'game_win', sourceEntityId: null, targetEntityId: null }),
+      scriptWins: () => worker().say({ type: 'game_win' }),
+      playAgain: async () => {
+        scripts.restart();
+        mode('edit');
+        ready();
+        await passed();
+        mode('play');
+      },
+      timesHeard: () => worker().posted.filter(({ eventName }) => eventName === 'game_win').length,
+    };
   });
 
   it('can be played again after a win', async () => {
@@ -406,17 +414,33 @@ describe('the menus of a published game', () => {
     await passed(20);
     expect(button()!.textContent).toBe('Go 1');
     scripts.restart();
+    document.getElementById('status')!.focus();
     mode('edit');
     await passed();
     mode('play');
     await passed(20);
     expect(button()!.textContent).toBe('Go ');
+    // Its menu has the keys in each game, not only in the first one.
+    expect(document.activeElement).toBe(button());
     scripts.stop();
     expect(button()).toBeNull();
     // Nothing of it is left for a page that has ended the game.
     mode('play');
     await passed(20);
     expect(button()).toBeNull();
+  });
+
+  it('show the score and the health of the player without a script', async () => {
+    const gem = { entityId: 'gem', name: 'Gem', gameComponents: { components: [{ type: 'collectible', value: 5, destroyOnCollect: true, rotateSpeed: 0 }] } };
+    const label = { ...BUTTON, config: { label: '{{score}} {{health}}', action: { type: 'none' } } };
+    const { scripts, mode } = setUp({ entities: [gem], sceneId: 'main', gameUi: JSON.stringify({ screens: [{ id: 'm', name: 'Main', showOnStart: true, widgets: [label] }] }) });
+    await scripts.ready();
+    scripts.onEvent('PLAYER_HEALTH_CHANGED', { current: 80, max: 100 });
+    mode('play');
+    scripts.onEvent('GAME_EVENT', { eventName: 'collectible_collected', sourceEntityId: 'gem', targetEntityId: null });
+    await passed(20);
+    expect(button()!.textContent).toBe('5 80');
+    scripts.stop();
   });
 
   it('know the values of the scripts, and are below the messages of ours', async () => {

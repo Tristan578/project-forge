@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { keysOfScreens } from '@/lib/gameUi/widgetValues';
 import { createPresetWidgets, PRESET_SCREENS } from './uiBuilderPresets';
 import { getWidgetDefaults, DEFAULT_WIDGET_STYLE } from '@/lib/gameUi/widgetDefaults';
 
@@ -57,7 +58,8 @@ interface UIBuilderState {
   selectedWidgetId: string | null;
   hoveredWidgetId: string | null;
   copiedWidget: UIWidget | null;
-  isUIEditorActive: boolean;
+  /** The UI Builder is on show, so the view shows the screen that is being designed. */
+  isPanelShown: boolean;
   previewMode: boolean;
   zoom: number;
   showGrid: boolean;
@@ -72,6 +74,7 @@ interface UIBuilderState {
   renameScreen: (screenId: string, name: string) => void;
   duplicateScreen: (screenId: string) => string;
   setActiveScreen: (screenId: string | null) => void;
+  setPanelShown: (isPanelShown: boolean) => void;
   reorderScreens: (fromIndex: number, toIndex: number) => void;
   updateScreen: (screenId: string, updates: Partial<UIScreen>) => void;
 
@@ -117,10 +120,20 @@ interface UIBuilderState {
 }
 
 const MAX_UNDO_STACK = 50;
+const MENU_LEVEL = 100;
 let idCounter = 0;
 
 function nextId(prefix: string): string {
   return `${prefix}_${Date.now()}_${++idCounter}`;
+}
+
+/** A binding to a value that no widget uses yet: `slider1`, `slider2` and so on. */
+function ownBinding(screens: UIScreen[], type: 'slider' | 'toggle'): DataBinding {
+  const used = new Set(keysOfScreens(screens));
+  const base = type === 'slider' ? 'slider' : 'switch';
+  let count = 1;
+  while (used.has(`${base}${count}`)) count += 1;
+  return { stateKey: `${base}${count}`, direction: 'read_write', transform: null };
 }
 
 const NOTHING_LOADED: UIBuilderState['loaded'] = { screens: [], globalTheme: null };
@@ -133,7 +146,7 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
   selectedWidgetId: null,
   hoveredWidgetId: null,
   copiedWidget: null,
-  isUIEditorActive: false,
+  isPanelShown: false,
   previewMode: false,
   zoom: 1,
   showGrid: false,
@@ -153,7 +166,8 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
       showOnStart: false,
       showOnKey: null,
       transition: { type: 'none', durationMs: 300, easing: 'ease_out' },
-      zIndex: get().screens.length,
+      // A menu is above the HUDs, also above one that is made later.
+      zIndex: get().screens.length + (preset && PRESET_SCREENS[preset]?.blockInput ? MENU_LEVEL : 0),
       backgroundColor: 'transparent',
       blockInput: false,
       sceneIds: null,
@@ -168,6 +182,7 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
     set((state) => ({
       screens: [...state.screens, screen],
       activeScreenId: screenId,
+      selectedWidgetId: null,
     }));
 
     get().pushUndoAction({ type: 'add_screen', screen });
@@ -234,13 +249,17 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
     set((state) => ({
       screens: [...state.screens, newScreen],
       activeScreenId: newScreenId,
+      selectedWidgetId: null,
     }));
 
     get().pushUndoAction({ type: 'add_screen', screen: newScreen });
     return newScreenId;
   },
 
-  setActiveScreen: (screenId: string | null) => set({ activeScreenId: screenId }),
+  // A widget of the last screen has nothing to do with this one.
+  setActiveScreen: (screenId: string | null) => set({ activeScreenId: screenId, selectedWidgetId: null }),
+
+  setPanelShown: (isPanelShown) => set({ isPanelShown }),
 
   reorderScreens: (fromIndex: number, toIndex: number) => {
     set((state) => {
@@ -302,7 +321,9 @@ export const useUIBuilderStore = create<UIBuilderState>((set, get) => ({
     };
 
     // Type-safe widget creation with discriminated union (use unknown for intermediate step)
-    const widget = { ...baseWidget, type, config: defaults.config } as unknown as UIWidget;
+    // Two sliders that share a value would move together.
+    const config = type === 'slider' || type === 'toggle' ? { ...defaults.config, valueBinding: ownBinding(state.screens, type) } : defaults.config;
+    const widget = { ...baseWidget, type, config } as unknown as UIWidget;
 
     set((state) => ({
       screens: state.screens.map((s) =>

@@ -7,7 +7,7 @@ import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { usePointerLock } from '@/hooks/usePointerLock';
 import { getWasmModule } from '@/hooks/useEngine';
 import { useEditorStore } from '@/stores/editorStore';
-import { useChatStore } from '@/stores/chatStore';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
 import { InitOverlay } from './InitOverlay';
 import { RenderErrorNotice } from './RenderErrorNotice';
@@ -55,7 +55,7 @@ export function CanvasArea() {
   const engineMode = useEditorStore((s) => s.engineMode);
   const gameWon = useEditorStore((s) => s.gameWon);
   const stop = useEditorStore((s) => s.stop);
-  const rightPanelTab = useChatStore((s) => s.rightPanelTab);
+  const isDesigningUi = useUIBuilderStore((s) => s.isPanelShown);
 
   // Connect engine events to Zustand store
   useEngineEvents({ wasmModule: getWasmModule() });
@@ -117,6 +117,9 @@ export function CanvasArea() {
       {/* The game's menus and HUDs. First, so that everything below is above them. */}
       {engineMode !== 'edit' && <GameUi canvasId={CANVAS_ID} />}
 
+      {/* The screen that is being designed, while the UI Builder is on show */}
+      {engineMode === 'edit' && isDesigningUi && <UICanvasOverlay />}
+
       {/* Game HUD overlay - visible during play mode */}
       {engineMode !== 'edit' && hudElements.length > 0 && (
         <div className="pointer-events-none absolute inset-0">
@@ -161,9 +164,6 @@ export function CanvasArea() {
           </div>
         </div>
       )}
-
-      {/* UI Builder Canvas Overlay - visible in edit mode when UI tab active */}
-      {engineMode === 'edit' && rightPanelTab === 'ui' && <UICanvasOverlay />}
 
       {/* Initialization overlay with progress and error handling */}
       <InitOverlay />

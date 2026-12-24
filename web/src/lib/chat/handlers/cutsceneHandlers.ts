@@ -5,13 +5,19 @@
  */
 
 import { z } from 'zod';
-import type { ToolHandler } from './types';
+import { endRestart } from '@/lib/gameSession/runningSession';
+import type { ToolCallContext, ToolHandler } from './types';
 import { parseArgs } from './types';
 import type { CutscenePlayer } from '@/lib/cutscene/player';
 import { lookupOwn, hasOwnKey } from '@/lib/utils/ownLookup';
 
 // Module-level reference to the active player so stop_cutscene can reach it.
 let activePlayer: CutscenePlayer | null = null;
+
+function stopEngine(ctx: ToolCallContext): void {
+  endRestart();
+  ctx.dispatchCommand('stop', {});
+}
 
 export const cutsceneHandlers: Record<string, ToolHandler> = {
   generate_cutscene: async (args, ctx) => {
@@ -110,7 +116,7 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
       onComplete: () => {
         activePlayer = null;
         useCutsceneStore.getState().setActiveCutscene(null);
-        ctx.dispatchCommand('stop', {});
+        stopEngine(ctx);
       },
       onStop: () => {
         // Only dispatch 'stop' when a cutscene was actually playing.
@@ -122,7 +128,7 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
         activePlayer = null;
         useCutsceneStore.getState().setActiveCutscene(null);
         if (wasPlaying) {
-          ctx.dispatchCommand('stop', {});
+          stopEngine(ctx);
         }
       },
     });
@@ -164,7 +170,7 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
     state.setActiveCutscene(null);
     state.setPlaybackState('stopped');
     state.setPlaybackTime(0);
-    ctx.dispatchCommand('stop', {});
+    stopEngine(ctx);
 
     return { success: true, result: { message: 'Cutscene stopped' } };
   },
@@ -215,7 +221,7 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
       activePlayer = null;
       player.stop();
       state.setActiveCutscene(null);
-      ctx.dispatchCommand('stop', {});
+      stopEngine(ctx);
     }
 
     state.deleteCutscene(p.data.cutsceneId);

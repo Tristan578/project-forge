@@ -151,6 +151,7 @@ function readScreen(value: unknown, report: ReportUnreadable): UIScreen | null {
     // Without the key, and before there was one, a screen shows in every scene.
     sceneIds: Array.isArray(value.sceneIds) ? strings(value.sceneIds) : null,
     showOnKey: stringOrNull(value.showOnKey),
+    ...('pausesGame' in value ? { pausesGame: value.pausesGame === true } : {}),
     ...('standsFor' in value ? { standsFor: readStandsFor(value.standsFor) } : {}),
     widgets: readList(Array.isArray(value.widgets) ? value.widgets : [], readWidget, report),
   };

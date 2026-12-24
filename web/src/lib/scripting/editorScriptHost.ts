@@ -1,4 +1,6 @@
 /** What the editor gives a running game: its stores, its script worker, and what it does with each message. */
+import { valueOfCollectible } from '@/lib/gameSession/collectibles';
+import { announceRestart } from '@/lib/gameSession/runningSession';
 import { useEditorStore } from '@/stores/editorStore';
 import { MAX_DIALOGUE_WORK, takeDialogueWork, useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
@@ -218,15 +220,38 @@ const dialogue: ScriptDialogue = {
   },
 };
 
+/**
+ * What scripts did to cameras, by object. The engine puts its own cameras back at the end of a
+ * game, and the inspector has to show the same. One that something else has changed since, such
+ * as another scene, is left alone.
+ */
+const changedCameras = new Map<string, { authored: GameCameraData | undefined; last: GameCameraData }>();
+function setCameraFromScript(entityId: string, camera: GameCameraData): void {
+  const store = useEditorStore.getState();
+  changedCameras.set(entityId, { authored: changedCameras.has(entityId) ? changedCameras.get(entityId)!.authored : store.allGameCameras[entityId], last: camera });
+  store.setGameCamera(entityId, camera);
+}
+function putCamerasBack(): void {
+  if (changedCameras.size === 0) return;
+  const cameras = { ...useEditorStore.getState().allGameCameras };
+  for (const [entityId, { authored, last }] of changedCameras) {
+    if (JSON.stringify(cameras[entityId]) !== JSON.stringify(last)) continue;
+    if (authored) cameras[entityId] = authored;
+    else delete cameras[entityId];
+  }
+  changedCameras.clear();
+  useEditorStore.setState({ allGameCameras: cameras });
+}
+
 const output: Omit<SessionScripts['output'], 'log'> = {
-  localCommand: (command, payload) => handleLocalScriptCommand(command, payload, () => useEditorStore.getState()),
+  localCommand: (command, payload) => handleLocalScriptCommand(command, payload, () => ({ ...useEditorStore.getState(), setGameCamera: setCameraFromScript })),
   hud: (elements) => useEditorStore.getState().setHudElements(elements),
   camera: (change) => {
     const store = useEditorStore.getState();
     const cameraId = store.activeGameCameraId ?? store.primaryId;
     if (!cameraId) return;
     const existing: GameCameraData = store.allGameCameras[cameraId] || { mode: 'thirdPersonFollow', targetEntity: null };
-    store.setGameCamera(cameraId, { ...existing, ...change });
+    setCameraFromScript(cameraId, { ...existing, ...change });
   },
   cameraShake: (intensity, duration) => {
     const { activeGameCameraId, cameraShake } = useEditorStore.getState();
@@ -253,9 +278,16 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
       if (!game.scripts().some(({ enabled }) => enabled)) return null;
       return { engine, createWorker: (fail) => createEditorWorker(log, fail), channels: editorChannels, game, dialogue, output: { ...output, log } };
     },
+    valueOfCollectible: (entityId) => {
+      const { allGameComponents } = useEditorStore.getState();
+      return valueOfCollectible(Object.hasOwn(allGameComponents, entityId) ? allGameComponents[entityId] : []);
+    },
+    restarting: announceRestart,
     begin: (again) => {
       // Play does this itself for the first start (`gameSlice.ts`, `transformEvents.ts`).
       if (!again) return;
+      putCamerasBack();
+      resetPlayTickBus();
       useEditorStore.getState().setHudElements([]);
       useEditorStore.getState().setGameWon(false);
       useEditorStore.getState().setGameScore(0);
@@ -288,6 +320,7 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
 
 /** Forget what the editor keeps for a running game. */
 export function resetEditorSession(): void {
+  putCamerasBack();
   resetPlayTickBus();
   useEditorStore.getState().setHudElements([]);
   useDialogueStore.getState().resetRuntime();

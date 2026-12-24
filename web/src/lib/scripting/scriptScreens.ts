@@ -21,7 +21,7 @@ interface WidgetRequest {
   style?: unknown;
 }
 
-const NOTHING: ReturnType<ScriptUi['init']> = { keys: [], screens: [], sceneId: null, visible: {} };
+const NOTHING: ReturnType<ScriptUi['init']> = { keys: [], screens: [], sceneId: null, visible: {}, provided: {} };
 
 /**
  * @param post Sends a message to the page.
@@ -61,6 +61,8 @@ export function createScriptScreens(post: (message: object) => void, getState: (
     }
     return value;
   };
+  /** What the visitor sees. The game has a score also when no script sets one. */
+  const readShown = (key: string) => read(key) ?? (Object.hasOwn(ui.provided, key) ? ui.provided[key] : undefined);
   const setVisible = (id: string, value: boolean) => {
     visible.set(id, value);
     unseen.set(id, { value, count: asked });
@@ -101,10 +103,11 @@ export function createScriptScreens(post: (message: object) => void, getState: (
       const screen = findScreen(ui.screens, target, ui.sceneId);
       const widget = screen && findWidget(screen.widgets, name);
       if (!widget) return null;
-      return texts.get(JSON.stringify([screen.id, widget.id])) ?? widgetValue(widget, read);
+      return texts.get(JSON.stringify([screen.id, widget.id])) ?? widgetValue(widget, readShown);
     },
     /** The page reports which screens are open. `seen` is the last request that it had done by then. */
-    takeVisible: (next: Record<string, boolean>, seen: number) => {
+    takeVisible: (next: Record<string, boolean>, seen: number, provided: Record<string, StateValue> = {}) => {
+      ui = { ...ui, provided };
       visible = new Map(Object.entries(next));
       for (const [id, { value, count }] of unseen) {
         if (count <= seen) unseen.delete(id);

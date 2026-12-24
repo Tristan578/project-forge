@@ -91,7 +91,7 @@ function screenRules(allowsImage: (src: string) => boolean, sceneId: string | nu
     return fields({ ...WIDGET, config: fields(configs[value.type as WidgetType]) })(value);
   }
   return fields({
-    id: plain, name: plain, widgets: list(widget), visible: plain, showOnStart: plain, zIndex: plain, backgroundColor: plain, blockInput: plain,
+    id: plain, name: plain, widgets: list(widget), visible: plain, showOnStart: plain, zIndex: plain, backgroundColor: plain, blockInput: plain, pausesGame: plain,
     showOnKey: null, transition: null,
     // All that are sent show in the one scene of the game. The other scenes are the creator's business.
     sceneIds: () => null,

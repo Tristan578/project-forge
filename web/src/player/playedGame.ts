@@ -5,6 +5,8 @@
  * Calls that need a service of ours, or another scene, fail with a reason. There is no
  * dialogue or sound yet.
  */
+import { setPlayerHealth } from '@/lib/gameSession/playerHealth';
+import { valueOfCollectible } from '@/lib/gameSession/collectibles';
 import { withTimeout } from '@/lib/async/withTimeout';
 import { PLAYER_SCRIPTS_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { buildSetGameCameraPayload } from '@/lib/game/gameCameraPayload';
@@ -225,6 +227,10 @@ export function createPlayedGame(
       screen.loading(false);
       return mayPlay;
     },
+    valueOfCollectible: (entityId) => {
+      const { allGameComponents } = readPlayDataFromSceneData(scene);
+      return valueOfCollectible(Object.hasOwn(allGameComponents, entityId) ? allGameComponents[entityId] : []);
+    },
     begin: () => {
       screen.hud([]);
       screen.won(false);
@@ -247,7 +253,7 @@ export function createPlayedGame(
       return !inMenu;
     },
     // Not from a button of ours, which the visitor may be about to press.
-    mayTakeFocus: (element) => element.id === 'status',
+    mayTakeFocusAtStart: (element) => element.id === 'status',
   });
   return {
     setInsets: renderer.setInsets,
@@ -277,6 +283,7 @@ export function createPlayedGame(
       if (type === 'RAYCAST2D_HIT') deliverRaycast2dAnswer(readRaycast2dHit(payload));
       if (type === 'RAYCAST2D_MISS') deliverRaycast2dAnswer(null);
       if (!isRecord(payload)) return;
+      if (type === 'PLAYER_HEALTH_CHANGED') setPlayerHealth(payload);
       if (type === 'CHARACTER_GROUNDED_CHANGED' && typeof payload.entityId === 'string') {
         setCharacterGrounded(payload.entityId, payload.grounded === true);
       }

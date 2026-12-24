@@ -21,7 +21,7 @@ const preset = (kind: ScreenPreset) => screen(kind, { widgets: createPresetWidge
 function play(screens: UIScreen[]) {
   const session = createGameSession({
     send: () => ({ success: true }), ui: () => ({ ui: { screens }, sceneId: null }), scripts: () => null,
-    begin: () => {}, won: () => {}, frame: () => {}, report: (message) => problems.push(message), failed: () => {}, leave: () => {},
+    begin: () => {}, valueOfCollectible: () => 1, won: () => {}, frame: () => {}, report: (message) => problems.push(message), failed: () => {}, leave: () => {},
   });
   session.engineMode('play');
   const renderer = createUiRenderer({
@@ -34,8 +34,24 @@ function play(screens: UIScreen[]) {
   return { session, renderer };
 }
 
-Object.assign(window, { gameUi: { play, screen, preset, createWidget, heard, problems } });
+/** The same screen as the UI builder draws it. */
+function design(one: UIScreen) {
+  const root = document.getElementById('ui')!;
+  return createUiRenderer({
+    root, game, escape: () => false, design: { select: () => {}, selected: () => null },
+    session: {
+      ui: () => ({
+        screens: { open: () => [one], override: () => undefined, act: () => false, change: () => false, visible: () => ({}), version: () => 0 },
+        state: { get: () => undefined },
+      }),
+      onChange: () => () => {}, write: () => false, press: () => false, report: () => {},
+    },
+  });
+}
+
+Object.assign(window, { gameUi: { design, play, screen, preset, createWidget, heard, problems } });
 
 export type GameUi = {
+  design: typeof design;
   play: typeof play; screen: typeof screen; preset: typeof preset; createWidget: typeof createWidget; heard: string[]; problems: string[];
 };

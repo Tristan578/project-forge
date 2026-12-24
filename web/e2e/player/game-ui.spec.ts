@@ -5,6 +5,7 @@
 import path from 'node:path';
 import { expect, test as base, type Page } from '@playwright/test';
 import { build } from 'esbuild';
+import { buildContentSecurityPolicy } from '../../src/lib/security/csp';
 import type { GameUi } from './gameUiEntry';
 
 declare global {
@@ -26,12 +27,13 @@ base.beforeAll(async () => {
 });
 
 /** Every request that the page makes, but for its own three files. */
-const test = base.extend<{ requests: string[] }>({
-  requests: [async ({ page }, use) => {
+const test = base.extend<{ requests: string[]; policy: string }>({
+  policy: [POLICY, { option: true }],
+  requests: [async ({ page, policy }, use) => {
     const requests: string[] = [];
     await page.route('**/*', async (route) => {
       const { pathname, host } = new URL(route.request().url());
-      if (host === 'game.test' && pathname === '/') return route.fulfill({ contentType: 'text/html', body: PAGE, headers: { 'content-security-policy': POLICY } });
+      if (host === 'game.test' && pathname === '/') return route.fulfill({ contentType: 'text/html', body: PAGE, headers: { 'content-security-policy': policy } });
       if (host === 'game.test' && pathname === '/page.css') return route.fulfill({ contentType: 'text/css', body: STYLE });
       if (host === 'game.test' && pathname === '/page.js') return route.fulfill({ contentType: 'text/javascript', body: script });
       if (pathname !== '/favicon.ico') requests.push(route.request().url());
@@ -47,13 +49,12 @@ const state = (page: Page, key: string) => page.evaluate((name) => window.runnin
 const settle = (page: Page) => page.waitForTimeout(350);
 
 for (const [width, height] of [[360, 640], [640, 360], [1440, 900]] as const) {
-  for (const preset of ['main_menu', 'hud', 'pause_menu', 'game_over', 'inventory'] as const) {
+  for (const preset of ['main_menu', 'hud', 'pause_menu', 'game_over', 'inventory', 'dialog'] as const) {
     test(`the preset ${preset} can be read and tapped at ${width} by ${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       const seen = await page.evaluate(async (kind) => {
         window.running = window.gameUi.play([{ ...window.gameUi.preset(kind), visible: true }]);
         window.running.session.write('score', 1234);
-        window.running.session.write('ammo', 30);
         await new Promise((resolve) => setTimeout(resolve, 200));
         const texts = document.createTreeWalker(document.getElementById('ui')!, NodeFilter.SHOW_TEXT);
         const sizes: [string, number][] = [];
@@ -97,7 +98,8 @@ test('text gets smaller to fit, but not below 12 pixels or its own size, and doe
     window.running = play([screen('S', { visible: true, widgets: [
       text('normal', 'Hello', 16), text('small', 'Tiny', 10), text('long', 'Extraordinarily', 60, 40), text('score', 'Score {{score}}', 40, 40),
     ] })]);
-    const frame = () => new Promise((resolve) => setTimeout(resolve, 60));
+    // Frames and not a time: a busy machine draws fewer.
+    const frame = async () => { for (let count = 0; count < 5; count += 1) await new Promise(requestAnimationFrame); };
     const size = (index: number) => parseFloat(getComputedStyle(document.querySelectorAll<HTMLElement>('#ui > div > div > div > div')[index]).fontSize);
     const scores: number[] = [];
     for (const score of [9, 10, 9, 10, 99999999, 9, 10]) {
@@ -246,24 +248,60 @@ test.describe('with a finger', () => {
   });
 });
 
-test('nothing that a stranger writes in a screen loads anything', async ({ page, requests }) => {
-  const found = await page.evaluate(async () => {
-    const { createWidget, play, screen } = window.gameUi;
-    const evil = 'url(https://evil.test/a.png)';
-    const style = Object.fromEntries(['backgroundColor', 'borderColor', 'color', 'textShadow', 'fontFamily', 'textAlign', 'overflow', 'fontWeight'].map((name) => [name, `red ${evil}`]));
-    const colors = Object.fromEntries(['fillColor', 'trackColor', 'thumbColor', 'trackColorOn', 'trackColorOff', 'scrollbarColor'].map((name) => [name, evil]));
-    const types = ['text', 'image', 'button', 'progress_bar', 'panel', 'grid', 'scroll_view', 'slider', 'toggle'] as const;
-    const widgets = types.flatMap((type) => [evil, 'image-set("https://evil.test/b.png" 1x)', '\\75 rl(https://evil.test/c.png)', 'var(--x, url(https://evil.test/d.png))'].map((value) =>
-      createWidget(type, { style: { ...style, backgroundColor: value, textShadow: `0 0 ${value}` } as never, config: { ...colors, src: 'https://evil.test/e.png', content: `<img src="https://evil.test/f.png">`, label: '<b>x</b>', direction: 'radial' } })));
-    window.running = play([screen('S', { visible: true, backgroundColor: evil, widgets })]);
-    window.running.session.ui()!.screens.change({ action: 'set_style', screen: 'S', widget: widgets[0].id, style: { backgroundColor: evil, color: 'red' } });
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const { innerHTML } = document.getElementById('ui')!;
-    return { markup: document.querySelectorAll('#ui b, #ui img[src]').length, evil: innerHTML.replaceAll(/&lt;.*?&gt;/g, '').includes('evil.test'), color: innerHTML.includes('red') };
+for (const [width, height] of [[360, 640], [1440, 900]] as const) {
+  test(`the UI builder shows each preset as the game does at ${width} by ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const differences = await page.evaluate(async () => {
+      const wait = async () => { for (let count = 0; count < 5; count += 1) await new Promise(requestAnimationFrame); };
+      const measure = () => [...document.querySelectorAll<HTMLElement>('#ui *')].filter((element) => element.childElementCount === 0).map((element) => {
+        const { left, top, width: w, height: h } = element.getBoundingClientRect();
+        return [element.tagName, ...[left, top, w, h].map(Math.round), getComputedStyle(element).fontSize].join(' ');
+      });
+      const found: Record<string, number> = {};
+      for (const kind of ['main_menu', 'pause_menu', 'inventory', 'dialog'] as const) {
+        const one = { ...window.gameUi.preset(kind), visible: true };
+        const { renderer, session } = window.gameUi.play([one]);
+        await wait();
+        const inGame = measure();
+        renderer.destroy();
+        session.stop();
+        const design = window.gameUi.design(one);
+        await wait();
+        const designed = measure();
+        design.destroy();
+        if (JSON.stringify(inGame) !== JSON.stringify(designed)) return { kind, inGame, designed };
+        found[kind] = designed.length;
+      }
+      return found;
+    });
+    for (const kind of ['main_menu', 'pause_menu', 'inventory', 'dialog']) expect(differences).toHaveProperty(kind);
+    expect(Object.values(differences).every((count) => Number(count) > 1), JSON.stringify(differences)).toBe(true);
   });
-  expect(found).toEqual({ markup: 0, evil: false, color: true });
-  expect(requests).toEqual([]);
-});
+}
+
+for (const [name, value] of [['the player', POLICY], ['the editor', buildContentSecurityPolicy({ allowUnsafeEval: true })]] as const) {
+  test.describe(name, () => {
+    test.use({ policy: value });
+    test(`nothing that a stranger writes in a screen loads anything, with the policy of ${name}`, async ({ page, requests }) => {
+      const found = await page.evaluate(async () => {
+        const { createWidget, play, screen } = window.gameUi;
+        const evil = 'url(https://evil.test/a.png)';
+        const style = Object.fromEntries(['backgroundColor', 'borderColor', 'color', 'textShadow', 'fontFamily', 'textAlign', 'overflow', 'fontWeight'].map((name) => [name, `red ${evil}`]));
+        const colors = Object.fromEntries(['fillColor', 'trackColor', 'thumbColor', 'trackColorOn', 'trackColorOff', 'scrollbarColor'].map((name) => [name, evil]));
+        const types = ['text', 'image', 'button', 'progress_bar', 'panel', 'grid', 'scroll_view', 'slider', 'toggle'] as const;
+        const widgets = types.flatMap((type) => [evil, 'image-set("https://evil.test/b.png" 1x)', '\\75 rl(https://evil.test/c.png)', 'var(--x, url(https://evil.test/d.png))'].map((value) =>
+          createWidget(type, { style: { ...style, backgroundColor: value, textShadow: `0 0 ${value}` } as never, config: { ...colors, src: 'https://evil.test/e.png', content: `<img src="https://evil.test/f.png">`, label: '<b>x</b>', direction: 'radial' } })));
+        window.running = play([screen('S', { visible: true, backgroundColor: evil, widgets })]);
+        window.running.session.ui()!.screens.change({ action: 'set_style', screen: 'S', widget: widgets[0].id, style: { backgroundColor: evil, color: 'red' } });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const { innerHTML } = document.getElementById('ui')!;
+        return { markup: document.querySelectorAll('#ui b, #ui img[src]').length, evil: innerHTML.replaceAll(/&lt;.*?&gt;/g, '').includes('evil.test'), color: innerHTML.includes('red') };
+      });
+      expect(found).toEqual({ markup: 0, evil: false, color: true });
+      expect(requests).toEqual([]);
+    });
+  });
+}
 
 test('a small file that says it is a huge image is not decoded, and a real one is', async ({ page }) => {
   const images = await page.evaluate(async () => {

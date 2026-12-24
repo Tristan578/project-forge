@@ -54,6 +54,8 @@ export const PLAYER_PATHS = [
   'web/src/player/',
   'web/src/proxy.ts',
   'web/src/stores/slices/types.ts',
+  'web/src/stores/uiBuilderPresets.ts',
+  'web/src/stores/uiBuilderTypes.ts',
 ];
 
 /** @param {string} file A path from the root of the repository. */

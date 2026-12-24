@@ -1,31 +1,10 @@
 import type { WidgetConstraints } from '@/stores/uiBuilderTypes';
 
-export interface WidgetStyle {
-  backgroundColor: string | null;
-  borderWidth: number;
-  borderColor: string;
-  borderRadius: number;
-  padding: [number, number, number, number];
-  opacity: number;
-  overflow: 'visible' | 'hidden' | 'scroll';
-  fontFamily: string;
-  fontSize: number;
-  fontWeight: 'normal' | 'bold';
-  color: string;
-  textAlign: 'left' | 'center' | 'right';
-  lineHeight: number;
-  textShadow: string | null;
-  rotation: number;
-  scaleX: number;
-  scaleY: number;
-}
-
 /**
  * Minimal shape needed to resolve a widget's on-screen box: percentage
- * position/size, a 9-point anchor, and optional pixel constraints. Both the
- * editor preview and the exported runtime resolve through the SAME rules
- * (mirrored, for the export bundle, in `web/src/lib/export/uiRuntime.ts`) so
- * what a creator sees in the editor is what a played/exported game renders.
+ * position/size, a 9-point anchor, and optional pixel constraints. The UI
+ * builder, Play and the export (which has its own copy of the rules in
+ * `web/src/lib/export/uiRuntime.ts`) place a widget in the same way.
  */
 export interface WidgetPosition {
   x: number;
@@ -102,17 +81,6 @@ export function clampSize(base: number, min: number | null, max: number | null):
   return Math.max(0, v);
 }
 
-/**
- * Build a `calc()` expression combining a percentage base with a signed pixel
- * delta, or a bare percentage when the delta is 0. Formats negative deltas as
- * `- Npx` (rather than `+ -Npx`) for clean, valid CSS.
- */
-function calcPct(pct: number, px: number): string {
-  if (px === 0 || !Number.isFinite(px)) return `${pct}%`;
-  const sign = px >= 0 ? '+' : '-';
-  return `calc(${pct}% ${sign} ${Math.abs(px)}px)`;
-}
-
 /** Horizontal anchor factor: 0 = left edge, 0.5 = centered, 1 = right edge. */
 function horizontalFactor(anchor: string): number {
   if (anchor === 'top_center' || anchor === 'center' || anchor === 'bottom_center') return 0.5;
@@ -128,13 +96,7 @@ function verticalFactor(anchor: string): number {
   return 0;
 }
 
-/**
- * Resolve a widget to a concrete pixel rectangle within a container of the
- * given pixel dimensions. This is the numeric oracle for the CSS produced by
- * {@link widgetPositionCSS}: the browser computes the same box from that CSS at
- * any viewport width, and tests assert on these numbers directly (e.g. that a
- * button stays fully on-screen from 360px to 1440px).
- */
+/** Where a widget is, in pixels, in a box of this size. Offsets and bounds are pixels, the rest is a share of the box. */
 export function resolveWidgetRect(
   widget: WidgetPosition,
   containerWidthPx: number,
@@ -159,111 +121,4 @@ export function resolveWidgetRect(
   const top = (finiteOr(widget.y, 0) / 100) * ch + offY - ky * height;
 
   return { left, top, width, height };
-}
-
-export function widgetStyleToCSS(style: WidgetStyle): React.CSSProperties {
-  const css: React.CSSProperties = {};
-
-  if (style.backgroundColor !== null) {
-    css.backgroundColor = style.backgroundColor;
-  }
-
-  if (style.borderWidth > 0) {
-    css.border = `${style.borderWidth}px solid ${style.borderColor}`;
-  }
-
-  if (style.borderRadius > 0) {
-    css.borderRadius = `${style.borderRadius}px`;
-  }
-
-  if (style.padding) {
-    css.padding = `${style.padding[0]}px ${style.padding[1]}px ${style.padding[2]}px ${style.padding[3]}px`;
-  }
-
-  css.opacity = style.opacity;
-  css.overflow = style.overflow;
-  css.fontFamily = style.fontFamily;
-  css.fontSize = `${style.fontSize}px`;
-  css.fontWeight = style.fontWeight;
-  css.color = style.color;
-  css.textAlign = style.textAlign;
-  css.lineHeight = style.lineHeight;
-
-  if (style.textShadow) {
-    css.textShadow = style.textShadow;
-  }
-
-  const transforms: string[] = [];
-  if (style.rotation !== 0) {
-    transforms.push(`rotate(${style.rotation}deg)`);
-  }
-  if (style.scaleX !== 1 || style.scaleY !== 1) {
-    transforms.push(`scale(${style.scaleX}, ${style.scaleY})`);
-  }
-
-  if (transforms.length > 0) {
-    css.transform = transforms.join(' ');
-  }
-
-  return css;
-}
-
-/**
- * Container-agnostic CSS for a widget's position and size, honouring anchor and
- * constraints. Percentages keep the layout responsive (the browser re-resolves
- * on every viewport change); pixel offsets are folded into `calc(...)` and
- * pixel size bounds become `min/maxWidth`/`min/maxHeight` so the browser clamps
- * automatically — matching {@link resolveWidgetRect}.
- *
- * Returns any anchor-centering translate in `layoutTransform` rather than
- * `transform`, so callers can compose it with a widget's own rotate/scale
- * transform instead of overwriting one with the other.
- */
-export function widgetPositionCSS(
-  widget: WidgetPosition
-): React.CSSProperties & { layoutTransform?: string } {
-  const c = normalizeConstraints(widget.constraints);
-  const css: React.CSSProperties & { layoutTransform?: string } = {
-    position: 'absolute',
-    width: `${widget.width}%`,
-    height: `${widget.height}%`,
-  };
-
-  if (c) {
-    if (c.minWidth !== null) css.minWidth = `${c.minWidth}px`;
-    if (c.maxWidth !== null) css.maxWidth = `${c.maxWidth}px`;
-    if (c.minHeight !== null) css.minHeight = `${c.minHeight}px`;
-    if (c.maxHeight !== null) css.maxHeight = `${c.maxHeight}px`;
-  }
-
-  const offX = c?.offsetX ?? 0;
-  const offY = c?.offsetY ?? 0;
-  const anchor = widget.anchor || 'top_left';
-  const kx = horizontalFactor(anchor);
-  const ky = verticalFactor(anchor);
-  const transforms: string[] = [];
-
-  // Horizontal
-  if (kx === 1) {
-    // right = (100 - x)% - offX  (positive offX nudges the box rightward)
-    css.right = calcPct(100 - widget.x, -offX);
-  } else {
-    css.left = calcPct(widget.x, offX);
-    if (kx === 0.5) transforms.push('translateX(-50%)');
-  }
-
-  // Vertical
-  if (ky === 1) {
-    css.bottom = calcPct(100 - widget.y, -offY);
-  } else {
-    css.top = calcPct(widget.y, offY);
-    if (ky === 0.5) transforms.push('translateY(-50%)');
-  }
-
-  if (transforms.length > 0) {
-    css.transform = transforms.join(' ');
-    css.layoutTransform = transforms.join(' ');
-  }
-
-  return css;
 }

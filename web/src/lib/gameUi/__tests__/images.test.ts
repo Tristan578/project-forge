@@ -23,6 +23,12 @@ describe('readImageSize', () => {
     ['a PNG', 'png', png(30_000, 20), [30_000, 20]],
     ['an animated PNG', 'png', png(3, 4, chunk('acTL', [0, 0, 0, 2, 0, 0, 0, 0])), null],
     ['a JPEG', 'jpeg', jpeg(640, 480), [640, 480]],
+    // What a decoder skips, and a reader that does not know it takes for a length that leads into a comment.
+    ...[0x01, 0xd0, 0xd7, 0xd8, 0xd9, 0xda, 0x00].map((marker): [string, string, number[], null] => [
+      `a JPEG that hides its size behind the marker ${marker.toString(16)}`, 'jpeg', [0xff, 0xd8, 0xff, marker, 0, 9, 0, 0, 0, 0, 0, 0, 0, ...jpeg(10, 10).slice(2)], null,
+    ]),
+    ['a JPEG with bytes between its parts', 'jpeg', [0xff, 0xd8, 1, 2, ...jpeg(10, 10).slice(2)], null],
+    ['a JPEG with fill bytes', 'jpeg', [0xff, 0xd8, 0xff, 0xff, 0xff, ...jpeg(10, 10).slice(3)], [10, 10]],
     ['a WebP with loss', 'webp', riff(['VP8 ', [0, 0, 0, 0x9d, 1, 0x2a, ...little(320, 2), ...little(200, 2)]]), [320, 200]],
     ['a WebP without loss', 'webp', riff(['VP8L', [0x2f, ...little(99 + 49 * 0x4000, 4)]]), [100, 50]],
     ['a WebP that says less than its picture', 'webp', riff(vp8x(0, 10, 10), ['VP8 ', [0, 0, 0, 0x9d, 1, 0x2a, ...little(9000, 2), ...little(9000, 2)]]), [9000, 9000]],

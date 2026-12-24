@@ -24,7 +24,7 @@ describe('uiBuilderStore — all 10 widget type defaults', () => {
       selectedWidgetId: null,
       hoveredWidgetId: null,
       copiedWidget: null,
-      isUIEditorActive: false,
+      isPanelShown: false,
       previewMode: false,
       zoom: 1,
       showGrid: false,
@@ -208,7 +208,7 @@ describe('uiBuilderStore — all 10 widget type defaults', () => {
         min: number; max: number; step: number; orientation: string;
         trackColor: string; thumbColor: string; fillColor: string;
       };
-      expect(config.valueBinding.stateKey).toBe('value');
+      expect(config.valueBinding.stateKey).toBe('slider1');
       expect(config.valueBinding.direction).toBe('read_write');
       expect(config.min).toBe(0);
       expect(config.max).toBe(100);
@@ -233,7 +233,7 @@ describe('uiBuilderStore — all 10 widget type defaults', () => {
         onLabel: string; offLabel: string;
         trackColorOn: string; trackColorOff: string; thumbColor: string;
       };
-      expect(config.valueBinding.stateKey).toBe('enabled');
+      expect(config.valueBinding.stateKey).toBe('switch1');
       expect(config.valueBinding.direction).toBe('read_write');
       expect(config.onLabel).toBe('ON');
       expect(config.offLabel).toBe('OFF');
