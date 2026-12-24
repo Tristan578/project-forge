@@ -397,6 +397,132 @@ f="$(mkfile v8-green.txt "$V8_CRASH_AFTER_GREEN_OUTPUT")"
 rc="$(run_gate 132 "$f" --coverage)"
 if [ "$rc" = "0" ]; then pass "--coverage: 132 after both phases complete → gate 0 (132 is not special-cased)"; else fail "--coverage: 132 after both phases → expected 0, got $rc"; fi
 
+# ── --repeat-after-node-crash (#10664): when Node ITSELF crashed and no test
+#    failed, the gate runs the given command once more and judges that run. The
+#    fixtures are the real output of jobs 158908020269 (exit 133) and
+#    159013997160 (exit 134), and of a local vitest 5.1.2 run whose process died
+#    after a failed test. The command is a stub that counts its runs, so each
+#    case asserts how often the tests ran and not only the verdict. ───────────
+
+NODE_CRASH_133_OUTPUT=$' RUN  v5.1.2 /home/runner/work/project-forge/web
+
+ \x1b[32m✓\x1b[39m \x1b[30m\x1b[45m node-tests \x1b[49m\x1b[39m src/lib/errors/__tests__/toFriendlyError.test.ts \x1b[2m(\x1b[22m\x1b[2m28 tests\x1b[22m\x1b[2m)\x1b[22m\x1b[32m 11\x1b[2mms\x1b[22m\x1b[39m
+     \x1b[33m\x1b[2m✓\x1b[22m\x1b[39m FAILS when a spec file on disk is missing from the listing\x1b[33m 759\x1b[2mms\x1b[22m\x1b[39m
+#
+# Fatal error in , line 0
+# Check failed: jit_page.has_value().
+#
+Trace/breakpoint trap (core dumped)'
+
+NODE_CRASH_134_OUTPUT=' RUN  v5.1.2 /home/runner/work/project-forge/web
+
+ ✓ |node-tests| src/lib/export/__tests__/textureCompression.test.ts (26 tests) 25ms
+[mutex.cc : 1990] RAW: Check (v & (kMuWait | kMuWrWait)) != kMuWrWait failed: Lock: Mutex corrupt: waiting writer with no waiters: 0x7f36340001f8
+Aborted (core dumped)'
+
+# No "Test Files" summary: the crash came before it. These two lines are all
+# that says a test failed. The escapes split "failed" so that only the stripped
+# text can match.
+FAILED_BEFORE_CRASH=$' ❯ |node-tests| src/a.test.ts (2 tests | \x1b[31m1 fai\x1b[1mled\x1b[39m) 13ms
+\x1b[31m   \x1b[31m×\x1b[31m fails here\x1b[39m 11ms (retry x1)'
+
+# run_repeat <first code> <first output> <stub code> <stub output> [mode args...]
+# Sets RC, OUT and RUNS (how often the command ran).
+run_repeat() {
+  local code="$1" first="$2" stub_code="$3" stub_output="$4" file stub
+  shift 4
+  file="$TMPDIR_T/repeat-output.txt"
+  stub="$TMPDIR_T/repeat-stub.sh"
+  printf '%s\n' "$first" > "$file"
+  printf '%s\n' "$stub_output" > "$TMPDIR_T/repeat-stub-output.txt"
+  : > "$TMPDIR_T/repeat-runs.txt"
+  cat > "$stub" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$1/repeat-runs.txt"
+cat "$1/repeat-stub-output.txt"
+exit "$2"
+STUB
+  OUT="$(bash "$GATE" "$code" "$file" "$@" --repeat-after-node-crash \
+    bash "$stub" "$TMPDIR_T" "$stub_code" "two words" 2>&1)"
+  RC=$?
+  RUNS="$(wc -l < "$TMPDIR_T/repeat-runs.txt" | tr -d ' ')"
+}
+readonly -f run_repeat
+
+expect_repeat() {
+  local label="$1" want_rc="$2" want_runs="$3" notices want_notices=0
+  notices="$(grep -c '^::notice title=Node crashed' <<<"$OUT")"
+  [ "$want_runs" -eq 0 ] || want_notices=1
+  if [ "$RC" = "$want_rc" ] && [ "$RUNS" = "$want_runs" ] && [ "$notices" = "$want_notices" ]; then
+    pass "$label"
+  else
+    fail "$label: expected rc=$want_rc runs=$want_runs notices=$want_notices, got rc=$RC runs=$RUNS notices=$notices: $OUT"
+  fi
+}
+readonly -f expect_repeat
+
+run_repeat 133 "$NODE_CRASH_133_OUTPUT" 0 "$COVERAGE_PASS_OUTPUT" --coverage
+expect_repeat "crash 133, then green → one repeat, gate 0, with a notice" 0 1
+if grep -q 'two words' "$TMPDIR_T/repeat-runs.txt" && grep -q 'Coverage report from' <<<"$OUT"; then
+  pass "the repeat gets its arguments unchanged and its output reaches the log"
+else
+  fail "the repeat lost its arguments or its output: $(cat "$TMPDIR_T/repeat-runs.txt")"
+fi
+run_repeat 134 "$NODE_CRASH_134_OUTPUT" 0 "$COVERAGE_PASS_OUTPUT" --coverage
+expect_repeat "crash 134 (mutex), then green → one repeat, gate 0" 0 1
+for crash_code in 132 139; do
+  run_repeat "$crash_code" "$V8_CRASH_TRUNCATED_OUTPUT" 0 "$COVERAGE_PASS_OUTPUT" --coverage
+  expect_repeat "crash $crash_code, then green → one repeat, gate 0" 0 1
+done
+run_repeat 133 "$PASS_OUTPUT" 0 "$COVERAGE_PASS_OUTPUT" --coverage
+expect_repeat "crash after green tests but before the coverage report → one repeat" 0 1
+
+run_repeat 133 "$NODE_CRASH_133_OUTPUT" 134 "$NODE_CRASH_134_OUTPUT" --coverage
+expect_repeat "two crashes → one repeat only, gate keeps the second code" 134 1
+
+run_repeat 133 "$NODE_CRASH_133_OUTPUT" 1 "$TESTFAIL_OUTPUT" --coverage
+expect_repeat "crash, then a failed test → gate 1, no third run" 1 1
+run_repeat 133 "$NODE_CRASH_133_OUTPUT" 1 "$COVERAGE_GLOBAL_OUTPUT" --coverage
+expect_repeat "crash, then a missed coverage threshold → gate 1" 1 1
+run_repeat 133 "$NODE_CRASH_133_OUTPUT" 124 "$PASS_OUTPUT" --coverage
+expect_repeat "the repeat keeps --coverage: green tests without a report → gate 124" 124 1
+
+run_repeat 133 "$FAILED_BEFORE_CRASH
+$NODE_CRASH_133_OUTPUT" 0 "$COVERAGE_PASS_OUTPUT" --coverage
+expect_repeat "a crash after a failed test is never repeated" 133 0
+# Each marker alone, so that neither can go dead behind the other.
+while IFS= read -r marker; do
+  run_repeat 133 "$marker
+$NODE_CRASH_133_OUTPUT" 0 "$COVERAGE_PASS_OUTPUT" --coverage
+  expect_repeat "never repeated after: $marker" 133 0
+done <<'MARKERS'
+ ❯ |node-tests| src/a.test.ts (2 tests | 1 failed) 13ms
+   × fails here 11ms (retry x1)
+ FAIL  src/a.test.ts > fails here
+     Errors  1 error
+ERROR: Coverage for lines (68.51%) does not meet global threshold (72%)
+MARKERS
+run_repeat 134 "$TESTFAIL_OUTPUT" 0 "$COVERAGE_PASS_OUTPUT" --coverage
+expect_repeat "a crash after a summary with failures is never repeated" 134 0
+
+for other_code in 1 124 137 143; do
+  run_repeat "$other_code" "$TRUNCATED_OUTPUT" 0 "$COVERAGE_PASS_OUTPUT" --coverage
+  expect_repeat "exit $other_code is not a crash of Node → never repeated" "$other_code" 0
+done
+run_repeat 134 "$TRUNCATED_OUTPUT
+FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory" 0 "$COVERAGE_PASS_OUTPUT" --coverage
+expect_repeat "an exhausted heap is not repeated" 134 0
+run_repeat 132 "$V8_CRASH_AFTER_GREEN_OUTPUT" 1 "$TESTFAIL_OUTPUT" --coverage
+expect_repeat "a crash after a complete green run needs no repeat → gate 0" 0 0
+run_repeat 0 "$PASS_OUTPUT" 1 "$TESTFAIL_OUTPUT"
+expect_repeat "a clean run is not repeated" 0 0
+
+f="$(mkfile norepeat.txt "$NODE_CRASH_133_OUTPUT")"
+rc="$(run_gate 133 "$f" --coverage)"
+if [ "$rc" = "133" ]; then pass "without the flag a crash still fails (exit 133)"; else fail "crash without the flag → expected 133, got $rc"; fi
+bash "$GATE" 133 "$f" --coverage --repeat-after-node-crash >/dev/null 2>&1; rc=$?
+if [ "$rc" = "2" ]; then pass "the flag without a command → exit 2 (usage)"; else fail "the flag without a command → expected 2, got $rc"; fi
+
 # Large logs must not turn grep's early match into a printf SIGPIPE under
 # pipefail. Put evidence before several MiB of coverage rows so a pipe writer
 # cannot finish before grep exits. Assert the classification too: a failure
@@ -475,6 +601,26 @@ pin_coverage_wiring() {
     pass "$label: passes --coverage through to the gate"
   else
     fail "$label: gate invoked without the --coverage mode flag"
+  fi
+  # The repeat after a crash of Node (#10664) must be the first run, word for
+  # word: a repeat without --coverage would skip the thresholds, and one without
+  # `timeout` could hang. Continuation lines are joined before matching.
+  local joined first repeat minutes bound
+  joined="$(sed -e ':a' -e '/\\$/N; s/\\\n[[:space:]]*//; ta' <<<"$body")"
+  first="$(sed -nE 's/^[[:space:]]*(timeout [0-9]+ npx vitest run.*) 2>&1 \| tee \/tmp\/vitest-output\.txt$/\1/p' <<<"$joined")"
+  repeat="$(sed -nE 's/^[[:space:]]*bash .*check-vitest-exit\.sh" .* --coverage --repeat-after-node-crash (.*)$/\1/p' <<<"$joined")"
+  if [ -n "$first" ] && [ "$repeat" = "$first" ]; then
+    pass "$label: a crash of Node repeats exactly the first command"
+  else
+    fail "$label: first run is '$first' but the repeat is '$repeat'"
+  fi
+  # Both bounded runs have to fit in the job, or the job limit cuts the repeat.
+  minutes="$(awk '/^  test-web:/{f=1; next} f && /^  [a-z]/{exit} f && /^    timeout-minutes:/{print $2}' <<<"$body")"
+  bound="$(awk '{print $2}' <<<"$first")"
+  if [[ "$minutes" =~ ^[0-9]+$ ]] && [[ "$bound" =~ ^[0-9]+$ ]] && [ $((minutes * 60)) -ge $((2 * bound + 180)) ]; then
+    pass "$label: test-web has room for two runs ($minutes min for 2 x ${bound}s)"
+  else
+    fail "$label: test-web allows '$minutes' min, too little for two runs of '$bound' s plus the setup"
   fi
 }
 readonly -f pin_coverage_wiring

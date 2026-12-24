@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { cutsceneHandlers } from '../cutsceneHandlers';
 import { invokeHandler } from './handlerTestUtils';
 import { useCutsceneStore } from '@/stores/cutsceneStore';
+import { useEditorStore } from '@/stores/editorStore';
 import type { Cutscene } from '@/stores/cutsceneStore';
 
 // ---------------------------------------------------------------------------
@@ -56,6 +57,7 @@ function makeCutscene(id = 'cs1'): Cutscene {
 beforeEach(() => {
   vi.clearAllMocks();
   playerOptions.length = 0;
+  useEditorStore.setState({ engineMode: 'edit' });
   useCutsceneStore.setState({
     cutscenes: {},
     activeCutsceneId: null,
@@ -202,7 +204,10 @@ describe('play_cutscene', () => {
     expect(useDialogueStore.getState().runtime.activeTreeId).toBe('tree_1');
     expect(dispatchCommand).not.toHaveBeenCalled();
 
+    // The engine starts Play on its next frame. Until then the command would be an edit.
     options!.dispatchCommand('play_animation', { entityId: 'e1', clipName: 'run' });
+    expect(dispatchCommand).not.toHaveBeenCalled();
+    useEditorStore.setState({ engineMode: 'play' });
     expect(dispatchCommand.mock.calls[0]).toEqual([
       'play_animation',
       { entityId: 'e1', clipName: 'run' },

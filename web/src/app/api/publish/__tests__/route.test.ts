@@ -200,6 +200,17 @@ describe('POST /api/publish', () => {
       expect(stored).toContain('isMissingWhenOff');
     });
 
+    it.each([[1_000_000, 200], [2_500_000, 413]])('counts what a visitor gets of the menus in the size of the game (%i more bytes: %i)', async (bytes, status) => {
+      // Each repaired widget is much larger than what is saved of it.
+      const screens = [{ id: 'a', widgets: Array.from({ length: 1900 }, (_, index) => ({ id: `${index}`, type: 'text' })) }];
+      vi.mocked(getDb).mockReturnValue(makeNewPublicationDb({
+        project: makeProject({ sceneData: { entities: ['x'.repeat(1_500_000 + bytes)], gameUi: JSON.stringify({ screens }) } }),
+      }) as never);
+      const response = await POST(makeRequest(validBody()));
+      expect(response.status).toBe(status);
+      if (status === 413) expect((await response.json()).code).toBe('GAME_TOO_BIG');
+    });
+
     it('refuses menus that are too large for a visitor, and stores nothing', async () => {
       const text = { id: 't', type: 'text', config: { content: 'x'.repeat(MAX_PLAYER_UI_BYTES) } };
       vi.mocked(getDb).mockReturnValue(makeNewPublicationDb({

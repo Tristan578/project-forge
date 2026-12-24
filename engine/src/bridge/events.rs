@@ -859,12 +859,17 @@ pub fn emit_game_camera_changed(entity_id: &str, mode: &crate::core::game_camera
     emit_event("GAME_CAMERA_CHANGED", &payload);
 }
 
-/// Emit an active game camera changed event.
-pub fn emit_active_game_camera_changed(entity_id: &str) {
+/// Emit that an entity no longer has a game camera.
+pub fn emit_game_camera_removed(entity_id: &str) {
+    emit_event("GAME_CAMERA_REMOVED", &serde_json::json!({ "entityId": entity_id }));
+}
+
+/// Emit an active game camera changed event. `None` means no camera is active.
+pub fn emit_active_game_camera_changed(entity_id: Option<&str>) {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct ActiveGameCameraPayload<'a> {
-        entity_id: &'a str,
+        entity_id: Option<&'a str>,
     }
     emit_event("ACTIVE_GAME_CAMERA_CHANGED", &ActiveGameCameraPayload { entity_id });
 }

@@ -50,6 +50,7 @@ function setUp(changes: Partial<ScriptRunnerHost> = {}) {
       physics2d: () => ({}),
     },
     output,
+    hasEnded: () => false,
     ...changes,
   });
   const say = async (message: object) => { await worker.onmessage?.({ data: message } as MessageEvent); };
@@ -68,6 +69,21 @@ afterEach(() => {
 });
 
 describe('startScriptRunner', () => {
+  it('only logs what arrives after the game has ended and before it is stopped', async () => {
+    let ended = false;
+    const { say, engine, output } = setUp({ hasEnded: () => ended });
+    const move = { type: 'commands', commands: [{ cmd: 'update_transform', entityId: 'a', position: [1, 0, 0] }] };
+    await say(move);
+    expect(engine.handle_command).toHaveBeenCalledOnce();
+    ended = true;
+    await say(move);
+    await say({ type: 'game_win' });
+    await say({ type: 'log', entityId: 'a', level: 'info', message: 'bye' });
+    expect(engine.handle_command).toHaveBeenCalledOnce();
+    expect(output.win).not.toHaveBeenCalled();
+    expect(output.log).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'bye' }));
+  });
+
   it('starts the scripts with what the host says about the game', () => {
     setCharacterGrounded('a', true);
     const { posted } = setUp();
