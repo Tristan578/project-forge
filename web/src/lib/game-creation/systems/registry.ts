@@ -12,6 +12,8 @@ import type {
   EntityBlueprint,
 } from '../types';
 
+import type { JumpReach } from '../layout2d';
+
 export interface SystemStepInput {
   executor: ExecutorName;
   input: Record<string, unknown>;
@@ -45,6 +47,8 @@ export interface SystemStepContext {
    * on the final approval gate.
    */
   warn: (message: string) => void;
+  /** Set for a 2D game: how it is seen and which entity carries its camera (#10464). */
+  view2d?: { view: 'side' | 'top'; reach: JumpReach; cameraEntityId: string } | undefined;
 }
 
 export interface SystemDefinition {

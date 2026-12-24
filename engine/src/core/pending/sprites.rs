@@ -50,6 +50,22 @@ pub struct Camera2dDataUpdate {
     pub bounds: Option<Option<Camera2dBounds>>,
 }
 
+impl Camera2dDataUpdate {
+    /// An update that sets every field, for a scene that states its whole view.
+    pub fn replacing(data: crate::core::camera_2d::Camera2dData) -> Self {
+        Self {
+            zoom: Some(data.zoom),
+            pixel_perfect: Some(data.pixel_perfect),
+            bounds: Some(data.bounds.map(|b| Camera2dBounds {
+                min_x: b.min_x,
+                max_x: b.max_x,
+                min_y: b.min_y,
+                max_y: b.max_y,
+            })),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Camera2dBounds {
     pub min_x: f32,
@@ -97,11 +113,17 @@ pub struct AnimationStateMachineRemoval {
 
 #[derive(Debug, Clone)]
 pub struct SpawnSpriteRequest {
+    /// Caller-chosen entity id, honoured exactly as `spawn_entity`'s is.
+    pub id: Option<String>,
     pub name: Option<String>,
     pub texture_asset_id: Option<String>,
     pub position: Option<[f32; 3]>,
     pub sorting_layer: Option<String>,
     pub sorting_order: Option<i32>,
+    /// Width and height in world units.
+    pub custom_size: Option<[f32; 2]>,
+    /// Linear RGBA.
+    pub color_tint: Option<[f32; 4]>,
 }
 
 // === Sorting Layers Request ===

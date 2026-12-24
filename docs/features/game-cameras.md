@@ -52,6 +52,9 @@ Looks straight down from directly above the target.
 | Height | Camera altitude above the target |
 | Smoothing | Follow rate per second (see [Smoothing](#smoothing) below) |
 
+### In a 2D project
+A 2D project is drawn by one flat 2D view. In Play that view follows the target of the active game camera in every mode except **Fixed**, which keeps it on the camera entity. Side Scroller's Follow Y and Y bounds and the Smoothing of the follow modes apply; distance, height and angles have no meaning in a flat view. The zoom is set under **Camera 2D** and saved with the scene. Stop gives the editor its own view back.
+
 ### Fixed
 The camera position is controlled entirely by the entity's Transform. Use the transform gizmo to position and rotate the camera exactly where you want it in the scene.
 

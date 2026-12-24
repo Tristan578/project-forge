@@ -3,7 +3,7 @@ import type { ExecutorDefinition, ExecutorContext, ExecutorResult } from '../typ
 import { makeStepError, successResult, failResult } from './shared';
 import { sendCommands } from './engineDispatch';
 import { resolveInputPreset } from '../inputPresetResolution';
-import { PHYSICS_PRESETS } from '@/lib/ai/physicsFeel';
+import { characterController2dFromProfile, PHYSICS_PRESETS } from '@/lib/ai/physicsFeel';
 import {
   characterControllerFromProfile,
   DEFAULT_PRESET_KEY,
@@ -55,6 +55,8 @@ const inputSchema = z.object({
   // fall back is to decide usability BEFORE resolving, which means this field
   // cannot be the thing that rejects it.
   feelDirective: z.unknown().optional(),
+  /** Set by the plan for a 2D game (#10464). */
+  view2d: z.enum(['side', 'top']).optional(),
 });
 
 export const characterSetupExecutor: ExecutorDefinition = {
@@ -84,7 +86,7 @@ export const characterSetupExecutor: ExecutorDefinition = {
     // lookup ran against a graph that did not yet contain the entity it wanted
     // and returned ENTITY_NOT_FOUND — which, on a non-optional step, abandoned
     // the whole build.
-    const { entity, entityId, projectType, systemConfig, movementType } = parsed.data;
+    const { entity, entityId, projectType, systemConfig, movementType, view2d } = parsed.data;
 
     // The GDD's feel directive reaches every system step (planBuilder injects
     // it), but it used to stop here, and this step built the controller from
@@ -97,9 +99,11 @@ export const characterSetupExecutor: ExecutorDefinition = {
     // agree by construction rather than by two copies of a table staying in
     // sync by luck.
     const feel = feelDirectiveSchema.safeParse(parsed.data.feelDirective);
-    const controller = feel.success
-      ? characterControllerFromProfile(resolvePhysicsProfile(feel.data, systemConfig))
-      : DEFAULT_CONTROLLER;
+    const profile = feel.success ? resolvePhysicsProfile(feel.data, systemConfig) : null;
+    let controller = profile ? characterControllerFromProfile(profile) : DEFAULT_CONTROLLER;
+    if (projectType === '2d' && view2d) {
+      controller = characterController2dFromProfile(profile ?? PHYSICS_PRESETS[DEFAULT_PRESET_KEY], view2d);
+    }
 
     // The CharacterController is what makes the player movable, and it is not a
     // 3D-only concern: `system_character_controller` is the only input-driven
@@ -150,7 +154,12 @@ export const characterSetupExecutor: ExecutorDefinition = {
     // `default_bindings()`, so nothing drives the controller until
     // `set_input_preset` is dispatched — which nothing on the generation
     // pipeline ever did. See `inputPresetResolution.ts`.
-    ctx.getStore().setInputPreset(resolveInputPreset(projectType, movementType));
+    // The plan's view decides for a 2D game: gravity and keys have to belong to
+    // the same kind of game, or the player falls with no way to jump.
+    const viewPreset = view2d === 'side' ? 'platformer' : 'topdown';
+    ctx.getStore().setInputPreset(
+      projectType === '2d' && view2d ? viewPreset : resolveInputPreset(projectType, movementType),
+    );
 
     if (projectType === '2d') {
       // 2D also gets the skeleton for skeletal animation. `skeletonData` is

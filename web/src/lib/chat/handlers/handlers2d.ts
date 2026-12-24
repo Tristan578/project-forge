@@ -156,21 +156,15 @@ const zBone2dDef = z.object({
 // Sprite Commands
 // ---------------------------------------------------------------------------
 
-// Only engine-spawnable carrier meshes for a 2D sprite. 'empty' was accepted here
-// but is not spawnable (spawnEntity returns undefined for it), so create_sprite with
-// entityType:'empty' was a guaranteed "Failed to get entity ID" failure for a request
-// the schema claimed to accept (#8748). Keep this list a subset of SPAWNABLE_ENTITY_TYPES.
-const ENTITY_TYPES_2D = ['plane', 'cube', 'sphere', 'cylinder', 'capsule'] as const;
-
 const spriteHandlers: Record<string, ToolHandler> = {
   create_sprite: async (args, ctx): Promise<ExecutionResult> => {
     try {
       const p = parseArgs(
         z.object({
-          entityType: z.enum(ENTITY_TYPES_2D).optional(),
           name: z.string().optional(),
           position: z.tuple([z.number(), z.number(), z.number()]).optional(),
           textureAssetId: z.string().optional(),
+          size: z.tuple([z.number().positive(), z.number().positive()]).optional(),
           sortingLayer: z.string().optional(),
           sortingOrder: z.number().optional(),
         }),
@@ -178,26 +172,18 @@ const spriteHandlers: Record<string, ToolHandler> = {
       );
       if (p.error) return p.error;
 
-      const { entityType = 'plane', name, position, textureAssetId, sortingLayer, sortingOrder } = p.data;
+      const { name, position, textureAssetId, size, sortingLayer, sortingOrder } = p.data;
 
-      const entityId = ctx.store.spawnEntity(entityType as Parameters<typeof ctx.store.spawnEntity>[0], name);
+      // One command that makes a real sprite. This used to spawn a mesh and then
+      // send it sprite data, which the engine applies only to an entity that
+      // already is a sprite: the scene got a mesh a 2D camera cannot draw, and
+      // the tool reported success (#10464).
+      const entityId = ctx.store.spawnSprite({ name, position, textureAssetId, size, sortingLayer, sortingOrder });
       if (!entityId) {
-        return { success: false, error: 'Failed to get entity ID after spawn' };
+        return { success: false, error: 'The engine did not create the sprite' };
       }
 
-      if (position) {
-        ctx.store.updateTransform(entityId, 'position', { x: position[0], y: position[1], z: position[2] });
-      }
-
-      const spriteData: SpriteData = {
-        ...defaultSpriteData(),
-        textureAssetId: textureAssetId ?? null,
-        sortingLayer: sortingLayer ?? 'Default',
-        sortingOrder: sortingOrder ?? 0,
-      };
-      ctx.store.setSpriteData(entityId, spriteData);
-
-      return { success: true, result: { message: `Created sprite entity "${name ?? entityType}"`, entityId } };
+      return { success: true, result: { message: `Created sprite "${name ?? 'Sprite'}"`, entityId } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to create sprite' };
     }

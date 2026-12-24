@@ -42,7 +42,7 @@ const pick = (value: Fields, keys: readonly string[]): Fields =>
  */
 const PLAYER_SCENE_KEYS = [
   'formatVersion', 'metadata', 'environment', 'ambientLight', 'inputBindings', 'postProcessing',
-  'quality', 'audioBuses', 'entities', 'customWgslSource', 'tilesets',
+  'quality', 'audioBuses', 'entities', 'camera2d', 'customWgslSource', 'tilesets',
 ] as const;
 
 /**

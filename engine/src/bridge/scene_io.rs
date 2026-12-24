@@ -55,6 +55,7 @@ use crate::core::{
     pending_commands,
     physics::{JointData, PhysicsData, PhysicsEnabled},
     physics_2d::{Physics2dData, Physics2dEnabled, PhysicsJoint2d},
+    camera_2d::{Camera2dData, Managed2dCamera},
     procedural_mesh::ProceduralMeshData,
     project_type::ProjectType,
     reverb_zone::{ReverbZoneData, ReverbZoneEnabled},
@@ -85,7 +86,12 @@ pub(super) fn apply_scene_export(
     // Bundled: this system is at Bevy's 16-parameter cap. The project type is
     // the live resource, written into `metadata.projectType` so the dimension a
     // scene was authored in travels with it (#10227).
-    (custom_wgsl_source, project_type): (Res<CustomWgslSource>, Res<ProjectType>),
+    // The 2D view rides along: it is saved with a 2D scene (#10464).
+    (custom_wgsl_source, project_type, camera_2d): (
+        Res<CustomWgslSource>,
+        Res<ProjectType>,
+        Query<&Camera2dData, With<Managed2dCamera>>,
+    ),
     entity_query: Query<(
         Entity,
         &EntityId,
@@ -293,7 +299,7 @@ pub(super) fn apply_scene_export(
         None
     };
 
-    let scene_file = scene_file::build_scene_file(
+    let mut scene_file = scene_file::build_scene_file(
         &scene_name.0,
         *project_type,
         &env,
@@ -307,6 +313,7 @@ pub(super) fn apply_scene_export(
         None,
         wgsl_source,
     );
+    scene_file.state_2d_view(camera_2d.single().ok());
 
     match serde_json::to_string(&scene_file) {
         Ok(json) => {
@@ -374,6 +381,9 @@ pub(super) fn apply_scene_load(
             return;
         }
     };
+
+    // Read before the fields below are moved out of the file.
+    let view_2d = scene_file.view_2d_update();
 
     // 1. Despawn all existing entities
     for entity in existing_entities.iter() {
@@ -518,6 +528,12 @@ pub(super) fn apply_scene_load(
     pending.set_project_type_requests.push(SetProjectTypeRequest {
         project_type: scene_file.metadata.project_type,
     });
+
+    // 9.2. Restore the 2D view with it. A 2D file without one resets to the
+    // default, so it never opens with the zoom of the scene it replaces.
+    if let Some(update) = view_2d {
+        pending.camera_2d_data_updates.push(update);
+    }
 
     // 9.5. Restore post-processing settings
     *post_processing_settings = scene_file.post_processing;

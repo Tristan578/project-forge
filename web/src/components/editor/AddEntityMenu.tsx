@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Plus, Box, Circle, Square, Cylinder, Triangle, Donut, Pill, Lightbulb, Sun, Flashlight, Mountain, RotateCcw } from 'lucide-react';
+import { Plus, Box, Circle, Square, Cylinder, Triangle, Donut, Pill, Lightbulb, Sun, Flashlight, Mountain, RotateCcw, Image as ImageIcon } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
+import { builtinSpriteId } from '@/lib/sprite/builtinSprites';
 
 export type EntityType = 'cube' | 'sphere' | 'plane' | 'cylinder' | 'cone' | 'torus' | 'capsule' | 'terrain' | 'point_light' | 'directional_light' | 'spot_light';
 
@@ -37,13 +38,16 @@ const lightItems: MenuItem[] = [
 ];
 
 // All actionable items in menu order (for keyboard navigation)
-const allActionItems = [
+const commonActionItems = [
   ...meshItems.map((item) => ({ id: item.type, label: item.label })),
   { id: 'extrude_circle' as const, label: 'Extrude Circle' },
   { id: 'lathe_profile' as const, label: 'Lathe Profile' },
   ...environmentItems.map((item) => ({ id: item.type, label: item.label })),
   ...lightItems.map((item) => ({ id: item.type, label: item.label })),
 ];
+
+// A 2D view draws sprites only, so a 2D project offers one first (#10464).
+const actionItems2d = [{ id: 'sprite' as const, label: 'Sprite' }, ...commonActionItems];
 
 export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
   const [open, setOpen] = useState(false);
@@ -52,6 +56,9 @@ export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const extrudeShape = useEditorStore((s) => s.extrudeShape);
   const latheShape = useEditorStore((s) => s.latheShape);
+  const spawnSprite = useEditorStore((s) => s.spawnSprite);
+  const is2d = useEditorStore((s) => s.projectType === '2d');
+  const allActionItems = is2d ? actionItems2d : commonActionItems;
 
   // Close menu when clicking outside
   useEffect(() => {
@@ -100,17 +107,24 @@ export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
     setOpen(false);
   }, [latheShape]);
 
+  const handleSpawnSprite = useCallback(() => {
+    spawnSprite({ name: 'Sprite', textureAssetId: builtinSpriteId('hero') });
+    setOpen(false);
+  }, [spawnSprite]);
+
   const handleItemAction = useCallback((index: number) => {
     const item = allActionItems[index];
     if (!item) return;
-    if (item.id === 'extrude_circle') {
+    if (item.id === 'sprite') {
+      handleSpawnSprite();
+    } else if (item.id === 'extrude_circle') {
       handleExtrudeCircle();
     } else if (item.id === 'lathe_profile') {
       handleLatheProfile();
     } else {
       handleSpawn(item.id as EntityType);
     }
-  }, [handleExtrudeCircle, handleLatheProfile, handleSpawn]);
+  }, [allActionItems, handleSpawnSprite, handleExtrudeCircle, handleLatheProfile, handleSpawn]);
 
   const focusItem = useCallback((index: number) => {
     setFocusedIndex(index);
@@ -151,7 +165,7 @@ export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
           break;
       }
     },
-    [focusedIndex, focusItem, handleItemAction]
+    [allActionItems.length, focusedIndex, focusItem, handleItemAction]
   );
 
   // Track the running button index for ref assignment
@@ -222,6 +236,18 @@ export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
           onKeyDown={handleMenuKeyDown}
           className="absolute left-full top-0 z-50 ml-2 min-w-[160px] rounded-lg border border-zinc-700 bg-zinc-800 py-1 shadow-xl"
         >
+          {is2d && (
+            <>
+              <div role="group" aria-label="2D">
+                <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
+                  2D
+                </div>
+                {renderProceduralItem('sprite', 'Sprite', <ImageIcon size={16} />, handleSpawnSprite)}
+              </div>
+              <div role="separator" className="my-1 h-px bg-zinc-700" />
+            </>
+          )}
+
           {/* Mesh primitives */}
           <div role="group" aria-label="Meshes">
             <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">

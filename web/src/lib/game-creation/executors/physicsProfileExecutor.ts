@@ -13,6 +13,7 @@ const inputSchema = z.object({
   config: z.record(z.string(), z.unknown()).optional(),
   feelDirective: feelDirectiveSchema,
   entityIds: z.array(z.string()).optional(),
+  view2d: z.enum(['side', 'top']).optional(),
 });
 
 /**
@@ -125,7 +126,7 @@ export const physicsProfileExecutor: ExecutorDefinition = {
       );
     }
 
-    const { feelDirective, config, entityIds } = parsed.data;
+    const { feelDirective, config, entityIds, view2d } = parsed.data;
 
     // [B3] + [S1] both live in the shared resolver — `character_setup` builds
     // the player's CharacterController from the very same answer, and the two
@@ -237,6 +238,7 @@ export const physicsProfileExecutor: ExecutorDefinition = {
       (command, payload) => { commands.push({ command, payload }); },
       ids,
       liveGameComponents,
+      ...(ctx.projectType === '2d' ? [view2d ?? 'side'] as const : []),
     );
 
     if (!sendCommands(ctx, commands)) {

@@ -675,7 +675,8 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, material::sync_custom_wgsl_uniforms)
             .add_systems(Update, material::sync_forge_shader_time)
             // Sprite rendering pipeline (always-active): spawn sprites, sync SpriteData -> Bevy Sprite
-            .add_systems(Update, sprite::apply_spawn_sprite_requests)
+            .add_systems(Startup, core::builtin_sprites::register_builtin_sprites)
+            .add_systems(Update, core::sprite::apply_spawn_sprite_requests)
             .add_systems(Update, sprite::apply_sprite_data_updates)
             .add_systems(Update, sprite::apply_sprite_removals)
             .add_systems(Update, sprite::sync_sprite_rendering)
@@ -727,10 +728,16 @@ impl Plugin for SelectionPlugin {
             // for the same reason. Pinned by `scene_file.rs`'s
             // `project_type_persistence_tests`.
             .add_systems(Update, sprite::apply_project_type_changes.after(scene_io::apply_scene_load))
-            .add_systems(Update, sprite::apply_camera_2d_updates)
+            // After the project type, which spawns the 2D camera these settings
+            // belong to: a loaded scene and a generated game both send the two
+            // in one frame.
+            .add_systems(Update, core::camera_2d::apply_camera_2d_updates.after(sprite::apply_project_type_changes))
             .add_systems(Update, sprite::sync_camera_2d_rendering)
             // 2D play-mode systems: camera bounds clamping + pixel-perfect snapping
-            .add_systems(Update, sprite::clamp_camera_2d_bounds.in_set(PlaySystemSet))
+            .add_systems(Update, sprite::clamp_camera_2d_bounds
+                .after(core::camera_2d::follow_with_2d_camera)
+                .in_set(PlaySystemSet))
+            .add_systems(Update, core::camera_2d::restore_2d_camera_after_play)
             .add_systems(Update, sprite::apply_pixel_perfect_snapping.in_set(PlaySystemSet))
             .add_systems(PostUpdate, (
                 scene_graph::detect_entity_added,
@@ -976,7 +983,9 @@ impl Plugin for SelectionPlugin {
                 // and a load queued in the same frame must have been applied by
                 // the drain before the export reads the resource, or the
                 // exported scene carries the type of the scene it REPLACED.
-                .add_systems(Update, scene_io::apply_scene_export.after(sprite::apply_project_type_changes))
+                .add_systems(Update, scene_io::apply_scene_export
+                    .after(sprite::apply_project_type_changes)
+                    .after(core::camera_2d::apply_camera_2d_updates))
                 .add_systems(Update, (
                     scene_io::apply_new_scene,
                     scene_io::apply_gltf_import,

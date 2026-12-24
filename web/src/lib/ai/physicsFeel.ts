@@ -7,6 +7,7 @@
 
 import { buildStoreComponent, toWireComponent } from '@/lib/engine/gameComponentWire';
 import { buildPhysicsPatch } from '@/lib/physics/updatePhysicsPayload';
+import { buildUpdatePhysics2dPayload } from '@/lib/physics/physics2dPayload';
 import type { GameComponentData } from '@/stores/slices/types';
 
 // ---------------------------------------------------------------------------
@@ -534,6 +535,33 @@ export function analyzePhysicsFeel(ctx: PhysicsSceneContext): PhysicsAnalysis {
   };
 }
 
+/** How a 2D game is seen: from the side with gravity and a jump, or from above. */
+export type View2d = 'side' | 'top';
+
+/**
+ * The player of a 2D game, from the same profile a 3D game uses.
+ *
+ * A 2D sprite is one unit tall and a platform has to be worth jumping to, so
+ * the 3D calibration (about one unit of jump) does not carry over. Heavier
+ * profiles fall faster, stronger ones jump higher, and both stay inside a range
+ * where a jump clears a step and still feels like a jump. A 2D character's
+ * apex is worked out against its body's gravity scale
+ * (`jump_speed_for_apex_2d` in engine/src/core/character_controller.rs), so the
+ * two numbers can be chosen separately. Seen from above there is no gravity.
+ */
+export function characterController2dFromProfile(
+  profile: PhysicsProfile,
+  view: View2d,
+): { speed: number; jumpHeight: number; gravityScale: number } {
+  const between = (value: number, min: number, max: number): number =>
+    Number.isFinite(value) ? Math.min(Math.max(value, min), max) : min;
+  return {
+    speed: between(profile.moveSpeed, 3, 12),
+    jumpHeight: between(profile.jumpForce * 0.25, 2, 3.5),
+    gravityScale: view === 'top' ? 0 : between(profile.gravity / 5, 1, 4),
+  };
+}
+
 /**
  * Apply a physics profile to all physics entities in the scene via dispatch commands.
  * Updates gravity scale, friction and restitution on every listed entity, and the
@@ -554,9 +582,12 @@ export function applyPhysicsProfile(
   dispatch: CommandDispatcher,
   entityIds: string[],
   existingComponents: Record<string, GameComponentData[]>,
+  /** Set in a 2D project: its bodies live in the 2D simulation (#10464). */
+  view2d?: View2d,
 ): void {
+  const player2d = view2d ? characterController2dFromProfile(profile, view2d) : null;
   // Convert absolute gravity to gravity scale (relative to default ~10)
-  const gravityScale = profile.gravity / 10;
+  const gravityScale = player2d ? player2d.gravityScale : profile.gravity / 10;
 
   for (const entityId of entityIds) {
     // A PARTIAL payload on purpose. The engine deserializes `update_physics` into
@@ -566,14 +597,24 @@ export function applyPhysicsProfile(
     // impossible: the store only ever holds the SELECTED entity's physics
     // (`physicsSlice.primaryPhysics`), so the rest would have to be invented from
     // defaults, which would flip every static platform to dynamic.
-    dispatch(
-      'update_physics',
-      buildPhysicsPatch(entityId, {
-        gravityScale,
-        friction: profile.friction,
-        restitution: profile.restitution,
-      }),
-    );
+    if (player2d) {
+      // No bounciness here. A 2D character is a dynamic body, so a profile's
+      // restitution would make it hop after every landing. It stays each
+      // object's own setting.
+      dispatch(
+        'update_physics2d',
+        buildUpdatePhysics2dPayload(entityId, { gravityScale, friction: profile.friction }),
+      );
+    } else {
+      dispatch(
+        'update_physics',
+        buildPhysicsPatch(entityId, {
+          gravityScale,
+          friction: profile.friction,
+          restitution: profile.restitution,
+        }),
+      );
+    }
 
     // Tune the character controller only on entities that ALREADY have one.
     //
@@ -593,9 +634,11 @@ export function applyPhysicsProfile(
     // `canDoubleJump` above all — survive the round trip.
     const merged = buildStoreComponent('character_controller', {
       ...existing.characterController,
-      speed: profile.moveSpeed,
+      speed: player2d ? player2d.speed : profile.moveSpeed,
       // A HEIGHT, not the raw dial — see `jumpForceToApexHeight`.
-      jumpHeight: jumpForceToApexHeight(profile.jumpForce, gravityScale),
+      jumpHeight: player2d
+        ? player2d.jumpHeight
+        : jumpForceToApexHeight(profile.jumpForce, gravityScale),
       gravityScale,
     });
     // `buildStoreComponent` only returns null for an unrecognized name, and

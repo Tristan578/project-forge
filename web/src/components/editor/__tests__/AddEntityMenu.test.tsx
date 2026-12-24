@@ -62,6 +62,29 @@ describe('AddEntityMenu', () => {
     expect(mockSpawnEntity).toHaveBeenCalledWith('cube');
   });
 
+  it('offers a sprite first in a 2D project, by mouse and by keyboard', async () => {
+    const spawnSprite = vi.fn();
+    vi.mocked(useEditorStore).mockImplementation(((selector: (state: unknown) => unknown) =>
+      selector({ projectType: '2d', spawnSprite })) as never);
+    render(<AddEntityMenu onSpawn={mockSpawnEntity} />);
+    const trigger = screen.getByRole('button', { name: /Add Entity/i });
+    fireEvent.click(trigger);
+    const items = await screen.findAllByRole('menuitem');
+    expect(items[0]).toHaveTextContent('Sprite');
+    fireEvent.click(items[0]);
+    fireEvent.click(trigger);
+    fireEvent.keyDown(await screen.findByRole('menu'), { key: 'Enter' });
+    expect(spawnSprite).toHaveBeenCalledTimes(2);
+    expect(spawnSprite).toHaveBeenCalledWith({ name: 'Sprite', textureAssetId: 'builtin:hero' });
+  });
+
+  it('does not offer a sprite in a 3D project, where nothing would draw it', async () => {
+    render(<AddEntityMenu onSpawn={mockSpawnEntity} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add Entity/i }));
+    expect((await screen.findAllByRole('menuitem'))[0]).toHaveTextContent('Cube');
+    expect(screen.queryByRole('menuitem', { name: 'Sprite' })).toBeNull();
+  });
+
   // PF-1215 round 2 (5/5 UX BLOCKER, adjacent finding): this is the trigger's
   // own source of truth for its WCAG 2.5.5 44px touch target. MobileToolbar's
   // 320px-budget tests mock this component out entirely, so they cannot catch
