@@ -310,6 +310,8 @@ describe('moving with the keyboard', () => {
     fireEvent.keyDown(row('b'), { key: 'F2' });
     const name = screen.getByDisplayValue('Name b');
     expect(fireEvent.keyDown(name, { key: 'ArrowLeft', altKey: true })).toBe(true);
+    // The field keeps its keys to itself. A row that gets the key must not move anything either.
+    expect(fireEvent.keyDown(row('c'), { key: 'ArrowUp', altKey: true })).toBe(true);
     expect(sent).not.toHaveBeenCalled();
   });
 });
