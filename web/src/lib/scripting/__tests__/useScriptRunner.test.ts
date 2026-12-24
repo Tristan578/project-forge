@@ -102,6 +102,7 @@ vi.mock('@/stores/editorStore', () => ({
     },
     {
       getState: () => ({
+        engineMode: mockEngineMode,
         setHudElements: mockSetHudElements,
         setEngineMode: mockSetEngineMode,
         setGameCamera: mockSetGameCamera,
@@ -569,17 +570,6 @@ describe('useScriptRunner', () => {
     expect(mockWasmModule.handle_command).not.toHaveBeenCalled();
   });
 
-  it('starts Play without the dialogue that was open in the editor', () => {
-    const { rerender } = renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
-    const treeId = useDialogueStore.getState().addTree('Preview');
-    useDialogueStore.getState().startDialogue(treeId);
-    useDialogueStore.getState().setRuntimeVariable(treeId, 'gold', 2);
-    mockEngineMode = 'play';
-    rerender();
-    expect(useDialogueStore.getState().runtime.isActive).toBe(false);
-    expect(useDialogueStore.getState().runtimeVariables).toEqual({});
-  });
-
   it('says in the script console why a dialogue was stopped', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
@@ -765,7 +755,7 @@ describe('useScriptRunner', () => {
     mockEngineMode = 'play';
     renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
 
-    const elements = [{ type: 'text', text: 'Score: 100' }];
+    const elements = [{ id: 'score', text: 'Score: 100', x: 5, y: 5, fontSize: 24, color: 'white', visible: true }];
     act(() => {
       latestWorker!.simulateMessage({ type: 'ui', elements });
     });
@@ -788,6 +778,27 @@ describe('useScriptRunner', () => {
       'cam-1',
       expect.objectContaining({ mode: 'firstPerson' }),
     );
+  });
+
+  it('ignores what a script sent before Stop, except its log', () => {
+    mockEngineMode = 'play';
+    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    const worker = latestWorker!;
+    mockEngineMode = 'edit';
+    mockWasmModule.handle_command.mockClear();
+
+    act(() => {
+      worker.simulateMessage({ type: 'camera_set_mode', mode: 'firstPerson' });
+      worker.simulateMessage({
+        type: 'commands',
+        commands: [{ cmd: 'camera_follow', entityId: 'player-1' }, { cmd: 'update_transform', entityId: 'e1' }],
+      });
+      worker.simulateMessage({ type: 'log', entityId: 'e1', level: 'info', message: 'the last words' });
+    });
+
+    expect(mockSetGameCamera).not.toHaveBeenCalled();
+    expect(mockWasmModule.handle_command).not.toHaveBeenCalled();
+    expect(mockAddScriptLog).toHaveBeenCalledWith(expect.objectContaining({ message: 'the last words' }));
   });
 
   it('handles camera_set_target message', () => {

@@ -226,6 +226,24 @@ describe('game templates', () => {
   });
 });
 
+describe('Play starts every template (#10670)', () => {
+  // Each one alone. Opened after another in the same tab, it could pass with the win condition of that one.
+  it.each(TEMPLATE_REGISTRY.map(({ id }) => id))('%s', async (id) => {
+    const template = await loadTemplate(id);
+    if (!template) throw new Error(`No template ${id}`);
+    const { sceneJson } = buildTemplateSceneFile(template);
+    const { entities } = JSON.parse(sceneJson) as { entities: Array<{ entityId: string; name: string }> };
+    const nodes = Object.fromEntries(entities.map(({ entityId, name }) => [
+      entityId, { entityId, name, parentId: null, children: [], components: [], visible: true },
+    ]));
+    const components = Object.fromEntries(template.sceneData.entities
+      .map((entity) => [entity.entityId, buildTemplateGameComponents(entity)] as const)
+      .filter(([entityId, list]) => entityId in nodes && list.length > 0));
+    const mode = readCompletionModeFromSceneJson(sceneJson);
+    expect(validateWinnability({ nodes, rootIds: Object.keys(nodes) }, components, mode).issues).toEqual([]);
+  });
+});
+
 /**
  * 2D STARTER OUTCOME TESTS — 2d.FR-2.OP-01 / 2d.FR-2.OP-02 (#9815).
  *
@@ -257,24 +275,6 @@ describe('game templates', () => {
  * is the exact class of defect the CLAUDE.md "verify method exists" gotcha
  * warns about, and it is what OP-02's symbol gate below catches.
  */
-describe('Play starts every template (#10670)', () => {
-  // Each one alone. Opened after another in the same tab, it could pass with the win condition of that one.
-  it.each(TEMPLATE_REGISTRY.map(({ id }) => id))('%s', async (id) => {
-    const template = await loadTemplate(id);
-    if (!template) throw new Error(`No template ${id}`);
-    const { sceneJson } = buildTemplateSceneFile(template);
-    const { entities } = JSON.parse(sceneJson) as { entities: Array<{ entityId: string; name: string }> };
-    const nodes = Object.fromEntries(entities.map(({ entityId, name }) => [
-      entityId, { entityId, name, parentId: null, children: [], components: [], visible: true },
-    ]));
-    const components = Object.fromEntries(template.sceneData.entities
-      .map((entity) => [entity.entityId, buildTemplateGameComponents(entity)] as const)
-      .filter(([entityId, list]) => entityId in nodes && list.length > 0));
-    const mode = readCompletionModeFromSceneJson(sceneJson);
-    expect(validateWinnability({ nodes, rootIds: Object.keys(nodes) }, components, mode).issues).toEqual([]);
-  });
-});
-
 describe('2d starter outcomes (2d.FR-2.OP-01/OP-02)', () => {
   /** The six 2D starters #9815 owns, and the category each must carry. */
   const TWO_D_STARTERS: ReadonlyArray<{ id: string; category: string }> = [
