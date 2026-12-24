@@ -2097,9 +2097,13 @@ export const createSceneSlice: StateCreator<
           // arrangement the rollback is putting the user back onto (#10058).
           // The per-entity data is different: the restore replaced it, and `prior` has it.
           // So are the menus, HUDs and dialogue, which the restore can have changed.
-          setOpenedScene(set, prior);
+          // After the dispatch, which empties the scripts of the scene that it replaces.
           (putBackSet as (() => void) | null)?.();
-          await applyCheckpointScene(prior, dispatchRestoreLoad, requestSceneExport, isCurrent);
+          await applyCheckpointScene(prior, (json) => {
+            const accepted = dispatchRestoreLoad(json);
+            setOpenedScene(set, prior);
+            return accepted;
+          }, requestSceneExport, isCurrent);
           // Confirmed by the same SCENE_LOADED wait as the success path above —
           // the prior scene is back, so its name/dirty flag come back with it.
           // The save lockout comes off too UNLESS `prior` was captured under a
