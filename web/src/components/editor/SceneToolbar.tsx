@@ -8,6 +8,7 @@ import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
+import { loadStarterScene } from '@/lib/scenes/loadStarterScene';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
 import { showError } from '@/lib/toast';
 import { Save, FolderOpen, FilePlus, Download, Cloud, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
@@ -206,6 +207,11 @@ export function SceneToolbar() {
       return;
     }
     if (accepted === false) reportNewSceneFailure();
+    else {
+      loadStarterScene().catch((error: unknown) => {
+        showError(sceneDispatchFailureMessage('The new scene could not be given light and ground', error));
+      });
+    }
   }, [newScene, reportNewSceneFailure]);
 
   const handleNew = useCallback(async () => {

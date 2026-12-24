@@ -347,7 +347,11 @@ Scope: `scene:write` | Token cost: 0
 
 ### `new_scene`
 
-Clear the current scene and start fresh with default settings
+Clear the current scene and start a new one with default settings. A 3D scene starts with a light and a solid ground, as in the editor.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `empty` | boolean | No | Start without the light and the ground (default: false) |
 
 **Example:**
 ```json
@@ -2523,7 +2527,7 @@ Copy a script from the library and attach it to an entity
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `scriptId` | string | Yes | Library script ID or name |
+| `scriptId` | string | Yes | Library script ID, from list_library_scripts. A name is not accepted |
 | `entityId` | string | Yes | Entity to attach the script to |
 
 **Example:**

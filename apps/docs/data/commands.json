@@ -2186,11 +2186,16 @@
     },
     {
       "name": "new_scene",
-      "description": "Clear the current scene and start fresh with default settings",
+      "description": "Clear the current scene and start a new one with default settings. A 3D scene starts with a light and a solid ground, as in the editor.",
       "category": "scene",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "empty": {
+            "type": "boolean",
+            "description": "Start without the light and the ground (default: false)"
+          }
+        }
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
