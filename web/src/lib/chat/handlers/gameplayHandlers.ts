@@ -3,6 +3,7 @@
  * Covers game components, game cameras, prefabs, export, and material library.
  */
 
+import { respawnsAtFirst } from '@/lib/game/healthAtZero';
 import { z } from 'zod';
 import type { ToolHandler } from './types';
 import { ownEntry, zEntityId, zVec3, parseArgs } from './types';
@@ -56,7 +57,11 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
     }), args);
     if (p.error) return p.error;
 
-    const props = p.data.properties ?? {};
+    const props = { ...p.data.properties };
+    if (toStoreComponentType(p.data.componentType) === 'health' && props.respawnOnDeath === undefined) {
+      const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
+      props.respawnOnDeath = respawnsAtFirst(useUIBuilderStore.getState().screens);
+    }
     // The report is taken HERE, at the first coercion: the store normalizes
     // again, but by then it is handed a valid component and has nothing left
     // to report (PF-1148).

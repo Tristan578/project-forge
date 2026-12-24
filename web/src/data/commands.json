@@ -8284,7 +8284,8 @@
                 "type": "number"
               },
               "respawnOnDeath": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Whether it comes back at the respawn point with full health when it has none left. Off from the start in a project with a Game Over screen of its own (showOnNoHealth), which would otherwise never open."
               },
               "invincibilitySecs": {
                 "type": "number"

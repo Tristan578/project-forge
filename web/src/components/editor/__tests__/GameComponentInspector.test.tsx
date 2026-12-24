@@ -5,6 +5,8 @@
  * @vitest-environment jsdom
  */
 
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import type { UIScreen } from '@/stores/uiBuilderTypes';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { axe } from 'jest-axe';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
@@ -160,6 +162,21 @@ describe('GameComponentInspector', () => {
       'ent-1',
       expect.objectContaining({ type: 'health' }),
     );
+  });
+
+  it('adds health that ends the game once the project has a screen for that, and says what happens at 0', () => {
+    useUIBuilderStore.setState({ screens: [{ name: 'Lost', showOnNoHealth: true } as UIScreen] });
+    setupStore({ primaryGameComponents: [] });
+    render(<GameComponentInspector />);
+    fireEvent.click(screen.getByText('Add'));
+    fireEvent.click(screen.getByText('Health'));
+    const [, health] = mockAddGameComponent.mock.calls[0];
+    expect(health).toMatchObject({ type: 'health', health: { respawnOnDeath: false } });
+    cleanup();
+    setupStore({ primaryGameComponents: [health, { type: 'characterController', characterController: { speed: 5, jumpHeight: 2, gravityScale: 1, canDoubleJump: false } }] });
+    render(<GameComponentInspector />);
+    expect(screen.getByText('At 0 the player has lost, and your screen "Lost" opens.')).toBeInTheDocument();
+    useUIBuilderStore.setState({ screens: [] });
   });
 
   /**
