@@ -87,9 +87,14 @@ correct** — do not annotate it as a false positive.
 which forces every `scriptData.enabled` to `false` — the source text is kept so
 the remixer can read and adapt it, but nothing compiles until they turn it on
 deliberately. **Any new path that moves `sceneData` across a user boundary must
-call that function**; it is the only thing standing between a published game's
-script and a stranger's `Function(...)`. Playing a published game still runs the
-creator's scripts by design — the sandbox below is the only control there.
+go through `web/src/lib/security/sceneForOthers.ts`: `toRemixScene()` for
+anything saved into another person's project, and `toPlayerScene()` only for
+playing, because it leaves scripts on.** Both also leave out the creator's file
+names and prompts. `sceneForOthersCoverage.test.ts` checks the readers of
+published scenes. The quarantine inside `toRemixScene()` is the only thing
+standing between a published game's script and a stranger's `Function(...)`.
+Playing a published game still runs the creator's scripts by design — the
+sandbox below is the only control there.
 
 **Layers that exist today** (defence in depth — NOT a security boundary):
 

@@ -68,12 +68,22 @@ use a project URL, `/editor/<id>?mcp=<token>`, and that one does go through
 sign-in whenever Clerk is configured and you are signed out: sign in first, then
 open it.
 Once attached, a persistent indicator names each command that ran or was
-refused, with a one-click **Detach**. The bridge runs an **allowlist**: 325 of
+refused, with a one-click **Detach**. The bridge runs an **allowlist**: 323 of
 the 383 commands are permitted by name, and anything not enumerated — including
 any command added to the manifest later — is refused. Scripting is denied
 outright: `create_script` source reaches `Function(...)` in the editor (see SEC-2
 in the root `CLAUDE.md`), as are commands that spend generation tokens, export,
-publish, or touch security/economy.
+publish, or touch security/economy. `configure_game_mechanics` and `load_scene`
+are refused as well, because their arguments can hold a script.
+
+**Approval.** In the editor's chat, the person approves each call that can turn a
+script on, just as they do for a call that deletes something. A call over the
+bridge has no such step: consent is given once, when the tab attaches. That is why
+the bridge refuses the commands that take a script from the agent, instead of
+asking. `setup_character`, `load_template` and the scene builders do run over the
+bridge, and can turn on scripts that SpawnForge itself wrote. In the tool list,
+every command that needs approval in chat has `destructiveHint: true`, so an MCP
+client that asks before such tools asks for these too.
 
 The MCP server starts even when the editor is not running — tool calls will return an error until the editor comes online. It auto-reconnects every 5 seconds.
 
@@ -171,6 +181,8 @@ These tools work without an editor connection — they operate on the local docs
 ### Game Creation Commands (329 total)
 
 These tools require an active editor connection. Commands are organised into 41 categories.
+
+The tables list what the assistant in the editor can use. The bridge refuses some of them for a connected agent, among them everything under scripting, `load_scene` and `configure_game_mechanics`. See [Troubleshooting](#troubleshooting).
 
 **Scene Management**
 
@@ -357,7 +369,7 @@ If a command times out, the error message will name the specific command. Retry 
 
 **The tab reads "The relay refused this tab (close code 4400)"** — the URL carried a `role` other than `editor` or `agent`. Nothing retries; fix the URL.
 
-**A command is refused by the bridge** — the editor side runs an allowlist, not a blocklist: only enumerated categories are permitted, so a newly added command is refused until it is classified. Scripting (`create_script` and friends) is denied permanently — its source reaches `Function(...)` in the tab — as are commands that spend generation tokens, export, publish, or touch security/economy. That is by design; run those from the editor itself.
+**A command is refused by the bridge** — the editor side runs an allowlist, not a blocklist: only enumerated categories are permitted, so a newly added command is refused until it is classified. Scripting (`create_script` and friends) is denied permanently — its source reaches `Function(...)` in the tab — as are commands that spend generation tokens, export, publish, or touch security/economy, and `load_scene` and `configure_game_mechanics`, which can carry a script. That is by design; run those from the editor itself.
 
 **`node dist/index.js` fails with "Cannot find module"** — Run `npm run build` in the `mcp-server` directory first to compile TypeScript to JavaScript.
 
