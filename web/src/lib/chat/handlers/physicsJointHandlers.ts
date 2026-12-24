@@ -5,7 +5,8 @@
 import { z } from 'zod';
 import { ownEntry, zEntityId, zVec3, zVec2, parseArgs } from './types';
 import type { ExecutionResult, ToolHandler } from './types';
-import { runMeshOperation } from '@/lib/engine/meshOperations';
+import { runMeshOperation, type MeshOperationSent } from '@/lib/engine/meshOperations';
+import { boundDisplayName } from '@/lib/engine/textureFormatGuard';
 import { buildPhysicsPatch } from '@/lib/physics/updatePhysicsPayload';
 import type { JointData } from '@/stores/editorStore';
 
@@ -28,18 +29,19 @@ const zCsgPair = z.object({
 const zLatheProfile = z.array(zVec2).min(2);
 
 /** Send a merge or a cut and tell the assistant what the engine did, or why it did nothing. */
-async function meshOperation(label: string, send: (requestId: string) => boolean): Promise<ExecutionResult> {
+async function meshOperation(label: string, send: (requestId: string) => MeshOperationSent): Promise<ExecutionResult> {
   const answer = await runMeshOperation(send);
   switch (answer.status) {
     case 'done': {
-      const { name, entityId, leftOut } = answer;
-      const rest = leftOut.length > 0 ? ` Left out, because they have no shape of their own: ${leftOut.join(', ')}. They are still in the scene.` : '';
-      return { success: true, result: { message: `${label} made "${name}".${rest}`, entityId, ...(leftOut.length > 0 ? { leftOut } : {}) } };
+      const { name, entityId, leftOut, gone } = answer;
+      const rest = leftOut ? ` Left out, because they have no shape of their own: ${leftOut}. They are still in the scene.` : '';
+      const unknown = gone > 0 ? ` ${gone} of the ids name no object in the scene.` : '';
+      return { success: true, result: { message: `${label} made "${boundDisplayName(name)}".${rest}${unknown}`, entityId } };
     }
     case 'refused':
       return { success: false, error: `${label} did nothing. ${answer.reason}` };
     case 'not-sent':
-      return { success: false, error: `${label} did nothing: the engine did not accept the command.` };
+      return { success: false, error: `${label} did nothing. ${answer.reason ?? 'The engine did not accept the command.'}` };
     case 'unanswered':
       return { success: true, result: { message: `${label} was sent, but the engine has not confirmed it yet. Check the scene before you go on.` } };
   }

@@ -216,6 +216,7 @@ pub(super) fn apply_combine_requests(
         // Only for `delete_sources`: undo must not add a second copy of a source that stayed.
         let mut sources: Vec<(Entity, HistEntitySnapshot)> = Vec::new();
         let mut left_out: Vec<String> = Vec::new();
+        let mut gone = 0;
         // The merged entity inherits from ONE source: the first that actually
         // contributed geometry. N sources cannot all win, and "first with
         // geometry" is the only choice a user can predict from the selection
@@ -264,10 +265,12 @@ pub(super) fn apply_combine_requests(
                         &src_aux,
                     )));
                 }
+            } else {
+                gone += 1;
             }
         }
 
-        if let Some(reason) = crate::core::mesh_refusals::refuse_combine(mesh_list.len(), &left_out) {
+        if let Some(reason) = crate::core::mesh_refusals::refuse_combine(mesh_list.len(), &left_out, gone) {
             emit_combine_refused(&reason, request.request_id.as_deref());
             continue;
         }
@@ -361,7 +364,7 @@ pub(super) fn apply_combine_requests(
             primary_name: Some(name.clone()),
         });
 
-        emit_meshes_combined(&entity_id_str, &name, &left_out, request.request_id.as_deref());
+        emit_meshes_combined(&entity_id_str, &name, &left_out, gone, request.request_id.as_deref());
     }
 }
 

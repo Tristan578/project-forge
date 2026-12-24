@@ -212,28 +212,108 @@ pub fn rebuild_mesh_from_data(data: &CsgMeshData) -> Mesh {
     mesh
 }
 
-/// `difference` of csgrs looks only at the faces of B that touch the box around A.
-/// When A is deep inside B there is none, and it returns A whole. The other way to
-/// subtract, A and not B, looks at all faces. It is slower, so it is only for this case.
-fn subtract(mesh_a: &CsgMesh<()>, mesh_b: &CsgMesh<()>) -> CsgMesh<()> {
-    let around_a = mesh_a.bounding_box();
-    let touches = mesh_b.polygons.iter().any(|face| face.bounding_box().intersects(&around_a));
-    if !touches && mesh_b.bounding_box().contains(&around_a) {
-        mesh_a.intersection(&mesh_b.inverse())
-    } else {
-        mesh_a.difference(mesh_b)
-    }
+/// Where one shape is, seen from another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// Completely inside.
+    Inside,
+    /// Completely outside. That can be in the hole of a ring or in a valley.
+    Outside,
+    /// The surface of the other shape comes near, so only a cut can tell.
+    Near,
 }
 
+/// How often the surface of `mesh` goes around `point`: 1 inside a closed shape and 0
+/// outside. A surface with an edge, like a terrain, gives a part of that.
+fn winding(mesh: &CsgMesh<()>, point: [f64; 3]) -> f64 {
+    let mut angle = 0.0;
+    for face in &mesh.polygons {
+        let to = |vertex: &CsgVertex| {
+            Vec3::new(vertex.pos.x, vertex.pos.y, vertex.pos.z).as_dvec3() - bevy::math::DVec3::from(point)
+        };
+        for i in 2..face.vertices.len() {
+            let (a, b, c) = (to(&face.vertices[0]), to(&face.vertices[i - 1]), to(&face.vertices[i]));
+            let (la, lb, lc) = (a.length(), b.length(), c.length());
+            let below = la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb;
+            angle += 2.0 * a.dot(b.cross(c)).atan2(below);
+        }
+    }
+    angle / (4.0 * std::f64::consts::PI)
+}
+
+/// When no face of `other` comes near the box around `shape`, that whole box is on one
+/// side of the surface of `other`, so one point of it tells which. Linear in the faces.
+fn place(shape: &CsgMesh<()>, other: &CsgMesh<()>) -> Place {
+    let around = shape.bounding_box();
+    if !other.bounding_box().intersects(&around) {
+        return Place::Outside;
+    }
+    if other.polygons.iter().any(|face| face.bounding_box().intersects(&around)) {
+        return Place::Near;
+    }
+    let center = around.center();
+    let inside = winding(other, [center.x.into(), center.y.into(), center.z.into()]) > 0.5;
+    if inside { Place::Inside } else { Place::Outside }
+}
+
+/// The faces of `mesh` near `other`. Only they can be cut.
+fn faces_near(mesh: &CsgMesh<()>, other: &CsgMesh<()>) -> Vec<CsgPolygon<()>> {
+    let around = other.bounding_box();
+    mesh.polygons.iter().filter(|face| face.bounding_box().intersects(&around)).cloned().collect()
+}
+
+/// The two shapes have more faces near each other than a cut can take.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TooDetailed {
+    pub faces: usize,
+    pub limit: usize,
+}
+
+/// A cut blocks the tab, and its time grows with the square of the faces that meet.
+/// Measured with the release settings in V8. Two balls that share almost everything:
+/// 1,900 faces take 2.4 s to intersect, 3,700 take 14 s. Union and Subtract take 3 s for
+/// 4,400, but two crossed terrains of 16,000 took 110 s.
+const MAX_FACES_INTERSECT: usize = 4_000;
+const MAX_FACES: usize = 8_000;
+
 /// Perform a CSG boolean operation on two meshes.
+///
+/// csgrs is used only where the surfaces meet. Elsewhere it is slow, and wrong for
+/// Subtract: it looks at the faces near the other shape, so it gives back a shape whole
+/// that is deep inside the other one (#10635).
 pub fn perform_csg(
     mesh_a: &CsgMesh<()>,
     mesh_b: &CsgMesh<()>,
     operation: CsgOperation,
-) -> CsgMesh<()> {
-    match operation {
-        CsgOperation::Union => mesh_a.union(mesh_b),
-        CsgOperation::Subtract => subtract(mesh_a, mesh_b),
-        CsgOperation::Intersect => mesh_a.intersection(mesh_b),
+) -> Result<CsgMesh<()>, TooDetailed> {
+    if operation != CsgOperation::Union {
+        let nothing = || CsgMesh::from_polygons(&[], None);
+        let subtract = operation == CsgOperation::Subtract;
+        match (place(mesh_a, mesh_b), place(mesh_b, mesh_a)) {
+            (Place::Outside, _) | (_, Place::Outside) => return Ok(if subtract { mesh_a.clone() } else { nothing() }),
+            (Place::Inside, _) => return Ok(if subtract { nothing() } else { mesh_a.clone() }),
+            // B is a hollow in A.
+            (_, Place::Inside) if subtract => {
+                let faces: Vec<_> = mesh_a.polygons.iter().cloned().chain(mesh_b.inverse().polygons).collect();
+                return Ok(CsgMesh::from_polygons(&faces, None));
+            }
+            (_, Place::Inside) => return Ok(mesh_b.clone()),
+            (Place::Near, Place::Near) => {}
+        }
     }
+
+    let (near_a, near_b) = (faces_near(mesh_a, mesh_b), faces_near(mesh_b, mesh_a));
+    let limit = if operation == CsgOperation::Intersect { MAX_FACES_INTERSECT } else { MAX_FACES };
+    let faces = near_a.len() + near_b.len();
+    if faces > limit {
+        return Err(TooDetailed { faces, limit });
+    }
+    Ok(match operation {
+        CsgOperation::Union => mesh_a.union(mesh_b),
+        CsgOperation::Subtract => mesh_a.difference(mesh_b),
+        // csgrs takes all faces here. Those that are not near cannot be in the result.
+        CsgOperation::Intersect => {
+            CsgMesh::from_polygons(&near_a, None).intersection(&CsgMesh::from_polygons(&near_b, None))
+        }
+    })
 }

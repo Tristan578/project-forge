@@ -5,27 +5,42 @@
  *
  * Free of `@/stores` and `@/hooks`, because an API route can import it.
  */
-import { newSceneExportRequestId } from './sceneExportWire';
+import { newRequestId } from './requestId';
+import { boundDisplayName } from './textureFormatGuard';
 
 export type MeshOperationAnswer =
-  | { status: 'done'; name: string; entityId: string; leftOut: string[] }
+  /** `leftOut` names the objects without a shape, and is empty when there are none. `gone` counts ids of no object. */
+  | { status: 'done'; name: string; entityId: string; leftOut: string; gone: number }
   | { status: 'refused'; reason: string };
 
 export type MeshOperationResult =
   | MeshOperationAnswer
   /** The command itself was refused, so no answer will come. */
-  | { status: 'not-sent' }
+  | { status: 'not-sent'; reason: string | undefined }
   /** No answer in time. A hidden tab draws no frames, so it can still come. */
   | { status: 'unanswered' };
+
+/** Whether the engine took the command. Whether it then did it comes on the event. */
+export interface MeshOperationSent {
+  success: boolean;
+  error?: string | undefined;
+}
+
+/** `names` in a sentence. The engine sends the first few, and the number of all. */
+export function nameLeftOut(names: string[], count = names.length): string {
+  const shown = names.slice(0, 3).map(boundDisplayName);
+  const more = count - shown.length;
+  return shown.join(', ') + (more > 0 ? ` and ${more} more` : '');
+}
 
 /** Long, because one cut of two detailed shapes can take the engine seconds. */
 export const MESH_OPERATION_TIMEOUT_MS = 10_000;
 
 const waiting = new Map<string, (answer: MeshOperationAnswer) => void>();
 
-/** @param send Sends the command with this id. `false` means that it was refused. */
-export function runMeshOperation(send: (requestId: string) => boolean): Promise<MeshOperationResult> {
-  const requestId = newSceneExportRequestId();
+/** @param send Sends the command with this id. */
+export function runMeshOperation(send: (requestId: string) => MeshOperationSent): Promise<MeshOperationResult> {
+  const requestId = newRequestId();
   return new Promise((resolve, reject) => {
     const settle = (result: MeshOperationResult) => {
       clearTimeout(timer);
@@ -35,10 +50,11 @@ export function runMeshOperation(send: (requestId: string) => boolean): Promise<
     const timer = setTimeout(() => settle({ status: 'unanswered' }), MESH_OPERATION_TIMEOUT_MS);
     waiting.set(requestId, settle);
     try {
-      if (!send(requestId)) settle({ status: 'not-sent' });
+      const sent = send(requestId);
+      if (!sent.success) settle({ status: 'not-sent', reason: sent.error });
     } catch (error) {
       reject(error);
-      settle({ status: 'not-sent' });
+      settle({ status: 'not-sent', reason: undefined });
     }
   });
 }

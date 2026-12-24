@@ -147,7 +147,10 @@ pub(super) fn apply_csg_requests(
         // 3. Convert to csgrs format (world space)
         let convert = |mesh, entity, name: &EntityName| {
             core::csg::bevy_mesh_to_csg(mesh, &hierarchy.world_transform(entity))
-                .map_err(|e| format!("The shape of \"{}\" cannot be used: {e}.", name.0))
+                .map_err(|e| {
+                    tracing::warn!("CSG: {e}");
+                    core::mesh_refusals::unusable_shape(&name.0)
+                })
         };
         let (csg_a, csg_b) = match (convert(a_mesh, a_entity, a_name), convert(b_mesh, b_entity, b_name)) {
             (Ok(a), Ok(b)) => (a, b),
@@ -158,11 +161,17 @@ pub(super) fn apply_csg_requests(
         };
 
         // 4. Perform CSG operation
-        let result_csg = core::csg::perform_csg(&csg_a, &csg_b, operation_name);
+        let result_csg = match core::csg::perform_csg(&csg_a, &csg_b, operation_name) {
+            Ok(result) => result,
+            Err(reason) => {
+                refuse(&core::mesh_refusals::too_detailed(&a_name.0, &b_name.0, &reason));
+                continue;
+            }
+        };
 
         // 5. Convert result back to Bevy Mesh. It fails only when nothing is left.
         let Ok((result_mesh, mesh_data)) = core::csg::csg_to_bevy_mesh(&result_csg) else {
-            refuse(core::mesh_refusals::empty_result(operation_name));
+            refuse(&core::mesh_refusals::empty_result(operation_name, &a_name.0, &b_name.0));
             continue;
         };
 

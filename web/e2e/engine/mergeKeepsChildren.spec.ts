@@ -132,27 +132,51 @@ for (const merge of ['combine', 'union'] as const) {
   });
 }
 
-/** A real .glb with one triangle: a node, a mesh, a buffer. */
+/** A real .glb with one triangle on a node that an animation moves. */
 function triangleGlb(): string {
   const points = Buffer.from(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
-  const pad = (data: Buffer, fill: number) => Buffer.concat([data, Buffer.alloc((4 - (data.length % 4)) % 4, fill)]);
+  const times = Buffer.from(new Float32Array([0, 1]).buffer);
+  const places = Buffer.from(new Float32Array([0, 0, 0, 0, 1, 0]).buffer);
+  const data = Buffer.concat([points, times, places]);
+  const pad = (bytes: Buffer, fill: number) => Buffer.concat([bytes, Buffer.alloc((4 - (bytes.length % 4)) % 4, fill)]);
   const json = pad(Buffer.from(JSON.stringify({
     asset: { version: '2.0' },
     scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
     meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
-    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
-    bufferViews: [{ buffer: 0, byteLength: points.length }], buffers: [{ byteLength: points.length }],
+    animations: [{
+      name: 'Hop',
+      channels: [{ sampler: 0, target: { node: 0, path: 'translation' } }],
+      samplers: [{ input: 1, output: 2, interpolation: 'LINEAR' }],
+    }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] },
+      { bufferView: 1, componentType: 5126, count: 2, type: 'SCALAR', min: [0], max: [1] },
+      { bufferView: 2, componentType: 5126, count: 2, type: 'VEC3' },
+    ],
+    bufferViews: [
+      { buffer: 0, byteLength: points.length },
+      { buffer: 0, byteOffset: points.length, byteLength: times.length },
+      { buffer: 0, byteOffset: points.length + times.length, byteLength: places.length },
+    ],
+    buffers: [{ byteLength: data.length }],
   })), 0x20);
   const words = (...values: number[]) => Buffer.from(new Uint32Array(values).buffer);
   return Buffer.concat([
-    words(0x46546c67, 2, 12 + 8 + json.length + 8 + points.length),
-    words(json.length, 0x4e4f534a), json, words(points.length, 0x004e4942), points,
+    words(0x46546c67, 2, 12 + 8 + json.length + 8 + data.length),
+    words(json.length, 0x4e4f534a), json, words(data.length, 0x004e4942), data,
   ]).toString('base64');
 }
 
 // #10635. A model has no mesh on the object that the author selects: its meshes are on parts below it.
 test('a merge or a cut without two shapes changes nothing and says why @engine-smoke', async ({ page, editor }) => {
   await editor.load();
+  // The engine reports an animation when it finds the player on a part of the model. So
+  // a report proves that the parts are there.
+  const animated = await page.evaluateHandle(() => {
+    const ids = new Set<string>();
+    (window.__EDITOR_STORE as Store).subscribe(({ primaryAnimation }) => { if (primaryAnimation) ids.add(primaryAnimation.entityId); });
+    return ids;
+  });
   await page.evaluate((glb) => {
     const { spawnEntity, importGltf } = (window.__EDITOR_STORE as Store).getState();
     spawnEntity('cube', 'Box', [1, 0, 0]);
@@ -163,10 +187,10 @@ test('a merge or a cut without two shapes changes nothing and says why @engine-s
     }
   }, triangleGlb());
   await expect.poll(() => parents(page), soon).toMatchObject({ Box: null, Lamp: null, Robot: null, Car: null });
-  // The parts of a model come a few frames after the model.
-  await page.evaluate(async () => {
-    for (let i = 0; i < 30; i++) await new Promise((resolve) => { requestAnimationFrame(resolve); });
-  });
+  await expect.poll(() => animated.evaluate((ids) => {
+    const { nodes } = (window.__EDITOR_STORE as Store).getState().sceneGraph;
+    return [...ids].map((id) => nodes[id]?.name).sort();
+  }), soon).toEqual(['Car', 'Robot']);
   const before = await parents(page);
 
   const run = (action: 'combineMeshes' | 'csgUnion' | 'csgSubtract' | 'csgIntersect', a: string, b: string) => page.evaluate(([name, ...wanted]) => {
@@ -191,5 +215,19 @@ test('a merge or a cut without two shapes changes nothing and says why @engine-s
     await expect(page.getByText(reason, { exact: false }).last(), `${action} ${a} ${b}`).toBeVisible(soon);
     expect(await parents(page), `${action} ${a} ${b}`).toEqual(before);
   }
+  // The answer brings back the id of the request. The assistant waits for that.
+  const answered = page.waitForEvent('console', { predicate: (line) => line.text().includes('live-request-1'), ...soon });
+  await page.evaluate(() => {
+    const { sceneGraph, csgUnion } = (window.__EDITOR_STORE as Store).getState();
+    const id = (wanted: string) => Object.values(sceneGraph.nodes).find(({ name }) => name === wanted)!.entityId;
+    csgUnion(id('Box'), id('Lamp'), false, 'live-request-1');
+  });
+  expect((await answered).text()).toContain('CSG refused: "Lamp" has no shape of its own.');
+  // An object cannot be cut with itself, and Combine counts it once.
+  await run('csgSubtract', 'Box', 'Box');
+  await expect(page.getByText('Choose two different objects.').last()).toBeVisible(soon);
+  await run('combineMeshes', 'Box', 'Box');
+  await expect(page.getByText('Combine needs at least two objects with a shape.', { exact: true }).last()).toBeVisible(soon);
+  expect(await parents(page)).toEqual(before);
   expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().undoDescription)).not.toMatch(/Combine|CSG/i);
 });

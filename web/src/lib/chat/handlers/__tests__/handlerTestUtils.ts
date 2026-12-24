@@ -7,8 +7,8 @@ import { answerMeshOperation } from '@/lib/engine/meshOperations';
 
 /** The engine takes the command and answers it on an event. The request id comes last. */
 const meshOperationThatWorks = () => vi.fn((...args: unknown[]) => {
-  answerMeshOperation(args.at(-1) as string, { status: 'done', name: 'Result', entityId: 'result', leftOut: [] });
-  return true;
+  answerMeshOperation(args.at(-1) as string, { status: 'done', name: 'Result', entityId: 'result', leftOut: '', gone: 0 });
+  return { success: true };
 });
 
 /**

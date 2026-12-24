@@ -2,4 +2,4 @@
 "web": patch
 ---
 
-Combine, Union, Subtract and Intersect now tell you why they did nothing, for example because a light or an imported model has no shape to use, or because the two objects do not overlap. The AI assistant gets the same reason. Combine no longer replaces a single shape with a copy of itself, and subtracting an object that completely covers the first one is refused instead of deleting it and leaving the first one unchanged.
+Combine, Union, Subtract and Intersect now tell you why they did nothing, for example because a light or an imported model has no shape to use, because the two objects do not overlap, or because the game is still running. The message stays until you close it, and the AI assistant gets the same reason. Combine no longer replaces a single shape with a copy of itself. Subtracting an object that completely covers the first one is refused instead of leaving the first one unchanged, and an object in the hole of a ring or above a valley stays whole. Two shapes that are too detailed to cut are refused instead of freezing the tab.

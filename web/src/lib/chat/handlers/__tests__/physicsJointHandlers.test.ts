@@ -776,30 +776,38 @@ describe('combine_meshes', () => {
   it.each(tools)('%s gives the reason when the engine refuses', async (tool, action, args) => {
     const refuse = vi.fn((...sent: unknown[]) => {
       answerMeshOperation(sent.at(-1) as string, { status: 'refused', reason: '"Lamp" has no shape of its own.' });
-      return true;
+      return { success: true };
     });
     const { result } = await invokeHandler(physicsJointHandlers, tool, args, { [action]: refuse });
     expect(result).toEqual({ success: false, error: expect.stringContaining('did nothing. "Lamp" has no shape of its own.') });
   });
 
   it.each(tools)('%s says that the engine did not take the command', async (tool, action, args) => {
-    const { result } = await invokeHandler(physicsJointHandlers, tool, args, { [action]: vi.fn(() => false) });
+    const { result } = await invokeHandler(physicsJointHandlers, tool, args, { [action]: vi.fn(() => ({ success: false })) });
     expect(result).toEqual({ success: false, error: expect.stringContaining('did not accept') });
+    const told = await invokeHandler(physicsJointHandlers, tool, args, { [action]: vi.fn(() => ({ success: false, error: 'Stop the game first.' })) });
+    expect(told.result).toEqual({ success: false, error: expect.stringContaining('did nothing. Stop the game first.') });
   });
 
   it('names what was left out', async () => {
     const combineMeshes = vi.fn((...sent: unknown[]) => {
-      answerMeshOperation(sent.at(-1) as string, { status: 'done', name: 'Table', entityId: 't', leftOut: ['Lamp', 'Robot'] });
-      return true;
+      answerMeshOperation(sent.at(-1) as string, { status: 'done', name: 'T'.repeat(500), entityId: 't', leftOut: 'Lamp, Robot', gone: 1 });
+      return { success: true };
     });
     const { result } = await invokeHandler(physicsJointHandlers, 'combine_meshes', { entityIds: ['a', 'b', 'c', 'd'] }, { combineMeshes });
-    expect(result).toMatchObject({ success: true, result: { entityId: 't', leftOut: ['Lamp', 'Robot'], message: expect.stringContaining('Lamp, Robot') } });
+    expect(result).toEqual({
+      success: true,
+      result: {
+        entityId: 't',
+        message: `Combine made "${'T'.repeat(60)}…". Left out, because they have no shape of their own: Lamp, Robot. They are still in the scene. 1 of the ids name no object in the scene.`,
+      },
+    });
   });
 
   it('does not claim a result that the engine has not confirmed', async () => {
     vi.useFakeTimers();
     try {
-      const pending = invokeHandler(physicsJointHandlers, 'combine_meshes', { entityIds: ['a', 'b'] }, { combineMeshes: vi.fn(() => true) });
+      const pending = invokeHandler(physicsJointHandlers, 'combine_meshes', { entityIds: ['a', 'b'] }, { combineMeshes: vi.fn(() => ({ success: true })) });
       await vi.advanceTimersByTimeAsync(MESH_OPERATION_TIMEOUT_MS);
       expect((await pending).result).toMatchObject({ result: { message: expect.stringContaining('not confirmed') } });
     } finally {
