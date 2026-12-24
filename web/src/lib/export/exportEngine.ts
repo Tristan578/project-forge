@@ -1,3 +1,6 @@
+import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
+import { showsInScene } from '@/lib/ui/screenScenes';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { ARRANGEMENT_SCENE_DATA_KEY } from '@/lib/music/arrangementTypes';
 import { bundleScripts } from './scriptBundler';
 import { generateGameHTML, type GameTemplateOptions, type EmbeddedWasmData } from './gameTemplate';
@@ -49,18 +52,10 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
 
   throwIfAborted(signal);
 
-  // 3. Get UI data
-  let uiDataJson: string | undefined;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { useUIBuilderStore } = require('@/stores/uiBuilderStore');
-    const uiData = useUIBuilderStore.getState().serialize();
-    if (uiData && uiData.screens && uiData.screens.length > 0) {
-      uiDataJson = JSON.stringify(uiData);
-    }
-  } catch {
-    // uiBuilderStore not available yet
-  }
+  // 3. Get UI data. The game is this one scene, so it has only the screens that show there (#10571).
+  const ui = useUIBuilderStore.getState().serialize();
+  const screens = ui.screens.filter((screen) => showsInScene(screen, store.activeSceneId));
+  const uiDataJson = screens.length > 0 ? JSON.stringify({ ...ui, screens, sceneId: store.activeSceneId }) : undefined;
 
   // 4. Get mobile touch config
   const mobileTouchConfig = store.mobileTouchConfig;
@@ -174,6 +169,8 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
         delete sceneData.prefabInstances;
         delete sceneData.prefabDefinitions;
         delete sceneData[ARRANGEMENT_SCENE_DATA_KEY];
+        // Exported games have no dialogue player yet, so the trees would only add size (#10562).
+        delete sceneData[DIALOGUE_SCENE_KEY];
         const uiData = injectUIData(sceneData);
         resolve(uiData);
       } catch (err) {
@@ -228,19 +225,8 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
   });
 }
 
-function injectUIData(sceneData: unknown): unknown {
-  // Dynamically import uiBuilderStore to avoid circular dependency
-  const sceneObj = sceneData as Record<string, unknown>;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { useUIBuilderStore } = require('@/stores/uiBuilderStore');
-    const uiData = useUIBuilderStore.getState().serialize();
-    sceneObj.gameUi = JSON.stringify(uiData);
-  } catch {
-    // uiBuilderStore not available (no UI builder phase implemented yet)
-    sceneObj.gameUi = null;
-  }
-  return sceneObj;
+function injectUIData(sceneData: Record<string, unknown>): unknown {
+  return withOwnScreensOnly({ ...sceneData, [GAME_UI_SCENE_KEY]: JSON.stringify(useUIBuilderStore.getState().serialize()) });
 }
 
 function buildSceneFromStore(): unknown {

@@ -531,6 +531,17 @@ pub fn emit_procedural_mesh_created(entity_id: &str, name: &str, operation: &str
     }));
 }
 
+/// Emit the procedural mesh event of a merge. `left_out` names the selected objects
+/// without a shape: they are not in the result and are still in the scene.
+pub fn emit_meshes_combined(entity_id: &str, name: &str, left_out: &[String]) {
+    emit_event("PROCEDURAL_MESH_CREATED", &serde_json::json!({
+        "entityId": entity_id,
+        "name": name,
+        "operation": "combine",
+        "leftOut": left_out,
+    }));
+}
+
 /// Emit a procedural mesh error event.
 pub fn emit_procedural_mesh_error(message: &str) {
     emit_event("PROCEDURAL_MESH_ERROR", &serde_json::json!({

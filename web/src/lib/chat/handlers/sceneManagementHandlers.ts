@@ -3,6 +3,7 @@
  * scene transitions, templates, quality presets, and documentation tools.
  */
 
+import type { SetOutcome } from '@/lib/scenes/projectSet';
 import { z } from 'zod';
 import type { ToolHandler, ExecutionResult, InputBinding } from './types';
 import { parseArgs, sceneDispatchThrewResult } from './types';
@@ -63,6 +64,21 @@ function captureFailure(capture: SceneCapture, action: string): ExecutionResult 
   return { success: false, error: `Could not ${action}: ${capture.reason}` };
 }
 
+/** What to do with the menus, HUDs and dialogue of a file or checkpoint; see `SetChoice`. */
+const zSetChoice = z.enum(['both', 'project', 'incoming']);
+
+function describeSetOutcome({ kind, added, twice, shown, checkScripts }: SetOutcome): string {
+  if (kind === 'unchanged') return 'The project\'s UI screens and dialogue trees are unchanged.';
+  const names = (list: string[]) => list.slice(0, 20).map((name) => JSON.stringify(name.slice(0, 80))).join(', ');
+  if (kind === 'replaced') return `The project's UI screens and dialogue trees were replaced with: ${names(added) || 'none'}.`;
+  return [
+    added.length > 0 ? `Added to the project's UI screens and dialogue trees: ${names(added)}.` : '',
+    twice.length > 0 ? `Different versions of the same ones were kept as: ${names(twice)}.` : '',
+    shown.length > 0 ? `The project had these, and they now show in this scene, too: ${names(shown)}.` : '',
+    checkScripts ? 'Some scripts of this scene still name the first version of a dialogue tree. Check them.' : '',
+  ].filter(Boolean).join(' ');
+}
+
 /** AI tool handlers that validate arguments and delegate scene operations to the editor store. */
 export const sceneManagementHandlers: Record<string, ToolHandler> = {
   validate_scene: async (args): Promise<ExecutionResult> => {
@@ -107,7 +123,7 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
   },
 
   load_scene: async (args, ctx): Promise<ExecutionResult> => {
-    const p = parseArgs(z.object({ json: z.string().min(1) }), args);
+    const p = parseArgs(z.object({ json: z.string().min(1), menus: zSetChoice.optional() }), args);
     if (p.error) return p.error;
     // The scene currently on screen is untouched when the load is rejected, so
     // this must not strand the editor: the failure is reported back to the
@@ -117,7 +133,7 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     const { json, turnedOff } = turnOffFileScripts(p.data.json);
     let accepted: boolean;
     try {
-      accepted = ctx.store.loadScene(json, { rejectionStrandsEditor: false });
+      accepted = ctx.store.loadScene(json, { rejectionStrandsEditor: false, projectSet: p.data.menus ?? 'both' });
     } catch (error) {
       // A rejection returns `false`; a THROWN dispatch is re-raised after the
       // store has locked saving (#10079, #10202). "Try again" is the wrong
@@ -131,13 +147,14 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     if (accepted === false) {
       return { success: false, error: `The scene was not loaded. ${sceneLoadRefusalForModel(ctx.store.sceneLoadRefusal())} The current scene is unchanged.` };
     }
-    if (turnedOff.length === 0) return { success: true, result: { message: 'Scene load triggered' } };
+    const message = `Scene load triggered. ${describeSetOutcome(ctx.store.sceneSetOutcome())}`;
+    if (turnedOff.length === 0) return { success: true, result: { message } };
     // The person did not pick this scene, so they are told here too, and not only by the assistant.
     noticeFileScripts(turnedOff, { offer: false });
     return {
       success: true,
       result: {
-        message: `Scene load triggered. ${turnedOff.length} of its scripts were turned off, because scripts run as the user and can use their tokens. `
+        message: `${message} ${turnedOff.length} of its scripts were turned off, because scripts run as the user and can use their tokens. `
           + 'Tell the user. Do not turn them on yourself: the user can read each one in the Scripts panel and turn on those they trust.',
         scriptsTurnedOff: turnedOff.length,
       },
@@ -164,13 +181,13 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
         error: `${describeNewSceneRefusal(ctx.store.newSceneRefusal())} The current scene is unchanged.`,
       };
     }
-    return { success: true, result: { message: 'New scene created' } };
+    return { success: true, result: { message: 'New scene created. The project\'s UI screens and dialogue trees are unchanged.' } };
   },
 
   get_scene_name: async (_args, ctx): Promise<ExecutionResult> => {
     return {
       success: true,
-      result: { sceneName: ctx.store.sceneName, modified: ctx.store.sceneModified },
+      result: { sceneName: ctx.store.sceneName, modified: ctx.store.sceneModified || ctx.store.cloudModified },
     };
   },
 
@@ -282,6 +299,8 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
 
     const result = switchScene(project, targetId);
     if ('error' in result) return { success: false, error: result.error };
+    // Before the engine lets go of the scene: it can be impossible to store what was captured. It throws then.
+    saveProjectScenes(project, ctx.store.projectId);
 
     // `rejectionStrandsEditor: false`: a rejected TARGET leaves the OUTGOING
     // scene on screen and unchanged, so a failed switch must not lock its saves
@@ -297,7 +316,7 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     let accepted: boolean;
     try {
       accepted = result.sceneToLoad
-        ? ctx.store.loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true })
+        ? ctx.store.loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' })
         : ctx.store.newScene();
     } catch (error) {
       // `loadScene`/`newScene` attempt audio and best-effort prefab registry
@@ -360,7 +379,10 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     const result = duplicateScene(project, targetId, p.data.name);
     if ('error' in result) return { success: false, error: result.error };
 
+    const { showScreensInCopy } = await import('@/lib/scenes/projectSet');
+    // First without the screens, so that they stay as they are when it cannot be stored.
     saveProjectScenes(result.project, ctx.store.projectId);
+    saveProjectScenes(showScreensInCopy(result.project, targetId, result.newSceneId), ctx.store.projectId);
     ctx.store.setScenes(
       result.project.scenes.map((s) => ({ id: s.id, name: s.name, isStartScene: s.isStartScene })),
       result.project.activeSceneId
@@ -385,7 +407,9 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
       result.project.scenes.map((s) => ({ id: s.id, name: s.name, isStartScene: s.isStartScene })),
       result.project.activeSceneId
     );
-    return { success: true, result: { message: 'Scene deleted' } };
+    const { describeScreensWithoutScene } = await import('@/lib/scenes/projectSet');
+    const lost = describeScreensWithoutScene(targetId, result.project.scenes);
+    return { success: true, result: { message: lost ? `Scene deleted. ${lost}` : 'Scene deleted' } };
   },
 
   rename_scene: async (args, ctx): Promise<ExecutionResult> => {
@@ -475,11 +499,11 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
   },
 
   restore_checkpoint: async (args, ctx): Promise<ExecutionResult> => {
-    const p = parseArgs(z.object({ checkpointId: z.string().min(1) }), args);
+    const p = parseArgs(z.object({ checkpointId: z.string().min(1), menus: zSetChoice.optional() }), args);
     if (p.error) return p.error;
-    const restored = await ctx.store.restoreCheckpoint(p.data.checkpointId);
+    const restored = await ctx.store.restoreCheckpoint(p.data.checkpointId, p.data.menus ?? 'both');
     return restored
-      ? { success: true, result: { message: 'Restored checkpoint' } }
+      ? { success: true, result: { message: `Restored checkpoint. ${describeSetOutcome(ctx.store.sceneSetOutcome())}` } }
       : { success: false, error: 'The checkpoint restore failed. The previous save is intact; check the Scene Browser error before editing.' };
   },
 

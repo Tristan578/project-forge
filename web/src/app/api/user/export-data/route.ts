@@ -26,6 +26,7 @@ import {
   sellerProfiles,
   moderationAppeals,
 } from '@/lib/db/schema';
+import { exportScenes } from '@/lib/projects/scenes';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 
@@ -268,10 +269,12 @@ async function GET_impl(req: NextRequest) {
     ]);
     });
 
+    const scenes = await exportScenes(userId);
+
     const exportData = {
       exportedAt: new Date().toISOString(),
       profile: userProfile[0] ?? null,
-      projects: userProjects,
+      projects: userProjects.map((project) => ({ ...project, ...scenes.get(project.id) })),
       tokenUsage: userTokenUsage,
       tokenPurchases: userTokenPurchases,
       creditTransactions: userCreditTransactions,

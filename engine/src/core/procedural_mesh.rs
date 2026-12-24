@@ -6,7 +6,7 @@
 //! - Combine: Merge multiple meshes into a single mesh
 
 use bevy::prelude::*;
-use bevy::mesh::{Indices, Mesh, PrimitiveTopology};
+use bevy::mesh::{Indices, Mesh, PrimitiveTopology, VertexAttributeValues};
 use serde::{Deserialize, Serialize};
 
 /// Serializable mesh data for procedural results (stored in snapshots for undo/redo).
@@ -308,6 +308,21 @@ pub fn generate_lathe_mesh(profile: &[[f32; 2]], segments: u32) -> Mesh {
     mesh
 }
 
+/// Positions, normals and indices of a mesh, or `None` when it has no shape to
+/// give. An object without one must not be used up by a merge (#10607).
+pub fn mesh_geometry(mesh: &Mesh) -> Option<(Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u32>)> {
+    let read = |attribute| match mesh.attribute(attribute) {
+        Some(VertexAttributeValues::Float32x3(v)) => v.clone(),
+        _ => vec![],
+    };
+    let positions = read(Mesh::ATTRIBUTE_POSITION);
+    let indices: Vec<u32> = match mesh.indices() {
+        Some(indices) => indices.iter().map(|i| i as u32).collect(),
+        None => (0..positions.len() as u32).collect(),
+    };
+    (!positions.is_empty() && !indices.is_empty()).then(|| (positions, read(Mesh::ATTRIBUTE_NORMAL), indices))
+}
+
 /// Combine multiple meshes into a single mesh.
 /// Each mesh is provided as (positions, normals, indices, transform).
 /// The positions and normals are transformed to world space before merging.
@@ -355,4 +370,30 @@ pub fn rebuild_procedural_mesh(data: &ProceduralMeshData) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, data.uvs.clone());
     mesh.insert_indices(Indices::U32(data.indices.clone()));
     mesh
+}
+
+#[cfg(test)]
+mod mesh_geometry_tests {
+    use super::*;
+
+    fn empty() -> Mesh {
+        Mesh::new(PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
+    }
+
+    #[test]
+    fn a_mesh_without_a_shape_gives_nothing() {
+        assert!(mesh_geometry(&empty()).is_none());
+        let points: Vec<[f32; 3]> = vec![];
+        assert!(mesh_geometry(&empty().with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)).is_none());
+    }
+
+    #[test]
+    fn a_shape_is_read_whole_with_and_without_indices() {
+        let cube = Mesh::from(Cuboid::new(1.0, 1.0, 1.0));
+        let (positions, normals, indices) = mesh_geometry(&cube).unwrap();
+        assert_eq!((positions.len(), normals.len(), indices.len()), (24, 24, 36));
+
+        let triangle = empty().with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
+        assert_eq!(mesh_geometry(&triangle).unwrap().2, [0, 1, 2]);
+    }
 }

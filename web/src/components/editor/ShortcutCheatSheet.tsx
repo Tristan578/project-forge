@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useDialogLayer } from '@spawnforge/ui';
 import { X, Search } from 'lucide-react';
 import { KEYBOARD_SHORTCUTS, SHORTCUT_CATEGORIES, type ShortcutEntry } from '@/data/keyboardShortcuts';
 
@@ -64,21 +65,24 @@ export function ShortcutCheatSheet({ open, onClose }: ShortcutCheatSheetProps) {
   }, [open]);
 
   // Close on Escape
+  const takesKey = useDialogLayer(open);
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         onClose();
       }
     },
-    [onClose]
+    [onClose, takesKey]
   );
 
   useEffect(() => {
     if (!open) return;
 
     const handleFocusTrap = (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (e.key === 'Tab') {
         const dialog = dialogRef.current;
         if (!dialog) return;
@@ -102,7 +106,7 @@ export function ShortcutCheatSheet({ open, onClose }: ShortcutCheatSheetProps) {
       document.removeEventListener('keydown', handleKeyDown, true);
       document.removeEventListener('keydown', handleFocusTrap);
     };
-  }, [open, handleKeyDown]);
+  }, [open, handleKeyDown, takesKey]);
 
   if (!open) return null;
 
