@@ -111,6 +111,14 @@ describe('the menus of a published game', () => {
     expect(own.isMissing).toBe(false);
   });
 
+  it('are read without settings that nobody knows, also in the cells of grids', () => {
+    const junk = Object.fromEntries(Array.from({ length: 50 }, (_, index) => [`junk${index}`, { stateKey: 'x' }]));
+    const cell = { id: 'c', type: 'text', config: { ...junk, content: 'Cell' } };
+    const made = makePlayerUi(scene([screen('Menu', { widgets: [{ id: 'g', type: 'grid', config: { ...junk, columns: 2, cellTemplate: cell } }, { id: 't', type: 'text', config: { ...junk, content: 'Hi' } }] })]))!;
+    expect(made.keys.gameUi).not.toContain('junk');
+    expect(read(made).screens[0].widgets).toMatchObject([{ config: { columns: 2, cellTemplate: { config: { content: 'Cell' } } } }, { config: { content: 'Hi' } }]);
+  });
+
   it('are refused when they are larger than a game may have', () => {
     const long = (length: number) => scene([screen('Menu', { widgets: [createWidget('text', { config: { content: 'x'.repeat(length) } })] })]);
     expect(makePlayerUi(long(MAX_PLAYER_UI_BYTES))).toBeNull();
