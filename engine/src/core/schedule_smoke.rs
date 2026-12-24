@@ -1365,7 +1365,15 @@ fn a_system_without_a_place_expects_that_its_object_is_gone() {
         };
         let source = [read("bridge"), read("core")].join("\n").replace("\r\n", "\n");
         let start = source.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("no source for {system}"));
-        let body = source[start..].split("\n}\n").next().unwrap();
+        // `switch_cameras_for` works on the cameras of the editor, which nothing removes.
+        let body = source[start..].split("\n}\n").next().unwrap().replace("switch_cameras_for(resolved, &mut commands,", "");
+        for (at, _) in body.match_indices("commands") {
+            let before = body[..at].trim_end();
+            assert!(
+                !before.ends_with('=') && !before.ends_with("&mut"),
+                "{system} keeps the commands of an object, or passes them on. Use them at once: this test reads one statement at a time",
+            );
+        }
         for part in body.split("commands").skip(1) {
             let part = part.split(';').next().unwrap();
             if !part.trim_start().starts_with(".entity(") {

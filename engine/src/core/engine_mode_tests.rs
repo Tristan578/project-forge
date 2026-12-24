@@ -1000,6 +1000,10 @@ mod restore_scene_removal_tests {
     #[derive(Resource, Default)]
     struct Wanted(Option<EngineMode>);
 
+    /// Stop and Play come in one update: the restore runs, and no system sees Edit.
+    #[derive(Resource)]
+    struct Restart;
+
     fn wants(mode: EngineMode) -> impl Fn(Res<Wanted>) -> bool + Clone {
         move |wanted| wanted.0 == Some(mode)
     }
@@ -1019,8 +1023,8 @@ mod restore_scene_removal_tests {
             .add_systems(
                 Update,
                 (
-                    snapshot_system.run_if(wants(EngineMode::Play)),
-                    restore_system.run_if(wants(EngineMode::Edit)),
+                    snapshot_system.run_if(wants(EngineMode::Play).and(not(resource_exists::<Restart>))),
+                    restore_system.run_if(wants(EngineMode::Edit).or(resource_exists::<Restart>)),
                     change_mode,
                 )
                     .chain()
@@ -1209,6 +1213,23 @@ mod restore_scene_removal_tests {
         assert_eq!(score(&app), None);
         switch(&mut app, EngineMode::Play);
         assert_eq!(score(&app), Some(0));
+    }
+
+    #[test]
+    fn a_game_that_is_restarted_in_one_update_starts_from_zero() {
+        use crate::core::game_components::GameComponentRuntime;
+        for from in [EngineMode::Play, EngineMode::Paused] {
+            let mut app = running_app();
+            app.update();
+            switch(&mut app, EngineMode::Play);
+            app.world_mut().resource_mut::<GameComponentRuntime>().score = 7;
+            if from == EngineMode::Paused {
+                switch(&mut app, from);
+            }
+            app.insert_resource(Restart);
+            switch(&mut app, EngineMode::Play);
+            assert_eq!(app.world().resource::<GameComponentRuntime>().score, 0, "from {from:?}");
+        }
     }
 
     /// The first tick of the next Play must not hold the keys of the last game.

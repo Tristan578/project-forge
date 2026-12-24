@@ -997,16 +997,15 @@ impl Plugin for GameComponentsPlugin {
 
 // ---- Lifecycle Systems ----
 
-/// Initialize runtime on Edit -> Play transition
+/// Give a game that runs its runtime. Stop took the last one away: see `restore_scene`.
 fn init_game_component_runtime(
     mut commands: Commands,
     mode: Res<super::engine_mode::EngineMode>,
-    mut was_running: Local<bool>,
+    runtime: Option<Res<GameComponentRuntime>>,
     entities: Query<(&EntityId, &GameComponents, &Transform)>,
 ) {
     // A paused game still runs: Resume goes on with its score.
-    let is_running = !mode.is_edit();
-    if is_running && !*was_running {
+    if !mode.is_edit() && runtime.is_none() {
         let mut runtime = GameComponentRuntime::default();
 
         // Count collectibles and init states
@@ -1038,7 +1037,6 @@ fn init_game_component_runtime(
 
         commands.insert_resource(runtime);
     }
-    *was_running = is_running;
 }
 
 /// Clean up runtime on Play -> Edit transition
