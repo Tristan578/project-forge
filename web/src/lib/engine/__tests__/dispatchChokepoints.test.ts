@@ -54,9 +54,9 @@ const ACCOUNTED_FOR: Record<string, { calls: number; reason: string }> = {
   // The store's own wrapper is the third; it reaches the engine through the
   // dispatchers this file registers, so both are covered by the store guard.
   'hooks/useEngineEvents.ts': {
-    calls: 2,
+    calls: 3,
     reason:
-      'registers its dispatchers through setCommandDispatcher / setCommandBatchDispatcher, which guard',
+      'registers its dispatchers through setCommandDispatcher / setCommandBatchDispatcher, which guard; plus get_mode with a fixed empty payload, to see whether the engine takes commands',
   },
 
   // --- Callers with payloads that cannot carry unbounded structure --------

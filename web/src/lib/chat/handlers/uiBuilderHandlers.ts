@@ -21,6 +21,12 @@ const zWidgetType = z.enum(['text', 'image', 'button', 'progress_bar', 'panel', 
  * reachable through AI rather than hard-rejected on one path only.
  */
 const zBound = z.number().min(0, 'size bounds must be >= 0 px').nullable().optional();
+const zTransition = z.object({
+  type: z.enum(['none', 'fade', 'slide_left', 'slide_right', 'slide_up', 'slide_down', 'scale']),
+  durationMs: z.number().nonnegative(),
+  easing: z.enum(['linear', 'ease_in', 'ease_out', 'ease_in_out']),
+});
+
 const zConstraints = z.object({
   offsetX: z.number().optional(),
   offsetY: z.number().optional(),
@@ -120,14 +126,18 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
       showOnKey: z.string().optional(),
       backgroundColor: z.string().optional(),
       blockInput: z.boolean().optional(),
-      transition: z.string().optional(),
+      transition: z.union([zTransition.shape.type.transform((type) => ({ type })), zTransition.partial()]).optional(),
       zIndex: z.number().optional(),
     }), args);
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     const updates: Record<string, unknown> = {};
-    for (const key of ['name', 'showOnStart', 'showOnKey', 'backgroundColor', 'blockInput', 'transition', 'zIndex'] as const) {
+    for (const key of ['name', 'showOnStart', 'showOnKey', 'backgroundColor', 'blockInput', 'zIndex'] as const) {
       if (p.data[key] !== undefined) updates[key] = p.data[key];
+    }
+    if (p.data.transition) {
+      const current = useUIBuilderStore.getState().screens.find((s) => s.id === p.data.screenId)?.transition;
+      updates.transition = { ...current, ...p.data.transition };
     }
     useUIBuilderStore.getState().updateScreen(p.data.screenId, updates);
     return { success: true };
