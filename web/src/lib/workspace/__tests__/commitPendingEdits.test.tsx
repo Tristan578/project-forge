@@ -7,7 +7,11 @@ import { act, cleanup, fireEvent, render, screen } from '@/test/utils/componentT
 import { NumberInput } from '@/components/editor/NumberInput';
 import { setCommandDispatcher } from '@/stores/editorStore';
 import { ENGINE_ANSWER_TIMEOUT_MS, offerEngineAnswer } from '@/lib/engine/engineAnswers';
-import { commitPendingEdits, COMMIT_EDITS_EVENT, isOutsideTheScene } from '../commitPendingEdits';
+import { showInfo } from '@/lib/toast';
+import { commitPendingEdits } from '../commitPendingEdits';
+import { COMMIT_EDITS_EVENT, isOutsideTheScene } from '../pendingEdits';
+
+vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showInfo: vi.fn() }));
 
 describe('commitPendingEdits', () => {
   const sent = vi.fn((_command: string, _payload: unknown) => ({ success: true }));
@@ -20,6 +24,7 @@ describe('commitPendingEdits', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     sent.mockClear();
+    vi.mocked(showInfo).mockClear();
     setCommandDispatcher(sent);
   });
   afterEach(() => {
@@ -100,8 +105,12 @@ describe('commitPendingEdits', () => {
     commitPendingEdits(action);
     await vi.advanceTimersByTimeAsync(ENGINE_ANSWER_TIMEOUT_MS - 1);
     expect(action).not.toHaveBeenCalled();
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await vi.advanceTimersByTimeAsync(2);
     expect(action).toHaveBeenCalledOnce();
+    expect(showInfo).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('last change'));
+    expect(warned).toHaveBeenCalledOnce();
+    warned.mockRestore();
   });
 
   it('goes on waiting while the tab is hidden, because the engine makes no frames then', async () => {
@@ -117,13 +126,20 @@ describe('commitPendingEdits', () => {
     expect(action).toHaveBeenCalledOnce();
   });
 
-  it('runs when the engine refuses the question', () => {
+  it.each([
+    ['refuses the question', () => ({ success: false })],
+    ['throws', () => { throw new Error('unreachable'); }],
+  ])('runs when the engine %s', async (_how, answer) => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
     render(<input aria-label="Field" />);
     screen.getByLabelText('Field').focus();
-    sent.mockReturnValueOnce({ success: false });
+    setCommandDispatcher(answer);
     const action = vi.fn();
     commitPendingEdits(action);
-    return vi.advanceTimersByTimeAsync(0).then(() => expect(action).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(action).toHaveBeenCalledOnce();
+    expect(showInfo).toHaveBeenCalledOnce();
+    warned.mockRestore();
   });
 
   it('leaves the fields of a dialog and of the chat alone', () => {

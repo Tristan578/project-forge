@@ -98,6 +98,8 @@ export default defineConfig({
   // preset history, export/load/reset and the QUALITY_CHANGED editor mirror.
   // It uses real commands and engine exports, never optimistic store writes,
   // and shares a single engine boot for all transitions under the default cap.
+  // e2e/engine/saveWhileTyping.spec.ts (#10643) types a value, presses Ctrl+S and
+  // opens the saved file in a new page: two engine boots under the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,

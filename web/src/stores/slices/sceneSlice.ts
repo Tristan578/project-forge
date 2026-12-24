@@ -27,6 +27,7 @@ import {
   type SceneCheckpoint,
 } from '@/lib/scenes/sceneManager';
 import { captureActiveScene, type SceneCapture } from '@/lib/scenes/captureScene';
+import { applyPendingEdits } from '@/lib/workspace/pendingEdits';
 import { newSceneExportRequestId } from '@/lib/engine/sceneExportWire';
 import { ENGINE_GAVE_NO_DETAIL, boundEngineError, describeSceneRefusal, emptySceneFile, setSceneValidator } from '@/lib/scenes/sceneValidation';
 import {
@@ -667,6 +668,16 @@ function watchForSceneApplied(
 }
 
 /**
+ * Give the engine what the author is still typing, script drafts included, before the
+ * scene is read out and left (#10643). A draft does not survive the scene it belongs to.
+ * @returns Null when there was nothing to commit: then ask for the scene at once, so that
+ *   nothing can change it in between.
+ */
+export function commitEditsBeforeCapture(): Promise<void> | null {
+  return applyPendingEdits(dispatchCommand);
+}
+
+/**
  * Ask the engine to export the active scene. Returns `false` when there is no
  * engine to ask, which `captureActiveScene` reads as "nothing to capture"
  * rather than "asked and got no answer".
@@ -737,6 +748,8 @@ function syncArrangementFromLoadedScene(json: string): void {
  * is a user-facing save that should still tick both.
  */
 async function capturePrefabAwareScene(): Promise<SceneCapture> {
+  const edits = commitEditsBeforeCapture();
+  if (edits) await edits;
   const requestId = newSceneExportRequestId();
   stagePrefabInstancesForExport(requestId, loadPrefabInstances());
   const capture = await captureActiveScene(() => requestSceneExport(requestId));
@@ -1760,6 +1773,8 @@ export const createSceneSlice: StateCreator<
     const isCurrent = () => get().projectId === projectId && get().projectRevision === projectRevision && get().sceneOperationRevision === sceneOperationRevision && get().activeSceneId === activeSceneId;
     set({ checkpointBusy: true, checkpointError: null });
     try {
+      const edits = commitEditsBeforeCapture();
+      if (edits) await edits;
       // Fold the live prefab registry into the captured scene so the checkpoint
       // records the linked instances/definitions the engine export omits
       // (scene.FR-1 N1) — otherwise restoring silently discards them. The
@@ -1866,6 +1881,8 @@ export const createSceneSlice: StateCreator<
       // with its completion mode (#9998), which the engine read-back lacks, so
       // a recovery re-apply of `prior` restages that mode rather than the
       // legacy default.
+      const edits = commitEditsBeforeCapture();
+      if (edits) await edits;
       prior = withCompletionMode(await captureCheckpointScene(requestSceneExport), get().sceneGraph.completionMode);
       if (!isCurrent()) throw new Error('The project changed while restoring. Try again in the intended project.');
       const active = result.project.scenes.find((scene) => scene.id === result.project.activeSceneId)!;

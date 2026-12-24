@@ -4,7 +4,7 @@ import { useState, useCallback, useEffect, useId, useRef } from 'react';
 import { Shuffle, HelpCircle } from 'lucide-react';
 import { useEditorStore, type TerrainDataState } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import { COMMIT_EDITS_EVENT } from '@/lib/workspace/commitPendingEdits';
+import { COMMIT_EDITS_EVENT } from '@/lib/workspace/pendingEdits';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
 
 export function TerrainInspector() {

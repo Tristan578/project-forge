@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect, type KeyboardEvent } from 'react';
 import { Code2, Play, AlertCircle, CheckCircle, Clock, ChevronDown } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
-import { COMMIT_EDITS_EVENT } from '@/lib/workspace/commitPendingEdits';
+import { COMMIT_EDITS_EVENT } from '@/lib/workspace/pendingEdits';
 
 const EMPTY_CODE = 'return base_color;';
 const EMPTY_NAME = 'Custom WGSL';

@@ -45,7 +45,12 @@ export function askEngine<T>(send: () => boolean, read: (type: string, payload: 
     };
     listeners.add(listener);
     wait();
-    if (!send()) finish(null);
+    // A throw counts as a refusal: whoever waits must go on, or a save would never run.
+    try {
+      if (!send()) finish(null);
+    } catch {
+      finish(null);
+    }
   });
 }
 
@@ -54,11 +59,13 @@ export function askEngine<T>(send: () => boolean, read: (type: string, payload: 
  *
  * It empties its queues once in each frame, in no fixed order. An answer therefore proves
  * that the frame is running, and the timer lets it end before the caller goes on.
+ * @returns False when the engine refused the question or did not answer in time.
  */
-export async function engineCaughtUp(dispatch: (command: string, payload: unknown) => unknown): Promise<void> {
-  await askEngine(
+export async function engineCaughtUp(dispatch: (command: string, payload: unknown) => unknown): Promise<boolean> {
+  const answer = await askEngine(
     () => (dispatch('get_post_processing', {}) as { success?: boolean } | undefined)?.success !== false,
     (type) => (type === 'QUERY_POST_PROCESSING' ? true : undefined),
   );
   await new Promise((resolve) => setTimeout(resolve, 0));
+  return answer !== null;
 }

@@ -7,15 +7,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@/test/utils/componentTestUtils';
 import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { useEditorStore, setCommandDispatcher } from '@/stores/editorStore';
+import { Celebration } from '@/components/ui/Celebration';
 import { CustomWgslEditor } from '../CustomWgslEditor';
 import { NumberInput } from '../NumberInput';
 import { SceneToolbar } from '../SceneToolbar';
 import { ScriptEditorPanel } from '../ScriptEditorPanel';
 import { Sidebar } from '../Sidebar';
 import { TerrainInspector } from '../TerrainInspector';
-import { showInfo } from '@/lib/toast';
+import { dropScriptDrafts, useScriptDraftStore } from '@/stores/scriptDraftStore';
+import { showInfo, showSuccess } from '@/lib/toast';
 
-vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showInfo: vi.fn() }));
+vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showInfo: vi.fn(), showSuccess: vi.fn() }));
 vi.mock('next/dynamic', () => ({
   __esModule: true,
   default: () => function CodeEditor({ value, onChange }: { value?: string; onChange?: (value: string) => void }) {
@@ -25,6 +27,10 @@ vi.mock('next/dynamic', () => ({
 
 const before = useEditorStore.getState();
 let log: string[];
+const nodes = Object.fromEntries(['e1', 'a', 'b'].map((entityId) => [entityId, {
+  entityId, name: entityId.toUpperCase(), parentId: null, children: [], components: [], visible: true,
+}]));
+const graph = (all: typeof nodes) => ({ ...before.sceneGraph, nodes: all, rootIds: Object.keys(all) });
 
 /** The engine answers a query in its next frame. */
 async function frames() {
@@ -37,11 +43,13 @@ async function frames() {
 beforeEach(() => {
   vi.useFakeTimers();
   log = [];
+  vi.mocked(showInfo).mockClear();
   setCommandDispatcher(() => ({ success: true }));
   useEditorStore.setState({
     engineMode: 'edit',
     projectId: null,
     sceneLoadError: null,
+    sceneGraph: graph(nodes),
     saveScene: () => { log.push('save'); },
     play: () => { log.push('play'); return true; },
     stop: () => { log.push('stop'); },
@@ -50,6 +58,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  dropScriptDrafts([...useScriptDraftStore.getState().drafts.keys()]);
   vi.useRealTimers();
   useEditorStore.setState(before, true);
 });
@@ -132,6 +141,59 @@ describe('keyboard save and play', () => {
     expect(log).toEqual(['save']);
     expect(screen.getByText('unsaved')).toBeInTheDocument();
     expect(showInfo).toHaveBeenCalledWith(expect.stringContaining('Press Stop'));
+  });
+
+  it('keeps a draft when the panel closes, and saves it from there', async () => {
+    useEditorStore.setState({ primaryId: 'a', allScripts: { a: { source: 'old', enabled: true } } });
+    const panel = render(<ScriptEditorPanel />);
+    typeInto('Code', 'typed');
+    panel.unmount();
+    render(<SceneToolbar />);
+    fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+    await frames();
+    expect(log).toEqual(['script a: typed', 'save']);
+  });
+
+  it('keeps the draft of a deleted object until the delete is undone', async () => {
+    useEditorStore.setState({ primaryId: 'a', allScripts: { a: { source: 'old', enabled: true } } });
+    render(<><ScriptEditorPanel /><SceneToolbar /></>);
+    typeInto('Code', 'typed');
+    act(() => useEditorStore.setState({ primaryId: null, sceneGraph: graph({}) }));
+    fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+    await frames();
+    expect(log).toEqual(['save']);
+    act(() => useEditorStore.setState({ primaryId: 'a', sceneGraph: graph(nodes) }));
+    act(() => useEditorStore.getState().setEntityScript('a', { source: 'old', enabled: true }));
+    expect(screen.getByLabelText('Code')).toHaveValue('typed');
+  });
+
+  it('says so when a change by the assistant replaces a draft', () => {
+    useEditorStore.setState({ primaryId: 'a', allScripts: { a: { source: 'old', enabled: true } } });
+    render(<ScriptEditorPanel />);
+    typeInto('Code', 'typed');
+    act(() => useEditorStore.getState().setEntityScript('a', { source: 'from the assistant', enabled: true }));
+    expect(screen.getByLabelText('Code')).toHaveValue('from the assistant');
+    expect(screen.queryByText('unsaved')).toBeNull();
+    expect(showInfo).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('"A"'));
+  });
+
+  it('says how many scripts it saved when there were several', async () => {
+    const old = { source: 'old', enabled: true };
+    useEditorStore.setState({ primaryId: 'a', allScripts: { a: old, b: old } });
+    render(<><ScriptEditorPanel /><SceneToolbar /></>);
+    typeInto('Code', 'new a');
+    act(() => useEditorStore.setState({ primaryId: 'b' }));
+    fireEvent.keyDown(typeInto('Code', 'new b'), { key: 's', ctrlKey: true });
+    await frames();
+    expect(log).toEqual(['script a: new a', 'script b: new b', 'save']);
+    expect(showSuccess).toHaveBeenCalledWith('2 scripts saved.');
+  });
+
+  it('goes on while the celebration is on the screen, which blocks nothing', async () => {
+    render(<>{field()}<Celebration title="Done" message="" onDismiss={() => {}} /><SceneToolbar /></>);
+    fireEvent.keyDown(typeInto('Size', '7'), { key: 's', ctrlKey: true });
+    await frames();
+    expect(log).toEqual(['size 7', 'save']);
   });
 
   it('sends a terrain value that waits for a pause, once', async () => {

@@ -9,8 +9,8 @@ import { SCRIPT_TEMPLATES } from '@/lib/scripting/scriptTemplates';
 import { FORGE_TYPE_DEFINITIONS } from '@/lib/scripting/forgeTypes';
 import type { VisualScriptGraph } from '@/lib/scripting/visualScriptTypes';
 import { compileGraph } from '@/lib/scripting/graphCompiler';
-import { showInfo } from '@/lib/toast';
-import { COMMIT_EDITS_EVENT } from '@/lib/workspace/commitPendingEdits';
+import { ownEntry } from '@/lib/scripting/scriptDrafts';
+import { dropScriptDrafts, keepScriptDraft, useScriptDraftStore } from '@/stores/scriptDraftStore';
 
 // Dynamic import Monaco with SSR disabled (it accesses browser APIs)
 const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false });
@@ -30,16 +30,6 @@ function onUpdate(dt) {
 }
 `;
 
-interface ScriptDraft {
-  source: string;
-  /** The stored script that the author started from. */
-  base: string;
-}
-
-/** Ids come from scene files, so an inherited key must not read as a script. */
-const ownScript = <T,>(scripts: Record<string, T>, id: string): T | undefined =>
-  Object.hasOwn(scripts, id) ? scripts[id] : undefined;
-
 export function ScriptEditorPanel() {
   const primaryId = useEditorStore((s) => s.primaryId);
   const primaryName = useEditorStore((s) => s.primaryName);
@@ -53,23 +43,16 @@ export function ScriptEditorPanel() {
 
   const [viewMode, setViewMode] = useState<'code' | 'graph'>('code');
   const [graphData, setGraphData] = useState<VisualScriptGraph>({ nodes: [], edges: [] });
-  // Code that is typed and not saved yet, by the object it belongs to.
-  const [drafts, setDrafts] = useState<ReadonlyMap<string, ScriptDraft>>(new Map());
   const [showConsole, setShowConsole] = useState(true);
   const consoleRef = useRef<HTMLDivElement>(null);
   const monacoSetup = useRef(false);
 
-  const currentScript = primaryId ? ownScript(allScripts, primaryId) ?? primaryScript : null;
+  const currentScript = primaryId ? ownEntry(allScripts, primaryId) ?? primaryScript : null;
   const storedSource = currentScript?.source ?? '';
   const enabled = currentScript?.enabled ?? true;
-  // A script that was changed elsewhere, such as by the assistant, replaces the draft.
-  const draft = primaryId ? drafts.get(primaryId) : undefined;
+  const draft = useScriptDraftStore((s) => (primaryId ? s.drafts.get(primaryId) : undefined));
   const isDirty = draft !== undefined && draft.base === storedSource;
   const source = isDirty ? draft.source : storedSource;
-
-  const dropDraft = useCallback((entityId: string) => {
-    setDrafts((all) => new Map([...all].filter(([id]) => id !== entityId)));
-  }, []);
 
   // Auto-scroll console
   useEffect(() => {
@@ -80,52 +63,31 @@ export function ScriptEditorPanel() {
 
   const handleSave = useCallback(() => {
     if (!primaryId) return;
+    dropScriptDrafts([primaryId]);
     setScript(primaryId, source, enabled);
-    dropDraft(primaryId);
-  }, [primaryId, source, enabled, setScript, dropDraft]);
-
-  // Ctrl+S and Ctrl+P save the drafts first, each one to the object it was typed for.
-  useEffect(() => {
-    if (drafts.size === 0) return;
-    const commit = (e: Event) => {
-      const state = useEditorStore.getState();
-      const stored = (id: string) => ownScript(state.allScripts, id) ?? (id === state.primaryId ? state.primaryScript : null);
-      const valid = [...drafts].filter(([id, { base }]) => stored(id)?.source === base);
-      if (valid.length === 0) return;
-      // Stop puts the scripts from before Play back, so a draft would be lost (#10584).
-      if (state.engineMode !== 'edit') {
-        showInfo('Your script changes are not saved yet. Press Stop, then save again.');
-        return;
-      }
-      e.preventDefault();
-      for (const [id, { source: code }] of valid) setScript(id, code, stored(id)?.enabled ?? true);
-      setDrafts(new Map());
-    };
-    window.addEventListener(COMMIT_EDITS_EVENT, commit);
-    return () => window.removeEventListener(COMMIT_EDITS_EVENT, commit);
-  }, [drafts, setScript]);
+  }, [primaryId, source, enabled, setScript]);
 
   const handleAddScript = useCallback(() => {
     if (!primaryId) return;
+    dropScriptDrafts([primaryId]);
     setScript(primaryId, DEFAULT_SCRIPT, true);
-    dropDraft(primaryId);
-  }, [primaryId, setScript, dropDraft]);
+  }, [primaryId, setScript]);
 
   const handleRemoveScript = useCallback(() => {
     if (!primaryId) return;
+    dropScriptDrafts([primaryId]);
     removeScript(primaryId);
-    dropDraft(primaryId);
-  }, [primaryId, removeScript, dropDraft]);
+  }, [primaryId, removeScript]);
 
   const handleApplyTemplate = useCallback(
     (templateId: string) => {
       if (!primaryId) return;
       const template = SCRIPT_TEMPLATES.find((t) => t.id === templateId);
       if (!template) return;
+      dropScriptDrafts([primaryId]);
       applyScriptTemplate(primaryId, templateId, template.source);
-      dropDraft(primaryId);
     },
-    [primaryId, applyScriptTemplate, dropDraft]
+    [primaryId, applyScriptTemplate]
   );
 
   // Monaco editor mount handler — register forge.* type definitions
@@ -293,8 +255,8 @@ export function ScriptEditorPanel() {
               checked={enabled}
               onChange={(e) => {
                 if (primaryId) {
+                  dropScriptDrafts([primaryId]);
                   setScript(primaryId, source, e.target.checked);
-                  dropDraft(primaryId);
                 }
               }}
               className="h-3 w-3"
@@ -307,7 +269,7 @@ export function ScriptEditorPanel() {
             onClick={handleSave}
             disabled={!isDirty}
             className="rounded p-1 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-300 disabled:opacity-30"
-            title="Save (Ctrl+S)"
+            title="Save (Ctrl+S, or Cmd+S on a Mac)"
           >
             <Save size={14} />
           </button>
@@ -348,8 +310,8 @@ export function ScriptEditorPanel() {
             onCompile={() => {
               const result = compileGraph(graphData);
               if (result.success && primaryId) {
+                dropScriptDrafts([primaryId]);
                 setScript(primaryId, result.code, enabled);
-                dropDraft(primaryId);
               }
               if (result.errors.length > 0) {
                 result.errors.forEach((e) => console.warn('[VisualScript]', e.message));
@@ -364,8 +326,8 @@ export function ScriptEditorPanel() {
           onChange={(value) => {
             if (!primaryId) return;
             const code = value ?? '';
-            if (code === storedSource) dropDraft(primaryId);
-            else setDrafts((all) => new Map(all).set(primaryId, { source: code, base: storedSource }));
+            if (code === storedSource) dropScriptDrafts([primaryId]);
+            else keepScriptDraft(primaryId, { source: code, base: storedSource });
           }}
           onMount={handleEditorDidMount}
           theme="vs-dark"

@@ -11,6 +11,7 @@ import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
 import { showError } from '@/lib/toast';
 import { commitPendingEdits } from '@/lib/workspace/commitPendingEdits';
+import { hasScriptDrafts } from '@/stores/scriptDraftStore';
 import { Save, FolderOpen, FilePlus, Download, Cloud, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
 import { ExportDialog } from './ExportDialog';
 import { SceneBrowser } from './SceneBrowser';
@@ -210,7 +211,7 @@ export function SceneToolbar() {
   }, [newScene, reportNewSceneFailure]);
 
   const handleNew = useCallback(async () => {
-    if (sceneModified) {
+    if (sceneModified || hasScriptDrafts()) {
       if (!await confirm('Discard unsaved changes and create a new scene?')) return;
     }
     runNewScene();
@@ -315,7 +316,7 @@ export function SceneToolbar() {
         onClick={handleSave}
         disabled={!isEdit}
         className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
-        title="Save (Ctrl+S)"
+        title="Save (Ctrl+S, or Cmd+S on a Mac)"
         aria-label="Save"
       >
         <Save size={13} />
