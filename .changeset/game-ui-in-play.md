@@ -10,7 +10,8 @@ Menus and HUDs now work when you press Play in the editor. Before this they were
 - A menu, which is a screen that blocks input, gets the keys and taps while it is open: Tab and the arrow keys move through it, and the character stops. A HUD leaves the keys to the game.
 - Screens fit a phone: text and spacing follow the size of the game, and buttons stay on the screen and are large enough to tap.
 - The UI Builder shows a screen in the view at the size that it has in the game, and its settings are one click away from any widget.
-- A menu can pause the game while it is open. The Pause Menu preset does.
+- A menu can pause the game while it is open. The Main Menu, Pause Menu and Game Over presets do.
+- A win is announced with "Play again" and "Stop". A menu of your own that opens on winning takes its place.
 - The assistant can now bind a bar, slider, switch or grid to a value. Before, it said so but nothing followed the value.
 - A playtest recording or replay ends with a message when the game starts again.
 - The presets work as they are. Main menu and HUD show on start, "Play", "Resume", "Continue" and "X" close their screen, and "Main Menu" starts over. A copy of a screen keeps its buttons and panels to itself.

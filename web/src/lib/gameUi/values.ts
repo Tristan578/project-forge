@@ -19,6 +19,8 @@ export const MAX_LIST_ENTRIES = 200;
 export const MAX_ENTRY_FIELDS = 20;
 /** A whole list. */
 export const MAX_LIST_SIZE = 20_000;
+/** What a value may be, for a message to the author. */
+export const VALUES_IN_WORDS = `text of up to ${MAX_VALUE_TEXT.toLocaleString('en')} characters, numbers, true or false, and lists of up to ${MAX_LIST_ENTRIES} of those or of simple records`;
 /** The name of a value or of a field. */
 export const MAX_NAME = 200;
 /** One text on a screen, after its values are filled in. */
