@@ -201,7 +201,7 @@ describe('saving and reopening', () => {
       exported = 'Project';
       recoveryProjectOpening();
       useEditorStore.setState({ projectId: 'p1', engineMode: 'edit', saveScene: () => { save(exported); } });
-      store.getState().loadScene(JSON.stringify(sceneFixture('Project')), { deferUntilEngineAttaches: true });
+      store.getState().loadScene(JSON.stringify(sceneFixture('Project')), { deferUntilEngineAttaches: true, projectSet: 'own' });
       loaded();
       graph();
     });
@@ -263,15 +263,15 @@ describe('saving and reopening', () => {
     expect(save()).toBe(JSON.stringify(engineExport('Scene')));
   });
 
-  it('does not keep the last scene\'s UI when the next one has none', () => {
-    ui().createScreen('Old');
+  it('keeps the project\'s UI in a new scene and in a scene without any', () => {
+    ui().createScreen('HUD');
     ui().applyTheme(THEME);
+    const before = ui().serialize();
     store.getState().loadScene(JSON.stringify(engineExport('Next')));
-    expect(ui().serialize()).toEqual({ version: 1, screens: [], globalTheme: null });
-
-    ui().createScreen('Old');
     store.getState().newScene();
-    expect(ui().screens).toEqual([]);
+    expect(ui().serialize()).toEqual(before);
+    // Nor can it be undone less far.
+    expect(ui().undoStack.length).toBeGreaterThan(0);
   });
 
   it('keeps the current UI when the engine refuses the new scene', () => {
@@ -326,7 +326,7 @@ describe('checkpoints', () => {
     ui().createScreen('Made later');
 
     await expect(store.getState().restoreCheckpoint(checkpoint!.id)).resolves.toBe(true);
-    expect(screenNames()).toEqual(['In the checkpoint']);
+    expect(screenNames()).toEqual(['Made later', 'In the checkpoint']);
   });
 
   it('puts the current UI back when a restore fails after it replaced the scene', async () => {

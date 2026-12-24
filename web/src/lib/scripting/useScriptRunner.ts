@@ -7,7 +7,9 @@ import {
 } from './scriptLimits';
 import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
 import { connectDialogue, dialogueVariables, type DialogueConnection } from './dialogueBridge';
+import { scriptTimeoutMessage } from './scriptTimeoutMessage';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { entitiesGoneSincePlay } from '@/lib/scenes/deletedEntities';
 import { audioManager } from '@/lib/audio/audioManager';
 import { extractWaveform } from '@/lib/audio/waveformExtractor';
 import { AsyncChannelRouter } from '@/lib/scripting/asyncChannelRouter';
@@ -200,7 +202,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
    * worker and only re-resets already-empty state.
    *
    * Every path that stops Play from INSIDE the session (the watchdog, a sandbox
-   * boot failure) must call this before `setEngineMode('edit')`, not leave it to
+   * boot failure) must call this before `stop()`, not leave it to
    * the edit-mode branch of the effect below. That branch is guarded on
    * `workerRef.current`, and the play-mode branch on `!workerRef.current`: a
    * ref left pointing at a dead host makes the next Play start nothing, and a
@@ -341,7 +343,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
                 endPlaySession();
                 addScriptLog({ entityId: '*', level: 'error', message: creatorMessage, timestamp: Date.now() });
                 showError(creatorMessage);
-                useEditorStore.getState().setEngineMode('edit');
+                useEditorStore.getState().stop();
               },
             })
           : new Worker(
@@ -426,6 +428,9 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           reportLimit('message', `A script sent something the editor could not read${type}. It was ignored.`);
           return;
         }
+        // The game has ended, but a message sent before that can still arrive. Its
+        // commands would change the authored scene (#10579). Logs still count.
+        if (useEditorStore.getState().engineMode === 'edit' && msg.type !== 'log' && msg.type !== 'error') return;
         // What was done before was not asked for by this script message.
         takeDialogueWork();
         try {
@@ -517,7 +522,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           case 'ui_screen': {
             try {
               const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-              uiStore.getState().handleRuntimeScreenAction(msg.action, msg.target);
+              uiStore.getState().handleRuntimeScreenAction(msg.action, msg.target, useEditorStore.getState().activeSceneId);
             } catch {
               // uiBuilderStore not available yet
             }
@@ -526,7 +531,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           case 'ui_widget': {
             try {
               const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-              uiStore.getState().handleRuntimeWidgetAction(msg);
+              uiStore.getState().handleRuntimeWidgetAction(msg, useEditorStore.getState().activeSceneId);
             } catch {
               // uiBuilderStore not available yet
             }
@@ -652,8 +657,10 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       // Gather scripts
       const store = useEditorStore.getState();
       const scripts: { entityId: string; source: string; enabled: boolean }[] = [];
+      // Deleted in the frame that started Play. The graph without them is already here.
+      const gone = new Set(entitiesGoneSincePlay(store.sceneGraph));
 
-      if (store.primaryScript && store.primaryId) {
+      if (store.primaryScript && store.primaryId && !gone.has(store.primaryId)) {
         scripts.push({
           entityId: store.primaryId,
           source: store.primaryScript.source,
@@ -662,7 +669,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       }
 
       for (const [eid, script] of Object.entries(store.allScripts)) {
-        if (!scripts.find(s => s.entityId === eid)) {
+        if (!gone.has(eid) && !scripts.find(s => s.entityId === eid)) {
           scripts.push({ entityId: eid, source: script.source, enabled: script.enabled });
         }
       }
@@ -804,21 +811,24 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
         // Start watchdog — if Worker doesn't respond in 5s, terminate it
         watchdogRef.current ??= setTimeout(() => {
           console.error('[ScriptRunner] Worker timeout — possible infinite loop. Terminating.');
-          showError('Script timed out — possible infinite loop detected. Play mode stopped.');
+          const { allScripts, sceneGraph } = useEditorStore.getState();
+          const timeoutMessage = scriptTimeoutMessage(allScripts, sceneGraph.nodes);
+          showError(timeoutMessage);
           addScriptLog({
             // '*' for the same reason as above: '' matched no entity, so the
             // one message explaining why Play stopped was never displayed.
             entityId: '*',
             level: 'error',
-            message: 'Script execution timed out (possible infinite loop). Play mode stopped.',
+            message: timeoutMessage,
             timestamp: Date.now(),
           });
           // The whole teardown, not just the worker: nulling `workerRef` makes
           // the edit-mode branch below skip everything else it would reset.
           watchdogRef.current = null;
           endPlaySession();
-          // Stop play mode via store action
-          useEditorStore.getState().setEngineMode('edit');
+          // The engine must stop too: a save while it still plays stores the
+          // scene from before Play. Its answer sets the mode.
+          useEditorStore.getState().stop();
         }, WATCHDOG_TIMEOUT_MS);
 
         // Gather 2D state for the worker (tilemap data can change during play via setTile)

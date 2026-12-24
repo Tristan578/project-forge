@@ -31,10 +31,14 @@ pub mod edit_mode;
 pub mod engine_mode;
 pub mod entity_factory;
 pub mod entity_id;
+pub mod entity_tree;
 pub mod environment;
+pub mod finite;
 pub mod game_camera;
 pub mod game_components;
 pub mod gizmo;
+#[cfg(test)]
+mod gltf_reflection_tests;
 pub mod history;
 pub mod input;
 pub mod json_guard;
@@ -89,10 +93,15 @@ pub mod snap;
 /// with the file rather than with this declaration.
 mod snapshot_producer_parity_tests;
 pub mod sprite;
+pub mod sprite_animation;
 pub mod system_timing;
 pub mod terrain;
 pub mod tilemap;
 pub mod tileset;
+/// Undoing a delete restores the whole tree (#10579). Carries its own
+/// `#![cfg(test)]`, like the modules above.
+mod undo_delete_tests;
+mod undo_merge_tests;
 pub mod viewport;
 pub mod visibility;
 

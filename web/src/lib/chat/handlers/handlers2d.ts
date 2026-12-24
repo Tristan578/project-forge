@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import type { ToolHandler, ExecutionResult } from './types';
 import { zEntityId, zVec2, zVec4, parseArgs, ownEntry } from './types';
+import { resizeTilemap } from '@/lib/tilemap/resizeTilemap';
 import { defaultPhysics2dData } from '@/lib/physics/physics2dPayload';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import type {
@@ -610,7 +611,7 @@ const spriteAnimHandlers: Record<string, ToolHandler> = {
         return { success: false, error: `No animation state machine for entity ${entityId}` };
       }
 
-      const existingParam = existing.parameters[paramName];
+      const existingParam = ownEntry(existing.parameters, paramName);
       let updatedParam: AnimParamData;
 
       if (existingParam) {
@@ -632,10 +633,9 @@ const spriteAnimHandlers: Record<string, ToolHandler> = {
         }
       }
 
-      ctx.store.setAnimationStateMachine(entityId, {
-        ...existing,
-        parameters: { ...existing.parameters, [paramName]: updatedParam },
-      });
+      if (ctx.store.setAnimationParam(entityId, paramName, updatedParam) === false) {
+        return { success: false, error: `The engine refused the value for parameter "${paramName}"` };
+      }
 
       return { success: true, result: { message: `Set parameter "${paramName}"` } };
     } catch (err) {
@@ -1008,20 +1008,7 @@ const tilemapHandlers: Record<string, ToolHandler> = {
         return { success: false, error: `No tilemap for entity ${entityId}` };
       }
 
-      const [oldW] = tilemap.mapSize;
-      const newSize: [number, number] = [width, height];
-
-      const layers = tilemap.layers.map(layer => {
-        const newTiles: (number | null)[] = new Array(width * height).fill(null);
-        for (let y = 0; y < Math.min(height, tilemap.mapSize[1]); y++) {
-          for (let x = 0; x < Math.min(width, oldW); x++) {
-            newTiles[y * width + x] = layer.tiles[y * oldW + x] ?? null;
-          }
-        }
-        return { ...layer, tiles: newTiles };
-      });
-
-      ctx.store.setTilemapData(entityId, { ...tilemap, mapSize: newSize, layers });
+      ctx.store.setTilemapData(entityId, resizeTilemap(tilemap, width, height));
       return { success: true, result: { message: `Resized tilemap to ${width}x${height}` } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to resize tilemap' };

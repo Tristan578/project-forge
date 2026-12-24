@@ -28,6 +28,7 @@
 // import of `@/stores/` drags the client-only store into a server graph and breaks
 // `next build` (see `.claude/rules/gotchas.md` → the RSC-boundary entry).
 import type {
+  CollisionShape,
   SpriteData,
   SpriteAnchor,
   Camera2dData,
@@ -203,6 +204,21 @@ export function parseCamera2dWire(source: unknown): Camera2dData | null {
 // Tilemaps
 // ---------------------------------------------------------------------------
 
+/** Mirrors `CollisionShape` in `engine/src/core/tilemap.rs`. */
+const COLLISION_SHAPES = {
+  none: true, full: true, halfTop: true, halfBottom: true, slopeLeft: true, slopeRight: true,
+} satisfies Record<CollisionShape, true>;
+
+/** Cells are matched by position, so an unknown shape becomes `none` rather than being dropped. */
+function readCollisionShapes(raw: unknown): Pick<TilemapLayer, 'collisionShapes'> {
+  // The engine writes an empty list for a layer without any, and the store leaves the field out.
+  if (!Array.isArray(raw) || raw.length === 0) return {};
+  return {
+    collisionShapes: Array.from(raw, (shape: unknown): CollisionShape =>
+      (typeof shape === 'string' && Object.hasOwn(COLLISION_SHAPES, shape) ? shape as CollisionShape : 'none')),
+  };
+}
+
 /**
  * Inbound `TILEMAP_CHANGED`. `TilemapData` carries `rename_all`, so the field
  * names and the `origin` spelling already match the store; what needs checking is
@@ -213,6 +229,9 @@ export function parseCamera2dWire(source: unknown): Camera2dData | null {
  * array and the inspector permits 1000x1000, so validating every scalar would be
  * a million checks per event on a payload the engine itself produced. Layer count
  * is small, so each layer's own shape IS checked.
+ *
+ * Every field of the Rust struct has to be carried, because `set_tilemap_data` replaces
+ * the whole map: a field left out here is erased by the next edit of any tile.
  */
 export function parseTilemapWire(source: unknown): TilemapData | null {
   if (!isPlainObject(source)) return null;
@@ -233,6 +252,7 @@ export function parseTilemapWire(source: unknown): TilemapData | null {
       visible: raw.visible !== false,
       opacity: finite(raw.opacity, 1),
       isCollision: raw.isCollision === true,
+      ...readCollisionShapes(raw.collisionShapes),
     });
   }
 

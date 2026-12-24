@@ -378,6 +378,16 @@ function isEngineRefusal(response: CommandResponse | void): boolean {
   return !!response && response.success === false && response.threw !== true;
 }
 
+/**
+ * Tell the engine when the editor that asks for the scene shows Edit mode. The
+ * author then sees and changes the live scene, so that is what must come back, even
+ * if the engine still plays (#10615). Here, so that no caller can forget it.
+ */
+function withEditorMode(command: string, payload: unknown): unknown {
+  if (command !== 'export_scene' || useEditorStore.getState().engineMode !== 'edit') return payload;
+  return { ...(payload as object | null | undefined), editing: true };
+}
+
 // Command dispatcher type - will be set by useEngine hook.
 // The return value is what makes an engine rejection observable; callers that
 // do not care may still ignore it (a value-returning function is assignable to
@@ -407,7 +417,7 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
     }
     let response: CommandResponse | void = undefined;
     try {
-      response = dispatcher(command, payload);
+      response = dispatcher(command, withEditorMode(command, payload));
     } finally {
       // Anything but the engine's own refusal may have replaced the scene, and
       // a marker on a scene that may be gone is the false report this must not
@@ -496,7 +506,7 @@ export function setCommandBatchDispatcher(dispatcher: BatchCommandDispatcher | u
     }
     let result: BatchResult | undefined;
     try {
-      result = dispatcher(commands);
+      result = dispatcher(commands.map((item) => ({ ...item, payload: withEditorMode(item.command, item.payload) })));
       commands.forEach(({ command }, index) => {
         // Successful items still invalidate a capture when another batch item fails.
         if (result?.results[index]?.success !== false) observeCaptureCommand(command);

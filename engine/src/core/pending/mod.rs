@@ -192,10 +192,7 @@ pub struct PendingCommands {
     pub audio_updates: Vec<AudioUpdate>,
     pub audio_removals: Vec<AudioRemoval>,
     pub audio_playback: Vec<AudioPlayback>,
-    pub audio_bus_updates: Vec<AudioBusUpdate>,
-    pub audio_bus_creates: Vec<AudioBusCreate>,
-    pub audio_bus_deletes: Vec<AudioBusDelete>,
-    pub audio_bus_effects_updates: Vec<AudioBusEffectsUpdate>,
+    pub audio_bus_changes: Vec<AudioBusChange>,
     /// One ordered queue for `set` / `toggle` / `remove`, so "the later command
     /// wins" is expressible at all (`core::reverb_zone::ReverbZoneCommand`).
     pub reverb_zone_commands: Vec<crate::core::reverb_zone::ReverbZoneCommand>,
@@ -268,6 +265,7 @@ pub struct PendingCommands {
     pub sprite_animator_removals: Vec<SpriteAnimatorRemoval>,
     pub animation_state_machine_updates: Vec<AnimationStateMachineUpdate>,
     pub animation_state_machine_removals: Vec<AnimationStateMachineRemoval>,
+    pub animation_param_updates: Vec<AnimationParamUpdate>,
     pub spawn_sprite_requests: Vec<SpawnSpriteRequest>,
     pub set_sorting_layers_requests: Vec<SetSortingLayersRequest>,
     pub set_tileset_requests: Vec<SetTilesetRequest>,
