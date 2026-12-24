@@ -8,6 +8,7 @@ import {
 import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
 import { connectDialogue, dialogueVariables, type DialogueConnection } from './dialogueBridge';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { entitiesGoneSincePlay } from '@/lib/scenes/deletedEntities';
 import { audioManager } from '@/lib/audio/audioManager';
 import { extractWaveform } from '@/lib/audio/waveformExtractor';
 import { AsyncChannelRouter } from '@/lib/scripting/asyncChannelRouter';
@@ -426,6 +427,9 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           reportLimit('message', `A script sent something the editor could not read${type}. It was ignored.`);
           return;
         }
+        // The game has ended, but a message sent before that can still arrive. Its
+        // commands would change the authored scene (#10579). Logs still count.
+        if (useEditorStore.getState().engineMode === 'edit' && msg.type !== 'log' && msg.type !== 'error') return;
         // What was done before was not asked for by this script message.
         takeDialogueWork();
         try {
@@ -517,7 +521,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           case 'ui_screen': {
             try {
               const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-              uiStore.getState().handleRuntimeScreenAction(msg.action, msg.target);
+              uiStore.getState().handleRuntimeScreenAction(msg.action, msg.target, useEditorStore.getState().activeSceneId);
             } catch {
               // uiBuilderStore not available yet
             }
@@ -526,7 +530,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           case 'ui_widget': {
             try {
               const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-              uiStore.getState().handleRuntimeWidgetAction(msg);
+              uiStore.getState().handleRuntimeWidgetAction(msg, useEditorStore.getState().activeSceneId);
             } catch {
               // uiBuilderStore not available yet
             }
@@ -652,8 +656,10 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       // Gather scripts
       const store = useEditorStore.getState();
       const scripts: { entityId: string; source: string; enabled: boolean }[] = [];
+      // Deleted in the frame that started Play. The graph without them is already here.
+      const gone = new Set(entitiesGoneSincePlay(store.sceneGraph));
 
-      if (store.primaryScript && store.primaryId) {
+      if (store.primaryScript && store.primaryId && !gone.has(store.primaryId)) {
         scripts.push({
           entityId: store.primaryId,
           source: store.primaryScript.source,
@@ -662,7 +668,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       }
 
       for (const [eid, script] of Object.entries(store.allScripts)) {
-        if (!scripts.find(s => s.entityId === eid)) {
+        if (!gone.has(eid) && !scripts.find(s => s.entityId === eid)) {
           scripts.push({ entityId: eid, source: script.source, enabled: script.enabled });
         }
       }

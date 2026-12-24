@@ -3,15 +3,13 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { Trash2, Save, FileCode } from 'lucide-react';
+import { CodeEditor } from './CodeEditor';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useEditorStore } from '@/stores/editorStore';
 import { SCRIPT_TEMPLATES } from '@/lib/scripting/scriptTemplates';
 import { FORGE_TYPE_DEFINITIONS } from '@/lib/scripting/forgeTypes';
 import type { VisualScriptGraph } from '@/lib/scripting/visualScriptTypes';
 import { compileGraph } from '@/lib/scripting/graphCompiler';
-
-// Dynamic import Monaco with SSR disabled (it accesses browser APIs)
-const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false });
 
 // Dynamic import VisualScriptEditor with SSR disabled (React Flow doesn't support SSR)
 const VisualScriptEditor = dynamic(
@@ -41,17 +39,16 @@ export function ScriptEditorPanel() {
 
   const [viewMode, setViewMode] = useState<'code' | 'graph'>('code');
   const [graphData, setGraphData] = useState<VisualScriptGraph>({ nodes: [], edges: [] });
-  const [localSource, setLocalSource] = useState('');
-  const [localEnabled, setLocalEnabled] = useState(true);
+  // Local state starts from the selected object's script, and follows it below
+  const currentScript = primaryId ? allScripts[primaryId] ?? primaryScript : null;
+  const derivedSource = currentScript?.source ?? '';
+  const derivedEnabled = currentScript?.enabled ?? true;
+  const [localSource, setLocalSource] = useState(derivedSource);
+  const [localEnabled, setLocalEnabled] = useState(derivedEnabled);
   const [isDirty, setIsDirty] = useState(false);
   const [showConsole, setShowConsole] = useState(true);
   const consoleRef = useRef<HTMLDivElement>(null);
   const monacoSetup = useRef(false);
-
-  // Derive local state from selection/script changes
-  const currentScript = primaryId ? allScripts[primaryId] ?? primaryScript : null;
-  const derivedSource = currentScript?.source ?? '';
-  const derivedEnabled = currentScript?.enabled ?? true;
 
   // Reset local state when the derived values change (React-documented pattern)
   const [prevDerived, setPrevDerived] = useState({ source: derivedSource, enabled: derivedEnabled });
@@ -333,18 +330,15 @@ export function ScriptEditorPanel() {
             }}
           />
         ) : (
-          <MonacoEditor
-          height="100%"
-          defaultLanguage="typescript"
-          value={localSource}
-          onChange={(value) => {
-            setLocalSource(value ?? '');
-            setIsDirty(true);
-          }}
-          onMount={handleEditorDidMount}
-          theme="vs-dark"
-          options={editorOptions}
-        />
+          <CodeEditor
+            value={localSource}
+            onChange={(value) => {
+              setLocalSource(value);
+              setIsDirty(true);
+            }}
+            onMount={handleEditorDidMount}
+            options={editorOptions}
+          />
         )}
       </div>
 
