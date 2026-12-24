@@ -438,7 +438,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           case 'ui_screen': {
             try {
               const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-              uiStore.getState().handleRuntimeScreenAction(msg.action, msg.target);
+              uiStore.getState().handleRuntimeScreenAction(msg.action, msg.target, useEditorStore.getState().activeSceneId);
             } catch {
               // uiBuilderStore not available yet
             }
@@ -447,7 +447,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           case 'ui_widget': {
             try {
               const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-              uiStore.getState().handleRuntimeWidgetAction(msg);
+              uiStore.getState().handleRuntimeWidgetAction(msg, useEditorStore.getState().activeSceneId);
             } catch {
               // uiBuilderStore not available yet
             }

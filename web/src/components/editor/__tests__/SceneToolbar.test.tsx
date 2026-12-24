@@ -8,7 +8,7 @@ import { requestProjectSave, SAVE_PROJECT_EVENT } from '@/lib/projects/requestSa
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 
 vi.mock('@/stores/editorStore', () => ({
-  useEditorStore: vi.fn(() => ({})),
+  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})) }),
 }));
 
 vi.mock('lucide-react', async () => {
@@ -89,11 +89,16 @@ function mockEditorStore(overrides: Record<string, unknown> = {}) {
     saveToCloud: vi.fn(),
     setCloudSaveStatus: vi.fn(),
     setLastCloudSave: vi.fn(),
+    cloudModified: false,
+    setCloudModified: vi.fn(),
+    openSceneModified: false,
+    setOpenSceneModified: vi.fn(),
     sceneLoadError: null,
     ...overrides,
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  vi.mocked(useEditorStore).mockImplementation((selector: any) => selector(state));
+  vi.mocked(useEditorStore).mockImplementation((selector: any) => selector({ scenes: [], activeSceneId: null, ...state }));
+  vi.mocked(useEditorStore.getState).mockReturnValue(state as never);
 }
 
 describe('SceneToolbar', () => {
@@ -315,7 +320,7 @@ describe('SceneToolbar', () => {
         screen.getByRole('button', { name: /load scene/i }).click();
       });
 
-      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false });
+      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'both' });
       // No refusal recorded (engine not attached): an ordinary, self-closing toast.
       expect(vi.mocked(showError)).toHaveBeenCalledExactlyOnceWith(
         'The scene was not loaded. The engine is not ready yet — try again in a moment. The current scene is unchanged.',
@@ -358,7 +363,7 @@ describe('SceneToolbar', () => {
         screen.getByRole('button', { name: /load scene/i }).click();
       });
 
-      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false });
+      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'both' });
       expect(vi.mocked(showError)).not.toHaveBeenCalled();
     });
 
