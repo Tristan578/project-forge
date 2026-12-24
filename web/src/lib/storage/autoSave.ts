@@ -102,7 +102,7 @@ function isRecoveryCopyDue(state: AutoSaveState): state is AutoSaveState & { pro
  * - `open`: every export that differs from that one is kept.
  *
  * Known limit: an entity edited while the project settles, about two seconds, is
- * not kept until the next edit. Edits to the game UI are (see `uiEdited`).
+ * not kept until the next edit. Edits to the game UI and dialogue are (see `editorDataEdited`).
  */
 let phase: 'opening' | 'settling' | 'open' = 'open';
 /** The project as it was opened, until a copy is kept. */
@@ -151,14 +151,14 @@ export function holdRecoveryCopy(): () => void {
  * Called for every export, with the state from BEFORE the export clears
  * `sceneModified`. Whoever asked for the export, clearing that flag means no later
  * tick will ask again, so this is the only chance to keep these edits.
- * @param uiEdited Whether the game UI was edited since the scene was loaded, which
+ * @param editorDataEdited Whether the game UI or dialogue was edited since the scene was loaded, which
  *   is known even in the export that shows the project as it was opened.
  */
-export function keepRecoveryCopy(sceneJson: string, sceneName: string, state: AutoSaveState, uiEdited: boolean): void {
+export function keepRecoveryCopy(sceneJson: string, sceneName: string, state: AutoSaveState, editorDataEdited: boolean): void {
   if (phase === 'opening') return;
   if (phase === 'settling') {
     phase = 'open';
-    if (!uiEdited) openedScene = sceneJson;
+    if (!editorDataEdited) openedScene = sceneJson;
   }
   if (copyOffered || sceneJson === openedScene || !isRecoveryCopyDue(state)) return;
   // From here even going back to the opened scene is worth keeping: the stored copy is older.

@@ -245,6 +245,12 @@ export function buildPublicRoutes({ includeDev }: { includeDev: boolean }): stri
     '/pricing/(.*)',
     '/play',
     '/play/(.*)',
+    // The request that loads a published game into the page above (#10560).
+    // Two named segments, never `/api/play/(.*)`: remixing writes to the
+    // caller's account and sits one segment deeper, with the leaderboard.
+    // `proxy.test.ts` walks the route files and fails if a second route under
+    // /api/play ever matches this shape.
+    '/api/play/:userId/:slug',
     '/terms',
     '/terms/(.*)',
     '/privacy',

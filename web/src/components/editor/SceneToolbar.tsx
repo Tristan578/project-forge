@@ -4,6 +4,8 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
 import { saveSceneToCloud } from '@/lib/projects/cloudSave';
+import { planFileSet, rememberAddedSets, type SetChoice } from '@/lib/scenes/projectSet';
+import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
 import { noticeFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts';
@@ -65,6 +67,8 @@ export function SceneToolbar() {
   // silent refusal from a button press reads as a broken button — this is what
   // turns the store's data guard into an answer for the user (#10056).
   const sceneLoadError = useEditorStore((s) => s.sceneLoadError);
+  const scenes = useEditorStore((s) => s.scenes);
+  const activeSceneId = useEditorStore((s) => s.activeSceneId);
 
   const { confirm, ConfirmDialogPortal } = useConfirmDialog();
   const [editing, setEditing] = useState(false);
@@ -97,10 +101,12 @@ export function SceneToolbar() {
         // Persist the music arrangement alongside the scene (#9854) so it
         // survives save → reopen through the same project payload.
         const arrangement = useMusicArrangementStore.getState().serialize();
+        const forgetAdded = rememberAddedSets(projectId);
         void saveSceneToCloud(projectId, name, json, arrangement).then((result) => {
           if (result.ok && result.savedAt) {
             setCloudSaveStatus('saved');
             setLastCloudSave(result.savedAt);
+            forgetAdded();
           } else {
             setCloudSaveStatus('error');
           }
@@ -147,14 +153,31 @@ export function SceneToolbar() {
   const handleLoad = useCallback(async () => {
     const json = await openSceneFilePicker();
     if (!json) return;
+    // First, because the question below and `loadScene` have to see the same file.
+    let file: ReturnType<typeof turnOffFileScripts>;
+    try {
+      file = turnOffFileScripts(json);
+    } catch {
+      // It is nested too deeply, which `loadScene` refuses in the same words.
+      const refusal = { kind: 'unreadable' } as const;
+      showSceneLoadRefusal(`The scene was not loaded. ${describeSceneLoadRefusal(refusal)} The current scene is unchanged.`, refusal);
+      return;
+    }
+    // Its menus, HUDs and dialogue would join the project's (#10571). Ask before anything is loaded.
+    let projectSet: SetChoice = 'both';
+    // For a file that cannot be read this is `null`, and `loadScene` refuses it below.
+    const plan = planFileSet(file.json, 'both', { scenes, activeSceneId });
+    if (plan?.differs) {
+      const choice = await useProjectSetChoiceStore.getState().ask({ source: 'file', ...plan });
+      if (choice === null) return;
+      projectSet = choice;
+    }
     // The scene currently on screen stays on screen if the import is rejected,
     // so this must not strand the editor: the toast below is the whole report
     // and saving of the current scene stays enabled (#10056).
     let accepted: boolean;
-    let file: ReturnType<typeof turnOffFileScripts>;
     try {
-      file = turnOffFileScripts(json);
-      accepted = loadScene(file.json, { rejectionStrandsEditor: false });
+      accepted = loadScene(file.json, { rejectionStrandsEditor: false, projectSet });
     } catch (error) {
       // A THROWN dispatch is re-raised after `loadScene` has locked saving
       // (#10079, #10202): the import may have half-applied over the current
@@ -174,7 +197,7 @@ export function SceneToolbar() {
       return;
     }
     noticeFileScripts(file.turnedOff, { offer: true });
-  }, [loadScene, sceneLoadRefusal]);
+  }, [loadScene, sceneLoadRefusal, scenes, activeSceneId]);
 
   /**
    * Report a `newScene()` that returned false, naming the RIGHT cause.

@@ -4,9 +4,9 @@
  */
 
 import { z } from 'zod';
-import type { ToolHandler } from './types';
+import type { ToolCallContext, ToolHandler } from './types';
 import { parseArgs } from './types';
-import type { WidgetConstraints } from '@/stores/uiBuilderStore';
+import type { UIScreen, WidgetConstraints } from '@/stores/uiBuilderStore';
 
 const zScreenPreset = z.enum(['blank', 'hud', 'main_menu', 'pause_menu', 'game_over', 'inventory', 'dialog']);
 const zWidgetType = z.enum(['text', 'image', 'button', 'progress_bar', 'panel', 'grid', 'scroll_view', 'slider', 'toggle', 'minimap']);
@@ -69,8 +69,31 @@ function mergeConstraints(
   };
 }
 
+/** The scenes a screen shows in: `"all"`, or names or ids. */
+const zShowIn = z.union([z.literal('all'), z.array(z.string().min(1)).min(1)]);
+
+/** The scene ids for `scenes`, or the first one that names no scene. */
+function readShowIn(scenes: z.infer<typeof zShowIn>, ctx: ToolCallContext): { sceneIds: string[] | null } | { error: string } {
+  if (scenes === 'all') return { sceneIds: null };
+  const known = ctx.store.scenes ?? [];
+  const ids: string[] = [];
+  for (const wanted of scenes) {
+    const scene = known.find(({ id }) => id === wanted) ?? known.find(({ name }) => name === wanted);
+    if (!scene) {
+      return { error: `Scene not found: ${wanted}. The scenes are: ${known.map(({ name }) => name).join(', ') || 'none yet'}. Nothing was changed.` };
+    }
+    ids.push(scene.id);
+  }
+  return { sceneIds: [...new Set(ids)] };
+}
+
+/** Where a screen shows, for the model. */
+const describeShowIn = ({ sceneIds }: Pick<UIScreen, 'sceneIds'>, ctx: ToolCallContext) => (sceneIds === null
+  ? 'all'
+  : (ctx.store.scenes ?? []).filter(({ id }) => sceneIds.includes(id)).map(({ name }) => name));
+
 export const uiBuilderHandlers: Record<string, ToolHandler> = {
-  create_ui_screen: async (args, _ctx) => {
+  create_ui_screen: async (args, ctx) => {
     const p = parseArgs(z.object({
       name: z.string().min(1),
       preset: zScreenPreset.optional(),
@@ -78,16 +101,20 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
       showOnKey: z.string().optional(),
       backgroundColor: z.string().optional(),
       blockInput: z.boolean().optional(),
+      scenes: zShowIn.optional(),
     }), args);
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     const uiStore = useUIBuilderStore.getState();
+    const showIn = p.data.scenes === undefined ? null : readShowIn(p.data.scenes, ctx);
+    if (showIn && 'error' in showIn) return { success: false, error: showIn.error };
     const screenId = uiStore.createScreen(p.data.name, p.data.preset);
+    if (showIn) uiStore.updateScreen(screenId, showIn);
     if (p.data.showOnStart !== undefined) uiStore.updateScreen(screenId, { showOnStart: p.data.showOnStart });
     if (p.data.showOnKey !== undefined) uiStore.updateScreen(screenId, { showOnKey: p.data.showOnKey });
     if (p.data.backgroundColor !== undefined) uiStore.updateScreen(screenId, { backgroundColor: p.data.backgroundColor });
     if (p.data.blockInput !== undefined) uiStore.updateScreen(screenId, { blockInput: p.data.blockInput });
-    return { success: true, result: { screenId, message: `Created UI screen "${p.data.name}"` } };
+    return { success: true, result: { screenId, message: `Created UI screen "${p.data.name}". It belongs to the project and shows in ${showIn?.sceneIds ? 'the chosen scenes' : 'every scene'}.` } };
   },
 
   delete_ui_screen: async (args, _ctx) => {
@@ -98,11 +125,11 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     return { success: true };
   },
 
-  list_ui_screens: async (_args, _ctx) => {
+  list_ui_screens: async (_args, ctx) => {
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     const screens = useUIBuilderStore.getState().screens.map(s => ({
       id: s.id, name: s.name, widgetCount: s.widgets.length,
-      showOnStart: s.showOnStart, showOnKey: s.showOnKey,
+      showOnStart: s.showOnStart, showOnKey: s.showOnKey, scenes: describeShowIn(s, ctx),
     }));
     return { success: true, result: { screens, count: screens.length } };
   },
@@ -118,7 +145,7 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     return { success: true, result: screen };
   },
 
-  update_ui_screen: async (args, _ctx) => {
+  update_ui_screen: async (args, ctx) => {
     const p = parseArgs(z.object({
       screenId: z.string().min(1),
       name: z.string().optional(),
@@ -126,12 +153,18 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
       showOnKey: z.string().optional(),
       backgroundColor: z.string().optional(),
       blockInput: z.boolean().optional(),
+      scenes: zShowIn.optional(),
       transition: z.union([zTransition.shape.type.transform((type) => ({ type })), zTransition.partial()]).optional(),
       zIndex: z.number().optional(),
     }), args);
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     const updates: Record<string, unknown> = {};
+    if (p.data.scenes !== undefined) {
+      const showIn = readShowIn(p.data.scenes, ctx);
+      if ('error' in showIn) return { success: false, error: showIn.error };
+      updates.sceneIds = showIn.sceneIds;
+    }
     for (const key of ['name', 'showOnStart', 'showOnKey', 'backgroundColor', 'blockInput', 'zIndex'] as const) {
       if (p.data[key] !== undefined) updates[key] = p.data[key];
     }

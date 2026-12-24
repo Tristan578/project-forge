@@ -16,6 +16,14 @@ async function openUiBuilder(page: Page) {
   await expect(page.getByTitle('Create new screen')).toBeVisible();
 }
 
+async function openDialogueEditor(page: Page) {
+  const menu = page.getByTitle('Show/hide panels');
+  await menu.click();
+  await page.getByRole('button', { name: 'Dialogue Editor' }).click();
+  await menu.click();
+  await expect(page.getByTitle('New Tree')).toBeVisible();
+}
+
 // #10557. The engine has its own `gameUi` field, so only the real one can show that
 // it accepts what the editor writes there and that the scene still loads.
 test('a HUD made in the UI builder is still there after save, reload and open @engine-smoke', async ({ page, editor }) => {
@@ -88,4 +96,68 @@ test('a saved game with a script and a goal plays after a reload, with nothing s
   await expect.poll(playing, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe('play');
   // Two, because the first frame of a run is a full one and the rest are deltas.
   await expect.poll(markers, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBeGreaterThanOrEqual(2);
+});
+
+// #10562. The engine does not know the `dialogue` key, so only the real one can show that
+// it accepts a scene that has it.
+test('a dialogue tree is still there after save, reload and open @engine-smoke', async ({ page, editor }) => {
+  await editor.load();
+  await openDialogueEditor(page);
+  await page.getByTitle('New Tree').click();
+  await page.getByLabel('Tree Name').fill('Gate guard');
+  const saved = await save(page);
+  const savedDialogue = JSON.parse(JSON.parse(saved).dialogue);
+  expect(Object.values(savedDialogue.trees)).toMatchObject([{ name: 'Gate guard', nodes: [{ type: 'text' }] }]);
+
+  // A reload drops everything the page holds in memory.
+  await editor.load();
+  await openDialogueEditor(page);
+  await expect(page.getByRole('option', { name: 'Gate guard' })).toHaveCount(0);
+  await load(page, saved);
+  await expect(page.getByRole('option', { name: 'Gate guard' })).toHaveCount(1);
+  // Exported again by the engine after the load, not echoed from the first save.
+  expect(JSON.parse(JSON.parse(await save(page)).dialogue)).toEqual(savedDialogue);
+});
+
+// #10571. One set for the whole project: the engine loads each scene, and neither its answer
+// nor the list of scenes may change what the author made.
+test('a HUD made in one scene is in the others, and still one after save, reload and open @engine-smoke', async ({ page, editor }) => {
+  await editor.load();
+  const state = () => page.evaluate(() => {
+    const { scenes, activeSceneId } = (window.__EDITOR_STORE as Store).getState();
+    return { names: scenes.map(({ name }) => name), active: scenes.find(({ id }) => id === activeSceneId)?.name };
+  });
+  const switchTo = async (name: string) => {
+    await page.evaluate((target) => {
+      const store = (window.__EDITOR_STORE as Store).getState();
+      return store.switchScene(store.scenes.find((scene) => scene.name === target)!.id);
+    }, name);
+    await expect.poll(async () => (await state()).active).toBe(name);
+  };
+  await openUiBuilder(page);
+  page.once('dialog', (dialog) => dialog.accept('My HUD'));
+  await page.getByTitle('Create new screen').click();
+  await page.getByRole('button', { name: 'HUD', exact: true }).click();
+  await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().createNewScene('Level 2'));
+  expect((await state()).names).toEqual(['Main', 'Level 2']);
+
+  await switchTo('Level 2');
+  await page.getByRole('button', { name: /^(My HUD|No screen selected)$/ }).click();
+  await page.getByRole('button', { name: /^My HUD 3 widgets/ }).click();
+  await page.getByLabel('Screen Name').fill('Shared HUD');
+  await switchTo('Main');
+  await expect(page.getByRole('button', { name: 'Shared HUD', exact: true })).toBeVisible();
+
+  const saved = await save(page);
+  const names = (json: string) => JSON.parse(JSON.parse(json).gameUi).screens.map((screen: { name: string }) => screen.name);
+  expect(names(saved)).toEqual(['Shared HUD']);
+  // As on another computer: nothing but the file can bring the HUD back.
+  await page.evaluate(() => localStorage.clear());
+  await editor.load();
+  expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().scenes)).toEqual([]);
+  await load(page, saved);
+  await openUiBuilder(page);
+  await page.getByRole('button', { name: 'No screen selected' }).click();
+  await expect(page.getByRole('button', { name: /3 widgets/ })).toHaveCount(1);
+  expect(names(await save(page))).toEqual(['Shared HUD']);
 });

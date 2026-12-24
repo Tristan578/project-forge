@@ -6,6 +6,7 @@
 import { sanitizeInstanceRecord, type PrefabInstance } from '../prefabs/prefabInstance';
 import { sanitizePrefabDefinition, type Prefab } from '../prefabs/prefabStore';
 import { emptySceneFile, isSceneFileEnvelope, isValidSceneFile } from './sceneValidation';
+import { splitProjectSet, type EarlierSet, type StoredProjectSet } from './sceneSetKeys';
 import type { SceneProjectType } from './sceneProjectType';
 import type { CompletionMode } from '@/lib/playMode/completionMode';
 
@@ -65,6 +66,15 @@ export interface ProjectScenes {
   version: string;
   activeSceneId: string;
   scenes: SceneEntry[];
+  /**
+   * The project's menus, HUDs and dialogue, once for all scenes (#10571). In a project from
+   * the cloud, the cloud's file decides, and this is what checkpoints take with them.
+   */
+  shared?: StoredProjectSet;
+  /** What scenes had of their own before that. Offered to the author, and never added by itself. */
+  earlierSets?: EarlierSet[];
+  /** The author does not want to see that offer now. */
+  earlierHidden?: boolean;
 }
 
 /**
@@ -112,7 +122,7 @@ function isTimestamp(value: unknown): value is string {
 export const MAX_CHECKPOINTS = 10;
 
 /** Generate a unique scene ID */
-function generateSceneId(): string {
+export function generateSceneId(): string {
   return `scene_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
@@ -167,6 +177,9 @@ function isValidProjectScenes(value: unknown, requireEngine = true): value is Pr
   if (ids.size !== candidate.scenes.length) return false; // duplicate scene ids
   if (!ids.has(candidate.activeSceneId)) return false; // activeSceneId names no scene
   if (candidate.scenes.filter((scene) => scene.isStartScene).length !== 1) return false;
+  if (candidate.shared !== undefined && (typeof candidate.shared !== 'object' || candidate.shared === null)) return false;
+  if (candidate.earlierSets !== undefined && !(Array.isArray(candidate.earlierSets) && candidate.earlierSets.every((earlier: unknown) =>
+    typeof earlier === 'object' && earlier !== null && typeof (earlier as EarlierSet).sceneId === 'string' && typeof (earlier as EarlierSet).sceneName === 'string'))) return false;
   return true;
 }
 
@@ -286,6 +299,22 @@ export function saveProjectScenes(project: ProjectScenes, projectId: string | nu
   localStorage.setItem(storageKey(SCENES_STORAGE_KEY, projectId), serialized);
 }
 
+/** Whether this browser has a scene list for the project. */
+export function hasStoredProjectScenes(projectId: string | null = null): boolean {
+  return localStorage.getItem(storageKey(SCENES_STORAGE_KEY, projectId)) !== null;
+}
+
+/**
+ * Save a change to the list itself while a project opens, before the engine is there to
+ * check the scenes. For scenes that came out of storage a moment ago, and nothing else.
+ * @throws On a list with invalid parts or a storage failure; the previous value is preserved.
+ */
+export function saveOpenedProjectScenes(project: ProjectScenes, projectId: string | null): void {
+  const serialized = JSON.stringify(project);
+  if (!isValidProjectScenes(JSON.parse(serialized), false)) throw new Error('Refusing to save project: payload failed validation');
+  localStorage.setItem(storageKey(SCENES_STORAGE_KEY, projectId), serialized);
+}
+
 /**
  * Create a new empty scene.
  *
@@ -399,13 +428,32 @@ export function getActiveScene(project: ProjectScenes): SceneEntry | undefined {
   return project.scenes.find(s => s.id === project.activeSceneId);
 }
 
-/** Save current scene data into the project */
+/** Take the sets that scenes of an older list have of their own out of them, and keep them apart. */
+export function withEarlierSets(project: ProjectScenes): ProjectScenes {
+  const found: EarlierSet[] = [];
+  const scenes = project.scenes.map((entry) => {
+    if (!entry.data) return entry;
+    const { scene, shared } = splitProjectSet(entry.data);
+    if (Object.keys(shared).length === 0) return entry;
+    found.push({ sceneId: entry.id, sceneName: entry.name, ...shared });
+    return { ...entry, data: scene };
+  });
+  return found.length === 0 ? project : { ...project, scenes, earlierSets: [...(project.earlierSets ?? []), ...found] };
+}
+
+/**
+ * Save current scene data into the project. An export carries the project's menus, HUDs and
+ * dialogue; the list holds those once, not in each scene (#10571).
+ */
 export function saveCurrentSceneData(project: ProjectScenes, sceneData: SceneFileData): ProjectScenes {
+  const { scene, shared } = splitProjectSet(sceneData);
+  const list = withEarlierSets(project);
   return {
-    ...project,
-    scenes: project.scenes.map(s =>
+    ...list,
+    shared,
+    scenes: list.scenes.map(s =>
       s.id === project.activeSceneId
-        ? { ...s, data: sceneData, updatedAt: new Date().toISOString() }
+        ? { ...s, data: scene, updatedAt: new Date().toISOString() }
         : s
     ),
   };
