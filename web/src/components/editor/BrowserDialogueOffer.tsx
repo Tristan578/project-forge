@@ -17,8 +17,8 @@ function firstLine(tree: DialogueTree): string {
 
 function describeOffer(count: number): string {
   if (count === 0) return 'Some conversations from before could not be read.';
-  if (count === 1) return '1 conversation from before is saved in this browser. Choose whether to add it to this scene.';
-  return `${count} conversations from before are saved in this browser. Choose which to add to this scene.`;
+  if (count === 1) return '1 conversation from before is saved in this browser. Choose whether to add it to this project.';
+  return `${count} conversations from before are saved in this browser. Choose which to add to this project.`;
 }
 
 interface BrowserDialogueOfferProps {
@@ -28,12 +28,11 @@ interface BrowserDialogueOfferProps {
 
 /**
  * Offers the dialogue trees that this browser kept for all projects together, before
- * trees were saved with a scene (#10562). They can belong to any project, so none is
+ * trees were saved with a project (#10562). They can belong to any project, so none is
  * added until the author picks it, and the stored copy stays.
  */
 export function BrowserDialogueOffer({ treeList }: BrowserDialogueOfferProps) {
   const dialogueTrees = useDialogueStore((s) => s.dialogueTrees);
-  const loadedTrees = useDialogueStore((s) => s.loadedTrees);
   const selectedTreeId = useDialogueStore((s) => s.selectedTreeId);
   const addTrees = useDialogueStore((s) => s.addTrees);
   const projectId = useEditorStore((s) => s.projectId);
@@ -41,17 +40,17 @@ export function BrowserDialogueOffer({ treeList }: BrowserDialogueOfferProps) {
   const [{ trees, unreadable }] = useState(readBrowserDialogue);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [result, setResult] = useState('');
-  /** What the author chose; until then the offer is open when the scene has no trees. */
+  /** What the author chose; until then the offer is open when the project has no trees. */
   const [toggled, setToggled] = useState<boolean | null>(null);
   /** What the author chose since the panel opened, by project; before that, storage says. */
   const [dismissals, setDismissals] = useState<Readonly<Record<string, boolean>>>({});
   const summary = useRef<HTMLElement>(null);
   const focusSummary = useRef(false);
 
-  // Another scene was opened. What was said and picked was about the last one.
-  const [scene, setScene] = useState(loadedTrees);
-  if (scene !== loadedTrees) {
-    setScene(loadedTrees);
+  // Another project was opened. What was said and picked was about the last one.
+  const [project, setProject] = useState(projectId);
+  if (project !== projectId) {
+    setProject(projectId);
     setPicked(new Set());
     setResult('');
     setToggled(null);
@@ -86,8 +85,8 @@ export function BrowserDialogueOffer({ treeList }: BrowserDialogueOfferProps) {
     setPicked(new Set());
     setToggled(true);
     setResult(chosen.length === 1
-      ? `Added "${chosen[0].name || 'Untitled'}" to this scene.`
-      : `Added ${chosen.length} conversations to this scene.`);
+      ? `Added "${chosen[0].name || 'Untitled'}" to this project.`
+      : `Added ${chosen.length} conversations to this project.`);
     // The button is about to be disabled or gone, and would take the focus with it.
     (chosen.length === offered.length && !unreadable ? treeList : summary).current?.focus();
   };
@@ -119,7 +118,7 @@ export function BrowserDialogueOffer({ treeList }: BrowserDialogueOfferProps) {
         {offered.length > 0 && (
           <>
             <p className="mt-2 text-zinc-400">
-              Each scene has its own conversations. Repeat this in every scene that uses one.
+              Every scene of this project can then use them.
             </p>
             <ul className="my-2 max-h-48 space-y-1.5 overflow-y-auto">
               {offered.map((tree) => (
@@ -147,7 +146,7 @@ export function BrowserDialogueOffer({ treeList }: BrowserDialogueOfferProps) {
               disabled={chosen.length === 0}
               className="rounded bg-blue-600 px-2 py-1 text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Add to this scene
+              Add to this project
             </button>
           )}
           <button

@@ -4,7 +4,7 @@ Create and manage multiple named scenes within a single project — switch betwe
 
 ## Overview
 
-The Multi-Scene system lets you build a game with multiple distinct levels, menus, or areas, each as a separate named scene in the same project. All scenes share the same asset library and input bindings. You switch between scenes in the editor using the scene toolbar, and switch at runtime using the `forge.scene.load()` script API.
+The Multi-Scene system lets you build a game with multiple distinct levels, menus, or areas, each as a separate named scene in the same project. All scenes share the same asset library, menus, HUDs and conversations. You switch between scenes in the editor using the scene toolbar, and switch at runtime using the `forge.scene.load()` script API.
 
 ## Managing Scenes in the Editor
 
@@ -62,10 +62,18 @@ Since all scenes in a project share one project file, you can:
 
 - Name scenes descriptively: "Main Menu", "Level 1 — Forest", "Level 2 — Cave", "Game Over"
 - Use `forge.scene.getAll()` in a menu script to dynamically list available levels
-- Keep a "Main Menu" scene with no entities except a UI screen and a script that calls `forge.scene.load()` on button press
+- Keep a "Main Menu" scene without entities: a UI screen that shows only there, and a script that calls `forge.scene.load()` on button press
+
+## Menus, HUDs and Conversations
+
+These belong to the project, not to a scene. Build a HUD once in the UI Builder and it is there in every scene. An edit or a delete applies to all of them.
+
+For a screen that belongs in some scenes only, such as a main menu, select it in the UI Builder and set **Show in** to **Chosen scenes**. A copy of a scene shows the same screens as the original.
+
+During Play, what scripts wrote on a screen, such as a score, stays when the scene changes.
 
 ## Tips
 
 - Save frequently when switching between scenes — each scene is independent, and unsaved work in one is not affected by switching, but will be lost if you close the browser without saving.
-- Put your shared UI (like a HUD overlay) in every scene as a separate entity with its script. Since prefabs can be placed in multiple scenes, use a prefab for any entity that repeats across levels.
+- Do not copy a HUD into each scene: one is enough. For an entity that repeats across levels, use a prefab.
 - Use `forge.scene.getCurrent()` in a save/load script to record which level the player reached, then call `forge.scene.load(savedSceneName)` to restore their progress.

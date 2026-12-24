@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useDialogLayer } from '@spawnforge/ui';
 import { Settings, Coins, Key, CreditCard, Palette, X } from 'lucide-react';
 import { TokenDashboard } from './TokenDashboard';
 import { ApiKeyManager } from './ApiKeyManager';
@@ -55,8 +56,10 @@ export function SettingsPanel({ onClose, initialTab = 'tokens' }: SettingsPanelP
   }
 
   // Close on Escape + focus trap
+  const takesKey = useDialogLayer(true);
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
@@ -89,7 +92,7 @@ export function SettingsPanel({ onClose, initialTab = 'tokens' }: SettingsPanelP
     // closes regardless of what else is listening.
     document.addEventListener('keydown', handleKeyDown, true);
     return () => document.removeEventListener('keydown', handleKeyDown, true);
-  }, [onClose]);
+  }, [onClose, takesKey]);
 
   // Auto-focus dialog on open
   useEffect(() => {
