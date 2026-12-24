@@ -163,7 +163,9 @@ export const autoPolishExecutor: ExecutorDefinition = {
     // reports having added. Sizing therefore always costs the second
     // `update_transform` below, exactly as `worldBuildExecutor` pays it.
     const groundDescriptor = buildDefaultGroundDescriptor(parsed.data.projectType);
-    if (issues.includes('no_ground_plane')) {
+    // 3D only: the repair is a mesh with a 3D body, which a 2D game can neither
+    // draw nor land on. A 2D plan always builds its own floor (`plan2d.ts`).
+    if (issues.includes('no_ground_plane') && parsed.data.projectType === '3d') {
       // Reuse the repair's reserved id across repeated invocations.
       groundEntityId = AUTO_POLISH_GROUND_ENTITY_ID;
 

@@ -17,7 +17,7 @@ import {
   applyPhysicsProfile,
   generateCustomProfile,
 } from '@/lib/ai/physicsFeel';
-import type { PhysicsProfile, PhysicsAnalysis, PhysicsSceneContext } from '@/lib/ai/physicsFeel';
+import type { CommandDispatcher, PhysicsProfile, PhysicsAnalysis, PhysicsSceneContext } from '@/lib/ai/physicsFeel';
 import { useEditorStore } from '@/stores/editorStore';
 import { getCommandDispatcher } from '@/stores/editorStore';
 
@@ -59,6 +59,8 @@ export function PhysicsFeelPanel() {
   // `applyPhysicsProfile` merges the profile onto each entity's existing character
   // controller rather than replacing it, so it needs the live component map.
   const allGameComponents = useEditorStore((s) => s.allGameComponents);
+  // The controls say which kind of 2D game this is: a top-down one has no gravity.
+  const view2d = useEditorStore((s) => (s.inputPreset === 'topdown' ? 'top' : 'side'));
 
   // --- Local state ---
   const [selectedPresetA, setSelectedPresetA] = useState<string>(PRESET_KEYS[0]);
@@ -106,6 +108,16 @@ export function PhysicsFeelPanel() {
     return physics2dEntityIds;
   }, [sceneGraph, physics2dEntityIds]);
 
+  // A body lives in one of the two simulations and only its own commands reach
+  // it, so the 2D bodies and the 3D ones are tuned separately (#10464).
+  const applyProfile = useCallback((profile: PhysicsProfile, dispatch: CommandDispatcher) => {
+    const in2d = new Set(physics2dEntityIds);
+    applyPhysicsProfile(profile, dispatch, physicsEntityIds.filter(id => !in2d.has(id)), allGameComponents);
+    if (physics2dEntityIds.length > 0) {
+      applyPhysicsProfile(profile, dispatch, physics2dEntityIds, allGameComponents, view2d);
+    }
+  }, [physicsEntityIds, physics2dEntityIds, allGameComponents, view2d]);
+
   // --- Handlers ---
   const handleAnalyze = useCallback(() => {
     const entities: PhysicsSceneContext['entities'] = [];
@@ -128,7 +140,7 @@ export function PhysicsFeelPanel() {
   const handleApply = useCallback(() => {
     const dispatch = getCommandDispatcher();
     if (!dispatch) return;
-    applyPhysicsProfile(currentProfile, dispatch, physicsEntityIds, allGameComponents);
+    applyProfile(currentProfile, dispatch);
     setApplied(true);
     // Reset the "applied" indicator after 2 seconds
     if (appliedTimerRef.current !== null) {
@@ -138,7 +150,7 @@ export function PhysicsFeelPanel() {
       setApplied(false);
       appliedTimerRef.current = null;
     }, 2000);
-  }, [currentProfile, physicsEntityIds, allGameComponents]);
+  }, [currentProfile, applyProfile]);
 
   const handleCustomGenerate = useCallback(() => {
     if (!customDescription.trim()) return;
@@ -150,9 +162,9 @@ export function PhysicsFeelPanel() {
     // Apply the custom profile directly
     const dispatch = getCommandDispatcher();
     if (dispatch) {
-      applyPhysicsProfile(profile, dispatch, physicsEntityIds, allGameComponents);
+      applyProfile(profile, dispatch);
     }
-  }, [customDescription, physicsEntityIds, allGameComponents]);
+  }, [customDescription, applyProfile]);
 
   return (
     <div className="flex flex-col gap-4 p-3 text-sm text-zinc-300 overflow-y-auto max-h-full">

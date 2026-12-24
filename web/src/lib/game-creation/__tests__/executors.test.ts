@@ -503,7 +503,7 @@ describe('entity_setup executor', () => {
     expect(result.output?.['role']).toBe('enemy');
   });
 
-  it('uses plane entity type for 2D', async () => {
+  it('spawns a sprite for 2D', async () => {
     const ctx = makeMockCtx({ projectType: '2d' });
     const result = await executor.execute(
       { entity: baseEntity, scene: 'Level 1', projectType: '2d' },
@@ -511,7 +511,7 @@ describe('entity_setup executor', () => {
     );
 
     expect(result.success).toBe(true);
-    expect(result.output?.['entityType']).toBe('plane');
+    expect(result.output?.['entityType']).toBe('sprite');
   });
 
   it('uses sphere entity type for projectile role', async () => {

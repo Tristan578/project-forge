@@ -18,9 +18,8 @@
  * component, and `dispatchCommand` returns void — so a step bound to an
  * authored name would match nothing and report nothing.
  *
- * KNOWN LIMITATION (2D). 2D worlds are built from the same `cube` primitives as
- * 3D ones, laid out in the XY plane at z = 0 for the side view a 2D game gets.
- * The tilemap route is not available: the engine's real vocabulary is
+ * 2D worlds use the same descriptors, which `world_build` spawns as sprites
+ * (#10464). The tilemap route is not available: the engine's real vocabulary is
  * `set_tilemap_data` / `paint_tile` / `erase_tile` / `fill_tiles`, and all of it
  * needs a real tileset asset id that no step in this pipeline can produce. The
  * names this comment used to cite — `create_tilemap`, `set_tile`,
@@ -31,10 +30,6 @@
  * PF-1181 deleted them from the router; the chat tools are untouched and keep
  * working, because the chat executor dispatches through its own handler
  * registry and never through `commands::dispatch`.
- *
- * `spawn_sprite` has no `id` field at all, so a sprite cannot carry a planned
- * UUID and nothing downstream could bind to it.
- * Primitives are the only geometry that is both reachable and bindable today.
  */
 
 import { registerSystem } from './registry';
@@ -53,6 +48,7 @@ registerSystem({
       worldType: system.type,
       worldConfig: system.config,
       projectType: gdd.projectType,
+      view2d: ctx.view2d,
     });
 
     for (let i = 0; i < warnings.length; i += 1) ctx.warn(warnings[i]);
@@ -84,7 +80,11 @@ registerSystem({
         entityType: descriptor.entityType,
         position: descriptor.position,
         scale: descriptor.scale,
+        ...(ctx.view2d ? { role: descriptor.role } : {}),
       });
+      // Seen from above the ground is the floor of the room. A solid one would
+      // hold the player inside it.
+      if (ctx.view2d?.view === 'top' && descriptor.role === 'ground') continue;
       // Ground, platforms and walls are all static solids — the `geometry`
       // physics role. Their shape comes from the descriptor rather than a role
       // default, so the collider matches whatever mesh the builder chose.

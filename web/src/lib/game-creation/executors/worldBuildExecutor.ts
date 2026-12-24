@@ -9,6 +9,7 @@ import {
   SPAWN_TRANSFORM_OPERATION,
 } from './engineDispatch';
 import { SPAWNABLE_SHAPES } from '../entityShape';
+import { spawnSpriteCommand, WORLD_SPRITE_LOOK } from './sprite2d';
 
 /**
  * PF-1138 — build the world the design asked for.
@@ -72,6 +73,8 @@ const worldEntity = z.object({
   entityType: spawnableShape,
   position: vec3,
   scale: scaleVec3,
+  /** 2D only: which part of the level this is, for its colour. */
+  role: z.enum(['ground', 'platform', 'wall']).optional(),
 });
 
 const inputSchema = z.object({
@@ -80,6 +83,7 @@ const inputSchema = z.object({
   // first place. `systems/world.ts` plans no step at all when it has nothing.
   entities: z.array(worldEntity).min(1).max(64),
   worldType: z.string().max(120).optional(),
+  view2d: z.enum(['side', 'top']).optional(),
 });
 
 export const worldBuildExecutor: ExecutorDefinition = {
@@ -104,7 +108,7 @@ export const worldBuildExecutor: ExecutorDefinition = {
       );
     }
 
-    const { entities, worldType } = parsed.data;
+    const { entities, worldType, view2d } = parsed.data;
 
     // Built key by key from the validated data, never spread from `input`.
     // `{ ...input } satisfies Payload` is inert — TypeScript's excess-property
@@ -133,7 +137,17 @@ export const worldBuildExecutor: ExecutorDefinition = {
       // Always queue the absolute scale so an observed entity can be resized.
       const alreadySpawned = observe ? observe(entity.entityId) !== undefined : false;
       if (!alreadySpawned) {
-        spawnCommands.push({
+        const role = entity.role ?? 'platform';
+        if (ctx.projectType === '2d') {
+          spawnCommands.push(
+            spawnSpriteCommand({
+              entityId: entity.entityId,
+              name: entity.name,
+              position: [entity.position[0], entity.position[1]],
+              ...WORLD_SPRITE_LOOK[role === 'ground' && view2d === 'top' ? 'floor' : role],
+            }),
+          );
+        } else spawnCommands.push({
           command: 'spawn_entity',
           payload: {
             entityType: entity.entityType,

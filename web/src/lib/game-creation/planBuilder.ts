@@ -25,6 +25,7 @@ import type { PlannedEntity } from './systems';
 import { physicsProfileForRole } from './physicsRoles';
 import { planBehaviorSteps } from './behaviorSteps';
 import { resolveEntityShape } from './entityShape';
+import { componentFor2d, planGame2d } from './plan2d';
 import { TIER_DISPLAY_NAMES } from '@/lib/billing/tierPlans';
 import { requiresWinCondition } from '@/lib/playMode/completionMode';
 import { findSystemDependencyCycle, formatDependencyCycle } from './systemDependencies';
@@ -169,11 +170,23 @@ function plansAWinCondition(planned: PlanStep[]): boolean {
 }
 
 export function buildPlan(
-  gdd: OrchestratorGDD,
+  designedGdd: OrchestratorGDD,
   projectId: string,
   userTier: UserTier,    // [S2] Required for asset cap enforcement
   tokenBalance: number,  // [FIX: NB5] Current balance from useUserStore
 ): OrchestratorPlan {
+  const designedCast: PlannedEntity[] = [];
+  for (const scene of designedGdd.scenes) {
+    for (const entity of scene.entities) {
+      designedCast.push({ entityId: crypto.randomUUID(), scene: scene.name, entity });
+    }
+  }
+  // A 2D game is laid out before anything is planned: which sprites there are,
+  // where they stand, and the floor and camera a design may have left out.
+  const plan2d = designedGdd.projectType === '2d' ? planGame2d(designedGdd, designedCast) : null;
+  const gdd = plan2d ? plan2d.gdd : designedGdd;
+  const cast = plan2d ? plan2d.entities : designedCast;
+
   const steps: PlanStep[] = [];
   // [FIX: V4-1] Start at -1 so ++stepCounter produces step_0 as the first ID.
   // gate_plan.afterStepId = 'step_0' references the first scene creation step.
@@ -244,27 +257,28 @@ export function buildPlan(
   // `failed`, discarding everything else the build would have produced. These
   // surface on the final approval gate.
   const planWarnings: string[] = [];
-  for (const scene of gdd.scenes) {
-    const sceneStepId = sceneStepIds[scene.name];
-    for (const entity of scene.entities) {
-      const entityId = crypto.randomUUID();
-      const step = makeStep(
-        'entity_setup',
-        {
-          entity,
-          entityId,
-          scene: scene.name,
-          projectType: gdd.projectType, // [B5] Propagated
-        },
-        [sceneStepId],
-      );
-      // Scope entity step IDs by scene to avoid collisions when
-      // entities in different scenes share the same name
-      entityStepIds[`${scene.name}:${entity.name}`] = step.id;
-      entityIds[`${scene.name}:${entity.name}`] = entityId;
-      plannedEntities.push({ entityId, scene: scene.name, entity });
-      steps.push(step);
-    }
+  for (const planned of cast) {
+    const { entityId, scene, entity } = planned;
+    const sceneStepId = sceneStepIds[scene];
+    const step = makeStep(
+      'entity_setup',
+      {
+        entity,
+        entityId,
+        scene,
+        projectType: gdd.projectType, // [B5] Propagated
+        ...(plan2d ? { sprite: plan2d.placements.get(entityId) } : {}),
+      },
+      sceneStepId ? [sceneStepId] : [],
+    );
+    // Scope entity step IDs by scene to avoid collisions when
+    // entities in different scenes share the same name
+    entityStepIds[`${scene}:${entity.name}`] = step.id;
+    entityIds[`${scene}:${entity.name}`] = entityId;
+    // The 2D camera carrier is spawned but is no part of the cast: a system
+    // must never pick it as the thing to collect or the owner of the goal.
+    if (planned !== plan2d?.camera) plannedEntities.push(planned);
+    steps.push(step);
   }
 
   // All entity step IDs as a baseline dependency for later steps.
@@ -313,7 +327,7 @@ export function buildPlan(
   if (physicsEnableEntities.length > 0) {
     const physicsEnableStep = makeStep(
       'physics_enable',
-      { entities: physicsEnableEntities },
+      { entities: physicsEnableEntities, ...(plan2d ? { view2d: plan2d.view } : {}) },
       allEntityStepIds,
     );
     physicsEnableStepIds.push(physicsEnableStep.id);
@@ -345,7 +359,9 @@ export function buildPlan(
       makeStep(
         behaviorStep.executor,
         {
-          ...behaviorStep.input,
+          ...(plan2d
+            ? componentFor2d(behaviorStep.input, plan2d, { authoredBehavior: true })
+            : behaviorStep.input),
           // Same two fields Phase 3 injects into every system step.
           // `gameComponentExecutor`'s discriminated union strips both; the
           // behaviour script executor reads `projectType` and strips the rest.
@@ -409,11 +425,17 @@ export function buildPlan(
       const systemSteps = def.setupSteps(system, gdd, {
         entities: plannedEntities,
         warn: message => planWarnings.push(message),
+        view2d: plan2d
+          ? { view: plan2d.view, reach: plan2d.reach, cameraEntityId: plan2d.camera.entityId }
+          : undefined,
       });
       for (const stepInput of systemSteps) {
         // [S1] Hardcoded values injected by executor, not spread from config
         const stepPayload: Record<string, unknown> = {
-          ...stepInput.input,
+          ...(plan2d && stepInput.executor === 'game_component'
+            ? componentFor2d(stepInput.input, plan2d, { authoredBehavior: false })
+            : stepInput.input),
+          ...(plan2d ? { view2d: plan2d.view } : {}),
           // [B5] Required by `character_setup` and `entity_setup`, neither of
           // which is given it by the system registry that builds these steps
           // (`systems/movement.ts` supplies only movementType/systemConfig/
