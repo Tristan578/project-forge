@@ -65,6 +65,8 @@ interface GamePlayerProps {
 export function GamePlayer({ userId, slug, isAuthenticated = false, player = null }: GamePlayerProps) {
   const [gameData, setGameData] = useState<GameData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The server's answer when it had no game to give (413: too big, which only its creator can change). */
+  const [refusedWith, setRefusedWith] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [engineState, setEngineState] = useState<'idle' | 'loading' | 'ready'>('idle');
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -142,6 +144,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
           const data = await res.json().catch(() => ({ error: 'Failed to load game' }));
           // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank API error message falls back to a generic one, same as an absent one
           setError(data.error || 'Game not found');
+          setRefusedWith(res.status);
           setLoading(false);
           return;
         }
@@ -384,7 +387,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
             {/* There is no engine to restart: the game never arrived (too many
                 requests, no connection, a server error), or the engine failed
                 after it took the canvas. Load the page again. */}
-            {!canRetry && error !== 'Game not found' && (
+            {!canRetry && error !== 'Game not found' && refusedWith !== 413 && (
               <button
                 onClick={() => window.location.reload()}
                 className="inline-flex items-center gap-2 rounded bg-zinc-700 px-4 py-2 text-sm text-zinc-100 hover:bg-zinc-600"
