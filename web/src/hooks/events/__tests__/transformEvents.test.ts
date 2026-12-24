@@ -1226,6 +1226,7 @@ describe('handleTransformEvent', () => {
         sceneName: 'LoadedScene',
         sceneLoadCount: 5,
         sceneModified: false,
+        openSceneModified: false,
         primaryMaterial: null,
         primaryLight: null,
         primaryPhysics: null,

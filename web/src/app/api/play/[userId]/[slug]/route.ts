@@ -4,6 +4,8 @@ import { publishedGames, projects, users } from '@/lib/db/schema';
 import { eq, and, sql } from 'drizzle-orm';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
 import { captureException } from '@/lib/monitoring/sentry-server';
+import { getSceneToPublish, isTooBigToSend } from '@/lib/projects/scenes';
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { toPlayerScene } from '@/lib/security/sceneForOthers';
@@ -101,16 +103,24 @@ async function GET_impl(
     } else if (!sceneData) {
       // Legacy publications have no snapshot until their next publish.
       const [project] = await queryWithResilience(() => getDb()
-        .select({ sceneData: projects.sceneData })
+        .select({ id: projects.id, sceneData: projects.sceneData, scenes: projects.scenes })
         .from(projects)
         .where(eq(projects.id, game.projectId))
         .limit(1));
 
       if (!project) return gameNotFound();
-      if (!isPublishedSceneData(project.sceneData)) {
+      // The scene that was open at the last save can be one that the creator has not published.
+      const found = await getSceneToPublish(project);
+      if ('problem' in found) return gameNotFound();
+      if (!isPublishedSceneData(found.sceneData)) {
         throw new Error('Invalid project scene data');
       }
-      sceneData = project.sceneData;
+      // `toPlayerScene` below leaves out other things, so both are needed.
+      sceneData = withOwnScreensOnly(found.sceneData);
+      // Publishing checks this. A game from before is made from the project as it is now.
+      if (isTooBigToSend(toPlayerScene(sceneData))) {
+        return NextResponse.json({ error: 'This game is too big to load. Its creator has to make it smaller and publish it again.' }, { status: 413 });
+      }
     }
 
     // Increment play count (fire-and-forget)

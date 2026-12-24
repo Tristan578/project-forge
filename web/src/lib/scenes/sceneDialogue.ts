@@ -1,5 +1,6 @@
 /**
- * Saving a scene's dialogue trees (#10562).
+ * Saving the dialogue trees (#10562). They belong to the project, and every scene file
+ * carries all of them (#10571, `projectSet.ts`).
  *
  * The trees live in `dialogueStore`, not in the engine. The engine drops scene keys it
  * does not know (`SceneFile` in `engine/src/core/scene_file.rs`), so the editor adds
@@ -14,15 +15,15 @@
  */
 
 import { readDialogueTrees, type DialogueTree } from '@/stores/dialogueStore';
+import { DIALOGUE_SCENE_KEY } from './sceneSetKeys';
 import { showSceneMessage, withdrawSceneMessage } from './sceneMessages';
 
-/** The top-level scene-file key the trees are stored under. */
-export const DIALOGUE_SCENE_KEY = 'dialogue';
+export { DIALOGUE_SCENE_KEY };
 
 /** The browser key that held the trees of every project. */
 const OLD_BROWSER_KEY = 'forge_dialogue_trees';
 
-const ON_SAVE = 'Saving the scene permanently removes what could not be read.';
+const ON_SAVE = 'Saving removes what could not be read for good.';
 
 type Trees = Record<string, DialogueTree>;
 
@@ -45,14 +46,14 @@ export function readDialogueFromSceneData(sceneData: unknown): Trees {
     if (dropped.length > 0) {
       showSceneMessage(
         'dialogue-unreadable',
-        `${dropped.length} dialogue tree(s) in this scene could not be read and were left out: `
+        `${dropped.length} dialogue tree(s) in this file could not be read and were left out: `
         + `${dropped.join(', ').slice(0, 200)}. ${ON_SAVE}`,
       );
     }
     return trees;
   } catch (error) {
     console.warn('[Scenes] The dialogue in this scene could not be read:', error);
-    showSceneMessage('dialogue-unreadable', `This scene's dialogue could not be read, so it opened without it. ${ON_SAVE}`);
+    showSceneMessage('dialogue-unreadable', `The dialogue in this file could not be read and was left out. ${ON_SAVE}`);
     return {};
   }
 }
@@ -96,7 +97,7 @@ export function foldDialogueIntoSceneJson(json: string, trees: Trees): string {
     console.error('[Scenes] The dialogue could not be added to the saved scene:', error);
     showSceneMessage(
       'dialogue-not-saved',
-      'Your dialogue could not be saved with the scene. Keep this tab open, and take back your latest dialogue changes before you save again.',
+      'Your dialogue could not be saved. Keep this tab open, and take back your latest dialogue changes before you save again.',
     );
     return json;
   }

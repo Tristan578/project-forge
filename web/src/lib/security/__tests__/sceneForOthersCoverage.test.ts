@@ -20,6 +20,7 @@ const MODULE = '@/lib/security/sceneForOthers';
 const OWNER_ONLY: Readonly<Record<string, string>> = {
   'app/api/publish/route.ts': 'publishes the caller\'s own project, found by project id AND user id',
   'lib/projects/service.ts': 'every query is limited to the user id it is given',
+  'lib/projects/scenes.ts': 'finds scenes by user id, except in `getSceneToPublish`; its callers are checked here',
   'lib/storage/publishedGameStorage.ts': 'defines the bundle reader; its callers are checked here',
   'lib/db/schema.ts': 'declares the columns',
 };
@@ -43,9 +44,9 @@ function inspect(source: ts.SourceFile) {
       const names = node.importClause?.namedBindings;
       if (names && ts.isNamedImports(names)) for (const name of names.elements) imported.add(name.name.text);
     }
-    if (ts.isIdentifier(node) && ['publishedSceneData', 'readPublishedGameBundle'].includes(node.text)) readsScene = true;
+    if (ts.isIdentifier(node) && ['publishedSceneData', 'readPublishedGameBundle', 'getSceneToPublish'].includes(node.text)) readsScene = true;
     if (ts.isIdentifier(node) && node.text === 'quarantineRemixedScripts') quarantinesAlone = true;
-    if (ts.isPropertyAccessExpression(node) && node.getText(source) === 'projects.sceneData') readsScene = true;
+    if (ts.isPropertyAccessExpression(node) && ['projects.sceneData', 'projectScenes.data'].includes(node.getText(source))) readsScene = true;
     if (!ts.isCallExpression(node)) return;
     if (ts.isIdentifier(node.expression)) called.add(node.expression.text);
     // `select()` without columns reads all of them, the scene included. So does the query API.
@@ -92,6 +93,8 @@ describe('scenes given to other people', () => {
     ['a whole table', 'db.select({ project: projects }).from(projects)', true],
     ['the query API', 'db.query.projects.findFirst({})', true],
     ['the bundle', 'await readPublishedGameBundle(key)', true],
+    ['a stored scene of a project', 'db.select({ data: projectScenes.data }).from(projectScenes)', true],
+    ['the scene to publish', 'await getSceneToPublish(project)', true],
     ['other columns', 'db.select({ id: projects.id }).from(projects)', false],
     ['a comment', '// projects.sceneData', false],
   ])('recognises a read of %s', (_name, code, reads) => {
