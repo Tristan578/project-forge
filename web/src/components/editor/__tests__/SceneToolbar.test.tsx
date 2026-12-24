@@ -7,7 +7,7 @@ import { SceneToolbar } from '../SceneToolbar';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 
 vi.mock('@/stores/editorStore', () => ({
-  useEditorStore: vi.fn(() => ({})),
+  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})) }),
 }));
 
 vi.mock('lucide-react', async () => {
@@ -89,11 +89,16 @@ function mockEditorStore(overrides: Record<string, unknown> = {}) {
     saveToCloud: vi.fn(),
     setCloudSaveStatus: vi.fn(),
     setLastCloudSave: vi.fn(),
+    cloudModified: false,
+    setCloudModified: vi.fn(),
+    openSceneModified: false,
+    setOpenSceneModified: vi.fn(),
     sceneLoadError: null,
     ...overrides,
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => selector({ scenes: [], activeSceneId: null, ...state }));
+  vi.mocked(useEditorStore.getState).mockReturnValue(state as never);
 }
 
 describe('SceneToolbar', () => {

@@ -440,7 +440,7 @@ describe('what scenes had of their own before', () => {
     await reopen(sceneWith([HUD_1], [], { sceneId: 'a' }));
     editor().deleteScene('b');
     render(<EarlierSetsOffer />);
-    expect(offered()[0]).toContain('This scene was deleted, so its screens will show in every scene');
+    expect(offered()[0]).toContain('This scene is not in the project, so its screens will show in every scene');
     add('Scene b');
     expect(screenNamed('Menu').sceneIds).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('Added. Screens show in every scene.');

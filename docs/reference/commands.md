@@ -7016,7 +7016,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `publish_game`
 
-Publish the current project to a shareable URL
+Publish the current project to a shareable URL. The game is the start scene, as last saved to the cloud, not the scene that is open
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

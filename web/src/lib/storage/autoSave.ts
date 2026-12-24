@@ -8,6 +8,7 @@
  */
 
 import type { EngineMode } from '@/stores/slices/types';
+import { sceneListTab } from '@/lib/scenes/sceneListTab';
 import { saveToIndexedDB, loadFromIndexedDB, deleteFromIndexedDB } from './indexedDBFallback';
 
 /** Shape of the data blob persisted to IndexedDB. */
@@ -20,6 +21,8 @@ export interface AutoSaveEntry {
   savedAt: string;
   /** Project ID this auto-save belongs to. */
   projectId: string;
+  /** The save in the cloud that the project was based on in the tab that kept this (#10600). */
+  basedOn?: number;
 }
 
 /** Default interval between auto-saves in milliseconds (30 s). */
@@ -163,7 +166,12 @@ export function keepRecoveryCopy(sceneJson: string, sceneName: string, state: Au
   if (copyOffered || sceneJson === openedScene || !isRecoveryCopyDue(state)) return;
   // From here even going back to the opened scene is worth keeping: the stored copy is older.
   openedScene = null;
-  void saveAutoSaveEntry({ sceneJson, sceneName, savedAt: new Date().toISOString(), projectId: state.projectId });
+  const tab = sceneListTab(state.projectId);
+  void saveAutoSaveEntry({
+    sceneJson, sceneName, savedAt: new Date().toISOString(), projectId: state.projectId,
+    // Which version of the project it belongs to, when tabs have different ones.
+    ...(tab ? { basedOn: tab.revision } : {}),
+  });
 }
 
 /** Handle returned by `startAutoSave` for cleanup. */
