@@ -50,6 +50,32 @@ describe('describeToolAction', () => {
     }
   });
 
+  it('says when opening something replaces the menus and dialogue of the whole project', () => {
+    const replaced = /replace the menus, HUDs and dialogue of the whole project/;
+    expect(describeToolAction('load_scene', { json: '{}', menus: 'incoming' }, noNames)).toMatch(replaced);
+    expect(describeToolAction('restore_checkpoint', { checkpointId: 'c', menus: 'incoming' }, noNames)).toMatch(replaced);
+    expect(describeToolAction('load_scene', { json: '{}' }, noNames)).not.toMatch(replaced);
+  });
+
+  it('says whether code will run, and on what', () => {
+    const lookup = (id: string) => (id === 'e1' ? 'Door' : undefined);
+    const describeCall = (name: string, input: Record<string, unknown>) => describeToolAction(name, input, lookup);
+    expect(describeCall('create_script', { entityId: 'e1', source: 'x' })).toBe('Put a new script on "Door", replacing any script it has, which runs when you press Play');
+    expect(describeCall('create_script', { source: 'x', enabled: false })).toBe('Put a new script on the selected entity, replacing any script it has, turned off');
+    // The model writes the source, so the label must not make it sound like one of ours.
+    expect(describeCall('apply_script_template', { entityId: 'e1', template: 'collectible', source: 'x' }))
+      .toBe('Put the script shown below, labelled "collectible", on "Door", replacing any script it has, which runs when you press Play');
+    for (const name of ['attach_script_to_entity', 'set_visual_script']) {
+      expect(describeCall(name, { entityId: 'e1', scriptId: 's' })).toMatch(/on "Door".*which runs when you press Play$/);
+    }
+    expect(describeCall('set_script', { entityId: 'e1', source: 'x' })).toContain('runs when you press Play');
+    expect(describeCall('configure_game_mechanics', { entityConfigs: [{ entityName: 'Door', script: { source: 'x' } }, { entityName: 'Wall' }] }))
+      .toBe('Change game settings, and put scripts on "Door", replacing any they have, which run when you press Play');
+    expect(describeCall('configure_game_mechanics', { inputPreset: 'fps' })).toContain('No scripts are added');
+    expect(describeCall('setup_character', { name: 'Hero' })).toContain('built-in script');
+    expect(describeCall('setup_character', { name: 'Hero', cameraFollow: false })).not.toContain('script');
+  });
+
   it('returns empty for a command with no specific phrasing, so callers can fall back', () => {
     expect(describeToolAction('get_scene_graph', {}, noNames)).toBe('');
     expect(describeToolAction('not_a_real_command', { a: 1 }, noNames)).toBe('');

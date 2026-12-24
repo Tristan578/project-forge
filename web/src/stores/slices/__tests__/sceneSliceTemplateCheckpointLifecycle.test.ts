@@ -12,7 +12,7 @@ vi.mock('@/lib/audio/entityAudioGraph', () => ({
   resetEntityAudioGraphForScene: vi.fn(),
 }));
 vi.mock('@/lib/ai/cachedContext', () => ({ invalidateSceneCache: vi.fn() }));
-vi.mock('@/lib/storage/autoSave', () => ({ setLastExportedScene: vi.fn() }));
+vi.mock('@/lib/storage/autoSave', () => ({ keepRecoveryCopy: vi.fn(), recoverySceneLoaded: vi.fn(), recoverySceneReplaced: vi.fn(), isRecoverySettling: vi.fn(() => false) }));
 vi.mock('@/lib/sceneFile', () => ({ saveAutoSave: vi.fn(), CURRENT_FORMAT_VERSION: 3 }));
 
 import { useEditorStore } from '@/stores/editorStore';
@@ -279,7 +279,7 @@ describe('template load lifecycle through engine events (checkpoint interactions
     expect(harness.store.getState().sceneGraph.nodes.player.name).toBe('Checkpoint Player');
     expect(harness.setScript).not.toHaveBeenCalled();
     expect(harness.addGameComponent).not.toHaveBeenCalled();
-    expect(loadProjectScenes()).toEqual(checkpoint.snapshot);
+    expect(loadProjectScenes()).toEqual({ ...checkpoint.snapshot, shared: {} });
     expect(harness.store.getState().checkpointError).toBeNull();
   });
 
