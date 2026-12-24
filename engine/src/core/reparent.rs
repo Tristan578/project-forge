@@ -3,6 +3,8 @@
 //! Handles reparenting entities in the scene hierarchy, including validation
 //! for circular references and proper ChildOf/Children component management.
 
+use std::collections::HashMap;
+
 use bevy::prelude::*;
 
 use super::entity_factory::Undeletable;
@@ -19,16 +21,23 @@ use crate::bridge::events::emit_event;
 pub fn apply_reparent_requests(world: &mut World) {
     let mut pending = world.resource_mut::<PendingCommands>();
     let requests = std::mem::take(&mut pending.reparent_requests);
+    if requests.is_empty() {
+        return;
+    }
+    // A move changes no id, so one map serves all of them.
+    let mut ids = HashMap::new();
+    for (entity, id) in world.query::<(Entity, &EntityId)>().iter(world) {
+        ids.entry(id.0.clone()).or_insert(entity);
+    }
     for request in requests {
-        let error = process_reparent(world, &request).err();
+        let error = process_reparent(world, &ids, &request).err();
         emit_reparent_result(&request.entity_id, error.is_none(), error);
     }
 }
 
 /// Process a single reparent request. The error is shown to the person.
-fn process_reparent(world: &mut World, request: &ReparentRequest) -> Result<(), String> {
-    let mut ids = world.query::<(Entity, &EntityId)>();
-    let mut find = |id: &str| ids.iter(world).find(|(_, eid)| eid.0 == id).map(|(entity, _)| entity);
+fn process_reparent(world: &mut World, ids: &HashMap<String, Entity>, request: &ReparentRequest) -> Result<(), String> {
+    let find = |id: &str| ids.get(id).copied();
     let entity = find(&request.entity_id).ok_or("It is no longer in the scene")?;
     let new_parent = match &request.new_parent_id {
         Some(id) => Some(find(id).ok_or("The object to put it in is no longer in the scene")?),
@@ -140,11 +149,12 @@ mod tests {
     #[test]
     fn refuses_with_a_reason() {
         let (mut world, e) = world(&["a", "b"]);
+        let ids = HashMap::from([("a".to_string(), e[0]), ("b".to_string(), e[1])]);
         let mut refusal = |entity: &str, parent: &str| {
             let request = ReparentRequest {
                 entity_id: entity.into(), new_parent_id: Some(parent.into()), insert_index: None,
             };
-            process_reparent(&mut world, &request).unwrap_err()
+            process_reparent(&mut world, &ids, &request).unwrap_err()
         };
         assert!(refusal("a", "a").contains("into itself"));
         assert!(refusal("x", "a").contains("no longer in the scene"));
@@ -168,7 +178,10 @@ mod tests {
     fn the_editor_camera_outlives_the_scene() {
         let (mut world, e) = world(&["a", "camera"]);
         world.entity_mut(e[1]).insert(Undeletable);
-        ask(&mut world, &[("camera", Some("a"), None)]);
+        let request = ReparentRequest { entity_id: "camera".into(), new_parent_id: Some("a".into()), insert_index: None };
+        let ids = HashMap::from([("a".to_string(), e[0]), ("camera".to_string(), e[1])]);
+        let reason = process_reparent(&mut world, &ids, &request).unwrap_err();
+        assert_eq!(reason, "The editor camera cannot be put into an object");
         assert_eq!(parent(&world, e[1]), None);
 
         let scene: Vec<Entity> = world

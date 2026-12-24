@@ -6,6 +6,7 @@
  * refusal wording and the `load_texture` wire field names cannot drift apart
  * silently (#10396, #10397).
  */
+import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
 import { join, sep } from 'path';
@@ -15,7 +16,6 @@ import {
   ALLOWED_TEXTURE_MIME_TYPES,
   RAW_BASE64_REFUSAL,
   assetImportFailureMessage,
-  boundDisplayName,
   checkTexturePayload,
   declareTextureType,
   fileReadFailureMessage,

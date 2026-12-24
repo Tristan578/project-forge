@@ -598,10 +598,23 @@ describe('handleTransformEvent', () => {
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         'Failed to reparent entity entity-1: Circular dependency detected'
       );
-      expect(showError).toHaveBeenCalledExactlyOnceWith("Couldn't move the object in the hierarchy. Circular dependency detected.");
+      expect(showError).toHaveBeenCalledExactlyOnceWith(
+        "Couldn't move the object in the hierarchy. Circular dependency detected.", { id: 'reparent-refused' });
 
       consoleErrorSpy.mockRestore();
     });
+  });
+
+  it('names the object that could not be moved', () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(showError).mockClear();
+    vi.mocked(useEditorStore.getState).mockReturnValue({
+      ...actions, sceneGraph: { nodes: { a: { name: 'x'.repeat(70) } }, rootIds: ['a'] },
+    } as unknown as StoreState);
+    handleTransformEvent('REPARENT_RESULT', { success: false, entityId: 'a', error: 'No' }, mockSetGet.set, mockSetGet.get);
+    expect(showError).toHaveBeenCalledExactlyOnceWith(
+      `Couldn't move "${'x'.repeat(60)}…" in the hierarchy. No.`, { id: 'reparent-refused' });
+    consoleErrorSpy.mockRestore();
   });
 
   describe('ENGINE_MODE_CHANGED', () => {
