@@ -25,9 +25,8 @@
  *
  * The negative case is load-bearing. `createTestHarness()` does NOT wire
  * `setWinnabilityStateReader`, so a test that forgot to wire it would watch
- * `play()` dispatch unconditionally and go green while proving nothing. Every
- * test here wires the reader, and the unwinnable case proves the gate is live
- * by watching `play()` refuse.
+ * `play()` never report a game that cannot be won and go green while proving nothing.
+ * Every test here wires the reader, and the unwinnable case proves the check is live.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -430,9 +429,8 @@ describe('game creation: idea -> plan -> playable game', () => {
     fetchMock = vi.fn().mockRejectedValue(new Error('Unexpected network request in game creation integration'));
     vi.stubGlobal('fetch', fetchMock);
     h = createTestHarness();
-    // The gate `play()` consults. The harness does NOT wire this, and without
-    // it `play()` dispatches unconditionally — every assertion below about the
-    // gate would pass vacuously.
+    // The check `play()` makes. The harness does NOT wire this, and without
+    // it every assertion below about the check would pass vacuously.
     setWinnabilityStateReader(() => ({
       sceneGraph: h.getState().sceneGraph,
       allGameComponents: h.getState().allGameComponents,
@@ -562,6 +560,7 @@ describe('game creation: idea -> plan -> playable game', () => {
     h.dispatch.mockClear();
     h.getState().play();
     expect(commandsOf(h, 'play')).toEqual([{}]);
+    expect(h.getState().noWayToWin).toBe(false);
   });
 
   it('fails the original required-texture design before verification or polish', async () => {
@@ -658,13 +657,14 @@ describe('game creation: idea -> plan -> playable game', () => {
     h.dispatch.mockClear();
     h.getState().play();
     expect(commandsOf(h, 'play')).toEqual([{}]);
+    expect(h.getState().noWayToWin).toBe(false);
   });
 
   /**
    * The shape of nearly every generated game: a design that never said how it
    * is won. Only the `progression` system definition plans a win condition and
    * most GDDs declare none, so until the plan-level guarantee existed this
-   * built a complete world that `play()` then refused to start.
+   * built a complete world that nobody could win.
    */
   it('gives a game with no progression system a winnable goal, and Play is permitted', async () => {
     const { plan } = await runGame(h, UNWINNABLE_CAVERNS);
@@ -700,6 +700,7 @@ describe('game creation: idea -> plan -> playable game', () => {
     h.dispatch.mockClear();
     h.getState().play();
     expect(commandsOf(h, 'play')).toEqual([{}]);
+    expect(h.getState().noWayToWin).toBe(false);
   });
 
   /**
@@ -725,13 +726,15 @@ describe('game creation: idea -> plan -> playable game', () => {
     h.dispatch.mockClear();
     h.getState().play();
     expect(commandsOf(h, 'play')).toEqual([{}]);
+    expect(h.getState().noWayToWin).toBe(false);
 
     // The creator corrects the mode to win by hand after generation: now the
-    // goal-free game is refused by both gates, for the same reason.
+    // goal-free game is reported by both, for the same reason.
     expect(h.getState().setCompletionMode('win')).toMatchObject({ ok: true, changed: true });
     h.dispatch.mockClear();
     h.getState().play();
-    expect(wasDispatched(h, 'play')).toBe(false);
+    expect(wasDispatched(h, 'play')).toBe(true);
+    expect(h.getState().noWayToWin).toBe(true);
     const store = h.getState();
     expect(validateWinnability(store.sceneGraph, store.allGameComponents, store.sceneGraph.completionMode).issues.map(i => i.code))
       .toEqual(['NO_WIN_CONDITION']);
@@ -748,7 +751,7 @@ describe('game creation: idea -> plan -> playable game', () => {
     expect(takeStagedSceneCompletionMode()).toBeUndefined();
   });
 
-  it('refuses to call a game with nothing in the world playable', async () => {
+  it('refuses to call a game with nothing in the world finished', async () => {
     const { plan } = await runGame(h, EMPTY_CAVERNS);
 
     // Nothing to carry a goal, so none was planned — and crucially none was
@@ -776,9 +779,10 @@ describe('game creation: idea -> plan -> playable game', () => {
     expect(plan.status).toBe('failed');
     expect(stepByExecutor(plan, 'auto_polish').status).toBe('skipped');
 
-    // --- Play REFUSES ---
+    // --- Play starts, and says that there is no way to win (#10668) ---
     h.dispatch.mockClear();
     h.getState().play();
-    expect(wasDispatched(h, 'play')).toBe(false);
+    expect(wasDispatched(h, 'play')).toBe(true);
+    expect(h.getState().noWayToWin).toBe(true);
   });
 });

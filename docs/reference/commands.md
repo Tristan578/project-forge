@@ -1,6 +1,6 @@
 # Command Reference
 
-Reference for all 383 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
+Reference for all 384 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
 
 > This file is auto-generated from `mcp-server/manifest/commands.json`.
 > Run `npx tsx docs/scripts/generate-reference.ts` to regenerate.
@@ -28,7 +28,7 @@ Reference for all 383 registered MCP commands. Registration does not imply that 
 - [Documentation](#documentation) (3 commands)
 - [Shaders](#shaders) (10 commands)
 - [Prefab](#prefab) (9 commands)
-- [Game_components](#game_components) (5 commands)
+- [Game_components](#game_components) (6 commands)
 - [Game_cameras](#game_cameras) (4 commands)
 - [Generation](#generation) (24 commands)
 - [Ui](#ui) (15 commands)
@@ -645,7 +645,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `set_completion_mode`
 
-Set how the open scene's game counts as complete. "win" (what a scene with no mode plays as) lets Play start only when at least one win condition the player can complete exists; "endless", "sandbox" and "narrative" let a game with no win condition play and pass verification. A win condition the scene does have is still validated in every mode. Saved with the scene file and undoable from Scene Settings. Set it when the creator asks for a sandbox, endless or story game; never infer it from entity names.
+Set how the open scene's game counts as complete. "win" (what a scene with no mode plays as) needs a win condition the player can complete, and Play shows a note while there is none; "endless", "sandbox" and "narrative" need none. A win condition the scene does have is still validated in every mode. Saved with the scene file and undoable from Scene Settings. Set it when the creator asks for a sandbox, endless or story game; never infer it from entity names.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -1868,7 +1868,7 @@ Scope: `performance:read` | Token cost: 0
 
 ### `play`
 
-Enter play mode — starts game simulation, snapshots scene state
+Enter play mode — starts game simulation, snapshots scene state. Always starts; the result says so when the game cannot be won yet.
 
 **Example:**
 ```json
@@ -5363,6 +5363,29 @@ Remove a game component from an entity
   "params": {
     "entityId": "entity_1",
     "componentName": "character_controller"
+  }
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `set_game_part`
+
+Give an object a part in a 3D game, with everything that needs: physics, game components and the links between objects. player: moved with the keys. coin: collected on touch. enemy: follows the player, who starts again when touched. goal: reach it to win. ground: solid to stand on. none: takes away what the last part added. Without entityId a new object is added on a free place. Coins win the game once all are collected, unless there is a goal. The same as the part buttons in the editor. Prefer this over adding physics and components one by one.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `part` | `"player"` \| `"coin"` \| `"enemy"` \| `"goal"` \| `"ground"` \| `"none"` | Yes | The part to play |
+| `entityId` | string | No | The object to change. Leave it out to add a new one. |
+
+**Example:**
+```json
+{
+  "command": "set_game_part",
+  "params": {
+    "part": "player"
   }
 }
 ```

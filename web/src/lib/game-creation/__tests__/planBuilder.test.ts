@@ -943,8 +943,7 @@ describe('buildPlan', () => {
  * and it runs ONLY when the GDD declares a system whose category is
  * 'progression'. Most GDDs do not declare one — so without a guarantee here the
  * plan carries no win condition at all, `validateWinnability` answers
- * NO_WIN_CONDITION, and `gameSlice.play()` returns before it dispatches
- * anything. A generated game that cannot be played is the whole failure this
+ * NO_WIN_CONDITION, and nobody can win the game. A generated game that cannot be won is the whole failure this
  * work exists to remove, so the guarantee belongs in the builder rather than in
  * any one system definition.
  */
