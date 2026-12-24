@@ -31,7 +31,13 @@ export type WorkerMessage =
   | { type: 'dialogue_set_variable'; treeId: string; key: string; value: unknown; count: number }
   | { type: 'game_set_score'; score: number }
   | { type: 'async_request'; requestId: string; channel: string; method: string; args: Fields }
-  | { type: 'scene_restart' | 'dialogue_end' | 'dialogue_advance' | 'dialogue_skip' | 'game_win' | 'init_done' | 'tick_done' };
+  | { type: 'scene_restart' }
+  | { type: 'dialogue_end' }
+  | { type: 'dialogue_advance' }
+  | { type: 'dialogue_skip' }
+  | { type: 'game_win' }
+  | { type: 'init_done' }
+  | { type: 'tick_done' };
 
 const MAX_TEXT = 10_000;
 const MAX_HUD_ELEMENTS = 1000;
