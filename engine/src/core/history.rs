@@ -233,6 +233,23 @@ impl EntitySnapshot {
     }
 }
 
+/// Where an object is in the hierarchy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HierarchyPlace {
+    /// `None` is the top level, which has no order.
+    pub parent_id: Option<String>,
+    /// The place among all children of the parent, also those without an `EntityId`.
+    pub index: usize,
+}
+
+/// One object that moved in the hierarchy.
+#[derive(Debug, Clone)]
+pub struct HierarchyMove {
+    pub entity_id: String,
+    pub from: HierarchyPlace,
+    pub to: HierarchyPlace,
+}
+
 /// An action that can be undone/redone.
 #[derive(Debug, Clone)]
 pub enum UndoableAction {
@@ -254,6 +271,11 @@ pub enum UndoableAction {
         entity_id: String,
         old_name: String,
         new_name: String,
+    },
+
+    /// Objects were moved in the hierarchy, in this order
+    Reparent {
+        moves: Vec<HierarchyMove>,
     },
 
     /// Entity was spawned (stores snapshot for deletion on undo)
@@ -479,6 +501,8 @@ impl UndoableAction {
             UndoableAction::MultiTransformChange { transforms } => {
                 format!("Transform {} objects", transforms.len())
             }
+            UndoableAction::Reparent { moves } if moves.len() == 1 => "Move in the hierarchy".to_string(),
+            UndoableAction::Reparent { moves } => format!("Move {} objects in the hierarchy", moves.len()),
             UndoableAction::Rename { new_name, .. } => format!("Rename to '{}'", new_name),
             UndoableAction::Spawn { snapshot } => format!("Create '{}'", snapshot.name),
             UndoableAction::Delete { snapshot } => format!("Delete '{}'", snapshot.name),

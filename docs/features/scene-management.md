@@ -66,7 +66,7 @@ Double-click an entity name in the Hierarchy, or use the name field in the Inspe
 ```
 
 ## Tips
-- All spawn/delete/rename operations support **undo/redo** (Ctrl+Z / Ctrl+Y)
+- All spawn/delete/rename operations, and moves in the hierarchy, support **undo/redo** (Ctrl+Z / Ctrl+Y)
 - Entity IDs are stable — they survive undo/redo and save/load
 - The hierarchy supports multi-select (Ctrl+click)
 

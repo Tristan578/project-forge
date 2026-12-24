@@ -9,6 +9,7 @@ use bevy::prelude::*;
 
 use super::entity_factory::Undeletable;
 use super::entity_id::EntityId;
+use super::history::{HierarchyMove, HierarchyPlace, HistoryStack, UndoableAction};
 use super::pending_commands::{PendingCommands, ReparentRequest};
 #[cfg(target_arch = "wasm32")]
 use crate::bridge::events::emit_event;
@@ -25,13 +26,73 @@ pub fn apply_reparent_requests(world: &mut World) {
         return;
     }
     // A move changes no id, so one map serves all of them.
+    let ids = entities_by_id(world);
+    let mut moves = Vec::new();
+    for request in requests {
+        let from = ids.get(&request.entity_id).and_then(|entity| place_of(world, *entity));
+        let error = process_reparent(world, &ids, &request).err();
+        let to = ids.get(&request.entity_id).and_then(|entity| place_of(world, *entity));
+        if let (Some(from), Some(to)) = (from, to) {
+            if from != to {
+                moves.push(HierarchyMove { entity_id: request.entity_id.clone(), from, to });
+            }
+        }
+        emit_reparent_result(&request, error);
+    }
+    // One step: objects that are selected move together, and come back together.
+    if !moves.is_empty() {
+        if let Some(mut history) = world.get_resource_mut::<HistoryStack>() {
+            history.push(UndoableAction::Reparent { moves });
+        }
+    }
+}
+
+fn entities_by_id(world: &mut World) -> HashMap<String, Entity> {
     let mut ids = HashMap::new();
     for (entity, id) in world.query::<(Entity, &EntityId)>().iter(world) {
         ids.entry(id.0.clone()).or_insert(entity);
     }
-    for request in requests {
-        let error = process_reparent(world, &ids, &request).err();
-        emit_reparent_result(&request, error);
+    ids
+}
+
+/// Where an object is now. `None` when its parent has no id, so that no history step could name it.
+fn place_of(world: &World, entity: Entity) -> Option<HierarchyPlace> {
+    let Some(parent) = world.get::<ChildOf>(entity).map(ChildOf::parent) else {
+        return Some(HierarchyPlace { parent_id: None, index: 0 });
+    };
+    let parent_id = Some(world.get::<EntityId>(parent)?.0.clone());
+    let index = world.get::<Children>(parent)?.iter().position(|child| child == entity)?;
+    Some(HierarchyPlace { parent_id, index })
+}
+
+/// Undo or redo of moves: puts each object at its place, one after the other.
+///
+/// An object or a parent that is gone is left out, and so is a move that would make a loop.
+/// The history goes back in order, so neither happens unless a step was lost.
+pub struct PutBack(pub Vec<(String, HierarchyPlace)>);
+
+impl Command for PutBack {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let ids = entities_by_id(world);
+        for (entity_id, place) in self.0 {
+            let parent = place.parent_id.as_ref().map(|id| ids.get(id).copied());
+            let (Some(&entity), false) = (ids.get(&entity_id), parent == Some(None)) else {
+                tracing::warn!("undo: '{entity_id}' or its parent is no longer in the scene");
+                continue;
+            };
+            let parent = parent.flatten();
+            if parent.is_some_and(|parent| is_in(world, parent, entity)) {
+                tracing::warn!("undo: '{entity_id}' cannot go back into an object that it contains");
+                continue;
+            }
+            world.entity_mut(entity).remove::<ChildOf>();
+            if let Some(parent) = parent {
+                let count = world.get::<Children>(parent).map_or(0, |children| children.len());
+                world.entity_mut(parent).insert_children(place.index.min(count), &[entity]);
+            }
+        }
     }
 }
 
@@ -107,6 +168,8 @@ fn emit_reparent_result(_request: &ReparentRequest, _error: Option<String>) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::entity_factory::{apply_redo_requests, apply_undo_requests};
+    use crate::core::history::{queue_redo_from_bridge, queue_undo_from_bridge};
 
     fn world(ids: &[&str]) -> (World, Vec<Entity>) {
         let mut world = World::new();
@@ -154,6 +217,71 @@ mod tests {
         ask(&mut world, &[("b", Some("a"), None)]);
         ask(&mut world, &[("b", None, None), ("a", Some("b"), None)]);
         assert_eq!((parent(&world, e[0]), parent(&world, e[1])), (Some(e[1]), None));
+    }
+
+    /// Undo or redo the last step with the systems of the editor.
+    fn step(world: &mut World, undo: bool) {
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<StandardMaterial>>();
+        world.init_resource::<crate::core::quality::QualitySettings>();
+        if undo {
+            queue_undo_from_bridge();
+            world.run_system_cached(apply_undo_requests).unwrap();
+        } else {
+            queue_redo_from_bridge();
+            world.run_system_cached(apply_redo_requests).unwrap();
+        }
+        world.flush();
+    }
+
+    #[test]
+    fn undo_puts_moved_objects_back_at_their_places_and_redo_moves_them_again() {
+        let (mut world, e) = world(&["p", "q", "a", "b", "c"]);
+        ask(&mut world, &[("a", Some("p"), None), ("b", Some("p"), None), ("c", Some("p"), None)]);
+        // As in an imported model: a child that no command can name.
+        let hidden = world.spawn_empty().id();
+        world.entity_mut(e[0]).insert_children(0, &[hidden]);
+        world.insert_resource(HistoryStack::default());
+        let before = children(&world, e[0]);
+
+        // Two selected objects go into another one, in one step.
+        ask(&mut world, &[("a", Some("q"), None), ("b", Some("q"), None)]);
+        assert_eq!((children(&world, e[0]), children(&world, e[1])), (vec![hidden, e[4]], vec![e[2], e[3]]));
+        step(&mut world, true);
+        assert_eq!((children(&world, e[0]), children(&world, e[1])), (before.clone(), vec![]));
+        step(&mut world, false);
+        assert_eq!((children(&world, e[0]), children(&world, e[1])), (vec![hidden, e[4]], vec![e[2], e[3]]));
+        step(&mut world, true);
+
+        // Up within its parent, and out to the top level.
+        ask(&mut world, &[("c", Some("p"), Some(0))]);
+        assert_ne!(children(&world, e[0]), before);
+        step(&mut world, true);
+        assert_eq!(children(&world, e[0]), before);
+        ask(&mut world, &[("b", None, None)]);
+        assert_eq!(parent(&world, e[3]), None);
+        step(&mut world, true);
+        assert_eq!(children(&world, e[0]), before);
+    }
+
+    #[test]
+    fn a_move_that_is_refused_or_changes_nothing_is_no_step() {
+        let (mut world, _) = world(&["a", "b"]);
+        ask(&mut world, &[("b", Some("a"), None)]);
+        world.insert_resource(HistoryStack::default());
+        ask(&mut world, &[("a", Some("b"), None), ("b", Some("a"), None), ("a", None, None)]);
+        assert!(!world.resource::<HistoryStack>().can_undo());
+    }
+
+    #[test]
+    fn undo_leaves_out_an_object_whose_parent_is_gone() {
+        let (mut world, e) = world(&["p", "a", "b"]);
+        ask(&mut world, &[("a", Some("p"), None), ("b", Some("p"), None)]);
+        world.insert_resource(HistoryStack::default());
+        ask(&mut world, &[("a", None, None)]);
+        world.despawn(e[0]);
+        step(&mut world, true);
+        assert_eq!(parent(&world, e[1]), None);
     }
 
     #[test]

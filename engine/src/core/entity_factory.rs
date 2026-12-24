@@ -1845,6 +1845,11 @@ fn execute_undo(
                 }
             }
         }
+        UndoableAction::Reparent { moves } => {
+            // The last move first: each place was counted after the moves before it.
+            let places = moves.iter().rev().map(|m| (m.entity_id.clone(), m.from.clone())).collect();
+            commands.queue(super::reparent::PutBack(places));
+        }
         UndoableAction::Rename { entity_id, old_name, .. } => {
             // Restore old name
             for (_, eid, _, mut name, _) in query.iter_mut() {
@@ -2445,6 +2450,10 @@ fn execute_redo(
                     }
                 }
             }
+        }
+        UndoableAction::Reparent { moves } => {
+            let places = moves.iter().map(|m| (m.entity_id.clone(), m.to.clone())).collect();
+            commands.queue(super::reparent::PutBack(places));
         }
         UndoableAction::Rename { entity_id, new_name, .. } => {
             // Apply new name
