@@ -27,6 +27,21 @@ async function addScreen(page: Page, name: string, preset: string) {
   await expect(panel.getByRole('button', { name, exact: true })).toBeVisible();
 }
 
+/**
+ * Make an object that the player overlaps and that stays there. A solid one would be pushed
+ * out of them within a few frames, and more of them on a faster machine.
+ */
+async function makeZone(page: Page, entityId: string) {
+  await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().togglePhysics(id, true), entityId);
+  // The engine takes the settings only for an object that has physics already.
+  await page.waitForTimeout(500);
+  await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().updatePhysics(id, {
+    bodyType: 'fixed', isSensor: true, colliderShape: 'auto', restitution: 0, friction: 0.5, density: 1, gravityScale: 0,
+    lockTranslationX: false, lockTranslationY: false, lockTranslationZ: false, lockRotationX: false, lockRotationY: false, lockRotationZ: false,
+  }), entityId);
+  await page.waitForTimeout(500);
+}
+
 // #10649. Only the real engine can show that it lets go of a key when a menu takes the
 // focus, and that it puts the scene back and plays again without the editor leaving Play.
 test('a menu stops the character, and "Retry" starts the game again without leaving Play @engine-smoke', async ({ page, editor }) => {
@@ -135,9 +150,8 @@ test('the HUD counts what the player collects, without a script @engine-smoke', 
     state.addGameComponent(player, { type: 'characterController', characterController: { speed: 5, jumpHeight: 2, gravityScale: 0, canDoubleJump: false } });
     state.addGameComponent(gem, { type: 'collectible', collectible: { value: 5, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 0 } });
     state.togglePhysics(player, true);
-    state.togglePhysics(gem, true);
   }, ids);
-  await page.waitForTimeout(500);
+  await makeZone(page, ids.gem);
   await page.locator('button[title*="Play"], button[title*="play"]').first().click();
   await expect(page.getByTestId('game-ui')).toContainText('Score: 5', { timeout: E2E_TIMEOUT_LOAD_MS });
 });
@@ -165,7 +179,6 @@ test('the health bar is full at first and goes down in a damage zone, without a 
     // Slow enough for the full bar to be seen: it shows whole numbers, rounded up.
     state.addGameComponent(zone, { type: 'damageZone', damageZone: { damagePerSecond: 2, oneShot: false } });
     state.togglePhysics(player, true);
-    state.togglePhysics(zone, true);
     // All that the bar has shown, because it is full only for a moment.
     const seen: [string | null, string | null][] = [];
     Object.assign(window, { __health: seen });
@@ -175,7 +188,7 @@ test('the health bar is full at first and goes down in a damage zone, without a 
       if (now[0] !== null && now[0] !== seen.at(-1)?.[0]) seen.push(now);
     }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-valuenow'] });
   }, ids);
-  await page.waitForTimeout(500);
+  await makeZone(page, ids.zone);
   await page.locator('button[title*="Play"], button[title*="play"]').first().click();
   const seen = () => page.evaluate(() => (window as unknown as { __health: [string, string][] }).__health.map(([now, max]) => [Number(now), Number(max)]));
   await expect.poll(async () => (await seen()).length, { timeout: E2E_TIMEOUT_LOAD_MS }).toBeGreaterThan(1);
