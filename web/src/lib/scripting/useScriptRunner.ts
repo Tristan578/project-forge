@@ -17,6 +17,7 @@ import {
 import type { AsyncRequest } from '@/lib/scripting/asyncTypes';
 import { showError } from '@/lib/toast';
 import { DeltaSerializer, type SceneSnapshot } from '@/lib/engine/deltaSerializer';
+import { asGameCommand } from '@/lib/scenes/sceneEdits';
 import { checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
 import { getGroundedStates, clearGroundedStates } from '@/lib/scripting/groundedRegistry';
 import { resetRaycast2dQueue } from '@/lib/scripting/raycast2dRegistry';
@@ -463,7 +464,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
             const primaryId = store.activeGameCameraId ?? store.primaryId;
             if (primaryId) {
               const existing = store.allGameCameras[primaryId] || { mode: 'thirdPersonFollow', targetEntity: null };
-              store.setGameCamera(primaryId, { ...existing, mode });
+              asGameCommand(() => store.setGameCamera(primaryId, { ...existing, mode }));
             }
             break;
           }
@@ -473,7 +474,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
             const primaryId = store.activeGameCameraId ?? store.primaryId;
             if (primaryId) {
               const existing = store.allGameCameras[primaryId] || { mode: 'thirdPersonFollow', targetEntity: null };
-              store.setGameCamera(primaryId, { ...existing, targetEntity: targetEntityId });
+              asGameCommand(() => store.setGameCamera(primaryId, { ...existing, targetEntity: targetEntityId }));
             }
             break;
           }
@@ -492,7 +493,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
             const primaryId = store.activeGameCameraId ?? store.primaryId;
             if (primaryId) {
               const existing = store.allGameCameras[primaryId] || { mode: 'thirdPersonFollow', targetEntity: null };
-              store.setGameCamera(primaryId, { ...existing, [property]: value });
+              asGameCommand(() => store.setGameCamera(primaryId, { ...existing, [property]: value }));
             }
             break;
           }

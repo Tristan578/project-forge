@@ -731,7 +731,6 @@ impl Plugin for SelectionPlugin {
             // 2D play-mode systems: camera bounds clamping + pixel-perfect snapping
             .add_systems(Update, sprite::clamp_camera_2d_bounds.in_set(PlaySystemSet))
             .add_systems(Update, sprite::apply_pixel_perfect_snapping.in_set(PlaySystemSet))
-            .add_systems(PostUpdate, scene_graph::build_scene_graph)
             // Skeletal 2D: init skinned meshes (runs when SkinnedMeshInitialized marker absent).
             // [Copilot mod.rs :399] Explicitly ordered before the skinning chain so that
             // newly-inserted SkinnedMesh2d and BoneWorldTransforms2d components are visible
@@ -1007,6 +1006,9 @@ impl Plugin for SelectionPlugin {
                     performance::apply_performance_budget_commands,
                 ))
                 .add_systems(Update, sprite::render_2d_grid)
+                // Only the editor reads the graph. In a published game nothing would take it, so it
+                // would be built again in every frame (#10628).
+                .add_systems(PostUpdate, scene_graph::build_scene_graph)
                 // `.after(build_scene_graph)` is load-bearing, not tidiness.
                 //
                 // `build_scene_graph` rebuilds `cache.data` and sets `cache.dirty` when

@@ -8,7 +8,7 @@
  * - a new entry in the engine's history: gizmos, and the shortcuts of the viewport (`noteSceneEdited`);
  * - a scene graph that differs from the last one: a model that finished loading (`noteSceneGraph`);
  * - `sceneModified` set directly, for what the engine does not know: menus, dialogue, music, the
- *   completion mode. `editorStore` subscribes to that flag and calls `scheduleSceneExport`.
+ *   completion mode, prefabs. `editorStore` subscribes to that flag and calls `scheduleSceneExport`.
  */
 import { invalidateSceneCache } from '@/lib/ai/cachedContext';
 import { DEBOUNCE_TRANSFORM_AUTOSAVE_MS } from '@/lib/config/timeouts';
@@ -25,7 +25,7 @@ const NOT_AN_EDIT: ReadonlySet<string> = new Set([
   'toggle_debug_physics', 'set_debug_physics2d', 'enable_physics_debug', 'disable_physics_debug',
   // Playing the game, or previewing a part of it
   'play', 'stop', 'pause', 'resume', 'pin_frame_rate', 'unpin_frame_rate', 'mouse_delta', 'camera_shake',
-  'play_audio', 'stop_audio', 'pause_audio', 'play_particle', 'stop_particle', 'burst_particle',
+  'play_audio', 'stop_audio', 'pause_audio',
   'play_animation', 'pause_animation', 'resume_animation', 'stop_animation', 'seek_animation',
   'set_animation_speed', 'set_animation_loop', 'set_animation_blend_weight', 'set_clip_speed', 'preview_clip',
   'play_skeletal_animation2d',
@@ -81,9 +81,19 @@ export function resumeSceneExport(): void {
   if (useEditorStore.getState().sceneModified || isRecoveryExportNeeded()) scheduleSceneExport();
 }
 
+let isGameCommand = false;
+/** Run what a script of the running game asks for through the editor's store. It is no edit of the author. */
+export function asGameCommand(run: () => void): void {
+  isGameCommand = true;
+  try {
+    run();
+  } finally {
+    isGameCommand = false;
+  }
+}
+
 /** The scene has an edit that is not saved. */
 export function noteSceneEdited(): void {
-  isEditedSinceRequest = true;
   isEditedSinceLoad = isLoadRequested;
   useEditorStore.setState({ sceneModified: true });
   scheduleSceneExport();
@@ -92,7 +102,10 @@ export function noteSceneEdited(): void {
 
 /** The engine accepted a command from the editor. */
 export function noteCommand(command: string): void {
-  if (isSceneEdit(command)) noteSceneEdited();
+  if (isGameCommand || !isSceneEdit(command)) return;
+  // What the engine reports itself is in the export that follows: it writes that at the end of the frame.
+  isEditedSinceRequest = true;
+  noteSceneEdited();
 }
 
 /** The engine is about to get a command. It exports and loads a frame later, and other commands can follow at once. */

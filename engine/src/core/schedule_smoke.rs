@@ -540,6 +540,21 @@ fn scene_graph_emit_is_ordered_after_the_build() {
     );
 }
 
+/// Nothing takes the scene graph in a published game, so nothing would clear the mark that it
+/// changed, and it would be built again in every frame (#10628). And the browser waits for a
+/// graph after each load, which `send_graph_of_next_scene` has sent.
+#[test]
+fn the_scene_graph_is_only_built_in_the_editor() {
+    let source = bridge_code_without_comments();
+    let editor = source
+        .rfind("#[cfg(not(feature = \"runtime\"))]\n        {")
+        .expect("bridge/mod.rs has no editor-only block");
+    for system in ["scene_graph::build_scene_graph)", "scene_graph::send_graph_of_next_scene"] {
+        let first = source.find(system).unwrap_or_else(|| panic!("`{system}` is not registered"));
+        assert!(first > editor, "`{system}` is registered outside of the editor-only block");
+    }
+}
+
 /// The 2D physics command systems must be ordered after the mode-restore.
 ///
 /// `apply_physics2d_toggles` and `apply_physics2d_updates` are `.chain()`ed so

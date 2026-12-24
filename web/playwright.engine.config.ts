@@ -107,6 +107,8 @@ export default defineConfig({
   // it through the real bridge: one engine boot, under the default cap.
   // e2e/engine/stopRestores.spec.ts (#10608) lets a script delete a child and presses
   // Stop: one engine boot, under the default cap.
+  // e2e/engine/sceneChanged.spec.ts (#10628) checks that an idle scene sends no graph and that
+  // edits mark it as unsaved: two tests with one engine boot each, under the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,

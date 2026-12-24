@@ -704,8 +704,8 @@ export type SceneSliceDeps = ScenePlayData & {
  * The watch is armed BEFORE the command goes out, because a synchronous
  * dispatcher (the test doubles, and a same-frame engine) can finish the load
  * before `dispatchCommand` returns. Require the expected entities, in a new nodes
- * map or after SCENE_LOADED: the engine sends no graph when the template replaces
- * a scene with the same one (#10628), and a graph from before says nothing.
+ * map or after SCENE_LOADED: the graph that is there before says nothing, also when
+ * the template replaces a scene with the same one (#10628).
  */
 function watchForSceneApplied(
   api: StoreApi<SceneSlice & SceneSliceDeps>,
