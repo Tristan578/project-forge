@@ -368,9 +368,9 @@
           "alphaMode": {
             "type": "string",
             "enum": [
-              "Opaque",
-              "Blend",
-              "Mask"
+              "opaque",
+              "blend",
+              "mask"
             ]
           },
           "alphaCutoff": {
@@ -460,10 +460,7 @@
             "description": "Optical depth for transmission"
           },
           "attenuationDistance": {
-            "type": [
-              "number",
-              "null"
-            ],
+            "type": ["number", "null"],
             "minimum": 0,
             "description": "Distance light travels before being attenuated: a finite number >= 0. Send null for infinity (no attenuation), which is the default."
           },
@@ -1470,14 +1467,14 @@
     },
     {
       "name": "focus_camera",
-      "description": "Frame the camera on the selected entity",
+      "description": "Select an entity, so that the person can frame the camera on it with F",
       "category": "camera",
       "parameters": {
         "type": "object",
         "properties": {
           "entityId": {
             "type": "string",
-            "description": "Entity to focus on (defaults to current selection)"
+            "description": "Entity to focus on"
           }
         },
         "required": [
@@ -1505,26 +1502,28 @@
             "description": "Enable pixel-perfect rendering"
           },
           "bounds": {
-            "type": "object",
+            "type": ["object", "null"],
             "properties": {
-              "min": {
-                "type": "array",
-                "items": {
-                  "type": "number"
-                },
-                "minItems": 2,
-                "maxItems": 2
+              "minX": {
+                "type": "number"
               },
-              "max": {
-                "type": "array",
-                "items": {
-                  "type": "number"
-                },
-                "minItems": 2,
-                "maxItems": 2
+              "maxX": {
+                "type": "number"
+              },
+              "minY": {
+                "type": "number"
+              },
+              "maxY": {
+                "type": "number"
               }
             },
-            "description": "Camera bounds [min, max] or null for unbounded"
+            "required": [
+              "minX",
+              "maxX",
+              "minY",
+              "maxY"
+            ],
+            "description": "Where the camera may go, in world units; null for everywhere"
           }
         }
       },
@@ -1739,8 +1738,10 @@
         "type": "object",
         "properties": {
           "hz": {
-            "type": "number",
-            "description": "Simulation rate in Hz (ticks per second of game time), integer 4-240 (default 60). The engine always advances exactly one tick per rendered frame; hz sets how long that tick is. 4 Hz (a 250 ms tick) is the floor because Bevy clamps any longer step to 250 ms."
+            "type": "integer",
+            "description": "Simulation rate in Hz (ticks per second of game time), integer 4-240 (default 60). The engine always advances exactly one tick per rendered frame; hz sets how long that tick is. 4 Hz (a 250 ms tick) is the floor because Bevy clamps any longer step to 250 ms.",
+            "minimum": 4,
+            "maximum": 240
           }
         },
         "required": []
@@ -2050,7 +2051,7 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "description": "Entity ID. It must be the selected entity (default); select another one first"
+            "description": "Entity ID (default: the selected entity)"
           }
         }
       },
@@ -2061,7 +2062,7 @@
     },
     {
       "name": "apply_force",
-      "description": "Apply a force or impulse to an entity during Play mode",
+      "description": "Push an entity while the game plays. The entity needs physics. A force or torque goes on until Play stops: use impulse for a single push, such as a jump or a hit",
       "category": "runtime",
       "parameters": {
         "type": "object",
@@ -2228,7 +2229,7 @@
           },
           "targetEntityId": {
             "type": "string",
-            "description": "Replace the model of this existing entity instead of adding a new one (optional)"
+            "description": "Replace the model of this existing entity instead of adding a new one (optional). The old model is gone"
           }
         },
         "required": [
@@ -2238,7 +2239,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -3369,7 +3370,7 @@
     },
     {
       "name": "transition_music_segment",
-      "description": "Set the current music segment by name",
+      "description": "Set the name of the current music segment, which scripts and the music panel show. It does not change what plays: use set_music_intensity for that",
       "category": "audio",
       "parameters": {
         "type": "object",
@@ -3494,7 +3495,9 @@
           },
           "maxParticles": {
             "type": "integer",
-            "description": "Max GPU particles (100-50000)"
+            "description": "Max GPU particles (up to 50000)",
+            "minimum": 1,
+            "maximum": 50000
           },
           "lifetimeMin": {
             "type": "number",
@@ -3509,21 +3512,27 @@
             "items": {
               "type": "number"
             },
-            "description": "Min velocity [x, y, z]"
+            "description": "Min velocity [x, y, z]",
+            "minItems": 3,
+            "maxItems": 3
           },
           "velocityMax": {
             "type": "array",
             "items": {
               "type": "number"
             },
-            "description": "Max velocity [x, y, z]"
+            "description": "Max velocity [x, y, z]",
+            "minItems": 3,
+            "maxItems": 3
           },
           "acceleration": {
             "type": "array",
             "items": {
               "type": "number"
             },
-            "description": "Acceleration [x, y, z] (gravity = [0, -9.8, 0])"
+            "description": "Acceleration [x, y, z] (gravity = [0, -9.8, 0])",
+            "minItems": 3,
+            "maxItems": 3
           },
           "linearDrag": {
             "type": "number",
@@ -3729,7 +3738,7 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "description": "Entity ID. It must be the selected entity (default); select another one first"
+            "description": "Entity ID (default: the selected entity)"
           }
         },
         "required": []
@@ -3919,7 +3928,7 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "description": "Entity ID. It must be the selected entity (default); select another one first"
+            "description": "Entity ID (default: the selected entity)"
           }
         },
         "required": []
@@ -3938,7 +3947,7 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "description": "Entity ID. It must be the selected entity (default); select another one first"
+            "description": "Entity ID (default: the selected entity)"
           }
         },
         "required": []
@@ -5596,7 +5605,7 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "description": "Entity ID. It must be the selected entity (default); select another one first"
+            "description": "Entity ID (default: the selected entity)"
           }
         }
       },
@@ -5631,8 +5640,13 @@
           },
           "transitionType": {
             "type": "string",
-            "description": "Transition type: fade, wipe, instant",
-            "default": "fade"
+            "description": "Transition type",
+            "default": "fade",
+            "enum": [
+              "fade",
+              "wipe",
+              "instant"
+            ]
           },
           "duration": {
             "type": "number",
@@ -5646,8 +5660,14 @@
           },
           "direction": {
             "type": "string",
-            "description": "Wipe direction: left, right, up, down",
-            "default": "left"
+            "description": "Wipe direction",
+            "default": "left",
+            "enum": [
+              "left",
+              "right",
+              "up",
+              "down"
+            ]
           }
         },
         "required": [
@@ -5668,7 +5688,12 @@
         "properties": {
           "transitionType": {
             "type": "string",
-            "description": "Transition type: fade, wipe, instant"
+            "description": "Transition type",
+            "enum": [
+              "fade",
+              "wipe",
+              "instant"
+            ]
           },
           "duration": {
             "type": "number",
@@ -5680,11 +5705,23 @@
           },
           "direction": {
             "type": "string",
-            "description": "Wipe direction: left, right, up, down"
+            "description": "Wipe direction",
+            "enum": [
+              "left",
+              "right",
+              "up",
+              "down"
+            ]
           },
           "easing": {
             "type": "string",
-            "description": "Easing: linear, ease-in, ease-out, ease-in-out"
+            "description": "Easing",
+            "enum": [
+              "linear",
+              "ease-in",
+              "ease-out",
+              "ease-in-out"
+            ]
           }
         }
       },
@@ -5907,7 +5944,7 @@
               "fixed",
               "orbital"
             ],
-            "description": "Camera mode. Selects which of the parameters below apply; every parameter is optional and an omitted one takes the engine's default for that mode"
+            "description": "Camera mode. Selects which of the parameters below apply; every parameter is optional and an omitted one keeps the camera's value, or takes the engine's default for that mode when there is none"
           },
           "targetEntity": {
             "type": "string",
@@ -5918,7 +5955,9 @@
             "items": {
               "type": "number"
             },
-            "description": "Camera offset from target as [x, y, z] (thirdPersonFollow, default [0, 2, -5])"
+            "description": "Camera offset from target as [x, y, z] (thirdPersonFollow, default [0, 2, -5])",
+            "minItems": 3,
+            "maxItems": 3
           },
           "damping": {
             "type": "number",
@@ -5957,7 +5996,9 @@
             "items": {
               "type": "number"
             },
-            "description": "Pitch limits as [min, max] degrees, min <= max (firstPerson, default [-89, 89])"
+            "description": "Pitch limits as [min, max] degrees, min <= max (firstPerson, default [-89, 89])",
+            "minItems": 2,
+            "maxItems": 2
           },
           "zOffset": {
             "type": "number",
@@ -5972,7 +6013,9 @@
             "items": {
               "type": "number"
             },
-            "description": "Vertical travel limits as [min, max], min <= max (sideScroller, unbounded when omitted)"
+            "description": "Vertical travel limits as [min, max], min <= max (sideScroller, unbounded when omitted)",
+            "minItems": 2,
+            "maxItems": 2
           },
           "height": {
             "type": "number",
@@ -5987,7 +6030,9 @@
             "items": {
               "type": "number"
             },
-            "description": "World point the camera aims at as [x, y, z] (fixed; holds its current rotation when omitted)"
+            "description": "World point the camera aims at as [x, y, z] (fixed; holds its current rotation when omitted)",
+            "minItems": 3,
+            "maxItems": 3
           },
           "radius": {
             "type": "number",
@@ -6780,6 +6825,17 @@
           },
           "palette": {
             "type": "string",
+            "enum": [
+              "pico-8",
+              "db16",
+              "db32",
+              "endesga-32",
+              "endesga-64",
+              "nes",
+              "game-boy",
+              "cga",
+              "custom"
+            ],
             "description": "Palette preset ID (e.g., pico-8, db16, db32, nes, game-boy, cga, custom)"
           },
           "style": {
@@ -8953,7 +9009,7 @@
         "properties": {
           "entityId": {
             "type": "string",
-            "description": "Entity ID. It must be the selected entity (default); select another one first"
+            "description": "Entity ID (default: the selected entity)"
           }
         },
         "required": []
@@ -9859,6 +9915,10 @@
                 "order": {
                   "type": "number",
                   "description": "Render order (higher = drawn later)"
+                },
+                "visible": {
+                  "type": "boolean",
+                  "description": "Whether its sprites are drawn (default: true)"
                 }
               },
               "required": [
@@ -10455,7 +10515,7 @@
     },
     {
       "name": "apply_force2d",
-      "description": "Apply force to a 2D physics body",
+      "description": "Push a 2D physics body while the game plays. The force goes on until Play stops: use apply_impulse2d for a single push",
       "category": "physics2d",
       "parameters": {
         "type": "object",
@@ -10486,7 +10546,7 @@
     },
     {
       "name": "apply_impulse2d",
-      "description": "Apply instant impulse to a 2D physics body",
+      "description": "Give a 2D physics body a single push while the game plays",
       "category": "physics2d",
       "parameters": {
         "type": "object",
@@ -12112,11 +12172,15 @@
         "properties": {
           "warmupSeconds": {
             "type": "integer",
-            "description": "Warm-up before measuring, whole seconds 0-60 (default 10). The frame-time budget is only judged on the profile protocol (10 s warm-up, 60 s capture)."
+            "description": "Warm-up before measuring, whole seconds 0-60 (default 10). The frame-time budget is only judged on the profile protocol (10 s warm-up, 60 s capture).",
+            "minimum": 0,
+            "maximum": 60
           },
           "captureSeconds": {
             "type": "integer",
-            "description": "Capture window, whole seconds 5-300 (default 60)."
+            "description": "Capture window, whole seconds 5-300 (default 60).",
+            "minimum": 5,
+            "maximum": 300
           },
           "profileId": {
             "type": "string",

@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import type { ToolHandler, ExecutionResult } from './types';
 import { zEntityId, zVec2, parseArgs, ownEntry } from './types';
+import { askAbout } from './objectTools';
 import { defaultPhysics2dData } from '@/lib/physics/physics2dPayload';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import type {
@@ -94,7 +95,7 @@ const zCameraBounds = z.object({
 const zSortingLayerData = z.object({
   name: z.string(),
   order: z.number(),
-  visible: z.boolean(),
+  visible: z.boolean().default(true),
 });
 
 const zTransitionCondition = z.union([
@@ -1131,9 +1132,12 @@ const physics2dHandlers: Record<string, ToolHandler> = {
       if (p.error) return p.error;
       // The engine drops forces outside Play, so a success here would be untrue.
       if (ctx.store.engineMode !== 'play') return { success: false, error: FORCE_NEEDS_PLAY };
+      const { object, error } = await askAbout(ctx, p.data.entityId);
+      if (error) return error;
+      if (!object.physics2dEnabled) return { success: false, error: `${object.name ?? p.data.entityId} has no 2D physics, so this does nothing to it.` };
       const [forceX, forceY] = p.data.force;
       ctx.dispatchCommand('apply_force2d', { entityId: p.data.entityId, forceX, forceY });
-      return { success: true, result: { message: `Applied a force to ${p.data.entityId}` } };
+      return { success: true, result: { message: `Applied a force to ${p.data.entityId}. It goes on until Play stops; use apply_impulse2d for a single push.` } };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to apply 2D force' };
     }
@@ -1150,6 +1154,9 @@ const physics2dHandlers: Record<string, ToolHandler> = {
       );
       if (p.error) return p.error;
       if (ctx.store.engineMode !== 'play') return { success: false, error: FORCE_NEEDS_PLAY };
+      const { object, error } = await askAbout(ctx, p.data.entityId);
+      if (error) return error;
+      if (!object.physics2dEnabled) return { success: false, error: `${object.name ?? p.data.entityId} has no 2D physics, so this does nothing to it.` };
       const [impulseX, impulseY] = p.data.impulse;
       ctx.dispatchCommand('apply_impulse2d', { entityId: p.data.entityId, impulseX, impulseY });
       return { success: true, result: { message: `Applied an impulse to ${p.data.entityId}` } };

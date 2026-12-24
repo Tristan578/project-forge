@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import type { ToolHandler } from './types';
 import { parseArgs } from './types';
 import type { WidgetConstraints } from '@/stores/uiBuilderStore';
@@ -120,14 +121,22 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
       showOnKey: z.string().optional(),
       backgroundColor: z.string().optional(),
       blockInput: z.boolean().optional(),
-      transition: z.string().optional(),
+      transition: z.strictObject({
+        type: z.enum(['none', 'fade', 'slide_left', 'slide_right', 'slide_up', 'slide_down', 'scale']).optional(),
+        durationMs: z.number().finite().nonnegative().optional(),
+        easing: z.enum(['linear', 'ease_in', 'ease_out', 'ease_in_out']).optional(),
+      }).optional(),
       zIndex: z.number().optional(),
     }), args);
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     const updates: Record<string, unknown> = {};
-    for (const key of ['name', 'showOnStart', 'showOnKey', 'backgroundColor', 'blockInput', 'transition', 'zIndex'] as const) {
+    for (const key of ['name', 'showOnStart', 'showOnKey', 'backgroundColor', 'blockInput', 'zIndex'] as const) {
       if (p.data[key] !== undefined) updates[key] = p.data[key];
+    }
+    if (p.data.transition) {
+      const screen = useUIBuilderStore.getState().screens.find(({ id, name }) => id === p.data.screenId || name === p.data.screenId);
+      updates.transition = { type: 'none', durationMs: 300, easing: 'ease_out', ...screen?.transition, ...omitUndefinedValues(p.data.transition) };
     }
     useUIBuilderStore.getState().updateScreen(p.data.screenId, updates);
     return { success: true };

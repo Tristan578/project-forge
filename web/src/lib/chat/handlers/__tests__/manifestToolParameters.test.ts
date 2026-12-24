@@ -12,19 +12,26 @@
  *
  * `toolParameterReads.ts` works the answer out from the handler sources. The lists
  * below are the exceptions, each with its reason; an exception that is no longer
- * needed fails the last test.
+ * needed fails the test of its tool.
+ *
+ * Only names are compared here. That a call with the manifest's types, enums and limits is
+ * accepted is checked in `everyTool.test.ts`.
  */
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import manifest from '@/data/commands.json';
 import { EXCLUDED_TOOL_PROPERTIES } from '@/lib/ai/modelToolSchema';
-import { LIGHT_UPDATE_FIELDS, MATERIAL_UPDATE_FIELDS } from '../materialHandlers';
 import { readHandlerDirectory, readToolParameters, type ToolReads } from './toolParameterReads';
 
+interface Schema {
+  properties?: Record<string, Schema>;
+  items?: Schema;
+  required?: string[];
+}
 interface ManifestCommand {
   name: string;
-  parameters?: { properties?: Record<string, unknown>; required?: string[] };
+  parameters?: Schema;
 }
 
 const commands = (manifest as { commands: ManifestCommand[] }).commands;
@@ -32,12 +39,6 @@ const commands = (manifest as { commands: ManifestCommand[] }).commands;
 const tools = readHandlerDirectory(path.join(process.cwd(), 'src/lib/chat/handlers'), [
   path.join(process.cwd(), 'src/lib/perf/editorCapture.ts'),
 ]);
-
-/** Handlers that filter their arguments through a table instead of a schema. */
-const FIELD_TABLES: Record<string, Record<string, true>> = {
-  update_material: MATERIAL_UPDATE_FIELDS,
-  update_light: LIGHT_UPDATE_FIELDS,
-};
 
 /** In the manifest, not read by the chat handler. */
 const NOT_READ: Record<string, readonly string[]> = {
@@ -50,13 +51,6 @@ const NOT_READ: Record<string, readonly string[]> = {
 
 /** Read by the handler, left out of the manifest on purpose. */
 const NOT_PUBLISHED: Record<string, readonly string[]> = {
-  // Textures are set with `load_texture`; the store strips them from an update.
-  update_material: [
-    'baseColorTexture', 'normalMapTexture', 'metallicRoughnessTexture', 'emissiveTexture', 'occlusionTexture',
-    'depthMapTexture', 'clearcoatTexture', 'clearcoatRoughnessTexture', 'clearcoatNormalTexture',
-  ],
-  // A light keeps its kind: the entity is spawned as one.
-  update_light: ['lightType'],
   // The first spelling of `jsonData`, still accepted.
   import_skeleton_json: ['json'],
   // Accepted with a warning that the engine has no such option yet (PF-1186).
@@ -76,13 +70,31 @@ const NOT_USED: Record<string, readonly string[]> = {
   compile_visual_script: ['entityId'],
 };
 
-function readNames(name: string, reads: ToolReads): Set<string> {
-  return new Set([...reads.fields.keys(), ...Object.keys(FIELD_TABLES[name] ?? {})]);
+/**
+ * Object parameters whose inner names no schema in the handler gives, so that they are not
+ * compared. A new one needs a schema, or a place here.
+ */
+const INNER_NAMES_NOT_COMPARED: Record<string, readonly string[]> = {
+  // These read the inner values by name from an untyped object, or hand it to
+  // `buildMaterialFromPartial` and `buildStoreComponent`. Compared by hand in #10647.
+  create_scene_from_description: ['entities', 'environment'],
+  create_level_layout: ['ground', 'walls', 'obstacles', 'spawnPoints', 'goals'],
+  configure_game_mechanics: ['customBindings', 'entityConfigs', 'physicsDefaults'],
+  setup_character: ['controller', 'health'],
+};
+
+/** `bloom.intensity`, `stems.name`: every name below an object parameter. */
+function innerNames(schema: Schema, prefix = ''): string[] {
+  const properties = schema.properties ?? schema.items?.properties ?? {};
+  return Object.entries(properties).flatMap(([name, inner]) => {
+    const path = prefix ? `${prefix}.${name}` : name;
+    return [...(prefix ? [path] : []), ...innerNames(inner, path)];
+  });
 }
 
 function differences(cmd: ManifestCommand, reads: ToolReads) {
   const published = Object.keys(cmd.parameters?.properties ?? {});
-  const read = readNames(cmd.name, reads);
+  const read = new Set(reads.fields.keys());
   return {
     notRead: published.filter((key) => !read.has(key)).sort(),
     notPublished: [...read].filter((key) => !published.includes(key)).sort(),
@@ -112,15 +124,25 @@ describe('every manifest parameter is one its handler reads', () => {
     expect(required.filter((key) => !published.includes(key))).toEqual([]);
   });
 
+  it.each(commands.map((c) => [c.name, c] as const))('%s: names inside object parameters', (name, cmd) => {
+    const { nested } = tools.get(name) as ToolReads;
+    const compared = new Set([...nested].map((inner) => inner.split('.')[0]));
+    const published = innerNames(cmd.parameters ?? {});
+    expect([...nested].filter((inner) => Object.hasOwn(cmd.parameters?.properties ?? {}, inner.split('.')[0])).sort())
+      .toEqual(published.filter((inner) => compared.has(inner.split('.')[0])).sort());
+    expect([...new Set(published.map((inner) => inner.split('.')[0]))].filter((parent) => !compared.has(parent)).sort())
+      .toEqual(sorted(INNER_NAMES_NOT_COMPARED[name]));
+  });
+
   it('knows what a handler does with arguments it hands over whole', () => {
     // Nothing here can see what such a receiver reads, so a new one needs a schema in
-    // the handler or a table above.
+    // the handler.
     const forwarding = [...tools].filter(([, reads]) => reads.forwardedTo.length > 0).map(([name]) => name);
-    expect(forwarding.sort()).toEqual(Object.keys(FIELD_TABLES).sort());
+    expect(forwarding).toEqual([]);
   });
 
   it('lists no exception for a tool that does not exist', () => {
-    const listed = [NOT_READ, NOT_PUBLISHED, NOT_USED, FIELD_TABLES].flatMap((list) => Object.keys(list));
+    const listed = [NOT_READ, NOT_PUBLISHED, NOT_USED, INNER_NAMES_NOT_COMPARED].flatMap((list) => Object.keys(list));
     expect(listed.filter((name) => !tools.has(name))).toEqual([]);
   });
 });
@@ -172,6 +194,26 @@ describe('the reader itself', () => {
   it('reports arguments that are handed over whole', () => {
     expect(read('ctx.store.update(args);').forwardedTo).toEqual(['ctx.store.update(args)']);
     expect(read('const copy = { ...args };').forwardedTo).toEqual(['...args']);
+  });
+
+  it('reads the names inside objects and arrays of objects', () => {
+    const reads = read(
+      'const p = parseArgs(z.object({ a: zA.optional(), b: z.array(z.object({ c: z.object({ d: z.string() }) })) }), args); use(p.data);',
+      'const zA = z.strictObject({ x: z.number() });',
+    );
+    expect([...reads.nested].sort()).toEqual(['a.x', 'b.c', 'b.c.d']);
+  });
+
+  it('follows a second name into a helper, unions, partial and handlers given by name', () => {
+    expect(names(read('const all = args; helper(1, all);', 'function helper(n, input) { return input.f; }'))).toEqual({ f: false });
+    expect(names(read('const p = parseArgs(z.union([z.object({ a: z.string() }), z.object({ a: z.string(), b: z.string() })]), args); use(p.data);'))).toEqual({ a: true, b: false });
+    expect(names(read('const p = parseArgs(z.object({ a: z.string() }).partial(), args); use(p.data);'))).toEqual({ a: false });
+    const named = readToolParameters({ 'x.ts': 'const run = async (args) => args.q; export const xHandlers = { tool: run };' });
+    expect(names(named.get('tool')!)).toEqual({ q: false });
+  });
+
+  it('stops at an addition it cannot read', () => {
+    expect(() => read('const p = parseArgs(z.object({}).merge(makeSchema()), args);')).toThrow(/cannot read what/);
   });
 
   it('stops at a schema it cannot read instead of passing it', () => {

@@ -1,18 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createSliceStore, createMockDispatch } from './sliceTestTemplate';
-import { createParticleSlice, DEFAULT_PARTICLE, setParticleDispatcher, type ParticleSlice } from '../particleSlice';
+import { createParticleSlice, setParticleDispatcher, type ParticleSlice } from '../particleSlice';
 
 describe('particleSlice', () => {
-  let store: ReturnType<typeof createSliceStore<ParticleSlice & { sceneModified: boolean; primaryId: string | null }>>;
+  let store: ReturnType<typeof createSliceStore<ParticleSlice & { sceneModified: boolean }>>;
   let mockDispatch: ReturnType<typeof createMockDispatch>;
 
   beforeEach(() => {
     mockDispatch = createMockDispatch();
     setParticleDispatcher(mockDispatch);
-    store = createSliceStore<ParticleSlice & { sceneModified: boolean; primaryId: string | null }>((set, get, api) => ({
+    store = createSliceStore<ParticleSlice & { sceneModified: boolean }>((set, get, api) => ({
       ...createParticleSlice(set, get, api),
       sceneModified: false,
-      primaryId: null,
     }));
   });
 
@@ -36,18 +35,10 @@ describe('particleSlice', () => {
   });
 
   describe('particle commands', () => {
-    // `set_particle` reads a complete effect and refuses anything less.
-    it('setParticle completes a change from the effect of the selected object', () => {
-      const current = { ...DEFAULT_PARTICLE, preset: 'fire' as const, sizeStart: 3 };
-      store.setState({ primaryId: 'ent-1', primaryParticle: current });
+    // The engine keeps the other values of that effect.
+    it('setParticle sends the changed values and no others', () => {
       store.getState().setParticle('ent-1', { maxParticles: 10 });
-      expect(mockDispatch).toHaveBeenLastCalledWith('set_particle', { entityId: 'ent-1', ...current, maxParticles: 10 });
-    });
-
-    it('setParticle does not copy the effect of the selected object to another one', () => {
-      store.setState({ primaryId: 'ent-1', primaryParticle: { ...DEFAULT_PARTICLE, sizeStart: 3 } });
-      store.getState().setParticle('ent-2', { maxParticles: 10 });
-      expect(mockDispatch).toHaveBeenLastCalledWith('set_particle', { entityId: 'ent-2', ...DEFAULT_PARTICLE, maxParticles: 10 });
+      expect(mockDispatch).toHaveBeenCalledWith('set_particle', { entityId: 'ent-1', maxParticles: 10 });
     });
 
     it('removeParticle should dispatch', () => {

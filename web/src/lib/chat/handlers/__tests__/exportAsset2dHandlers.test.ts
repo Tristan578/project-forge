@@ -3,7 +3,7 @@
  * Tests for exportHandlers, assetHandlers, and handlers2d.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { invokeHandler, createMockStore } from './handlerTestUtils';
+import { invokeHandler, createMockStore, fakeEngine } from './handlerTestUtils';
 import { exportHandlers } from '../exportHandlers';
 import { assetHandlers } from '../assetHandlers';
 import { handlers2d } from '../handlers2d';
@@ -701,7 +701,7 @@ async function invoke2d(
   dispatch: ReturnType<typeof vi.fn>;
 }> {
   const store = create2dStore(storeOverrides);
-  const dispatch = vi.fn();
+  const dispatch = fakeEngine(store);
   const result = await handlers2d[name](args, { store, dispatchCommand: dispatch });
   return { result, store, dispatch };
 }

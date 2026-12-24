@@ -537,7 +537,7 @@ describe('save_as_prefab', () => {
     expect(mockSavePrefab).toHaveBeenCalledWith('Ghost prefab', 'uncategorized', '', expect.objectContaining({
       entityType: 'cube', audio: undefined,
     }));
-    expect(inherited.dispatchCommand).not.toHaveBeenCalled();
+    expect(inherited.dispatchCommand.mock.calls.map(([command]) => command)).toEqual(['get_object_state']);
     expect(inherited.store.updateMaterial).not.toHaveBeenCalled();
 
     mockSavePrefab.mockClear();
@@ -1258,7 +1258,8 @@ describe('save_material_to_library', () => {
       gameplayHandlers,
       'save_material_to_library',
       { name: 'My Material' },
-      { primaryId: 'ent-1', primaryMaterial: null },
+      { primaryId: 'ent-1' },
+      { objects: { 'ent-1': { material: null } } },
     );
     expect(result.success).toBe(false);
     expect(result.error).toBe('Selected entity has no material');

@@ -4,7 +4,7 @@
  * Extends coverage beyond exportAsset2dHandlers.test.ts with edge cases.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { createMockStore } from './handlerTestUtils';
+import { createMockStore, fakeEngine } from './handlerTestUtils';
 import { handlers2d } from '../handlers2d';
 import type { ToolCallContext, ExecutionResult } from '../types';
 
@@ -43,7 +43,7 @@ async function invoke(
     skeletalAnimations2d: {},
     ...storeOverrides,
   });
-  const dispatch = vi.fn();
+  const dispatch = fakeEngine(store);
   const result = await handlers2d[name](args, { store, dispatchCommand: dispatch });
   return { result, store, dispatch };
 }

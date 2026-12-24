@@ -1,15 +1,10 @@
 //! Material, lighting, and environment command handlers.
 
 use serde::Deserialize;
-use crate::core::material::{
-    is_valid_attenuation_distance, MaterialAlphaMode, MaterialData, ParallaxMethod,
-};
-use crate::core::lighting::LightData;
+use crate::core::material::is_valid_attenuation_distance;
+use crate::core::partial_change::PartialChange;
 use crate::core::shader_effects::ShaderEffectData;
-use crate::core::post_processing::{
-    BloomSettings, ChromaticAberrationSettings, ColorGradingSettings, SharpeningSettings,
-    SsaoSettings, DepthOfFieldSettings, MotionBlurSettings,
-};
+use crate::core::post_processing::PostProcessingSettings;
 use crate::core::pending_commands::{
     queue_material_update_from_bridge, queue_light_update_from_bridge,
     queue_ambient_light_update_from_bridge, queue_environment_update_from_bridge,
@@ -20,7 +15,7 @@ use crate::core::pending_commands::{
     queue_custom_wgsl_source_update_from_bridge,
     queue_register_custom_shader_from_bridge, queue_apply_custom_shader_from_bridge,
     queue_remove_custom_shader_slot_from_bridge,
-    MaterialUpdate, LightUpdate, AmbientLightUpdate, EnvironmentUpdate,
+    MaterialPatch, MaterialUpdate, LightPatch, LightUpdate, AmbientLightUpdate, EnvironmentUpdate,
     PostProcessingUpdate, ShaderUpdate, ShaderRemoval,
     SetSkyboxRequest, UpdateSkyboxRequest, SetCustomSkyboxRequest,
     CustomWgslSourceUpdate, QueryRequest,
@@ -70,51 +65,8 @@ pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::Com
 #[serde(rename_all = "camelCase")]
 struct UpdateMaterialPayload {
     entity_id: String,
-    base_color: Option<[f32; 4]>,
-    metallic: Option<f32>,
-    perceptual_roughness: Option<f32>,
-    reflectance: Option<f32>,
-    emissive: Option<[f32; 4]>,
-    emissive_exposure_weight: Option<f32>,
-    alpha_mode: Option<String>,
-    alpha_cutoff: Option<f32>,
-    double_sided: Option<bool>,
-    unlit: Option<bool>,
-    // UV Transform (E-1a)
-    uv_offset: Option<[f32; 2]>,
-    uv_scale: Option<[f32; 2]>,
-    uv_rotation: Option<f32>,
-    // Parallax (E-1b)
-    parallax_depth_scale: Option<f32>,
-    parallax_mapping_method: Option<String>,
-    max_parallax_layer_count: Option<f32>,
-    parallax_relief_max_steps: Option<u32>,
-    // Clearcoat (E-1c)
-    clearcoat: Option<f32>,
-    clearcoat_perceptual_roughness: Option<f32>,
-    // Transmission (E-1d)
-    specular_transmission: Option<f32>,
-    diffuse_transmission: Option<f32>,
-    ior: Option<f32>,
-    thickness: Option<f32>,
-    /// Three states, so an explicit `null` is not confused with an absent key:
-    /// absent → `None`, `null` → `Some(None)` (infinity, "no attenuation"),
-    /// a number → `Some(Some(v))`. See `handle_update_material`.
-    #[serde(default, deserialize_with = "deserialize_present")]
-    attenuation_distance: Option<Option<f32>>,
-    attenuation_color: Option<[f32; 3]>,
-}
-
-/// Wrap whatever is present — `null` included — in `Some`, so that with
-/// `#[serde(default)]` an absent key stays `None` while an explicit `null`
-/// becomes `Some(None)`. Plain `Option<Option<T>>` cannot tell them apart:
-/// serde maps both to the outer `None`.
-fn deserialize_present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    T::deserialize(deserializer).map(Some)
+    #[serde(flatten)]
+    patch: MaterialPatch,
 }
 
 /// The refusal for an explicit `attenuationDistance` number the engine will
@@ -127,89 +79,28 @@ fn invalid_update_attenuation_distance(value: f32) -> String {
 
 /// Handle update_material command from React.
 ///
-/// Every field is optional on the wire, but this is a REPLACE, not a patch:
-/// a field left out resets to its `MaterialData::default()` value, because
-/// `apply_material_updates` swaps the whole material in and keeps only the
-/// texture ids. Callers that mean "change one field" send the full material
-/// (the inspector and the AI `update_material` handler both merge first).
+/// A field left out keeps the value that the object has: `apply_material_updates` merges
+/// the patch into its own material. A complete material is a patch of every field.
 fn handle_update_material(payload: serde_json::Value) -> super::CommandResult {
-    let data: UpdateMaterialPayload = serde_json::from_value(payload)
+    let UpdateMaterialPayload { entity_id, patch } = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid update_material payload: {}", e))?;
 
-    // Build a MaterialData with defaults, then overlay provided fields.
-    // `apply_material_updates` replaces the existing component with this,
-    // carrying over only texture ids the update leaves unset.
-    let mut mat = MaterialData::default();
-    if let Some(v) = data.base_color { mat.base_color = v; }
-    if let Some(v) = data.metallic { mat.metallic = v; }
-    if let Some(v) = data.perceptual_roughness { mat.perceptual_roughness = v; }
-    if let Some(v) = data.reflectance { mat.reflectance = v; }
-    if let Some(v) = data.emissive { mat.emissive = v; }
-    if let Some(v) = data.emissive_exposure_weight { mat.emissive_exposure_weight = v; }
-    if let Some(ref v) = data.alpha_mode {
-        mat.alpha_mode = match v.as_str() {
-            "blend" => MaterialAlphaMode::Blend,
-            "mask" => MaterialAlphaMode::Mask,
-            _ => MaterialAlphaMode::Opaque,
-        };
-    }
-    if let Some(v) = data.alpha_cutoff { mat.alpha_cutoff = v; }
-    if let Some(v) = data.double_sided { mat.double_sided = v; }
-    if let Some(v) = data.unlit { mat.unlit = v; }
-    // UV Transform (E-1a)
-    if let Some(v) = data.uv_offset { mat.uv_offset = v; }
-    if let Some(v) = data.uv_scale { mat.uv_scale = v; }
-    if let Some(v) = data.uv_rotation { mat.uv_rotation = v; }
-    // Parallax (E-1b)
-    if let Some(v) = data.parallax_depth_scale { mat.parallax_depth_scale = v; }
-    if let Some(ref v) = data.parallax_mapping_method {
-        mat.parallax_mapping_method = match v.as_str() {
-            "relief" => ParallaxMethod::Relief,
-            _ => ParallaxMethod::Occlusion,
-        };
-    }
-    if let Some(v) = data.max_parallax_layer_count { mat.max_parallax_layer_count = v; }
-    if let Some(v) = data.parallax_relief_max_steps { mat.parallax_relief_max_steps = v; }
-    // Clearcoat (E-1c)
-    if let Some(v) = data.clearcoat { mat.clearcoat = v; }
-    if let Some(v) = data.clearcoat_perceptual_roughness { mat.clearcoat_perceptual_roughness = v; }
-    // Transmission (E-1d)
-    if let Some(v) = data.specular_transmission { mat.specular_transmission = v; }
-    if let Some(v) = data.diffuse_transmission { mat.diffuse_transmission = v; }
-    if let Some(v) = data.ior { mat.ior = v; }
-    if let Some(v) = data.thickness { mat.thickness = v; }
-    // `update_material` REPLACES the material: `mat` starts from
-    // `MaterialData::default()` above, and `apply_material_updates`
-    // (entity_factory.rs) swaps it in whole, keeping only texture ids. So an
-    // ABSENT field resets to its default — for this one, infinity — exactly
-    // like every other field here; it does not keep the current value.
-    match data.attenuation_distance {
-        // Absent: the default from `MaterialData::default()` stands.
-        None => {}
-        // Explicit `null`: infinity, "no attenuation" — the inspector's
-        // "Infinite" checkbox and the manifest's "send null for infinity".
-        // Set explicitly rather than left to the default, so it stays true
-        // if the starting value ever changes.
-        Some(None) => mat.attenuation_distance = f32::INFINITY,
-        // A number must be one the scene loader keeps as written (#10267).
-        // The loader tolerates a bad number in an OLD scene by reading it as
-        // infinity; refusing it here is what stops a new one being written.
-        Some(Some(v)) => {
-            if !is_valid_attenuation_distance(v) {
-                return Err(invalid_update_attenuation_distance(v));
-            }
-            mat.attenuation_distance = v;
+    // A number must be one the scene loader keeps as written (#10267). The loader
+    // tolerates a bad number in an OLD scene by reading it as infinity; refusing it
+    // here is what stops a new one being written.
+    if let Some(Some(v)) = patch.attenuation_distance {
+        if !is_valid_attenuation_distance(v) {
+            return Err(invalid_update_attenuation_distance(v));
         }
     }
-    if let Some(v) = data.attenuation_color { mat.attenuation_color = v; }
 
     let update = MaterialUpdate {
-        entity_id: data.entity_id.clone(),
-        material_data: mat,
+        entity_id: entity_id.clone(),
+        patch,
     };
 
     if queue_material_update_from_bridge(update) {
-        tracing::info!("Queued material update for entity: {}", data.entity_id);
+        tracing::info!("Queued material update for entity: {}", entity_id);
         Ok(())
     } else {
         Err("PendingCommands resource not initialized".to_string())
@@ -273,43 +164,23 @@ fn handle_list_shaders(_payload: serde_json::Value) -> super::CommandResult {
 #[serde(rename_all = "camelCase")]
 struct UpdateLightPayload {
     entity_id: String,
-    color: Option<[f32; 3]>,
-    intensity: Option<f32>,
-    shadows_enabled: Option<bool>,
-    shadow_depth_bias: Option<f32>,
-    shadow_normal_bias: Option<f32>,
-    range: Option<f32>,
-    radius: Option<f32>,
-    inner_angle: Option<f32>,
-    outer_angle: Option<f32>,
+    #[serde(flatten)]
+    patch: LightPatch,
 }
 
 /// Handle update_light command from React.
-/// Accepts partial updates — the apply system merges with existing LightData.
+/// A field left out keeps the value that the light has; see `apply_light_updates`.
 fn handle_update_light(payload: serde_json::Value) -> super::CommandResult {
-    let data: UpdateLightPayload = serde_json::from_value(payload)
+    let UpdateLightPayload { entity_id, patch } = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid update_light payload: {}", e))?;
 
-    // Build a LightData with point defaults, then overlay provided fields.
-    // The actual light_type will be read from the entity's existing LightData.
-    let mut light = LightData::point();
-    if let Some(v) = data.color { light.color = v; }
-    if let Some(v) = data.intensity { light.intensity = v; }
-    if let Some(v) = data.shadows_enabled { light.shadows_enabled = v; }
-    if let Some(v) = data.shadow_depth_bias { light.shadow_depth_bias = v; }
-    if let Some(v) = data.shadow_normal_bias { light.shadow_normal_bias = v; }
-    if let Some(v) = data.range { light.range = v; }
-    if let Some(v) = data.radius { light.radius = v; }
-    if let Some(v) = data.inner_angle { light.inner_angle = v; }
-    if let Some(v) = data.outer_angle { light.outer_angle = v; }
-
     let update = LightUpdate {
-        entity_id: data.entity_id.clone(),
-        light_data: light,
+        entity_id: entity_id.clone(),
+        patch,
     };
 
     if queue_light_update_from_bridge(update) {
-        tracing::info!("Queued light update for entity: {}", data.entity_id);
+        tracing::info!("Queued light update for entity: {}", entity_id);
         Ok(())
     } else {
         Err("PendingCommands resource not initialized".to_string())
@@ -380,31 +251,19 @@ fn handle_update_environment(payload: serde_json::Value) -> super::CommandResult
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct UpdatePostProcessingPayload {
-    bloom: Option<BloomSettings>,
-    chromatic_aberration: Option<ChromaticAberrationSettings>,
-    color_grading: Option<ColorGradingSettings>,
-    sharpening: Option<SharpeningSettings>,
-    ssao: Option<Option<SsaoSettings>>,
-    depth_of_field: Option<Option<DepthOfFieldSettings>>,
-    motion_blur: Option<Option<MotionBlurSettings>>,
-}
-
+/// Handle update_post_processing: the changed effects, and in each the changed values.
+/// `null` turns ambient occlusion, depth of field or motion blur off.
 fn handle_update_post_processing(payload: serde_json::Value) -> super::CommandResult {
-    let data: UpdatePostProcessingPayload = serde_json::from_value(payload)
-        .map_err(|e| format!("Invalid update_post_processing payload: {}", e))?;
-
-    let update = PostProcessingUpdate {
-        bloom: data.bloom,
-        chromatic_aberration: data.chromatic_aberration,
-        color_grading: data.color_grading,
-        sharpening: data.sharpening,
-        ssao: data.ssao,
-        depth_of_field: data.depth_of_field,
-        motion_blur: data.motion_blur,
+    let serde_json::Value::Object(fields) = payload else {
+        return Err("Invalid update_post_processing payload: expected an object".to_string());
     };
+    let change = PartialChange(fields);
+    // The live settings are not here, but the types of the values can be checked.
+    let template = PostProcessingSettings::all_effects();
+    change
+        .apply_to(&PostProcessingSettings::default(), &template)
+        .map_err(|e| format!("Invalid update_post_processing payload: {}", e))?;
+    let update = PostProcessingUpdate { change };
 
     if queue_post_processing_update_from_bridge(update) {
         tracing::info!("Queued post-processing update");
@@ -721,6 +580,8 @@ fn handle_remove_custom_shader_slot(payload: serde_json::Value) -> super::Comman
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::lighting::LightData;
+    use crate::core::material::MaterialData;
     use serde_json::json;
 
     fn run(command: &str, payload: serde_json::Value) -> Result<(), String> {
@@ -775,15 +636,13 @@ mod tests {
     // #10267: `attenuationDistance` on the live command. A number must be one
     // the scene loader keeps as written (the loader reads any other number in
     // an OLD scene as infinity; refusing it here stops a NEW one being
-    // written). An explicit `null` means infinity. An absent key resets to the
-    // default — infinity — like every other field, because update_material
-    // replaces the material (`apply_material_updates`, entity_factory.rs).
+    // written). An explicit `null` means infinity. An absent key keeps the value.
 
     /// Run `update_material` with a live pending queue registered, and hand
-    /// back the one `MaterialData` it queued. Without the registration the push
+    /// back the one patch it queued. Without the registration the push
     /// is a silent no-op and the handler answers "not initialized", so a test
     /// could not tell a queued update from a refused one.
-    fn queued_material(payload: serde_json::Value) -> Result<MaterialData, String> {
+    fn queued_material(payload: serde_json::Value) -> Result<MaterialPatch, String> {
         struct PendingGuard;
         impl Drop for PendingGuard {
             fn drop(&mut self) {
@@ -802,7 +661,7 @@ mod tests {
             1,
             "an accepted update_material must queue exactly one update"
         );
-        Ok(pending.material_updates.remove(0).material_data)
+        Ok(pending.material_updates.remove(0).patch)
     }
 
     /// Queue `payload`, then run the real `apply_material_updates` against an
@@ -817,7 +676,7 @@ mod tests {
         let mut pending = crate::core::pending::PendingCommands::default();
         pending.material_updates.push(MaterialUpdate {
             entity_id: "entity-1".to_string(),
-            material_data: update,
+            patch: update,
         });
         world.insert_resource(pending);
         world.insert_resource(crate::core::history::HistoryStack::default());
@@ -846,7 +705,7 @@ mod tests {
                 "attenuationDistance": value
             }))
             .unwrap_or_else(|e| panic!("{value} must be accepted: {e}"));
-            assert_eq!(material.attenuation_distance, value);
+            assert_eq!(material.attenuation_distance, Some(Some(value)));
         }
     }
 
@@ -875,14 +734,71 @@ mod tests {
     }
 
     #[test]
-    fn update_material_absent_attenuation_distance_resets_to_the_default() {
-        // Full replace, not a patch: leaving the key out does NOT keep the
-        // current 10 — it resets to the default, as every other field does.
-        // Pinned so nobody documents "absent = unchanged" again.
+    fn update_material_absent_attenuation_distance_keeps_the_value() {
         assert_eq!(
             attenuation_after_update(10.0, json!({ "entityId": "entity-1", "metallic": 0.5 })),
-            f32::INFINITY
+            10.0
         );
+    }
+
+    /// Two lights and two materials, of which only "b" is changed. The defaults differ from
+    /// what each one has, so a field that is reset, or taken from "a", shows.
+    #[test]
+    fn a_partial_change_keeps_the_other_values_of_that_object() {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::prelude::World;
+        use crate::core::{entity_factory, entity_id::EntityId, history::HistoryStack, pending::PendingCommands};
+
+        let mut world = World::new();
+        let mut spawn = |id: &str, value: f32| {
+            let material = MaterialData {
+                base_color: [value, value, value, 1.0],
+                perceptual_roughness: value,
+                base_color_texture: Some(format!("texture-{id}")),
+                ..Default::default()
+            };
+            let light = LightData { intensity: value * 1000.0, range: value * 10.0, ..LightData::point() };
+            world.spawn((EntityId(id.to_string()), material, light)).id()
+        };
+        let (a, b) = (spawn("a", 0.25), spawn("b", 0.75));
+
+        let mut pending = PendingCommands::default();
+        for metallic in [0.5, 0.875] {
+            pending.material_updates.push(MaterialUpdate {
+                entity_id: "b".to_string(),
+                patch: queued_material(json!({ "entityId": "b", "metallic": metallic })).unwrap(),
+            });
+        }
+        pending.light_updates.push(LightUpdate {
+            entity_id: "b".to_string(),
+            patch: serde_json::from_value(json!({ "color": [1.0, 0.0, 0.0] })).unwrap(),
+        });
+        world.insert_resource(pending);
+        world.insert_resource(HistoryStack::default());
+        world.run_system_once(entity_factory::apply_material_updates).unwrap();
+        world.run_system_once(entity_factory::apply_light_updates).unwrap();
+
+        let material = world.get::<MaterialData>(b).unwrap();
+        assert_eq!((material.metallic, material.perceptual_roughness), (0.875, 0.75));
+        assert_eq!(material.base_color, [0.75, 0.75, 0.75, 1.0]);
+        assert_eq!(material.base_color_texture.as_deref(), Some("texture-b"));
+        let light = world.get::<LightData>(b).unwrap();
+        assert_eq!((light.color, light.intensity, light.range), ([1.0, 0.0, 0.0], 750.0, 7.5));
+        assert_eq!(world.get::<MaterialData>(a).unwrap().metallic, 0.0);
+        assert_eq!(world.get::<LightData>(a).unwrap().color, [1.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn update_post_processing_refuses_a_wrong_type_and_keeps_null() {
+        let error = run("update_post_processing", json!({ "bloom": { "intensity": "strong" } })).unwrap_err();
+        assert!(error.starts_with("Invalid update_post_processing payload"), "{error}");
+
+        let mut pending = crate::core::pending::PendingCommands::default();
+        crate::core::pending::register_pending_commands(&mut pending as *mut _);
+        let result = run("update_post_processing", json!({ "ssao": null }));
+        crate::core::pending::unregister_pending_commands();
+        result.unwrap();
+        assert_eq!(pending.post_processing_updates[0].change.0.get("ssao"), Some(&serde_json::Value::Null));
     }
 
     #[test]

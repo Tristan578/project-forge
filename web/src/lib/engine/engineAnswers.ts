@@ -1,0 +1,64 @@
+/**
+ * Waiting for the engine to answer a query.
+ *
+ * A command only queues work. The engine does it in its next frame, and a query is
+ * answered with an event in that frame. The event hub (`useEngineEvents`) offers every
+ * event here before it hands it to the store.
+ */
+
+/** Longer than any frame. The engine makes no frames at all while the tab is hidden. */
+export const ENGINE_ANSWER_TIMEOUT_MS = 5000;
+
+type Listener = (type: string, payload: unknown) => boolean;
+const listeners = new Set<Listener>();
+
+/** @returns Whether someone waited for this event. */
+export function offerEngineAnswer(type: string, payload: unknown): boolean {
+  let taken = false;
+  for (const listener of [...listeners]) taken = listener(type, payload) || taken;
+  return taken;
+}
+
+/**
+ * Send a query and wait for its answer.
+ * @param send Sends the query. When it returns false, the engine refused it.
+ * @param read Picks the answer out of the events; undefined for any other event.
+ * @returns The answer, or null when the engine refused the query or did not answer in time.
+ *   Time in a hidden tab does not count.
+ */
+export function askEngine<T>(send: () => boolean, read: (type: string, payload: unknown) => T | undefined): Promise<T | null> {
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout>;
+    const finish = (answer: T | null) => {
+      clearTimeout(timer);
+      listeners.delete(listener);
+      resolve(answer);
+    };
+    const listener: Listener = (type, payload) => {
+      const answer = read(type, payload);
+      if (answer === undefined) return false;
+      finish(answer);
+      return true;
+    };
+    const wait = () => {
+      timer = setTimeout(() => (typeof document !== 'undefined' && document.hidden ? wait() : finish(null)), ENGINE_ANSWER_TIMEOUT_MS);
+    };
+    listeners.add(listener);
+    wait();
+    if (!send()) finish(null);
+  });
+}
+
+/**
+ * Wait until the engine has carried out every command sent so far.
+ *
+ * It empties its queues once in each frame, in no fixed order. An answer therefore proves
+ * that the frame is running, and the timer lets it end before the caller goes on.
+ */
+export async function engineCaughtUp(dispatch: (command: string, payload: unknown) => unknown): Promise<void> {
+  await askEngine(
+    () => (dispatch('get_post_processing', {}) as { success?: boolean } | undefined)?.success !== false,
+    (type) => (type === 'QUERY_POST_PROCESSING' ? true : undefined),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}

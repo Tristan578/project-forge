@@ -11,48 +11,20 @@ import { invokeHandler } from './handlerTestUtils';
 describe('animationParticleHandlers', () => {
   // --- Particle handlers ---
   describe('set_particle', () => {
-    it('applies a named preset, which replaces every other field', async () => {
-      const { result, store } = await invokeHandler(animationParticleHandlers, 'set_particle', {
+    it('applies a named preset, and names the values that it replaces', async () => {
+      const { result, dispatchCommand } = await invokeHandler(animationParticleHandlers, 'set_particle', {
         entityId: 'ent-1', preset: 'fire', maxParticles: 500,
       });
-      expect(result.success).toBe(true);
-      expect(store.setParticlePreset).toHaveBeenCalledWith('ent-1', 'fire');
-      expect(store.setParticle).not.toHaveBeenCalled();
+      expect(dispatchCommand).toHaveBeenCalledWith('set_particle_preset', { entityId: 'ent-1', preset: 'fire' });
+      expect(result).toMatchObject({ success: true, result: { warning: expect.stringContaining('maxParticles') } });
     });
 
-    it('sends single values to the store, which completes them', async () => {
-      const { store } = await invokeHandler(animationParticleHandlers, 'set_particle', {
-        entityId: 'ent-1', maxParticles: 500, blendMode: 'additive',
-      });
-      expect(store.setParticle).toHaveBeenCalledWith('ent-1', { maxParticles: 500, blendMode: 'additive' });
-    });
-
-    it('does not reset the effect of an object that is not selected', async () => {
-      const nodes = { 'ent-1': { entityId: 'ent-1', name: 'Fire', parentId: null, children: [], components: ['ParticleData'], visible: true } };
-      const other = await invokeHandler(animationParticleHandlers, 'set_particle', { entityId: 'ent-1', maxParticles: 500 },
-        { primaryId: 'ent-2', sceneGraph: { nodes, rootIds: ['ent-1'] } });
-      expect(other.result.success).toBe(false);
-      expect(other.result.error).toContain('select_entity');
-      expect(other.store.setParticle).not.toHaveBeenCalled();
-
-      const selected = await invokeHandler(animationParticleHandlers, 'set_particle', { entityId: 'ent-1', maxParticles: 500 },
-        { primaryId: 'ent-1', sceneGraph: { nodes, rootIds: ['ent-1'] } });
-      expect(selected.result.success).toBe(true);
+    it('refuses more particles than the manifest allows', async () => {
+      const { result } = await invokeHandler(animationParticleHandlers, 'set_particle', { entityId: 'e', maxParticles: 4_000_000_000 });
+      expect(result.success).toBe(false);
     });
   });
 
-  describe('tools that read the selected object', () => {
-    it.each(['get_particle', 'get_animation_state', 'list_animations', 'get_animation_clip'])(
-      '%s refuses another object instead of answering with the selected one',
-      async (tool) => {
-        const { result } = await invokeHandler(animationParticleHandlers, tool, { entityId: 'other' }, { primaryId: 'selected' });
-        expect(result.success).toBe(false);
-        expect(result.error).toContain('other');
-        const own = await invokeHandler(animationParticleHandlers, tool, { entityId: 'selected' }, { primaryId: 'selected' });
-        expect(own.result.success).toBe(true);
-      },
-    );
-  });
 
   describe('create_animation_clip speed and autoplay', () => {
     it('sets them on the new clip, and only when they are given', async () => {
@@ -81,13 +53,6 @@ describe('animationParticleHandlers', () => {
     });
   });
 
-  describe('set_particle_preset', () => {
-    it('calls setParticlePreset', async () => {
-      const { result, store } = await invokeHandler(animationParticleHandlers, 'set_particle_preset', { entityId: 'ent-1', preset: 'smoke' });
-      expect(result.success).toBe(true);
-      expect(store.setParticlePreset).toHaveBeenCalledWith('ent-1', 'smoke');
-    });
-  });
 
   describe('play_particle', () => {
     it('calls playParticle', async () => {
@@ -259,14 +224,12 @@ describe('animationParticleHandlers', () => {
   });
 
   describe('get_animation_graph', () => {
-    it('returns message', async () => {
-      const { result } = await invokeHandler(animationParticleHandlers, 'get_animation_graph', { entityId: 'ent-1' });
-      expect(result.success).toBe(true);
-    });
-
-    it('fails without entityId', async () => {
-      const { result } = await invokeHandler(animationParticleHandlers, 'get_animation_graph', {});
-      expect(result.success).toBe(false);
+    it('answers with the blend of the object, or that it has none', async () => {
+      const animationGraph = { nodes: [{ clipName: 'Walk', nodeIndex: 1, weight: 0.5, speed: 1, isActive: true }] };
+      const objects = { hero: { animationGraph }, rock: { animationGraph: null } };
+      const ask = async (entityId: string) => (await invokeHandler(animationParticleHandlers, 'get_animation_graph', { entityId }, {}, { objects })).result.result;
+      expect(await ask('hero')).toEqual(animationGraph);
+      expect(await ask('rock')).toEqual({ message: 'The object has no animation' });
     });
   });
 

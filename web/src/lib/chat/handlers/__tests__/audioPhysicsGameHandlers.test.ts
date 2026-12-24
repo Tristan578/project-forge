@@ -1709,8 +1709,9 @@ describe('gameplayHandlers', () => {
       const { result } = await invokeHandler(
         gameplayHandlers,
         'save_material_to_library',
-        { name: 'TestMat', entityId: 'ent1' },
-        { primaryId: 'ent1', primaryMaterial: null }
+        { name: 'TestMat' },
+        { primaryId: 'ent1' },
+        { objects: { ent1: { material: null } } }
       );
       expect(result.success).toBe(false);
       expect(result.error).toContain('no material');

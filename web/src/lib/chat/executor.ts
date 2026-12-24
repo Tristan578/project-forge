@@ -120,6 +120,36 @@ export const handlerRegistry: Record<string, (args: Record<string, unknown>, ctx
 };
 
 /**
+ * Notes which arguments a handler looks at. One that it never looks at is one that it does
+ * not know: the assistant wrote `roughness` where the tool has `perceptualRoughness`, and
+ * was told that all went well (#10647).
+ */
+function watchArguments(input: Record<string, unknown>): { args: Record<string, unknown>; unread: () => string[] } {
+  const read = new Set<string | symbol>();
+  const args = new Proxy(input, {
+    get(target, key, receiver) {
+      read.add(key);
+      return Reflect.get(target, key, receiver) as unknown;
+    },
+    // A handler that lists the arguments has seen them all.
+    ownKeys(target) {
+      Reflect.ownKeys(target).forEach((key) => read.add(key));
+      return Reflect.ownKeys(target);
+    },
+  });
+  return { args, unread: () => Object.keys(input).filter((key) => !read.has(key)) };
+}
+
+/** Put the names into `result`, the only part of a success that reaches the model. */
+function withUnreadArguments(answer: ExecutionResult, toolName: string, unread: string[]): ExecutionResult {
+  if (!answer.success || unread.length === 0) return answer;
+  const ignoredParameters = { names: unread, note: `${toolName} has no such parameter, so these had no effect.` };
+  const { result } = answer;
+  const isPlain = typeof result === 'object' && result !== null && !Array.isArray(result);
+  return { ...answer, result: isPlain ? { ...result, ignoredParameters } : { ...(result !== undefined && { result }), ignoredParameters } };
+}
+
+/**
  * Execute a tool call against the editor store.
  * Returns the result to feed back to Claude if needed.
  */
@@ -133,15 +163,14 @@ export async function executeToolCall(
     const batchDispatch = getCommandBatchDispatcher();
     const ctx: ToolCallContext = {
       store,
-      dispatchCommand: dispatch ?? ((_cmd: string, _payload: unknown) => {
-        console.warn('Command dispatcher not initialized');
-      }),
+      dispatchCommand: dispatch ?? (() => ({ success: false, error: 'The engine is not ready yet.' })),
       dispatchCommandBatch: batchDispatch ?? undefined,
     };
     const handler = handlerRegistry[toolName];
 
     if (handler) {
-      return await handler(input, ctx);
+      const { args, unread } = watchArguments(input);
+      return withUnreadArguments(await handler(args, ctx), toolName, unread());
     }
 
     return { success: false, error: `Unknown tool: ${toolName}` };

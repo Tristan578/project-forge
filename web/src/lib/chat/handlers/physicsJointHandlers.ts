@@ -3,7 +3,8 @@
  */
 
 import { z } from 'zod';
-import { notSelectedError, ownEntry, zEntityId, zVec3, zVec2, parseArgs } from './types';
+import { askAbout } from './objectTools';
+import { ownEntry, zEntityId, zVec3, zVec2, parseArgs } from './types';
 import type { ToolHandler } from './types';
 import { buildPhysicsPatch } from '@/lib/physics/updatePhysicsPayload';
 import type { JointData } from '@/stores/editorStore';
@@ -98,13 +99,13 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
   get_physics: async (args, ctx) => {
     const p = parseArgs(z.object({ entityId: zEntityId.optional() }), args);
     if (p.error) return p.error;
-    const refusal = notSelectedError(ctx.store, p.data.entityId, 'physics');
-    if (refusal) return refusal;
+    const { object, error } = await askAbout(ctx, p.data.entityId);
+    if (error) return error;
     return {
       success: true,
       result: {
-        physics: ctx.store.primaryPhysics,
-        enabled: ctx.store.physicsEnabled,
+        physics: object.physics,
+        enabled: object.physicsEnabled,
       },
     };
   },
@@ -128,11 +129,15 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
     if (ctx.store.engineMode !== 'play') {
       return { success: false, error: 'Forces only act while the game is playing. Start Play first, or apply the force from a script.' };
     }
+    const { object, error } = await askAbout(ctx, entityId);
+    if (error) return error;
+    if (!object.physicsEnabled) return { success: false, error: `${object.name ?? entityId} has no physics, so a force does nothing to it.` };
     if (force || torque) {
       ctx.dispatchCommand('apply_force', { entityId, ...(force && { force }), ...(torque && { torque }) });
     }
     if (impulse) ctx.dispatchCommand('apply_force', { entityId, force: impulse, isImpulse: true });
-    return { success: true, result: { message: `Applied to ${entityId}` } };
+    const lasts = force || torque ? ' A force or torque goes on until Play stops; use an impulse for a single push.' : '';
+    return { success: true, result: { message: `Applied to ${entityId}.${lasts}` } };
   },
 
   create_joint: async (args, ctx) => {
@@ -205,9 +210,9 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
   get_joint: async (args, ctx) => {
     const p = parseArgs(z.object({ entityId: zEntityId.optional() }), args);
     if (p.error) return p.error;
-    const refusal = notSelectedError(ctx.store, p.data.entityId, 'joint');
-    if (refusal) return refusal;
-    return { success: true, result: { joint: ctx.store.primaryJoint } };
+    const { object, error } = await askAbout(ctx, p.data.entityId);
+    if (error) return error;
+    return { success: true, result: { joint: object.joint } };
   },
 
   csg_union: async (args, ctx) => {

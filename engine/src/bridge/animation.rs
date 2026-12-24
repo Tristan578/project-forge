@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use crate::core::{
-    animation::{AnimationRegistry, HasAnimations, AnimationPlaybackState, AnimationClipInfo},
+    animation::{playback_state, AnimationRegistry, HasAnimations, AnimationPlaybackState, AnimationClipInfo},
     animation_clip::AnimationClipData,
     entity_id::EntityId,
     history::{HistoryStack, UndoableAction},
@@ -28,98 +28,7 @@ pub(super) fn build_animation_state(
 
     let player = player_query.get(entry.player_entity).ok()?;
 
-    // Build available clips list
-    let available_clips: Vec<AnimationClipInfo> = entry.clip_names.iter().filter_map(|name| {
-        let (node_index, duration) = entry.clips.get(name)?;
-        Some(AnimationClipInfo {
-            name: name.clone(),
-            node_index: node_index.index() as u32,
-            duration_secs: *duration,
-        })
-    }).collect();
-
-    // Find the active animation
-    let mut active_clip_name = None;
-    let mut active_node_index = None;
-    let mut is_playing = false;
-    let mut is_paused = false;
-    let mut elapsed_secs = 0.0;
-    let mut speed = 1.0;
-    let mut is_looping = false;
-    let mut is_finished = false;
-
-    // Check each known clip for active state
-    for (name, (node_index, _duration)) in &entry.clips {
-        if let Some(active) = player.animation(*node_index) {
-            active_clip_name = Some(name.clone());
-            active_node_index = Some(node_index.index() as u32);
-            is_paused = active.is_paused();
-            is_playing = !is_paused && !active.is_finished();
-            elapsed_secs = active.seek_time();
-            speed = active.speed();
-            is_looping = matches!(active.repeat_mode(), RepeatAnimation::Forever);
-            is_finished = active.is_finished();
-            break;
-        }
-    }
-
-    Some(AnimationPlaybackState {
-        entity_id: entity_id.to_string(),
-        available_clips,
-        active_clip_name,
-        active_node_index,
-        is_playing,
-        is_paused,
-        elapsed_secs,
-        speed,
-        is_looping,
-        is_finished,
-    })
-}
-
-/// Helper: Build animation graph state with node weights and speeds.
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct AnimationGraphState {
-    pub entity_id: String,
-    pub nodes: Vec<AnimationNodeState>,
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct AnimationNodeState {
-    pub clip_name: String,
-    pub node_index: u32,
-    pub weight: f32,
-    pub speed: f32,
-    pub is_active: bool,
-}
-
-pub(super) fn build_animation_graph_state(
-    entity_id: &str,
-    entry: &crate::core::animation::EntityAnimationData,
-    player: &AnimationPlayer,
-) -> AnimationGraphState {
-    let mut nodes = Vec::new();
-    for (name, (node_index, _duration)) in &entry.clips {
-        let animation = player.animation(*node_index);
-        let (weight, speed, is_active) = if let Some(anim) = animation {
-            (anim.weight(), anim.speed(), true)
-        } else {
-            (1.0, 1.0, false)
-        };
-        nodes.push(AnimationNodeState {
-            clip_name: name.clone(),
-            node_index: node_index.index() as u32,
-            weight,
-            speed,
-            is_active,
-        });
-    }
-    AnimationGraphState {
-        entity_id: entity_id.to_string(),
-        nodes,
-    }
+    Some(playback_state(entity_id, entry, player))
 }
 
 /// System that detects newly-loaded glTF scenes with AnimationPlayer components

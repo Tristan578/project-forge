@@ -15,7 +15,7 @@ Particle systems emit streams of small sprites to create effects like fire, smok
 ### MCP Commands
 ```json
 {"command": "set_particle_preset", "params": {"entityId": "entity_1", "preset": "fire"}}
-{"command": "set_particle_enabled", "params": {"entityId": "entity_1", "enabled": true}}
+{"command": "toggle_particle", "params": {"entityId": "entity_1", "enabled": true}}
 ```
 
 ## Presets
@@ -51,20 +51,16 @@ Particle systems emit streams of small sprites to create effects like fire, smok
 
 ### MCP Commands
 ```json
-{"command": "update_particle", "params": {
+{"command": "set_particle", "params": {
   "entityId": "entity_1",
-  "spawnRate": 50.0,
-  "lifetime": 2.0,
-  "speed": 3.0,
+  "maxParticles": 2000,
+  "lifetimeMin": 1.0,
+  "lifetimeMax": 2.0,
   "acceleration": [0, -2, 0],
-  "drag": 0.1,
-  "emissionShape": "sphere",
-  "emissionRadius": 0.5,
-  "startColor": [1.0, 0.5, 0.0, 1.0],
-  "endColor": [1.0, 0.0, 0.0, 0.0],
-  "startSize": 0.2,
-  "endSize": 0.0,
-  "simulationSpace": "global"
+  "linearDrag": 0.1,
+  "sizeStart": 0.2,
+  "sizeEnd": 0.0,
+  "worldSpace": true
 }}
 ```
 
@@ -83,9 +79,9 @@ forge.particles.burst(entityId);
 
 ## Playback Control
 ```json
-{"command": "particle_play", "params": {"entityId": "entity_1"}}
-{"command": "particle_stop", "params": {"entityId": "entity_1"}}
-{"command": "particle_burst", "params": {"entityId": "entity_1"}}
+{"command": "play_particle", "params": {"entityId": "entity_1"}}
+{"command": "stop_particle", "params": {"entityId": "entity_1"}}
+{"command": "burst_particle", "params": {"entityId": "entity_1", "count": 100}}
 ```
 
 ## Tips

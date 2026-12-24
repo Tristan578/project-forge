@@ -393,7 +393,7 @@ describe('executor: representative-tool coverage covers all 30 domains (PF-8341)
     { tool: 'apply_material_preset',  args: { entityId: 'entity-1', presetId: 'matte_white' },            commandPattern: /material/i },
     { tool: 'toggle_physics',         args: { entityId: 'entity-1', enabled: true },                     commandPattern: /physics/i },
     { tool: 'play_animation',         args: { entityId: 'entity-1', clipName: 'idle' },                  commandPattern: /animation/i },
-    { tool: 'update_transform',       args: { entityId: 'entity-1', position: { x: 1, y: 2, z: 3 } },    commandPattern: /transform/i },
+    { tool: 'update_transform',       args: { entityId: 'entity-1', position: [1, 2, 3] },    commandPattern: /transform/i },
   ];
 
   it.each(DISPATCHER_BACKED)(
@@ -444,7 +444,7 @@ describe('executor: real Zustand store end-to-end (PF-8341)', () => {
     const store = useEditorStore.getState();
     const result = await executeToolCall(
       'update_transform',
-      { entityId: 'entity-1', position: { x: 5, y: 0, z: 0 } },
+      { entityId: 'entity-1', position: [5, 0, 0] },
       store,
     );
     expect(result.success).toBe(true);

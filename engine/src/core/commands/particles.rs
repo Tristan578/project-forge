@@ -5,12 +5,12 @@ use crate::core::pending_commands::{
     queue_particle_update_from_bridge,
     queue_particle_removal_from_bridge,
     queue_particle_toggle_from_bridge,
-    queue_particle_preset_from_bridge,
     queue_particle_playback_from_bridge,
-    ParticleUpdate, ParticleRemoval, ParticleToggle, ParticlePresetRequest, ParticlePlayback,
+    ParticleUpdate, ParticleRemoval, ParticleToggle, ParticlePlayback,
     QueryRequest,
 };
-use crate::core::particles::ParticleData as CoreParticleData;
+use crate::core::partial_change::PartialChange;
+use crate::core::particles::ParticleChange;
 
 /// Dispatch particle commands
 pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::CommandResult> {
@@ -36,27 +36,22 @@ pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::Com
     }
 }
 
-/// Payload for set_particle command.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SetParticlePayload {
-    entity_id: String,
-    #[serde(flatten)]
-    particle_data: CoreParticleData,
-}
-
-/// Handle set_particle command.
+/// Handle set_particle: the changed values. The bridge keeps the others of that effect.
 fn handle_set_particle(payload: serde_json::Value) -> super::CommandResult {
-    let data: SetParticlePayload = serde_json::from_value(payload)
-        .map_err(|e| format!("Invalid set_particle payload: {}", e))?;
-
-    let update = ParticleUpdate {
-        entity_id: data.entity_id.clone(),
-        particle_data: data.particle_data,
+    let serde_json::Value::Object(mut fields) = payload else {
+        return Err("Invalid set_particle payload: expected an object".to_string());
     };
+    let entity_id = match fields.remove("entityId") {
+        Some(serde_json::Value::String(id)) => id,
+        _ => return Err("Invalid set_particle payload: entityId must be a string".to_string()),
+    };
+    let change = ParticleChange::Fields(PartialChange(fields));
+    // The effect of the object is not here, but the types of the values can be checked.
+    change.apply_to(None).map_err(|e| format!("Invalid set_particle payload: {}", e))?;
+    let update = ParticleUpdate { entity_id: entity_id.clone(), change };
 
     if queue_particle_update_from_bridge(update) {
-        tracing::info!("Queued particle update for entity: {}", data.entity_id);
+        tracing::info!("Queued particle update for entity: {}", entity_id);
         Ok(())
     } else {
         Err("PendingCommands resource not initialized".to_string())
@@ -128,7 +123,7 @@ fn handle_set_particle_preset(payload: serde_json::Value) -> super::CommandResul
 
     // Validate preset name
     use crate::core::particles::ParticlePreset as PP;
-    PP::from_str(&data.preset).ok_or_else(|| {
+    let preset = PP::from_str(&data.preset).ok_or_else(|| {
         format!(
             "Unknown particle preset: {}. Valid: fire, smoke, sparks, rain, snow, explosion, magic_sparkle, dust, trail, custom",
             data.preset
@@ -136,12 +131,12 @@ fn handle_set_particle_preset(payload: serde_json::Value) -> super::CommandResul
     })?;
 
     let preset_name = data.preset.clone();
-    let request = ParticlePresetRequest {
+    let update = ParticleUpdate {
         entity_id: data.entity_id.clone(),
-        preset: data.preset,
+        change: ParticleChange::Preset(preset),
     };
 
-    if queue_particle_preset_from_bridge(request) {
+    if queue_particle_update_from_bridge(update) {
         tracing::info!(
             "Queued particle preset '{}' for entity: {}",
             preset_name,
@@ -258,11 +253,7 @@ mod tests {
         }
     }
 
-    /// `set_particle` replaces the whole `ParticleData` component — the bridge
-    /// does `commands.entity(e).insert(update.particle_data)`. So the payload has
-    /// to carry every field; there are no serde defaults and a partial payload is
-    /// rejected. `set_particle_names_the_field_a_partial_payload_is_missing`
-    /// pins that, because a caller sending a patch gets a confusing error.
+    /// Every field of an effect, as the wire spells it.
     fn full_particle_data() -> serde_json::Value {
         json!({
             "preset": "custom",
@@ -335,33 +326,28 @@ mod tests {
         assert_eq!(pending.particle_updates.len(), 1);
         let update = &pending.particle_updates[0];
         assert_eq!(update.entity_id, "emitter-1");
-        assert_eq!(update.particle_data.preset, ParticlePreset::Custom);
-        assert_eq!(update.particle_data.max_particles, 1000);
-        assert_eq!(update.particle_data.lifetime_max, 2.0);
+        let data = update.change.apply_to(None).unwrap();
+        assert_eq!(data.preset, ParticlePreset::Custom);
+        assert_eq!(data.max_particles, 1000);
+        assert_eq!(data.lifetime_max, 2.0);
         assert_eq!(
-            update.particle_data.spawner_mode,
+            data.spawner_mode,
             SpawnerMode::Continuous { rate: 50.0 }
         );
-        assert_eq!(update.particle_data.blend_mode, ParticleBlendMode::AlphaBlend);
+        assert_eq!(data.blend_mode, ParticleBlendMode::AlphaBlend);
         assert_eq!(
-            update.particle_data.orientation,
+            data.orientation,
             ParticleOrientation::Billboard
         );
-        assert!(update.particle_data.world_space);
-        assert_eq!(update.particle_data.color_gradient.len(), 2);
+        assert!(data.world_space);
+        assert_eq!(data.color_gradient.len(), 2);
     }
 
-    /// The flattened `ParticleData` must not swallow the sibling `entityId`, and
-    /// the entity must not leak into the component.
     #[test]
-    fn set_particle_keeps_the_entity_id_out_of_the_flattened_component() {
+    fn set_particle_keeps_the_entity_id_out_of_the_change() {
         let pending = queue_after("set_particle", set_particle_payload("emitter-1"));
-        let data = &pending.particle_updates[0].particle_data;
-        let round_tripped = serde_json::to_value(data).expect("ParticleData serializes");
-        assert!(
-            round_tripped.get("entityId").is_none(),
-            "entityId was absorbed into the flattened particle data: {round_tripped}"
-        );
+        let ParticleChange::Fields(change) = &pending.particle_updates[0].change else { panic!("no fields queued") };
+        assert!(!change.0.contains_key("entityId"));
     }
 
     #[test]
@@ -403,14 +389,11 @@ mod tests {
                 "set_particle_preset",
                 json!({"entityId": "emitter-1", "preset": preset}),
             );
-            assert_eq!(pending.particle_preset_requests.len(), 1);
-            let request = &pending.particle_preset_requests[0];
-            assert_eq!(request.entity_id, "emitter-1");
-            assert_eq!(request.preset, preset);
-            assert!(
-                ParticlePreset::from_str(preset).is_some(),
-                "`{preset}` is queued but the bridge's own from_str would drop it"
-            );
+            assert_eq!(pending.particle_updates.len(), 1);
+            let update = &pending.particle_updates[0];
+            assert_eq!(update.entity_id, "emitter-1");
+            let ParticleChange::Preset(queued) = &update.change else { panic!("`{preset}` queued no preset") };
+            assert_eq!(Some(queued), ParticlePreset::from_str(preset).as_ref());
         }
     }
 
@@ -573,30 +556,18 @@ mod tests {
         );
         assert!(result.is_err());
         assert!(
-            pending.particle_preset_requests.is_empty(),
+            pending.particle_updates.is_empty(),
             "a refused command must not leave work in the queue"
         );
     }
 
-    /// The particle inspector sends one changed field at a time
-    /// (`web/src/components/editor/ParticleInspector.tsx` `handleUpdate`), but
-    /// `set_particle` is a whole-component replace with no serde defaults. The
-    /// error has to name the field so that break is diagnosable rather than
-    /// mysterious.
+    /// The inspector and the assistant send the changed fields only. Which values the
+    /// others have is decided where the object is.
     #[test]
-    fn set_particle_names_the_field_a_partial_payload_is_missing() {
-        let error = error_from(
-            "set_particle",
-            json!({"entityId": "emitter-1", "maxParticles": 2000}),
-        );
-        assert!(
-            error.starts_with("Invalid set_particle payload"),
-            "{error}"
-        );
-        assert!(
-            error.contains("missing field"),
-            "a partial update must say which field is missing, said: {error}"
-        );
+    fn set_particle_queues_only_the_fields_it_was_given() {
+        let pending = queue_after("set_particle", json!({"entityId": "emitter-1", "maxParticles": 2000}));
+        let ParticleChange::Fields(change) = &pending.particle_updates[0].change else { panic!("no fields queued") };
+        assert_eq!(serde_json::Value::Object(change.0.clone()), json!({"maxParticles": 2000}));
     }
 
     #[test]

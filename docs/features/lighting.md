@@ -45,7 +45,7 @@ Select a light entity to see its properties in the Inspector:
   "color": [1.0, 0.9, 0.8],
   "intensity": 1500.0,
   "range": 20.0,
-  "shadows": true
+  "shadowsEnabled": true
 }}
 ```
 
@@ -53,17 +53,17 @@ Select a light entity to see its properties in the Inspector:
 Global fill light that illuminates all surfaces equally. Set in Scene Settings:
 
 ```json
-{"command": "set_ambient_light", "params": {"color": [0.2, 0.2, 0.3], "intensity": 0.5}}
+{"command": "update_ambient_light", "params": {"color": [0.2, 0.2, 0.3], "brightness": 300}}
 ```
 
 ## Environment Settings
 Configure the scene background and atmospheric effects:
 
 ```json
-{"command": "set_environment", "params": {
-  "clearColor": [0.1, 0.1, 0.15, 1.0],
+{"command": "update_environment", "params": {
+  "clearColor": [0.1, 0.1, 0.15],
   "fogEnabled": true,
-  "fogColor": [0.5, 0.5, 0.6, 1.0],
+  "fogColor": [0.5, 0.5, 0.6],
   "fogStart": 20.0,
   "fogEnd": 100.0
 }}

@@ -398,6 +398,7 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, query::process_quality_queries)
             .add_systems(Update, query::process_reverb_zone_queries)
             .add_systems(Update, query::process_play_state_queries)
+            .add_systems(Last, query::process_object_state_queries)
             // Render-error reports (#8887). Always-active: a published game can
             // hit a GPU error as easily as the editor can.
             .add_systems(Update, render_errors::emit_render_error_reports);
@@ -638,7 +639,6 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, particles::apply_particle_updates)
             .add_systems(Update, particles::apply_particle_toggles)
             .add_systems(Update, particles::apply_particle_removals)
-            .add_systems(Update, particles::apply_particle_preset_requests)
             .add_systems(Update, particles::apply_particle_playback);
 
         // WebGPU-only: sync ParticleData to bevy_hanabi GPU effects

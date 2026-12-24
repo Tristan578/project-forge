@@ -1,17 +1,18 @@
 ---
-"web": patch
-"@project-forge/mcp-server": patch
+"web": minor
+"@project-forge/mcp-server": minor
 ---
 
-The assistant's requests now take effect as asked. Many tools published a parameter under a name that the editor did not read, so the value was dropped while the tool reported success.
+The assistant does what you ask of it in many places where nothing happened, or where the wrong object changed.
 
-- Moving an object in the hierarchy keeps the requested position (`insertIndex`), and an object can be moved to the top level.
-- Material roughness, the rotation of the sky light, the skybox brightness and rotation, and every setting of the game camera are applied.
-- Adaptive music can be set up from the published description of the tool.
-- A single particle or post-processing value can be changed; the engine used to refuse the incomplete set. This also makes the fields of the particle inspector work.
-- Forces reach the engine while the game plays, and the tool says so when the game is not playing.
-- Terrain takes a name and position, combined shapes take a name, animation clips take a speed and autoplay, and selecting can add to the selection.
-- Asking for the physics, joint, particles or animation of an object that is not selected is refused, instead of answered with the values of the selected one.
-- Changing to an existing skin of a 2D skeleton keeps what is attached to it.
+- "Move it to 3, 1, 0", "turn it by 90 degrees" and "make it bigger" work. The editor refused the way the assistant sends them.
+- "Make it rougher", "blur the background", "raise the camera", "a brighter sky" and "put it second in the list" take effect. The assistant was told that they had.
+- "Make the tree green" changes only the colour of the tree, also when another object is selected. It used to give the tree the other values of the selected object. This holds for materials, lights and particle effects, and styles no longer reset the materials of a scene.
+- The assistant can read the physics, joint, particles and animation of any object, not only of the selected one, and is told when an object has none.
+- Ambient occlusion, depth of field and motion blur can be turned off again.
+- The sliders of the particle inspector work.
+- Forces push objects while the game plays, and the assistant is told when an object has no physics.
+- Adaptive music, scene transitions, UI screen transitions and 2D camera limits can be set up as described.
+- Replacing the model of an object asks for your approval first.
 
-Parameters that never did anything are no longer published. A test compares the parameter names of every tool with what its handler reads.
+A value that a tool does not know is now named in the answer to the assistant instead of being dropped without a word. Tests run every tool with a call as published, and look for values of another object.

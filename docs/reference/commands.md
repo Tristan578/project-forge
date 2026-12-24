@@ -600,10 +600,10 @@ Load a different scene with a visual transition effect. Can be used during play 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `sceneName` | string | Yes | Name of the scene to load |
-| `transitionType` | string | No | Transition type: fade, wipe, instant |
+| `transitionType` | `"fade"` \| `"wipe"` \| `"instant"` | No | Transition type |
 | `duration` | number | No | Transition duration in milliseconds |
 | `color` | string | No | Transition color (hex) |
-| `direction` | string | No | Wipe direction: left, right, up, down |
+| `direction` | `"left"` \| `"right"` \| `"up"` \| `"down"` | No | Wipe direction |
 
 **Example:**
 ```json
@@ -625,11 +625,11 @@ Set the default transition configuration used when switching scenes
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `transitionType` | string | No | Transition type: fade, wipe, instant |
+| `transitionType` | `"fade"` \| `"wipe"` \| `"instant"` | No | Transition type |
 | `duration` | number | No | Duration in milliseconds |
 | `color` | string | No | Transition color (hex) |
-| `direction` | string | No | Wipe direction: left, right, up, down |
-| `easing` | string | No | Easing: linear, ease-in, ease-out, ease-in-out |
+| `direction` | `"left"` \| `"right"` \| `"up"` \| `"down"` | No | Wipe direction |
+| `easing` | `"linear"` \| `"ease-in"` \| `"ease-out"` \| `"ease-in-out"` | No | Easing |
 
 **Example:**
 ```json
@@ -766,7 +766,7 @@ Update PBR material properties on an entity. Supports core PBR, UV transform, pa
 | `reflectance` | number | No |  |
 | `emissive` | number[4] | No | [r, g, b, a] 0-1 |
 | `emissiveExposureWeight` | number | No |  |
-| `alphaMode` | `"Opaque"` \| `"Blend"` \| `"Mask"` | No |  |
+| `alphaMode` | `"opaque"` \| `"blend"` \| `"mask"` | No |  |
 | `alphaCutoff` | number | No |  |
 | `doubleSided` | boolean | No |  |
 | `unlit` | boolean | No |  |
@@ -1445,11 +1445,11 @@ Scope: `scene:read` | Token cost: 0
 
 ### `focus_camera`
 
-Frame the camera on the selected entity
+Select an entity, so that the person can frame the camera on it with F
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | Yes | Entity to focus on (defaults to current selection) |
+| `entityId` | string | Yes | Entity to focus on |
 
 **Example:**
 ```json
@@ -1473,7 +1473,7 @@ Configure 2D camera settings (zoom, pixel-perfect rendering, bounds)
 |-----------|------|----------|-------------|
 | `zoom` | number | No | Camera zoom level (1.0 = default) |
 | `pixelPerfect` | boolean | No | Enable pixel-perfect rendering |
-| `bounds` | object | No | Camera bounds [min, max] or null for unbounded |
+| `bounds` | object,null | No | Where the camera may go, in world units; null for everywhere |
 
 **Example:**
 ```json
@@ -1655,7 +1655,7 @@ Get physics configuration for the selected entity
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | No | Entity ID. It must be the selected entity (default); select another one first |
+| `entityId` | string | No | Entity ID (default: the selected entity) |
 
 **Example:**
 ```json
@@ -1745,7 +1745,7 @@ Get the joint configuration for the selected entity. Applied in both the editor 
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | No | Entity ID. It must be the selected entity (default); select another one first |
+| `entityId` | string | No | Entity ID (default: the selected entity) |
 
 **Example:**
 ```json
@@ -1962,7 +1962,7 @@ Pin the simulation clock so every rendered frame advances the simulation by exac
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `hz` | number | No | Simulation rate in Hz (ticks per second of game time), integer 4-240 (default 60). The engine always advances exactly one tick per rendered frame; hz sets how long that tick is. 4 Hz (a 250 ms tick) is the floor because Bevy clamps any longer step to 250 ms. |
+| `hz` | integer | No | Simulation rate in Hz (ticks per second of game time), integer 4-240 (default 60). The engine always advances exactly one tick per rendered frame; hz sets how long that tick is. 4 Hz (a 250 ms tick) is the floor because Bevy clamps any longer step to 250 ms. |
 
 **Example:**
 ```json
@@ -2144,7 +2144,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `apply_force`
 
-Apply a force or impulse to an entity during Play mode
+Push an entity while the game plays. The entity needs physics. A force or torque goes on until Play stops: use impulse for a single push, such as a jump or a hit
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -2211,7 +2211,7 @@ Import a glTF/GLB 3D model file (base64-encoded data) into the asset registry an
 |-----------|------|----------|-------------|
 | `dataBase64` | string | Yes | Base64-encoded glTF/GLB file data (a data:model/gltf-binary;base64, header is accepted). A model whose images are KTX2 or Basis Universal (KHR_texture_basisu), or that is not a readable glTF/GLB, is refused with the reason; use PNG or JPEG textures. |
 | `name` | string | Yes | Display name for the imported model |
-| `targetEntityId` | string | No | Replace the model of this existing entity instead of adding a new one (optional) |
+| `targetEntityId` | string | No | Replace the model of this existing entity instead of adding a new one (optional). The old model is gone |
 
 **Example:**
 ```json
@@ -3267,7 +3267,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `transition_music_segment`
 
-Set the current music segment by name
+Set the name of the current music segment, which scripts and the music panel show. It does not change what plays: use set_music_intensity for that
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -3604,12 +3604,12 @@ Set or update particle effect on an entity. Creates a GPU particle emitter with 
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Entity to attach particles to |
 | `preset` | `"fire"` \| `"smoke"` \| `"sparks"` \| `"rain"` \| `"snow"` \| `"explosion"` \| `"magic_sparkle"` \| `"dust"` \| `"trail"` \| `"custom"` | No | Preset name (overrides all other fields) |
-| `maxParticles` | integer | No | Max GPU particles (100-50000) |
+| `maxParticles` | integer | No | Max GPU particles (up to 50000) |
 | `lifetimeMin` | number | No | Min particle lifetime in seconds |
 | `lifetimeMax` | number | No | Max particle lifetime in seconds |
-| `velocityMin` | number[] | No | Min velocity [x, y, z] |
-| `velocityMax` | number[] | No | Max velocity [x, y, z] |
-| `acceleration` | number[] | No | Acceleration [x, y, z] (gravity = [0, -9.8, 0]) |
+| `velocityMin` | number[3] | No | Min velocity [x, y, z] |
+| `velocityMax` | number[3] | No | Max velocity [x, y, z] |
+| `acceleration` | number[3] | No | Acceleration [x, y, z] (gravity = [0, -9.8, 0]) |
 | `linearDrag` | number | No | Linear drag coefficient |
 | `sizeStart` | number | No | Particle start size |
 | `sizeEnd` | number | No | Particle end size |
@@ -3774,7 +3774,7 @@ Get particle configuration for an entity
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | No | Entity ID. It must be the selected entity (default); select another one first |
+| `entityId` | string | No | Entity ID (default: the selected entity) |
 
 **Example:**
 ```json
@@ -3959,7 +3959,7 @@ Get the current animation playback state for an entity, including active clip, s
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | No | Entity ID. It must be the selected entity (default); select another one first |
+| `entityId` | string | No | Entity ID (default: the selected entity) |
 
 **Example:**
 ```json
@@ -3979,7 +3979,7 @@ List all available animation clips on an entity. Returns clip names and duration
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | No | Entity ID. It must be the selected entity (default); select another one first |
+| `entityId` | string | No | Entity ID (default: the selected entity) |
 
 **Example:**
 ```json
@@ -4234,7 +4234,7 @@ Get the keyframe animation clip data for an entity, including all tracks and key
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | No | Entity ID. It must be the selected entity (default); select another one first |
+| `entityId` | string | No | Entity ID (default: the selected entity) |
 
 **Example:**
 ```json
@@ -5416,9 +5416,9 @@ Set or update game camera configuration on an entity
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Entity ID to configure camera on |
-| `mode` | `"thirdPersonFollow"` \| `"firstPerson"` \| `"sideScroller"` \| `"topDown"` \| `"fixed"` \| `"orbital"` | Yes | Camera mode. Selects which of the parameters below apply; every parameter is optional and an omitted one takes the engine's default for that mode |
+| `mode` | `"thirdPersonFollow"` \| `"firstPerson"` \| `"sideScroller"` \| `"topDown"` \| `"fixed"` \| `"orbital"` | Yes | Camera mode. Selects which of the parameters below apply; every parameter is optional and an omitted one keeps the camera's value, or takes the engine's default for that mode when there is none |
 | `targetEntity` | string | No | Entity ID to follow/track (optional) |
-| `offset` | number[] | No | Camera offset from target as [x, y, z] (thirdPersonFollow, default [0, 2, -5]) |
+| `offset` | number[3] | No | Camera offset from target as [x, y, z] (thirdPersonFollow, default [0, 2, -5]) |
 | `damping` | number | No | Movement smoothing (thirdPersonFollow / sideScroller / topDown, default 5) |
 | `minDistance` | number | No | Closest the camera may sit to its target (thirdPersonFollow, default 2) |
 | `maxDistance` | number | No | Furthest the camera may sit from its target; must not be below minDistance (thirdPersonFollow, default 10) |
@@ -5427,13 +5427,13 @@ Set or update game camera configuration on an entity
 | `eyeHeight` | number | No | Eye height above the entity origin (firstPerson, default 1.7) |
 | `mouseSensitivity` | number | No | Mouse look sensitivity (firstPerson, default 0.1) |
 | `fov` | number | No | Vertical field of view in degrees (firstPerson, default 75) |
-| `pitchClamp` | number[] | No | Pitch limits as [min, max] degrees, min <= max (firstPerson, default [-89, 89]) |
+| `pitchClamp` | number[2] | No | Pitch limits as [min, max] degrees, min <= max (firstPerson, default [-89, 89]) |
 | `zOffset` | number | No | Distance from the play plane (sideScroller, default 10) |
 | `followY` | boolean | No | Track the target vertically as well as horizontally (sideScroller, default true) |
-| `yBounds` | number[] | No | Vertical travel limits as [min, max], min <= max (sideScroller, unbounded when omitted) |
+| `yBounds` | number[2] | No | Vertical travel limits as [min, max], min <= max (sideScroller, unbounded when omitted) |
 | `height` | number | No | Height above the target (topDown, default 15) |
 | `followRotation` | boolean | No | Rotate with the target instead of holding world axes (topDown, default false) |
-| `lookAt` | number[] | No | World point the camera aims at as [x, y, z] (fixed; holds its current rotation when omitted) |
+| `lookAt` | number[3] | No | World point the camera aims at as [x, y, z] (fixed; holds its current rotation when omitted) |
 | `radius` | number | No | Orbit radius (orbital, default 8) |
 | `autoRotate` | boolean | No | Orbit continuously without input (orbital, default true) |
 | `autoRotateSpeed` | number | No | Auto-rotation speed in degrees per second (orbital, default 15) |
@@ -5958,7 +5958,7 @@ Generate pixel art from a text prompt with palette and dithering options
 |-----------|------|----------|-------------|
 | `prompt` | string | Yes | Description of the pixel art to generate |
 | `targetSize` | `"16"` \| `"32"` \| `"64"` \| `"128"` | No | Target sprite size in pixels (default: 32) |
-| `palette` | string | No | Palette preset ID (e.g., pico-8, db16, db32, nes, game-boy, cga, custom) |
+| `palette` | `"pico-8"` \| `"db16"` \| `"db32"` \| `"endesga-32"` \| `"endesga-64"` \| `"nes"` \| `"game-boy"` \| `"cga"` \| `"custom"` | No | Palette preset ID (e.g., pico-8, db16, db32, nes, game-boy, cga, custom) |
 | `style` | `"character"` \| `"prop"` \| `"tile"` \| `"icon"` \| `"environment"` | No | Pixel art style preset |
 | `dithering` | `"none"` \| `"bayer4x4"` \| `"bayer8x8"` | No | Dithering algorithm (default: none) |
 | `ditheringIntensity` | number | No | Dithering intensity 0-1 (default: 0) |
@@ -7670,7 +7670,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `apply_force2d`
 
-Apply force to a 2D physics body
+Push a 2D physics body while the game plays. The force goes on until Play stops: use apply_impulse2d for a single push
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -7694,7 +7694,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `apply_impulse2d`
 
-Apply instant impulse to a 2D physics body
+Give a 2D physics body a single push while the game plays
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

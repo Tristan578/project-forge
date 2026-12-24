@@ -12,6 +12,9 @@
  *   Nothing here can say what the receiver reads, so `forwardedTo` names it and the
  *   test has to say which keys that receiver takes.
  *
+ * What this cannot see: a value that is read and only repeated in the answer, and what a
+ * receiver does with a parsed object that it gets whole (`use(p.data)`), which counts as used.
+ *
  * A field that a schema accepts and the handler never touches again is reported in
  * `ignored`: the call succeeds and the value has no effect.
  */
@@ -23,6 +26,8 @@ export interface ToolReads {
   file: string;
   /** Argument name -> true when a schema requires it, false when it may be absent. */
   fields: Map<string, boolean>;
+  /** Names inside object parameters, as `bloom.intensity` or `stems.name`, where a schema gives them. */
+  nested: Set<string>;
   /** Accepted by a schema, then never used. */
   ignored: string[];
   /** Source text of the calls that receive all arguments at once. */
@@ -75,8 +80,48 @@ function loadFile(file: string, text: string): FileInfo {
 class HandlerReader {
   private readonly files: FileInfo[];
 
+  /** Filled while the schemas of one handler are read. */
+  private nested = new Set<string>();
+
   constructor(files: FileInfo[]) {
     this.files = files;
+  }
+
+  /** The object schema inside `z.array(...)`, `.optional()` and the like, if there is one. */
+  private innerObject(expr: ts.Expression, info: FileInfo, from: ts.Node): Map<string, ts.Expression> | null {
+    const node = unwrap(expr);
+    if (ts.isIdentifier(node)) {
+      const local = this.localInitializer(node.text, from);
+      if (local) return this.innerObject(local, info, local);
+      const found = this.resolve(node.text, info);
+      return found && !ts.isFunctionDeclaration(found.value) ? this.innerObject(found.value, found.info, found.value) : null;
+    }
+    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return null;
+    const { expression: receiver, name } = node.expression;
+    if (!ts.isIdentifier(receiver) || receiver.text !== 'z') return this.innerObject(receiver, info, from);
+    if (name.text === 'array') return this.innerObject(node.arguments[0], info, from);
+    if (name.text === 'union' || name.text === 'discriminatedUnion') {
+      const branches = unwrap(node.arguments[node.arguments.length - 1]);
+      if (!ts.isArrayLiteralExpression(branches)) return null;
+      const merged = new Map<string, ts.Expression>();
+      for (const branch of branches.elements) this.innerObject(branch, info, from)?.forEach((value, key) => merged.set(key, value));
+      return merged.size > 0 ? merged : null;
+    }
+    const shape = node.arguments[0] && unwrap(node.arguments[0]);
+    if (!['object', 'strictObject', 'looseObject'].includes(name.text) || !shape || !ts.isObjectLiteralExpression(shape)) return null;
+    const inner = new Map<string, ts.Expression>();
+    for (const property of shape.properties) {
+      if (ts.isPropertyAssignment(property)) inner.set(property.name.getText().replace(/['"]/g, ''), property.initializer);
+      else if (ts.isShorthandPropertyAssignment(property)) inner.set(property.name.text, property.name);
+    }
+    return inner;
+  }
+
+  private addNested(prefix: string, expr: ts.Expression, info: FileInfo): void {
+    this.innerObject(expr, info, expr)?.forEach((value, name) => {
+      this.nested.add(`${prefix}.${name}`);
+      this.addNested(`${prefix}.${name}`, value, info);
+    });
   }
 
   private resolve(name: string, info: FileInfo): { value: ts.Expression | ts.FunctionDeclaration; info: FileInfo } | null {
@@ -129,9 +174,12 @@ class HandlerReader {
         spread.forEach((required, name) => fields.set(name, required));
       } else if (ts.isPropertyAssignment(property)) {
         const name = propertyName(property.name);
-        if (name) fields.set(name, !this.acceptsAbsence(property.initializer, info));
+        if (!name) continue;
+        fields.set(name, !this.acceptsAbsence(property.initializer, info));
+        this.addNested(name, property.initializer, info);
       } else if (ts.isShorthandPropertyAssignment(property)) {
         fields.set(property.name.text, !this.acceptsAbsence(property.name, info));
+        this.addNested(property.name.text, property.name, info);
       }
     }
     return fields;
@@ -187,8 +235,11 @@ class HandlerReader {
     }
     const base = this.schemaFields(receiver, info, from);
     if (!base) return null;
-    if (method === 'merge') this.schemaFields(node.arguments[0], info, from)?.forEach((r, n) => base.set(n, r));
-    if (method === 'extend') this.shapeFields(node.arguments[0], info, from)?.forEach((r, n) => base.set(n, r));
+    if (method === 'merge' || method === 'extend') {
+      const added = method === 'merge' ? this.schemaFields(node.arguments[0], info, from) : this.shapeFields(node.arguments[0], info, from);
+      if (!added) throw new Error(`${info.file}: cannot read what \`.${method}()\` adds: ${node.arguments[0].getText().slice(0, 80)}`);
+      added.forEach((required, name) => base.set(name, required));
+    }
     if (method === 'partial') base.forEach((_r, n) => base.set(n, false));
     return base;
   }
@@ -275,7 +326,7 @@ class HandlerReader {
     whole.push(parent);
   }
 
-  read(fn: FunctionNode, info: FileInfo, argIndex = 0): Omit<ToolReads, 'file'> {
+  private read(fn: FunctionNode, info: FileInfo, argIndex: number): Omit<ToolReads, 'file' | 'nested'> {
     const fields = new Map<string, boolean>();
     const ignored = new Set<string>();
     const forwardedTo: string[] = [];
@@ -283,6 +334,16 @@ class HandlerReader {
     if (!parameter || !fn.body) return { fields, ignored: [], forwardedTo };
     const body = fn.body;
     if (!ts.isIdentifier(parameter.name)) throw new Error(`${info.file}: destructured handler arguments are not supported`);
+
+    // `const all = args` gives them a second name.
+    const names = new Set([parameter.name.text]);
+    const findAliases = (node: ts.Node): void => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && names.has(unwrap(node.initializer).getText())) {
+        names.add(node.name.text);
+      }
+      ts.forEachChild(node, findAliases);
+    };
+    findAliases(body);
 
     const direct = this.uses(body, parameter.name.text, []);
     direct.keys.forEach((key) => fields.set(key, false));
@@ -315,7 +376,8 @@ class HandlerReader {
       const helper = call && ts.isIdentifier(call.expression) ? this.resolve(call.expression.text, info) : null;
       const helperNode = helper && !ts.isFunctionDeclaration(helper.value) ? unwrap(helper.value) : helper?.value;
       if (call && helper && helperNode && (ts.isFunctionDeclaration(helperNode) || ts.isArrowFunction(helperNode))) {
-        const index = call.arguments.findIndex((a) => unwrap(a).getText() === parameter.name.getText());
+        const index = call.arguments.findIndex((a) => a === call.arguments.find((b) => names.has(unwrap(b).getText())));
+        if (index < 0) throw new Error(`${info.file}: cannot tell which argument of \`${call.getText().slice(0, 80)}\` holds the tool's arguments`);
         const inner = this.read(helperNode, helper.info, index);
         inner.fields.forEach((required, name) => fields.set(name, required));
         inner.ignored.forEach((name) => ignored.add(name));
@@ -346,7 +408,9 @@ class HandlerReader {
             throw new Error(`${info.file}: cannot read the handler of ${tool}`);
           }
           if (!fn) throw new Error(`${info.file}: no function found for ${tool}`);
-          tools.set(tool, { file: info.file, ...this.read(fn as FunctionNode, info) });
+          this.nested = new Set();
+          const reads = this.read(fn as FunctionNode, info, 0);
+          tools.set(tool, { file: info.file, ...reads, nested: this.nested });
         }
       }
     }

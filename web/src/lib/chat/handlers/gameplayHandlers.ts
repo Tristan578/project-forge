@@ -5,7 +5,8 @@
 
 import { z } from 'zod';
 import type { ToolHandler } from './types';
-import { ownEntry, zEntityId, zVec2, zVec3, parseArgs } from './types';
+import { askAbout } from './objectTools';
+import { ownEntry, zEntityId, zF32, zVec2, zVec3, parseArgs } from './types';
 import type { GameCameraData, EntityType } from '@/stores/editorStore';
 import { MATERIAL_PRESETS, getPresetsByCategory, saveCustomMaterial, deleteCustomMaterial, loadCustomMaterials } from '@/lib/materialPresets';
 import {
@@ -155,24 +156,24 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
       // instead of a silently dropped rate: the engine HARD-REJECTS a negative
       // follow rate, and `set_game_camera` is full-replace, so one bad value
       // takes mode, targetEntity and offset down with it (PF-1166).
-      damping: z.number().nonnegative().optional(),
-      minDistance: z.number().optional(),
-      maxDistance: z.number().optional(),
+      damping: zF32.pipe(z.number().nonnegative()).optional(),
+      minDistance: zF32.optional(),
+      maxDistance: zF32.optional(),
       lookAtTarget: z.boolean().optional(),
       collisionAvoidance: z.boolean().optional(),
-      eyeHeight: z.number().optional(),
-      mouseSensitivity: z.number().optional(),
-      fov: z.number().optional(),
+      eyeHeight: zF32.optional(),
+      mouseSensitivity: zF32.optional(),
+      fov: zF32.optional(),
       pitchClamp: zRange.optional(),
-      zOffset: z.number().optional(),
+      zOffset: zF32.optional(),
       followY: z.boolean().optional(),
       yBounds: zRange.optional(),
-      height: z.number().optional(),
+      height: zF32.optional(),
       followRotation: z.boolean().optional(),
       lookAt: zVec3.optional(),
-      radius: z.number().optional(),
+      radius: zF32.optional(),
       autoRotate: z.boolean().optional(),
-      autoRotateSpeed: z.number().optional(),
+      autoRotateSpeed: zF32.optional(),
     }), args);
     if (p.error) return p.error;
 
@@ -262,7 +263,9 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
 
     const { entityId, name, category = 'uncategorized', description = '' } = p.data;
-    const transforms = ctx.store.primaryTransform;
+    const { object, error } = await askAbout(ctx, entityId);
+    if (error) return error;
+    const transforms = object.transform;
     const snapshot = {
       entityType: 'cube',
       name: name,
@@ -271,22 +274,22 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
         rotation: transforms.rotation,
         scale: transforms.scale,
       } : { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number], scale: [1, 1, 1] as [number, number, number] },
-      material: ctx.store.primaryMaterial ?? undefined,
-      light: ctx.store.primaryLight ?? undefined,
-      physics: ctx.store.primaryPhysics ?? undefined,
-      script: ctx.store.primaryScript ?? undefined,
+      material: object.material ?? undefined,
+      light: object.light ?? undefined,
+      physics: object.physics ?? undefined,
+      script: object.script ?? undefined,
       // `Object.hasOwn` for the same reason as `get_audio`: `entityId` reaches
       // here from a tool call, and a bare index on a name like `"constructor"`
       // would put an inherited function into the snapshot.
       audio: ownEntry(ctx.store.entityAudio, entityId),
-      particle: ctx.store.primaryParticle ?? undefined,
+      particle: object.particle ?? undefined,
     };
 
     const node = ownEntry(ctx.store.sceneGraph.nodes, entityId);
     if (node) {
       const components = node.components || [];
       if (components.includes('PointLight') || components.includes('DirectionalLight') || components.includes('SpotLight')) {
-        snapshot.entityType = ctx.store.primaryLight?.lightType === 'point' ? 'point_light' : ctx.store.primaryLight?.lightType === 'directional' ? 'directional_light' : 'spot_light';
+        snapshot.entityType = object.light?.lightType === 'point' ? 'point_light' : object.light?.lightType === 'directional' ? 'directional_light' : 'spot_light';
       }
     }
 
@@ -467,7 +470,9 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
     }), args);
     if (p.error) return p.error;
     if (!ctx.store.primaryId) return { success: false, error: 'No entity selected' };
-    const mat = ctx.store.primaryMaterial;
+    const { object, error } = await askAbout(ctx, undefined);
+    if (error) return error;
+    const mat = object.material;
     if (!mat) return { success: false, error: 'Selected entity has no material' };
     const saved = saveCustomMaterial(p.data.name, mat);
     return { success: true, result: { id: saved.id, name: saved.name } };

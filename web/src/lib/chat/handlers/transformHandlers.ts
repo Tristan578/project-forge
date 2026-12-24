@@ -4,7 +4,7 @@
 
 import { z } from 'zod';
 import type { ToolHandler } from './types';
-import { ownEntry, zEntityId, zXYZ, zSelectionMode, zGizmoMode, zCameraPreset, parseArgs } from './types';
+import { ownEntry, zEntityId, zVec3, zSelectionMode, zGizmoMode, zCameraPreset, parseArgs } from './types';
 import { parseHandlerArgs } from '@/lib/validation/parseArgs';
 import { entityId, enumValue, boundedString, vec3 } from '@/lib/validation/validators';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
@@ -74,12 +74,19 @@ export const transformHandlers: Record<string, ToolHandler> = {
     return { success: true, result: { message: `Duplicated entity` } };
   },
 
+  // The shapes and units of the manifest: `[x, y, z]`, and degrees. This handler used to ask
+  // for `{ x, y, z }`, so every documented call was refused, and handed the angles on as
+  // the radians that the store and the engine use.
   update_transform: async (args, { store }) => {
-    const p = parseArgs(z.object({ entityId: zEntityId, position: zXYZ.optional(), rotation: zXYZ.optional(), scale: zXYZ.optional() }), args);
+    const p = parseArgs(z.object({ entityId: zEntityId, position: zVec3.optional(), rotation: zVec3.optional(), scale: zVec3.optional() }), args);
     if (p.error) return p.error;
-    if (p.data.position) store.updateTransform(p.data.entityId, 'position', p.data.position);
-    if (p.data.rotation) store.updateTransform(p.data.entityId, 'rotation', p.data.rotation);
-    if (p.data.scale) store.updateTransform(p.data.entityId, 'scale', p.data.scale);
+    const { entityId, position, rotation, scale } = p.data;
+    if (position) store.updateTransform(entityId, 'position', position);
+    if (rotation) {
+      const [x, y, z] = rotation.map((degrees) => (degrees * Math.PI) / 180);
+      store.updateTransform(entityId, 'rotation', [x, y, z]);
+    }
+    if (scale) store.updateTransform(entityId, 'scale', scale);
     return { success: true };
   },
 
@@ -121,7 +128,8 @@ export const transformHandlers: Record<string, ToolHandler> = {
     return { success: true };
   },
 
-  select_entities: async (args, { store }) => {
+  select_entities: async (args, ctx) => {
+    const { store } = ctx;
     const p = parseArgs(z.object({ entityIds: z.array(zEntityId).min(1), mode: z.enum(['replace', 'add']).optional() }), args);
     if (p.error) return p.error;
     const { entityIds, mode } = p.data;
@@ -129,6 +137,8 @@ export const transformHandlers: Record<string, ToolHandler> = {
     const kept = mode === 'add' ? [...store.selectedIds] : [];
     const primary = kept.length > 0 && store.primaryId ? store.primaryId : entityIds[0];
     store.setSelection([...new Set([...kept, ...entityIds])], primary, null);
+    // The store action tells nobody; without this the viewport shows the old selection.
+    ctx.dispatchCommand('select_entities', { entityIds, mode: mode ?? 'replace' });
     return { success: true };
   },
 

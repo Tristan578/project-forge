@@ -123,34 +123,34 @@ describe('transformHandlers', () => {
   it('update_transform calls updateTransform with position only', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
       entityId: 'ent2',
-      position: { x: 1, y: 2, z: 3 },
+      position: [1, 2, 3],
     });
     expect(result.success).toBe(true);
-    expect(store.updateTransform).toHaveBeenCalledWith('ent2', 'position', { x: 1, y: 2, z: 3 });
+    expect(store.updateTransform).toHaveBeenCalledWith('ent2', 'position', [1, 2, 3]);
     expect(store.updateTransform).toHaveBeenCalledTimes(1);
   });
 
   it('update_transform calls updateTransform with rotation only', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
       entityId: 'ent3',
-      rotation: { x: 0, y: 90, z: 0 },
+      rotation: [0, 90, 0],
     });
     expect(result.success).toBe(true);
-    expect(store.updateTransform).toHaveBeenCalledWith('ent3', 'rotation', { x: 0, y: 90, z: 0 });
+    expect(store.updateTransform).toHaveBeenCalledWith('ent3', 'rotation', [0, Math.PI / 2, 0]);
     expect(store.updateTransform).toHaveBeenCalledTimes(1);
   });
 
   it('update_transform calls updateTransform with all three axes', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
       entityId: 'ent4',
-      position: { x: 1, y: 2, z: 3 },
-      rotation: { x: 0, y: 90, z: 0 },
-      scale: { x: 2, y: 2, z: 2 },
+      position: [1, 2, 3],
+      rotation: [0, 90, 0],
+      scale: [2, 2, 2],
     });
     expect(result.success).toBe(true);
-    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'position', { x: 1, y: 2, z: 3 });
-    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'rotation', { x: 0, y: 90, z: 0 });
-    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'scale', { x: 2, y: 2, z: 2 });
+    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'position', [1, 2, 3]);
+    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'rotation', [0, Math.PI / 2, 0]);
+    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'scale', [2, 2, 2]);
     expect(store.updateTransform).toHaveBeenCalledTimes(3);
   });
 

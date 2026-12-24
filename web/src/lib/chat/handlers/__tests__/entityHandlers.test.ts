@@ -210,7 +210,7 @@ describe('update_transform', () => {
   });
 
   it('updates position when provided', async () => {
-    const pos = { x: 1, y: 2, z: 3 };
+    const pos = [1, 2, 3];
     const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
       entityId: 'ent-1',
       position: pos,
@@ -219,17 +219,17 @@ describe('update_transform', () => {
     expect(store.updateTransform).toHaveBeenCalledWith('ent-1', 'position', pos);
   });
 
-  it('updates rotation when provided', async () => {
-    const rot = { x: 0, y: 90, z: 0 };
+  it('takes the rotation in degrees, as the manifest says', async () => {
+    const rot = [0, 90, -45];
     const { store } = await invokeHandler(transformHandlers, 'update_transform', {
       entityId: 'ent-1',
       rotation: rot,
     });
-    expect(store.updateTransform).toHaveBeenCalledWith('ent-1', 'rotation', rot);
+    expect(store.updateTransform).toHaveBeenCalledWith('ent-1', 'rotation', [0, Math.PI / 2, -Math.PI / 4]);
   });
 
   it('updates scale when provided', async () => {
-    const scale = { x: 2, y: 2, z: 2 };
+    const scale = [2, 2, 2];
     const { store } = await invokeHandler(transformHandlers, 'update_transform', {
       entityId: 'ent-1',
       scale,
@@ -240,9 +240,9 @@ describe('update_transform', () => {
   it('updates all three properties when all provided', async () => {
     const { store } = await invokeHandler(transformHandlers, 'update_transform', {
       entityId: 'ent-1',
-      position: { x: 1, y: 0, z: 0 },
-      rotation: { x: 0, y: 45, z: 0 },
-      scale: { x: 1, y: 1, z: 1 },
+      position: [1, 0, 0],
+      rotation: [0, 45, 0],
+      scale: [1, 1, 1],
     });
     expect(store.updateTransform).toHaveBeenCalledTimes(3);
   });

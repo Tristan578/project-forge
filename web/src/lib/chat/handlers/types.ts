@@ -4,11 +4,13 @@
 
 import { z } from 'zod';
 import type { EditorState } from '@/stores/editorStore';
+import type { CommandResponse } from '@/hooks/useEngine';
 import { type EngineDispatchThrewError, engineThrewMessage } from '@/lib/scenes/engineDispatchThrew';
 
 export interface ToolCallContext {
   store: EditorState;
-  dispatchCommand: (command: string, payload: unknown) => void;
+  /** Answers with the engine's refusal, if it has one. A test double may answer nothing. */
+  dispatchCommand: (command: string, payload: unknown) => CommandResponse | void;
   dispatchCommandBatch?: ((commands: Array<{ command: string; payload?: unknown }>) => import('@/hooks/useEngine').BatchResult) | undefined;
 }
 
@@ -49,13 +51,10 @@ export const F32_SAFE_MAX = 1e30;
  * whole vector — the engine's own `prop_vec3` treats a vector as all-or-nothing,
  * and dropping a position leaves an entity wherever it happened to spawn.
  */
-const zF32 = z.number().finite().transform((v) => Math.min(F32_SAFE_MAX, Math.max(-F32_SAFE_MAX, v)));
+export const zF32 = z.number().finite().transform((v) => Math.min(F32_SAFE_MAX, Math.max(-F32_SAFE_MAX, v)));
 
 /** 3-component numeric vector as array (color RGB, etc.). */
 export const zVec3 = z.tuple([zF32, zF32, zF32]);
-
-/** 3-component numeric vector as { x, y, z } object (transform position/rotation/scale). */
-export const zXYZ = z.object({ x: zF32, y: zF32, z: zF32 });
 
 /** 4-component numeric vector (color RGBA). */
 export const zVec4 = z.tuple([zF32, zF32, zF32, zF32]);
@@ -100,31 +99,6 @@ export function parseArgs<T>(
     (i) => `${i.path.join('.')}: ${i.message}`
   ).join('; ');
   return { error: { success: false, error: `Invalid arguments: ${issues}` } };
-}
-
-/**
- * The refusal for a tool that can only see the SELECTED object, when it is asked
- * about another one.
- *
- * The store keeps one copy of these settings (`primaryPhysics`, `primaryJoint`,
- * `primaryAnimation`, ...), and it belongs to the selection. The tools declare an
- * `entityId`, and answering such a request with the selected object's values told
- * the assistant something false about the object it asked for.
- *
- * @param entityId The object that the caller named, if any.
- * @param what What the tool works with, as in "Only the selected object's joint".
- * @returns The refusal, or null when the call is about the selected object.
- */
-export function notSelectedError(
-  store: Pick<EditorState, 'primaryId'>,
-  entityId: string | undefined,
-  what: string,
-): ExecutionResult | null {
-  if (entityId === undefined || entityId === store.primaryId) return null;
-  return {
-    success: false,
-    error: `Only the selected object's ${what} can be used here, and ${entityId} is not selected. Call select_entity for it first, then try again.`,
-  };
 }
 
 /**

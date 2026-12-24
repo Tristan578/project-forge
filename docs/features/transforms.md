@@ -44,10 +44,10 @@ The Transform section in the Inspector shows numeric XYZ fields. You can:
 }}
 
 {"command": "set_snap_settings", "params": {
-  "enabled": true,
-  "translateSnap": 0.5,
-  "rotateSnap": 10.0,
-  "scaleSnap": 0.1
+  "translationSnap": 0.5,
+  "rotationSnapDegrees": 10.0,
+  "scaleSnap": 0.1,
+  "gridVisible": true
 }}
 
 {"command": "set_gizmo_mode", "params": {"mode": "rotate"}}
