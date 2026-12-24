@@ -1,13 +1,14 @@
 /**
- * What a new 3D scene starts with: light and ground (#10674). The engine keeps its own
+ * What every new 3D project and scene starts with: light and ground (#10674). The engine keeps its own
  * camera through every load. Someone who asks for a truly empty scene uses `emptySceneFile`.
  */
 import { buildLightFromPartial, buildMaterialFromPartial, buildPhysicsFromPartial } from '@/lib/chat/handlers/helpers';
-import { GAME_PART_INFO } from '@/lib/gameParts/gameParts';
 import { emptySceneFile } from './sceneValidation';
 
 /** Wide enough for a first game, with the top at height 0. */
 const GROUND_SIZE: [number, number, number] = [20, 0.5, 20];
+/** Linear, as the engine reads it: 0.2 already looks like middle grey. */
+const GROUND_COLOR = [0.06, 0.2, 0.05, 1];
 
 const object = (entityType: string, name: string, transform: { position: number[]; rotation?: number[]; scale?: number[] }) => ({
   // New for each scene: ids are looked up across scenes, such as by prefab links.
@@ -24,7 +25,6 @@ const object = (entityType: string, name: string, transform: { position: number[
 });
 
 export function starterSceneFile(name: string) {
-  const { physics, color } = GAME_PART_INFO.ground;
   return {
     ...emptySceneFile(name, '3d'),
     entities: [
@@ -38,8 +38,8 @@ export function starterSceneFile(name: string) {
       },
       {
         ...object('cube', 'Ground', { position: [0, -GROUND_SIZE[1] / 2, 0], scale: GROUND_SIZE }),
-        materialData: buildMaterialFromPartial({ baseColor: color, perceptualRoughness: 0.9 }),
-        physicsData: buildPhysicsFromPartial(physics),
+        materialData: buildMaterialFromPartial({ baseColor: GROUND_COLOR, perceptualRoughness: 0.9 }),
+        physicsData: buildPhysicsFromPartial({ bodyType: 'fixed' }),
         physicsEnabled: true,
       },
     ],
