@@ -14,6 +14,7 @@ import { RenderErrorNotice } from './RenderErrorNotice';
 import { ViewPresetButtons } from './ViewPresetButtons';
 import { UICanvasOverlay } from './ui-builder/UICanvasOverlay';
 import { GameUi } from './GameUi';
+import { WinOverlay } from './WinOverlay';
 import { EDITOR_CANVAS_ID } from '@/lib/engine/canvasId';
 
 // Shared with engine recovery and the replay runner: see `lib/engine/canvasId`.
@@ -53,7 +54,6 @@ export function CanvasArea() {
   const { dimensions, isReady } = useViewport(CANVAS_ID);
   const hudElements = useEditorStore((s) => s.hudElements);
   const engineMode = useEditorStore((s) => s.engineMode);
-  const gameWon = useEditorStore((s) => s.gameWon);
   const stop = useEditorStore((s) => s.stop);
   const isDesigningUi = useUIBuilderStore((s) => s.isPanelShown);
 
@@ -146,24 +146,8 @@ export function CanvasArea() {
         </div>
       )}
 
-      {/* Win overlay — the visible "you won" surface for the core journey.
-          Driven by the gameWon store flag, which is flipped by the engine
-          GAME_EVENT ('game_win') handler or forge.game.win() from a script.
-          Reset to false on every play()/stop() so a replay starts clean. */}
-      {engineMode !== 'edit' && gameWon && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none absolute inset-0 flex items-center justify-center"
-        >
-          <div className="rounded-2xl bg-zinc-900/85 px-10 py-6 text-center shadow-2xl ring-1 ring-purple-500/40">
-            <p className="text-4xl font-extrabold tracking-wide text-purple-300">
-              You Win!
-            </p>
-            <p className="mt-1 text-sm text-zinc-400">Press Esc to return to the editor</p>
-          </div>
-        </div>
-      )}
+      {/* The visible "you won" surface for the core journey */}
+      {engineMode !== 'edit' && <WinOverlay />}
 
       {/* Initialization overlay with progress and error handling */}
       <InitOverlay />

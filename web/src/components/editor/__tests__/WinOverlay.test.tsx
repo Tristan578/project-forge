@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { GameSession } from '@/lib/gameSession/gameSession';
+import { setRunningSession } from '@/lib/gameSession/runningSession';
+import { useEditorStore } from '@/stores/editorStore';
+import { WinOverlay } from '../WinOverlay';
+
+const stop = vi.fn();
+const restart = vi.fn();
+let shows = false;
+const listeners = new Set<() => void>();
+const show = (value: boolean) => act(() => {
+  shows = value;
+  listeners.forEach((listener) => listener());
+});
+
+beforeEach(() => {
+  shows = false;
+  useEditorStore.setState({ stop });
+  setRunningSession({
+    restart, showsWin: () => shows,
+    onChange: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  } as unknown as GameSession);
+});
+afterEach(() => {
+  cleanup();
+  setRunningSession(null);
+});
+
+it('announces a win, and offers to play again or stop, by mouse and finger too', () => {
+  render(<WinOverlay />);
+  const box = screen.getByRole('status');
+  expect(box.textContent).toBe('');
+  // The game around the card stays usable.
+  expect(box.className).toContain('pointer-events-none');
+  show(true);
+  expect(box.textContent).toContain('You Win!');
+  for (const [name, action] of [['Play again', restart], ['Stop', stop]] as const) {
+    const button = screen.getByRole('button', { name });
+    expect(button.className).toContain('pointer-events-auto');
+    fireEvent.click(button);
+    expect(action).toHaveBeenCalledOnce();
+  }
+  // The player may still be using the keys.
+  expect(document.activeElement).toBe(document.body);
+  show(false);
+  expect(box.textContent).toBe('');
+});
+
+it('shows nothing when no game runs', () => {
+  shows = true;
+  setRunningSession(null);
+  render(<WinOverlay />);
+  expect(screen.getByRole('status').textContent).toBe('');
+});
