@@ -22,9 +22,10 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 ### Editor UI
 Click **Load** in the toolbar and select a `.forge` file.
 
-### MCP Commands
+### AI assistant
+The assistant in the editor can load scene JSON, after you approve it. An agent connected over MCP cannot, because a scene file can hold scripts.
 ```json
-{"command": "load_scene", "params": {"sceneData": "..."}}
+{"command": "load_scene", "params": {"json": "..."}}
 ```
 
 ## New Scene
@@ -45,6 +46,7 @@ The `.forge` file is a JSON document containing:
 - The scene's completion mode, when one has been chosen (see below)
 - The scene's music arrangement
 - The scene's game UI: the screens, widgets and theme made in the UI builder (see below)
+- The scene's dialogue trees (see below)
 
 ### Project type (2D or 3D)
 Whether the project is 2D or 3D. In 2D mode the engine renders through an orthographic 2D camera — the only camera sprites are visible through — and the editor shows the 2D inspector sections and the tilemap tools. It is set by the AI (`set_project_type`), by a generated game's brief, or by loading a 2D template.
@@ -68,6 +70,17 @@ The screens and theme made in the UI builder are stored in the top-level `gameUi
 Files can come from anyone, so the UI is checked on load. A widget without an id or a type, or a screen without an id, is left out and the editor says so. A value that could not be drawn becomes its default. Everything else is kept as it was, including fields this version does not know.
 
 What scripts do to the UI during Play (`forge.ui`) is kept apart from what was authored. It is never saved, and it is dropped when Play stops. Once a script has changed the UI, edits made in the UI builder during that Play session are kept but appear in the game only after Stop.
+
+### Dialogue
+The dialogue trees are stored in the top-level `dialogue` key, as a JSON string: `{"version":1,"trees":{…}}`, by tree id. The engine ignores the key, so the editor adds the trees to every save and reads them back on every load: the `.forge` download, auto-save, cloud save, scene switching and checkpoints. Each scene has its own trees. A file with no `dialogue` key has none, and opening it clears the trees of the scene that was open before. Restoring a checkpoint made before scenes held dialogue clears them too.
+
+**Who can see it.** People who remix or fork a published game get its dialogue with the rest of the scene. People who only play the game do not: the dialogue is not sent to them, because published games have no dialogue player yet. Exported HTML and ZIP games leave it out for the same reason.
+
+**Dialogue made before this.** Dialogue used to be stored in the browser, under one key (`forge_dialogue_trees`) shared by every project. It is not added to any project by itself, because it can belong to any of them. While that key holds trees that are not in the open scene, the Dialogue Editor says how many "conversations from before" there are and lists them. Pick the ones to add to this scene, and repeat it in every scene that uses the conversation. They keep their ids, so scripts and triggers still find them. The browser key is never changed or removed, so the same tree can be added to any number of scenes and projects. **Hide in this project** puts the offer away; while no tree is selected, **Show conversations from before** brings it back.
+
+Files can come from anyone, so the trees are checked on load. A tree that cannot be walked, or that is nested too deeply to be saved again, is left out and the editor says so. Text and links of the wrong type are repaired, and a tree whose id is not a plain identifier (letters, digits, `_` and `-`, at most 64) gets a new one.
+
+What the game does to a tree's variables during Play, through action nodes or `forge.dialogue.setVariable`, lasts until Play stops. It is never saved. While the game runs, a dialogue keeps at most 1,000 items (`items`) and the latest 1,000 triggered events. Items past that are left out during Play only; the saved list is not changed.
 
 ## Auto-Save
 While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play.
