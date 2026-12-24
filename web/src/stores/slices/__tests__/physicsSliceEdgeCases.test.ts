@@ -70,11 +70,14 @@ function makeJointData(overrides: Partial<JointData> = {}): JointData {
 // ---------------------------------------------------------------------------
 
 describe('physicsSlice — edge cases', () => {
-  let store: ReturnType<typeof createSliceStore<PhysicsSlice>>;
+  let store: ReturnType<typeof createSliceStore<PhysicsSlice & { primaryId: string | null }>>;
   let mockDispatch: ReturnType<typeof createMockDispatch>;
 
   beforeEach(() => {
-    store = createSliceStore(createPhysicsSlice);
+    store = createSliceStore<PhysicsSlice & { primaryId: string | null }>((...args) => ({
+      ...createPhysicsSlice(...args),
+      primaryId: 'ent1',
+    }));
     mockDispatch = createMockDispatch();
     setPhysicsDispatcher(mockDispatch);
   });

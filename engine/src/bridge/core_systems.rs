@@ -21,6 +21,8 @@ use crate::core::gizmo::ActiveGizmoMode;
 use crate::core::pending::EntityType;
 use crate::core::selection::{Selection, SelectionChangedEvent};
 #[cfg(not(feature = "runtime"))]
+use crate::core::selection::SelectionReported;
+#[cfg(not(feature = "runtime"))]
 use crate::core::scene_graph::SceneGraphCache;
 use crate::core::history::HistoryStack;
 use crate::core::material::MaterialData;
@@ -259,6 +261,7 @@ pub(super) fn apply_selection_requests(
                 }
                 pending_commands::SelectionMode::Toggle => {
                     selection.toggle(entity, request.entity_id.clone());
+                    selection.repick_primary(|e| query.get(e).ok().map(|(_, id, _)| id.0.clone()));
                 }
             }
 
@@ -284,9 +287,10 @@ pub(super) fn apply_selection_requests(
 pub(super) fn emit_transform_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &Transform)>,
+    mut reported: MessageReader<SelectionReported>,
 ) {
-    // Only run when Selection resource changes
-    if !selection.is_changed() {
+    let just_reported = reported.read().count() > 0;
+    if !selection.is_changed() && !just_reported {
         return;
     }
 
@@ -346,6 +350,7 @@ pub(super) fn handle_picking_pressed(
 pub(super) fn process_pick_buffer(
     mut pick_buffer: ResMut<PickBuffer>,
     mut selection: ResMut<Selection>,
+    ids: Query<&EntityId>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
 ) {
     if pick_buffer.hits.is_empty() {
@@ -361,6 +366,7 @@ pub(super) fn process_pick_buffer(
 
         if ctrl_held {
             selection.toggle(hit.entity, hit.entity_id.clone());
+            selection.repick_primary(|e| ids.get(e).ok().map(|id| id.0.clone()));
         } else {
             selection.select_one(hit.entity, hit.entity_id.clone());
         }
@@ -379,6 +385,10 @@ pub(super) fn process_pick_buffer(
 #[cfg(not(feature = "runtime"))]
 pub(super) fn emit_selection_events(
     mut events: MessageReader<SelectionChangedEvent>,
+    mut selection: ResMut<Selection>,
+    objects: Query<(Entity, &EntityId)>,
+    mut waiting: Local<bool>,
+    mut reported: MessageWriter<SelectionReported>,
 ) {
     for event in events.read() {
         events::emit_selection_changed(
@@ -386,6 +396,12 @@ pub(super) fn emit_selection_events(
             event.primary_id.clone(),
             event.primary_name.clone(),
         );
+        *waiting = true;
+    }
+
+    if *waiting && Selection::primary_is_ready(&mut selection, &objects) {
+        reported.write(SelectionReported);
+        *waiting = false;
     }
 }
 

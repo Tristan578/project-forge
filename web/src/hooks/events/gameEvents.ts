@@ -14,6 +14,7 @@ import { setCharacterGrounded } from '@/lib/scripting/groundedRegistry';
 import { parseSkippedCharacters, describeSkippedCharacters } from '@/lib/engine/characterDiagnostics';
 import { showPersistentError } from '@/lib/toast';
 import { castPayload, type SetFn, type GetFn } from './types';
+import { applyWhenPrimary } from './primaryGate';
 import {
   mergePlayTickDelta,
   replacePlayTickSnapshot,
@@ -98,6 +99,11 @@ export function handleGameEvent(
         // store already holds does not re-render every marker's reader.
         ...(adjustments !== state.gameComponentAdjustments ? { gameComponentAdjustments: adjustments } : {}),
       });
+      if (state.primaryId !== payload.entityId) {
+        applyWhenPrimary(payload.entityId, () => {
+          useEditorStore.setState({ primaryGameComponents: payload.components });
+        });
+      }
       return true;
     }
 

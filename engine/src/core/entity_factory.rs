@@ -527,6 +527,8 @@ pub fn apply_delete_requests(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
     query: Query<(Entity, &EntityId, &EntityName, &Transform, &EntityVisible, Option<&EntityType>, Option<&MaterialData>, Option<&LightData>, Option<&PhysicsData>, Option<&PhysicsEnabled>, Option<&AssetRef>), Without<Undeletable>>,
+    // Not `query`: an object that cannot be deleted, like the camera, can still be selected.
+    ids: Query<&EntityId>,
     aux_queries: AuxQueries,
     mut selection: ResMut<Selection>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
@@ -586,13 +588,7 @@ pub fn apply_delete_requests(
 
     // Clear primary selection if it was deleted
     if deleted_any {
-        if let Some(ref primary_id) = selection.primary_id {
-            if !selection.entity_ids.contains(primary_id) {
-                // Primary was deleted, pick a new one or clear
-                selection.primary = selection.entities.iter().next().copied();
-                selection.primary_id = selection.entity_ids.iter().next().cloned();
-            }
-        }
+        selection.repick_primary(|e| ids.get(e).ok().map(|id| id.0.clone()));
 
         // Emit selection changed event
         selection_events.write(SelectionChangedEvent {

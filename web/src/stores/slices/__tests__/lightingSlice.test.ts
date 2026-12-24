@@ -3,13 +3,16 @@ import { createSliceStore, createMockDispatch } from './sliceTestTemplate';
 import { createLightingSlice, setLightingDispatcher, type LightingSlice } from '../lightingSlice';
 
 describe('lightingSlice', () => {
-  let store: ReturnType<typeof createSliceStore<LightingSlice>>;
+  let store: ReturnType<typeof createSliceStore<LightingSlice & { primaryId: string | null }>>;
   let mockDispatch: ReturnType<typeof createMockDispatch>;
 
   beforeEach(() => {
     mockDispatch = createMockDispatch();
     setLightingDispatcher(mockDispatch);
-    store = createSliceStore(createLightingSlice);
+    store = createSliceStore<LightingSlice & { primaryId: string | null }>((...args) => ({
+      ...createLightingSlice(...args),
+      primaryId: 'light-1',
+    }));
   });
 
   afterEach(() => {

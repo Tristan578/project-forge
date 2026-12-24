@@ -76,6 +76,7 @@ describe('handleAnimationEvent', () => {
   });
 
   it('ANIMATION_STATE_CHANGED: calls setEntityAnimation', () => {
+    actions.primaryId = 'ent-1';
     const payload = { entityId: 'ent-1', playing: true, clipName: 'walk', time: 0.5 };
     const result = handleAnimationEvent('ANIMATION_STATE_CHANGED', payload as never, mockSetGet.set, mockSetGet.get);
 
@@ -84,6 +85,7 @@ describe('handleAnimationEvent', () => {
   });
 
   it('ANIMATION_LIST_CHANGED: calls setEntityAnimation', () => {
+    actions.primaryId = 'ent-1';
     const payload = { entityId: 'ent-1', playing: false, clips: ['idle', 'walk'] };
     const result = handleAnimationEvent('ANIMATION_LIST_CHANGED', payload as never, mockSetGet.set, mockSetGet.get);
 

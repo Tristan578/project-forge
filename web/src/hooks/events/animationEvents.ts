@@ -17,7 +17,11 @@ export function handleAnimationEvent(
   switch (type) {
     case 'ANIMATION_STATE_CHANGED': {
       const animState = castPayload<AnimationPlaybackState>(data);
-      useEditorStore.getState().setEntityAnimation(animState.entityId, animState);
+      applyWhenPrimary(animState.entityId, () => {
+        applyWhenPrimary(animState.entityId, () => {
+        useEditorStore.getState().setEntityAnimation(animState.entityId, animState);
+      });
+      });
       return true;
     }
 

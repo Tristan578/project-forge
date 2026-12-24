@@ -28,7 +28,7 @@ export function setLightingDispatcher(dispatcher: (command: string, payload: unk
   dispatchCommand = dispatcher;
 }
 
-export const createLightingSlice: StateCreator<LightingSlice, [], [], LightingSlice> = (set, get) => ({
+export const createLightingSlice: StateCreator<LightingSlice & { primaryId: string | null }, [], [], LightingSlice> = (set, get) => ({
   primaryLight: null,
   ambientLight: { color: [1, 1, 1], brightness: 300 },
   environment: {
@@ -46,7 +46,7 @@ export const createLightingSlice: StateCreator<LightingSlice, [], [], LightingSl
 
   setPrimaryLight: (light) => set({ primaryLight: light }),
   updateLight: (entityId, light) => {
-    set({ primaryLight: light });
+    set((state) => (state.primaryId === entityId ? { primaryLight: light } : {}));
     if (dispatchCommand) dispatchCommand('update_light', { entityId, ...light });
   },
   setAmbientLight: (data) => set({ ambientLight: data }),
