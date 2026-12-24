@@ -420,6 +420,9 @@ export function WorkspaceProvider() {
     [setApi, debouncedSave]
   );
 
+  // The compact layout takes the dock away; nothing may open a panel in a dock that is gone.
+  useEffect(() => () => setApi(null), [setApi]);
+
   // Prevent close on unclosable panels via will-close interception
   // (dockview doesn't have onWillClose, so we use the custom tab approach above)
 

@@ -1,13 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Editor, EditorProps, OnMount } from '@monaco-editor/react';
 import { CODE_EDITOR_PATH } from '@/lib/scripting/codeEditorFiles';
+import { requestScriptFocus, takeScriptFocus, useScriptFocus } from '@/lib/scripting/scriptFocus';
 
 /** How long the code editor may take to load before a plain text field takes its place. */
 export const CODE_EDITOR_LOAD_TIMEOUT_MS = 30_000;
+/** After this long the plain text field is offered. */
+export const CODE_EDITOR_OFFER_MS = 10_000;
 
 type LoadedEditor = typeof Editor;
+/** The code editor, a plain field because it failed or because someone chose it, or nothing yet. */
+type Shown = LoadedEditor | 'failed' | 'plain' | null;
 
 /**
  * Load Monaco from our own site. Nothing is fetched before a script is opened.
@@ -33,7 +38,17 @@ interface CodeEditorProps {
  * a script can always be read and changed (#10687).
  */
 export function CodeEditor({ value, onChange, onMount, options }: CodeEditorProps) {
-  const [loaded, setLoaded] = useState<LoadedEditor | 'failed' | null>(null);
+  const [loaded, setLoaded] = useState<Shown>(null);
+  const [slow, setSlow] = useState(false);
+  const focusWanted = useScriptFocus((s) => s.wanted);
+  const field = useRef<{ focus: () => void } | null>(null);
+
+  const giveFocus = useCallback(() => {
+    if (field.current && takeScriptFocus()) field.current.focus();
+  }, []);
+  useEffect(() => {
+    if (focusWanted) giveFocus();
+  }, [focusWanted, loaded, giveFocus]);
 
   useEffect(() => {
     // The first outcome counts: an editor that arrives late must not replace a field someone types in.
@@ -42,8 +57,10 @@ export function CodeEditor({ value, onChange, onMount, options }: CodeEditorProp
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      setLoaded(() => outcome);
+      clearTimeout(offer);
+      setLoaded((already: Shown) => already ?? outcome);
     };
+    const offer = setTimeout(() => setSlow(true), CODE_EDITOR_OFFER_MS);
     const timer = setTimeout(() => {
       console.warn('The code editor did not load in time.');
       settle('failed');
@@ -55,25 +72,39 @@ export function CodeEditor({ value, onChange, onMount, options }: CodeEditorProp
     return () => {
       settled = true;
       clearTimeout(timer);
+      clearTimeout(offer);
     };
   }, []);
 
   if (loaded === null) {
     return (
-      <div role="status" className="flex h-full items-center justify-center text-xs text-zinc-400">
-        Loading the code editor...
+      <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-zinc-400">
+        <p role="status">Loading the code editor...</p>
+        {slow && (
+          <button
+            type="button"
+            onClick={() => {
+              requestScriptFocus();
+              setLoaded('plain');
+            }}
+            className="rounded bg-zinc-800 px-2 py-1 text-zinc-300 hover:bg-zinc-700"
+          >
+            Write in a plain text field instead
+          </button>
+        )}
       </div>
     );
   }
 
-  if (loaded === 'failed') {
+  if (loaded === 'failed' || loaded === 'plain') {
     return (
       <div className="flex h-full flex-col">
-        <p role="status" className="border-b border-zinc-800 px-3 py-1.5 text-xs text-amber-400">
+        {loaded === 'failed' && <p role="status" className="border-b border-zinc-800 px-3 py-1.5 text-xs text-amber-400">
           The code editor could not be loaded, so this is a plain text field. You can edit and save your
           script as usual. To try again, save your project and reload the page.
-        </p>
+        </p>}
         <textarea
+          ref={(element) => { field.current = element; }}
           aria-label="Script code"
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -93,7 +124,11 @@ export function CodeEditor({ value, onChange, onMount, options }: CodeEditorProp
       defaultLanguage="typescript"
       value={value}
       onChange={(next = '') => onChange(next)}
-      onMount={onMount}
+      onMount={(editor, monaco) => {
+        onMount(editor, monaco);
+        field.current = editor;
+        giveFocus();
+      }}
       theme="vs-dark"
       // With its newer input method Monaco types into a plain `div`. The editor's shortcuts then
       // take the keys: X switched the axes and never reached the code, Delete deleted the object.

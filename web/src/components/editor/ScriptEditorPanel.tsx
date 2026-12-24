@@ -7,6 +7,8 @@ import { CodeEditor } from './CodeEditor';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useEditorStore } from '@/stores/editorStore';
 import { SCRIPT_TEMPLATES } from '@/lib/scripting/scriptTemplates';
+import { requestScriptFocus } from '@/lib/scripting/scriptFocus';
+import { starterScript } from '@/lib/scripting/starterScript';
 import { FORGE_TYPE_DEFINITIONS } from '@/lib/scripting/forgeTypes';
 import type { VisualScriptGraph } from '@/lib/scripting/visualScriptTypes';
 import { compileGraph } from '@/lib/scripting/graphCompiler';
@@ -16,15 +18,6 @@ const VisualScriptEditor = dynamic(
   () => import('./VisualScriptEditor').then(mod => ({ default: mod.VisualScriptEditor })),
   { ssr: false, loading: () => <div className="flex h-full items-center justify-center text-zinc-400 text-xs">Loading graph editor...</div> }
 );
-
-const DEFAULT_SCRIPT = `function onStart() {
-  forge.log("Script started!");
-}
-
-function onUpdate(dt) {
-  // Write your game logic here
-}
-`;
 
 export function ScriptEditorPanel() {
   const primaryId = useEditorStore((s) => s.primaryId);
@@ -51,12 +44,16 @@ export function ScriptEditorPanel() {
   const monacoSetup = useRef(false);
 
   // Reset local state when the derived values change (React-documented pattern)
-  const [prevDerived, setPrevDerived] = useState({ source: derivedSource, enabled: derivedEnabled });
-  if (prevDerived.source !== derivedSource || prevDerived.enabled !== derivedEnabled) {
-    setPrevDerived({ source: derivedSource, enabled: derivedEnabled });
-    if (localSource !== derivedSource) setLocalSource(derivedSource);
+  const [prevDerived, setPrevDerived] = useState({ id: primaryId, source: derivedSource, enabled: derivedEnabled });
+  const codeChanged = prevDerived.id !== primaryId || prevDerived.source !== derivedSource;
+  if (codeChanged || prevDerived.enabled !== derivedEnabled) {
+    setPrevDerived({ id: primaryId, source: derivedSource, enabled: derivedEnabled });
     if (localEnabled !== derivedEnabled) setLocalEnabled(derivedEnabled);
-    if (isDirty) setIsDirty(false);
+    // The Inspector's On/Off alone must not take away code that is not saved yet.
+    if (codeChanged) {
+      if (localSource !== derivedSource) setLocalSource(derivedSource);
+      if (isDirty) setIsDirty(false);
+    }
   }
 
   // Auto-scroll console
@@ -74,11 +71,13 @@ export function ScriptEditorPanel() {
 
   const handleAddScript = useCallback(() => {
     if (!primaryId) return;
-    setScript(primaryId, DEFAULT_SCRIPT, true);
-    setLocalSource(DEFAULT_SCRIPT);
+    const source = starterScript(primaryName);
+    requestScriptFocus();
+    setScript(primaryId, source, true);
+    setLocalSource(source);
     setLocalEnabled(true);
     setIsDirty(false);
-  }, [primaryId, setScript]);
+  }, [primaryId, primaryName, setScript]);
 
   const handleRemoveScript = useCallback(() => {
     if (!primaryId) return;
@@ -145,6 +144,7 @@ export function ScriptEditorPanel() {
 
   // Monaco editor options
   const editorOptions = useMemo(() => ({
+    ariaLabel: `Script of ${primaryName ?? 'this object'}`,
     minimap: { enabled: false },
     fontSize: 12,
     lineNumbers: 'on' as const,
@@ -161,7 +161,7 @@ export function ScriptEditorPanel() {
     overviewRulerLanes: 0,
     hideCursorInOverviewRuler: true,
     scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
-  }), []);
+  }), [primaryName]);
 
   const hasScript = primaryId ? !!allScripts[primaryId] || !!primaryScript : false;
 
@@ -341,6 +341,11 @@ export function ScriptEditorPanel() {
           />
         )}
       </div>
+      {viewMode === 'code' && (
+        <p className="px-2 py-0.5 text-[10px] text-zinc-400">
+          Tab moves the code in. To leave the code with Tab, press Ctrl+M first (Ctrl+Shift+M on a Mac).
+        </p>
+      )}
 
       {/* Console */}
       {showConsole && (

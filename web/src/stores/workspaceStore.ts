@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import type { DockviewApi, SerializedDockview } from 'dockview-react';
 import { LAYOUT_PRESETS, type LayoutPresetId } from '@/lib/workspace/presets';
 import { PANEL_DEFINITIONS } from '@/lib/workspace/panelRegistry';
+import { requestScriptFocus } from '@/lib/scripting/scriptFocus';
 import { trackEditorPanelOpened } from '@/lib/analytics/events';
 
 const LAYOUT_STORAGE_KEY = 'forge-workspace-layout';
@@ -40,7 +41,7 @@ export interface WorkspaceState {
   settingsTab: SettingsTabId | null;
 
   // Actions
-  setApi: (api: DockviewApi) => void;
+  setApi: (api: DockviewApi | null) => void;
   applyPreset: (presetId: LayoutPresetId) => void;
   saveLayout: () => void;
   loadSavedLayout: () => boolean;
@@ -271,6 +272,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   closeSettings: () => set({ settingsTab: null }),
 
   openScriptEditor: (_entityId, entityName) => {
+    requestScriptFocus();
     const { api } = get();
     if (!api) return;
 

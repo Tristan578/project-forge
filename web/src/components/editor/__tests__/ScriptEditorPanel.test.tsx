@@ -284,4 +284,30 @@ describe('ScriptEditorPanel', () => {
     );
     expect(templateSelect).not.toBeNull();
   });
+
+  // ── Unsaved code (#10689) ─────────────────────────────────────────────
+
+  it('keeps unsaved code when the script is switched off in the Inspector', () => {
+    setupStore({ allScripts: { 'ent-1': { source: 'saved', enabled: true } } });
+    const { rerender } = render(<ScriptEditorPanel />);
+    const code = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Script code' });
+    fireEvent.change(code, { target: { value: 'not saved yet' } });
+    setupStore({ allScripts: { 'ent-1': { source: 'saved', enabled: false } } });
+    rerender(<ScriptEditorPanel />);
+    expect(code.value).toBe('not saved yet');
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'On' }).checked).toBe(false);
+    expect(screen.getByText('unsaved')).not.toBeNull();
+  });
+
+  it('does not carry unsaved code over to another object with the same script', () => {
+    const same = { source: 'saved', enabled: true };
+    setupStore({ allScripts: { 'ent-1': same, 'ent-2': same } });
+    const { rerender } = render(<ScriptEditorPanel />);
+    const code = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Script code' });
+    fireEvent.change(code, { target: { value: 'for the first object' } });
+    setupStore({ primaryId: 'ent-2', allScripts: { 'ent-1': same, 'ent-2': same } });
+    rerender(<ScriptEditorPanel />);
+    expect(code.value).toBe('saved');
+    expect(screen.queryByText('unsaved')).toBeNull();
+  });
 });
