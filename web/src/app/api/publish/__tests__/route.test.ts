@@ -7,6 +7,7 @@
  */
 vi.mock('server-only', () => ({}));
 
+import { MAX_PLAYER_UI_BYTES } from '@/lib/play/playerGameUi';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import { makeUser } from '@/test/utils/apiTestUtils';
@@ -194,6 +195,19 @@ describe('POST /api/publish', () => {
       const stored = JSON.stringify(atomicQuery.mock.calls);
       expect(stored).toContain('sceneIds');
       expect(stored).not.toContain('secret');
+      // With the version for visitors, so that no request of theirs has to make it.
+      expect(stored).toContain('playerUi');
+      expect(stored).toContain('isMissingWhenOff');
+    });
+
+    it('refuses menus that are too large for a visitor, and stores nothing', async () => {
+      const text = { id: 't', type: 'text', config: { content: 'x'.repeat(MAX_PLAYER_UI_BYTES) } };
+      vi.mocked(getDb).mockReturnValue(makeNewPublicationDb({
+        project: makeProject({ sceneData: { entities: [], gameUi: JSON.stringify({ screens: [{ id: 'a', widgets: [text] }] }) } }),
+      }) as never);
+      const response = await POST(makeRequest(validBody()));
+      expect([response.status, (await response.json()).code]).toEqual([413, 'GAME_UI_TOO_LARGE']);
+      expect(atomicQuery).not.toHaveBeenCalled();
     });
   });
 

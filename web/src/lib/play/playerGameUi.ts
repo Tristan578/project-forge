@@ -6,10 +6,10 @@
  * and the type check fails, until someone decides about it in its list.
  */
 import { createImageCheck } from '@/lib/gameUi/images';
-import { withinLimits } from '@/lib/gameUi/limits';
+import { cutUnread, withinLimits } from '@/lib/gameUi/limits';
 import { readGameUi } from '@/lib/gameUi/readGameUi';
 import { isBinding, readStateValue } from '@/lib/gameUi/values';
-import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY, readSceneId } from '@/lib/scenes/sceneSetKeys';
+import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY, PLAYER_UI_KEY, readSceneId } from '@/lib/scenes/sceneSetKeys';
 import { showsInScene } from '@/lib/ui/screenScenes';
 import type {
   BindingTransform, ButtonAction, ButtonWidgetConfig, DataBinding, GridWidgetConfig, ImageWidgetConfig, MinimapWidgetConfig, PanelWidgetConfig,
@@ -100,38 +100,67 @@ function screenRules(allowsImage: (src: string) => boolean, sceneId: string | nu
   } satisfies Rules<UIScreen>);
 }
 
-export interface PlayerGameUi {
+/** The size that all menus and HUDs of a game may have when they are sent. The answer has room for the scene too. */
+export const MAX_PLAYER_UI_BYTES = 2 * 1024 * 1024;
+
+/** What publishing stores with the copy of the scene, under `PLAYER_UI_KEY`. */
+export interface StoredPlayerUi {
   /** `gameUi` and `sceneId` for the scene, or nothing when there are no screens that can be sent. */
   keys: { gameUi?: string; sceneId?: string };
   /** The game has menus, HUDs or conversations that the visitor does not get. */
   isMissing: boolean;
+  /** The same for as long as published games show no menus. */
+  isMissingWhenOff: boolean;
 }
 
 /**
- * @param sceneData The published scene, from before anything was taken out of it.
- * @param isOn Whether published games show them at all.
+ * Made once, when the game is published: it reads what a creator, or anyone else, wrote, and a
+ * request of a visitor must not pay for that.
+ * @param sceneData The scene to publish, from before anything was taken out of it.
+ * @returns `null` when the menus are larger than a published game may have.
  */
-export function toPlayerGameUi(sceneData: Record<string, unknown>, isOn: boolean): PlayerGameUi {
+export function makePlayerUi(sceneData: Record<string, unknown>): StoredPlayerUi | null {
   // They come with their own player code (section 7 of specs/2026-12-23-published-game-ui.md).
   const hasDialogue = hasConversations(sceneData[DIALOGUE_SCENE_KEY]);
-  const raw = sceneData[GAME_UI_SCENE_KEY];
   let isMissing = hasDialogue;
-  const ui = readGameUi(raw, () => { isMissing = true; });
   const sceneId = readSceneId(sceneData);
+  const ui = readGameUi(sceneData[GAME_UI_SCENE_KEY], () => { isMissing = true; }, (unread) => {
+    const { screens, whole } = cutUnread(unread.filter((screen) => !isRecord(screen) || !Array.isArray(screen.sceneIds)
+      || (sceneId !== null && screen.sceneIds.includes(sceneId))));
+    if (!whole) isMissing = true;
+    return screens;
+  });
   const { screens, whole } = withinLimits((ui?.screens ?? []).filter((screen) => showsInScene(screen, sceneId)));
-  if (screens.length === 0) return { keys: {}, isMissing };
-  if (!isOn) return { keys: {}, isMissing: true };
+  if (screens.length === 0) return { keys: {}, isMissing, isMissingWhenOff: isMissing };
   const allowsImage = createImageCheck();
   const rules = screenRules((src) => {
     const allowed = src === '' || allowsImage(src);
     if (!allowed) isMissing = true;
     return allowed;
   }, sceneId);
-  const sent = screens.map(rules);
+  const gameUi = JSON.stringify({ version: 1, screens: screens.map(rules), globalTheme: null });
+  if (new TextEncoder().encode(gameUi).length > MAX_PLAYER_UI_BYTES) return null;
   return {
-    keys: { gameUi: JSON.stringify({ version: 1, screens: sent, globalTheme: null }), ...(sceneId === null ? {} : { sceneId }) },
+    keys: { gameUi, ...(sceneId === null ? {} : { sceneId }) },
     // Nothing opens the first kind in a published game, and the second is not drawn.
     isMissing: isMissing || !whole || screens.some(({ showOnKey, widgets }) => (showOnKey ?? '') !== '' || widgets.some(({ type }) => type === 'minimap')),
+    isMissingWhenOff: true,
+  };
+}
+
+/**
+ * What to send of it, without reading the menus again.
+ * @param copy The copy of the scene that publishing has stored.
+ * @param isOn Whether published games show menus at all.
+ */
+export function readPlayerUi(copy: Record<string, unknown>, isOn: boolean): Pick<StoredPlayerUi, 'keys' | 'isMissing'> {
+  const stored = copy[PLAYER_UI_KEY];
+  if (!isRecord(stored)) return { keys: {}, isMissing: false };
+  if (!isOn) return { keys: {}, isMissing: stored.isMissingWhenOff === true };
+  const { gameUi, sceneId } = isRecord(stored.keys) ? stored.keys : {};
+  return {
+    keys: { ...(typeof gameUi === 'string' ? { gameUi } : {}), ...(typeof sceneId === 'string' ? { sceneId } : {}) },
+    isMissing: stored.isMissing === true,
   };
 }
 

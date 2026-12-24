@@ -13,6 +13,13 @@ export const DIALOGUE_SCENE_KEY = 'dialogue';
  */
 export const SCENE_ID_KEY = 'sceneId';
 
+/**
+ * The menus and HUDs as the player of published games gets them (`lib/play/playerGameUi.ts`).
+ * Only publishing writes it, into the published copy. A scene from anywhere else that has it
+ * was tampered with, so `withOwnScreensOnly` takes it out of every other copy.
+ */
+export const PLAYER_UI_KEY = 'playerUi';
+
 /** The project's menus, HUDs and dialogue as they are stored, under the keys above. */
 export interface StoredProjectSet {
   gameUi?: string;
@@ -72,6 +79,10 @@ export function foldSceneIdIntoSceneJson(json: string, sceneId: string | null): 
  */
 export function withOwnScreensOnly<T>(sceneData: T): T {
   if (typeof sceneData !== 'object' || sceneData === null) return sceneData;
+  if (Object.hasOwn(sceneData, PLAYER_UI_KEY)) {
+    const { [PLAYER_UI_KEY]: _made, ...rest } = sceneData as Record<string, unknown>;
+    return withOwnScreensOnly(rest as T);
+  }
   const raw = (sceneData as Record<string, unknown>)[GAME_UI_SCENE_KEY];
   if (typeof raw !== 'string') return sceneData;
   try {

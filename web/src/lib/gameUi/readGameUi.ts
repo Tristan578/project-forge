@@ -182,13 +182,16 @@ function oneForEachId(screens: UIScreen[], report: ReportUnreadable): UIScreen[]
 
 /**
  * @param raw What the scene has under `gameUi`: JSON text, or anything else for none.
+ * @param select Which screens to read at all, as they are in the text. By default all.
  * @returns The UI, safe to draw and to save again, or `null` when there is none. Never throws.
  */
-export function readGameUi(raw: unknown, report: ReportUnreadable): GameUIData | null {
+export function readGameUi(raw: unknown, report: ReportUnreadable, select?: (screens: unknown[]) => unknown[]): GameUIData | null {
   if (typeof raw !== 'string') return null;
   try {
-    if (nestsDeeperThan(JSON.parse(raw), MAX_DEPTH)) throw new Error('It is nested too deeply.');
-    const data: unknown = JSON.parse(raw, (key, value: unknown) => (UNSAFE_KEYS.has(key) ? undefined : value));
+    const unread: unknown = JSON.parse(raw);
+    if (nestsDeeperThan(unread, MAX_DEPTH)) throw new Error('It is nested too deeply.');
+    const text = select && isObject(unread) && Array.isArray(unread.screens) ? JSON.stringify({ screens: select(unread.screens) }) : raw;
+    const data: unknown = JSON.parse(text, (key, value: unknown) => (UNSAFE_KEYS.has(key) ? undefined : value));
     if (!isObject(data) || !Array.isArray(data.screens)) throw new Error('It has no list of screens.');
     return {
       version: 1,

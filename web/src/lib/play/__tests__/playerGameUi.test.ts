@@ -1,8 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createWidget } from '@/stores/uiBuilderPresets';
 import type { UIScreen, UIWidget } from '@/stores/uiBuilderTypes';
 import { readGameUi } from '@/lib/gameUi/readGameUi';
-import { toPlayerGameUi } from '../playerGameUi';
+import { PLAYER_UI_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
+import { MAX_SCREENS, MAX_WIDGETS } from '@/lib/gameUi/limits';
+import { MAX_PLAYER_UI_BYTES, makePlayerUi, readPlayerUi } from '../playerGameUi';
+
+/** Published, and then asked for. */
+const toPlayerGameUi = (data: Record<string, unknown>, isOn: boolean) => readPlayerUi({ [PLAYER_UI_KEY]: makePlayerUi(data) }, isOn);
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const SECRET = 'SECRET';
@@ -80,5 +85,40 @@ describe('the menus of a published game', () => {
     expect(toPlayerGameUi({ dialogue }, true)).toEqual({ keys: {}, isMissing: true });
     expect(toPlayerGameUi({ dialogue: '{"trees":{}}' }, true).isMissing).toBe(false);
     expect(toPlayerGameUi(scene([screen('Menu')], { dialogue }), true)).toMatchObject({ isMissing: true, keys: { sceneId: 'main' } });
+  });
+
+  it('cost a visitor nothing to read, whatever is in them', () => {
+    const parse = vi.spyOn(JSON, 'parse');
+    const copy = { gameUi: 'x'.repeat(1000), [PLAYER_UI_KEY]: { keys: { gameUi: 'made', sceneId: 'main', other: SECRET }, isMissing: false, isMissingWhenOff: true } };
+    expect(readPlayerUi(copy, true)).toEqual({ keys: { gameUi: 'made', sceneId: 'main' }, isMissing: false });
+    expect(readPlayerUi(copy, false)).toEqual({ keys: {}, isMissing: true });
+    expect(readPlayerUi({ gameUi: scene([screen('Menu')]).gameUi }, true)).toEqual({ keys: {}, isMissing: false });
+    expect(parse).not.toHaveBeenCalled();
+    parse.mockRestore();
+  });
+
+  it('are counted before they are read, with the cells of grids', () => {
+    let template: unknown = createWidget('text', {});
+    for (let level = 0; level < 9; level += 1) template = createWidget('grid', { config: { cellTemplate: template } });
+    const many = makePlayerUi(scene([screen('A', { widgets: Array.from({ length: MAX_WIDGETS }, () => template), showOnKey: null })]))!;
+    expect(read(many).screens[0].widgets).toHaveLength(MAX_WIDGETS / 10);
+    expect(many.isMissing).toBe(true);
+    const screens = makePlayerUi(scene(Array.from({ length: 50_000 }, (_, index) => ({ id: `s${index}` }))))!;
+    expect(read(screens).screens).toHaveLength(MAX_SCREENS);
+    // Those of other scenes take no room.
+    const own = makePlayerUi(scene([...Array.from({ length: MAX_SCREENS }, (_, index) => screen(`o${index}`, { sceneIds: ['other'] })), screen('Mine', { showOnKey: null })]))!;
+    expect(read(own).screens.map(({ id }) => id)).toEqual(['Mine']);
+    expect(own.isMissing).toBe(false);
+  });
+
+  it('are refused when they are larger than a game may have', () => {
+    const long = (length: number) => scene([screen('Menu', { widgets: [createWidget('text', { config: { content: 'x'.repeat(length) } })] })]);
+    expect(makePlayerUi(long(MAX_PLAYER_UI_BYTES))).toBeNull();
+    expect(makePlayerUi(long(1000))).not.toBeNull();
+  });
+
+  it('cannot be brought along by a scene from elsewhere', () => {
+    const forged = scene([screen('Menu', { showOnKey: null })], { [PLAYER_UI_KEY]: { keys: { gameUi: SECRET } } });
+    expect(withOwnScreensOnly(forged)).toEqual(scene([screen('Menu', { showOnKey: null })]));
   });
 });

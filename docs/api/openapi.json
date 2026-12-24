@@ -866,7 +866,8 @@
           "400": { "description": "Missing required fields or invalid slug format" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "description": "Publish limit reached for tier" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "413": { "description": "The menus and HUDs of the game are larger than a published game may have (code GAME_UI_TOO_LARGE)" }
         }
       }
     },

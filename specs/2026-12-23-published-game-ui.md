@@ -149,6 +149,9 @@ A screen that blocks input is a **menu**. Any other is a **HUD**.
 
 A published game is one scene (#10602). `/api/play` sends three more keys, `gameUi`, `dialogue` and `sceneId`, under these rules:
 
+The screens for visitors are made **once, when the game is published**, and stored with the copy under `playerUi`. A request only reads what is stored, and nothing at all of it while the switch is off. Screens and widgets, the templates of grids included, are counted before they are read. All menus together may have 2 MB; a game with more is not published, and its creator is told why. A game without a copy of its own is "Game not found".
+
+
 1. **Nothing at all** when `published-game-scripts` is off or when the data cannot be read. Today `withOwnScreensOnly` returns unreadable data as it is; here it does not. The player hiding them would not be enough.
 2. **Built from lists of what to send,** field by field: for the theme, screens, widgets of each type, bindings, actions, trees, nodes, choices and conditions. The readers keep unknown fields, which is right for the editor and wrong here. So file names, notes, node positions, `voiceAsset` and anything added later stay out until someone puts it on the list.
 3. **Only this scene.** Screens that show elsewhere are left out, and so are `standsFor` entries for other scenes, because they hold names and ids.

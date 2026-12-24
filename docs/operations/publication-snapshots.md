@@ -22,9 +22,11 @@ what would reopen it. Standalone exported-game deployment is tracked by #9883.
   snapshot. Cleanup batches also have three-second deadlines.
 - The publication row, snapshot, and tags commit in one SQL statement. A
   concurrent revision conflict returns HTTP 409; reload and retry.
-- Legacy rows have no publication snapshot until their next publish and retain
-  the existing project-data fallback. Subsequent editor saves do not change
-  newly published snapshots.
+- Rows without a publication snapshot cannot be played until their next publish:
+  `/api/play` answers "Game not found". Remix and fork still use the project's
+  data for them (#10633).
+- The snapshot also holds `playerUi`, the menus and HUDs as visitors get them.
+  Only publishing writes it, and every other copy of a scene drops it.
 
 ## Configuration and access
 

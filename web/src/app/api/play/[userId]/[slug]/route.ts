@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, queryWithResilience } from '@/lib/db/client';
-import { publishedGames, projects, users } from '@/lib/db/schema';
+import { publishedGames, users } from '@/lib/db/schema';
 import { eq, and, sql } from 'drizzle-orm';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
 import { captureException } from '@/lib/monitoring/sentry-server';
-import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { extractRequestId } from '@/lib/logging/requestContext';
-import { toPlayerGameUi } from '@/lib/play/playerGameUi';
+import { readPlayerUi } from '@/lib/play/playerGameUi';
 import { arePublishedScriptsOn } from '@/lib/play/publishedScripts';
 import { isPublishToR2Enabled } from '@/lib/config/assetStorage';
 import { readPublishedGameBundle, isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
@@ -40,7 +39,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * to send, not of what to remove, because the editor keeps its own data in the
  * same object: the prefab library, the music arrangement, and whatever is added
  * next. Add a key here when the player starts to use it. The menus and HUDs have rules of
- * their own (`playerGameUi.ts`).
+ * their own, and publishing applies them (`playerGameUi.ts`).
  * `tilesets` is here for #10566, which adds it to the scene file.
  *
  * The list covers top-level keys only. A new field INSIDE an entity or a tileset is
@@ -129,7 +128,7 @@ async function GET_impl(
     if (!game || game.status !== 'published') return gameNotFound();
 
     // The gated API reads the private immutable object. The identical Postgres
-    // snapshot is the fallback; legacy rows still use their project until republished.
+    // snapshot is the fallback.
     let sceneData: Record<string, unknown> | undefined;
 
     if (game.cdnBundleKey && isPublishToR2Enabled()) {
@@ -153,18 +152,8 @@ async function GET_impl(
       }
       sceneData = game.publishedSceneData;
     } else if (!sceneData) {
-      // Legacy publications have no snapshot until their next publish.
-      const [project] = await queryWithResilience(() => getDb()
-        .select({ sceneData: projects.sceneData })
-        .from(projects)
-        .where(eq(projects.id, game.projectId))
-        .limit(1));
-
-      if (!project) return gameNotFound();
-      if (!isPublishedSceneData(project.sceneData)) {
-        throw new Error('Invalid project scene data');
-      }
-      sceneData = withOwnScreensOnly(project.sceneData);
+      // Without a copy it would be the draft, which nobody has published (#10633).
+      return gameNotFound();
     }
 
     // Increment play count (fire-and-forget)
@@ -175,7 +164,7 @@ async function GET_impl(
       .catch(() => {});
 
     const areScriptsOn = await arePublishedScriptsOn();
-    const { keys, isMissing } = toPlayerGameUi(sceneData, areScriptsOn);
+    const { keys, isMissing } = readPlayerUi(sceneData, areScriptsOn);
     const response = NextResponse.json({
       game: {
         id: game.id,
