@@ -71,7 +71,7 @@ export const METROIDVANIA_2D_TEMPLATE: GameTemplate = {
   scripts: {
     player: {
       source: `// The engine walks and jumps. This adds the second jump once the star is found.
-const SECOND_JUMP_SPEED = 10;
+const SECOND_JUMP_SPEED = 12;
 let usedSecondJump = false;
 
 function onUpdate(dt) {
