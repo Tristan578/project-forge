@@ -76,10 +76,13 @@ pub fn empty_result(operation: CsgOperation, a: &str, b: &str) -> String {
     }
 }
 
-pub fn too_detailed(a: &str, b: &str, TooDetailed { faces, limit }: &TooDetailed) -> String {
+pub fn too_detailed(a: &str, b: &str, reason: &TooDetailed) -> String {
+    let why = match reason {
+        TooDetailed::Faces { faces, limit } => format!("are too detailed for this: {faces} faces meet, and the limit is {limit}"),
+        TooDetailed::Crossings => "cross in too many places for this".to_string(),
+    };
     format!(
-        "\"{}\" and \"{}\" are too detailed for this: {faces} faces meet, and the limit is {limit}. \
-         Use simpler shapes, or move them so that less of them overlaps.",
+        "\"{}\" and \"{}\" {why}. Use simpler shapes, or move them so that less of them overlaps.",
         short(a), short(b),
     )
 }
@@ -119,8 +122,9 @@ mod tests {
             "\"Box\" is completely inside \"Wall\", so nothing would be left. To cut the other way, select \"Wall\" first.",
         );
         assert_eq!(empty_result(Intersect, "Box", "Wall"), "\"Box\" and \"Wall\" do not overlap, so they have no part in common.");
-        let message = too_detailed("Hill", "Ball", &TooDetailed { faces: 5000, limit: 4000 });
+        let message = too_detailed("Hill", "Ball", &TooDetailed::Faces { faces: 5000, limit: 4000 });
         assert!(message.starts_with("\"Hill\" and \"Ball\" are too detailed for this: 5000 faces meet, and the limit is 4000. Use"));
+        assert!(too_detailed("A", "B", &TooDetailed::Crossings).starts_with("\"A\" and \"B\" cross in too many places for this. Use"));
     }
 
     #[test]
@@ -135,7 +139,7 @@ mod tests {
             refuse_combine(0, &all, 0).unwrap(),
             refuse_cut(&all).unwrap(),
             empty_result(CsgOperation::Subtract, &long, &long),
-            too_detailed(&long, &long, &TooDetailed { faces: 1, limit: 0 }),
+            too_detailed(&long, &long, &TooDetailed::Faces { faces: 1, limit: 0 }),
             unusable_shape(&long),
         ] {
             assert!(message.chars().count() < 400 && message.contains(&cut), "{message}");
@@ -217,17 +221,83 @@ mod tests {
     }
 
     #[test]
-    fn shapes_with_too_many_faces_are_refused_before_the_cut() {
-        use CsgOperation::{Intersect, Subtract};
-        let ball = |x, sectors, stacks| {
-            bevy_mesh_to_csg(&Sphere::new(1.0).mesh().uv(sectors, stacks), &Transform::from_xyz(x, 0.0, 0.0)).unwrap()
+    fn shapes_that_would_block_the_tab_are_refused_before_the_cut() {
+        use CsgOperation::{Intersect, Subtract, Union};
+        let at = |mesh: Mesh, x| bevy_mesh_to_csg(&mesh, &Transform::from_xyz(x, 0.0, 0.0)).unwrap();
+        let ball = |x, sectors, stacks| at(Sphere::new(1.0).mesh().uv(sectors, stacks), x);
+        for (operation, limit) in [(Intersect, 3_100), (Subtract, 4_000), (Union, 4_000)] {
+            match perform_csg(&ball(0.0, 80, 60), &ball(0.1, 80, 60), operation) {
+                Err(TooDetailed::Faces { faces, limit: told }) => assert!(faces > told && told == limit, "{operation:?}"),
+                other => panic!("{operation:?} was not refused: {} faces", other.unwrap().polygons.len()),
+            }
+        }
+        // Few faces, and nearly all of them cross.
+        let plates = |turn: f32| {
+            let plate = Mesh::from(Cuboid::new(0.005, 2.0, 2.0));
+            let faces: Vec<_> = (0..80)
+                .flat_map(|i| {
+                    let place = Transform::from_xyz(i as f32 * 0.02 - 0.8, 0.0, 0.0);
+                    let turned = Transform::from_rotation(Quat::from_rotation_y(turn)) * place;
+                    bevy_mesh_to_csg(&plate, &turned).unwrap().polygons
+                })
+                .collect();
+            CsgMesh::from_polygons(&faces, None)
         };
-        let refused = perform_csg(&ball(0.0, 80, 60), &ball(0.1, 80, 60), Intersect).unwrap_err();
-        assert!(refused.faces > refused.limit && refused.limit == 4_000, "{refused:?}");
-        assert!(perform_csg(&ball(0.0, 200, 120), &ball(0.1, 200, 120), Subtract).is_err());
-        // Two rings of the editor have 3,072 faces, and most are not near each other.
-        let ring = |x| bevy_mesh_to_csg(&Mesh::from(Torus::new(0.15, 0.5)), &Transform::from_xyz(x, 0.0, 0.0)).unwrap();
-        assert!(perform_csg(&ring(0.0), &ring(0.9), Intersect).is_ok());
+        let crossed = (plates(0.0), plates(std::f32::consts::FRAC_PI_2));
+        assert_eq!(perform_csg(&crossed.0, &crossed.1, Subtract).unwrap_err(), TooDetailed::Crossings);
+        // Two of the most detailed shapes of the menu, side by side.
+        let ring = |x| at(Mesh::from(Torus::new(0.15, 0.5)), x);
+        assert!(perform_csg(&ring(0.0), &ring(0.2), Intersect).is_ok());
+        assert!(perform_csg(&ring(0.0), &ring(0.05), Union).is_ok());
+    }
+
+    /// A negative scale turns the faces over. A cut must not see the shape inside out.
+    #[test]
+    fn a_mirrored_shape_is_cut_like_any_other() {
+        use CsgOperation::{Intersect, Subtract, Union};
+        let cube = |x: f32, size: f32, sign: f32| {
+            let place = Transform::from_xyz(x, 0.0, 0.0).with_scale(Vec3::new(size * sign, size, size));
+            bevy_mesh_to_csg(&Mesh::from(Cuboid::from_length(1.0)), &place).unwrap()
+        };
+        for (a, b) in [(1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+            let name = format!("signs {a} and {b}");
+            check(&name, &cube(0.0, 1.0, a), &cube(0.0, 3.0, b), Subtract, 0.0);
+            check(&name, &cube(0.0, 1.0, a), &cube(0.0, 3.0, b), Intersect, 1.0);
+            check(&name, &cube(0.0, 3.0, a), &cube(0.0, 1.0, b), Subtract, 26.0);
+            check(&name, &cube(0.0, 2.0, a), &cube(1.0, 2.0, b), Subtract, 4.0);
+            check(&name, &cube(0.0, 2.0, a), &cube(1.0, 2.0, b), Union, 12.0);
+        }
+    }
+
+    /// Seen from a deep valley the terrain is nearly all around, but its upper side is outside.
+    #[test]
+    fn a_cube_in_a_deep_valley_stays_whole() {
+        use crate::core::terrain::build_terrain_mesh;
+        const SIDE: u32 = 64;
+        let heights: Vec<f32> = (0..SIDE * SIDE)
+            .map(|i| {
+                let (x, z) = ((i % SIDE) as f32 / 63.0 - 0.5, (i / SIDE) as f32 / 63.0 - 0.5);
+                400.0 * (x * x + z * z)
+            })
+            .collect();
+        let terrain = bevy_mesh_to_csg(&build_terrain_mesh(&heights, SIDE, 50.0), &Transform::default()).unwrap();
+        let bounds = terrain.bounding_box();
+        let height = (bounds.maxs.y - bounds.mins.y) / 4.0;
+        assert!(height > 10.0, "inert fixture: the valley is not deep");
+        let place = Transform::from_xyz(0.0, bounds.mins.y + height, 0.0);
+        let above = bevy_mesh_to_csg(&Mesh::from(Cuboid::from_length(1.0)), &place).unwrap();
+        let around = above.bounding_box().center();
+        let turns = crate::core::csg::winding(&terrain, [around.x.into(), around.y.into(), around.z.into()]);
+        assert!(turns < -0.5, "inert fixture: {turns}");
+        check("cube in a deep valley", &above, &terrain, CsgOperation::Subtract, 1.0);
+    }
+
+    #[test]
+    fn a_shape_with_a_broken_number_is_refused() {
+        let cube = Mesh::from(Cuboid::from_length(1.0));
+        for x in [f32::NAN, f32::INFINITY] {
+            assert!(bevy_mesh_to_csg(&cube, &Transform::from_xyz(x, 0.0, 0.0)).is_err(), "{x}");
+        }
     }
 
     fn cut(a: (f32, f32), b: (f32, f32), operation: CsgOperation) -> Result<[f32; 2], String> {

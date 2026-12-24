@@ -79,16 +79,26 @@ pub fn bevy_mesh_to_csg(
         [wn.x, wn.y, wn.z]
     }).collect();
 
+    // A shape far out of range, or with a broken number, would give a broken cut.
+    if !world_positions.iter().flatten().all(|n| n.is_finite()) {
+        return Err("A position is not a finite number".into());
+    }
+
     // 5. Build csgrs polygons from triangles
     if indices.len() % 3 != 0 {
         return Err("Index count is not a multiple of 3".into());
     }
 
+    // A mirror turns every face over. csgrs takes the side from the order of the corners,
+    // so the shape would be inside out.
+    let mirrored = world_matrix.determinant() < 0.0;
+
     let mut polygons = Vec::with_capacity(indices.len() / 3);
     for tri in indices.chunks(3) {
+        let (second, third) = if mirrored { (2, 1) } else { (1, 2) };
         let i0 = tri[0] as usize;
-        let i1 = tri[1] as usize;
-        let i2 = tri[2] as usize;
+        let i1 = tri[second] as usize;
+        let i2 = tri[third] as usize;
 
         if i0 >= world_positions.len() || i1 >= world_positions.len() || i2 >= world_positions.len() {
             return Err("Index out of bounds".into());
@@ -151,7 +161,7 @@ pub fn csg_to_bevy_mesh(csg_mesh: &CsgMesh<()>) -> Result<(Mesh, CsgMeshData), S
     // it panics on some small pieces of four corners, which ends the engine (#10697).
     for polygon in &csg_mesh.polygons {
         let corners = &polygon.vertices;
-        // A whole triangle keeps its own normals, so that round shapes stay round.
+        // A piece with three corners keeps their normals, so that round shapes stay round.
         let flat = (corners.len() > 3).then(|| polygon.plane.normal());
         for i in 2..corners.len() {
             let triangle = [&corners[0], &corners[i - 1], &corners[i]];
@@ -215,8 +225,10 @@ enum Place {
 }
 
 /// How often the surface of `mesh` goes around `point`: 1 inside a closed shape and 0
-/// outside. A surface with an edge, like a terrain, gives a part of that.
-fn winding(mesh: &CsgMesh<()>, point: [f64; 3]) -> f64 {
+/// outside. A surface with an edge, like a terrain, gives a part of that, and less than 0
+/// on its upper side: so do not take the size of it alone, or an object in a deep valley
+/// is inside.
+pub(super) fn winding(mesh: &CsgMesh<()>, point: [f64; 3]) -> f64 {
     let mut angle = 0.0;
     for face in &mesh.polygons {
         let to = |vertex: &CsgVertex| {
@@ -253,19 +265,43 @@ fn faces_near(mesh: &CsgMesh<()>, other: &CsgMesh<()>) -> Vec<CsgPolygon<()>> {
     mesh.polygons.iter().filter(|face| face.bounding_box().intersects(&around)).cloned().collect()
 }
 
-/// The two shapes have more faces near each other than a cut can take.
+/// More than a cut can take in a few seconds.
 #[derive(Debug, PartialEq, Eq)]
-pub struct TooDetailed {
-    pub faces: usize,
-    pub limit: usize,
+pub enum TooDetailed {
+    /// The shapes have too many faces near each other.
+    Faces { faces: usize, limit: usize },
+    /// Too many of their faces cross.
+    Crossings,
 }
 
-/// A cut blocks the tab, and its time grows with the square of the faces that meet.
-/// Measured with the release settings in V8. Two balls that share almost everything:
-/// 1,900 faces take 2.4 s to intersect, 3,700 take 14 s. Union and Subtract take 3 s for
-/// 4,400, but two crossed terrains of 16,000 took 110 s.
-const MAX_FACES_INTERSECT: usize = 4_000;
-const MAX_FACES: usize = 8_000;
+/// A cut blocks the tab, and a browser offers to close it after some seconds. The time
+/// depends on the shapes: of 3,800 faces, a cut of two crossed terrains took 3 s in V8 and
+/// one of two balls up to 44 s. Intersect is the slowest. Its limit lets any two shapes of
+/// the Add menu through: two rings have 3,072 faces and take 1 s.
+const MAX_FACES_INTERSECT: usize = 3_100;
+const MAX_FACES: usize = 4_000;
+
+/// Two sets of 160 thin crossed plates have only 2,560 faces, but 1,400,000 pairs that
+/// meet, and took 120 s. 200,000 pairs take 1.5 s. Ordinary shapes have up to 12,000.
+const MAX_PAIRS: usize = 200_000;
+
+fn too_detailed(near_a: &[CsgPolygon<()>], near_b: &[CsgPolygon<()>], operation: CsgOperation) -> Option<TooDetailed> {
+    let limit = if operation == CsgOperation::Intersect { MAX_FACES_INTERSECT } else { MAX_FACES };
+    let faces = near_a.len() + near_b.len();
+    if faces > limit {
+        return Some(TooDetailed::Faces { faces, limit });
+    }
+    let boxes: Vec<_> = near_b.iter().map(|face| face.bounding_box()).collect();
+    let mut pairs = 0;
+    for face in near_a {
+        let around = face.bounding_box();
+        pairs += boxes.iter().filter(|other| other.intersects(&around)).count();
+        if pairs > MAX_PAIRS {
+            return Some(TooDetailed::Crossings);
+        }
+    }
+    None
+}
 
 /// Perform a CSG boolean operation on two meshes.
 ///
@@ -294,10 +330,8 @@ pub fn perform_csg(
     }
 
     let (near_a, near_b) = (faces_near(mesh_a, mesh_b), faces_near(mesh_b, mesh_a));
-    let limit = if operation == CsgOperation::Intersect { MAX_FACES_INTERSECT } else { MAX_FACES };
-    let faces = near_a.len() + near_b.len();
-    if faces > limit {
-        return Err(TooDetailed { faces, limit });
+    if let Some(reason) = too_detailed(&near_a, &near_b, operation) {
+        return Err(reason);
     }
     Ok(match operation {
         CsgOperation::Union => mesh_a.union(mesh_b),
@@ -313,13 +347,15 @@ pub fn perform_csg(
 mod tests {
     use super::*;
 
-    /// The shapes that the Add menu makes.
-    fn shapes() -> [(&'static str, Mesh); 4] {
+    /// The closed shapes that the Add menu makes.
+    fn shapes() -> [(&'static str, Mesh); 6] {
         [
             ("cube", Mesh::from(Cuboid::new(1.0, 1.0, 1.0))),
             ("ball", Sphere::new(0.5).mesh().uv(32, 18)),
             ("cylinder", Mesh::from(Cylinder::new(0.5, 1.0))),
-            ("ring", Mesh::from(Torus::new(0.25, 0.5))),
+            ("ring", Mesh::from(Torus::new(0.15, 0.5))),
+            ("cone", Mesh::from(Cone { radius: 0.5, height: 1.0 })),
+            ("capsule", Mesh::from(Capsule3d::new(0.25, 1.0))),
         ]
     }
 
@@ -337,7 +373,7 @@ mod tests {
     fn cut(a: &Mesh, b: &Mesh, at: Vec3, operation: CsgOperation) -> CsgMeshData {
         let a = bevy_mesh_to_csg(a, &Transform::IDENTITY).unwrap();
         let b = bevy_mesh_to_csg(b, &Transform::from_translation(at)).unwrap();
-        csg_to_bevy_mesh(&perform_csg(&a, &b, operation)).unwrap().1
+        csg_to_bevy_mesh(&perform_csg(&a, &b, operation).unwrap()).unwrap().1
     }
 
     /// What a cut leaves and what it takes are the whole. A panic here would end the engine.
@@ -370,7 +406,7 @@ mod tests {
         }
     }
 
-    /// Other places, always the same ones, with every shape of the menu. A cube and a cylinder
+    /// Other places, always the same ones, with every closed shape of the menu. A cube and a cylinder
     /// only must not panic: csgrs itself cuts them wrong at some places (#10710).
     #[test]
     fn cuts_with_every_shape_of_the_menu_do_not_panic() {
@@ -385,12 +421,25 @@ mod tests {
         };
         for (name_a, a) in &shapes[..2] {
             for (name_b, b) in &shapes {
-                for _ in 0..3 {
+                for _ in 0..2 {
                     let at = Vec3::new(next(), next(), next());
                     let result = check(a, b, at);
                     if (*name_a, *name_b) != ("cube", "cylinder") {
                         result.unwrap_or_else(|error| panic!("{name_a} and {name_b} {error}"));
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_two_shapes_of_the_menu_are_too_detailed() {
+        for (name_a, a) in &shapes() {
+            for (name_b, b) in &shapes() {
+                let a = bevy_mesh_to_csg(a, &Transform::IDENTITY).unwrap();
+                let b = bevy_mesh_to_csg(b, &Transform::from_xyz(0.01, 0.02, 0.03)).unwrap();
+                for operation in [CsgOperation::Union, CsgOperation::Subtract, CsgOperation::Intersect] {
+                    assert_eq!(too_detailed(&a.polygons, &b.polygons, operation), None, "{name_a} and {name_b}, {operation:?}");
                 }
             }
         }
