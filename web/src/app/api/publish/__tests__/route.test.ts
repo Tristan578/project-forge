@@ -184,11 +184,24 @@ describe('POST /api/publish', () => {
     POST = mod.POST;
   });
 
+  describe('what is published', () => {
+    it('publishes only the screens that show in its scene (#10571)', async () => {
+      vi.mocked(getDb).mockReturnValue(makeNewPublicationDb({
+        project: makeProject({ sceneData: { entities: [], sceneId: 's', gameUi: JSON.stringify({ screens: [{ id: 'a', sceneIds: null }, { id: 'secret', sceneIds: ['other'] }] }) } }),
+      }) as never);
+      const response = await POST(makeRequest(validBody()));
+      expect(response.status).toBeLessThan(300);
+      const stored = JSON.stringify(atomicQuery.mock.calls);
+      expect(stored).toContain('sceneIds');
+      expect(stored).not.toContain('secret');
+    });
+  });
+
   // -------------------------------------------------------------------------
   // Authentication
   // -------------------------------------------------------------------------
   describe('authentication', () => {
-    it('returns 401 when not authenticated', async () => {
+  it('returns 401 when not authenticated', async () => {
       vi.mocked(authenticateRequest).mockResolvedValue({
         ok: false,
         response: new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 }) as never,

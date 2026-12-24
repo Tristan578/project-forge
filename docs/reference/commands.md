@@ -325,11 +325,12 @@ Scope: `scene:read` | Token cost: 0
 
 ### `load_scene`
 
-Load a scene from a JSON string (.forge format). Replaces the entire current scene.
+Load a scene from a JSON string (.forge format). Replaces the entire current scene. UI screens and dialogue trees in it are joined with the project's; see "menus".
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `json` | string | Yes | Complete scene JSON in .forge format |
+| `menus` | `"both"` \| `"project"` \| `"incoming"` | No | What to do with the UI screens and dialogue trees in the file, when they differ from the project's. "both" (default) keeps everything, and the project's own theme, "project" leaves out the file's, "incoming" replaces the project's for good. |
 
 **Example:**
 ```json
@@ -347,7 +348,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `new_scene`
 
-Clear the current scene and start fresh with default settings
+Clear the current scene and start fresh with default settings. UI screens and dialogue trees belong to the project and are not changed.
 
 **Example:**
 ```json
@@ -363,7 +364,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `create_scene`
 
-Create a new empty scene in the project
+Create a new empty scene in the project. UI screens and dialogue trees belong to the project and are not changed.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -385,7 +386,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `switch_scene`
 
-Switch to a different scene by name or ID
+Switch to a different scene by name or ID. UI screens and dialogue trees belong to the project and are not changed.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -407,7 +408,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `duplicate_scene`
 
-Create a copy of an existing scene
+Create a copy of an existing scene. UI screens and dialogue trees belong to the project and are not changed.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -709,11 +710,12 @@ Scope: `scene:write` | Token cost: 0
 
 ### `restore_checkpoint`
 
-Restore a recovery checkpoint by ID, replacing the active project with its snapshot
+Restore a recovery checkpoint by ID, replacing the active project with its snapshot. Its UI screens and dialogue trees are joined with the project's; see "menus".
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `checkpointId` | string | Yes | ID of the checkpoint to restore |
+| `menus` | `"both"` \| `"project"` \| `"incoming"` | No | What to do with the UI screens and dialogue trees in the checkpoint, when they differ from the project's. "both" (default) keeps everything, and the project's own theme, "project" leaves out the checkpoint's, "incoming" replaces the project's for good. |
 
 **Example:**
 ```json
@@ -5459,7 +5461,7 @@ Set which entity is the active game camera for play mode
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | Yes | Entity ID to make active camera (or null to clear) |
+| `entityId` | string,null | Yes | Entity ID to make active camera (or null to clear) |
 
 **Example:**
 ```json
@@ -6133,7 +6135,7 @@ Scope: `scene:read` | Token cost: 0
 
 ### `create_ui_screen`
 
-Create a new UI screen for in-game interfaces
+Create a new UI screen (menu or HUD) for the game. Screens belong to the project: one screen shows in every scene, so never make a copy for another scene. Limit it with "scenes".
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -6143,6 +6145,7 @@ Create a new UI screen for in-game interfaces
 | `showOnKey` | string | No | Key to toggle visibility (e.g., 'Escape', 'Tab') |
 | `backgroundColor` | string | No | Screen backdrop color (CSS color string) |
 | `blockInput` | boolean | No | Block 3D input when screen is visible |
+| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 
 **Example:**
 ```json
@@ -6160,7 +6163,7 @@ Scope: `ui:write` | Token cost: 0
 
 ### `delete_ui_screen`
 
-Delete a UI screen by name or ID
+Delete a UI screen by name or ID. It is gone from every scene of the project.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -6220,7 +6223,7 @@ Scope: `ui:read` | Token cost: 0
 
 ### `update_ui_screen`
 
-Update screen properties (name, transition, visibility settings)
+Update screen properties (name, transition, visibility settings, and the scenes it shows in)
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -6232,6 +6235,7 @@ Update screen properties (name, transition, visibility settings)
 | `blockInput` | boolean | No |  |
 | `transition` | object | No |  |
 | `zIndex` | number | No |  |
+| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 
 **Example:**
 ```json
@@ -6814,7 +6818,7 @@ Scope: `scene:read` | Token cost: 0
 
 ### `create_dialogue_tree`
 
-Create a new dialogue tree with an initial text node
+Create a new dialogue tree with an initial text node. Trees belong to the project: every scene can use them, so never make a copy for another scene.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -7007,7 +7011,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `publish_game`
 
-Publish the current project to a shareable URL
+Publish the current project to a shareable URL. The game is the start scene, as last saved to the cloud, not the scene that is open
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

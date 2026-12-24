@@ -54,7 +54,7 @@ vi.mock('@/hooks/useCelebrations', () => ({
 }));
 vi.mock('@/lib/storage/autoSave', () => ({
   startAutoSave: vi.fn(() => ({ stop: vi.fn() })),
-  setLastExportedScene: vi.fn(),
+  keepRecoveryCopy: vi.fn(),
 }));
 vi.mock('@clerk/nextjs', () => ({ UserButton: () => <div data-testid="user-button">User</div> }));
 

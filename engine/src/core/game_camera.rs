@@ -7,8 +7,11 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::engine_mode::PlaySystemSet;
+use super::component_resync::ComponentResync;
+use super::engine_mode::{EngineMode, ModeRestoreSet, PlayCommandSet, PlaySystemSet, ResyncDrainSet};
+use super::entity_factory::log_safe_id;
 use super::entity_id::EntityId;
+use super::history::{HistoryStack, UndoableAction};
 use super::pending_commands::PendingCommands;
 
 /// Marker component indicating this is the active game camera entity.
@@ -502,27 +505,266 @@ impl Plugin for GameCameraPlugin {
                 game_camera_system,
             ).chain().in_set(PlaySystemSet))
             .add_systems(Update, update_orbital_angle.in_set(PlaySystemSet))
-            .add_systems(Update, apply_remove_game_camera_requests);
+            // A caller that replaces a camera removes it first, and activates it last.
+            // Before the drain, or the browser would hear of an edit one frame late
+            // and a slider would jump back to its last value.
+            .add_systems(Update, (
+                apply_remove_game_camera_requests,
+                apply_set_game_camera_requests,
+                apply_set_active_game_camera_requests,
+            ).chain().in_set(PlayCommandSet).before(ResyncDrainSet))
+            .configure_sets(Update, PlayCommandSet.before(ModeRestoreSet))
+            .add_systems(Update, report_cameras_after_stop.after(ModeRestoreSet).before(ResyncDrainSet));
     }
 }
+
+/// Frames without a camera command after which the next one is a new undo step.
+const CAMERA_STREAM_GAP_FRAMES: u32 = 10;
+
+/// What `set_game_camera` needs to read off a candidate entity: its id, whatever camera
+/// configuration it already has, and which mode-specific runtime states are present.
+type GameCameraRow = (
+    Entity,
+    &'static EntityId,
+    Option<&'static mut GameCameraData>,
+    Has<FirstPersonState>,
+    Has<OrbitalState>,
+);
+
+/// Configure the game camera of an entity.
+///
+/// Lives here rather than in `bridge/`, which native tests never compile. The
+/// browser hears about it through [`ComponentResync`], as it does for undo.
+///
+/// Only edits are undo steps. What a running game does to a camera, Stop reverts.
+fn apply_set_game_camera_requests(
+    mut pending: ResMut<PendingCommands>,
+    mut entity_query: Query<GameCameraRow>,
+    mode: Res<EngineMode>,
+    mut history: ResMut<HistoryStack>,
+    mut idle_frames: Local<u32>,
+    mut commands: Commands,
+) {
+    let requests: Vec<_> = pending.set_game_camera_requests.drain(..).collect();
+    if requests.is_empty() {
+        *idle_frames = idle_frames.saturating_add(1);
+        return;
+    }
+    let mut in_stream = *idle_frames < CAMERA_STREAM_GAP_FRAMES;
+    *idle_frames = 0;
+
+    for request in requests {
+        let Some((entity, _eid, existing, has_first_person, has_orbital)) =
+            entity_query.iter_mut().find(|(_, eid, _, _, _)| eid.0 == request.entity_id)
+        else {
+            continue;
+        };
+        let old_camera = existing.as_deref().cloned();
+
+        // Runtime shake state is carried across rather than reset — see
+        // `GameCameraData::configured`.
+        let camera = GameCameraData::configured(
+            old_camera.as_ref(),
+            request.mode.clone(),
+            request.target_entity.clone(),
+        );
+
+        // Written THROUGH the query when the component is already present rather
+        // than re-inserted via `Commands`: a deferred insert is applied at the
+        // schedule's next sync point, which is after `apply_camera_shake_requests`
+        // has mutated the live component, so a `camera_shake` issued in the same
+        // frame as a `set_game_camera` was overwritten by this system's older
+        // snapshot. Nothing orders the two systems (they merely serialize on
+        // `PendingCommands`), so that was a silent loss in whichever order the
+        // scheduler picked. Now both mutate the same component immediately and
+        // neither can discard the other's write.
+        match existing {
+            Some(mut data) => *data = camera.clone(),
+            None => {
+                commands.entity(entity).insert(camera.clone());
+            }
+        }
+
+        // Insert state components if needed.
+        //
+        // Only when they are ABSENT: both accumulate where the player is
+        // looking, so re-inserting the default snaps the view back to its
+        // starting angle. A camera reconfigured mid-play — or stepped frame by
+        // frame through a cutscene keyframe — would otherwise have its look
+        // direction reset on every dispatch.
+        match &camera.mode {
+            GameCameraMode::FirstPerson { .. } if !has_first_person => {
+                commands.entity(entity).insert(FirstPersonState::default());
+            }
+            GameCameraMode::Orbital { .. } if !has_orbital => {
+                commands.entity(entity).insert(OrbitalState::default());
+            }
+            _ => {}
+        }
+
+        let changed = old_camera
+            .as_ref()
+            .is_none_or(|old| old.mode != camera.mode || old.target_entity != camera.target_entity);
+        if changed && mode.is_edit() {
+            if !(in_stream && history.extend_camera_change(&request.entity_id, &camera)) {
+                history.push(UndoableAction::GameCameraChange {
+                    entity_id: request.entity_id.clone(),
+                    old_camera,
+                    new_camera: Some(camera.clone()),
+                    removed_active: false,
+                });
+            }
+            in_stream = true;
+        }
+        pending.queue_component_resync(ComponentResync::GameCamera {
+            entity_id: request.entity_id,
+            data: Some(camera),
+        });
+    }
+}
+
+/// Make one entity the active game camera, or none.
+fn apply_set_active_game_camera_requests(
+    mut pending: ResMut<PendingCommands>,
+    entity_query: Query<(Entity, &EntityId)>,
+    active_query: Query<(Entity, &EntityId), With<ActiveGameCamera>>,
+    mode: Res<EngineMode>,
+    mut history: ResMut<HistoryStack>,
+    mut commands: Commands,
+) {
+    // The last one wins. Applying each would leave several cameras active,
+    // because the flag is inserted after this system has run.
+    let Some(request) = pending.set_active_game_camera_requests.drain(..).last() else {
+        return;
+    };
+    let target = match &request.entity_id {
+        Some(id) => match entity_query.iter().find(|(_, eid)| &eid.0 == id) {
+            Some((entity, _)) => Some(entity),
+            None => {
+                tracing::warn!("set_active_game_camera: no entity '{}'", log_safe_id(id));
+                return;
+            }
+        },
+        None => None,
+    };
+
+    let old_id = active_query.iter().next().map(|(_, eid)| eid.0.clone());
+    for (entity, _) in active_query.iter() {
+        if Some(entity) != target {
+            commands.entity(entity).remove::<ActiveGameCamera>();
+        }
+    }
+    if let Some(entity) = target {
+        commands.entity(entity).insert(ActiveGameCamera);
+    }
+
+    if old_id != request.entity_id && mode.is_edit() {
+        history.push(UndoableAction::ActiveGameCameraChange { old_id, new_id: request.entity_id.clone() });
+    }
+    pending.queue_component_resync(ComponentResync::ActiveGameCamera { entity_id: request.entity_id });
+}
+
+/// A camera's configuration and the state that its modes keep.
+type CameraComponents = (GameCameraData, FirstPersonState, OrbitalState);
 
 /// Remove camera data plus every marker/state component that could keep the
 /// entity driving Play mode after the editor clears its mirror (PF-1177).
 fn apply_remove_game_camera_requests(
     mut pending: ResMut<PendingCommands>,
-    entity_query: Query<(Entity, &EntityId)>,
+    entity_query: Query<(Entity, &EntityId, Option<&GameCameraData>, Has<ActiveGameCamera>)>,
+    mode: Res<EngineMode>,
+    mut history: ResMut<HistoryStack>,
     mut commands: Commands,
 ) {
     let requests: Vec<_> = pending.remove_game_camera_requests.drain(..).collect();
     for request in requests {
-        if let Some((entity, _)) = entity_query.iter().find(|(_, eid)| eid.0 == request.entity_id) {
-            commands.entity(entity).remove::<(
-                GameCameraData,
-                ActiveGameCamera,
-                FirstPersonState,
-                OrbitalState,
-            )>();
+        let Some((entity, _, camera, active)) =
+            entity_query.iter().find(|(_, eid, _, _)| eid.0 == request.entity_id)
+        else {
+            continue;
+        };
+        commands.entity(entity).remove::<(CameraComponents, ActiveGameCamera)>();
+
+        if let Some(camera) = camera.filter(|_| mode.is_edit()) {
+            history.push(UndoableAction::GameCameraChange {
+                entity_id: request.entity_id.clone(),
+                old_camera: Some(camera.clone()),
+                new_camera: None,
+                removed_active: active,
+            });
         }
+        pending.queue_component_resync(ComponentResync::GameCamera { entity_id: request.entity_id, data: None });
+        if active {
+            pending.queue_component_resync(ComponentResync::ActiveGameCamera { entity_id: None });
+        }
+    }
+}
+
+/// Tell the browser which cameras the scene has after Stop.
+///
+/// A script can change, add or remove cameras. The restore puts the authored ones
+/// back, but the browser only heard of the script's, and the next edit in the
+/// inspector would send those as the author's.
+fn report_cameras_after_stop(
+    mode: Res<EngineMode>,
+    mut was_edit: Local<Option<bool>>,
+    cameras: Query<(&EntityId, &GameCameraData)>,
+    active: Query<&EntityId, With<ActiveGameCamera>>,
+    mut removed: RemovedComponents<GameCameraData>,
+    ids: Query<&EntityId, Without<GameCameraData>>,
+    mut pending: ResMut<PendingCommands>,
+) {
+    let removed: Vec<Entity> = removed.read().collect();
+    let stopped = mode.is_edit() && *was_edit == Some(false);
+    *was_edit = Some(mode.is_edit());
+    if !stopped {
+        return;
+    }
+    for (id, camera) in &cameras {
+        pending.queue_component_resync(ComponentResync::GameCamera {
+            entity_id: id.0.clone(),
+            data: Some(camera.clone()),
+        });
+    }
+    for id in removed.into_iter().filter_map(|entity| ids.get(entity).ok()) {
+        pending.queue_component_resync(ComponentResync::GameCamera { entity_id: id.0.clone(), data: None });
+    }
+    pending.queue_component_resync(ComponentResync::ActiveGameCamera {
+        entity_id: active.iter().next().map(|id| id.0.clone()),
+    });
+}
+
+fn entity_with_id(world: &mut World, id: &str) -> Option<Entity> {
+    let mut query = world.query::<(Entity, &EntityId)>();
+    query.iter(world).find(|(_, eid)| eid.0 == id).map(|(entity, _)| entity)
+}
+
+/// Give an entity this game camera, or take its camera away, for undo and redo.
+/// Does not touch the active flag: see [`write_active_camera`].
+pub(super) fn write_camera(world: &mut World, id: &str, camera: Option<GameCameraData>) {
+    let Some(entity) = entity_with_id(world, id) else { return };
+    let mut entity = world.entity_mut(entity);
+    match camera {
+        Some(camera) => {
+            let camera = GameCameraData::configured(entity.get(), camera.mode, camera.target_entity);
+            entity.insert_if_new((FirstPersonState::default(), OrbitalState::default()));
+            entity.insert(camera);
+        }
+        None => {
+            entity.remove::<CameraComponents>();
+        }
+    }
+}
+
+/// Make this entity the only active game camera, or none, for undo and redo.
+pub(super) fn write_active_camera(world: &mut World, id: Option<&str>) {
+    let holders: Vec<Entity> =
+        world.query_filtered::<Entity, With<ActiveGameCamera>>().iter(world).collect();
+    for entity in holders {
+        world.entity_mut(entity).remove::<ActiveGameCamera>();
+    }
+    if let Some(entity) = id.and_then(|id| entity_with_id(world, id)) {
+        world.entity_mut(entity).insert(ActiveGameCamera);
     }
 }
 
@@ -1533,6 +1775,8 @@ mod removal_tests {
             entity_id: "camera-1".into(),
         });
         world.insert_resource(pending);
+        world.insert_resource(EngineMode::Edit);
+        world.insert_resource(HistoryStack::default());
         let entity = world.spawn((
             EntityId("camera-1".into()),
             GameCameraData::default(),
@@ -1557,10 +1801,442 @@ mod removal_tests {
             entity_id: "missing".into(),
         });
         world.insert_resource(pending);
+        world.insert_resource(EngineMode::Edit);
+        world.insert_resource(HistoryStack::default());
         let entity = world.spawn((EntityId("camera-1".into()), GameCameraData::default())).id();
         run_removal(&mut world);
 
         assert!(world.entity(entity).contains::<GameCameraData>());
         assert!(world.resource::<PendingCommands>().remove_game_camera_requests.is_empty());
+    }
+}
+
+/// Camera edits are undo steps, and the browser hears the state each one leaves (#10579).
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use crate::core::component_resync::ComponentResyncKind;
+    use crate::core::entity_factory::{apply_delete_requests, apply_redo_requests, apply_undo_requests};
+    use crate::core::entity_id::{EntityName, EntityVisible};
+    use crate::core::history::{queue_redo_from_bridge, queue_undo_from_bridge};
+    use crate::core::pending_commands::{
+        DeleteRequest, EntityType, RemoveGameCameraRequest, SetActiveGameCameraRequest, SetGameCameraRequest,
+    };
+    use crate::core::quality::QualitySettings;
+    use crate::core::selection::{Selection, SelectionChangedEvent};
+
+    struct Editor {
+        app: App,
+        /// What the browser's store holds after every event so far.
+        mirror: (std::collections::BTreeMap<String, f32>, Option<String>),
+    }
+
+    fn top_down(height: f32) -> GameCameraMode {
+        GameCameraMode::TopDown { height, damping: 5.0, follow_rotation: false }
+    }
+
+    impl Editor {
+        fn new() -> Self {
+            let mut app = App::new();
+            app.insert_resource(PendingCommands::default())
+                .insert_resource(HistoryStack::default())
+                .insert_resource(EngineMode::Edit)
+                .insert_resource(Selection::default())
+                .insert_resource(QualitySettings::default())
+                .insert_resource(Assets::<Mesh>::default())
+                .insert_resource(Assets::<StandardMaterial>::default())
+                .add_message::<SelectionChangedEvent>()
+                .add_systems(Update, (
+                    apply_remove_game_camera_requests,
+                    apply_set_game_camera_requests,
+                    apply_set_active_game_camera_requests,
+                    apply_delete_requests,
+                    apply_undo_requests,
+                    apply_redo_requests,
+                ).chain());
+            for id in ["a", "b"] {
+                app.world_mut().spawn((
+                    EntityId(id.into()), EntityName(id.into()), EntityVisible(true),
+                    EntityType::Cube, Transform::default(),
+                ));
+            }
+            Self { app, mirror: Default::default() }
+        }
+
+        fn frame(&mut self) {
+            {
+                let mut pending = self.app.world_mut().resource_mut::<PendingCommands>();
+                crate::core::pending::register_pending_commands(&mut *pending as *mut _);
+            }
+            self.app.update();
+            crate::core::pending::unregister_pending_commands();
+            let resyncs = std::mem::take(
+                &mut self.app.world_mut().resource_mut::<PendingCommands>().component_resyncs,
+            );
+            for resync in resyncs {
+                match resync {
+                    ComponentResync::GameCamera { entity_id, data: Some(data) } => {
+                        self.mirror.0.insert(entity_id, height_of(&data));
+                    }
+                    ComponentResync::GameCamera { entity_id, data: None } => {
+                        self.mirror.0.remove(&entity_id);
+                    }
+                    ComponentResync::ActiveGameCamera { entity_id } => self.mirror.1 = entity_id,
+                    _ => {}
+                }
+            }
+            // The scene graph tells the browser which entities are gone.
+            let ids = self.ids();
+            self.mirror.0.retain(|id, _| ids.contains(id));
+            self.mirror.1 = self.mirror.1.take().filter(|id| ids.contains(id));
+        }
+
+        fn ids(&mut self) -> Vec<String> {
+            let world = self.app.world_mut();
+            world.query::<&EntityId>().iter(world).map(|id| id.0.clone()).collect()
+        }
+
+        /// Run a frame, then enough idle ones that the next edit is a new step.
+        fn step(&mut self, act: impl FnOnce(&mut PendingCommands)) {
+            act(&mut self.app.world_mut().resource_mut::<PendingCommands>());
+            self.frame();
+            for _ in 0..CAMERA_STREAM_GAP_FRAMES {
+                self.frame();
+            }
+        }
+
+        fn set(&mut self, id: &str, height: f32) {
+            let request = SetGameCameraRequest { entity_id: id.into(), mode: top_down(height), target_entity: None };
+            self.step(|p| p.set_game_camera_requests.push(request));
+        }
+
+        fn activate(&mut self, id: Option<&str>) {
+            let request = SetActiveGameCameraRequest { entity_id: id.map(Into::into) };
+            self.step(|p| p.set_active_game_camera_requests.push(request));
+        }
+
+        fn remove(&mut self, id: &str) {
+            self.step(|p| p.remove_game_camera_requests.push(RemoveGameCameraRequest { entity_id: id.into() }));
+        }
+
+        fn undo(&mut self) {
+            self.step(|_| { queue_undo_from_bridge(); });
+        }
+
+        fn redo(&mut self) {
+            self.step(|_| { queue_redo_from_bridge(); });
+        }
+
+        /// The engine's cameras, after checking that the browser agrees.
+        #[track_caller]
+        fn cameras(&mut self) -> (Vec<(String, f32)>, Option<String>) {
+            let world = self.app.world_mut();
+            let mut cameras: Vec<(String, f32)> = world
+                .query::<(&EntityId, &GameCameraData)>()
+                .iter(world)
+                .map(|(id, data)| (id.0.clone(), height_of(data)))
+                .collect();
+            cameras.sort_by(|a, b| a.0.cmp(&b.0));
+            let active: Vec<String> = world
+                .query_filtered::<&EntityId, With<ActiveGameCamera>>()
+                .iter(world)
+                .map(|id| id.0.clone())
+                .collect();
+            assert!(active.len() <= 1, "several active cameras: {active:?}");
+            let state = (cameras, active.first().cloned());
+            let mirror = (self.mirror.0.clone().into_iter().collect::<Vec<_>>(), self.mirror.1.clone());
+            assert_eq!(state, mirror, "the engine and the browser disagree");
+            state
+        }
+
+        fn undo_steps(&mut self) -> usize {
+            let mut steps = 0;
+            while self.app.world_mut().resource_mut::<HistoryStack>().pop_undo().is_some() {
+                steps += 1;
+            }
+            steps
+        }
+    }
+
+    fn height_of(data: &GameCameraData) -> f32 {
+        match data.mode {
+            GameCameraMode::TopDown { height, .. } => height,
+            _ => panic!("the tests use top-down cameras"),
+        }
+    }
+
+    fn on(id: &str, height: f32) -> Vec<(String, f32)> {
+        vec![(id.to_string(), height)]
+    }
+
+    #[test]
+    fn every_camera_edit_can_be_undone_and_redone() {
+        let mut editor = Editor::new();
+        let mut states = vec![editor.cameras()];
+        editor.set("a", 10.0);
+        states.push(editor.cameras());
+        editor.activate(Some("a"));
+        states.push(editor.cameras());
+        editor.set("a", 20.0);
+        states.push(editor.cameras());
+        editor.set("b", 30.0);
+        states.push(editor.cameras());
+        editor.activate(Some("b"));
+        states.push(editor.cameras());
+        editor.remove("b");
+        states.push(editor.cameras());
+        editor.activate(Some("a"));
+        states.push(editor.cameras());
+        editor.activate(None);
+        states.push(editor.cameras());
+        assert_eq!(states[3], (on("a", 20.0), Some("a".into())));
+        assert_eq!(states[6], (on("a", 20.0), None), "removing the active camera leaves none active");
+
+        for state in states.iter().rev().skip(1) {
+            editor.undo();
+            assert_eq!(&editor.cameras(), state);
+        }
+        for state in states.iter().skip(1) {
+            editor.redo();
+            assert_eq!(&editor.cameras(), state);
+        }
+    }
+
+    #[test]
+    fn a_deleted_camera_comes_back_active() {
+        let mut editor = Editor::new();
+        editor.set("a", 10.0);
+        editor.activate(Some("a"));
+        editor.step(|p| p.delete_requests.push(DeleteRequest { entity_ids: vec!["a".into()] }));
+        assert_eq!(editor.cameras(), (vec![], None));
+        editor.undo();
+        assert_eq!(editor.cameras(), (on("a", 10.0), Some("a".into())));
+    }
+
+    #[test]
+    fn a_deleted_camera_does_not_come_back_as_a_second_active_one() {
+        let mut editor = Editor::new();
+        editor.set("a", 10.0);
+        editor.activate(Some("a"));
+        editor.step(|p| p.delete_requests.push(DeleteRequest { entity_ids: vec!["a".into()] }));
+        editor.activate(Some("b"));
+        editor.undo();
+        assert_eq!(editor.cameras(), (vec![], None));
+        editor.undo();
+        assert_eq!(editor.cameras(), (on("a", 10.0), Some("a".into())));
+    }
+
+    #[test]
+    fn undoing_a_first_camera_leaves_an_earlier_active_flag_alone() {
+        let mut editor = Editor::new();
+        editor.activate(Some("a"));
+        editor.set("a", 10.0);
+        editor.undo();
+        assert_eq!(editor.cameras(), (vec![], Some("a".into())));
+    }
+
+    #[test]
+    fn a_stream_of_camera_commands_is_one_step_per_camera() {
+        let mut editor = Editor::new();
+        for i in 0..60 {
+            for id in ["a", "b"] {
+                let request =
+                    SetGameCameraRequest { entity_id: id.into(), mode: top_down(i as f32), target_entity: None };
+                editor.app.world_mut().resource_mut::<PendingCommands>().set_game_camera_requests.push(request);
+            }
+            editor.frame();
+        }
+        assert_eq!(editor.cameras().0, [("a".to_string(), 59.0), ("b".to_string(), 59.0)]);
+        editor.undo();
+        assert_eq!(editor.cameras().0, on("a", 59.0));
+        editor.undo();
+        assert_eq!(editor.cameras().0, []);
+        assert_eq!(editor.undo_steps(), 0);
+    }
+
+    #[test]
+    fn a_pause_starts_a_new_step_and_an_unchanged_camera_starts_none() {
+        let mut editor = Editor::new();
+        editor.set("a", 1.0);
+        editor.set("a", 2.0);
+        editor.set("a", 2.0);
+        editor.activate(Some("a"));
+        editor.activate(Some("a"));
+        assert_eq!(editor.undo_steps(), 3);
+    }
+
+    #[test]
+    fn an_edit_right_after_an_undo_is_a_step_of_its_own_and_ends_redo() {
+        let mut editor = Editor::new();
+        let set = |height| SetGameCameraRequest { entity_id: "a".into(), mode: top_down(height), target_entity: None };
+        // All within one stream: no idle frames in between.
+        editor.app.world_mut().resource_mut::<PendingCommands>().set_game_camera_requests.push(set(1.0));
+        editor.frame();
+        editor.app.world_mut().resource_mut::<PendingCommands>().set_active_game_camera_requests
+            .push(SetActiveGameCameraRequest { entity_id: Some("a".into()) });
+        editor.frame();
+        queue_undo_from_bridge();
+        editor.frame();
+        editor.app.world_mut().resource_mut::<PendingCommands>().set_game_camera_requests.push(set(2.0));
+        editor.frame();
+        assert!(!editor.app.world().resource::<HistoryStack>().can_redo());
+        editor.undo();
+        assert_eq!(editor.cameras(), (on("a", 1.0), None));
+    }
+
+    #[test]
+    fn a_running_game_adds_no_steps() {
+        let mut editor = Editor::new();
+        editor.app.insert_resource(EngineMode::Play);
+        editor.set("a", 1.0);
+        editor.activate(Some("a"));
+        editor.remove("a");
+        assert_eq!(editor.cameras(), (vec![], None));
+        assert_eq!(editor.undo_steps(), 0);
+    }
+
+    #[test]
+    fn the_last_of_two_activations_in_one_frame_wins() {
+        let mut editor = Editor::new();
+        editor.step(|p| {
+            for id in ["a", "b"] {
+                p.set_active_game_camera_requests.push(SetActiveGameCameraRequest { entity_id: Some(id.into()) });
+            }
+        });
+        assert_eq!(editor.cameras().1.as_deref(), Some("b"));
+        editor.activate(Some("no such entity"));
+        assert_eq!(editor.cameras().1.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn the_harness_sees_the_events() {
+        // Guards the harness above: without this, a mirror that ignores every
+        // event would still agree with an engine that has no cameras.
+        let mut editor = Editor::new();
+        editor.set("a", 10.0);
+        assert_eq!(editor.mirror.0.get("a"), Some(&10.0));
+        assert_eq!(
+            ComponentResync::ActiveGameCamera { entity_id: None }.kind(),
+            ComponentResyncKind::ActiveGameCamera,
+        );
+    }
+}
+
+/// What a script does to a camera ends with the game (#10579).
+#[cfg(test)]
+mod stop_tests {
+    use super::*;
+    use crate::core::pending_commands::{SetActiveGameCameraRequest, SetGameCameraRequest};
+
+    #[derive(Resource)]
+    struct StopNow(bool);
+
+    fn camera(height: f32) -> GameCameraData {
+        let mode = GameCameraMode::TopDown { height, damping: 5.0, follow_rotation: false };
+        GameCameraData::configured(None, mode, None)
+    }
+
+    /// The part of `bridge::core_systems::apply_mode_change_requests` that matters
+    /// here: "authored" gets its camera back and becomes active, "bare" has none.
+    fn stop(
+        stop: Res<StopNow>,
+        mut mode: ResMut<EngineMode>,
+        entities: Query<(Entity, &EntityId)>,
+        mut commands: Commands,
+    ) {
+        if !stop.0 {
+            return;
+        }
+        for (entity, id) in &entities {
+            if id.0 == "authored" {
+                commands.entity(entity).insert((camera(1.0), ActiveGameCamera));
+            } else {
+                commands.entity(entity).remove::<(GameCameraData, ActiveGameCamera)>();
+            }
+        }
+        *mode = EngineMode::Edit;
+    }
+
+    /// `first` says on which side of the plugin the restore is registered, because
+    /// without an edge that decides the order.
+    fn playing(first: bool) -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(PendingCommands::default())
+            .insert_resource(HistoryStack::default())
+            .insert_resource(EngineMode::Play)
+            .insert_resource(StopNow(false));
+        if first {
+            app.add_systems(Update, stop.in_set(ModeRestoreSet)).add_plugins(GameCameraPlugin);
+        } else {
+            app.add_plugins(GameCameraPlugin).add_systems(Update, stop.in_set(ModeRestoreSet));
+        }
+        app.world_mut().spawn((EntityId("authored".into()), Transform::default(), camera(1.0), ActiveGameCamera));
+        app.world_mut().spawn((EntityId("bare".into()), Transform::default()));
+        app.update();
+        app
+    }
+
+    fn script_changes_cameras(app: &mut App, height: f32) {
+        let mut pending = app.world_mut().resource_mut::<PendingCommands>();
+        for id in ["authored", "bare"] {
+            pending.set_game_camera_requests.push(SetGameCameraRequest {
+                entity_id: id.into(),
+                mode: camera(height).mode,
+                target_entity: None,
+            });
+        }
+        pending.set_active_game_camera_requests.push(SetActiveGameCameraRequest { entity_id: Some("bare".into()) });
+    }
+
+    #[track_caller]
+    fn assert_only_authored(app: &mut App) {
+        let world = app.world_mut();
+        let cameras: Vec<(String, GameCameraMode, bool)> = world
+            .query::<(&EntityId, &GameCameraData, Has<ActiveGameCamera>)>()
+            .iter(world)
+            .map(|(id, camera, active)| (id.0.clone(), camera.mode.clone(), active))
+            .collect();
+        assert_eq!(cameras, [("authored".to_string(), camera(1.0).mode, true)]);
+        assert!(!world.resource::<HistoryStack>().can_undo(), "the script made an undo step");
+    }
+
+    #[test]
+    fn a_camera_command_in_the_frame_of_stop_does_not_reach_the_authored_scene() {
+        for first in [true, false] {
+            let mut app = playing(first);
+            script_changes_cameras(&mut app, 50.0);
+            app.world_mut().resource_mut::<StopNow>().0 = true;
+            app.update();
+            assert_only_authored(&mut app);
+        }
+    }
+
+    #[test]
+    fn the_browser_hears_of_the_authored_cameras_after_stop() {
+        let mut app = playing(true);
+        script_changes_cameras(&mut app, 50.0);
+        app.update();
+        // What the browser holds, from every report in order.
+        let mut heard: std::collections::BTreeMap<String, GameCameraMode> = Default::default();
+        let mut active = None;
+        app.world_mut().resource_mut::<StopNow>().0 = true;
+        app.update();
+        assert_only_authored(&mut app);
+        for resync in std::mem::take(&mut app.world_mut().resource_mut::<PendingCommands>().component_resyncs) {
+            match resync {
+                ComponentResync::GameCamera { entity_id, data: Some(data) } => { heard.insert(entity_id, data.mode); }
+                ComponentResync::GameCamera { entity_id, data: None } => { heard.remove(&entity_id); }
+                ComponentResync::ActiveGameCamera { entity_id } => active = entity_id,
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        assert_eq!(heard.into_iter().collect::<Vec<_>>(), [("authored".to_string(), camera(1.0).mode)]);
+        assert_eq!(active.as_deref(), Some("authored"));
+
+        // Only once, and not for a scene that was never played.
+        app.world_mut().resource_mut::<StopNow>().0 = false;
+        app.update();
+        assert!(app.world().resource::<PendingCommands>().component_resyncs.is_empty());
     }
 }

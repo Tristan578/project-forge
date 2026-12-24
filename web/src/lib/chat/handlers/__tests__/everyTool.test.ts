@@ -205,6 +205,27 @@ describe('partial changes', () => {
     }
   });
 
+  // The second change used to start from the store's copy, which did not have the first (#10683).
+  it.each([
+    ['update_material', 'material', { metallic: 0.5 }, { perceptualRoughness: 0.2 }],
+    ['update_light', 'light', { intensity: 5 }, { range: 9 }],
+  ])('%s keeps the first change to an object that is not selected when a second one follows', async (name, part, first, second) => {
+    start();
+    // Merges what a command names into the object's own values, as the engine does.
+    const b: Record<string, Record<string, unknown>> = { material: { metallic: 0, perceptualRoughness: 1, reflectance: 0.4 }, light: { intensity: 1, range: 2, radius: 3 } };
+    const own = { ...b[part] };
+    setCommandDispatcher((command, payload) => {
+      const { entityId, requestId, ...fields } = payload as Record<string, unknown>;
+      if (command === 'get_object_state') offerEngineAnswer('OBJECT_STATE', { entityId, requestId, found: true, name: 'B', ...b });
+      else if (entityId === 'b') Object.assign(b[part], fields);
+      return { success: true };
+    });
+    for (const change of [first, second]) {
+      expect((await executeToolCall(name, { entityId: 'b', ...change }, useEditorStore.getState())).success).toBe(true);
+    }
+    expect(b[part]).toEqual({ ...own, ...first, ...second });
+  });
+
   it('says that a light waits for the end of the game', async () => {
     start();
     useEditorStore.setState({ engineMode: 'play' });

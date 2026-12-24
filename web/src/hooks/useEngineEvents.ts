@@ -25,6 +25,8 @@ import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { THROTTLED_EVENTS } from './events/throttledEvents';
 import { createSelectionBatcher, type SelectionPayload } from './selectionBatcher';
 import { createPlayModeThrottle } from '@/lib/throttle/playModeThrottle';
+import { ENGINE_GLOBAL_TIMEOUT_MS } from '@/lib/config/timeouts';
+import { captureMessage } from '@/lib/monitoring/sentry-client';
 import type { BatchResult, CommandResponse } from './useEngine';
 
 /**
@@ -42,12 +44,34 @@ function normalizeCommandResponse(raw: unknown): CommandResponse {
   return { success: true };
 }
 
+interface EngineModule {
+  set_event_callback?: (callback: (event: unknown) => void) => void;
+  handle_command?: (command: string, payload: unknown) => unknown;
+  handle_command_batch?: (batch: unknown) => unknown;
+}
+
 interface UseEngineEventsOptions {
-  wasmModule: {
-    set_event_callback?: (callback: (event: unknown) => void) => void;
-    handle_command?: (command: string, payload: unknown) => unknown;
-    handle_command_batch?: (batch: unknown) => unknown;
-  } | null;
+  wasmModule: EngineModule | null;
+}
+
+/** How every command of `engine/src/core/commands` is refused before the engine's first frame. */
+const NOT_STARTED = 'PendingCommands resource not initialized';
+
+/**
+ * Whether the engine has started far enough to take commands.
+ *
+ * `init_engine` returns while the graphics device is still being set up. The engine's
+ * startup systems, which connect the command queue, run some frames later. `get_mode`
+ * changes nothing, and it is refused in the same way as any other command until then.
+ */
+function engineTakesCommands(engine: EngineModule): boolean {
+  if (!engine.handle_command) return true;
+  try {
+    return !normalizeCommandResponse(engine.handle_command('get_mode', {})).error?.includes(NOT_STARTED);
+  } catch {
+    // Not a refusal, so waiting would not help. The commands report their own errors.
+    return true;
+  }
 }
 
 /**
@@ -106,12 +130,35 @@ export function useEngineEvents({ wasmModule }: UseEngineEventsOptions): void {
     [wasmModule],
   );
 
-  // Register command dispatchers with the store
+  // Register command dispatchers with the store, once the engine takes commands.
+  // Attaching replays the scene load of a project that was opened by its address,
+  // and that load is sent only once: an engine that has not started refuses it (#10659).
   useEffect(() => {
-    if (wasmModule) {
+    if (!wasmModule) return;
+    const attach = () => {
       setCommandDispatcher(dispatchCommand);
       setCommandBatchDispatcher(wasmModule.handle_command_batch ? dispatchCommandBatch : undefined);
+    };
+    if (engineTakesCommands(wasmModule)) {
+      attach();
+      return;
     }
+    let frame = requestAnimationFrame(function ask() {
+      if (engineTakesCommands(wasmModule)) {
+        clearTimeout(late);
+        attach();
+      } else {
+        frame = requestAnimationFrame(ask);
+      }
+    });
+    // `InitOverlay` tells the person. This tells us.
+    const late = setTimeout(() => {
+      captureMessage('The engine still refuses commands long after init_engine', 'warning');
+    }, ENGINE_GLOBAL_TIMEOUT_MS);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(late);
+    };
   }, [wasmModule, dispatchCommand, dispatchCommandBatch]);
 
   // Register event callback with WASM
@@ -194,6 +241,9 @@ export function useEngineEvents({ wasmModule }: UseEngineEventsOptions): void {
       if (handlePerformanceEvent(type, payload, set, get)) return;
       if (handleEditModeEvent(type, payload, set, get)) return;
       if (handleRenderErrorEvent(type, payload, set, get)) return;
+
+      // The answer to `get_mode`, which `engineTakesCommands` asks. Changes come as ENGINE_MODE_CHANGED.
+      if (type === 'ENGINE_MODE') return;
 
       if (!wasAwaited) console.warn('Unknown engine event:', type);
     };

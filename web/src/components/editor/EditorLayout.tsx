@@ -14,7 +14,7 @@ import { PanelsMenu } from './PanelsMenu';
 import { TokenBalance } from '../settings/TokenBalance';
 import { DrawerPanel } from './DrawerPanel';
 import { MobileToolbar } from './MobileToolbar';
-import { Button } from '@spawnforge/ui';
+import { Button, useDialogLayer } from '@spawnforge/ui';
 
 // ThemeAmbient: SSR must be disabled — reads data-sf-theme from DOM at runtime
 const ThemeAmbient = dynamic(
@@ -48,6 +48,7 @@ import { PerformanceProfiler } from './PerformanceProfiler';
 import { GenerationStatus } from './GenerationStatus';
 import { HelpMenu } from './HelpMenu';
 import { AutoSaveRecovery } from './AutoSaveRecovery';
+import { ProjectSetChoiceDialog } from './ProjectSetChoiceDialog';
 import { TokenWarningBanner } from './TokenWarningBanner';
 import { TokenDepletedModal } from './TokenDepletedModal';
 import { Celebration } from '@/components/ui/Celebration';
@@ -61,6 +62,9 @@ import type { CommandResponse } from '@/hooks/useEngine';
 import { recordEntityObservation, readEntityObservation } from '@/lib/game-creation/engineObservation';
 import { useGenerationStore } from '@/stores/generationStore';
 import { useUserStore } from '@/stores/userStore';
+import { useDialogueStore } from '@/stores/dialogueStore';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useGenerationPolling } from '@/hooks/useGenerationPolling';
 import { createReplaySessionRegistry } from '@/lib/playtest/replaySessionRegistry';
@@ -298,9 +302,11 @@ function ChatOverlay() {
   const setChatOverlayOpen = useWorkspaceStore((s) => s.setChatOverlayOpen);
 
   // Close on Escape key
+  const takesKey = useDialogLayer(chatOverlayOpen);
   useEffect(() => {
     if (!chatOverlayOpen) return;
     const handleKey = (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         setChatOverlayOpen(false);
@@ -308,7 +314,7 @@ function ChatOverlay() {
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [chatOverlayOpen, setChatOverlayOpen]);
+  }, [chatOverlayOpen, setChatOverlayOpen, takesKey]);
 
   if (!chatOverlayOpen) return null;
 
@@ -622,18 +628,24 @@ export function EditorLayout() {
     }
   }, []);
 
+  // The engine reports its own edits, but it does not know about the game UI, the
+  // music or the dialogue, so a change made only there has to mark the scene as unsaved (#10557).
+  useEffect(() => useUIBuilderStore.subscribe((now, before) => {
+    if (now.screens !== before.screens || now.globalTheme !== before.globalTheme) {
+      useEditorStore.getState().setSceneModified(true);
+    }
+  }), []);
+  useEffect(() => useMusicArrangementStore.subscribe((now, before) => {
+    if (now.arrangement !== before.arrangement) useEditorStore.getState().setSceneModified(true);
+  }), []);
+  useEffect(() => useDialogueStore.subscribe((now, before) => {
+    if (now.dialogueTrees !== before.dialogueTrees) useEditorStore.getState().setSceneModified(true);
+  }), []);
+
   // Periodic IndexedDB auto-save (every 30 s)
   useEffect(() => {
     const handle = startAutoSave(
-      () => {
-        const s = useEditorStore.getState();
-        return {
-          projectId: s.projectId,
-          sceneName: s.sceneName,
-          sceneModified: s.sceneModified,
-          autoSaveEnabled: s.autoSaveEnabled,
-        };
-      },
+      () => useEditorStore.getState(),
       () => {
         // This ticker dispatches `export_scene` DIRECTLY rather than through
         // the store's `saveScene`, so it does not inherit that action's refusal
@@ -644,7 +656,7 @@ export function EditorLayout() {
         if (useEditorStore.getState().sceneLoadError) return;
         const dispatcher = getCommandDispatcher();
         // `export_scene`, not `save_scene`: only export emits SCENE_EXPORTED, which
-        // is the sole thing that populates autoSave's scene-JSON cache. `save_scene`
+        // is what writes the recovery copy. `save_scene`
         // is an engine stub that emits nothing, so crash-recovery autosave never
         // wrote a byte until the user had already saved by hand (PF-1097).
         if (dispatcher) dispatcher('export_scene', {});
@@ -699,6 +711,7 @@ export function EditorLayout() {
         </DrawerPanel>
 
         <AutoSaveRecovery />
+        <ProjectSetChoiceDialog />
         <ChatOverlay />
         <SceneTransitionOverlay />
         <DialogueOverlay />
@@ -767,6 +780,7 @@ export function EditorLayout() {
       </main>
 
       <AutoSaveRecovery />
+      <ProjectSetChoiceDialog />
       <ChatOverlay />
       <SceneTransitionOverlay />
       <DialogueOverlay />

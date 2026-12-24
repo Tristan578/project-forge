@@ -222,10 +222,11 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
   },
 
   set_active_game_camera: async (args, ctx) => {
-    const p = parseArgs(z.object({ entityId: zEntityId }), args);
+    const p = parseArgs(z.object({ entityId: zEntityId.nullable() }), args);
     if (p.error) return p.error;
-    ctx.store.setActiveGameCamera(p.data.entityId);
-    return { success: true, result: { message: `Active game camera set to ${p.data.entityId}` } };
+    const { entityId } = p.data;
+    ctx.store.setActiveGameCamera(entityId);
+    return { success: true, result: { message: entityId === null ? 'No game camera is active' : `Active game camera set to ${entityId}` } };
   },
 
   camera_shake: async (args, ctx) => {
