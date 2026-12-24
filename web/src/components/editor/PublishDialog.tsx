@@ -49,7 +49,8 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
   const checkSlug = usePublishStore((s) => s.checkSlug);
 
   const [title, setTitle] = useState(() => {
-    const name = useEditorStore.getState().sceneName;
+    const { projectName, sceneName } = useEditorStore.getState();
+    const name = projectName ?? sceneName;
     return name === 'Untitled' ? '' : name;
   });
   /** `null` until the author types one: then it goes with the title. */

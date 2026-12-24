@@ -42,7 +42,7 @@ async function openProject(page: Page): Promise<void> {
     });
     const store = window.__EDITOR_STORE as Store;
     store.getState().setProjectId('p1');
-    store.setState({ sceneName: 'Maze Run', engineMode: 'edit' });
+    store.setState({ projectName: 'Maze Run', sceneName: 'Level 1', engineMode: 'edit' });
   });
 }
 

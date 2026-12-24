@@ -37,7 +37,7 @@ beforeEach(() => {
     if (typeof answer === 'number') return new Response('{}', { status: answer });
     return new Response(JSON.stringify({ address: `/play/me/${slug}`, ...answer }));
   });
-  useEditorStore.setState({ projectId: 'p', sceneName: 'My Game', engineMode: 'edit', scenes: [], activeSceneId: 'a' });
+  useEditorStore.setState({ projectId: 'p', projectName: 'My Game', sceneName: 'Level 1', engineMode: 'edit', scenes: [], activeSceneId: 'a' });
   usePublishStore.setState({ publications: [] });
 });
 afterEach(() => {
