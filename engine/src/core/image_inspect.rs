@@ -20,7 +20,7 @@
 //! | | Empty segments, 80 ns each | `MARKER_COST` |
 //! | `png` 0.18.1 | Empty chunks up to 1.2 us each: text, animation frames | `CHUNK_COST` |
 //! | `fdeflate` 0.3.7 | A colour profile unpacks to 1,000 times its size | `MAX_UNPACKED_PROFILE` |
-//! | | A block without content is 12 bytes and takes 4 us | `deflate_work` |
+//! | | A block without content is 15 bytes and takes 20 us | `deflate_work` |
 //! | `image` 0.25.9 | Opens a JPEG twice, and unpacks no text. Reads EXIF only when asked, and Bevy does not ask | counted above |
 //!
 //! `ktx2` and `ruzstd` are compiled in for Bevy's own tables. `asset_import_guard` and
@@ -31,7 +31,7 @@ use std::io::Cursor;
 
 use image::{ImageDecoder, ImageFormat, ImageReader};
 
-use super::deflate_work::{cost_of, UNKNOWN_COST};
+use super::deflate_work::cost_of;
 
 /// The longest side of an image: what a WebGPU device must accept at least.
 pub const MAX_IMAGE_SIDE: u32 = 8192;
@@ -44,6 +44,16 @@ pub const MAX_IMAGE_BYTES: u64 = 1 << 30;
 /// What the scans of JPEG images may take, as pixels that are gone over, once for each colour
 /// in a scan. An ordinary progressive image has 10 scans with 14 colours in all.
 pub const MAX_SCANNED: u64 = 1 << 31;
+
+/// What all images of a model may take together, in tenths of a nanosecond: 15 seconds. The
+/// limits above can be used up at the same time, so there is one for their sum.
+pub const MAX_DECODING: u64 = 150_000_000_000;
+/// The parts of it: each unit of `MAX_IMAGE_BYTES` and of `MAX_SCANNED`, and each pixel. A PNG
+/// can be interlaced, which takes longer.
+const OPENING_TIME: u64 = 20;
+const SCAN_TIME: u64 = 32;
+const PNG_PIXEL_TIME: u64 = 840;
+const JPEG_PIXEL_TIME: u64 = 385;
 
 // What takes longer than its size, as the time to read this many bytes.
 /// Any marker of a JPEG.
@@ -85,6 +95,8 @@ pub struct Size {
     pub pixels: u64,
     /// See `MAX_SCANNED`.
     pub scanned: u64,
+    /// See `MAX_DECODING`.
+    pub time: u64,
 }
 
 /// Refuse an image that cannot be decoded safely. `mime_type` is `image/png` or `image/jpeg`.
@@ -122,7 +134,9 @@ pub fn size_of(bytes: &[u8], mime_type: &str, work: &Work) -> Result<Size, Refus
     if scanned > MAX_SCANNED {
         return too_slow();
     }
-    Ok(Size { pixels: area * bytes_per_channel, scanned })
+    let pixels = area * bytes_per_channel;
+    let pixel_time = if format == ImageFormat::Png { PNG_PIXEL_TIME } else { JPEG_PIXEL_TIME };
+    Ok(Size { pixels, scanned, time: pixels * pixel_time + scanned * SCAN_TIME + work.opening * OPENING_TIME })
 }
 
 /// What can be known of the work from the bytes alone.
@@ -190,7 +204,7 @@ fn profile_cost(length: usize, data: &[u8]) -> Result<u64, Refusal> {
         // The decoder goes on without it, after it has unpacked as much as this.
         Err(_) => MAX_UNPACKED_PROFILE,
     };
-    Ok(UNKNOWN_COST * length as u64 + unpacked as u64)
+    Ok(cost_of(compressed, MAX_IMAGE_BYTES) + unpacked as u64)
 }
 
 /// The decoder looks for the next marker wherever the last segment ended, and skips what is

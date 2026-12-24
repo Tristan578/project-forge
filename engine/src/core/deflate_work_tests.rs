@@ -49,6 +49,33 @@ fn ordinary_pixels_are_followed_to_their_end() {
     assert!(cost > BLOCK_COST && cost < BLOCK_COST + CODE_COST * pixels.len() as u64, "{cost}");
     // What follows the end is not read by the decoder.
     assert_eq!(work(&[&compressed[..], &[0; 1000]].concat()), cost);
+    assert_eq!(ends(&compressed), (compressed.len(), compressed.len()));
+}
+
+/// Where the decoder stops in a whole stream, and where this does, with the 4 bytes after it.
+fn ends(stream: &[u8]) -> (usize, usize) {
+    let (mut decoder, mut pixels) = (fdeflate::Decompressor::new(), vec![0; 1 << 20]);
+    let (read, _) = decoder.read(stream, &mut pixels, 0, true).unwrap();
+    assert!(decoder.is_done());
+    let mut walk = Walk::new(stream, u64::MAX);
+    walk.run();
+    (read, walk.bits.at - walk.bits.held as usize / 8 + 4)
+}
+
+/// `fdeflate` writes only runs of the byte before. This is from zlib at level 9, and repeats
+/// rows from up to 29,000 bytes before.
+#[test]
+fn long_distances_are_followed_too() {
+    use base64::Engine as _;
+    let stream = base64::prelude::BASE64_STANDARD.decode("\
+    eNrt3UGKa0EIhWGPcAbOXII7dendVnbw4DXdg/+DhJtEqwoyuYJyU6XdHWtjJrasjjOe8K7b3opRlnpctRfjmezWKqc3NmoyHfZ0\
+    v9i81G3P9nRcgDNVIb1Il7LvlQEAAADgz6u8GqB3dXf9ryBQvULhbvojr4jYu+q5IEdJVTl1d/revHqi5QvQ1EZPRbrzs8DVEFZc\
+    SZCurr7Coi7hqpDR1RWtkVWdP1an8J8CAAAAAAAAAAAAAAAAAAAAAP6C0paiIjR6ze+pTadmXiO//Lroq3d6pN7Xe9+VLrtfx73a\
+    U9HZdZ9lh+e+1iflNem/tv030HspGe2syfDlza8MCXwBAAAAAAAAAAAAAAAAAAAAAAAAAPAf5C89fPN266x7j+jMrLo15Y3stfs2\
+    ni6HOm/P6ly9IbsaxxsTzLhT3yp6R7mzbK41o/oM+W2Ey1mf1L1f5030lULv0UH/PIr4DVmMyl4=\
+").unwrap();
+    assert_eq!(ends(&stream), (stream.len(), stream.len()));
+    assert!(work(&stream) < BLOCK_COST + 1000 * CODE_COST);
 }
 
 #[test]
@@ -66,5 +93,5 @@ fn what_cannot_be_followed_counts_as_the_worst() {
 fn the_count_ends_when_it_is_too_much() {
     let blocks = stream(|bits| (0..1000).for_each(|at| empty_block(bits, at == 999)));
     assert!(cost_of(&blocks, 100_000) > 100_000);
-    assert!(cost_of(&blocks, 5_000_000) < 5_000_000);
+    assert!(cost_of(&blocks, 20_000_000) < 20_000_000);
 }

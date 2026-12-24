@@ -20,7 +20,7 @@ use gltf::json::mesh::{Mode, Primitive, Semantic};
 use gltf::json::validation::Checked;
 use gltf::json::{Accessor, Extras, Index, Root};
 
-use super::image_inspect::{refuse, size_of, work_of, Refusal, Work, MAX_IMAGE_BYTES, MAX_SCANNED};
+use super::image_inspect::{refuse, size_of, work_of, Refusal, Work, MAX_DECODING, MAX_IMAGE_BYTES, MAX_SCANNED};
 use super::scene_file::MAX_SCENE_ENTITIES;
 
 // `docs/features/asset-pipeline.md` names these limits too.
@@ -339,7 +339,7 @@ impl Inspector<'_> {
                 return too_slow();
             }
         }
-        let (mut sizes, mut pixels, mut scanned) = (HashMap::new(), 0_u64, 0_u64);
+        let (mut sizes, mut pixels, mut scanned, mut time) = (HashMap::new(), 0_u64, 0_u64, 0_u64);
         for texture in &self.root.textures {
             let index = texture.source.value();
             let key = same(&index);
@@ -352,6 +352,7 @@ impl Inspector<'_> {
             };
             pixels = pixels.saturating_add(size.pixels);
             scanned = scanned.saturating_add(size.scanned);
+            time = time.saturating_add(size.time);
         }
         if pixels > MAX_PIXELS {
             return refuse(
@@ -359,7 +360,7 @@ impl Inspector<'_> {
                 "the textures in the model are too large together. Make them smaller, or use fewer",
             );
         }
-        if scanned > MAX_SCANNED {
+        if scanned > MAX_SCANNED || time > MAX_DECODING {
             return too_slow();
         }
         Ok(())
