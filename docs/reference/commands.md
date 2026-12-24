@@ -2121,7 +2121,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `toggle_physics`
 
-Enable or disable physics simulation on an entity
+Enable or disable physics simulation on an entity. Enabled for the first time, a Plane or a wide flat box or cylinder becomes a fixed ground that stays in place, and anything else is dynamic and falls. Use update_physics with bodyType to change that
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

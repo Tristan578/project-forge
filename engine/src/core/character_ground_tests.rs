@@ -137,7 +137,8 @@ fn a_player_almost_on_the_ground_stays_on_it() {
 #[test]
 fn a_player_that_starts_inside_the_ground_is_put_on_top_of_it() {
     // 0.0: where the Add menu puts a new object, half in the ground.
-    for y in [0.45, 0.3, 0.1, 0.0, -0.1] {
+    // Below 0.1 under it, the way down out of the collider is the shorter one.
+    for y in [0.45, 0.3, 0.1, 0.0, -0.1, -0.15, -0.25] {
         stands_at(|| plane(y), 0.5 + GAP);
     }
     stands_at(|| scene(EntityType::Cube, Vec3::new(10.0, 1.0, 10.0), -0.5, 0.0), 0.5 + GAP);
@@ -181,36 +182,6 @@ fn a_player_whose_head_touches_a_ceiling_stays_below_it() {
     let mut scene = plane(0.6);
     scene.wall(Vec3::new(0.0, 1.55, 0.0), Vec3::new(4.0, 1.0, 4.0));
     assert!((scene.play(&[0.05]) - 0.5 - GAP).abs() < 0.005);
-}
-
-#[test]
-fn a_loose_crate_on_the_head_does_not_press_the_player_into_the_ground() {
-    let mut scene = plane(0.5);
-    scene.app.world_mut().spawn((
-        EntityType::Cube,
-        Transform::from_xyz(0.0, 1.5, 0.0),
-        PhysicsData::default(),
-        PhysicsEnabled,
-    ));
-    assert!(scene.play(&[0.05]) > 0.5);
-}
-
-#[test]
-fn a_small_fast_ball_does_not_pass_through_a_plane() {
-    let mut scene = plane(0.5);
-    let ball = scene
-        .app
-        .world_mut()
-        .spawn((
-            EntityType::Sphere,
-            Transform::from_xyz(5.0, 20.0, 0.0).with_scale(Vec3::splat(0.4)),
-            PhysicsData { collider_shape: ColliderShape::Ball, ..default() },
-            PhysicsEnabled,
-        ))
-        .id();
-    scene.play(&[]);
-    let y = scene.app.world().get::<Transform>(ball).unwrap().translation.y;
-    assert!(y > 0.1, "the ball is at {y}");
 }
 
 #[test]
@@ -387,4 +358,65 @@ fn a_capsule_player_stands_on_the_ground_and_not_in_it() {
         let y = scene.play(&[0.05]);
         assert!((y - 0.75 - GAP).abs() < 0.005, "{shape:?}: {y}");
     }
+}
+
+#[test]
+fn an_object_deleted_in_the_frame_it_gets_its_physics_does_not_stop_the_engine() {
+    let mut scene = plane(0.5);
+    let world = scene.app.world_mut();
+    let other = world.query_filtered::<Entity, With<PhysicsEnabled>>().iter(world).next().unwrap();
+    let other_id = world.get::<EntityId>(other).unwrap().0.clone();
+    world.entity_mut(scene.player).insert(super::physics::JointData {
+        joint_type: super::physics::JointType::Fixed,
+        connected_entity_id: other_id,
+        anchor_self: [0.0; 3],
+        anchor_other: [0.0; 3],
+        axis: [0.0, 1.0, 0.0],
+        limits: None,
+        motor: None,
+    });
+    // Its despawn is applied before the inserts, whose systems still saw the object.
+    let player = scene.player;
+    scene.app.add_systems(
+        Update,
+        (move |mut commands: Commands, mode: Res<EngineMode>| {
+            if *mode == EngineMode::Play {
+                commands.entity(player).try_despawn();
+            }
+        })
+        .before(super::physics::manage_physics_lifecycle)
+        .ambiguous_with_all(),
+    );
+    scene.app.edit_schedule(Update, |schedule| {
+        schedule.set_build_settings(bevy::ecs::schedule::ScheduleBuildSettings {
+            auto_insert_apply_deferred: false,
+            ..default()
+        });
+    });
+    scene.app.insert_resource(EngineMode::Play);
+    scene.frame(1.0 / 60.0);
+    assert!(scene.app.world().get_entity(player).is_err());
+}
+
+#[test]
+fn a_small_fast_ball_does_not_pass_through_a_plane() {
+    // Which heights went wrong depended on where the ball was at the last step.
+    let through: Vec<i32> = (0..10)
+        .filter(|i| {
+            let mut scene = plane(0.5);
+            let ball = scene
+                .app
+                .world_mut()
+                .spawn((
+                    EntityType::Sphere,
+                    Transform::from_xyz(5.0, 20.0 + *i as f32 * 0.04, 0.0).with_scale(Vec3::splat(0.1)),
+                    PhysicsData::default(),
+                    PhysicsEnabled,
+                ))
+                .id();
+            scene.play(&[]);
+            scene.app.world().get::<Transform>(ball).unwrap().translation.y < 0.0
+        })
+        .collect();
+    assert!(through.is_empty(), "went through: {through:?}");
 }

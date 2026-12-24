@@ -145,6 +145,18 @@ fn switching_physics_is_a_step() {
 }
 
 #[test]
+fn a_floor_in_a_stretched_parent_is_a_ground() {
+    let mut app = app();
+    let group = app.world_mut().spawn(Transform::from_scale(Vec3::new(10.0, 1.0, 10.0))).id();
+    app.world_mut().spawn((EntityId("floor".into()), EntityType::Cube, ChildOf(group), Transform::default()));
+    toggle(&mut app, "floor", true);
+    app.update();
+    let world = app.world_mut();
+    let body = world.query::<&PhysicsData>().single(world).unwrap().body_type.clone();
+    assert_eq!(body, RigidBodyKind::Fixed);
+}
+
+#[test]
 fn an_update_in_the_frame_of_the_first_toggle_is_kept() {
     let mut app = app();
     spawn(&mut app, "box");

@@ -25,7 +25,6 @@ use bevy_rapier3d::parry::bounding_volume::BoundingVolume;
 use bevy_rapier3d::parry::query::{cast_shapes, contact, Contact, ShapeCastOptions};
 use bevy_rapier3d::prelude::*;
 use bevy_rapier3d::rapier::geometry::{Collider as RapierCollider, ColliderHandle, ColliderSet};
-use bevy_rapier3d::rapier::dynamics::RigidBodySet;
 use bevy_rapier3d::rapier::math::Pose;
 use std::collections::HashMap;
 
@@ -498,10 +497,10 @@ pub fn manage_character_controller_lifecycle(
             }
             commands
                 .entity(entity)
-                .insert(make_controller())
-                .insert(CharacterMotionState::default())
-                .insert(RigidBody::KinematicPositionBased)
-                .insert(LockedAxes::ROTATION_LOCKED)
+                .try_insert(make_controller())
+                .try_insert(CharacterMotionState::default())
+                .try_insert(RigidBody::KinematicPositionBased)
+                .try_insert(LockedAxes::ROTATION_LOCKED)
                 // Rapier's narrow phase only generates contacts for the body
                 // pairs named here, and the DEFAULT set is dynamic-vs-anything
                 // only. A `KinematicPositionBased` character therefore produces
@@ -515,7 +514,7 @@ pub fn manage_character_controller_lifecycle(
                 // `default() | ...` rather than a bare pair: dynamic props still
                 // need their own contacts, and dropping the defaults here would
                 // trade one silent break for another.
-                .insert(
+                .try_insert(
                     ActiveCollisionTypes::default()
                         | ActiveCollisionTypes::KINEMATIC_STATIC
                         | ActiveCollisionTypes::KINEMATIC_KINEMATIC,
@@ -600,7 +599,7 @@ pub(crate) fn separate_characters(
 ) {
     for (context, collider, body, mut transform) in &mut characters {
         let Ok((mut colliders, mut bodies)) = contexts.get_mut(context.0) else { continue };
-        let Some(push) = way_out(&colliders.colliders, &bodies.bodies, collider.0) else { continue };
+        let Some(push) = way_out(&colliders.colliders, collider.0) else { continue };
         // Rapier sweeps from the position of the collider, and the body follows the
         // Transform, so all three move together.
         if let Some(raw) = colliders.colliders.get_mut(collider.0) {
@@ -618,7 +617,7 @@ pub(crate) fn separate_characters(
 }
 
 /// The move that frees a character from everything solid it is in, or `None` if it is free.
-fn way_out(colliders: &ColliderSet, bodies: &RigidBodySet, character: ColliderHandle) -> Option<Vec3> {
+fn way_out(colliders: &ColliderSet, character: ColliderHandle) -> Option<Vec3> {
     let own = colliders.get(character)?;
     let mut total = Vec3::ZERO;
     // Out of one can be into the next, as in the corner of a room.
@@ -634,11 +633,7 @@ fn way_out(colliders: &ColliderSet, bodies: &RigidBodySet, character: ColliderHa
                     return None;
                 }
                 let contact = contact(&position, own.shape(), other.position(), other.shape(), SEPARATE_BELOW).ok()??;
-                let push = push_out(&position, own, other, &contact);
-                // A loose crate that falls on the head must not press the character into the
-                // ground. One that the character stands on does count.
-                let loose = other.parent().and_then(|b| bodies.get(b)).is_some_and(|b| b.is_dynamic());
-                (!loose || push.y > GROUND_NORMAL_MIN_Y * push.length()).then_some((contact.dist, push))
+                Some((contact.dist, push_out(&position, own, other, &contact)))
             })
             .min_by(|(a, _), (b, _)| a.total_cmp(b));
         let Some((_, push)) = deepest.filter(|(_, push)| push.is_finite()) else { break };

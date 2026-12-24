@@ -1065,6 +1065,16 @@ fn deletes_are_applied_before_undo() {
     ));
 }
 
+/// Physics that is switched on and changed in one frame keeps the change: the toggle adds
+/// the data that the update writes to (#10666).
+#[test]
+fn physics_is_switched_on_before_it_is_changed() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(
+        "core::physics::apply_physics_toggles,core::physics::apply_physics_updates,).chain().in_set(PlayCommandSet)"
+    ));
+}
+
 /// Without it, the steps of a running game stay in the history after Stop (#10608).
 #[test]
 fn the_history_follows_the_engine_mode() {
