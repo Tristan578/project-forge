@@ -189,6 +189,14 @@ describe('sceneManager', () => {
   });
 
   describe('Rename', () => {
+    it('renameScene also renames the file of the scene', () => {
+      const project = { version: '1.0', activeSceneId: 'a', scenes: [{
+        id: 'a', name: 'Old', isStartScene: true, createdAt: '', updatedAt: '',
+        data: { formatVersion: 3, metadata: { name: 'Old', projectType: '2d' as const }, entities: [] },
+      }] };
+      expect(renameScene(project, 'a', 'New').scenes[0]).toMatchObject({ name: 'New', data: { metadata: { name: 'New', projectType: '2d' } } });
+    });
+
     it('renameScene updates name', () => {
       const project = createInitialProject();
       const sceneId = project.scenes[0].id;

@@ -110,7 +110,8 @@ test('a scene that is opened counts as saved, also when it is opened twice @engi
     expect(await isModified(page)).toBe(false);
   }
   await page.getByRole('button', { name: 'New scene' }).click();
-  await expect(page.getByText('Discard unsaved changes')).toHaveCount(0);
+  // The new scene is there without a question.
   await expect.poll(() => page.evaluate(() =>
     Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).some((node) => node.name === 'Crate'))).toBe(false);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
 });

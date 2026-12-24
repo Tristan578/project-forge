@@ -91,18 +91,19 @@ const route = async (url: string, init: RequestInit = {}): Promise<Response> => 
 // ---- The engine ----
 let engine: Record<string, unknown>;
 const handle = (name: string, data: Record<string, unknown>) => handleTransformEvent(name, data, vi.fn(), vi.fn() as never);
+const nameOf = (scene: Record<string, unknown>) => (scene.metadata as { name?: string } | undefined)?.name ?? 'Scene';
 function attachEngine() {
   setSceneDispatcher((command, payload) => {
     if (command === 'export_scene') {
       const { requestId } = payload as { requestId?: string };
       const json = JSON.stringify(engine);
-      queueMicrotask(() => handle('SCENE_EXPORTED', { json, name: 'Scene', ...(requestId ? { requestId } : {}) }));
+      queueMicrotask(() => handle('SCENE_EXPORTED', { json, name: nameOf(engine), ...(requestId ? { requestId } : {}) }));
     }
     if (command === 'load_scene' || command === 'new_scene') {
       const { gameUi: _ui, dialogue: _dialogue, sceneId: _id, ...scene } = (command === 'new_scene'
         ? sceneFixture('New') : JSON.parse((payload as { json: string }).json)) as Record<string, unknown>;
       engine = { ...scene, gameUi: null };
-      queueMicrotask(() => handle('SCENE_LOADED', { name: 'Scene' }));
+      queueMicrotask(() => handle('SCENE_LOADED', { name: nameOf(engine) }));
     }
     return { success: true };
   });
@@ -253,6 +254,42 @@ describe('another computer', () => {
 });
 
 describe('a save', () => {
+  it('keeps the new name of the open scene, in its file, in the list and in a download', async () => {
+    const rename = (from: string, to: string) => {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${from}`) }));
+      const input = screen.getByDisplayValue(from);
+      fireEvent.change(input, { target: { value: ` ${to} ` } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+    };
+    await saveTwoLevels();
+    expect(screen.queryByText('*')).toBeNull();
+    rename('Main', 'Cave');
+    // As long as nothing is saved, New Scene would lose it.
+    expect(editor().sceneModified).toBe(true);
+    await save();
+    expect(await cloudMarks()).toEqual({ Cave: 'main 1', 'Level 2': 'level 1' });
+    expect((await cloud()).scene_data.metadata?.name).toBe('Cave');
+    fireEvent.click(screen.getByLabelText('Download as a file'));
+    await waitFor(() => expect(downloadSceneFile).toHaveBeenCalled());
+    const [file, name] = vi.mocked(downloadSceneFile).mock.calls[0];
+    expect([(JSON.parse(file) as SceneFileData).metadata?.name, name]).toEqual(['Cave', 'Cave']);
+    // Another scene has its own name, and this one has the new one when the author is back.
+    await goTo('Level 2');
+    expect(editor().sceneName).toBe('Level 2');
+    await goTo('Cave');
+    expect(editor().sceneName).toBe('Cave');
+    leave();
+    await open();
+    expect([editor().sceneName, list().scenes.map((entry) => entry.name)]).toEqual(['Cave', ['Cave', 'Level 2']]);
+    // The assistant does the same.
+    act(() => { editor().renameOpenScene('Tower'); });
+    expect(screen.getByRole('button', { name: /^Tower/ })).toBeTruthy();
+    act(() => { editor().newScene(); });
+    await act(async () => { await Promise.resolve(); });
+    await save();
+    expect((await cloud()).scene_data.metadata?.name).toBe('New');
+  });
+
   it('of a project from before sends all scenes once, and says so', async () => {
     const before: ProjectScenes = {
       version: '1.0', activeSceneId: 'a',

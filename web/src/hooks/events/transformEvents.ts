@@ -24,6 +24,7 @@ import { applyWhenPrimary } from './primaryGate';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 import { recordEntityObservation } from '@/lib/game-creation/engineObservation';
 import { foldExportedSceneJson } from '@/lib/prefabs/prefabSceneFold';
+import { foldSceneNameIntoSceneJson } from '@/lib/scenes/sceneName';
 import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
 
 /** Whether the project's game UI or dialogue was edited since they were loaded or saved. */
@@ -195,16 +196,19 @@ export function handleTransformEvent(
       // when the running engine binary predates the change — every side effect
       // below is "the scene was exported", not "my request was answered", so
       // none of them may depend on it.
-      const { json: rawJson, name, requestId } = payload;
+      const { requestId } = payload;
+      const { newSceneName } = useEditorStore.getState();
+      const name = newSceneName ?? payload.name;
+      const rawJson = foldSceneNameIntoSceneJson(payload.json, newSceneName ?? null);
       const isEditedSince = endSceneExport();
-      // A checkpoint's own export request (#10050) re-dispatches the raw
-      // payload and returns immediately — it is not a user-facing save, so it
+      // A checkpoint's own export request (#10050) re-dispatches the engine's
+      // payload, with the name, and returns immediately — it is not a user-facing save, so it
       // must NOT run through autosave/panic-recovery/prefab-fold below, or a
       // checkpoint capture would double as an (unwanted) autosave tick and
       // would consume this requestId's staged prefab snapshot before the
       // save it actually belongs to ever sees it.
       if (requestId?.startsWith(CHECKPOINT_EXPORT_PREFIX)) {
-        window.dispatchEvent(new CustomEvent<SceneExportedDetail>(SCENE_EXPORTED_EVENT, { detail: payload }));
+        window.dispatchEvent(new CustomEvent<SceneExportedDetail>(SCENE_EXPORTED_EVENT, { detail: { ...payload, json: rawJson, name } }));
         return true;
       }
       const state = useEditorStore.getState();
@@ -285,6 +289,7 @@ export function handleTransformEvent(
       const isEditedSince = noteSceneLoaded();
       useEditorStore.setState({
         sceneName: payload.name,
+        newSceneName: null,
         // The game UI and dialogue belong to the project, and can hold edits that are
         // not saved anywhere, whichever scene was opened (#10557, #10571).
         // The assistant can also have built on the scene in the same moment as it asked for it.

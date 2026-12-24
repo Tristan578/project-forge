@@ -407,7 +407,11 @@ export function renameScene(project: ProjectScenes, sceneId: string, newName: st
   return {
     ...project,
     scenes: project.scenes.map(s =>
-      s.id === sceneId ? { ...s, name: newName, updatedAt: new Date().toISOString() } : s
+      s.id !== sceneId ? s : {
+        ...s, name: newName, updatedAt: new Date().toISOString(),
+        // The file has the name, too, and that is what the editor shows when the scene is opened.
+        ...(s.data?.metadata === undefined ? {} : { data: { ...s.data, metadata: { ...s.data.metadata, name: newName } } }),
+      }
     ),
   };
 }

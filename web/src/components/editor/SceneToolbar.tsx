@@ -56,7 +56,7 @@ export function SceneToolbar() {
   const newScene = useEditorStore((s) => s.newScene);
   const newSceneRefusal = useEditorStore((s) => s.newSceneRefusal);
   const sceneLoadRefusal = useEditorStore((s) => s.sceneLoadRefusal);
-  const setSceneName = useEditorStore((s) => s.setSceneName);
+  const renameOpenScene = useEditorStore((s) => s.renameOpenScene);
   const engineMode = useEditorStore((s) => s.engineMode);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
@@ -277,6 +277,11 @@ export function SceneToolbar() {
     if (accepted === false) reportNewSceneFailure();
   }, [newScene, reportNewSceneFailure]);
 
+  const rename = () => {
+    const name = editValue.trim();
+    if (name !== '' && name !== sceneName) renameOpenScene(name);
+  };
+
   const handleNew = useCallback(async () => {
     // Other scenes, menus and conversations stay, so only the open scene counts.
     // A save that is under way can still fail, and then the scene is in no other place.
@@ -335,12 +340,12 @@ export function SceneToolbar() {
           value={editValue}
           onChange={(e) => setEditValue(e.target.value)}
           onBlur={() => {
-            if (editValue.trim()) setSceneName(editValue.trim());
+            rename();
             setEditing(false);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
-              if (editValue.trim()) setSceneName(editValue.trim());
+              rename();
               setEditing(false);
             }
             if (e.key === 'Escape') setEditing(false);

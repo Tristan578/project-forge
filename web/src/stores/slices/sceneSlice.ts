@@ -12,6 +12,7 @@ import {
   createScene as createSceneIn,
   deleteScene as deleteSceneIn,
   duplicateScene as duplicateSceneIn,
+  renameScene,
   setStartScene as setStartSceneIn,
   switchScene as switchSceneIn,
   saveCurrentSceneData,
@@ -133,6 +134,8 @@ function isEngineLoadThrewLockout(error: SceneLoadError | null): boolean {
 export interface SceneSlice {
   /** Name displayed for the active viewport. */
   sceneName: string;
+  /** The name that the author gave the open scene since it was loaded. The engine does not know it. */
+  newSceneName: string | null;
   /** Whether the active viewport has unsaved edits. */
   sceneModified: boolean;
   /**
@@ -349,6 +352,8 @@ export interface SceneSlice {
   isEngineAttached: () => boolean;
   /** Update the displayed scene name. */
   setSceneName: (name: string) => void;
+  /** The author renames the open scene: here, in the list of scenes, and in the next export. @returns Whether the list could be stored. */
+  renameOpenScene: (name: string) => boolean;
   /** Update the active scene dirty flag. */
   setSceneModified: (modified: boolean) => void;
   setCloudModified: (modified: boolean) => void;
@@ -1146,6 +1151,7 @@ export const createSceneSlice: StateCreator<
   SceneSlice
 > = (set, get, api) => ({
   sceneName: 'Untitled',
+  newSceneName: null,
   sceneModified: false,
   sceneOperationRevision: 0,
   autoSaveEnabled: true,
@@ -1456,6 +1462,18 @@ export const createSceneSlice: StateCreator<
   sceneSetOutcome: () => lastSetOutcome,
   isEngineAttached: () => dispatchCommand !== null,
   setSceneName: (name) => set({ sceneName: name }),
+  renameOpenScene: (name) => {
+    const { projectId, activeSceneId } = get();
+    if (activeSceneId !== null) {
+      const list = openSceneList(projectId);
+      if (!list) return false;
+      const project = renameScene(list, activeSceneId, name);
+      if (!changeSceneList(() => saveProjectScenes(project, projectId))) return false;
+      get().setScenes(toSceneList(project), project.activeSceneId);
+    }
+    set({ sceneName: name, newSceneName: name, sceneModified: true });
+    return true;
+  },
   cloudModified: false,
   openSceneModified: false,
   setSceneModified: (modified) => set({ sceneModified: modified }),

@@ -1111,6 +1111,15 @@ describe('rename_scene', () => {
       updatedProject.activeSceneId
     );
   });
+
+  it.each([true, false])('renames the open scene as the author does (stored: %s)', async (isStored) => {
+    mockRenameScene.mockClear();
+    const renameOpenScene = vi.fn(() => isStored);
+    const { result } = await invokeHandler(sceneManagementHandlers, 'rename_scene', { sceneId: 'scene_1', name: 'Intro' }, { activeSceneId: 'scene_1', renameOpenScene });
+    expect(renameOpenScene).toHaveBeenCalledExactlyOnceWith('Intro');
+    expect(result.success).toBe(isStored);
+    expect(mockRenameScene).not.toHaveBeenCalled();
+  });
 });
 
 // ---------------------------------------------------------------------------

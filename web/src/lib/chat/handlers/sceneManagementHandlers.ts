@@ -398,6 +398,10 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     const byName = getSceneByName(project, p.data.sceneId);
     if (byName) targetId = byName.id;
 
+    if (targetId === ctx.store.activeSceneId) {
+      if (!ctx.store.renameOpenScene(p.data.name)) return { success: false, error: 'The scene could not be renamed, because the list of scenes could not be stored in this browser.' };
+      return { success: true, result: { message: `Renamed scene to "${p.data.name}"` } };
+    }
     const updated = renameScene(project, targetId, p.data.name);
     saveProjectScenes(updated, ctx.store.projectId);
     ctx.store.setScenes(
