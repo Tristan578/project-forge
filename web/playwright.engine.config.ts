@@ -104,7 +104,7 @@ export default defineConfig({
   // e2e/engine/openProject.spec.ts (#10659) opens the project page, not /dev: the only spec
   // here in which a stored scene waits for the engine. Two boots, for the reload.
   // e2e/engine/templates.spec.ts (#10670) opens and plays all eleven starter games in two
-  // boots, and solves Block Puzzle in a third. It raises its cap to E2E_TIMEOUT_PIPELINE_LIVE_MS.
+  // boots. It raises its cap to E2E_TIMEOUT_PIPELINE_LIVE_MS.
   // e2e/engine/undoDelete.spec.ts (#10579) deletes an object with children and undoes
   // it through the real bridge: one engine boot, under the default cap.
   testMatch: '**/*.spec.ts',
