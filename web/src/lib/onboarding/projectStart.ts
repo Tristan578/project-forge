@@ -93,11 +93,13 @@ export function resetProjectStartTries(projectId: string): void {
 
 const UNUSED_KEYS = new Set(Object.keys(emptySceneFile('')));
 
-/** Whether a stored scene is still as the dashboard created it. Every scene that the editor saves has more in it. */
+/**
+ * Whether a stored scene is still as the dashboard created it. The engine writes more into every
+ * scene that the editor saves, such as the controls. The objects say nothing: a new project can
+ * start with some (#10674).
+ */
 function isUnused(sceneData: unknown): boolean {
-  if (typeof sceneData !== 'object' || sceneData === null) return false;
-  const { entities } = sceneData as { entities?: unknown };
-  return Array.isArray(entities) && entities.length === 0 && Object.keys(sceneData).every((key) => UNUSED_KEYS.has(key));
+  return typeof sceneData === 'object' && sceneData !== null && Object.keys(sceneData).every((key) => UNUSED_KEYS.has(key));
 }
 
 /**

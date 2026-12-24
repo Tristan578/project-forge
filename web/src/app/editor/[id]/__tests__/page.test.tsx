@@ -23,6 +23,8 @@ import { emptySceneFile } from '@/lib/scenes/sceneValidation';
 import { useEditorStore } from '@/stores/editorStore';
 import { hasDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { isRecoverySettling, recoverySceneLoaded, recoverySceneReplaced } from '@/lib/storage/autoSave';
+import { useDialogueStore } from '@/stores/dialogueStore';
+import { withDialogue } from '@/lib/scenes/sceneDialogue';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 
 const routerPush = vi.fn();
@@ -125,7 +127,7 @@ describe('EditorPage cold open (#10192, deferred scene load ownership)', () => {
   // The choice from the dashboard stays in the tab. The project can have been built and saved in
   // another one meanwhile, and the template would replace that work (#10150).
   it.each([
-    ['drops a waiting template when the project was saved since', { ...emptySceneFile('A', '3d'), entities: [{ entityId: 'mine' }] }, null],
+    ['drops a waiting template when the project was saved since', { ...emptySceneFile('A', '3d'), entities: [{ entityId: 'mine' }], inputBindings: { actions: {}, preset: null } }, null],
     ['keeps it for a project that is still as it was created', emptySceneFile('A', '3d'), { kind: 'template', templateId: 'platformer' }],
   ])('%s', async (_what, sceneData, start) => {
     stashProjectStart('project-a', { kind: 'template', templateId: 'platformer' });
@@ -228,6 +230,23 @@ describe('EditorPage reopen restores the completion mode (#9998)', () => {
     // Until the project settles, its own scene must not count as unsaved work.
     recoverySceneLoaded();
     expect(isRecoverySettling()).toBe(true);
+  });
+
+  // #10562: the same goes for the dialogue.
+  it('shows the project\'s own dialogue before the engine attaches, not what this browser held', async () => {
+    const dialogue = () => useDialogueStore.getState();
+    dialogue().loadTrees({});
+    dialogue().addTree('Saved');
+    const saved = dialogue().dialogueTrees;
+    dialogue().loadTrees({});
+    dialogue().addTree('Previous project');
+    localStorage.setItem('forge_dialogue_trees', JSON.stringify(dialogue().dialogueTrees));
+    serveProject(withDialogue(BASE_SCENE, saved));
+
+    render(<EditorPage />);
+
+    await waitFor(() => expect(dialogue().dialogueTrees).toEqual(saved));
+    localStorage.clear();
   });
 
   it('opens a legacy project (no field) in the legacy win mode, not the previous project mode', async () => {

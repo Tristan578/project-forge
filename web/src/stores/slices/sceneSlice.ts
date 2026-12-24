@@ -57,7 +57,9 @@ import {
   stageSceneCompletionMode,
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
+import { readDialogueFromSceneData, withDialogue } from '@/lib/scenes/sceneDialogue';
 import { readGameUiFromSceneData, withGameUi } from '@/lib/scenes/sceneGameUi';
+import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { recoverySceneReplaced } from '@/lib/storage/autoSave';
 import { showError } from '@/lib/toast';
@@ -708,8 +710,8 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
 }
 
 /**
- * Restore the music arrangement and the game UI (#10557) carried by a
- * just-loaded scene, or clear them when the scene has none. Without this,
+ * Restore the music arrangement, the game UI (#10557) and the dialogue (#10562)
+ * carried by a just-loaded scene, or clear them when the scene has none. Without this,
  * `loadScene`/`newScene` left whatever was in those stores from the PREVIOUS
  * scene, which then rode along into the new scene's next cloud save (#10058).
  * `json` is untrusted (AI/chat input, a local file pick, an auto-save entry), so
@@ -720,10 +722,11 @@ function syncEditorDataFromLoadedScene(json: string): void {
   try {
     scene = JSON.parse(json);
   } catch {
-    // Read as a scene that has neither.
+    // Read as a scene that has none of them.
   }
   useMusicArrangementStore.getState().hydrate(readArrangementFromSceneData(scene));
   useUIBuilderStore.getState().loadScreens(readGameUiFromSceneData(scene));
+  useDialogueStore.getState().loadTrees(readDialogueFromSceneData(scene));
 }
 
 /**
@@ -1352,6 +1355,7 @@ export const createSceneSlice: StateCreator<
     // scene left behind (#10058).
     useMusicArrangementStore.getState().hydrate(null);
     useUIBuilderStore.getState().loadScreens(null);
+    useDialogueStore.getState().loadTrees({});
     recoverySceneReplaced();
     return true;
   },
@@ -1580,7 +1584,7 @@ export const createSceneSlice: StateCreator<
     }
 
     // Now, not after the wait below: an accepted template can still land after this
-    // gives up on it, and must not land under the last scene's UI or music (#10557).
+    // gives up on it, and must not land under the last scene's UI, music or dialogue (#10557).
     syncEditorDataFromLoadedScene(sceneJson);
     recoverySceneReplaced();
 
@@ -1789,11 +1793,11 @@ export const createSceneSlice: StateCreator<
       // (scene.FR-1 N1) — otherwise restoring silently discards them. The
       // completion mode (#9998) is omitted by the engine for the same reason and
       // this read-back skips the SCENE_EXPORTED fold, so it is added here too.
-      // So is the game UI (#10557).
-      const captured = withGameUi(withCompletionMode(
+      // So are the game UI (#10557) and the dialogue (#10562).
+      const captured = withDialogue(withGameUi(withCompletionMode(
         withCheckpointPrefabData(await captureCheckpointScene(requestSceneExport)),
         get().sceneGraph.completionMode,
-      ), useUIBuilderStore.getState().serialize());
+      ), useUIBuilderStore.getState().serialize()), useDialogueStore.getState().dialogueTrees);
       if (!isCurrent()) throw new Error('The project or scene changed while capturing. Try again in the intended scene.');
       const project = saveCurrentSceneData(loadProjectScenes(projectId), captured);
       // A checkpoint is independent of the active save. Failure must not alter
@@ -1868,7 +1872,7 @@ export const createSceneSlice: StateCreator<
       }
       return outcome.accepted;
     };
-    // `dispatchRestoreLoad`, plus the arrangement and game UI sync `loadScene`/`newScene`/
+    // `dispatchRestoreLoad`, plus the arrangement, game UI and dialogue sync `loadScene`/`newScene`/
     // `loadTemplate` get. Used ONLY for the primary restore below, never for
     // this function's own rollback (restoring `prior` on failure): `prior` is
     // the scene that was already active — and whose arrangement is still
@@ -1894,11 +1898,11 @@ export const createSceneSlice: StateCreator<
       // with its completion mode (#9998), which the engine read-back lacks, so
       // a recovery re-apply of `prior` restages that mode rather than the
       // legacy default.
-      // Its game UI (#10557) comes along for the same reason.
-      prior = withGameUi(
+      // Its game UI (#10557) and dialogue (#10562) come along for the same reason.
+      prior = withDialogue(withGameUi(
         withCompletionMode(await captureCheckpointScene(requestSceneExport), get().sceneGraph.completionMode),
         useUIBuilderStore.getState().serialize(),
-      );
+      ), useDialogueStore.getState().dialogueTrees);
       if (!isCurrent()) throw new Error('The project changed while restoring. Try again in the intended project.');
       const active = result.project.scenes.find((scene) => scene.id === result.project.activeSceneId)!;
       const activeData = active.data ?? emptySceneFile(active.name);
@@ -1944,8 +1948,9 @@ export const createSceneSlice: StateCreator<
           // clear it — a checkpoint capture never carries an arrangement, so
           // the sync would read as "this scene has none" and wipe out the very
           // arrangement the rollback is putting the user back onto (#10058).
-          // The game UI is different: the restore replaced it, and `prior` has it.
+          // The game UI and dialogue are different: the restore replaced them, and `prior` has them.
           useUIBuilderStore.getState().loadScreens(readGameUiFromSceneData(prior));
+          useDialogueStore.getState().loadTrees(readDialogueFromSceneData(prior));
           await applyCheckpointScene(prior, dispatchRestoreLoad, requestSceneExport, isCurrent);
           // Confirmed by the same SCENE_LOADED wait as the success path above —
           // the prior scene is back, so its name/dirty flag come back with it.

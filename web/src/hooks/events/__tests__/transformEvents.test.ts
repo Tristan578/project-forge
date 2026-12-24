@@ -1188,6 +1188,28 @@ describe('handleTransformEvent', () => {
       },
     );
 
+    it.each([
+      ['a new scene leaves an open project its name', 'p1', 'Untitled', 'Star Run'],
+      ['a scene with a name brings it', 'p1', 'Cave', 'Cave'],
+      ['without a project a new scene has none', null, 'Untitled', 'Untitled'],
+    ])('%s (#10149)', (_what, projectId, loaded, expected) => {
+      vi.mocked(useEditorStore.getState).mockReturnValue({ projectId, sceneName: 'Star Run', sceneLoadCount: 0 } as unknown as ReturnType<typeof useEditorStore.getState>);
+      handleTransformEvent('SCENE_LOADED', { name: loaded }, mockSetGet.set, mockSetGet.get);
+      expect(useEditorStore.setState).toHaveBeenCalledWith(expect.objectContaining({ sceneName: expected }));
+    });
+
+    it('exports a new scene of a project under the name of the project (#10149)', () => {
+      vi.mocked(useEditorStore.getState).mockReturnValue({ projectId: 'p1', sceneName: 'Star Run' } as unknown as ReturnType<typeof useEditorStore.getState>);
+      const receive = vi.fn<(event: Event) => void>();
+      window.addEventListener(SCENE_EXPORTED_EVENT, receive);
+      const json = JSON.stringify({ metadata: { name: 'Untitled', projectType: '3d' }, entities: [] });
+      handleTransformEvent('SCENE_EXPORTED', { json, name: 'Untitled' }, mockSetGet.set, mockSetGet.get);
+      window.removeEventListener(SCENE_EXPORTED_EVENT, receive);
+      const { detail } = receive.mock.calls[0][0] as CustomEvent<{ json: string; name: string }>;
+      expect(detail.name).toBe('Star Run');
+      expect(JSON.parse(detail.json)).toMatchObject({ metadata: { name: 'Star Run', projectType: '3d' } });
+    });
+
     it('resets scene state via setState', () => {
       const payload = { name: 'LoadedScene' };
       vi.mocked(useEditorStore.getState).mockReturnValue({ sceneLoadCount: 4 } as unknown as ReturnType<typeof useEditorStore.getState>);
