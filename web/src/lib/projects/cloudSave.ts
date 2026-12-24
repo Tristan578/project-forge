@@ -97,7 +97,7 @@ function take(projectId: string, name: string, sceneData: SceneFileData): Taken 
   }
 }
 
-async function saveAll(session: CloudSession, name: string, { sceneData, mine, list, before, reason }: Taken): Promise<CloudSaveResult> {
+async function saveAll(session: CloudSession, { sceneData, mine, list, before, reason }: Taken): Promise<CloudSaveResult> {
   const { projectId } = session;
   const openId = readSceneId(sceneData);
   // Without a list this only finds out who has saved, or stores the open scene when nothing else fits here.
@@ -151,7 +151,7 @@ async function saveAll(session: CloudSession, name: string, { sceneData, mine, l
     session.unconfirmed.add(saveId);
     const response = await send(
       `/api/projects/${projectId}`,
-      JSON.stringify({ name, sceneData, baseRevision: session.revision, baseUpdatedAt: session.updatedAt, saveId, openVersion, scenes }),
+      JSON.stringify({ sceneData, baseRevision: session.revision, baseUpdatedAt: session.updatedAt, saveId, openVersion, scenes }),
       tooBig(mine.name, true),
     );
     const answer = await response.json().catch(() => null) as {
@@ -243,11 +243,11 @@ function hasOtherScenes(projectId: string): boolean {
 }
 
 /** A server from before, which stores the open scene and nothing else. */
-async function saveOpenScene(projectId: string, name: string, sceneData: unknown): Promise<CloudSaveResult> {
+async function saveOpenScene(projectId: string, sceneData: unknown): Promise<CloudSaveResult> {
   const res = await fetch(`/api/projects/${projectId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, sceneData }),
+    body: JSON.stringify({ sceneData }),
   });
   if (res.ok) {
     return { ok: true, savedAt: new Date().toISOString(), ...(hasOtherScenes(projectId) ? { isPartial: true, message: BY_OLD_SERVER } : {}) };
@@ -269,7 +269,7 @@ let last: Promise<unknown> = Promise.resolve();
  * Save the open scene, and all other scenes of the project that have changed.
  *
  * @param projectId - The project's database ID
- * @param name - Scene/project name to store
+ * @param name - The name of the open scene, for messages. The project keeps its own, which the dashboard changes (#10669).
  * @param sceneJson - Serialized scene JSON string from the engine
  * @param arrangement - The music arrangement to persist alongside the scene (#9854), under a
  *   namespaced key in the same `sceneData`; `null`/empty leaves no arrangement behind.
@@ -298,9 +298,9 @@ export async function saveSceneToCloud(
   if (session && isScene) {
     // Now, because the author can go on to another scene while this save waits or runs.
     const taken = take(projectId, name, sceneData as SceneFileData);
-    run = () => saveAll(session, name, taken);
+    run = () => saveAll(session, taken);
   } else {
-    run = () => saveOpenScene(projectId, name, sceneData);
+    run = () => saveOpenScene(projectId, sceneData);
   }
   const result = last.then(run).catch((error: unknown): CloudSaveResult => ({
     ok: false,

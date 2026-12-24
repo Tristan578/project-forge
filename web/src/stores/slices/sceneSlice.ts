@@ -136,6 +136,8 @@ export interface SceneSlice {
   sceneName: string;
   /** The name that the author gave the open scene since it was loaded. The engine does not know it. */
   newSceneName: string | null;
+  /** The name of the open project, or `null` without one. */
+  projectName: string | null;
   /** Whether the active viewport has unsaved edits. */
   sceneModified: boolean;
   /**
@@ -352,6 +354,8 @@ export interface SceneSlice {
   isEngineAttached: () => boolean;
   /** Update the displayed scene name. */
   setSceneName: (name: string) => void;
+  /** The project has its own name, which no scene changes (#10669). */
+  setProjectName: (name: string | null) => void;
   /** The author renames the open scene: here, in the list of scenes, and in the next export. @returns Whether the list could be stored. */
   renameOpenScene: (name: string) => boolean;
   /** Update the active scene dirty flag. */
@@ -1152,6 +1156,7 @@ export const createSceneSlice: StateCreator<
 > = (set, get, api) => ({
   sceneName: 'Untitled',
   newSceneName: null,
+  projectName: null,
   sceneModified: false,
   sceneOperationRevision: 0,
   autoSaveEnabled: true,
@@ -1462,6 +1467,7 @@ export const createSceneSlice: StateCreator<
   sceneSetOutcome: () => lastSetOutcome,
   isEngineAttached: () => dispatchCommand !== null,
   setSceneName: (name) => set({ sceneName: name }),
+  setProjectName: (name) => set({ projectName: name }),
   renameOpenScene: (name) => {
     const { projectId, activeSceneId } = get();
     if (activeSceneId !== null) {
@@ -1555,7 +1561,7 @@ export const createSceneSlice: StateCreator<
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;
-    set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
+    set({ projectId: id, projectName: null, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
   },
   saveToCloud: (requestId) => {
     // Same refusal as `saveScene`, and the one that matters most: this path

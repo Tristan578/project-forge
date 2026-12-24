@@ -43,6 +43,7 @@ import { GET as GET_SCENE, PUT as PUT_SCENE } from '@/app/api/projects/[id]/scen
 import { AutoSaveRecovery } from '@/components/editor/AutoSaveRecovery';
 import { EarlierSetsOffer } from '@/components/editor/EarlierSetsOffer';
 import { SceneBrowser } from '@/components/editor/SceneBrowser';
+import { formatSavedAt } from '@/components/editor/SaveStatus';
 import { SceneToolbar } from '@/components/editor/SceneToolbar';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
@@ -254,6 +255,23 @@ describe('another computer', () => {
 });
 
 describe('a save', () => {
+  it('happens with the Save button, says when, and leaves the name of the project alone (#10669)', async () => {
+    const status = () => screen.getByRole('status').textContent;
+    await saveTwoLevels();
+    vi.mocked(downloadSceneFile).mockClear();
+    act(() => { editor().newScene(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(status()).toBe('Unsaved changes');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(status()).toBe(`Saved ${formatSavedAt(editor().lastCloudSave!)}`), { timeout: 5000 });
+    expect((await cloud()).scene_data.metadata?.name).toBe('New');
+    expect(await sql()`SELECT name FROM projects WHERE id = ${id}`).toEqual([{ name: 'Game' }]);
+    expect(downloadSceneFile).not.toHaveBeenCalled();
+    fault = (_url, method) => (method === 'PUT' ? 'offline' : undefined);
+    await save('error');
+    expect(status()).toBe('Not saved');
+  });
+
   it('keeps the new name of the open scene, in its file, in the list and in a download', async () => {
     const rename = (from: string, to: string) => {
       fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${from}`) }));
@@ -269,7 +287,7 @@ describe('a save', () => {
     await save();
     expect(await cloudMarks()).toEqual({ Cave: 'main 1', 'Level 2': 'level 1' });
     expect((await cloud()).scene_data.metadata?.name).toBe('Cave');
-    fireEvent.click(screen.getByLabelText('Download as a file'));
+    fireEvent.click(screen.getByLabelText('Download a copy'));
     await waitFor(() => expect(downloadSceneFile).toHaveBeenCalled());
     const [file, name] = vi.mocked(downloadSceneFile).mock.calls[0];
     expect([(JSON.parse(file) as SceneFileData).metadata?.name, name]).toEqual(['Cave', 'Cave']);
@@ -549,7 +567,7 @@ describe('a save', () => {
     expect(editor().openSceneModified).toBe(true);
     const download = async () => {
       vi.mocked(downloadSceneFile).mockClear();
-      fireEvent.click(editor().projectId ? screen.getByLabelText('Download as a file') : screen.getByLabelText('Save'));
+      fireEvent.click(editor().projectId ? screen.getByLabelText('Download a copy') : screen.getByLabelText('Save'));
       await waitFor(() => expect(downloadSceneFile).toHaveBeenCalledOnce());
     };
     await download();
@@ -635,7 +653,7 @@ describe('a save', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New scene' }));
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
     expect(markOf(engine)).toBe('main 1b');
-    fireEvent.click(screen.getByRole('button', { name: 'Download as a file' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download a copy' }));
     await act(async () => { await Promise.resolve(); });
     expect(mark()).toBe(true);
     requests = [];

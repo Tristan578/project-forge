@@ -142,7 +142,7 @@ describe('SceneToolbar', () => {
     mockEditorStore({ projectId, cloudModified: true, setCloudModified, saveScene });
     render(<SceneToolbar />);
     expect(screen.getByText('*')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: projectId ? 'Download as a file' : 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: projectId ? 'Download a copy' : 'Save' }));
     act(() => {
       window.dispatchEvent(new CustomEvent(SCENE_EXPORTED_EVENT, { detail: { json: '{}', name: 'Mine', requestId: saveScene.mock.calls[0][0] } }));
     });

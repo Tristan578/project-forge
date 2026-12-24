@@ -15,8 +15,9 @@ import { isOpenSceneOnlyHere, type NewestSave } from '@/lib/projects/cloudScenes
 import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
 import type { SceneEntry } from '@/lib/scenes/sceneManager';
 import { dismissToast, showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
-import { Save, FolderOpen, FilePlus, FileDown, Download, Cloud, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
+import { Save, FolderOpen, FilePlus, FileDown, Download, Undo2, Redo2, Layers } from 'lucide-react';
 import { ExportDialog } from './ExportDialog';
+import { SaveStatus } from './SaveStatus';
 import { SaveConflictDialog } from './SaveConflictDialog';
 import { SceneBrowser } from './SceneBrowser';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
@@ -396,7 +397,7 @@ export function SceneToolbar() {
         onClick={projectId ? handleCloudSave : handleSave}
         disabled={!isEdit}
         className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
-        title={projectId ? 'Save the project to the cloud (Ctrl+S)' : 'Save (Ctrl+S)'}
+        title={projectId ? 'Save the project (Ctrl+S)' : 'Save this scene as a file (Ctrl+S)'}
         aria-label="Save"
       >
         <Save size={13} />
@@ -408,40 +409,14 @@ export function SceneToolbar() {
           onClick={handleSave}
           disabled={!isEdit}
           className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
-          title="Download this scene as a .forge file"
-          aria-label="Download as a file"
+          title="Download a copy of this scene as a .forge file"
+          aria-label="Download a copy"
         >
           <FileDown size={13} />
         </button>
       )}
 
-      {/* Cloud save indicator — accessible with live region for screen readers */}
-      {projectId && (
-        <div
-          role="status"
-          aria-live="polite"
-          tabIndex={0}
-          className="flex h-6 w-6 items-center justify-center rounded focus:outline-none focus:ring-1 focus:ring-amber-500"
-          title={
-            cloudSaveStatus === 'saved' ? 'Saved to cloud' :
-            cloudSaveStatus === 'saving' ? 'Saving to cloud...' :
-            cloudSaveStatus === 'error' ? 'Cloud save error' :
-            'Not saved'
-          }
-        >
-          {cloudSaveStatus === 'saved' && <Cloud size={13} className="text-green-500" aria-hidden="true" />}
-          {cloudSaveStatus === 'saving' && <Loader2 size={13} className="animate-spin text-blue-500" aria-hidden="true" />}
-          {cloudSaveStatus === 'error' && <CloudOff size={13} className="text-red-500" aria-hidden="true" />}
-          {/* Visually hidden text for aria-live announcement — DOM text content
-              is required for screen readers to detect changes in live regions. */}
-          <span className="sr-only">
-            {cloudSaveStatus === 'saved' ? 'Saved to cloud' :
-             cloudSaveStatus === 'saving' ? 'Saving to cloud...' :
-             cloudSaveStatus === 'error' ? 'Cloud save error' :
-             'Not saved'}
-          </span>
-        </div>
-      )}
+      <SaveStatus />
 
       {/* Load button */}
       <button

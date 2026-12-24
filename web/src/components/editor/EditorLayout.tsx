@@ -357,7 +357,8 @@ export function EditorLayout() {
   const rightPanelTab = useChatStore((s) => s.rightPanelTab);
   const setRightPanelTab = useChatStore((s) => s.setRightPanelTab);
   const toggleChatOverlay = useWorkspaceStore((s) => s.toggleChatOverlay);
-  const sceneName = useEditorStore((s) => s.sceneName);
+  // A new scene does not make it another project.
+  const sceneName = useEditorStore((s) => s.projectName ?? s.sceneName);
   const hydrateFromServer = useGenerationStore((s) => s.hydrateFromServer);
   const layout = useResponsiveLayout();
 
