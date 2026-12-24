@@ -56,7 +56,7 @@ function whyNot(): string | null {
   return null;
 }
 
-type Placed = { position: [number, number, number]; scale: [number, number, number] };
+type Placed = { position: [number, number, number]; scale: [number, number, number]; hasPhysics: boolean };
 
 /** Ask the engine where objects are. One that does not answer is left out. */
 async function placesOf(entityIds: readonly string[]): Promise<Map<string, Placed>> {
@@ -68,30 +68,59 @@ async function placesOf(entityIds: readonly string[]): Promise<Map<string, Place
   await waitUntil(() => entityIds.every(answered));
   const places = new Map<string, Placed>();
   for (const id of entityIds) {
-    const transform = answered(id) ? readEntityObservation(id)?.transform : undefined;
-    if (transform) places.set(id, { position: transform.position, scale: transform.scale });
+    const answer = answered(id) ? readEntityObservation(id) : undefined;
+    if (answer?.transform) {
+      const { position, scale } = answer.transform;
+      places.set(id, { position, scale, hasPhysics: answer.hasPhysics ?? false });
+    }
   }
   return places;
 }
 
 const isLight = (node: SceneNode) => node.components.some((name) => name.endsWith('Light'));
 
-/** A place on the ground where no other object stands. */
-export async function findFreePlace(): Promise<[x: number, z: number]> {
+/** Where everything is that a player could see or touch. */
+function placesOfObjects(): Promise<Map<string, Placed>> {
   const nodes = Object.values(state().sceneGraph.nodes);
   const camera = resolveCameraEntityId(nodes);
-  const places = await placesOf(nodes
+  return placesOf(nodes
     .filter((node) => node.entityId !== camera && !isLight(node))
     .map((node) => node.entityId));
-  return freePlace([...places.values()]
-    .filter(({ scale: [width, , depth] }) => width < FLOOR_SIZE && depth < FLOOR_SIZE)
-    .map(({ position }) => position));
+}
+
+const isFloor = ({ scale: [width, , depth] }: Placed) => width >= FLOOR_SIZE && depth >= FLOOR_SIZE;
+
+/** A place on the ground where no other object stands. */
+export async function findFreePlace(): Promise<[x: number, z: number]> {
+  const places = await placesOfObjects();
+  return freePlace([...places.values()].filter((place) => !isFloor(place)).map(({ position }) => position));
 }
 
 function applyLinks(links: readonly GameLink[]): void {
   for (const link of links) {
     if (link.action === 'add') state().addGameComponent(link.entityId, link.component);
     else state().removeGameComponent(link.entityId, link.type);
+  }
+}
+
+async function givePhysics(entityId: string, part: GamePart) {
+  const { bodyType, isSensor, upright = false } = GAME_PART_INFO[part].physics;
+  state().togglePhysics(entityId, true);
+  await waitForEngineFrame();
+  // Not the store's `updatePhysics`: it writes the values into the Inspector of
+  // whatever is selected. The engine reports them for the right object.
+  getCommandDispatcher()?.('update_physics', {
+    entityId,
+    ...buildPhysicsFromPartial({
+      bodyType, isSensor, lockRotationX: upright, lockRotationY: upright, lockRotationZ: upright,
+    }),
+  });
+}
+
+/** A player falls through a floor without physics. One that was given physics by hand stays as it is. */
+async function makeFloorsSolid() {
+  for (const [entityId, place] of await placesOfObjects()) {
+    if (isFloor(place) && !place.hasPhysics) await givePhysics(entityId, 'ground');
   }
 }
 
@@ -103,17 +132,8 @@ async function givePart(entityId: string, part: GamePart | null, position: [numb
   }
 
   if (part) {
-    const { bodyType, isSensor, upright = false } = GAME_PART_INFO[part].physics;
-    state().togglePhysics(entityId, true);
-    await waitForEngineFrame();
-    // Not the store's `updatePhysics`: it writes the values into the Inspector of
-    // whatever is selected. The engine reports them for the right object.
-    getCommandDispatcher()?.('update_physics', {
-      entityId,
-      ...buildPhysicsFromPartial({
-        bodyType, isSensor, lockRotationX: upright, lockRotationY: upright, lockRotationZ: upright,
-      }),
-    });
+    await givePhysics(entityId, part);
+    if (part === 'player') await makeFloorsSolid();
     if (part === 'goal') applyLinks(rulesReplacedByGoal(state()));
     for (const component of componentsFor(part, entityId, position)) state().addGameComponent(entityId, component);
   } else {
@@ -157,23 +177,33 @@ export function addGamePart(part: GamePart): Promise<GamePartResult> {
   });
 }
 
+async function setNow(entityId: string, part: GamePart | null): Promise<GamePartResult> {
+  const node = ownEntry(state().sceneGraph.nodes, entityId);
+  if (!node) return { ok: false, error: 'This object is not in the scene any more.' };
+  const place = (await placesOf([entityId])).get(entityId);
+  if (!place) return { ok: false, error: `${node.name} could not be changed. Try again.` };
+  await givePart(entityId, part, place.position);
+  return {
+    ok: true, entityId,
+    message: part
+      ? `${node.name} is now: ${GAME_PART_INFO[part].label}. ${GAME_PART_INFO[part].description}`
+      : `${node.name} does nothing special now.`,
+  };
+}
+
 /** Let an object play `part`, or nothing special with null. Its look and place stay. */
 export function setGamePart(entityId: string, part: GamePart | null): Promise<GamePartResult> {
   return inTurn(async () => {
     const error = whyNot();
-    if (error) return { ok: false, error };
-    const node = ownEntry(state().sceneGraph.nodes, entityId);
-    if (!node) return { ok: false, error: 'This object is not in the scene any more.' };
-    const place = (await placesOf([entityId])).get(entityId);
-    if (!place) return { ok: false, error: `${node.name} could not be changed. Try again.` };
-    await givePart(entityId, part, place.position);
-    return {
-      ok: true, entityId,
-      message: part
-        ? `${node.name} is now: ${GAME_PART_INFO[part].label}. ${GAME_PART_INFO[part].description}`
-        : `${node.name} does nothing special now.`,
-    };
+    return error ? { ok: false, error } : setNow(entityId, part);
   });
+}
+
+/** An object the creator already calls the player, but which cannot be moved yet. */
+function namedPlayer(): string | undefined {
+  return Object.values(state().sceneGraph.nodes).find((node) =>
+    node.name.trim().toLowerCase() === 'player'
+    && partOf(node.entityId, ownEntry(state().allGameComponents, node.entityId) ?? [], null) === null)?.entityId;
 }
 
 /**
@@ -197,11 +227,18 @@ export function addWayToWin(): Promise<GamePartResult> {
     for (const entityId of missing.brokenRules) state().removeGameComponent(entityId, 'winCondition');
     let entityId: string | null = null;
     const added: string[] = [];
-    for (const part of [...(missing.needsPlayer ? ['player'] as const : []), ...(missing.needsGoal ? ['goal'] as const : [])]) {
-      const result = await addNow(part);
+    if (missing.needsPlayer) {
+      const candidate = namedPlayer();
+      const result = candidate ? await setNow(candidate, 'player') : await addNow('player');
       if (!result.ok) return result;
-      entityId = result.entityId;
-      added.push(part === 'player' ? 'a player' : 'a goal');
+      ({ entityId } = result);
+      if (!candidate) added.push('a player');
+    }
+    if (missing.needsGoal) {
+      const result = await addNow('goal');
+      if (!result.ok) return result;
+      ({ entityId } = result);
+      added.push('a goal');
     }
     applyLinks(missingLinks(state()));
     const how = missing.needsGoal ? 'Reach the goal to win.' : 'Collect all coins to win.';

@@ -39,17 +39,17 @@ test.describe('A first game @engine @engine-smoke', () => {
     await editor.load();
 
     await pressPlay(page);
-    await expect(page.getByText('there is no way to win yet')).toBeVisible();
+    await expect(page.getByText('You can play, but there is no way to win yet.')).toBeVisible();
     await page.getByRole('button', { name: 'Add a goal' }).click();
-    await expect(page.getByText('Added a player and a goal.', { exact: false })).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
+    await expect(page.getByText('Added a goal.', { exact: false })).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
 
     await pressPlay(page);
-    await expect(page.getByText('there is no way to win yet')).toHaveCount(0);
+    await expect(page.getByText('You can play, but there is no way to win yet.')).toHaveCount(0);
 
     // The keys work without a click into the view.
-    const [startX] = await positionOf(page, 'Player 2');
+    const [startX] = await positionOf(page, 'Player');
     await page.keyboard.down('ArrowRight');
-    await expect.poll(async () => (await positionOf(page, 'Player 2'))[0], { timeout: E2E_TIMEOUT_INTERACTION_MS })
+    await expect.poll(async () => (await positionOf(page, 'Player'))[0], { timeout: E2E_TIMEOUT_INTERACTION_MS })
       .toBeGreaterThan(startX + 0.5);
     await page.keyboard.up('ArrowRight');
   });

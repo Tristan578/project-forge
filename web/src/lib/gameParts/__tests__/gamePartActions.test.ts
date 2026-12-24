@@ -45,7 +45,7 @@ const dispatch = vi.fn((command: string, payload: unknown) => {
       setTimeout(() => addThing(rest.id as string, rest.name as string, { position: rest.position as number[] }), 1);
       break;
     case 'get_entity_details':
-      if (known) setTimeout(() => recordEntityObservation({ entityId, rotation: [0, 0, 0], ...known }), 1);
+      if (known) setTimeout(() => recordEntityObservation({ entityId, rotation: [0, 0, 0], physics: null, ...known }), 1);
       break;
     case 'update_transform':
       if (known) Object.assign(known, rest);
@@ -87,6 +87,16 @@ describe('adding parts', () => {
     expect(new Set(Object.values(things).map(({ position: [x, , z] }) => `${x} ${z}`)).size).toBe(4);
     expect(selected).toBe(coins[2]);
     expect(Object.values(state().sceneGraph.nodes).map(({ name }) => name)).toEqual(['Player', 'Coin', 'Coin 2', 'Coin 3']);
+  });
+
+  it('makes the floor solid for a player, unless it was given physics by hand', async () => {
+    addThing('floor', 'Ground', { scale: [5, 1, 5] });
+    addThing('ice', 'Ice', { scale: [5, 1, 5], physics: { bodyType: 'dynamic' } });
+    addThing('box', 'Box');
+    await addGamePart('player');
+    expect(things.floor.physics).toMatchObject({ bodyType: 'fixed', isSensor: false });
+    expect(things.ice.physics).toEqual({ bodyType: 'dynamic' });
+    expect(things.box.physics).toBeUndefined();
   });
 
   it('gives coins their rule when the player comes last', async () => {
@@ -161,6 +171,12 @@ describe('addWayToWin', () => {
     expect(result).toEqual({ ok: true, entityId: expect.any(String), message: 'Added a player and a goal. Reach the goal to win. Press Play to try it.' });
     expect(state().engineMode).toBe('edit');
     expect(canBeWon()).toBe(true);
+  });
+
+  it('lets an object called Player be the player', async () => {
+    addThing('hero', 'Player');
+    expect(await addWayToWin()).toMatchObject({ ok: true, message: 'Added a goal. Reach the goal to win. Press Play to try it.' });
+    expect(partOf('hero', componentsOf('hero'), null)).toBe('player');
   });
 
   it('replaces a goal that was deleted', async () => {

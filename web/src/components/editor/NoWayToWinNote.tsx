@@ -44,7 +44,7 @@ export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
     >
       <span>You can play, but there is no way to win yet.</span>
       {canAdd && (
-        <Button size="sm" onClick={handleAdd} disabled={busy}>{offer}</Button>
+        <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={handleAdd} disabled={busy}>{offer}</Button>
       )}
       <button
         type="button"

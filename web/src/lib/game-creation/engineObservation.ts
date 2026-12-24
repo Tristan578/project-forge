@@ -37,6 +37,8 @@ interface EntityDetailsPayload {
   position?: unknown;
   rotation?: unknown;
   scale?: unknown;
+  /** Null for an object that never had physics. */
+  physics?: unknown;
 }
 
 function asVec3(value: unknown): [number, number, number] | undefined {
@@ -68,6 +70,7 @@ export function recordEntityObservation(payload: unknown): void {
 
   observations.set(entityId, {
     entityId,
+    ...(data.physics !== undefined ? { hasPhysics: data.physics !== null } : {}),
     // All three or none: a half-parsed transform would let a `satisfied`
     // predicate compare against a coordinate the engine never actually sent.
     ...(position && rotation && scale
