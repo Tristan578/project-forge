@@ -2540,6 +2540,27 @@ mod dialogue_trigger_tests {
         }));
     }
 
+    /// A key that goes down must count in the same frame. Tested as above: in the whole
+    /// game, the opposite order makes a circle.
+    #[test]
+    fn the_input_is_read_before_the_systems_that_act_on_it() {
+        use crate::core::input::capture_input;
+        #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+        struct Between;
+        let has_circle = |opposite: fn(&mut App)| {
+            let mut app = crate::core::schedule_smoke::build_full_app();
+            opposite(&mut app);
+            app.world_mut().schedule_scope(Update, |world, schedule| schedule.initialize(world).is_err())
+        };
+        assert!(!has_circle(|_| {}));
+        assert!(has_circle(|app| {
+            app.configure_sets(Update, Between.after(super::system_character_controller).before(capture_input));
+        }));
+        assert!(has_circle(|app| {
+            app.configure_sets(Update, Between.after(system_dialogue_trigger).before(capture_input));
+        }));
+    }
+
     /// Physics reports the contacts of its last step in the first paused frame.
     #[test]
     fn a_contact_that_changes_as_the_game_pauses_counts_after_it() {
