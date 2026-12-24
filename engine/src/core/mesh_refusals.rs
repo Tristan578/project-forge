@@ -162,7 +162,7 @@ mod tests {
 
     fn check(name: &str, a: &CsgMesh<()>, b: &CsgMesh<()>, operation: CsgOperation, wanted: f32) {
         let got = volume(&perform_csg(a, b, operation).unwrap());
-        assert!((got - wanted).abs() <= 0.02 * wanted.abs().max(1.0), "{name}, {operation:?}: {got}, not {wanted}");
+        assert!((got - wanted).abs() <= 0.02 + 1e-4 * wanted.abs(), "{name}, {operation:?}: {got}, not {wanted}");
     }
 
     /// The torus of the editor, made larger. An object in its hole is not inside it.
