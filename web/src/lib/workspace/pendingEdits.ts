@@ -37,11 +37,15 @@ function commitField(field: HTMLElement): void {
 /**
  * Commit the focused field and every draft.
  *
+ * @param whileHidden The engine stands still while the tab is hidden: wait for the tab, or stop.
  * @returns A promise that settles when the engine has the values, or null when there was
  *   nothing to commit. The engine applies a change and answers an export, or starts Play,
  *   in no fixed order within a frame, so a caller must wait before it asks for either.
  */
-export function applyPendingEdits(dispatch: ((command: string, payload: unknown) => unknown) | null): Promise<void> | null {
+export function applyPendingEdits(
+  dispatch: ((command: string, payload: unknown) => unknown) | null,
+  whileHidden: 'wait' | 'stop' = 'wait',
+): Promise<void> | null {
   if (typeof window === 'undefined') return null;
   const draftApplied = !window.dispatchEvent(new CustomEvent(COMMIT_EDITS_EVENT, { cancelable: true }));
 
@@ -50,7 +54,7 @@ export function applyPendingEdits(dispatch: ((command: string, payload: unknown)
   if (isField) commitField(field);
 
   if ((!isField && !draftApplied) || !dispatch) return null;
-  return engineCaughtUp(dispatch).then((caughtUp) => {
+  return engineCaughtUp(dispatch, whileHidden).then((caughtUp) => {
     if (caughtUp) return;
     console.warn('[Editor] The engine did not confirm the last edit before the scene was used.');
     showInfo('The engine did not answer in time. Check that your last change is there, and save again if it is not.');

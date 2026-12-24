@@ -674,7 +674,9 @@ function watchForSceneApplied(
  *   nothing can change it in between.
  */
 export function commitEditsBeforeCapture(): Promise<void> | null {
-  return applyPendingEdits(dispatchCommand);
+  // The assistant switches scenes too, and must get an answer while the tab is hidden: the
+  // export that follows then fails, and nothing is left or lost.
+  return applyPendingEdits(dispatchCommand, 'stop');
 }
 
 /**

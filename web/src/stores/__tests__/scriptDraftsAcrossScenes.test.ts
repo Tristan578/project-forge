@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/scripting/scriptDrafts';
 import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
-import { SCENE_EXPORTED_EVENT } from '@/lib/scenes/captureScene';
+import { SCENE_CAPTURE_TIMEOUT_MS, SCENE_EXPORTED_EVENT } from '@/lib/scenes/captureScene';
 import { loadProjectScenes, saveProjectScenes } from '@/lib/scenes/sceneManager';
 import { sceneManagementHandlers } from '@/lib/chat/handlers/sceneManagementHandlers';
 import type { ToolCallContext } from '@/lib/chat/handlers/types';
@@ -82,6 +82,8 @@ beforeEach(async () => {
 });
 afterEach(() => {
   clearInterval(clock);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   setCommandDispatcher(null as never);
   useEditorStore.setState(before, true);
 });
@@ -100,6 +102,18 @@ describe('a script draft and a change of scene', () => {
     frame();
     expect(live.entities[0].scriptData.source).toBe('old');
     expect(showInfo).not.toHaveBeenCalled();
+  });
+
+  it('answers the assistant while the tab is hidden, stays in the scene and keeps the code', async () => {
+    clearInterval(clock); // no frames in a hidden tab
+    vi.useFakeTimers();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const answer = sceneManagementHandlers.switch_scene({ sceneId: copy }, { store: useEditorStore.getState() } as unknown as ToolCallContext);
+    await vi.advanceTimersByTimeAsync(SCENE_CAPTURE_TIMEOUT_MS + 1);
+    expect((await answer).success).toBe(false);
+    expect(loadProjectScenes().activeSceneId).toBe(first);
+    expect(storeScripts().hero?.source).toBe('edited in Level 1');
   });
 
   it('copies a scene with the draft in it', async () => {
