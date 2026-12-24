@@ -17,11 +17,19 @@
  *
  * The manifest is the source of truth; `mcp-server/src/manifest.test.ts` owns
  * the criterion and the naming rule that decides what belongs in it.
+ *
+ * Tools that can turn a script on belong in it too, although they destroy nothing:
+ * the script runs as the person who presses Play (#10581).
+ * `__tests__/scriptToolApproval.test.ts` finds those in the handlers' source.
  */
 export const DESTRUCTIVE_COMMANDS: ReadonlySet<string> = new Set([
+  'apply_script_template',
+  'attach_script_to_entity',
   'clear_tiles',
   'clear_world',
+  'configure_game_mechanics',
   'create_scene_from_description',
+  'create_script',
   'delete_asset',
   'delete_audio_bus',
   'delete_checkpoint',
@@ -47,6 +55,8 @@ export const DESTRUCTIVE_COMMANDS: ReadonlySet<string> = new Set([
   'resize_tilemap',
   'restore_checkpoint',
   'set_script',
+  'set_visual_script',
+  'setup_character',
   'setup_game_from_description',
   'start_from_idea',
   'switch_scene',

@@ -35,6 +35,8 @@ pub mod environment;
 pub mod game_camera;
 pub mod game_components;
 pub mod gizmo;
+#[cfg(test)]
+mod gltf_reflection_tests;
 pub mod history;
 pub mod input;
 pub mod json_guard;

@@ -21,17 +21,16 @@
  * 4. REPORT_AUTOHIDE_THRESHOLD distinct reporters, counted since the last
  *    moderator review (see the constant's docblock).
  *
- * KNOWN WINDOW — the CDN, not the database, decides what a viewer sees for the
- * first few minutes after an auto-hide. GET /api/play/[userId]/[slug] is
- * `dynamic = 'force-dynamic'` and sets `Cache-Control: public, s-maxage=30,
- * stale-while-revalidate=120` by hand, and the gallery sets `s-maxage=60,
+ * KNOWN WINDOW — the CDN, not the database, decides what the GALLERY shows for
+ * the first few minutes after an auto-hide. The listing sets `max-age=60,
+ * s-maxage=300` by hand, and the featured list `s-maxage=60,
  * stale-while-revalidate=300`. A `force-dynamic` route handler has no Next.js
  * cache entry, so `revalidatePath()` here would purge nothing — it would be a
- * check on an adjacent property, green while the content is still served. The
- * hide is therefore authoritative in the database immediately and at the edge
- * within at most 150s (play) / 360s (gallery). Closing that window means
- * changing those two routes' cache headers, which is a deliberate latency
- * trade-off on the hottest read path and is out of scope here.
+ * check on an adjacent property, green while the listing is still served. The
+ * hide is therefore authoritative in the database immediately and in the
+ * gallery within at most 360s. The game itself has no such window: GET
+ * /api/play/[userId]/[slug] answers `private, no-store` and rechecks the status
+ * on every request.
  *
  * WHY ONE RAW SQL STATEMENT INSTEAD OF TWO DRIZZLE WRITES
  * -------------------------------------------------------

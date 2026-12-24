@@ -44,6 +44,9 @@ features = [
     "gltf_animation",
     "bevy_gltf",
     "bevy_world_serialization",
+    # Registers component types for reflection. Without it, spawning any glTF scene panics,
+    # because the spawner copies components by reflection.
+    "reflect_auto_register",
     "ktx2",
     "zstd_rust",
     # The texture formats `load_texture` accepts and the custom-skybox PNG path
