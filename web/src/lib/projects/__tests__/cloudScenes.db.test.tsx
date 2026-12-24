@@ -498,6 +498,32 @@ describe('a save', () => {
     expect(failed()).toContain('This browser has no room for all scenes');
   });
 
+  it('that fails, or a file while the project is in the cloud, leaves the open scene unsaved', async () => {
+    const change = async (mark: string) => {
+      edit(mark);
+      act(() => { useEditorStore.setState({ sceneModified: true }); });
+      await act(async () => { editor().saveScene('automatic'); await Promise.resolve(); });
+      expect(editor().openSceneModified).toBe(true);
+    };
+    await saveTwoLevels();
+    await change('main 2');
+    fault = (_url, method) => (method === 'PUT' ? 'offline' : undefined);
+    await save('error');
+    expect(editor().openSceneModified).toBe(true);
+    const download = async () => {
+      vi.mocked(downloadSceneFile).mockClear();
+      fireEvent.click(editor().projectId ? screen.getByLabelText('Download as a file') : screen.getByLabelText('Save'));
+      await waitFor(() => expect(downloadSceneFile).toHaveBeenCalledOnce());
+    };
+    await download();
+    expect(editor().openSceneModified).toBe(true);
+    // Without a project, the file is where the author saves.
+    act(() => { useEditorStore.setState({ projectId: null }); });
+    await change('main 3');
+    await download();
+    expect(editor().openSceneModified).toBe(false);
+  });
+
   it('is asked about before a new scene only when the open one has something to lose', async () => {
     await saveTwoLevels();
     const isAsked = async () => {
