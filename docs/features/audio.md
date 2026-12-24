@@ -26,10 +26,9 @@ Audio in SpawnForge works via the Web Audio API. Each entity can have an audio s
   "assetId": "audio_001",
   "volume": 0.8,
   "pitch": 1.0,
-  "loop": true,
+  "loopAudio": true,
   "spatial": true,
-  "autoplay": false,
-  "bus": "sfx"
+  "autoplay": false
 }}
 ```
 
@@ -65,17 +64,17 @@ The mixer provides 5 default buses:
 
 ### Bus Controls
 ```json
-{"command": "set_audio_bus", "params": {"busName": "music", "volume": 0.6, "muted": false}}
+{"command": "update_audio_bus", "params": {"busName": "music", "volume": 0.6, "muted": false}}
 ```
 
 ### Effects Chains
-Each bus can have effects: reverb, delay, EQ, compressor, distortion.
+Each bus can have effects: reverb, delay, low-pass, high-pass, compressor.
 ```json
-{"command": "set_audio_bus_effects", "params": {
+{"command": "set_bus_effects", "params": {
   "busName": "sfx",
   "effects": [
-    {"type": "reverb", "decay": 1.5, "mix": 0.3},
-    {"type": "compressor", "threshold": -12, "ratio": 4}
+    {"effectType": "reverb", "params": {"wet": 0.3}, "enabled": true},
+    {"effectType": "compressor", "params": {"threshold": -12, "ratio": 4}, "enabled": true}
   ]
 }}
 ```

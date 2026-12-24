@@ -32,16 +32,19 @@ Add your own actions with the **+ Add Action** button. Each action has:
 {"command": "set_input_preset", "params": {"preset": "fps"}}
 
 {"command": "set_input_binding", "params": {
-  "action": "jump",
-  "bindings": ["Space", "GamepadSouth"]
+  "actionName": "jump",
+  "actionType": "digital",
+  "sources": ["Space", "KeyJ"]
 }}
 
-{"command": "add_input_action", "params": {
-  "action": "interact",
-  "bindings": ["KeyE"]
+{"command": "set_input_binding", "params": {
+  "actionName": "steer",
+  "actionType": "axis",
+  "positiveKeys": ["KeyD"],
+  "negativeKeys": ["KeyA"]
 }}
 
-{"command": "remove_input_action", "params": {"action": "interact"}}
+{"command": "remove_input_binding", "params": {"actionName": "steer"}}
 {"command": "get_input_bindings", "params": {}}
 ```
 

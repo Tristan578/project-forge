@@ -20,7 +20,7 @@ SpawnForge uses the Rapier physics engine for real-time 3D physics. Physics runs
 
 ### MCP Commands
 ```json
-{"command": "set_physics", "params": {
+{"command": "update_physics", "params": {
   "entityId": "entity_1",
   "bodyType": "dynamic",
   "colliderShape": "cuboid",
@@ -70,14 +70,15 @@ forge.physics.applyImpulse(entityId, 0, 5, 0);
 
 ## Debug Visualization
 Enable physics debug wireframes to see collider shapes:
+The assistant switches them on, and off again:
 ```json
-{"command": "set_debug_physics", "params": {"enabled": true}}
+{"command": "toggle_debug_physics", "params": {}}
 ```
 
 ## Gravity
-Set global gravity (default: [0, -9.81, 0]):
+Gravity pulls down with 9.81. How strongly it pulls is set for each object:
 ```json
-{"command": "set_gravity", "params": {"gravity": [0, -15.0, 0]}}
+{"command": "update_physics", "params": {"entityId": "entity_1", "gravityScale": 1.5}}
 ```
 
 ## Tips
