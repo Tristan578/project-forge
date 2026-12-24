@@ -279,7 +279,8 @@ export function createPlayedGame(
         const mode = isRecord(payload) ? payload.mode : null;
         if (ended || typeof mode !== 'string') return;
         const wasPlaying = session.ui() !== null;
-        if (mode === 'edit') frames.reset();
+        // The engine forgets its last frame then, also in a pause, and sends a full one after it.
+        if (mode !== 'play') frames.reset();
         // `forge.scene.reset()`, which goes back to the editor there.
         if (!session.engineMode(mode) && mode === 'edit' && wasPlaying) screen.stopped('The game has ended.');
         return;

@@ -130,7 +130,8 @@ export function toPlayerGameUi(sceneData: Record<string, unknown>, isOn: boolean
   const sent = screens.map(rules);
   return {
     keys: { gameUi: JSON.stringify({ version: 1, screens: sent, globalTheme: null }), ...(sceneId === null ? {} : { sceneId }) },
-    isMissing: isMissing || !whole,
+    // Nothing opens the first kind in a published game, and the second is not drawn.
+    isMissing: isMissing || !whole || screens.some(({ showOnKey, widgets }) => (showOnKey ?? '') !== '' || widgets.some(({ type }) => type === 'minimap')),
   };
 }
 

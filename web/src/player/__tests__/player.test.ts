@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
 import { envelope, PROTOCOL_VERSION, type PageMessage } from '@/lib/play/playerMessages';
-import { runPlayer } from '../player';
+import { HIDE_NOTE_AFTER_MS, runPlayer } from '../player';
 
 vi.mock('@/lib/play/startPublishedGame', () => ({ startPublishedGame: vi.fn() }));
 
@@ -143,6 +143,19 @@ it.each([
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('takes the note about missing parts away once the visitor has had time to read it', async () => {
+  const note = document.getElementById('no-scripts')!;
+  say({ ...START, scripts: true, missing: true, scene: { entities: [] } });
+  const setTimer = vi.spyOn(window, 'setTimeout');
+  button().click();
+  await settle();
+  expect(note.hidden).toBe(false);
+  const [hide] = setTimer.mock.calls.find(([, delay]) => delay === HIDE_NOTE_AFTER_MS)!;
+  (hide as () => void)();
+  expect(note.hidden).toBe(true);
+  setTimer.mockRestore();
 });
 
 it('says that parts are missing when the page does, and passes on what a notch covers', async () => {

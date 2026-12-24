@@ -14,6 +14,9 @@ import { createPlayedGame, type PlayedGame } from './playedGame';
 import type { Insets } from '@/lib/gameUi/uiRenderer';
 import { createScreen, LOADING, STARTED } from './screen';
 
+/** How long the note about missing parts stays on a game that is being played. */
+export const HIDE_NOTE_AFTER_MS = 8000;
+
 const CANVAS_ID = 'play-canvas';
 
 type Game = Extract<PageMessage, { type: 'start' }>;
@@ -89,6 +92,8 @@ export function runPlayer(siteOrigins: readonly string[]): void {
         return;
       }
       screen.say(STARTED);
+      // It would lie on the game's own HUD.
+      setTimeout(() => { noScripts.hidden = true; }, HIDE_NOTE_AFTER_MS);
       // Otherwise the game's own menu may have the focus, which the session gives to it.
       if (!played) canvas.focus();
       post({ type: 'status', state: 'playing' });

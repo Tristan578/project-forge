@@ -6,6 +6,7 @@ import { PLAYER_SCRIPTS_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { MAX_DROPPED_MESSAGES } from '@/lib/scripting/scriptLimits';
 import { WATCHDOG_TIMEOUT_MS } from '@/lib/scripting/scriptRunner';
 import { SHOW_WIN_AFTER_MS } from '@/lib/gameSession/gameSession';
+import { MENU_WAIT_MS } from '@/lib/gameUi/menuInput';
 import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
 import { createPlayedGame } from '../playedGame';
 import { createScreen } from '../screen';
@@ -213,6 +214,10 @@ describe('scripts of a published game', () => {
     worker().say({ type: 'game_win' });
     await passed(SHOW_WIN_AFTER_MS);
     expect(button.hidden).toBe(false);
+    // Meant for the game, just as the message came.
+    button.click();
+    expect(sent('stop')).toHaveLength(0);
+    await passed(MENU_WAIT_MS);
     // The visitor may still be playing.
     expect(document.activeElement).not.toBe(button);
     button.click();
@@ -443,6 +448,27 @@ describe('the menus of a published game', () => {
     scripts.onEvent('GAME_EVENT', { eventName: 'collectible_collected', sourceEntityId: 'gem', targetEntityId: null });
     await passed(20);
     expect(button()!.textContent).toBe('5 80');
+    scripts.stop();
+  });
+
+  it('pause the game while one that asks for it is open, and what is destroyed meanwhile is gone', async () => {
+    const ui = { screens: [{ id: 'm', name: 'Main', showOnStart: true, blockInput: true, pausesGame: true, widgets: [{ ...BUTTON, config: { label: 'Go on', action: { type: 'hide_screen', screenId: 'm' } } }] }] };
+    const { scripts, mode, tick } = setUp({ ...SCENE, sceneId: 'main', gameUi: JSON.stringify(ui) });
+    const mayPlay = scripts.ready();
+    ready();
+    await mayPlay;
+    mode('play');
+    tick({ hero: at(1), quiet: at(2) });
+    await passed(400);
+    expect(sent('pause')).toHaveLength(1);
+    mode('paused');
+    button()!.click();
+    await passed();
+    expect(sent('resume')).toHaveLength(1);
+    mode('play');
+    // The engine forgets its frame in a pause too: this one is full, and does not name what is gone.
+    tick({ hero: at(1) });
+    expect(JSON.stringify(worker().posted.findLast(({ type }) => type === 'tick')!.entitiesDelta)).toContain('"removed":["quiet"]');
     scripts.stop();
   });
 

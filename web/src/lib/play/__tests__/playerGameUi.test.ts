@@ -26,7 +26,8 @@ const read = (result: ReturnType<typeof toPlayerGameUi>) => JSON.parse(result.ke
 describe('the menus of a published game', () => {
   it('are sent whole, and nothing that is not on the lists is', () => {
     const result = toPlayerGameUi(scene([screen('Menu', { widgets })]), true);
-    expect(result.isMissing).toBe(false);
+    // The minimap.
+    expect(result.isMissing).toBe(true);
     expect(result.keys.sceneId).toBe('main');
     expect(result.keys.gameUi).not.toContain(SECRET);
     const [sent] = read(result).screens;
@@ -45,7 +46,7 @@ describe('the menus of a published game', () => {
 
   it('are only those of the one scene, without a word about the others', () => {
     const standsFor = [{ sceneId: 'main', id: 'first', name: 'HUD' }, { sceneId: SECRET, id: SECRET, name: SECRET }];
-    const result = toPlayerGameUi(scene([screen('Here', { sceneIds: ['main', SECRET], standsFor }), screen(SECRET, { sceneIds: ['other'] })]), true);
+    const result = toPlayerGameUi(scene([screen('Here', { sceneIds: ['main', SECRET], standsFor, showOnKey: null }), screen(SECRET, { sceneIds: ['other'] })]), true);
     const { screens } = read(result);
     expect(screens.map(({ id, sceneIds, standsFor: first }) => [id, sceneIds, first])).toEqual([['Here', null, [standsFor[0]]]]);
     expect(result.keys.gameUi).not.toContain(SECRET);
@@ -68,6 +69,11 @@ describe('the menus of a published game', () => {
     expect(read(result).screens[0].widgets.map(({ config }) => (config as { src: unknown }).src)).toEqual([null, null, '']);
     expect(result.isMissing).toBe(true);
   });
+
+  it.each([['a minimap', { widgets: [createWidget('minimap', {})] }, true], ['a key that opens them', { showOnKey: 'Escape' }, true], ['neither', { showOnKey: null }, false]])(
+    'say whether parts are missing when they have %s', (_what, extra, isMissing) => {
+      expect(toPlayerGameUi(scene([screen('Menu', extra)]), true).isMissing).toBe(isMissing);
+    });
 
   it('say that conversations are missing, and do not send them', () => {
     const dialogue = JSON.stringify({ trees: { a: { id: 'a', text: SECRET } } });

@@ -4,6 +4,7 @@
  *
  * Everything a creator wrote is set as text or as one style property, never as markup.
  */
+import { MENU_WAIT_MS } from '@/lib/gameUi/menuInput';
 import type { HudElement } from '@/stores/slices/types';
 
 const byId = (id: string) => document.getElementById(id) as HTMLElement;
@@ -30,7 +31,9 @@ export function createScreen(onPlayAgain: () => void): Screen {
   const [hud, win, winAgain, busy, status, stopped, reason, again] =
     ['hud', 'win', 'win-again', 'busy', 'status', 'stopped', 'stopped-reason', 'again'].map(byId);
   let shownAt = -Infinity;
-  winAgain.addEventListener('click', onPlayAgain);
+  let wonAt = -Infinity;
+  // Not for a press that was meant for the game.
+  winAgain.addEventListener('click', () => { if (performance.now() - wonAt >= MENU_WAIT_MS) onPlayAgain(); });
   again.addEventListener('click', (event) => {
     // A click that no pointer made comes from a key, and has no count.
     if (event.detail === 0 && performance.now() - shownAt < IGNORE_KEYS_MS) return;
@@ -56,6 +59,7 @@ export function createScreen(onPlayAgain: () => void): Screen {
       if (winAgain.hidden === !won) return;
       win.textContent = won ? 'You Win!' : '';
       winAgain.hidden = !won;
+      if (won) wonAt = performance.now();
     },
     loading: (loading) => { busy.hidden = !loading; },
     say: (text) => { status.textContent = text; },
