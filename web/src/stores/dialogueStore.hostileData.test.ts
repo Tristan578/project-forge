@@ -3,7 +3,7 @@
  *
  * Dialogue trees are not authored under supervision: the chat handlers write
  * model output into this store verbatim, `importTree` accepts arbitrary JSON,
- * and `loadFromLocalStorage` re-reads whatever was persisted. So a tree id and a
+ * and `readDialogueTrees` re-reads whatever was persisted. So a tree id and a
  * variable name are both attacker- (or generator-) controlled values, and each
  * one had a path into a throw or a re-shaped variables object.
  *
@@ -16,9 +16,10 @@
  * / `MAX_CONDITION_DEPTH` rather than carrying a second copy of the limits.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { showError } from '@/lib/toast';
+import { showError, showPersistentError } from '@/lib/toast';
+import { readDialogueFromSceneData } from '@/lib/scenes/sceneDialogue';
 import {
-  useDialogueStore, MAX_DIALOGUE_HOPS, getTree, listTrees, choicesOf, actionsOf, conditionOf,
+  useDialogueStore, variablesOf, MAX_DIALOGUE_HOPS, getTree, listTrees, choicesOf, actionsOf, conditionOf,
 } from './dialogueStore';
 import type { ConditionNode, ActionNode, EndNode, Condition, DialogueTree } from './dialogueStore';
 
@@ -30,6 +31,8 @@ vi.mock('@/lib/toast', () => ({
   showError: vi.fn(),
   showSuccess: vi.fn(),
   showInfo: vi.fn(),
+  showPersistentError: vi.fn(),
+  dismissToast: vi.fn(),
 }));
 
 const localStorageMock = (() => {
@@ -49,10 +52,23 @@ function rawTree(treeId: string) {
   return useDialogueStore.getState().dialogueTrees[treeId];
 }
 
+/** The tree's variables as the running game sees them. */
+const playVariables = (treeId: string) => {
+  const state = useDialogueStore.getState();
+  return variablesOf(state, treeId, state.dialogueTrees[treeId]);
+};
+
+/** Open a scene that holds the trees in storage, whatever they are. */
+const loadStoredTrees = () => {
+  const dialogue = `{"trees":${localStorage.getItem('forge_dialogue_trees')}}`;
+  useDialogueStore.getState().loadTrees(readDialogueFromSceneData({ dialogue }));
+};
+
 beforeEach(() => {
   localStorageMock.clear();
   useDialogueStore.setState({
     dialogueTrees: {},
+    runtimeVariables: {},
     runtime: {
       activeTreeId: null,
       currentNodeId: null,
@@ -239,7 +255,7 @@ describe('a routing cycle ends the dialogue instead of overflowing the stack', (
     // against, so `laps <= MAX_DIALOGUE_HOPS` holds for every possible budget
     // value and discriminates nothing. The cycle spends one hop on the condition
     // and one on the action, so a completed pass lands on exactly half the budget.
-    const laps = rawTree(treeId).variables.laps as number;
+    const laps = playVariables(treeId).laps as number;
     expect(laps).toBe(Math.floor(MAX_DIALOGUE_HOPS / 2));
   });
 
@@ -289,7 +305,7 @@ describe('a routing cycle ends the dialogue instead of overflowing the stack', (
     useDialogueStore.getState().startDialogue(treeId);
     useDialogueStore.getState().advanceDialogue();
 
-    expect(rawTree(treeId).variables.laps).toBe(3);
+    expect(playVariables(treeId).laps).toBe(3);
     expect(useDialogueStore.getState().runtime.displayedText).toBe('DONE');
     expect(useDialogueStore.getState().runtime.isActive).toBe(true);
   });
@@ -315,7 +331,7 @@ describe('a routing cycle ends the dialogue instead of overflowing the stack', (
     useDialogueStore.getState().advanceDialogue(); // start -> act_b -> txt_c
     useDialogueStore.getState().advanceDialogue(); // txt_c -> act_b -> txt_c
 
-    expect(rawTree(treeId).variables.visits).toBe(2);
+    expect(playVariables(treeId).visits).toBe(2);
     expect(useDialogueStore.getState().runtime.isActive).toBe(true);
   });
 });
@@ -323,7 +339,7 @@ describe('a routing cycle ends the dialogue instead of overflowing the stack', (
 describe('a node of an unknown type ends the walk instead of spinning', () => {
   /**
    * Nothing validates `node.type` at write time — `importTree` and
-   * `loadFromLocalStorage` both cast arbitrary JSON, and the chat handlers write
+   * `readDialogueTrees` both cast arbitrary JSON, and the chat handlers write
    * model output verbatim. Routing to such a node matches no case, so without a
    * `default` arm the loop re-enters with byte-identical state: a synchronous
    * spin that wedges the tab with no error and no Sentry event.
@@ -397,7 +413,7 @@ describe('a node of an unknown type ends the walk instead of spinning', () => {
 });
 
 describe('a tree with no nodes array is not a tree', () => {
-  // The id vector is only half of PF-1144. `importTree` and `loadFromLocalStorage`
+  // The id vector is only half of PF-1144. `importTree` and `readDialogueTrees`
   // both cast arbitrary JSON to `DialogueTree` with no runtime shape check, so a
   // tree stored under a perfectly ordinary own key can have no `nodes` at all —
   // and every lookup below went straight to `tree.nodes.find(...)`.
@@ -543,7 +559,7 @@ describe('reserved variable names are refused', () => {
     // discriminating — the setter silently swallows a non-object, so a numeric
     // write looks identical whether or not the guard ran.
     const treeId = runAction({ type: 'set_state', key: '__proto__', value: { injected: 'yes' } });
-    const vars = rawTree(treeId).variables;
+    const vars = playVariables(treeId);
 
     expect(Object.getPrototypeOf(vars)).toBe(Object.prototype);
     expect(vars.injected).toBeUndefined();
@@ -553,7 +569,7 @@ describe('reserved variable names are refused', () => {
   it('increment refuses __proto__ loudly rather than silently no-opping', () => {
     const treeId = runAction({ type: 'increment', key: '__proto__', amount: 5 });
 
-    expect(Object.getPrototypeOf(rawTree(treeId).variables)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(playVariables(treeId))).toBe(Object.prototype);
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('__proto__'));
   });
 
@@ -565,7 +581,7 @@ describe('reserved variable names are refused', () => {
       // unwritable — and left an unset `constructor` reading back as `Object`,
       // which is worse than storing it. This test records that decision.
       const treeId = runAction({ type: 'set_state', key, value: 'mine' });
-      const vars = rawTree(treeId).variables;
+      const vars = playVariables(treeId);
 
       expect(Object.hasOwn(vars, key)).toBe(true);
       expect(vars[key]).toBe('mine');
@@ -574,7 +590,7 @@ describe('reserved variable names are refused', () => {
 
   it('ordinary variable names still write through', () => {
     const treeId = runAction({ type: 'set_state', key: 'gold', value: 10 });
-    expect(rawTree(treeId).variables.gold).toBe(10);
+    expect(playVariables(treeId).gold).toBe(10);
   });
 
   // The refusal above is a `Set<string>` membership test, and that is only sound if
@@ -599,7 +615,7 @@ describe('reserved variable names are refused', () => {
           key: key as unknown as string,
           value: { injected: 'yes' },
         });
-        const vars = rawTree(treeId).variables;
+        const vars = playVariables(treeId);
 
         expect(Object.getPrototypeOf(vars)).toBe(Object.prototype);
         expect(vars.injected).toBeUndefined();
@@ -614,7 +630,7 @@ describe('reserved variable names are refused', () => {
         amount: 5,
       });
 
-      expect(Object.getPrototypeOf(rawTree(treeId).variables)).toBe(Object.prototype);
+      expect(Object.getPrototypeOf(playVariables(treeId))).toBe(Object.prototype);
       expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('not a string'));
     });
 
@@ -624,7 +640,7 @@ describe('reserved variable names are refused', () => {
       // property write, and it is still turned away — a name that is not a string
       // is not a name an author wrote.
       const treeId = runAction({ type: 'set_state', key: 7 as unknown as string, value: 'x' });
-      const vars = rawTree(treeId).variables;
+      const vars = playVariables(treeId);
 
       expect(Object.hasOwn(vars, '7')).toBe(false);
       expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('not a string'));
@@ -669,7 +685,7 @@ describe('a variable that was never written is unset, whatever it is named', () 
     // `add_item` used to test `Array.isArray(variables.items)` and then push into
     // whatever that found — an inherited array would be mutated in place, i.e.
     // state shared with every other variables bag in the process.
-    const shared: unknown[] = [];
+    const shared: unknown[] = ['lamp'];
     Object.defineProperty(Object.prototype, 'items', {
       value: shared, writable: true, configurable: true,
     });
@@ -685,8 +701,8 @@ describe('a variable that was never written is unset, whatever it is named', () 
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      expect(shared).toEqual([]);
-      expect(rawTree(treeId).variables.items).toEqual(['sword']);
+      expect(shared).toEqual(['lamp']);
+      expect(playVariables(treeId).items).toEqual(['sword']);
     } finally {
       delete (Object.prototype as unknown as Record<string, unknown>).items;
     }
@@ -784,7 +800,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
       );
 
       expect(treeId).not.toBeNull();
-      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('1 imported node'));
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('dropped 1 node'));
       expect(getTree(useDialogueStore.getState().dialogueTrees, treeId as string)?.nodes)
         .toEqual([TEXT('s', 'HELLO')]);
 
@@ -846,7 +862,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
 
     it('a persisted blob that is not an object leaves the runtime idle, not crashed', () => {
       localStorage.setItem('forge_dialogue_trees', 'null');
-      useDialogueStore.getState().loadFromLocalStorage();
+      loadStoredTrees();
 
       expect(() => useDialogueStore.getState().startDialogue('anything')).not.toThrow();
       expect(useDialogueStore.getState().runtime.isActive).toBe(false);
@@ -859,7 +875,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
       localStorage.setItem('forge_dialogue_trees', JSON.stringify({
         t1: { id: 't1', name: 'T', startNodeId: 's', nodes: [TEXT('s', 'RECOVERED')] },
       }));
-      useDialogueStore.getState().loadFromLocalStorage();
+      loadStoredTrees();
 
       expect(rawTree('t1').variables).toEqual({});
       useDialogueStore.getState().startDialogue('t1');
@@ -870,7 +886,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
       localStorage.setItem('forge_dialogue_trees', JSON.stringify({
         t1: { id: 't1', name: 'T', startNodeId: 's', variables: {}, nodes: [TEXT('s', 'PERSISTED')] },
       }));
-      useDialogueStore.getState().loadFromLocalStorage();
+      loadStoredTrees();
 
       useDialogueStore.getState().startDialogue('t1');
       expect(useDialogueStore.getState().runtime.displayedText).toBe('PERSISTED');
@@ -886,33 +902,27 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
         alsoBad: { id: 'alsoBad', name: 'No nodes', startNodeId: 's', variables: {} },
         good: { id: 'good', name: 'T', startNodeId: 's', variables: {}, nodes: [TEXT('s', 'SURVIVED')] },
       }));
-      useDialogueStore.getState().loadFromLocalStorage();
+      loadStoredTrees();
 
       expect(Object.keys(useDialogueStore.getState().dialogueTrees)).toEqual(['good']);
-      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('bad'));
-      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('alsoBad'));
+      expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('bad, No nodes'), expect.anything());
 
       useDialogueStore.getState().startDialogue('good');
       expect(useDialogueStore.getState().runtime.displayedText).toBe('SURVIVED');
     });
 
-    it('a non-object container is refused deliberately, not by falling into the catch', () => {
-      // Iterating a non-record throws, and the method-wide try/catch swallows that
-      // — so "the map ended up empty" is true both with the guard and without it,
-      // and an assertion on the map alone cannot tell a considered refusal from a
-      // crash. Two things separate them: the guard REPLACES what was loaded before
-      // (the throw path never reaches `set`, so a stale map survives), and it says
-      // what it saw instead of reporting a failure it cannot explain.
+    it('a non-object container empties the map, and is reported', () => {
+      // Trees of the scene that was open before must not stay.
       useDialogueStore.setState({
         dialogueTrees: {
           stale: { id: 'stale', name: 'S', startNodeId: 's', variables: {}, nodes: [TEXT('s', 'OLD')] },
         } as unknown as Record<string, DialogueTree>,
       });
       localStorage.setItem('forge_dialogue_trees', 'null');
-      useDialogueStore.getState().loadFromLocalStorage();
+      loadStoredTrees();
 
       expect(useDialogueStore.getState().dialogueTrees).toEqual({});
-      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('not an object'));
+      expect(console.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ message: expect.stringContaining('not an object') }));
       expect(console.error).not.toHaveBeenCalled();
     });
 
@@ -922,7 +932,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
       // is a crash one module over. There is nothing in a non-record container to
       // preserve by assigning it through.
       localStorage.setItem('forge_dialogue_trees', 'null');
-      useDialogueStore.getState().loadFromLocalStorage();
+      loadStoredTrees();
 
       expect(useDialogueStore.getState().dialogueTrees).toEqual({});
       expect(() => Object.keys(useDialogueStore.getState().dialogueTrees)).not.toThrow();
@@ -1027,7 +1037,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
       const treeId = seedRawActions([null, { type: 'set_state', key: 'flag', value: 'ON' }]);
 
       expect(useDialogueStore.getState().runtime.displayedText).toBe('DONE');
-      expect(rawTree(treeId).variables.flag).toBe('ON');
+      expect(playVariables(treeId).flag).toBe('ON');
     });
   });
 
@@ -1216,17 +1226,17 @@ describe('every variable read is an own-property read, not just the ones on the 
       const treeId = runAction({ type: 'remove_item', itemId: 'sword' });
 
       expect(shared).toEqual(['sword']);
-      expect(Object.hasOwn(rawTree(treeId).variables, 'items')).toBe(false);
+      expect(Object.hasOwn(playVariables(treeId), 'items')).toBe(false);
     });
   });
 
   it('trigger_event does not push into an inherited event log', () => {
-    const shared: string[] = [];
+    const shared = ['earlier'];
     withInherited('_triggeredEvents', shared, () => {
       const treeId = runAction({ type: 'trigger_event', eventName: 'boss_defeated' });
 
-      expect(shared).toEqual([]);
-      expect(rawTree(treeId).variables._triggeredEvents).toEqual(['boss_defeated']);
+      expect(shared).toEqual(['earlier']);
+      expect(playVariables(treeId)._triggeredEvents).toEqual(['boss_defeated']);
     });
   });
 
@@ -1240,14 +1250,14 @@ describe('every variable read is an own-property read, not just the ones on the 
 
       // 5 = read was unset and the amount became the value.
       // 15 = the read walked the prototype chain and added to 10.
-      expect(rawTree(treeId).variables.score).toBe(5);
+      expect(playVariables(treeId).score).toBe(5);
     });
   });
 });
 
 describe('the last silent way into an unwalkable stored tree is closed', () => {
   /**
-   * `importTree` refuses one and `loadFromLocalStorage` drops one, which leaves
+   * `importTree` refuses one and `readDialogueTrees` drops one, which leaves
    * `updateTree` as the only remaining writer that could put a tree the guards
    * cannot walk into the map. Its parameter is typed, but the chat handlers fill
    * it from model output, and a cast is all that stands between them.
@@ -1283,49 +1293,17 @@ describe('the last silent way into an unwalkable stored tree is closed', () => {
     expect(console.warn).not.toHaveBeenCalledWith(expect.stringContaining('unwalkable'));
   });
 
-  it('dropping the tree a dialogue is running ends the dialogue too', () => {
-    // Dropping the tree is right; leaving the runtime aimed at it is not. The
-    // overlay renders whenever `isActive` and gates every content block on the
-    // current node, so a runtime pointed at a dropped tree paints an empty box
-    // that reads as a hang rather than as an ending.
+  it('loading another scene ends the running dialogue', () => {
+    // The overlay renders whenever `isActive`, so a runtime pointed at a tree that is
+    // gone paints an empty box that reads as a hang rather than as an ending.
     const treeId = useDialogueStore.getState().addTree('Good', 'Start');
     useDialogueStore.getState().startDialogue(treeId);
     expect(useDialogueStore.getState().runtime.isActive).toBe(true);
 
-    // The same id, stored back without the `nodes` the walk needs — the shape an
-    // earlier build or a hand-edited export leaves behind.
-    localStorage.setItem(
-      'forge_dialogue_trees',
-      JSON.stringify({ [treeId]: { id: treeId, name: 'Good', startNodeId: 'Start' } }),
-    );
-    useDialogueStore.getState().loadFromLocalStorage();
+    useDialogueStore.getState().loadTrees({});
 
-    expect(Object.hasOwn(useDialogueStore.getState().dialogueTrees, treeId)).toBe(false);
     expect(useDialogueStore.getState().runtime.isActive).toBe(false);
     expect(useDialogueStore.getState().runtime.activeTreeId).toBeNull();
-    expect(showError).toHaveBeenCalledWith(expect.stringContaining('ended'));
-  });
-
-  it('a load that drops nothing the runtime needs leaves the dialogue alone', () => {
-    // The negative half. Without it an unconditional teardown satisfies the test
-    // above while closing every running dialogue on every load.
-    const treeId = useDialogueStore.getState().addTree('Good', 'Start');
-    const good = rawTree(treeId);
-    useDialogueStore.getState().startDialogue(treeId);
-
-    localStorage.setItem(
-      'forge_dialogue_trees',
-      JSON.stringify({ [treeId]: good, junk: null }),
-    );
-    useDialogueStore.getState().loadFromLocalStorage();
-
-    expect(useDialogueStore.getState().runtime.isActive).toBe(true);
-    expect(useDialogueStore.getState().runtime.activeTreeId).toBe(treeId);
-    // Narrowed from "no toast at all" when the drop itself started reporting:
-    // this load DOES drop `junk`, and saying so is correct. What must not happen
-    // is the *ending* toast, which is what this test is about.
-    expect(showError).not.toHaveBeenCalledWith(expect.stringContaining('ended'));
-    expect(showError).toHaveBeenCalledWith(expect.stringContaining('junk'));
   });
 
   it('a load that drops nothing says nothing', () => {
@@ -1333,9 +1311,9 @@ describe('the last silent way into an unwalkable stored tree is closed', () => {
     const good = rawTree(treeId);
 
     localStorage.setItem('forge_dialogue_trees', JSON.stringify({ [treeId]: good }));
-    useDialogueStore.getState().loadFromLocalStorage();
+    loadStoredTrees();
 
-    expect(showError).not.toHaveBeenCalled();
+    expect(showPersistentError).not.toHaveBeenCalled();
   });
 });
 
@@ -1353,11 +1331,10 @@ describe('a tree dropped on load is reported to the author, not just the console
       JSON.stringify({ broken_a: { id: 'broken_a', name: 'A' }, broken_b: null }),
     );
 
-    useDialogueStore.getState().loadFromLocalStorage();
+    loadStoredTrees();
 
     expect(useDialogueStore.getState().dialogueTrees).toEqual({});
-    expect(showError).toHaveBeenCalledWith(expect.stringContaining('broken_a'));
-    expect(showError).toHaveBeenCalledWith(expect.stringContaining('broken_b'));
+    expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('A, broken_b'), expect.anything());
   });
 
   it('keeps the trees that survived', () => {
@@ -1370,10 +1347,10 @@ describe('a tree dropped on load is reported to the author, not just the console
       JSON.stringify({ [treeId]: good, broken: 7 }),
     );
 
-    useDialogueStore.getState().loadFromLocalStorage();
+    loadStoredTrees();
 
     expect(getTree(useDialogueStore.getState().dialogueTrees, treeId)).toBeDefined();
-    expect(showError).toHaveBeenCalledWith(expect.stringContaining('broken'));
+    expect(showPersistentError).toHaveBeenCalledWith(expect.stringContaining('broken'), expect.anything());
   });
 });
 

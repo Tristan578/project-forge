@@ -328,11 +328,13 @@ function onUpdate() {
 | `forge.dialogue.end()` | `void` | End the current dialogue |
 | `forge.dialogue.advance()` | `void` | Advance to the next node (text nodes only) |
 | `forge.dialogue.skip()` | `void` | Skip typewriter animation |
-| `forge.dialogue.setVariable(treeId, key, value)` | `void` | Set a dialogue variable |
-| `forge.dialogue.getVariable(treeId, key)` | `any` | Get a dialogue variable |
+| `forge.dialogue.setVariable(treeId, key, value)` | `void` | Set a dialogue variable: text, a number, true or false, or lists and objects of these |
+| `forge.dialogue.getVariable(treeId, key)` | `any` | Get a dialogue variable. You see your own change at once, and what a dialogue changed from the next frame or dialogue event |
 | `forge.dialogue.onStart(cb)` | `void` | Callback on dialogue start; `cb(treeId)` |
 | `forge.dialogue.onEnd(cb)` | `void` | Callback on dialogue end |
 | `forge.dialogue.onChoice(cb)` | `void` | Callback on choice; `cb(choiceId, choiceText)` |
+
+Each script has one callback of each kind. A second `onStart`, `onEnd` or `onChoice` in the same script replaces the first.
 
 ## forge.sprite
 

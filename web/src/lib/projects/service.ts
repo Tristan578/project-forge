@@ -3,7 +3,7 @@
  * Enforces per-tier project limits defined in `limits.ts`.
  */
 
-import { eq, and, desc, count } from 'drizzle-orm';
+import { eq, and, desc, count, isNull, sql } from 'drizzle-orm';
 import { getDb, getNeonSql, queryWithResilience } from '../db/client';
 import { emptyUploadObjects, markBlobsOfProjects, releaseAssetBlobs } from '../projectAssets/store';
 import { deletePublishedGameBundle } from '../storage/publishedGameStorage';
@@ -90,6 +90,11 @@ export async function createProject(
 
 /**
  * Update an existing project. Only updates provided fields.
+ *
+ * With `sceneData` this is the save of an older editor, which knows neither the list of scenes
+ * nor that someone else may have saved. It is refused once the project has a list (#10600);
+ * `saveProject` in `./scenes` is the save of today's editor.
+ * @returns `null` if there is no such project, or if that save is refused.
  */
 export async function updateProject(
   userId: string,
@@ -101,14 +106,24 @@ export async function updateProject(
     entityCount?: number;
   }
 ): Promise<Project | null> {
+  const now = new Date();
   const result = await queryWithResilience(() =>
     getDb()
       .update(projects)
       .set({
         ...updates,
-        updatedAt: new Date(),
+        // A rename is no save of scenes. `savedAt` goes along, or it would look like one by a server
+        // that does not know the list. Once it has fallen behind, it stays so.
+        ...(updates.sceneData !== undefined ? { saveRevision: sql`${projects.saveRevision} + 1` } : {
+          scenes: sql`CASE WHEN (${projects.scenes}->>'savedAt')::bigint = floor(extract(epoch FROM ${projects.updatedAt}) * 1000)::bigint
+            THEN ${projects.scenes} || jsonb_build_object('savedAt', ${now.getTime()}::bigint) ELSE ${projects.scenes} END`,
+        }),
+        updatedAt: now,
       })
-      .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
+      .where(and(
+        eq(projects.id, projectId), eq(projects.userId, userId),
+        updates.sceneData === undefined ? undefined : isNull(projects.scenes),
+      ))
       .returning()
   );
 

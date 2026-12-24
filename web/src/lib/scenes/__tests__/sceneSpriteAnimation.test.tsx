@@ -128,6 +128,18 @@ describe('Play', () => {
     expect(dispatch).toHaveBeenCalledWith('set_sprite_animator', expect.objectContaining({ currentClip: 'run', speed: 2 }));
   });
 
+  it('forgets the entries of an object that is deleted', () => {
+    load(animatedScene('hero'));
+    report('SCENE_LOADED', {});
+    const graph = (ids: string[]) => ({
+      nodes: Object.fromEntries(ids.map((id) => [id, { entityId: id, name: id, parentId: null, children: [], components: [], visible: true }])),
+      rootIds: ids,
+    });
+    report('SCENE_GRAPH_UPDATE', graph(['hero']));
+    report('SCENE_GRAPH_UPDATE', graph([]));
+    expect(shownEntities()).toEqual(of());
+  });
+
   it('sends a parameter on its own, and forgets a fired trigger', () => {
     load(animatedScene('hero'));
     report('ENGINE_MODE_CHANGED', { mode: 'play' });

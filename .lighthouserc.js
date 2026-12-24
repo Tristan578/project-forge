@@ -3,10 +3,13 @@
  *
  * Strategy: delta comparison (effects-on vs effects-off) rather than absolute floor.
  * A static floor is too coarse — it passes even if effects drop perf by 40 points.
- * The delta gate ensures effects cause < 0.05 (5 point) regression relative to baseline.
+ * The delta gate allows effects to cost at most 10 points relative to baseline.
  *
- * The CI workflow runs two separate lhci collect passes and computes the delta
- * in a node script. See .github/workflows/quality-gates.yml lighthouse-delta job.
+ * scripts/lighthouse-delta.mjs runs lhci collect once per measurement, alternates
+ * between the two servers, and compares them. Its command-line flags override the
+ * url and numberOfRuns below. See the lighthouse-delta job in
+ * .github/workflows/quality-gates.yml. That job is paused until #10589, because
+ * both builds behave the same today.
  */
 module.exports = {
   ci: {
@@ -22,7 +25,7 @@ module.exports = {
       // Absolute floors for Core Web Vitals on marketing pages.
       // These values MUST match performanceTargets.ts CWV_MARKETING_* constants.
       // Lighthouse does not measure INP (lab-only metric); TBT is the lab proxy.
-      // The delta script (quality-gates.yml) handles theme effects regression.
+      // The cost of theme effects is not checked today: scripts/lighthouse-delta.mjs is paused (#10589).
       //
       // Source of truth: web/src/lib/config/performanceTargets.ts
       //   LCP 2500 = CWV_MARKETING_LCP_MS

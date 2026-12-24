@@ -54,9 +54,9 @@ const ACCOUNTED_FOR: Record<string, { calls: number; reason: string }> = {
   // The store's own wrapper is the third; it reaches the engine through the
   // dispatchers this file registers, so both are covered by the store guard.
   'hooks/useEngineEvents.ts': {
-    calls: 2,
+    calls: 3,
     reason:
-      'registers its dispatchers through setCommandDispatcher / setCommandBatchDispatcher, which guard',
+      'registers its dispatchers through setCommandDispatcher / setCommandBatchDispatcher, which guard; plus get_mode with a fixed empty payload, to see whether the engine takes commands',
   },
 
   // --- Callers with payloads that cannot carry unbounded structure --------
@@ -65,15 +65,16 @@ const ACCOUNTED_FOR: Record<string, { calls: number; reason: string }> = {
     reason: 'fixed object literals built in the file',
   },
   'hooks/usePointerLock.ts': { calls: 1, reason: 'fixed { dx, dy } literal' },
-  'components/play/GamePlayer.tsx': {
+  'lib/play/startPublishedGame.ts': {
     calls: 4,
     reason:
-      "fixed object literals built in the file: { preset } through sendReported, {} for set_quality, { projectType: '2d' } for the set_project_type a 2D game sends after the scene is accepted (#10227), and {} for the explicit play whose refusal is a failed start; the scene goes through lib/engine/playSceneLoad.ts (#10196)",
+      "fixed object literals built in the file: { preset: 'low' } for set_quality, { projectType: '2d' } for the set_project_type a 2D game sends after the scene is accepted (#10227), and {} for the explicit play whose refusal is a failed start; the scene goes through lib/engine/playSceneLoad.ts (#10196)",
   },
+  'player/player.ts': { calls: 1, reason: 'a fixed {} for stop' },
   'lib/engine/playSceneLoad.ts': {
     calls: 0,
     reason:
-      'reaches the engine only through the sink GamePlayer passes in, with a two-level { json: string } literal: the scene itself stays a JSON string that serde_json::from_str parses inside the engine, capping its own recursion at 128 levels',
+      'reaches the engine only through the sink startPublishedGame passes in, with a two-level { json: string } literal: the scene itself stays a JSON string that serde_json::from_str parses inside the engine, capping its own recursion at 128 levels',
   },
 
   // --- Not a call at all --------------------------------------------------

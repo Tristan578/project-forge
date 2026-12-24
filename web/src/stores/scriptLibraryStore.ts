@@ -99,6 +99,14 @@ export function getScript(idOrName: string): LibraryScript | undefined {
   return loadScripts().find((s) => s.id === idOrName || s.name === idOrName);
 }
 
+/**
+ * Find a script by its id only. For anything a person approves: ids are random, so no
+ * other script can take the place of the one they were shown, as one can with a name.
+ */
+export function getScriptById(id: string): LibraryScript | undefined {
+  return loadScripts().find((s) => s.id === id);
+}
+
 /** Export a script as JSON string */
 export function exportScript(id: string): string | null {
   const script = getScript(id);

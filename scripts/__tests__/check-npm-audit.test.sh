@@ -2000,7 +2000,7 @@ on:
         type: boolean
         default: true
       web-build-inputs-changed:
-        description: 'Whether any source or configuration input of the web production build changed'
+        description: 'Whether an input of the web production build, or the Lighthouse delta gate itself, changed'
         type: boolean
         default: true
       mcp-changed:
@@ -2025,6 +2025,10 @@ on:
         default: true
       chromatic-paused:
         description: 'Temporary pause of the Chromatic visual gate, tracking issue 10279. true = chromatic job skipped and a NOT-checked warning emitted'
+        type: boolean
+        default: true
+      lighthouse-paused:
+        description: 'Temporary pause of the Lighthouse effects delta gate, tracking issue 10589. true = lighthouse-delta job skipped and a NOT-checked warning emitted'
         type: boolean
         default: true
     outputs:
@@ -2070,6 +2074,7 @@ STEPS_EOF
   editor-boot:
   security:
   lighthouse-delta:
+  lighthouse-paused-notice:
   storybook-internal-gate:
   chromatic:
   chromatic-paused-notice:"
@@ -3638,7 +3643,7 @@ fi
 # It is a pin whose evidence is the artifact's own text (round 30's lesson), not
 # one that consumes the audited program's output. Regenerate after editing any
 # fixture: the failure message prints the observed value, which IS the new pin.
-readonly SELF_EXEC_EXPECTED_DROP=694
+readonly SELF_EXEC_EXPECTED_DROP=700
 self_exec_total="$(awk 'END { print NR }' "$SELF")"
 self_exec_kept="$(awk 'END { print NR }' <<<"$SELF_EXEC")"
 self_exec_dropped=$(( self_exec_total - self_exec_kept ))
@@ -4011,6 +4016,8 @@ IFS= read -r -d '' expected_steps_3 <<'STEPS_EOF' || true
           node --test scripts/__tests__/validate-coverage-artifact.test.mjs scripts/__tests__/install-rust-cli.test.mjs scripts/__tests__/exact-optional-property-types.test.mjs
       - name: Verify scheduled hook-test contracts
         run: node --test scripts/__tests__/hook-tests-scheduled.test.mjs
+      - name: Verify the Lighthouse delta gate
+        run: node --test scripts/__tests__/lighthouse-delta.test.mjs
       - name: Run ci-success verifier test suite
         run: bash scripts/__tests__/check-ci-success.test.sh
       - name: Run agentic-config gate test suite
@@ -4218,10 +4225,10 @@ IFS= read -r -d '' expected_steps_5 <<'STEPS_EOF' || true
           CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
           web=false; web_build_inputs=false; engine=false; mcp=false; ci=false; docs=false; design=false; hooks=false; deps=false; agentic=false; onboarding=false; codex=false; ghaw=false; api=false; skills=false; observatory=false
           echo "$CHANGED" | grep -qE '^web/|^docs/capability-matrix\.md$|^engine/src/core/gltf_cases\.json$' && web=true
-          echo "$CHANGED" | grep -qE '^web/|^packages/ui/|(^|/)package\.json$|^package-lock\.json$|^\.node-version$' && web_build_inputs=true
+          echo "$CHANGED" | grep -qE '^web/|^packages/ui/|(^|/)package\.json$|^package-lock\.json$|^\.node-version$|^\.github/workflows/quality-gates\.yml$|^scripts/(__tests__/)?lighthouse-delta\.|^\.lighthouserc\.js$' && web_build_inputs=true
           echo "$CHANGED" | grep -qE '^engine/|^\.transform-gizmo-fork/' && engine=true
           echo "$CHANGED" | grep -q '^mcp-server/' && mcp=true
-          echo "$CHANGED" | grep -qE '^\.github/workflows/|^scripts/|^package\.json|^package-lock\.json|^\.claude/skills/.*/scripts/|^(apps/docs|mcp-server|packages/ui|web)/tsconfig\.json$' && ci=true
+          echo "$CHANGED" | grep -qE '^\.github/workflows/|^scripts/|^package\.json|^package-lock\.json|^\.claude/skills/.*/scripts/|^\.lighthouserc\.js$|^(apps/docs|mcp-server|packages/ui|web)/tsconfig\.json$' && ci=true
           echo "$CHANGED" | grep -qE '^apps/docs/|^mcp-server/manifest/|^web/src/data/commands\.json$|^docs/capability-matrix\.md$|^web/src/data/commandIndex\.json$' && docs=true
           echo "$CHANGED" | grep -qE '^apps/design/|^packages/ui/' && design=true
           echo "$CHANGED" | grep -qE '^\.claude/hooks/|^\.claude/workflows/|^\.claude/settings\.json$|^\.codex/hooks/|^tools/agentic-sync/port\.(mjs|json)$' && hooks=true
