@@ -9,7 +9,7 @@ use crate::bridge::events;
 
 use crate::core::{
     pending_commands::{PendingCommands, QueryRequest},
-    game_camera::{GameCameraData, ActiveGameCamera, FirstPersonState, OrbitalState, GameCameraMode},
+    game_camera::{GameCameraData, ActiveGameCamera},
     game_components::GameComponents,
 };
 #[cfg(not(feature = "runtime"))]
@@ -175,102 +175,6 @@ pub(super) fn process_game_component_queries(
 }
 
 // ---- Game Camera Apply Systems ----
-
-/// What `set_game_camera` needs to read off a candidate entity: its id, whatever camera
-/// configuration it already carries (for the runtime state that is not authored), and whether the
-/// per-mode look state exists yet.
-type GameCameraRow = (
-    Entity,
-    &'static EntityId,
-    Option<&'static mut GameCameraData>,
-    Has<FirstPersonState>,
-    Has<OrbitalState>,
-);
-
-pub(super) fn apply_set_game_camera_requests(
-    mut pending: ResMut<PendingCommands>,
-    mut entity_query: Query<GameCameraRow>,
-    mut commands: Commands,
-) {
-    let requests: Vec<_> = pending.set_game_camera_requests.drain(..).collect();
-    for request in requests {
-        let Some((entity, _eid, existing, has_first_person, has_orbital)) =
-            entity_query.iter_mut().find(|(_, eid, _, _, _)| eid.0 == request.entity_id)
-        else {
-            continue;
-        };
-
-        // Runtime shake state is carried across rather than reset — see
-        // `GameCameraData::configured`.
-        //
-        // Written THROUGH the query when the component is already present rather
-        // than re-inserted via `Commands`: a deferred insert is applied at the
-        // schedule's next sync point, which is after `apply_camera_shake_requests`
-        // has mutated the live component, so a `camera_shake` issued in the same
-        // frame as a `set_game_camera` was overwritten by this system's older
-        // snapshot. Nothing orders the two systems (they merely serialize on
-        // `PendingCommands`), so that was a silent loss in whichever order the
-        // scheduler picked. Now both mutate the same component immediately and
-        // neither can discard the other's write.
-        match existing {
-            Some(mut data) => {
-                let merged = GameCameraData::configured(
-                    Some(&data),
-                    request.mode.clone(),
-                    request.target_entity.clone(),
-                );
-                *data = merged;
-            }
-            None => {
-                commands.entity(entity).insert(GameCameraData::configured(
-                    None,
-                    request.mode.clone(),
-                    request.target_entity.clone(),
-                ));
-            }
-        }
-
-        // Insert state components if needed.
-        //
-        // Only when they are ABSENT: both accumulate where the player is
-        // looking, so re-inserting the default snaps the view back to its
-        // starting angle. A camera reconfigured mid-play — or stepped frame by
-        // frame through a cutscene keyframe — would otherwise have its look
-        // direction reset on every dispatch.
-        match &request.mode {
-            GameCameraMode::FirstPerson { .. } if !has_first_person => {
-                commands.entity(entity).insert(FirstPersonState::default());
-            }
-            GameCameraMode::Orbital { .. } if !has_orbital => {
-                commands.entity(entity).insert(OrbitalState::default());
-            }
-            _ => {}
-        }
-
-        events::emit_game_camera_changed(&request.entity_id, &request.mode, &request.target_entity);
-    }
-}
-
-pub(super) fn apply_set_active_game_camera_requests(
-    mut pending: ResMut<PendingCommands>,
-    entity_query: Query<(Entity, &EntityId)>,
-    active_query: Query<Entity, With<ActiveGameCamera>>,
-    mut commands: Commands,
-) {
-    let requests: Vec<_> = pending.set_active_game_camera_requests.drain(..).collect();
-    for request in requests {
-        // Remove ActiveGameCamera from all current holders
-        for entity in active_query.iter() {
-            commands.entity(entity).remove::<ActiveGameCamera>();
-        }
-
-        // Add to the new entity
-        if let Some((entity, _)) = entity_query.iter().find(|(_, eid)| eid.0 == request.entity_id) {
-            commands.entity(entity).insert(ActiveGameCamera);
-            events::emit_active_game_camera_changed(&request.entity_id);
-        }
-    }
-}
 
 pub(super) fn apply_camera_shake_requests(
     mut pending: ResMut<PendingCommands>,
@@ -446,7 +350,7 @@ pub(super) fn emit_game_camera_on_selection(
                     events::emit_game_camera_changed(&eid.0, &data.mode, &data.target_entity);
                 }
                 if active.is_some() {
-                    events::emit_active_game_camera_changed(&eid.0);
+                    events::emit_active_game_camera_changed(Some(&eid.0));
                 }
             }
         }

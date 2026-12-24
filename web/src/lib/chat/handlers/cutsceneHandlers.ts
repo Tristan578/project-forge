@@ -81,7 +81,8 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
 
     const { useCutsceneStore } = await import('@/stores/cutsceneStore');
     const { CutscenePlayer } = await import('@/lib/cutscene/player');
-    const { createCutsceneDispatcher } = await import('@/lib/cutscene/dispatch');
+    const { createCutsceneDispatcher, createPlaybackGate } = await import('@/lib/cutscene/dispatch');
+    const { useEditorStore } = await import('@/stores/editorStore');
 
     // `lookupOwn`, not a bare index: `z.string().min(1)` accepts `__proto__`, and
     // a bare read would hand back the truthy `Object.prototype`. That walks past
@@ -108,12 +109,14 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
       prev.stop();
     }
 
+    const gate = createPlaybackGate(ctx.dispatchCommand, useEditorStore);
     const player = new CutscenePlayer({
       // Not ctx.dispatchCommand directly: a dialogue keyframe emits a command the
       // engine does not know, and an engine rejection logs for a developer but
       // plays nothing for the viewer. See lib/cutscene/dispatch.ts.
-      dispatchCommand: createCutsceneDispatcher(ctx.dispatchCommand),
+      dispatchCommand: createCutsceneDispatcher(gate.dispatch),
       onComplete: () => {
+        gate.close();
         activePlayer = null;
         useCutsceneStore.getState().setActiveCutscene(null);
         stopEngine(ctx);
@@ -128,6 +131,7 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
         activePlayer = null;
         useCutsceneStore.getState().setActiveCutscene(null);
         if (wasPlaying) {
+          gate.close();
           stopEngine(ctx);
         }
       },

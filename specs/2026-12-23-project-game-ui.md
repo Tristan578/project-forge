@@ -103,7 +103,7 @@ Offered once per project instead of once per scene.
 
 ## Not in this issue
 
-- The cloud stores one scene. The other scenes of a project exist only in the browser.
+- The cloud stores one scene. The other scenes of a project exist only in the browser. (Since then: `2026-12-23-project-scenes-in-the-cloud.md`.)
 - Nothing reads **Show on key**.
 
 ## Tests

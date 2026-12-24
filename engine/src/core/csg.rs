@@ -142,44 +142,35 @@ pub fn bevy_mesh_to_csg(
 /// Returns both the Bevy Mesh and the serializable CsgMeshData
 /// (for snapshot storage in undo/redo).
 pub fn csg_to_bevy_mesh(csg_mesh: &CsgMesh<()>) -> Result<(Mesh, CsgMeshData), String> {
-    // Triangulate the result (csgrs can produce n-gons from BSP splitting)
-    let triangulated = csg_mesh.triangulate();
-
-    if triangulated.polygons.is_empty() {
-        return Err("CSG operation produced empty mesh".into());
-    }
-
-    // Build vertex arrays and index buffer
-    // csgrs triangulate() produces polygons with exactly 3 vertices each
     let mut positions: Vec<[f32; 3]> = Vec::new();
     let mut normals: Vec<[f32; 3]> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
 
-    for polygon in &triangulated.polygons {
-        if polygon.vertices.len() != 3 {
-            // Skip non-triangle polygons (should not happen after triangulate())
-            continue;
+    // A piece of a cut triangle can have more corners, and is always convex, because only
+    // planes cut it. So a fan from its first corner fills it. Not csgrs' own `triangulate()`:
+    // it panics on some small pieces of four corners, which ends the engine (#10697).
+    for polygon in &csg_mesh.polygons {
+        let corners = &polygon.vertices;
+        // A whole triangle keeps its own normals, so that round shapes stay round.
+        let flat = (corners.len() > 3).then(|| polygon.plane.normal());
+        for i in 2..corners.len() {
+            let triangle = [&corners[0], &corners[i - 1], &corners[i]];
+            let [a, b, c] = triangle.map(|corner| corner.pos);
+            let face = (b - a).cross(&(c - a));
+            if face.norm_squared() == 0.0 {
+                continue; // Its corners lie on one line.
+            }
+            for corner in triangle {
+                let normal = flat.unwrap_or(corner.normal).try_normalize(0.0).unwrap_or_else(|| face.normalize());
+                indices.push(positions.len() as u32);
+                positions.push([corner.pos.x, corner.pos.y, corner.pos.z]);
+                normals.push([normal.x, normal.y, normal.z]);
+            }
         }
-        let base_idx = positions.len() as u32;
-        for vertex in &polygon.vertices {
-            positions.push([
-                vertex.pos.x,
-                vertex.pos.y,
-                vertex.pos.z,
-            ]);
-            normals.push([
-                vertex.normal.x,
-                vertex.normal.y,
-                vertex.normal.z,
-            ]);
-        }
-        indices.push(base_idx);
-        indices.push(base_idx + 1);
-        indices.push(base_idx + 2);
     }
 
     if positions.is_empty() {
-        return Err("CSG operation produced empty mesh after triangulation".into());
+        return Err("CSG operation produced empty mesh".into());
     }
 
     // Build Bevy Mesh
@@ -222,5 +213,105 @@ pub fn perform_csg(
         CsgOperation::Union => mesh_a.union(mesh_b),
         CsgOperation::Subtract => mesh_a.difference(mesh_b),
         CsgOperation::Intersect => mesh_a.intersection(mesh_b),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shapes that the Add menu makes.
+    fn shapes() -> [(&'static str, Mesh); 4] {
+        [
+            ("cube", Mesh::from(Cuboid::new(1.0, 1.0, 1.0))),
+            ("ball", Sphere::new(0.5).mesh().uv(32, 18)),
+            ("cylinder", Mesh::from(Cylinder::new(0.5, 1.0))),
+            ("ring", Mesh::from(Torus::new(0.25, 0.5))),
+        ]
+    }
+
+    /// Volume inside the triangles, by the divergence theorem.
+    fn volume(data: &CsgMeshData) -> f64 {
+        data.indices
+            .chunks_exact(3)
+            .map(|triangle| {
+                let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(data.positions[triangle[i] as usize]).as_dvec3());
+                a.dot(b.cross(c)) / 6.0
+            })
+            .sum()
+    }
+
+    fn cut(a: &Mesh, b: &Mesh, at: Vec3, operation: CsgOperation) -> CsgMeshData {
+        let a = bevy_mesh_to_csg(a, &Transform::IDENTITY).unwrap();
+        let b = bevy_mesh_to_csg(b, &Transform::from_translation(at)).unwrap();
+        csg_to_bevy_mesh(&perform_csg(&a, &b, operation)).unwrap().1
+    }
+
+    /// What a cut leaves and what it takes are the whole. A panic here would end the engine.
+    fn check(a: &Mesh, b: &Mesh, at: Vec3) -> Result<(), String> {
+        let whole = volume(&cut(a, a, Vec3::splat(5.0), CsgOperation::Subtract));
+        let rest = volume(&cut(a, b, at, CsgOperation::Subtract));
+        let common = volume(&cut(a, b, at, CsgOperation::Intersect));
+        if (rest + common - whole).abs() > 0.05 * whole {
+            return Err(format!("at {at}: {rest} left and {common} taken of {whole}"));
+        }
+        Ok(())
+    }
+
+    /// Ordinary cuts whose small pieces of four corners made `earcutr` panic (#10697). Each of
+    /// these places was seen to end csgrs' own `triangulate()`.
+    #[test]
+    fn cuts_that_ended_the_engine_do_not_panic() {
+        let [(_, cube), (_, ball), ..] = shapes();
+        for (a, b, at) in [
+            (&cube, &ball, [0.23, 0.32, 0.02]),
+            (&cube, &ball, [0.32, 0.23, -0.11]),
+            (&cube, &ball, [-0.04, -0.37, 0.02]),
+            (&cube, &ball, [0.39, 0.02, 0.16]),
+            (&ball, &cube, [0.4, -0.07, -0.32]),
+            (&ball, &cube, [0.17, 0.38, 0.11]),
+            (&ball, &ball, [-0.37, -0.23, -0.26]),
+            (&ball, &ball, [-0.35, 0.1, -0.19]),
+        ] {
+            check(a, b, Vec3::from(at)).unwrap();
+        }
+    }
+
+    /// Other places, always the same ones, with every shape of the menu. A cube and a cylinder
+    /// only must not panic: csgrs itself cuts them wrong at some places (#10710).
+    #[test]
+    fn cuts_with_every_shape_of_the_menu_do_not_panic() {
+        let shapes = shapes();
+        let mut seed = 0x2545_f491_u32;
+        let mut next = || {
+            // xorshift32
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as f32 / u32::MAX as f32 * 0.8 - 0.4
+        };
+        for (name_a, a) in &shapes[..2] {
+            for (name_b, b) in &shapes {
+                for _ in 0..3 {
+                    let at = Vec3::new(next(), next(), next());
+                    let result = check(a, b, at);
+                    if (*name_a, *name_b) != ("cube", "cylinder") {
+                        result.unwrap_or_else(|error| panic!("{name_a} and {name_b} {error}"));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Pieces are flat, so they are lit like a flat face; whole triangles keep their round look.
+    #[test]
+    fn a_cut_keeps_the_round_look_of_what_it_leaves_whole() {
+        let [(_, cube), (_, ball), ..] = shapes();
+        let data = cut(&ball, &cube, Vec3::new(0.7, 0.0, 0.0), CsgOperation::Subtract);
+        let round = data.positions.iter().zip(&data.normals)
+            .filter(|(position, normal)| Vec3::from(**position).normalize().dot(Vec3::from(**normal)) > 0.9999)
+            .count();
+        assert!(round * 2 > data.positions.len(), "{round} of {}", data.positions.len());
+        assert!(data.normals.iter().all(|normal| (Vec3::from(*normal).length() - 1.0).abs() < 1e-3));
     }
 }

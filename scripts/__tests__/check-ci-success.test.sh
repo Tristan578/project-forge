@@ -1200,6 +1200,14 @@ RUNS
   else
     pass "the player's workflow cannot skip a step or hide a failure"
   fi
+  # `shell: true {0}` runs nothing, and leaves every command above as it is.
+  if grep -qE "['\"]?shell['\"]?[[:space:]]*:" <<<"$player_lines"; then
+    fail "the player's workflow must not choose its shell: another one can leave a command out"
+  else
+    pass "the player's workflow uses the default shell"
+  fi
+  # The three browsers and the missing retries are pinned in player-deploy.test.mjs: a pull
+  # request that changes only web/playwright.player.config.ts runs that suite, and not this one.
 
   dig_block="$(awk -v j="  design-internal-gate:" '$0==j{f=1} f{print} f && /^  [a-z][a-z0-9-]*:[[:space:]]*$/ && $0!=j{exit}' "$CI_YML")"
   if [ -n "$dig_block" ]; then

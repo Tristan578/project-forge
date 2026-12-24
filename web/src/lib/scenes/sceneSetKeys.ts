@@ -30,6 +30,8 @@ export interface StoredProjectSet {
 export interface EarlierSet extends StoredProjectSet {
   sceneId: string;
   sceneName: string;
+  /** It was the whole project's, and gave way to a newer save. `sceneId` is only its own id then. */
+  ofProject?: boolean;
   /** The project was opened in this scene, so the scene has used the project's version since. */
   opened?: boolean;
   /** It is in the project, but perhaps not in the cloud yet. */

@@ -201,6 +201,8 @@ export function createPlayedGame(
         // The score is shown by the scripts themselves, as in the editor.
         score: () => {},
       },
+      // The engine's report that the game has ended stops the runner at once (`onEvent`).
+      hasEnded: () => false,
     };
   };
 

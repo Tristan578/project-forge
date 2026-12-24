@@ -84,6 +84,13 @@ export function handleGameEvent(
       return true;
     }
 
+    case 'GAME_CAMERA_REMOVED': {
+      const payload = castPayload<{ entityId: string }>(data);
+      if (typeof payload.entityId !== 'string' || payload.entityId === '') return true;
+      useEditorStore.getState().setEntityGameCamera(payload.entityId, null);
+      return true;
+    }
+
     case 'ACTIVE_GAME_CAMERA_CHANGED': {
       const payload = castPayload<{ entityId: string | null }>(data);
       useEditorStore.getState().setActiveGameCameraId(payload.entityId);
@@ -116,7 +123,11 @@ export function handleGameEvent(
       // all events are forwarded to the script worker so forge.game.onWin fires.
       const payload = castPayload<{ eventName: string; sourceEntityId: string | null; targetEntityId: string | null }>(data);
       if (payload.eventName === 'game_win') {
-        useEditorStore.getState().setGameWon(true);
+        const { gameWon, setGameWon } = useEditorStore.getState();
+        // The scripts hear of a win once. One that won first has told them already
+        // (`game_win` in `useScriptRunner.ts`); `play()` and `stop()` clear the flag.
+        if (gameWon) return true;
+        setGameWon(true);
       }
       // A Dialogue Trigger names its tree as the target. One that fired in the last frame
       // before Stop must not open a dialogue in the next session.

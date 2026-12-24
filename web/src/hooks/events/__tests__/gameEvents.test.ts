@@ -502,6 +502,18 @@ describe('handleGameEvent', () => {
     });
   });
 
+  describe('GAME_CAMERA_REMOVED', () => {
+    it('clears the camera of that entity', () => {
+      expect(handleGameEvent('GAME_CAMERA_REMOVED', { entityId: 'cam-1' }, mockSetGet.set, mockSetGet.get)).toBe(true);
+      expect(actions.setEntityGameCamera).toHaveBeenCalledWith('cam-1', null);
+    });
+
+    it.each([[{}], [{ entityId: '' }], [{ entityId: 7 }]])('ignores %j', (payload) => {
+      expect(handleGameEvent('GAME_CAMERA_REMOVED', payload, mockSetGet.set, mockSetGet.get)).toBe(true);
+      expect(actions.setEntityGameCamera).not.toHaveBeenCalled();
+    });
+  });
+
   describe('ACTIVE_GAME_CAMERA_CHANGED', () => {
     it('calls setActiveGameCameraId with entity ID', () => {
       const payload = { entityId: 'cam-active-1' };

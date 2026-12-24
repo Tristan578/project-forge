@@ -6,14 +6,13 @@
  * graphs are compared. Comparing the store with the new graph instead would drop data
  * that was just written for an entity the engine has not spawned yet.
  *
- * Undo needs nothing here for most data, because the engine reports what it brings back:
- * most components through `resyncs_for_snapshot` (`engine/src/core/component_resync.rs`),
- * reverb zones and 2D skeletons through queues of their own, and terrain because its
- * component changed (`collect_terrain_changes`). It does not report game cameras, so those
- * are set aside and put back.
+ * Undo needs nothing here, because the engine reports what it brings back: most components
+ * through `resyncs_for_snapshot` (`engine/src/core/component_resync.rs`), reverb zones and
+ * 2D skeletons through queues of their own, and terrain because its component changed
+ * (`collect_terrain_changes`).
  */
 import type { GameComponentAdjustments } from '@/lib/engine/gameComponentCorrections';
-import type { AudioData, GameCameraData, SceneGraph } from '@/stores/slices/types';
+import type { AudioData, SceneGraph } from '@/stores/slices/types';
 import type { ScenePlayData } from './scenePlayData';
 
 // Not the 2D skeletal animations: the engine reports their removal itself.
@@ -63,14 +62,10 @@ export function sceneAccepted(): void {
 export function sceneOpened(): void {
   sceneOpening = false;
   idsBeforePlay = null;
-  deletedCameras.clear();
 }
 
 /** Whether a graph is of the scene that the store has the data of. */
 export const isGraphOfOpenScene = (): boolean => !sceneOpening;
-
-/** Cameras of deleted entities, in case an undo brings the entity back. */
-const deletedCameras = new Map<string, { camera: GameCameraData; active: boolean }>();
 
 /** The ids that were there in `before`, or when Play started, and that `after` does not have. Call it in edit mode. */
 export function takeRemovedEntityIds(before: SceneGraph, after: SceneGraph): string[] {
@@ -82,10 +77,6 @@ export function takeRemovedEntityIds(before: SceneGraph, after: SceneGraph): str
 /** The changes to `state` that forget `ids`. A map without any of them is left alone. */
 export function forgetEntities(state: EntityData, ids: readonly string[]): Partial<EntityData> {
   const changes: Record<string, unknown> = {};
-  for (const id of ids) {
-    if (!Object.hasOwn(state.allGameCameras, id)) continue;
-    deletedCameras.set(id, { camera: state.allGameCameras[id], active: state.activeGameCameraId === id });
-  }
   const gone = new Set(ids);
   for (const key of PER_ENTITY) {
     const entries = Object.entries(state[key]);
@@ -94,16 +85,4 @@ export function forgetEntities(state: EntityData, ids: readonly string[]): Parti
   }
   if (state.activeGameCameraId !== null && gone.has(state.activeGameCameraId)) changes.activeGameCameraId = null;
   return changes as Partial<EntityData>;
-}
-
-/** The changes to `state` that give entities of `graph` back the cameras they were deleted with, if any. */
-export function restoreCameras(state: EntityData, graph: SceneGraph): Partial<EntityData> | null {
-  const back = [...deletedCameras].filter(([id]) => Object.hasOwn(graph.nodes, id));
-  if (back.length === 0) return null;
-  for (const [id] of back) deletedCameras.delete(id);
-  const active = back.find(([, { active: wasActive }]) => wasActive)?.[0] ?? null;
-  return {
-    allGameCameras: { ...Object.fromEntries(back.map(([id, { camera }]) => [id, camera])), ...state.allGameCameras },
-    activeGameCameraId: state.activeGameCameraId ?? active,
-  };
 }
