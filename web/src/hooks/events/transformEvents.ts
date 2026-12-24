@@ -185,9 +185,9 @@ export function handleTransformEvent(
     }
 
     case 'REPARENT_RESULT': {
-      const payload = castPayload<{ success: boolean; entityId: string; error?: string }>(data);
-      settleReparent(payload.entityId, payload.success, payload.error);
-      if (!payload.success) {
+      const payload = castPayload<{ success: boolean; entityId: string; requestId?: string | null; error?: string }>(data);
+      const isReported = settleReparent(payload.requestId, payload.success, payload.error);
+      if (!payload.success && !isReported) {
         console.error(
           `Failed to reparent entity ${payload.entityId}: ${payload.error}`
         );

@@ -30,7 +30,7 @@ export function createMockStore(overrides: Record<string, unknown> = {}): ToolCa
     duplicateSelectedEntity: vi.fn(),
     renameEntity: vi.fn(),
     // The tool waits for the engine's answer; this engine accepts every move.
-    reparentEntity: vi.fn((entityId: string) => settleReparent(entityId, true, null)),
+    reparentEntity: vi.fn((_id: string, _parent: string | null, _index?: number, requestId?: string) => { settleReparent(requestId, true, null); return true; }),
     toggleVisibility: vi.fn(),
 
     // Gizmo

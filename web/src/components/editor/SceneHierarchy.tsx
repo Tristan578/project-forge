@@ -18,13 +18,15 @@ import {
   computeInvalidTargets,
   isPlaceWithoutEffect,
   keyboardTarget,
+  type HierarchyMove,
   movingTogether,
   planMoves,
   shownDropTarget,
   type DropTarget,
   type MoveDirection,
 } from '@/lib/dndUtils';
-import { waitForReparent } from '@/lib/engine/reparentResults';
+import { askToMove, describeUnmoved } from '@/lib/engine/reparentResults';
+import { showError, showInfo } from '@/lib/toast';
 import { filterHierarchy } from '@/lib/hierarchyFilter';
 
 /**
@@ -239,6 +241,27 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
   const [moveStatus, setMoveStatus] = useState('');
   const moveHintId = useId();
 
+  /**
+   * Send the moves, and tell the author once what did not work.
+   * @returns What to announce instead of the new place, or null when everything moved.
+   */
+  const sendMoves = useCallback(async (moves: readonly HierarchyMove[]): Promise<string | null> => {
+    if (useEditorStore.getState().engineMode !== 'edit') {
+      for (const move of moves) reparentEntity(move.entityId, move.newParentId, move.insertIndex);
+      const text = 'The game is running. The move takes effect when you press Stop.';
+      showInfo(text);
+      return text;
+    }
+    const names = moves.map((move) => sceneGraph.nodes[move.entityId]?.name ?? 'An object');
+    const answers = await Promise.all(moves.map((move) =>
+      askToMove((requestId) => reparentEntity(move.entityId, move.newParentId, move.insertIndex, requestId))));
+    const unmoved = describeUnmoved(answers.map((answer, i) => ({ name: names[i], answer })));
+    if (!unmoved) return null;
+    if (unmoved.refused) showError(unmoved.text, { id: 'reparent-refused' });
+    else showInfo(unmoved.text);
+    return unmoved.text;
+  }, [sceneGraph, reparentEntity]);
+
   const moveWithKeyboard = useCallback(async (entityId: string, direction: MoveDirection) => {
     const ids = movingTogether(entityId, selectedIds, sceneGraph);
     if (ids.length === 0) return;
@@ -255,11 +278,9 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
     if (newParentId !== null) {
       setExpandedIds((collapsed) => new Set([...collapsed].filter((id) => id !== newParentId)));
     }
-    const answers = Promise.all(moves.map((move) => waitForReparent(move.entityId)));
-    for (const move of moves) reparentEntity(move.entityId, move.newParentId, move.insertIndex);
-    const refused = (await answers).find((answer) => answer.state !== 'moved');
-    if (refused) {
-      setMoveStatus(`${what} not moved. ${refused.state === 'refused' ? refused.reason : 'The engine did not answer'}.`);
+    const problem = await sendMoves(moves);
+    if (problem) {
+      setMoveStatus(problem);
       return;
     }
     const others = newParentId === null ? [] : (sceneGraph.nodes[newParentId]?.children ?? []).filter((id) => !ids.includes(id));
@@ -267,7 +288,7 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
     const lastIndex = moves[moves.length - 1].insertIndex ?? others.length + ids.length - 1;
     const place = newParentId === null ? '' : `, place ${lastIndex - ids.length + 2} of ${others.length + ids.length}`;
     setMoveStatus(`${what} moved. Now in ${nameOf(newParentId)}${place}.`);
-  }, [selectedIds, sceneGraph, reparentEntity]);
+  }, [selectedIds, sceneGraph, sendMoves]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (flatNodeIds.length === 0) return;
@@ -527,13 +548,9 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
   }, [dragState.movingIds, sceneGraph]);
 
   const handleDrop = useCallback(() => {
-    if (dropTarget) {
-      for (const move of planMoves(dragState.movingIds, dropTarget, sceneGraph)) {
-        reparentEntity(move.entityId, move.newParentId, move.insertIndex);
-      }
-    }
+    if (dropTarget) void sendMoves(planMoves(dragState.movingIds, dropTarget, sceneGraph));
     handleDragEnd();
-  }, [dragState.movingIds, dropTarget, sceneGraph, reparentEntity, handleDragEnd]);
+  }, [dragState.movingIds, dropTarget, sceneGraph, sendMoves, handleDragEnd]);
 
   // The empty area below the rows: the top level.
   const handleRootDrop = useCallback((e: React.DragEvent) => {

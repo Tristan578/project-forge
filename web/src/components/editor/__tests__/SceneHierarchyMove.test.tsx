@@ -5,30 +5,56 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, createEvent, fireEvent, render, screen } from '@/test/utils/componentTestUtils';
-import { settleReparent } from '@/lib/engine/reparentResults';
+import { REPARENT_ANSWER_TIMEOUT_MS, settleReparent } from '@/lib/engine/reparentResults';
+import { showError, showInfo } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import { SceneHierarchy } from '../SceneHierarchy';
+
+vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showError: vi.fn(), showInfo: vi.fn() }));
 
 const before = useEditorStore.getState();
 const sent = vi.fn();
 let refusal: string | null;
+/** Refuse only these; null for all. */
+let refused: string[] | null;
+let answers: boolean;
 
 const node = (entityId: string, parentId: string | null, children: string[] = []) =>
   ({ entityId, name: `Name ${entityId}`, parentId, children, components: [], visible: true });
 
-/** What `core/reparent.rs` does: take the object out, then count the place without it. */
-function engineMove(entityId: string, newParentId: string | null, insertIndex: number | undefined) {
+/**
+ * The first child of `p` in the engine, as in an imported model or a tilemap. It has no id,
+ * so the hierarchy never hears of it.
+ */
+const WITHOUT_ID = '(no id)';
+let engineChildren: Record<string, string[]>;
+
+/**
+ * What `core/reparent.rs` does: take the object out, then count the place without it, among
+ * the children that have an id.
+ */
+function engineMove(entityId: string, newParentId: string | null, insertIndex: number | undefined, requestId?: string) {
   sent(entityId, newParentId, insertIndex);
-  if (refusal) return settleReparent(entityId, false, refusal);
+  if (!answers) return true;
+  if (refusal && (!refused || refused.includes(entityId))) {
+    settleReparent(requestId, false, refusal);
+    return true;
+  }
   const graph = structuredClone(useEditorStore.getState().sceneGraph);
   const old = graph.nodes[entityId].parentId;
-  const from = old === null ? graph.rootIds : graph.nodes[old].children;
-  from.splice(from.indexOf(entityId), 1);
+  if (old === null) graph.rootIds.splice(graph.rootIds.indexOf(entityId), 1);
+  else engineChildren[old].splice(engineChildren[old].indexOf(entityId), 1);
   graph.nodes[entityId].parentId = newParentId;
   if (newParentId === null) graph.rootIds.push(entityId);
-  else graph.nodes[newParentId].children.splice(insertIndex ?? Infinity, 0, entityId);
+  else {
+    const all = engineChildren[newParentId] ??= [];
+    const next = all.filter((id) => id !== WITHOUT_ID)[insertIndex ?? Infinity];
+    all.splice(next === undefined ? all.length : all.indexOf(next), 0, entityId);
+  }
+  for (const [id, all] of Object.entries(engineChildren)) graph.nodes[id].children = all.filter((child) => child !== WITHOUT_ID);
   useEditorStore.setState({ sceneGraph: graph });
-  settleReparent(entityId, true, null);
+  settleReparent(requestId, true, null);
+  return true;
 }
 
 const row = (id: string) => document.querySelector<HTMLElement>(`[data-tree-entity-id="${id}"]`)!;
@@ -56,9 +82,15 @@ function dragTo(from: string, to: string, clientY: number) {
 beforeEach(() => {
   sent.mockClear();
   refusal = null;
+  refused = null;
+  answers = true;
+  engineChildren = { p: [WITHOUT_ID, 'a', 'b', 'c', 'd'], c: ['c1'], q: ['x', 'y'] };
+  vi.mocked(showError).mockClear();
+  vi.mocked(showInfo).mockClear();
   Element.prototype.scrollIntoView = vi.fn();
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top: 0, height: 20 } as DOMRect);
   useEditorStore.setState({
+    engineMode: 'edit',
     reparentEntity: engineMove,
     selectedIds: new Set(),
     primaryId: null,
@@ -121,6 +153,29 @@ describe('dragging in the hierarchy', () => {
     sent.mockClear();
     expect(dragTo('p', 'q', 1)).toBeNull();
     expect(sent).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when a top-level object is dropped on the empty area', () => {
+    render(<SceneHierarchy />);
+    const tree = screen.getByRole('tree');
+    drag('dragStart', 'p');
+    fireEvent.dragOver(tree);
+    expect(line()).toBeNull();
+    fireEvent.drop(tree);
+    expect(sent).not.toHaveBeenCalled();
+    drag('dragStart', 'x');
+    fireEvent.dragOver(tree);
+    fireEvent.drop(tree);
+    expect(sent.mock.calls).toEqual([['x', null, undefined]]);
+  });
+
+  it('says once when several dropped objects are refused', async () => {
+    refusal = 'It is no longer in the scene';
+    useEditorStore.setState({ selectedIds: new Set(['x', 'y']) });
+    render(<SceneHierarchy />);
+    dragTo('x', 'b', 10);
+    await act(async () => {});
+    expect(showError).toHaveBeenCalledExactlyOnceWith('2 of 2 objects not moved: "Name x", "Name y". It is no longer in the scene.', expect.anything());
   });
 
   it('shows no place over the moved objects, and drops nothing there', () => {
@@ -192,6 +247,44 @@ describe('moving with the keyboard', () => {
   it('says the reason of the engine', async () => {
     refusal = 'The editor camera cannot be put into an object';
     render(<SceneHierarchy />);
-    expect(await press('b', 'ArrowRight')).toBe('Name b not moved. The editor camera cannot be put into an object.');
+    expect(await press('b', 'ArrowRight')).toBe('"Name b" not moved. The editor camera cannot be put into an object.');
+  });
+
+  it('says once which of several objects did not move', async () => {
+    refusal = 'It is no longer in the scene';
+    refused = ['b'];
+    useEditorStore.setState({ selectedIds: new Set(['a', 'b', 'c']) });
+    render(<SceneHierarchy />);
+    const text = '1 of 3 objects not moved: "Name b". It is no longer in the scene.';
+    expect(await press('b', 'ArrowDown')).toBe(text);
+    expect(showError).toHaveBeenCalledExactlyOnceWith(text, expect.anything());
+  });
+
+  it('does not say that an unanswered move is done, or that it failed', async () => {
+    vi.useFakeTimers();
+    answers = false;
+    render(<SceneHierarchy />);
+    act(() => row('b').focus());
+    fireEvent.keyDown(row('b'), { key: 'ArrowDown', altKey: true });
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    await act(() => vi.advanceTimersByTimeAsync(REPARENT_ANSWER_TIMEOUT_MS));
+    expect(screen.getByRole('status')).toHaveTextContent('The engine has not confirmed the move yet.');
+    vi.useRealTimers();
+  });
+
+  it('says that a move waits for Stop while the game runs', async () => {
+    useEditorStore.setState({ engineMode: 'play' });
+    render(<SceneHierarchy />);
+    expect(await press('b', 'ArrowDown')).toContain('when you press Stop');
+    expect(sent).toHaveBeenCalledOnce();
+  });
+
+  it('leaves Alt and an arrow to the text while an object is renamed', () => {
+    render(<SceneHierarchy />);
+    act(() => row('b').focus());
+    fireEvent.keyDown(row('b'), { key: 'F2' });
+    const name = screen.getByDisplayValue('Name b');
+    expect(fireEvent.keyDown(name, { key: 'ArrowLeft', altKey: true })).toBe(true);
+    expect(sent).not.toHaveBeenCalled();
   });
 });

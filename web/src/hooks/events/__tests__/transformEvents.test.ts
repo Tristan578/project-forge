@@ -21,7 +21,7 @@ vi.mock('@/lib/audio/entityAudioGraph', () => ({
 
 vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showError: vi.fn() }));
 
-import { waitForReparent } from '@/lib/engine/reparentResults';
+import { askToMove } from '@/lib/engine/reparentResults';
 import { showError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
@@ -566,14 +566,18 @@ describe('handleTransformEvent', () => {
   });
 
   describe('REPARENT_RESULT', () => {
-    it('answers whoever waits for the move', async () => {
-      const [first, second] = [waitForReparent('entity-1'), waitForReparent('entity-1')];
-      vi.spyOn(console, 'error').mockImplementationOnce(() => {});
-      handleTransformEvent('REPARENT_RESULT', { success: true, entityId: 'entity-1', error: null }, mockSetGet.set, mockSetGet.get);
-      handleTransformEvent('REPARENT_RESULT', { success: false, entityId: 'entity-1', error: 'No' }, mockSetGet.set, mockSetGet.get);
-      expect(await first).toEqual({ state: 'moved' });
-      expect(await second).toEqual({ state: 'refused', reason: 'No' });
+    it('answers the request that it belongs to, which then reports a refusal itself', async () => {
+      const ids: string[] = [];
+      const ask = () => askToMove((id) => { ids.push(id); });
+      const [first, second] = [ask(), ask()];
       vi.mocked(showError).mockClear();
+      const result = (payload: object) =>
+        handleTransformEvent('REPARENT_RESULT', { entityId: 'entity-1', error: null, ...payload }, mockSetGet.set, mockSetGet.get);
+      result({ success: false, error: 'No', requestId: ids[1] });
+      expect(await second).toEqual({ state: 'refused', reason: 'No' });
+      expect(showError).not.toHaveBeenCalled();
+      result({ success: true, requestId: ids[0] });
+      expect(await first).toEqual({ state: 'moved' });
     });
 
     it('returns true on successful reparent', () => {

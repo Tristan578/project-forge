@@ -41,7 +41,7 @@ interface SceneNodeProps {
   /** Where a drop would land, in any row of the tree. */
   dropTarget?: DropTarget | null | undefined;
   /** Begins dragging the supplied entity identity/name. */
-  onDragStart?: ((entityId: string, entityName: string) => void) | undefined;
+  onDragStart?: ((entityId: string) => void) | undefined;
   /** Ends the active hierarchy drag. */
   onDragEnd?: (() => void) | undefined;
   /** Updates the candidate place, or null where nothing can be dropped. */
@@ -312,8 +312,8 @@ export function SceneNode({
   const handleDragStart = useCallback((e: React.DragEvent) => {
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', node.entityId);
-    onDragStart?.(node.entityId, node.name);
-  }, [node.entityId, node.name, onDragStart]);
+    onDragStart?.(node.entityId);
+  }, [node.entityId, onDragStart]);
 
   const handleDragEnd = useCallback(() => {
     onDragEnd?.();
