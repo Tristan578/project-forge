@@ -90,7 +90,8 @@ pub struct RemoveGameCameraRequest {
 
 #[derive(Debug, Clone)]
 pub struct SetActiveGameCameraRequest {
-    pub entity_id: String,
+    /// `None` leaves no camera active.
+    pub entity_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]

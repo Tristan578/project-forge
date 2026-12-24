@@ -46,6 +46,22 @@ function quoted(value: unknown, fallback: string): string {
   return typeof value === 'string' && value.length > 0 ? `"${value}"` : fallback;
 }
 
+/** Menus, HUDs and dialogue belong to the project, and are kept unless the call says otherwise (#10571). */
+const replacesMenus = (input: Record<string, unknown>, source: string) => (input.menus === 'incoming'
+  ? `, and replace the menus, HUDs and dialogue of the whole project with the ${source}'s` : '');
+
+/** `enabled` is on unless the call says otherwise, as in the handlers. */
+function runsInPlay(input: Record<string, unknown>): string {
+  return input.enabled === false ? ', turned off' : ', which runs when you press Play';
+}
+
+function scriptedEntityNames(configs: unknown): string[] {
+  if (!Array.isArray(configs)) return [];
+  return configs
+    .filter((config): config is Record<string, unknown> => typeof config === 'object' && config !== null && Boolean((config as Record<string, unknown>).script))
+    .map((config) => quoted(config.entityName, 'an entity'));
+}
+
 /**
  * One sentence saying what this call will do, in the user's vocabulary.
  *
@@ -79,7 +95,7 @@ export function describeToolAction(
     case 'clear_world':
       return 'Delete every entity in the current world';
     case 'load_scene':
-      return 'Replace the current scene with the contents of a scene file';
+      return `Replace the current scene with the contents of a scene file${replacesMenus(input, 'file')}`;
     case 'switch_scene':
       return `Leave the current scene and open ${quoted(input.sceneId, 'another scene')}`;
     case 'load_scene_with_transition':
@@ -95,13 +111,35 @@ export function describeToolAction(
     case 'start_from_idea':
       return `Replace the current scene with a new game scaffolded from ${quoted(input.title, 'an idea')}`;
     case 'restore_checkpoint':
-      return `Discard the current project and restore checkpoint ${quoted(input.checkpointId, '')}`.trim();
+      return `Discard the current project and restore checkpoint ${quoted(input.checkpointId, '')}`.trim() + replacesMenus(input, 'checkpoint');
     case 'delete_checkpoint':
       return `Permanently delete the recovery checkpoint ${quoted(input.checkpointId, '')}`.trim();
 
-    // --- overwrites authored source --------------------------------------
+    // --- turns a script on -----------------------------------------------
+    // Each says that code will run, because that is what is being decided.
     case 'set_script':
-      return `Overwrite the script on ${entityLabel(input.entityId, lookup)}`;
+      return `Overwrite the script on ${entityLabel(input.entityId, lookup)}${runsInPlay(input)}`;
+    case 'create_script':
+      return `Put a new script on ${input.entityId === undefined ? 'the selected entity' : entityLabel(input.entityId, lookup)}, replacing any script it has${runsInPlay(input)}`;
+    case 'apply_script_template':
+      // The tool runs the `source` it was given. `template` is only a label for it.
+      return `Put the script shown below, labelled ${quoted(input.template, '"template"')}, on ${entityLabel(input.entityId, lookup)}, replacing any script it has, which runs when you press Play`;
+    case 'attach_script_to_entity':
+      return `Put the library script shown below on ${entityLabel(input.entityId, lookup)}, replacing any script it has, which runs when you press Play`;
+    case 'set_visual_script':
+      return `Overwrite the script on ${entityLabel(input.entityId, lookup)} with a visual script, which runs when you press Play`;
+    case 'configure_game_mechanics': {
+      const names = scriptedEntityNames(input.entityConfigs);
+      return names.length === 0
+        ? 'Change controls, physics and game settings. No scripts are added'
+        : `Change game settings, and put scripts on ${names.slice(0, MAX_LISTED_ENTITIES).join(', ')}${names.length > MAX_LISTED_ENTITIES ? ` and ${names.length - MAX_LISTED_ENTITIES} more` : ''}, replacing any they have, which run when you press Play`;
+    }
+    case 'setup_character':
+      return input.cameraFollow === false
+        ? `Add the character ${quoted(input.name, '"Player"')} to the scene`
+        : `Add the character ${quoted(input.name, '"Player"')} with a built-in script that makes the camera follow it`;
+
+    // --- overwrites authored source --------------------------------------
     case 'remove_script':
       return `Delete the script attached to ${entityLabel(input.entityId, lookup)}`;
     case 'update_library_script':
@@ -125,7 +163,7 @@ export function describeToolAction(
     case 'delete_audio_bus':
       return `Delete the audio bus ${quoted(input.busName, '')}`.trim();
     case 'delete_ui_screen':
-      return `Delete the UI screen ${quoted(input.screenId, '')} and its widgets`.trim();
+      return `Delete the UI screen ${quoted(input.screenId, '')} and its widgets, in every scene`;
     case 'remove_ui_widget':
       return `Delete the widget ${quoted(input.widgetId, '')} from ${quoted(input.screenId, 'a screen')}`;
 

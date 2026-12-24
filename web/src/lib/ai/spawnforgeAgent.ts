@@ -42,7 +42,7 @@ interface ManifestEntry extends ManifestTool {
   requiredScope: string;
   /**
    * Whether undoing this command would make the user re-AUTHOR content, rather
-   * than re-issue the inverse command with the same arguments. Three families
+   * than re-issue the inverse command with the same arguments. Four families
    * are `true`:
    *
    *   1. it deletes or overwrites authored content — an entity, scene, prefab,
@@ -54,7 +54,9 @@ interface ManifestEntry extends ManifestTool {
    *      `switch_scene`, `load_template`, and the `*_from_description` /
    *      `start_from_idea` scaffolders;
    *   3. it has an irreversible effect outside the editor session —
-   *      `publish_game`, `delete_leaderboard`, `delete_asset`.
+   *      `publish_game`, `delete_leaderboard`, `delete_asset`;
+   *   4. it can turn a script on, which then runs as the person who presses
+   *      Play (#10581).
    *
    * Detaching a COMPONENT from an entity is `false`: re-attaching it is a
    * single command carrying the same parameters. That is the line

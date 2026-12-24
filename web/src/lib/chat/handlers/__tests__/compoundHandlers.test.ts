@@ -908,6 +908,14 @@ describe('create_scene_from_description', () => {
       ]);
     });
 
+    it('sets a script that is text, and nothing else', async () => {
+      mockFindEntityByName.mockReturnValue('e1');
+      const run = (source: unknown) => invoke('configure_game_mechanics', { entityConfigs: [{ entityName: 'Player', script: { source } }] });
+      expect((await run('go()')).store.setScript).toHaveBeenCalledWith('e1', 'go()', true, undefined);
+      // The approval question shows only text, and a list turns into text when it is compiled.
+      for (const source of [['go()'], { toString: 'x' }, 5, '']) expect((await run(source)).store.setScript).not.toHaveBeenCalled();
+    });
+
     it('reports error when entity not found', async () => {
       mockFindEntityByName.mockReturnValue(null);
       const { result } = await invoke('configure_game_mechanics', {

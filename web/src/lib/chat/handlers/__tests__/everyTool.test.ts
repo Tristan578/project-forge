@@ -25,6 +25,7 @@ const NUMBER = 0.7391;
 interface Schema {
   type?: string | string[];
   enum?: unknown[];
+  anyOf?: Schema[];
   properties?: Record<string, Schema>;
   required?: string[];
   items?: Schema;
@@ -42,6 +43,7 @@ function example(schema: Schema, key: string): unknown {
   if (/entityids$/i.test(key)) return ['b', 'c'];
   if (/entityidb$/i.test(key)) return 'c';
   if (/(entityid|targetentity)$/i.test(key)) return 'b';
+  if (schema.anyOf) return example(schema.anyOf[0], key);
   if (schema.enum) return schema.enum[0];
   const type = Array.isArray(schema.type) ? schema.type[0] : schema.type;
   if (type === 'object') return Object.fromEntries(Object.entries(schema.properties ?? {}).map(([k, s]) => [k, example(s, k)]));
@@ -54,12 +56,12 @@ function example(schema: Schema, key: string): unknown {
 
 /** Why a call that follows the manifest can still be refused here. A crash is not among them. */
 const EXPECTED_REFUSAL = new RegExp([
-  'not found', 'No .+ (for|on) entity', 'has no .+ component', 'is not a terrain', 'No idea with id', // B has only what `start` gives it
+  'not found', 'No library script has', 'No .+ (for|on) entity', 'has no .+ component', 'is not a terrain', 'No idea with id', // B has only what `start` gives it
   'No (2D camera|world data|performance|cutscene)', 'Already in edit mode', 'Not (in play mode|paused)', 'Start Play first', 'in Play', "can't be won yet",
   'not available yet', 'not yet implemented',
   'AudioContext is not defined', 'window is not defined', 'Failed to parse URL', '(Unp|P)ublish failed', // no browser and no server
   'Unknown (palette|device profile)', '[Uu]nsupported (source )?locale', 'not valid JSON', 'malformed', 'Failed to import', // 'text' is no such value
-  'runtime-only', 'exactly one of trace', 'neither PNG nor JPEG', 'prefab data is invalid', 'failed validation', 'could not be captured', 'restore failed', 'waiting for the engine',
+  'runtime-only', 'exactly one of trace', 'neither PNG nor JPEG', 'prefab data is invalid', 'file could not be read', 'failed validation', 'could not be captured', 'restore failed', 'waiting for the engine',
 ].join('|'));
 const FAILS_ANYWAY: Record<string, string> = { set_visual_script: 'crashes on a graph without nodes; #10678' };
 
@@ -203,6 +205,27 @@ describe('partial changes', () => {
       expect((await executeToolCall(name, { entityId, ...change }, useEditorStore.getState())).success).toBe(true);
       expect(sent.at(-1)).toEqual([name, { entityId, ...change }]);
     }
+  });
+
+  // The second change used to start from the store's copy, which did not have the first (#10683).
+  it.each([
+    ['update_material', 'material', { metallic: 0.5 }, { perceptualRoughness: 0.2 }],
+    ['update_light', 'light', { intensity: 5 }, { range: 9 }],
+  ])('%s keeps the first change to an object that is not selected when a second one follows', async (name, part, first, second) => {
+    start();
+    // Merges what a command names into the object's own values, as the engine does.
+    const b: Record<string, Record<string, unknown>> = { material: { metallic: 0, perceptualRoughness: 1, reflectance: 0.4 }, light: { intensity: 1, range: 2, radius: 3 } };
+    const own = { ...b[part] };
+    setCommandDispatcher((command, payload) => {
+      const { entityId, requestId, ...fields } = payload as Record<string, unknown>;
+      if (command === 'get_object_state') offerEngineAnswer('OBJECT_STATE', { entityId, requestId, found: true, name: 'B', ...b });
+      else if (entityId === 'b') Object.assign(b[part], fields);
+      return { success: true };
+    });
+    for (const change of [first, second]) {
+      expect((await executeToolCall(name, { entityId: 'b', ...change }, useEditorStore.getState())).success).toBe(true);
+    }
+    expect(b[part]).toEqual({ ...own, ...first, ...second });
   });
 
   it('says that a light waits for the end of the game', async () => {

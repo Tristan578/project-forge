@@ -7,6 +7,7 @@ import { useEditorStore } from '@/stores/editorStore';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { TILE_COLLISION_SHAPES } from '@/stores/slices/types';
 import type { CollisionShape } from '@/stores/slices/types';
+import { resizeTilemap } from '@/lib/tilemap/resizeTilemap';
 import { getCollisionShapeFromLayers, isCollisionShape } from '@/lib/tilemap/collisionShapes';
 
 interface _TilemapLayer {
@@ -15,6 +16,8 @@ interface _TilemapLayer {
   opacity: number;
   isCollision: boolean;
 }
+
+const MAX_MAP_SIZE = 1000;
 
 /** Human-readable labels for the collision-shape picker, keyed by wire value. */
 const COLLISION_SHAPE_LABELS: Record<CollisionShape, string> = {
@@ -81,9 +84,18 @@ export function TilemapInspector() {
     setTilemapData(primaryId, { ...tilemapData, tilesetAssetId: tilesetId });
   }, [primaryId, tilemapData, setTilemapData]);
 
-  const handleUpdateMapSize = useCallback((width: number, height: number) => {
+  // When the field is left, not on each key: on the way from 15 to 20 the map would be
+  // 2 wide for a moment, and lose every tile beyond that.
+  const handleUpdateMapSize = useCallback((axis: 0 | 1, input: HTMLInputElement) => {
     if (!primaryId || !tilemapData) return;
-    setTilemapData(primaryId, { ...tilemapData, mapSize: [width, height] });
+    const size = Number(input.value);
+    if (!Number.isInteger(size) || size < 1 || size > MAX_MAP_SIZE) {
+      input.value = String(tilemapData.mapSize[axis]);
+      return;
+    }
+    if (size === tilemapData.mapSize[axis]) return;
+    const [width, height] = tilemapData.mapSize;
+    setTilemapData(primaryId, axis === 0 ? resizeTilemap(tilemapData, size, height) : resizeTilemap(tilemapData, width, size));
   }, [primaryId, tilemapData, setTilemapData]);
 
   const handleUpdateOrigin = useCallback((origin: 'TopLeft' | 'Center') => {
@@ -173,10 +185,13 @@ export function TilemapInspector() {
               <label className="text-xs text-zinc-400">Width</label>
               <input
                 type="number"
-                value={tilemapData.mapSize[0]}
-                onChange={(e) => handleUpdateMapSize(parseInt(e.target.value, 10), tilemapData.mapSize[1])}
+                aria-label="Map width"
+                key={`${primaryId}-${tilemapData.mapSize[0]}`}
+                defaultValue={tilemapData.mapSize[0]}
+                onBlur={(e) => handleUpdateMapSize(0, e.currentTarget)}
+                onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                 min={1}
-                max={1000}
+                max={MAX_MAP_SIZE}
                 className="w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300"
               />
             </div>
@@ -184,10 +199,13 @@ export function TilemapInspector() {
               <label className="text-xs text-zinc-400">Height</label>
               <input
                 type="number"
-                value={tilemapData.mapSize[1]}
-                onChange={(e) => handleUpdateMapSize(tilemapData.mapSize[0], parseInt(e.target.value, 10))}
+                aria-label="Map height"
+                key={`${primaryId}-${tilemapData.mapSize[1]}`}
+                defaultValue={tilemapData.mapSize[1]}
+                onBlur={(e) => handleUpdateMapSize(1, e.currentTarget)}
+                onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                 min={1}
-                max={1000}
+                max={MAX_MAP_SIZE}
                 className="w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300"
               />
             </div>
