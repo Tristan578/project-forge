@@ -60,9 +60,20 @@ const SCENE_EXPORTED_EVENT = 'forge:scene-exported';
  */
 const LEG_TIMEOUT_MS = 45_000;
 
-async function buildGame(page: Page): Promise<void> {
+/** The same fox and berries, seen from above. */
+const topDown = {
+  ...foxBerries,
+  id: 'gdd-fox-berries-top-down',
+  description: 'a top-down game where a fox collects berries',
+  systems: foxBerries.systems.map(system => {
+    if (system.category === 'movement' || system.category === 'camera') return { ...system, type: 'top-down' };
+    return system.category === 'world' ? { ...system, type: 'forest', config: {} } : system;
+  }),
+};
+
+async function buildGame(page: Page, gdd: unknown = foxBerries): Promise<void> {
   await page.route('**/api/game/decompose', route =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ gdd: foxBerries }) }),
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ gdd }) }),
   );
   await page.route('**/api/game/pipeline', route =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ reservationId: 'e2e-res' }) }),
@@ -126,7 +137,7 @@ async function look(page: Page): Promise<Thing[]> {
 }
 
 /** One leg of the way: walk to `x`, or jump from where the player stands to land around `x`. */
-type Leg = { walkTo: number } | { jumpTo: number; landingTop: number };
+type Leg = { walkTo: number } | { walkUpTo: number } | { jumpTo: number; landingTop: number };
 
 /**
  * Play the legs with real key events on the game's canvas, reading the fox's
@@ -165,6 +176,14 @@ function play(page: Page, foxId: string, legs: Leg[]): Promise<{ log: string[]; 
       for (const leg of legs) {
         if (won()) break;
         const [startX, startY] = fox();
+        if ('walkUpTo' in leg) {
+          const up = leg.walkUpTo > startY ? 1 : -1;
+          hold([up > 0 ? 'ArrowUp' : 'ArrowDown']);
+          await until(`walking up or down to ${leg.walkUpTo}`, () => (fox()[1] - leg.walkUpTo) * up >= 0, legMs);
+          hold([]);
+          log.push(`${JSON.stringify(leg)} -> ${fox().map(n => n.toFixed(2)).join(', ')}`);
+          continue;
+        }
         const target = 'walkTo' in leg ? leg.walkTo : leg.jumpTo;
         const direction = target > startX ? 1 : -1;
         const arrow = direction > 0 ? 'ArrowRight' : 'ArrowLeft';
@@ -285,6 +304,24 @@ test.describe('A generated 2D platformer @engine @engine-smoke', () => {
     ];
     const result = await play(page, fox.id, legs);
     await testInfo.attach('way', { body: result.log.join('\n'), contentType: 'text/plain' });
+    expect(result.won, result.log.join('\n')).toBe(true);
+    expectNoEngineRejections(engineConsole);
+  });
+
+  test('seen from above, is walked in every direction and won the same way', async ({ page, editor }) => {
+    const engineConsole = collectEngineConsole(page);
+    await editor.load();
+    await buildGame(page, topDown);
+    const things = await look(page);
+    const fox = things.find(({ name }) => name === 'Fox');
+    if (!fox) throw new Error('no fox');
+    await page.locator('button[aria-label="Play"]').click();
+    await seeTheFoxInPlay(page);
+    const legs = things
+      .filter(({ name }) => name.startsWith('Berry'))
+      .flatMap(({ position: [x, y] }): Leg[] => [{ walkTo: x }, { walkUpTo: y }]);
+    expect(legs).toHaveLength(8);
+    const result = await play(page, fox.id, legs);
     expect(result.won, result.log.join('\n')).toBe(true);
     expectNoEngineRejections(engineConsole);
   });
