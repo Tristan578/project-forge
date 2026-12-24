@@ -12,11 +12,12 @@ import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMode';
 import { foldDialogueIntoSceneJson } from '@/lib/scenes/sceneDialogue';
 import { foldGameUiIntoSceneJson } from '@/lib/scenes/sceneGameUi';
+import { foldSceneIdIntoSceneJson } from '@/lib/scenes/sceneSetKeys';
 import { foldArrangementIntoSceneJson, useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import {
-  forgetEntities, isGraphOfOpenScene, rememberEntitiesBeforePlay, restoreCameras, sceneOpened, takeRemovedEntityIds,
+  forgetEntities, isGraphOfOpenScene, rememberEntitiesBeforePlay, sceneOpened, takeRemovedEntityIds,
 } from '@/lib/scenes/deletedEntities';
 import { completionModeAtSceneBoundary } from '@/stores/slices/sceneGraphSlice';
 import type { SceneNode } from '@/stores/slices/types';
@@ -30,7 +31,7 @@ import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/check
 
 const TRANSFORM_DEBOUNCE_MS = DEBOUNCE_TRANSFORM_AUTOSAVE_MS;
 
-/** Whether the game UI or the dialogue was edited since its scene was loaded. */
+/** Whether the project's game UI or dialogue was edited since they were loaded or saved. */
 const editorDataEditedSinceLoad = () =>
   useUIBuilderStore.getState().editedSinceLoad() || useDialogueStore.getState().editedSinceLoad();
 
@@ -96,8 +97,6 @@ export function handleTransformEvent(
         if (removed.length > 0) useEditorStore.setState(forgetEntities(before, removed));
         // Also disconnects the sound from the bus graph, where it would otherwise stay.
         for (const id of removed) releaseEntityAudio(id);
-        const cameras = restoreCameras(useEditorStore.getState(), payload);
-        if (cameras) useEditorStore.setState(cameras);
       }
       useEditorStore.getState().setFullGraph(payload);
       useEditorStore.getState().recomputeLightState(payload);
@@ -222,9 +221,7 @@ export function handleTransformEvent(
       if (engineMode === 'edit' && payload.mode !== 'edit') rememberEntitiesBeforePlay(sceneGraph);
       // Here, and not where the scripts start: a trigger the player stands on fires in
       // the first frame, which can be earlier. Resuming from a pause keeps the dialogue.
-      if (payload.mode === 'play' && engineMode === 'edit') {
-        useDialogueStore.getState().resetRuntime();
-      }
+      if (payload.mode === 'play' && engineMode === 'edit') useDialogueStore.getState().resetRuntime();
       useEditorStore.setState({ engineMode: payload.mode });
       return true;
     }
@@ -267,9 +264,10 @@ export function handleTransformEvent(
       //
       // The game UI (#10557), the music arrangement and the dialogue (#10562) are
       // editor-only too, and are folded live like the mode. Loading a scene without
-      // them clears them, so a recovery copy that left the music out would erase it on
-      // restore.
-      const json = foldDialogueIntoSceneJson(
+      // music clears it, and a recovery copy is all that the project has after a crash.
+      //
+      // The scene's id goes in too, because a UI screen can be limited to a scene (#10571).
+      const json = foldSceneIdIntoSceneJson(foldDialogueIntoSceneJson(
         foldArrangementIntoSceneJson(
           foldGameUiIntoSceneJson(
             foldCompletionModeIntoSceneJson(
@@ -281,10 +279,13 @@ export function handleTransformEvent(
           useMusicArrangementStore.getState().serialize(),
         ),
         useDialogueStore.getState().dialogueTrees,
-      );
+      ), state.activeSceneId);
 
+      const editorDataEdited = editorDataEditedSinceLoad();
+      // The first export after opening a project shows what was opened, although the engine has reported it like edits.
+      const isAsOpened = isRecoverySettling() && !editorDataEdited;
       // Before `sceneModified` is cleared below, because it decides whether to write.
-      keepRecoveryCopy(json, name, state, editorDataEditedSinceLoad());
+      keepRecoveryCopy(json, name, state, editorDataEdited);
 
       if (state.autoSaveEnabled) {
         // Auto-save to localStorage with quota management and LRU eviction
@@ -298,8 +299,15 @@ export function handleTransformEvent(
       } catch {
         // sessionStorage may be unavailable (private browsing quota, etc.) — fail silently
       }
-      // Reset sceneModified since the scene has been persisted (PF-528)
-      useEditorStore.setState({ sceneModified: false });
+      // Reset sceneModified since the scene has been persisted (PF-528). Not in the cloud, though: only the
+      // toolbar knows when it asked for that, and clears `cloudModified` in the event below.
+      useEditorStore.setState({
+        sceneModified: false,
+        ...((state.sceneModified || editorDataEdited) && !isAsOpened && state.projectId !== null ? { cloudModified: true } : {}),
+        ...(state.sceneModified && !isAsOpened ? { openSceneModified: true } : {}),
+      });
+      useUIBuilderStore.getState().markSaved();
+      useDialogueStore.getState().markSaved();
       // Dispatch DOM event so SceneToolbar can trigger file download
       window.dispatchEvent(
         new CustomEvent<SceneExportedDetail>(SCENE_EXPORTED_EVENT, {
@@ -315,9 +323,10 @@ export function handleTransformEvent(
       sceneOpened();
       useEditorStore.setState({
         sceneName: payload.name,
-        // The game UI and dialogue are loaded when the engine accepts the scene, and can be
-        // edited from then until this event. Those edits are not saved anywhere (#10557).
+        // The game UI and dialogue belong to the project, and can hold edits that are
+        // not saved anywhere, whichever scene was opened (#10557, #10571).
         sceneModified: editorDataEditedSinceLoad(),
+        openSceneModified: false,
         primaryMaterial: null,
         primaryLight: null,
         primaryPhysics: null,

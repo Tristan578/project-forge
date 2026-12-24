@@ -2165,11 +2165,20 @@
     },
     {
       "name": "load_scene",
-      "description": "Load a scene from a JSON string (.forge format). Replaces the entire current scene. Its scripts arrive turned off, and the person turns on those they trust in the Scripts panel.",
+      "description": "Load a scene from a JSON string (.forge format). Replaces the entire current scene. Its scripts arrive turned off, and the person turns on those they trust in the Scripts panel. UI screens and dialogue trees in it are joined with the project's; see \"menus\".",
       "category": "scene",
       "parameters": {
         "type": "object",
         "properties": {
+          "menus": {
+            "type": "string",
+            "enum": [
+              "both",
+              "project",
+              "incoming"
+            ],
+            "description": "What to do with the UI screens and dialogue trees in the file, when they differ from the project's. \"both\" (default) keeps everything, and the project's own theme, \"project\" leaves out the file's, \"incoming\" replaces the project's for good."
+          },
           "json": {
             "type": "string",
             "description": "Complete scene JSON in .forge format"
@@ -2186,7 +2195,7 @@
     },
     {
       "name": "new_scene",
-      "description": "Clear the current scene and start fresh with default settings",
+      "description": "Clear the current scene and start fresh with default settings. UI screens and dialogue trees belong to the project and are not changed.",
       "category": "scene",
       "parameters": {
         "type": "object",
@@ -2397,7 +2406,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -2523,7 +2532,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -5186,7 +5195,7 @@
     },
     {
       "name": "create_scene",
-      "description": "Create a new empty scene in the project",
+      "description": "Create a new empty scene in the project. UI screens and dialogue trees belong to the project and are not changed.",
       "category": "scene",
       "parameters": {
         "type": "object",
@@ -5207,7 +5216,7 @@
     },
     {
       "name": "switch_scene",
-      "description": "Switch to a different scene by name or ID",
+      "description": "Switch to a different scene by name or ID. UI screens and dialogue trees belong to the project and are not changed.",
       "category": "scene",
       "parameters": {
         "type": "object",
@@ -5228,7 +5237,7 @@
     },
     {
       "name": "duplicate_scene",
-      "description": "Create a copy of an existing scene",
+      "description": "Create a copy of an existing scene. UI screens and dialogue trees belong to the project and are not changed.",
       "category": "scene",
       "parameters": {
         "type": "object",
@@ -5956,7 +5965,10 @@
         "type": "object",
         "properties": {
           "entityId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Entity ID to make active camera (or null to clear)"
           }
         },
@@ -7003,11 +7015,29 @@
     },
     {
       "name": "create_ui_screen",
-      "description": "Create a new UI screen for in-game interfaces",
+      "description": "Create a new UI screen (menu or HUD) for the game. Screens belong to the project: one screen shows in every scene, so never make a copy for another scene. Limit it with \"scenes\".",
       "category": "ui",
       "parameters": {
         "type": "object",
         "properties": {
+          "scenes": {
+            "description": "Scenes the screen shows in: \"all\" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level.",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "all"
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              }
+            ]
+          },
           "name": {
             "type": "string",
             "description": "Screen name (e.g., 'HUD', 'Pause Menu')"
@@ -7053,7 +7083,7 @@
     },
     {
       "name": "delete_ui_screen",
-      "description": "Delete a UI screen by name or ID",
+      "description": "Delete a UI screen by name or ID. It is gone from every scene of the project.",
       "category": "ui",
       "parameters": {
         "type": "object",
@@ -7108,11 +7138,29 @@
     },
     {
       "name": "update_ui_screen",
-      "description": "Update screen properties (name, transition, visibility settings)",
+      "description": "Update screen properties (name, transition, visibility settings, and the scenes it shows in)",
       "category": "ui",
       "parameters": {
         "type": "object",
         "properties": {
+          "scenes": {
+            "description": "Scenes the screen shows in: \"all\" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level.",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "all"
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              }
+            ]
+          },
           "screenId": {
             "type": "string",
             "description": "Screen ID or name"
@@ -8160,7 +8208,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -8260,7 +8308,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -9066,7 +9114,7 @@
         "properties": {
           "scriptId": {
             "type": "string",
-            "description": "Library script ID or name"
+            "description": "Library script ID, from list_library_scripts. A name is not accepted"
           },
           "entityId": {
             "type": "string",
@@ -9080,7 +9128,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -9127,7 +9175,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -9270,7 +9318,7 @@
     },
     {
       "name": "create_dialogue_tree",
-      "description": "Create a new dialogue tree with an initial text node",
+      "description": "Create a new dialogue tree with an initial text node. Trees belong to the project: every scene can use them, so never make a copy for another scene.",
       "category": "dialogue",
       "parameters": {
         "type": "object",
@@ -9490,7 +9538,7 @@
     },
     {
       "name": "publish_game",
-      "description": "Publish the current project to a shareable URL",
+      "description": "Publish the current project to a shareable URL. The game is the start scene, as last saved to the cloud, not the scene that is open",
       "category": "publishing",
       "parameters": {
         "type": "object",
@@ -12965,11 +13013,20 @@
     },
     {
       "name": "restore_checkpoint",
-      "description": "Restore a recovery checkpoint by ID, replacing the active project with its snapshot",
+      "description": "Restore a recovery checkpoint by ID, replacing the active project with its snapshot. Its UI screens and dialogue trees are joined with the project's; see \"menus\".",
       "category": "scene",
       "parameters": {
         "type": "object",
         "properties": {
+          "menus": {
+            "type": "string",
+            "enum": [
+              "both",
+              "project",
+              "incoming"
+            ],
+            "description": "What to do with the UI screens and dialogue trees in the checkpoint, when they differ from the project's. \"both\" (default) keeps everything, and the project's own theme, \"project\" leaves out the checkpoint's, \"incoming\" replaces the project's for good."
+          },
           "checkpointId": {
             "type": "string",
             "description": "ID of the checkpoint to restore"

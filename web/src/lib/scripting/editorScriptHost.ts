@@ -220,7 +220,7 @@ const output: Omit<ScriptRunnerOutput, 'log' | 'failed'> = {
   uiScreen: async ({ action, target }) => {
     try {
       const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-      uiStore.getState().handleRuntimeScreenAction(action, target);
+      uiStore.getState().handleRuntimeScreenAction(action, target, useEditorStore.getState().activeSceneId);
     } catch {
       // uiBuilderStore not available yet
     }
@@ -228,7 +228,7 @@ const output: Omit<ScriptRunnerOutput, 'log' | 'failed'> = {
   uiWidget: async (message) => {
     try {
       const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-      uiStore.getState().handleRuntimeWidgetAction(message);
+      uiStore.getState().handleRuntimeWidgetAction(message, useEditorStore.getState().activeSceneId);
     } catch {
       // uiBuilderStore not available yet
     }
@@ -280,4 +280,5 @@ export const createEditorScriptHost = (
   game,
   dialogue,
   output: { ...output, log, failed },
+  hasEnded: () => useEditorStore.getState().engineMode === 'edit',
 });

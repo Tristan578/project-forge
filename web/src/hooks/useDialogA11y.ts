@@ -1,11 +1,12 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { openDialogLayer, type DialogLayer } from '@spawnforge/ui';
 
 /**
  * Shared hook for modal dialog accessibility (WCAG 2.1 SC 2.1.2).
  *
  * Provides:
  * 1. Focus trap — Tab/Shift-Tab cycles within the dialog
- * 2. Escape key — calls onClose
+ * 2. Escape key — calls onClose, if no other dialog is on top of this one
  * 3. Auto-focus — moves focus into the dialog on mount
  *
  * Usage:
@@ -14,6 +15,20 @@ import { useEffect, useRef, type RefObject } from 'react';
  */
 export function useDialogA11y(onClose?: () => void): RefObject<HTMLDivElement | null> {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const layerRef = useRef<DialogLayer | null>(null);
+
+  // After every render, because the caller decides in its own render whether the dialog is there.
+  useEffect(() => {
+    if (dialogRef.current && !layerRef.current) layerRef.current = openDialogLayer();
+    else if (!dialogRef.current && layerRef.current) {
+      layerRef.current.close();
+      layerRef.current = null;
+    }
+  });
+  useEffect(() => () => {
+    layerRef.current?.close();
+    layerRef.current = null;
+  }, []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -30,6 +45,7 @@ export function useDialogA11y(onClose?: () => void): RefObject<HTMLDivElement | 
     }
 
     function handleKeyDown(e: KeyboardEvent) {
+      if (!layerRef.current?.takesKey(e)) return;
       if (e.key === 'Escape' && onClose) {
         e.stopPropagation();
         onClose();
