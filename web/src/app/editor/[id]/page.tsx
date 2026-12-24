@@ -13,8 +13,7 @@ import { useEditorStore } from '@/stores/editorStore';
 import { cancelDeferredSceneLoad } from '@/stores/slices/sceneSlice';
 import { useMusicArrangementStore, readArrangementFromSceneData } from '@/lib/music/arrangementStore';
 import { readCompletionModeFromSceneData } from '@/lib/scenes/sceneCompletionMode';
-import { readGameUiFromSceneData } from '@/lib/scenes/sceneGameUi';
-import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { loadCloudScenes, openCloudScenes, type CloudProject } from '@/lib/projects/cloudScenes';
 import { sceneForProjectOpen } from '@/lib/scenes/sceneProjectType';
 import { recoveryProjectOpening } from '@/lib/storage/autoSave';
 import { trackProjectOpen } from '@/lib/workspace/recentProjects';
@@ -63,7 +62,10 @@ function EditorPageContent() {
         const res = await fetch(`/api/projects/${projectId}`);
         if (cancelled) return;
         if (!res.ok) { if (res.status === 404) { router.push('/dashboard'); return; } throw new Error('Failed to load project'); }
-        const project = await res.json() as { name: string; sceneData: unknown; updatedAt?: string };
+        const project = await res.json() as CloudProject & { name: string };
+        // Its other scenes, before anything is opened: without them it would look as if they
+        // did not exist (#10600).
+        const scenes = await loadCloudScenes(projectId, project);
         if (cancelled) return;
         recoveryProjectOpening();
         setProjectId(projectId);
@@ -97,7 +99,7 @@ function EditorPageContent() {
         // without this a key-less project opened after a 2D one came up 2D
         // and saved itself as 2D.
         try {
-          loadScene(JSON.stringify(sceneForProjectOpen(project.sceneData)), { deferUntilEngineAttaches: true });
+          loadScene(JSON.stringify(sceneForProjectOpen(project.sceneData)), { deferUntilEngineAttaches: true, projectSet: 'own' });
         } catch (loadError) {
           if (!(loadError instanceof EngineDispatchThrewError)) throw loadError;
           console.error('The engine threw while loading the project scene; saving is locked until a reload:', loadError);
@@ -109,8 +111,8 @@ function EditorPageContent() {
         // run even if `loadScene` bails out early on a dispatch that isn't
         // ready yet.
         useMusicArrangementStore.getState().hydrate(readArrangementFromSceneData(project.sceneData));
-        // And the game UI (#10557), for the same reason.
-        useUIBuilderStore.getState().loadScreens(readGameUiFromSceneData(project.sceneData));
+        // And the project's menus, HUDs, dialogue and list of scenes (#10571).
+        openCloudScenes(scenes, useEditorStore.getState().setScenes);
         // Same guarantee for the completion mode (#9998). When `loadScene`
         // reaches the engine it stages this very value for SCENE_LOADED, so
         // the two agree. When it defers (the cold open, #10192) the mode is
@@ -138,7 +140,7 @@ function EditorPageContent() {
   }, [projectId, router, setProjectId, loadScene, setSceneName, setLastCloudSave]);
 
   if (loading) return (<div className="flex h-full items-center justify-center bg-zinc-950"><div className="text-zinc-400">Loading project...</div></div>);
-  if (error) return (<div className="flex h-full items-center justify-center bg-zinc-950"><div className="text-center"><div className="mb-2 text-red-400">{error}</div><button onClick={() => router.push('/dashboard')} className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:opacity-90">Back to Dashboard</button></div></div>);
+  if (error) return (<div className="flex h-full items-center justify-center bg-zinc-950"><div className="text-center"><div role="alert" className="mb-2 text-red-400">{error}</div><button onClick={() => window.location.reload()} className="mr-2 rounded bg-zinc-700 px-4 py-2 text-sm text-white hover:bg-zinc-600">Try again</button><button onClick={() => router.push('/dashboard')} className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:opacity-90">Back to Dashboard</button></div></div>);
 
   return (
     <EditorErrorBoundary>

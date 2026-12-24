@@ -8,6 +8,7 @@
  */
 
 import type { EngineMode } from '@/stores/slices/types';
+import { sceneListTab } from '@/lib/scenes/sceneListTab';
 import { saveToIndexedDB, loadFromIndexedDB, deleteFromIndexedDB } from './indexedDBFallback';
 
 /** Shape of the data blob persisted to IndexedDB. */
@@ -20,6 +21,8 @@ export interface AutoSaveEntry {
   savedAt: string;
   /** Project ID this auto-save belongs to. */
   projectId: string;
+  /** The save in the cloud that the project was based on in the tab that kept this (#10600). */
+  basedOn?: number;
 }
 
 /** Default interval between auto-saves in milliseconds (30 s). */
@@ -102,7 +105,7 @@ function isRecoveryCopyDue(state: AutoSaveState): state is AutoSaveState & { pro
  * - `open`: every export that differs from that one is kept.
  *
  * Known limit: an entity edited while the project settles, about two seconds, is
- * not kept until the next edit. Edits to the game UI are (see `uiEdited`).
+ * not kept until the next edit. Edits to the game UI and dialogue are (see `editorDataEdited`).
  */
 let phase: 'opening' | 'settling' | 'open' = 'open';
 /** The project as it was opened, until a copy is kept. */
@@ -151,19 +154,24 @@ export function holdRecoveryCopy(): () => void {
  * Called for every export, with the state from BEFORE the export clears
  * `sceneModified`. Whoever asked for the export, clearing that flag means no later
  * tick will ask again, so this is the only chance to keep these edits.
- * @param uiEdited Whether the game UI was edited since the scene was loaded, which
+ * @param editorDataEdited Whether the game UI or dialogue was edited since the scene was loaded, which
  *   is known even in the export that shows the project as it was opened.
  */
-export function keepRecoveryCopy(sceneJson: string, sceneName: string, state: AutoSaveState, uiEdited: boolean): void {
+export function keepRecoveryCopy(sceneJson: string, sceneName: string, state: AutoSaveState, editorDataEdited: boolean): void {
   if (phase === 'opening') return;
   if (phase === 'settling') {
     phase = 'open';
-    if (!uiEdited) openedScene = sceneJson;
+    if (!editorDataEdited) openedScene = sceneJson;
   }
   if (copyOffered || sceneJson === openedScene || !isRecoveryCopyDue(state)) return;
   // From here even going back to the opened scene is worth keeping: the stored copy is older.
   openedScene = null;
-  void saveAutoSaveEntry({ sceneJson, sceneName, savedAt: new Date().toISOString(), projectId: state.projectId });
+  const tab = sceneListTab(state.projectId);
+  void saveAutoSaveEntry({
+    sceneJson, sceneName, savedAt: new Date().toISOString(), projectId: state.projectId,
+    // Which version of the project it belongs to, when tabs have different ones.
+    ...(tab ? { basedOn: tab.revision } : {}),
+  });
 }
 
 /** Handle returned by `startAutoSave` for cleanup. */

@@ -170,6 +170,7 @@ const REGISTERED_PLUGINS: &[&str] = &[
     "InputPlugin",
     "LightingPlugin",
     "MaterialPlugin",
+    "ModeOrderPlugin",
     "ObservabilityPlugin",
     "Physics2dPlugin",
     "PhysicsPlugin",
@@ -280,7 +281,7 @@ fn assert_exclusion_list_is_exhaustive() {
 /// exist" panic — a different (and uninteresting, for this test) panic class
 /// from the B0002 conflicts under test. Mirrors `bridge::init_engine`'s and
 /// `bridge::SelectionPlugin::build`'s registrations; nothing here is invented.
-fn build_full_app() -> App {
+pub(super) fn build_full_app() -> App {
     let mut app = App::new();
 
     // Runtime substrate `App::new()` doesn't provide (see bevy_app::App::default):
@@ -362,6 +363,7 @@ fn build_full_app() -> App {
     // is already full. Its only ordering edge is `.before(TimeSystems)`, which
     // `TimePlugin` above has already declared, so the position is immaterial.
     app.add_plugins(SimulationClockPlugin);
+    app.add_plugins(super::engine_mode::ModeOrderPlugin);
     app.add_plugins((
         AnimationPlugin,
         ForgeMaterialPlugin,
@@ -1130,7 +1132,7 @@ fn a_restart_in_one_frame_keeps_the_snapshot_and_stop_restores_the_buses() {
 /// behind, because the restore did not see it.
 #[test]
 fn no_play_system_changes_the_scene_after_the_restore() {
-    use super::engine_mode::{ModeRestoreSet, PlaySystemSet};
+    use super::engine_mode::{AnimationStepSet, ModeRestoreSet, PlayCommandSet, PlaySystemSet};
 
     #[derive(Resource)]
     struct Probe {
@@ -1155,20 +1157,228 @@ fn no_play_system_changes_the_scene_after_the_restore() {
     }
 
     // Without an edge, the order of registration decides.
-    for stop_first in [true, false] {
+    let sets = [0, 1, 2].into_iter().flat_map(|set| [(set, true), (set, false)]);
+    for (set, stop_first) in sets {
         let mut app = build_full_app();
         app.insert_resource(EngineMode::Play).insert_resource(Probe { stop: false, spawned: 0, value: 0 });
         if stop_first {
-            app.add_systems(Update, stop.in_set(ModeRestoreSet)).add_systems(Update, game.in_set(PlaySystemSet));
-        } else {
-            app.add_systems(Update, game.in_set(PlaySystemSet)).add_systems(Update, stop.in_set(ModeRestoreSet));
+            app.add_systems(Update, stop.in_set(ModeRestoreSet));
+        }
+        match set {
+            0 => app.add_systems(Update, game.in_set(PlaySystemSet)),
+            1 => app.add_systems(Update, game.in_set(PlayCommandSet)),
+            _ => app.add_systems(Update, game.in_set(AnimationStepSet)),
+        };
+        if !stop_first {
+            app.add_systems(Update, stop.in_set(ModeRestoreSet));
         }
         app.update();
+        assert_eq!(app.world().resource::<Probe>().spawned, 1);
         app.world_mut().resource_mut::<Probe>().stop = true;
         app.update();
         let world = app.world_mut();
         assert_eq!(world.resource::<Probe>().spawned, 2, "inert fixture: the game must also run in the frame of Stop");
-        assert_eq!(world.resource::<Probe>().value, 0, "stop_first: {stop_first}");
-        assert_eq!(world.query::<&MadeByTheGame>().iter(world).count(), 0, "stop_first: {stop_first}");
+        assert_eq!(world.resource::<Probe>().value, 0, "set {set}, stop_first: {stop_first}");
+        assert_eq!(world.query::<&MadeByTheGame>().iter(world).count(), 0, "set {set}, stop_first: {stop_first}");
     }
+}
+
+/// Systems of the bridge without a place around the change of mode, by the reason why
+/// they need none.
+const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
+    (
+        "reads only, or answers a query",
+        &[
+            "query::process_query_requests", "query::process_terrain_queries", "query::process_quality_queries",
+            "query::process_reverb_zone_queries", "query::process_play_state_queries", "query::process_joint_queries",
+            "query::process_joint2d_queries", "physics::handle_physics2d_query", "physics::read_collision_events",
+            "physics::read_collision_events_2d", "physics::apply_raycast_queries",
+            "sprite::handle_sprite_and_camera2d_queries", "sprite::handle_sprite_sheet_state_queries",
+            "sprite::handle_sprite_animator_state_queries", "skeleton2d::handle_skeleton2d_query",
+            "game::process_game_component_queries", "game::process_game_camera_queries",
+        ],
+    ),
+    (
+        "only sends events",
+        &[
+            "render_errors::emit_render_error_reports", "scripts::emit_play_tick_system", "game::emit_game_events_system",
+            "game::emit_character_grounded_system", "game::emit_character_controller_diagnostics_system",
+            "query::emit_quality_on_change", "skeleton2d::emit_skeletal_animation2d_changes", "audio::apply_audio_playback",
+            "performance::collect_performance_metrics", "edit_mode::emit_edit_mode_selection",
+            "core_systems::emit_scene_graph_updates", "core_systems::emit_history_updates",
+            "animation::poll_animation_state", "core_systems::process_pick_buffer", "core_systems::emit_selection_events",
+            "core_systems::emit_transform_on_selection", "material::emit_material_on_selection",
+            "material::emit_light_on_selection", "physics::emit_physics_on_selection", "physics::emit_joint_on_selection",
+            "scripts::emit_script_on_selection", "audio::emit_audio_on_selection", "audio::emit_reverb_zone_on_selection",
+            "particles::emit_particle_on_selection", "material::emit_shader_on_selection",
+            "animation::emit_animation_on_selection", "animation::emit_animation_clip_on_selection",
+            "game::emit_game_camera_on_selection", "skeleton2d::emit_skeleton2d_on_selection",
+            "sprite::emit_sprite_on_selection", "sprite::emit_tilemap_on_selection",
+            "observability_bridge::begin_transform_apply_timing", "observability_bridge::end_transform_apply_timing",
+            "observability_bridge::begin_physics_timing", "observability_bridge::end_physics_timing",
+        ],
+    ),
+    (
+        "derives what is drawn from the authored components, and writes none of them",
+        &[
+            "visibility::sync_visibility", "material::sync_extended_material_data", "material::sync_custom_wgsl_uniforms",
+            "material::sync_forge_shader_time", "sprite::sync_sprite_sheet_atlas", "sprite::sync_tilemap_rendering",
+            "sprite::sync_camera_2d_rendering", "skeleton2d::init_skinned_meshes_2d", "skeleton2d::render_skeleton_bones",
+            "sprite::render_2d_grid", "performance::regenerate_missing_lod_meshes", "particles::sync_hanabi_effects",
+            "scene_graph::detect_entity_added", "scene_graph::detect_entity_removed", "scene_graph::detect_name_changed",
+            "scene_graph::detect_visibility_changed", "scene_graph::detect_parent_changed", "scene_graph::build_scene_graph",
+        ],
+    ),
+    (
+        "writes the depth of a sprite, and leaves a `JustRestored` one alone",
+        &["sprite::sync_sprite_rendering"],
+    ),
+    (
+        "writes the depth of sprites only when the author changes the sorting layers",
+        &["sprite::sync_sprite_z_with_sorting_config"],
+    ),
+    (
+        "changes a setting of the project or of the view, which Stop keeps",
+        &[
+            "physics::apply_debug_physics_toggle", "physics::apply_debug_physics2d_toggle",
+            "query::apply_quality_presets", "material::apply_custom_wgsl_source_updates", "sprite::apply_set_grid_2d_requests",
+            "sprite::apply_project_type_changes", "sprite::apply_camera_2d_updates",
+        ],
+    ),
+    (
+        "is not in the snapshot, so Stop does not undo it wherever it runs. A script can send it: #10693",
+        &["physics::apply_gravity2d_updates"],
+    ),
+    (
+        "works on the parts and players of an imported model, which are not saved",
+        &["scene_io::apply_gltf_scene_spawn", "animation::register_gltf_animations", "animation::apply_animation_requests"],
+    ),
+    ("works on the vertex editor, which is closed during Play", &["edit_mode::apply_edit_mode_requests"]),
+];
+
+/// The modifiers (`.in_set(..)`, `.before(..)`) on the system that ends at `at`, and on
+/// every tuple around it.
+fn modifiers_around(code: &[u8], mut at: usize) -> String {
+    let mut found = String::new();
+    loop {
+        // The chain of `.name(args)` that starts here.
+        while code.get(at) == Some(&b'.') {
+            let start = at;
+            while code[at] != b'(' {
+                at += 1;
+            }
+            let mut depth = 0;
+            loop {
+                depth += match code[at] { b'(' => 1, b')' => -1, _ => 0 };
+                at += 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            found.push_str(std::str::from_utf8(&code[start..at]).unwrap());
+        }
+        // On to the end of the tuple around it.
+        let mut depth = 0;
+        loop {
+            match code.get(at) {
+                None | Some(b';') => return found,
+                Some(b'(') => depth += 1,
+                Some(b')') if depth == 0 => break,
+                Some(b')') => depth -= 1,
+                _ => {}
+            }
+            at += 1;
+        }
+        at += 1;
+        // `.add_systems(..)` ended: what follows is the next registration.
+        if code[at..].starts_with(b".add_") || code[at..].starts_with(b".configure_") || code[at..].starts_with(b".init_") {
+            return found;
+        }
+    }
+}
+
+/// A system that writes the scene, and has no order against the change of mode, runs
+/// before or after it as it happens. Before Play its edit then misses the snapshot, and
+/// at Stop it changes the restored scene (#10641, #10658). So a new system of the bridge
+/// must have a place, or a reason to have none.
+#[test]
+fn every_bridge_system_has_a_place_around_the_mode_change() {
+    const PLACES: &[&str] = &[
+        "PlayCommandSet", "Physics2dWriteSet", "EditorApplySet", "PlaySystemSet", "AnimationStepSet", "ModeRestoreSet",
+        "ModeFollowSet", "ComponentResyncSet",
+    ];
+    let code: String = bridge_code_without_comments()
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("#["))
+        .collect::<String>()
+        .split_whitespace()
+        .collect();
+    let excused: Vec<&str> = NO_PLACE_NEEDED.iter().flat_map(|(_, systems)| systems.iter().copied()).collect();
+    let is_name = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == ':';
+
+    let (mut placed, mut unplaced) = (Vec::new(), Vec::new());
+    for schedule in ["Update,", "PostUpdate,"] {
+        for (start, _) in code.match_indices(&format!(".add_systems({schedule}")) {
+            let from = start + ".add_systems(".len() + schedule.len();
+            let mut depth = 1;
+            let end = from + code[from..].find(|c| {
+                depth += match c { '(' => 1, ')' => -1, _ => 0 };
+                depth == 0
+            }).expect("add_systems has no end");
+            let mut at = from;
+            while at < end {
+                let name: String = code[at..end].chars().take_while(|c| is_name(*c)).collect();
+                // The end of a type name, as in `PhysicsSet::SyncBackend`.
+                let in_a_type = code[..at].ends_with(|c: char| c.is_ascii_alphanumeric());
+                let anchor = in_a_type || ["before(", "after(", "in_set(", "run_if("].iter().any(|m| code[..at].ends_with(m));
+                if name.contains("::") && !anchor {
+                    let system = name.trim_start_matches("crate::").trim_start_matches("core::").to_string();
+                    let modifiers = modifiers_around(code.as_bytes(), at + name.len());
+                    if PLACES.iter().any(|set| modifiers.contains(&format!("({set})"))) {
+                        placed.push(system);
+                    } else {
+                        unplaced.push(system);
+                    }
+                }
+                at += name.len().max(1);
+            }
+        }
+    }
+    assert!(placed.len() > 60, "only {} systems have a place: the scan is broken", placed.len());
+
+    let missing: Vec<_> = unplaced.iter().filter(|name| !excused.contains(&name.as_str())).collect();
+    assert!(missing.is_empty(), "no place around the change of mode, and no reason in NO_PLACE_NEEDED: {missing:?}");
+    let stale: Vec<_> = excused.iter().filter(|name| !unplaced.iter().any(|found| found == *name)).collect();
+    assert!(stale.is_empty(), "NO_PLACE_NEEDED names systems that have a place now, or are gone: {stale:?}");
+}
+
+/// The systems in `NO_PLACE_NEEDED` can run before the restore, which removes what the
+/// game made. A plain `insert` on such an object ends the engine when it is applied, and
+/// a child that is spawned for it stays in the scene without a parent.
+#[test]
+fn a_system_without_a_place_expects_that_its_object_is_gone() {
+    let mut checked = 0;
+    for system in NO_PLACE_NEEDED.iter().flat_map(|(_, systems)| systems.iter()) {
+        let (module, name) = system.split_once("::").unwrap();
+        let read = |folder: &str| {
+            std::fs::read_to_string(format!("{}/src/{folder}/{module}.rs", env!("CARGO_MANIFEST_DIR"))).unwrap_or_default()
+        };
+        let source = [read("bridge"), read("core")].join("\n").replace("\r\n", "\n");
+        let start = source.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("no source for {system}"));
+        let body = source[start..].split("\n}\n").next().unwrap();
+        for part in body.split("commands").skip(1) {
+            let part = part.split(';').next().unwrap();
+            if !part.trim_start().starts_with(".entity(") {
+                assert!(!part.contains("ChildOf("), "{system} spawns a child for an object that can be gone");
+                continue;
+            }
+            checked += 1;
+            // What is in `queue_silenced` runs only if the object is there.
+            let direct = part.split(".queue_silenced(").next().unwrap();
+            for method in [".insert(", ".add_child(", ".with_child(", "ChildOf("] {
+                assert!(!direct.contains(method), "{system}: use try_insert or queue_silenced, not {method}");
+            }
+        }
+    }
+    assert!(checked > 15, "only {checked} commands found: the scan is broken");
 }

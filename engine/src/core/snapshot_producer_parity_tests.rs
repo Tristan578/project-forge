@@ -613,6 +613,32 @@ fn a_save_during_play_holds_the_same_components_as_a_save_in_edit_mode() {
     assert_eq!(sorted(ENGINE_MODE.assigned(&fields)), sorted(SCENE_IO.assigned(&fields)));
 }
 
+/// Fields that Stop does not write back to an object that is still there.
+const NOT_WRITTEN_BACK: &[(&str, &str)] = &[
+    ("entity_id", "it finds the object"),
+    ("entity_type", "nothing changes the type of an object"),
+    ("parent_id", "`entity_tree::restore_hierarchy` does it"),
+    ("asset_ref", "only an import by the author changes it, together with the model"),
+    ("csg_mesh_data", "only a cut makes one, on a new object, and not during Play"),
+    ("procedural_mesh_data", "only the mesh tools make one, on a new object, and not during Play"),
+];
+
+/// Taking a component into the snapshot is half of it. The three of 2D physics were
+/// taken and never written back, so what a script did to them stayed (#10616).
+#[test]
+fn stop_writes_back_every_component_that_play_recorded() {
+    let restore = block_of(ENGINE_MODE_SOURCE, "pub fn restore_scene(");
+    // Up to the respawn, which writes everything.
+    let existing = &restore[..restore.find("if !existing_ids.contains(").expect("the respawn step moved")];
+    let fields = snapshot_fields();
+    let mut accounted = names_in(existing, "snap.", &fields);
+    for (field, _) in NOT_WRITTEN_BACK {
+        assert!(!accounted.contains(&field.to_string()), "`{field}` is written back now");
+        accounted.push(field.to_string());
+    }
+    assert_eq!(sorted(accounted), sorted(fields));
+}
+
 /// Where a save during Play takes each part of the scene file from.
 enum DuringPlay {
     /// From before Play. A running game can change it.

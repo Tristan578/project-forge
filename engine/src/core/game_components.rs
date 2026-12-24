@@ -953,10 +953,11 @@ impl Plugin for GameComponentsPlugin {
         app.add_systems(Update, (
             init_game_component_runtime,
             cleanup_game_component_runtime,
-        ));
+        ).in_set(super::engine_mode::ModeFollowSet));
 
         // Collision tracking must run first so game component systems see fresh data
-        app.add_systems(Update, system_track_collisions.in_set(PlaySystemSet));
+        // `capture_input` before all of them: a game must act on the input of this frame.
+        app.add_systems(Update, system_track_collisions.after(super::input::capture_input).in_set(PlaySystemSet));
 
         // Game component systems (PlaySystemSet only) - split into groups of 4
         // These run after collision tracking
@@ -1000,13 +1001,12 @@ impl Plugin for GameComponentsPlugin {
 fn init_game_component_runtime(
     mut commands: Commands,
     mode: Res<super::engine_mode::EngineMode>,
-    mut was_playing: Local<bool>,
+    mut was_running: Local<bool>,
     entities: Query<(&EntityId, &GameComponents, &Transform)>,
 ) {
-
-
-    let is_playing = mode.is_playing();
-    if is_playing && !*was_playing {
+    // A paused game still runs: Resume goes on with its score.
+    let is_running = !mode.is_edit();
+    if is_running && !*was_running {
         let mut runtime = GameComponentRuntime::default();
 
         // Count collectibles and init states
@@ -1038,23 +1038,18 @@ fn init_game_component_runtime(
 
         commands.insert_resource(runtime);
     }
-    *was_playing = is_playing;
+    *was_running = is_running;
 }
 
 /// Clean up runtime on Play -> Edit transition
 fn cleanup_game_component_runtime(
     mut commands: Commands,
     mode: Res<super::engine_mode::EngineMode>,
-    mut was_playing: Local<bool>,
     runtime: Option<Res<GameComponentRuntime>>,
 ) {
-    let is_playing = mode.is_playing();
-    if !is_playing && *was_playing {
-        if runtime.is_some() {
-            commands.remove_resource::<GameComponentRuntime>();
-        }
+    if mode.is_edit() && runtime.is_some() {
+        commands.remove_resource::<GameComponentRuntime>();
     }
-    *was_playing = is_playing;
 }
 
 // ---- Game Component Systems ----

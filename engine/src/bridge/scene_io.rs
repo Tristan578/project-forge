@@ -841,19 +841,16 @@ pub(super) fn apply_gltf_scene_spawn(
         } else {
             tracing::warn!("glTF asset for entity {} has no scenes", eid.0);
             // Mark as processed even if no scene, to avoid re-checking
-            commands.entity(entity).insert(GltfSceneSpawned);
+            commands.entity(entity).try_insert(GltfSceneSpawned);
             continue;
         };
 
-        // Spawn the glTF scene as a child of our root entity
-        let scene_child = commands.spawn((
-            WorldAssetRoot(scene_handle),
-            Transform::default(),
-        )).id();
-        commands.entity(scene_child).insert(ChildOf(entity));
-
-        // Mark the root entity as processed
-        commands.entity(entity).insert(GltfSceneSpawned);
+        // The scene is a child of our root entity, which can be gone when this is applied.
+        // A scene without its root would stay in the world.
+        commands.entity(entity).queue_silenced(move |mut root: EntityWorldMut| {
+            root.with_child((WorldAssetRoot(scene_handle), Transform::default()));
+            root.insert(GltfSceneSpawned);
+        });
 
         tracing::info!("Spawned glTF scene for entity: {}", eid.0);
     }
@@ -882,11 +879,11 @@ pub(super) fn apply_gltf_scene_spawn(
             let ext = if memory_dir.0.get_asset(&glb_path).is_some() { "glb" } else { "gltf" };
             let asset_path = format!("memory://{}.{}", asset_ref.asset_id, ext);
             let gltf_handle: Handle<bevy::gltf::Gltf> = asset_server.load(&asset_path);
-            commands.entity(entity).insert(GltfSourceHandle(gltf_handle));
+            commands.entity(entity).try_insert(GltfSourceHandle(gltf_handle));
             tracing::info!("Re-loading glTF asset from memory for entity: {}", eid.0);
         } else {
             // Asset data not in memory — mark as spawned to avoid re-checking every frame
-            commands.entity(entity).insert(GltfSceneSpawned);
+            commands.entity(entity).try_insert(GltfSceneSpawned);
             tracing::warn!("No in-memory data for glTF asset {} on entity {}", asset_ref.asset_id, eid.0);
         }
     }

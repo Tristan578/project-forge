@@ -14,7 +14,7 @@
  * - advanceDialogue on a choice node (non-text, non-end)
  * - not_equals with undefined variable
  * - has_item with entirely missing `items` key
- * - loadFromLocalStorage with no stored data
+ * - A browser with no stored trees
  * - removeNode on non-existent node id
  * - addNode to tree that already has maximum variation of node types
  * - importTree produces a new name suffix
@@ -22,7 +22,8 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
-import { useDialogueStore, MAX_DIALOGUE_HOPS, MAX_CONDITION_DEPTH } from './dialogueStore';
+import { readBrowserDialogue } from '@/lib/scenes/sceneDialogue';
+import { useDialogueStore, getTree, variablesOf, MAX_DIALOGUE_HOPS, MAX_CONDITION_DEPTH } from './dialogueStore';
 import type {
   Condition,
   DialogueNode,
@@ -32,6 +33,8 @@ import type {
   ActionNode,
   EndNode,
 } from './dialogueStore';
+
+vi.mock('@/lib/toast', () => ({ showError: vi.fn(), showPersistentError: vi.fn(), dismissToast: vi.fn() }));
 
 // ---------------------------------------------------------------------------
 // localStorage mock
@@ -52,6 +55,15 @@ vi.stubGlobal('localStorage', localStorageMock as Storage);
 // ---------------------------------------------------------------------------
 // Helper: reset store before each test
 // ---------------------------------------------------------------------------
+
+/** The tree's variables as the running game sees them. */
+const playVariables = (treeId: string) => {
+  const state = useDialogueStore.getState();
+  return variablesOf(state, treeId, state.dialogueTrees[treeId]);
+};
+
+/** Load the trees this browser kept before scenes held them. */
+const loadOldTrees = () => useDialogueStore.getState().loadTrees(readBrowserDialogue().trees);
 
 function resetStore() {
   useDialogueStore.setState({
@@ -656,7 +668,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       // auto-chains through action_b to final_text.
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables.stepA).toBe(true);
       expect(variables.stepB).toBe(true);
       expect(variables.counter).toBe(10);
@@ -689,7 +701,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables.items).toEqual(['gem']);
       expect(variables.score).toBe(8);
       expect(variables.found_gem).toBe(true);
@@ -702,42 +714,30 @@ describe('dialogueStore — edge cases (PF-360)', () => {
   // =========================================================================
 
   describe('persistence edge cases', () => {
-    it('loadFromLocalStorage with no stored data is a no-op', () => {
+    it('the browser copy with no stored data is a no-op', () => {
       // localStorage is empty (cleared in beforeEach)
-      useDialogueStore.getState().loadFromLocalStorage();
+      loadOldTrees();
       expect(Object.keys(useDialogueStore.getState().dialogueTrees)).toHaveLength(0);
     });
 
-    it('loadFromLocalStorage with corrupted JSON does not throw', () => {
+    it('the browser copy with corrupted JSON does not throw', () => {
       localStorage.setItem('forge_dialogue_trees', '{broken json{{{{');
       expect(() => {
-        useDialogueStore.getState().loadFromLocalStorage();
+        loadOldTrees();
       }).not.toThrow();
       // Store should remain with whatever was there before (empty)
     });
 
-    it('loadFromLocalStorage with valid empty object sets empty trees', () => {
-      // Add a tree (this also saves to localStorage)
+    it('the browser copy with valid empty object sets empty trees', () => {
+      // The store no longer writes to localStorage, so only the line below decides what is there.
       useDialogueStore.getState().addTree('Should be cleared');
       expect(Object.keys(useDialogueStore.getState().dialogueTrees)).toHaveLength(1);
 
-      // Overwrite localStorage with an empty object AFTER the tree was added
       localStorage.setItem('forge_dialogue_trees', '{}');
 
       // Loading should replace in-memory state with the empty object
-      useDialogueStore.getState().loadFromLocalStorage();
+      loadOldTrees();
       expect(Object.keys(useDialogueStore.getState().dialogueTrees)).toHaveLength(0);
-    });
-
-    it('removeTree then loadFromLocalStorage does not restore deleted tree', () => {
-      const treeId = useDialogueStore.getState().addTree('To Delete');
-      useDialogueStore.getState().removeTree(treeId);
-
-      // localStorage should now reflect the deletion
-      useDialogueStore.setState({ dialogueTrees: {} }); // Clear in-memory
-      useDialogueStore.getState().loadFromLocalStorage();
-
-      expect(useDialogueStore.getState().dialogueTrees[treeId]).toBeUndefined();
     });
   });
 
@@ -746,6 +746,20 @@ describe('dialogueStore — edge cases (PF-360)', () => {
   // =========================================================================
 
   describe('duplicateTree with choice and action nodes', () => {
+    it('gives each node of a large tree its own id', () => {
+      const nodes = Array.from({ length: 400 }, (_, i): DialogueNode => ({ id: `n${i}`, type: 'end' }));
+      useDialogueStore.getState().loadTrees({ big: { id: 'big', name: 'Big', startNodeId: 'n0', variables: {}, nodes } });
+      const copyId = useDialogueStore.getState().duplicateTree('big')!;
+      const copy = useDialogueStore.getState().dialogueTrees[copyId];
+      expect(new Set(copy.nodes.map((node) => node.id)).size).toBe(400);
+    });
+
+    it('makes a copy that can be opened when the start names no node', () => {
+      useDialogueStore.getState().loadTrees({ t: { id: 't', name: 'T', startNodeId: 'gone', variables: {}, nodes: [{ id: 'n', type: 'end' }] } });
+      const copyId = useDialogueStore.getState().duplicateTree('t')!;
+      expect(getTree(useDialogueStore.getState().dialogueTrees, copyId)?.startNodeId).toBe('gone');
+    });
+
     it('duplicateTree remaps choice node nextNodeId references', () => {
       const treeId = useDialogueStore.getState().addTree('Full Tree', 'Start');
       const tree = useDialogueStore.getState().dialogueTrees[treeId];
@@ -1065,7 +1079,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables.items).toEqual(['potion']);
     });
   });
@@ -1095,7 +1109,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables.counter).toBe(7);
     });
 
@@ -1119,7 +1133,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables.health).toBe(75);
     });
   });
@@ -1149,7 +1163,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables.items).toEqual(['sword', 'shield']);
     });
   });
@@ -1299,7 +1313,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
    * is why it read as covered: `allOf`, `anyOf` and the choice filter each
    * carried their own check, so the shape was visibly handled everywhere except
    * the path that threw. Every case here is reachable from `importTree` or
-   * `loadFromLocalStorage` — `sanitizeTree` drops null NODES, and does not
+   * `readDialogueTrees` — `sanitizeTree` drops null NODES, and does not
    * descend into a node's condition.
    */
   describe('a condition node whose own condition is absent or unusable', () => {
@@ -1379,7 +1393,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
 
     it('drops null nodes when loading from localStorage', () => {
       localStorage.setItem('forge_dialogue_trees', JSON.stringify({ t1: treeWithNulls }));
-      useDialogueStore.getState().loadFromLocalStorage();
+      loadOldTrees();
       expect(useDialogueStore.getState().dialogueTrees.t1.nodes.map(n => n.id)).toEqual([
         'start',
         'pick',
@@ -1390,7 +1404,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
 
     it('ignores a stored payload that is not an object', () => {
       localStorage.setItem('forge_dialogue_trees', '"just a string"');
-      useDialogueStore.getState().loadFromLocalStorage();
+      loadOldTrees();
       expect(useDialogueStore.getState().dialogueTrees).toEqual({});
     });
 
@@ -1486,7 +1500,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       useDialogueStore.getState().startDialogue(treeId);
 
       expect(
-        useDialogueStore.getState().runtimeVariables[treeId].n
+        playVariables(treeId).n
       ).toBe(MAX_DIALOGUE_HOPS);
       expect(useDialogueStore.getState().runtime.isActive).toBe(false);
     });
@@ -1524,7 +1538,7 @@ describe('dialogueStore — edge cases (PF-360)', () => {
       expect(useDialogueStore.getState().runtime.isActive).toBe(true);
       expect(useDialogueStore.getState().runtime.currentNodeId).toBe('done');
       expect(useDialogueStore.getState().runtime.displayedText).toBe('Three times is enough.');
-      expect(useDialogueStore.getState().runtimeVariables[treeId].n).toBe(3);
+      expect(playVariables(treeId).n).toBe(3);
       expect(errorSpy).not.toHaveBeenCalled();
     });
 

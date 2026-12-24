@@ -193,33 +193,6 @@ pub(super) fn apply_mode_change_requests(
                         }
                     }
                 }
-                // Restore 2D physics components for existing entities.
-                // These are not in the main restore query (tuple limit), so handled separately.
-                {
-                    let restore_query = queries.p1();
-                    let entity_map: std::collections::HashMap<&str, Entity> = restore_query.iter()
-                        .map(|(entity, eid, ..)| (eid.0.as_str(), entity))
-                        .collect();
-                    for snap in &snapshot.entities {
-                        if let Some(&entity) = entity_map.get(snap.entity_id.as_str()) {
-                            if let Some(p2d) = &snap.physics2d_data {
-                                commands.entity(entity).insert(p2d.clone());
-                            } else {
-                                commands.entity(entity).remove::<Physics2dData>();
-                            }
-                            if snap.physics2d_enabled {
-                                commands.entity(entity).insert(Physics2dEnabled);
-                            } else {
-                                commands.entity(entity).remove::<Physics2dEnabled>();
-                            }
-                            if let Some(j2d) = &snap.joint2d_data {
-                                commands.entity(entity).insert(j2d.clone());
-                            } else {
-                                commands.entity(entity).remove::<PhysicsJoint2d>();
-                            }
-                        }
-                    }
-                }
                 *mode = EngineMode::Edit;
                 play_tick_cache.on_leaving_play();
                 events::emit_engine_mode_changed(&mode);

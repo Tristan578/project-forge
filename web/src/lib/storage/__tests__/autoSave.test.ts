@@ -162,7 +162,7 @@ describe('autoSave', () => {
 
   describe('opening a project', () => {
     const kept = () => mockSave.mock.calls.map((call) => (JSON.parse(call[1]) as AutoSaveEntry).sceneJson);
-    const exportScene = (json: string, uiEdited = false) => keepRecoveryCopy(json, 'My Scene', makeState(), uiEdited);
+    const exportScene = (json: string, editorDataEdited = false) => keepRecoveryCopy(json, 'My Scene', makeState(), editorDataEdited);
 
     it('keeps nothing until the project differs from how it was opened', () => {
       recoveryProjectOpening();

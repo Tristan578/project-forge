@@ -572,7 +572,8 @@ fn manage_joint_lifecycle(
 /// Physics plugin that integrates bevy_rapier3d with the editor's mode system.
 pub struct PhysicsPlugin;
 
-/// Register the Edit->Play lifecycle pair.
+/// Register the systems that follow a change of mode. All of them must see Stop, so
+/// none may be in `PlaySystemSet`: joints were, and only the first Play had them (#10658).
 ///
 /// Lives in its own function so a test can register the REAL configuration
 /// against a bare `App` instead of restating it. Restating it would pin a copy
@@ -592,20 +593,19 @@ pub(crate) fn add_lifecycle_systems(app: &mut App) {
         (
             manage_physics_lifecycle,
             super::character_controller::manage_character_controller_lifecycle,
+            manage_joint_lifecycle,
         )
-            .chain(),
+            .chain()
+            .in_set(super::engine_mode::ModeFollowSet),
     );
 }
 
 impl Plugin for PhysicsPlugin {
     fn build(&self, app: &mut App) {
-        use super::engine_mode::PlaySystemSet;
-
         app.add_plugins(RapierPhysicsPlugin::<NoUserData>::default())
             .add_plugins(RapierDebugRenderPlugin::default())
             .init_resource::<DebugPhysicsEnabled>()
-            .add_systems(Update, sync_debug_physics)
-            .add_systems(Update, manage_joint_lifecycle.in_set(PlaySystemSet));
+            .add_systems(Update, sync_debug_physics);
 
         add_lifecycle_systems(app);
         super::character_controller::add_separation_system(app);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { useDialogLayer } from '@spawnforge/ui';
 import { X } from 'lucide-react';
 
 interface NewProjectDialogProps {
@@ -43,8 +44,10 @@ export function NewProjectDialog({ isOpen, onClose, onCreate }: NewProjectDialog
     }
   }, [name, creating, onCreate, onClose]);
 
+  const takesKey = useDialogLayer(isOpen);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (e.key === 'Escape') handleClose();
       if (e.key === 'Enter' && name.trim() && !creating) {
         e.preventDefault();
@@ -55,7 +58,7 @@ export function NewProjectDialog({ isOpen, onClose, onCreate }: NewProjectDialog
       window.addEventListener('keydown', handler);
       return () => window.removeEventListener('keydown', handler);
     }
-  }, [isOpen, name, creating, handleClose, handleSubmit]);
+  }, [isOpen, name, creating, handleClose, handleSubmit, takesKey]);
 
   if (!isOpen) return null;
 

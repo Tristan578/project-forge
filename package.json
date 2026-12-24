@@ -36,7 +36,7 @@
     "dompurify": ">=3.5.1",
     "esbuild": ">=0.28.2",
     "fast-xml-parser": ">=5.7.2",
-    "hono": ">=4.13.5",
+    "hono": "^4.13.26",
     "js-cookie": ">=3.0.7",
     "@eslint/eslintrc": {
       "js-yaml": ">=4.3.2"
@@ -62,7 +62,13 @@
     "undici": "^8.12.3",
     "vite": "^8.3.5",
     "fast-uri": "^3.1.4",
-    "cross-spawn": "^7.1.0"
+    "cross-spawn": "^7.1.0",
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "^11.0.10"
+    },
+    "@joshwooding/vite-plugin-react-docgen-typescript": {
+      "glob": "^14.0.6"
+    }
   },
   "scripts": {
     "changeset": "changeset",

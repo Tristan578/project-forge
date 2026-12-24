@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { useDialogueStore } from './dialogueStore';
+import { readBrowserDialogue } from '@/lib/scenes/sceneDialogue';
+import { useDialogueStore, variablesOf } from './dialogueStore';
 import type { TextNode, ChoiceNode, ConditionNode, ActionNode, EndNode } from './dialogueStore';
 
 // Mock localStorage
@@ -21,6 +22,12 @@ const localStorageMock = (() => {
 })();
 
 vi.stubGlobal('localStorage', localStorageMock as Storage);
+
+/** The tree's variables as the running game sees them. */
+const playVariables = (treeId: string) => {
+  const state = useDialogueStore.getState();
+  return variablesOf(state, treeId, state.dialogueTrees[treeId]);
+};
 
 describe('dialogueStore', () => {
   beforeEach(() => {
@@ -662,7 +669,7 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables.testKey).toBe('testValue');
       expect(useDialogueStore.getState().runtime.currentNodeId).toBe('node_after');
     });
@@ -685,7 +692,7 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables.items).toEqual(['sword']);
     });
 
@@ -711,7 +718,7 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables.items).toEqual(['key', 'shield']);
     });
 
@@ -735,7 +742,7 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables.score).toBe(15);
     });
 
@@ -757,7 +764,7 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables.newScore).toBe(5);
     });
 
@@ -779,36 +786,24 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables._triggeredEvents).toEqual(['boss_defeated']);
     });
   });
 
   describe('persistence', () => {
-    it('saveToLocalStorage persists trees', () => {
-      const treeId = useDialogueStore.getState().addTree('Persistent Tree');
-      // addTree already calls saveToLocalStorage
-      const stored = localStorage.getItem('forge_dialogue_trees');
-      expect(stored).not.toBeNull();
-
-      const parsed = JSON.parse(stored!);
-      expect(parsed[treeId]).toEqual(expect.objectContaining({ name: 'Persistent Tree' }));
-      expect(parsed[treeId].name).toBe('Persistent Tree');
-    });
-
-    it('loadFromLocalStorage restores trees', () => {
-      // Create tree and save
+    it('reads the trees this browser kept, and never writes there', () => {
       const treeId = useDialogueStore.getState().addTree('Test Tree');
-      const tree = useDialogueStore.getState().dialogueTrees[treeId];
+      const { dialogueTrees } = useDialogueStore.getState();
+      expect(localStorage.getItem('forge_dialogue_trees')).toBeNull();
 
-      // Clear store
-      useDialogueStore.setState({ dialogueTrees: {} });
-      expect(Object.keys(useDialogueStore.getState().dialogueTrees)).toHaveLength(0);
+      const stored = JSON.stringify(dialogueTrees);
+      localStorage.setItem('forge_dialogue_trees', stored);
+      useDialogueStore.getState().removeTree(treeId);
+      useDialogueStore.getState().loadTrees(readBrowserDialogue().trees);
 
-      // Load from storage
-      useDialogueStore.getState().loadFromLocalStorage();
-      const loadedTree = useDialogueStore.getState().dialogueTrees[treeId];
-      expect(loadedTree).toEqual(tree);
+      expect(useDialogueStore.getState().dialogueTrees).toEqual(dialogueTrees);
+      expect(localStorage.getItem('forge_dialogue_trees')).toBe(stored);
     });
   });
 
@@ -1177,7 +1172,7 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().advanceDialogue();
 
       expect(useDialogueStore.getState().runtime.isActive).toBe(false);
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables.completed).toBe(true);
     });
 
@@ -1201,7 +1196,7 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables.items).toEqual(['sword']);
     });
 
@@ -1251,7 +1246,7 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().startDialogue(treeId);
       useDialogueStore.getState().advanceDialogue();
 
-      const variables = useDialogueStore.getState().runtimeVariables[treeId];
+      const variables = playVariables(treeId);
       expect(variables._triggeredEvents).toEqual(['event_a', 'event_b', 'event_c']);
     });
   });

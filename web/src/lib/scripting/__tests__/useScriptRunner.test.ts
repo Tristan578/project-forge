@@ -8,6 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import type { MockInstance } from 'vitest';
+import { useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { renderHook, act } from '@testing-library/react';
 
@@ -80,9 +81,6 @@ const { mockPublishPlayTick, mockResetPlayTickBus } = vi.hoisted(() => ({
   mockResetPlayTickBus: vi.fn(),
 }));
 
-const mockSetRuntimeVariable = vi.fn();
-const mockResetDialogue = vi.fn();
-
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: Object.assign(
     (selector: (s: Record<string, unknown>) => unknown) => {
@@ -134,19 +132,6 @@ vi.mock('@/stores/editorStore', () => ({
   setPlayTickCallback: vi.fn((cb: ((data: unknown) => void) | null) => {
     mockPlayTickCallback = cb;
   }),
-}));
-
-vi.mock('@/stores/dialogueStore', () => ({
-  useDialogueStore: {
-    getState: () => ({
-      startDialogue: vi.fn(),
-      endDialogue: vi.fn(),
-      advanceDialogue: vi.fn(),
-      skipTypewriter: vi.fn(),
-      setRuntimeVariable: mockSetRuntimeVariable,
-      resetRuntime: mockResetDialogue,
-    }),
-  },
 }));
 
 vi.mock('@/lib/audio/audioManager', () => ({
@@ -234,6 +219,7 @@ describe('useScriptRunner', () => {
     workerPostMessages = [];
     workerTerminated = false;
     mockPlayTickCallback = null;
+    useDialogueStore.getState().loadTrees({});
     // The grounded registry is a module singleton shared by every test in this
     // file; a leftover entry would make a later assertion pass for the wrong
     // reason. Cleared through the hook's own export, not a private reset.
@@ -584,20 +570,53 @@ describe('useScriptRunner', () => {
     expect(mockWasmModule.handle_command).not.toHaveBeenCalled();
   });
 
-  // #10641: a script used to change the authored conversation, which is saved.
-  it('sets a dialogue variable for this Play session only', () => {
-    mockEngineMode = 'play';
+  it('starts Play without the dialogue that was open in the editor', () => {
     const { rerender } = renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
-    expect(mockResetDialogue).toHaveBeenCalledTimes(1);
+    const treeId = useDialogueStore.getState().addTree('Preview');
+    useDialogueStore.getState().startDialogue(treeId);
+    useDialogueStore.getState().setRuntimeVariable(treeId, 'gold', 2);
+    mockEngineMode = 'play';
+    rerender();
+    expect(useDialogueStore.getState().runtime.isActive).toBe(false);
+    expect(useDialogueStore.getState().runtimeVariables).toEqual({});
+  });
+
+  it('says in the script console why a dialogue was stopped', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    useDialogueStore.getState().loadTrees({ t: {
+      id: 't', name: 'Loop', startNodeId: 'n', variables: {}, nodes: [{ id: 'n', type: 'action', actions: [], next: 'n' }],
+    } });
+    useDialogueStore.getState().startDialogue('t');
+    expect(mockAddScriptLog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      entityId: '*', level: 'error', message: expect.stringContaining('Dialogue "Loop" stopped at node "n"'),
+    }));
+  });
+
+  it('keeps what a script does to a dialogue in the running game, until Stop', () => {
+    mockEngineMode = 'play';
+    const tree = {
+      id: 'tree-1', name: 'T', variables: { gold: 1 }, startNodeId: 'n1',
+      nodes: [{ id: 'n1', type: 'text', speaker: 'N', text: 'Hi', next: null }],
+    } as DialogueTree;
+    const { rerender } = renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    useDialogueStore.getState().loadTrees({ 'tree-1': tree });
 
     act(() => {
       latestWorker!.simulateMessage({ type: 'dialogue_set_variable', treeId: 'tree-1', key: 'gold', value: 2 });
+      // An id that names no tree must not make one.
+      latestWorker!.simulateMessage({ type: 'dialogue_set_variable', treeId: '__proto__', key: 'gold', value: 2 });
+      latestWorker!.simulateMessage({ type: 'dialogue_start', treeId: 'tree-1' });
     });
-    expect(mockSetRuntimeVariable).toHaveBeenCalledExactlyOnceWith('tree-1', 'gold', 2);
+    expect(useDialogueStore.getState().runtimeVariables).toEqual({ 'tree-1': { gold: 2 } });
+    expect(useDialogueStore.getState().runtime.isActive).toBe(true);
+    expect(useDialogueStore.getState().editedSinceLoad()).toBe(false);
 
     mockEngineMode = 'edit';
     rerender();
-    expect(mockResetDialogue).toHaveBeenCalledTimes(2);
+    expect(useDialogueStore.getState().runtimeVariables).toEqual({});
+    expect(useDialogueStore.getState().runtime.isActive).toBe(false);
+    expect(useDialogueStore.getState().dialogueTrees['tree-1'].variables).toEqual({ gold: 1 });
   });
 
   it('routes audio_crossfade to audioManager', () => {

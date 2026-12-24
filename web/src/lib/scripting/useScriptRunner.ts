@@ -1,6 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
-import { useDialogueStore } from '@/stores/dialogueStore';
+import { setDialogueReporter, useDialogueStore } from '@/stores/dialogueStore';
 import { scriptTimeoutMessage } from './scriptTimeoutMessage';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { entitiesGoneSincePlay } from '@/lib/scenes/deletedEntities';
@@ -259,6 +259,12 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
     [wasmModule, reportDispatchFailure]
   );
 
+  // A dialogue that had to be stopped says why in the script console.
+  useEffect(() => {
+    setDialogueReporter((message) => addScriptLog({ entityId: '*', level: 'error', message, timestamp: Date.now() }));
+    return () => setDialogueReporter(null);
+  }, [addScriptLog]);
+
   // Sandboxed transport only: fetch the bundled worker text now, not at Play.
   // The 5 s watchdog starts on the first tick, and a cold chunk load of ~150 KB
   // must not be what spends it. A failure here is retried (and reported) when
@@ -437,7 +443,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           case 'ui_screen': {
             try {
               const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-              uiStore.getState().handleRuntimeScreenAction(msg.action, msg.target);
+              uiStore.getState().handleRuntimeScreenAction(msg.action, msg.target, useEditorStore.getState().activeSceneId);
             } catch {
               // uiBuilderStore not available yet
             }
@@ -446,7 +452,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           case 'ui_widget': {
             try {
               const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-              uiStore.getState().handleRuntimeWidgetAction(msg);
+              uiStore.getState().handleRuntimeWidgetAction(msg, useEditorStore.getState().activeSceneId);
             } catch {
               // uiBuilderStore not available yet
             }
@@ -521,6 +527,8 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
             break;
           }
           case 'dialogue_set_variable': {
+            // The running game's value, never the authored one, which is saved with the
+            // scene. The store ignores an id that names no tree, `__proto__` included.
             useDialogueStore.getState().setRuntimeVariable(msg.treeId, msg.key, msg.value);
             break;
           }

@@ -88,7 +88,7 @@ use crate::core::{
 // NOT editor-only: `apply_reverb_zone_commands` is registered in the
 // always-active block, so this import cannot ride the `runtime`-gated group
 // below. The set carries ordering only, never a run condition.
-use crate::core::engine_mode::{ModeRestoreSet, Physics2dWriteSet, PlayCommandSet, ResyncDrainSet, in_play_mode};
+use crate::core::engine_mode::{AnimationStepSet, ComponentResyncSet, ModeRestoreSet, Physics2dWriteSet, PlayCommandSet, ResyncDrainSet, in_play_mode};
 
 // Editor-only imports
 #[cfg(not(feature = "runtime"))]
@@ -231,6 +231,7 @@ pub fn init_engine(canvas_id: &str) -> Result<(), JsValue> {
     // Picking and other plugins
     app.add_plugins(MeshPickingPlugin)
         .add_plugins(ObservabilityPlugin)
+        .add_plugins(core::engine_mode::ModeOrderPlugin)
         .add_plugins(SelectionPlugin)
         .add_plugins(MaterialPlugin)
         .add_plugins(LightingPlugin)
@@ -436,20 +437,15 @@ impl Plugin for SelectionPlugin {
                 physics::apply_create_joint_requests,
                 physics::apply_update_joint_requests,
                 physics::apply_remove_joint_requests,
-            ).chain())
+            ).chain().in_set(PlayCommandSet))
             // `.in_set(Physics2dWriteSet)` for the same reason the
             // physics2d toggle/update pair carries it (PF-1172 / #9274): these
             // three write `PhysicsJoint2d`, and `apply_mode_change_requests`
             // inserts and removes that very component on a Play->Edit snapshot
             // restore (`core_systems.rs`, the `joint2d_data` arm). All four
             // take `ResMut<PendingCommands>`, so Bevy must order them, and
-            // before this edit NOTHING said which way — a Stop landing in the
-            // same frame as a `create_joint_2d` resolved by topological
-            // accident. `apply_update_joint2d_requests` makes the failure
-            // silent rather than loud: it reads `Query<&mut PhysicsJoint2d>`
-            // directly, so ordered before the restore's `ApplyDeferred` it
-            // matches nothing and `set_joint_2d` returns Ok having done
-            // nothing at all.
+            // without an edge a mode change in the frame of a joint command
+            // resolves by topological accident.
             //
             // The set runs before the restore, and the edge also inserts an
             // `ApplyDeferred`, so what these systems insert is flushed before the
@@ -504,7 +500,7 @@ impl Plugin for SelectionPlugin {
                 animation::apply_animation_clip_property_updates,
                 animation::apply_animation_clip_previews,
                 animation::apply_animation_clip_removals,
-            ).chain());
+            ).chain().in_set(PlayCommandSet));
 
         app
             .add_systems(Update, scripts::emit_play_tick_system)
@@ -541,14 +537,14 @@ impl Plugin for SelectionPlugin {
             // this set, so a snapshot restore and a same-frame edit no longer
             // resolve by topological accident (PF-1172 / #9274, #10616).
             .add_systems(Update, core_systems::apply_mode_change_requests.in_set(ModeRestoreSet))
-            .add_systems(Update, scripts::apply_input_binding_updates)
+            .add_systems(Update, scripts::apply_input_binding_updates.in_set(PlayCommandSet))
             // The toggle first: it adds the physics that the update changes.
             .add_systems(Update, (
                 physics::apply_physics_toggles,
                 physics::apply_physics_updates,
             ).chain().in_set(PlayCommandSet))
-            .add_systems(Update, physics::apply_force_applications)
-            .add_systems(Update, scripts::apply_script_updates)
+            .add_systems(Update, physics::apply_force_applications.in_set(PlayCommandSet))
+            .add_systems(Update, scripts::apply_script_updates.in_set(PlayCommandSet))
             // 2D Physics systems (always-active, metadata-only).
             //
             // The toggle/update pair is `.chain()`ed, and the order is load-bearing:
@@ -583,13 +579,13 @@ impl Plugin for SelectionPlugin {
                 physics::apply_physics2d_toggles,
                 physics::apply_physics2d_updates,
             ).chain().in_set(Physics2dWriteSet))
-            .add_systems(Update, physics::apply_force_applications2d)
+            .add_systems(Update, physics::apply_force_applications2d.in_set(PlayCommandSet))
             .add_systems(Update, (
                 physics::apply_impulse_applications2d,
                 physics::apply_linear_velocity2d_sets,
                 physics::apply_angular_velocity2d_sets,
                 physics::apply_raycast2d_requests,
-            ))
+            ).in_set(PlayCommandSet))
             // Collision/raycast systems (always-active, split to stay under tuple limit)
             .add_systems(Update, (
                 physics::read_collision_events,
@@ -598,9 +594,9 @@ impl Plugin for SelectionPlugin {
             ))
             // Script and audio systems (always-active, split to stay under tuple limit)
             .add_systems(Update, (
-                scripts::apply_script_removals,
+                scripts::apply_script_removals.in_set(PlayCommandSet),
                 audio::apply_audio_updates.in_set(PlayCommandSet),
-                audio::apply_audio_removals,
+                audio::apply_audio_removals.in_set(PlayCommandSet),
             ))
             .add_systems(Update, (
                 audio::apply_audio_playback,
@@ -610,12 +606,12 @@ impl Plugin for SelectionPlugin {
             // all write the same two components, so as separate systems the
             // deferred-Commands ordering decided who won. It also drains
             // `reverb_zone_resyncs`, which is why it is in `ResyncDrainSet`.
-            .add_systems(Update, audio::apply_reverb_zone_commands.in_set(ResyncDrainSet))
+            .add_systems(Update, audio::apply_reverb_zone_commands.in_set(ResyncDrainSet).in_set(PlayCommandSet))
             // The cross-domain re-report drain. `ResyncDrainSet` is what orders
             // it after `EditorApplySet`, where the undo/redo arms fill the
             // queue; without that, Bevy is free to run this first and the
             // editor mirror silently lags one frame behind every undo.
-            .add_systems(Update, component_resync::apply_component_resyncs.in_set(ResyncDrainSet))
+            .add_systems(Update, component_resync::apply_component_resyncs.in_set(ResyncDrainSet).in_set(ComponentResyncSet))
             .add_systems(Update, query::apply_quality_presets)
             // The one emitter for `QualitySettings` changes — see its doc
             // comment. Change detection tolerates running before its writers
@@ -630,11 +626,11 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, entity_factory::apply_delete_requests
                 .in_set(PlayCommandSet)
                 .before(entity_factory::apply_undo_requests))
-            .add_systems(Update, particles::apply_particle_updates)
+            .add_systems(Update, particles::apply_particle_updates.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_toggles.in_set(PlayCommandSet))
-            .add_systems(Update, particles::apply_particle_removals)
+            .add_systems(Update, particles::apply_particle_removals.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_preset_requests.in_set(PlayCommandSet))
-            .add_systems(Update, particles::apply_particle_playback);
+            .add_systems(Update, particles::apply_particle_playback.in_set(PlayCommandSet));
 
         // WebGPU-only: sync ParticleData to bevy_hanabi GPU effects
         #[cfg(feature = "webgpu")]
@@ -666,9 +662,9 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, material::sync_custom_wgsl_uniforms)
             .add_systems(Update, material::sync_forge_shader_time)
             // Sprite rendering pipeline (always-active): spawn sprites, sync SpriteData -> Bevy Sprite
-            .add_systems(Update, sprite::apply_spawn_sprite_requests)
-            .add_systems(Update, sprite::apply_sprite_data_updates)
-            .add_systems(Update, sprite::apply_sprite_removals)
+            .add_systems(Update, sprite::apply_spawn_sprite_requests.in_set(PlayCommandSet))
+            .add_systems(Update, sprite::apply_sprite_data_updates.in_set(PlayCommandSet))
+            .add_systems(Update, sprite::apply_sprite_removals.in_set(PlayCommandSet))
             .add_systems(Update, sprite::sync_sprite_rendering)
             // Sprite animation pipeline (always-active): sheet slicing, frame timing, state machine
             .add_systems(Update, (
@@ -678,19 +674,19 @@ impl Plugin for SelectionPlugin {
                 sprite::apply_sprite_animator_removals,
                 sprite::apply_animation_state_machine_updates,
                 sprite::apply_animation_state_machine_removals,
-            ))
+            ).in_set(PlayCommandSet))
             .add_systems(Update, sprite::sync_sprite_sheet_atlas)
-            .add_systems(Update, sprite::evaluate_animation_state_machine)
-            .add_systems(Update, sprite::animate_sprite_frames)
+            .add_systems(Update, sprite::evaluate_animation_state_machine.in_set(AnimationStepSet))
+            .add_systems(Update, sprite::animate_sprite_frames.in_set(AnimationStepSet))
             // Tilemap rendering pipeline (always-active): apply updates, build tile sprites
-            .add_systems(Update, sprite::apply_tilemap_data_updates)
-            .add_systems(Update, sprite::apply_tilemap_data_removals)
+            .add_systems(Update, sprite::apply_tilemap_data_updates.in_set(PlayCommandSet))
+            .add_systems(Update, sprite::apply_tilemap_data_removals.in_set(PlayCommandSet))
             .add_systems(Update, sprite::sync_tilemap_rendering)
             // Tileset CRUD (always-active): set/remove asset-keyed atlas metadata
-            .add_systems(Update, sprite::apply_set_tileset_requests)
-            .add_systems(Update, sprite::apply_remove_tileset_requests)
+            .add_systems(Update, sprite::apply_set_tileset_requests.in_set(PlayCommandSet))
+            .add_systems(Update, sprite::apply_remove_tileset_requests.in_set(PlayCommandSet))
             // Sorting layers (always-active): update SortingLayerConfig resource
-            .add_systems(Update, sprite::apply_set_sorting_layers)
+            .add_systems(Update, sprite::apply_set_sorting_layers.in_set(PlayCommandSet))
             .add_systems(Update, sprite::sync_sprite_z_with_sorting_config)
             // Tile paint/erase/fill/collision-shape (always-active)
             .add_systems(Update, (
@@ -700,7 +696,7 @@ impl Plugin for SelectionPlugin {
                 sprite::apply_set_tile_collision_shape_requests,
             ).in_set(PlayCommandSet))
             // Animated tiles (always-active)
-            .add_systems(Update, sprite::animate_tilemap_tiles)
+            .add_systems(Update, sprite::animate_tilemap_tiles.in_set(AnimationStepSet))
             // Grid 2D config (always-active)
             .add_systems(Update, sprite::apply_set_grid_2d_requests)
             // Sprite sheet and animator state queries (always-active)
@@ -743,9 +739,9 @@ impl Plugin for SelectionPlugin {
                 skeleton2d::solve_ik_constraints_2d,
                 skeleton2d::compute_bone_world_transforms_2d,
                 skeleton2d::apply_vertex_skinning_2d,
-            ).chain())
+            ).chain().in_set(AnimationStepSet))
             // LOD runtime: distance-based LOD level switching + performance metrics
-            .add_systems(Update, performance::update_lod_levels)
+            .add_systems(Update, performance::update_lod_levels.in_set(AnimationStepSet))
             .add_systems(Update, performance::regenerate_missing_lod_meshes)
             .add_systems(Update, performance::collect_performance_metrics)
             // Script-facing command drains must stay active in exported games.
@@ -756,7 +752,7 @@ impl Plugin for SelectionPlugin {
             ).in_set(PlayCommandSet))
             .add_systems(Update, game::process_game_component_queries)
             .add_systems(Update, (
-                game::apply_camera_shake_requests,
+                game::apply_camera_shake_requests.in_set(PlayCommandSet),
                 game::process_game_camera_queries,
             ))
             .add_systems(Update, (
@@ -863,7 +859,7 @@ impl Plugin for SelectionPlugin {
         {
             app.add_observer(core_systems::handle_picking_pressed)
                 .configure_sets(Update, EditorSystemSet.run_if(in_edit_mode))
-                .configure_sets(Update, EditorApplySet.in_set(EditorSystemSet))
+                .configure_sets(Update, EditorApplySet.in_set(EditorSystemSet).in_set(PlayCommandSet))
                 .configure_sets(Update, EditorEmitSet.in_set(EditorSystemSet).after(EditorApplySet))
                 // The resync drains must run after the undo/redo arms that fill
                 // their queues (`apply_undo_requests`/`apply_redo_requests` are
@@ -941,13 +937,13 @@ impl Plugin for SelectionPlugin {
                 // a couple of frames, so a gated reader could miss it.
                 .add_systems(Update, skeleton2d::emit_skeletal_animation2d_changes)
                 .add_systems(Update, animation::poll_animation_state.in_set(EditorSystemSet))
-                .add_systems(Update, procedural::apply_csg_requests.in_set(EditorSystemSet))
+                .add_systems(Update, procedural::apply_csg_requests.in_set(EditorSystemSet).in_set(PlayCommandSet))
                 .add_systems(Update, (
                     procedural::apply_extrude_requests,
                     procedural::apply_lathe_requests,
                     mesh_ops::apply_array_requests,
                     mesh_ops::apply_combine_requests,
-                ).in_set(EditorSystemSet))
+                ).in_set(EditorSystemSet).in_set(PlayCommandSet))
                 // Terrain create/edit. Separate `add_systems` call rather than
                 // growing the tuple above, to stay clear of the tuple limit.
                 // `.chain()` is load-bearing: the collector reads
@@ -960,7 +956,7 @@ impl Plugin for SelectionPlugin {
                     entity_factory::apply_terrain_sculpts,
                     core::terrain::collect_terrain_changes,
                     procedural::emit_terrain_changes,
-                ).chain().in_set(EditorSystemSet))
+                ).chain().in_set(EditorSystemSet).in_set(PlayCommandSet))
                 // `.after(apply_project_type_changes)` is load-bearing (#10227):
                 // the export writes `Res<ProjectType>` into `metadata.projectType`,
                 // and a load queued in the same frame must have been applied by
@@ -982,18 +978,18 @@ impl Plugin for SelectionPlugin {
                     scene_io::apply_gltf_import,
                     scene_io::apply_texture_load,
                     scene_io::apply_remove_texture,
-                ))
+                ).in_set(PlayCommandSet))
                 .add_systems(Update, (
                     scene_io::apply_place_asset,
                     scene_io::apply_delete_asset,
                     scene_io::apply_audio_import,
                     mesh_ops::apply_instantiate_prefab,
-                ))
+                ).in_set(PlayCommandSet))
                 .add_systems(Update, (
                     game::apply_game_component_adds,
                     game::apply_game_component_updates,
                     game::apply_game_component_removals,
-                ))
+                ).in_set(PlayCommandSet))
                 .add_systems(Update, (
                     edit_mode::apply_edit_mode_requests,
                     edit_mode::emit_edit_mode_selection,
@@ -1011,16 +1007,16 @@ impl Plugin for SelectionPlugin {
                     skeleton2d::apply_ik_chain2d_creates,
                     skeleton2d::apply_auto_weight_skeleton2d,
                     skeleton2d::apply_add_mesh_attachment_requests,
-                ))
+                ).in_set(PlayCommandSet))
                 // Drains `skeleton2d_resyncs` as well as applying removes, so
                 // it must not be scheduled ahead of the undo/redo arms that
                 // fill that queue.
-                .add_systems(Update, skeleton2d::apply_skeleton2d_removes.in_set(ResyncDrainSet))
+                .add_systems(Update, skeleton2d::apply_skeleton2d_removes.in_set(ResyncDrainSet).in_set(PlayCommandSet))
                 .add_systems(Update, skeleton2d::render_skeleton_bones)
                 .add_systems(Update, (
                     performance::apply_lod_commands,
                     performance::apply_performance_budget_commands,
-                ))
+                ).in_set(PlayCommandSet))
                 .add_systems(Update, sprite::render_2d_grid)
                 // `.after(build_scene_graph)` is load-bearing, not tidiness.
                 //

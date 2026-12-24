@@ -2,8 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { getProject, updateProject, deleteProject } from '@/lib/projects/service';
+import { getPublishedScene, saveProject } from '@/lib/projects/scenes';
+import { describeSceneStorageLimit, SCENE_LIMITS } from '@/lib/projects/limits';
+import { hasUnstorableText, zSceneItems, zSceneVersion } from '@/lib/projects/sceneList';
+import { sceneVersion } from '@/lib/projects/sceneVersion';
+import { readSceneId, splitProjectSet } from '@/lib/scenes/sceneSetKeys';
 import { captureException } from '@/lib/monitoring/sentry-server';
-import { notFound, internalError } from '@/lib/api/errors';
+import { apiError, notFound, internalError } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 
 const updateProjectSchema = z.object({
@@ -11,7 +16,22 @@ const updateProjectSchema = z.object({
   sceneData: z.record(z.string(), z.unknown()).optional(),
   thumbnail: z.string().max(500_000).nullable().optional(),
   entityCount: z.number().int().nonnegative().optional(),
-});
+  // A save of all scenes (#10600).
+  baseRevision: z.number().int().nonnegative().optional(),
+  /** `updatedAt` that belongs to it, in milliseconds. */
+  baseUpdatedAt: z.number().int().optional(),
+  openVersion: zSceneVersion.optional(),
+  saveId: z.string().min(1).max(64).optional(),
+  scenes: zSceneItems.optional(),
+}).refine(
+  ({ baseRevision, baseUpdatedAt, openVersion, saveId, sceneData, scenes }) => (baseRevision === undefined
+    ? saveId === undefined && scenes === undefined && openVersion === undefined
+    : saveId !== undefined && sceneData !== undefined && baseUpdatedAt !== undefined && openVersion !== undefined),
+  'baseRevision, baseUpdatedAt, openVersion, saveId and sceneData belong together',
+).refine(
+  ({ openVersion, sceneData, scenes }) => scenes === undefined || scenes.some(({ id, version }) => version === openVersion && id === readSceneId(sceneData)),
+  'The open scene must be in the list, with its version',
+);
 
 /**
  * GET /api/projects/[id]
@@ -34,6 +54,8 @@ async function GET_impl(req: NextRequest, { params }: { params: Promise<{ id: st
       return notFound('Project not found');
     }
 
+    // Only a project from before needs it. From then on its list says which scene is the first.
+    if (project.scenes === null) return NextResponse.json({ ...project, publishedScene: await getPublishedScene(id) });
     return NextResponse.json(project);
   } catch (error) {
     captureException(error, { route: '/api/projects/[id]', method: 'GET' });
@@ -45,6 +67,16 @@ async function GET_impl(req: NextRequest, { params }: { params: Promise<{ id: st
  * PUT /api/projects/[id]
  * Update a project.
  * Body: { name?: string, sceneData?: object, thumbnail?: string, entityCount?: number }
+ *
+ * With `baseRevision` and `saveId` it saves the open scene and the list of `scenes` together,
+ * and answers `{ saveRevision, updatedAt }`. 409 `SAVE_CONFLICT`: someone else has saved since.
+ * 409 `SCENES_MISSING`: content has to be sent to `/scenes/[version]` first.
+ * 409 `SCENES_REQUIRED`: the list was left out, and another scene is open than the stored one says.
+ * 413 `PROJECT_TOO_BIG`: all scenes together are over the limit. 413 `STORAGE_FULL`: the plan's is reached.
+ * 422 `BAD_TEXT`: a NUL character or half of an emoji. 422 `WRONG_VERSION`: the hash is another one.
+ *
+ * With `sceneData` alone it is the save of an editor from before: 409 `EDITOR_OUTDATED` once the
+ * project has a list.
  */
 async function PUT_impl(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const mid = await withApiMiddleware(req, {
@@ -71,9 +103,43 @@ async function PUT_impl(req: NextRequest, { params }: { params: Promise<{ id: st
   if (body.entityCount !== undefined) updates.entityCount = body.entityCount;
 
   try {
+    if (body.baseRevision !== undefined) {
+      const { baseRevision, baseUpdatedAt, openVersion, saveId, scenes, sceneData, ...rest } = body;
+      if (hasUnstorableText(JSON.stringify(body))) {
+        return apiError(422, 'The project has text that cannot be stored: a NUL character or half of an emoji.', 'BAD_TEXT');
+      }
+      if (await sceneVersion(splitProjectSet(sceneData!).scene) !== openVersion) {
+        return apiError(422, 'This is not the hash of the open scene.', 'WRONG_VERSION');
+      }
+      const { tier } = mid.authContext!.user;
+      const result = await saveProject(mid.userId!, tier, id, {
+        ...rest, sceneData: sceneData!, baseRevision, baseUpdatedAt: baseUpdatedAt!, openVersion, saveId: saveId!, scenes,
+      });
+      switch (result.status) {
+        case 'saved':
+          return NextResponse.json({ saveRevision: result.saveRevision, updatedAt: result.updatedAt });
+        case 'not_found':
+          return notFound('Project not found');
+        case 'conflict':
+          return apiError(409, 'This project was saved in another tab or on another computer.', 'SAVE_CONFLICT',
+            { saveRevision: result.saveRevision, saveId: result.saveId, updatedAt: result.updatedAt });
+        case 'missing':
+          return apiError(409, 'Some scenes have to be sent first.', 'SCENES_MISSING', { versions: result.versions });
+        case 'too_big':
+          return apiError(413, `The scenes of a project can be at most ${SCENE_LIMITS.bytesListed / 1_000_000} MB together. Make scenes smaller, or delete some.`, 'PROJECT_TOO_BIG');
+        case 'storage_full':
+          return apiError(413, describeSceneStorageLimit(tier), 'STORAGE_FULL');
+        case 'list_required':
+          return apiError(409, 'Another scene of this project is stored as the open one. Send the list of scenes.', 'SCENES_REQUIRED');
+      }
+    }
+
     const project = await updateProject(mid.userId!, id, updates);
 
     if (!project) {
+      if (body.sceneData !== undefined && await getProject(mid.userId!, id)) {
+        return apiError(409, 'This project was saved by a newer version of the editor. Reload the page.', 'EDITOR_OUTDATED');
+      }
       return notFound('Project not found');
     }
 
