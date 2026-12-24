@@ -53,6 +53,7 @@ vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => <p>getting
 vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => null }));
 vi.mock('../StartHint', () => ({ StartHint: () => <p>start here</p> }));
 vi.mock('../SimpleScore', () => ({ SimpleScore: () => <p>score</p> }));
+vi.mock('@/lib/audio/gameSounds', () => ({ startGameSounds: vi.fn(), stopGameSounds: vi.fn() }));
 vi.mock('@/lib/gameParts/followCamera', () => ({ startFollowingPlayer: vi.fn(), stopFollowingPlayer: vi.fn() }));
 
 vi.mock('../NoWayToWinNote', () => ({
@@ -73,6 +74,7 @@ vi.mock('../ui-builder/UIRuntimeRenderer', () => ({
 
 import { useEditorStore } from '@/stores/editorStore';
 import { useViewport } from '@/hooks/useViewport';
+import { startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { startFollowingPlayer, stopFollowingPlayer } from '@/lib/gameParts/followCamera';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { useRenderErrorStore } from '@/stores/renderErrorStore';
@@ -397,11 +399,14 @@ describe('CanvasArea', () => {
     expect(queryByText('start here')).toBeNull();
     expect(queryByText('score')).toBeInTheDocument();
     expect(startFollowingPlayer).toHaveBeenCalledTimes(1);
+    expect(startGameSounds).toHaveBeenCalledTimes(1);
 
     vi.mocked(stopFollowingPlayer).mockClear();
+    vi.mocked(stopGameSounds).mockClear();
     mockEditorStore({ engineMode: 'edit' });
     rerender(<CanvasArea />);
     expect(stopFollowingPlayer).toHaveBeenCalledTimes(1);
+    expect(stopGameSounds).toHaveBeenCalledTimes(1);
   });
 
   describe('keys in Play (#10668)', () => {

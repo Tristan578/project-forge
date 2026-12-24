@@ -10,6 +10,7 @@ import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
 import { InitOverlay } from './InitOverlay';
+import { startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { startFollowingPlayer, stopFollowingPlayer } from '@/lib/gameParts/followCamera';
 import { SimpleScore } from './SimpleScore';
 import { StartHint } from './StartHint';
@@ -92,8 +93,13 @@ export function CanvasArea() {
 
   // Also after a stop that the engine reports, such as Esc.
   useEffect(() => {
-    if (engineMode === 'play') startFollowingPlayer();
-    else if (engineMode === 'edit') stopFollowingPlayer();
+    if (engineMode === 'play') {
+      startFollowingPlayer();
+      startGameSounds();
+    } else if (engineMode === 'edit') {
+      stopFollowingPlayer();
+      stopGameSounds();
+    }
   }, [engineMode]);
 
   // Build key→action map from customizable registry (re-reads on each render
