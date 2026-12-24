@@ -12,6 +12,7 @@ import { newSceneExportRequestId } from '@/lib/engine/sceneExportWire';
 import { EngineDispatchThrewError } from '@/lib/scenes/engineDispatchThrew';
 import { loadStarterScene } from '@/lib/scenes/loadStarterScene';
 import { starterSceneFile } from '@/lib/scenes/starterScene';
+import { noticeFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, type SceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
 import { stripControlChars } from '@/lib/chat/sanitizer';
@@ -121,9 +122,12 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     // The scene currently on screen is untouched when the load is rejected, so
     // this must not strand the editor: the failure is reported back to the
     // assistant below and saving of the current scene stays enabled (#10056).
+    // Its scripts are turned off first: the JSON can come from anyone, and Play would
+    // run them as the person who is signed in.
+    const { json, turnedOff } = turnOffFileScripts(p.data.json);
     let accepted: boolean;
     try {
-      accepted = ctx.store.loadScene(p.data.json, { rejectionStrandsEditor: false, projectSet: p.data.menus ?? 'both' });
+      accepted = ctx.store.loadScene(json, { rejectionStrandsEditor: false, projectSet: p.data.menus ?? 'both' });
     } catch (error) {
       // A rejection returns `false`; a THROWN dispatch is re-raised after the
       // store has locked saving (#10079, #10202). "Try again" is the wrong
@@ -137,7 +141,18 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     if (accepted === false) {
       return { success: false, error: `The scene was not loaded. ${sceneLoadRefusalForModel(ctx.store.sceneLoadRefusal())} The current scene is unchanged.` };
     }
-    return { success: true, result: { message: `Scene load triggered. ${describeSetOutcome(ctx.store.sceneSetOutcome())}` } };
+    const message = `Scene load triggered. ${describeSetOutcome(ctx.store.sceneSetOutcome())}`;
+    if (turnedOff.length === 0) return { success: true, result: { message } };
+    // The person did not pick this scene, so they are told here too, and not only by the assistant.
+    noticeFileScripts(turnedOff, { offer: false });
+    return {
+      success: true,
+      result: {
+        message: `${message} ${turnedOff.length} of its scripts were turned off, because scripts run as the user and can use their tokens. `
+          + 'Tell the user. Do not turn them on yourself: the user can read each one in the Scripts panel and turn on those they trust.',
+        scriptsTurnedOff: turnedOff.length,
+      },
+    };
   },
 
   new_scene: async (args, ctx): Promise<ExecutionResult> => {
@@ -173,7 +188,7 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
   get_scene_name: async (_args, ctx): Promise<ExecutionResult> => {
     return {
       success: true,
-      result: { sceneName: ctx.store.sceneName, modified: ctx.store.sceneModified },
+      result: { sceneName: ctx.store.sceneName, modified: ctx.store.sceneModified || ctx.store.cloudModified },
     };
   },
 
@@ -288,6 +303,8 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
 
     const result = switchScene(project, targetId);
     if ('error' in result) return { success: false, error: result.error };
+    // Before the engine lets go of the scene: it can be impossible to store what was captured. It throws then.
+    saveProjectScenes(project, ctx.store.projectId);
 
     // `rejectionStrandsEditor: false`: a rejected TARGET leaves the OUTGOING
     // scene on screen and unchanged, so a failed switch must not lock its saves
@@ -367,6 +384,8 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     if ('error' in result) return { success: false, error: result.error };
 
     const { showScreensInCopy } = await import('@/lib/scenes/projectSet');
+    // First without the screens, so that they stay as they are when it cannot be stored.
+    saveProjectScenes(result.project, ctx.store.projectId);
     saveProjectScenes(showScreensInCopy(result.project, targetId, result.newSceneId), ctx.store.projectId);
     ctx.store.setScenes(
       result.project.scenes.map((s) => ({ id: s.id, name: s.name, isStartScene: s.isStartScene })),
