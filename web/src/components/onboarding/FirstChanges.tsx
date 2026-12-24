@@ -38,14 +38,20 @@ const SHOWN = 3;
 function useIsBackFromFirstPlay(): [boolean, () => void] {
   const [isBack, setIsBack] = useState(false);
   useEffect(() => {
-    let { engineMode } = useEditorStore.getState();
+    let { engineMode, orchestratorStatus } = useEditorStore.getState();
+    // Seen to finish here. The status alone can be left from the project before.
+    let isBuilt = false;
     let hasPlayedBuiltGame = false;
     return useEditorStore.subscribe((state) => {
+      if (state.orchestratorStatus !== orchestratorStatus) {
+        isBuilt = orchestratorStatus === 'executing' && state.orchestratorStatus === 'completed';
+        orchestratorStatus = state.orchestratorStatus;
+      }
       if (state.engineMode === engineMode) return;
       const wasEditing = engineMode === 'edit';
       engineMode = state.engineMode;
       if (engineMode !== 'edit') {
-        if (wasEditing) hasPlayedBuiltGame = state.orchestratorStatus === 'completed';
+        if (wasEditing) hasPlayedBuiltGame = isBuilt;
         setIsBack(false);
         return;
       }

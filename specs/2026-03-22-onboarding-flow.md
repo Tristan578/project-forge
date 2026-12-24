@@ -154,7 +154,7 @@ A template goes the same way, as its id. The project is created empty, because a
 - If it fails, the template gallery opens with the reason. A reload while it loads begins again, at most once.
 - While it waits for the engine, the person can open the empty project instead.
 - The choice stays until the project is saved, so closing the tab too early loses nothing.
-- The editor page drops a waiting description or template when the server's copy of the project has been saved since. It would replace that work.
+- The editor page drops a waiting description or template when the server's copy of the project has been saved since. It would replace that work. The same goes for unsaved work that this browser kept for recovery.
 
 ## Technical Implementation
 

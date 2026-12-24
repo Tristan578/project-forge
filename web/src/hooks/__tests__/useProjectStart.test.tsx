@@ -6,6 +6,7 @@ import {
 } from '@/lib/onboarding/projectStart';
 import { SAVE_PROJECT_EVENT } from '@/lib/projects/requestSave';
 import { SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
+import { loadAutoSaveEntry } from '@/lib/storage/autoSave';
 import { trackEvent } from '@/lib/analytics/posthog';
 import { setCommandDispatcher, useEditorStore } from '@/stores/editorStore';
 import { createFakeEngineDispatcher } from '@/stores/slices/__tests__/sceneSliceTestStore';
@@ -18,6 +19,10 @@ vi.mock('@/lib/analytics/posthog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/analytics/posthog')>()), trackEvent: vi.fn(),
 }));
 
+vi.mock('@/lib/storage/autoSave', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/storage/autoSave')>()), loadAutoSaveEntry: vi.fn(async () => null),
+}));
+
 const TEXT = 'a space platformer with lasers';
 const openQuickStart = vi.fn();
 const fetchBalance = vi.fn(async () => {});
@@ -26,6 +31,8 @@ const profile = (spendableTokens: number) => {
   useUserStore.setState({ tier: 'starter', spendableTokens, activeFeatures: null, profileLoaded: true, createdAt: '2026-12-01T00:00:00Z' });
 };
 const start = () => renderHook(() => useProjectStart(openQuickStart), { wrapper: StrictMode });
+/** A save is asked for two frames after a build. */
+const frames = () => act(() => new Promise<void>((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))); }));
 /** What a reload leaves. */
 const reload = () => { cleanup(); _forgetProjectStartsInMemory(); };
 
@@ -126,7 +133,9 @@ describe('useProjectStart with a description (#10149)', () => {
     fetchBalance.mockClear();
     act(() => { useEditorStore.setState({ orchestratorStatus: 'completed' }); });
     await waitFor(() => expect(onSave).toHaveBeenCalled());
-    expect(fetchBalance).toHaveBeenCalled();
+    await frames();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(fetchBalance).toHaveBeenCalledTimes(1);
     window.removeEventListener(SAVE_PROJECT_EVENT, onSave);
   });
 
@@ -137,7 +146,7 @@ describe('useProjectStart with a description (#10149)', () => {
     start();
     act(() => { useEditorStore.setState({ orchestratorStatus: 'executing' }); });
     act(() => { useEditorStore.setState({ orchestratorStatus: 'completed' }); });
-    await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))); });
+    await frames();
     expect(onSave).not.toHaveBeenCalled();
     window.removeEventListener(SAVE_PROJECT_EVENT, onSave);
   });
@@ -173,7 +182,7 @@ describe('useProjectStart with a template (#10150)', () => {
     stashProjectStart('p1', { kind: 'template', templateId: 'platformer' });
     useOnboardingStore.setState({ isNewUser: true, onboardingCompleted: false, onboardingPath: null });
     loadTemplate.mockReset().mockResolvedValue({ success: true, entityCount: 1, skippedEntityIds: [] });
-    useEditorStore.setState({ loadTemplate, isEngineAttached: () => isAttached, sceneName: 'Star Run' });
+    useEditorStore.setState({ cloudSaveStatus: 'idle', loadTemplate, isEngineAttached: () => isAttached, sceneName: 'Star Run' });
   });
   afterEach(() => {
     window.removeEventListener(SAVE_PROJECT_EVENT, onSave);
@@ -198,8 +207,20 @@ describe('useProjectStart with a template (#10150)', () => {
     expect(result.current).toMatchObject({ holdsWelcome: false, templateFailure: null });
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     // Until the page sees it saved, a tab that is closed too early would leave an empty project.
-    reload();
     expect(readProjectStart('p1')).toMatchObject({ tries: 0 });
+    act(() => { useEditorStore.setState({ cloudSaveStatus: 'saved' }); });
+    reload();
+    expect(readProjectStart('p1')).toBeNull();
+  });
+
+  it('leaves unsaved work alone that this browser kept', async () => {
+    vi.mocked(loadAutoSaveEntry).mockResolvedValue({ projectId: 'p1' } as unknown as Awaited<ReturnType<typeof loadAutoSaveEntry>>);
+    const { result } = start();
+    await sceneLoaded();
+    await waitFor(() => expect(result.current.isOpeningTemplate).toBe(false));
+    expect(loadTemplate).not.toHaveBeenCalled();
+    expect(readProjectStart('p1')).toBeNull();
+    vi.mocked(loadAutoSaveEntry).mockResolvedValue(null);
   });
 
   it('can be left out while it waits, but not while it loads', async () => {
