@@ -195,6 +195,8 @@ cp web/.env.example web/.env.local
 npm run dev
 ```
 
+With a database of your own (`DATABASE_URL` in `web/.env.local`), run `npm run db:migrate` first, and again after each pull that adds a file to `web/drizzle/`. Until then, projects cannot be opened or saved.
+
 Open [http://localhost:3000](http://localhost:3000) in a WebGPU-capable browser (Chrome 113+, Edge 113+, or Firefox Nightly).
 
 ### 6. Install MCP server dependencies (optional)

@@ -202,6 +202,8 @@ export interface Bone2dDef {
   name: string;
   parentBone: string | null;
   localPosition: [number, number];
+  /** Depth of a bone that came from a 3D rig. Nothing in 2D reads it; it is kept so that an edit does not erase it. */
+  localZ?: number;
   localRotation: number;
   localScale: [number, number];
   length: number;

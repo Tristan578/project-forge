@@ -266,8 +266,11 @@ export function handleTransformEvent(
         useDialogueStore.getState().dialogueTrees,
       ), state.activeSceneId);
 
+      const editorDataEdited = editorDataEditedSinceLoad();
+      // The first export after opening a project shows what was opened, although the engine has reported it like edits.
+      const isAsOpened = isRecoverySettling() && !editorDataEdited;
       // Before `sceneModified` is cleared below, because it decides whether to write.
-      keepRecoveryCopy(json, name, state, editorDataEditedSinceLoad());
+      keepRecoveryCopy(json, name, state, editorDataEdited);
 
       if (state.autoSaveEnabled) {
         // Auto-save to localStorage with quota management and LRU eviction
@@ -281,8 +284,13 @@ export function handleTransformEvent(
       } catch {
         // sessionStorage may be unavailable (private browsing quota, etc.) — fail silently
       }
-      // Reset sceneModified since the scene has been persisted (PF-528)
-      useEditorStore.setState({ sceneModified: false });
+      // Reset sceneModified since the scene has been persisted (PF-528). Not in the cloud, though: only the
+      // toolbar knows when it asked for that, and clears `cloudModified` in the event below.
+      useEditorStore.setState({
+        sceneModified: false,
+        ...((state.sceneModified || editorDataEdited) && !isAsOpened && state.projectId !== null ? { cloudModified: true } : {}),
+        ...(state.sceneModified && !isAsOpened ? { openSceneModified: true } : {}),
+      });
       useUIBuilderStore.getState().markSaved();
       useDialogueStore.getState().markSaved();
       // Dispatch DOM event so SceneToolbar can trigger file download
@@ -302,6 +310,7 @@ export function handleTransformEvent(
         // The game UI and dialogue belong to the project, and can hold edits that are
         // not saved anywhere, whichever scene was opened (#10557, #10571).
         sceneModified: editorDataEditedSinceLoad(),
+        openSceneModified: false,
         primaryMaterial: null,
         primaryLight: null,
         primaryPhysics: null,

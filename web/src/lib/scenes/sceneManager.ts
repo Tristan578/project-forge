@@ -6,6 +6,8 @@
 import { sanitizeInstanceRecord, type PrefabInstance } from '../prefabs/prefabInstance';
 import { sanitizePrefabDefinition, type Prefab } from '../prefabs/prefabStore';
 import { emptySceneFile, isSceneFileEnvelope, isValidSceneFile } from './sceneValidation';
+import { isQuotaError } from '../storage/storageQuota';
+import { beforeListIsStored, listForTab, sceneListTab } from './sceneListTab';
 import { splitProjectSet, type EarlierSet, type StoredProjectSet } from './sceneSetKeys';
 import type { SceneProjectType } from './sceneProjectType';
 import type { CompletionMode } from '@/lib/playMode/completionMode';
@@ -66,6 +68,8 @@ export interface ProjectScenes {
   version: string;
   activeSceneId: string;
   scenes: SceneEntry[];
+  /** The save in the cloud that this list is based on (#10600). See `sceneListTab`. */
+  basedOn?: number;
   /**
    * The project's menus, HUDs and dialogue, once for all scenes (#10571). In a project from
    * the cloud, the cloud's file decides, and this is what checkpoints take with them.
@@ -162,6 +166,9 @@ function isValidSceneEntry(value: unknown, requireEngine = true): value is Scene
   );
 }
 
+/** Whether this is a scene that came out of storage. The engine has not checked its content. */
+export const isStoredSceneEntry = (value: unknown): value is SceneEntry => isValidSceneEntry(value, false);
+
 /**
  * Check container identity, timestamps, one start scene, and full SceneFile
  * payloads before any persistence write or checkpoint eviction.
@@ -188,6 +195,7 @@ function isValidProjectScenes(value: unknown, requireEngine = true): value is Pr
  * @param projectId Project namespace; null selects the local unassigned project.
  * @returns The saved project with known legacy empty scenes normalized in memory, or a new project only when no value exists.
  * @throws On storage access failure or unsupported/damaged stored data; existing bytes are never rewritten.
+ *   `SceneListError` when this tab must not use the list, because another one has saved the project.
  */
 export function loadProjectScenes(projectId: string | null = null): ProjectScenes {
   const key = storageKey(SCENES_STORAGE_KEY, projectId);
@@ -197,7 +205,7 @@ export function loadProjectScenes(projectId: string | null = null): ProjectScene
   // happens to open first would recreate the cross-project overwrite hazard.
   const migratingUnsavedLegacy = stored === null && projectId === null;
   if (migratingUnsavedLegacy) stored = localStorage.getItem(LEGACY_SCENES_STORAGE_KEY);
-  if (!stored) return createInitialProject();
+  if (!stored) return listForTab(createInitialProject(), false, projectId);
   let parsed: unknown;
   try {
     parsed = JSON.parse(stored);
@@ -238,7 +246,7 @@ export function loadProjectScenes(projectId: string | null = null): ProjectScene
     // privacy-mode error must leave the old recovery data intact.
     localStorage.setItem(key, JSON.stringify(parsed));
   }
-  return parsed;
+  return listForTab(parsed, true, projectId);
 }
 
 /** Capture one project's stored registry exactly as it is, including "nothing
@@ -252,10 +260,26 @@ export function loadProjectScenes(projectId: string | null = null): ProjectScene
 export function snapshotStoredProjectScenes(projectId: string | null = null): () => void {
   const key = storageKey(SCENES_STORAGE_KEY, projectId);
   const raw = localStorage.getItem(key);
+  const tab = sceneListTab(projectId);
+  const open = tab?.open ?? null;
   return () => {
+    if (tab) tab.open = open;
     if (raw === null) localStorage.removeItem(key);
     else localStorage.setItem(key, raw);
   };
+}
+
+/** Store a list that has been checked, unless this tab must not. */
+function storeList(project: ProjectScenes, serialized: string, projectId: string | null): void {
+  const key = storageKey(SCENES_STORAGE_KEY, projectId);
+  if (sceneListTab(projectId) === null) {
+    localStorage.setItem(key, serialized);
+    return;
+  }
+  const stored = localStorage.getItem(key);
+  const { list, done } = beforeListIsStored(project, stored === null ? null : JSON.parse(stored) as ProjectScenes, projectId);
+  localStorage.setItem(key, JSON.stringify(list));
+  done();
 }
 
 /**
@@ -296,7 +320,15 @@ export function saveProjectScenes(project: ProjectScenes, projectId: string | nu
 
   // Single, all-or-nothing write. On quota/interruption this throws having
   // written nothing, so the prior value remains the last valid project.
-  localStorage.setItem(storageKey(SCENES_STORAGE_KEY, projectId), serialized);
+  storeList(project, serialized, projectId);
+}
+
+/** Move a stored list that cannot be read out of the way, so that the project can have one again. */
+export function setDamagedProjectScenesAside(projectId: string): void {
+  const key = storageKey(SCENES_STORAGE_KEY, projectId);
+  const stored = localStorage.getItem(key);
+  if (stored !== null) localStorage.setItem(`${key}:damaged`, stored);
+  localStorage.removeItem(key);
 }
 
 /** Whether this browser has a scene list for the project. */
@@ -312,7 +344,7 @@ export function hasStoredProjectScenes(projectId: string | null = null): boolean
 export function saveOpenedProjectScenes(project: ProjectScenes, projectId: string | null): void {
   const serialized = JSON.stringify(project);
   if (!isValidProjectScenes(JSON.parse(serialized), false)) throw new Error('Refusing to save project: payload failed validation');
-  localStorage.setItem(storageKey(SCENES_STORAGE_KEY, projectId), serialized);
+  storeList(project, serialized, projectId);
 }
 
 /**
@@ -636,7 +668,7 @@ function persistCheckpoints(checkpoints: SceneCheckpoint[], projectId: string | 
       localStorage.setItem(storageKey(CHECKPOINTS_STORAGE_KEY, projectId), JSON.stringify(candidate));
       return candidate;
     } catch (err) {
-      if (!(err instanceof DOMException) || err.name !== 'QuotaExceededError' || candidate.length <= 1) {
+      if (!isQuotaError(err) || candidate.length <= 1) {
         throw err instanceof Error || err instanceof DOMException ? err : new Error('Failed to persist checkpoint');
       }
       // Drop the oldest (tail) and retry — never the checkpoint just created.
