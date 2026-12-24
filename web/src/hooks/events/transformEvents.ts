@@ -266,6 +266,7 @@ export function handleTransformEvent(
         // An edit made while the engine was writing this export may not be in it.
         sceneModified: isEditedSince,
         ...(state.sceneModified || editorDataEdited ? { cloudModified: true } : {}),
+        ...(state.sceneModified ? { openSceneModified: true } : {}),
       });
       useUIBuilderStore.getState().markSaved();
       useDialogueStore.getState().markSaved();
@@ -293,6 +294,7 @@ export function handleTransformEvent(
         canRedo: false,
         undoDescription: null,
         redoDescription: null,
+        openSceneModified: false,
         primaryMaterial: null,
         primaryLight: null,
         primaryPhysics: null,

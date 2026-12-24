@@ -3,12 +3,12 @@ import { z } from 'zod';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { getDb, queryWithResilience } from '@/lib/db/client';
 import { publishedGames, projects } from '@/lib/db/schema';
-import { eq, ne, and, or, isNotNull, inArray } from 'drizzle-orm';
+import { eq, ne, and, or, isNotNull, inArray, sql } from 'drizzle-orm';
 import { moderateContent } from '@/lib/moderation/contentFilter';
 import { checkTrademark } from '@/lib/moderation/trademarkFilter';
-import { getSceneToPublish } from '@/lib/projects/scenes';
-import { PUBLISH_LIMITS } from '@/lib/projects/limits';
-import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
+import { getSceneToPublish, isTooBigToSend } from '@/lib/projects/scenes';
+import { PUBLISH_LIMITS, SCENE_LIMITS } from '@/lib/projects/limits';
+import { readSceneId, SCENE_ID_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { logger } from '@/lib/logging/logger';
 import { extractRequestId } from '@/lib/logging/requestContext';
 import { captureException } from '@/lib/monitoring/sentry-server';
@@ -28,6 +28,8 @@ const publishSchema = z.object({
   // thumbnail/tags are intentionally lenient — non-string thumbnails and
   // non-array tags are silently ignored (not rejected) to match legacy behavior.
   thumbnail: z.unknown().optional(),
+  // The scene that the thumbnail shows. It is used only for a game made of that scene.
+  thumbnailSceneId: z.string().max(64).optional(),
   tags: z.unknown().optional(),
   // The scene that the game consists of. Without it, the project's start scene (#10600).
   sceneId: z.string().max(64).optional(),
@@ -262,7 +264,30 @@ async function POST_impl(request: NextRequest) {
   // The other scenes, and the screens that show only there, are not part of this game.
   // #10575 adds `toPlayerScene` here. It leaves out other things, so both are needed.
   const publishedScene = withOwnScreensOnly(startScene);
+  if (isTooBigToSend(publishedScene)) {
+    return NextResponse.json({
+      error: `This scene, with the menus and conversations of the project, is too big for a published game. Together they can have ${SCENE_LIMITS.bytesPerRequest / 1_000_000} MB. `
+        + 'Make the scene smaller, or remove large terrains and meshes, save the project and publish again.',
+      code: 'GAME_TOO_BIG',
+    }, { status: 413 });
+  }
   const previous = existingSlug[0];
+  // A picture of another scene would show something that is not published. An editor from before
+  // does not say which one it shows: that is the scene to publish only in a project without a list.
+  const publishedId = readSceneId(startScene);
+  const isOfThisScene = body.thumbnailSceneId === undefined ? project.scenes === null : project.scenes === null || body.thumbnailSceneId === publishedId;
+  if (!isOfThisScene) thumbnail = null;
+  if (thumbnail === null && previous && publishedId !== null) {
+    // The game keeps the picture that it has of the same scene.
+    const [kept] = await queryWithResilience(() => getDb().select({ thumbnail: publishedGames.thumbnail })
+      .from(publishedGames)
+      .where(and(
+        eq(publishedGames.id, previous.id),
+        eq(publishedGames.projectId, projectId),
+        sql`${publishedGames.publishedSceneData}->>${SCENE_ID_KEY} = ${publishedId}`,
+      )));
+    thumbnail = kept?.thumbnail ?? null;
+  }
   const expectedVersion = previous?.version ?? 0;
   let bundle: { key: string } | null = null;
   if (isPublishToR2Enabled()) {

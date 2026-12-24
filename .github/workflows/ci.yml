@@ -2630,6 +2630,9 @@ jobs:
       # Postgres that has more (#10600). Runs every *.locks.db.test.ts.
       - name: Test the locks of stored files with several connections
         working-directory: web
+        env:
+          # The tests are skipped where there is no such database. Here that is a failure.
+          LOCK_TESTS_REQUIRED: 'true'
         run: npx vitest run locks.db.test.ts --reporter=verbose
 
       # --- Engine: the smoke gate's artifact, never a rebuild -----------------

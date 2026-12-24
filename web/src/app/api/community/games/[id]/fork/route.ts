@@ -5,7 +5,7 @@ import { eq, and } from 'drizzle-orm';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { PROJECT_LIMITS } from '@/lib/projects/limits';
-import { getSceneToPublish } from '@/lib/projects/scenes';
+import { getSceneToPublish, isTooBigToSend } from '@/lib/projects/scenes';
 import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
@@ -71,6 +71,10 @@ async function POST_impl(
     }
     // #10575 adds `toRemixScene` here. It leaves out other things, so both are needed.
     const { sceneData, quarantined } = quarantineRemixedScripts(withOwnScreensOnly(sourceScene));
+    // The editor could not open the copy.
+    if (isTooBigToSend(sceneData)) {
+      return NextResponse.json({ error: 'This game is too big to copy.' }, { status: 413 });
+    }
 
     // Check project limit for user's tier
     const [user] = await queryWithResilience(() => getDb()

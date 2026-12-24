@@ -8,6 +8,9 @@ import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUt
 import { PublishDialog } from '../PublishDialog';
 import { usePublishStore } from '@/stores/publishStore';
 import { useEditorStore } from '@/stores/editorStore';
+import { captureCanvasThumbnail } from '@/lib/thumbnail/captureCanvas';
+
+vi.mock('@/lib/thumbnail/captureCanvas', () => ({ captureCanvasThumbnail: vi.fn(async () => 'data:image/png;base64,x') }));
 
 vi.mock('@/stores/publishStore', () => ({
   usePublishStore: vi.fn(() => ({})),
@@ -40,10 +43,11 @@ describe('PublishDialog', () => {
     publishError = null as string | null,
     scenes = [] as Array<{ id: string; name: string; isStartScene: boolean }>,
     cloudModified = false,
+    activeSceneId = 'b' as string | null,
   } = {}) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(useEditorStore).mockImplementation((selector: any) => {
-      const state = { sceneName, projectId, scenes, setStartScene: mockSetStartScene, sceneModified: false, cloudModified };
+      const state = { sceneName, projectId, scenes, activeSceneId, setStartScene: mockSetStartScene, sceneModified: false, cloudModified };
       return typeof selector === 'function' ? selector(state) : state;
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -87,11 +91,31 @@ describe('PublishDialog', () => {
     mockPublishGame.mockResolvedValue({ url: '/play/x' });
     fireEvent.click(screen.getByRole('button', { name: /^Publish$/ }));
     await vi.waitFor(() => expect(mockSetStartScene).toHaveBeenCalledWith('a'));
-    expect(mockPublishGame.mock.calls[0].at(-1)).toBe('a');
+    expect(mockPublishGame.mock.calls[0].slice(5)).toEqual(['a', undefined]);
     unmount();
     setupStore({ scenes: scenes.slice(1) });
     render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
     expect(screen.queryByLabelText('Start scene')).toBeNull();
+  });
+
+  it('sends a picture of the canvas only when the open scene is the published one', async () => {
+    const scenes = [{ id: 'a', name: 'Cave', isStartScene: false }, { id: 'b', name: 'Title', isStartScene: true }];
+    mockPublishGame.mockResolvedValue({ url: '/play/x' });
+    const publish = async (activeSceneId: string | null, list = scenes) => {
+      vi.mocked(captureCanvasThumbnail).mockClear();
+      mockPublishGame.mockClear();
+      setupStore({ scenes: list, activeSceneId });
+      const { rerender, unmount } = render(<PublishDialog isOpen={false} onClose={mockOnClose} />);
+      rerender(<PublishDialog isOpen={true} onClose={mockOnClose} />);
+      const isTold = screen.queryByText(/The picture of the game is taken from the open scene, and that is another one/) !== null;
+      fireEvent.click(screen.getByRole('button', { name: /^Publish$/ }));
+      await vi.waitFor(() => expect(mockPublishGame).toHaveBeenCalled());
+      unmount();
+      return { isTold, captures: vi.mocked(captureCanvasThumbnail).mock.calls.length, sent: mockPublishGame.mock.calls[0].slice(5) };
+    };
+    expect(await publish('a')).toEqual({ isTold: true, captures: 0, sent: ['b', undefined] });
+    expect(await publish('b')).toEqual({ isTold: false, captures: 1, sent: ['b', { thumbnail: 'data:image/png;base64,x', thumbnailSceneId: 'b' }] });
+    expect(await publish('b', scenes.slice(1))).toEqual({ isTold: false, captures: 1, sent: [undefined, { thumbnail: 'data:image/png;base64,x', thumbnailSceneId: 'b' }] });
   });
 
   it('says when the project has changes that are not in the game', () => {

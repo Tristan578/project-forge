@@ -3,11 +3,15 @@
  * with the project's menus and conversations, all scenes are in `project_scenes`, and
  * `projects.scenes` lists them.
  * See `specs/2026-12-23-project-scenes-in-the-cloud.md`.
+ *
+ * Queries go through Drizzle where it can express them. Raw SQL is for storing and saving:
+ * they take locks in `sql.transaction`, and Drizzle has no transactions with neon-http.
  */
 
-import { and, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql as fragment } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { getDb, getNeonSql, queryWithResilience } from '../db/client';
-import { projects, projectScenes, type Project } from '../db/schema';
+import { projects, projectScenes, publishedGames, type Project } from '../db/schema';
 import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY, readSceneId, SCENE_ID_KEY, splitProjectSet } from '../scenes/sceneSetKeys';
 import { SCENE_LIMITS, SCENE_STORAGE_LIMITS, type SceneStorageTier } from './limits';
 import { cutName, readSceneList, type SceneItem } from './sceneList';
@@ -26,8 +30,8 @@ const counted = (bytes: number) => Math.max(bytes, MIN_ROW_BYTES);
 
 /**
  * SQL for the storage limit of this person's plan. Every statement of one transaction sees what
- * the ones before it did, and `lock` makes uploads and saves of one person wait for each other,
- * so that two at once cannot both take the last room.
+ * the ones before it did. `lock` makes uploads, saves and deletions that share the room wait for
+ * each other, so that two at once cannot both take the last of it.
  */
 function storage(userId: string, projectId: string, tier: SceneStorageTier) {
   const sql = getNeonSql();
@@ -40,9 +44,12 @@ function storage(userId: string, projectId: string, tier: SceneStorageTier) {
   return {
     limit: bytes,
     used,
-    lock: sql`SELECT pg_advisory_xact_lock(hashtext(${`project-scenes:${userId}`}))`,
-    /** The project itself, in a statement of its own: the next one then sees what the last upload or save left. */
-    lockProject: sql`SELECT id FROM projects WHERE id = ${projectId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`,
+    /**
+     * Every project that shares the room, always in the same order. In a statement of its own, because
+     * the next one then sees what the last upload or save left. A deletion locks a project before its
+     * rows, too, so the two cannot wait for each other's rows in `makeRoomFor`.
+     */
+    lock: sql`SELECT p.id FROM projects p WHERE ${inScope} ORDER BY p.id FOR UPDATE`,
     makeRoomFor: (added: number) => sql`
       DELETE FROM project_scenes s USING projects p
       WHERE s.project_id = p.id AND ${inScope}
@@ -63,10 +70,9 @@ export async function storeSceneVersion(
   const sql = getNeonSql();
   const json = JSON.stringify(data);
   const bytes = byteLength(json);
-  const { limit, used, lock, lockProject, makeRoomFor } = storage(userId, projectId, tier);
+  const { limit, used, lock, makeRoomFor } = storage(userId, projectId, tier);
   const results = await queryWithResilience(() => sql.transaction([
     lock,
-    lockProject,
     sql`
       UPDATE project_scenes s SET stored_at = now() FROM projects p
       WHERE p.id = ${projectId}::uuid AND p.user_id = ${userId}::uuid AND s.project_id = p.id AND s.version = ${version}
@@ -80,8 +86,8 @@ export async function storeSceneVersion(
       ON CONFLICT (project_id, version) DO NOTHING
       RETURNING version`,
   ]));
-  if (results[1].length === 0) return 'not_found';
-  return results[2].length > 0 || results[4].length > 0 ? 'stored' : 'storage_full';
+  if (!results[0].some(({ id }) => id === projectId)) return 'not_found';
+  return results[1].length > 0 || results[3].length > 0 ? 'stored' : 'storage_full';
 }
 
 /** The content of one scene, or `null` when this person has no such project or version. */
@@ -133,7 +139,7 @@ export type ProjectSaveResult =
  */
 export async function saveProject(userId: string, tier: SceneStorageTier, projectId: string, save: ProjectSave): Promise<ProjectSaveResult> {
   const sql = getNeonSql();
-  const { limit, used, lock, lockProject, makeRoomFor } = storage(userId, projectId, tier);
+  const { limit, used, lock, makeRoomFor } = storage(userId, projectId, tier);
   const { openVersion, saveId } = save;
   // One for each scene that is listed, because a version can be listed many times.
   const allListed = (save.scenes ?? []).flatMap(({ version }) => version ?? []);
@@ -178,7 +184,6 @@ export async function saveProject(userId: string, tier: SceneStorageTier, projec
 
   const results = await queryWithResilience(() => sql.transaction([
     lock,
-    lockProject,
     makeRoomFor(counted(bytes)),
     sql`
       WITH before AS MATERIALIZED (
@@ -219,10 +224,10 @@ export async function saveProject(userId: string, tier: SceneStorageTier, projec
         ${fits} AS fits, ${missing} AS missing, ${listedBytes} > ${SCENE_LIMITS.bytesListed}::integer AS too_big
       FROM projects p WHERE p.id = ${projectId}::uuid AND p.user_id = ${userId}::uuid`,
   ]));
-  const [saved] = results[3];
+  const [saved] = results[2];
   if (saved) return { status: 'saved', saveRevision: Number(saved.save_revision), updatedAt: new Date(saved.updated_at as string) };
 
-  const [state] = results[4];
+  const [state] = results[3];
   if (!state) return { status: 'not_found' };
   if (!state.is_base) {
     const newest = { saveRevision: Number(state.save_revision), updatedAt: new Date(state.updated_at as string) };
@@ -236,6 +241,13 @@ export async function saveProject(userId: string, tier: SceneStorageTier, projec
   if (!state.knows_open_scene) return { status: 'list_required' };
   return { status: 'storage_full' };
 }
+
+/**
+ * Whether a scene is too big for the responses that hand it to a player, or to the editor after a
+ * remix. A save sends the menus and conversations with the open scene only, so together with another
+ * one they can be more than any request was.
+ */
+export const isTooBigToSend = (sceneData: unknown): boolean => byteLength(JSON.stringify(sceneData)) > SCENE_LIMITS.bytesPerRequest;
 
 /** What `getSceneToPublish` found instead of a scene. */
 export type PublishProblem = 'not_saved' | 'empty';
@@ -278,12 +290,16 @@ export async function getSceneToPublish(
  * project from before uses it to find the start scene. `null` when nothing is published.
  */
 export async function getPublishedScene(projectId: string): Promise<{ id: string | null; name: string | null } | null> {
-  const sql = getNeonSql();
-  const rows = await queryWithResilience(() => sql`
-    SELECT published_scene_data->>${SCENE_ID_KEY} AS id, published_scene_data->'metadata'->>'name' AS name
-    FROM published_games WHERE project_id = ${projectId}::uuid AND status IN ('published', 'processing', 'flagged')
-    ORDER BY updated_at DESC LIMIT 1`);
-  return rows[0] ? { id: rows[0].id as string | null, name: rows[0].name as string | null } : null;
+  const [game] = await queryWithResilience(() => getDb()
+    .select({
+      id: fragment<string | null>`${publishedGames.publishedSceneData}->>${SCENE_ID_KEY}`,
+      name: fragment<string | null>`${publishedGames.publishedSceneData}->'metadata'->>'name'`,
+    })
+    .from(publishedGames)
+    .where(and(eq(publishedGames.projectId, projectId), inArray(publishedGames.status, ['published', 'processing', 'flagged'])))
+    .orderBy(desc(publishedGames.updatedAt))
+    .limit(1));
+  return game ?? null;
 }
 
 /** A response is limited to 4.5 MB, and the rest of a person's data has to fit, too. */
@@ -303,26 +319,33 @@ export interface ExportedProject {
  * each content is the address to download it from instead.
  */
 export async function exportScenes(userId: string): Promise<Map<string, ExportedProject>> {
-  const sql = getNeonSql();
-  const [size] = await queryWithResilience(() => sql`
-    SELECT (SELECT COALESCE(sum(octet_length(scene_data::text) + octet_length(COALESCE(scenes, 'null'::jsonb)::text)), 0) FROM projects WHERE user_id = ${userId}::uuid)
-      + (SELECT COALESCE(sum(octet_length(s.data::text)), 0) FROM project_scenes s
-         JOIN projects p ON p.id = s.project_id WHERE p.user_id = ${userId}::uuid) AS bytes`);
-  const fits = Number(size.bytes) <= MAX_EXPORT_BYTES;
-  const own = await queryWithResilience(() => sql`
-    SELECT id, scenes, scene_data->>${SCENE_ID_KEY} AS open_id,
-      CASE WHEN ${fits}::boolean THEN scene_data END AS scene_data
-    FROM projects WHERE user_id = ${userId}::uuid`);
-  const rows = await queryWithResilience(() => sql`
-    SELECT s.project_id, s.version, CASE WHEN ${fits}::boolean THEN s.data END AS data FROM project_scenes s
-    JOIN projects p ON p.id = s.project_id WHERE p.user_id = ${userId}::uuid ORDER BY s.stored_at, s.version`);
-  return new Map(own.map(({ id, scenes, open_id: openId, scene_data: sceneData }) => {
+  const bytesOf = (column: AnyPgColumn) => fragment<number>`COALESCE(sum(octet_length(${column}::text)), 0)`.mapWith(Number);
+  const [[projectSize], [sceneSize]] = await Promise.all([
+    queryWithResilience(() => getDb()
+      .select({ open: bytesOf(projects.sceneData), lists: bytesOf(projects.scenes) })
+      .from(projects).where(eq(projects.userId, userId))),
+    queryWithResilience(() => getDb()
+      .select({ bytes: bytesOf(projectScenes.data) })
+      .from(projectScenes).innerJoin(projects, eq(projects.id, projectScenes.projectId)).where(eq(projects.userId, userId))),
+  ]);
+  const fits = projectSize.open + projectSize.lists + sceneSize.bytes <= MAX_EXPORT_BYTES;
+  const own = await queryWithResilience(() => getDb()
+    .select({
+      id: projects.id, scenes: projects.scenes, openId: fragment<string | null>`${projects.sceneData}->>${SCENE_ID_KEY}`,
+      sceneData: fits ? projects.sceneData : fragment<null>`NULL`,
+    })
+    .from(projects).where(eq(projects.userId, userId)));
+  const rows = await queryWithResilience(() => getDb()
+    .select({ projectId: projectScenes.projectId, version: projectScenes.version, data: fits ? projectScenes.data : fragment<null>`NULL` })
+    .from(projectScenes).innerJoin(projects, eq(projects.id, projectScenes.projectId)).where(eq(projects.userId, userId))
+    .orderBy(asc(projectScenes.storedAt), asc(projectScenes.version)));
+  return new Map(own.map(({ id, scenes, openId, sceneData }) => {
     const items = readSceneList(scenes)?.items ?? [];
-    return [id as string, {
-      sceneData: fits ? sceneData : { download: `/api/projects/${id as string}` },
+    return [id, {
+      sceneData: fits ? sceneData : { download: `/api/projects/${id}` },
       scenes: items.map((item) => ({ ...item, open: item.id === openId })),
-      contents: Object.fromEntries(rows.filter((row) => row.project_id === id).map(({ version, data }) => [
-        version, fits ? data : { download: `/api/projects/${id as string}/scenes/${version as string}` },
+      contents: Object.fromEntries(rows.filter((row) => row.projectId === id).map(({ version, data }) => [
+        version, fits ? data : { download: `/api/projects/${id}/scenes/${version}` },
       ])),
     }];
   }));
