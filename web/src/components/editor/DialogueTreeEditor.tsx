@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useId } from 'react';
+import { useState, useCallback, useId, useRef, type RefObject } from 'react';
 import {
   Plus, Trash2, ChevronDown, ChevronRight, MessageSquare,
   GitBranch, Zap, CircleStop, ArrowRight, Copy, AlertTriangle,
@@ -19,10 +19,12 @@ import {
   type ConditionNode,
   type ActionNode,
 } from '@/stores/dialogueStore';
+import { EarlierSetsOffer } from './EarlierSetsOffer';
+import { BrowserDialogueOffer } from './BrowserDialogueOffer';
 
 // ---- Tree Selector ----
 
-function TreeSelector() {
+function TreeSelector({ listRef }: { listRef: RefObject<HTMLSelectElement | null> }) {
   const dialogueTrees = useDialogueStore((s) => s.dialogueTrees);
   const selectedTreeId = useDialogueStore((s) => s.selectedTreeId);
   const selectTree = useDialogueStore((s) => s.selectTree);
@@ -43,6 +45,7 @@ function TreeSelector() {
   return (
     <div className="mb-3 flex items-center gap-2">
       <select
+        ref={listRef}
         aria-label="Dialogue tree"
         value={selectedTreeId ?? ''}
         onChange={(e) => selectTree(e.target.value || null)}
@@ -77,11 +80,13 @@ function TreeSelector() {
 // ---- Tree Name Editor ----
 
 function TreeNameEditor({ tree }: { tree: DialogueTree }) {
+  const id = useId();
   const updateTree = useDialogueStore((s) => s.updateTree);
   return (
     <div className="mb-3">
-      <label className="mb-1 block text-xs text-zinc-400">Tree Name</label>
+      <label htmlFor={id} className="mb-1 block text-xs text-zinc-400">Tree Name</label>
       <input
+        id={id}
         type="text"
         value={tree.name}
         onChange={(e) => updateTree(tree.id, { name: e.target.value })}
@@ -460,10 +465,7 @@ export function DialogueTreeEditor() {
   const selectedTreeId = useDialogueStore((s) => s.selectedTreeId);
   const selectedNodeId = useDialogueStore((s) => s.selectedNodeId);
   const selectNode = useDialogueStore((s) => s.selectNode);
-  const loadFromLocalStorage = useDialogueStore((s) => s.loadFromLocalStorage);
-
-  // Load on mount
-  useState(() => { loadFromLocalStorage(); });
+  const treeList = useRef<HTMLSelectElement>(null);
 
   // `selectTree()` accepts any string, including one that came from an imported
   // project, so this read is not developer-controlled either. `getTree` takes the
@@ -477,7 +479,9 @@ export function DialogueTreeEditor() {
       </div>
 
       <div className="flex-1 overflow-y-auto px-3 py-2">
-        <TreeSelector />
+        <TreeSelector listRef={treeList} />
+        <EarlierSetsOffer />
+        <BrowserDialogueOffer treeList={treeList} />
 
         {tree ? (
           <>

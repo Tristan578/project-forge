@@ -11,6 +11,7 @@ use super::animation_clip::AnimationClipData;
 use super::asset_manager::AssetRef;
 use super::audio::AudioData;
 use super::csg::CsgMeshData;
+use super::engine_mode::EngineMode;
 use super::game_camera::GameCameraData;
 use super::game_components::GameComponents;
 use super::lighting::LightData;
@@ -593,6 +594,8 @@ pub struct HistoryStack {
     max_size: usize,
     /// Flag to indicate history changed (for UI update)
     pub dirty: bool,
+    /// A game is running. See [`follow_engine_mode`].
+    playing: bool,
 }
 
 impl Default for HistoryStack {
@@ -602,6 +605,7 @@ impl Default for HistoryStack {
             redo_stack: Vec::new(),
             max_size: 100,
             dirty: false,
+            playing: false,
         }
     }
 }
@@ -609,7 +613,15 @@ impl Default for HistoryStack {
 impl HistoryStack {
     /// Push a new action onto the undo stack.
     /// Clears the redo stack (you can't redo after a new action).
+    ///
+    /// While a game runs this does nothing. Stop puts the scene back, so the step
+    /// would describe a change that is not there: redoing the delete of a script
+    /// would delete the authored object (#10608). The quality profile is not part
+    /// of the scene and stays changed, so that step is kept.
     pub fn push(&mut self, action: UndoableAction) {
+        if self.playing && !matches!(action, UndoableAction::QualityChange { .. }) {
+            return;
+        }
         self.undo_stack.push(action);
         self.redo_stack.clear();
         self.dirty = true;
@@ -663,6 +675,12 @@ impl HistoryStack {
         action
     }
 
+    /// Forget every step, because another scene takes the place of this one.
+    /// A game that is running keeps running, so its steps stay out of the history.
+    pub fn clear(&mut self) {
+        *self = Self { dirty: true, playing: self.playing, ..Self::default() };
+    }
+
     /// Push an action onto the redo stack (after undo).
     pub fn push_redo(&mut self, action: UndoableAction) {
         self.redo_stack.push(action);
@@ -707,6 +725,23 @@ impl HistoryStack {
     /// Get the description of the next redo action.
     pub fn redo_description(&self) -> Option<String> {
         self.redo_stack.last().map(|a| a.description())
+    }
+}
+
+/// Tell the history whether a game is running. Runs in `First`.
+///
+/// `First` and not next to the mode change: a script command that is drained in
+/// the frame of Stop, after the restore, still belongs to the game. An undo that is
+/// asked for during Play is dropped, because the undo systems only run in Edit mode
+/// and it would otherwise happen after Stop.
+pub fn follow_engine_mode(mode: Res<EngineMode>, mut history: ResMut<HistoryStack>) {
+    let playing = !mode.is_edit();
+    if history.playing != playing {
+        history.playing = playing;
+    }
+    if playing {
+        take_undo_request();
+        take_redo_request();
     }
 }
 
@@ -833,5 +868,78 @@ mod tests {
 
         assert!(history.redo_stack.is_empty(), "push() must clear redo_stack");
         assert_eq!(history.undo_stack.len(), 1);
+    }
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.insert_resource(HistoryStack::default())
+            .insert_resource(EngineMode::Edit)
+            .add_systems(First, follow_engine_mode);
+        app
+    }
+
+    #[test]
+    fn a_running_game_leaves_the_history_alone() {
+        let mut app = app();
+        app.update();
+        app.world_mut().resource_mut::<HistoryStack>().push(rename_action(0));
+        app.world_mut().resource_mut::<HistoryStack>().push_redo(rename_action(1));
+        for mode in [EngineMode::Play, EngineMode::Paused] {
+            app.insert_resource(mode);
+            app.update();
+            app.world_mut().resource_mut::<HistoryStack>().push(rename_action(2));
+        }
+        // The frame of Stop: `First` ran while the game was still running.
+        app.insert_resource(EngineMode::Edit);
+        app.world_mut().resource_mut::<HistoryStack>().push(rename_action(3));
+        let history = app.world().resource::<HistoryStack>();
+        assert_eq!((history.undo_stack.len(), history.redo_stack.len()), (1, 1));
+
+        app.update();
+        app.world_mut().resource_mut::<HistoryStack>().push(rename_action(4));
+        assert_eq!(app.world().resource::<HistoryStack>().undo_stack.len(), 2);
+    }
+
+    #[test]
+    fn a_scene_loaded_by_a_running_game_does_not_open_the_history() {
+        let mut app = app();
+        app.world_mut().resource_mut::<HistoryStack>().push(rename_action(0));
+        app.world_mut().resource_mut::<HistoryStack>().push_redo(rename_action(1));
+        app.insert_resource(EngineMode::Play);
+        app.update();
+        let mut history = app.world_mut().resource_mut::<HistoryStack>();
+        history.dirty = false;
+        history.clear();
+        assert!(history.dirty, "the editor would keep offering an undo");
+        // Later in the same frame, before `First` runs again.
+        history.push(rename_action(2));
+        assert_eq!((history.undo_stack.len(), history.redo_stack.len()), (0, 0));
+    }
+
+    #[test]
+    fn the_quality_profile_can_be_undone_after_a_game() {
+        let mut app = app();
+        app.insert_resource(EngineMode::Play);
+        app.update();
+        app.world_mut().resource_mut::<HistoryStack>().push(UndoableAction::QualityChange {
+            old_settings: QualitySettings::default(),
+            new_settings: QualitySettings::default(),
+        });
+        assert!(app.world().resource::<HistoryStack>().can_undo());
+    }
+
+    #[test]
+    fn an_undo_asked_for_during_play_does_not_happen_after_stop() {
+        let mut app = app();
+        app.insert_resource(EngineMode::Play);
+        queue_undo_from_bridge();
+        queue_redo_from_bridge();
+        app.update();
+        assert!(!take_undo_request() && !take_redo_request());
+        // In Edit mode the request waits for the undo system.
+        app.insert_resource(EngineMode::Edit);
+        queue_undo_from_bridge();
+        app.update();
+        assert!(take_undo_request());
     }
 }

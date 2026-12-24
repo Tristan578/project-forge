@@ -4,18 +4,19 @@ Create and manage multiple named scenes within a single project — switch betwe
 
 ## Overview
 
-The Multi-Scene system lets you build a game with multiple distinct levels, menus, or areas, each as a separate named scene in the same project. All scenes share the same asset library and input bindings. You switch between scenes in the editor using the scene toolbar, and switch at runtime using the `forge.scene.load()` script API.
+The Multi-Scene system lets you build a game with multiple distinct levels, menus, or areas, each as a separate named scene in the same project. All scenes share the same asset library, menus, HUDs and conversations. You switch between scenes in the editor using the scene toolbar, and switch at runtime using the `forge.scene.load()` script API.
 
 ## Managing Scenes in the Editor
 
 ### Renaming the Current Scene
 1. Click the scene name displayed in the top toolbar (between the undo/redo buttons and the save icons).
 2. The name becomes editable — type a new name and press **Enter** or click away.
-3. An asterisk (*) next to the name indicates unsaved changes.
+3. An asterisk (*) next to the name indicates changes that are not in the cloud yet, in any scene of the project.
 
 ### Saving a Scene
-- Click the **Save** icon (floppy disk) in the toolbar, or press **Ctrl+S**.
-- If your project is saved to the cloud, a cloud icon in the toolbar shows the save status (green = saved, spinning = saving, red = error).
+- Click the **Save** icon (floppy disk) in the toolbar, or press **Ctrl+S** (**Cmd+S** on a Mac). This saves the project with all its scenes to the cloud, not only the open one.
+- A cloud icon in the toolbar shows the save status (green = saved, spinning = saving, red = error).
+- Click **Download as a file** to get the open scene as a `.forge` file. That does not save the project.
 
 ### Loading a Scene
 - Click the **Load** icon (folder) to open a file picker and load a `.forge` scene file.
@@ -62,10 +63,18 @@ Since all scenes in a project share one project file, you can:
 
 - Name scenes descriptively: "Main Menu", "Level 1 — Forest", "Level 2 — Cave", "Game Over"
 - Use `forge.scene.getAll()` in a menu script to dynamically list available levels
-- Keep a "Main Menu" scene with no entities except a UI screen and a script that calls `forge.scene.load()` on button press
+- Keep a "Main Menu" scene without entities: a UI screen that shows only there, and a script that calls `forge.scene.load()` on button press
+
+## Menus, HUDs and Conversations
+
+These belong to the project, not to a scene. Build a HUD once in the UI Builder and it is there in every scene. An edit or a delete applies to all of them.
+
+For a screen that belongs in some scenes only, such as a main menu, select it in the UI Builder and set **Show in** to **Chosen scenes**. A copy of a scene shows the same screens as the original.
+
+During Play, what scripts wrote on a screen, such as a score, stays when the scene changes.
 
 ## Tips
 
-- Save frequently when switching between scenes — each scene is independent, and unsaved work in one is not affected by switching, but will be lost if you close the browser without saving.
-- Put your shared UI (like a HUD overlay) in every scene as a separate entity with its script. Since prefabs can be placed in multiple scenes, use a prefab for any entity that repeats across levels.
+- Save frequently. When you switch scenes, what you changed stays in this browser, and one save stores all of it in the cloud. Until then it is not on your other computers.
+- Do not copy a HUD into each scene: one is enough. For an entity that repeats across levels, use a prefab.
 - Use `forge.scene.getCurrent()` in a save/load script to record which level the player reached, then call `forge.scene.load(savedSceneName)` to restore their progress.

@@ -245,12 +245,15 @@ else
   # `web-changed` is too narrow: packages/ui, nested workspace manifests, the
   # root lockfile, and .node-version can alter the build without touching web/.
   lh_block="$(awk '/^  lighthouse-delta:$/{inblk=1; next} inblk && /^  [a-z]/{exit} inblk' "$QG_YML" | grep -v '^[[:space:]]*#')"
+  # An expression of GitHub's, not of the shell.
+  # shellcheck disable=SC2016
+  lh_if='    if: ${{ !inputs.lighthouse-paused && inputs.web-build-inputs-changed }}'
   if [ -z "$lh_block" ]; then
     fail "could not cut the lighthouse-delta job out of quality-gates.yml — this assertion cannot be verified (fail closed)"
-  elif ! grep -qx '    if: inputs.web-build-inputs-changed' <<<"$lh_block"; then
-    fail "lighthouse-delta must use exactly inputs.web-build-inputs-changed — event gates skip workflow_dispatch and web-changed misses production build inputs"
+  elif ! grep -qxF "$lh_if" <<<"$lh_block"; then
+    fail "lighthouse-delta must be gated by exactly the pause switch (#10589) and inputs.web-build-inputs-changed — event gates skip workflow_dispatch and web-changed misses production build inputs"
   else
-    pass "lighthouse-delta is gated by the shared web-build-inputs signal"
+    pass "lighthouse-delta is gated by the pause switch and the shared web-build-inputs signal"
   fi
 
   pin "ci.yml forwards web-build-inputs into quality-gates" \
@@ -279,6 +282,13 @@ else
     assert_web_input 'package.json' true
     assert_web_input 'package-lock.json' true
     assert_web_input '.node-version' true
+    # The gate's own files: a change to the gate has to run the gate (#10446).
+    assert_web_input '.github/workflows/quality-gates.yml' true
+    assert_web_input 'scripts/lighthouse-delta.mjs' true
+    assert_web_input 'scripts/__tests__/lighthouse-delta.test.mjs' true
+    assert_web_input '.lighthouserc.js' true
+    assert_web_input '.github/workflows/ci.yml' false
+    assert_web_input 'scripts/check-npm-audit.sh' false
     assert_web_input 'apps/docs/package-lock.json' false
     assert_web_input 'packages/other/src/index.ts' false
     assert_web_input 'docs/guide.md' false
