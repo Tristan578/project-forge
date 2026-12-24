@@ -5,11 +5,13 @@
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 use super::animation_clip::AnimationClipData;
 use super::asset_manager::AssetRef;
 use super::audio::AudioData;
 use super::csg::CsgMeshData;
+use super::engine_mode::EngineMode;
 use super::game_camera::GameCameraData;
 use super::game_components::GameComponents;
 use super::lighting::LightData;
@@ -245,6 +247,18 @@ impl EntitySnapshot {
     }
 }
 
+/// One object of a delete, with what undo needs to put it back in its place.
+#[derive(Debug, Clone)]
+pub struct DeletedEntity {
+    /// `snapshot.parent_id` names the parent it had, deleted with it or not.
+    pub snapshot: EntitySnapshot,
+    /// Position among its siblings, for an object whose parent was not deleted.
+    pub sibling_index: Option<usize>,
+    /// Its pose in the world, for the same objects, in case that parent is gone
+    /// when they come back.
+    pub world_transform: Option<TransformSnapshot>,
+}
+
 /// An action that can be undone/redone.
 #[derive(Debug, Clone)]
 pub enum UndoableAction {
@@ -273,9 +287,10 @@ pub enum UndoableAction {
         snapshot: EntitySnapshot,
     },
 
-    /// Entity was deleted (stores snapshot for respawn on undo)
+    /// Objects were deleted together, with everything under them (#10579).
+    /// Parents come before their children. See `core::entity_tree`.
     Delete {
-        snapshot: EntitySnapshot,
+        deleted: Vec<DeletedEntity>,
     },
 
     /// Entity was duplicated
@@ -468,6 +483,21 @@ pub enum UndoableAction {
         new_enabled: bool,
     },
 
+    /// The game camera of an object was set, changed or removed.
+    GameCameraChange {
+        entity_id: String,
+        old_camera: Option<GameCameraData>,
+        new_camera: Option<GameCameraData>,
+        /// Removing a camera also takes the active flag. Undo gives it back.
+        removed_active: bool,
+    },
+
+    /// Another camera, or none, became the active game camera.
+    ActiveGameCameraChange {
+        old_id: Option<String>,
+        new_id: Option<String>,
+    },
+
     /// Global rendering quality profile changed.
     ///
     /// Unlike every other action here this one targets a global `Resource`
@@ -493,7 +523,15 @@ impl UndoableAction {
             }
             UndoableAction::Rename { new_name, .. } => format!("Rename to '{}'", new_name),
             UndoableAction::Spawn { snapshot } => format!("Create '{}'", snapshot.name),
-            UndoableAction::Delete { snapshot } => format!("Delete '{}'", snapshot.name),
+            UndoableAction::Delete { deleted } => {
+                // What the person deleted, not what came along under it.
+                let ids: HashSet<&str> = deleted.iter().map(|d| d.snapshot.entity_id.as_str()).collect();
+                let is_top = |d: &&DeletedEntity| !d.snapshot.parent_id.as_deref().is_some_and(|p| ids.contains(p));
+                match deleted.iter().filter(is_top).collect::<Vec<_>>().as_slice() {
+                    [only] => format!("Delete '{}'", only.snapshot.name),
+                    several => format!("Delete {} objects", several.len()),
+                }
+            }
             UndoableAction::Duplicate { snapshot, .. } => format!("Duplicate '{}'", snapshot.name),
             UndoableAction::VisibilityChange { new_visible, .. } => {
                 if *new_visible {
@@ -535,6 +573,9 @@ impl UndoableAction {
             UndoableAction::Joint2dChange { .. } => "2D Joint Change".to_string(),
             UndoableAction::TilemapChange { .. } => "Tilemap Change".to_string(),
             UndoableAction::SkeletonChange { .. } => "Skeleton 2D Change".to_string(),
+            UndoableAction::GameCameraChange { new_camera: Some(_), .. } => "Game Camera Change".to_string(),
+            UndoableAction::GameCameraChange { new_camera: None, .. } => "Remove Game Camera".to_string(),
+            UndoableAction::ActiveGameCameraChange { .. } => "Active Camera Change".to_string(),
             UndoableAction::QualityChange { .. } => "Quality Change".to_string(),
         }
     }
@@ -551,6 +592,8 @@ pub struct HistoryStack {
     max_size: usize,
     /// Flag to indicate history changed (for UI update)
     pub dirty: bool,
+    /// A game is running. See [`follow_engine_mode`].
+    playing: bool,
 }
 
 impl Default for HistoryStack {
@@ -560,6 +603,7 @@ impl Default for HistoryStack {
             redo_stack: Vec::new(),
             max_size: 100,
             dirty: false,
+            playing: false,
         }
     }
 }
@@ -567,7 +611,15 @@ impl Default for HistoryStack {
 impl HistoryStack {
     /// Push a new action onto the undo stack.
     /// Clears the redo stack (you can't redo after a new action).
+    ///
+    /// While a game runs this does nothing. Stop puts the scene back, so the step
+    /// would describe a change that is not there: redoing the delete of a script
+    /// would delete the authored object (#10608). The quality profile is not part
+    /// of the scene and stays changed, so that step is kept.
     pub fn push(&mut self, action: UndoableAction) {
+        if self.playing && !matches!(action, UndoableAction::QualityChange { .. }) {
+            return;
+        }
         self.undo_stack.push(action);
         self.redo_stack.clear();
         self.dirty = true;
@@ -576,6 +628,31 @@ impl HistoryStack {
         while self.undo_stack.len() > self.max_size {
             self.undo_stack.remove(0);
         }
+    }
+
+    /// Fold a new camera setting into the step that already changes this camera.
+    ///
+    /// A slider drag or a cutscene preview sets a camera on every frame. One step
+    /// per frame would push the rest of the person's history out of the stack.
+    /// Only the unbroken run of camera changes on top is searched, because a
+    /// preview can move several cameras in turn. Returns `false` when there is no
+    /// such step, or when it is not the newest one because of an undo.
+    pub fn extend_camera_change(&mut self, entity_id: &str, camera: &GameCameraData) -> bool {
+        if !self.redo_stack.is_empty() {
+            return false;
+        }
+        for action in self.undo_stack.iter_mut().rev() {
+            match action {
+                UndoableAction::GameCameraChange { entity_id: id, new_camera: Some(new_camera), .. } => {
+                    if id == entity_id {
+                        *new_camera = camera.clone();
+                        return true;
+                    }
+                }
+                _ => return false,
+            }
+        }
+        false
     }
 
     /// Pop the most recent action for undo.
@@ -594,6 +671,12 @@ impl HistoryStack {
             self.dirty = true;
         }
         action
+    }
+
+    /// Forget every step, because another scene takes the place of this one.
+    /// A game that is running keeps running, so its steps stay out of the history.
+    pub fn clear(&mut self) {
+        *self = Self { dirty: true, playing: self.playing, ..Self::default() };
     }
 
     /// Push an action onto the redo stack (after undo).
@@ -640,6 +723,23 @@ impl HistoryStack {
     /// Get the description of the next redo action.
     pub fn redo_description(&self) -> Option<String> {
         self.redo_stack.last().map(|a| a.description())
+    }
+}
+
+/// Tell the history whether a game is running. Runs in `First`.
+///
+/// `First` and not next to the mode change: a script command that is drained in
+/// the frame of Stop, after the restore, still belongs to the game. An undo that is
+/// asked for during Play is dropped, because the undo systems only run in Edit mode
+/// and it would otherwise happen after Stop.
+pub fn follow_engine_mode(mode: Res<EngineMode>, mut history: ResMut<HistoryStack>) {
+    let playing = !mode.is_edit();
+    if history.playing != playing {
+        history.playing = playing;
+    }
+    if playing {
+        take_undo_request();
+        take_redo_request();
     }
 }
 
@@ -766,5 +866,78 @@ mod tests {
 
         assert!(history.redo_stack.is_empty(), "push() must clear redo_stack");
         assert_eq!(history.undo_stack.len(), 1);
+    }
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.insert_resource(HistoryStack::default())
+            .insert_resource(EngineMode::Edit)
+            .add_systems(First, follow_engine_mode);
+        app
+    }
+
+    #[test]
+    fn a_running_game_leaves_the_history_alone() {
+        let mut app = app();
+        app.update();
+        app.world_mut().resource_mut::<HistoryStack>().push(rename_action(0));
+        app.world_mut().resource_mut::<HistoryStack>().push_redo(rename_action(1));
+        for mode in [EngineMode::Play, EngineMode::Paused] {
+            app.insert_resource(mode);
+            app.update();
+            app.world_mut().resource_mut::<HistoryStack>().push(rename_action(2));
+        }
+        // The frame of Stop: `First` ran while the game was still running.
+        app.insert_resource(EngineMode::Edit);
+        app.world_mut().resource_mut::<HistoryStack>().push(rename_action(3));
+        let history = app.world().resource::<HistoryStack>();
+        assert_eq!((history.undo_stack.len(), history.redo_stack.len()), (1, 1));
+
+        app.update();
+        app.world_mut().resource_mut::<HistoryStack>().push(rename_action(4));
+        assert_eq!(app.world().resource::<HistoryStack>().undo_stack.len(), 2);
+    }
+
+    #[test]
+    fn a_scene_loaded_by_a_running_game_does_not_open_the_history() {
+        let mut app = app();
+        app.world_mut().resource_mut::<HistoryStack>().push(rename_action(0));
+        app.world_mut().resource_mut::<HistoryStack>().push_redo(rename_action(1));
+        app.insert_resource(EngineMode::Play);
+        app.update();
+        let mut history = app.world_mut().resource_mut::<HistoryStack>();
+        history.dirty = false;
+        history.clear();
+        assert!(history.dirty, "the editor would keep offering an undo");
+        // Later in the same frame, before `First` runs again.
+        history.push(rename_action(2));
+        assert_eq!((history.undo_stack.len(), history.redo_stack.len()), (0, 0));
+    }
+
+    #[test]
+    fn the_quality_profile_can_be_undone_after_a_game() {
+        let mut app = app();
+        app.insert_resource(EngineMode::Play);
+        app.update();
+        app.world_mut().resource_mut::<HistoryStack>().push(UndoableAction::QualityChange {
+            old_settings: QualitySettings::default(),
+            new_settings: QualitySettings::default(),
+        });
+        assert!(app.world().resource::<HistoryStack>().can_undo());
+    }
+
+    #[test]
+    fn an_undo_asked_for_during_play_does_not_happen_after_stop() {
+        let mut app = app();
+        app.insert_resource(EngineMode::Play);
+        queue_undo_from_bridge();
+        queue_redo_from_bridge();
+        app.update();
+        assert!(!take_undo_request() && !take_redo_request());
+        // In Edit mode the request waits for the undo system.
+        app.insert_resource(EngineMode::Edit);
+        queue_undo_from_bridge();
+        app.update();
+        assert!(take_undo_request());
     }
 }

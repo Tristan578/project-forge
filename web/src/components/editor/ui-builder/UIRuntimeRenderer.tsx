@@ -1,13 +1,17 @@
 'use client';
 
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { screensAtStart, showsInScene } from '@/lib/ui/screenScenes';
+import { useEditorStore } from '@/stores/editorStore';
 import { UIPreviewRenderer } from './UIPreviewRenderer';
 
 export function UIRuntimeRenderer() {
-  const screens = useUIBuilderStore((s) => s.runtimeScreens ?? s.screens);
+  const authored = useUIBuilderStore((s) => s.screens);
+  const runtime = useUIBuilderStore((s) => s.runtimeScreens);
+  const activeSceneId = useEditorStore((s) => s.activeSceneId);
 
-  // Only render visible screens in play mode
-  const visibleScreens = screens.filter((s) => s.visible);
+  // Only render visible screens in play mode, and only those of the open scene
+  const visibleScreens = (runtime ?? screensAtStart(authored)).filter((s) => s.visible && showsInScene(s, activeSceneId));
 
   if (visibleScreens.length === 0) return null;
 

@@ -642,6 +642,7 @@ describe('uiBuilderStore', () => {
         zIndex: 0,
         backgroundColor: 'transparent',
         blockInput: false,
+        sceneIds: null,
       };
 
       const { loadScreens } = useUIBuilderStore.getState();
@@ -690,6 +691,7 @@ describe('uiBuilderStore', () => {
           zIndex: 0,
           backgroundColor: 'transparent',
           blockInput: false,
+          sceneIds: null,
         },
       });
 
@@ -843,6 +845,7 @@ describe('uiBuilderStore', () => {
             zIndex: 0,
             backgroundColor: 'transparent',
             blockInput: false,
+            sceneIds: null,
           },
         });
       }
@@ -899,8 +902,8 @@ describe('uiBuilderStore', () => {
       expect(state.runtimeScreens![0].visible).toBe(true);
       expect(state.runtimeScreens![1].visible).toBe(true);
 
-      // Now hide all (needs to match a screen for the find to work)
-      handleRuntimeScreenAction('hide_all', screen1);
+      // As a script sends it: it names no screen.
+      handleRuntimeScreenAction('hide_all', '');
 
       state = useUIBuilderStore.getState();
       expect(state.runtimeScreens![0].visible).toBe(false);
