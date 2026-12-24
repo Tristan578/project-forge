@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useDialogLayer } from '@spawnforge/ui';
 import { MessageSquare, LayoutGrid, Plus, Compass, Lock, X } from 'lucide-react';
 import { useOnboardingStore, type OnboardingPath } from '@/stores/onboardingStore';
 import { useUserStore } from '@/stores/userStore';
@@ -124,15 +125,17 @@ export function OnboardingWizard({ onComplete, onStartAi }: OnboardingWizardProp
   }, []);
 
   // Escape dismisses the wizard (goes to blank path)
+  const takesKey = useDialogLayer(true);
   const handleEscape = useCallback(
     (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         if (templateLoading) return;
         onComplete();
       }
     },
-    [onComplete, templateLoading]
+    [onComplete, templateLoading, takesKey]
   );
 
   useEffect(() => {
