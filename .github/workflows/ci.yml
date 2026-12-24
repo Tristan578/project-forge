@@ -628,23 +628,25 @@ jobs:
     needs: [ci-gate]
     if: ${{ needs.ci-gate.outputs.needs-hooks == 'true' || needs.ci-gate.outputs.needs-ci == 'true' }}
     runs-on: windows-latest
-    # The job is in ci-success's needs:, so a tip-over blocks every PR rather
-    # than one. Raised from 30 to 45 after review measured 26:52 on a branch,
-    # about 3 minutes of headroom; main then took about 22 minutes.
-    # Raised from 45 to 60 (#10285): on 2026-09-24 main measured 36:54 with
-    # 66 suites, then 36:53 and 39:04 with 70, against about 22 on 2026-09-15.
-    # That growth is not runner variance. The job runs every bash suite one
-    # after another under Git Bash, where process spawns are slow. #10229
-    # added the 71st suite, check-fn-freeze, and its case count grew across
-    # that PR's heads. In a 41:22 run of the final head on 2026-09-26 (job
-    # 108460157387), check-ci-success alone took 553 s, and check-fn-freeze
-    # took 92 s at 175 cases against about 8 s on Linux. Earlier heads
-    # measured it at 44 s with 144 cases (job 108440510702) and 52 s with 151
-    # (job 108446401974, whole job 30:38), so re-measure it from this job
-    # after the suite changes. 60 is headroom while #10290 finds and cuts
-    # where the time goes; raise it again only with that issue's
-    # measurements, not in its place.
-    timeout-minutes: 60
+    # The job is in ci-success's needs:, so its slowest part decides how long
+    # every PR waits. One after another, the 79 suites took 39 to 54 minutes
+    # (2026-12-24, jobs 159217998281 and 159190177534), because Git Bash starts
+    # processes slowly, and the timeout had been raised three times (#10290).
+    # Now each part runs its own share (#10696): scripts/windows-suite-part.sh
+    # divides the suites that exist by the times in
+    # scripts/windows-suite-seconds.txt, so a new suite runs without being named
+    # here. With the slowest times measured, the longest part has 579 s of
+    # suites: check-ci-success alone. When windows-suite-runner.test.sh reports
+    # a part over its budget, add a number to the matrix; if one suite is over
+    # it alone, make that suite faster. Do not raise the timeout instead.
+    # ci-success still sees ONE result for all parts: a matrix job succeeds only
+    # when every part does.
+    timeout-minutes: 20
+    strategy:
+      # Every part reports its own failures; one must not cancel the others.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
     permissions:
       contents: read
     defaults:
@@ -659,16 +661,20 @@ jobs:
             printf '%-8s %s\n' "$tool" "$(command -v "$tool" 2>/dev/null || echo MISSING)"
           done
 
-      - name: Run every bash suite on Windows (Git Bash)
+      - name: Run this part of the bash suites on Windows (Git Bash)
+        # Index and total come from the strategy, not from the matrix values, so
+        # the shares always add up to the parts that really run.
+        env:
+          PART_INDEX: ${{ strategy.job-index }}
+          PART_TOTAL: ${{ strategy.job-total }}
         run: |
-          shopt -s nullglob
-          suites=(.claude/hooks/__tests__/*.test.sh scripts/__tests__/*.test.sh)
-          if [ ${#suites[@]} -eq 0 ]; then
-            echo "::error::No test suites found"
-            exit 1
-          fi
+          # On its own line, so that errexit stops the step if it fails.
+          part="$(bash scripts/windows-suite-part.sh "$PART_INDEX" "$PART_TOTAL")"
+          mapfile -t suites <<<"$part"
           rc=0
           unsupported=0
+          failed=()
+          times=()
           for suite in "${suites[@]}"; do
             echo "::group::$suite"
             # `shell: bash` runs `bash --noprofile --norc -eo pipefail {0}`, so
@@ -678,17 +684,26 @@ jobs:
             # failing suite instead of all of them. `|| code=$?` puts the call in a
             # compound command, which errexit does not act on.
             code=0
+            started=$SECONDS
             bash "$suite" || code=$?
             echo "::endgroup::"
+            times+=("time: $((SECONDS - started)) $suite")
             if [ "$code" -eq 3 ]; then
               unsupported=$((unsupported + 1))
               echo "::warning::$suite declared itself UNSUPPORTED on windows (exit 3)"
             elif [ "$code" -ne 0 ]; then
               rc=1
+              failed+=("$suite (exit $code)")
               echo "::error::$suite failed on windows (exit $code)"
             fi
           done
-          echo "suites: ${#suites[@]}, unsupported on windows: ${unsupported}"
+          printf '%s\n' "${times[@]}"
+          echo "part $((PART_INDEX + 1)) of $PART_TOTAL - suites: ${#suites[@]}, unsupported on windows: ${unsupported}"
+          {
+            echo "### Windows suites, part $((PART_INDEX + 1)) of $PART_TOTAL"
+            echo "${#suites[@]} suites, ${#failed[@]} failed, ${unsupported} unsupported on Windows"
+            if [ "${#failed[@]}" -gt 0 ]; then printf -- '- failed: <code>%s</code>\n' "${failed[@]}"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
   skills-lint:
@@ -1298,7 +1313,7 @@ jobs:
             scripts/check-source-encoding.sh scripts/__tests__/check-source-encoding.test.sh \
             scripts/__tests__/claude-refs-resolve.test.sh \
             scripts/__tests__/e2e-tag-routing.test.sh \
-            scripts/__tests__/windows-suite-runner.test.sh \
+            scripts/windows-suite-part.sh scripts/__tests__/windows-suite-runner.test.sh \
             scripts/__tests__/lib/platform.sh scripts/__tests__/platform-contract.test.sh \
             scripts/changeset-version.sh scripts/__tests__/changeset-version.test.sh \
             scripts/__tests__/pr-workitem-check.test.sh \
