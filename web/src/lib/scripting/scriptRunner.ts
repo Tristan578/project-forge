@@ -139,8 +139,11 @@ export interface ScriptRunnerHost {
   game: ScriptGameState;
   output: ScriptRunnerOutput;
   dialogue?: ScriptDialogue;
-  /** Whether the game is over although `stop` has not been called yet. Left out where the two are one. */
-  hasEnded?: () => boolean;
+  /**
+   * Whether the game is over although `stop` has not been called yet. Then what the scripts
+   * still ask for is ignored. `() => false` where the host calls `stop` as the game ends.
+   */
+  hasEnded: () => boolean;
 }
 
 export interface PlayFrame {
@@ -365,7 +368,7 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     }
     // The game has ended, but a message sent before that can still arrive. Its
     // commands would change the authored scene (#10579). Logs still count.
-    if (hasEnded?.() && msg.type !== 'log' && msg.type !== 'error') return;
+    if (hasEnded() && msg.type !== 'log' && msg.type !== 'error') return;
     // What was done before was not asked for by this script message.
     dialogue?.takeWork();
     try {

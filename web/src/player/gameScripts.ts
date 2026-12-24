@@ -211,6 +211,8 @@ export function createGameScripts(
         frame: () => {},
         failed: ({ reason }) => halt(reason),
       },
+      // The engine's report that the game has ended stops the runner at once (`onEvent`).
+      hasEnded: () => false,
     });
   };
 
