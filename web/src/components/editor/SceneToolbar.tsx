@@ -294,10 +294,12 @@ export function SceneToolbar() {
     runNewScene();
   }, [runNewScene, sceneModified, openSceneModified, projectId, confirm]);
 
-  // The save may run a moment after the key press, and must see the state of then.
+  // The save may run a moment after the key press or the click, and must see the state of then.
   const saveRef = useRef(handleSave);
+  const downloadRef = useRef(handleSave);
   useEffect(() => {
     saveRef.current = projectId ? handleCloudSave : handleSave;
+    downloadRef.current = handleSave;
   }, [projectId, handleCloudSave, handleSave]);
 
   // Ctrl+S shortcut
@@ -398,7 +400,7 @@ export function SceneToolbar() {
 
       {/* Save button */}
       <button
-        onClick={projectId ? handleCloudSave : handleSave}
+        onClick={() => commitPendingEdits(() => saveRef.current())}
         disabled={!isEdit}
         className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
         title={projectId ? 'Save the project to the cloud (Ctrl+S, or Cmd+S on a Mac)' : 'Save (Ctrl+S, or Cmd+S on a Mac)'}
@@ -410,7 +412,7 @@ export function SceneToolbar() {
       {/* Without a project, Save does this. */}
       {projectId && (
         <button
-          onClick={handleSave}
+          onClick={() => commitPendingEdits(() => downloadRef.current())}
           disabled={!isEdit}
           className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
           title="Download this scene as a .forge file"

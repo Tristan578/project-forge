@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import { commitPendingEdits } from '@/lib/workspace/commitPendingEdits';
+import { playWithPendingEdits } from '@/lib/workspace/commitPendingEdits';
 import { isOutsideTheScene } from '@/lib/workspace/pendingEdits';
 import { AddEntityMenu, EntityType } from './AddEntityMenu';
 import { spawnEntityWithFeedback } from './spawnFeedback';
@@ -60,7 +60,6 @@ export function Sidebar() {
   const coordinateMode = useEditorStore((s) => s.coordinateMode);
   const toggleCoordinateMode = useEditorStore((s) => s.toggleCoordinateMode);
   const engineMode = useEditorStore((s) => s.engineMode);
-  const play = useEditorStore((s) => s.play);
   const stop = useEditorStore((s) => s.stop);
   const openPanel = useWorkspaceStore((s) => s.openPanel);
   const rightPanelTab = useChatStore((s) => s.rightPanelTab);
@@ -81,9 +80,7 @@ export function Sidebar() {
         e.preventDefault();
         if (e.repeat || isOutsideTheScene(e.target)) return;
         if (engineMode === 'edit') {
-          commitPendingEdits(() => {
-            if (useEditorStore.getState().engineMode === 'edit') play();
-          });
+          playWithPendingEdits();
         } else {
           stop();
         }
@@ -180,7 +177,7 @@ export function Sidebar() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [setGizmoMode, deleteSelectedEntities, duplicateSelectedEntity, primaryId, undo, redo, toggleGrid, setCameraPreset, toggleCoordinateMode, rightPanelTab, setRightPanelTab, engineMode, play, stop]);
+  }, [setGizmoMode, deleteSelectedEntities, duplicateSelectedEntity, primaryId, undo, redo, toggleGrid, setCameraPreset, toggleCoordinateMode, rightPanelTab, setRightPanelTab, engineMode, stop]);
 
   const handleSpawnEntity = (type: EntityType) => {
     spawnEntityWithFeedback(spawnEntity, type);

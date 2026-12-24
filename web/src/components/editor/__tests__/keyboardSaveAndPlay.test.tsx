@@ -10,6 +10,7 @@ import { useEditorStore, setCommandDispatcher } from '@/stores/editorStore';
 import { Celebration } from '@/components/ui/Celebration';
 import { CustomWgslEditor } from '../CustomWgslEditor';
 import { NumberInput } from '../NumberInput';
+import { PlayControls } from '../PlayControls';
 import { SceneToolbar } from '../SceneToolbar';
 import { ScriptEditorPanel } from '../ScriptEditorPanel';
 import { Sidebar } from '../Sidebar';
@@ -107,6 +108,15 @@ describe('keyboard save and play', () => {
     fireEvent.keyDown(element, { key: 's', ctrlKey: true });
     await frames();
     expect(log).toEqual(['script e1: new', 'save']);
+  });
+
+  it.each([['Save', 'save'], ['Play', 'play']])('the %s button takes the script draft along too', async (name, action) => {
+    useEditorStore.setState({ primaryId: 'e1', allScripts: { e1: { source: 'old', enabled: true } } });
+    render(<><ScriptEditorPanel /><SceneToolbar /><PlayControls /></>);
+    typeInto('Code', 'new');
+    fireEvent.click(screen.getByRole('button', { name }));
+    await frames();
+    expect(log).toEqual(['script e1: new', action]);
   });
 
   // Two objects often have the same script: a duplicate, or two with the default one.
