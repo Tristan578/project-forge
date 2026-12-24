@@ -233,6 +233,7 @@ describe('get_ui_screen', () => {
 // ===========================================================================
 
 describe('update_ui_screen', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when screenId is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'update_ui_screen', {});
     expect(result.success).toBe(false);
@@ -263,6 +264,7 @@ describe('update_ui_screen', () => {
 // ===========================================================================
 
 describe('add_ui_widget', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when screenId is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'add_ui_widget', {
       type: 'text',
@@ -412,6 +414,7 @@ describe('add_ui_widget', () => {
 // ===========================================================================
 
 describe('update_ui_widget', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when screenId is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'update_ui_widget', {
       widgetId: 'w1',
@@ -621,6 +624,7 @@ describe('remove_ui_widget', () => {
 // ===========================================================================
 
 describe('set_ui_binding', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when screenId is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'set_ui_binding', {
       widgetId: 'w1',
@@ -647,7 +651,7 @@ describe('set_ui_binding', () => {
       stateKey: 'playerScore',
     });
     expect(result.success).toBe(true);
-    expect(mockSetBinding).toHaveBeenCalledWith('s1', 'w1', 'text', {
+    expect(mockSetBinding).toHaveBeenCalledWith('s1', 'w1', 'binding', {
       stateKey: 'playerScore',
       direction: 'read',
       transform: null,
@@ -672,6 +676,7 @@ describe('set_ui_binding', () => {
 // ===========================================================================
 
 describe('remove_ui_binding', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when property is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'remove_ui_binding', {
       screenId: 's1',
@@ -687,7 +692,7 @@ describe('remove_ui_binding', () => {
       property: 'text',
     });
     expect(result.success).toBe(true);
-    expect(mockRemoveBinding).toHaveBeenCalledWith('s1', 'w1', 'text');
+    expect(mockRemoveBinding).toHaveBeenCalledWith('s1', 'w1', 'binding');
   });
 });
 

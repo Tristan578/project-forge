@@ -88,7 +88,7 @@ const mockRenameScreen = vi.fn();
 const mockDuplicateWidget = vi.fn().mockReturnValue('widget-dup');
 const mockReorderWidget = vi.fn();
 
-const mockUIScreens: { id: string; name: string; widgets: { id: string; name: string }[]; showOnStart: boolean; showOnKey: string | null }[] = [];
+const mockUIScreens: { id: string; name: string; widgets: { id: string; name: string; type?: string; config?: object }[]; showOnStart: boolean; showOnKey: string | null }[] = [];
 
 vi.mock('@/stores/uiBuilderStore', () => ({
   useUIBuilderStore: {
@@ -607,6 +607,10 @@ describe('uiBuilderHandlers', () => {
   });
 
   describe('update_ui_screen', () => {
+    beforeEach(() => {
+      mockUIScreens.push({ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'Health', type: 'text', config: {} }], showOnStart: true, showOnKey: null });
+    });
+
     it('updates screen properties', async () => {
       const { result } = await invokeUI('update_ui_screen', {
         screenId: 's1',
@@ -629,6 +633,10 @@ describe('uiBuilderHandlers', () => {
   });
 
   describe('add_ui_widget', () => {
+    beforeEach(() => {
+      mockUIScreens.push({ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'Health', type: 'text', config: {} }], showOnStart: true, showOnKey: null });
+    });
+
     it('adds widget with type', async () => {
       const { result } = await invokeUI('add_ui_widget', {
         screenId: 's1',
@@ -673,6 +681,10 @@ describe('uiBuilderHandlers', () => {
   });
 
   describe('update_ui_widget', () => {
+    beforeEach(() => {
+      mockUIScreens.push({ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'Health', type: 'text', config: {} }], showOnStart: true, showOnKey: null });
+    });
+
     it('updates widget properties', async () => {
       const { result } = await invokeUI('update_ui_widget', {
         screenId: 's1',
@@ -718,6 +730,10 @@ describe('uiBuilderHandlers', () => {
   });
 
   describe('set_ui_binding', () => {
+    beforeEach(() => {
+      mockUIScreens.push({ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'Health', type: 'text', config: {} }], showOnStart: true, showOnKey: null });
+    });
+
     it('sets data binding', async () => {
       const { result } = await invokeUI('set_ui_binding', {
         screenId: 's1',
@@ -726,7 +742,7 @@ describe('uiBuilderHandlers', () => {
         stateKey: 'player.health',
       });
       expect(result.success).toBe(true);
-      expect(mockSetBinding).toHaveBeenCalledWith('s1', 'w1', 'text', expect.objectContaining({
+      expect(mockSetBinding).toHaveBeenCalledWith('s1', 'w1', 'binding', expect.objectContaining({
         stateKey: 'player.health',
         direction: 'read',
       }));
@@ -740,7 +756,7 @@ describe('uiBuilderHandlers', () => {
         stateKey: 'volume',
         direction: 'read_write',
       });
-      expect(mockSetBinding).toHaveBeenCalledWith('s1', 'w1', 'value', expect.objectContaining({
+      expect(mockSetBinding).toHaveBeenCalledWith('s1', 'w1', 'binding', expect.objectContaining({
         direction: 'read_write',
       }));
     });
@@ -756,6 +772,10 @@ describe('uiBuilderHandlers', () => {
   });
 
   describe('remove_ui_binding', () => {
+    beforeEach(() => {
+      mockUIScreens.push({ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'Health', type: 'text', config: {} }], showOnStart: true, showOnKey: null });
+    });
+
     it('removes binding', async () => {
       const { result } = await invokeUI('remove_ui_binding', {
         screenId: 's1',
@@ -763,7 +783,7 @@ describe('uiBuilderHandlers', () => {
         property: 'text',
       });
       expect(result.success).toBe(true);
-      expect(mockRemoveBinding).toHaveBeenCalledWith('s1', 'w1', 'text');
+      expect(mockRemoveBinding).toHaveBeenCalledWith('s1', 'w1', 'binding');
     });
   });
 
