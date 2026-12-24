@@ -27,6 +27,9 @@ export function GameUi({ canvasId }: { canvasId: string }) {
         stop();
         return true;
       },
+      hasPageAround: true,
+      // The person has just pressed Play, or asked for a game. Someone who types is left alone.
+      mayTakeFocusAtStart: (element) => element.closest('input, textarea, select, [contenteditable], [role="dialog"]') === null,
     });
     return renderer.destroy;
   }, [session, canvasId, stop]);

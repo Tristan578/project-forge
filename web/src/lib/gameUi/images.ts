@@ -35,11 +35,18 @@ function readJpeg(bytes: Uint8Array): Size | null {
   while (at + 9 < bytes.length) {
     if (bytes[at] !== 0xff) return null;
     const marker = bytes[at + 1];
+    // These have no length, and none belongs before the picture. A reader that takes the bytes
+    // after them for one lands in a comment, where a file can claim any size.
+    if (marker <= 0x01 || (marker >= 0xd0 && marker <= 0xda)) return null;
     if (marker === 0xff) at += 1;
     // A start of frame, which are these but for three that are something else.
     else if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
       return { width: big(bytes, at + 7, 2), height: big(bytes, at + 5, 2) };
-    } else at += 2 + Math.max(2, big(bytes, at + 2, 2));
+    } else {
+      const length = big(bytes, at + 2, 2);
+      if (length < 2) return null;
+      at += 2 + length;
+    }
   }
   return null;
 }

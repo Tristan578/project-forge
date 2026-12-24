@@ -5,6 +5,8 @@
 
 /** How long after everything was lifted a menu that has just opened starts to react. */
 export const MENU_WAIT_MS = 300;
+/** A new press counts after this time also when something else is still held, or seems to be. */
+export const MENU_HELD_MS = 1000;
 
 export interface MenuInputHost {
   root: HTMLElement;
@@ -16,6 +18,8 @@ export interface MenuInputHost {
   controls: (inside: HTMLElement) => HTMLElement[];
   /** Escape was pressed on something of the game's screens. Returns whether that did something. */
   escape: () => boolean;
+  /** Whether the first menu, or the game, may take the focus from this element around the game. */
+  mayTakeFocusAtStart?: ((element: Element) => boolean) | undefined;
 }
 
 export interface MenuInput {
@@ -26,10 +30,13 @@ export interface MenuInput {
   destroy: () => void;
 }
 
-export function createMenuInput({ root, game, menu, controls, escape }: MenuInputHost): MenuInput {
+export function createMenuInput({ root, game, menu, controls, escape, mayTakeFocusAtStart }: MenuInputHost): MenuInput {
   const page = root.ownerDocument;
   const view = page.defaultView!;
+  /** Keys by their code, and fingers by their number. */
   const held = new Set<string | number>();
+  let isStart = true;
+  let openedAt = 0;
   let waiting = false;
   let quietSince = 0;
   /** Where the focus was in each menu that another one covers. */
@@ -41,22 +48,24 @@ export function createMenuInput({ root, game, menu, controls, escape }: MenuInpu
     return !waiting;
   };
   const press = (id: string | number) => {
-    // First, because this press may be the first one that counts.
+    // First, because this press may be the first one that counts. What was held since before
+    // the menu is not a press, and may never be reported as lifted.
+    if (waiting && performance.now() - openedAt >= MENU_HELD_MS) waiting = false;
     accepts();
     held.add(id);
   };
   const lift = (id: string | number) => {
     if (held.delete(id) && held.size === 0) quietSince = performance.now();
   };
-  const liftAll = () => {
-    if (held.size > 0) quietSince = performance.now();
-    held.clear();
-  };
+  const liftAll = () => { for (const id of [...held]) lift(id); };
+  /** On a Mac, nothing is reported for a key that is lifted while Cmd is down. */
+  const isMeta = (code: string) => code.startsWith('Meta') || code.startsWith('OS');
 
   /** Never from a control of the page around the game. */
   const mayMoveFocus = () => {
     const focused = page.activeElement;
-    return focused === null || focused === page.body || focused === game || root.contains(focused);
+    return focused === null || focused === page.body || focused === game || root.contains(focused)
+      || (isStart && mayTakeFocusAtStart?.(focused) === true);
   };
   const focus = (element: HTMLElement) => element.focus({ preventScroll: true });
 
@@ -104,8 +113,11 @@ export function createMenuInput({ root, game, menu, controls, escape }: MenuInpu
   };
 
   const listeners: [EventTarget, string, (event: never) => void][] = [
-    [page, 'keydown', (event: KeyboardEvent) => press(event.code)],
-    [page, 'keyup', (event: KeyboardEvent) => lift(event.code)],
+    [page, 'keydown', (event: KeyboardEvent) => { if (!event.repeat && (!event.metaKey || isMeta(event.code))) press(event.code); }],
+    [page, 'keyup', (event: KeyboardEvent) => {
+      lift(event.code);
+      if (isMeta(event.code)) for (const id of [...held]) if (typeof id === 'string') lift(id);
+    }],
     [page, 'pointerdown', (event: PointerEvent) => press(event.pointerId)],
     [page, 'pointerup', (event: PointerEvent) => lift(event.pointerId)],
     [page, 'pointercancel', (event: PointerEvent) => lift(event.pointerId)],
@@ -119,20 +131,22 @@ export function createMenuInput({ root, game, menu, controls, escape }: MenuInpu
     accepts,
     menuChanged: () => {
       const next = menu();
+      const move = mayMoveFocus();
+      isStart = false;
       const focused = page.activeElement;
       if (current && focused instanceof view.HTMLElement && current.contains(focused)) focusIn.set(current, focused);
       current = next;
       if (next) {
         waiting = true;
-        quietSince = performance.now();
+        openedAt = quietSince = performance.now();
         // The mouse belongs to the menu now.
         if (page.pointerLockElement === game) page.exitPointerLock();
-        if (!mayMoveFocus()) return;
+        if (!move) return;
         const before = focusIn.get(next);
         focus(before?.isConnected ? before : controls(next)[0] ?? next);
       } else {
         waiting = false;
-        if (mayMoveFocus()) focus(game);
+        if (move) focus(game);
       }
     },
     destroy: () => {

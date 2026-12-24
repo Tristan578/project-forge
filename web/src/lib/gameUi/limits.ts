@@ -21,6 +21,9 @@ export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGE_SIDE = 2_048;
 export const MAX_ALL_IMAGE_BYTES = 10 * 1024 * 1024;
 export const MAX_ALL_IMAGE_PIXELS = 16_000_000;
+const side = MAX_IMAGE_SIDE.toLocaleString('en');
+/** What an image may be, for a message to the author. */
+export const IMAGE_LIMITS_IN_WORDS = `up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB and ${side} by ${side} pixels, and ${MAX_IMAGES} of them`;
 
 /** The screens that may be drawn, and whether that is all of them. */
 export function withinLimits(screens: readonly UIScreen[]): { screens: UIScreen[]; whole: boolean } {
