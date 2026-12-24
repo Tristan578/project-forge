@@ -1,0 +1,100 @@
+# Spec: Visitors get the files of a published game
+
+> **Status:** Draft, for review by architect and security
+> **Date:** 2026-12-24
+> **Ticket:** #10654 (parent #10565). The player's half is #10691 for sounds
+> **Builds on:** `specs/2026-12-22-project-assets.md`. This replaces its §8 on publishing and reading, and PR 3 in its §13
+> **Scope:** What a visitor may load, from where and for how long, and what happens when the creator changes something. Remix and fork stay in PR 4 of that spec
+
+## 1. In short
+
+- Publishing records which stored files the game uses, in the table `published_game_assets`. It copies rows, not bytes.
+- A visitor asks a new route for the files of the version they are playing. The answer has signed addresses that last 5 minutes.
+- The files come straight from the private bucket. Nothing in it becomes public.
+
+## 2. Which files
+
+A file belongs to a game when both are true at the moment of publishing:
+
+1. It has a row in `project_assets` for that project.
+2. Its id appears in the text of `toPlayerScene(publishedScene)`, which is what a visitor gets.
+
+**This changes the accepted §8 in two ways.** §8 looks for ids in the whole scene. That scene also holds the `assets` list with every file of the project, so every file would be published. §8 also compares whole string values. A script holds an id inside its text (`forge.audio.playOneShot('…')`), so its sound would be missing. We therefore search the text of the visitor's scene. An id that a script puts together from parts is not found; the dialog cannot know about it either.
+
+| `published_game_assets` | |
+|---|---|
+| `game_id` | References `published_games`, goes with it |
+| `asset_id` | The id in the scene. Key: `(game_id, asset_id)` |
+| `blob_id` | References `asset_blobs`. This fixes the content |
+| `kind`, `origin` | Copied from `project_assets`. There is no file name in this table |
+
+One additive migration.
+
+## 3. Publishing
+
+`POST /api/publish` works out the files on the server, so the check and the publication cannot disagree.
+
+- **A used file is not stored:** the answer is 409 `FILES_NOT_STORED` with the id and name of each. Nothing is published yet. The dialog names them, and "Publish without them" sends the same request with those ids. If another file is missing by then, it asks again.
+- **Size:** each distinct file counts once. Above 100 MB the dialog warns, above 250 MB the answer is 413.
+- **Storage is not set up:** publishing works as today and records no files.
+
+The rows are written by the statement in `commitPublication`, so the scene, version and files change together or not at all. Before it, in the same transaction, the content hashes are locked in the order that deletion uses, and only content without `deleting_at` is linked. Without the lock, a file deleted from the project at the same moment could leave a game pointing to a deleted object.
+
+## 4. Reading
+
+`GET /api/play/[userId]/[slug]/files?version=7`
+
+```json
+{ "files": [{ "id": "…", "kind": "audio", "contentType": "audio/mpeg", "size": 48213, "url": "https://…" }] }
+```
+
+- **Who:** anyone, as for the game. One query reads the game and its rows, and requires `status = 'published'`. A game that is missing, unpublished or held gives the same 404.
+- **Which version:** if the game has been published again since, the answer is 409 and the player loads the game again. An old scene never gets new files.
+- **No way to other files:** the request names no file and no project. Only rows of this game are read.
+- **Addresses:** signed for reading one object, for 5 minutes. When one has expired, the player asks this route again. That checks the status again and does not count as another play.
+- **Answer:** `private, no-store`, behind the egress guard. A test must show that the guard leaves signed addresses intact. Limit: 60 requests in 5 minutes for each visitor.
+- **Policy and CORS:** the page policy for `/play` gets the bucket's origin in `connect-src`. The bucket's CORS rule already allows our own site. The page on our site loads the files and passes the bytes to the game's frame, so the frame never holds an address.
+
+**What an address shows:** the bucket's name, our access key id (not the secret), and the object key with the file's SHA-256. It shows no file name, project or person. The same content in two games has the same key, so somebody can see that both use it.
+
+**Not chosen**
+
+| Option | Why not |
+|---|---|
+| Through our server | It could stop an unpublished game at once, but every play would use our bandwidth, and a response may have 4.5 MB unless it is streamed |
+| One route for each file that redirects | A function call and a query for each file, up to 2,000, to win a few minutes |
+| Addresses in the answer of `/api/play` | They expire during a slow load, and asking again would send the scene again and count a play |
+| A public bucket | Unpublishing would not stop anything (`docs/decisions/2026-09-23-published-game-hosting.md`) |
+
+## 5. When something changes
+
+| The creator | What visitors get |
+|---|---|
+| Replaces or deletes a file in the project | The published one, until the game is published again |
+| Publishes again | The new rows replace the old ones. Content that nothing uses is deleted. Someone who is still loading the old version gets a 409 or a missing object, and the player loads the game again |
+| Unpublishes, or the game is held | No new addresses. Those already given stop within 5 minutes. Files already downloaded cannot be taken back. The rows stay, because the game can come back |
+| Deletes the project or the account | The rows go with the game, then content that nothing uses |
+
+- **Deletion has to know the new table.** `releaseSome` and `markBlobsOfProjects` look only at `project_assets` today. Both must also look at `published_game_assets`, in the same change that adds it. Otherwise deleting a file in the project breaks the published game.
+- **Quota.** Published files count for their creator, once for each distinct content together with the project's. Otherwise publishing and then deleting the file would give free storage. Files of a remix do not count, as today.
+- **Games from before** have no rows. They look as they do now until they are published again.
+
+## 6. Work
+
+| Who | What |
+|---|---|
+| build-sprite-save | Table, publishing, route, deletion, quota, dialog, policy |
+| build-public-play | Loading and passing on: sounds first (#10691), then models, textures and skyboxes through `restore_asset`. Progress, and a message when a file fails; the game starts anyway |
+
+Tests, besides those for each row of §5:
+
+- Given a project with a used and an unused file, when a signed-out visitor asks, then the answer has only the used one, and no file name anywhere.
+- Given a sound that only a script names, when the game is published, then it is among the files.
+- Given a version that is not the current one, a held game or another person's game id, then no address is returned.
+- Given a file deleted from the project while the game is being published, when both are done, then no row points to a missing object. Two connections, real Postgres.
+- Given a published game with a texture, a model and a sound, when a signed-out visitor opens it in a real browser with local storage, then all three arrive.
+
+## 7. For the reviewers to decide
+
+1. **Five minutes after unpublishing.** #10654 says that the files "cannot be loaded any more". I recommend accepting up to 5 minutes. Only streaming through our server would make it immediate.
+2. **What is inside a file.** We remove file names, but a photo can hold the place where it was taken, and models and sounds can hold an author's name. Publishing gives these to strangers. I recommend that the dialog says so now, and a separate issue for removing them at upload, because that changes the file and its hash.
