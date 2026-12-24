@@ -2635,6 +2635,16 @@ jobs:
         working-directory: web
         run: npm run db:drift
 
+      # The unit tests run on PGlite, which has one connection, so they pass without the
+      # locks that keep stored scenes and their rows in step. This is the only job with a
+      # Postgres that has more (#10600). Runs every *.locks.db.test.ts.
+      - name: Test the locks of stored files with several connections
+        working-directory: web
+        env:
+          # The tests are skipped where there is no such database. Here that is a failure.
+          LOCK_TESTS_REQUIRED: 'true'
+        run: npx vitest run locks.db.test.ts --reporter=verbose
+
       # --- Engine: the smoke gate's artifact, never a rebuild -----------------
       - name: Download the WebGL2 engine built for the smoke gate
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

@@ -5463,7 +5463,7 @@ Set which entity is the active game camera for play mode
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | Yes | Entity ID to make active camera (or null to clear) |
+| `entityId` | string,null | Yes | Entity ID to make active camera (or null to clear) |
 
 **Example:**
 ```json
@@ -7018,7 +7018,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `publish_game`
 
-Publish the current project to a shareable URL
+Publish the current project to a shareable URL. The game is the start scene, as last saved to the cloud, not the scene that is open
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

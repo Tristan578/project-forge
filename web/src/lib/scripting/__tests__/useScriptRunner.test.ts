@@ -102,6 +102,7 @@ vi.mock('@/stores/editorStore', () => ({
     },
     {
       getState: () => ({
+        engineMode: mockEngineMode,
         setHudElements: mockSetHudElements,
         setEngineMode: mockSetEngineMode,
         setGameCamera: mockSetGameCamera,
@@ -788,6 +789,27 @@ describe('useScriptRunner', () => {
       'cam-1',
       expect.objectContaining({ mode: 'firstPerson' }),
     );
+  });
+
+  it('ignores what a script sent before Stop, except its log', () => {
+    mockEngineMode = 'play';
+    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    const worker = latestWorker!;
+    mockEngineMode = 'edit';
+    mockWasmModule.handle_command.mockClear();
+
+    act(() => {
+      worker.simulateMessage({ type: 'camera_set_mode', mode: 'firstPerson' });
+      worker.simulateMessage({
+        type: 'commands',
+        commands: [{ cmd: 'camera_follow', entityId: 'player-1' }, { cmd: 'update_transform', entityId: 'e1' }],
+      });
+      worker.simulateMessage({ type: 'log', entityId: 'e1', level: 'info', message: 'the last words' });
+    });
+
+    expect(mockSetGameCamera).not.toHaveBeenCalled();
+    expect(mockWasmModule.handle_command).not.toHaveBeenCalled();
+    expect(mockAddScriptLog).toHaveBeenCalledWith(expect.objectContaining({ message: 'the last words' }));
   });
 
   it('handles camera_set_target message', () => {

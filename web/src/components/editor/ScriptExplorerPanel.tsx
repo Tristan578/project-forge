@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useRef } from 'react';
 import { FileCode, Search, ToggleLeft, ToggleRight, Trash2, Plus, Library, Copy, Download, Upload } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -16,6 +16,9 @@ interface EntityScriptEntry {
   sourceLength: number;
 }
 
+const FOCUS_RING = 'outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-blue-500';
+const ICON_BUTTON = `flex h-6 w-6 shrink-0 items-center justify-center rounded text-zinc-400 ${FOCUS_RING}`;
+
 export function ScriptExplorerPanel() {
   const [tab, setTab] = useState<Tab>('entity');
   const [filter, setFilter] = useState('');
@@ -29,6 +32,20 @@ export function ScriptExplorerPanel() {
   const setScript = useEditorStore((s) => s.setScript);
   const removeScript = useEditorStore((s) => s.removeScript);
   const openScriptEditor = useWorkspaceStore((s) => s.openScriptEditor);
+
+  const filterRef = useRef<HTMLInputElement>(null);
+
+  /**
+   * Move the focus off a row that is about to go: to the next row, else the one
+   * before it, else the filter. Without this it falls back to the page. The row itself
+   * and not its first button: a held Enter would press that one, and in the library it
+   * replaces the script of the selected object.
+   */
+  const leaveRow = useCallback((control: HTMLElement) => {
+    const row = control.closest('[data-script-row]');
+    const neighbour = row?.nextElementSibling ?? row?.previousElementSibling;
+    (neighbour instanceof HTMLElement ? neighbour : filterRef.current)?.focus();
+  }, []);
 
   // Entity scripts
   const entityEntries = useMemo((): EntityScriptEntry[] => {
@@ -82,8 +99,7 @@ export function ScriptExplorerPanel() {
   );
 
   const handleToggle = useCallback(
-    (e: React.MouseEvent, entry: EntityScriptEntry) => {
-      e.stopPropagation();
+    (entry: EntityScriptEntry) => {
       const script = allScripts[entry.entityId];
       if (script) setScript(entry.entityId, script.source, !script.enabled);
     },
@@ -91,11 +107,11 @@ export function ScriptExplorerPanel() {
   );
 
   const handleDeleteEntity = useCallback(
-    (e: React.MouseEvent, entry: EntityScriptEntry) => {
-      e.stopPropagation();
+    (e: React.MouseEvent<HTMLElement>, entry: EntityScriptEntry) => {
+      leaveRow(e.currentTarget);
       removeScript(entry.entityId);
     },
-    [removeScript]
+    [leaveRow, removeScript]
   );
 
   // Library actions
@@ -117,12 +133,12 @@ export function ScriptExplorerPanel() {
   );
 
   const handleDeleteLibrary = useCallback(
-    (e: React.MouseEvent, id: string) => {
-      e.stopPropagation();
+    (e: React.MouseEvent<HTMLElement>, id: string) => {
+      leaveRow(e.currentTarget);
       deleteLibraryScript(id);
       refresh();
     },
-    [refresh]
+    [leaveRow, refresh]
   );
 
   const handleDuplicate = useCallback(
@@ -256,7 +272,9 @@ export function ScriptExplorerPanel() {
         <div className="flex items-center gap-1 rounded bg-zinc-800 px-1.5 py-1">
           <Search size={11} className="text-zinc-400" />
           <input
+            ref={filterRef}
             type="text"
+            aria-label="Filter scripts"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter scripts..."
@@ -280,35 +298,49 @@ export function ScriptExplorerPanel() {
             </div>
           ) : (
             filteredEntity.map((entry) => (
-              <button
+              <div
                 key={entry.entityId}
-                onClick={() => handleEntityClick(entry)}
-                className="flex w-full items-center gap-2 border-b border-zinc-800/50 px-2 py-1.5 text-left transition-colors hover:bg-zinc-800/50"
+                data-script-row
+                role="group"
+                aria-label={`Script of ${entry.entityName}`}
+                tabIndex={-1}
+                className={`flex items-center gap-1 border-b border-zinc-800/50 pr-2 transition-colors hover:bg-zinc-800/50 ${FOCUS_RING}`}
               >
-                <FileCode size={12} className={entry.enabled ? 'text-green-400' : 'text-zinc-400'} />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-zinc-300">{entry.entityName}</div>
-                  <div className="text-[10px] text-zinc-400">
-                    {entry.sourceLength} chars {!entry.enabled && '(disabled)'}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1">
-                  <span
-                    onClick={(e) => handleToggle(e, entry)}
-                    className="cursor-pointer text-zinc-400 hover:text-zinc-300"
-                    title={entry.enabled ? 'Disable' : 'Enable'}
-                  >
-                    {entry.enabled ? <ToggleRight size={14} /> : <ToggleLeft size={14} />}
+                <button
+                  type="button"
+                  onClick={() => handleEntityClick(entry)}
+                  aria-label={`${entry.entityName}, script ${entry.enabled ? 'on' : 'off'}, open in the script editor`}
+                  className={`flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left ${FOCUS_RING}`}
+                >
+                  <FileCode size={12} className={entry.enabled ? 'text-green-400' : 'text-zinc-400'} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-zinc-300">{entry.entityName}</span>
+                    <span className="block text-[10px] text-zinc-400">
+                      {entry.sourceLength} chars {!entry.enabled && '(disabled)'}
+                    </span>
                   </span>
-                  <span
-                    onClick={(e) => handleDeleteEntity(e, entry)}
-                    className="cursor-pointer text-zinc-400 hover:text-red-400"
-                    title="Remove script"
-                  >
-                    <Trash2 size={11} />
-                  </span>
-                </div>
-              </button>
+                </button>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={entry.enabled}
+                  aria-label={`Script of ${entry.entityName}`}
+                  onClick={() => handleToggle(entry)}
+                  className={`${ICON_BUTTON} hover:text-zinc-300`}
+                  title={entry.enabled ? 'Disable' : 'Enable'}
+                >
+                  {entry.enabled ? <ToggleRight size={14} /> : <ToggleLeft size={14} />}
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Remove the script of ${entry.entityName}`}
+                  onClick={(e) => handleDeleteEntity(e, entry)}
+                  className={`${ICON_BUTTON} hover:text-red-400`}
+                  title="Remove script"
+                >
+                  <Trash2 size={11} />
+                </button>
+              </div>
             ))
           )
         ) : filteredLibrary.length === 0 ? (
@@ -323,7 +355,11 @@ export function ScriptExplorerPanel() {
           filteredLibrary.map((script) => (
             <div
               key={script.id}
-              className="flex items-center gap-2 border-b border-zinc-800/50 px-2 py-1.5 transition-colors hover:bg-zinc-800/50"
+              data-script-row
+              role="group"
+              aria-label={script.name}
+              tabIndex={-1}
+              className={`flex items-center gap-2 border-b border-zinc-800/50 px-2 py-1.5 transition-colors hover:bg-zinc-800/50 ${FOCUS_RING}`}
             >
               <Library size={12} className="text-purple-400" />
               <div className="min-w-0 flex-1">
@@ -337,30 +373,34 @@ export function ScriptExplorerPanel() {
                 {primaryId && (
                   <button
                     onClick={(e) => handleAttachToEntity(e, script)}
-                    className="rounded p-0.5 text-zinc-400 hover:text-green-400"
+                    className={`${ICON_BUTTON} hover:text-green-400`}
                     title="Attach to selected entity"
+                    aria-label={`Attach ${script.name} to the selected entity`}
                   >
                     <FileCode size={11} />
                   </button>
                 )}
                 <button
                   onClick={(e) => handleDuplicate(e, script.id)}
-                  className="rounded p-0.5 text-zinc-400 hover:text-zinc-300"
+                  className={`${ICON_BUTTON} hover:text-zinc-300`}
                   title="Duplicate"
+                  aria-label={`Duplicate ${script.name}`}
                 >
                   <Copy size={11} />
                 </button>
                 <button
                   onClick={(e) => handleExport(e, script.id)}
-                  className="rounded p-0.5 text-zinc-400 hover:text-zinc-300"
+                  className={`${ICON_BUTTON} hover:text-zinc-300`}
                   title="Export JSON"
+                  aria-label={`Export ${script.name} as JSON`}
                 >
                   <Download size={11} />
                 </button>
                 <button
                   onClick={(e) => handleDeleteLibrary(e, script.id)}
-                  className="rounded p-0.5 text-zinc-400 hover:text-red-400"
+                  className={`${ICON_BUTTON} hover:text-red-400`}
                   title="Delete"
+                  aria-label={`Delete ${script.name}`}
                 >
                   <Trash2 size={11} />
                 </button>
