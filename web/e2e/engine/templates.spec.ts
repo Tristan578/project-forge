@@ -32,13 +32,19 @@ async function savedObjects(page: Page): Promise<SavedObject[]> {
 
 const engineMode = (page: Page) => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().engineMode);
 
-test('every template opens with its scripts, and plays @engine @engine-smoke', async ({ page, editor }) => {
+// One start of the engine for each group. All in one takes two and a half minutes of software rendering.
+for (const dimension of ['2d', '3d']) test(`every ${dimension} template opens with its scripts, and plays @engine @engine-smoke`, async ({ page, editor }) => {
   test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
+  const entries = TEMPLATE_REGISTRY.filter(({ tags }) => tags.includes(dimension));
+  expect(entries.length).toBeGreaterThan(1);
   await editor.load();
 
-  for (const entry of TEMPLATE_REGISTRY) {
+  for (const entry of entries) {
     await test.step(entry.name, async () => {
       const template = await entry.load();
+      // As if it were the first in this tab. What the last one left in the editor's stores (#10563)
+      // can make a game playable that is not.
+      await page.evaluate(() => { (window.__EDITOR_STORE as Store).setState({ allScripts: {}, allGameComponents: {} }); });
       const result = await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().loadTemplate(id), entry.id);
       if (!result.success) throw new Error(`${entry.name}: ${result.error}`);
       const skipped = new Set(result.skippedEntityIds);
@@ -51,7 +57,7 @@ test('every template opens with its scripts, and plays @engine @engine-smoke', a
         return Object.fromEntries(saved.filter(({ scriptData }) => scriptData).map(({ entityId, scriptData }) => [entityId, scriptData?.source]));
       }).toEqual(scripts);
       expect((await savedObjects(page)).map(({ entityId }) => entityId).sort()).toEqual(ids.sort());
-      expect(await page.evaluate(() => Object.keys((window.__EDITOR_STORE as Store).getState().allScripts))).toEqual(expect.arrayContaining(Object.keys(scripts)));
+      expect(await page.evaluate(() => Object.keys((window.__EDITOR_STORE as Store).getState().allScripts).sort())).toEqual(Object.keys(scripts).sort());
 
       await page.evaluate(() => { (window.__EDITOR_STORE as Store).setState({ scriptLogs: [] }); });
       await page.getByRole('button', { name: 'Play', exact: true }).click();

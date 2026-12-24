@@ -1518,9 +1518,8 @@ export const createSceneSlice: StateCreator<
     // stash remains armed across a timeout because the queued load may still
     // emit SCENE_LOADED.
     const rollbackSceneAudio = stageSceneAudio(sceneJson);
-    // And the completion mode (#9998), same contract: a template file carries
-    // none, so this stages the legacy `win` and displaces a rejected load's
-    // leftover. Rolled back together with the audio on every refusal below.
+    // And the completion mode (#9998), same contract: a template without one
+    // stages the legacy `win` and displaces a rejected load's leftover. Rolled back together with the audio on every refusal below.
     const rollbackMode = stageSceneCompletionMode(readCompletionModeFromSceneJson(sceneJson));
     // Guarded like `dispatchSceneLoad`'s: a rollback that threw would turn a
     // refusal, or the typed engine error, into a plain rejection of this

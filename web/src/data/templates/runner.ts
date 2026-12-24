@@ -12,6 +12,7 @@ export const RUNNER_TEMPLATE: GameTemplate = {
   description: 'Auto-run forward, dodge obstacles, chase a high score.',
   category: 'runner',
   difficulty: 'beginner',
+  completionMode: 'endless',
   thumbnail: {
     gradient: 'linear-gradient(135deg, #f59e0b, #d97706)',
     icon: 'Zap',

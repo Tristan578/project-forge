@@ -414,6 +414,9 @@ export const PLATFORMER_2D_TEMPLATE: GameTemplate = {
           doubleSided: false,
           unlit: false,
         },
+        gameComponents: [
+          { type: 'winCondition', conditionType: 'reachGoal', targetEntityId: 'goal' },
+        ],
       },
     ],
   },

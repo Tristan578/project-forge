@@ -12,6 +12,8 @@ export const FIGHTER_2D_TEMPLATE: GameTemplate = {
   description: 'Two-player fighting game. Attack, defend, knockout opponent.',
   category: '2d_fighter',
   difficulty: 'intermediate',
+  // A knockout starts the next fight.
+  completionMode: 'endless',
   thumbnail: {
     gradient: 'linear-gradient(135deg, #f59e0b, #d97706)',
     icon: 'Swords',

@@ -398,6 +398,9 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
           doubleSided: false,
           unlit: false,
         },
+        gameComponents: [
+          { type: 'winCondition', conditionType: 'reachGoal', targetEntityId: 'exit_zone' },
+        ],
       },
       // Sun
       {
