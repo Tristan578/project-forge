@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, queryWithResilience } from '@/lib/db/client';
-import { publishedGames, projects, users, gameForks } from '@/lib/db/schema';
+import { publishedGames, users, gameForks } from '@/lib/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { safeAuth } from '@/lib/auth/safe-auth';
 import { createProject } from '@/lib/projects/service';
@@ -103,20 +103,10 @@ async function POST_impl(
       );
     }
 
-    // Copy exactly the published revision, including when the creator has
-    // continued editing. Only legacy rows without a snapshot use project data.
-    let publishedScene: unknown = game.publishedSceneData;
-    if (publishedScene == null) {
-      const [sourceProject] = await queryWithResilience(() => getDb()
-        .select({ sceneData: projects.sceneData })
-        .from(projects)
-        .where(and(eq(projects.id, game.projectId), eq(projects.userId, creator.id)))
-        .limit(1));
-      if (!sourceProject) {
-        return NextResponse.json({ error: 'Game data not found' }, { status: 404 });
-      }
-      publishedScene = sourceProject.sceneData;
-    }
+    // Exactly the published revision, also when the creator has gone on editing. Without a copy
+    // of its own there is none, and the project would show what nobody has published (#10633).
+    const publishedScene: unknown = game.publishedSceneData;
+    if (publishedScene == null) return NextResponse.json({ error: 'Game not found' }, { status: 404 });
     if (!isPublishedSceneData(publishedScene)) {
       throw new Error('Invalid publication snapshot');
     }

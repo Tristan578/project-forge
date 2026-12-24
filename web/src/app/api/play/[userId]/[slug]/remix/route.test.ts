@@ -144,10 +144,8 @@ describe('POST /api/play/[userId]/[slug]/remix', () => {
       title: 'My Game',
       projectId: 'orig-project-id',
       status: 'published',
-      publishedSceneData: null,
+      publishedSceneData: { entities: [] },
     }]);
-    // Project data lookup
-    mockDb.limit.mockResolvedValueOnce([{ sceneData: { entities: [] } }]);
 
     const { POST } = await import('./route');
     const req = new NextRequest('http://localhost/api/play/user-1/my-game/remix', {
@@ -221,9 +219,8 @@ describe('POST /api/play/[userId]/[slug]/remix', () => {
       title: 'My Game',
       projectId: 'orig-project-id',
       status: 'published',
-      publishedSceneData: null,
+      publishedSceneData: sourceScene,
     }]);
-    mockDb.limit.mockResolvedValueOnce([{ sceneData: sourceScene }]);
 
     const { POST } = await import('./route');
     const req = new NextRequest('http://localhost/api/play/user-1/my-game/remix', {
@@ -299,6 +296,13 @@ describe('POST /api/play/[userId]/[slug]/remix', () => {
       entities: [{ scriptData: { source: 'published-code', enabled: false } }],
     });
     expect(publishedSceneData.entities[0].scriptData.enabled).toBe(true);
+  });
+
+  it('is refused for a game without a copy of its own, and reads nothing of the draft (#10633)', async () => {
+    const { response, db } = await remixFixture({ publishedSceneData: null });
+    expect([response.status, (await response.json()).error]).toEqual([404, 'Game not found']);
+    expect(db.limit).toHaveBeenCalledTimes(3);
+    expect(db.insert).not.toHaveBeenCalled();
   });
 
   it.each([[], 'invalid'])('rejects malformed snapshots without falling back to private edits', async publishedSceneData => {

@@ -23,10 +23,9 @@ the **immutable publication snapshot** that `POST /api/publish` commits:
    `published_games.cdn_bundle_key` (`web/src/lib/storage/publishedGameStorage.ts`).
 3. The play route checks `status = 'published'` on every request, reads the
    mirror through the authenticated S3 API, falls back to the Postgres snapshot,
-   and answers `Cache-Control: private, no-store`. A row published before
-   #10053 and not republished since has no snapshot in either place; for those
-   legacy rows play, remix and fork still read the live `projects.sceneData`
-   until the creator republishes (`CLAUDE.md`, `PUBLISH_TO_R2`).
+   and answers `Cache-Control: private, no-store`. A row without a
+   snapshot in either place cannot be played, remixed or forked until the
+   creator publishes again (#10633; until 2026-12-24 it showed the project).
 
 This repository adds **no public binding, no CORS rule, no Worker route and no
 public-URL minting** for those objects, and none will be added under this
