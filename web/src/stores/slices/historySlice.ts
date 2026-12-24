@@ -14,6 +14,12 @@ export interface HistorySlice {
   // Actions
   undo: () => void;
   redo: () => void;
+  /**
+   * Run a change that is made of several commands, so that one Undo takes all of it back.
+   * `label` is what the undo button names. Wait inside `change` until the engine has done
+   * the last part: what it does later is a step of its own.
+   */
+  asOneUndoStep: <T>(label: string, change: () => T | Promise<T>) => Promise<T>;
   setHistoryState: (
     canUndo: boolean,
     canRedo: boolean,
@@ -28,6 +34,10 @@ let dispatchCommand: ((command: string, payload: unknown) => void) | null = null
 export function setHistoryDispatcher(dispatcher: (command: string, payload: unknown) => void): void {
   dispatchCommand = dispatcher;
 }
+
+// Changes that run at the same time share the group of the first one. The engine does not
+// nest groups, so the group may only end with the last of them.
+let openSteps = 0;
 
 // The engine labels a quality-profile history entry with this description.
 const QUALITY_CHANGE_DESCRIPTION = 'Quality Change';
@@ -62,6 +72,17 @@ export const createHistorySlice: StateCreator<
     }
     if (dispatchCommand) {
       dispatchCommand('redo', {});
+    }
+  },
+
+  asOneUndoStep: async (label, change) => {
+    if (openSteps === 0) dispatchCommand?.('begin_undo_group', { label });
+    openSteps += 1;
+    try {
+      return await change();
+    } finally {
+      openSteps -= 1;
+      if (openSteps === 0) dispatchCommand?.('end_undo_group', {});
     }
   },
 

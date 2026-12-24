@@ -107,4 +107,36 @@ describe('historySlice', () => {
       expect(store.getState().sceneModified).toBe(false);
     });
   });
+
+  describe('asOneUndoStep', () => {
+    const commands = () => mockDispatch.mock.calls.map(([command]) => command);
+
+    it('puts the commands between a begin with the label and an end', async () => {
+      const result = await store.getState().asOneUndoStep('Add a player', async () => {
+        mockDispatch('spawn_entity', {});
+        await Promise.resolve();
+        mockDispatch('toggle_physics', {});
+        return 7;
+      });
+      expect(result).toBe(7);
+      expect(commands()).toEqual(['begin_undo_group', 'spawn_entity', 'toggle_physics', 'end_undo_group']);
+      expect(mockDispatch).toHaveBeenCalledWith('begin_undo_group', { label: 'Add a player' });
+    });
+
+    it('ends the group when the change fails', async () => {
+      await expect(store.getState().asOneUndoStep('Broken', () => { throw new Error('no'); })).rejects.toThrow('no');
+      expect(commands()).toEqual(['begin_undo_group', 'end_undo_group']);
+    });
+
+    it('ends only with the last of several changes that overlap', async () => {
+      const { asOneUndoStep } = store.getState();
+      let finishOuter = () => {};
+      const outer = asOneUndoStep('Outer', () => new Promise<void>((resolve) => { finishOuter = resolve; }));
+      await asOneUndoStep('Inner', () => undefined);
+      expect(commands()).toEqual(['begin_undo_group']);
+      finishOuter();
+      await outer;
+      expect(commands()).toEqual(['begin_undo_group', 'end_undo_group']);
+    });
+  });
 });
