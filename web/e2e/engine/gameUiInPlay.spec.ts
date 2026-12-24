@@ -19,10 +19,12 @@ function onUpdate() {
 }`;
 
 async function addScreen(page: Page, name: string, preset: string) {
+  // The view shows the screen that is being made, with buttons of its own.
+  const panel = page.getByRole('tabpanel', { name: 'UI Builder' });
   page.once('dialog', (dialog) => dialog.accept(name));
-  await page.getByTitle('Create new screen').click();
-  await page.getByRole('button', { name: preset, exact: true }).click();
-  await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  await panel.getByTitle('Create new screen').click();
+  await panel.getByRole('button', { name: preset, exact: true }).click();
+  await expect(panel.getByRole('button', { name, exact: true })).toBeVisible();
 }
 
 // #10649. Only the real engine can show that it lets go of a key when a menu takes the
@@ -33,6 +35,8 @@ test('a menu stops the character, and "Retry" starts the game again without leav
   await addScreen(page, 'Counter', 'HUD');
   await addScreen(page, 'Over', 'Game Over');
   await addScreen(page, 'Start', 'Main Menu');
+  // Shown as it will be in the game, and nothing of it once another tab is in front.
+  await expect(page.getByTestId('ui-design').getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   await page.evaluate((script) => {
     const state = (window.__EDITOR_STORE as Store).getState();
     // No goal, so that Play does not ask for one.
