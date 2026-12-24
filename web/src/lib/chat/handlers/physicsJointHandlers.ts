@@ -81,7 +81,11 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
     );
     if (p.error) return p.error;
     ctx.store.togglePhysics(p.data.entityId, p.data.enabled);
-    return { success: true, result: { message: `Physics ${p.data.enabled ? 'enabled' : 'disabled'}` } };
+    return { success: true, result: {
+      message: p.data.enabled
+        ? 'Physics enabled. Turned on for the first time, a Plane or a wide flat box stays in place as ground, and anything else falls. update_physics with bodyType changes that.'
+        : 'Physics disabled',
+    } };
   },
 
   toggle_debug_physics: async (_args, ctx) => {

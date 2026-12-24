@@ -2003,7 +2003,7 @@
     },
     {
       "name": "toggle_physics",
-      "description": "Enable or disable physics simulation on an entity",
+      "description": "Enable or disable physics simulation on an entity. Enabled for the first time, a Plane or a wide flat box or cylinder becomes a fixed ground that stays in place, and anything else is dynamic and falls. Use update_physics with bodyType to change that",
       "category": "runtime",
       "parameters": {
         "type": "object",

@@ -71,7 +71,8 @@ impl PhysicsData {
     /// A ground stays where it is. As a body that falls, it left the player without a
     /// floor in the first game a beginner makes (#10666). The size decides, not what
     /// lies on it, because the ground is usually the first object. Anything else falls,
-    /// and the creator can change either.
+    /// and the creator can change either. `scale` is the scale in the world, so that a floor
+    /// inside a stretched parent counts too.
     pub fn for_object(entity_type: Option<EntityType>, scale: Vec3) -> Self {
         let size = scale.abs();
         let width = size.x.min(size.z);
@@ -300,7 +301,8 @@ fn build_locked_axes(data: &PhysicsData) -> LockedAxes {
 
 /// How far the collider of a flat Plane reaches below its surface, in world units.
 ///
-/// A sheet without thickness lets a small, fast object pass between two steps.
+/// A player that starts partly inside the ground is found inside the collider, and not
+/// already below it.
 pub const PLANE_COLLIDER_DEPTH: f32 = 0.2;
 
 /// Half the side of the Plane mesh, before scaling (`Plane3d` of 2 x 2 in `entity_factory`).
@@ -414,18 +416,24 @@ pub(crate) fn manage_physics_lifecycle(
             let rigid_body = to_rapier_body(&physics_data.body_type);
             let locked_axes = build_locked_axes(physics_data);
 
+            // `try_`: an object can be deleted in this very frame, and a plain insert into
+            // it ends the engine.
             let mut ec = commands.entity(entity);
-            ec.insert(rigid_body)
-              .insert(collider)
-              .insert(Restitution::coefficient(physics_data.restitution))
-              .insert(Friction::coefficient(physics_data.friction))
-              .insert(ColliderMassProperties::Density(physics_data.density))
-              .insert(GravityScale(physics_data.gravity_scale))
-              .insert(locked_axes)
-              .insert(ActiveEvents::COLLISION_EVENTS);
+            ec.try_insert(rigid_body)
+              .try_insert(collider)
+              .try_insert(Restitution::coefficient(physics_data.restitution))
+              .try_insert(Friction::coefficient(physics_data.friction))
+              .try_insert(ColliderMassProperties::Density(physics_data.density))
+              .try_insert(GravityScale(physics_data.gravity_scale))
+              .try_insert(locked_axes)
+              .try_insert(ActiveEvents::COLLISION_EVENTS);
 
+            // A small, fast object would pass through a floor between two steps.
+            if physics_data.body_type == RigidBodyKind::Dynamic {
+                ec.try_insert(Ccd::enabled());
+            }
             if physics_data.is_sensor {
-                ec.insert(Sensor);
+                ec.try_insert(Sensor);
             }
         }
         tracing::info!("Physics attached: {} entities", to_attach.iter().count());
@@ -446,6 +454,7 @@ pub(crate) fn manage_physics_lifecycle(
                 .remove::<GravityScale>()
                 .remove::<LockedAxes>()
                 .remove::<Sensor>()
+                .remove::<Ccd>()
                 .remove::<ExternalForce>()
                 .remove::<ExternalImpulse>()
                 .remove::<ActiveEvents>();
@@ -474,6 +483,7 @@ fn manage_joint_lifecycle(
     to_attach: Query<(Entity, &JointData), (Without<ImpulseJoint>,)>,
     to_detach: Query<Entity, With<ImpulseJoint>>,
     entity_id_query: Query<(Entity, &super::entity_id::EntityId)>,
+    arrived: Query<(), Added<super::entity_id::EntityId>>,
     mut prev_mode: Local<Option<EngineMode>>,
 ) {
     let current = *engine_mode;
@@ -483,7 +493,7 @@ fn manage_joint_lifecycle(
     // Transition: Edit → Play — attach Rapier joints
     let entering_play = current == EngineMode::Play
         && prev.is_none_or(|p| p == EngineMode::Edit);
-    if current == EngineMode::Play && !to_attach.is_empty() {
+    if current == EngineMode::Play && (entering_play || !arrived.is_empty()) && !to_attach.is_empty() {
         let mut attached = 0usize;
         for (entity, joint_data) in to_attach.iter() {
             // Resolve connected entity ID to Bevy Entity
@@ -571,7 +581,7 @@ fn manage_joint_lifecycle(
                 }
             };
 
-            commands.entity(entity).insert(ImpulseJoint::new(connected_entity, joint));
+            commands.entity(entity).try_insert(ImpulseJoint::new(connected_entity, joint));
             attached += 1;
         }
         if attached > 0 {
@@ -656,6 +666,12 @@ mod tests {
     /// moving the attribute to another variant silently changes what every
     /// `..Default::default()` in the codebase produces. Pin the values.
     #[test]
+    fn enum_defaults_are_auto_and_dynamic() {
+        assert_eq!(ColliderShape::default(), ColliderShape::Auto);
+        assert_eq!(RigidBodyKind::default(), RigidBodyKind::Dynamic);
+    }
+
+    #[test]
     fn a_ground_does_not_fall_when_physics_is_ticked() {
         let body = |entity_type, scale| PhysicsData::for_object(Some(entity_type), scale).body_type;
         assert_eq!(body(EntityType::Plane, Vec3::ONE), RigidBodyKind::Fixed);
@@ -668,12 +684,6 @@ mod tests {
         assert_eq!(body(EntityType::Cube, Vec3::splat(10.0)), RigidBodyKind::Dynamic);
         assert_eq!(body(EntityType::GltfModel, Vec3::new(10.0, 1.0, 10.0)), RigidBodyKind::Dynamic);
         assert_eq!(PhysicsData::for_object(None, Vec3::ONE), PhysicsData::default());
-    }
-
-    #[test]
-    fn enum_defaults_are_auto_and_dynamic() {
-        assert_eq!(ColliderShape::default(), ColliderShape::Auto);
-        assert_eq!(RigidBodyKind::default(), RigidBodyKind::Dynamic);
     }
 
     /// A `PhysicsData` whose every field differs from `PhysicsData::default()`,
@@ -1163,6 +1173,30 @@ mod tests {
             .expect("the character lifecycle must widen the collision pairs");
         assert!(types.contains(ActiveCollisionTypes::KINEMATIC_STATIC));
         assert!(types.contains(ActiveCollisionTypes::KINEMATIC_KINEMATIC));
+    }
+
+    #[test]
+    fn a_joint_waits_for_an_object_that_arrives_after_play_started() {
+        let mut app = App::new();
+        app.insert_resource(EngineMode::Play).add_systems(Update, manage_joint_lifecycle);
+        let door = app
+            .world_mut()
+            .spawn(JointData {
+                joint_type: JointType::Fixed,
+                connected_entity_id: "frame".into(),
+                anchor_self: [0.0; 3],
+                anchor_other: [0.0; 3],
+                axis: [0.0, 1.0, 0.0],
+                limits: None,
+                motor: None,
+            })
+            .id();
+        app.update();
+        app.update();
+        assert!(app.world().get::<ImpulseJoint>(door).is_none());
+        app.world_mut().spawn(crate::core::entity_id::EntityId("frame".into()));
+        app.update();
+        assert!(app.world().get::<ImpulseJoint>(door).is_some());
     }
 
     /// The control for the test above: with the edge removed the character
