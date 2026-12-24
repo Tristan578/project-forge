@@ -18,7 +18,7 @@ import type {
   ShaderEffectData,
   TransformData,
 } from '@/stores/slices/types';
-import { askEngine, ENGINE_ANSWER_TIMEOUT_MS } from './engineAnswers';
+import { askEngine } from './engineAnswers';
 
 /** `core/object_state.rs`. A component that the object does not have is null. */
 export interface ObjectState {
@@ -57,15 +57,13 @@ export function readObject(
 ): Promise<ObjectAnswer | null> {
   requests += 1;
   const requestId = `object-${requests}`;
-  const answer = askEngine<ObjectAnswer>(
+  return askEngine<ObjectAnswer>(
     () => (dispatch('get_object_state', { entityId, requestId }) as { success?: boolean } | undefined)?.success !== false,
     (type, payload) => {
       if (type !== 'OBJECT_STATE') return undefined;
       const state = payload as ObjectAnswer & { requestId?: string };
       return state.requestId === requestId ? state : undefined;
     },
+    'stop',
   );
-  let timer: ReturnType<typeof setTimeout>;
-  const giveUp = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ENGINE_ANSWER_TIMEOUT_MS); });
-  return Promise.race([answer, giveUp]).finally(() => clearTimeout(timer));
 }

@@ -380,6 +380,13 @@ describe('create_scene_from_description', () => {
       expect(operations).toHaveLength(2);
     });
 
+    it('takes a rotation in degrees, as update_transform does', async () => {
+      const { store } = await invoke('create_scene_from_description', {
+        entities: [{ type: 'cube', name: 'Ramp', rotation: [0, 90, 0] }],
+      }, { spawnEntity: vi.fn(() => 'ramp') });
+      expect(store.updateTransform).toHaveBeenCalledWith('ramp', 'rotation', [0, Math.PI / 2, 0]);
+    });
+
     it('clears scene when clearExisting is true', async () => {
       const { store } = await invoke('create_scene_from_description', {
         entities: [],

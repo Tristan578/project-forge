@@ -16,7 +16,7 @@
 import { z } from 'zod';
 import type { ToolHandler, ExecutionResult, ToolCallContext } from './types';
 import type { EntityType, InputBinding, MaterialData, SceneNode } from './types';
-import { ownEntry, parseArgs, sceneDispatchThrewResult, zEntityId, zF32, zSetupGameFromDescription, zVec3, zVec4 } from './types';
+import { ownEntry, parseArgs, sceneDispatchThrewResult, toRadians, zEntityId, zF32, zSetupGameFromDescription, zVec3, zVec4 } from './types';
 import { askAbout } from './objectTools';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import { buildPhysicsPatch } from '@/lib/physics/updatePhysicsPayload';
@@ -545,7 +545,7 @@ export const compoundHandlers: Record<string, ToolHandler> = {
         nameToId[entName] = entityId;
 
         if (ent.position) ctx.store.updateTransform(entityId, 'position', ent.position as [number, number, number]);
-        if (ent.rotation) ctx.store.updateTransform(entityId, 'rotation', ent.rotation as [number, number, number]);
+        if (ent.rotation) ctx.store.updateTransform(entityId, 'rotation', toRadians(ent.rotation as [number, number, number]));
         if (ent.scale) ctx.store.updateTransform(entityId, 'scale', ent.scale as [number, number, number]);
 
         if (ent.material) {

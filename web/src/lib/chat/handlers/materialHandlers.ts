@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import type { ToolHandler } from './types';
 import { zEntityId, zF32, zVec2, zVec3, zVec4, parseArgs } from './types';
-import { changeObject } from './objectTools';
+import { changeObject, changeResult } from './objectTools';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import { parseHandlerArgs } from '@/lib/validation/parseArgs';
 import { entityId, boundedString } from '@/lib/validation/validators';
@@ -144,8 +144,7 @@ export const materialHandlers: Record<string, ToolHandler> = {
     }
     // Only the given values: the engine keeps the others of this object. A material
     // completed here would carry the values of whatever is selected (#10661).
-    const error = await changeObject(ctx, 'update_material', entityId, omitUndefinedValues(fields), { key: 'material', name: 'material' });
-    return error ?? { success: true };
+    return changeResult(await changeObject(ctx, 'update_material', entityId, omitUndefinedValues(fields), 'material'));
   },
 
   // Uses shared validation framework (parseHandlerArgs) instead of Zod
@@ -219,8 +218,9 @@ export const materialHandlers: Record<string, ToolHandler> = {
     }), args);
     if (p.error) return p.error;
     const { entityId, ...fields } = p.data;
-    const error = await changeObject(ctx, 'update_light', entityId, omitUndefinedValues(fields), { key: 'light', name: 'light' });
-    return error ?? { success: true };
+    const change = await changeObject(ctx, 'update_light', entityId, omitUndefinedValues(fields), 'light');
+    // The engine changes a light in Edit mode only, and keeps the change until then.
+    return changeResult(change, ctx.store.engineMode === 'edit' ? undefined : { message: 'The game is running. The light changes when it stops.' });
   },
 
   update_ambient_light: async (args, { store }) => {

@@ -13,6 +13,7 @@ The assistant does what you ask of it in many places where nothing happened, or 
 - The sliders of the particle inspector work.
 - Forces push objects while the game plays, and the assistant is told when an object has no physics.
 - Adaptive music, scene transitions, UI screen transitions and 2D camera limits can be set up as described.
+- While the editor tab is in the background, the assistant says that a change shows once you come back, and no longer that it failed.
 - Replacing the model of an object asks for your approval first.
 
 A value that a tool does not know is now named in the answer to the assistant instead of being dropped without a word. Tests run every tool with a call as published, and look for values of another object.

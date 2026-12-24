@@ -231,8 +231,8 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
   camera_shake: async (args, ctx) => {
     const p = parseArgs(z.object({
       entityId: zEntityId,
-      intensity: z.number().finite(),
-      duration: z.number().finite().nonnegative(),
+      intensity: zF32,
+      duration: zF32.pipe(z.number().nonnegative()),
     }), args);
     if (p.error) return p.error;
     ctx.store.cameraShake(p.data.entityId, p.data.intensity, p.data.duration);

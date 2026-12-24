@@ -4,7 +4,7 @@
 
 import { z } from 'zod';
 import type { ToolHandler } from './types';
-import { ownEntry, zEntityId, zVec3, zSelectionMode, zGizmoMode, zCameraPreset, parseArgs } from './types';
+import { ownEntry, toRadians, zEntityId, zVec3, zSelectionMode, zGizmoMode, zCameraPreset, parseArgs } from './types';
 import { parseHandlerArgs } from '@/lib/validation/parseArgs';
 import { entityId, enumValue, boundedString, vec3 } from '@/lib/validation/validators';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
@@ -83,8 +83,7 @@ export const transformHandlers: Record<string, ToolHandler> = {
     const { entityId, position, rotation, scale } = p.data;
     if (position) store.updateTransform(entityId, 'position', position);
     if (rotation) {
-      const [x, y, z] = rotation.map((degrees) => (degrees * Math.PI) / 180);
-      store.updateTransform(entityId, 'rotation', [x, y, z]);
+      store.updateTransform(entityId, 'rotation', toRadians(rotation));
     }
     if (scale) store.updateTransform(entityId, 'scale', scale);
     return { success: true };

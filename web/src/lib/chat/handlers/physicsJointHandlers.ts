@@ -4,7 +4,7 @@
 
 import { z } from 'zod';
 import { askAbout } from './objectTools';
-import { ownEntry, zEntityId, zVec3, zVec2, parseArgs } from './types';
+import { ownEntry, zEntityId, zF32, zVec3, zVec2, parseArgs } from './types';
 import type { ToolHandler } from './types';
 import { buildPhysicsPatch } from '@/lib/physics/updatePhysicsPayload';
 import type { JointData } from '@/stores/editorStore';
@@ -42,10 +42,10 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
         entityId: zEntityId,
         bodyType: z.enum(['dynamic', 'fixed', 'kinematic_position', 'kinematic_velocity']).optional(),
         colliderShape: z.enum(['cuboid', 'ball', 'cylinder', 'capsule', 'auto']).optional(),
-        restitution: z.number().finite().optional(),
-        friction: z.number().finite().optional(),
-        density: z.number().finite().optional(),
-        gravityScale: z.number().finite().optional(),
+        restitution: zF32.optional(),
+        friction: zF32.optional(),
+        density: zF32.optional(),
+        gravityScale: zF32.optional(),
         lockTranslationX: z.boolean().optional(),
         lockTranslationY: z.boolean().optional(),
         lockTranslationZ: z.boolean().optional(),
@@ -149,8 +149,8 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
         anchorSelf: zVec3.optional(),
         anchorOther: zVec3.optional(),
         axis: zVec3.optional(),
-        limits: z.object({ min: z.number().finite(), max: z.number().finite() }).nullable().optional(),
-        motor: z.object({ targetVelocity: z.number().finite(), maxForce: z.number().finite() }).nullable().optional(),
+        limits: z.object({ min: zF32, max: zF32 }).nullable().optional(),
+        motor: z.object({ targetVelocity: zF32, maxForce: zF32 }).nullable().optional(),
       }),
       args,
     );
@@ -179,8 +179,8 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
         anchorSelf: zVec3.optional(),
         anchorOther: zVec3.optional(),
         axis: zVec3.optional(),
-        limits: z.object({ min: z.number().finite(), max: z.number().finite() }).nullable().optional(),
-        motor: z.object({ targetVelocity: z.number().finite(), maxForce: z.number().finite() }).nullable().optional(),
+        limits: z.object({ min: zF32, max: zF32 }).nullable().optional(),
+        motor: z.object({ targetVelocity: zF32, maxForce: zF32 }).nullable().optional(),
       }),
       args,
     );
@@ -243,12 +243,12 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
         position: zVec3.optional(),
         noiseType: zNoiseType.optional(),
         octaves: z.number().int().positive().optional(),
-        frequency: z.number().finite().optional(),
-        amplitude: z.number().finite().optional(),
-        heightScale: z.number().finite().optional(),
+        frequency: zF32.optional(),
+        amplitude: zF32.optional(),
+        heightScale: zF32.optional(),
         seed: z.number().int().optional(),
         resolution: z.number().int().positive().optional(),
-        size: z.number().finite().positive().optional(),
+        size: zF32.pipe(z.number().positive()).optional(),
       }),
       args,
     );
@@ -275,12 +275,12 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
         entityId: zEntityId,
         noiseType: zNoiseType.optional(),
         octaves: z.number().int().positive().optional(),
-        frequency: z.number().finite().optional(),
-        amplitude: z.number().finite().optional(),
-        heightScale: z.number().finite().optional(),
+        frequency: zF32.optional(),
+        amplitude: zF32.optional(),
+        heightScale: zF32.optional(),
         seed: z.number().int().optional(),
         resolution: z.number().int().positive().optional(),
-        size: z.number().finite().positive().optional(),
+        size: zF32.pipe(z.number().positive()).optional(),
       }),
       args,
     );
@@ -310,8 +310,8 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
       z.object({
         entityId: zEntityId,
         position: zVec2,
-        radius: z.number().finite(),
-        strength: z.number().finite(),
+        radius: zF32,
+        strength: zF32,
       }),
       args,
     );
@@ -332,12 +332,12 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
     const p = parseArgs(
       z.object({
         shape: zExtrudeShape,
-        radius: z.number().finite().positive().optional(),
-        length: z.number().finite().positive().optional(),
+        radius: zF32.pipe(z.number().positive()).optional(),
+        length: zF32.pipe(z.number().positive()).optional(),
         segments: z.number().int().positive().optional(),
-        innerRadius: z.number().finite().positive().optional(),
+        innerRadius: zF32.pipe(z.number().positive()).optional(),
         starPoints: z.number().int().min(3).optional(),
-        size: z.number().finite().positive().optional(),
+        size: zF32.pipe(z.number().positive()).optional(),
         name: z.string().optional(),
         position: zVec3.optional(),
       }),
@@ -375,11 +375,11 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
         countX: z.number().int().positive().optional(),
         countY: z.number().int().positive().optional(),
         countZ: z.number().int().positive().optional(),
-        spacingX: z.number().finite().optional(),
-        spacingY: z.number().finite().optional(),
-        spacingZ: z.number().finite().optional(),
+        spacingX: zF32.optional(),
+        spacingY: zF32.optional(),
+        spacingZ: zF32.optional(),
         circleCount: z.number().int().positive().optional(),
-        circleRadius: z.number().finite().positive().optional(),
+        circleRadius: zF32.pipe(z.number().positive()).optional(),
       }),
       args,
     );

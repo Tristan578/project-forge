@@ -22,13 +22,17 @@ pub(super) fn apply_particle_updates(
     query: Query<(Entity, &EntityId, Option<&ParticleData>, Option<&ParticleEnabled>)>,
     mut history: ResMut<HistoryStack>,
 ) {
-    // What the changes before made of an object: `commands` puts it there after this system.
-    let mut changed: std::collections::HashMap<Entity, ParticleData> = Default::default();
+    // What the changes before made of an object, and whether it plays: `commands` puts both
+    // there after this system.
+    let mut changed: std::collections::HashMap<Entity, (ParticleData, bool)> = Default::default();
     for update in pending.particle_updates.drain(..) {
         let Some((entity, _, current, enabled)) = query.iter().find(|(_, id, ..)| id.0 == update.entity_id) else {
             continue;
         };
-        let old_particle = changed.get(&entity).or(current).cloned();
+        let (old_particle, played) = match changed.get(&entity) {
+            Some((data, plays)) => (Some(data.clone()), *plays),
+            None => (current.cloned(), enabled.is_some()),
+        };
         let new_particle = match update.change.apply_to(old_particle.as_ref()) {
             Ok(data) => data,
             // The command checked the types already.
@@ -38,7 +42,7 @@ pub(super) fn apply_particle_updates(
             }
         };
         // A preset and a new effect play; a change of values leaves a stopped one stopped.
-        let plays = enabled.is_some() || old_particle.is_none() || matches!(update.change, ParticleChange::Preset(_));
+        let plays = played || old_particle.is_none() || matches!(update.change, ParticleChange::Preset(_));
         commands.entity(entity).insert(new_particle.clone());
         if plays {
             commands.entity(entity).insert(ParticleEnabled);
@@ -49,7 +53,7 @@ pub(super) fn apply_particle_updates(
             new_particle: Some(new_particle.clone()),
         });
         events::emit_particle_changed(&update.entity_id, Some(&new_particle), plays);
-        changed.insert(entity, new_particle);
+        changed.insert(entity, (new_particle, plays));
     }
 }
 

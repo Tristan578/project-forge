@@ -56,6 +56,10 @@ export const zF32 = z.number().finite().transform((v) => Math.min(F32_SAFE_MAX, 
 /** 3-component numeric vector as array (color RGB, etc.). */
 export const zVec3 = z.tuple([zF32, zF32, zF32]);
 
+/** Tools take a rotation in degrees; the store and the engine have radians. */
+export const toRadians = ([x, y, z]: readonly [number, number, number]): [number, number, number] =>
+  [(x * Math.PI) / 180, (y * Math.PI) / 180, (z * Math.PI) / 180];
+
 /** 4-component numeric vector (color RGBA). */
 export const zVec4 = z.tuple([zF32, zF32, zF32, zF32]);
 

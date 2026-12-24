@@ -7785,7 +7785,7 @@
                   },
                   "minItems": 3,
                   "maxItems": 3,
-                  "description": "Euler angles in radians"
+                  "description": "[rx, ry, rz] in degrees"
                 },
                 "scale": {
                   "type": "array",

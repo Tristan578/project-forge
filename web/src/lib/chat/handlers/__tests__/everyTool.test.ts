@@ -9,10 +9,10 @@
  * called for B, right away and after `select_entity` for B, when the store still has A's
  * values. Nothing of A may be sent to the engine for B, or come back as B's.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import manifest from '@/data/commands.json';
 import { useEditorStore, setCommandDispatcher } from '@/stores/editorStore';
-import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
+import { ENGINE_ANSWER_TIMEOUT_MS, offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { executeToolCall } from '../../executor';
 
 // It throws outside a browser, and with it every command.
@@ -52,7 +52,18 @@ function example(schema: Schema, key: string): unknown {
   return 'text';
 }
 
-const component = { [NAME]: NUMBER, name: NAME, source: NAME, enabled: true };
+/** Why a call that follows the manifest can still be refused here. A crash is not among them. */
+const EXPECTED_REFUSAL = new RegExp([
+  'not found', 'No .+ (for|on) entity', 'has no .+ component', 'is not a terrain', 'No idea with id', // B has only what `start` gives it
+  'No (2D camera|world data|performance|cutscene)', 'Already in edit mode', 'Not (in play mode|paused)', 'Start Play first', 'in Play', "can't be won yet",
+  'not available yet', 'not yet implemented',
+  'AudioContext is not defined', 'window is not defined', 'Failed to parse URL', '(Unp|P)ublish failed', // no browser and no server
+  'Unknown (palette|device profile)', '[Uu]nsupported (source )?locale', 'not valid JSON', 'malformed', 'Failed to import', // 'text' is no such value
+  'runtime-only', 'exactly one of trace', 'neither PNG nor JPEG', 'prefab data is invalid', 'failed validation', 'could not be captured', 'restore failed', 'waiting for the engine',
+].join('|'));
+const FAILS_ANYWAY: Record<string, string> = { set_visual_script: 'crashes on a graph without nodes; #10678' };
+
+const component = { type: NAME, [NAME]: NUMBER, name: NAME, source: NAME, enabled: true };
 const animation = { availableClips: [{ name: NAME, durationSecs: NUMBER }], activeClipName: NAME, isPlaying: true };
 const node = (entityId: string) => ({ entityId, name: `Object ${entityId}`, parentId: null, children: [], components: [], visible: true });
 
@@ -116,12 +127,67 @@ describe('every tool accepts a call that follows the manifest, and keeps to its 
       sent = [];
       const answer = await executeToolCall(name, args, useEditorStore.getState());
       expect(answer.error ?? '').not.toContain('Invalid arguments');
+      // A partial result says in `result` what was not done.
+      if (!answer.success && !answer.result && !FAILS_ANYWAY[name]) expect(answer.error).toMatch(EXPECTED_REFUSAL);
       if (!namesObject(tool)) return;
       for (const text of [JSON.stringify(sent), JSON.stringify(answer)]) {
         expect(text).not.toContain(NAME);
         expect(text).not.toContain(String(NUMBER));
       }
     }
+  });
+});
+
+/**
+ * The engine's frames stop in a hidden tab: it takes a command and answers nothing. An
+ * assistant often works while the person looks at another tab.
+ */
+describe('while the editor tab is hidden', () => {
+  let hidden: boolean;
+  const silentEngine = () => {
+    sent = [];
+    setCommandDispatcher((command, payload) => { sent.push([command, payload]); return { success: true }; });
+  };
+  beforeEach(() => {
+    start();
+    silentEngine();
+    hidden = true;
+    vi.stubGlobal('document', Object.defineProperty(new EventTarget(), 'hidden', { get: () => hidden }));
+  });
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+  it.each([
+    ['update_material', { metallic: 0.5 }],
+    ['update_light', { intensity: 5 }],
+    ['set_particle', { maxParticles: 500 }],
+    ['set_particle_preset', { preset: 'fire' }],
+  ])('%s says that the change comes later, and not that it failed', async (name, change) => {
+    const answer = await executeToolCall(name, { entityId: 'b', ...change }, useEditorStore.getState());
+    expect(sent[0]).toEqual([name, { entityId: 'b', ...change }]);
+    expect(answer).toEqual({ success: true, result: expect.objectContaining({ note: expect.stringContaining('visible again') }) });
+  });
+
+  it('stops waiting when the tab is hidden in the meantime', async () => {
+    hidden = false;
+    const answer = executeToolCall('update_light', { entityId: 'b', intensity: 5 }, useEditorStore.getState());
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    hidden = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect((await answer).success).toBe(true);
+  });
+
+  it('says of a question that it needs the tab', async () => {
+    const { success, error } = await executeToolCall('get_physics', { entityId: 'b' }, useEditorStore.getState());
+    expect(success).toBe(false);
+    expect(error).toContain('tab is hidden');
+  });
+
+  it('says that a change is not confirmed when a visible engine stays silent', async () => {
+    hidden = false;
+    vi.useFakeTimers();
+    const answer = executeToolCall('update_light', { entityId: 'b', intensity: 5 }, useEditorStore.getState());
+    await vi.advanceTimersByTimeAsync(ENGINE_ANSWER_TIMEOUT_MS + 1);
+    expect(await answer).toEqual({ success: true, result: { note: expect.stringContaining('not confirmed') } });
   });
 });
 
@@ -137,6 +203,13 @@ describe('partial changes', () => {
       expect((await executeToolCall(name, { entityId, ...change }, useEditorStore.getState())).success).toBe(true);
       expect(sent.at(-1)).toEqual([name, { entityId, ...change }]);
     }
+  });
+
+  it('says that a light waits for the end of the game', async () => {
+    start();
+    useEditorStore.setState({ engineMode: 'play' });
+    const { result } = await executeToolCall('update_light', { entityId: 'b', intensity: 5 }, useEditorStore.getState());
+    expect(result).toEqual({ message: expect.stringContaining('when it stops') });
   });
 
   it('says that an object has no such part, or does not exist', async () => {
