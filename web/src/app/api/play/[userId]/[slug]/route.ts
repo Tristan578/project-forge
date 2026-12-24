@@ -44,7 +44,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  */
 const PLAYER_SCENE_KEYS = [
   'formatVersion', 'metadata', 'environment', 'ambientLight', 'inputBindings', 'postProcessing',
-  'quality', 'audioBuses', 'entities', 'customWgslSource', 'tilesets',
+  'quality', 'audioBuses', 'entities', 'camera2d', 'customWgslSource', 'tilesets',
 ] as const;
 
 /**
