@@ -13,7 +13,8 @@ export function PublishButton() {
     <>
       <Button
         size="sm"
-        className="h-6 shrink-0 px-2 text-xs"
+        // `Button` is 44 px high on small screens, and the bar is only 32.
+        className="h-7 min-h-0 shrink-0 px-2 text-xs"
         disabled={!isEdit}
         title={isEdit ? 'Save this game and share it with a link' : 'Stop the game first, then publish'}
         onClick={() => setIsOpen(true)}
