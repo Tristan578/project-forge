@@ -48,6 +48,7 @@ make_gh() {
   cat > "$dir/gh" <<STUB
 #!/usr/bin/env bash
 case "\$*" in
+  *".user.login"*)    out='${PR_ORIGIN_ANSWER:-}' ;;
   *"/pulls/"*)        out='${pr_head}' ;;
   *"/check-runs"*)    out='${conclusion}' ;;
   *"/commits/"*)      out='${tree}' ;;
@@ -154,6 +155,24 @@ assert_verdict "the PR head sha is malformed" false "$OUT"
 # An explicit dispatch is a request to run the pipeline, whatever the tree says.
 OUT="$(run_case dispatch "feat: a change (#123)" "$HEAD_SHA" success "$TREE_A" workflow_dispatch)"
 assert_verdict "workflow_dispatch" false "$OUT"
+
+echo ""
+echo "--- REQUIRE_RUN_WITH_SECRETS: what ci.yml asks for in addition ---"
+secrets_case() {
+  REQUIRE_RUN_WITH_SECRETS=1 PR_ORIGIN_ANSWER="$1" \
+    run_case secrets "feat: a change (#123)" "$HEAD_SHA" success "$TREE_A"
+}
+readonly -f secrets_case
+export REQUIRE_RUN_WITH_SECRETS=0
+assert_verdict "a person's branch of this repository" true "$(secrets_case "o/r someone")"
+assert_verdict "Dependabot, whose CI gets no secrets" false "$(secrets_case "o/r dependabot[bot]")"
+assert_verdict "a fork, whose CI gets no secrets" false "$(secrets_case "other/r someone")"
+assert_verdict "a deleted fork" false "$(secrets_case "null someone")"
+assert_verdict "an empty answer" false "$(secrets_case "")"
+assert_verdict "the lookup of the origin fails" false "$(secrets_case ERROR)"
+OUT="$(PR_ORIGIN_ANSWER="o/r dependabot[bot]" run_case cd "feat: a change (#123)" "$HEAD_SHA" success "$TREE_A")"
+assert_verdict "without the flag (cd.yml) the origin does not matter" true "$OUT"
+unset REQUIRE_RUN_WITH_SECRETS
 
 echo ""
 echo "--- usage errors are not verdicts ---"

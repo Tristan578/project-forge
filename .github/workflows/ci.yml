@@ -6,7 +6,9 @@ on:
   # Re-run the same required aggregate against the commit that actually landed.
   # Two independently-green PRs can conflict semantically after merge; without
   # this push run, main can stay red until an unrelated PR happens to exercise
-  # the affected path (#9495).
+  # the affected path (#9495). When the PR was up to date with main, its CI
+  # already ran on the same files; then ci-gate leaves the path-gated jobs out
+  # (scripts/resolve-ci-diff-range.sh).
   push:
     branches: [main]
   # Token-free unblock for bot-authored PRs (#9161 / #9193 / #9381).
@@ -52,6 +54,9 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      # Read by scripts/ci-tree-already-validated.sh on a push to main.
+      pull-requests: read
+      checks: read
     outputs:
       needs-web: ${{ steps.changes.outputs.web }}
       needs-web-build-inputs: ${{ steps.changes.outputs.web-build-inputs }}
@@ -93,6 +98,7 @@ jobs:
           PUSH_HEAD_SHA: ${{ github.sha }}
           DISPATCH_SHA: ${{ github.sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/resolve-ci-diff-range.sh
 
       - name: Detect changed paths

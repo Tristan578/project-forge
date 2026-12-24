@@ -35,6 +35,15 @@
 # It exits non-zero ONLY on a usage error (a missing repo/token), because that
 # is a misconfiguration rather than an answer.
 #
+# TWO CALLERS, TWO DEMANDS
+#
+# cd.yml asks before a deploy. ci.yml asks on the same push, to not repeat the
+# whole of CI (scripts/resolve-ci-diff-range.sh), and sets
+# REQUIRE_RUN_WITH_SECRETS=1: GitHub gives no secrets to the CI of a pull
+# request from a fork or from Dependabot, so its sign-in and Upstash specs were
+# not run there (E2E_CLERK_TEST_REQUIRED and E2E_UPSTASH_TEST_REQUIRED in
+# ci.yml). The run on main is the first that does, so it must not be skipped.
+#
 # TEST SEAM: $GH_CLI overrides the `gh` binary so the suite can drive every
 # branch against a stub; $TREE_OVERRIDE supplies the local tree hash.
 set -uo pipefail
@@ -94,6 +103,17 @@ if ! PR_HEAD="$("$GH" api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.sha' 2>
 fi
 if [[ ! "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]; then
   not_validated "pull request #$PR_NUMBER gave head sha '$PR_HEAD'"
+fi
+
+if [ "${REQUIRE_RUN_WITH_SECRETS:-0}" = "1" ]; then
+  if ! PR_ORIGIN="$("$GH" api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '"\(.head.repo.full_name) \(.user.login)"' 2>/dev/null)"; then
+    not_validated "could not read where pull request #$PR_NUMBER came from"
+  fi
+  case "$PR_ORIGIN" in
+    "$REPO dependabot[bot]") not_validated "#$PR_NUMBER is from Dependabot, so its CI ran without secrets" ;;
+    "$REPO "?*) ;;
+    *) not_validated "#$PR_NUMBER is not from a branch of $REPO, so its CI ran without secrets (saw: $PR_ORIGIN)" ;;
+  esac
 fi
 
 # --- 4. Did the required check pass on it? -----------------------------------
