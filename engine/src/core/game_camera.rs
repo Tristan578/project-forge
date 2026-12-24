@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::component_resync::ComponentResync;
-use super::engine_mode::{EngineMode, ModeRestoreSet, PlayCommandSet, PlaySystemSet, ResyncDrainSet};
+use super::engine_mode::{ComponentResyncSet, EngineMode, ModeRestoreSet, PlayCommandSet, PlaySystemSet, ResyncDrainSet};
 use super::entity_factory::log_safe_id;
 use super::entity_id::EntityId;
 use super::history::{HistoryStack, UndoableAction};
@@ -514,7 +514,7 @@ impl Plugin for GameCameraPlugin {
                 apply_set_active_game_camera_requests,
             ).chain().in_set(PlayCommandSet).before(ResyncDrainSet))
             .configure_sets(Update, PlayCommandSet.before(ModeRestoreSet))
-            .add_systems(Update, report_cameras_after_stop.after(ModeRestoreSet).before(ResyncDrainSet));
+            .add_systems(Update, report_cameras_after_stop.after(ModeRestoreSet).before(ComponentResyncSet));
     }
 }
 

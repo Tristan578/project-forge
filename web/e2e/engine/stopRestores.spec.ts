@@ -68,30 +68,41 @@ test('Stop puts back what a script deleted, in its place, and leaves the undo hi
   await expect.poll(async () => (await history()).undoDescription, soon).toBe("Create 'Vandal'");
 });
 
-// #10616 and #10641. Both orders are in the bridge, which no native test compiles.
-test('Stop keeps a 2D physics edit that was sent with Play, and undoes those of a script @engine-smoke', async ({ page, editor }) => {
+// #10616 and #10641. The order of the systems is in the bridge, which no native test compiles.
+test('Stop keeps an edit that was sent with Play, and leaves nothing of a falling, switching game @engine-smoke', async ({ page, editor }) => {
   await editor.load();
-  const crate = await page.evaluate(() => {
+  const ids = await page.evaluate(() => {
     const { spawnEntity, setCompletionMode } = (window.__EDITOR_STORE as Store).getState();
     if (!setCompletionMode('sandbox').ok) throw new Error('The scene did not become a sandbox');
-    const id = spawnEntity('cube', 'Crate', [1, 2, 3]);
-    if (!id) throw new Error('The engine did not spawn Crate');
-    return id;
+    return (['Crate', 'Rock'] as const).map((name, i) => {
+      const id = spawnEntity('cube', name, [i + 1.1, 20.7, 3.3]);
+      if (!id) throw new Error(`The engine did not spawn ${name}`);
+      return id;
+    });
   });
-  await expect.poll(async () => (await graph(page, [crate]))[0], soon).not.toBeNull();
-  // The script switches the physics on every frame, so a command is on its way when Play stops.
-  await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState()
-    .setScript(id, `let n = 0;
-      function onUpdate() { forge.physics2d.setEnabled('${id}', ++n % 2 === 0); if (n === 10) forge.log('switched'); }`, true), crate);
-  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().undoDescription), soon).toContain('Script');
+  const [crate, rock] = ids;
+  await expect.poll(async () => (await graph(page, ids)).every(Boolean), soon).toBe(true);
+  await page.evaluate(([first, second]) => {
+    const { setScript, togglePhysics } = (window.__EDITOR_STORE as Store).getState();
+    togglePhysics(second, true);
+    setScript(first, `let told = false;
+      function onUpdate() {
+        forge.physics2d.setEnabled('${first}', false);
+        if (!told && forge.getTransform('${second}')?.position[1] < 20) { told = true; forge.log('Rock fell'); }
+      }`, true);
+  }, ids);
 
-  const physics = async () => {
-    const { entities } = JSON.parse(await save(page)) as { entities: { entityId: string; physics2dEnabled?: boolean; physics2dData?: { mass: number } }[] };
-    const { physics2dEnabled, physics2dData } = entities.find(({ entityId }) => entityId === crate)!;
-    return { enabled: physics2dEnabled, mass: physics2dData?.mass };
-  };
+  interface Saved { entityId: string; transform: unknown; physicsEnabled?: boolean; physics2dEnabled?: boolean; physics2dData?: { mass: number } }
+  const entities = async () => (JSON.parse(await save(page)) as { entities: Saved[] }).entities;
+  const poses = async () => Object.fromEntries((await entities()).map(({ entityId, transform }) => [entityId, transform]));
+  await expect.poll(async () => (await entities()).find(({ entityId }) => entityId === rock)?.physicsEnabled, soon).toBe(true);
+  const before = await poses();
   const mode = () => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().engineMode);
-  for (const [round, mass] of [3, 5].entries()) {
+  const switchedOn = () => page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().physics2dEnabled[id], crate);
+  const falls = () => page.evaluate(() =>
+    (window.__EDITOR_STORE as Store).getState().scriptLogs.filter(({ message }) => message === 'Rock fell').length);
+
+  for (const [round, mass] of [3, 5, 7].entries()) {
     expect(await page.evaluate(([id, value]) => {
       const { setPhysics2d, play } = (window.__EDITOR_STORE as Store).getState();
       setPhysics2d(id, {
@@ -102,10 +113,20 @@ test('Stop keeps a 2D physics edit that was sent with Play, and undoes those of 
       return play();
     }, [crate, mass] as const), 'Play was refused').toBe(true);
     await expect.poll(mode, soon).toBe('play');
-    await expect.poll(() => page.evaluate(() =>
-      (window.__EDITOR_STORE as Store).getState().scriptLogs.filter(({ message }) => message === 'switched').length), soon).toBe(round + 1);
-    await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().stop(); });
+    // The engine reports that the script's command took effect.
+    await expect.poll(switchedOn, soon).toBe(false);
+    await expect.poll(falls, soon).toBe(round + 1);
+    // One more, in the very frame of Stop.
+    await page.evaluate((id) => {
+      const { togglePhysics2d, stop } = (window.__EDITOR_STORE as Store).getState();
+      togglePhysics2d(id, false);
+      stop();
+    }, crate);
     await expect.poll(mode, soon).toBe('edit');
-    expect(await physics()).toEqual({ enabled: true, mass });
+    const { physics2dEnabled, physics2dData } = (await entities()).find(({ entityId }) => entityId === crate)!;
+    expect({ physics2dEnabled, mass: physics2dData?.mass }).toEqual({ physics2dEnabled: true, mass });
+    await expect.poll(switchedOn, soon).toBe(true);
+    // To the last digit: a small step after each Stop would add up, and be saved.
+    expect(await poses()).toEqual(before);
   }
 });

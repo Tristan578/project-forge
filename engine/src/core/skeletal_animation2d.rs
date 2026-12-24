@@ -122,3 +122,19 @@ mod insert_keyframe_sorted_tests {
         assert_eq!(track[1].rotation, Some(99.0));
     }
 }
+
+/// A 2D animation that a game started would go on after Stop and bend the authored
+/// skeleton on every frame. One that the author was previewing stops as well.
+pub fn stop_players_after_play(
+    mode: Res<super::engine_mode::EngineMode>,
+    mut was_playing: Local<bool>,
+    players: Query<Entity, With<SkeletalAnimPlayer2d>>,
+    mut commands: Commands,
+) {
+    if mode.is_edit() && *was_playing {
+        for entity in &players {
+            commands.entity(entity).remove::<SkeletalAnimPlayer2d>();
+        }
+    }
+    *was_playing = !mode.is_edit();
+}

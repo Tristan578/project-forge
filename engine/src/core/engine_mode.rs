@@ -197,6 +197,56 @@ pub struct PlayCommandSet;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PlaySystemSet;
 
+/// Systems that advance an animation. They also run in Edit mode, for a preview.
+///
+/// Ordered BEFORE [`ModeRestoreSet`]: they write authored components, and after the
+/// restore they would move the scene once more.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AnimationStepSet;
+
+/// Systems that set up or tear down the state of a running game when the mode
+/// changes: bodies, joints, controllers, runtime resources.
+///
+/// Ordered AFTER [`ModeRestoreSet`], so that they see the new mode in the frame of
+/// the change. One frame later, Rapier would step the restored scene once with the
+/// velocities of the game and move it for good (#10641).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ModeFollowSet;
+
+/// The drain of `component_resyncs`: after [`ModeRestoreSet`], which fills it too.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ComponentResyncSet;
+
+/// Every object that Stop has just put back. The restore writes all components, which
+/// counts as a change. A system that derives the `Transform` from a changed component
+/// (the pose of a clip, the depth of a sprite) must leave the restored one alone.
+///
+/// Kept for two frames, because such a system can run before the restore and see the
+/// change in the next one.
+#[derive(Component, Default)]
+pub struct JustRestored(bool);
+
+fn forget_restored(mut commands: Commands, mut restored: Query<(Entity, &mut JustRestored)>) {
+    for (entity, mut restored) in &mut restored {
+        if std::mem::replace(&mut restored.0, true) {
+            commands.entity(entity).remove::<JustRestored>();
+        }
+    }
+}
+
+/// The place of each group of systems around the change of mode. Which system belongs
+/// where is pinned by `every_bridge_system_has_a_place_around_the_mode_change`.
+pub struct ModeOrderPlugin;
+
+impl Plugin for ModeOrderPlugin {
+    fn build(&self, app: &mut App) {
+        app.configure_sets(Update, (PlayCommandSet, PlaySystemSet, AnimationStepSet).before(ModeRestoreSet))
+            .configure_sets(Update, (ModeFollowSet, ComponentResyncSet).after(ModeRestoreSet))
+            .add_systems(Update, super::skeletal_animation2d::stop_players_after_play.in_set(ModeFollowSet))
+            .add_systems(Last, forget_restored);
+    }
+}
+
 /// Run condition: true when in Edit mode.
 pub fn in_edit_mode(mode: Res<EngineMode>) -> bool {
     mode.is_edit()
@@ -409,6 +459,7 @@ pub fn restore_scene(
 
     for (entity, eid, mut transform, mut name, mut visible, mat_data, light_data, phys_data) in entity_query.iter_mut() {
         if let Some(snap) = snapshot_map.get(eid.0.as_str()) {
+            commands.entity(entity).insert(JustRestored::default());
             // Restore transform
             *transform = snap.transform.to_transform();
             // Restore name
@@ -649,6 +700,22 @@ pub fn restore_scene(
             } else {
                 commands.entity(entity).remove::<PhysicsEnabled>();
             }
+            // A script can switch the 2D physics (#10616).
+            if let Some(ref p2d) = snap.physics2d_data {
+                commands.entity(entity).insert(p2d.clone());
+            } else {
+                commands.entity(entity).remove::<Physics2dData>();
+            }
+            if snap.physics2d_enabled {
+                commands.entity(entity).insert(Physics2dEnabled);
+            } else {
+                commands.entity(entity).remove::<Physics2dEnabled>();
+            }
+            if let Some(ref j2d) = snap.joint2d_data {
+                commands.entity(entity).insert(j2d.clone());
+            } else {
+                commands.entity(entity).remove::<PhysicsJoint2d>();
+            }
         }
     }
 
@@ -661,13 +728,14 @@ pub fn restore_scene(
             // bounded by what the running game deleted, and the per-frame drain
             // budget in `PendingCommands::take_component_resyncs` bounds the
             // cost of a game that deleted a great many.
-            super::entity_factory::spawn_from_snapshot(
+            let entity = super::entity_factory::spawn_from_snapshot(
                 commands,
                 meshes,
                 materials,
                 snap,
                 crate::core::component_resync::ResyncReport::Each,
             );
+            commands.entity(entity).insert(JustRestored::default());
         }
     }
 

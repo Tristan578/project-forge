@@ -953,10 +953,11 @@ impl Plugin for GameComponentsPlugin {
         app.add_systems(Update, (
             init_game_component_runtime,
             cleanup_game_component_runtime,
-        ));
+        ).in_set(super::engine_mode::ModeFollowSet));
 
         // Collision tracking must run first so game component systems see fresh data
-        app.add_systems(Update, system_track_collisions.in_set(PlaySystemSet));
+        // `capture_input` before all of them: a game must act on the input of this frame.
+        app.add_systems(Update, system_track_collisions.after(super::input::capture_input).in_set(PlaySystemSet));
 
         // Game component systems (PlaySystemSet only) - split into groups of 4
         // These run after collision tracking

@@ -20,6 +20,7 @@ use bevy::sprite::Anchor;
 use crate::core::{
     asset_manager::TextureHandleMap,
     camera_2d::{Camera2dData, Camera2dEnabled, CameraBounds, Managed2dCamera},
+    engine_mode::JustRestored,
     entity_id::{EntityId, EntityName, EntityVisible},
     history::{HistoryStack, UndoableAction},
     pending_commands::PendingCommands,
@@ -238,12 +239,12 @@ pub(super) fn apply_sprite_removals(
 /// Also updates Transform.translation.z based on sorting layer/order.
 /// Preserves the existing texture_atlas if present (set by sprite sheet systems).
 pub(super) fn sync_sprite_rendering(
-    mut query: Query<(Entity, &SpriteData, Option<&mut Sprite>), Changed<SpriteData>>,
+    mut query: Query<(Entity, &SpriteData, Option<&mut Sprite>, Has<JustRestored>), Changed<SpriteData>>,
     texture_handles: Res<TextureHandleMap>,
     mut commands: Commands,
     mut transform_query: Query<&mut Transform>,
 ) {
-    for (entity, sprite_data, existing_sprite) in query.iter_mut() {
+    for (entity, sprite_data, existing_sprite, just_restored) in query.iter_mut() {
         // Resolve texture handle from asset ID
         let image_handle = sprite_data.texture_asset_id.as_ref()
             .and_then(|asset_id| texture_handles.0.get(asset_id))
@@ -285,6 +286,9 @@ pub(super) fn sync_sprite_rendering(
         commands.entity(entity).insert((bevy_sprite, anchor));
 
         // Update Z position based on sorting layer and order
+        if just_restored {
+            continue;
+        }
         let target_z = z_from_sorting(sprite_data);
         if let Ok(mut transform) = transform_query.get_mut(entity) {
             transform.translation.z = target_z;
