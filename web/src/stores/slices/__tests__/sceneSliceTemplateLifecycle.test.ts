@@ -215,7 +215,7 @@ describe('template load lifecycle through engine events', () => {
     },
   );
 
-  it('does not attach outgoing prefab links, UI or music to a template that lands after timeout', async () => {
+  it('does not attach outgoing prefab links or music to a template that lands after timeout, and keeps the project\'s UI', async () => {
     useUIBuilderStore.getState().createScreen('Outgoing HUD');
     useMusicArrangementStore.getState().addTrack('Outgoing music');
     const { result, json } = await queueTemplate();
@@ -234,7 +234,7 @@ describe('template load lifecycle through engine events', () => {
     expect(loadPrefabInstances()).toEqual([]);
     expect(exported.prefabInstances).toBeUndefined();
     expect(exported.prefabDefinitions).toBeUndefined();
-    expect(exported.gameUi).toBeUndefined();
+    expect(exported.gameUi).toContain('Outgoing HUD');
     expect(useMusicArrangementStore.getState().arrangement.tracks).toEqual([]);
     expect(JSON.parse(sessionStorage.getItem('forge:scene-last-json')!)).toEqual(exported);
     expect(harness.setScript).not.toHaveBeenCalled();

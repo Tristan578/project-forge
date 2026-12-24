@@ -12,6 +12,7 @@ import {
   createScene as createSceneIn,
   deleteScene as deleteSceneIn,
   duplicateScene as duplicateSceneIn,
+  setStartScene as setStartSceneIn,
   switchScene as switchSceneIn,
   saveCurrentSceneData,
   readPrefabInstances,
@@ -57,12 +58,20 @@ import {
   stageSceneCompletionMode,
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
-import { readDialogueFromSceneData, withDialogue } from '@/lib/scenes/sceneDialogue';
-import { readGameUiFromSceneData, withGameUi } from '@/lib/scenes/sceneGameUi';
+import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
+import { sceneAccepted } from '@/lib/scenes/deletedEntities';
+import {
+  adoptOpenScene, describeScreensWithoutScene, keepProjectSet, planCheckpointSet, planFileSet, showScreensInCopy, takeFileSet, UNCHANGED,
+  withOffersOf,
+  type SetChoice, type SetOutcome,
+} from '@/lib/scenes/projectSet';
+import { withDialogue } from '@/lib/scenes/sceneDialogue';
+import { withGameUi } from '@/lib/scenes/sceneGameUi';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { recoverySceneReplaced } from '@/lib/storage/autoSave';
-import { showError } from '@/lib/toast';
+import { SceneListError } from '@/lib/scenes/sceneListTab';
+import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import {
   buildTemplateSceneFile,
   buildTemplateGameComponents,
@@ -101,6 +110,9 @@ export interface SceneLoadError {
 const PREFAB_LOAD_REJECTION =
   'This scene could not be opened: its prefab data is invalid or its prefab references form a cycle.';
 
+/** The file is no scene, or nests so deeply that reading it is not safe. The engine was not asked. */
+const UNREADABLE_LOAD_REJECTION = 'This scene could not be opened: the file could not be read.';
+
 /** The engine itself answered `{ success: false }` — e.g. the scene JSON is too large. */
 const ENGINE_LOAD_REJECTION =
   'This scene could not be opened: the engine refused to load it.';
@@ -125,6 +137,13 @@ export interface SceneSlice {
   sceneName: string;
   /** Whether the active viewport has unsaved edits. */
   sceneModified: boolean;
+  /**
+   * The project has changes that the cloud lacks (#10600). `sceneModified` cannot say that: every
+   * automatic export for the recovery copy clears it.
+   */
+  cloudModified: boolean;
+  /** The open scene has changes that the author has not saved: to the cloud or, without a project, as a file. */
+  openSceneModified: boolean;
   /** Invalidates asynchronous scene work when another scene is requested. */
   sceneOperationRevision: number;
   /**
@@ -132,6 +151,8 @@ export interface SceneSlice {
    * loading it: between the two the outgoing objects are still there.
    */
   sceneLoadCount: number;
+  /** Goes up when the engine has accepted another scene. Unlike the revision, not for a request that fails. */
+  openedSceneCount: number;
   /** Whether periodic local saves are enabled. */
   autoSaveEnabled: boolean;
   /** Stored project scene summaries for the Scene Browser. */
@@ -247,6 +268,8 @@ export interface SceneSlice {
    *   failed pre-dispatch registry write is a `false` return, not a throw.
    */
   loadScene: (json: string, opts?: LoadSceneOptions) => boolean;
+  /** What the last accepted {@link loadScene} or {@link restoreCheckpoint} did to the project's menus, HUDs and dialogue. */
+  sceneSetOutcome: () => SetOutcome;
   /**
    * Return false when no engine is available or it rejects the new scene.
    * A successful new scene clears {@link sceneLoadError}: an empty scene the
@@ -336,6 +359,8 @@ export interface SceneSlice {
   setSceneName: (name: string) => void;
   /** Update the active scene dirty flag. */
   setSceneModified: (modified: boolean) => void;
+  setCloudModified: (modified: boolean) => void;
+  setOpenSceneModified: (modified: boolean) => void;
   /** Enable or disable periodic local saving. */
   setAutoSaveEnabled: (enabled: boolean) => void;
   /** Replace stored scene summaries and active scene ID. */
@@ -418,6 +443,8 @@ export interface SceneSlice {
   deleteScene: (sceneId: string) => void;
   /** Persist the live scene first, so duplicating the ACTIVE scene copies its current contents. */
   duplicateScene: (sceneId: string) => Promise<void>;
+  /** Choose the scene that the game starts with. */
+  setStartScene: (sceneId: string) => void;
   /**
    * Capture a named recovery checkpoint of the whole project (scene.FR-3.OP-02).
    * Reads the live scene back out of the engine first — same guard as switch /
@@ -445,9 +472,11 @@ export interface SceneSlice {
    * of an untrusted prior capture explicitly restores its original throw lockout.
    *
    * @param checkpointId Stored checkpoint to restore.
+   * @param projectSet What to do with the checkpoint's menus, HUDs and dialogue; keeps
+   *   both by default (#10571).
    * @returns Whether engine confirmation and active-save commitment succeeded.
    */
-  restoreCheckpoint: (checkpointId: string) => Promise<boolean>;
+  restoreCheckpoint: (checkpointId: string, projectSet?: SetChoice) => Promise<boolean>;
   /** Delete a checkpoint by ID. */
   deleteCheckpoint: (checkpointId: string) => SceneCheckpoint[];
 }
@@ -591,6 +620,44 @@ export interface LoadSceneOptions {
    * survive it.
    */
   deferUntilEngineAttaches?: boolean;
+  /**
+   * What to do with the menus, HUDs and dialogue in the file (#10571). They belong to the
+   * project, so what is in the file is one more set of them.
+   * - `both` (default), `project`, `incoming`: see `SetChoice`.
+   * - `ignore`: the file is a scene of this project, whose set is live already.
+   * - `own`: the file IS the project: its stored scene, or its recovery copy.
+   */
+  projectSet?: SetChoice | 'ignore' | 'own';
+  /** The file is this project's recovery copy, so it can be another of its scenes. */
+  isRecoveryCopy?: boolean;
+}
+
+/**
+ * Do something with the stored list of scenes, and tell the author when it is not possible.
+ * @returns Whether it was done.
+ */
+function changeSceneList(change: () => void): boolean {
+  try {
+    change();
+    return true;
+  } catch (error) {
+    if (error instanceof SceneListError) {
+      showPersistentError(error.message, { id: 'scene-list' });
+      return false;
+    }
+    if (error instanceof DOMException) {
+      showPersistentError('This browser has no room to store the scenes, so nothing was changed. Free up browser storage, for example with old checkpoints, and try again.', { id: 'scene-list' });
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** The stored list, or `null` when this tab must not use it. The author has been told then. */
+function openSceneList(projectId: string | null): ReturnType<typeof loadProjectScenes> | null {
+  let list: ReturnType<typeof loadProjectScenes> | null = null;
+  changeSceneList(() => { list = loadProjectScenes(projectId); });
+  return list;
 }
 
 /** Outcome of {@link SceneSlice.loadTemplate}. */
@@ -608,13 +675,13 @@ export type TemplateLoadResult =
 export const TEMPLATE_APPLY_TIMEOUT_MS = 10_000;
 
 /**
- * State `loadTemplate` and `createNewScene` read and write across slice
- * boundaries.
+ * State this slice reads and writes across slice boundaries. A scene load replaces
+ * the `ScenePlayData` fields, which belong to the slices of each kind of data.
  *
  * Widening the generic is how a slice reaches a neighbour without depending on
  * its whole interface — `createScriptSlice` does the same for `primaryId`.
  */
-export type TemplateApplyDeps = {
+export type SceneSliceDeps = ScenePlayData & {
   sceneGraph: SceneGraph;
   nodeCount: number;
   /**
@@ -645,7 +712,7 @@ export type TemplateApplyDeps = {
  * the exact number made every template time out without its scripts (#10670).
  */
 function watchForSceneApplied(
-  api: StoreApi<SceneSlice & TemplateApplyDeps>,
+  api: StoreApi<SceneSlice & SceneSliceDeps>,
   expectedEntityIds: readonly string[],
   operationRevision: number,
 ): { applied: Promise<boolean>; abandon: () => void } {
@@ -708,24 +775,47 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
   return saveCurrentSceneData(project, capture.data);
 }
 
+let lastSetOutcome: SetOutcome = UNCHANGED;
+
+type OpenedSceneSetter = (update: (state: SceneSliceDeps & SceneSlice) => Partial<SceneSliceDeps & SceneSlice>) => void;
+
+/** Replace the per-entity data with that of `scene`, which the engine now has instead of the last one. */
+function setOpenedScene(set: OpenedSceneSetter, scene: unknown): void {
+  set((state) => ({ ...readPlayDataFromSceneData(scene), openedSceneCount: state.openedSceneCount + 1 }));
+}
+
 /**
- * Restore the music arrangement, the game UI (#10557) and the dialogue (#10562)
- * carried by a just-loaded scene, or clear them when the scene has none. Without this,
- * `loadScene`/`newScene` left whatever was in those stores from the PREVIOUS
- * scene, which then rode along into the new scene's next cloud save (#10058).
- * `json` is untrusted (AI/chat input, a local file pick, an auto-save entry), so
+ * Restore the music arrangement carried by a just-loaded scene, or clear it when the
+ * scene has none. Without this, `loadScene`/`newScene` left whatever was in that store
+ * from the PREVIOUS scene, which then rode along into the new scene's next cloud save
+ * (#10058). The game UI and dialogue belong to the project: see `projectSet.ts`.
+ * The scripts, components and other per-entity data that Play reads come along (#10563).
+ *
+ * Call it only once the engine has accepted the scene. After a refusal the last scene is
+ * still open, so its data stays. If the engine throws, this does not run either: the store
+ * keeps the last scene's data although the engine may hold part of the new one, and saving
+ * is locked until a reload, so the mix is never written.
+ * @param json Untrusted (AI/chat input, a local file pick, an auto-save entry), so
  * a parse failure clears rather than throws.
+ * @param set Writes the per-entity data, which lives in this store.
+ * @param keepUserEdits Leave the arrangement alone. The per-entity data
+ * is replaced even so: it mirrors the engine, which has just replaced its own copy.
  */
-function syncEditorDataFromLoadedScene(json: string): void {
+function syncEditorDataFromLoadedScene(
+  json: string,
+  set: OpenedSceneSetter,
+  keepUserEdits = false,
+): void {
+  sceneAccepted();
   let scene: unknown = null;
   try {
     scene = JSON.parse(json);
   } catch {
     // Read as a scene that has none of them.
   }
+  setOpenedScene(set, scene);
+  if (keepUserEdits) return;
   useMusicArrangementStore.getState().hydrate(readArrangementFromSceneData(scene));
-  useUIBuilderStore.getState().loadScreens(readGameUiFromSceneData(scene));
-  useDialogueStore.getState().loadTrees(readDialogueFromSceneData(scene));
 }
 
 /**
@@ -1062,7 +1152,7 @@ function engineLoadRejectionReason(error: string | null): string {
  * @returns Initial scene state and bound actions.
  */
 export const createSceneSlice: StateCreator<
-  SceneSlice & TemplateApplyDeps,
+  SceneSlice & SceneSliceDeps,
   [],
   [],
   SceneSlice
@@ -1071,6 +1161,7 @@ export const createSceneSlice: StateCreator<
   sceneModified: false,
   sceneOperationRevision: 0,
   sceneLoadCount: 0,
+  openedSceneCount: 0,
   autoSaveEnabled: true,
   scenes: [],
   activeSceneId: null,
@@ -1167,7 +1258,17 @@ export const createSceneSlice: StateCreator<
     // alongside the dispatch for the same reason audio is: with no
     // dispatcher the engine never loads, so mutating the store here would
     // desync it from what is actually rendered.
-    const snapshot = restorePrefabInstances(json);
+    const { projectSet = 'both' } = opts ?? {};
+    const joins = projectSet !== 'ignore' && projectSet !== 'own';
+    // `json` must have its scripts turned off by now when it is a stranger's (`fileScripts.ts`),
+    // because the plan rewrites the file and what it returns is what gets loaded.
+    const plan = joins ? planFileSet(json, projectSet, get(), opts?.isRecoveryCopy ? 'recovery' : 'file') : null;
+    if (joins && plan === null) {
+      rejectEditor(UNREADABLE_LOAD_REJECTION, { kind: 'unreadable' });
+      return false;
+    }
+    const sceneJson = plan?.json ?? json;
+    const snapshot = restorePrefabInstances(sceneJson);
     if (!snapshot) {
       rejectEditor(PREFAB_LOAD_REJECTION, { kind: 'prefab_invalid' });
       return false;
@@ -1177,7 +1278,7 @@ export const createSceneSlice: StateCreator<
       // A deferred replay keeps the mode the page hydrated at deferral time
       // (and any edit made since) — same rule as the arrangement below.
       outcome = dispatchSceneLoad(
-        json,
+        sceneJson,
         replayingDeferredSceneLoad ? { completionMode: get().sceneGraph.completionMode } : undefined,
       );
     } catch (error) {
@@ -1235,8 +1336,15 @@ export const createSceneSlice: StateCreator<
     // Swap in this scene's own arrangement (or clear it) — see
     // `syncEditorDataFromLoadedScene` (#10058). A deferred replay is the one
     // exception: its caller hydrated from this same data when it deferred,
-    // and the user may have edited the arrangement since.
-    if (!replayingDeferredSceneLoad) syncEditorDataFromLoadedScene(json);
+    // and the user may have edited the arrangement since. The same goes for the
+    // project's menus, HUDs and dialogue.
+    lastSetOutcome = plan?.outcome ?? UNCHANGED;
+    syncEditorDataFromLoadedScene(sceneJson, set, replayingDeferredSceneLoad);
+    if (!replayingDeferredSceneLoad) {
+      plan?.commit();
+      if (projectSet === 'own') takeFileSet(json);
+      if (opts?.isRecoveryCopy) adoptOpenScene(json, get().projectId, get().setScenes);
+    }
     // Only the editor page opens the project, and only it asks for a deferred load.
     if (!opts?.deferUntilEngineAttaches) recoverySceneReplaced();
     return true;
@@ -1352,17 +1460,23 @@ export const createSceneSlice: StateCreator<
     clearSceneLoadRefusal();
     // A blank scene has no saved arrangement — clear whatever the previous
     // scene left behind (#10058).
+    // The menus, HUDs and dialogue belong to the project, and stay (#10571).
     useMusicArrangementStore.getState().hydrate(null);
-    useUIBuilderStore.getState().loadScreens(null);
-    useDialogueStore.getState().loadTrees({});
+    sceneAccepted();
+    setOpenedScene(set, null);
     recoverySceneReplaced();
     return true;
   },
   newSceneRefusal: () => lastNewSceneRefusal,
   sceneLoadRefusal: () => lastSceneLoadRefusal,
+  sceneSetOutcome: () => lastSetOutcome,
   isEngineAttached: () => dispatchCommand !== null,
   setSceneName: (name) => set({ sceneName: name }),
+  cloudModified: false,
+  openSceneModified: false,
   setSceneModified: (modified) => set({ sceneModified: modified }),
+  setCloudModified: (modified) => set({ cloudModified: modified }),
+  setOpenSceneModified: (modified) => set({ openSceneModified: modified }),
   setAutoSaveEnabled: (enabled) => set({ autoSaveEnabled: enabled }),
   setScenes: (scenes, activeId) => set({ scenes, activeSceneId: activeId }),
   setSceneSwitching: (switching) => set({ sceneSwitching: switching }),
@@ -1439,7 +1553,7 @@ export const createSceneSlice: StateCreator<
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;
-    set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null });
+    set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
   },
   saveToCloud: (requestId) => {
     // Same refusal as `saveScene`, and the one that matters most: this path
@@ -1491,13 +1605,16 @@ export const createSceneSlice: StateCreator<
     // "Loaded template" for an id that names nothing.
     if (!template) return { success: false, error: `Unknown template: ${templateId}` };
 
-    const { sceneJson, entityCount, skippedEntityIds } = buildTemplateSceneFile(template);
+    const { sceneJson: templateJson, entityCount, skippedEntityIds } = buildTemplateSceneFile(template);
     if (entityCount === 0) {
       return {
         success: false,
         error: `Template "${templateId}" contains no entities the engine can spawn.`,
       };
     }
+    // A template with menus or dialogue of its own adds them to the project's (#10571).
+    const setPlan = planFileSet(templateJson, 'both', get());
+    const sceneJson = setPlan?.json ?? templateJson;
 
     const skipped = new Set(skippedEntityIds);
     const expectedEntityIds = template.sceneData.entities
@@ -1580,8 +1697,9 @@ export const createSceneSlice: StateCreator<
     }
 
     // Now, not after the wait below: an accepted template can still land after this
-    // gives up on it, and must not land under the last scene's UI, music or dialogue (#10557).
-    syncEditorDataFromLoadedScene(sceneJson);
+    // gives up on it, and must not land under the last scene's music (#10557).
+    syncEditorDataFromLoadedScene(sceneJson, set);
+    setPlan?.commit();
     recoverySceneReplaced();
 
     /** Runs once the engine has the template, also when that takes longer than anyone waits (#10670). */
@@ -1593,11 +1711,8 @@ export const createSceneSlice: StateCreator<
       set({ sceneLoadError: null });
 
       // Only now that the entities exist can anything be attached to them.
-      // Scripts and game components go through the store's own actions rather
-      // than riding inside the scene JSON: the engine only re-emits either one
-      // for the SELECTED entity, so a template applied through the file alone
-      // would leave `allScripts` empty — and that map, not the engine, is what
-      // the script worker runs in Play mode.
+      // Scripts and game components are not in the template's scene JSON, so they go
+      // through the store's own actions, which send them to the engine as well.
       const state = get();
       for (const entity of template.sceneData.entities) {
         if (skipped.has(entity.entityId)) continue;
@@ -1667,7 +1782,9 @@ export const createSceneSlice: StateCreator<
     }
     const captured = await capturePrefabAwareScene();
     if (!dispatchCommand) return;
-    const project = withCapturedScene(loadProjectScenes(get().projectId), captured);
+    const list = openSceneList(get().projectId);
+    if (!list) return;
+    const project = withCapturedScene(list, captured);
     if (!project) {
       console.error(
         `[Scenes] Refusing to switch scenes: ${captured.status === 'failed' ? captured.reason : ''} ` +
@@ -1677,6 +1794,8 @@ export const createSceneSlice: StateCreator<
     }
     const result = switchSceneIn(project, sceneId);
     if ('error' in result) return;
+    // Before the engine lets go of the scene: it can be impossible to store what was captured.
+    if (!changeSceneList(() => saveProjectScenes(project, get().projectId))) return;
     let accepted: boolean;
     try {
       accepted = result.sceneToLoad
@@ -1687,7 +1806,7 @@ export const createSceneSlice: StateCreator<
         // viewport rather than being folded into a no-op (#10079). `newScene()`
         // sets the same lockout on its own throw path, so both branches below
         // leave saving locked identically (#10079 follow-up, Sentry).
-        ? get().loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true })
+        ? get().loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' })
         : get().newScene();
     } catch (error) {
       // `loadScene`/`newScene` attempted audio and prefab registry rollback
@@ -1743,16 +1862,30 @@ export const createSceneSlice: StateCreator<
     // the 2D camera and a cold open comes up 2D. Without the key the engine
     // would still leave the session's type alone on a switch, but a fresh
     // engine would open it 3D.
-    const { project } = createSceneIn(loadProjectScenes(get().projectId), name ?? 'New Scene', get().projectType);
-    saveProjectScenes(project, get().projectId);
+    const list = openSceneList(get().projectId);
+    if (!list) return;
+    const { project } = createSceneIn(list, name ?? 'New Scene', get().projectType);
+    if (!changeSceneList(() => saveProjectScenes(project, get().projectId))) return;
     get().setScenes(toSceneList(project), project.activeSceneId);
   },
   deleteScene: (sceneId) => {
     if (!dispatchCommand) return;
-    const result = deleteSceneIn(loadProjectScenes(get().projectId), sceneId);
+    const list = openSceneList(get().projectId);
+    if (!list) return;
+    const result = deleteSceneIn(list, sceneId);
     if (result.error) return;
-    saveProjectScenes(result.project, get().projectId);
+    if (!changeSceneList(() => saveProjectScenes(result.project, get().projectId))) return;
     get().setScenes(toSceneList(result.project), result.project.activeSceneId);
+    const lost = describeScreensWithoutScene(sceneId, result.project.scenes);
+    if (lost) showPersistentInfo(lost, { id: 'screens-without-scene' });
+  },
+  setStartScene: (sceneId) => {
+    const list = openSceneList(get().projectId);
+    if (!list) return;
+    const project = setStartSceneIn(list, sceneId);
+    if (!project.scenes.some(({ id }) => id === sceneId)) return;
+    if (!changeSceneList(() => saveProjectScenes(project, get().projectId))) return;
+    get().setScenes(toSceneList(project), project.activeSceneId);
   },
   duplicateScene: async (sceneId) => {
     if (!dispatchCommand) return;
@@ -1764,7 +1897,9 @@ export const createSceneSlice: StateCreator<
     }
     const captured = await capturePrefabAwareScene();
     if (!dispatchCommand) return;
-    const project = withCapturedScene(loadProjectScenes(get().projectId), captured);
+    const list = openSceneList(get().projectId);
+    if (!list) return;
+    const project = withCapturedScene(list, captured);
     if (!project) {
       console.error(
         `[Scenes] Refusing to duplicate: ${captured.status === 'failed' ? captured.reason : ''} ` +
@@ -1774,7 +1909,9 @@ export const createSceneSlice: StateCreator<
     }
     const result = duplicateSceneIn(project, sceneId);
     if ('error' in result) return;
-    saveProjectScenes(result.project, get().projectId);
+    // First without the screens, so that they stay as they are when there is no room for the copy.
+    if (!changeSceneList(() => saveProjectScenes(result.project, get().projectId))) return;
+    saveProjectScenes(showScreensInCopy(result.project, sceneId, result.newSceneId), get().projectId);
     get().setScenes(toSceneList(result.project), result.project.activeSceneId);
   },
   // Recovery checkpoints (scene.FR-3.OP-02). The chat handlers
@@ -1818,7 +1955,7 @@ export const createSceneSlice: StateCreator<
     }
   },
   listCheckpoints: () => listCheckpointsIn(get().projectId),
-  restoreCheckpoint: async (checkpointId) => {
+  restoreCheckpoint: async (checkpointId, projectSet = 'both') => {
     if (get().checkpointBusy) return false;
     const before = get();
     const { projectId, projectRevision, activeSceneId } = before;
@@ -1837,6 +1974,8 @@ export const createSceneSlice: StateCreator<
     // The checkpoint's linked prefab registry is installed eagerly (like
     // `loadScene`), so it must be rolled back if the restore does not complete.
     let prefabSnapshot: PrefabRestoreSnapshot | null = null;
+    // So must the project's menus, HUDs and dialogue, with what can be undone.
+    let putBackSet: (() => void) | null = null;
     // EVERY scene dispatch this restore makes goes through here, so
     // `sceneLoadError` keeps describing what the ENGINE is actually holding —
     // the same accepted/rejected contract `loadScene` maintains, applied to the
@@ -1877,9 +2016,10 @@ export const createSceneSlice: StateCreator<
         // recovery must still know that its prior capture is untrusted.
         set({ sceneLoadError: { reason: engineLoadRejectionReason(outcome.error), at: Date.now() } });
       }
+      if (outcome.accepted) sceneAccepted();
       return outcome.accepted;
     };
-    // `dispatchRestoreLoad`, plus the arrangement, game UI and dialogue sync `loadScene`/`newScene`/
+    // `dispatchRestoreLoad`, plus the arrangement sync `loadScene`/`newScene`/
     // `loadTemplate` get. Used ONLY for the primary restore below, never for
     // this function's own rollback (restoring `prior` on failure): `prior` is
     // the scene that was already active — and whose arrangement is still
@@ -1887,10 +2027,12 @@ export const createSceneSlice: StateCreator<
     // began, so re-syncing there would read "this scene has none" and wipe out
     // the very arrangement the rollback is putting the user back onto. A
     // checkpoint never captures the arrangement either way (#10058).
-    const dispatchRestoreLoadAndSyncEditorData = (json: string): boolean => {
+    const dispatchRestoreLoadAndSyncEditorData = (json: string, commitSet: () => void): boolean => {
       const accepted = dispatchRestoreLoad(json);
       if (accepted) {
-        syncEditorDataFromLoadedScene(json);
+        syncEditorDataFromLoadedScene(json, set);
+        putBackSet = keepProjectSet();
+        commitSet();
         recoverySceneReplaced();
       }
       return accepted;
@@ -1905,13 +2047,11 @@ export const createSceneSlice: StateCreator<
       // with its completion mode (#9998), which the engine read-back lacks, so
       // a recovery re-apply of `prior` restages that mode rather than the
       // legacy default.
-      // Its game UI (#10557) and dialogue (#10562) come along for the same reason.
-      prior = withDialogue(withGameUi(
-        withCompletionMode(await captureCheckpointScene(requestSceneExport), get().sceneGraph.completionMode),
-        useUIBuilderStore.getState().serialize(),
-      ), useDialogueStore.getState().dialogueTrees);
+      prior = withCompletionMode(await captureCheckpointScene(requestSceneExport), get().sceneGraph.completionMode);
       if (!isCurrent()) throw new Error('The project changed while restoring. Try again in the intended project.');
-      const active = result.project.scenes.find((scene) => scene.id === result.project.activeSceneId)!;
+      const plan = planCheckpointSet(result.project, projectSet);
+      const { project } = plan;
+      const active = project.scenes.find((scene) => scene.id === project.activeSceneId)!;
       const activeData = active.data ?? emptySceneFile(active.name);
       // Install the checkpoint's linked prefab registry (and merge its embedded
       // definitions) BEFORE the load, exactly as `loadScene` does — the engine
@@ -1926,7 +2066,7 @@ export const createSceneSlice: StateCreator<
       }
       await applyCheckpointScene(activeData, (json) => {
         attempted = true;
-        const accepted = dispatchRestoreLoadAndSyncEditorData(json);
+        const accepted = dispatchRestoreLoadAndSyncEditorData(json, plan.commit);
         attempted = accepted;
         return accepted;
       }, requestSceneExport, isCurrent);
@@ -1934,9 +2074,10 @@ export const createSceneSlice: StateCreator<
       // `applyCheckpointScene` above only resolves once SCENE_LOADED confirms
       // the engine actually applied this scene — only now is the viewport
       // trustworthy enough to clear the save lockout (Sentry).
-      saveProjectScenes(result.project, projectId);
-      get().setScenes(toSceneList(result.project), result.project.activeSceneId);
+      saveProjectScenes(withOffersOf(project, projectId), projectId);
+      get().setScenes(toSceneList(project), project.activeSceneId);
       set({ sceneModified: false, sceneLoadError: null });
+      lastSetOutcome = plan.outcome;
       return true;
     } catch (error) {
       let message = (error instanceof Error || error instanceof DOMException) ? error.message : 'The checkpoint could not be restored.';
@@ -1955,9 +2096,10 @@ export const createSceneSlice: StateCreator<
           // clear it — a checkpoint capture never carries an arrangement, so
           // the sync would read as "this scene has none" and wipe out the very
           // arrangement the rollback is putting the user back onto (#10058).
-          // The game UI and dialogue are different: the restore replaced them, and `prior` has them.
-          useUIBuilderStore.getState().loadScreens(readGameUiFromSceneData(prior));
-          useDialogueStore.getState().loadTrees(readDialogueFromSceneData(prior));
+          // The per-entity data is different: the restore replaced it, and `prior` has it.
+          // So are the menus, HUDs and dialogue, which the restore can have changed.
+          setOpenedScene(set, prior);
+          (putBackSet as (() => void) | null)?.();
           await applyCheckpointScene(prior, dispatchRestoreLoad, requestSceneExport, isCurrent);
           // Confirmed by the same SCENE_LOADED wait as the success path above —
           // the prior scene is back, so its name/dirty flag come back with it.
