@@ -16,10 +16,10 @@ const node = (entityId: string) => ({ entityId, name: entityId, parentId: null, 
 const player = componentsFor('player', 'player', [0, 0, 0]);
 const coin = componentsFor('coin', 'coin', [0, 0, 0]);
 
-beforeEach(() => useEditorStore.setState({
+beforeEach(() => { localStorage.clear(); useEditorStore.setState({ projectId: 'one',
   sceneGraph: { nodes: { player: node('player'), coin: node('coin') }, rootIds: ['player', 'coin'] },
   allGameComponents: {}, projectType: '3d', noWayToWin: true,
-}));
+}); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('NoWayToWinNote', () => {
@@ -48,6 +48,18 @@ describe('NoWayToWinNote', () => {
     await waitFor(() => expect(showError).toHaveBeenCalledWith('The game did not stop.'));
     expect(useEditorStore.getState().noWayToWin).toBe(true);
     expect(screen.getByRole('button', { name: 'Add a goal' })).toBeEnabled();
+  });
+
+  it('stays closed in this project, but not in another one', () => {
+    const { unmount } = render(<NoWayToWinNote onDismiss={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Close this note' }));
+    unmount();
+    const again = render(<NoWayToWinNote onDismiss={vi.fn()} />);
+    expect(screen.queryByRole('status')).toBeNull();
+    again.unmount();
+    useEditorStore.setState({ projectId: 'two' });
+    render(<NoWayToWinNote onDismiss={vi.fn()} />);
+    expect(screen.getByRole('status')).toBeInTheDocument();
   });
 
   it('can be closed, and only tells in a 2D game', () => {

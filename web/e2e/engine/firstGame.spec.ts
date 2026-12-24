@@ -42,7 +42,9 @@ async function walkTo(page: Page, name: string, [x, , z]: number[]) {
     { axis: 0, goal: x, less: 'ArrowRight', more: 'ArrowLeft' },
     { axis: 2, goal: z, less: 'ArrowDown', more: 'ArrowUp' },
   ];
+  const won = page.getByText('You Win!');
   await expect(async () => {
+    if (await won.count() > 0) return;
     for (const { axis, goal, less, more } of steps) {
       const start = (await positionOf(page, name))[axis];
       if (Math.abs(start - goal) < 0.5) continue;
@@ -59,24 +61,30 @@ async function walkTo(page: Page, name: string, [x, , z]: number[]) {
   }).toPass({ timeout: E2E_TIMEOUT_TEST_MS });
 }
 
+/** A project as the dashboard creates it, opened by someone who is here for the first time. */
+async function openNewProject(page: Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('forge:preferred-backend', 'webgl2');
+    localStorage.setItem('forge-welcomed', '1');
+    localStorage.setItem('forge-mobile-dismissed', '1');
+  });
+  await page.route('**/api/projects/e2e-first-game', (route) => route.fulfill({
+    status: 200,
+    json: route.request().method() === 'GET' ? { name: 'My game', sceneData: starterSceneFile('My game') } : {},
+  }));
+  await page.goto('/editor/e2e-first-game', { waitUntil: 'commit', timeout: E2E_TIMEOUT_TEST_MS });
+
+  const hint = page.getByRole('status').filter({ has: page.getByRole('button', { name: 'Close this hint' }) });
+  const nodes = () => page.evaluate(() => Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).map((node) => node.name));
+  return { hint, nodes };
+}
+
 test.describe('From an empty project to "You Win!" [substituted: project server] @engine @engine-smoke', {
   annotation: [{ type: 'substitution', description: 'project server' }],
 }, () => {
   test('with five clicks and the arrow keys', async ({ page }) => {
     test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
-    await page.addInitScript(() => {
-      localStorage.setItem('forge:preferred-backend', 'webgl2');
-      localStorage.setItem('forge-welcomed', '1');
-      localStorage.setItem('forge-mobile-dismissed', '1');
-    });
-    await page.route('**/api/projects/e2e-first-game', (route) => route.fulfill({
-      status: 200,
-      json: route.request().method() === 'GET' ? { name: 'My game', sceneData: starterSceneFile('My game') } : {},
-    }));
-    await page.goto('/editor/e2e-first-game', { waitUntil: 'commit', timeout: E2E_TIMEOUT_TEST_MS });
-
-    const hint = page.getByRole('status').filter({ has: page.getByRole('button', { name: 'Close this hint' }) });
-    const nodes = () => page.evaluate(() => Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).map((node) => node.name));
+    const { hint, nodes } = await openNewProject(page);
     await expect(hint).toContainText('add a player', { timeout: E2E_TIMEOUT_ENGINE_FULL_MS });
     expect((await nodes()).sort()).toEqual(['Ground', 'Main Camera', 'Sun']);
 
@@ -94,10 +102,9 @@ test.describe('From an empty project to "You Win!" [substituted: project server]
     await expect(page.getByText('You can play, but there is no way to win yet.')).toHaveCount(0);
     await expect(page.getByText('Collected: 0 of 3')).toBeVisible();
 
-    for (const [index, coin] of coins.entries()) {
-      await walkTo(page, 'Player', coin);
-      await expect(page.getByText(`Collected: ${index + 1} of 3`)).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
-    }
+    // The way to one coin can lead over another, so only the end counts.
+    for (const coin of coins) await walkTo(page, 'Player', coin);
+    await expect(page.getByText('Collected: 3 of 3')).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
     await expect(page.getByText('You Win!')).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
 
     // Esc brings back the scene as it was made, without the camera that followed the player.
@@ -105,6 +112,29 @@ test.describe('From an empty project to "You Win!" [substituted: project server]
     await expect(playing(page)).toHaveCount(0, { timeout: E2E_TIMEOUT_INTERACTION_MS });
     await expect.poll(nodes, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toHaveLength(7);
     expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().allGameCameras)).toEqual({});
+  });
+
+  test('an enemy lets you start again, and the goal ends the game', async ({ page }) => {
+    test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
+    const { hint, nodes } = await openNewProject(page);
+    await expect(hint).toContainText('add a player', { timeout: E2E_TIMEOUT_ENGINE_FULL_MS });
+    await hint.getByRole('button', { name: 'Player' }).click();
+    await hint.getByRole('button', { name: 'Goal' }).click();
+    await expect.poll(nodes, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toContain('Goal');
+    await page.getByRole('button', { name: 'Add Entity' }).click();
+    await page.getByRole('menuitem', { name: 'Enemy' }).click();
+    await expect(page.getByRole('group', { name: 'What does this do?' }).getByRole('button', { pressed: true }))
+      .toContainText('Enemy', { timeout: E2E_TIMEOUT_INTERACTION_MS });
+    const goal = await positionOf(page, 'Goal');
+
+    // Whoever stands still is caught.
+    await pressPlay(page);
+    await expect(page.getByText('Caught! You start again.')).toBeVisible({ timeout: E2E_TIMEOUT_TEST_MS });
+    await expect(playing(page)).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
+    await expect(page.getByText('You Win!')).toHaveCount(0);
+
+    await walkTo(page, 'Player', goal);
+    await expect(page.getByText('You Win!')).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
   });
 });
 

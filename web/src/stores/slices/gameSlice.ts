@@ -8,6 +8,7 @@ import type { LoadingScreenConfig } from '@/lib/export/loadingScreen';
 import type { AccessibilityProfile } from '@/lib/ai/accessibilityGenerator';
 import { createDefaultProfile } from '@/lib/ai/accessibilityGenerator';
 import type { ExportPreset } from '@/lib/export/presets';
+import { requiresWinCondition } from '@/lib/playMode/completionMode';
 import { validateWinnability } from '@/lib/playMode/winnabilityValidator';
 import {
   toWireComponent,
@@ -57,6 +58,8 @@ export interface GameSlice {
   /** Things to collect when Play started, and how many of them were collected since. */
   collectibleCount: number;
   collectedCount: number;
+  /** An enemy touched the player and the game starts anew. A sign says so (#10667). */
+  startingAgain: boolean;
   /** The running game cannot be won. A note in Play says so and offers to change it (#10668). */
   noWayToWin: boolean;
 
@@ -86,6 +89,7 @@ export interface GameSlice {
   setGameWon: (won: boolean) => void;
   setGameScore: (score: number) => void;
   countCollected: () => void;
+  setStartingAgain: (startingAgain: boolean) => void;
   setNoWayToWin: (noWayToWin: boolean) => void;
   /**
    * Enter Play, whether or not the game can be won (#10668). Returns `false` only when
@@ -146,7 +150,9 @@ function lookAtGame(): { noWayToWin: boolean; collectibleCount: number } {
     if (readWinnabilityState) {
       const { sceneGraph, allGameComponents } = readWinnabilityState();
       return {
-        noWayToWin: !validateWinnability(sceneGraph, allGameComponents, sceneGraph.completionMode).winnable,
+        // Whoever chose Endless, Sandbox or Story does not want to hear about winning.
+        noWayToWin: requiresWinCondition(sceneGraph.completionMode)
+          && !validateWinnability(sceneGraph, allGameComponents, sceneGraph.completionMode).winnable,
         collectibleCount: Object.keys(sceneGraph.nodes).filter((id) => Object.hasOwn(allGameComponents, id)
           && allGameComponents[id].some((component) => component.type === 'collectible')).length,
       };
@@ -179,6 +185,7 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set,
   gameScore: 0,
   collectibleCount: 0,
   collectedCount: 0,
+  startingAgain: false,
   noWayToWin: false,
 
   addGameComponent: (entityId, raw, report) => {
@@ -355,6 +362,7 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set,
   setGameWon: (won) => set({ gameWon: won }),
   setGameScore: (score) => set({ gameScore: score }),
   countCollected: () => set((state) => ({ collectedCount: state.collectedCount + 1 })),
+  setStartingAgain: (startingAgain) => set({ startingAgain }),
   setNoWayToWin: (noWayToWin) => set({ noWayToWin }),
   play: () => {
     // No engine attached: nothing can start, so count nothing. Firing

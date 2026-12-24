@@ -7,16 +7,18 @@
  * (see `waitForEngineFrame`).
  */
 import { useEditorStore, getCommandDispatcher } from '@/stores/editorStore';
-import { buildMaterialFromPartial, buildPhysicsFromPartial } from '@/lib/chat/handlers/helpers';
+import { buildMaterialFromPartial } from '@/lib/chat/handlers/helpers';
 import { ownEntry } from '@/lib/chat/handlers/types';
-import { readEntityObservation } from '@/lib/game-creation/engineObservation';
+import { readCameraObservation, readEntityObservation } from '@/lib/game-creation/engineObservation';
+import { EDITOR_CANVAS_ID } from '@/lib/engine/canvasId';
 import { waitForEngineFrame } from '@/lib/game-creation/executors/engineDispatch';
 import { resolveCameraEntityId } from '@/lib/game-creation/cameraResolution';
-import type { EntityType, SceneNode } from '@/stores/slices/types';
+import type { EntityType, GameComponentData, SceneNode } from '@/stores/slices/types';
 import {
-  GAME_PART_INFO, componentsFor, componentsToRemove, freePlace, missingLinks, missingWayToWin,
-  partOf, rulesReplacedByGoal, type GameLink, type GamePart,
+  GAME_PART_INFO, componentsFor, componentsToRemove, definesPart, isOwnGoal, missingLinks, missingWayToWin,
+  partOf, rulesReplacedByGoal, wasChanged, type GameLink, type GamePart,
 } from './gameParts';
+import { findPlace, isFloor, type Place, type Placed, type View, type Wish } from './freePlace';
 
 export type GamePartResult =
   | { ok: true; entityId: string | null; message: string }
@@ -24,8 +26,10 @@ export type GamePartResult =
 
 /** About two seconds at 60 frames per second, since each wait takes two. */
 const MAX_WAITS = 60;
-/** An object at least this wide or deep is something to stand on, so others may stand on it. */
-const FLOOR_SIZE = 3;
+/** A new enemy starts this far from the player, who then has time to look around. */
+const ENEMY_DISTANCE = 5;
+/** Under everything, when there is no ground at all yet. Its top is at height 0. */
+const FIRST_GROUND = { scale: [20, 0.5, 20] as [number, number, number], height: -0.25 };
 
 const NOT_READY = 'The game engine is still loading. Try again in a moment.';
 const NOT_WHILE_PLAYING = 'Stop the game first, then change it.';
@@ -56,22 +60,23 @@ function whyNot(): string | null {
   return null;
 }
 
-type Placed = { position: [number, number, number]; scale: [number, number, number]; hasPhysics: boolean };
+type Found = Placed & { hasPhysics: boolean };
 
 /** Ask the engine where objects are. One that does not answer is left out. */
-async function placesOf(entityIds: readonly string[]): Promise<Map<string, Placed>> {
+async function placesOf(entityIds: readonly string[]): Promise<Map<string, Found>> {
   const dispatch = getCommandDispatcher();
   if (!dispatch) return new Map();
   const before = new Map(entityIds.map((id) => [id, readEntityObservation(id)]));
   for (const entityId of entityIds) dispatch('get_entity_details', { entityId });
   const answered = (id: string) => readEntityObservation(id) !== before.get(id);
   await waitUntil(() => entityIds.every(answered));
-  const places = new Map<string, Placed>();
+  const places = new Map<string, Found>();
   for (const id of entityIds) {
     const answer = answered(id) ? readEntityObservation(id) : undefined;
     if (answer?.transform) {
-      const { position, scale } = answer.transform;
-      places.set(id, { position, scale, hasPhysics: answer.hasPhysics ?? false });
+      const { position, rotation, scale } = answer.transform;
+      const name = ownEntry(state().sceneGraph.nodes, id)?.name ?? '';
+      places.set(id, { name, position, rotation, scale, hasPhysics: answer.hasPhysics ?? false });
     }
   }
   return places;
@@ -80,7 +85,7 @@ async function placesOf(entityIds: readonly string[]): Promise<Map<string, Place
 const isLight = (node: SceneNode) => node.components.some((name) => name.endsWith('Light'));
 
 /** Where everything is that a player could see or touch. */
-function placesOfObjects(): Promise<Map<string, Placed>> {
+function placesOfObjects(): Promise<Map<string, Found>> {
   const nodes = Object.values(state().sceneGraph.nodes);
   const camera = resolveCameraEntityId(nodes);
   return placesOf(nodes
@@ -88,12 +93,33 @@ function placesOfObjects(): Promise<Map<string, Placed>> {
     .map((node) => node.entityId));
 }
 
-const isFloor = ({ scale: [width, , depth] }: Placed) => width >= FLOOR_SIZE && depth >= FLOOR_SIZE;
+/** How the editor looks at the scene, or undefined if the engine does not say. */
+async function currentView(): Promise<View | undefined> {
+  const before = readCameraObservation();
+  getCommandDispatcher()?.('get_camera_state', {});
+  await waitUntil(() => readCameraObservation() !== before);
+  const camera = readCameraObservation();
+  if (!camera) return undefined;
+  const canvas = document.getElementById(EDITOR_CANVAS_ID);
+  const aspect = canvas && canvas.clientHeight > 0 ? canvas.clientWidth / canvas.clientHeight : 1;
+  return { ...camera, aspect };
+}
 
-/** A place on the ground where no other object stands. */
-export async function findFreePlace(): Promise<[x: number, z: number]> {
+async function findFreePlace(awayFromPlayer = 0): Promise<Place & { hasGround: boolean }> {
   const places = await placesOfObjects();
-  return freePlace([...places.values()].filter((place) => !isFloor(place)).map(({ position }) => position));
+  const wish: Wish = { view: await currentView() };
+  if (awayFromPlayer > 0) {
+    const player = [...places].find(([id]) => partOf(id, ownEntry(state().allGameComponents, id) ?? [], null) === 'player');
+    if (player) wish.awayFrom = { position: player[1].position, distance: awayFromPlayer };
+  }
+  const objects = [...places.values()];
+  return { ...findPlace(objects, wish), hasGround: objects.some(isFloor) };
+}
+
+/** Select a new object, and turn the view to it if there was no place for it in the view. */
+function showNew(entityId: string, { inView }: Place) {
+  state().selectEntity(entityId, 'replace');
+  if (!inView) getCommandDispatcher()?.('focus_camera', { entityId });
 }
 
 function applyLinks(links: readonly GameLink[]): void {
@@ -108,12 +134,10 @@ async function givePhysics(entityId: string, part: GamePart) {
   state().togglePhysics(entityId, true);
   await waitForEngineFrame();
   // Not the store's `updatePhysics`: it writes the values into the Inspector of
-  // whatever is selected. The engine reports them for the right object.
+  // whatever is selected. The engine reports them for the right object. Only what the
+  // part is about, so that a friction or bounce that someone chose stays.
   getCommandDispatcher()?.('update_physics', {
-    entityId,
-    ...buildPhysicsFromPartial({
-      bodyType, isSensor, lockRotationX: upright, lockRotationY: upright, lockRotationZ: upright,
-    }),
+    entityId, bodyType, isSensor, lockRotationX: upright, lockRotationY: upright, lockRotationZ: upright,
   });
 }
 
@@ -124,23 +148,50 @@ async function makeFloorsSolid() {
   }
 }
 
-async function givePart(entityId: string, part: GamePart | null, position: [number, number, number]) {
+/**
+ * What someone changed by hand on a part that the object does not play any more, by object.
+ * It comes back when the object plays that part again.
+ */
+const setAside = new Map<string, GameComponentData[]>();
+
+/** Take a part away. @returns Whether settings made by hand were set aside. */
+function takePart(entityId: string, part: GamePart, components: readonly GameComponentData[]): boolean {
+  const kept: GameComponentData[] = [];
+  for (const type of componentsToRemove(part, entityId, components)) {
+    const component = components.find((candidate) => candidate.type === type);
+    const changed = component !== undefined && wasChanged(component, part, entityId);
+    if (changed && !definesPart(type)) continue;
+    if (changed) kept.push(component);
+    state().removeGameComponent(entityId, type);
+  }
+  const older = (setAside.get(entityId) ?? []).filter((old) => !kept.some(({ type }) => type === old.type));
+  if (kept.length > 0) setAside.set(entityId, [...older, ...kept]);
+  return kept.length > 0;
+}
+
+/** @returns What to tell the person besides the result, or an empty text. */
+async function givePart(entityId: string, part: GamePart | null, position: [number, number, number]): Promise<string> {
   const components = ownEntry(state().allGameComponents, entityId) ?? [];
   const last = partOf(entityId, components, null);
-  if (last && last !== part) {
-    for (const type of componentsToRemove(last, entityId, components)) state().removeGameComponent(entityId, type);
-  }
+  const remembered = last !== null && last !== part && takePart(entityId, last, components);
 
   if (part) {
     await givePhysics(entityId, part);
     if (part === 'player') await makeFloorsSolid();
     if (part === 'goal') applyLinks(rulesReplacedByGoal(state()));
-    for (const component of componentsFor(part, entityId, position)) state().addGameComponent(entityId, component);
+    for (const component of componentsFor(part, entityId, position)) {
+      const present = components.find(({ type }) => type === component.type);
+      // What is there already may be someone's work. A rule about another object is no goal.
+      if (present && (present.type !== 'winCondition' || isOwnGoal(entityId, present))) continue;
+      const old = setAside.get(entityId)?.find(({ type }) => type === component.type);
+      state().addGameComponent(entityId, old ?? component);
+    }
   } else {
     state().togglePhysics(entityId, false);
   }
   applyLinks(missingLinks(state(), last === 'player' && part !== 'player' ? entityId : undefined));
   await waitForEngineFrame();
+  return remembered && last ? ` Your settings come back if you choose ${GAME_PART_INFO[last].label} again.` : '';
 }
 
 function newName(label: string): string {
@@ -154,18 +205,21 @@ function newName(label: string): string {
 async function addNow(part: GamePart): Promise<GamePartResult> {
   const info = GAME_PART_INFO[part];
   const name = newName(info.label);
-  const [x, z] = await findFreePlace();
-  const position: [number, number, number] = [x, info.height, z];
+  const place = await findFreePlace(part === 'enemy' ? ENEMY_DISTANCE : 0);
+  const isFirstGround = part === 'ground' && !place.hasGround;
+  const position: [number, number, number] = isFirstGround
+    ? [0, FIRST_GROUND.height, 0]
+    : [place.x, place.ground + info.height, place.z];
   const entityId = state().spawnEntity(info.shape, name, position);
   if (!entityId) return { ok: false, error: NOT_READY };
   if (!await waitUntil(() => Object.hasOwn(state().sceneGraph.nodes, entityId))) {
     return { ok: false, error: `${name} could not be added. Try again.` };
   }
-  state().updateTransform(entityId, 'scale', info.scale);
+  state().updateTransform(entityId, 'scale', isFirstGround ? FIRST_GROUND.scale : info.scale);
   if (info.rotation) state().updateTransform(entityId, 'rotation', info.rotation);
   state().updateMaterial(entityId, buildMaterialFromPartial({ baseColor: info.color }));
   await givePart(entityId, part, position);
-  state().selectEntity(entityId, 'replace');
+  showNew(entityId, isFirstGround ? { ...place, inView: true } : place);
   return { ok: true, entityId, message: `Added ${name}. ${info.description}` };
 }
 
@@ -182,12 +236,13 @@ async function setNow(entityId: string, part: GamePart | null): Promise<GamePart
   if (!node) return { ok: false, error: 'This object is not in the scene any more.' };
   const place = (await placesOf([entityId])).get(entityId);
   if (!place) return { ok: false, error: `${node.name} could not be changed. Try again.` };
-  await givePart(entityId, part, place.position);
+  const [x, y, z] = place.position;
+  const note = await givePart(entityId, part, [x, y, z]);
   return {
     ok: true, entityId,
-    message: part
+    message: `${part
       ? `${node.name} is now: ${GAME_PART_INFO[part].label}. ${GAME_PART_INFO[part].description}`
-      : `${node.name} does nothing special now.`,
+      : `${node.name} does nothing special now.`}${note}`,
   };
 }
 
@@ -201,15 +256,16 @@ export function addObject(type: EntityType): Promise<GamePartResult> {
   return inTurn(async () => {
     if (!getCommandDispatcher()) return { ok: false, error: NOT_READY };
     const height = HEIGHT_ON_GROUND[type];
+    let place: Place | undefined;
     let position: [number, number, number] | undefined;
     if (height !== undefined && state().projectType !== '2d') {
-      const [x, z] = await findFreePlace();
-      position = [x, height, z];
+      place = await findFreePlace();
+      position = [place.x, place.ground + height, place.z];
     }
     const entityId = state().spawnEntity(type, undefined, position);
     if (!entityId) return { ok: false, error: NOT_READY };
     if (await waitUntil(() => Object.hasOwn(state().sceneGraph.nodes, entityId))) {
-      state().selectEntity(entityId, 'replace');
+      showNew(entityId, place ?? { x: 0, z: 0, ground: 0, inView: true });
     }
     return { ok: true, entityId, message: 'Added.' };
   });

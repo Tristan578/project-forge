@@ -771,18 +771,13 @@ describe('gameSlice', () => {
     });
 
     it.each([
-      ['has no way to win', {}, undefined],
+      ['has no way to win', {}],
       ['has a goal that was deleted', {
         wc: [{ type: 'winCondition', winCondition: { conditionType: 'reachGoal', targetScore: null, targetEntityId: 'ghost' } }],
-      }, undefined],
-      // The mode only excuses a missing win condition, not a broken one (#9901).
-      ['has a goal that was deleted, in a sandbox', {
-        player: [player],
-        wc: [{ type: 'winCondition', winCondition: { conditionType: 'reachGoal', targetScore: null, targetEntityId: 'ghost' } }],
-      }, 'sandbox'],
-    ])('plays a game that %s, and leaves a note (#10668)', async (_name, components, completionMode) => {
+      }],
+    ])('plays a game that %s, and leaves a note (#10668)', async (_name, components) => {
       setWinnabilityStateReader(() => ({
-        sceneGraph: { nodes: {}, rootIds: [], completionMode } as unknown as SceneGraph,
+        sceneGraph: { nodes: {}, rootIds: [] } as SceneGraph,
         allGameComponents: components as Record<string, GameComponentData[]>,
       }));
 
@@ -806,6 +801,17 @@ describe('gameSlice', () => {
       expect(store.getState().collectedCount).toBe(1);
       store.getState().play();
       expect(store.getState().collectedCount).toBe(0);
+    });
+
+    it.each(['endless', 'sandbox', 'narrative'] as const)('says nothing about winning in %s, even with a broken goal', (completionMode) => {
+      setWinnabilityStateReader(() => ({
+        sceneGraph: { nodes: {}, rootIds: [], completionMode },
+        allGameComponents: {
+          wc: [{ type: 'winCondition', winCondition: { conditionType: 'reachGoal', targetScore: null, targetEntityId: 'ghost' } }],
+        },
+      }));
+      expect(store.getState().play()).toBe(true);
+      expect(store.getState().noWayToWin).toBe(false);
     });
 
     it('forgets the note when the next Play can be won', () => {

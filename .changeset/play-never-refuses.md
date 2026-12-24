@@ -2,7 +2,7 @@
 "web": minor
 ---
 
-Play always starts. A game that cannot be won yet used to be refused, with a message in the AI chat about a component that beginners could not see. Now the game runs, and a small note says that there is no way to win yet. One click adds what is missing: a player, a goal, or the rule that collecting all coins wins.
+Play always starts. A game that cannot be won yet used to be refused, with a message in the AI chat about a component that beginners could not see. Now the game runs, and a small note says that there is no way to win yet. One click adds what is missing: a player, a goal, or the rule that collecting all coins wins. Once closed, the note stays closed for that project, and it never appears in Endless, Sandbox or Narrative games.
 
 The keys work as soon as Play starts, without a click into the view first.
 

@@ -6,11 +6,17 @@ import { Button } from '@spawnforge/ui';
 import { useEditorStore } from '@/stores/editorStore';
 import { missingWayToWin } from '@/lib/gameParts/gameParts';
 import { addWayToWin } from '@/lib/gameParts/gamePartActions';
+import { safeGetItem, safeSetItem } from '@/lib/storage/safeLocalStorage';
 import { showError, showSuccess } from '@/lib/toast';
+
+/** Closed once is closed for this project. */
+const closedKey = (projectId: string | null) => `forge-no-way-to-win-closed:${projectId ?? 'local'}`;
 
 /** Shown in Play when the game has no end the player can reach. It never blocks Play (#10668). */
 export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
   const setNoWayToWin = useEditorStore((s) => s.setNoWayToWin);
+  const projectId = useEditorStore((s) => s.projectId);
+  const [wasClosed] = useState(() => safeGetItem(closedKey(projectId)) !== null);
   // Parts are for 3D games so far. In a 2D game the note only tells.
   const canAdd = useEditorStore((s) => s.projectType !== '2d');
   // Read once: Play removes collected coins from the scene, which would change the offer.
@@ -18,6 +24,7 @@ export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
   const [busy, setBusy] = useState(false);
 
   const dismiss = () => {
+    safeSetItem(closedKey(projectId), '1');
     setNoWayToWin(false);
     onDismiss();
   };
@@ -33,6 +40,8 @@ export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
       showError(result.error);
     }
   };
+
+  if (wasClosed) return null;
 
   let offer = 'Add a goal';
   if (missing && !missing.needsGoal) offer = missing.needsPlayer ? 'Add a player' : 'Win by collecting all coins';

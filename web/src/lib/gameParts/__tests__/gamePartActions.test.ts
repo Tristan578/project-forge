@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCommandDispatcher, useEditorStore } from '@/stores/editorStore';
 import { executeToolCall } from '@/lib/chat/executor';
-import { recordEntityObservation } from '@/lib/game-creation/engineObservation';
+import { recordCameraObservation, recordEntityObservation } from '@/lib/game-creation/engineObservation';
 import { validateWinnability } from '@/lib/playMode/winnabilityValidator';
 import { partOf } from '../gameParts';
 import { addGamePart, addMissingPhysics, addObject, addWayToWin, setGamePart } from '../gamePartActions';
@@ -50,14 +50,17 @@ const dispatch = vi.fn((command: string, payload: unknown) => {
     case 'get_entity_details':
       if (known) later(() => recordEntityObservation({ entityId, rotation: [0, 0, 0], physics: null, ...known }));
       break;
+    case 'get_camera_state':
+      later(() => recordCameraObservation({ yaw: 0.785, pitch: 0.615, radius: 8.66, focus: [0, 0, 0] }));
+      break;
     case 'update_transform':
       if (known) Object.assign(known, rest);
       break;
     case 'toggle_physics':
-      if (known) later(() => { if (rest.enabled) known.physics = {}; else delete known.physics; });
+      if (known) later(() => { if (rest.enabled) known.physics ??= {}; else delete known.physics; });
       break;
     case 'update_physics':
-      if (known?.physics) known.physics = rest;
+      if (known?.physics) Object.assign(known.physics, rest);
       break;
     case 'select_entity':
       if (known) selected = entityId;
@@ -122,6 +125,24 @@ describe('adding parts', () => {
     expect(componentsOf(player).at(-1)).toMatchObject({ winCondition: { conditionType: 'collectAll' } });
   });
 
+  it('puts an enemy away from the player, and turns the view when there is no room in it', async () => {
+    addThing('floor', 'Ground', { position: [0, -0.25, 0], scale: [20, 0.5, 20] });
+    const player = idOf(await addGamePart('player'));
+    const enemy = idOf(await addGamePart('enemy'));
+    const far = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+    expect(far(things[player].position, things[enemy].position)).toBeGreaterThan(3);
+    expect(dispatch.mock.calls.some(([command]) => command === 'focus_camera')).toBe(false);
+
+    things.floor.position = [60, -0.25, 60];
+    const coin = idOf(await addGamePart('coin'));
+    expect(dispatch).toHaveBeenCalledWith('focus_camera', { entityId: coin });
+  });
+
+  it('makes a large ground under everything when there is none', async () => {
+    const ground = idOf(await addGamePart('ground'));
+    expect(things[ground]).toMatchObject({ position: [0, -0.25, 0], scale: [20, 0.5, 20] });
+  });
+
   it('does nothing while a game runs or before the engine is there', async () => {
     useEditorStore.setState({ engineMode: 'play' });
     expect(await addGamePart('coin')).toMatchObject({ ok: false, error: expect.stringContaining('Stop the game') });
@@ -161,6 +182,30 @@ describe('changing the part of an object', () => {
     await setGamePart('box', null);
     expect(componentsOf('box').map(({ type }) => type)).toEqual(['checkpoint']);
     expect(things.box.physics).toBeUndefined();
+  });
+
+  it('keeps what a person changed by hand', async () => {
+    addThing('box', 'Box');
+    await setGamePart('box', 'player');
+    const change = (type: 'health' | 'characterController', fields: object) => {
+      const component = componentsOf('box').find((one) => one.type === type) as unknown as Record<string, object>;
+      state().updateGameComponent('box', { type, [type]: { ...component[type], ...fields } } as never);
+    };
+    change('health', { maxHp: 300 });
+    change('characterController', { speed: 9 });
+    things.box.physics!.friction = 0.9;
+
+    // The same choice once more changes nothing.
+    await setGamePart('box', 'player');
+    expect(componentsOf('box')).toMatchObject([{ characterController: { speed: 9 } }, { health: { maxHp: 300 } }]);
+
+    // Another part cannot be played with the keys, but the health stays on the object.
+    expect(await setGamePart('box', 'coin')).toMatchObject({ message: expect.stringContaining('come back if you choose Player again') });
+    expect(componentsOf('box').map(({ type }) => type)).toEqual(['health', 'collectible']);
+    expect(things.box.physics).toMatchObject({ friction: 0.9, isSensor: true });
+
+    await setGamePart('box', 'player');
+    expect(componentsOf('box').find(({ type }) => type === 'characterController')).toMatchObject({ characterController: { speed: 9 } });
   });
 
   it('starts the player again where it stands', async () => {

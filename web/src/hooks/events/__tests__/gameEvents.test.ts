@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createMockSetGet, createMockActions, type StoreState } from './eventTestUtils';
 
 // Mock the editor store module
+vi.mock('@/lib/gameParts/startAgain', () => ({ handleDeath: vi.fn() }));
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: {
     getState: vi.fn(),

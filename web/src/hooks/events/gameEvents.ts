@@ -9,6 +9,7 @@ import { useEditorStore, type GameComponentData, firePlayTick } from '@/stores/e
 import { parseGameCameraWire } from '@/lib/game/gameCameraPayload';
 import { parseEmittedGameComponent } from '@/lib/engine/gameComponentWire';
 import { pruneEntityAdjustments } from '@/lib/engine/gameComponentCorrections';
+import { handleDeath } from '@/lib/gameParts/startAgain';
 import { getScriptGameEventCallback } from '@/lib/scripting/useScriptRunner';
 import { setCharacterGrounded } from '@/lib/scripting/groundedRegistry';
 import { parseSkippedCharacters, describeSkippedCharacters } from '@/lib/engine/characterDiagnostics';
@@ -151,6 +152,8 @@ export function handleGameEvent(
         useEditorStore.getState().setGameWon(true);
       } else if (payload.eventName === 'collectible_collected') {
         useEditorStore.getState().countCollected();
+      } else if (payload.eventName === 'entity_death') {
+        void handleDeath(payload.sourceEntityId);
       }
       getScriptGameEventCallback()?.(payload);
       return true;

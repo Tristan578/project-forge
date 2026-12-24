@@ -53,6 +53,7 @@ vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => <p>getting
 vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => null }));
 vi.mock('../StartHint', () => ({ StartHint: () => <p>start here</p> }));
 vi.mock('../SimpleScore', () => ({ SimpleScore: () => <p>score</p> }));
+vi.mock('@/lib/gameParts/startAgain', () => ({ notePlayStarted: vi.fn(), notePlayStopped: vi.fn() }));
 vi.mock('@/lib/audio/gameSounds', () => ({ startGameSounds: vi.fn(), stopGameSounds: vi.fn() }));
 vi.mock('@/lib/gameParts/followCamera', () => ({ startFollowingPlayer: vi.fn(), stopFollowingPlayer: vi.fn() }));
 

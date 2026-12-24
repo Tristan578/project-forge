@@ -9,6 +9,7 @@
 import { ownEntry } from '@/lib/chat/handlers/types';
 import { requiresWinCondition } from '@/lib/playMode/completionMode';
 import { validateWinnability } from '@/lib/playMode/winnabilityValidator';
+import { gameComponentFields } from '@/lib/engine/gameComponentWire';
 import { defaultCharacterController } from '@/lib/game/characterControllerDefaults';
 import type { GameComponentData, PhysicsData, SceneGraph } from '@/stores/slices/types';
 
@@ -78,7 +79,7 @@ type Scene = { sceneGraph: SceneGraph; allGameComponents: Components };
 const has = (components: readonly GameComponentData[], type: GameComponentData['type']) =>
   components.some((component) => component.type === type);
 
-const isOwnGoal = (entityId: string, component: GameComponentData) =>
+export const isOwnGoal = (entityId: string, component: GameComponentData) =>
   component.type === 'winCondition'
   && component.winCondition.conditionType === 'reachGoal'
   && component.winCondition.targetEntityId === entityId;
@@ -166,6 +167,29 @@ export function componentsToRemove(
     .map((component) => component.type);
 }
 
+/** Without these an object does not play the part. The rest only helps, such as the player's health. */
+const DEFINING: ReadonlySet<GameComponentData['type']> = new Set([
+  'characterController', 'collectible', 'damageZone', 'winCondition',
+]);
+export const definesPart = (type: GameComponentData['type']) => DEFINING.has(type);
+
+/** Set by the editor itself, or while a game runs. They do not show that a person changed anything. */
+const NOT_BY_HAND = new Set(['respawnPoint', 'targetEntityId', 'currentHp']);
+
+/** Whether a component differs from what the part gave it, so that someone's work is in it. */
+export function wasChanged(component: GameComponentData, part: GamePart, entityId: string): boolean {
+  const given = componentsFor(part, entityId, [0, 0, 0]).find(({ type }) => type === component.type);
+  if (!given) return false;
+  const now = gameComponentFields(component);
+  return Object.entries(gameComponentFields(given)).some(([field, value]) => {
+    if (NOT_BY_HAND.has(field)) return false;
+    // The engine keeps numbers less exactly than the browser.
+    return typeof value === 'number' && typeof now[field] === 'number'
+      ? Math.abs(value - now[field]) > 1e-3
+      : JSON.stringify(value) !== JSON.stringify(now[field]);
+  });
+}
+
 export type GameLink =
   | { action: 'add'; entityId: string; component: GameComponentData }
   | { action: 'remove'; entityId: string; type: GameComponentData['type'] };
@@ -250,25 +274,4 @@ export function missingWayToWin({ sceneGraph, allGameComponents }: Scene): WayTo
     needsGoal: !rules.some((rule) => rule.works)
       && !present.some(({ components }) => has(components, 'collectible')),
   };
-}
-
-/** Closest two objects may stand, and the rings on which a new one looks for a place. */
-const FREE_DISTANCE = 1.75;
-const RINGS = [2.5, 4.5, 6.5, 8.5];
-const PLACES_PER_RING = 8;
-
-/** The first place, seen from the middle, where nothing stands yet. */
-export function freePlace(taken: readonly (readonly number[])[]): [x: number, z: number] {
-  const isFree = (x: number, z: number) =>
-    taken.every(([otherX, , otherZ]) => Math.hypot(otherX - x, otherZ - z) >= FREE_DISTANCE);
-  if (isFree(0, 0)) return [0, 0];
-  for (const radius of RINGS) {
-    for (let step = 0; step < PLACES_PER_RING; step += 1) {
-      const angle = (step / PLACES_PER_RING) * Math.PI * 2;
-      const x = Math.round(Math.cos(angle) * radius * 10) / 10;
-      const z = Math.round(Math.sin(angle) * radius * 10) / 10;
-      if (isFree(x, z)) return [x, z];
-    }
-  }
-  return [0, 0];
 }

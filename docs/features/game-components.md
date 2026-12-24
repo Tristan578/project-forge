@@ -14,7 +14,7 @@ In a 3D game, select an object. At the top of the **Inspector Panel**, choose wh
 |---|---|
 | Player | You move it with the keys |
 | Coin | Touch it to collect it. All coins collected wins the game, unless there is a goal |
-| Enemy | It follows the player, who starts again when touched |
+| Enemy | It follows the player. A touch starts the whole game again, coins too (in the editor's Play so far) |
 | Goal | Reach it to win |
 | Ground | You can stand on it |
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { validateWinnability } from '@/lib/playMode/winnabilityValidator';
 import type { GameComponentData, PhysicsData, SceneGraph } from '@/stores/slices/types';
-import { GAME_PARTS, componentsFor, freePlace, missingLinks, missingWayToWin, partOf } from '../gameParts';
+import { GAME_PARTS, componentsFor, missingLinks, missingWayToWin, partOf, wasChanged } from '../gameParts';
 
 const graph = (...ids: string[]): SceneGraph => ({
   nodes: Object.fromEntries(ids.map((id) => [id, {
@@ -82,11 +82,12 @@ describe('missingWayToWin', () => {
   });
 });
 
-it('finds twenty places that do not touch', () => {
-  const taken: number[][] = [];
-  for (let count = 0; count < 20; count += 1) {
-    const [x, z] = freePlace(taken);
-    for (const [otherX, , otherZ] of taken) expect(Math.hypot(otherX - x, otherZ - z)).toBeGreaterThan(1.5);
-    taken.push([x, 0, z]);
-  }
+describe('wasChanged', () => {
+  const [, health] = componentsFor('player', 'hero', [4, 1, 4]);
+  it('sees what a person changed, and nothing that the editor or the engine did', () => {
+    if (health.type !== 'health') throw new Error('health expected');
+    expect(wasChanged(health, 'player', 'hero')).toBe(false);
+    expect(wasChanged({ type: 'health', health: { ...health.health, currentHp: 20, invincibilitySecs: 0.50001 } }, 'player', 'hero')).toBe(false);
+    expect(wasChanged({ type: 'health', health: { ...health.health, maxHp: 300 } }, 'player', 'hero')).toBe(true);
+  });
 });
