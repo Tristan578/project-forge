@@ -76,13 +76,13 @@ export const createHistorySlice: StateCreator<
   },
 
   asOneUndoStep: async (label, change) => {
-    if (openSteps === 0) dispatchCommand?.('begin_undo_group', { label });
+    if (openSteps === 0 && dispatchCommand) dispatchCommand('begin_undo_group', { label });
     openSteps += 1;
     try {
       return await change();
     } finally {
       openSteps -= 1;
-      if (openSteps === 0) dispatchCommand?.('end_undo_group', {});
+      if (openSteps === 0 && dispatchCommand) dispatchCommand('end_undo_group', {});
     }
   },
 
