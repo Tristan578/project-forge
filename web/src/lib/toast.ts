@@ -35,6 +35,14 @@ export function showPersistentError(message: string, options?: { id?: string }):
   });
 }
 
+/** A warning that stays until it is dismissed or its action, if it has one, is used. */
+export function showPersistentWarning(
+  message: string,
+  options: { id: string; action?: { label: string; onClick: () => void } },
+): void {
+  toast.warning(message, { duration: Infinity, closeButton: true, ...options });
+}
+
 /** Close the toast raised with `id`, if it is still up. A no-op otherwise. */
 export function dismissToast(id: string): void {
   toast.dismiss(id);

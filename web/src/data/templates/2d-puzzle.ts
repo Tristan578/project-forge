@@ -13,7 +13,7 @@ export const PUZZLE_2D_TEMPLATE: GameTemplate = {
   category: '2d_puzzle',
   difficulty: 'intermediate',
   // Its script ends it with forge.game.win(), which the check before Play cannot see.
-  completionMode: 'narrative',
+  completionMode: 'endless',
   thumbnail: {
     gradient: 'linear-gradient(135deg, #8b5cf6, #6d28d9)',
     icon: 'Grid3x3',

@@ -12,7 +12,7 @@ export const TOPDOWN_2D_TEMPLATE: GameTemplate = {
   description: 'Zelda-style adventure. Explore, talk to NPCs, collect items.',
   category: '2d_topdown',
   difficulty: 'beginner',
-  completionMode: 'narrative',
+  completionMode: 'sandbox',
   thumbnail: {
     gradient: 'linear-gradient(135deg, #10b981, #059669)',
     icon: 'Map',

@@ -2,6 +2,7 @@ import { useEffect, useRef, useCallback } from 'react';
 import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
 import { setDialogueReporter, useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { entitiesGoneSincePlay } from '@/lib/scenes/deletedEntities';
 import { audioManager } from '@/lib/audio/audioManager';
 import { extractWaveform } from '@/lib/audio/waveformExtractor';
 import { AsyncChannelRouter } from '@/lib/scripting/asyncChannelRouter';
@@ -384,6 +385,9 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           watchdogRef.current = null;
         }
         const msg = e.data;
+        // The game has ended, but a message sent before that can still arrive. Its
+        // commands would change the authored scene (#10579). Logs still count.
+        if (useEditorStore.getState().engineMode === 'edit' && msg.type !== 'log' && msg.type !== 'error') return;
         switch (msg.type) {
           case 'commands':
             for (const cmd of msg.commands) {
@@ -571,8 +575,10 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       // Gather scripts
       const store = useEditorStore.getState();
       const scripts: { entityId: string; source: string; enabled: boolean }[] = [];
+      // Deleted in the frame that started Play. The graph without them is already here.
+      const gone = new Set(entitiesGoneSincePlay(store.sceneGraph));
 
-      if (store.primaryScript && store.primaryId) {
+      if (store.primaryScript && store.primaryId && !gone.has(store.primaryId)) {
         scripts.push({
           entityId: store.primaryId,
           source: store.primaryScript.source,
@@ -581,7 +587,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       }
 
       for (const [eid, script] of Object.entries(store.allScripts)) {
-        if (!scripts.find(s => s.entityId === eid)) {
+        if (!gone.has(eid) && !scripts.find(s => s.entityId === eid)) {
           scripts.push({ entityId: eid, source: script.source, enabled: script.enabled });
         }
       }
