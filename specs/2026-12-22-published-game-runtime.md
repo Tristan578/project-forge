@@ -151,6 +151,8 @@ No change in behaviour. Moves the logic of `useScriptRunner.ts` into a plain mod
 - Given the player's bundle, when it is built, then it contains no editor store, chat or Clerk code, and a test fails if it does.
 - Given a scene file, when scripts are read from it, then every enabled script is returned with its entity, malformed entries are skipped, and the size limit applies.
 
+The module is `lib/scripting/scriptRunner.ts`. It gets everything through a `ScriptRunnerHost`: the engine, a worker, the answers to `forge.*` calls, what the game is like, and an output for each kind of message. `editorScriptHost.ts` is the editor's. Dialogue is an optional part of it, because its store brings packages with it; PR 4 decides how the player gets it.
+
 ### PR 3: Run scripts, HUD and win message in published games
 
 **Before it merges,** the job in `player-host-test.yml` must be part of what `CI Success` needs, because `main` requires only that check. The job already runs and reports on every pull request.
