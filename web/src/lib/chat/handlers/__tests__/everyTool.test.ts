@@ -38,16 +38,22 @@ const commands = (manifest as { commands: Array<{ name: string; parameters?: Sch
 const OBJECT_PARAMETERS = ['entityId', 'targetEntityId', 'entityIdA'];
 const namesObject = ({ parameters }: { parameters?: Schema }) => OBJECT_PARAMETERS.some((key) => parameters?.properties?.[key]);
 
+/** How many forms the parameter with the most forms can have. */
+const formsOf = (schema: Schema): number => Math.max(
+  schema.anyOf?.length ?? 1,
+  ...[...schema.anyOf ?? [], ...Object.values(schema.properties ?? {}), ...(schema.items ? [schema.items] : [])].map(formsOf),
+);
+
 /** An example value of a schema. Every parameter is given, so that no path is left out. */
-function example(schema: Schema, key: string): unknown {
+function example(schema: Schema, key: string, form = 0): unknown {
   if (/entityids$/i.test(key)) return ['b', 'c'];
   if (/entityidb$/i.test(key)) return 'c';
   if (/(entityid|targetentity)$/i.test(key)) return 'b';
-  if (schema.anyOf) return example(schema.anyOf[0], key);
+  if (schema.anyOf) return example(schema.anyOf[Math.min(form, schema.anyOf.length - 1)], key, form);
   if (schema.enum) return schema.enum[0];
   const type = Array.isArray(schema.type) ? schema.type[0] : schema.type;
-  if (type === 'object') return Object.fromEntries(Object.entries(schema.properties ?? {}).map(([k, s]) => [k, example(s, k)]));
-  if (type === 'array') return Array.from({ length: schema.minItems ?? 3 }, () => example(schema.items ?? { type: 'number' }, ''));
+  if (type === 'object') return Object.fromEntries(Object.entries(schema.properties ?? {}).map(([k, s]) => [k, example(s, k, form)]));
+  if (type === 'array') return Array.from({ length: schema.minItems ?? 3 }, () => example(schema.items ?? { type: 'number' }, '', form));
   if (type === 'boolean') return true;
   if (type === 'number' || type === 'integer') return Math.max(1, schema.minimum ?? 1);
   if (/color$/i.test(key)) return '#112233';
@@ -119,8 +125,9 @@ describe('every tool accepts a call that follows the manifest, and keeps to its 
 
   it.each(commands.map((tool) => [tool.name, tool] as const))('%s', async (name, tool) => {
     const { parameters } = tool;
-    const args = example({ ...parameters, type: 'object' }, '') as Record<string, unknown>;
-    for (const selectFirst of [false, true]) {
+    const calls = Array.from({ length: formsOf(parameters ?? {}) }, (_, form) => example({ ...parameters, type: 'object' }, '', form) as Record<string, unknown>)
+      .flatMap((args) => [{ args, selectFirst: false }, { args, selectFirst: true }]);
+    for (const { args, selectFirst } of calls) {
       start();
       if (selectFirst) {
         await executeToolCall('select_entity', { entityId: 'b' }, useEditorStore.getState());
@@ -131,7 +138,7 @@ describe('every tool accepts a call that follows the manifest, and keeps to its 
       expect(answer.error ?? '').not.toContain('Invalid arguments');
       // A partial result says in `result` what was not done.
       if (!answer.success && !answer.result && !FAILS_ANYWAY[name]) expect(answer.error).toMatch(EXPECTED_REFUSAL);
-      if (!namesObject(tool)) return;
+      if (!namesObject(tool)) continue;
       for (const text of [JSON.stringify(sent), JSON.stringify(answer)]) {
         expect(text).not.toContain(NAME);
         expect(text).not.toContain(String(NUMBER));
