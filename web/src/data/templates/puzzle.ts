@@ -66,7 +66,8 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
         parentId: null,
         visible: true,
         transform: {
-          translation: [0, 1, 5],
+          // In the editor's view, which Play uses. Farther back is outside a narrow window.
+          translation: [0, 1, 4],
           rotation: [0, 0, 0, 1],
           scale: [0.5, 0.8, 0.5],
         },
@@ -509,7 +510,11 @@ const STARTS = { block_01: [2, 0], block_02: [-2, -3], block_03: [0, 2] };
 
 function onStart() {
   for (const block of Object.keys(STARTS)) forge.state.set("placed_" + block, false);
-  forge.ui.showText("hint", "WASD: push a block onto each green plate. Then leave through the red door. Stuck? E starts over with the blocks that are left.", 15, 92, {
+  // Two short texts, because one long one runs out of a small window.
+  forge.ui.showText("hint", "WASD: push a block onto each green plate, then use the red door.", 5, 78, {
+    fontSize: 14, color: "#aaaaaa"
+  });
+  forge.ui.showText("hintStuck", "Stuck? E starts over with the blocks that are left.", 5, 90, {
     fontSize: 14, color: "#aaaaaa"
   });
 }
@@ -518,7 +523,7 @@ function onUpdate(_dt) {
   // A block in a corner cannot be pulled out again. The ones on a plate stay there.
   // The player goes back as well, or a block could land on them.
   if (!forge.input.isPressed("interact")) return;
-  forge.setPosition("player", 0, 1, 5);
+  forge.setPosition("player", 0, 1, 4);
   for (const [block, [x, z]] of Object.entries(STARTS)) {
     if (!forge.state.get("placed_" + block)) forge.setPosition(block, x, 0.5, z);
   }
