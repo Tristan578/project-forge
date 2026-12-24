@@ -98,6 +98,7 @@ const BOUND_SETTING: Partial<Record<WidgetType, string>> = {
   progress_bar: 'valueBinding', slider: 'valueBinding', toggle: 'valueBinding', text: 'binding', grid: 'itemBinding',
 };
 const screenNotFound = (screenId: string) => ({ success: false as const, error: `Screen not found: ${screenId}. Nothing was changed.` });
+const widgetNotFound = (widgetId: string) => ({ success: false as const, error: `Widget not found: ${widgetId}. Nothing was changed.` });
 /** Tools name a screen or widget by its id or its name. */
 const named = <T extends { id: string; name: string }>(items: readonly T[], target: string): T | undefined =>
   items.find(({ id }) => id === target) ?? items.find(({ name }) => name === target);
@@ -146,7 +147,9 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     const p = parseArgs(z.object({ screenId: z.string().min(1) }), args);
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
-    useUIBuilderStore.getState().deleteScreen(p.data.screenId);
+    const screen = named(useUIBuilderStore.getState().screens, p.data.screenId);
+    if (!screen) return screenNotFound(p.data.screenId);
+    useUIBuilderStore.getState().deleteScreen(screen.id);
     return { success: true };
   },
 
@@ -273,7 +276,7 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     const screen = named(uiStore.screens, p.data.screenId);
     if (!screen) return screenNotFound(p.data.screenId);
     const widget = named(screen.widgets, p.data.widgetId);
-    if (!widget) return { success: false, error: `Widget not found: ${p.data.widgetId}. Nothing was changed.` };
+    if (!widget) return widgetNotFound(p.data.widgetId);
     const updates: Record<string, unknown> = {};
     for (const key of ['name', 'x', 'y', 'width', 'height', 'anchor', 'visible'] as const) {
       if (p.data[key] !== undefined) updates[key] = p.data[key];
@@ -298,7 +301,11 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     const p = parseArgs(z.object({ screenId: z.string().min(1), widgetId: z.string().min(1) }), args);
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
-    useUIBuilderStore.getState().removeWidget(p.data.screenId, p.data.widgetId);
+    const screen = named(useUIBuilderStore.getState().screens, p.data.screenId);
+    if (!screen) return screenNotFound(p.data.screenId);
+    const widget = named(screen.widgets, p.data.widgetId);
+    if (!widget) return widgetNotFound(p.data.widgetId);
+    useUIBuilderStore.getState().removeWidget(screen.id, widget.id);
     return { success: true };
   },
 
@@ -362,7 +369,9 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     }), args);
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
-    const newId = useUIBuilderStore.getState().duplicateScreen(p.data.screenId);
+    const screen = named(useUIBuilderStore.getState().screens, p.data.screenId);
+    if (!screen) return screenNotFound(p.data.screenId);
+    const newId = useUIBuilderStore.getState().duplicateScreen(screen.id);
     if (p.data.newName) useUIBuilderStore.getState().renameScreen(newId, p.data.newName);
     return { success: true, result: { screenId: newId } };
   },
@@ -374,7 +383,11 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     }), args);
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
-    const newId = useUIBuilderStore.getState().duplicateWidget(p.data.screenId, p.data.widgetId);
+    const screen = named(useUIBuilderStore.getState().screens, p.data.screenId);
+    if (!screen) return screenNotFound(p.data.screenId);
+    const widget = named(screen.widgets, p.data.widgetId);
+    if (!widget) return widgetNotFound(p.data.widgetId);
+    const newId = useUIBuilderStore.getState().duplicateWidget(screen.id, widget.id);
     return { success: true, result: { widgetId: newId } };
   },
 
@@ -386,7 +399,11 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     }), args);
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
-    useUIBuilderStore.getState().reorderWidget(p.data.screenId, p.data.widgetId, p.data.direction);
+    const screen = named(useUIBuilderStore.getState().screens, p.data.screenId);
+    if (!screen) return screenNotFound(p.data.screenId);
+    const widget = named(screen.widgets, p.data.widgetId);
+    if (!widget) return widgetNotFound(p.data.widgetId);
+    useUIBuilderStore.getState().reorderWidget(screen.id, widget.id, p.data.direction);
     return { success: true };
   },
 

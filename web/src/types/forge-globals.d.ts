@@ -147,7 +147,7 @@ declare global {
             status: 'cancelled';
             ticksReplayed: number;
             /** Present when the runner cancelled on the editor's behalf (Stop, toolbar Pause / Resume, a restart). */
-            reason?: 'engine-stopped' | 'engine-paused' | 'engine-resumed' | 'game-restarted';
+            reason?: 'engine-stopped' | 'engine-paused' | 'engine-resumed' | 'game-restarted' | 'menu-paused';
           }
         | { status: 'failed'; error: string; ticksReplayed: number }
       >;

@@ -34,6 +34,8 @@ test('a menu stops the character, and "Retry" starts the game again without leav
   await page.locator('.dv-tab', { hasText: 'UI Builder' }).click();
   await addScreen(page, 'Counter', 'HUD');
   await addScreen(page, 'Over', 'Game Over');
+  // The game goes on behind this one, to show that the character does not.
+  await page.getByLabel('Pause the game while it is open').uncheck();
   await addScreen(page, 'Start', 'Main Menu');
   // Shown as it will be in the game, and nothing of it once another tab is in front.
   await expect(page.getByTestId('ui-design').getByRole('button', { name: 'Play', exact: true })).toBeVisible();
@@ -54,16 +56,19 @@ test('a menu stops the character, and "Retry" starts the game again without leav
   const before = await authored();
 
   await page.locator('button[title*="Play"], button[title*="play"]').first().click();
-  await expect.poll(() => engineMode(page), { timeout: E2E_TIMEOUT_LOAD_MS }).toBe('play');
   const ui = page.getByTestId('game-ui');
+  // The start menu pauses the game.
+  await expect(page.getByRole('dialog', { name: 'Start' })).toBeVisible({ timeout: E2E_TIMEOUT_LOAD_MS });
+  await expect.poll(() => engineMode(page)).toBe('paused');
   const frame = async () => Number(/frame (\d+)/.exec(await ui.innerText())?.[1] ?? 0);
-  await expect.poll(frame).toBeGreaterThan(3);
-  await expect(ui).toContainText('standing');
   // The start menu has the keys, although the editor's Play button had the focus.
   await expect(ui.getByRole('button', { name: 'Play', exact: true })).toBeFocused();
   await page.waitForTimeout(400);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog', { name: 'Start' })).toHaveCount(0);
+  await expect.poll(() => engineMode(page)).toBe('play');
+  await expect.poll(frame).toBeGreaterThan(3);
+  await expect(ui).toContainText('standing');
 
   await page.locator('#game-canvas').click();
   await page.keyboard.down('KeyW');
@@ -85,19 +90,54 @@ test('a menu stops the character, and "Retry" starts the game again without leav
   });
   await ui.getByRole('button', { name: 'Retry' }).click();
   await expect(page.getByRole('dialog', { name: 'Over' })).toHaveCount(0);
+  // The game is at its beginning, so its start menu is open again and pauses it.
+  await expect(page.getByRole('dialog', { name: 'Start' })).toBeVisible();
+  await expect.poll(() => engineMode(page)).toBe('paused');
+  await page.waitForTimeout(400);
+  await ui.getByRole('button', { name: 'Quit', exact: true }).click();
+  // The third time, after the start and the first "Play". A restart from a pause, which the editor has to show as Play before the menu pauses it again.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __modes: string[] }).__modes.filter((mode) => mode === 'play').length)).toBe(3);
+  await expect.poll(() => engineMode(page)).toBe('paused');
+  await page.waitForTimeout(400);
+  await ui.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(() => engineMode(page)).toBe('play');
   // Its scripts have started over: the count went down once.
   const starts = () => page.evaluate(() => (window as unknown as { __frames: number[] }).__frames
     .filter((count, index, all) => index > 0 && count < all[index - 1]).length);
-  await expect.poll(starts).toBe(1);
+  await expect.poll(starts).toBeGreaterThan(0);
   await expect(ui).toContainText('standing');
-  // The game is at its beginning, so its start menu is open again.
-  await page.waitForTimeout(400);
-  await ui.getByRole('button', { name: 'Play', exact: true }).click();
-  expect(await page.evaluate(() => (window as unknown as { __modes: string[] }).__modes)).toEqual(['edit', 'play']);
+  // Never Edit, which would be a Stop.
+  expect(await page.evaluate(() => (window as unknown as { __modes: string[] }).__modes.lastIndexOf('edit'))).toBeLessThan(1);
 
   await page.locator('#game-canvas').click();
   await page.keyboard.press('Escape');
   await expect.poll(() => engineMode(page)).toBe('edit');
   await expect(ui).toHaveCount(0);
   expect(await authored()).toBe(before);
+});
+
+// #10656. The engine decides what is collected, and the score on the screen has to follow it.
+test('the HUD counts what the player collects, without a script @engine-smoke', async ({ page, editor }) => {
+  await editor.load();
+  await page.locator('.dv-tab', { hasText: 'UI Builder' }).click();
+  await addScreen(page, 'Points', 'HUD');
+  const ids = await page.evaluate(() => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    state.setCompletionMode('sandbox');
+    const player = state.spawnEntity('capsule', 'Player', [0, 1, 0]);
+    const gem = state.spawnEntity('cube', 'Gem', [0.2, 1, 0]);
+    if (!player || !gem) throw new Error('The engine did not take the spawn');
+    return { player, gem };
+  });
+  await editor.waitForEntityCount(2);
+  await page.evaluate(({ player, gem }) => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    state.addGameComponent(player, { type: 'characterController', characterController: { speed: 5, jumpHeight: 2, gravityScale: 0, canDoubleJump: false } });
+    state.addGameComponent(gem, { type: 'collectible', collectible: { value: 5, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 0 } });
+    state.togglePhysics(player, true);
+    state.togglePhysics(gem, true);
+  }, ids);
+  await page.waitForTimeout(500);
+  await page.locator('button[title*="Play"], button[title*="play"]').first().click();
+  await expect(page.getByTestId('game-ui')).toContainText('Score: 5', { timeout: E2E_TIMEOUT_LOAD_MS });
 });

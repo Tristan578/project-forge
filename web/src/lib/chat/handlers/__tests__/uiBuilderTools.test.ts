@@ -55,8 +55,14 @@ describe('the other tools', () => {
     expect(widget().config).toMatchObject({ label: 'Buy', action: { type: 'call_function', functionName: 'buy' } });
     await call('update_ui_screen', { screenId: 'HUD', pausesGame: true, blockInput: true });
     expect(useUIBuilderStore.getState().screens[0]).toMatchObject({ pausesGame: true, blockInput: true });
-    for (const [tool, args] of [['add_ui_widget', { type: 'text' }], ['update_ui_widget', { widgetId: 'buy' }], ['update_ui_screen', {}]] as const) {
+    for (const [tool, args] of [['add_ui_widget', { type: 'text' }], ['update_ui_widget', { widgetId: 'buy' }], ['update_ui_screen', {}],
+      ['delete_ui_screen', {}], ['remove_ui_widget', { widgetId: 'buy' }], ['duplicate_ui_screen', {}], ['duplicate_ui_widget', { widgetId: 'buy' }], ['reorder_ui_widget', { widgetId: 'buy', direction: 'up' }]] as const) {
       expect(await call(tool, { ...args, screenId: 'Nope' })).toMatchObject({ success: false });
     }
+    expect(await call('remove_ui_widget', { screenId: 'HUD', widgetId: 'nope' })).toMatchObject({ success: false });
+    expect(await call('remove_ui_widget', { screenId: 'HUD', widgetId: 'buy' })).toMatchObject({ success: true });
+    expect(useUIBuilderStore.getState().screens[0].widgets).toEqual([]);
+    expect(await call('delete_ui_screen', { screenId: 'HUD' })).toMatchObject({ success: true });
+    expect(useUIBuilderStore.getState().screens).toEqual([]);
   });
 });

@@ -17,13 +17,22 @@ The presets work as they are:
 | Preset | What it does |
 |---|---|
 | HUD | Shows on start, with the score and a health bar |
-| Main Menu | Shows on start. "Play" closes it |
+| Main Menu | Shows on start, and the game stands still behind it. "Play" closes it |
 | Pause Menu | The game stands still while it is open. "Resume" goes on |
-| Game Over | "Retry" starts the game again |
+| Game Over | The game stands still while it is open. "Retry" starts it again |
 | Inventory | A grid of items, closed with "X" |
 | Dialog | Text with a name. "Continue" closes it |
 
 A menu that does not show on start needs something that opens it: a button, or a script. **Show on key** does not work in Play yet.
+
+## When the game is won
+SpawnForge says "You Win!" with **Play again** and **Stop**. To show a screen of your own instead, open a menu when the game is won:
+
+```typescript
+function onStart() {
+  forge.game.onWin(() => forge.ui.showScreen('Victory'));
+}
+```
 
 ## Show a value
 Write its name in a text: `Score: {{score}}`. For a bar, slider, switch or grid, choose what it shows under **Data Binding**.

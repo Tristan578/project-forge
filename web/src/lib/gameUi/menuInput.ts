@@ -103,6 +103,8 @@ export function createMenuInput({ root, game, menu, controls, escape, mayTakeFoc
       const next = all[(at + (event.shiftKey ? -1 : 1) + all.length) % all.length] ?? inside;
       focus(at < 0 ? all[event.shiftKey ? all.length - 1 : 0] ?? inside : next);
     } else if (event.key.startsWith('Arrow') && !(event.target instanceof view.HTMLInputElement)) {
+      // What Tab stops at and is no button is a list or a scroll view, and the browser scrolls it.
+      if (at >= 0 && !button) return;
       event.preventDefault();
       // A key that is held to walk does not go through the menu.
       if (!accepts()) return;

@@ -237,12 +237,15 @@ export function createPlayedGame(
       if (asked) screen.say(STARTED);
       asked = false;
     },
-    won: () => screen.won(true),
+    // The announcement comes later, and only when the game has no end screen of its own.
+    won: () => {},
     frame: () => {},
     report: (message) => console.warn(`[Game] ${message}`),
     failed: ({ reason }) => halted(reason),
     leave: () => {},
   });
+
+  const endWins = session.onChange(() => screen.won(session.showsWin()));
 
   if (hasScripts) load();
   const renderer = createUiRenderer({
@@ -266,6 +269,7 @@ export function createPlayedGame(
     stop: () => {
       ended = true;
       session.stop();
+      endWins();
       renderer.destroy();
       frames.reset();
       dropWorker();

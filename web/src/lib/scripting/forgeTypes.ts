@@ -413,7 +413,7 @@ declare namespace forge {
     function setWidgetStyle(screenNameOrId: string, widgetNameOrId: string, style: Record<string, unknown>): void;
     /** Get what a widget shows now: the number of a bar or slider, true or false of a switch, the text of a text or button. null for others */
     function getWidgetValue(screenNameOrId: string, widgetNameOrId: string): unknown;
-    /** Run a callback when a button whose action is "Call Function" with this name is pressed. One for each name in a script: a second replaces the first */
+    /** Run a callback when a button whose action is "Run a script function" with this name is pressed. One for each name in a script: a second replaces the first */
     function onButton(functionName: string, callback: () => void): void;
   }
 

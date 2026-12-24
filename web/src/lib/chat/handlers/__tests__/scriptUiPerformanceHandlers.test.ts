@@ -546,10 +546,14 @@ describe('uiBuilderHandlers', () => {
   });
 
   describe('delete_ui_screen', () => {
+    beforeEach(() => {
+      mockUIScreens.push({ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'Health', type: 'text', config: {} }], showOnStart: true, showOnKey: null });
+    });
+
     it('deletes screen', async () => {
-      const { result } = await invokeUI('delete_ui_screen', { screenId: 'screen-1' });
+      const { result } = await invokeUI('delete_ui_screen', { screenId: 's1' });
       expect(result.success).toBe(true);
-      expect(mockDeleteScreen).toHaveBeenCalledWith('screen-1');
+      expect(mockDeleteScreen).toHaveBeenCalledWith('s1');
     });
 
     it('fails without screenId', async () => {
@@ -717,6 +721,10 @@ describe('uiBuilderHandlers', () => {
   });
 
   describe('remove_ui_widget', () => {
+    beforeEach(() => {
+      mockUIScreens.push({ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'Health', type: 'text', config: {} }], showOnStart: true, showOnKey: null });
+    });
+
     it('removes widget', async () => {
       const { result } = await invokeUI('remove_ui_widget', { screenId: 's1', widgetId: 'w1' });
       expect(result.success).toBe(true);
@@ -807,6 +815,10 @@ describe('uiBuilderHandlers', () => {
   });
 
   describe('duplicate_ui_screen', () => {
+    beforeEach(() => {
+      mockUIScreens.push({ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'Health', type: 'text', config: {} }], showOnStart: true, showOnKey: null });
+    });
+
     it('duplicates screen', async () => {
       const { result } = await invokeUI('duplicate_ui_screen', { screenId: 's1' });
       expect(result.success).toBe(true);
@@ -821,6 +833,10 @@ describe('uiBuilderHandlers', () => {
   });
 
   describe('duplicate_ui_widget', () => {
+    beforeEach(() => {
+      mockUIScreens.push({ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'Health', type: 'text', config: {} }], showOnStart: true, showOnKey: null });
+    });
+
     it('duplicates widget', async () => {
       const { result } = await invokeUI('duplicate_ui_widget', { screenId: 's1', widgetId: 'w1' });
       expect(result.success).toBe(true);
@@ -830,6 +846,10 @@ describe('uiBuilderHandlers', () => {
   });
 
   describe('reorder_ui_widget', () => {
+    beforeEach(() => {
+      mockUIScreens.push({ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'Health', type: 'text', config: {} }], showOnStart: true, showOnKey: null });
+    });
+
     it('reorders widget up', async () => {
       const { result } = await invokeUI('reorder_ui_widget', {
         screenId: 's1', widgetId: 'w1', direction: 'up',

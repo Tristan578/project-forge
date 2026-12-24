@@ -78,9 +78,17 @@ export function withOwnScreensOnly<T>(sceneData: T): T {
     const ui = JSON.parse(raw) as { screens?: unknown } | null;
     if (!Array.isArray(ui?.screens)) return sceneData;
     const sceneId = readSceneId(sceneData);
+    let isWhole = true;
     const own = ui.screens.filter((screen: { sceneIds?: unknown } | null) =>
-      !Array.isArray(screen?.sceneIds) || (sceneId !== null && screen.sceneIds.includes(sceneId)));
-    if (own.length === ui.screens.length) return sceneData;
+      !Array.isArray(screen?.sceneIds) || (sceneId !== null && screen.sceneIds.includes(sceneId))).map((screen: { standsFor?: unknown } | null) => {
+      // It names the screens that this one replaces, by scene.
+      if (!Array.isArray(screen?.standsFor)) return screen;
+      const standsFor = screen.standsFor.filter((first: { sceneId?: unknown } | null) => first?.sceneId === sceneId);
+      if (standsFor.length === screen.standsFor.length) return screen;
+      isWhole = false;
+      return { ...screen, standsFor };
+    });
+    if (isWhole && own.length === ui.screens.length) return sceneData;
     return { ...sceneData, [GAME_UI_SCENE_KEY]: JSON.stringify({ ...ui, screens: own }) };
   } catch {
     // Unreadable where it is opened, too.

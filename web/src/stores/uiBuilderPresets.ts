@@ -38,9 +38,9 @@ export function createWidget(
 /** How a new screen of each kind behaves. A menu stops the game's controls while it is open. */
 export const PRESET_SCREENS: Partial<Record<ScreenPreset, Partial<Pick<UIScreen, 'showOnStart' | 'blockInput' | 'pausesGame'>>>> = {
   hud: { showOnStart: true },
-  main_menu: { showOnStart: true, blockInput: true },
+  main_menu: { showOnStart: true, blockInput: true, pausesGame: true },
   pause_menu: { blockInput: true, pausesGame: true },
-  game_over: { blockInput: true },
+  game_over: { blockInput: true, pausesGame: true },
   inventory: { blockInput: true },
   dialog: { blockInput: true },
 };
@@ -66,8 +66,9 @@ export function createPresetWidgets(preset: ScreenPreset, screenId: string): UIW
       }));
       widgets.push(createWidget('progress_bar', {
         name: 'health_bar',
-        x: 80,
-        y: 2,
+        // Not at the top right, where the editor has its buttons for the view.
+        x: 2,
+        y: 9,
         width: 18,
         height: 3,
         config: {

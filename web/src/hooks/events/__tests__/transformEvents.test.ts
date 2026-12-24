@@ -208,6 +208,9 @@ describe('handleTransformEvent', () => {
       expect(engineMode).toHaveBeenCalledExactlyOnceWith('edit');
       expect(useEditorStore.setState).not.toHaveBeenCalled();
 
+      handleTransformEvent('ENGINE_MODE_CHANGED', { mode: 'play' }, mockSetGet.set, mockSetGet.get);
+      expect(useEditorStore.setState).toHaveBeenCalledExactlyOnceWith({ engineMode: 'play' });
+
       isRestarting.mockReturnValue(false);
       handleTransformEvent('ENGINE_MODE_CHANGED', { mode: 'edit' }, mockSetGet.set, mockSetGet.get);
       expect(useEditorStore.setState).toHaveBeenCalledWith({ engineMode: 'edit' });

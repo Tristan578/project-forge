@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLAYER_SCRIPTS_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { MAX_DROPPED_MESSAGES } from '@/lib/scripting/scriptLimits';
 import { WATCHDOG_TIMEOUT_MS } from '@/lib/scripting/scriptRunner';
+import { SHOW_WIN_AFTER_MS } from '@/lib/gameSession/gameSession';
 import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
 import { createPlayedGame } from '../playedGame';
 import { createScreen } from '../screen';
@@ -182,6 +183,7 @@ describe('scripts of a published game', () => {
     expect(text('win')).toBe('');
     worker().say({ type: 'game_win' });
     worker().say({ type: 'game_win' });
+    await passed(SHOW_WIN_AFTER_MS);
     expect(text('win')).toBe('You Win!');
     expect(worker().posted.filter(({ eventName }) => eventName === 'game_win')).toHaveLength(1);
     scripts.stop();
@@ -209,6 +211,7 @@ describe('scripts of a published game', () => {
     const button = document.getElementById('win-again')!;
     expect(button.hidden).toBe(true);
     worker().say({ type: 'game_win' });
+    await passed(SHOW_WIN_AFTER_MS);
     expect(button.hidden).toBe(false);
     // The visitor may still be playing.
     expect(document.activeElement).not.toBe(button);
@@ -440,6 +443,19 @@ describe('the menus of a published game', () => {
     scripts.onEvent('GAME_EVENT', { eventName: 'collectible_collected', sourceEntityId: 'gem', targetEntityId: null });
     await passed(20);
     expect(button()!.textContent).toBe('5 80');
+    scripts.stop();
+  });
+
+  it('take the place of the message after a win, when one opens for it', async () => {
+    const { scripts, mode } = setUp(withUi({ entities: [] }));
+    await scripts.ready();
+    mode('play');
+    await passed(400);
+    scripts.onEvent('GAME_EVENT', { eventName: 'game_win', sourceEntityId: null, targetEntityId: null });
+    await passed(SHOW_WIN_AFTER_MS);
+    expect(button()).not.toBeNull();
+    expect(text('win')).toBe('');
+    expect(document.getElementById('win-again')!.hidden).toBe(true);
     scripts.stop();
   });
 

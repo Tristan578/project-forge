@@ -307,7 +307,7 @@ function onUpdate() {
 | `forge.ui.setWidgetVisible(screen, widget, visible)` | `void` | Update a widget's visibility |
 | `forge.ui.setWidgetStyle(screen, widget, style)` | `void` | Update a widget's style property |
 | `forge.ui.getWidgetValue(screen, widget)` | `unknown` | What a widget shows now: the number of a bar or slider, `true` or `false` of a switch, the text of a text or button; `null` for others |
-| `forge.ui.onButton(functionName, callback)` | `void` | Run `callback` when a button whose action is "Call Function" with this name is pressed |
+| `forge.ui.onButton(functionName, callback)` | `void` | Run `callback` when a button whose action is "Run a script function" with this name is pressed |
 
 A second `onButton` for the same name in one script replaces the first. When several scripts use a name, all of them run, in the order of the scene:
 

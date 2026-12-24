@@ -52,6 +52,8 @@ export function createScreen(onPlayAgain: () => void): Screen {
       }));
     },
     won: (won) => {
+      // A screen reader would say the same text again.
+      if (winAgain.hidden === !won) return;
       win.textContent = won ? 'You Win!' : '';
       winAgain.hidden = !won;
     },

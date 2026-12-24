@@ -4,7 +4,7 @@ import { createWidget } from '@/stores/uiBuilderPresets';
 import type { UIScreen } from '@/stores/uiBuilderTypes';
 import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
 import { setPlayerHealth } from '../playerHealth';
-import { createGameSession, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
+import { createGameSession, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, SHOW_WIN_AFTER_MS, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
 
 type Posted = Record<string, unknown> & { type: string };
 
@@ -127,6 +127,45 @@ describe('a game', () => {
   });
 });
 
+describe('the announcement of a win', () => {
+  const END = screen('End', { blockInput: true });
+  const win = (game: ReturnType<typeof setUp>) => game.session.gameEvent({ eventName: 'game_win', sourceEntityId: null, targetEntityId: null });
+  const start = () => {
+    const game = setUp({ ui: () => ({ ui: { screens: [HUD, END] }, sceneId: 'main' }) });
+    game.session.engineMode('play');
+    return game;
+  };
+
+  it('comes a moment after the win, and goes with the game', async () => {
+    const game = start();
+    const changed = vi.fn();
+    game.session.onChange(changed);
+    win(game);
+    expect(game.session.showsWin()).toBe(false);
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(game.session.showsWin()).toBe(true);
+    expect(changed).toHaveBeenCalled();
+    game.session.restart();
+    expect(game.session.showsWin()).toBe(false);
+    await game.engineDoes('edit');
+    await game.engineDoes('play');
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(game.session.showsWin()).toBe(false);
+  });
+
+  it.each([['at once', 0], ['later', SHOW_WIN_AFTER_MS + 100]])('leaves the place to a menu that opens %s, for good', (_when, wait) => {
+    const game = start();
+    win(game);
+    vi.advanceTimersByTime(wait);
+    game.session.press({ type: 'show_screen', screenId: 'End' });
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(game.session.showsWin()).toBe(false);
+    game.session.press({ type: 'hide_screen', screenId: 'End' });
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(game.session.showsWin()).toBe(false);
+  });
+});
+
 describe('the score', () => {
   const collect = (sourceEntityId: string) => ({ eventName: 'collectible_collected', sourceEntityId, targetEntityId: null });
   const score = (session: GameSession) => session.ui()!.state.get('score');
@@ -230,6 +269,55 @@ describe('a menu that pauses the game', () => {
     await press('hide_screen');
     session.engineMode('paused');
     expect(await press('show_screen')).toBe(false);
+  });
+
+  it('leaves alone a pause that the person made after resuming', async () => {
+    const { session, commands, press } = setUpPause();
+    await press('show_screen');
+    session.engineMode('paused');
+    expect(session.isPausedByMenu()).toBe(true);
+    session.engineMode('play');
+    session.engineMode('paused');
+    expect(session.isPausedByMenu()).toBe(false);
+    session.ui()!.screens.act('hide', 'Pause');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(commands()).toEqual(['pause']);
+  });
+
+  it('does not pause suddenly when a script opened it during a pause of the person', async () => {
+    const { session, commands, press } = setUpPause();
+    session.engineMode('paused');
+    session.ui()!.screens.act('show', 'Pause');
+    await vi.advanceTimersByTimeAsync(1);
+    session.engineMode('play');
+    session.write('score', 1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(commands()).toEqual([]);
+    // The next time it opens is another matter.
+    await press('hide_screen');
+    await press('show_screen');
+    expect(commands()).toEqual(['pause']);
+  });
+
+  it('takes the answer to its own resume for no wish of the person', async () => {
+    const { session, commands, press } = setUpPause();
+    await press('show_screen');
+    session.engineMode('paused');
+    await press('hide_screen');
+    await press('show_screen');
+    session.engineMode('play');
+    session.engineMode('paused');
+    await press('hide_screen');
+    expect(commands()).toEqual(['pause', 'resume', 'pause', 'resume']);
+  });
+
+  it('tells the scripts which screens are open before a button runs one of them', async () => {
+    const { session, posted, worker } = setUp({ ui: () => ({ ui: { screens: [HUD, PAUSE] }, sceneId: 'main' }) });
+    session.engineMode('play');
+    session.press({ type: 'show_screen', screenId: 'Pause' });
+    session.press(BUY);
+    expect(posted('UI_SCREENS').at(-1)).toMatchObject({ visible: { Pause: true } });
+    expect(worker().posted.slice(-2).map(({ type }) => type)).toEqual(['UI_SCREENS', 'UI_BUTTON']);
   });
 
   it('can start the game again', async () => {
