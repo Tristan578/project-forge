@@ -126,9 +126,9 @@ describe('template load lifecycle through engine events (checkpoint interactions
     expect(harness.setScript).toHaveBeenCalled();
   });
 
-  it.each(['wrong ID at the expected count', 'expected IDs plus an extra node'] as const)(
-    'waits through a fresh graph with %s before applying template scripts',
-    async (mismatch) => {
+  it(
+    'waits through a fresh graph that lacks one of its ids before applying template scripts',
+    async () => {
       const { loadTemplate: readTemplate } = await import('@/data/templates');
       const template = await readTemplate('2d-platformer');
       const { result, json } = await queueTemplate();
@@ -141,7 +141,7 @@ describe('template load lifecycle through engine events (checkpoint interactions
       );
       const firstId = scene.entities[0].entityId;
       const unexpected = { ...nodes[firstId], entityId: 'unrelated-node', name: 'Unrelated node' };
-      if (mismatch === 'wrong ID at the expected count') delete nodes[firstId];
+      delete nodes[firstId];
       nodes[unexpected.entityId] = unexpected;
       let finished = false;
       void result.then(() => { finished = true; });
@@ -154,9 +154,7 @@ describe('template load lifecycle through engine events (checkpoint interactions
       await Promise.resolve();
       await Promise.resolve();
 
-      expect(harness.store.getState().nodeCount).toBe(
-        scene.entities.length + (mismatch === 'expected IDs plus an extra node' ? 1 : 0),
-      );
+      expect(harness.store.getState().nodeCount).toBe(scene.entities.length);
       expect(finished).toBe(false);
       expect(harness.setScript).not.toHaveBeenCalled();
       expect(harness.addGameComponent).not.toHaveBeenCalled();

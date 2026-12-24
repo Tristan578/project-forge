@@ -125,6 +125,8 @@ export interface SceneSlice {
   sceneModified: boolean;
   /** Invalidates asynchronous scene work when another scene is requested. */
   sceneOperationRevision: number;
+  /** How many scenes the engine has reported as loaded (`SCENE_LOADED`). */
+  sceneLoadCount: number;
   /** Whether periodic local saves are enabled. */
   autoSaveEnabled: boolean;
   /** Stored project scene summaries for the Scene Browser. */
@@ -626,9 +628,16 @@ export type TemplateApplyDeps = {
  *
  * The watch is armed BEFORE the command goes out, because a synchronous
  * dispatcher (the test doubles, and a same-frame engine) can finish the load
- * before `dispatchCommand` returns. Require the expected entities in a new
- * nodes map: SCENE_LOADED clones the outgoing graph before the actual graph
- * update arrives, so graph identity alone can report success too early.
+ * before `dispatchCommand` returns.
+ *
+ * It has landed when the engine has reported a load and has then sent a graph
+ * with every expected entity. Both are needed: the outgoing scene can have the
+ * same ids (the same template, opened twice), and SCENE_LOADED arrives while
+ * the store still holds the outgoing nodes.
+ *
+ * The number of entities says nothing. The engine keeps what cannot be deleted,
+ * its Main Camera, so there is always more than the template has. Waiting for
+ * the exact number made every template time out without its scripts (#10670).
  */
 function watchForSceneApplied(
   api: StoreApi<SceneSlice & TemplateApplyDeps>,
@@ -636,7 +645,8 @@ function watchForSceneApplied(
   expectedEntityIds: readonly string[],
   operationRevision: number,
 ): { applied: Promise<boolean>; abandon: () => void } {
-  const previousNodes = api.getState().sceneGraph.nodes;
+  const { sceneLoadCount: loadsBefore } = api.getState();
+  let nodesAtLoad: SceneGraph['nodes'] | null = null;
   let settle: ((value: boolean) => void) | null = null;
   let unsubscribe: (() => void) | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -657,9 +667,10 @@ function watchForSceneApplied(
         finish(false);
         return;
       }
+      if (state.sceneLoadCount === loadsBefore) return;
+      nodesAtLoad ??= state.sceneGraph.nodes;
       if (
-        state.sceneGraph.nodes !== previousNodes
-        && state.nodeCount === expectedEntityIds.length
+        state.sceneGraph.nodes !== nodesAtLoad
         && expectedEntityIds.every((id) => state.sceneGraph.nodes[id] !== undefined)
       ) finish(true);
     });
@@ -1057,6 +1068,7 @@ export const createSceneSlice: StateCreator<
   sceneName: 'Untitled',
   sceneModified: false,
   sceneOperationRevision: 0,
+  sceneLoadCount: 0,
   autoSaveEnabled: true,
   scenes: [],
   activeSceneId: null,

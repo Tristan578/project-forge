@@ -285,6 +285,7 @@ export function handleTransformEvent(
       recoverySceneLoaded();
       useEditorStore.setState({
         sceneName: payload.name,
+        sceneLoadCount: useEditorStore.getState().sceneLoadCount + 1,
         // The game UI is loaded when the engine accepts the scene, and can be edited
         // from then until this event. Those edits are not saved anywhere (#10557).
         sceneModified: useUIBuilderStore.getState().editedSinceLoad(),
