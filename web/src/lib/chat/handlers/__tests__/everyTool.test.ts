@@ -25,6 +25,7 @@ const NUMBER = 0.7391;
 interface Schema {
   type?: string | string[];
   enum?: unknown[];
+  anyOf?: Schema[];
   properties?: Record<string, Schema>;
   required?: string[];
   items?: Schema;
@@ -42,6 +43,7 @@ function example(schema: Schema, key: string): unknown {
   if (/entityids$/i.test(key)) return ['b', 'c'];
   if (/entityidb$/i.test(key)) return 'c';
   if (/(entityid|targetentity)$/i.test(key)) return 'b';
+  if (schema.anyOf) return example(schema.anyOf[0], key);
   if (schema.enum) return schema.enum[0];
   const type = Array.isArray(schema.type) ? schema.type[0] : schema.type;
   if (type === 'object') return Object.fromEntries(Object.entries(schema.properties ?? {}).map(([k, s]) => [k, example(s, k)]));
@@ -54,12 +56,12 @@ function example(schema: Schema, key: string): unknown {
 
 /** Why a call that follows the manifest can still be refused here. A crash is not among them. */
 const EXPECTED_REFUSAL = new RegExp([
-  'not found', 'No .+ (for|on) entity', 'has no .+ component', 'is not a terrain', 'No idea with id', // B has only what `start` gives it
+  'not found', 'No library script has', 'No .+ (for|on) entity', 'has no .+ component', 'is not a terrain', 'No idea with id', // B has only what `start` gives it
   'No (2D camera|world data|performance|cutscene)', 'Already in edit mode', 'Not (in play mode|paused)', 'Start Play first', 'in Play', "can't be won yet",
   'not available yet', 'not yet implemented',
   'AudioContext is not defined', 'window is not defined', 'Failed to parse URL', '(Unp|P)ublish failed', // no browser and no server
   'Unknown (palette|device profile)', '[Uu]nsupported (source )?locale', 'not valid JSON', 'malformed', 'Failed to import', // 'text' is no such value
-  'runtime-only', 'exactly one of trace', 'neither PNG nor JPEG', 'prefab data is invalid', 'failed validation', 'could not be captured', 'restore failed', 'waiting for the engine',
+  'runtime-only', 'exactly one of trace', 'neither PNG nor JPEG', 'prefab data is invalid', 'file could not be read', 'failed validation', 'could not be captured', 'restore failed', 'waiting for the engine',
 ].join('|'));
 const FAILS_ANYWAY: Record<string, string> = { set_visual_script: 'crashes on a graph without nodes; #10678' };
 
