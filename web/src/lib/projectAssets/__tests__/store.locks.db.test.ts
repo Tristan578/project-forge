@@ -75,6 +75,11 @@ async function send({ user, project }: Awaited<ReturnType<typeof seed>>, bytes: 
 let width = 0;
 const newImage = () => png(1 + (width += 1), 1 + (Date.now() % 8000));
 
+// Skipped is green. In the job that sets the database up, it must not be.
+it.runIf(process.env.LOCK_TESTS_REQUIRED === 'true')('has the database that CI sets up for it', () => {
+  expect(available, 'E2E_NEON_HTTP_ENDPOINT is not set').toBe(true);
+});
+
 describe.skipIf(!available)('two connections', () => {
   it('cannot reserve more than the plan holds', async () => {
     for (let round = 0; round < 5; round += 1) {

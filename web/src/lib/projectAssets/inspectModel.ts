@@ -9,7 +9,7 @@
  */
 
 import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
-import { bytesToRead, inspectImage } from './inspectImage';
+import { IMAGE_LIMITS, inspectImage, openingCost, type ImageCost } from './inspectImage';
 import { AssetRefusedError, refuse } from './refused';
 
 /** Named as in the engine. A test compares them. */
@@ -22,8 +22,6 @@ export const MODEL_LIMITS = {
   MAX_TEXT: 2 ** 26,
   /** Of all textures; each decodes its image again. */
   MAX_PIXELS: PROJECT_ASSET_LIMITS.modelPixels,
-  /** What is read and unpacked for all textures before their pixels are. */
-  MAX_IMAGE_BYTES: 2 ** 30,
   /** Objects and lists in the JSON. */
   MAX_JSON_OBJECTS: 2 ** 19,
   /** Everything in the JSON. */
@@ -32,7 +30,8 @@ export const MODEL_LIMITS = {
   MAX_FAN: 1024,
   MAX_SHAPE_KEYS: 256,
 } as const;
-const { MAX_OBJECTS, MAX_DEPTH, MAX_VALUES, MAX_TEXT, MAX_PIXELS, MAX_IMAGE_BYTES, MAX_JSON_OBJECTS, MAX_JSON_VALUES, MAX_FAN, MAX_SHAPE_KEYS } = MODEL_LIMITS;
+const { MAX_OBJECTS, MAX_DEPTH, MAX_VALUES, MAX_TEXT, MAX_PIXELS, MAX_JSON_OBJECTS, MAX_JSON_VALUES, MAX_FAN, MAX_SHAPE_KEYS } = MODEL_LIMITS;
+const { MAX_IMAGE_BYTES, MAX_SCANNED } = IMAGE_LIMITS;
 
 /** The extensions that the engine's parser knows (`ENABLED_EXTENSIONS` in `gltf-json`). */
 const EXTENSIONS: ReadonlySet<unknown> = new Set([
@@ -354,33 +353,34 @@ class Model {
       images.set(source, { ...image, same: view ? `${view.source} ${view.offset} ${view.length} ${image.type}` : `image ${index}` });
     }
     // Each step reads more of the images than the one before, so the limit is checked before it.
-    const ofEachTexture = (cost: (image: { type: string; bytes: Uint8Array }, index: number) => number) => {
-      const costs = new Map<string, number>();
-      return this.textures.reduce((sum, { source }) => {
+    const ofEachTexture = <T,>(cost: (image: { type: string; bytes: Uint8Array }) => T, add: (cost: T) => void) => {
+      const costs = new Map<string, T>();
+      for (const { source } of this.textures) {
         const image = images.get(source)!;
-        const known = costs.get(image.same) ?? cost(image, source as number);
-        costs.set(image.same, known);
-        return sum + known;
-      }, 0);
-    };
-    const limit = (total: number) => {
-      if (total > MAX_IMAGE_BYTES) {
-        refuse('image_bytes', 'the textures in the model take too long to read. Use fewer, or save their images without colour profiles');
+        if (!costs.has(image.same)) {
+          try {
+            costs.set(image.same, cost(image));
+          } catch (error) {
+            if (!(error instanceof AssetRefusedError)) throw error;
+            throw new AssetRefusedError(error.message.replace(/^An image/, `Image ${source as number + 1} of the model`), error.code);
+          }
+        }
+        add(costs.get(image.same)!);
       }
     };
-    limit(ofEachTexture(({ bytes }) => bytes.length));
-    limit(ofEachTexture(({ bytes }) => bytesToRead(bytes)));
-    const pixels = ofEachTexture(({ bytes, type }, index) => {
-      try {
-        return inspectImage(bytes, type);
-      } catch (error) {
-        if (!(error instanceof AssetRefusedError)) throw error;
-        throw new AssetRefusedError(error.message.replace(/^An image/, `Image ${index + 1} of the model`), error.code);
-      }
-    });
+    const tooSlow = () => refuse('image_bytes', 'the textures in the model take too long to read. Use fewer, or save their images again without extra data');
+    const limit = (cost: (image: { bytes: Uint8Array }) => number) => {
+      let total = 0;
+      ofEachTexture(cost, (more) => { if ((total += more) > MAX_IMAGE_BYTES) tooSlow(); });
+    };
+    limit(({ bytes }) => bytes.length);
+    limit(({ bytes }) => openingCost(bytes));
+    let [pixels, scanned] = [0, 0];
+    ofEachTexture<ImageCost>(({ bytes, type }) => inspectImage(bytes, type), (more) => { pixels += more.pixels; scanned += more.scanned; });
     if (pixels > MAX_PIXELS) {
       refuse('pixels', 'the textures in the model are too large together. Make them smaller, or use fewer');
     }
+    if (scanned > MAX_SCANNED) tooSlow();
   }
 
   private readImage({ bufferView, mimeType, uri }: Fields, index: number): { type: string; bytes: Uint8Array } {

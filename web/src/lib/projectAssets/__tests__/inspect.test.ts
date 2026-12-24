@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AssetRefusedError, inspectAsset, withinTime } from '../inspect';
-import { MAX_COLOUR_PROFILE } from '../inspectImage';
+import { deflateSync } from 'node:zlib';
+import { IMAGE_LIMITS, openingCost } from '../inspectImage';
 import { MODEL_LIMITS } from '../inspectModel';
 import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
 import { glb, png } from './files';
@@ -44,8 +45,48 @@ describe('images', () => {
       const other = Buffer.concat([Buffer.from([0, 0, 0, 1]), Buffer.from('tEXta'), Buffer.alloc(4)]);
       return Buffer.concat([png(1, 1), other, head, Buffer.alloc(size + 4)]);
     };
-    expect(refusal(withProfile(MAX_COLOUR_PROFILE))).toBeNull();
-    expect(refusal(withProfile(MAX_COLOUR_PROFILE + 1))).toContain('colour profile');
+    expect(refusal(withProfile(IMAGE_LIMITS.MAX_COLOUR_PROFILE))).toBeNull();
+    expect(refusal(withProfile(IMAGE_LIMITS.MAX_COLOUR_PROFILE + 1))).toContain('colour profile');
+  });
+});
+
+// What the engine's decoders take minutes for. `image_inspect_tests.rs` has the same files.
+describe('images that are small and slow', () => {
+  const segment = (kind: number, data: Uint8Array) =>
+    Buffer.concat([Buffer.from([0xff, kind, (data.length + 2) >> 8, (data.length + 2) & 255]), data]);
+  /** A JPEG with this many scans of three colours, and nothing in them. */
+  const scans = (side: number, count: number, before: Uint8Array = Buffer.alloc(0)) => Buffer.concat([
+    Buffer.from([0xff, 0xd8]), before,
+    segment(0xc2, Buffer.from([8, side >> 8, side & 255, side >> 8, side & 255, 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0])),
+    ...Array.from({ length: count }, () => segment(0xda, Buffer.from([3, 1, 0, 2, 0, 3, 0, 0, 0, 0]))),
+  ]);
+  const xmp = segment(0xe1, Buffer.concat([Buffer.from('http://ns.adobe.com/xmp/extension/\0'), Buffer.alloc(40, 'a')]));
+  const many = (part: Uint8Array, count: number) => Buffer.alloc(part.length * count, part);
+  const comment = Buffer.from([0xff, 0xfe, 0, 2]);
+
+  it.each([
+    ['XMP segments', scans(8, 1, many(xmp, 160)), scans(8, 1, many(xmp, 16_000))],
+    ['XMP segments after stray bytes', scans(8, 1, Buffer.concat([comment, Buffer.from('?'), many(comment, 1_000)])), scans(8, 1, Buffer.concat([comment, Buffer.from('?'), many(xmp, 1_000), many(comment, 200_000)]))],
+    ['scans', scans(8192, 5), scans(8192, 11)],
+    ['Huffman tables', scans(8, 1, segment(0xc4, Buffer.alloc(400))), scans(8, 1, many(segment(0xc4, Buffer.alloc(65_000)), 100))],
+  ])('refuses too many %s', (_name, few, tooMany) => {
+    expect(refusal(few)).toBeNull();
+    expect(refusal(tooMany)).toBe('An image takes too long to read. Save it again as PNG or JPEG, without extra data.');
+  });
+
+  it('charges a colour profile for what it unpacks to', () => {
+    const withProfile = (size: number) => {
+      const data = Buffer.concat([Buffer.from('p\0\0'), deflateSync(Buffer.alloc(size))]);
+      const head = Buffer.alloc(8);
+      head.writeUInt32BE(data.length, 0);
+      head.write('iCCP', 4);
+      const whole = png(1, 1);
+      return Buffer.concat([whole.subarray(0, 33), head, data, Buffer.alloc(4), whole.subarray(33)]);
+    };
+    expect(refusal(withProfile(IMAGE_LIMITS.MAX_UNPACKED_PROFILE))).toBeNull();
+    expect(refusal(withProfile(IMAGE_LIMITS.MAX_UNPACKED_PROFILE + 1))).toContain('colour profile');
+    // 400 small textures with an ordinary one can be used together.
+    expect(openingCost(withProfile(3144)) * 400).toBeLessThan(IMAGE_LIMITS.MAX_IMAGE_BYTES / 4);
   });
 });
 
@@ -111,7 +152,7 @@ describe('models', () => {
   });
 
   it('has the limits of the engine', () => {
-    expect({ ...MODEL_LIMITS, MAX_IMAGE_SIDE: PROJECT_ASSET_LIMITS.imageSide, MAX_COLOUR_PROFILE }).toEqual(limits);
+    expect({ ...MODEL_LIMITS, ...IMAGE_LIMITS, MAX_IMAGE_SIDE: PROJECT_ASSET_LIMITS.imageSide }).toEqual(limits);
   });
 
   it('counts the JSON before it is parsed', () => {
@@ -234,7 +275,7 @@ describe('models', () => {
   };
 
   // These took 22 seconds and 3 minutes, and were accepted.
-  it.each([[100, 'image_bytes'], [1_000, 'image_bytes'], [10_000, 'image_bytes'], [50, null]])(
+  it.each([[100, 'image_bytes'], [1_000, 'image_bytes'], [10_000, 'image_bytes'], [10, null]])(
     'reads an image of many empty parts once for %s textures', (textures, refused) => {
       const file = texturesOfOneImage(textures, emptyParts(1_000_000), 'image/png');
       const started = performance.now();
@@ -249,7 +290,7 @@ describe('models', () => {
     });
 
   it('counts the empty parts of a JPEG as well', () => {
-    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(1_000_000, Buffer.from([0xff, 0xfe, 0, 2]))]);
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1_000_000, Buffer.from([0xff, 0xfe, 0, 2]))]);
     expect(refusal(texturesOfOneImage(40, jpeg, 'image/jpeg'), 'model')).toContain('take too long to read');
     expect(refusal(texturesOfOneImage(1, jpeg, 'image/jpeg'), 'model')).toContain('is damaged');
   });

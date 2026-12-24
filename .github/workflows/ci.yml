@@ -2632,7 +2632,9 @@ jobs:
       # Postgres that has more (#10565).
       - name: Test the locks of stored files with several connections
         working-directory: web
-        run: npx vitest run src/lib/projectAssets/__tests__/store.locks.db.test.ts --reporter=verbose
+        env:
+          LOCK_TESTS_REQUIRED: 'true'
+        run: npx vitest run locks.db.test.ts --reporter=verbose
 
       # --- Engine: the smoke gate's artifact, never a rebuild -----------------
       - name: Download the WebGL2 engine built for the smoke gate
