@@ -41,13 +41,13 @@ One additive migration.
 - **Size:** each distinct file counts once. Above 100 MB the dialog warns, above 250 MB the answer is 413.
 - **Rows decide, not the switch.** If storage is off, files with rows are still recorded, so publishing during a mistake does not drop them. Files without rows are asked about as always, because the game lacks them either way.
 
-**Writing.** The request first reads the pairs `(asset_id, blob_id)` that it will publish. Then one transaction does this:
+**Writing.** The request first reads the pairs `(asset_id, blob_id)` that it will publish, and in one query the game's version and the blobs it uses now. All statements of a transaction are sent at once, so none can use what an earlier one returned. Then one transaction does this:
 
-1. Lock the content hashes of those pairs and of the game's present rows, in the order that deletion uses.
-2. Run the statement in `commitPublication`. It writes nothing unless every pair is still in `project_assets`. In the same statement it upserts the game's rows, and deletes those that are no longer in the list. No row is both deleted and inserted, so the order does not matter. It returns the blobs that the game used before.
-3. Mark those of them that nothing uses any more. After the commit, `releaseAssetBlobs` deletes them. If the server stops in between, the mark is what the clean-up finds.
+1. Lock the content hashes of those pairs and of the blobs used now, in the order that deletion uses.
+2. Run the statement in `commitPublication`. It writes nothing unless every pair is still in `project_assets`. In the same statement it upserts the game's rows, and deletes those that are no longer in the list. Both depend on the row that the publication returns, so the loser of two requests changes nothing. No row is both deleted and inserted, so the order does not matter.
+3. Mark those of the blobs used before that nothing uses any more. If another publication came between, step 2 has written nothing, and this marks only what is unused anyway. After the commit, `releaseAssetBlobs` deletes them. If the server stops in between, the mark is what the clean-up finds.
 
-So the result is a complete game or none. If a pair is gone, the answer is `FILES_NOT_STORED`; if the version has changed, it is the 409 of today. While the lock is held and the row in `project_assets` exists, nobody can delete the object.
+So the result is a complete game or none. If the version has changed, the answer is the 409 of today. If a pair is gone, the request reads the files again: a missing one gives `FILES_NOT_STORED`. If the id was stored again with other content, nothing is missing, so it tries once more, and then answers 409 "try again". While the lock is held and the row in `project_assets` exists, nobody can delete the object.
 
 ## 4. Reading
 
@@ -96,6 +96,7 @@ So the result is a complete game or none. If a pair is gone, the answer is `FILE
   | `commitPublication` | §3. Also when a link that was taken down is used for another project |
   | The query for leftovers in `docs/operations/project-assets.md` | Otherwise it lists published files as unused |
 
+- **Deleting one file** from a project comes later (PR 5 of the other spec). Removing a row from `project_assets` has to take the same lock on the hash.
 - **Quota.** Published files count for their creator, once for each distinct content together with the project's. Otherwise publishing and then deleting the file would give free storage. Files of a remix do not count, as today.
 - **Games from before** have no rows. They look as they do now until they are published again.
 
