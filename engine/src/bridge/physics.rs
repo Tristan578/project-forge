@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use crate::core::{
     entity_id::EntityId,
     history::HistoryStack,
-    pending_commands::PendingCommands,
+    pending_commands::{EntityType, PendingCommands},
     physics::{PhysicsData, PhysicsEnabled},
     physics_2d::{Physics2dData, Physics2dEnabled},
     engine_mode::EngineMode,
@@ -113,11 +113,11 @@ pub(super) fn apply_physics_updates(
 pub(super) fn apply_physics_toggles(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&PhysicsData>, Option<&PhysicsEnabled>)>,
+    query: Query<(Entity, &EntityId, &Transform, Option<&EntityType>, Option<&PhysicsData>, Option<&PhysicsEnabled>)>,
 ) {
     for toggle in pending.physics_toggles.drain(..) {
         let mut matched = false;
-        for (entity, entity_id, physics_data, phys_enabled) in query.iter() {
+        for (entity, entity_id, transform, entity_type, physics_data, phys_enabled) in query.iter() {
             if entity_id.0 == toggle.entity_id {
                 matched = true;
                 if toggle.enabled {
@@ -126,7 +126,7 @@ pub(super) fn apply_physics_toggles(
                         commands.entity(entity).insert(PhysicsEnabled);
                     }
                     if physics_data.is_none() {
-                        let default_data = PhysicsData::default();
+                        let default_data = PhysicsData::for_object(entity_type.copied(), transform.scale);
                         events::emit_physics_changed(&toggle.entity_id, &default_data, true);
                         commands.entity(entity).insert(default_data);
                     } else if let Some(pd) = physics_data {

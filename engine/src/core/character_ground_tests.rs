@@ -1,0 +1,250 @@
+//! The first game of a beginner: a ground, and a player on it (#10666).
+//!
+//! These tests run the real Rapier pipeline with the engine's own lifecycle and movement
+//! systems, because the fault was in how the two meet.
+
+use std::time::Duration;
+
+use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
+use bevy_rapier3d::prelude::*;
+
+use super::character_controller::CharacterControllerDiagnostics;
+use super::engine_mode::EngineMode;
+use super::entity_id::EntityId;
+use super::game_components::{
+    system_character_controller, CharacterControllerData, GameComponentData, GameComponentRuntime, GameComponents,
+};
+use super::input::InputState;
+use super::pending_commands::EntityType;
+use super::physics::{add_lifecycle_systems, ColliderShape, PhysicsData, PhysicsEnabled, RigidBodyKind};
+
+struct Scene {
+    app: App,
+    player: Entity,
+}
+
+fn scene(ground: EntityType, ground_scale: Vec3, ground_y: f32, player_y: f32) -> Scene {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, TransformPlugin))
+        .add_plugins(RapierPhysicsPlugin::<NoUserData>::default())
+        .insert_resource(EngineMode::Edit)
+        .init_resource::<InputState>()
+        .init_resource::<GameComponentRuntime>();
+    add_lifecycle_systems(&mut app);
+    super::character_controller::add_separation_system(&mut app);
+    app.add_systems(Update, system_character_controller.run_if(|mode: Res<EngineMode>| *mode == EngineMode::Play));
+    app.world_mut().spawn((
+        EntityId("ground".into()),
+        ground,
+        Transform::from_xyz(0.0, ground_y, 0.0).with_scale(ground_scale),
+        PhysicsData { body_type: RigidBodyKind::Fixed, ..default() },
+        PhysicsEnabled,
+    ));
+    let player = app
+        .world_mut()
+        .spawn((
+            EntityId("player".into()),
+            EntityType::Cube,
+            Transform::from_xyz(0.0, player_y, 0.0),
+            PhysicsData::default(),
+            PhysicsEnabled,
+            GameComponents { components: vec![GameComponentData::CharacterController(CharacterControllerData::default())] },
+        ))
+        .id();
+    app.finish();
+    app.cleanup();
+    Scene { app, player }
+}
+
+impl Scene {
+    fn frame(&mut self, seconds: f32) {
+        self.app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(seconds)));
+        self.app.update();
+    }
+
+    fn height(&self) -> f32 {
+        self.app.world().get::<Transform>(self.player).unwrap().translation.y
+    }
+
+    /// Add something solid that does not move.
+    fn wall(&mut self, at: Vec3, scale: Vec3) {
+        self.app.world_mut().spawn((
+            EntityType::Cube,
+            Transform::from_translation(at).with_scale(scale),
+            PhysicsData { body_type: RigidBodyKind::Fixed, ..default() },
+            PhysicsEnabled,
+        ));
+    }
+
+    /// Press Play and let the game run for three seconds, with the given first frames.
+    fn play(&mut self, first_frames: &[f32]) -> f32 {
+        for _ in 0..3 {
+            self.frame(1.0 / 60.0);
+        }
+        self.app.insert_resource(EngineMode::Play);
+        for &seconds in first_frames {
+            self.frame(seconds);
+        }
+        for _ in 0..180 {
+            self.frame(1.0 / 60.0);
+        }
+        self.height()
+    }
+}
+
+/// Lengths of the first frames of a game, in seconds. The first is long on a slow machine.
+/// The old fault came and went with this number.
+const FIRST_FRAMES: [f32; 14] =
+    [0.0, 0.001, 0.002, 0.004, 0.0069, 0.0083, 0.012, 1.0 / 60.0, 0.02, 0.033, 0.05, 0.1, 0.17, 0.25];
+
+/// Rapier keeps this distance between a character and the ground.
+const GAP: f32 = super::character_controller::CONTROLLER_OFFSET;
+
+#[track_caller]
+fn stands_at(make: impl Fn() -> Scene, height: f32) {
+    let wrong: Vec<_> = FIRST_FRAMES
+        .iter()
+        .map(|&first| (first, make().play(&[first, first, 1.0 / 60.0, first])))
+        .filter(|(_, y)| (y - height).abs() > 0.005)
+        .collect();
+    assert!(wrong.is_empty(), "the player must stand at {height}; (first frame, height): {wrong:?}");
+}
+
+/// Ground of a beginner: a Plane stretched to 10, at height 0.
+fn plane(player_y: f32) -> Scene {
+    scene(EntityType::Plane, Vec3::new(10.0, 1.0, 10.0), 0.0, player_y)
+}
+
+#[test]
+fn the_player_of_a_first_game_stands_on_the_visible_ground() {
+    stands_at(|| plane(1.0), 0.5 + GAP);
+}
+
+#[test]
+fn a_player_placed_exactly_on_the_ground_stays_on_it() {
+    stands_at(|| plane(0.5), 0.5 + GAP);
+    stands_at(|| scene(EntityType::Cube, Vec3::new(10.0, 1.0, 10.0), -0.5, 0.5), 0.5 + GAP);
+}
+
+#[test]
+fn a_player_almost_on_the_ground_stays_on_it() {
+    for above in [0.001, 0.005, 0.009, 0.011, 0.015, 0.019, 0.021, 0.03] {
+        stands_at(|| plane(0.5 + above), 0.5 + GAP);
+    }
+}
+
+#[test]
+fn a_player_that_starts_inside_the_ground_is_put_on_top_of_it() {
+    // 0.0: where the Add menu puts a new object, half in the ground.
+    for y in [0.45, 0.3, 0.1, 0.0, -0.1] {
+        stands_at(|| plane(y), 0.5 + GAP);
+    }
+    stands_at(|| scene(EntityType::Cube, Vec3::new(10.0, 1.0, 10.0), -0.5, 0.0), 0.5 + GAP);
+}
+
+#[test]
+fn a_player_dropped_from_a_height_lands_on_the_ground() {
+    stands_at(|| plane(2.5), 0.5 + GAP);
+}
+
+#[test]
+fn the_collider_of_a_stretched_object_is_as_large_as_the_object() {
+    // Top of a floor 0.2 thick.
+    stands_at(|| scene(EntityType::Cube, Vec3::new(10.0, 0.2, 10.0), 0.0, 1.0), 0.1 + 0.5 + GAP);
+    // The Plane mesh is 2 wide, so at 3 it ends at 3.
+    for (x, holds) in [(2.9, true), (3.6, false)] {
+        let mut scene = scene(EntityType::Plane, Vec3::new(3.0, 1.0, 3.0), 0.0, 1.0);
+        let player = scene.player;
+        scene.app.world_mut().get_mut::<Transform>(player).unwrap().translation.x = x;
+        assert_eq!(scene.play(&[]) > 0.0, holds, "a player at {x} on a ground that ends at 3");
+    }
+}
+
+#[test]
+fn a_plane_stretched_in_height_still_has_its_collider_on_the_surface() {
+    stands_at(|| scene(EntityType::Plane, Vec3::splat(10.0), 0.0, 1.0), 0.5 + GAP);
+}
+
+#[test]
+fn a_player_that_starts_against_a_wall_is_not_lifted_onto_it() {
+    let mut scene = plane(0.5);
+    scene.wall(Vec3::new(0.9, 0.5, 0.0), Vec3::ONE);
+    let height = scene.play(&[0.05]);
+    let x = scene.app.world().get::<Transform>(scene.player).unwrap().translation.x;
+    assert!((height - 0.5 - GAP).abs() < 0.005, "height {height}");
+    assert!((-0.13..-0.11).contains(&x), "x {x}");
+}
+
+#[test]
+fn a_player_whose_head_touches_a_ceiling_stays_below_it() {
+    let mut scene = plane(0.6);
+    scene.wall(Vec3::new(0.0, 1.55, 0.0), Vec3::new(4.0, 1.0, 4.0));
+    assert!((scene.play(&[0.05]) - 0.5 - GAP).abs() < 0.005);
+}
+
+#[test]
+fn a_loose_crate_on_the_head_does_not_press_the_player_into_the_ground() {
+    let mut scene = plane(0.5);
+    scene.app.world_mut().spawn((
+        EntityType::Cube,
+        Transform::from_xyz(0.0, 1.5, 0.0),
+        PhysicsData::default(),
+        PhysicsEnabled,
+    ));
+    assert!(scene.play(&[0.05]) > 0.5);
+}
+
+#[test]
+fn a_small_fast_ball_does_not_pass_through_a_plane() {
+    let mut scene = plane(0.5);
+    let ball = scene
+        .app
+        .world_mut()
+        .spawn((
+            EntityType::Sphere,
+            Transform::from_xyz(5.0, 20.0, 0.0).with_scale(Vec3::splat(0.4)),
+            PhysicsData { collider_shape: ColliderShape::Ball, ..default() },
+            PhysicsEnabled,
+        ))
+        .id();
+    scene.play(&[]);
+    let y = scene.app.world().get::<Transform>(ball).unwrap().translation.y;
+    assert!(y > 0.1, "the ball is at {y}");
+}
+
+#[test]
+fn a_player_that_arrives_after_play_started_gets_its_physics() {
+    // An exported game: the scene and Play are sent so close together that the objects
+    // can come a frame later (#10666).
+    let mut scene = plane(0.5);
+    let player = scene.player;
+    let world = scene.app.world_mut();
+    let objects: Vec<Entity> = world.query_filtered::<Entity, With<PhysicsEnabled>>().iter(world).collect();
+    let mut late = Vec::new();
+    for entity in objects {
+        let physics = world.get::<PhysicsData>(entity).unwrap().clone();
+        let components = world.get::<GameComponents>(entity).cloned();
+        let (kind, transform) = (*world.get::<EntityType>(entity).unwrap(), *world.get::<Transform>(entity).unwrap());
+        late.push((entity == player, kind, transform, physics, components));
+        world.despawn(entity);
+    }
+    scene.app.insert_resource(EngineMode::Play);
+    scene.frame(0.1);
+    for (is_player, kind, transform, physics, components) in late {
+        let mut spawned = scene.app.world_mut().spawn((kind, transform, physics, PhysicsEnabled));
+        if let Some(components) = components {
+            spawned.insert(components);
+        }
+        let id = spawned.id();
+        if is_player {
+            scene.player = id;
+        }
+    }
+    for _ in 0..120 {
+        scene.frame(1.0 / 60.0);
+    }
+    assert!((scene.height() - 0.5 - GAP).abs() < 0.005, "height {}", scene.height());
+    let skipped = &scene.app.world().resource::<CharacterControllerDiagnostics>().skipped_without_collider;
+    assert!(skipped.is_empty(), "no warning about a player that has physics: {skipped:?}");
+}

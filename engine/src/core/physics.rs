@@ -9,6 +9,7 @@ use bevy_rapier3d::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::engine_mode::EngineMode;
+use super::pending_commands::EntityType;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -62,6 +63,25 @@ pub struct PhysicsData {
     pub lock_rotation_y: bool,
     pub lock_rotation_z: bool,
     pub is_sensor: bool,
+}
+
+impl PhysicsData {
+    /// The physics an object gets when the box is ticked for the first time.
+    ///
+    /// A ground stays where it is. As a body that falls, it left the player without a
+    /// floor in the first game a beginner makes (#10666). The size decides, not what
+    /// lies on it, because the ground is usually the first object. Anything else falls,
+    /// and the creator can change either.
+    pub fn for_object(entity_type: Option<EntityType>, scale: Vec3) -> Self {
+        let size = scale.abs();
+        let width = size.x.min(size.z);
+        let is_ground = match entity_type {
+            Some(EntityType::Plane) => true,
+            Some(EntityType::Cube | EntityType::Cylinder) => width >= 3.0 && size.y * 4.0 <= width,
+            _ => false,
+        };
+        Self { body_type: if is_ground { RigidBodyKind::Fixed } else { RigidBodyKind::Dynamic }, ..Self::default() }
+    }
 }
 
 impl Default for PhysicsData {
@@ -278,24 +298,45 @@ fn build_locked_axes(data: &PhysicsData) -> LockedAxes {
     axes
 }
 
-/// Create a Rapier Collider based on shape and entity scale.
-/// For Auto, defaults to cuboid (most common primitive shape).
-pub fn make_collider(shape: &ColliderShape, scale: Vec3) -> Collider {
+/// How far the collider of a flat Plane reaches below its surface, in world units.
+///
+/// A sheet without thickness lets a small, fast object pass between two steps.
+pub const PLANE_COLLIDER_DEPTH: f32 = 0.2;
+
+/// Half the side of the Plane mesh, before scaling (`Plane3d` of 2 x 2 in `entity_factory`).
+const PLANE_HALF_SIZE: f32 = 1.0;
+
+/// Create a Rapier collider for an object, before scaling.
+///
+/// Rapier multiplies a collider with the scale of its object (`apply_scale` in
+/// bevy_rapier). A size that already holds the scale is scaled twice: a floor stretched
+/// to 10 got a collider of 100, and one of thickness 0.2 let the player sink into it.
+///
+/// For Auto, defaults to a box, which for a flat Plane lies under its visible surface.
+pub fn make_collider(shape: &ColliderShape, entity_type: Option<EntityType>, scale: Vec3) -> Collider {
     match shape {
-        ColliderShape::Cuboid | ColliderShape::Auto => {
-            Collider::cuboid(scale.x * 0.5, scale.y * 0.5, scale.z * 0.5)
+        ColliderShape::Cuboid | ColliderShape::Auto if entity_type == Some(EntityType::Plane) => {
+            plane_collider(scale.y)
         }
-        ColliderShape::Ball => {
-            let radius: f32 = scale.x.max(scale.y).max(scale.z) * 0.5;
-            Collider::ball(radius)
-        }
-        ColliderShape::Cylinder => {
-            Collider::cylinder(scale.y * 0.5, scale.x * 0.5)
-        }
-        ColliderShape::Capsule => {
-            Collider::capsule_y(scale.y * 0.25, scale.x * 0.25)
-        }
+        ColliderShape::Cuboid | ColliderShape::Auto => Collider::cuboid(0.5, 0.5, 0.5),
+        ColliderShape::Ball => Collider::ball(0.5),
+        ColliderShape::Cylinder => Collider::cylinder(0.5, 0.5),
+        ColliderShape::Capsule => Collider::capsule_y(0.25, 0.25),
     }
+}
+
+/// A slab with its top on the surface of the Plane, [`PLANE_COLLIDER_DEPTH`] deep in the
+/// world however the Plane is stretched.
+fn plane_collider(scale_y: f32) -> Collider {
+    let depth = PLANE_COLLIDER_DEPTH / scale_y.abs().max(1e-3);
+    let corners: Vec<Vec3> = [0.0, -depth]
+        .into_iter()
+        .flat_map(|y| {
+            [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)]
+                .map(|(x, z)| Vec3::new(x * PLANE_HALF_SIZE, y, z * PLANE_HALF_SIZE))
+        })
+        .collect();
+    Collider::convex_hull(&corners).unwrap_or_else(|| Collider::cuboid(PLANE_HALF_SIZE, 1e-3, PLANE_HALF_SIZE))
 }
 
 // ---------------------------------------------------------------------------
@@ -306,12 +347,12 @@ pub fn make_collider(shape: &ColliderShape, scale: Vec3) -> Collider {
 type PhysicsAttachQuery<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static PhysicsData, &'static Transform),
+    (Entity, &'static PhysicsData, &'static Transform, Option<&'static EntityType>),
     (With<PhysicsEnabled>, Without<RigidBody>),
 >;
 
 /// Unified system managing the physics simulation lifecycle.
-/// Handles Edit→Play (attach), Play→Edit (detach), and Paused states.
+/// Handles Play (attach), Play→Edit (detach), and Paused states.
 ///
 /// `pub(crate)` only so the ordering edge against
 /// `manage_character_controller_lifecycle` can be exercised by a test that
@@ -337,12 +378,13 @@ pub(crate) fn manage_physics_lifecycle(
         }
     }
 
-    // Transition: Edit → Play — attach Rapier components
-    let entering_play = current == EngineMode::Play
-        && prev.is_none_or(|p| p == EngineMode::Edit);
-    if entering_play {
-        for (entity, physics_data, transform) in to_attach.iter() {
-            let collider = make_collider(&physics_data.collider_shape, transform.scale);
+    // While playing, attach Rapier components to every object that has none. Not only in
+    // the frame Play starts: an exported game loads its scene and presses Play so close
+    // together that the objects can arrive a frame later, and a player without a collider
+    // falls or walks through everything (#10666).
+    if current == EngineMode::Play && !to_attach.is_empty() {
+        for (entity, physics_data, transform, entity_type) in to_attach.iter() {
+            let collider = make_collider(&physics_data.collider_shape, entity_type.copied(), transform.scale);
             let rigid_body = to_rapier_body(&physics_data.body_type);
             let locked_axes = build_locked_axes(physics_data);
 
@@ -415,7 +457,8 @@ fn manage_joint_lifecycle(
     // Transition: Edit → Play — attach Rapier joints
     let entering_play = current == EngineMode::Play
         && prev.is_none_or(|p| p == EngineMode::Edit);
-    if entering_play {
+    if current == EngineMode::Play && !to_attach.is_empty() {
+        let mut attached = 0usize;
         for (entity, joint_data) in to_attach.iter() {
             // Resolve connected entity ID to Bevy Entity
             let connected_entity = entity_id_query
@@ -424,10 +467,13 @@ fn manage_joint_lifecycle(
                 .map(|(e, _)| e);
 
             let Some(connected_entity) = connected_entity else {
-                tracing::warn!(
-                    "Joint connected entity not found: {}",
-                    joint_data.connected_entity_id
-                );
+                // Once, not in every frame that it stays missing.
+                if entering_play {
+                    tracing::warn!(
+                        "Joint connected entity not found: {}",
+                        joint_data.connected_entity_id
+                    );
+                }
                 continue;
             };
 
@@ -500,8 +546,11 @@ fn manage_joint_lifecycle(
             };
 
             commands.entity(entity).insert(ImpulseJoint::new(connected_entity, joint));
+            attached += 1;
         }
-        tracing::info!("Joints attached: {} joints", to_attach.iter().count());
+        if attached > 0 {
+            tracing::info!("Joints attached: {attached} joints");
+        }
     }
 
     // Transition: Play/Paused → Edit (Stop) — remove all ImpulseJoint components
@@ -558,6 +607,7 @@ impl Plugin for PhysicsPlugin {
             .add_systems(Update, manage_joint_lifecycle.in_set(PlaySystemSet));
 
         add_lifecycle_systems(app);
+        super::character_controller::add_separation_system(app);
     }
 }
 
@@ -579,6 +629,21 @@ mod tests {
     /// attribute rather than a hand-written `impl`. That is terser but positional:
     /// moving the attribute to another variant silently changes what every
     /// `..Default::default()` in the codebase produces. Pin the values.
+    #[test]
+    fn a_ground_does_not_fall_when_physics_is_ticked() {
+        let body = |entity_type, scale| PhysicsData::for_object(Some(entity_type), scale).body_type;
+        assert_eq!(body(EntityType::Plane, Vec3::ONE), RigidBodyKind::Fixed);
+        assert_eq!(body(EntityType::Cube, Vec3::new(10.0, 1.0, 10.0)), RigidBodyKind::Fixed);
+        assert_eq!(body(EntityType::Cube, Vec3::new(10.0, 0.2, 4.0)), RigidBodyKind::Fixed);
+        // A crate, a plank, a tower, a big box and a model of unknown size are not a ground.
+        assert_eq!(body(EntityType::Cube, Vec3::ONE), RigidBodyKind::Dynamic);
+        assert_eq!(body(EntityType::Cube, Vec3::new(4.0, 0.1, 0.5)), RigidBodyKind::Dynamic);
+        assert_eq!(body(EntityType::Cube, Vec3::new(3.0, 9.0, 3.0)), RigidBodyKind::Dynamic);
+        assert_eq!(body(EntityType::Cube, Vec3::splat(10.0)), RigidBodyKind::Dynamic);
+        assert_eq!(body(EntityType::GltfModel, Vec3::new(10.0, 1.0, 10.0)), RigidBodyKind::Dynamic);
+        assert_eq!(PhysicsData::for_object(None, Vec3::ONE), PhysicsData::default());
+    }
+
     #[test]
     fn enum_defaults_are_auto_and_dynamic() {
         assert_eq!(ColliderShape::default(), ColliderShape::Auto);

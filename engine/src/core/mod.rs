@@ -18,6 +18,8 @@ pub mod camera;
 pub mod camera_2d;
 pub mod camera_presets;
 pub mod character_controller;
+#[cfg(test)]
+mod character_ground_tests;
 pub mod commands;
 pub mod component_carry;
 pub mod component_resync;
