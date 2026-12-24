@@ -5,7 +5,7 @@
 
 import { z } from 'zod';
 import type { ToolHandler, ExecutionResult } from './types';
-import { zEntityId, zVec2, zVec4, parseArgs, ownEntry } from './types';
+import { zEntityId, zVec2, parseArgs, ownEntry } from './types';
 import { askAbout } from './objectTools';
 import { resizeTilemap } from '@/lib/tilemap/resizeTilemap';
 import { defaultPhysics2dData } from '@/lib/physics/physics2dPayload';
