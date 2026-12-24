@@ -10,11 +10,12 @@
  */
 import { create } from 'zustand';
 import { vi } from 'vitest';
-import { createSceneSlice, type SceneSlice, type TemplateApplyDeps } from '../sceneSlice';
+import { createSceneSlice, type SceneSlice, type SceneSliceDeps } from '../sceneSlice';
 import type { SceneNode } from '../types';
 import { readSpriteAnimationFromSceneData } from '@/lib/sprite/spriteAnimationWire';
+import { readPlayDataFromSceneData } from '@/lib/scenes/scenePlayData';
 
-export type SceneTestState = SceneSlice & TemplateApplyDeps;
+export type SceneTestState = SceneSlice & SceneSliceDeps;
 
 export function createSceneTestStore() {
   const setScript = vi.fn();
@@ -28,6 +29,7 @@ export function createSceneTestStore() {
     // The engine's default; a test that models a 2D project sets '2d'.
     projectType: '3d',
     ...readSpriteAnimationFromSceneData(null),
+    ...readPlayDataFromSceneData(null),
     setScript,
     setInputPreset,
     addGameComponent,

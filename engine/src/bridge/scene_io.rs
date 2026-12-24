@@ -396,7 +396,7 @@ pub(super) fn apply_scene_load(
     }
 
     // 2. Clear history
-    *history = HistoryStack::default();
+    history.clear();
 
     // 3. Clear selection
     selection.clear();
@@ -600,7 +600,7 @@ pub(super) fn apply_new_scene(
     }
 
     // 2. Clear history
-    *history = HistoryStack::default();
+    history.clear();
 
     // 3. Clear selection
     selection.clear();

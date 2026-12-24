@@ -8,8 +8,9 @@ vi.mock('@sentry/nextjs', () => ({ withSentryConfig: (config: unknown) => config
 vi.mock('@next/bundle-analyzer', () => ({ default: () => (config: unknown) => config }));
 vi.mock('next-intl/plugin', () => ({ default: () => (config: unknown) => config }));
 vi.mock('botid/next/config', () => ({ withBotId: (config: unknown) => config }));
-import config from '../../../../next.config';
+import nextConfig from '../../../../next.config';
 
+const config = nextConfig('phase-test');
 const picomatch = createRequire(import.meta.url)('next/dist/compiled/picomatch') as
   (pattern: string) => (path: string) => boolean;
 const fonts = [

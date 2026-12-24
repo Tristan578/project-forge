@@ -97,7 +97,7 @@ pub(super) fn apply_mode_change_requests(
             Option<&mut PhysicsData>,
         ), Without<entity_factory::Undeletable>>,
     )>,
-    script_audio_query: Query<(&EntityId, Option<&ScriptData>, Option<&AudioData>, Option<&AudioEnabled>)>,
+    script_audio_query: Query<(&EntityId, Option<&ScriptData>, Option<&AudioData>, Option<&AudioEnabled>, Option<&ChildOf>, Option<&Children>)>,
     reverb_particle_shader_query: Query<(&EntityId, Option<&ReverbZoneData>, Option<&ReverbZoneEnabled>, Option<&ParticleData>, Option<&ParticleEnabled>, Option<&ShaderEffectData>)>,
     csg_sprite_physics2d_query: Query<(&EntityId, Option<&crate::core::csg::CsgMeshData>, Option<&crate::core::sprite::SpriteData>, Option<&Physics2dData>, Option<&Physics2dEnabled>, Option<&PhysicsJoint2d>, Option<&crate::core::sprite::SpriteSheetData>, Option<&crate::core::sprite::SpriteAnimatorData>, Option<&crate::core::sprite::AnimationStateMachineData>)>,
     procedural_joint_game_query: Query<(&EntityId, Option<&crate::core::procedural_mesh::ProceduralMeshData>, Option<&crate::core::physics::JointData>, Option<&GameComponents>, Option<&GameCameraData>, Option<&ActiveGameCamera>)>,
@@ -213,6 +213,10 @@ pub(super) fn apply_mode_change_requests(
                     }
                 }
                 *mode = EngineMode::Edit;
+                // Here too, for a Play that follows in this same drain: the lifecycle
+                // system would never see the Edit mode, and the next game would go on
+                // with the score and the fired triggers of this one.
+                commands.remove_resource::<crate::core::game_components::GameComponentRuntime>();
                 play_tick_cache.on_leaving_play();
                 events::emit_engine_mode_changed(&mode);
                 log("Exited Play mode (scene restored)");

@@ -23,6 +23,12 @@ vi.mock('next/dynamic', () => ({
   },
 }));
 
+vi.mock('../CodeEditor', () => ({
+  CodeEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
+    <textarea aria-label="Script code" value={value} onChange={(event) => onChange(event.target.value)} />
+  ),
+}));
+
 vi.mock('@/lib/scripting/scriptTemplates', () => ({
   SCRIPT_TEMPLATES: [
     { id: 'movement', name: 'Movement', description: 'Basic movement', source: 'function onUpdate(dt) { /* movement */ }' },
@@ -129,6 +135,19 @@ describe('ScriptEditorPanel', () => {
       'movement',
       expect.stringContaining('movement'),
     );
+  });
+
+  // Opening the panel on an object that already had a script showed no code, and the switch
+  // beside it then stored that emptiness (#10687).
+  it('opens with the code of the selected object, and On/Off keeps that code', () => {
+    const source = 'function onUpdate(dt) { forge.log(dt); }';
+    setupStore({ allScripts: { 'ent-1': { source, enabled: false } } });
+    render(<ScriptEditorPanel />);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Script code' }).value).toBe(source);
+    const on = screen.getByRole<HTMLInputElement>('checkbox', { name: 'On' });
+    expect(on.checked).toBe(false);
+    fireEvent.click(on);
+    expect(mockSetScript).toHaveBeenCalledWith('ent-1', source, true);
   });
 
   // ── Entity has script ─────────────────────────────────────────────────
