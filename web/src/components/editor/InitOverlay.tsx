@@ -4,6 +4,7 @@ import { Button, InlineAlert } from '@spawnforge/ui';
 import { useEngineStatus, PHASE_LABELS, type PhaseStatus } from '@/hooks/useEngineStatus';
 import { copyInitLogToClipboard } from '@/lib/initLog';
 import { setPreferredBackend } from '@/hooks/useEngine';
+import { useDownloadProgress } from '@/lib/wasm/downloadProgress';
 import type { InitPhase } from '@/lib/initLog';
 import { useState } from 'react';
 
@@ -40,6 +41,36 @@ function PhaseItem({ phase }: { phase: PhaseStatus }) {
   );
 }
 
+const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(0);
+
+/** The download in numbers that move, so that a slow line does not look like a standstill. */
+function DownloadBar() {
+  const progress = useDownloadProgress();
+  const { receivedBytes, totalBytes } = progress ?? { receivedBytes: 0, totalBytes: null };
+  const percent = totalBytes ? Math.floor((receivedBytes / totalBytes) * 100) : null;
+  return (
+    <div className="mt-4">
+      <div className="mb-1 flex justify-between text-xs text-zinc-400">
+        <span id="engine-download-label">Downloading the engine</span>
+        <span>{percent !== null ? `${percent}%` : `${megabytes(receivedBytes)} MB`}</span>
+      </div>
+      <div
+        role="progressbar"
+        aria-labelledby="engine-download-label"
+        {...(percent !== null
+          ? { 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': percent }
+          : { 'aria-valuetext': `${megabytes(receivedBytes)} MB` })}
+        className="h-2 overflow-hidden rounded bg-zinc-800"
+      >
+        <div
+          className={`h-full bg-blue-500 ${percent === null ? 'w-1/3 animate-pulse' : ''}`}
+          style={percent !== null ? { width: `${percent}%` } : undefined}
+        />
+      </div>
+    </div>
+  );
+}
+
 function TimeoutWarning({
   phase,
   retryCount,
@@ -50,7 +81,8 @@ function TimeoutWarning({
   if (phase === 'wasm_loading') {
     return (
       <InlineAlert variant="warning" className="mt-4 text-sm">
-        Slow network? The WASM module is taking longer than expected to download.
+        Slow network? The download has stopped for the moment. It starts again by itself, or
+        press Retry.
       </InlineAlert>
     );
   }
@@ -133,6 +165,7 @@ function FailedState({
 
 export function InitOverlay() {
   const {
+    currentPhase,
     phases,
     totalElapsed,
     isTimedOut,
@@ -190,6 +223,8 @@ export function InitOverlay() {
                 <PhaseItem key={phase.phase} phase={phase} />
               ))}
             </div>
+
+            {currentPhase === 'wasm_loading' && <DownloadBar />}
 
             {isTimedOut && (
               <TimeoutWarning phase={timeoutPhase} retryCount={retryCount} />

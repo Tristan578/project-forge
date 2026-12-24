@@ -7,6 +7,8 @@ import { showError } from '@/lib/toast';
 import { fetchWasmWithMetrics } from '@/lib/monitoring/cdnAnalytics';
 import { GPU_INIT_TIMEOUT_MS, WASM_FETCH_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { withTimeout } from '@/lib/async/withTimeout';
+import { clearDownloadProgress, setDownloadProgress } from '@/lib/wasm/downloadProgress';
+import { DownloadFailedError } from '@/lib/wasm/steadyDownload';
 import { checkCommandBatch, checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
 import { resetPlayTickSnapshot } from '@/hooks/events/playTickSnapshot';
 
@@ -334,6 +336,8 @@ export interface WasmManifest {
   wasmHash: string;
   jsHash: string;
   buildId: string;
+  /** Unpacked size of the engine file. Absent in manifests from before #10688. */
+  wasmBytes?: number;
 }
 
 /**
@@ -355,6 +359,7 @@ export async function fetchWasmManifest(basePath: string, signal?: AbortSignal):
       jsHash?: string;
       buildId?: string;
       hash?: string;
+      wasmBytes?: unknown;
     };
     // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a manifest can legitimately carry an empty-string hash (legacy/malformed build output); that must fall back to the legacy `hash` field exactly like a missing one does
     const wasmHash = data.wasmHash || data.hash || '';
@@ -362,50 +367,21 @@ export async function fetchWasmManifest(basePath: string, signal?: AbortSignal):
     const jsHash = data.jsHash ?? '';
     // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- an empty-string buildId is a real manifest shape (see useEngine.test.ts "uses wasmHash as buildId when buildId is empty string"); ?? would leave it blank instead of falling back to wasmHash
     const buildId = data.buildId || wasmHash;
-    return { wasmHash, jsHash, buildId };
+    const wasmBytes = typeof data.wasmBytes === 'number' && data.wasmBytes > 0 ? data.wasmBytes : undefined;
+    return { wasmHash, jsHash, buildId, ...(wasmBytes !== undefined && { wasmBytes }) };
   } catch {
     return null;
   }
 }
 
 /**
- * Wrap a Response body in a ReadableStream that tracks download progress.
- * Emits progress callbacks with 0–100 integer values as bytes arrive.
- * Falls back to the original Response when the body is unavailable or
- * Content-Length is missing (progress will remain at 0).
+ * The size to measure the download against. The browser unpacks the file on the way, so the
+ * `Content-Length` of a packed answer is far too small; a manifest states the unpacked size.
  */
-function wrapResponseWithProgress(
-  response: Response,
-  onProgress: (pct: number) => void,
-): Response {
-  const contentLength = Number(response.headers.get('content-length') ?? '0');
-  if (!response.body || !contentLength) return response;
-
-  let received = 0;
-  const reader = response.body.getReader();
-  const stream = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      const { done, value } = await reader.read();
-      if (done) {
-        controller.close();
-        onProgress(100);
-        return;
-      }
-      received += value.byteLength;
-      onProgress(Math.min(Math.round((received / contentLength) * 100), 99));
-      controller.enqueue(value);
-    },
-    cancel() {
-      void reader.cancel();
-    },
-  });
-
-  // Clone headers but reconstruct a new Response around the tracked stream.
-  return new Response(stream, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: response.headers,
-  });
+function unpackedSize(manifest: WasmManifest | null, response: Response): number | null {
+  if (manifest?.wasmBytes) return manifest.wasmBytes;
+  const length = Number(response.headers.get('content-length') ?? '0');
+  return length > 0 && !response.headers.has('content-encoding') ? length : null;
 }
 
 async function loadWasmFromPath(
@@ -426,22 +402,32 @@ async function loadWasmFromPath(
 
   const backend: 'webgpu' | 'webgl2' = basePath.includes('webgpu') ? 'webgpu' : 'webgl2';
 
-  // Pre-fetch the .wasm binary with the abort signal so callers can cancel,
-  // and wrap with a timeout to prevent infinite stalls.
-  // Use fetchWasmWithMetrics to track CDN cache status and load timing.
-  const fetchStart = performance.now();
-  const rawResponse = await fetchWasmWithMetrics(wasmUrl, backend, fetchStart, signal);
+  // The download has no limit of its own, only one for standing still (#10688). The compiler
+  // reads along, and gets its limit once the last byte is there.
+  let total: number | null = null;
+  let failure: unknown;
+  let finish: () => void = () => undefined;
+  const downloaded = new Promise<void>((resolve) => { finish = resolve; });
+  const response = await fetchWasmWithMetrics(wasmUrl, backend, performance.now(), {
+    signal,
+    onProgress: (received) => {
+      setDownloadProgress(received, total);
+      onProgress?.(total ? Math.min(Math.round((received / total) * 100), 99) : 0);
+    },
+    onDone: finish,
+    onFailed: (error) => { failure = error; finish(); },
+  });
+  total = unpackedSize(manifest, response);
 
-  // Wrap the response body to stream real download progress percentages.
-  const wasmInput = onProgress
-    ? wrapResponseWithProgress(rawResponse, onProgress)
-    : rawResponse;
-
-  const initOutput = (await withTimeout(
-    wasm.default(wasmInput),
-    WASM_FETCH_TIMEOUT_MS,
-    'WASM fetch',
-  )) as { memory?: { buffer?: { byteLength?: unknown } } } | undefined;
+  const compiled = Promise.resolve(wasm.default(response));
+  let initOutput: { memory?: { buffer?: { byteLength?: unknown } } } | undefined;
+  try {
+    await Promise.race([downloaded, compiled]);
+    initOutput = (await withTimeout(compiled, WASM_FETCH_TIMEOUT_MS, 'WASM compile')) as typeof initOutput;
+  } catch (error) {
+    // The compiler reports a broken download as an error of its own.
+    throw failure ?? error;
+  }
   const memory = initOutput?.memory;
   engineWasmMemory =
     memory && memory.buffer && typeof memory.buffer.byteLength === 'number'
@@ -516,6 +502,7 @@ async function loadWasm(): Promise<WasmModule> {
 
     setLoadingState({ phase: 'detecting', progress: 100 });
 
+    clearDownloadProgress();
     // Phase 2: Download WASM module — try each base path (CDN then same-origin) (#8247)
     setLoadingState({ phase: 'downloading', progress: 0 });
     emitEvent('wasm_loading', `Fetching WASM module (${backend})...`);
@@ -527,6 +514,7 @@ async function loadWasm(): Promise<WasmModule> {
     async function tryLoadFromPaths(targetBackend: 'webgpu' | 'webgl2'): Promise<WasmModule> {
       const paths = getWasmBasePaths(targetBackend);
       let lastErr: Error | null = null;
+      let brokenDownload: DownloadFailedError | null = null; // Says more than a backup that is not there.
       for (let i = 0; i < paths.length; i++) {
         const basePath = paths[i];
         const isCdn = basePath.startsWith('http');
@@ -542,6 +530,7 @@ async function loadWasm(): Promise<WasmModule> {
           lastErr = err instanceof Error ? err : new Error(String(err));
           // AbortError = user navigated away — rethrow immediately, no fallback
           if (lastErr.name === 'AbortError') throw lastErr;
+          if (lastErr instanceof DownloadFailedError) brokenDownload = lastErr;
           // Only emit fallback event when there's another path to try (not on final failure)
           if (i < paths.length - 1) {
             emitEvent('wasm_loading', `CDN load failed, retrying from backup...`);
@@ -561,7 +550,7 @@ async function loadWasm(): Promise<WasmModule> {
           }
         }
       }
-      throw lastErr!;
+      throw brokenDownload ?? lastErr!;
     }
 
     try {
@@ -575,8 +564,9 @@ async function loadWasm(): Promise<WasmModule> {
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
 
-      // If WebGPU failed, try falling back to WebGL2 (all origins)
-      if (useWebGPU) {
+      // If WebGPU failed, try falling back to WebGL2 (all origins). Not when the connection
+      // broke: the other engine is just as large and comes over the same line (#10688).
+      if (useWebGPU && !(err instanceof DownloadFailedError)) {
         emitEvent('wasm_loading', 'WebGPU load failed, falling back to WebGL2...');
         try {
           wasmModule = await tryLoadFromPaths('webgl2');

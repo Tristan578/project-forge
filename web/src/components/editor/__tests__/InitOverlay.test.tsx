@@ -4,7 +4,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
+import { act, render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { InitOverlay } from '../InitOverlay';
 
 vi.mock('@/hooks/useEngineStatus', () => ({
@@ -27,6 +27,7 @@ vi.mock('@/hooks/useEngine', () => ({
 import { useEngineStatus, type EngineStatus, type PhaseStatus } from '@/hooks/useEngineStatus';
 import type { InitPhase } from '@/lib/initLog';
 import { setPreferredBackend } from '@/hooks/useEngine';
+import { clearDownloadProgress, setDownloadProgress } from '@/lib/wasm/downloadProgress';
 
 const basePhases: PhaseStatus[] = [
   { phase: 'wasm_loading', status: 'done', duration: 1500 },
@@ -81,6 +82,23 @@ describe('InitOverlay', () => {
     vi.mocked(useEngineStatus).mockReturnValue(baseStatus);
     render(<InitOverlay />);
     expect(screen.getByText(/Elapsed: 2\.0s/)).toBeInTheDocument();
+  });
+
+  it('shows how far the download is, and shows no bar in later phases (#10688)', () => {
+    clearDownloadProgress();
+    setDownloadProgress(25_000_000, 100_000_000);
+    vi.mocked(useEngineStatus).mockReturnValue({ ...baseStatus, currentPhase: 'wasm_loading' });
+    const { rerender } = render(<InitOverlay />);
+    const bar = screen.getByRole('progressbar', { name: 'Downloading the engine' });
+    expect(bar.getAttribute('aria-valuenow')).toBe('25');
+    expect(screen.getByText('25%')).not.toBeNull();
+    // More than the size that was announced: the size was that of the packed file.
+    act(() => setDownloadProgress(101_000_000, 100_000_000));
+    expect(bar.getAttribute('aria-valuenow')).toBeNull();
+    expect(bar.getAttribute('aria-valuetext')).toBe('101 MB');
+    vi.mocked(useEngineStatus).mockReturnValue(baseStatus);
+    rerender(<InitOverlay />);
+    expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
   it('shows timeout warning for wasm_loading phase', () => {
