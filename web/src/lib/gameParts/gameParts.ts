@@ -27,6 +27,7 @@ export interface GamePartInfo {
   /** Height of the object's centre when it is added, with the ground at 0. */
   height: number;
   rotation?: Vec3;
+  /** Linear, as the engine reads it: 0.2 already looks like middle grey. */
   color: [number, number, number, number];
   physics: Pick<PhysicsData, 'bodyType' | 'isSensor'> & { upright?: true };
 }
@@ -35,7 +36,7 @@ export const GAME_PART_INFO: Readonly<Record<GamePart, GamePartInfo>> = {
   player: {
     label: 'Player',
     description: 'You move it with the keys.',
-    shape: 'cube', scale: [1, 1, 1], height: 1, color: [0.2, 0.45, 0.95, 1],
+    shape: 'cube', scale: [1, 1, 1], height: 1, color: [0.02, 0.1, 0.8, 1],
     // The engine needs a dynamic body on one side of every touch, or it reports none.
     physics: { bodyType: 'dynamic', isSensor: false, upright: true },
   },
@@ -44,25 +45,25 @@ export const GAME_PART_INFO: Readonly<Record<GamePart, GamePartInfo>> = {
     description: 'Touch it to collect it.',
     // A cylinder on its edge: the engine spins it around the vertical axis.
     shape: 'cylinder', scale: [0.8, 0.12, 0.8], height: 0.6, rotation: [Math.PI / 2, 0, 0],
-    color: [1, 0.78, 0.1, 1],
+    color: [1, 0.45, 0.01, 1],
     physics: { bodyType: 'fixed', isSensor: true },
   },
   enemy: {
     label: 'Enemy',
     description: 'It follows the player. If it touches you, you start again.',
-    shape: 'sphere', scale: [1, 1, 1], height: 0.5, color: [0.9, 0.15, 0.15, 1],
+    shape: 'sphere', scale: [1, 1, 1], height: 0.5, color: [0.75, 0.02, 0.02, 1],
     physics: { bodyType: 'fixed', isSensor: true },
   },
   goal: {
     label: 'Goal',
     description: 'Reach it to win.',
-    shape: 'cylinder', scale: [1, 2, 1], height: 1, color: [0.15, 0.8, 0.35, 1],
+    shape: 'cylinder', scale: [1, 2, 1], height: 1, color: [0.02, 0.6, 0.12, 1],
     physics: { bodyType: 'fixed', isSensor: true },
   },
   ground: {
     label: 'Ground',
     description: 'You can stand on it.',
-    shape: 'cube', scale: [4, 0.5, 4], height: 0.25, color: [0.35, 0.6, 0.35, 1],
+    shape: 'cube', scale: [4, 0.5, 4], height: 0.25, color: [0.06, 0.2, 0.05, 1],
     physics: { bodyType: 'fixed', isSensor: false },
   },
 };

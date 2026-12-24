@@ -260,7 +260,7 @@ describe('PerformanceProfiler', () => {
   it('aria-expanded is false when collapsed', () => {
     setupStore({ isProfilerOpen: false });
     render(<PerformanceProfiler />);
-    const button = screen.getByRole('button');
+    const button = screen.getByRole('button', { name: 'Expand performance panel' });
     expect(button.getAttribute('aria-expanded')).toBe('false');
   });
 
@@ -268,7 +268,7 @@ describe('PerformanceProfiler', () => {
     setupStore({ isProfilerOpen: true });
     render(<PerformanceProfiler />);
     // Target the toggle specifically — the expanded view also has a Capture button.
-    const button = screen.getByRole('button', { name: /performance panel/i });
+    const button = screen.getByRole('button', { name: 'Collapse performance panel' });
     expect(button.getAttribute('aria-expanded')).toBe('true');
   });
 
@@ -438,10 +438,10 @@ describe('PerformanceProfiler', () => {
     });
 
     it.each([
-      [false, 1],
+      [false, 2],
       // Toggle, triangle + draw-call bars, Capture systems, Capture report,
       // and the nested capture panel's 2 inputs, 2 selects and Run capture.
-      [true, 10],
+      [true, 11],
     ])('renders every control through the library, with a 44px touch target (expanded: %s)', (isProfilerOpen, count) => {
       setupStore({ isProfilerOpen, warnings: ['Low FPS'] });
       const { container } = render(<PerformanceProfiler />);

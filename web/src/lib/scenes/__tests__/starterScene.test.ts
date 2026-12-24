@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { useEditorStore } from '@/stores/editorStore';
 import { loadStarterScene } from '../loadStarterScene';
 import { starterSceneFile } from '../starterScene';
-import { emptySceneFile, isValidSceneFile } from '../sceneValidation';
+import { emptySceneFile, isSceneFileEnvelope } from '../sceneValidation';
 
 const loadScene = vi.fn(() => true);
 beforeEach(() => {
@@ -17,7 +17,7 @@ it('is an empty scene plus a light and a ground that is solid, with its top at h
   const { entities, ...rest } = starterSceneFile('First');
   const { entities: _none, ...empty } = emptySceneFile('First', '3d');
   expect(rest).toEqual(empty);
-  expect(isValidSceneFile(starterSceneFile('First'))).toBe(true);
+  expect(isSceneFileEnvelope(starterSceneFile('First'))).toBe(true);
   expect(entities.map(({ name }) => name)).toEqual(['Sun', 'Ground']);
   const [sun, ground] = entities;
   expect(sun.lightData).toMatchObject({ lightType: 'directional', shadowsEnabled: true });

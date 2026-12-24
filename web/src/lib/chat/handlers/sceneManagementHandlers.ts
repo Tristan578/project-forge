@@ -236,7 +236,7 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     // The live type travels into the new scene so it is self-describing (#10227).
     const result = createScene(
       project, p.data.name, ctx.store.projectType,
-      ctx.store.projectType === '2d' ? undefined : starterSceneFile(p.data.name),
+      ...(ctx.store.projectType === '2d' ? [] : [starterSceneFile(p.data.name)]),
     );
     saveProjectScenes(result.project, ctx.store.projectId);
     ctx.store.setScenes(

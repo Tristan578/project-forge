@@ -45,7 +45,7 @@ const dispatch = vi.fn((command: string, payload: unknown) => {
   const known = things[entityId];
   switch (command) {
     case 'spawn_entity':
-      later(() => addThing(rest.id as string, rest.name as string, { ...(rest.position ? { position: rest.position as number[] } : {}) }));
+      later(() => addThing(rest.id as string, (rest.name as string | undefined) ?? 'Object', { ...(rest.position ? { position: rest.position as number[] } : {}) }));
       break;
     case 'get_entity_details':
       if (known) later(() => recordEntityObservation({ entityId, rotation: [0, 0, 0], physics: null, ...known }));

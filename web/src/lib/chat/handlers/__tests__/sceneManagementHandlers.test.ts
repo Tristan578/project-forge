@@ -640,6 +640,11 @@ describe('create_scene', () => {
     expect(mockLoadProjectScenes).toHaveBeenCalled();
     // The live type travels into the new scene so it is self-describing (#10227).
     expect(mockCreateScene).toHaveBeenCalledWith(baseProject, 'Boss Fight', '2d');
+    // A 3D scene starts with light and ground (#10674), a 2D scene empty.
+    await invokeHandler(sceneManagementHandlers, 'create_scene', { name: 'Boss Fight' }, { projectType: '3d' });
+    const [, , type, data] = mockCreateScene.mock.lastCall as [unknown, string, string, { entities: { name: string }[] }];
+    expect(type).toBe('3d');
+    expect(data.entities.map(({ name }) => name)).toEqual(['Sun', 'Ground']);
     expect(mockSaveProjectScenes).toHaveBeenCalledWith(updatedProject, undefined);
     expect(store.setScenes).toHaveBeenCalledWith(
       updatedProject.scenes.map((s) => ({ id: s.id, name: s.name, isStartScene: s.isStartScene })),

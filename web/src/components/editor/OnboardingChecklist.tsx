@@ -150,7 +150,9 @@ export function OnboardingChecklist() {
     if (typeof window === 'undefined') return true;
     return !!window.localStorage.getItem(STORAGE_KEY);
   });
-  const [collapsed, setCollapsed] = useState(false);
+  // Closed at first: the hint in the view leads through the first steps, and open it covers
+  // a good part of a small view.
+  const [collapsed, setCollapsed] = useState(true);
   const [completedTasks, setCompletedTasks] = useState<Set<string>>(new Set());
 
   const tutorialCompleted = useOnboardingStore((s) => s.tutorialCompleted);

@@ -37,6 +37,13 @@ vi.mock('lucide-react', () => ({
 }));
 
 describe('OnboardingChecklist', () => {
+  /** Render it opened, as after a click on its arrow. */
+  function renderOpen() {
+    const view = render(<OnboardingChecklist />);
+    fireEvent.click(screen.getByTitle('Expand'));
+    return view;
+  }
+
   function setupStore(tutorialCompleted: Record<string, boolean> = {}) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(useOnboardingStore).mockImplementation((selector: any) => {
@@ -74,19 +81,19 @@ describe('OnboardingChecklist', () => {
 
   it('renders Progress label', () => {
     setupStore();
-    render(<OnboardingChecklist />);
+    renderOpen();
     expect(screen.getByText('Progress')).toBeInTheDocument();
   });
 
   it('renders Basics section', () => {
     setupStore();
-    render(<OnboardingChecklist />);
+    renderOpen();
     expect(screen.getByText('Basics')).toBeInTheDocument();
   });
 
   it('starts with a first game, and asks only for what a beginner can see (#10667)', () => {
     setupStore();
-    render(<OnboardingChecklist />);
+    renderOpen();
     const titles = ['Add a player', 'Add a coin or a goal', 'Press Play', 'Win your game'];
     for (const title of titles) expect(screen.getByText(title)).toBeInTheDocument();
     expect(screen.queryByText(/physics|script|entity/i)).toBeNull();
@@ -147,22 +154,22 @@ describe('OnboardingChecklist', () => {
 
   it('collapses content when collapse button is clicked', () => {
     setupStore();
-    render(<OnboardingChecklist />);
+    renderOpen();
     fireEvent.click(screen.getByTitle('Collapse'));
     expect(screen.queryByText('Progress')).toBeNull();
   });
 
-  it('expands content again after clicking collapse twice', () => {
+  it('is closed at first, and opens and closes with the arrow', () => {
     setupStore();
     render(<OnboardingChecklist />);
-    fireEvent.click(screen.getByTitle('Collapse'));
+    expect(screen.queryByText('Progress')).toBeNull();
     fireEvent.click(screen.getByTitle('Expand'));
     expect(screen.getByText('Progress')).toBeInTheDocument();
   });
 
   it('shows task count as 0/13 by default', () => {
     setupStore();
-    render(<OnboardingChecklist />);
+    renderOpen();
     expect(screen.getByText('0 / 13')).toBeInTheDocument();
   });
 
@@ -197,7 +204,7 @@ describe('OnboardingChecklist', () => {
       // The store holds a map of entity → AudioData now, not one component, so
       // the predicate has to count the map rather than read a single field.
       setupStore();
-      render(<OnboardingChecklist />);
+      renderOpen();
 
       emitState({ entityAudio: { 'ent-1': { assetId: 'asset-1' } } });
 
@@ -206,7 +213,7 @@ describe('OnboardingChecklist', () => {
 
     it('leaves the audio task incomplete when no entity carries audio', () => {
       setupStore();
-      render(<OnboardingChecklist />);
+      renderOpen();
 
       emitState({ entityAudio: {} });
 
@@ -218,7 +225,7 @@ describe('OnboardingChecklist', () => {
       // it: `Object.keys(undefined)` throws, and this predicate runs against
       // whatever snapshot the subscription hands it.
       setupStore();
-      render(<OnboardingChecklist />);
+      renderOpen();
 
       expect(() => emitState({ entityAudio: undefined })).not.toThrow();
       expect(screen.getByText('0 / 13')).toBeInTheDocument();
@@ -227,14 +234,14 @@ describe('OnboardingChecklist', () => {
     it.each(['FIRST_PLAY', 'FIRST_WIN'])('keeps %s ticked after the game has stopped', (milestone) => {
       localStorage.setItem('spawnforge-celebrated-milestones', JSON.stringify([milestone]));
       setupStore();
-      render(<OnboardingChecklist />);
+      renderOpen();
       emitState();
       expect(screen.getByText('1 / 13')).toBeInTheDocument();
     });
 
     it('counts several completed tasks together', () => {
       setupStore();
-      render(<OnboardingChecklist />);
+      renderOpen();
 
       emitState({
         allGameComponents: { hero: [{ type: 'characterController' }], gold: [{ type: 'collectible' }] },
@@ -256,7 +263,7 @@ describe('OnboardingChecklist', () => {
 
       it('ticks when a run completes', () => {
         setupStore();
-        render(<OnboardingChecklist />);
+        renderOpen();
 
         emitState({ orchestratorStatus: 'completed' });
 
@@ -267,7 +274,7 @@ describe('OnboardingChecklist', () => {
         'stays unticked when the run is %s',
         (status) => {
           setupStore();
-          render(<OnboardingChecklist />);
+          renderOpen();
 
           emitState({ orchestratorStatus: status });
 
@@ -277,7 +284,7 @@ describe('OnboardingChecklist', () => {
 
       it('stays ticked when a new run starts once the milestone is recorded', () => {
         setupStore();
-        render(<OnboardingChecklist />);
+        renderOpen();
         emitState({ orchestratorStatus: 'completed' });
         recordFirstAiGeneration();
 
@@ -288,7 +295,7 @@ describe('OnboardingChecklist', () => {
 
       it('would untick on the next run without the record: the status alone is not enough', () => {
         setupStore();
-        render(<OnboardingChecklist />);
+        renderOpen();
         emitState({ orchestratorStatus: 'completed' });
 
         emitState({ orchestratorStatus: 'decomposing' });
@@ -301,7 +308,7 @@ describe('OnboardingChecklist', () => {
       // The listener rebuilds the whole set rather than adding to it, so an
       // undo has to be able to un-complete a task.
       setupStore();
-      render(<OnboardingChecklist />);
+      renderOpen();
 
       emitState({ entityAudio: { 'ent-1': { assetId: 'asset-1' } } });
       expect(screen.getByText('1 / 13')).toBeInTheDocument();
