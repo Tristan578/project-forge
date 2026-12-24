@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { addEarlierSet, hideEarlierSets, offeredSets, type EarlierOffer } from '@/lib/scenes/projectSet';
+import { SceneListError } from '@/lib/scenes/sceneListTab';
 import { showError } from '@/lib/toast';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useEarlierSetsStore } from '@/stores/earlierSetsStore';
@@ -48,12 +49,12 @@ export function EarlierSetsOffer() {
       moveFocus.current = true;
     } catch (error) {
       console.error('[Scenes] The offer of earlier menus could not be stored:', error);
-      showError(STORAGE_FAILED);
+      showError(error instanceof SceneListError ? error.message : STORAGE_FAILED);
     }
   };
-  const add = ({ sceneId, sceneName, isGone }: EarlierOffer) => store(() => {
+  const add = ({ sceneId, sceneName, isGone, ofProject }: EarlierOffer) => store(() => {
     const { twice, checkScripts } = addEarlierSet(sceneId, projectId);
-    setResult(`Added. Screens show in ${isGone ? 'every scene' : `"${sceneName}"`}.`
+    setResult((ofProject ? 'Added.' : `Added. Screens show in ${isGone ? 'every scene' : `"${sceneName}"`}.`)
       + (twice.length > 0 ? ` Your project has other versions of ${twice.length}, and keeps both.` : '')
       + (checkScripts ? ' Check the scripts of that scene: some name a conversation that is now there twice.' : ''));
   });
@@ -68,14 +69,14 @@ export function EarlierSetsOffer() {
   } else if (offers.length > 0) {
     offer = (
       <section aria-label="From your other scenes" className="mb-3 rounded border border-zinc-700 bg-zinc-800/30 px-2 py-1.5 text-xs text-zinc-300">
-        <p>Scenes in this browser had menus or conversations of their own. Your project does not have these:</p>
+        <p>This browser has menus or conversations from other scenes, or from an earlier version. Your project does not have these:</p>
         <ul className="my-2 max-h-48 space-y-2 overflow-y-auto">
           {offers.map((item, index) => (
             <li key={`${item.sceneId}-${index}`} className="flex items-start gap-2">
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{item.sceneName}</span>{' '}
                 <span className="block break-words text-[10px] text-zinc-400">{item.names.slice(0, 10).join(', ')}{item.names.length > 10 && ` and ${item.names.length - 10} more`}</span>
-                {item.isGone && <span className="block text-[10px] text-amber-400"> This scene was deleted, so its screens will show in every scene.</span>}
+                {item.isGone && <span className="block text-[10px] text-amber-400"> This scene is not in the project, so its screens will show in every scene.</span>}
                 {item.overlaps && <span className="block text-[10px] text-amber-400"> Your project has another version of a screen that shows there too. Both can show on top of each other.</span>}
               </span>
               <button

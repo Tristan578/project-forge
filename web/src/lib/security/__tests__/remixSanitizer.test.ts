@@ -98,6 +98,28 @@ describe('quarantineRemixedScripts', () => {
     expect(entities[0].scriptData.enabled).toBe(false);
   });
 
+  describe('data written as a list, which the engine reads as well', () => {
+    it.each([
+      ['on', ['forge.log(1)', true]],
+      ['on, with a template', ['forge.log(1)', true, null]],
+      ['off', ['forge.log(1)', false]],
+    ])('turns off a script that is %s', (_name, script) => {
+      const { sceneData, quarantined } = quarantineRemixedScripts({ entities: [{ entityId: 'a', scriptData: script }] });
+      expect(sceneData).toEqual({ entities: [{ entityId: 'a', scriptData: { source: 'forge.log(1)', enabled: false } }] });
+      expect(quarantined).toBe(1);
+    });
+
+    it('turns off a prefab script, and removes a list that is not a script', () => {
+      const { sceneData } = quarantineRemixedScripts({ entities: [{ scriptData: [true] }], prefabDefinitions: [{ snapshot: { script: ['x()', true] } }] });
+      expect(sceneData).toEqual({ entities: [{ scriptData: null }], prefabDefinitions: [{ snapshot: { script: { source: 'x()', enabled: false } } }] });
+    });
+
+    it('leaves out an entity, and a whole scene', () => {
+      expect(quarantineRemixedScripts({ entities: [['a', 'cube', ['x()', true]], { entityId: 'b' }] }).sceneData).toEqual({ entities: [{ entityId: 'b' }] });
+      expect(quarantineRemixedScripts([3, {}, [['a', ['x()', true]]]]).sceneData).toBeNull();
+    });
+  });
+
   it('never mutates the caller\'s object — the source project row must survive intact', () => {
     const scriptData = { source: HOSTILE, enabled: true };
     const input = scene([{ id: 1, scriptData }]);

@@ -2165,7 +2165,7 @@
     },
     {
       "name": "load_scene",
-      "description": "Load a scene from a JSON string (.forge format). Replaces the entire current scene. UI screens and dialogue trees in it are joined with the project's; see \"menus\".",
+      "description": "Load a scene from a JSON string (.forge format). Replaces the entire current scene. Its scripts arrive turned off, and the person turns on those they trust in the Scripts panel. UI screens and dialogue trees in it are joined with the project's; see \"menus\".",
       "category": "scene",
       "parameters": {
         "type": "object",
@@ -2406,7 +2406,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -2532,7 +2532,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -5965,7 +5965,10 @@
         "type": "object",
         "properties": {
           "entityId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Entity ID to make active camera (or null to clear)"
           }
         },
@@ -8205,7 +8208,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -8305,7 +8308,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -9111,7 +9114,7 @@
         "properties": {
           "scriptId": {
             "type": "string",
-            "description": "Library script ID or name"
+            "description": "Library script ID, from list_library_scripts. A name is not accepted"
           },
           "entityId": {
             "type": "string",
@@ -9125,7 +9128,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -9172,7 +9175,7 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
       "visibility": "public"
     },
     {
@@ -9535,7 +9538,7 @@
     },
     {
       "name": "publish_game",
-      "description": "Publish the current project to a shareable URL",
+      "description": "Publish the current project to a shareable URL. The game is the start scene, as last saved to the cloud, not the scene that is open",
       "category": "publishing",
       "parameters": {
         "type": "object",

@@ -1,8 +1,11 @@
 vi.mock('server-only', () => ({}));
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { getDb } from '@/lib/db/client';
+import { rateLimitPublicRoute } from '@/lib/rateLimit';
 
 vi.mock('@/lib/db/client');
 vi.mock('@/lib/rateLimit', () => ({
@@ -75,6 +78,143 @@ describe('GET /api/play/[userId]/[slug]', () => {
     isPublishToR2EnabledMock.mockReturnValue(false);
   });
 
+  /** Drive the handler with the rows each successive select should resolve to. */
+  async function load(rows: unknown[][], slug = 'some-game', userId = 'clerk_1') {
+    const select = vi.fn();
+    for (const row of rows) select.mockReturnValueOnce(mockDbChain(row));
+    vi.mocked(getDb).mockReturnValue({
+      select, update: vi.fn().mockReturnValue(mockUpdateChain()),
+    } as never);
+    const { GET } = await import('./route');
+    const res = await GET(new NextRequest('http://localhost/api/play/clerk_1/some-game'), {
+      params: Promise.resolve({ userId, slug }),
+    });
+    return { res, select };
+  }
+
+  const creatorRow = { id: 'db-user-1', displayName: 'GameMaker' };
+  const publishedRow = {
+    id: 'game-1', title: 'A Game', description: 'Fun', slug: 'some-game',
+    userId: 'db-user-1', projectId: 'proj-1', version: 3, status: 'published',
+    cdnUrl: '/play/clerk_1/some-game', cdnBundleKey: 'games/clerk_1/some-game/x/bundle.json',
+    thumbnail: 'data:image/png;base64,AA', playCount: 9, reportCount: 2, flaggedAt: null,
+  };
+
+  // Anyone can call this route now, so the answer must not say whether a hidden
+  // or unpublished game exists at an address.
+  it.each(['unpublished', 'processing', 'flagged'])(
+    'answers for a %s game exactly as it does for one that does not exist',
+    async (status) => {
+      const missing = (await load([[creatorRow], []])).res;
+      const hidden = (await load([
+        [creatorRow],
+        [{ ...publishedRow, status, publishedSceneData: { entities: [] } }],
+      ])).res;
+      expect(hidden.status).toBe(missing.status);
+      expect([...hidden.headers]).toEqual([...missing.headers]);
+      expect(await hidden.text()).toBe(await missing.text());
+    },
+  );
+
+  it('answers for an unknown creator and for a game with no data exactly as for a missing game', async () => {
+    const missing = (await load([[creatorRow], []])).res;
+    const expected = { status: missing.status, headers: [...missing.headers], body: await missing.text() };
+    for (const rows of [[[]], [[creatorRow], [publishedRow], []]]) {
+      const { res } = await load(rows);
+      expect({ status: res.status, headers: [...res.headers], body: await res.text() }).toEqual(expected);
+    }
+    expect(expected.status).toBe(404);
+    // A game can be published a moment after someone tried its link.
+    expect(missing.headers.get('Cache-Control')).toBe('private, no-store');
+  });
+
+  // Postgres refuses a NUL in a text parameter, so without this check an
+  // anonymous request could turn into a 500 and a Sentry event at will.
+  it.each(['a\u0000b', 'a/b', 'a\\b', 'a%b', 'a\nb'])('rejects the unstorable address part %j before the database', async (part) => {
+    for (const address of [[part, 'clerk_1'], ['some-game', part]]) {
+      const { res, select } = await load([], ...(address as [string, string]));
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Game not found' });
+      expect(select).not.toHaveBeenCalled();
+    }
+    expect(captureExceptionMock).not.toHaveBeenCalled();
+  });
+
+  it('limits requests per address before doing any work', async () => {
+    const refusal = new Response('{}', { status: 429 });
+    vi.mocked(rateLimitPublicRoute).mockResolvedValueOnce(refusal as never);
+    const { res, select } = await load([]);
+    expect(res.status).toBe(429);
+    expect(select).not.toHaveBeenCalled();
+    expect(rateLimitPublicRoute).toHaveBeenCalledWith(expect.any(NextRequest), 'play-game', 300, 5 * 60 * 1000);
+  });
+
+  it('returns only the fields the player uses', async () => {
+    const scene = { formatVersion: 3, entities: [] };
+    const { res } = await load([[creatorRow], [{ ...publishedRow, publishedSceneData: scene }]]);
+    expect(await res.json()).toEqual({
+      game: {
+        id: 'game-1', title: 'A Game', description: 'Fun', slug: 'some-game',
+        version: 3, creatorName: 'GameMaker', sceneData: scene,
+      },
+    });
+  });
+
+  it.each(['r2', 'postgres', 'legacy project'])(
+    'leaves out the upload names and AI prompts that the editor recorded (%s)',
+    async (source) => {
+      const scene = {
+        formatVersion: 3,
+        tilesets: { t1: { assetId: 't1', name: 'jane-doe-tiles', tiles: [] }, t2: null },
+        // Editor-only data that is saved in the same object.
+        prefabInstances: [{ instanceId: 'i1', prefabId: 'my private prompt', entityId: 'e1' }],
+        prefabDefinitions: [{ id: 'p1', name: 'jane-doe-prefab' }],
+        musicArrangement: { tracks: [], clips: [{ sourceUrl: 'jane-doe-song.mp3' }] },
+        // The engine writes the file name to both places when a model is imported.
+        entities: [
+          { entityId: 'e1', name: 'Hero', assetRef: { assetId: 'a1', assetName: 'jane-doe-scan.glb', assetType: 'gltf_model' } },
+          { entityId: 'e2', name: 'Light', assetRef: null },
+          null,
+        ],
+        assets: {
+          a1: { id: 'a1', name: 'jane-doe-scan.glb', kind: 'gltf_model', file_size: 1, source: { type: 'upload', filename: 'jane-doe-scan.glb' } },
+          a2: { id: 'a2', name: 'x', kind: 'texture', file_size: 1, source: { type: 'generated', provider: 'p', prompt: 'my private prompt' } },
+        },
+      };
+      isPublishToR2EnabledMock.mockReturnValue(source === 'r2');
+      if (source === 'r2') readBundleMock.mockResolvedValue({ sceneData: scene });
+      const row = { ...publishedRow, publishedSceneData: source === 'postgres' ? scene : null };
+      const { res } = await load([[creatorRow], [row], ...(source === 'legacy project' ? [[{ sceneData: scene }]] : [])]);
+      expect(res.status).toBe(200);
+      const text = await res.text();
+      expect(text).not.toContain('jane-doe');
+      expect(text).not.toContain('private prompt');
+      expect(JSON.parse(text).game.sceneData).toEqual({
+        formatVersion: 3,
+        tilesets: { t1: { assetId: 't1', tiles: [] }, t2: null },
+        entities: [
+          { entityId: 'e1', name: 'Hero', assetRef: { assetId: 'a1', assetName: '', assetType: 'gltf_model' } },
+          scene.entities[1],
+          null,
+        ],
+      });
+    },
+  );
+
+  // A new engine field that is not sent would be missing only in published games.
+  it('sends every field the engine reads, except those left out on purpose', async () => {
+    const rust = readFileSync(path.resolve(process.cwd(), '../engine/src/core/scene_file.rs'), 'utf8');
+    const body = rust.slice(rust.indexOf('pub struct SceneFile {')).split('\n}')[0];
+    const fields = [...body.matchAll(/^\s+pub (\w+):/gm)].map((m) => m[1].replace(/_(\w)/g, (_, c: string) => c.toUpperCase()));
+    expect(fields).toContain('entities');
+    const scene = Object.fromEntries([...fields, 'tilesets', 'editorOnly'].map((key) => [key, key === 'entities' ? [] : {}]));
+    const { res } = await load([[creatorRow], [{ ...publishedRow, publishedSceneData: scene }]]);
+    const sent = Object.keys((await res.json()).game.sceneData);
+    // gameUi: the player does not draw it yet.
+    const withheld = ['assets', 'gameUi'];
+    expect(sent.toSorted()).toEqual([...new Set([...fields, 'tilesets'])].filter((key) => !withheld.includes(key)).toSorted());
+  });
+
   it('returns 404 when user is not found', async () => {
     const userChain = mockDbChain([]);
 
@@ -133,7 +273,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
     const data = await res.json();
 
     expect(res.status).toBe(404);
-    expect(data.error).toBe('This game is not currently published');
+    expect(data.error).toBe('Game not found');
   });
 
   it('returns 404 when project scene data is missing', async () => {
@@ -160,7 +300,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
     const data = await res.json();
 
     expect(res.status).toBe(404);
-    expect(data.error).toBe('Game data not found');
+    expect(data.error).toBe('Game not found');
   });
 
   it('returns game data with scene data on success', async () => {
@@ -194,7 +334,8 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(data.game.slug).toBe('awesome-game');
     expect(data.game.version).toBe(3);
     expect(data.game.creatorName).toBe('GameMaker');
-    expect(data.game.sceneData).toEqual({ ...sceneData, gameUi: JSON.stringify({ screens: [{ id: 'a', sceneIds: null }] }) });
+    // Neither the screens nor the scene's id: the player does not use them yet (#10569).
+    expect(data.game.sceneData).toEqual({ entities: [], metadata: {} });
   });
 
   it('serves scene data from the R2 bundle and does NOT query projects when the read succeeds', async () => {
@@ -266,9 +407,11 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(ctx.slug).toBe('cdn-game');
   });
 
-  it('stays on the Postgres path when the row has no bundle key even if R2 is enabled', async () => {
+  it.each([
+    [200, 'small'], [413, 'x'.repeat(4_400_000)],
+  ])('stays on the Postgres path when the row has no bundle key even if R2 is enabled, and answers %s for its size', async (status, content) => {
     isPublishToR2EnabledMock.mockReturnValue(true);
-    const dbScene = { entities: [] };
+    const dbScene = { entities: [content] };
     const userChain = mockDbChain([{ id: 'db-user-1', displayName: 'GameMaker' }]);
     const gameChain = mockDbChain([{
       id: 'game-1', title: 'Legacy Game', description: 'No bundle',
@@ -288,8 +431,9 @@ describe('GET /api/play/[userId]/[slug]', () => {
     const res = await GET(req, { params: Promise.resolve({ userId: 'clerk_1', slug: 'legacy' }) });
     const data = await res.json();
 
-    expect(res.status).toBe(200);
-    expect(data.game.sceneData).toEqual(dbScene);
+    expect(res.status).toBe(status);
+    if (status === 200) expect(data.game.sceneData).toEqual(dbScene);
+    else expect(data).toEqual({ error: expect.stringContaining('too big to load') });
     expect(readBundleMock).not.toHaveBeenCalled();
     expect(select).toHaveBeenCalledTimes(3);
   });
@@ -319,7 +463,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
 
   it.each(['r2', 'postgres'])('redacts secret-shaped content from the %s snapshot response', async (source) => {
     const secret = 'sk-ant-api03-0123456789abcdefghijKLMNOPQRSTUVWXYZ';
-    const scene = { entities: [], configuration: { diagnostic: secret } };
+    const scene = { entities: [], metadata: { diagnostic: secret } };
     isPublishToR2EnabledMock.mockReturnValue(source === 'r2');
     readBundleMock.mockResolvedValue({ sceneData: scene });
     const select = vi.fn()
@@ -336,7 +480,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
     const payload = await response.text();
     expect(response.status).toBe(200);
     expect(payload).not.toContain(secret);
-    expect(JSON.parse(payload).game.sceneData.configuration.diagnostic).toContain('REDACTED');
+    expect(JSON.parse(payload).game.sceneData.metadata.diagnostic).toContain('REDACTED');
   });
 
   it('checks publication status before touching object storage', async () => {
