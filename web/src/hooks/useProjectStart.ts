@@ -166,6 +166,17 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
     if (projectId && idea !== null && isBuilding) clearProjectStart(projectId);
   }, [projectId, idea, isBuilding]);
 
+  // The first build of a described project is the project. It has cost tokens, and until it is
+  // saved the project in the cloud is empty. The person can close the dialog while it runs.
+  const [savesBuildOf, setSavesBuildOf] = useState<string | null>(null);
+  if (projectId && idea !== null && isBuilding && savesBuildOf !== projectId) setSavesBuildOf(projectId);
+  const isBuilt = useEditorStore((s) => s.orchestratorStatus === 'completed');
+  useEffect(() => {
+    if (!isBuilt || savesBuildOf !== projectId || !projectId) return;
+    requestProjectSave();
+    void useUserStore.getState().fetchBalance();
+  }, [isBuilt, savesBuildOf, projectId]);
+
   const forgetIdea = useCallback(() => {
     if (projectId && idea !== null) clearProjectStart(projectId);
     setIdea(null);

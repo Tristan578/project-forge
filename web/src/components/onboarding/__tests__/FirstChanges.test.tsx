@@ -19,13 +19,14 @@ const playAndStop = () => {
   set({ engineMode: 'edit' });
 };
 const suggestions = () => screen.queryAllByRole('button').map((button) => button.textContent).filter(Boolean);
-const THREE = ['Change a color', 'Add an enemy', 'Move a platform'];
+const node = (name: string) => ({ entityId: name, name, parentId: null, children: [], components: [], visible: true });
+const THREE = ['Change a color', 'Add an enemy', 'Change the player'];
 
 describe('FirstChanges (#10173)', () => {
   const sendMessage = vi.fn();
   beforeEach(() => {
     vi.clearAllMocks();
-    useEditorStore.setState({ engineMode: 'edit', orchestratorStatus: 'completed' });
+    useEditorStore.setState({ engineMode: 'edit', orchestratorStatus: 'completed', sceneGraph: { nodes: { a: node('Ground') }, rootIds: ['a'] } });
     useOnboardingStore.setState({ firstChangesShown: false });
     useChatStore.setState({ composerDraft: '', sendMessage });
     render(<StrictMode><FirstChanges /></StrictMode>);
@@ -37,6 +38,12 @@ describe('FirstChanges (#10173)', () => {
     playAndStop();
     expect(suggestions()).toEqual(THREE);
     expect(useOnboardingStore.getState().firstChangesShown).toBe(true);
+  });
+
+  it('offers to move a platform only in a game that has one', () => {
+    set({ sceneGraph: { nodes: { a: node('Floating Platform 2') }, rootIds: ['a'] } });
+    playAndStop();
+    expect(suggestions()).toEqual(['Change a color', 'Add an enemy', 'Move a platform']);
   });
 
   it('begins the sentence in the chat, and sends nothing', () => {

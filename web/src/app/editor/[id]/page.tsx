@@ -13,7 +13,9 @@ import { useEditorStore } from '@/stores/editorStore';
 import { cancelDeferredSceneLoad } from '@/stores/slices/sceneSlice';
 import { useMusicArrangementStore, readArrangementFromSceneData } from '@/lib/music/arrangementStore';
 import { readCompletionModeFromSceneData } from '@/lib/scenes/sceneCompletionMode';
+import { readDialogueFromSceneData } from '@/lib/scenes/sceneDialogue';
 import { readGameUiFromSceneData } from '@/lib/scenes/sceneGameUi';
+import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { sceneForProjectOpen } from '@/lib/scenes/sceneProjectType';
 import { recoveryProjectOpening } from '@/lib/storage/autoSave';
@@ -111,8 +113,9 @@ function EditorPageContent() {
         // run even if `loadScene` bails out early on a dispatch that isn't
         // ready yet.
         useMusicArrangementStore.getState().hydrate(readArrangementFromSceneData(project.sceneData));
-        // And the game UI (#10557), for the same reason.
+        // And the game UI (#10557) and dialogue (#10562), for the same reason.
         useUIBuilderStore.getState().loadScreens(readGameUiFromSceneData(project.sceneData));
+        useDialogueStore.getState().loadTrees(readDialogueFromSceneData(project.sceneData));
         // Same guarantee for the completion mode (#9998). When `loadScene`
         // reaches the engine it stages this very value for SCENE_LOADED, so
         // the two agree. When it defers (the cold open, #10192) the mode is

@@ -10,8 +10,10 @@ import { invalidateSceneCache } from '@/lib/ai/cachedContext';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMode';
+import { foldDialogueIntoSceneJson } from '@/lib/scenes/sceneDialogue';
 import { foldGameUiIntoSceneJson } from '@/lib/scenes/sceneGameUi';
 import { foldArrangementIntoSceneJson, useMusicArrangementStore } from '@/lib/music/arrangementStore';
+import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { completionModeAtSceneBoundary } from '@/stores/slices/sceneGraphSlice';
 import type { SceneNode } from '@/stores/slices/types';
@@ -24,6 +26,10 @@ import { foldExportedSceneJson } from '@/lib/prefabs/prefabSceneFold';
 import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
 
 const TRANSFORM_DEBOUNCE_MS = DEBOUNCE_TRANSFORM_AUTOSAVE_MS;
+
+/** Whether the game UI or the dialogue was edited since its scene was loaded. */
+const editorDataEditedSinceLoad = () =>
+  useUIBuilderStore.getState().editedSinceLoad() || useDialogueStore.getState().editedSinceLoad();
 
 // Debounced auto-save: triggers export_scene command after inactivity
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -39,6 +45,25 @@ function scheduleAutoSave() {
       state.saveScene();
     }
   }, TRANSFORM_DEBOUNCE_MS);
+}
+
+/** What the engine calls every new scene (`apply_new_scene` in `engine/src/bridge/scene_io.rs`). */
+const NEW_SCENE_NAME = 'Untitled';
+
+/** A new scene in a project, such as the one that an AI build begins with, leaves the project its name. */
+function nameInProject(name: string): string {
+  const { projectId, sceneName } = useEditorStore.getState();
+  return projectId && name === NEW_SCENE_NAME ? sceneName : name;
+}
+
+function withSceneName(json: string, name: string): string {
+  try {
+    const scene = JSON.parse(json) as { metadata?: Record<string, unknown> };
+    return JSON.stringify({ ...scene, metadata: { ...scene.metadata, name } });
+  } catch {
+    // Not a scene. Whoever reads it says so.
+    return json;
+  }
 }
 
 export function handleTransformEvent(
@@ -211,7 +236,7 @@ export function handleTransformEvent(
       // when the running engine binary predates the change — every side effect
       // below is "the scene was exported", not "my request was answered", so
       // none of them may depend on it.
-      const { json: rawJson, name, requestId } = payload;
+      const { requestId } = payload;
       // A checkpoint's own export request (#10050) re-dispatches the raw
       // payload and returns immediately — it is not a user-facing save, so it
       // must NOT run through autosave/panic-recovery/prefab-fold below, or a
@@ -223,6 +248,9 @@ export function handleTransformEvent(
         return true;
       }
       const state = useEditorStore.getState();
+      // A cloud save stores this name as the project's.
+      const name = nameInProject(payload.name);
+      const rawJson = name === payload.name ? payload.json : withSceneName(payload.json, name);
 
       // Fold prefab instances/definitions in HERE, before any consumer below
       // sees the JSON (scene.FR-1 N1). The engine export knows nothing about
@@ -240,22 +268,26 @@ export function handleTransformEvent(
       // race a load always finishes before that load is dispatched. A scene
       // whose mode was never chosen passes through byte-identical.
       //
-      // The game UI (#10557) and the music arrangement are editor-only too, and are
-      // folded live like the mode. Loading a scene without them clears them, so a
-      // recovery copy that left the music out would erase it on restore.
-      const json = foldArrangementIntoSceneJson(
-        foldGameUiIntoSceneJson(
-          foldCompletionModeIntoSceneJson(
-            foldExportedSceneJson(rawJson, requestId),
-            state.sceneGraph?.completionMode,
+      // The game UI (#10557), the music arrangement and the dialogue (#10562) are
+      // editor-only too, and are folded live like the mode. Loading a scene without
+      // them clears them, so a recovery copy that left the music out would erase it on
+      // restore.
+      const json = foldDialogueIntoSceneJson(
+        foldArrangementIntoSceneJson(
+          foldGameUiIntoSceneJson(
+            foldCompletionModeIntoSceneJson(
+              foldExportedSceneJson(rawJson, requestId),
+              state.sceneGraph?.completionMode,
+            ),
+            useUIBuilderStore.getState().serialize(),
           ),
-          useUIBuilderStore.getState().serialize(),
+          useMusicArrangementStore.getState().serialize(),
         ),
-        useMusicArrangementStore.getState().serialize(),
+        useDialogueStore.getState().dialogueTrees,
       );
 
       // Before `sceneModified` is cleared below, because it decides whether to write.
-      keepRecoveryCopy(json, name, state, useUIBuilderStore.getState().editedSinceLoad());
+      keepRecoveryCopy(json, name, state, editorDataEditedSinceLoad());
 
       if (state.autoSaveEnabled) {
         // Auto-save to localStorage with quota management and LRU eviction
@@ -284,11 +316,11 @@ export function handleTransformEvent(
       const payload = castPayload<{ name: string }>(data);
       recoverySceneLoaded();
       useEditorStore.setState({
-        sceneName: payload.name,
+        sceneName: nameInProject(payload.name),
         sceneLoadCount: useEditorStore.getState().sceneLoadCount + 1,
-        // The game UI is loaded when the engine accepts the scene, and can be edited
-        // from then until this event. Those edits are not saved anywhere (#10557).
-        sceneModified: useUIBuilderStore.getState().editedSinceLoad(),
+        // The game UI and dialogue are loaded when the engine accepts the scene, and can be
+        // edited from then until this event. Those edits are not saved anywhere (#10557).
+        sceneModified: editorDataEditedSinceLoad(),
         primaryMaterial: null,
         primaryLight: null,
         primaryPhysics: null,

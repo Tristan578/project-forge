@@ -7,7 +7,7 @@ import { createProject } from '@/lib/projects/service';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
-import { quarantineRemixedScripts } from '@/lib/security/remixSanitizer';
+import { toRemixScene } from '@/lib/security/sceneForOthers';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 
@@ -20,8 +20,9 @@ export const dynamic = 'force-dynamic';
  *
  * The copied scene carries the creator's script source, which the remixer's
  * editor would otherwise compile with `Function(...)` on open. Scripts are
- * quarantined (kept, but disabled) on the way across the user boundary — see
- * `@/lib/security/remixSanitizer` and SEC-2 in CLAUDE.md.
+ * quarantined (kept, but disabled) on the way across the user boundary, and the
+ * creator's file names and prompts are left out — see
+ * `@/lib/security/sceneForOthers` and SEC-2 in CLAUDE.md.
  */
 async function POST_impl(
   req: NextRequest,
@@ -120,9 +121,10 @@ async function POST_impl(
       throw new Error('Invalid publication snapshot');
     }
 
-    // Disable the creator's scripts before the scene lands in someone else's
-    // project. Source text is preserved; the remixer opts in to running it.
-    const { sceneData, quarantined } = quarantineRemixedScripts(publishedScene);
+    // Leave the creator's file names and prompts behind, and disable their scripts,
+    // before the scene lands in someone else's project. Script source is preserved;
+    // the remixer opts in to running it.
+    const { sceneData, quarantined } = toRemixScene(publishedScene);
 
     // Create the remixed project (respects tier-based project limits)
     const remixedProject = await createProject(

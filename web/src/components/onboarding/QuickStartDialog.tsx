@@ -570,6 +570,8 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
   // so keeping the dialog open would stack two. `engineMode` only moves when
   // the engine emits ENGINE_MODE_CHANGED, so it is never set from here.
   const handlePlayNow = useCallback(() => {
+    // Planning opened the build's panel in front of the view, and the game would play unseen.
+    useWorkspaceStore.getState().openPanel('scene-viewport');
     play();
     onClose();
   }, [play, onClose]);

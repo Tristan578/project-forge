@@ -114,6 +114,34 @@ describe('useProjectStart with a description (#10149)', () => {
     expect(readProjectStart('p1')).toBeNull();
   });
 
+  it('saves the built game once, also when the dialog was closed meanwhile', async () => {
+    const onSave = vi.fn();
+    window.addEventListener(SAVE_PROJECT_EVENT, onSave);
+    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    profile(50);
+    const { result } = start();
+    await waitFor(() => expect(result.current.idea).not.toBeNull());
+    act(() => { useEditorStore.setState({ orchestratorStatus: 'executing' }); });
+    act(() => result.current.forgetIdea());
+    fetchBalance.mockClear();
+    act(() => { useEditorStore.setState({ orchestratorStatus: 'completed' }); });
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(fetchBalance).toHaveBeenCalled();
+    window.removeEventListener(SAVE_PROJECT_EVENT, onSave);
+  });
+
+  it('does not save a game that was built into a project with work of its own', async () => {
+    const onSave = vi.fn();
+    window.addEventListener(SAVE_PROJECT_EVENT, onSave);
+    profile(50);
+    start();
+    act(() => { useEditorStore.setState({ orchestratorStatus: 'executing' }); });
+    act(() => { useEditorStore.setState({ orchestratorStatus: 'completed' }); });
+    await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))); });
+    expect(onSave).not.toHaveBeenCalled();
+    window.removeEventListener(SAVE_PROJECT_EVENT, onSave);
+  });
+
   it('stops what still runs for the project that was open before', async () => {
     stashProjectStart('p1', { kind: 'description', text: TEXT, projectType: '2d' });
     profile(50);
