@@ -484,7 +484,7 @@ describe('a save', () => {
 
     const changes: Array<() => unknown> = [
       async () => { await goTo('Level 2'); edit('level 2'); await goTo('Main'); },
-      () => { act(() => editor().setStartScene(idOf('Level 2'))); },
+      () => { act(() => { editor().setStartScene(idOf('Level 2')); }); },
       () => { act(() => editor().createNewScene('Level 3')); },
       () => { saveProjectScenes({ ...list(), scenes: list().scenes.map((s) => (s.name === 'Level 3' ? { ...s, name: 'Boss' } : s)) }, id); },
       () => { saveProjectScenes({ ...list(), scenes: [...list().scenes].reverse() }, id); },
@@ -612,7 +612,7 @@ describe('a save', () => {
     await act(async () => { editor().saveScene('automatic'); await Promise.resolve(); });
     await save();
     // Now only the other scenes and their order are unsaved.
-    act(() => editor().setStartScene(idOf('Level 2')));
+    act(() => { editor().setStartScene(idOf('Level 2')); });
     expect(editor().cloudModified).toBe(true);
     // A save that has not ended can still fail.
     let finish = () => {};
@@ -642,7 +642,7 @@ describe('a save', () => {
     expect(mark()).toBe(false);
     await act(async () => { editor().saveScene('opened'); await Promise.resolve(); });
     expect(mark()).toBe(false);
-    act(() => editor().setStartScene(idOf('Level 2')));
+    act(() => { editor().setStartScene(idOf('Level 2')); });
     expect(mark()).toBe(true);
     await save();
     expect(mark()).toBe(false);
