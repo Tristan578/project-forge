@@ -70,6 +70,27 @@ describe('readPlayDataFromSceneData', () => {
     expect(physics2dEnabled).toEqual({ a: true, b: false });
   });
 
+  it.each([
+    [{ Revolute: { limits: [-1, 1], motor_velocity: 2, motor_max_force: 30 } }, { jointType: 'revolute', limits: [-1, 1], motorVelocity: 2, motorMaxForce: 30 }],
+    [{ Prismatic: { axis: [0, 1], limits: null, motor_velocity: 0, motor_max_force: 9 } }, { jointType: 'prismatic', axis: [0, 1], motorVelocity: 0, motorMaxForce: 9 }],
+    [{ Rope: { max_distance: 4.5 } }, { jointType: 'rope', maxDistance: 4.5 }],
+  ])('reads the 2D joint %j', (joint_type, expected) => {
+    const joint2dData = { target_entity_id: 'b', joint_type, local_anchor1: [1, 0], local_anchor2: [0, 1] };
+    expect(read({ entityId: 'a', joint2dData }).joints2d.a)
+      .toEqual({ ...expected, targetEntityId: 'b', localAnchor1: [1, 0], localAnchor2: [0, 1] });
+  });
+
+  it('leaves out joints, reverb zones, terrain and sprites it cannot use', () => {
+    const zone = { shape: { type: 'box', size: [1, 2, 3] }, preset: 'hall', wetMix: 1, decayTime: 1, preDelay: 1, blendRadius: 1, priority: 0 };
+    const data = read(
+      { entityId: 'ok', reverbZoneData: zone },
+      { entityId: 'a', joint2dData: { target_entity_id: 'b', joint_type: 'Rope' }, reverbZoneData: { ...zone, wetMix: null }, reverbZoneEnabled: true },
+      { entityId: 'b', joint2dData: { joint_type: { Rope: {} } }, reverbZoneData: { ...zone, shape: { type: 'box', size: [1, 2] } }, terrainData: { noiseType: 'perlin' } },
+      { entityId: 'c', reverbZoneData: { ...zone, shape: { type: 'cone' } }, terrainData: { noiseType: 'toString' }, spriteData: 'hero.png' },
+    );
+    expect(data).toEqual({ ...EMPTY, reverbZones: { ok: zone }, reverbZonesEnabled: { ok: false } });
+  });
+
   it('leaves out only the field whose parser throws, or refuses it', () => {
     const throws = { get bones(): never { throw new Error('unreadable'); } };
     expect(() => parseSkeletonWire2d(throws)).toThrow('unreadable');
