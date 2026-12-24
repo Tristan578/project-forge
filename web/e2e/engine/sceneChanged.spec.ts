@@ -97,6 +97,8 @@ test('a scene that is opened counts as saved, also when it is opened twice @engi
   const crate = () => page.evaluate(() =>
     Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).find((node) => node.name === 'Crate')?.entityId);
   await expect.poll(crate).toBeTruthy();
+  await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().selectEntity(id!, 'replace'), await crate());
+  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().primaryMaterial !== null)).toBe(true);
   // "Make it shiny and publish it": the edits and the export are asked for in the same moment.
   const scene = await page.evaluate(([id, timeout]) => new Promise<string>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('The scene export timed out')), timeout);
@@ -105,7 +107,7 @@ test('a scene that is opened counts as saved, also when it is opened twice @engi
       resolve((event as CustomEvent<{ json: string }>).detail.json);
     }, { once: true });
     const store = (window.__EDITOR_STORE as Store).getState();
-    store.updateMaterial(id, { metallic: 0.25 } as never);
+    store.updateMaterial(id, { ...store.primaryMaterial!, metallic: 0.25 });
     store.updateTransform(id, 'position', [7, 0, 0]);
     store.renameEntity(id, 'Box');
     store.saveScene();
