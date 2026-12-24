@@ -378,17 +378,31 @@ function summarizeInput(name: string, input: Record<string, unknown>): string {
   }
 }
 
-/** For the question whether to publish: which scene it is, and whether people play an earlier version now. */
-function useGameToPublish(isAsked: boolean): GameToPublish | undefined {
-  const projectId = useEditorStore((s) => s.projectId);
-  const scenes = useEditorStore((s) => s.scenes);
+/** For the question whether to publish: what was open when it was asked, and whether people play an earlier version now. */
+function useGameToPublish({ name, status, approvalPin }: ToolCallStatus): { game: GameToPublish | undefined; isHeld: boolean; retry: (() => void) | null } {
   const publications = usePublishStore((s) => s.publications);
   const fetchPublications = usePublishStore((s) => s.fetchPublications);
-  useEffect(() => { if (isAsked) void fetchPublications(); }, [isAsked, fetchPublications]);
-  if (!isAsked) return undefined;
+  const [list, setList] = useState<'loading' | 'known' | 'failed'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  const isAsked = name === 'publish_game' && status === 'approval-required';
+  useEffect(() => {
+    if (!isAsked) return;
+    let isGone = false;
+    void fetchPublications().then((isKnown) => { if (!isGone) setList(isKnown ? 'known' : 'failed'); });
+    return () => { isGone = true; };
+  }, [isAsked, attempt, fetchPublications]);
+  if (name !== 'publish_game') return { game: undefined, isHeld: false, retry: null };
+  const pinned = approvalPin?.game;
   return {
-    startScene: scenes.length > 1 ? scenes.find(({ isStartScene }) => isStartScene)?.name : undefined,
-    liveLinks: publications.filter((game) => game.projectId === projectId && game.status === 'published').map(({ slug }) => slug),
+    game: {
+      projectName: pinned?.projectName,
+      startScene: pinned?.startScene?.name,
+      // An answered question needs no list any more.
+      live: isAsked && list !== 'known' ? list
+        : publications.filter((game) => game.projectId === pinned?.projectId && game.status === 'published').map(({ slug }) => slug),
+    },
+    isHeld: isAsked && list !== 'known',
+    retry: isAsked && list === 'failed' ? () => { setList('loading'); setAttempt((n) => n + 1); } : null,
   };
 }
 
@@ -410,13 +424,13 @@ export function ToolCallCard({
   // graph the editor is already subscribed to, so a renamed entity is
   // described by its current name.
   const lookupEntityName = (entityId: string) => sceneNodes[entityId]?.name;
-  const gameToPublish = useGameToPublish(toolCall.name === 'publish_game');
+  const publishing = useGameToPublish(toolCall);
   const pin = toolCall.approvalPin;
   const action = describeToolAction(
     toolCall.name,
     !pin?.entityId ? toolCall.input : { ...toolCall.input, entityId: pin.entityId },
     lookupEntityName,
-    gameToPublish,
+    publishing.game,
   );
   const summary = action || summarizeInput(toolCall.name, toolCall.input);
 
@@ -570,6 +584,9 @@ export function ToolCallCard({
             {pin?.entityId === null && (
               <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">No object is selected, so nothing will be added.</p>
             )}
+            {pin?.game === null && (
+              <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">No project from the cloud is open, so nothing will be published.</p>
+            )}
             {pin?.visualScript === null && (
               <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">This visual script does not compile, so nothing will be added.</p>
             )}
@@ -591,7 +608,7 @@ export function ToolCallCard({
           <div className="flex items-center gap-2 border-t border-rose-600/30 px-2 py-2">
             <button
               onClick={() => onApproveGated?.(toolCall.id)}
-              disabled={gatedDecision !== undefined}
+              disabled={gatedDecision !== undefined || publishing.isHeld}
               aria-label={`Approve ${label}`}
               className={`flex min-h-11 min-w-[88px] items-center justify-center gap-1 rounded px-3 py-2 text-[13px] font-medium ${
                 gatedDecision === true
@@ -615,6 +632,11 @@ export function ToolCallCard({
               <X size={14} />
               <span>Deny</span>
             </button>
+            {publishing.retry && (
+              <button type="button" onClick={publishing.retry} className="min-h-11 rounded px-3 py-2 text-[13px] text-zinc-200 underline">
+                Check again
+              </button>
+            )}
             {gatedDecision !== undefined && (
               <span className="text-[10px] text-zinc-400">
                 Waiting for the other blocked actions to be answered

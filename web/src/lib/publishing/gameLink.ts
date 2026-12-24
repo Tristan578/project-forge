@@ -16,6 +16,15 @@ export const isReservedLink = (link: string): boolean => RESERVED.has(link);
 export const isValidLink = (link: string): boolean =>
   link.length >= MIN_LINK_LENGTH && link.length <= MAX_LINK_LENGTH && /^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(link);
 
+/**
+ * The link that a tool call asks for, as the server reads it, or `null` when it would refuse it. The question
+ * whether to publish, the call itself and the comparison with published games all use this one.
+ */
+export function requestedLink(slug: unknown): string | null {
+  const link = typeof slug === 'string' ? slug.trim() : '';
+  return isValidLink(link) && !isReservedLink(link) ? link : null;
+}
+
 /** What a link can be made of, while the author types one. */
 export const cleanLink = (text: string): string => text.toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, MAX_LINK_LENGTH);
 

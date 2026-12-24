@@ -106,6 +106,7 @@ async function store(projectId: string, { json, name }: SceneExportedDetail, qui
     return { status: 'failed', message };
   }
   if (await useSaveConflictStore.getState().ask({ projectId, ...result.conflict }) === 'cancel') return { status: 'cancelled' };
+  if (useEditorStore.getState().projectId !== projectId) return { status: 'failed', message: 'Another project was opened before this one was saved.' };
   replaceNewerSave(projectId, result.conflict.newest);
   // Exported again, because the author can have gone on working.
   return saveOpenProject({ quiet });

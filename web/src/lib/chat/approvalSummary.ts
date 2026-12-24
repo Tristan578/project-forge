@@ -19,15 +19,18 @@
  * card.
  */
 
+import { requestedLink } from '@/lib/publishing/gameLink';
+
 /** Resolve an entity id to its display name, or undefined if unknown. */
 export type EntityNameLookup = (entityId: string) => string | undefined;
 
 /** What the editor knows about a game that a call would publish. */
 export interface GameToPublish {
+  projectName: string | null | undefined;
   /** The name of the start scene, in a project with several. */
   startScene: string | undefined;
-  /** The links under which this project can be played now. */
-  liveLinks: string[];
+  /** The links under which this project can be played now, once that is known. */
+  live: 'loading' | 'failed' | string[];
 }
 
 const MAX_LISTED_ENTITIES = 4;
@@ -77,6 +80,20 @@ function scriptedEntityNames(configs: unknown): string[] {
  * the tool label plus the raw arguments, which is what every non-destructive
  * card already shows.
  */
+function describePublishing(input: Record<string, unknown>, game: GameToPublish | undefined): string {
+  const link = requestedLink(input.slug);
+  const live = game?.live ?? 'failed';
+  return [
+    `Save ${game?.projectName ? `the project "${game.projectName}"` : 'this project'} and publish ${game?.startScene ? `its start scene "${game.startScene}"` : 'the game'}`,
+    ` publicly as ${quoted(input.title, 'an untitled game')}`,
+    link === null ? '. The link is not valid, so nothing would be published' : `, at the link ending in "${link}"`,
+    link === null ? ''
+      : live === 'loading' ? '. Checking whether people play a version there now'
+        : live === 'failed' ? '. It is not known whether this replaces a version that people play now'
+          : live.includes(link) ? '. This replaces the version that people play now' : '',
+  ].join('');
+}
+
 export function describeToolAction(
   name: string,
   input: Record<string, unknown>,
@@ -180,11 +197,7 @@ export function describeToolAction(
 
     // --- outside the editor session --------------------------------------
     case 'publish_game':
-      return [
-        `Save this project and publish ${game?.startScene ? `its start scene "${game.startScene}"` : 'the game'} publicly as ${quoted(input.title, 'an untitled game')}`,
-        typeof input.slug === 'string' && input.slug !== '' ? `, at the link ending in "${input.slug}"` : '',
-        game?.liveLinks.includes(String(input.slug)) ? '. This replaces the version that people play now' : '',
-      ].join('');
+      return describePublishing(input, game);
     case 'delete_leaderboard':
       return `Delete the leaderboard ${quoted(input.name, '')} and every score on it`.trim();
 

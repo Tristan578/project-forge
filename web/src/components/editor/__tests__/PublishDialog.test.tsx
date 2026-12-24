@@ -120,7 +120,7 @@ describe('the link', () => {
     await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
     fireEvent.click(submit());
     await waitFor(() => expect(publishProject).toHaveBeenCalled());
-    expect(vi.mocked(publishProject).mock.calls[0][0]).toEqual({ title: 'Old', slug: 'old', description: 'Fun', tags: ['maze'], sceneId: undefined });
+    expect(vi.mocked(publishProject).mock.calls[0][0]).toEqual({ projectId: 'p', title: 'Old', slug: 'old', description: 'Fun', tags: ['maze'], sceneId: undefined });
   });
 });
 

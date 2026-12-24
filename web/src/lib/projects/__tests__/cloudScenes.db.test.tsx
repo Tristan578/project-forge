@@ -56,6 +56,7 @@ import { downloadSceneFile } from '@/lib/sceneFile';
 import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { publishProject } from '@/lib/publishing/publishProject';
 import { useEditorStore } from '@/stores/editorStore';
+import { useSaveConflictStore } from '@/stores/saveConflictStore';
 import { useScenesOnlyHereStore } from '@/stores/scenesOnlyHereStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
@@ -899,7 +900,7 @@ describe('after a server from before has saved', () => {
 });
 
 describe('publishing', () => {
-  const publish = (sceneId?: string) => act(() => publishProject({ title: 'Game', slug: 'my-game', sceneId }));
+  const publish = (sceneId?: string) => act(() => publishProject({ projectId: id, title: 'Game', slug: 'my-game', sceneId }));
   const played = async () => markOf((await sql()`SELECT published_scene_data FROM published_games`)[0]?.published_scene_data);
 
   it('publishes what is on the screen, without a save before', async () => {
@@ -923,7 +924,7 @@ describe('publishing', () => {
     await saveElsewhere('theirs');
     edit('mine');
     const answer = async (name: string) => {
-      const outcome = publishProject({ title: 'Game', slug: 'my-game' });
+      const outcome = publishProject({ projectId: id, title: 'Game', slug: 'my-game' });
       fireEvent.click(await screen.findByRole('button', { name }));
       return act(() => outcome);
     };
@@ -931,6 +932,21 @@ describe('publishing', () => {
     expect(await played()).toBeUndefined();
     expect(await answer('Replace it with mine')).toMatchObject({ status: 'published' });
     expect(await played()).toBe('mine');
+  });
+
+  it('neither saves nor publishes another project that was opened during the question', async () => {
+    await saveTwoLevels();
+    await saveElsewhere('theirs');
+    edit('mine');
+    const outcome = publishProject({ projectId: id, title: 'Game', slug: 'my-game' });
+    const button = await screen.findByRole('button', { name: 'Replace it with mine' });
+    const answer = useSaveConflictStore.getState().conflict!;
+    act(() => { useEditorStore.setState({ projectId: randomUUID() }); });
+    expect(button.isConnected).toBe(false);
+    requests = [];
+    answer.answer('replace');
+    expect(await act(() => outcome)).toMatchObject({ status: 'stopped', message: expect.stringContaining('Another project was opened') });
+    expect(requests).toEqual([]);
   });
 
   it('publishes nothing when another computer saves between the two steps, or when the save fails', async () => {

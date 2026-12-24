@@ -20,7 +20,7 @@ const saved = (more: Partial<CloudSaveResult> = {}) => {
   vi.mocked(saveOpenProject).mockResolvedValue({ status: 'saved', result: { ok: true, savedAt: 'now', revision: 7, ...more } });
 };
 const start = () => useEditorStore.getState().scenes.find(({ isStartScene }) => isStartScene)?.id;
-const GAME = { title: 'Game', slug: 'game' };
+const GAME = { projectId: 'p', title: 'Game', slug: 'game' };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -90,6 +90,26 @@ describe('publishing', () => {
     expect(saveOpenProject).not.toHaveBeenCalled();
   });
 
+  it('stops when another project is opened, at any moment before it is published', async () => {
+    const other = () => useEditorStore.setState({ projectId: 'other' });
+    const stopped = { status: 'stopped', message: expect.stringContaining('Another project was opened') };
+    other();
+    expect(await publishProject(GAME)).toEqual(stopped);
+    useEditorStore.setState({ projectId: 'p' });
+    vi.mocked(captureCanvasThumbnail).mockImplementationOnce(async () => { other(); return null; });
+    expect(await publishProject(GAME)).toEqual(stopped);
+    expect(saveOpenProject).not.toHaveBeenCalled();
+    useEditorStore.setState({ projectId: 'p' });
+    vi.mocked(saveOpenProject).mockImplementationOnce(async () => { other(); return { status: 'saved', result: { ok: true, revision: 1 } }; });
+    expect(await publishProject(GAME)).toEqual(stopped);
+    expect(publishGame).not.toHaveBeenCalled();
+  });
+
+  it('does not take the start scene for one that is gone', async () => {
+    expect(await publishProject({ ...GAME, sceneId: 'deleted' })).toMatchObject({ status: 'stopped', message: expect.stringContaining('not in the project any more') });
+    expect(saveOpenProject).not.toHaveBeenCalled();
+  });
+
   it('ends after an error that nobody expected', async () => {
     vi.spyOn(console, 'error').mockImplementationOnce(() => {});
     vi.mocked(saveOpenProject).mockRejectedValue(new Error('x'));
@@ -103,7 +123,7 @@ describe('publishing', () => {
     useEditorStore.setState({ engineMode: 'paused' });
     expect(await publishProject(GAME)).toMatchObject({ message: expect.stringContaining('Stop the game first') });
     useEditorStore.setState({ engineMode: 'edit', projectId: null });
-    expect(await publishProject(GAME)).toMatchObject({ message: expect.stringContaining('not a project in the cloud yet') });
+    expect(await publishProject(GAME)).toMatchObject({ message: expect.stringContaining('Another project was opened') });
     expect(saveOpenProject).not.toHaveBeenCalled();
   });
 });

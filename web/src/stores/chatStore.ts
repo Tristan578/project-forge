@@ -412,7 +412,7 @@ async function streamOneTurn(
       if (gate) {
         const { approvalId, signature } = gate;
         const { useEditorStore } = await import('./editorStore');
-        const approvalPin = pinForApproval(name, input, useEditorStore.getState().primaryId);
+        const approvalPin = pinForApproval(name, input, useEditorStore.getState().primaryId, useEditorStore.getState());
         approvalRequiredTools.push({ id, name, input, approvalId, approvalSignature: signature });
         onUpdate((msg) => {
           const existing = (msg.toolCalls ?? []).some((t) => t.id === id);
@@ -1308,7 +1308,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           continue;
         }
         // `tc.input` itself stays as it was signed, because the resume sends it back.
-        const run = applyPin(tc.name, tc.input, tc.approvalPin);
+        const run = applyPin(tc.name, tc.input, tc.approvalPin, useEditorStore.getState());
         const result: Awaited<ReturnType<typeof executeToolCall>> = 'error' in run
           ? { success: false, error: run.error }
           : await executeToolCall(tc.name, run.input, useEditorStore.getState());

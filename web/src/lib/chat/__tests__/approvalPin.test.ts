@@ -76,3 +76,25 @@ describe('approval pins', () => {
     expect(scriptsOf('delete_entities', { source }, undefined)).toEqual([]);
   });
 });
+
+describe('the pin of publish_game', () => {
+  const input = { title: 'Maze', slug: 'maze', projectId: 'from the model', sceneId: 'from the model' };
+  const scenes = [{ id: 'a', name: 'Title', isStartScene: true }, { id: 'b', name: 'Cave', isStartScene: false }];
+  const open = { projectId: 'p', projectName: 'My project', scenes };
+
+  it('has the call publish the project and the scene that the question showed', () => {
+    const pin = pinForApproval('publish_game', input, null, open);
+    expect(pin).toEqual({ game: { projectId: 'p', projectName: 'My project', startScene: { id: 'a', name: 'Title' } } });
+    expect(applyPin('publish_game', input, pin, open)).toEqual({ input: { title: 'Maze', slug: 'maze', projectId: 'p', sceneId: 'a' } });
+  });
+
+  it('refuses when something else is open by then', () => {
+    const pin = pinForApproval('publish_game', input, null, open);
+    expect(applyPin('publish_game', input, pin, { ...open, projectId: 'other' })).toEqual({ error: expect.stringContaining('Another project is open now') });
+    const moved = scenes.map((scene) => ({ ...scene, isStartScene: scene.id === 'b' }));
+    expect(applyPin('publish_game', input, pin, { ...open, scenes: moved })).toEqual({ error: expect.stringContaining('starts with another scene') });
+    const none = pinForApproval('publish_game', input, null, { ...open, projectId: null });
+    expect(none).toEqual({ game: null });
+    for (const without of [none, undefined]) expect(applyPin('publish_game', input, without, open)).toEqual({ error: expect.stringContaining('No project was open') });
+  });
+});

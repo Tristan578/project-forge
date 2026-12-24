@@ -10,6 +10,8 @@ import { useEditorStore } from '@/stores/editorStore';
 import { usePublishStore } from '@/stores/publishStore';
 
 export interface PublishRequest {
+  /** The project that the person agreed to publish. Another one can be open by the time this runs. */
+  projectId: string;
   title: string;
   slug: string;
   description?: string | undefined;
@@ -24,6 +26,7 @@ export type PublishOutcome =
   | { status: 'stopped'; message: string };
 
 const NOTHING = 'Nothing was published.';
+const OTHER_PROJECT = 'Another project was opened in the meantime. Open this one again, and publish it there.';
 
 /** The scene that a game is made of. `null` for a project with one scene, which is the open one. */
 export function sceneToPublish(sceneId?: string): { id: string; name: string; isStartScene: boolean } | null {
@@ -51,13 +54,14 @@ export async function publishProject(request: PublishRequest, onStep: OnStep = (
   }
 }
 
-async function saveAndPublish({ title, slug, description, tags, sceneId }: PublishRequest, onStep: OnStep): Promise<PublishOutcome> {
-  const { projectId, activeSceneId, engineMode, scenes, setStartScene } = useEditorStore.getState();
+async function saveAndPublish({ projectId, title, slug, description, tags, sceneId }: PublishRequest, onStep: OnStep): Promise<PublishOutcome> {
+  const { projectId: openId, activeSceneId, engineMode, scenes, setStartScene } = useEditorStore.getState();
   const stop = (reason: string): PublishOutcome => ({ status: 'stopped', message: `${NOTHING} ${reason}` });
-  if (projectId === null) return stop('This game is not a project in the cloud yet. Create a project on your dashboard, and open the game there.');
+  if (openId !== projectId) return stop(OTHER_PROJECT);
   if (engineMode !== 'edit') return stop('Stop the game first, then publish.');
 
   const scene = sceneToPublish(sceneId);
+  if (sceneId !== undefined && scene !== null && scene.id !== sceneId) return stop('The scene that was to be published is not in the project any more.');
   const isOpen = scene === null || scene.id === activeSceneId;
   // As it is on the screen now. A picture of another scene would show what nobody publishes.
   const thumbnail = isOpen ? await captureCanvasThumbnail(EDITOR_CANVAS_ID).catch(() => null) : null;
@@ -66,7 +70,7 @@ async function saveAndPublish({ title, slug, description, tags, sceneId }: Publi
   const isNewStart = scene !== null && !scene.isStartScene;
   // The game can have been started, or another project opened, while the picture was taken.
   const now = useEditorStore.getState();
-  if (now.projectId !== projectId) return stop('Another project was opened in the meantime.');
+  if (now.projectId !== projectId) return stop(OTHER_PROJECT);
   if (now.engineMode !== 'edit') return stop('Stop the game first, then publish.');
   if (isNewStart && !setStartScene(scene.id)) return stop('This browser could not store the new start scene. Free up browser storage, and try again.');
   const giveUp = (reason: string): PublishOutcome => {
@@ -82,7 +86,7 @@ async function saveAndPublish({ title, slug, description, tags, sceneId }: Publi
   if (!isOpen && leftOut !== undefined && (leftOut === 'others' || leftOut.includes(scene.id))) {
     return (leftOut === 'others' ? giveUp : stop)(`The scene "${scene.name.slice(0, 40)}", which the game starts with, could not be saved as you have it here. ${message ?? ''}`.trim());
   }
-  if (useEditorStore.getState().projectId !== projectId) return stop('Another project was opened in the meantime.');
+  if (useEditorStore.getState().projectId !== projectId) return stop(OTHER_PROJECT);
 
   onStep('publishing');
   const publication = await usePublishStore.getState().publishGame(projectId, title, slug, description, tags, scene?.id, {

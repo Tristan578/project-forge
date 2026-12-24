@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanLink, freeLink, isReservedLink, isValidLink, linkFromTitle, MAX_LINK_LENGTH } from '../gameLink';
+import { requestedLink, cleanLink, freeLink, isReservedLink, isValidLink, linkFromTitle, MAX_LINK_LENGTH } from '../gameLink';
 
 describe('the link of a game', () => {
   it.each([
@@ -8,6 +8,11 @@ describe('the link of a game', () => {
   ])('comes from the title %j', (title, link) => {
     expect(linkFromTitle(title)).toBe(link);
     expect(isValidLink(link) && !isReservedLink(link)).toBe(true);
+  });
+
+  it('is read from a tool call as the server reads it, and refused as there', () => {
+    expect(requestedLink(' maze-run\n')).toBe('maze-run');
+    for (const slug of ['Maze-Run', 'maze run', 'ab', '-maze', 'play', '', 7, undefined]) expect(requestedLink(slug)).toBeNull();
   });
 
   it('keeps a hyphen while the author is typing, which is not a valid end', () => {

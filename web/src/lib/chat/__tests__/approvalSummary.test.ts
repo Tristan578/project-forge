@@ -158,12 +158,24 @@ describe('describeToolAction', () => {
 });
 
 describe('publish_game', () => {
-  const input = { title: 'Maze', slug: 'maze' };
-  it('names the scene, the link, and that people play an earlier version now', () => {
-    expect(describeToolAction('publish_game', input, () => undefined)).toBe('Save this project and publish the game publicly as "Maze", at the link ending in "maze"');
-    expect(describeToolAction('publish_game', input, () => undefined, { startScene: 'Title', liveLinks: ['maze'] })).toBe(
-      'Save this project and publish its start scene "Title" publicly as "Maze", at the link ending in "maze". This replaces the version that people play now',
+  const say = (slug: unknown, live: 'loading' | 'failed' | string[], startScene?: string) =>
+    describeToolAction('publish_game', { title: 'Maze', slug }, () => undefined, { projectName: 'My project', startScene, live });
+
+  it('names the project, the scene, the link, and that people play an earlier version now', () => {
+    expect(say('maze', ['maze'], 'Title')).toBe(
+      'Save the project "My project" and publish its start scene "Title" publicly as "Maze", at the link ending in "maze". This replaces the version that people play now',
     );
-    expect(describeToolAction('publish_game', input, () => undefined, { startScene: undefined, liveLinks: ['other'] })).not.toContain('replaces');
+    expect(say('maze', ['other'])).toBe('Save the project "My project" and publish the game publicly as "Maze", at the link ending in "maze"');
+  });
+
+  it('recognizes the link in another spelling that the server accepts, and says when it refuses one', () => {
+    expect(say(' maze ', ['maze'])).toContain('at the link ending in "maze". This replaces');
+    expect(say('Maze', ['maze'])).toContain('The link is not valid, so nothing would be published');
+  });
+
+  it('does not keep quiet about what is not known', () => {
+    expect(say('maze', 'loading')).toContain('Checking whether people play a version there now');
+    expect(say('maze', 'failed')).toContain('It is not known whether this replaces a version');
+    expect(describeToolAction('publish_game', { title: 'Maze', slug: 'maze' }, () => undefined)).toContain('It is not known');
   });
 });

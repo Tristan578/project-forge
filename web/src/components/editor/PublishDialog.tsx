@@ -151,7 +151,7 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
     event.preventDefault();
     if (!canPublish) return;
     setOutcome(null);
-    const next = await publishProject({ title: title.trim(), slug: link, description, tags, sceneId: start?.id }, setStep);
+    const next = await publishProject({ projectId, title: title.trim(), slug: link, description, tags, sceneId: start?.id }, setStep);
     setStep(null);
     setOutcome(next);
     // Someone else can have taken the link, or the author can have signed out.
