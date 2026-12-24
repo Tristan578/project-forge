@@ -121,7 +121,8 @@ describe('ModifyPanel', () => {
     fireEvent.click(screen.getByText('Plan Changes'));
     await waitFor(() => screen.getByText('Try again'));
     fireEvent.click(screen.getByText('Try again'));
-    // After reset, error should be gone and Plan Changes button should reappear
+    // The error is gone, and what was typed is still there.
+    expect(screen.getByLabelText('What would you like to change?')).toHaveValue('make it faster');
     expect(screen.queryByText('Try again')).toBeNull();
     expect(screen.getByText('Plan Changes')).toBeInTheDocument();
   });
@@ -146,7 +147,7 @@ describe('ModifyPanel', () => {
   });
 
   it('names what a plan deletes, and what it cannot do, before and after Apply', async () => {
-    mockStore({ sceneGraph: { nodes: { tree: { name: 'Tree' }, rock: { name: 'Rock' } } } });
+    mockStore({ sceneGraph: { nodes: { tree: { name: 'Tree', children: ['nest'] }, rock: { name: 'Rock', children: [] } } } });
     const step = { action: 'update' as const, changes: {} };
     vi.mocked(planModification).mockResolvedValue({
       summary: 'Remove the tree, let it rain, paint the rock',
@@ -154,24 +155,36 @@ describe('ModifyPanel', () => {
         { ...step, command: 'delete_entities', entityId: 'tree', component: 'object' },
         { ...step, command: 'set_weather', component: 'rain' },
         { ...step, command: 'update_material', entityId: 'rock', component: 'material', changes: { baseColor: [1, 0, 0, 1] } },
+        { ...step, command: 'remove_game_component', entityId: 'rock', component: 'health', changes: { componentName: 'health' } },
       ],
       affectedEntities: ['tree'],
       confidence: 1,
     });
-    runTool.mockResolvedValueOnce({ success: true }).mockResolvedValueOnce({ success: false, error: 'Rock has no material' });
+    // Each step has to see what the step before it did.
+    const seen: unknown[] = [];
+    runTool.mockImplementation(async (tool: string, _args: unknown, store: unknown) => {
+      seen.push(store);
+      mockStore({ sceneGraph: { nodes: { tree: { name: 'Tree', children: [] }, rock: { name: 'Rock', children: [] } } } });
+      if (tool === 'update_material') return { success: false, error: 'Rock has no material' };
+      return tool === 'remove_game_component' ? { success: true, result: { note: 'It shows later.' } } : { success: true };
+    });
     render(<ModifyPanel />);
     fireEvent.change(screen.getByLabelText('What would you like to change?'), { target: { value: 'autumn' } });
     fireEvent.click(screen.getByText('Plan Changes'));
-    expect(await screen.findByText('Deletes "Tree".')).toBeInTheDocument();
+    expect(await screen.findByText('Deletes "Tree", and everything inside.')).toBeInTheDocument();
     expect(screen.getByText('One change cannot be made here: rain.')).toBeInTheDocument();
+    expect(screen.getByText('Take behaviour from "Rock" (health).')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Apply Changes'));
     const failed = await screen.findByRole('alert');
-    expect(failed).toHaveTextContent('rain: There is no command "set_weather", so this change was not made.');
-    expect(failed).toHaveTextContent('material of "Rock": Rock has no material');
+    expect(failed).toHaveTextContent('rain (cannot be changed here): There is no command "set_weather", so this change was not made.');
+    expect(failed).toHaveTextContent('Change the look of "Rock": Rock has no material');
+    expect(failed).toHaveTextContent('Take behaviour from "Rock" (health): It shows later.');
+    expect(new Set(seen).size).toBe(3);
     expect(runTool.mock.calls.map(([tool, args]) => [tool, args])).toEqual([
       ['delete_entities', { entityIds: ['tree'] }],
       ['update_material', { entityId: 'rock', baseColor: [1, 0, 0, 1] }],
+      ['remove_game_component', { entityId: 'rock', componentName: 'health' }],
     ]);
   });
 

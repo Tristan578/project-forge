@@ -359,6 +359,14 @@ export const PANEL_DEFINITIONS: Record<string, PanelDefinition> = {
     minHeight: 300,
     renderer: 'always',
   },
+  'modify-game': {
+    id: 'modify-game',
+    title: 'Modify Game',
+    component: 'modify-game',
+    minWidth: 260,
+    minHeight: 200,
+    category: 'creation',
+  },
   orchestrator: {
     id: 'orchestrator',
     title: 'Game Creator',

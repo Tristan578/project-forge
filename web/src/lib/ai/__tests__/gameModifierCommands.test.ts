@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import manifest from '@/data/commands.json';
 import { DESTRUCTIVE_COMMANDS } from '@/lib/chat/destructiveCommands';
-import { MODIFIER_COMMANDS, MODIFIER_SYSTEM_PROMPT } from '../gameModifier';
+import { MODIFIER_COMMANDS, MODIFIER_SYSTEM_PROMPT } from '../modifierCommands';
 
 interface Schema { type?: string | string[]; enum?: string[]; properties?: Record<string, Schema>; required?: string[] }
 const tools = new Map((manifest as { commands: Array<{ name: string; parameters?: Schema }> }).commands.map((tool) => [tool.name, tool]));

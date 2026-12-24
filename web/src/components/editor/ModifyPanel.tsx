@@ -3,16 +3,23 @@
 import { useState, useCallback } from 'react';
 import { Wand2, ChevronDown, ChevronUp, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
 import { useEditorStore, getCommandDispatcher } from '@/stores/editorStore';
+import { readObject } from '@/lib/engine/objectState';
 import { buildSceneContext, type SceneContextStore } from '@/lib/ai/sceneContext';
 import {
   deletedBy,
+  describeStep,
+  effectiveScope,
   isKnownStep,
   planModification,
   executeModificationPlan,
   type ModificationPlan,
+  type ModificationStep,
   type ModificationScope,
   type StepExecutionResult,
 } from '@/lib/ai/gameModifier';
+
+/** How many objects the engine is asked about for one plan. */
+const MAX_OBJECTS_READ = 300;
 
 type PanelState = 'idle' | 'planning' | 'planned' | 'executing' | 'done' | 'error';
 
@@ -22,6 +29,8 @@ export function ModifyPanel() {
   const [plan, setPlan] = useState<ModificationPlan | null>(null);
   const [panelState, setPanelState] = useState<PanelState>('idle');
   const [error, setError] = useState<string | null>(null);
+  // The objects that the plan may change; undefined for the whole scene.
+  const [planIds, setPlanIds] = useState<readonly string[] | undefined>(undefined);
   const [results, setResults] = useState<StepExecutionResult[]>([]);
   const [showSteps, setShowSteps] = useState(false);
 
@@ -49,11 +58,16 @@ export function ModifyPanel() {
         engineMode,
       };
       const sceneContext = buildSceneContext(storeSnapshot);
-      const newPlan = await planModification(
-        { description: description.trim(), scope },
-        sceneContext,
-      );
+      const request = { description: description.trim(), scope };
+      const onlyIds = effectiveScope(request, sceneContext) === 'selected' ? sceneContext.selectedIds : undefined;
+      const asked = (onlyIds ?? sceneContext.entities.map(({ id }) => id)).slice(0, MAX_OBJECTS_READ);
+      const dispatch = getCommandDispatcher();
+      // Without an answer, as in a hidden tab, the model gets the list without values.
+      const answers = dispatch ? await Promise.all(asked.map((id) => readObject(dispatch, id))) : [];
+      const objects = new Map(answers.flatMap((answer) => (answer ? [[answer.entityId, answer] as const] : [])));
+      const newPlan = await planModification(request, sceneContext, { objects, components: useEditorStore.getState().allGameComponents });
       setPlan(newPlan);
+      setPlanIds(onlyIds);
       setPanelState('planned');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to generate modification plan');
@@ -74,13 +88,21 @@ export function ModifyPanel() {
     setPanelState('executing');
     try {
       const { executeToolCall } = await import('@/lib/chat/executor');
-      setResults(await executeModificationPlan(plan, (tool, args) => executeToolCall(tool, args, useEditorStore.getState())));
+      setResults(await executeModificationPlan(plan, (tool, args) => executeToolCall(tool, args, useEditorStore.getState()), planIds));
       setPanelState('done');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to execute modification plan');
       setPanelState('error');
     }
-  }, [plan]);
+  }, [plan, planIds]);
+
+  // Keeps what was typed: after a failed request it is still what the person wants.
+  const handleRetry = useCallback(() => {
+    setPlan(null);
+    setPanelState('idle');
+    setError(null);
+    setResults([]);
+  }, []);
 
   const handleReset = useCallback(() => {
     setDescription('');
@@ -93,8 +115,11 @@ export function ModifyPanel() {
 
   const successCount = results.filter((r) => r.success).length;
   const failCount = results.filter((r) => !r.success).length;
-  const nameOf = (id: string | undefined) => (id !== undefined && Object.hasOwn(sceneGraph.nodes, id) ? `"${sceneGraph.nodes[id].name}"` : 'an object');
+  const nameOf = (id: string) => (Object.hasOwn(sceneGraph.nodes, id) ? sceneGraph.nodes[id].name : undefined);
+  const describe = (step: ModificationStep) => describeStep(step, nameOf, plan ?? undefined);
   const deleted = plan?.steps.flatMap(deletedBy) ?? [];
+  const deletesMore = deleted.some((id) => Object.hasOwn(sceneGraph.nodes, id) && sceneGraph.nodes[id].children.length > 0);
+  const taken = plan?.steps.filter((step) => step.command === 'remove_game_component') ?? [];
   const unknown = plan?.steps.filter((step) => !isKnownStep(step)) ?? [];
 
   return (
@@ -116,6 +141,8 @@ export function ModifyPanel() {
           placeholder="e.g. make the enemies faster, change the background to a sunset, add more lights..."
           className="w-full resize-none rounded border border-zinc-700 bg-zinc-800 px-2 py-1.5 text-xs text-zinc-200 placeholder-zinc-600 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
           rows={3}
+          // The server takes 4,000 characters in one message.
+          maxLength={3000}
           disabled={panelState === 'planning' || panelState === 'executing'}
         />
       </div>
@@ -177,7 +204,7 @@ export function ModifyPanel() {
           <div>
             <p>{error}</p>
             <button
-              onClick={handleReset}
+              onClick={handleRetry}
               className="mt-1 text-red-400 underline hover:text-red-300"
             >
               Try again
@@ -225,10 +252,7 @@ export function ModifyPanel() {
                       <span className="mt-0.5 inline-block h-3 w-3 shrink-0 rounded-full border border-zinc-600" />
                     )}
                     <div className="min-w-0 flex-1">
-                      <span className="font-mono text-zinc-400">{step.command}</span>
-                      {step.entityId && (
-                        <span className="ml-1 text-zinc-400">({step.entityId})</span>
-                      )}
+                      <span className="text-zinc-300">{describe(step)}</span>
                     </div>
                   </div>
                 );
@@ -238,7 +262,12 @@ export function ModifyPanel() {
 
           {/* Before Apply, also with the steps closed: what cannot be seen in the summary. */}
           {panelState === 'planned' && deleted.length > 0 && (
-            <p className="mt-2 text-xs text-amber-300">Deletes {deleted.map(nameOf).join(', ')}.</p>
+            <p className="mt-2 text-xs text-amber-300">
+              Deletes {deleted.map((id) => (nameOf(id) === undefined ? 'an object' : `"${nameOf(id)}"`)).join(', ')}{deletesMore ? ', and everything inside' : ''}.
+            </p>
+          )}
+          {panelState === 'planned' && taken.length > 0 && (
+            <p className="mt-2 text-xs text-amber-300">{taken.map(describe).join('. ')}.</p>
           )}
           {panelState === 'planned' && unknown.length > 0 && (
             <p className="mt-2 text-xs text-amber-300">
@@ -285,10 +314,13 @@ export function ModifyPanel() {
                 <ul role="alert" className="mb-2 space-y-1 text-xs">
                   {results.map((r, i) => (r.error ?? r.note) && (
                     <li key={i} className={r.success ? 'text-amber-300' : 'text-red-400'}>
-                      {r.step.component}{r.step.entityId ? ` of ${nameOf(r.step.entityId)}` : ''}: {r.error ?? r.note}
+                      {describe(r.step)}: {r.error ?? r.note}
                     </li>
                   ))}
                 </ul>
+              )}
+              {successCount > 1 && (
+                <p className="mb-2 text-xs text-zinc-400">Undo takes back one change at a time.</p>
               )}
               <button
                 onClick={handleReset}

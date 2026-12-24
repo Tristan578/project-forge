@@ -9,7 +9,10 @@
 import type { SceneContext, EntitySummary } from './sceneContext';
 import { fetchAI } from './client';
 import type { ExecutionResult } from '@/lib/chat/handlers/types';
-import { buildStoreComponent, ENGINE_COMPONENT_TYPES, gameComponentFields } from '@/lib/engine/gameComponentWire';
+import type { ObjectAnswer } from '@/lib/engine/objectState';
+import type { GameComponentData } from '@/stores/slices/types';
+import { gameComponentFields } from '@/lib/engine/gameComponentWire';
+import { MODIFIER_COMMANDS } from './modifierCommands';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -42,86 +45,6 @@ export interface ModificationPlan {
 }
 
 // ---------------------------------------------------------------------------
-// System prompt
-// ---------------------------------------------------------------------------
-
-const COMPONENT_TYPES = ENGINE_COMPONENT_TYPES.join(' | ');
-
-/**
- * The changes that a plan can make: a tool and the parameters that the model is told about.
- * A `*` marks a required one. `gameModifierCommands.test.ts` compares them with the manifest.
- *
- * Nothing else runs, whatever the model answers. A script is left to the chat, which shows
- * it and asks before it turns it on.
- */
-export const MODIFIER_COMMANDS: Record<string, Record<string, string>> = {
-  update_transform: { 'entityId*': 'id', position: '[x, y, z]', rotation: '[x, y, z] in degrees', scale: '[x, y, z]' },
-  update_material: {
-    'entityId*': 'id', baseColor: '[r, g, b, a] 0-1', metallic: '0-1', perceptualRoughness: '0-1',
-    emissive: '[r, g, b, a] 0-1', alphaMode: 'opaque | blend | mask', unlit: 'boolean',
-  },
-  update_light: { 'entityId*': 'id', color: '[r, g, b] 0-1', intensity: 'lumens', range: 'number', shadowsEnabled: 'boolean' },
-  update_physics: {
-    'entityId*': 'id', bodyType: 'dynamic | fixed | kinematic_position | kinematic_velocity',
-    restitution: '0-1', friction: '0-1', density: 'number', gravityScale: 'number', isSensor: 'boolean',
-  },
-  update_ambient_light: { color: '[r, g, b] 0-1', brightness: 'number' },
-  update_environment: { clearColor: '[r, g, b] 0-1', fogEnabled: 'boolean', fogColor: '[r, g, b] 0-1', fogStart: 'number', fogEnd: 'number' },
-  set_skybox: { preset: 'studio | sunset | overcast | night | bright_day', brightness: '100-5000' },
-  update_post_processing: {
-    bloom: '{ enabled, intensity 0-1 }', chromaticAberration: '{ enabled, intensity 0-0.2 }',
-    colorGrading: '{ enabled, global: { exposure, temperature, tint, postSaturation } }', sharpening: '{ enabled, sharpeningStrength 0-1 }',
-  },
-  spawn_entity: {
-    'entityType*': 'cube | sphere | plane | cylinder | cone | torus | capsule | point_light | directional_light | spot_light',
-    name: 'string', id: 'a new id, if a later step changes this object', position: '[x, y, z]',
-  },
-  delete_entities: { 'entityIds*': '[id, ...]' },
-  rename_entity: { 'entityId*': 'id', 'name*': 'string' },
-  set_visibility: { 'entityId*': 'id', 'visible*': 'boolean' },
-  add_game_component: { 'entityId*': 'id', 'componentType*': COMPONENT_TYPES, properties: 'object' },
-  update_game_component: { 'entityId*': 'id', 'componentType*': COMPONENT_TYPES, 'properties*': 'only the values that change' },
-  remove_game_component: { 'entityId*': 'id', 'componentName*': COMPONENT_TYPES },
-};
-
-const commandList = Object.entries(MODIFIER_COMMANDS)
-  .map(([name, params]) => `- ${name}: { ${Object.entries(params).map(([param, hint]) => `${param}: ${hint}`).join(', ')} }`)
-  .join('\n');
-
-const componentProperties = ENGINE_COMPONENT_TYPES
-  .map((type) => {
-    const component = buildStoreComponent(type);
-    return `- ${type}: ${component ? Object.keys(gameComponentFields(component)).join(', ') : ''}`;
-  })
-  .join('\n');
-
-export const MODIFIER_SYSTEM_PROMPT = `You are a game modification assistant for SpawnForge, a browser-based 2D/3D game engine.
-Given the current scene context and a user's modification request, produce a JSON modification plan.
-
-The plan must be a JSON object with these fields:
-- "steps": array of modification steps, each with:
-  - "action": "update" | "add" | "remove"
-  - "command": one of the commands below
-  - "entityId": the id of the object that the step changes; leave it out for a step about the whole scene or a new object
-  - "component": what is modified, in one word, such as "transform", "material" or "light"
-  - "changes": object with the other parameters of the command
-- "affectedEntities": array of the ids of all objects that change
-- "summary": what changes, for the user (1-2 sentences). If a part of the request cannot be done with these commands, say so here
-- "confidence": number 0-1
-
-Commands, with * for a required parameter. There are no others:
-${commandList}
-
-Properties of the game components:
-${componentProperties}
-
-When the scope is "selected", only modify entities in the selectedIds list.
-When the scope is "scene", modify any entity in the scene.
-Match entities by name or type when the user refers to them naturally.
-
-IMPORTANT: Return ONLY valid JSON. No markdown, no explanation, just the JSON object.`;
-
-// ---------------------------------------------------------------------------
 // Plan generation
 // ---------------------------------------------------------------------------
 
@@ -141,47 +64,78 @@ export function filterEntitiesByScope(
   return entities;
 }
 
+/** The scope that a request really has: with nothing selected, "selected" means the scene. */
+export function effectiveScope(request: ModificationRequest, context: SceneContext): ModificationScope {
+  const scope = request.scope ?? 'scene';
+  return scope === 'selected' && context.selectedIds.length === 0 ? 'scene' : scope;
+}
+
+/** What the objects have now, by id. */
+export interface CurrentValues {
+  objects: ReadonlyMap<string, ObjectAnswer>;
+  components: Record<string, GameComponentData[] | undefined>;
+}
+
+/** Room for the values of the objects, in characters. The list of the objects always goes along. */
+const VALUES_BUDGET = 80_000;
+
+const short = (value: unknown): string => JSON.stringify(value, (_key, inner: unknown) => (typeof inner === 'number' ? Math.round(inner * 1000) / 1000 : inner));
+
+/** Only what a step can set, so that a relative change has something to start from. */
+function valuesOf(id: string, { objects, components }: CurrentValues): string {
+  const object = objects.get(id);
+  const parts: string[] = [];
+  const pick = (name: string, command: string, from: object | null | undefined) => {
+    if (!from) return;
+    const known = Object.keys(MODIFIER_COMMANDS[command]).filter((key) => Object.hasOwn(from, key));
+    parts.push(`${name} ${short(Object.fromEntries(known.map((key) => [key, (from as Record<string, unknown>)[key]])))}`);
+  };
+  if (object?.found) {
+    const { transform, material, light, physics, physicsEnabled } = object;
+    pick('transform', 'update_transform', transform && { ...transform, rotation: transform.rotation.map((radians) => (radians * 180) / Math.PI) });
+    pick('material', 'update_material', material);
+    pick('light', 'update_light', light);
+    if (physicsEnabled) pick('physics', 'update_physics', physics);
+  }
+  for (const component of (Object.hasOwn(components, id) ? components[id] : undefined) ?? []) {
+    parts.push(`${component.type} ${short(gameComponentFields(component))}`);
+  }
+  return parts.join('; ');
+}
+
 /**
- * Build the user prompt that includes scene context + modification request.
+ * The request, and the scene for it. They are sent apart: a message is limited to 4,000
+ * characters and is searched for attempts to give instructions, which an object's name can
+ * look like. The scene context has neither limit, and the server escapes it.
  */
-export function buildModificationPrompt(
+export function buildModificationRequest(
   request: ModificationRequest,
   context: SceneContext,
-): string {
-  // Fall back to 'scene' scope when 'selected' is requested but nothing is selected
-  const requestedScope = request.scope ?? 'scene';
-  const scope: ModificationScope =
-    requestedScope === 'selected' && context.selectedIds.length === 0
-      ? 'scene'
-      : requestedScope;
-  const relevantEntities = filterEntitiesByScope(
-    context.entities,
-    context.selectedIds,
-    scope,
-  );
-
-  const entityList = relevantEntities
-    .map((e) => `  - "${e.name}" (id: ${e.id}, type: ${e.type}, components: [${e.components.join(', ')}]${!e.visible ? ', hidden' : ''})`)
-    .join('\n');
-
-  const sections = [
-    `## Modification Request`,
-    `"${request.description}"`,
-    `Scope: ${scope}`,
-    '',
-    `## Scene Entities (${relevantEntities.length})`,
-    entityList || '(empty scene)',
-    '',
-    `## Selected Entities`,
-    context.selectedIds.length > 0
-      ? context.selectedIds.join(', ')
-      : '(none)',
-    '',
-    `## Scene Settings`,
-    JSON.stringify(context.sceneSettings, null, 2),
-  ];
-
-  return sections.join('\n');
+  values: CurrentValues = { objects: new Map(), components: {} },
+): { prompt: string; sceneContext: string } {
+  const scope = effectiveScope(request, context);
+  const relevant = filterEntitiesByScope(context.entities, context.selectedIds, scope);
+  let room = VALUES_BUDGET;
+  const lines = relevant.map((e) => {
+    const line = `- ${short(e.name)} (id: ${e.id}, type: ${e.type}, components: [${e.components.join(', ')}]${e.visible ? '' : ', hidden'}${e.parentId ? `, inside: ${e.parentId}` : ''})`;
+    const now = valuesOf(e.id, values);
+    if (!now || now.length > room) return line;
+    room -= now.length;
+    return `${line}: ${now}`;
+  });
+  return {
+    prompt: `Change this in my game: ${request.description}\nScope: ${scope}`,
+    sceneContext: [
+      `## Scene Objects (${relevant.length})`,
+      lines.join('\n') || '(empty scene)',
+      '',
+      '## Selected Objects',
+      context.selectedIds.join(', ') || '(none)',
+      '',
+      '## Scene Settings',
+      short(context.sceneSettings),
+    ].join('\n'),
+  };
 }
 
 /**
@@ -246,9 +200,14 @@ export function parseModificationPlan(responseText: string): ModificationPlan {
   return { steps, affectedEntities, summary, confidence };
 }
 
-/** Ask the model for a plan. */
-export async function planModification(request: ModificationRequest, sceneContext: SceneContext): Promise<ModificationPlan> {
-  const text = await fetchAI(buildModificationPrompt(request, sceneContext), { systemOverride: MODIFIER_SYSTEM_PROMPT });
+/** Ask the model for a plan. The server has the instructions for it. */
+export async function planModification(
+  request: ModificationRequest,
+  sceneContext: SceneContext,
+  values?: CurrentValues,
+): Promise<ModificationPlan> {
+  const { prompt, sceneContext: scene } = buildModificationRequest(request, sceneContext, values);
+  const text = await fetchAI(prompt, { task: 'plan_changes', sceneContext: scene });
   if (!text) throw new Error('The AI gave no answer. Try again.');
   return parseModificationPlan(text);
 }
@@ -279,10 +238,70 @@ export function deletedBy(step: ModificationStep): string[] {
   return step.entityId ? [step.entityId] : [];
 }
 
-function argumentsOf(step: ModificationStep): Record<string, unknown> {
-  if (step.command === 'delete_entities') return { ...step.changes, entityIds: deletedBy(step) };
-  const takesEntity = Object.hasOwn(MODIFIER_COMMANDS[step.command], 'entityId*');
-  return { ...step.changes, ...(takesEntity && step.entityId && { entityId: step.entityId }) };
+const STEP_WORDS: Record<string, string> = {
+  update_transform: 'Move, turn or resize',
+  update_material: 'Change the look of',
+  update_light: 'Change the light',
+  update_physics: 'Change the physics of',
+  update_ambient_light: 'Change the ambient light',
+  update_environment: 'Change the background or the fog',
+  set_skybox: 'Change the sky',
+  update_post_processing: 'Change the screen effects',
+  spawn_entity: 'Add',
+  delete_entities: 'Delete',
+  rename_entity: 'Rename',
+  set_visibility: 'Show or hide',
+  add_game_component: 'Give new behaviour to',
+  update_game_component: 'Change the behaviour of',
+  remove_game_component: 'Take behaviour from',
+};
+
+/**
+ * A step in words, for the person who decides about it.
+ * @param nameOf The name of an object of the scene, or undefined when it has none.
+ */
+export function describeStep(step: ModificationStep, nameOf: (id: string) => string | undefined, plan?: ModificationPlan): string {
+  if (!isKnownStep(step)) return `${step.component} (cannot be changed here)`;
+  const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
+  if (step.command === 'spawn_entity') {
+    return `Add ${text(step.changes.name) ? `"${text(step.changes.name)}"` : `a ${(text(step.changes.entityType) ?? 'object').replaceAll('_', ' ')}`}`;
+  }
+  const plannedName = (id: string) => text(plan?.steps.find((other) => other.command === 'spawn_entity' && (other.changes.id ?? other.entityId) === id)?.changes.name);
+  const names = objectsOf(step).map((id) => {
+    const name = nameOf(id) ?? plannedName(id);
+    return name === undefined ? 'an object' : `"${name}"`;
+  });
+  const component = text(step.changes.componentType) ?? text(step.changes.componentName);
+  const values = step.command === 'update_game_component' && typeof step.changes.properties === 'object' && step.changes.properties !== null
+    ? Object.keys(step.changes.properties)
+    : [];
+  const details = [component?.replaceAll('_', ' '), ...values].filter((part) => part !== undefined);
+  return `${[STEP_WORDS[step.command], names.join(', ')].filter(Boolean).join(' ')}${details.length > 0 ? ` (${details.join(', ')})` : ''}`;
+}
+
+/** The objects that a step changes or deletes. */
+function objectsOf(step: ModificationStep): string[] {
+  if (step.command === 'delete_entities') return deletedBy(step);
+  return Object.hasOwn(MODIFIER_COMMANDS[step.command], 'entityId*') && step.entityId ? [step.entityId] : [];
+}
+
+/** Put the real ids of the objects that this plan made in the place of the planned ones. */
+function withRealIds(value: unknown, realIds: ReadonlyMap<string, string>): unknown {
+  if (typeof value === 'string') return realIds.get(value) ?? value;
+  if (Array.isArray(value)) return value.map((entry) => withRealIds(entry, realIds));
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, withRealIds(inner, realIds)]));
+}
+
+function argumentsOf(step: ModificationStep, realIds: ReadonlyMap<string, string>): Record<string, unknown> {
+  if (step.command === 'spawn_entity') {
+    // The engine gives the id. The planned one only links the steps of the plan.
+    return Object.fromEntries(Object.entries(step.changes).filter(([key]) => key !== 'id'));
+  }
+  const ids = objectsOf(step);
+  const changes = withRealIds(step.changes, realIds) as Record<string, unknown>;
+  if (step.command === 'delete_entities') return { ...changes, entityIds: withRealIds(ids, realIds) };
+  return { ...changes, ...(ids.length > 0 && { entityId: withRealIds(ids[0], realIds) }) };
 }
 
 function noteOf(result: unknown): string | undefined {
@@ -296,19 +315,32 @@ function noteOf(result: unknown): string | undefined {
 /**
  * Run the steps of a plan one after the other.
  * @param run Runs a tool of the assistant. A step that fails does not stop the others.
+ * @param onlyIds With the scope "selected", the objects that may change. The model is told, and
+ *   does not always listen.
  */
 export async function executeModificationPlan(
   plan: ModificationPlan,
   run: (tool: string, args: Record<string, unknown>) => Promise<ExecutionResult>,
+  onlyIds?: readonly string[],
 ): Promise<StepExecutionResult[]> {
   const results: StepExecutionResult[] = [];
+  const realIds = new Map<string, string>();
   for (const step of plan.steps) {
     if (!isKnownStep(step)) {
       results.push({ step, success: false, error: `There is no command "${step.command}", so this change was not made.` });
       continue;
     }
+    const isNew = step.command === 'spawn_entity';
+    const ids = objectsOf(step);
+    if (onlyIds && !isNew && (ids.length === 0 || ids.some((id) => !onlyIds.includes(id) && !realIds.has(id)))) {
+      results.push({ step, success: false, error: 'This goes beyond the selected objects, so it was not made.' });
+      continue;
+    }
     try {
-      const { success, error, result } = await run(step.command, argumentsOf(step));
+      const { success, error, result } = await run(step.command, argumentsOf(step, realIds));
+      const planned = isNew ? step.changes.id ?? step.entityId : undefined;
+      const real = (result as { entityId?: unknown } | undefined)?.entityId;
+      if (typeof planned === 'string' && typeof real === 'string') realIds.set(planned, real);
       const note = noteOf(result);
       results.push(success ? { step, success, ...(note && { note }) } : { step, success, error: error ?? 'The change was not made.' });
     } catch (err) {

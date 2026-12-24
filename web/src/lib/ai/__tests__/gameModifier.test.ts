@@ -9,9 +9,9 @@ import {
   parseModificationPlan,
   executeModificationPlan,
   planModification,
-  buildModificationPrompt,
+  buildModificationRequest,
+  describeStep,
   filterEntitiesByScope,
-  MODIFIER_SYSTEM_PROMPT,
   type ModificationPlan,
 } from '../gameModifier';
 import { buildSceneContext, type SceneContext, type SceneContextStore } from '../sceneContext';
@@ -215,10 +215,24 @@ describe('executeModificationPlan', () => {
     ]);
   });
 
+  it('changes nothing beyond the selected objects, except what the plan adds', async () => {
+    run.mockResolvedValueOnce({ success: true, result: { entityId: 'real' } });
+    const results = await executeModificationPlan(planOf(
+      { command: 'spawn_entity', changes: { id: 'new', entityType: 'cube' } },
+      { entityId: 'new' }, { entityId: 'e1' }, { entityId: 'e2' },
+      { command: 'delete_entities', changes: { entityIds: ['e1', 'e2'] } }, { command: 'set_skybox', entityId: 'e1' },
+    ), run, ['e1']);
+    expect(results.map(({ success }) => success)).toEqual([true, true, true, false, false, false]);
+    expect(results[3].error).toContain('beyond the selected objects');
+    expect(run).toHaveBeenCalledTimes(3);
+  });
+
   it('passes on what a tool did not use, or will do later', async () => {
     run.mockResolvedValueOnce({ success: true, result: { ignoredParameters: { names: ['roughness'] } } })
-      .mockResolvedValueOnce({ success: true, result: { note: 'It shows later.' } });
-    const [ignored, later] = await executeModificationPlan(planOf({}, {}), run);
+      .mockResolvedValueOnce({ success: true, result: { note: 'It shows later.' } })
+      .mockResolvedValueOnce({ success: true, result: { warning: 'The preset sets every value.' } });
+    const [ignored, later, warned] = await executeModificationPlan(planOf({}, {}, {}), run);
+    expect(warned.note).toBe('The preset sets every value.');
     expect(ignored.note).toContain('roughness');
     expect(later.note).toBe('It shows later.');
   });
@@ -261,38 +275,63 @@ describe('filterEntitiesByScope', () => {
 // buildModificationPrompt
 // ---------------------------------------------------------------------------
 
-describe('buildModificationPrompt', () => {
-  it('includes the user description', () => {
-    const ctx = createMockSceneContext();
-    const prompt = buildModificationPrompt({ description: 'make enemies faster' }, ctx);
+describe('buildModificationRequest', () => {
+  const build = (request: Parameters<typeof buildModificationRequest>[0], overrides?: Partial<SceneContext>, values?: Parameters<typeof buildModificationRequest>[2]) =>
+    buildModificationRequest(request, createMockSceneContext(overrides), values);
+
+  it('sends the request as the message, and the objects as the scene', () => {
+    const { prompt, sceneContext } = build({ description: 'make enemies faster' });
     expect(prompt).toContain('make enemies faster');
+    expect(prompt).not.toContain('Enemy');
+    for (const name of ['Player', 'Enemy', 'Sun']) expect(sceneContext).toContain(name);
+    expect(build({ description: 'x' }, { entities: [] }).sceneContext).toContain('(empty scene)');
   });
 
-  it('includes entity list', () => {
-    const ctx = createMockSceneContext();
-    const prompt = buildModificationPrompt({ description: 'test' }, ctx);
-    expect(prompt).toContain('Player');
-    expect(prompt).toContain('Enemy');
-    expect(prompt).toContain('Sun');
+  it('lists only the selected objects for that scope, and all of them when nothing is selected', () => {
+    const selected = build({ description: 'x', scope: 'selected' });
+    expect(selected.prompt).toContain('Scope: selected');
+    expect(selected.sceneContext).not.toContain('Enemy');
+    const none = build({ description: 'x', scope: 'selected' }, { selectedIds: [] });
+    expect(none.prompt).toContain('Scope: scene');
+    expect(none.sceneContext).toContain('Enemy');
   });
 
-  it('shows scope', () => {
-    const ctx = createMockSceneContext();
-    const prompt = buildModificationPrompt({ description: 'test', scope: 'selected' }, ctx);
-    expect(prompt).toContain('Scope: selected');
-  });
+  it('gives the current values that a step can set, and only within its room', () => {
+    const material = { baseColor: [1, 0, 0, 1], metallic: 0.123456, uvScale: [1, 1] };
+    const object = (id: string) => [id, { entityId: id, found: true, name: id, transform: { position: [1, 2, 3], rotation: [0, Math.PI / 2, 0], scale: [1, 1, 1] }, material, light: null, physics: { friction: 0.5 }, physicsEnabled: false }] as const;
+    const follower = { type: 'follower', follower: { speed: 3 } };
+    const values = (ids: string[]) => ({ objects: new Map(ids.map(object)), components: { e2: [follower] } }) as unknown as Parameters<typeof buildModificationRequest>[2];
+    const { sceneContext } = build({ description: 'x' }, undefined, values(['e2']));
+    expect(sceneContext).toContain('"rotation":[0,90,0]');
+    expect(sceneContext).toContain('"metallic":0.123');
+    expect(sceneContext).toContain('follower {"speed":3}');
+    expect(sceneContext).not.toMatch(/uvScale|friction/);
 
-  it('filters entities by selected scope', () => {
-    const ctx = createMockSceneContext({ selectedIds: ['e1'] });
-    const prompt = buildModificationPrompt({ description: 'test', scope: 'selected' }, ctx);
-    expect(prompt).toContain('Player');
-    expect(prompt).not.toContain('"Enemy"');
+    const many = Array.from({ length: 2000 }, (_, i) => ({ id: `o${i}`, name: `Object ${i}`, type: 'mesh', components: ['Mesh3d'], visible: true, parentId: null }));
+    const large = build({ description: 'x' }, { entities: many }, values(many.map(({ id }) => id))).sceneContext;
+    expect(large).toContain('Object 1999');
+    expect(large.length).toBeLessThan(300_000);
   });
+});
 
-  it('handles empty scene', () => {
-    const ctx = createMockSceneContext({ entities: [] });
-    const prompt = buildModificationPrompt({ description: 'test' }, ctx);
-    expect(prompt).toContain('(empty scene)');
+describe('describeStep', () => {
+  const plan: ModificationPlan = {
+    steps: [
+      { action: 'add', component: 'object', command: 'spawn_entity', changes: { id: 'new', name: 'Lamp', entityType: 'cube' } },
+      { action: 'update', component: 'material', command: 'update_material', entityId: 'new', changes: {} },
+      { action: 'update', component: 'speed', command: 'update_game_component', entityId: 'e2', changes: { componentType: 'follower', properties: { speed: 6 } } },
+      { action: 'remove', component: 'health', command: 'remove_game_component', entityId: 'e2', changes: { componentName: 'health' } },
+      { action: 'update', component: 'sky', command: 'set_skybox', changes: { preset: 'night' } },
+      { action: 'update', component: 'weather', command: 'set_weather', changes: {} },
+    ],
+    affectedEntities: [], summary: '', confidence: 1,
+  };
+
+  it('says in words what a step does, without ids or names of commands', () => {
+    expect(plan.steps.map((step) => describeStep(step, (id) => (id === 'e2' ? 'Enemy' : undefined), plan))).toEqual([
+      'Add "Lamp"', 'Change the look of "Lamp"', 'Change the behaviour of "Enemy" (follower, speed)', 'Take behaviour from "Enemy" (health)',
+      'Change the sky', 'weather (cannot be changed here)',
+    ]);
   });
 });
 
@@ -383,19 +422,28 @@ describe('planModification', () => {
 
   /** What /api/chat sends: a stream of events, and not a JSON object. */
   function answer(text: string) {
-    const events = [{ type: 'text-delta', id: '1', delta: text }].map((event) => `data: ${JSON.stringify(event)}\n\n`).join('');
-    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
-      new Response(`${events}data: [DONE]\n\n`, { headers: { 'x-vercel-ai-ui-message-stream': 'v1' } }));
+    const half = Math.ceil(text.length / 2);
+    const events = [text.slice(0, half), text.slice(half)].map((delta) => `data: ${JSON.stringify({ type: 'text-delta', id: '1', delta })}\n\n`).join('');
+    const bytes = new TextEncoder().encode(`${events}data: [DONE]\n\n`);
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(new ReadableStream({
+      start(controller) {
+        // The network cuts where it likes: here in the middle of the first event.
+        for (const chunk of [bytes.slice(0, 20), bytes.slice(20)]) controller.enqueue(chunk);
+        controller.close();
+      },
+    }), { headers: { 'x-vercel-ai-ui-message-stream': 'v1' } }));
     vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
   }
 
-  it('sends its instructions and reads the plan out of the stream', async () => {
+  it('names its task, leaves the instructions to the server, and reads the plan out of the stream', async () => {
     const fetchMock = answer(createValidPlanJSON());
     const plan = await planModification({ description: 'make it red' }, createMockSceneContext());
     expect(plan.steps).toHaveLength(1);
     const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
-    expect(body.systemOverride).toBe(MODIFIER_SYSTEM_PROMPT);
+    expect(body.task).toBe('plan_changes');
+    expect(body.systemOverride).toBeUndefined();
+    expect(body.sceneContext).toContain('Enemy');
     expect(JSON.stringify(body.messages)).toContain('make it red');
   });
 
