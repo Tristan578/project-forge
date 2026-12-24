@@ -143,30 +143,44 @@ test('the HUD counts what the player collects, without a script @engine-smoke', 
 });
 
 // #10656. Health changes in the engine without an edit, so only the engine can tell the bar.
-test('the health bar of the HUD follows the player, without a script @engine-smoke', async ({ page, editor }) => {
+test('the health bar is full at first and goes down in a damage zone, without a script @engine-smoke', async ({ page, editor }) => {
   await editor.load();
   await page.locator('.dv-tab', { hasText: 'UI Builder' }).click();
   await addScreen(page, 'Health', 'HUD');
-  const player = await page.evaluate(() => {
+  const ids = await page.evaluate(() => {
     const state = (window.__EDITOR_STORE as Store).getState();
     state.setCompletionMode('sandbox');
-    const id = state.spawnEntity('capsule', 'Player', [0, 1, 0]);
-    if (!id) throw new Error('The engine did not take the spawn');
-    return id;
+    const player = state.spawnEntity('capsule', 'Player', [0, 1, 0]);
+    const zone = state.spawnEntity('cube', 'Fire', [0.2, 1, 0]);
+    if (!player || !zone) throw new Error('The engine did not take the spawn');
+    return { player, zone };
   });
-  await editor.waitForEntityCount(1);
-  await page.evaluate((id) => {
+  await editor.waitForEntityCount(2);
+  await page.evaluate(({ player, zone }) => {
     const state = (window.__EDITOR_STORE as Store).getState();
-    state.addGameComponent(id, { type: 'characterController', characterController: { speed: 5, jumpHeight: 2, gravityScale: 0, canDoubleJump: false } });
-    state.addGameComponent(id, {
-      type: 'health', health: { maxHp: 40, currentHp: 10, invincibilitySecs: 0, respawnOnDeath: false, respawnPoint: [0, 1, 0], despawnOnDeath: false },
+    state.addGameComponent(player, { type: 'characterController', characterController: { speed: 5, jumpHeight: 2, gravityScale: 0, canDoubleJump: false } });
+    state.addGameComponent(player, {
+      type: 'health', health: { maxHp: 40, currentHp: 40, invincibilitySecs: 0, respawnOnDeath: false, respawnPoint: [0, 1, 0], despawnOnDeath: false },
     });
-  }, player);
+    // Slow enough for the full bar to be seen: it shows whole numbers, rounded up.
+    state.addGameComponent(zone, { type: 'damageZone', damageZone: { damagePerSecond: 2, oneShot: false } });
+    state.togglePhysics(player, true);
+    state.togglePhysics(zone, true);
+    // All that the bar has shown, because it is full only for a moment.
+    const seen: [string | null, string | null][] = [];
+    Object.assign(window, { __health: seen });
+    new MutationObserver(() => {
+      const bar = document.querySelector('[data-testid="game-ui"] [role="progressbar"]');
+      const now: [string | null, string | null] = [bar?.getAttribute('aria-valuenow') ?? null, bar?.getAttribute('aria-valuemax') ?? null];
+      if (now[0] !== null && now[0] !== seen.at(-1)?.[0]) seen.push(now);
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-valuenow'] });
+  }, ids);
   await page.waitForTimeout(500);
   await page.locator('button[title*="Play"], button[title*="play"]').first().click();
-  const bar = page.getByTestId('game-ui').getByRole('progressbar', { name: 'health_bar' });
-  // Full at the highest health of this player, and not at the 100 of the preset.
-  await expect(bar).toHaveAttribute('aria-valuemax', '40', { timeout: E2E_TIMEOUT_LOAD_MS });
-  await expect(bar).toHaveAttribute('aria-valuenow', '10');
-  await expect(bar).toContainText('25%');
+  const seen = () => page.evaluate(() => (window as unknown as { __health: [string, string][] }).__health.map(([now, max]) => [Number(now), Number(max)]));
+  await expect.poll(async () => (await seen()).length, { timeout: E2E_TIMEOUT_LOAD_MS }).toBeGreaterThan(1);
+  const [first, ...rest] = await seen();
+  // The highest health is that of this player, and not the 100 of the preset.
+  expect(first).toEqual([40, 40]);
+  expect(rest.at(-1)![0]).toBeLessThan(40);
 });

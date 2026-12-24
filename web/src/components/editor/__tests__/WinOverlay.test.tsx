@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { GameSession } from '@/lib/gameSession/gameSession';
 import { setRunningSession } from '@/lib/gameSession/runningSession';
+import { MENU_WAIT_MS } from '@/lib/gameUi/menuInput';
 import { useEditorStore } from '@/stores/editorStore';
 import { WinOverlay } from '../WinOverlay';
 
@@ -16,6 +17,8 @@ const show = (value: boolean) => act(() => {
 });
 
 beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
   shows = false;
   useEditorStore.setState({ stop });
   setRunningSession({
@@ -29,6 +32,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setRunningSession(null);
+  vi.useRealTimers();
 });
 
 it('announces a win, and offers to play again or stop, by mouse and finger too', () => {
@@ -39,9 +43,13 @@ it('announces a win, and offers to play again or stop, by mouse and finger too',
   expect(box.className).toContain('pointer-events-none');
   show(true);
   expect(box.textContent).toContain('You Win!');
+  // A press that was meant for the game, just as the message came.
+  for (const button of screen.getAllByRole('button')) fireEvent.click(button);
+  vi.advanceTimersByTime(MENU_WAIT_MS);
   for (const [name, action] of [['Play again', restart], ['Stop', stop]] as const) {
     const button = screen.getByRole('button', { name });
     expect(button.className).toContain('pointer-events-auto');
+    expect(action).not.toHaveBeenCalled();
     fireEvent.click(button);
     expect(action).toHaveBeenCalledOnce();
   }

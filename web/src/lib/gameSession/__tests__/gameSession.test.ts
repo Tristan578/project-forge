@@ -4,7 +4,7 @@ import { createWidget } from '@/stores/uiBuilderPresets';
 import type { UIScreen } from '@/stores/uiBuilderTypes';
 import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
 import { setPlayerHealth } from '../playerHealth';
-import { createGameSession, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, SHOW_WIN_AFTER_MS, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
+import { createGameSession, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, SHOW_WIN_AFTER_MS, HEALTH_DUE_MS, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
 
 type Posted = Record<string, unknown> & { type: string };
 
@@ -163,6 +163,44 @@ describe('the announcement of a win', () => {
     game.session.press({ type: 'hide_screen', screenId: 'End' });
     vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
     expect(game.session.showsWin()).toBe(false);
+  });
+});
+
+describe('a win while a menu is open', () => {
+  it('is announced when that menu closes, unless the end screen opens after it', () => {
+    for (const hasOwn of [false, true]) {
+      const game = setUp({ ui: () => ({ ui: { screens: [HUD, screen('Bag', { blockInput: true }), screen('End', { blockInput: true })] }, sceneId: 'main' }) });
+      const { session } = game;
+      session.engineMode('play');
+      session.press({ type: 'show_screen', screenId: 'Bag' });
+      session.gameEvent({ eventName: 'game_win', sourceEntityId: null, targetEntityId: null });
+      if (hasOwn) session.press({ type: 'show_screen', screenId: 'End' });
+      vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+      expect(session.showsWin()).toBe(false);
+      session.press({ type: 'hide_screen', screenId: 'End' });
+      session.press({ type: 'hide_screen', screenId: 'Bag' });
+      expect(session.showsWin()).toBe(!hasOwn);
+      session.stop();
+    }
+  });
+});
+
+describe('a health bar', () => {
+  it('without any health is explained to the author once, and not when there is some', () => {
+    const bar = createWidget('progress_bar', { config: { valueBinding: { stateKey: 'health', direction: 'read', transform: null } } });
+    const start = () => {
+      const game = setUp({ scripts: false, ui: () => ({ ui: { screens: [screen('HUD', { showOnStart: true, widgets: [bar] })] }, sceneId: 'main' }) });
+      game.session.engineMode('play');
+      return game;
+    };
+    const { host } = start();
+    vi.advanceTimersByTime(HEALTH_DUE_MS);
+    expect(host.report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Add a Health component'));
+    const other = start();
+    setPlayerHealth({ current: 5, max: 5 });
+    vi.advanceTimersByTime(HEALTH_DUE_MS);
+    expect(other.host.report).not.toHaveBeenCalled();
+    setPlayerHealth({});
   });
 });
 

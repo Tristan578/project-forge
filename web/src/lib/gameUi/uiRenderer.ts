@@ -19,7 +19,7 @@ import {
   type Entry, type Lookup, type StateValue,
 } from './values';
 import { createMakers } from './widgetMakers';
-import { controlValue, isOn } from './widgetValues';
+import { controlValue, isOn, showsHealth } from './widgetValues';
 import { normalizeConstraints, resolveWidgetRect, type ResolvedRect } from './widgetRenderer';
 
 /** The size of the game area that screens are made for, and how far they are scaled from there. */
@@ -356,6 +356,7 @@ export function createUiRenderer({
 
   /** Whether the author, a script, or something around it has hidden a widget. */
   const isShown = (item: View): boolean => {
+    if (!design && showsHealth(item.widget) && item.lookup('health') === undefined) return false;
     if (item.level > 0) return item.widget.visible;
     const { byId, screen } = item.home;
     let widget: UIWidget | undefined = item.widget;

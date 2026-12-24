@@ -68,7 +68,7 @@ describe('what is drawn', () => {
       widget('volume', 'slider', { valueBinding: read('health') }),
       widget('sound', 'toggle', { valueBinding: read('on') }),
     ]));
-    expect(text()).toBe('Score: 00/100OFF');
+    expect(text()).toBe('Score: 0OFF');
     session.write('score', 7);
     session.write('health', 25);
     session.write('on', true);
@@ -123,6 +123,15 @@ describe('what is drawn', () => {
     const fill = (name: string) => (byName(name).firstElementChild!.firstElementChild!.firstElementChild as HTMLElement).style;
     expect([fill('across').width, fill('across').height]).toEqual(['25%', '100%']);
     expect([fill('up').width, fill('up').height]).toEqual(['100%', '25%']);
+  });
+
+  it('hides the bar of a player who has no health, which would look like death', () => {
+    play(screen('S', [widget('bar', 'progress_bar', { valueBinding: read('health') })]));
+    expect(byName('bar').style.display).toBe('none');
+    setPlayerHealth({ current: 0, max: 4 });
+    next();
+    expect(byName('bar').style.display).toBe('block');
+    setPlayerHealth({});
   });
 
   it('fills the bar of the player at the highest health that they can have', () => {
