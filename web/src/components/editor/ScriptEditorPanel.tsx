@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { Trash2, Save, FileCode } from 'lucide-react';
+import { CodeEditor } from './CodeEditor';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useEditorStore } from '@/stores/editorStore';
 import { SCRIPT_TEMPLATES } from '@/lib/scripting/scriptTemplates';
@@ -11,9 +12,6 @@ import type { VisualScriptGraph } from '@/lib/scripting/visualScriptTypes';
 import { compileGraph } from '@/lib/scripting/graphCompiler';
 import { ownEntry } from '@/lib/scripting/scriptDrafts';
 import { dropScriptDrafts, keepScriptDraft, useScriptDraftStore } from '@/stores/scriptDraftStore';
-
-// Dynamic import Monaco with SSR disabled (it accesses browser APIs)
-const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false });
 
 // Dynamic import VisualScriptEditor with SSR disabled (React Flow doesn't support SSR)
 const VisualScriptEditor = dynamic(
@@ -33,6 +31,7 @@ function onUpdate(dt) {
 export function ScriptEditorPanel() {
   const primaryId = useEditorStore((s) => s.primaryId);
   const primaryName = useEditorStore((s) => s.primaryName);
+  const activeSceneId = useEditorStore((s) => s.activeSceneId);
   const primaryScript = useEditorStore((s) => s.primaryScript);
   const allScripts = useEditorStore((s) => s.allScripts);
   const scriptLogs = useEditorStore((s) => s.scriptLogs);
@@ -319,20 +318,16 @@ export function ScriptEditorPanel() {
             }}
           />
         ) : (
-          <MonacoEditor
-          height="100%"
-          defaultLanguage="typescript"
-          value={source}
-          onChange={(value) => {
-            if (!primaryId) return;
-            const code = value ?? '';
-            if (code === storedSource) dropScriptDrafts([primaryId]);
-            else keepScriptDraft(primaryId, { source: code, base: storedSource });
-          }}
-          onMount={handleEditorDidMount}
-          theme="vs-dark"
-          options={editorOptions}
-        />
+          <CodeEditor
+            documentId={`${activeSceneId ?? ''}/${primaryId}`}
+            value={source}
+            onChange={(code) => {
+              if (code === storedSource) dropScriptDrafts([primaryId]);
+              else keepScriptDraft(primaryId, { source: code, base: storedSource });
+            }}
+            onMount={handleEditorDidMount}
+            options={editorOptions}
+          />
         )}
       </div>
 

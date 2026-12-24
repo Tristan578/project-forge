@@ -12,10 +12,12 @@ vi.mock('@/lib/audio/entityAudioGraph', () => ({
   resetEntityAudioGraphForScene: vi.fn(),
 }));
 vi.mock('@/lib/ai/cachedContext', () => ({ invalidateSceneCache: vi.fn() }));
-vi.mock('@/lib/storage/autoSave', () => ({ setLastExportedScene: vi.fn() }));
+vi.mock('@/lib/storage/autoSave', () => ({ keepRecoveryCopy: vi.fn(), recoverySceneLoaded: vi.fn(), recoverySceneReplaced: vi.fn(), isRecoverySettling: vi.fn(() => false) }));
 vi.mock('@/lib/sceneFile', () => ({ saveAutoSave: vi.fn() }));
 
 import { useEditorStore } from '@/stores/editorStore';
+import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { clearStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { buildTemplateSceneFile } from '@/lib/templates/templateSceneFile';
@@ -202,7 +204,9 @@ describe('template load lifecycle through engine events', () => {
     },
   );
 
-  it('does not attach outgoing prefab links to a template that lands after timeout', async () => {
+  it('does not attach outgoing prefab links or music to a template that lands after timeout, and keeps the project\'s UI', async () => {
+    useUIBuilderStore.getState().createScreen('Outgoing HUD');
+    useMusicArrangementStore.getState().addTrack('Outgoing music');
     const { result, json } = await queueTemplate();
     await vi.advanceTimersByTimeAsync(50);
     expect(await result).toMatchObject({
@@ -219,6 +223,8 @@ describe('template load lifecycle through engine events', () => {
     expect(loadPrefabInstances()).toEqual([]);
     expect(exported.prefabInstances).toBeUndefined();
     expect(exported.prefabDefinitions).toBeUndefined();
+    expect(exported.gameUi).toContain('Outgoing HUD');
+    expect(useMusicArrangementStore.getState().arrangement.tracks).toEqual([]);
     expect(JSON.parse(sessionStorage.getItem('forge:scene-last-json')!)).toEqual(exported);
     expect(harness.setScript).not.toHaveBeenCalled();
   });

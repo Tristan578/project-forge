@@ -2186,7 +2186,7 @@ jobs:
   # Engine smoke gate (#8602 F10). The FIRST per-PR job that actually boots the
   # WASM engine: it builds ONLY the WebGL2 variant, serves it same-origin, and
   # runs the curated `@engine-smoke` set under ANGLE/SwiftShader software WebGL2
-  # — five specs: `engine-smoke.spec.ts` (load -> spawn -> inspect -> play -> stop
+  # — listed in docs/testing-principles.md section 9, and including: `engine-smoke.spec.ts` (load -> spawn -> inspect -> play -> stop
   # -> export, the breadth check), `pipeline-live-engine.spec.ts` (the real
   # game-creation pipeline -> real Play button -> engineMode === 'play', the
   # depth check), `journey-evidence-canary.spec.ts` (a /dev release journey
@@ -2409,7 +2409,7 @@ jobs:
           SKIP_ENV_VALIDATION: 'true'
         run: npx next build
 
-      # Runs the curated @engine-smoke set (five specs — see the job comment
+      # Runs the curated @engine-smoke set (see the job comment
       # above), under SwiftShader software WebGL2. Launch flags and testMatch
       # live in playwright.engine.config.ts, which also carries the 90s DEFAULT
       # per-test budget (E2E_TIMEOUT_ENGINE_FULL_MS) that engine-smoke.spec.ts,
@@ -2634,6 +2634,16 @@ jobs:
       - name: Assert the migrated schema matches schema.ts (db:drift)
         working-directory: web
         run: npm run db:drift
+
+      # The unit tests run on PGlite, which has one connection, so they pass without the
+      # locks that keep stored scenes and their rows in step. This is the only job with a
+      # Postgres that has more (#10600). Runs every *.locks.db.test.ts.
+      - name: Test the locks of stored files with several connections
+        working-directory: web
+        env:
+          # The tests are skipped where there is no such database. Here that is a failure.
+          LOCK_TESTS_REQUIRED: 'true'
+        run: npx vitest run locks.db.test.ts --reporter=verbose
 
       # --- Engine: the smoke gate's artifact, never a rebuild -----------------
       - name: Download the WebGL2 engine built for the smoke gate

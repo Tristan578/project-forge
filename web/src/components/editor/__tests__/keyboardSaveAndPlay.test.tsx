@@ -18,11 +18,10 @@ import { dropScriptDrafts, useScriptDraftStore } from '@/stores/scriptDraftStore
 import { showInfo, showSuccess } from '@/lib/toast';
 
 vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showInfo: vi.fn(), showSuccess: vi.fn() }));
-vi.mock('next/dynamic', () => ({
-  __esModule: true,
-  default: () => function CodeEditor({ value, onChange }: { value?: string; onChange?: (value: string) => void }) {
-    return <textarea aria-label="Code" value={value} onChange={(e) => onChange?.(e.target.value)} />;
-  },
+vi.mock('../CodeEditor', () => ({
+  CodeEditor: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
+    <textarea aria-label="Code" value={value} onChange={(e) => onChange(e.target.value)} />
+  ),
 }));
 
 const before = useEditorStore.getState();

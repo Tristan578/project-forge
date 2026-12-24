@@ -403,6 +403,22 @@ export function applyArrangementToSceneData(
   return next;
 }
 
+/**
+ * Add the arrangement to a scene the engine exported, so that recovery copies,
+ * scene switches and `.forge` files keep the music as cloud saves do. Without one,
+ * or when the JSON cannot be parsed, the scene comes back unchanged.
+ */
+export function foldArrangementIntoSceneJson(json: string, arrangement: MusicArrangement | null): string {
+  if (!arrangement) return json;
+  try {
+    const scene: unknown = JSON.parse(json);
+    if (typeof scene !== 'object' || scene === null || Array.isArray(scene)) return json;
+    return JSON.stringify(applyArrangementToSceneData(scene as Record<string, unknown>, arrangement));
+  } catch {
+    return json;
+  }
+}
+
 /** True for a finite number, used to reject NaN/strings from untrusted JSON. */
 function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v);

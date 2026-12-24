@@ -98,7 +98,8 @@ describe('a script draft and a change of scene', () => {
     expect(sourceIn(first)).toBe('edited in Level 1');
     expect(sourceIn(copy)).toBe('old');
     expect(hasScriptDrafts()).toBe(false);
-    expect(storeScripts()).toEqual({});
+    // Play runs what the store has: the script of this scene, with nothing selected yet.
+    expect(storeScripts().hero?.source).toBe('old');
     frame();
     expect(live.entities[0].scriptData.source).toBe('old');
     expect(showInfo).not.toHaveBeenCalled();
@@ -124,12 +125,12 @@ describe('a script draft and a change of scene', () => {
   });
 
   it.each([
-    ['a file', () => useEditorStore.getState().loadScene(JSON.stringify(level('from the file')))],
-    ['a new scene', () => useEditorStore.getState().newScene()],
-  ])('drops the draft and the scripts when %s takes the place of the scene, and says so', (_what, open) => {
+    ['a file', () => useEditorStore.getState().loadScene(JSON.stringify(level('from the file'))), 'from the file'],
+    ['a new scene', () => useEditorStore.getState().newScene(), undefined],
+  ])('drops the draft and the scripts when %s takes the place of the scene, and says so', (_what, open, source) => {
     expect(open()).toBe(true);
     expect(hasScriptDrafts()).toBe(false);
-    expect(storeScripts()).toEqual({});
+    expect(storeScripts().hero?.source).toBe(source);
     expect(showInfo).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('gone'));
   });
 
