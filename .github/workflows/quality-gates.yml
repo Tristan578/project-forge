@@ -12,7 +12,7 @@ on:
         type: boolean
         default: true
       web-build-inputs-changed:
-        description: 'Whether any source or configuration input of the web production build changed'
+        description: 'Whether an input of the web production build, or the Lighthouse delta gate itself, changed'
         type: boolean
         default: true
       mcp-changed:
@@ -53,6 +53,28 @@ on:
       # See docs/operations/visual-ci-gate.md.
       chromatic-paused:
         description: 'Temporary pause of the Chromatic visual gate, tracking issue 10279. true = chromatic job skipped and a NOT-checked warning emitted'
+        type: boolean
+        default: true
+      # ======================= LIGHTHOUSE PAUSE SWITCH ======================
+      # PAUSED 2026-12-23 — tracking issue #10589. The effects delta gate
+      # compares two builds that behave the same: no code reads
+      # NEXT_PUBLIC_EFFECTS, and the landing page renders no ambient effects.
+      # It could fail at random but never for a real reason, and it cost two
+      # builds on every web PR.
+      #
+      # While `default: true`:
+      #   - the `lighthouse-delta` job is SKIPPED, never reported as passing;
+      #   - `lighthouse-paused-notice` warns on every run it would have measured.
+      #
+      # TO RE-ENABLE, only once #10589 gives the gate a page with effects: measure
+      # that page in the collect step, change `default: true` to `default: false`
+      # here, update the preamble pin in check-npm-audit.test.sh, and remove the
+      # pause notes that name #10589. One of them is code: the message "this
+      # difference is noise" at the end of `compare` in lighthouse-delta.mjs, and
+      # its test. Left in, it would explain a real regression away. No caller passes this input; lighthouse-delta.test.mjs
+      # fails if one starts to.
+      lighthouse-paused:
+        description: 'Temporary pause of the Lighthouse effects delta gate, tracking issue 10589. true = lighthouse-delta job skipped and a NOT-checked warning emitted'
         type: boolean
         default: true
     outputs:
@@ -157,7 +179,9 @@ jobs:
     name: Web Tests
     if: inputs.web-changed || inputs.ci-changed
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Room for two bounded runs of 600 s: a run that Node itself crashed is
+    # repeated once (#10664). A normal run takes about 7 minutes.
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -232,7 +256,8 @@ jobs:
           # adjudication finished — see the gate script header for the exact
           # guarantee and accepted residual window. Invoked by repo-root path
           # because this step runs with working-directory: web.
-          bash "$GITHUB_WORKSPACE/scripts/check-vitest-exit.sh" "$EXIT_CODE" /tmp/vitest-output.txt --coverage
+          bash "$GITHUB_WORKSPACE/scripts/check-vitest-exit.sh" "$EXIT_CODE" /tmp/vitest-output.txt --coverage \
+            --repeat-after-node-crash timeout 600 npx vitest run --coverage
 
       - name: Record coverage artifact identity
         run: |
@@ -738,11 +763,12 @@ jobs:
 
   lighthouse-delta:
     name: Lighthouse Effects Delta Gate
-    if: inputs.web-build-inputs-changed
+    # The pause switch (#10589) at the top of this file, and the path signal.
+    if: ${{ !inputs.lighthouse-paused && inputs.web-build-inputs-changed }}
     runs-on: ubuntu-latest
-    # 25, not 15: this job does TWO full Next.js production builds and six
-    # Lighthouse runs on top of a cold npm install. On run 33820181562 the
-    # installs alone ate 13m10s of a 15m budget and the runner killed
+    # 25, not 15: this job does TWO full Next.js production builds and 24
+    # Lighthouse runs (3 to 5 minutes) on top of a cold npm install. On run
+    # 33820181562 the installs alone ate 13m10s of a 15m budget and the runner killed
     # `lhci collect` 36s in, reporting a red required check for a gate that
     # had not yet measured anything. It passes on a fast runner and dies on a
     # slow one, which makes it a coin flip rather than a gate.
@@ -751,9 +777,9 @@ jobs:
       contents: read
     # Run on every supported event when ci-gate reports a web build input:
     # web/**, packages/ui/**, any package.json, root package-lock.json or
-    # .node-version. The signal is broader than needs-web and is passed through
-    # the reusable workflow input; pull_request and workflow_dispatch share
-    # the same path policy. Unrelated docs/hooks changes skip both costly builds.
+    # .node-version, or a file of this gate. The signal is broader than
+    # needs-web and is passed through the reusable workflow input; pull_request
+    # and workflow_dispatch share the same path policy. Unrelated docs/hooks changes skip both costly builds.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -787,11 +813,8 @@ jobs:
 
       - name: Install @lhci/cli and Chrome
         run: |
-          npm install -g @lhci/cli
-          npx puppeteer browsers install chrome
-
-      - name: Test Lighthouse report validation
-        run: node --test scripts/__tests__/lighthouse-delta.test.mjs
+          npm install -g @lhci/cli@0.18.0
+          npx --yes puppeteer@26.3.0 browsers install chrome
 
       - name: Build Next.js for baseline (effects off)
         working-directory: web
@@ -801,33 +824,10 @@ jobs:
           SKIP_ENV_VALIDATION: 'true'
         run: npm run build
 
-      - name: Start production server for baseline (effects off)
-        working-directory: web
-        env:
-          NEXT_TELEMETRY_DISABLED: '1'
-          PORT: '3000'
-          SKIP_ENV_VALIDATION: 'true'
-        run: |
-          npx next start -p 3000 &
-          # Wait for server to be ready and serving content
-          for _ in $(seq 1 30); do
-            if curl -sf http://localhost:3000 -o /dev/null 2>/dev/null; then break; fi
-            sleep 1
-          done
-
-      - name: Collect baseline Lighthouse runs (effects off)
-        env:
-          PUPPETEER_CACHE_DIR: /home/runner/.cache/puppeteer
-        run: |
-          lhci collect \
-            --url=http://localhost:3000 \
-            --numberOfRuns=3 \
-            --settings.chromeFlags="--headless --no-sandbox --disable-gpu"
-          # collect writes .lighthouseci; preserve it before the next collection clears it.
-          node --input-type=module -e "import { renameSync } from 'node:fs'; renameSync('.lighthouseci', '.lhci-baseline');"
-
-      - name: Stop baseline server
-        run: lsof -t -i:3000 | xargs -r kill 2>/dev/null || true
+      # The next build overwrites web/.next. Keep this one outside the checkout,
+      # where that build's file tracing cannot pick it up.
+      - name: Keep the effects-off build
+        run: cp -a web/.next "$RUNNER_TEMP/next-effects-off"
 
       - name: Build Next.js for effects-on run
         working-directory: web
@@ -837,84 +837,66 @@ jobs:
           SKIP_ENV_VALIDATION: 'true'
         run: npm run build
 
-      - name: Start production server for effects-on run
-        working-directory: web
+      # A sibling of web/, so node_modules resolves the same way for both.
+      - name: Lay out the effects-off build next to web
+        run: |
+          cp -a web web-effects-off
+          rm -rf web-effects-off/.next
+          mv "$RUNNER_TEMP/next-effects-off" web-effects-off/.next
+
+      - name: Start both production servers
         env:
           NEXT_TELEMETRY_DISABLED: '1'
-          PORT: '3001'
           SKIP_ENV_VALIDATION: 'true'
         run: |
-          npx next start -p 3001 &
-          for _ in $(seq 1 30); do
-            if curl -sf http://localhost:3001 -o /dev/null 2>/dev/null; then break; fi
-            sleep 1
-          done
+          next_bin="$(cd web && node -p 'require.resolve("next/dist/bin/next")')"
+          (cd web-effects-off && exec node "$next_bin" start -p 3000) > "$RUNNER_TEMP/server-off.log" 2>&1 &
+          (cd web && exec node "$next_bin" start -p 3001) > "$RUNNER_TEMP/server-on.log" 2>&1 &
 
-      - name: Collect effects-on Lighthouse runs
+      # 24 runs of 7 to 12 seconds. The script waits for both servers, warms
+      # them, and alternates between them; its header explains the numbers.
+      - name: Collect Lighthouse runs from both servers
         env:
           PUPPETEER_CACHE_DIR: /home/runner/.cache/puppeteer
         run: |
-          lhci collect \
-            --url=http://localhost:3001 \
-            --numberOfRuns=3 \
-            --settings.chromeFlags="--headless --no-sandbox --disable-gpu"
-          node --input-type=module -e "import { renameSync } from 'node:fs'; renameSync('.lighthouseci', '.lhci-effects');"
+          node scripts/lighthouse-delta.mjs collect lighthouse-reports \
+            --off http://localhost:3000 --off-dir web-effects-off --off-log "$RUNNER_TEMP/server-off.log" \
+            --on http://localhost:3001 --on-dir web --on-log "$RUNNER_TEMP/server-on.log"
 
-      - name: Debug Lighthouse output dirs
+      # Known gap (#10589): no code reads NEXT_PUBLIC_EFFECTS, and the landing
+      # page renders no ambient effects, so today the two builds are the same.
+      # Until the flag is wired up, this step cannot see an effects regression.
+      - name: Assert effects delta of at most 10 performance points
+        run: node scripts/lighthouse-delta.mjs compare lighthouse-reports
+
+      - name: Upload Lighthouse reports
         if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: lighthouse-delta-reports-${{ github.run_attempt }}
+          path: lighthouse-reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  lighthouse-paused-notice:
+    # Self-announcing half of the pause switch (#10589). It runs ONLY while the
+    # gate is paused, on exactly the runs that `lighthouse-delta` would have
+    # measured. It checks nothing and says so.
+    name: Lighthouse Effects Delta Gate (PAUSED - not checked)
+    if: ${{ inputs.lighthouse-paused && inputs.web-build-inputs-changed }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Announce that the cost of the effects was NOT checked
         run: |
-          echo "=== Baseline dir ==="
-          ls -la .lhci-baseline/ 2>/dev/null || echo "DIR MISSING"
-          echo "=== Effects dir ==="
-          ls -la .lhci-effects/ 2>/dev/null || echo "DIR MISSING"
-
-      - name: Assert effects delta less than 10 performance points
-        run: |
-          node --input-type=module << 'NODE_EOF'
-          import { readdirSync, readFileSync, existsSync } from 'fs';
-          import { join } from 'path';
-
-          const EXPECTED_RUNS = 3;
-          const MAX_DELTA = 0.10;
-
-          function getMedianPerformance(dir) {
-            if (!existsSync(dir)) {
-              throw new Error('Lighthouse report directory missing: ' + dir + '. Re-run collection before comparing.');
-            }
-            const files = readdirSync(dir).filter(f => f.endsWith('.json') && f.startsWith('lhr-'));
-            if (files.length !== EXPECTED_RUNS) {
-              throw new Error('Expected ' + EXPECTED_RUNS + ' Lighthouse reports in ' + dir + ', found ' + files.length + '. Re-run collection.');
-            }
-            const scores = files.map(f => {
-              const report = JSON.parse(readFileSync(join(dir, f), 'utf8'));
-              const score = report?.categories?.performance?.score;
-              if (!Number.isFinite(score) || score < 0 || score > 1 || report.runtimeError) {
-                throw new Error('Invalid Lighthouse performance result in ' + join(dir, f) + '. Inspect collection errors and re-run.');
-              }
-              return score;
-            }).sort((a, b) => a - b);
-            return scores[Math.floor(scores.length / 2)];
-          }
-
-          const baseScore = getMedianPerformance('.lhci-baseline');
-          const testScore = getMedianPerformance('.lhci-effects');
-
-          const delta = baseScore - testScore;
-
-          console.log('Baseline (effects off): ' + (baseScore * 100).toFixed(1));
-          console.log('Effects on: ' + (testScore * 100).toFixed(1));
-          console.log('Delta: ' + (delta * 100).toFixed(1) + ' points');
-
-          // Threshold: 10 points. The marketing landing page (/) is more sensitive to
-          // CSS animation overhead than the editor (/dev) since it has less JS content
-          // to mask the animation impact. 10 points accommodates this while still
-          // catching egregious performance regressions.
-          if (delta > MAX_DELTA + Number.EPSILON) {
-            console.error('FAIL: Effects caused ' + (delta * 100).toFixed(1) + ' point regression (max allowed: 10)');
-            process.exit(1);
-          }
-          console.log('PASS: Effects delta within acceptable range');
-          NODE_EOF
+          echo "::warning title=Effects performance NOT checked::The Lighthouse effects delta gate is paused (#10589): it compared two builds that behave the same. NO check measured what the ambient effects cost."
+          {
+            echo "## Lighthouse effects delta gate: PAUSED - NOT checked"
+            echo ""
+            echo "The gate is paused until it measures a page that has ambient effects (#10589)."
+            echo "A green CI Success on this run says nothing about what the effects cost."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   storybook-internal-gate:
     name: Storybook Internal Leak Gate

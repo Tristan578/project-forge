@@ -1,7 +1,7 @@
 /**
  * Whether a change can affect the published-game player on its own origin.
  *
- *     git diff --name-only main HEAD | node scripts/player-changes.mjs    # true or false
+ *     git -c core.quotePath=false diff --no-renames --name-only main HEAD | node scripts/player-changes.mjs    # true or false
  *
  * ci.yml asks this to decide whether the player's tests run (player-host-test.yml). It runs
  * there before anything is installed, so it uses only Node itself.
@@ -20,9 +20,11 @@ export const PLAYER_PATHS = [
   'package-lock.json',
   'scripts/__tests__/player-deploy.test.mjs',
   'scripts/check-player-host.mjs',
+  'scripts/install-playwright-ci.sh',
   'scripts/player-changes.mjs',
   'scripts/upload-player-to-r2.sh',
   'web/e2e/player/',
+  'web/e2e/tests/production-smoke.spec.ts',
   'web/next.config.ts',
   'web/playwright.player.config.ts',
   'web/scripts/build-player.cjs',
@@ -55,6 +57,7 @@ export const PLAYER_PATHS = [
   'web/src/stores/slices/types.ts',
   'web/src/stores/uiBuilderPresets.ts',
   'web/src/stores/uiBuilderTypes.ts',
+  'web/tsconfig.json',
 ];
 
 /** @param {string} file A path from the root of the repository. */

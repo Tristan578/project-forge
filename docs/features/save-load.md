@@ -8,7 +8,8 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 ## Saving Scenes
 
 ### Editor UI
-- **Ctrl+S** or click **Save** in the toolbar — downloads a `.forge` file
+- **Ctrl+S** (**Cmd+S** on a Mac) or click **Save** in the toolbar — saves the whole project to the cloud (see [Cloud Storage](#cloud-storage)). In the workspace without a project it downloads a `.forge` file
+- **Download as a file** in the toolbar — downloads the open scene as a `.forge` file. The project still counts as not saved
 - Auto-save to browser storage happens on its own (see [Auto-Save](#auto-save))
 
 ### MCP Commands
@@ -22,11 +23,12 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 ### Editor UI
 Click **Load** in the toolbar and select a `.forge` file.
 
-**Scripts in a file start turned off.** Scripts run as you when you press Play and can use your tokens, and a file can come from anyone. If the file has scripts that were on, a notice says how many were turned off and offers to turn exactly those back on. Do that for your own backups, and for files from people you trust. Scenes that an AI assistant or a connected agent loads from JSON follow the same rule, without the offer: read them and turn on the ones you trust in the Scripts panel. If you use the offer while a game is running, the scripts turn on when it stops. Your cloud projects, recovery copies, checkpoints and scene switches keep their scripts as they were.
+**Scripts in a file start turned off.** Scripts run as you when you press Play and can use your tokens, and a file can come from anyone. If the file has scripts that were on, a notice says how many were turned off and offers to turn exactly those back on. Do that for your own backups, and for files from people you trust. Scenes that the AI assistant loads from JSON follow the same rule, without the offer: read them and turn on the ones you trust in the Scripts panel. If you use the offer while a game is running, the scripts turn on when it stops. Your cloud projects, recovery copies, checkpoints and scene switches keep their scripts as they were.
 
-### MCP Commands
+### AI assistant
+The assistant in the editor can load scene JSON, after you approve it. An agent connected over MCP cannot, because a scene file can hold scripts.
 ```json
-{"command": "load_scene", "params": {"sceneData": "..."}}
+{"command": "load_scene", "params": {"json": "..."}}
 ```
 
 ## New Scene
@@ -115,10 +117,30 @@ What the game does to a tree's variables during Play, through action nodes or `f
 While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play.
 
 ## Cloud Storage
-With a SpawnForge account, scenes save to the cloud:
-- Automatic cloud sync
-- Access from any device
-- Project dashboard for managing scenes
+With a SpawnForge account, projects are stored in the cloud. **Save** (Ctrl+S) stores the whole project: all its scenes, with their names, their order and the start scene, and its menus and conversations. Opening the project on another computer brings all of it back.
+
+- **Save to be safe.** Nothing is sent to the cloud by itself. Scenes that you edited and did not save are only in this browser.
+- **All or nothing.** If a save fails, what was stored before is unchanged, and the editor says why. Two exceptions store only the open scene, and the editor tells you: when this browser has no room for the list of scenes, and while SpawnForge is being updated.
+- **Limits.** A project can have 200 scenes. The open scene, together with the project's menus and conversations, can be up to about 4.4 MB, and so can each other scene. All scenes together can be up to 50 MB. The editor says which limit was hit, and names a scene that is too big.
+- **Storage.** A free account can store 100 MB of scenes in all its projects together. A paid plan has 100 MB for each project. Versions that you replaced in the last hour can count, too.
+- **Unsaved changes.** An asterisk (*) next to the scene's name means that the cloud lacks something. It is there again when you close the project without saving and open it later. Changes to the list of scenes count, such as a new scene or another start scene.
+
+**Projects from before.** The cloud used to store only the scene that was open. The others are still in the browser where you made them. Open the project there and save it once. The editor names the scenes that are only in this browser, and tells you when all scenes are in the cloud.
+
+**Two tabs or computers.** If the project was saved somewhere else after you opened it, a save asks first:
+
+- **Open the newer version** reloads the page. Your own version of the scene stays in this browser.
+- **Replace it with mine** saves your version over it. What was changed there can be lost, and this cannot be undone.
+
+Until you decide, an older tab cannot switch, add or delete scenes, because all tabs share the browser's list. Save in that tab before you reload it: a reload can lose its latest changes.
+
+If an old tab says that the project could not be saved, reload it: it can be from before this change.
+
+**Only in this browser.** The Scene Browser lists versions of scenes that this browser has and the project does not, for example after you opened a newer version. **Add as a scene** puts one into the project, next to the others. **Delete** removes it for good. Nothing is added or deleted by itself.
+
+**When the browser is full.** The project still opens. If this browser holds another version of a scene and there is no room to keep both, the editor says so and replaces neither. You cannot go to another scene until there is room, and saves leave that version out. In the Scene Browser you can **Download** it, delete old checkpoints to free up space, and **Try again**.
+
+**Publishing.** A published game is one scene: the start scene, as you last saved it to the cloud. The publish dialog names it, and you can choose another there, which becomes the start scene when you publish. The others are not part of the game. In a project from before, the scene that is published now becomes the start scene.
 
 ## Tips
 - `.forge` files are human-readable JSON — you can inspect or edit them in a text editor

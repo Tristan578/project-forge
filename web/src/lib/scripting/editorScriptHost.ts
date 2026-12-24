@@ -276,7 +276,10 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
     ui: () => ({ ui: useUIBuilderStore.getState().serialize(), sceneId: useEditorStore.getState().activeSceneId }),
     scripts: () => {
       if (!game.scripts().some(({ enabled }) => enabled)) return null;
-      return { engine, createWorker: (fail) => createEditorWorker(log, fail), channels: editorChannels, game, dialogue, output: { ...output, log } };
+      return {
+        engine, createWorker: (fail) => createEditorWorker(log, fail), channels: editorChannels, game, dialogue, output: { ...output, log },
+        hasEnded: () => useEditorStore.getState().engineMode === 'edit',
+      };
     },
     valueOfCollectible: (entityId) => {
       const { allGameComponents } = useEditorStore.getState();

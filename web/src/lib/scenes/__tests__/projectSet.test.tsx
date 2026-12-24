@@ -449,7 +449,7 @@ describe('what scenes had of their own before', () => {
     await reopen(sceneWith([HUD_1], [], { sceneId: 'a' }));
     editor().deleteScene('b');
     render(<EarlierSetsOffer />);
-    expect(offered()[0]).toContain('This scene was deleted, so its screens will show in every scene');
+    expect(offered()[0]).toContain('This scene is not in the project, so its screens will show in every scene');
     add('Scene b');
     expect(screenNamed('Menu').sceneIds).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('Added. Screens show in every scene.');
@@ -1190,7 +1190,8 @@ describe('files made to do harm, or by accident', () => {
 
   it('one nested too deeply is refused, with a message, and nothing is lost', async () => {
     ui().createScreen('HUD');
-    const deep = `{"entities":${'['.repeat(50_000)}${']'.repeat(50_000)}}`;
+    // Not in `entities`, where a list is left out with the scripts it can hold (`fileScripts.ts`).
+    const deep = `{"entities":[],"x":${'['.repeat(50_000)}${']'.repeat(50_000)}}`;
     render(<SceneToolbar />);
     vi.mocked(openSceneFilePicker).mockResolvedValue(deep);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /load scene/i })); });

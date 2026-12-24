@@ -4,7 +4,7 @@ Publish your game to a shareable URL so anyone can play it in their browser — 
 
 ## Overview
 
-Cloud Publishing compiles your current scene and assets, uploads them to our hosting infrastructure, and gives you a public URL you can share with anyone. Published games run entirely in the browser using WebAssembly, just like the editor preview. Your game continues to run even if you are not logged in.
+Cloud Publishing takes the start scene of your project, as you last saved it, with its assets, uploads them to our hosting infrastructure, and gives you a public URL you can share with anyone. Published games run entirely in the browser using WebAssembly, just like the editor preview. Your game continues to run even if you are not logged in.
 
 ## Publishing a Game
 
@@ -14,8 +14,9 @@ Cloud Publishing compiles your current scene and assets, uploads them to our hos
 4. Set the **URL Slug** — the short identifier that appears in the URL (e.g. `my-awesome-game` becomes `yourdomain.com/play/my-awesome-game`). The slug must be 3-50 characters, lowercase letters, numbers, and hyphens only.
 5. As you type, a green checkmark confirms the slug is available, or a red warning shows if it is already taken.
 6. Optionally add a **Description** to tell players what the game is about.
-7. Click **Publish**. A progress indicator appears while the game uploads.
-8. When complete, the dialog shows your shareable URL. Click it to copy or open it.
+7. If the project has several scenes, check the **Start scene**. A published game is this one scene. Save the project first if you changed it.
+8. Click **Publish**. A progress indicator appears while the game uploads.
+9. When complete, the dialog shows your shareable URL. Click it to copy or open it.
 
 ## Slug Requirements
 
