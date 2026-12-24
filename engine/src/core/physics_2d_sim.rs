@@ -402,7 +402,7 @@ fn manage_joint2d_lifecycle(
 
 /// Tell the browser the 2D physics of the scene after Stop. A script can switch it, and
 /// the browser heard of that. The next edit in the inspector would send it as the
-/// author's.
+/// author's. 2D joints need no report: a script has no command that changes them.
 fn report_physics2d_after_stop(
     mode: Res<EngineMode>,
     mut was_playing: Local<bool>,

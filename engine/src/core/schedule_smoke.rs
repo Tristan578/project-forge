@@ -1240,10 +1240,14 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
     (
         "changes a setting of the project or of the view, which Stop keeps",
         &[
-            "physics::apply_debug_physics_toggle", "physics::apply_gravity2d_updates", "physics::apply_debug_physics2d_toggle",
+            "physics::apply_debug_physics_toggle", "physics::apply_debug_physics2d_toggle",
             "query::apply_quality_presets", "material::apply_custom_wgsl_source_updates", "sprite::apply_set_grid_2d_requests",
             "sprite::apply_project_type_changes", "sprite::apply_camera_2d_updates",
         ],
+    ),
+    (
+        "is not in the snapshot, so Stop does not undo it wherever it runs. A script can send it: #10693",
+        &["physics::apply_gravity2d_updates"],
     ),
     (
         "works on the parts and players of an imported model, which are not saved",
@@ -1346,4 +1350,35 @@ fn every_bridge_system_has_a_place_around_the_mode_change() {
     assert!(missing.is_empty(), "no place around the change of mode, and no reason in NO_PLACE_NEEDED: {missing:?}");
     let stale: Vec<_> = excused.iter().filter(|name| !unplaced.iter().any(|found| found == *name)).collect();
     assert!(stale.is_empty(), "NO_PLACE_NEEDED names systems that have a place now, or are gone: {stale:?}");
+}
+
+/// The systems in `NO_PLACE_NEEDED` can run before the restore, which removes what the
+/// game made. A plain `insert` on such an object ends the engine when it is applied, and
+/// a child that is spawned for it stays in the scene without a parent.
+#[test]
+fn a_system_without_a_place_expects_that_its_object_is_gone() {
+    let mut checked = 0;
+    for system in NO_PLACE_NEEDED.iter().flat_map(|(_, systems)| systems.iter()) {
+        let (module, name) = system.split_once("::").unwrap();
+        let read = |folder: &str| {
+            std::fs::read_to_string(format!("{}/src/{folder}/{module}.rs", env!("CARGO_MANIFEST_DIR"))).unwrap_or_default()
+        };
+        let source = [read("bridge"), read("core")].join("\n").replace("\r\n", "\n");
+        let start = source.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("no source for {system}"));
+        let body = source[start..].split("\n}\n").next().unwrap();
+        for part in body.split("commands").skip(1) {
+            let part = part.split(';').next().unwrap();
+            if !part.trim_start().starts_with(".entity(") {
+                assert!(!part.contains("ChildOf("), "{system} spawns a child for an object that can be gone");
+                continue;
+            }
+            checked += 1;
+            // What is in `queue_silenced` runs only if the object is there.
+            let direct = part.split(".queue_silenced(").next().unwrap();
+            for method in [".insert(", ".add_child(", ".with_child(", "ChildOf("] {
+                assert!(!direct.contains(method), "{system}: use try_insert or queue_silenced, not {method}");
+            }
+        }
+    }
+    assert!(checked > 15, "only {checked} commands found: the scan is broken");
 }

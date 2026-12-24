@@ -226,8 +226,8 @@ pub(super) fn process_game_camera_queries(
 /// `dialogue_trigger`, …) accumulated by the core game-component systems and emit each
 /// to JS as a `GAME_EVENT`.
 ///
-/// `GameComponentRuntime` only exists while a game is playing (inserted on Edit→Play,
-/// removed on Play→Edit), so its presence IS the play gate — no `EngineMode` read is
+/// `GameComponentRuntime` only exists while a game is running (inserted on Edit→Play,
+/// kept while it is paused, removed on Stop), so its presence IS the play gate — no `EngineMode` read is
 /// needed, matching the other game-component systems.
 ///
 /// Without this drain the runtime's `pending_events` Vec is never consumed: the win

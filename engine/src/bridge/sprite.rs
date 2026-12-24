@@ -283,7 +283,8 @@ pub(super) fn sync_sprite_rendering(
         };
 
         let anchor = to_bevy_anchor(&sprite_data.anchor);
-        commands.entity(entity).insert((bevy_sprite, anchor));
+        // The object can be gone when this is applied: a game changes it in the frame of Stop.
+        commands.entity(entity).try_insert((bevy_sprite, anchor));
 
         // Update Z position based on sorting layer and order
         if just_restored {
@@ -638,7 +639,7 @@ pub(super) fn sync_sprite_sheet_atlas(
         };
 
         // Store the layout handle as a component for reference
-        commands.entity(entity).insert(AtlasLayoutHandle(layout_handle.clone()));
+        commands.entity(entity).try_insert(AtlasLayoutHandle(layout_handle.clone()));
 
         // Set the texture_atlas on the Sprite component
         if let Ok(mut sprite) = sprite_query.get_mut(entity) {
@@ -1003,6 +1004,7 @@ pub(super) fn sync_tilemap_rendering(
         // Base Z for tilemap layers. Layer 0 starts at the entity's Z, each layer adds 0.01.
         let base_z = tilemap_z;
 
+        let mut tiles = Vec::new();
         for (layer_idx, layer) in tilemap_data.layers.iter().enumerate() {
             if !layer.visible {
                 continue;
@@ -1050,15 +1052,20 @@ pub(super) fn sync_tilemap_rendering(
                         ..default()
                     };
 
-                    commands.spawn((
+                    tiles.push((
                         TileEntity,
                         tile_sprite,
                         Transform::from_xyz(x, y, layer_z),
-                        ChildOf(tilemap_entity),
                     ));
                 }
             }
         }
+        // The tilemap can be gone when this is applied. Tiles without it would stay.
+        commands.entity(tilemap_entity).queue_silenced(move |mut map: EntityWorldMut| {
+            for tile in tiles {
+                map.with_child(tile);
+            }
+        });
     }
 }
 

@@ -1190,6 +1190,27 @@ mod restore_scene_removal_tests {
         assert!(!has::<SkeletalAnimPlayer2d>(app.world(), bone));
     }
 
+    #[test]
+    fn pause_keeps_the_state_of_the_game_and_stop_does_not() {
+        use crate::core::game_components::GameComponentRuntime;
+        let mut app = running_app();
+        app.update();
+        let score = |app: &App| app.world().get_resource::<GameComponentRuntime>().map(|runtime| runtime.score);
+        assert_eq!(score(&app), None);
+        switch(&mut app, EngineMode::Play);
+        assert_eq!(score(&app), Some(0));
+        app.world_mut().resource_mut::<GameComponentRuntime>().score = 7;
+        for mode in [EngineMode::Paused, EngineMode::Play, EngineMode::Paused] {
+            switch(&mut app, mode);
+            app.update();
+            assert_eq!(score(&app), Some(7), "after a change to {mode:?}");
+        }
+        switch(&mut app, EngineMode::Edit);
+        assert_eq!(score(&app), None);
+        switch(&mut app, EngineMode::Play);
+        assert_eq!(score(&app), Some(0));
+    }
+
     /// The first tick of the next Play must not hold the keys of the last game.
     #[test]
     fn stop_releases_the_input_and_the_game_reads_it_first() {
