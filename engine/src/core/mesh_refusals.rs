@@ -82,7 +82,7 @@ pub fn too_detailed(a: &str, b: &str, reason: &TooDetailed) -> String {
         TooDetailed::Crossings => "cross in too many places for this".to_string(),
     };
     format!(
-        "\"{}\" and \"{}\" {why}. Use simpler shapes, or move them so that less of them overlaps.",
+        "\"{}\" and \"{}\" {why}. Use shapes with fewer segments, or move them so that less of them overlaps.",
         short(a), short(b),
     )
 }
@@ -225,9 +225,9 @@ mod tests {
         use CsgOperation::{Intersect, Subtract, Union};
         let at = |mesh: Mesh, x| bevy_mesh_to_csg(&mesh, &Transform::from_xyz(x, 0.0, 0.0)).unwrap();
         let ball = |x, sectors, stacks| at(Sphere::new(1.0).mesh().uv(sectors, stacks), x);
-        for (operation, limit) in [(Intersect, 3_100), (Subtract, 4_000), (Union, 4_000)] {
+        for operation in [Intersect, Subtract, Union] {
             match perform_csg(&ball(0.0, 80, 60), &ball(0.1, 80, 60), operation) {
-                Err(TooDetailed::Faces { faces, limit: told }) => assert!(faces > told && told == limit, "{operation:?}"),
+                Err(TooDetailed::Faces { faces, limit }) => assert!(faces > limit && limit == 3_100, "{operation:?}"),
                 other => panic!("{operation:?} was not refused: {} faces", other.unwrap().polygons.len()),
             }
         }

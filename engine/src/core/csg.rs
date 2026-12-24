@@ -275,21 +275,19 @@ pub enum TooDetailed {
 }
 
 /// A cut blocks the tab, and a browser offers to close it after some seconds. The time
-/// depends on the shapes: of 3,800 faces, a cut of two crossed terrains took 3 s in V8 and
-/// one of two balls up to 44 s. Intersect is the slowest. Its limit lets any two shapes of
-/// the Add menu through: two rings have 3,072 faces and take 1 s.
-const MAX_FACES_INTERSECT: usize = 3_100;
-const MAX_FACES: usize = 4_000;
+/// depends on the shapes. The slowest in V8 were two finer balls: 9 s for Intersect at
+/// 2,976 faces, but 25 s for Subtract and 18 s for Union at 3,940. The limit lets any two
+/// shapes of the Add menu through: two rings have 3,072 faces and take 1 s.
+const MAX_FACES: usize = 3_100;
 
 /// Two sets of 160 thin crossed plates have only 2,560 faces, but 1,400,000 pairs that
 /// meet, and took 120 s. 200,000 pairs take 1.5 s. Ordinary shapes have up to 12,000.
 const MAX_PAIRS: usize = 200_000;
 
-fn too_detailed(near_a: &[CsgPolygon<()>], near_b: &[CsgPolygon<()>], operation: CsgOperation) -> Option<TooDetailed> {
-    let limit = if operation == CsgOperation::Intersect { MAX_FACES_INTERSECT } else { MAX_FACES };
+fn too_detailed(near_a: &[CsgPolygon<()>], near_b: &[CsgPolygon<()>]) -> Option<TooDetailed> {
     let faces = near_a.len() + near_b.len();
-    if faces > limit {
-        return Some(TooDetailed::Faces { faces, limit });
+    if faces > MAX_FACES {
+        return Some(TooDetailed::Faces { faces, limit: MAX_FACES });
     }
     let boxes: Vec<_> = near_b.iter().map(|face| face.bounding_box()).collect();
     let mut pairs = 0;
@@ -330,7 +328,7 @@ pub fn perform_csg(
     }
 
     let (near_a, near_b) = (faces_near(mesh_a, mesh_b), faces_near(mesh_b, mesh_a));
-    if let Some(reason) = too_detailed(&near_a, &near_b, operation) {
+    if let Some(reason) = too_detailed(&near_a, &near_b) {
         return Err(reason);
     }
     Ok(match operation {
@@ -438,9 +436,7 @@ mod tests {
             for (name_b, b) in &shapes() {
                 let a = bevy_mesh_to_csg(a, &Transform::IDENTITY).unwrap();
                 let b = bevy_mesh_to_csg(b, &Transform::from_xyz(0.01, 0.02, 0.03)).unwrap();
-                for operation in [CsgOperation::Union, CsgOperation::Subtract, CsgOperation::Intersect] {
-                    assert_eq!(too_detailed(&a.polygons, &b.polygons, operation), None, "{name_a} and {name_b}, {operation:?}");
-                }
+                assert_eq!(too_detailed(&a.polygons, &b.polygons), None, "{name_a} and {name_b}");
             }
         }
     }
