@@ -213,6 +213,10 @@ pub(super) fn apply_mode_change_requests(
                     }
                 }
                 *mode = EngineMode::Edit;
+                // Here too, for a Play that follows in this same drain: the lifecycle
+                // system would never see the Edit mode, and the next game would go on
+                // with the score and the fired triggers of this one.
+                commands.remove_resource::<crate::core::game_components::GameComponentRuntime>();
                 play_tick_cache.on_leaving_play();
                 events::emit_engine_mode_changed(&mode);
                 log("Exited Play mode (scene restored)");

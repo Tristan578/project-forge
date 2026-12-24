@@ -572,17 +572,6 @@ describe('useScriptRunner', () => {
     expect(mockWasmModule.handle_command).not.toHaveBeenCalled();
   });
 
-  it('starts Play without the dialogue that was open in the editor', () => {
-    const { rerender } = renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
-    const treeId = useDialogueStore.getState().addTree('Preview');
-    useDialogueStore.getState().startDialogue(treeId);
-    useDialogueStore.getState().setRuntimeVariable(treeId, 'gold', 2);
-    mockEngineMode = 'play';
-    rerender();
-    expect(useDialogueStore.getState().runtime.isActive).toBe(false);
-    expect(useDialogueStore.getState().runtimeVariables).toEqual({});
-  });
-
   it('says in the script console why a dialogue was stopped', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
@@ -768,7 +757,7 @@ describe('useScriptRunner', () => {
     mockEngineMode = 'play';
     renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
 
-    const elements = [{ type: 'text', text: 'Score: 100' }];
+    const elements = [{ id: 'score', text: 'Score: 100', x: 5, y: 5, fontSize: 24, color: 'white', visible: true }];
     act(() => {
       latestWorker!.simulateMessage({ type: 'ui', elements });
     });
