@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@/test/utils/componentTestUtils';
+import { act, render, screen, cleanup, fireEvent } from '@/test/utils/componentTestUtils';
 import { AutoSaveRecovery } from '../AutoSaveRecovery';
 
 // ---------------------------------------------------------------------------
@@ -226,7 +226,7 @@ describe('AutoSaveRecovery', () => {
       // survive so the user gets another chance, and the failure is surfaced.
       // `rejectionStrandsEditor: false`: a restore over the intact current scene
       // must not raise the save-locking banner (#10056).
-      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false });
+      expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'own', isRecoveryCopy: true });
       expect(vi.mocked(deleteAutoSaveEntry)).not.toHaveBeenCalled();
       expect(setSceneName).not.toHaveBeenCalled();
       // No refusal recorded (engine not attached): an ordinary, self-closing toast.
@@ -287,7 +287,7 @@ describe('AutoSaveRecovery', () => {
 
         fireEvent.click(screen.getByRole('button', { name: /restore/i }));
 
-        expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false });
+        expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'own', isRecoveryCopy: true });
         // The viewport may be half-applied, so the backup is the only trustworthy copy: keep it.
         expect(vi.mocked(deleteAutoSaveEntry)).not.toHaveBeenCalled();
         expect(setSceneName).not.toHaveBeenCalled();
@@ -332,6 +332,7 @@ describe('AutoSaveRecovery', () => {
       render(<AutoSaveRecovery />);
       await flushPromises();
       await flushPromises();
+      await act(async () => {});
       // While it is offered, the stored copy must not be replaced by a new one.
       expect(holdRecoveryCopy).toHaveBeenCalledOnce();
       expect(releaseHold).not.toHaveBeenCalled();

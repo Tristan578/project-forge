@@ -236,8 +236,8 @@ describe('reopening a project and pressing Play', () => {
       { entityId: 'player', source: 'onUpdate = 1', enabled: true },
       { entityId: 'coin', source: 'onStart = 1', enabled: true },
     ]);
-    // The engine already has all of this: only the load and Play went to it.
-    expect(engine.sent.filter((command) => !['load_scene', 'play'].includes(command))).toEqual([]);
+    // The engine already has all of this: only the load and Play went to it. `get_mode` asks if it takes commands.
+    expect(engine.sent.filter((command) => !['get_mode', 'load_scene', 'play'].includes(command))).toEqual([]);
   });
 
   it('shows the win check the saved components, with their values', async () => {
@@ -485,7 +485,7 @@ describe('a scene file from outside', () => {
     const engine = attachEngine();
     const quiet = FILE.replaceAll('"enabled":true', '"enabled":false');
     expect(await pick(engine, quiet)).not.toHaveBeenCalled();
-    expect(engine.payloads[0].json).toBe(quiet);
+    expect(engine.payloads.find(({ command }) => command === 'load_scene')!.json).toBe(quiet);
   });
 
   it('says nothing about scripts when the engine refuses the file', async () => {

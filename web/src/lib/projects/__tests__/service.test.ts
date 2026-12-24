@@ -69,6 +69,8 @@ vi.mock('drizzle-orm', () => ({
   and: vi.fn((..._args: unknown[]) => 'and-condition'),
   desc: vi.fn((_col: unknown) => 'desc-order'),
   count: vi.fn(() => 'count-fn'),
+  isNull: vi.fn(() => 'is-null'),
+  sql: vi.fn(() => 'sql'),
 }));
 
 // ---------- Tests ----------
