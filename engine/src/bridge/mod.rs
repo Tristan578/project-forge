@@ -801,6 +801,7 @@ impl Plugin for SelectionPlugin {
         app.init_resource::<crate::core::system_timing::SystemTimingBuffer>()
             .init_resource::<observability_bridge::SystemTimingScratch>()
             .add_systems(First, observability_bridge::apply_system_timing_capture_request)
+            .add_systems(First, core::history::follow_engine_mode)
             // `.after(ModeRestoreSet)`: `apply_mode_change_requests` (in that
             // set) is the system that mutates `EngineMode`, and it carries no
             // ordering relationship to these two run_if(in_play_mode) brackets
