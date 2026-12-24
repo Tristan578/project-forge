@@ -117,7 +117,7 @@ describe('useProjectStart with a description (#10149)', () => {
   it('saves the built game once, also when the dialog was closed meanwhile', async () => {
     const onSave = vi.fn();
     window.addEventListener(SAVE_PROJECT_EVENT, onSave);
-    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    stashProjectStart('p1', { kind: 'description', text: TEXT, projectType: '2d' });
     profile(50);
     const { result } = start();
     await waitFor(() => expect(result.current.idea).not.toBeNull());
