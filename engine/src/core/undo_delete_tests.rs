@@ -252,7 +252,7 @@ fn a_child_returns_as_a_top_level_object_when_its_parent_is_gone() {
 
 #[test]
 fn undo_does_not_add_a_second_copy_of_an_object_that_is_there() {
-    // Stop puts back what a game deleted, but leaves the game's history steps.
+    // A safeguard: two objects with one id could not be told apart.
     let mut world = furnished();
     delete(&mut world, &["lamp"]);
     spawn(&mut world, "lamp", 2.0, Some("table"));

@@ -1873,8 +1873,8 @@ fn execute_undo(
         }
         UndoableAction::Delete { deleted } => {
             // Respawn everything with its original id, then rebuild the hierarchy.
-            // Stop puts back what a running game deleted but leaves that game's
-            // history steps, so an object can be there already.
+            // An object that is there already is left alone: a second one with the
+            // same id could not be told apart from it.
             let live: HashMap<&str, Entity> = query.iter().map(|row| (row.1 .0.as_str(), row.0)).collect();
             let coming_back: HashSet<&str> = deleted.iter().map(|d| d.snapshot.entity_id.as_str()).collect();
             let mut restored: HashMap<&str, Entity> = HashMap::new();
