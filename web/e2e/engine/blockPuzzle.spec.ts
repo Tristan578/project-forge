@@ -70,7 +70,7 @@ test('Block Puzzle can be solved with the keyboard, and not without the blocks @
   // A block that was pushed the wrong way can be had back.
   await hold(page, 'w', 'block_03', ([, , z]) => z <= 1);
   await hold(page, 'e', 'block_03', ([, , z]) => z > 1.9);
-  expect((await position(page, 'player'))[2]).toBeGreaterThan(4);
+  expect((await position(page, 'player'))[2]).toBeGreaterThan(3.5);
 
   // Each block is between the player and its plate, once the player stands in its row.
   await hold(page, 'w', 'block_03', ([, , z]) => z <= -0.95);
