@@ -409,7 +409,7 @@ describe('classifyCameraConfigKeys', () => {
     expect(
       classifyCameraConfigKeys({
         tilt: 30,
-        offset: [0, 5, -10],
+        offset: [0, 5, 10],
         leadAhead: 3,
         locked: true,
       }, FOLLOW),

@@ -44,7 +44,7 @@ describe('gameCameraPayload', () => {
         entityId: 'cam-1',
         mode: 'thirdPersonFollow',
         targetEntity: 'player-1',
-        offset: [0, 3, -8],
+        offset: [0, 3, 8],
         damping: 0.9,
       });
     });
@@ -203,7 +203,7 @@ describe('gameCameraPayload', () => {
     });
 
     describe('thirdPersonFollow offset is all-or-nothing', () => {
-      it('both followDistance and followHeight present -> both encoded, distance negated onto z', () => {
+      it('both followDistance and followHeight present -> both encoded, distance onto z', () => {
         const payload = buildSetGameCameraPayload('cam-1', {
           mode: 'thirdPersonFollow',
           targetEntity: null,
@@ -215,7 +215,7 @@ describe('gameCameraPayload', () => {
           entityId: 'cam-1',
           mode: 'thirdPersonFollow',
           targetEntity: null,
-          offset: [0, 3, -8],
+          offset: [0, 3, 8],
         });
       });
 
@@ -244,7 +244,7 @@ describe('gameCameraPayload', () => {
           entityId: 'cam-1',
           mode: 'thirdPersonFollow',
           targetEntity: null,
-          offset: [0, 3, -5],
+          offset: [0, 3, 5],
         });
       });
 
@@ -259,11 +259,11 @@ describe('gameCameraPayload', () => {
           entityId: 'cam-1',
           mode: 'thirdPersonFollow',
           targetEntity: null,
-          offset: [0, 2, -8],
+          offset: [0, 2, 8],
         });
       });
 
-      it('followDistance becomes a NEGATIVE z — a sign regression here puts the camera in front of the player', () => {
+      it('followDistance becomes a POSITIVE z — a sign regression here puts left and right the wrong way round (#10692)', () => {
         const payload = buildSetGameCameraPayload('cam-1', {
           mode: 'thirdPersonFollow',
           targetEntity: null,
@@ -271,7 +271,7 @@ describe('gameCameraPayload', () => {
           followHeight: 4,
         });
 
-        expect(payload.offset).toEqual([0, 4, -12]);
+        expect(payload.offset).toEqual([0, 4, 12]);
       });
     });
 
@@ -315,7 +315,7 @@ describe('gameCameraPayload', () => {
         entityId: 'cam-1',
         mode: 'thirdPersonFollow',
         targetEntity: null,
-        offset: [0, 2, -5],
+        offset: [0, 2, 5],
         damping: 0,
       });
     });
@@ -351,7 +351,7 @@ describe('gameCameraPayload', () => {
           entityId: 'cam-1',
           mode: 'thirdPersonFollow',
           targetEntity: null,
-          offset: [0, 4, -5],
+          offset: [0, 4, 5],
         });
       });
 
@@ -368,7 +368,7 @@ describe('gameCameraPayload', () => {
           entityId: 'cam-1',
           mode: 'thirdPersonFollow',
           targetEntity: null,
-          offset: [0, 2, -5],
+          offset: [0, 2, 5],
         });
         expect(payload).not.toHaveProperty('damping');
       });
@@ -390,7 +390,7 @@ describe('gameCameraPayload', () => {
           entityId: 'cam-1',
           mode: 'thirdPersonFollow',
           targetEntity: 'player',
-          offset: [0, 2, -5],
+          offset: [0, 2, 5],
         });
         expect(payload).not.toHaveProperty('damping');
       });
@@ -408,7 +408,7 @@ describe('gameCameraPayload', () => {
           entityId: 'cam-1',
           mode: 'thirdPersonFollow',
           targetEntity: null,
-          offset: [0, 2, -5],
+          offset: [0, 2, 5],
           damping: 0,
         });
       });
@@ -542,7 +542,7 @@ describe('gameCameraPayload', () => {
         mode: 'thirdPersonFollow',
         targetEntity: null,
         // height falls back to the engine default (2), NOT the inherited 999.
-        offset: [0, 2, -8],
+        offset: [0, 2, 8],
       });
     });
 
@@ -706,11 +706,11 @@ describe('gameCameraPayload', () => {
         const parsed = parseGameCameraWire({
           mode: 'thirdPersonFollow',
           targetEntity: null,
-          offset: [1, 'not-a-number', -5],
+          offset: [1, 'not-a-number', 5],
         });
 
         // y (followHeight) is invalid and dropped; x (followOffsetX) and z
-        // (followDistance, negated) are still valid numbers and are kept. This is
+        // (followDistance) are still valid numbers and are kept. This is
         // the module's actual, documented per-component behaviour, not an invented
         // expectation. x is deliberately non-zero: a `0` there would pass whether
         // it was read from the wire or defaulted.
@@ -726,7 +726,7 @@ describe('gameCameraPayload', () => {
         const parsed = parseGameCameraWire({
           mode: 'thirdPersonFollow',
           targetEntity: null,
-          offset: [1, NaN, -5],
+          offset: [1, NaN, 5],
         });
 
         expect(parsed).toEqual({
@@ -865,7 +865,7 @@ describe('gameCameraPayload', () => {
       const parsed = parseGameCameraWire({
         mode: 'thirdPersonFollow',
         targetEntity: null,
-        offset: [1.5, 3, -8],
+        offset: [1.5, 3, 8],
         damping: 0.9,
       });
 
@@ -892,7 +892,7 @@ describe('gameCameraPayload', () => {
       const parsed = parseGameCameraWire({
         mode: 'thirdPersonFollow',
         targetEntity: 'player-1',
-        offset: [1.5, 3, -8],
+        offset: [1.5, 3, 8],
       })!;
 
       const payload = buildSetGameCameraPayload('cam-1', { ...parsed, followHeight: 4 });
@@ -901,7 +901,7 @@ describe('gameCameraPayload', () => {
         entityId: 'cam-1',
         mode: 'thirdPersonFollow',
         targetEntity: 'player-1',
-        offset: [1.5, 4, -8],
+        offset: [1.5, 4, 8],
       });
     });
 
@@ -1212,9 +1212,8 @@ describe('ENGINE_CAMERA_DEFAULTS matches GameCameraMode::from_flat', () => {
 
     expect(ENGINE_CAMERA_DEFAULTS.followOffsetX).toBe(parseRustF32(m![1]!, 'offset.x'));
     expect(ENGINE_CAMERA_DEFAULTS.followHeight).toBe(parseRustF32(m![2]!, 'offset.y'));
-    // The payload builder emits `offset: [offsetX, height, -distance]`, so the
-    // engine's Z is the negated authoring distance.
-    expect(ENGINE_CAMERA_DEFAULTS.followDistance).toBe(-parseRustF32(m![3]!, 'offset.z'));
+    // The payload builder emits `offset: [offsetX, height, distance]`.
+    expect(ENGINE_CAMERA_DEFAULTS.followDistance).toBe(parseRustF32(m![3]!, 'offset.z'));
   });
 
   // Every default must be covered by one of the two checks above, or a newly

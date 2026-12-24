@@ -109,7 +109,7 @@ describe('cameraSetupExecutor', () => {
       entityId: 'e-9',
       mode: 'thirdPersonFollow',
       targetEntity: 'player-1',
-      offset: [0, 3, -7],
+      offset: [0, 3, 7],
     });
   });
 
@@ -400,7 +400,7 @@ describe('cameraSetupExecutor', () => {
       targetEntity: 'p',
       // `followHeight` was not given, so the engine's own default fills it —
       // omission and the default are the same thing by construction (PF-1126).
-      offset: [0, 2, -7],
+      offset: [0, 2, 7],
     });
     expect(result.output?.warning).toContain('followSmoothing (must not be negative)');
     // Between the filter and the report, this was the value announced by NEITHER:

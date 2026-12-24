@@ -41,7 +41,7 @@ impl Default for GameCameraData {
     fn default() -> Self {
         Self {
             mode: GameCameraMode::ThirdPersonFollow {
-                offset: Vec3::new(0.0, 2.0, -5.0),
+                offset: Vec3::new(0.0, 2.0, 5.0),
                 damping: 5.0,
                 min_distance: 2.0,
                 max_distance: 10.0,
@@ -366,7 +366,7 @@ impl GameCameraMode {
                 Ok(Self::ThirdPersonFollow {
                     offset: flat_numbers::<3>(params, "offset")?
                         .map(Vec3::from)
-                        .unwrap_or(Vec3::new(0.0, 2.0, -5.0)),
+                        .unwrap_or(Vec3::new(0.0, 2.0, 5.0)),
                     damping: flat_damping(params, "damping", 5.0)?,
                     min_distance,
                     max_distance,
@@ -515,6 +515,10 @@ impl Plugin for GameCameraPlugin {
             ).chain().in_set(PlayCommandSet).before(ResyncDrainSet))
             .configure_sets(Update, PlayCommandSet.before(ModeRestoreSet))
             .add_systems(Update, report_cameras_after_stop.after(ModeRestoreSet).before(ComponentResyncSet));
+
+        // In the editor the web side does this, with the same numbers (`followCamera.ts`).
+        #[cfg(feature = "runtime")]
+        app.add_systems(Update, follow_player_without_camera.after(game_camera_system).in_set(PlaySystemSet));
     }
 }
 
@@ -928,6 +932,56 @@ fn game_camera_system(
         );
         camera_transform.translation += shake_offset;
     }
+}
+
+/// Behind and above the player, on the positive Z side. A character moves along the world's
+/// axes, so from here the right key goes right and the up key goes away from the viewer.
+#[cfg(any(feature = "runtime", test))]
+const PLAYER_VIEW_OFFSET: Vec3 = Vec3::new(0.0, 6.0, 9.0);
+
+/// Outside the editor, a 3D game without an active camera shows its player (#10692).
+///
+/// The view then belongs to the engine's own camera, which is not saved with a scene. It
+/// follows the first object with a character controller, and stays where it is when there
+/// is none.
+#[cfg(any(feature = "runtime", test))]
+fn follow_player_without_camera(
+    time: Res<Time>,
+    project_type: Option<Res<super::project_type::ProjectType>>,
+    chosen: Query<(), With<ActiveGameCamera>>,
+    players: Query<(Entity, &super::game_components::GameComponents, &GlobalTransform)>,
+    mut view: Query<
+        (&mut Transform, Option<&mut bevy_panorbit_camera::PanOrbitCamera>),
+        With<super::camera::EditorCamera>,
+    >,
+    mut following: Local<Option<Entity>>,
+) {
+    let is_2d = matches!(project_type.as_deref(), Some(super::project_type::ProjectType::TwoD));
+    if is_2d || !chosen.is_empty() {
+        *following = None;
+        return;
+    }
+    let is_player = |components| super::character_controller::has_character_controller(components);
+    // The same one as long as it is there. The order of a query can change during a game.
+    let target = following
+        .and_then(|entity| players.get(entity).ok())
+        .filter(|(_, components, _)| is_player(components))
+        .or_else(|| players.iter().find(|(_, components, _)| is_player(components)));
+    let (Some((entity, _, player)), Ok((mut transform, orbit))) = (target, view.single_mut()) else {
+        *following = None;
+        return;
+    };
+    if let Some(mut orbit) = orbit.filter(|orbit| orbit.enabled) {
+        // It would turn the view back whenever the mouse is dragged.
+        orbit.enabled = false;
+    }
+    let player = Transform::from_translation(player.translation());
+    // In place at once. A view that flies in from somewhere else hides the start of the game.
+    let damping = if *following == Some(entity) { 5.0 } else { f32::INFINITY };
+    if time.delta_secs() > 0.0 {
+        *following = Some(entity);
+    }
+    update_third_person(&mut transform, &player, PLAYER_VIEW_OFFSET, damping, 2.0, true, true, time.delta_secs());
 }
 
 /// System to update OrbitalState angle (separated to avoid query conflicts).
@@ -1348,7 +1402,7 @@ mod from_flat_tests {
                 offset, damping, min_distance, max_distance, look_at_target, collision_avoidance,
             } => {
                 assert_eq!(damping, 9.0, "the sent field must take the sent value");
-                assert_eq!(offset, Vec3::new(0.0, 2.0, -5.0), "unset offset must not be reset");
+                assert_eq!(offset, Vec3::new(0.0, 2.0, 5.0), "unset offset must not be reset");
                 assert_eq!(min_distance, 2.0, "unset minDistance must not be reset");
                 assert_eq!(max_distance, 10.0, "unset maxDistance must not be reset");
                 assert_eq!(look_at_target, true, "unset lookAtTarget must not be reset");
@@ -2238,5 +2292,89 @@ mod stop_tests {
         app.world_mut().resource_mut::<StopNow>().0 = false;
         app.update();
         assert!(app.world().resource::<PendingCommands>().component_resyncs.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod player_view_tests {
+    use super::*;
+    use crate::core::camera::EditorCamera;
+    use crate::core::game_components::{CharacterControllerData, GameComponentData, GameComponents};
+    use crate::core::project_type::ProjectType;
+
+    fn character() -> GameComponents {
+        GameComponents { components: vec![GameComponentData::CharacterController(CharacterControllerData::default())] }
+    }
+
+    /// A game with an object, then two players, and the engine's camera.
+    fn game() -> (App, Entity, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin)).add_systems(Update, follow_player_without_camera);
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(16)));
+        app.world_mut().spawn((GameComponents::default(), Transform::from_xyz(50.0, 0.0, 0.0)));
+        let player = app.world_mut().spawn((character(), Transform::from_xyz(3.0, 1.0, -4.0))).id();
+        app.world_mut().spawn((character(), Transform::from_xyz(-40.0, 0.0, 0.0)));
+        let camera = app.world_mut().spawn((EditorCamera, Transform::from_xyz(5.0, 5.0, 5.0))).id();
+        (app, player, camera)
+    }
+
+    fn view(app: &App, camera: Entity) -> Transform {
+        *app.world().get::<Transform>(camera).unwrap()
+    }
+
+    fn run(app: &mut App, frames: u32) {
+        for _ in 0..frames {
+            app.update();
+        }
+    }
+
+    #[test]
+    fn the_view_follows_the_first_player_and_right_is_right() {
+        let (mut app, player, camera) = game();
+        run(&mut app, 2);
+        let there = view(&app, camera);
+        assert!((there.translation - Vec3::new(3.0, 7.0, 5.0)).length() < 0.01, "{}", there.translation);
+        assert!(there.right().dot(Vec3::X) > 0.99, "the right key moves along +X");
+        assert!(there.forward().dot(Vec3::NEG_Z) > 0.5, "the up key moves along -Z, away from the viewer");
+
+        app.world_mut().get_mut::<Transform>(player).unwrap().translation.x = 13.0;
+        run(&mut app, 2);
+        assert!(view(&app, camera).translation.x < 12.0, "it follows smoothly");
+        run(&mut app, 300);
+        assert!((view(&app, camera).translation.x - 13.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_chosen_camera_a_2d_game_and_a_game_without_a_player_keep_their_view() {
+        let start = Transform::from_xyz(5.0, 5.0, 5.0);
+
+        let (mut app, _, camera) = game();
+        app.world_mut().spawn(ActiveGameCamera);
+        run(&mut app, 5);
+        assert_eq!(view(&app, camera), start);
+
+        let (mut app, _, camera) = game();
+        app.insert_resource(ProjectType::TwoD);
+        run(&mut app, 5);
+        assert_eq!(view(&app, camera), start);
+
+        let (mut app, _, camera) = game();
+        let world = app.world_mut();
+        let players: Vec<Entity> = world.query_filtered::<Entity, With<GameComponents>>().iter(world).collect();
+        for entity in players {
+            world.despawn(entity);
+        }
+        run(&mut app, 5);
+        assert_eq!(view(&app, camera), start);
+    }
+
+    #[test]
+    fn the_default_follow_camera_looks_along_the_way_the_player_walks() {
+        let GameCameraMode::ThirdPersonFollow { offset, damping, min_distance, .. } = GameCameraData::default().mode else {
+            panic!("the default mode follows");
+        };
+        let mut camera = Transform::default();
+        update_third_person(&mut camera, &Transform::default(), offset, damping, min_distance, true, true, 1.0);
+        assert!(camera.right().dot(Vec3::X) > 0.99);
     }
 }
