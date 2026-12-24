@@ -3,8 +3,9 @@ import { envelope, PROTOCOL_VERSION, readFrameMessage, readPageMessage, type Fra
 
 describe('player messages', () => {
   it.each<PageMessage>([
-    { type: 'start', title: 'Game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1', scripts: true },
-    { type: 'start', title: 'Game', scene: {}, engineRoot: null, scripts: false },
+    { type: 'start', title: 'Game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1', scripts: true, missing: true },
+    { type: 'insets', top: 1, right: 0, bottom: 34, left: 0 },
+    { type: 'start', title: 'Game', scene: {}, engineRoot: null, scripts: false, missing: false },
     { type: 'stop' },
   ])('the frame reads $type', (message) => {
     expect(readPageMessage(envelope(message))).toEqual(message);

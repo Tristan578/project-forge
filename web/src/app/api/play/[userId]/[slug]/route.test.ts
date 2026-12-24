@@ -157,15 +157,27 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(await res.json()).toEqual({
       game: {
         id: 'game-1', title: 'A Game', description: 'Fun', slug: 'some-game',
-        version: 3, creatorName: 'GameMaker', sceneData: scene, scripts: false,
+        version: 3, creatorName: 'GameMaker', sceneData: scene, scripts: false, missing: false,
       },
     });
+  });
+
+  it('sends the menus only while published games show them, and never the ones of other scenes', async () => {
+    const gameUi = JSON.stringify({ screens: [{ id: 'a', name: 'Menu', sceneIds: null }, { id: 'secret', name: 'Secret', sceneIds: ['other'] }] });
+    const snapshot = { formatVersion: 3, entities: [], sceneId: 'main', gameUi };
+    const get = async () => (await (await load([[creatorRow], [{ ...publishedRow, publishedSceneData: snapshot }]])).res.json()).game;
+    const off = await get();
+    expect([off.sceneData, off.missing]).toEqual([{ formatVersion: 3, entities: [] }, true]);
+    vi.mocked(arePublishedScriptsOn).mockResolvedValueOnce(true);
+    const on = await get();
+    expect([on.sceneData.sceneId, on.missing]).toEqual(['main', false]);
+    expect(JSON.parse(on.sceneData.gameUi).screens.map(({ id }: { id: string }) => id)).toEqual(['a']);
   });
 
   it('says whether published games run their scripts, from the switch', async () => {
     vi.mocked(arePublishedScriptsOn).mockResolvedValueOnce(true);
     const { res } = await load([[creatorRow], [{ ...publishedRow, publishedSceneData: { formatVersion: 3, entities: [] } }]]);
-    expect((await res.json()).game.scripts).toBe(true);
+    expect((await res.json()).game).toMatchObject({ scripts: true, missing: false });
   });
 
   it.each(['r2', 'postgres', 'legacy project'])(
@@ -341,8 +353,9 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(data.game.slug).toBe('awesome-game');
     expect(data.game.version).toBe(3);
     expect(data.game.creatorName).toBe('GameMaker');
-    // The player does not draw menus yet (#10650), so it gets none.
-    expect(data.game.sceneData).toEqual({ entities: [], metadata: {} });
+    // Published games do not run their scripts in this test, and then their menus are not sent either.
+    expect(data.game).toMatchObject({ sceneData: { entities: [], metadata: {} }, scripts: false, missing: true });
+    expect(JSON.stringify(data)).not.toContain('gameUi');
   });
 
   it('serves scene data from the R2 bundle and does NOT query projects when the read succeeds', async () => {

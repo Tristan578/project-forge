@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLAYER_SCRIPTS_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { MAX_DROPPED_MESSAGES } from '@/lib/scripting/scriptLimits';
 import { WATCHDOG_TIMEOUT_MS } from '@/lib/scripting/scriptRunner';
-import { createGameScripts } from '../gameScripts';
+import { createPlayedGame } from '../playedGame';
 import { createScreen } from '../screen';
 
 type Posted = Record<string, unknown> & { type: string };
@@ -37,9 +37,9 @@ const sent = (command: string) => engine.handle_command.mock.calls.filter(([name
 const failed = vi.fn();
 const text = (id: string) => document.getElementById(id)!.textContent;
 
-function setUp() {
+function setUp(scene: unknown = SCENE) {
   let restart = () => {};
-  const scripts = createGameScripts(SCENE, () => engine, createScreen(() => restart()), failed);
+  const scripts = createPlayedGame(scene, document.querySelector('canvas')!, () => engine, createScreen(() => restart()), failed);
   restart = scripts.restart;
   const mode = (value: string) => scripts.onEvent('ENGINE_MODE_CHANGED', { mode: value });
   const tick = (changedEntities = {}) => scripts.onEvent('PLAY_TICK_DELTA', { inputState, changedEntities });
@@ -68,6 +68,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   FakeWorker.made = [];
   vi.stubGlobal('Worker', FakeWorker);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('CSS', { supports: () => true });
   for (const method of ['error', 'warn', 'info'] as const) vi.spyOn(console, method).mockImplementation(() => {});
   const html = readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'));
@@ -383,5 +385,61 @@ describe('scripts of a published game', () => {
     expect(console.warn).toHaveBeenCalledTimes(1);
     for (let i = 0; i < 1000; i += 1) worker().say({ type: 'log', entityId: 'hero', level: 'info', message: 'again' });
     expect(vi.mocked(console.info).mock.calls.length).toBe(200);
+  });
+});
+
+describe('the menus of a published game', () => {
+  const BUTTON = { id: 'b', type: 'button', name: 'go', x: 0, y: 0, width: 20, height: 10, config: { label: 'Go {{n}}', action: { type: 'set_state', key: 'n', value: 1 } } };
+  const withUi = (scene: object) => ({ ...scene, sceneId: 'main', gameUi: JSON.stringify({ screens: [{ id: 'm', name: 'Main', showOnStart: true, blockInput: true, widgets: [BUTTON] }] }) });
+  const button = () => document.querySelector<HTMLButtonElement>('#ui button');
+
+  it('work without scripts, and then nothing waits for a worker', async () => {
+    const { scripts, mode, tick } = setUp(withUi({ entities: [] }));
+    expect(await scripts.ready()).toBe(true);
+    expect(FakeWorker.made).toHaveLength(0);
+    document.getElementById('status')!.focus();
+    mode('play');
+    tick();
+    await passed(400);
+    expect(document.activeElement).toBe(button());
+    button()!.click();
+    await passed(20);
+    expect(button()!.textContent).toBe('Go 1');
+    scripts.restart();
+    mode('edit');
+    await passed();
+    mode('play');
+    await passed(20);
+    expect(button()!.textContent).toBe('Go ');
+    scripts.stop();
+    expect(button()).toBeNull();
+    // Nothing of it is left for a page that has ended the game.
+    mode('play');
+    await passed(20);
+    expect(button()).toBeNull();
+  });
+
+  it('know the values of the scripts, and are below the messages of ours', async () => {
+    const { scripts, mode } = setUp(withUi(SCENE));
+    const mayPlay = scripts.ready();
+    ready();
+    await mayPlay;
+    mode('play');
+    worker().say({ type: 'ui_state', changed: [['n', 5]], seen: 0 });
+    await passed(20);
+    expect(button()!.textContent).toBe('Go 5');
+    const all = [...document.body.children].map(({ id }) => id);
+    expect(all.indexOf('ui')).toBeLessThan(Math.min(...['won', 'busy', 'stopped', 'no-scripts', 'start'].map((id) => all.indexOf(id))));
+    scripts.stop();
+  });
+
+  it('do not take the focus from the button that plays again', async () => {
+    const { mode } = setUp(withUi({ entities: [] }));
+    mode('play');
+    await passed(20);
+    mode('edit');
+    expect(stoppedReason()).toBe('The game has ended.');
+    await passed(100);
+    expect(document.activeElement?.id).toBe('again');
   });
 });

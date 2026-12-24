@@ -9,13 +9,15 @@
   </head>
   <body>
     <canvas id="play-canvas" tabindex="0" role="application" aria-label="Game"></canvas>
+    <!-- The game's menus and HUDs. First, so that everything of ours is above them. -->
+    <div id="ui"></div>
     <div id="hud"></div>
     <!-- Always there, so that a screen reader hears its text when it comes. -->
     <div id="won">
       <p id="win" role="status"></p>
       <button id="win-again" type="button" class="again" hidden>Play again</button>
     </div>
-    <p id="no-scripts" hidden>This game's controls and rules may not work here yet.</p>
+    <p id="no-scripts" hidden>Parts of this game do not work here yet.</p>
     <button id="start" type="button" class="overlay" hidden>
       <span class="play" aria-hidden="true"></span>
       <span>Click to play</span>

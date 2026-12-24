@@ -8,6 +8,7 @@ import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { extractRequestId } from '@/lib/logging/requestContext';
+import { toPlayerGameUi } from '@/lib/play/playerGameUi';
 import { arePublishedScriptsOn } from '@/lib/play/publishedScripts';
 import { isPublishToR2Enabled } from '@/lib/config/assetStorage';
 import { readPublishedGameBundle, isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
@@ -38,7 +39,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * engine/src/core/scene_file.rs; `route.test.ts` compares the two). A list of what
  * to send, not of what to remove, because the editor keeps its own data in the
  * same object: the prefab library, the music arrangement, and whatever is added
- * next. Add a key here when the player starts to use it; `gameUi` waits for that.
+ * next. Add a key here when the player starts to use it. The menus and HUDs have rules of
+ * their own (`playerGameUi.ts`).
  * `tilesets` is here for #10566, which adds it to the scene file.
  *
  * The list covers top-level keys only. A new field INSIDE an entity or a tileset is
@@ -172,6 +174,8 @@ async function GET_impl(
       .then(() => {})
       .catch(() => {});
 
+    const areScriptsOn = await arePublishedScriptsOn();
+    const { keys, isMissing } = toPlayerGameUi(sceneData, areScriptsOn);
     const response = NextResponse.json({
       game: {
         id: game.id,
@@ -181,9 +185,11 @@ async function GET_impl(
         version: game.version,
         // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank stored displayName is unset, same as absent; falls back to a display placeholder
         creatorName: user.displayName || 'Unknown Creator',
-        sceneData: toPlayerScene(sceneData),
+        sceneData: { ...toPlayerScene(sceneData), ...keys },
         // Only the player on an origin of its own runs them. The page itself never does.
-        scripts: await arePublishedScriptsOn(),
+        scripts: areScriptsOn,
+        // Menus, HUDs or conversations that this answer leaves out.
+        missing: isMissing,
       },
     });
     // Every load must recheck publication/moderation status before exposing data.

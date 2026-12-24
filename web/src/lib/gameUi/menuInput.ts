@@ -16,6 +16,8 @@ export interface MenuInputHost {
   controls: (inside: HTMLElement) => HTMLElement[];
   /** Escape was pressed on something of the game's screens. Returns whether that did something. */
   escape: () => boolean;
+  /** Whether the focus may be taken from this element of the page around the game. */
+  mayTakeFocus?: ((element: Element) => boolean) | undefined;
 }
 
 export interface MenuInput {
@@ -26,7 +28,7 @@ export interface MenuInput {
   destroy: () => void;
 }
 
-export function createMenuInput({ root, game, menu, controls, escape }: MenuInputHost): MenuInput {
+export function createMenuInput({ root, game, menu, controls, escape, mayTakeFocus }: MenuInputHost): MenuInput {
   const page = root.ownerDocument;
   const view = page.defaultView!;
   const held = new Set<string | number>();
@@ -56,7 +58,7 @@ export function createMenuInput({ root, game, menu, controls, escape }: MenuInpu
   /** Never from a control of the page around the game. */
   const mayMoveFocus = () => {
     const focused = page.activeElement;
-    return focused === null || focused === page.body || focused === game || root.contains(focused);
+    return focused === null || focused === page.body || focused === game || root.contains(focused) || mayTakeFocus?.(focused) === true;
   };
   const focus = (element: HTMLElement) => element.focus({ preventScroll: true });
 

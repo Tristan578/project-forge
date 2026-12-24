@@ -36,6 +36,8 @@ export interface UiRendererHost {
   session: Pick<GameSession, 'ui' | 'onChange' | 'write' | 'press' | 'report'>;
   /** Escape was pressed on a screen, and `inMenu` says on which kind. Returns whether that did something. */
   escape: (inMenu: boolean) => boolean;
+  /** Whether a menu, and the game when none is open, may take the focus from this element around the game. By default from none. */
+  mayTakeFocus?: (element: Element) => boolean;
 }
 
 export interface UiRenderer {
@@ -95,7 +97,7 @@ const configOf = (widget: UIWidget): Fields => widget.config as unknown as Field
 const withCells = (item: View): View[] => [item, ...(item.cells?.views.flatMap(withCells) ?? [])];
 const isControl = ({ type }: UIWidget) => type === 'button' || type === 'slider' || type === 'toggle';
 
-export function createUiRenderer({ root, game, session, escape }: UiRendererHost): UiRenderer {
+export function createUiRenderer({ root, game, session, escape, mayTakeFocus }: UiRendererHost): UiRenderer {
   const page = root.ownerDocument;
   const view = page.defaultView!;
   let ui: SessionUi | null = null;
@@ -123,7 +125,7 @@ export function createUiRenderer({ root, game, session, escape }: UiRendererHost
   const topMenu = () => open.findLast(({ screen }) => screen.blockInput) ?? null;
   const isUsable = (item: View) => item.control !== null && !(item.control as HTMLButtonElement).disabled && item.outer.style.display !== 'none';
   const input = createMenuInput({
-    root, game,
+    root, game, mayTakeFocus,
     menu: () => topMenu()?.element ?? null,
     controls: (inside) => (open.find(({ element }) => element === inside)?.views ?? []).flatMap(withCells).filter(isUsable).map(({ control }) => control!),
     escape: () => escape(topMenu() !== null),

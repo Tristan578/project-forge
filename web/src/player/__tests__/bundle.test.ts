@@ -3,6 +3,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { REQUIRED_WORKER_POLICY } from '../scriptWorkerPolicy';
 
@@ -40,4 +41,6 @@ it('can be read in the browser when it is built for work on this machine, and is
     expect(deployed[index]).not.toContain('sourceMappingURL');
     expect(deployed[index].length).toBeLessThan(code.length / 2);
   });
+  // Before the engine, on a phone. See section 8 of specs/2026-12-23-published-game-ui.md.
+  expect(gzipSync(deployed[0]).length).toBeLessThan(45 * 1024);
 }, 30_000);

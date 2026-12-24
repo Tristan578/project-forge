@@ -8,8 +8,14 @@ import { runPlayer } from '../player';
 
 vi.mock('@/lib/play/startPublishedGame', () => ({ startPublishedGame: vi.fn() }));
 
+const { setInsets } = vi.hoisted(() => ({ setInsets: vi.fn() }));
+vi.mock('../playedGame', async (original) => {
+  const { createPlayedGame } = await original<typeof import('../playedGame')>();
+  return { createPlayedGame: (...game: Parameters<typeof createPlayedGame>) => ({ ...createPlayedGame(...game), setInsets }) };
+});
+
 const SITE = 'https://site.example';
-const START = { type: 'start', title: 'My game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1', scripts: false } satisfies PageMessage;
+const START = { type: 'start', title: 'My game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1', scripts: false, missing: false } satisfies PageMessage;
 const handle_command = vi.fn();
 let posted: { message: Record<string, unknown>; to: unknown }[];
 let listeners: AbortController;
@@ -21,7 +27,12 @@ const states = () => posted.filter(({ message }) => message.type === 'status').m
 const button = () => document.getElementById('start') as HTMLButtonElement;
 const settle = () => vi.waitFor(() => expect(states()).not.toHaveLength(2));
 
+// Not in jsdom.
+vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+const ResizeObserver = globalThis.ResizeObserver;
+
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', ResizeObserver);
   const html = readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'));
   posted = [];
@@ -34,6 +45,7 @@ beforeEach(() => {
   }) as never);
   vi.mocked(startPublishedGame).mockReset().mockResolvedValue({ handle_command } as never);
   handle_command.mockReset();
+  setInsets.mockReset();
   runPlayer([SITE]);
 });
 afterEach(() => {
@@ -131,6 +143,17 @@ it.each([
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('says that parts are missing when the page does, and passes on what a notch covers', async () => {
+  say({ ...START, scripts: true, missing: true, scene: { entities: [] } });
+  expect(document.getElementById('no-scripts')!.hidden).toBe(false);
+  say({ type: 'insets', top: 0, right: 5, bottom: 34, left: 'x' as never });
+  button().click();
+  await settle();
+  say({ type: 'insets', top: 40, right: 0, bottom: 1e9, left: -5 });
+  say({ type: 'stop' });
+  expect(setInsets.mock.calls.map(([{ top, right, bottom, left }]) => [top, right, bottom, left])).toEqual([[0, 5, 34, 0], [40, 0, 200, 0]]);
 });
 
 it('does not say that the game has started when its scripts could not be loaded', async () => {
