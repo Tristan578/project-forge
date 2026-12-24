@@ -3,13 +3,13 @@
 Save scenes as `.forge` files, auto-save to browser storage, and manage cloud projects.
 
 ## Overview
-SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes can be saved locally, auto-saved to browser localStorage, or stored in the cloud (with an account).
+SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes can be saved locally, auto-saved to browser storage, or stored in the cloud (with an account).
 
 ## Saving Scenes
 
 ### Editor UI
 - **Ctrl+S** or click **Save** in the toolbar — downloads a `.forge` file
-- Auto-save to localStorage happens periodically
+- Auto-save to browser storage happens on its own (see [Auto-Save](#auto-save))
 
 ### MCP Commands
 ```json
@@ -43,6 +43,8 @@ The `.forge` file is a JSON document containing:
 - Post-processing settings
 - The project's dimension, 2D or 3D (see below)
 - The scene's completion mode, when one has been chosen (see below)
+- The scene's music arrangement
+- The scene's game UI: the screens, widgets and theme made in the UI builder (see below)
 
 ### Project type (2D or 3D)
 Whether the project is 2D or 3D. In 2D mode the engine renders through an orthographic 2D camera — the only camera sprites are visible through — and the editor shows the 2D inspector sections and the tilemap tools. It is set by the AI (`set_project_type`), by a generated game's brief, or by loading a 2D template.
@@ -60,8 +62,15 @@ It is stored as an optional top-level `completionMode` key of the `.forge` file.
 
 **Migration rule for older files.** A file with no `completionMode` key, at any `formatVersion`, is a `win` game. It opens in win mode, keeps the win-condition requirement it always had, and re-saves without gaining the key, so nothing is added and nothing is dropped. A value that is not one of the four modes is read as `win` and logged as a warning. The mode is never guessed from entity names.
 
+### Game UI
+The screens and theme made in the UI builder are stored in the top-level `gameUi` key, as a JSON string. The engine accepts the key but does not use it and always exports `null`, so the editor adds the UI to every save and reads it back on every load: the `.forge` download, auto-save, cloud save, scene switching and checkpoints. A file with no `gameUi`, or `null`, has no game UI, and opening it clears the screens of the scene that was open before. Each scene has its own UI.
+
+Files can come from anyone, so the UI is checked on load. A widget without an id or a type, or a screen without an id, is left out and the editor says so. A value that could not be drawn becomes its default. Everything else is kept as it was, including fields this version does not know.
+
+What scripts do to the UI during Play (`forge.ui`) is kept apart from what was authored. It is never saved, and it is dropped when Play stops. Once a script has changed the UI, edits made in the UI builder during that Play session are kept but appear in the game only after Stop.
+
 ## Auto-Save
-The editor auto-saves to browser localStorage every 30 seconds. If you close and reopen, your last session is restored.
+While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play.
 
 ## Cloud Storage
 With a SpawnForge account, scenes save to the cloud:

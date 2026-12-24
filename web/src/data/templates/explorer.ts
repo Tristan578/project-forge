@@ -12,6 +12,7 @@ export const EXPLORER_TEMPLATE: GameTemplate = {
   description: 'Explore a serene environment. Find glowing orbs, discover story fragments.',
   category: 'explorer',
   difficulty: 'beginner',
+  completionMode: 'narrative',
   thumbnail: {
     gradient: 'linear-gradient(135deg, #06b6d4, #0891b2)',
     icon: 'Compass',

@@ -11,6 +11,7 @@ import type {
   LightData,
   AssetMetadata,
 } from '@/stores/slices/types';
+import type { CompletionMode } from '@/lib/playMode/completionMode';
 
 /**
  * One input source as the ENGINE serialises it: `InputSource` is
@@ -62,6 +63,12 @@ export interface GameTemplate {
 
   // Scripts keyed by entityId
   scripts: Record<string, { source: string; enabled: boolean }>;
+
+  /**
+   * How the game ends. Left out, it is won, and Play refuses to start without a
+   * `winCondition` that the player can meet (#10670).
+   */
+  completionMode?: CompletionMode;
 
   // NO INPUT PRESET. A template used to name a genre here and `loadTemplate`
   // applied it, replacing the scene's action map with that genre's handful of
