@@ -1,6 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
-import { useDialogueStore } from '@/stores/dialogueStore';
+import { useDialogueStore, getTree } from '@/stores/dialogueStore';
 import { scriptTimeoutMessage } from './scriptTimeoutMessage';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { entitiesGoneSincePlay } from '@/lib/scenes/deletedEntities';
@@ -229,7 +229,6 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
     }
     useEditorStore.getState().setHudElements([]);
     useUIBuilderStore.getState().resetRuntimeScreens();
-    useDialogueStore.getState().resetRuntime();
   }, []);
 
   const dispatchCommand = useCallback(
@@ -277,7 +276,6 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       sandboxRuntimeFailuresRef.current = 0;
       // A message from the last session can arrive after it was reset at Stop.
       useUIBuilderStore.getState().resetRuntimeScreens();
-      useDialogueStore.getState().resetRuntime();
       // Transport only (#8700). Both branches run the same scriptWorker.ts and
       // receive/emit the same messages; everything below this line is shared.
       // NEXT_PUBLIC_SCRIPT_ISOLATION is read inside getScriptIsolationMode() as a
@@ -521,7 +519,15 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
             break;
           }
           case 'dialogue_set_variable': {
-            useDialogueStore.getState().setRuntimeVariable(msg.treeId, msg.key, msg.value);
+            const dStore = useDialogueStore.getState();
+            // `msg.treeId` comes off a worker `postMessage`, i.e. from a user
+            // script — so `__proto__` reaches here. A bare index would return the
+            // truthy `Object.prototype` and spread its (absent) `variables` into
+            // an `updateTree` call for a tree that does not exist.
+            const tree = getTree(dStore.dialogueTrees, msg.treeId);
+            if (tree) {
+              dStore.updateTree(msg.treeId, { variables: { ...tree.variables, [msg.key]: msg.value } });
+            }
             break;
           }
           case 'game_win': {

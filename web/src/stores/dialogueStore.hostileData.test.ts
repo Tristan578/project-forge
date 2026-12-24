@@ -49,16 +49,10 @@ function rawTree(treeId: string) {
   return useDialogueStore.getState().dialogueTrees[treeId];
 }
 
-/** The variables as the conversation left them, or the authored ones before it ran. */
-function variablesOf(treeId: string) {
-  return useDialogueStore.getState().runtimeVariables[treeId] ?? rawTree(treeId).variables;
-}
-
 beforeEach(() => {
   localStorageMock.clear();
   useDialogueStore.setState({
     dialogueTrees: {},
-    runtimeVariables: {},
     runtime: {
       activeTreeId: null,
       currentNodeId: null,
@@ -245,7 +239,7 @@ describe('a routing cycle ends the dialogue instead of overflowing the stack', (
     // against, so `laps <= MAX_DIALOGUE_HOPS` holds for every possible budget
     // value and discriminates nothing. The cycle spends one hop on the condition
     // and one on the action, so a completed pass lands on exactly half the budget.
-    const laps = variablesOf(treeId).laps as number;
+    const laps = rawTree(treeId).variables.laps as number;
     expect(laps).toBe(Math.floor(MAX_DIALOGUE_HOPS / 2));
   });
 
@@ -295,7 +289,7 @@ describe('a routing cycle ends the dialogue instead of overflowing the stack', (
     useDialogueStore.getState().startDialogue(treeId);
     useDialogueStore.getState().advanceDialogue();
 
-    expect(variablesOf(treeId).laps).toBe(3);
+    expect(rawTree(treeId).variables.laps).toBe(3);
     expect(useDialogueStore.getState().runtime.displayedText).toBe('DONE');
     expect(useDialogueStore.getState().runtime.isActive).toBe(true);
   });
@@ -321,7 +315,7 @@ describe('a routing cycle ends the dialogue instead of overflowing the stack', (
     useDialogueStore.getState().advanceDialogue(); // start -> act_b -> txt_c
     useDialogueStore.getState().advanceDialogue(); // txt_c -> act_b -> txt_c
 
-    expect(variablesOf(treeId).visits).toBe(2);
+    expect(rawTree(treeId).variables.visits).toBe(2);
     expect(useDialogueStore.getState().runtime.isActive).toBe(true);
   });
 });
@@ -549,7 +543,7 @@ describe('reserved variable names are refused', () => {
     // discriminating — the setter silently swallows a non-object, so a numeric
     // write looks identical whether or not the guard ran.
     const treeId = runAction({ type: 'set_state', key: '__proto__', value: { injected: 'yes' } });
-    const vars = variablesOf(treeId);
+    const vars = rawTree(treeId).variables;
 
     expect(Object.getPrototypeOf(vars)).toBe(Object.prototype);
     expect(vars.injected).toBeUndefined();
@@ -559,7 +553,7 @@ describe('reserved variable names are refused', () => {
   it('increment refuses __proto__ loudly rather than silently no-opping', () => {
     const treeId = runAction({ type: 'increment', key: '__proto__', amount: 5 });
 
-    expect(Object.getPrototypeOf(variablesOf(treeId))).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(rawTree(treeId).variables)).toBe(Object.prototype);
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('__proto__'));
   });
 
@@ -571,7 +565,7 @@ describe('reserved variable names are refused', () => {
       // unwritable — and left an unset `constructor` reading back as `Object`,
       // which is worse than storing it. This test records that decision.
       const treeId = runAction({ type: 'set_state', key, value: 'mine' });
-      const vars = variablesOf(treeId);
+      const vars = rawTree(treeId).variables;
 
       expect(Object.hasOwn(vars, key)).toBe(true);
       expect(vars[key]).toBe('mine');
@@ -580,7 +574,7 @@ describe('reserved variable names are refused', () => {
 
   it('ordinary variable names still write through', () => {
     const treeId = runAction({ type: 'set_state', key: 'gold', value: 10 });
-    expect(variablesOf(treeId).gold).toBe(10);
+    expect(rawTree(treeId).variables.gold).toBe(10);
   });
 
   // The refusal above is a `Set<string>` membership test, and that is only sound if
@@ -605,7 +599,7 @@ describe('reserved variable names are refused', () => {
           key: key as unknown as string,
           value: { injected: 'yes' },
         });
-        const vars = variablesOf(treeId);
+        const vars = rawTree(treeId).variables;
 
         expect(Object.getPrototypeOf(vars)).toBe(Object.prototype);
         expect(vars.injected).toBeUndefined();
@@ -620,7 +614,7 @@ describe('reserved variable names are refused', () => {
         amount: 5,
       });
 
-      expect(Object.getPrototypeOf(variablesOf(treeId))).toBe(Object.prototype);
+      expect(Object.getPrototypeOf(rawTree(treeId).variables)).toBe(Object.prototype);
       expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('not a string'));
     });
 
@@ -630,7 +624,7 @@ describe('reserved variable names are refused', () => {
       // property write, and it is still turned away — a name that is not a string
       // is not a name an author wrote.
       const treeId = runAction({ type: 'set_state', key: 7 as unknown as string, value: 'x' });
-      const vars = variablesOf(treeId);
+      const vars = rawTree(treeId).variables;
 
       expect(Object.hasOwn(vars, '7')).toBe(false);
       expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('not a string'));
@@ -692,7 +686,7 @@ describe('a variable that was never written is unset, whatever it is named', () 
       useDialogueStore.getState().advanceDialogue();
 
       expect(shared).toEqual([]);
-      expect(variablesOf(treeId).items).toEqual(['sword']);
+      expect(rawTree(treeId).variables.items).toEqual(['sword']);
     } finally {
       delete (Object.prototype as unknown as Record<string, unknown>).items;
     }
@@ -731,7 +725,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
         ],
       });
 
-      expect(variablesOf(treeId)).toEqual({});
+      expect(rawTree(treeId).variables).toEqual({});
       useDialogueStore.getState().startDialogue(treeId);
       expect(useDialogueStore.getState().runtime.displayedText).toBe('FALSE');
     });
@@ -748,7 +742,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
         ],
       });
 
-      expect(variablesOf(treeId)).toEqual({});
+      expect(rawTree(treeId).variables).toEqual({});
       expect(() => useDialogueStore.getState().startDialogue(treeId)).not.toThrow();
       expect(useDialogueStore.getState().runtime.displayedText).toBe('FALSE');
     });
@@ -1033,7 +1027,7 @@ describe('a tree that clears the id guard can still carry hostile fields', () =>
       const treeId = seedRawActions([null, { type: 'set_state', key: 'flag', value: 'ON' }]);
 
       expect(useDialogueStore.getState().runtime.displayedText).toBe('DONE');
-      expect(variablesOf(treeId).flag).toBe('ON');
+      expect(rawTree(treeId).variables.flag).toBe('ON');
     });
   });
 
@@ -1222,7 +1216,7 @@ describe('every variable read is an own-property read, not just the ones on the 
       const treeId = runAction({ type: 'remove_item', itemId: 'sword' });
 
       expect(shared).toEqual(['sword']);
-      expect(Object.hasOwn(variablesOf(treeId), 'items')).toBe(false);
+      expect(Object.hasOwn(rawTree(treeId).variables, 'items')).toBe(false);
     });
   });
 
@@ -1232,7 +1226,7 @@ describe('every variable read is an own-property read, not just the ones on the 
       const treeId = runAction({ type: 'trigger_event', eventName: 'boss_defeated' });
 
       expect(shared).toEqual([]);
-      expect(variablesOf(treeId)._triggeredEvents).toEqual(['boss_defeated']);
+      expect(rawTree(treeId).variables._triggeredEvents).toEqual(['boss_defeated']);
     });
   });
 
@@ -1246,7 +1240,7 @@ describe('every variable read is an own-property read, not just the ones on the 
 
       // 5 = read was unset and the amount became the value.
       // 15 = the read walked the prototype chain and added to 10.
-      expect(variablesOf(treeId).score).toBe(5);
+      expect(rawTree(treeId).variables.score).toBe(5);
     });
   });
 });

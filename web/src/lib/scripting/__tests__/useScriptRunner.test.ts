@@ -80,8 +80,10 @@ const { mockPublishPlayTick, mockResetPlayTickBus } = vi.hoisted(() => ({
   mockResetPlayTickBus: vi.fn(),
 }));
 
-const mockSetRuntimeVariable = vi.fn();
-const mockResetDialogue = vi.fn();
+// Dialogue trees the `dialogue_set_variable` branch looks up. Held in a `let` so a
+// test can seed a tree without re-mocking the store.
+let mockDialogueTrees: Record<string, unknown> = {};
+const mockUpdateTree = vi.fn();
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: Object.assign(
@@ -136,15 +138,23 @@ vi.mock('@/stores/editorStore', () => ({
   }),
 }));
 
-vi.mock('@/stores/dialogueStore', () => ({
+// `getTree` is pulled through `importActual` rather than stubbed: it is the guard
+// under test for the `dialogue_set_variable` branch below, and a hand-written stub
+// is free to drift away from the real one. Its absence here was also latent — the
+// module imports `getTree`, so vitest's proxy would have thrown "No getTree export
+// is defined on the mock" the moment any test drove that branch.
+vi.mock('@/stores/dialogueStore', async () => ({
+  getTree: (await vi.importActual<typeof import('@/stores/dialogueStore')>(
+    '@/stores/dialogueStore',
+  )).getTree,
   useDialogueStore: {
     getState: () => ({
       startDialogue: vi.fn(),
       endDialogue: vi.fn(),
       advanceDialogue: vi.fn(),
       skipTypewriter: vi.fn(),
-      setRuntimeVariable: mockSetRuntimeVariable,
-      resetRuntime: mockResetDialogue,
+      dialogueTrees: mockDialogueTrees,
+      updateTree: mockUpdateTree,
     }),
   },
 }));
@@ -234,6 +244,7 @@ describe('useScriptRunner', () => {
     workerPostMessages = [];
     workerTerminated = false;
     mockPlayTickCallback = null;
+    mockDialogueTrees = {};
     // The grounded registry is a module singleton shared by every test in this
     // file; a leftover entry would make a later assertion pass for the wrong
     // reason. Cleared through the hook's own export, not a private reset.
@@ -584,20 +595,41 @@ describe('useScriptRunner', () => {
     expect(mockWasmModule.handle_command).not.toHaveBeenCalled();
   });
 
-  // #10641: a script used to change the authored conversation, which is saved.
-  it('sets a dialogue variable for this Play session only', () => {
+  it('writes dialogue_set_variable through for a real tree', () => {
     mockEngineMode = 'play';
-    const { rerender } = renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
-    expect(mockResetDialogue).toHaveBeenCalledTimes(1);
+    // `startNodeId` is required by `DialogueTree` and `getTree` refuses a tree
+    // missing it — a fixture without one is not a smaller tree, it is one the
+    // guard correctly declines, which would make this assertion fail for a
+    // reason that has nothing to do with the write it is pinning.
+    mockDialogueTrees = {
+      'tree-1': { id: 'tree-1', nodes: [], variables: { gold: 1 }, startNodeId: 'n1' },
+    };
+    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
 
     act(() => {
-      latestWorker!.simulateMessage({ type: 'dialogue_set_variable', treeId: 'tree-1', key: 'gold', value: 2 });
+      latestWorker!.simulateMessage({
+        type: 'dialogue_set_variable', treeId: 'tree-1', key: 'gold', value: 2,
+      });
     });
-    expect(mockSetRuntimeVariable).toHaveBeenCalledExactlyOnceWith('tree-1', 'gold', 2);
 
-    mockEngineMode = 'edit';
-    rerender();
-    expect(mockResetDialogue).toHaveBeenCalledTimes(2);
+    expect(mockUpdateTree).toHaveBeenCalledWith('tree-1', { variables: { gold: 2 } });
+  });
+
+  it('ignores a dialogue_set_variable naming an inherited tree id', () => {
+    // `treeId` comes out of a user script, so `dialogueTrees['__proto__']` is
+    // reachable. It is truthy, so the `if (tree)` gate alone let it through and the
+    // spread read `Object.prototype.variables` — undefined, so the write landed on
+    // a tree that does not exist. `getTree` gates on `Object.hasOwn` instead.
+    mockEngineMode = 'play';
+    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+
+    act(() => {
+      latestWorker!.simulateMessage({
+        type: 'dialogue_set_variable', treeId: '__proto__', key: 'gold', value: 2,
+      });
+    });
+
+    expect(mockUpdateTree).not.toHaveBeenCalled();
   });
 
   it('routes audio_crossfade to audioManager', () => {
