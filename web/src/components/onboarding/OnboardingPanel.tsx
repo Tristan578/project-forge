@@ -57,7 +57,7 @@ export function OnboardingPanel() {
   } = useOnboardingStore();
   const { projectType } = useProjectType();
 
-  const dialogRef = useDialogA11y();
+  const dialogRef = useDialogA11y(() => setShowOnboardingPanel(false));
   if (!showOnboardingPanel) return null;
 
   const filteredTasks = getTasksForProjectType(ONBOARDING_TASKS, (projectType ?? '3d') as ProjectType);

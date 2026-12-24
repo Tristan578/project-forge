@@ -51,7 +51,8 @@ export function EngineCrashOverlay() {
     window.location.reload();
   }, []);
 
-  const dialogRef = useDialogA11y();
+  // Focuses the dialog, so that a key held when the engine crashed does not press a button.
+  const dialogRef = useDialogA11y(undefined, { initialFocus: 'dialog' });
   if (!crashed) return null;
 
   return (

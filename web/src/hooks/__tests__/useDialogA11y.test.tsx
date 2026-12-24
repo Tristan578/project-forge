@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { NewProjectDialog } from '@/components/dashboard/NewProjectDialog';
 import { useDialogA11y } from '../useDialogA11y';
 
@@ -40,6 +40,36 @@ function Page({ autoFocusLast }: { autoFocusLast?: boolean }) {
 const focused = () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent;
 
 describe('useDialogA11y', () => {
+  it('counts a radio group as one control at the end of the dialog', () => {
+    function Choice() {
+      const dialogRef = useDialogA11y();
+      return (
+        <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true">
+          <button type="button">Start</button>
+          {['one', 'two', 'three'].map((name) => (
+            <input key={name} type="radio" name="size" aria-label={name} defaultChecked={name === 'two'} />
+          ))}
+        </div>
+      );
+    }
+    render(<Choice />);
+    const checked = screen.getByLabelText('two');
+    checked.focus();
+    // The browser would leave the group here, and with it the dialog.
+    expect(fireEvent.keyDown(checked, { key: 'Tab' })).toBe(false);
+    expect(focused()).toBe('Start');
+    fireEvent.keyDown(screen.getByText('Start'), { key: 'Tab', shiftKey: true });
+    expect(focused()).toBe('two');
+  });
+
+  it('can focus the dialog itself, so that a held Enter presses nothing', () => {
+    function Notice() {
+      return <div ref={useDialogA11y(undefined, { initialFocus: 'dialog' })} tabIndex={-1} role="dialog" aria-label="Notice"><button type="button">Pay</button></div>;
+    }
+    render(<Notice />);
+    expect(focused()).toBe('Notice');
+  });
+
   it('keeps Tab inside, in both directions, and past hidden controls', async () => {
     const user = userEvent.setup();
     render(<Page />);

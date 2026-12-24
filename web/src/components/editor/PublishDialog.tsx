@@ -86,7 +86,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
     }
   }, [projectId, title, slug, description, tags, publishGame]);
 
-  const dialogRef = useDialogA11y();
+  const dialogRef = useDialogA11y(onClose);
   if (!isOpen) return null;
 
   return (

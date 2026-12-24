@@ -11,7 +11,7 @@ import { SETTINGS_KEYS_HREF, SETTINGS_TOKENS_HREF } from '@/lib/navigation/setti
 
 /**
  * Modal shown when the user has 0 tokens and attempts to send an AI message.
- * Cannot be dismissed without choosing an action — forces a resolution path.
+ * A click beside it does not close it. "Not now" and Escape do: everything but the AI works without tokens.
  */
 export function TokenDepletedModal() {
   const showModal = useChatStore((s) => s.showTokenDepletedModal);
@@ -33,8 +33,8 @@ export function TokenDepletedModal() {
 
   // `/settings?tab=tokens`: the Tokens tab is where the packs are sold (the
   // Billing tab only upgrades plans). Settings sections are TABS on /settings,
-  // selected by `?tab=`; there are no nested routes (#9046). This modal is
-  // deliberately non-dismissible, so a dead link here strands a paying user.
+  // selected by `?tab=`; there are no nested routes (#9046), so a wrong link
+  // here strands a paying user.
   const handleBuyTokens = useCallback(() => {
     setShowModal(false);
     router.push(SETTINGS_TOKENS_HREF);
@@ -49,12 +49,15 @@ export function TokenDepletedModal() {
     router.push(SETTINGS_KEYS_HREF);
   }, [setShowModal, router]);
 
-  const dialogRef = useDialogA11y();
+  const handleStay = useCallback(() => setShowModal(false), [setShowModal]);
+
+  // Focuses the dialog, because the Enter that sent the message may still be held.
+  const dialogRef = useDialogA11y(handleStay, { initialFocus: 'dialog' });
   if (!showModal) return null;
 
   return (
     <>
-      {/* Backdrop — intentionally non-dismissible */}
+      {/* Backdrop — a click on it does not close the dialog */}
       <div
         className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm"
         aria-hidden="true"
@@ -118,6 +121,14 @@ export function TokenDepletedModal() {
             <Key size={16} className="shrink-0" />
             <span className="flex-1 text-left">Use Your Own API Key</span>
             <span className="text-xs text-zinc-500">Bring your own key (BYOK)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleStay}
+            className="rounded-md px-4 py-2 text-sm text-zinc-300 transition-colors hover:bg-zinc-800 focus:outline-none focus:ring-2 focus:ring-zinc-500 focus:ring-offset-2 focus:ring-offset-zinc-900"
+          >
+            Not now
           </button>
         </div>
       </div>

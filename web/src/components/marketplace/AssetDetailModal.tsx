@@ -109,19 +109,14 @@ export function AssetDetailModal({ assetId, onClose }: AssetDetailModalProps) {
     window.open(`/api/marketplace/assets/${assetId}/download`, '_blank');
   };
 
-  const dialogRef = useDialogA11y();
-  if (loading) {
-    return (
-      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Asset" className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
-        <div className="text-zinc-300">Loading...</div>
-      </div>
-    );
-  }
-
+  const dialogRef = useDialogA11y(onClose);
   if (!asset) {
     return (
-      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Asset" className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
-        <div className="text-zinc-300">Asset not found</div>
+      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Asset" className="fixed inset-0 bg-black/80 flex flex-col items-center justify-center gap-4 z-50">
+        <div role="status" className="text-zinc-300">{loading ? 'Loading...' : 'Asset not found'}</div>
+        <button type="button" onClick={onClose} className="rounded border border-zinc-700 px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-800">
+          Close
+        </button>
       </div>
     );
   }

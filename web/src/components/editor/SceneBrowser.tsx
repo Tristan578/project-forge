@@ -169,7 +169,7 @@ export function SceneBrowser({ isOpen, onClose }: SceneBrowserProps) {
     [handleSwitch]
   );
 
-  const dialogRef = useDialogA11y();
+  const dialogRef = useDialogA11y(onClose);
   if (!isOpen) return null;
 
   return (

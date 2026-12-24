@@ -12,6 +12,15 @@ function tabStops(dialog: HTMLElement): HTMLElement[] {
     && (typeof element.checkVisibility !== 'function' || element.checkVisibility()));
 }
 
+const isNamedRadio = (element: Element | null): element is HTMLInputElement =>
+  element instanceof HTMLInputElement && element.type === 'radio' && element.name !== '';
+
+/** The controls that Tab treats as one stop: all buttons of a radio group, or the control itself. */
+function sameStop(stops: HTMLElement[], stop: HTMLElement): HTMLElement[] {
+  if (!isNamedRadio(stop)) return [stop];
+  return stops.filter((other) => isNamedRadio(other) && other.name === stop.name && other.form === stop.form);
+}
+
 /** Wrap Tab at the ends of the dialog, and bring it back when the focus is outside. */
 function keepTabInside(event: KeyboardEvent, dialog: HTMLElement): void {
   const stops = tabStops(dialog);
@@ -19,13 +28,15 @@ function keepTabInside(event: KeyboardEvent, dialog: HTMLElement): void {
     event.preventDefault();
     return;
   }
-  const first = stops[0];
-  const last = stops[stops.length - 1];
+  const first = sameStop(stops, stops[0]);
+  const last = sameStop(stops, stops[stops.length - 1]);
   const active = document.activeElement;
   const outside = active === dialog || !dialog.contains(active);
-  if (outside || active === (event.shiftKey ? first : last)) {
+  const [end, start] = event.shiftKey ? [first, last] : [last, first];
+  if (outside || end.some((control) => control === active)) {
     event.preventDefault();
-    (event.shiftKey ? last : first).focus();
+    const target = start.find((control) => isNamedRadio(control) && control.checked);
+    (target ?? (event.shiftKey ? stops[stops.length - 1] : stops[0])).focus();
   }
 }
 
