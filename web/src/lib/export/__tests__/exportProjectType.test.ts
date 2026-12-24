@@ -15,7 +15,7 @@ import type { GetFn, SetFn } from '@/hooks/events/types';
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: { getState: vi.fn(), setState: vi.fn(), subscribe: vi.fn() },
 }));
-vi.mock('@/lib/storage/autoSave', () => ({ setLastExportedScene: vi.fn() }));
+vi.mock('@/lib/storage/autoSave', () => ({ keepRecoveryCopy: vi.fn(), recoverySceneLoaded: vi.fn(), recoverySceneReplaced: vi.fn(), isRecoverySettling: vi.fn(() => false) }));
 vi.mock('@/lib/export/scriptBundler', () => ({ bundleScripts: vi.fn(() => ({ code: '' })) }));
 vi.mock('@/lib/export/zipExporter', () => ({ exportAsZip: vi.fn(async () => new Blob(['game'])) }));
 

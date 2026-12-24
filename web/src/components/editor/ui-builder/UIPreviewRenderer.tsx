@@ -3,6 +3,12 @@
 import type { UIScreen, UIWidget } from '@/stores/uiBuilderStore';
 import { widgetPositionCSS } from './widgetRenderer';
 
+/** Text to draw: a property can hold a binding, which React cannot draw. */
+function displayText(value: unknown): React.ReactNode {
+  if (typeof value !== 'object' || value === null) return value as React.ReactNode;
+  return 'stateKey' in value ? `{${String(value.stateKey)}}` : '';
+}
+
 interface UIPreviewRendererProps {
   screen: UIScreen;
   selectedWidgetId?: string | null;
@@ -62,13 +68,13 @@ export function UIPreviewRenderer({
 
     switch (widget.type) {
       case 'text':
-        content = <div>{widget.config.content}</div>;
+        content = <div>{displayText(widget.config.content)}</div>;
         break;
 
       case 'button':
         content = (
           <button className="w-full h-full flex items-center justify-center">
-            {widget.config.label}
+            {displayText(widget.config.label)}
           </button>
         );
         break;
@@ -148,7 +154,7 @@ export function UIPreviewRenderer({
                 style={{ backgroundColor: widget.config.thumbColor }}
               />
             </div>
-            <span className="text-xs">{widget.config.offLabel}</span>
+            <span className="text-xs">{displayText(widget.config.offLabel)}</span>
           </div>
         );
         break;
