@@ -574,7 +574,7 @@ export function buildSceneContext(state: EditorSnapshot): string {
     const trees = listTrees(dialogueStore.dialogueTrees);
     if (trees.length > 0) {
       sections.push('');
-      sections.push(`## Dialogue Trees (${trees.length})`);
+      sections.push(`## Dialogue Trees (${trees.length}, shared by every scene of the project)`);
       sections.push(...listSome(trees, (tree) =>
         `- "${safeName(tree.name)}" (id: ${safeEntityLabel(tree.id)}, ${tree.nodes.length} nodes)`));
     }
@@ -587,9 +587,9 @@ export function buildSceneContext(state: EditorSnapshot): string {
     const uiStore = useUIBuilderStore.getState();
     if (uiStore.screens && uiStore.screens.length > 0) {
       sections.push('');
-      sections.push(`## Game UI (${uiStore.screens.length} screens)`);
+      sections.push(`## Game UI (${uiStore.screens.length} screens, shared by every scene of the project)`);
       sections.push(...listSome(uiStore.screens, (screen) =>
-        `- "${safeName(screen.name)}" (${screen.widgets.length} widgets${screen.showOnStart ? ', auto-show' : ''}${screen.showOnKey ? `, key: ${safeName(screen.showOnKey)}` : ''})`));
+        `- "${safeName(screen.name)}" (${screen.widgets.length} widgets${screen.showOnStart ? ', auto-show' : ''}${screen.showOnKey ? `, key: ${safeName(screen.showOnKey)}` : ''}${screen.sceneIds ? `, only in: ${(state.scenes ?? []).filter(({ id }) => screen.sceneIds?.includes(id)).slice(0, 10).map(({ name }) => safeName(name)).join(', ') || 'no scene'}` : ''})`));
     }
   } catch {
     // A summary the AI can do without.

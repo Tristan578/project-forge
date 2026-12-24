@@ -14,7 +14,7 @@ import { PanelsMenu } from './PanelsMenu';
 import { TokenBalance } from '../settings/TokenBalance';
 import { DrawerPanel } from './DrawerPanel';
 import { MobileToolbar } from './MobileToolbar';
-import { Button } from '@spawnforge/ui';
+import { Button, useDialogLayer } from '@spawnforge/ui';
 
 // ThemeAmbient: SSR must be disabled — reads data-sf-theme from DOM at runtime
 const ThemeAmbient = dynamic(
@@ -46,6 +46,7 @@ import { OnboardingGate } from '../onboarding/OnboardingGate';
 import { GenerationStatus } from './GenerationStatus';
 import { HelpMenu } from './HelpMenu';
 import { AutoSaveRecovery } from './AutoSaveRecovery';
+import { ProjectSetChoiceDialog } from './ProjectSetChoiceDialog';
 import { TokenWarningBanner } from './TokenWarningBanner';
 import { TokenDepletedModal } from './TokenDepletedModal';
 import { Celebration } from '@/components/ui/Celebration';
@@ -299,9 +300,11 @@ function ChatOverlay() {
   const setChatOverlayOpen = useWorkspaceStore((s) => s.setChatOverlayOpen);
 
   // Close on Escape key
+  const takesKey = useDialogLayer(chatOverlayOpen);
   useEffect(() => {
     if (!chatOverlayOpen) return;
     const handleKey = (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         setChatOverlayOpen(false);
@@ -309,7 +312,7 @@ function ChatOverlay() {
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [chatOverlayOpen, setChatOverlayOpen]);
+  }, [chatOverlayOpen, setChatOverlayOpen, takesKey]);
 
   if (!chatOverlayOpen) return null;
 
@@ -706,6 +709,7 @@ export function EditorLayout() {
         </DrawerPanel>
 
         <AutoSaveRecovery />
+        <ProjectSetChoiceDialog />
         <ChatOverlay />
         <SceneTransitionOverlay />
         <DialogueOverlay />
@@ -773,6 +777,7 @@ export function EditorLayout() {
       </main>
 
       <AutoSaveRecovery />
+      <ProjectSetChoiceDialog />
       <ChatOverlay />
       <SceneTransitionOverlay />
       <DialogueOverlay />

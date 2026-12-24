@@ -11,5 +11,6 @@ export async function loadStarterScene(): Promise<boolean> {
   if (useEditorStore.getState().projectType === '2d') return false;
   await waitForEngineFrame();
   const { sceneName, loadScene } = useEditorStore.getState();
-  return loadScene(JSON.stringify(starterSceneFile(sceneName)), { rejectionStrandsEditor: false });
+  // Menus and conversations belong to the project, which goes on.
+  return loadScene(JSON.stringify(starterSceneFile(sceneName)), { rejectionStrandsEditor: false, projectSet: 'ignore' });
 }

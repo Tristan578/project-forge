@@ -12,6 +12,7 @@ import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMode';
 import { foldDialogueIntoSceneJson } from '@/lib/scenes/sceneDialogue';
 import { foldGameUiIntoSceneJson } from '@/lib/scenes/sceneGameUi';
+import { foldSceneIdIntoSceneJson } from '@/lib/scenes/sceneSetKeys';
 import { foldArrangementIntoSceneJson, useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
@@ -27,7 +28,7 @@ import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/check
 
 const TRANSFORM_DEBOUNCE_MS = DEBOUNCE_TRANSFORM_AUTOSAVE_MS;
 
-/** Whether the game UI or the dialogue was edited since its scene was loaded. */
+/** Whether the project's game UI or dialogue was edited since they were loaded or saved. */
 const editorDataEditedSinceLoad = () =>
   useUIBuilderStore.getState().editedSinceLoad() || useDialogueStore.getState().editedSinceLoad();
 
@@ -253,9 +254,10 @@ export function handleTransformEvent(
       //
       // The game UI (#10557), the music arrangement and the dialogue (#10562) are
       // editor-only too, and are folded live like the mode. Loading a scene without
-      // them clears them, so a recovery copy that left the music out would erase it on
-      // restore.
-      const json = foldDialogueIntoSceneJson(
+      // music clears it, and a recovery copy is all that the project has after a crash.
+      //
+      // The scene's id goes in too, because a UI screen can be limited to a scene (#10571).
+      const json = foldSceneIdIntoSceneJson(foldDialogueIntoSceneJson(
         foldArrangementIntoSceneJson(
           foldGameUiIntoSceneJson(
             foldCompletionModeIntoSceneJson(
@@ -267,7 +269,7 @@ export function handleTransformEvent(
           useMusicArrangementStore.getState().serialize(),
         ),
         useDialogueStore.getState().dialogueTrees,
-      );
+      ), state.activeSceneId);
 
       // Before `sceneModified` is cleared below, because it decides whether to write.
       keepRecoveryCopy(json, name, state, editorDataEditedSinceLoad());
@@ -286,6 +288,8 @@ export function handleTransformEvent(
       }
       // Reset sceneModified since the scene has been persisted (PF-528)
       useEditorStore.setState({ sceneModified: false });
+      useUIBuilderStore.getState().markSaved();
+      useDialogueStore.getState().markSaved();
       // Dispatch DOM event so SceneToolbar can trigger file download
       window.dispatchEvent(
         new CustomEvent<SceneExportedDetail>(SCENE_EXPORTED_EVENT, {
@@ -300,8 +304,8 @@ export function handleTransformEvent(
       recoverySceneLoaded();
       useEditorStore.setState({
         sceneName: payload.name,
-        // The game UI and dialogue are loaded when the engine accepts the scene, and can be
-        // edited from then until this event. Those edits are not saved anywhere (#10557).
+        // The game UI and dialogue belong to the project, and can hold edits that are
+        // not saved anywhere, whichever scene was opened (#10557, #10571).
         sceneModified: editorDataEditedSinceLoad(),
         primaryMaterial: null,
         primaryLight: null,

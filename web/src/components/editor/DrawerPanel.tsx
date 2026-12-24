@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useCallback, useRef } from 'react';
+import { useDialogLayer } from '@spawnforge/ui';
 import { trackPanelOpened, trackPanelClosed } from '@/lib/analytics/panelTracking';
 
 interface DrawerPanelProps {
@@ -35,8 +36,10 @@ export function DrawerPanel({ side, open, onClose, width = 280, children }: Draw
     }
   }, [open, side]);
 
+  const takesKey = useDialogLayer(open);
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (e.key === 'Escape') {
         onClose();
         return;
@@ -64,7 +67,7 @@ export function DrawerPanel({ side, open, onClose, width = 280, children }: Draw
         }
       }
     },
-    [onClose]
+    [onClose, takesKey]
   );
 
   useEffect(() => {

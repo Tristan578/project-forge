@@ -33,6 +33,8 @@ it('gives each scene ids of its own', () => {
 it('is loaded into a new 3D scene, and leaves a 2D one empty', async () => {
   expect(await loadStarterScene()).toBe(true);
   expect(JSON.parse((loadScene.mock.calls as unknown[][])[0][0] as string).entities).toHaveLength(2);
+  // The project's menus and conversations stay as they are (#10571).
+  expect(loadScene).toHaveBeenCalledWith(expect.any(String), { rejectionStrandsEditor: false, projectSet: 'ignore' });
   loadScene.mockClear();
   useEditorStore.setState({ projectType: '2d' });
   expect(await loadStarterScene()).toBe(false);
