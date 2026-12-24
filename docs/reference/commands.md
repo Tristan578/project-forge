@@ -347,7 +347,11 @@ Scope: `scene:write` | Token cost: 0
 
 ### `new_scene`
 
-Clear the current scene and start fresh with default settings
+Clear the current scene and start a new one with default settings. A 3D scene starts with a light and a solid ground, as in the editor.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `empty` | boolean | No | Start without the light and the ground (default: false) |
 
 **Example:**
 ```json

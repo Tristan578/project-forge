@@ -11,7 +11,7 @@ import {
 import { Button } from '@spawnforge/ui';
 import { useEditorStore, type GizmoMode } from '@/stores/editorStore';
 import { AddEntityMenu } from './AddEntityMenu';
-import { spawnEntityWithFeedback } from './spawnFeedback';
+import { addObjectWithFeedback } from './spawnFeedback';
 
 interface MobileToolbarProps {
   onToggleLeft: () => void;
@@ -28,7 +28,6 @@ interface MobileToolbarProps {
 export function MobileToolbar({ onToggleLeft, onToggleRight, onQuickStart }: MobileToolbarProps) {
   const gizmoMode = useEditorStore((s) => s.gizmoMode);
   const setGizmoMode = useEditorStore((s) => s.setGizmoMode);
-  const spawnEntity = useEditorStore((s) => s.spawnEntity);
 
   const gizmoButtons: { mode: GizmoMode; icon: typeof Move; label: string }[] = [
     { mode: 'translate', icon: Move, label: 'Move' },
@@ -78,7 +77,7 @@ export function MobileToolbar({ onToggleLeft, onToggleRight, onQuickStart }: Mob
           </button>
         ))}
         <div className="h-6 w-px shrink-0 bg-zinc-700" />
-        <AddEntityMenu onSpawn={(type) => spawnEntityWithFeedback(spawnEntity, type)} />
+        <AddEntityMenu onSpawn={(type) => void addObjectWithFeedback(type)} />
         <div className="h-6 w-px shrink-0 bg-zinc-700" />
         <Button
           size="sm"

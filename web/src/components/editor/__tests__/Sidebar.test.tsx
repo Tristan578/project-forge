@@ -51,7 +51,6 @@ describe('Sidebar', () => {
         redo: vi.fn(),
         toggleGrid: mockToggleGrid,
         setCameraPreset: vi.fn(),
-        spawnEntity: vi.fn(),
         deleteSelectedEntities: vi.fn(),
         duplicateSelectedEntity: vi.fn(),
         play: vi.fn(),

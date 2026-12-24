@@ -19,6 +19,7 @@ import { AnimationInspector } from './AnimationInspector';
 import { AnimationClipInspector } from './AnimationClipInspector';
 import { TerrainInspector } from './TerrainInspector';
 import { JointInspector } from './JointInspector';
+import { GamePartSection } from './GamePartSection';
 import { GameComponentInspector } from './GameComponentInspector';
 import { GameCameraInspector } from './GameCameraInspector';
 import { SpriteInspector } from './SpriteInspector';
@@ -40,6 +41,7 @@ import {
   readTransformFromClipboard,
 } from '@/lib/transformClipboard';
 import { radToDeg, degToRad } from '@/lib/colorUtils';
+import { looksLikeCameraName } from '@/lib/game-creation/cameraResolution';
 import { useComplexityStore } from '@/stores/complexitySlice';
 
 const EMPTY_COMPONENTS: string[] = [];
@@ -274,6 +276,13 @@ export const InspectorPanel = memo(function InspectorPanel() {
             focus:ring-1 focus:ring-blue-500"
         />
       </div>
+
+      {/* First, at every level: what the object is for. Lights and the camera play no part. */}
+      {!is2D && primaryTransform && !primaryLight && !looksLikeCameraName(primaryName ?? '') && (
+        <InspectorErrorBoundary section="What does this do?">
+          <GamePartSection key={primaryId} entityId={primaryId} />
+        </InspectorErrorBoundary>
+      )}
 
       {/* Transform section */}
       {primaryTransform && (

@@ -10,6 +10,11 @@ import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
 import { InitOverlay } from './InitOverlay';
+import { startFollowingPlayer, stopFollowingPlayer } from '@/lib/gameParts/followCamera';
+import { SimpleScore } from './SimpleScore';
+import { StartHint } from './StartHint';
+import { OnboardingChecklist } from './OnboardingChecklist';
+import { PerformanceProfiler } from './PerformanceProfiler';
 import { NoWayToWinNote } from './NoWayToWinNote';
 import { RenderErrorNotice } from './RenderErrorNotice';
 import { ViewPresetButtons } from './ViewPresetButtons';
@@ -83,6 +88,12 @@ export function CanvasArea() {
     if (engineMode === 'play' && !isTextField(document.activeElement)) {
       canvasRef.current?.focus({ preventScroll: true });
     }
+  }, [engineMode]);
+
+  // Also after a stop that the engine reports, such as Esc.
+  useEffect(() => {
+    if (engineMode === 'play') startFollowingPlayer();
+    else if (engineMode === 'edit') stopFollowingPlayer();
   }, [engineMode]);
 
   // Build key→action map from customizable registry (re-reads on each render
@@ -174,6 +185,8 @@ export function CanvasArea() {
         </div>
       )}
 
+      {engineMode !== 'edit' && <SimpleScore />}
+
       {engineMode !== 'edit' && noWayToWin && (
         <NoWayToWinNote onDismiss={() => canvasRef.current?.focus({ preventScroll: true })} />
       )}
@@ -183,6 +196,11 @@ export function CanvasArea() {
 
       {/* UI Runtime Renderer - visible in play/paused mode */}
       {engineMode !== 'edit' && <UIRuntimeRenderer />}
+
+      {/* Inside the view, so that they never cover a control of the panels (#10667) */}
+      {engineMode === 'edit' && <OnboardingChecklist />}
+      {engineMode === 'edit' && isReady && <StartHint />}
+      <PerformanceProfiler />
 
       {/* Initialization overlay with progress and error handling */}
       <InitOverlay />

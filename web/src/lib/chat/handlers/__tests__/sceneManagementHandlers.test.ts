@@ -12,6 +12,7 @@ import { emptySceneFile, setSceneValidator } from '@/lib/scenes/sceneValidation'
 import { foldExportedSceneJson } from '@/lib/prefabs/prefabSceneFold';
 import type { PrefabInstance } from '@/lib/prefabs/prefabInstance';
 import type { SceneFileData } from '@/lib/scenes/sceneManager';
+import { loadStarterScene } from '@/lib/scenes/loadStarterScene';
 import { EngineDispatchThrewError, ENGINE_THREW_RELOAD_GUIDANCE } from '@/lib/scenes/engineDispatchThrew';
 
 /** What the real store throws when the engine call behind `command` threw (#10202). */
@@ -42,6 +43,7 @@ const mockListCheckpoints = vi.fn();
 const mockRestoreCheckpoint = vi.fn();
 const mockDeleteCheckpoint = vi.fn();
 
+vi.mock('@/lib/scenes/loadStarterScene', () => ({ loadStarterScene: vi.fn(async () => true) }));
 vi.mock('@/lib/scenes/sceneManager', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/scenes/sceneManager')>()),
   loadProjectScenes: (...args: unknown[]) => mockLoadProjectScenes(...args),
@@ -301,6 +303,7 @@ describe('load_scene', () => {
 // ---------------------------------------------------------------------------
 
 describe('new_scene', () => {
+  beforeEach(() => { vi.mocked(loadStarterScene).mockClear(); });
   it('reports a rejected engine transition instead of success', async () => {
     const { result } = await invokeHandler(sceneManagementHandlers, 'new_scene', {}, { newScene: vi.fn(() => false) });
     expect(result.success).toBe(false);
@@ -328,8 +331,16 @@ describe('new_scene', () => {
   it('calls newScene on the store and returns success message', async () => {
     const { result, store } = await invokeHandler(sceneManagementHandlers, 'new_scene');
     expect(result.success).toBe(true);
-    expect((result.result as Record<string, unknown>).message).toBe('New scene created');
+    // As the New Scene button does (#10674).
+    expect((result.result as Record<string, unknown>).message).toBe('New scene created, with a light and a solid ground');
     expect(store.newScene).toHaveBeenCalled();
+    expect(loadStarterScene).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the scene empty when asked to', async () => {
+    const { result } = await invokeHandler(sceneManagementHandlers, 'new_scene', { empty: true });
+    expect((result.result as Record<string, unknown>).message).toBe('New empty scene created');
+    expect(loadStarterScene).not.toHaveBeenCalled();
   });
 
   // #10202: same as `load_scene` above. A thrown `new_scene` can have

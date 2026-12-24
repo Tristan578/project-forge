@@ -862,7 +862,8 @@ describe('handleGameEvent', () => {
 
     it('forwards non-win game events without flipping the win flag', () => {
       const setGameWon = vi.fn();
-      vi.mocked(useEditorStore.getState).mockReturnValue({ ...actions, setGameWon } as unknown as StoreState);
+      const countCollected = vi.fn();
+      vi.mocked(useEditorStore.getState).mockReturnValue({ ...actions, setGameWon, countCollected } as unknown as StoreState);
 
       const payload = { eventName: 'collectible_collected', sourceEntityId: 'coin-1', targetEntityId: 'player-1' };
 
@@ -870,6 +871,7 @@ describe('handleGameEvent', () => {
 
       expect(result).toBe(true);
       expect(setGameWon).not.toHaveBeenCalled();
+      expect(countCollected).toHaveBeenCalledTimes(1);
       expect(mockScriptGameEventCallback).toHaveBeenCalledWith(payload);
     });
   });

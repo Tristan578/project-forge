@@ -149,6 +149,8 @@ export function handleGameEvent(
       const payload = castPayload<{ eventName: string; sourceEntityId: string | null; targetEntityId: string | null }>(data);
       if (payload.eventName === 'game_win') {
         useEditorStore.getState().setGameWon(true);
+      } else if (payload.eventName === 'collectible_collected') {
+        useEditorStore.getState().countCollected();
       }
       getScriptGameEventCallback()?.(payload);
       return true;

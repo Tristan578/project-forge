@@ -12,7 +12,7 @@ import { ownEntry } from '@/lib/chat/handlers/types';
 import { readEntityObservation } from '@/lib/game-creation/engineObservation';
 import { waitForEngineFrame } from '@/lib/game-creation/executors/engineDispatch';
 import { resolveCameraEntityId } from '@/lib/game-creation/cameraResolution';
-import type { SceneNode } from '@/stores/slices/types';
+import type { EntityType, SceneNode } from '@/stores/slices/types';
 import {
   GAME_PART_INFO, componentsFor, componentsToRemove, freePlace, missingLinks, missingWayToWin,
   partOf, rulesReplacedByGoal, type GameLink, type GamePart,
@@ -189,6 +189,42 @@ async function setNow(entityId: string, part: GamePart | null): Promise<GamePart
       ? `${node.name} is now: ${GAME_PART_INFO[part].label}. ${GAME_PART_INFO[part].description}`
       : `${node.name} does nothing special now.`,
   };
+}
+
+/** Height at which a new object stands on the ground. The engine's own places for the rest. */
+const HEIGHT_ON_GROUND: Partial<Record<EntityType, number>> = {
+  cube: 0.5, sphere: 0.5, cylinder: 0.5, cone: 0.5, torus: 0.5, capsule: 0.75, plane: 0.01,
+};
+
+/** Add a plain object on a free place and select it, so that it can be seen and changed (#10674). */
+export function addObject(type: EntityType): Promise<GamePartResult> {
+  return inTurn(async () => {
+    if (!getCommandDispatcher()) return { ok: false, error: NOT_READY };
+    const height = HEIGHT_ON_GROUND[type];
+    let position: [number, number, number] | undefined;
+    if (height !== undefined && state().projectType !== '2d') {
+      const [x, z] = await findFreePlace();
+      position = [x, height, z];
+    }
+    const entityId = state().spawnEntity(type, undefined, position);
+    if (!entityId) return { ok: false, error: NOT_READY };
+    if (await waitUntil(() => Object.hasOwn(state().sceneGraph.nodes, entityId))) {
+      state().selectEntity(entityId, 'replace');
+    }
+    return { ok: true, entityId, message: 'Added.' };
+  });
+}
+
+/** Give an object the physics that its components need, such as a coin that nothing can touch. */
+export function addMissingPhysics(entityId: string): Promise<GamePartResult> {
+  return inTurn(async () => {
+    const error = whyNot();
+    if (error) return { ok: false, error };
+    const isPlayer = partOf(entityId, ownEntry(state().allGameComponents, entityId) ?? [], null) === 'player';
+    await givePhysics(entityId, isPlayer ? 'player' : 'coin');
+    if (isPlayer) await makeFloorsSolid();
+    return { ok: true, entityId, message: 'Now it can be touched.' };
+  });
 }
 
 /** Let an object play `part`, or nothing special with null. Its look and place stay. */

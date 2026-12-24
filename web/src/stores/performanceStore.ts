@@ -218,6 +218,9 @@ function storeBaseline(report: PerformanceReport | null): void {
 
 interface PerformanceState {
   stats: PerformanceStats;
+  /** The Performance box is on screen. Closed until someone asks for it (#10667). */
+  isProfilerVisible: boolean;
+  /** The box shows all its details. */
   isProfilerOpen: boolean;
   history: PerformanceStats[]; // Last 60 frames for sparkline
   budget: PerformanceBudget;
@@ -245,6 +248,7 @@ interface PerformanceState {
 
   // Actions
   updateStats: (stats: Partial<PerformanceStats>) => void;
+  setProfilerVisible: (visible: boolean) => void;
   setProfilerOpen: (open: boolean) => void;
   setBudget: (budget: Partial<PerformanceBudget>) => void;
   addWarning: (warning: string) => void;
@@ -294,6 +298,7 @@ const defaultBudget: PerformanceBudget = {
 
 export const usePerformanceStore = create<PerformanceState>((set) => ({
   stats: { ...DEFAULT_PERFORMANCE_STATS },
+  isProfilerVisible: false,
   isProfilerOpen: false,
   history: [],
   budget: defaultBudget,
@@ -333,6 +338,7 @@ export const usePerformanceStore = create<PerformanceState>((set) => ({
       };
     }),
 
+  setProfilerVisible: (visible) => set({ isProfilerVisible: visible }),
   setProfilerOpen: (open) => set({ isProfilerOpen: open }),
 
   setBudget: (budgetUpdate) =>

@@ -28,7 +28,7 @@ Click **Load** in the toolbar and select a `.forge` file.
 ```
 
 ## New Scene
-Start fresh with a default scene:
+Start fresh. A 3D scene starts with a light and a solid ground, a 2D scene is empty. With `"empty": true` a 3D scene is empty too:
 ```json
 {"command": "new_scene", "params": {}}
 ```

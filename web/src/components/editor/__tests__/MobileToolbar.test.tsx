@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
+import { addObjectWithFeedback } from '../spawnFeedback';
 import { MobileToolbar } from '../MobileToolbar';
 import { useEditorStore } from '@/stores/editorStore';
 
@@ -29,9 +30,10 @@ vi.mock('lucide-react', () => ({
   Sparkles: (props: Record<string, unknown>) => <span data-testid="sparkles-icon" {...props} />,
 }));
 
+vi.mock('../spawnFeedback', () => ({ addObjectWithFeedback: vi.fn() }));
+
 describe('MobileToolbar', () => {
   const mockSetGizmoMode = vi.fn();
-  const mockSpawnEntity = vi.fn();
   const mockOnToggleLeft = vi.fn();
   const mockOnToggleRight = vi.fn();
   const mockOnQuickStart = vi.fn();
@@ -42,7 +44,6 @@ describe('MobileToolbar', () => {
       const state = {
         gizmoMode,
         setGizmoMode: mockSetGizmoMode,
-        spawnEntity: mockSpawnEntity,
       };
       return typeof selector === 'function' ? selector(state) : state;
     });
@@ -111,10 +112,10 @@ describe('MobileToolbar', () => {
     expect(screen.getByTestId('add-entity-menu')).toBeInTheDocument();
   });
 
-  it('calls spawnEntity when AddEntityMenu triggers spawn', () => {
+  it('adds the object that AddEntityMenu names', () => {
     render(<MobileToolbar onToggleLeft={mockOnToggleLeft} onToggleRight={mockOnToggleRight} onQuickStart={mockOnQuickStart} />);
     fireEvent.click(screen.getByTestId('add-entity-menu'));
-    expect(mockSpawnEntity).toHaveBeenCalledWith('cube');
+    expect(addObjectWithFeedback).toHaveBeenCalledWith('cube');
   });
 
   // PF-1215: on a compact viewport this is the ONLY visible entry into the

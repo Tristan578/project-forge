@@ -96,6 +96,15 @@ export function partOf(
   return null;
 }
 
+/** Components that only work when something can touch the object, which takes physics. */
+const NEEDS_TOUCH: ReadonlySet<GameComponentData['type']> = new Set([
+  'characterController', 'collectible', 'damageZone', 'checkpoint', 'teleporter', 'triggerZone',
+]);
+
+export function needsPhysics(entityId: string, components: readonly GameComponentData[]): boolean {
+  return components.some((component) => NEEDS_TOUCH.has(component.type) || isOwnGoal(entityId, component));
+}
+
 /** The components a part puts on the object itself. */
 export function componentsFor(part: GamePart, entityId: string, position: Vec3): GameComponentData[] {
   switch (part) {

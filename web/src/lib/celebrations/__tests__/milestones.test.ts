@@ -25,42 +25,37 @@ describe('milestones', () => {
 
   describe('hasCelebrated', () => {
     it('returns false when no milestones have been celebrated', () => {
-      expect(hasCelebrated('FIRST_ENTITY')).toBe(false);
+      expect(hasCelebrated('FIRST_SCENE')).toBe(false);
     });
 
     it('returns true after the milestone has been celebrated', () => {
-      checkMilestone('FIRST_ENTITY');
-      expect(hasCelebrated('FIRST_ENTITY')).toBe(true);
+      checkMilestone('FIRST_SCENE');
+      expect(hasCelebrated('FIRST_SCENE')).toBe(true);
     });
 
     it('returns false for uncelebrated milestones when others have been recorded', () => {
-      checkMilestone('FIRST_ENTITY');
-      expect(hasCelebrated('FIRST_PLAY')).toBe(false);
+      checkMilestone('FIRST_SCENE');
+      expect(hasCelebrated('FIRST_PUBLISH')).toBe(false);
     });
   });
 
   describe('checkMilestone', () => {
     it('returns celebration data on first call', () => {
-      const data = checkMilestone('FIRST_ENTITY');
+      const data = checkMilestone('FIRST_SCENE');
       expect(data).not.toBeNull();
       expect(data?.title).not.toBe('');
       expect(data?.message).not.toBe('');
     });
 
     it('returns null on second call (already celebrated)', () => {
-      checkMilestone('FIRST_ENTITY');
-      const second = checkMilestone('FIRST_ENTITY');
+      checkMilestone('FIRST_SCENE');
+      const second = checkMilestone('FIRST_SCENE');
       expect(second).toBeNull();
     });
 
     it('returns data for FIRST_SCENE', () => {
       const data = checkMilestone('FIRST_SCENE');
       expect(data?.title).toContain('scene');
-    });
-
-    it('returns data for FIRST_PLAY', () => {
-      const data = checkMilestone('FIRST_PLAY');
-      expect(data?.title).not.toBe('');
     });
 
     it('returns data for FIRST_PUBLISH', () => {
@@ -84,19 +79,19 @@ describe('milestones', () => {
     });
 
     it('persists celebration to localStorage', () => {
-      checkMilestone('FIRST_ENTITY');
+      checkMilestone('FIRST_SCENE');
       const raw = localStorageStore[MILESTONE_STORAGE_KEY];
       expect(raw).toBeTypeOf('string');
       const parsed = JSON.parse(raw) as string[];
-      expect(parsed).toContain('FIRST_ENTITY');
+      expect(parsed).toContain('FIRST_SCENE');
     });
 
     it('accumulates multiple milestones in storage', () => {
-      checkMilestone('FIRST_ENTITY');
-      checkMilestone('FIRST_PLAY');
+      checkMilestone('FIRST_SCENE');
+      checkMilestone('FIRST_PUBLISH');
       const parsed = JSON.parse(localStorageStore[MILESTONE_STORAGE_KEY]) as string[];
-      expect(parsed).toContain('FIRST_ENTITY');
-      expect(parsed).toContain('FIRST_PLAY');
+      expect(parsed).toContain('FIRST_SCENE');
+      expect(parsed).toContain('FIRST_PUBLISH');
     });
   });
 
@@ -107,10 +102,9 @@ describe('milestones', () => {
     });
 
     it('returns the set of previously celebrated milestones', () => {
-      checkMilestone('FIRST_ENTITY');
+      checkMilestone('FIRST_SCENE');
       checkMilestone('FIRST_SCENE');
       const result = getCelebratedMilestones();
-      expect(result.has('FIRST_ENTITY')).toBe(true);
       expect(result.has('FIRST_SCENE')).toBe(true);
     });
 
@@ -129,17 +123,17 @@ describe('milestones', () => {
 
   describe('resetMilestones', () => {
     it('clears all celebrated milestones from storage', () => {
-      checkMilestone('FIRST_ENTITY');
-      checkMilestone('FIRST_PLAY');
+      checkMilestone('FIRST_SCENE');
+      checkMilestone('FIRST_PUBLISH');
       resetMilestones();
-      expect(hasCelebrated('FIRST_ENTITY')).toBe(false);
-      expect(hasCelebrated('FIRST_PLAY')).toBe(false);
+      expect(hasCelebrated('FIRST_SCENE')).toBe(false);
+      expect(hasCelebrated('FIRST_PUBLISH')).toBe(false);
     });
 
     it('allows milestones to fire again after reset', () => {
-      checkMilestone('FIRST_ENTITY');
+      checkMilestone('FIRST_SCENE');
       resetMilestones();
-      const data = checkMilestone('FIRST_ENTITY');
+      const data = checkMilestone('FIRST_SCENE');
       expect(data).not.toBeNull();
     });
   });

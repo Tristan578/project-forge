@@ -84,23 +84,13 @@ describe('OnboardingChecklist', () => {
     expect(screen.getByText('Basics')).toBeInTheDocument();
   });
 
-  it('renders Advanced section', () => {
+  it('starts with a first game, and asks only for what a beginner can see (#10667)', () => {
     setupStore();
     render(<OnboardingChecklist />);
-    expect(screen.getByText('Advanced')).toBeInTheDocument();
-  });
-
-  it('shows "Locked" badge on Advanced when basics not complete', () => {
-    setupStore();
-    render(<OnboardingChecklist />);
-    expect(screen.getByText('Locked')).toBeInTheDocument();
-  });
-
-  it('renders checklist task titles', () => {
-    setupStore();
-    render(<OnboardingChecklist />);
-    expect(screen.getByText('Create Your First Entity')).toBeInTheDocument();
-    expect(screen.getByText('Write a Script')).toBeInTheDocument();
+    const titles = ['Add a player', 'Add a coin or a goal', 'Press Play', 'Win your game'];
+    for (const title of titles) expect(screen.getByText(title)).toBeInTheDocument();
+    expect(screen.queryByText(/physics|script|entity/i)).toBeNull();
+    expect(screen.queryByText('Locked')).toBeNull();
   });
 
   // #10171: finishing a hands-on tutorial means the user has onboarded and the
@@ -190,10 +180,7 @@ describe('OnboardingChecklist', () => {
 
       act(() => {
         listener({
-          nodeCount: 1,
-          primaryMaterial: null,
-          physicsEnabled: false,
-          allScripts: {},
+          allGameComponents: {},
           cloudSaveStatus: 'idle',
           particleEnabled: false,
           entityAudio: {},
@@ -237,13 +224,20 @@ describe('OnboardingChecklist', () => {
       expect(screen.getByText('0 / 13')).toBeInTheDocument();
     });
 
+    it.each(['FIRST_PLAY', 'FIRST_WIN'])('keeps %s ticked after the game has stopped', (milestone) => {
+      localStorage.setItem('spawnforge-celebrated-milestones', JSON.stringify([milestone]));
+      setupStore();
+      render(<OnboardingChecklist />);
+      emitState();
+      expect(screen.getByText('1 / 13')).toBeInTheDocument();
+    });
+
     it('counts several completed tasks together', () => {
       setupStore();
       render(<OnboardingChecklist />);
 
       emitState({
-        nodeCount: 3,
-        physicsEnabled: true,
+        allGameComponents: { hero: [{ type: 'characterController' }], gold: [{ type: 'collectible' }] },
         entityAudio: { 'ent-1': { assetId: 'asset-1' } },
       });
 
@@ -253,7 +247,7 @@ describe('OnboardingChecklist', () => {
     // #10170: the first AI-built game. Completion is rebuilt from each snapshot,
     // so the status alone would untick the task when the next run starts; the
     // FIRST_AI_GENERATION record (written by useCelebrations) keeps it ticked.
-    describe('"Build a Game with AI"', () => {
+    describe('"Let the AI build a game"', () => {
       const recordFirstAiGeneration = () =>
         localStorage.setItem(
           'spawnforge-celebrated-milestones',
@@ -300,72 +294,6 @@ describe('OnboardingChecklist', () => {
         emitState({ orchestratorStatus: 'decomposing' });
 
         expect(screen.getByText('0 / 13')).toBeInTheDocument();
-      });
-    });
-
-    // #10170 review: "Build a Game with AI" joined Basics after users had
-    // already unlocked Advanced with the six original tasks. Nothing about the
-    // unlock is persisted — it is recomputed from live state — so counting the
-    // new task in the gate would re-lock Advanced for every one of them.
-    describe('Advanced unlock', () => {
-      /**
-       * Satisfy the six original basics, with no AI build ever completed. Two of
-       * them read other stores rather than the snapshot: "Use AI Chat" reads the
-       * chat history and "Export Your Game" reads `useEditorStore.getState()`.
-       */
-      function completeSixOriginalBasics(over: Record<string, unknown> = {}) {
-        vi.mocked(useChatStore.getState).mockImplementation(
-          () => ({ messages: [{ role: 'user', content: 'hi' }] }) as never,
-        );
-        vi.mocked(_useEditorStore.getState).mockImplementation(
-          () => ({ cloudSaveStatus: 'saved' }) as never,
-        );
-        emitState({
-          nodeCount: 3,
-          primaryMaterial: { baseColor: [1, 0, 0, 1] },
-          physicsEnabled: true,
-          allScripts: { s1: { source: 'x'.repeat(60) } },
-          cloudSaveStatus: 'saved',
-          ...over,
-        });
-      }
-
-      /** A section's "done/total" count: JSX splits it across text nodes. */
-      const sectionCount = (text: string) =>
-        screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === text);
-
-      it('stays unlocked for a user with the six original basics and no AI build', () => {
-        setupStore();
-        render(<OnboardingChecklist />);
-
-        completeSixOriginalBasics();
-
-        // Basics reads 6 of 7 — the AI task is still offered, just not a gate.
-        expect(sectionCount('6/7')).toBeInTheDocument();
-        expect(screen.queryByText('Locked')).toBeNull();
-        expect(sectionCount('0/6')).toBeInTheDocument();
-      });
-
-      it('stays locked when an AI build stands in for one of the original basics', () => {
-        // A new user still has to do the original basics: the AI task is not a
-        // substitute for any of them.
-        setupStore();
-        render(<OnboardingChecklist />);
-
-        completeSixOriginalBasics({ physicsEnabled: false, orchestratorStatus: 'completed' });
-
-        expect(sectionCount('6/7')).toBeInTheDocument();
-        expect(screen.getByText('Locked')).toBeInTheDocument();
-      });
-
-      it('is locked for a brand-new user with nothing done', () => {
-        setupStore();
-        render(<OnboardingChecklist />);
-
-        emitState();
-
-        expect(sectionCount('0/7')).toBeInTheDocument();
-        expect(screen.getByText('Locked')).toBeInTheDocument();
       });
     });
 

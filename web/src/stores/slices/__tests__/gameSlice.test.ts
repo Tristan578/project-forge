@@ -793,6 +793,21 @@ describe('gameSlice', () => {
       await vi.waitFor(() => expect(trackPlayModeStarted).toHaveBeenCalledTimes(1));
     });
 
+    it('counts what there is to collect, and what was collected, anew for each Play (#10674)', () => {
+      const coin: GameComponentData = {
+        type: 'collectible', collectible: { value: 1, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 90 },
+      };
+      const scene = winnableReader();
+      // `deleted` is not in the scene any more.
+      setWinnabilityStateReader(() => ({ ...scene, allGameComponents: { ...scene.allGameComponents, goal: [coin], deleted: [coin] } }));
+      store.getState().play();
+      expect(store.getState()).toMatchObject({ collectibleCount: 1, collectedCount: 0 });
+      store.getState().countCollected();
+      expect(store.getState().collectedCount).toBe(1);
+      store.getState().play();
+      expect(store.getState().collectedCount).toBe(0);
+    });
+
     it('forgets the note when the next Play can be won', () => {
       store.getState().setNoWayToWin(true);
       setWinnabilityStateReader(winnableReader);

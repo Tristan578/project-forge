@@ -11,7 +11,7 @@ import { executeToolCall } from '@/lib/chat/executor';
 import { recordEntityObservation } from '@/lib/game-creation/engineObservation';
 import { validateWinnability } from '@/lib/playMode/winnabilityValidator';
 import { partOf } from '../gameParts';
-import { addGamePart, addWayToWin, setGamePart } from '../gamePartActions';
+import { addGamePart, addMissingPhysics, addObject, addWayToWin, setGamePart } from '../gamePartActions';
 
 type Thing = { position: number[]; scale: number[]; physics?: Record<string, unknown> };
 let things: Record<string, Thing>;
@@ -37,21 +37,24 @@ function addThing(id: string, name: string, thing: Partial<Thing> = {}) {
   });
 }
 
+/** What the engine does after the call has returned. */
+const later = (work: () => void) => { setImmediate(work); };
+
 const dispatch = vi.fn((command: string, payload: unknown) => {
   const { entityId = '', ...rest } = payload as { entityId?: string } & Record<string, unknown>;
   const known = things[entityId];
   switch (command) {
     case 'spawn_entity':
-      setTimeout(() => addThing(rest.id as string, rest.name as string, { position: rest.position as number[] }), 1);
+      later(() => addThing(rest.id as string, rest.name as string, { ...(rest.position ? { position: rest.position as number[] } : {}) }));
       break;
     case 'get_entity_details':
-      if (known) setTimeout(() => recordEntityObservation({ entityId, rotation: [0, 0, 0], physics: null, ...known }), 1);
+      if (known) later(() => recordEntityObservation({ entityId, rotation: [0, 0, 0], physics: null, ...known }));
       break;
     case 'update_transform':
       if (known) Object.assign(known, rest);
       break;
     case 'toggle_physics':
-      if (known) setTimeout(() => { if (rest.enabled) known.physics = {}; else delete known.physics; }, 0);
+      if (known) later(() => { if (rest.enabled) known.physics = {}; else delete known.physics; });
       break;
     case 'update_physics':
       if (known?.physics) known.physics = rest;
@@ -60,7 +63,7 @@ const dispatch = vi.fn((command: string, payload: unknown) => {
       if (known) selected = entityId;
       break;
     case 'play': useEditorStore.setState({ engineMode: 'play' }); break;
-    case 'stop': setTimeout(() => useEditorStore.setState({ engineMode: 'edit' }), 1); break;
+    case 'stop': later(() => useEditorStore.setState({ engineMode: 'edit' })); break;
   }
   return { success: true };
 });
@@ -124,6 +127,27 @@ describe('adding parts', () => {
     expect(await addGamePart('coin')).toMatchObject({ ok: false, error: expect.stringContaining('Stop the game') });
     expect(dispatch).not.toHaveBeenCalled();
   });
+});
+
+describe('adding a plain object (#10674)', () => {
+  it('selects it, and puts the next one on another place', async () => {
+    const first = idOf(await addObject('cube'));
+    expect(selected).toBe(first);
+    const second = idOf(await addObject('cube'));
+    expect(selected).toBe(second);
+    expect(things[second].position).not.toEqual(things[first].position);
+  });
+
+  it('leaves the place of a light to the engine', async () => {
+    await addObject('directional_light');
+    expect(dispatch.mock.calls.find(([command]) => command === 'spawn_entity')?.[1]).not.toHaveProperty('position');
+  });
+});
+
+it('lets a coin that was made by hand be touched (#10667)', async () => {
+  addThing('box', 'Box');
+  await addMissingPhysics('box');
+  expect(things.box.physics).toMatchObject({ bodyType: 'fixed', isSensor: true });
 });
 
 describe('changing the part of an object', () => {

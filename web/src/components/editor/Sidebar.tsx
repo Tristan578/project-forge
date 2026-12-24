@@ -6,7 +6,7 @@ import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { AddEntityMenu, EntityType } from './AddEntityMenu';
-import { spawnEntityWithFeedback } from './spawnFeedback';
+import { addObjectWithFeedback } from './spawnFeedback';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ComplexityToggle } from './ComplexityToggle';
 
@@ -45,7 +45,6 @@ export function Sidebar() {
   const [showComplexity, setShowComplexity] = useState(false);
   const gizmoMode = useEditorStore((s) => s.gizmoMode);
   const setGizmoMode = useEditorStore((s) => s.setGizmoMode);
-  const spawnEntity = useEditorStore((s) => s.spawnEntity);
   const deleteSelectedEntities = useEditorStore((s) => s.deleteSelectedEntities);
   const duplicateSelectedEntity = useEditorStore((s) => s.duplicateSelectedEntity);
   const primaryId = useEditorStore((s) => s.primaryId);
@@ -177,7 +176,7 @@ export function Sidebar() {
   }, [setGizmoMode, deleteSelectedEntities, duplicateSelectedEntity, primaryId, undo, redo, toggleGrid, setCameraPreset, toggleCoordinateMode, rightPanelTab, setRightPanelTab, engineMode, play, stop]);
 
   const handleSpawnEntity = (type: EntityType) => {
-    spawnEntityWithFeedback(spawnEntity, type);
+    void addObjectWithFeedback(type);
   };
 
   // Check if exactly 2 entities are selected for CSG operations

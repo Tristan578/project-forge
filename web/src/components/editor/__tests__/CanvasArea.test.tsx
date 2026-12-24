@@ -49,6 +49,12 @@ vi.mock('../InitOverlay', () => ({
   InitOverlay: () => null,
 }));
 
+vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => <p>getting started</p> }));
+vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => null }));
+vi.mock('../StartHint', () => ({ StartHint: () => <p>start here</p> }));
+vi.mock('../SimpleScore', () => ({ SimpleScore: () => <p>score</p> }));
+vi.mock('@/lib/gameParts/followCamera', () => ({ startFollowingPlayer: vi.fn(), stopFollowingPlayer: vi.fn() }));
+
 vi.mock('../NoWayToWinNote', () => ({
   NoWayToWinNote: () => <p>no way to win</p>,
 }));
@@ -67,6 +73,7 @@ vi.mock('../ui-builder/UIRuntimeRenderer', () => ({
 
 import { useEditorStore } from '@/stores/editorStore';
 import { useViewport } from '@/hooks/useViewport';
+import { startFollowingPlayer, stopFollowingPlayer } from '@/lib/gameParts/followCamera';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { useRenderErrorStore } from '@/stores/renderErrorStore';
 
@@ -373,6 +380,28 @@ describe('CanvasArea', () => {
       expect(queryAllByText('no way to win')).toHaveLength(shown);
       unmount();
     }
+  });
+
+  it('helps while editing, and gives the view to the game in Play (#10667, #10674)', () => {
+    vi.mocked(useViewport).mockReturnValue({ ...vi.mocked(useViewport)('x'), isReady: true });
+    mockEditorStore();
+    const { queryByText, rerender } = render(<CanvasArea />);
+    expect(queryByText('getting started')).toBeInTheDocument();
+    expect(queryByText('start here')).toBeInTheDocument();
+    expect(queryByText('score')).toBeNull();
+    expect(startFollowingPlayer).not.toHaveBeenCalled();
+
+    mockEditorStore({ engineMode: 'play' });
+    rerender(<CanvasArea />);
+    expect(queryByText('getting started')).toBeNull();
+    expect(queryByText('start here')).toBeNull();
+    expect(queryByText('score')).toBeInTheDocument();
+    expect(startFollowingPlayer).toHaveBeenCalledTimes(1);
+
+    vi.mocked(stopFollowingPlayer).mockClear();
+    mockEditorStore({ engineMode: 'edit' });
+    rerender(<CanvasArea />);
+    expect(stopFollowingPlayer).toHaveBeenCalledTimes(1);
   });
 
   describe('keys in Play (#10668)', () => {
