@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 
 use super::entity_factory::Undeletable;
-use super::entity_id::EntityId;
+use super::entity_id::{EntityId, EntityName};
 use super::history::{HierarchyMove, HierarchyPlace, HistoryStack, UndoableAction};
 use super::pending_commands::{PendingCommands, ReparentRequest};
 #[cfg(target_arch = "wasm32")]
@@ -34,10 +34,12 @@ pub fn apply_reparent_requests(world: &mut World) {
         let to = ids.get(&request.entity_id).and_then(|entity| place_of(world, *entity));
         if let (Some(from), Some(to)) = (from, to) {
             if from != to {
-                moves.push(HierarchyMove { entity_id: request.entity_id.clone(), from, to });
+                let name = ids.get(&request.entity_id).and_then(|entity| world.get::<EntityName>(*entity));
+                let name = name.map_or_else(|| "Entity".to_string(), |name| name.0.clone());
+                moves.push(HierarchyMove { entity_id: request.entity_id.clone(), name, from, to });
             }
         }
-        emit_reparent_result(&request, error);
+        emit_reparent_result(&request.entity_id, request.request_id.as_deref(), error);
     }
     // One step: objects that are selected move together, and come back together.
     if !moves.is_empty() {
@@ -61,14 +63,18 @@ fn place_of(world: &World, entity: Entity) -> Option<HierarchyPlace> {
         return Some(HierarchyPlace { parent_id: None, index: 0 });
     };
     let parent_id = Some(world.get::<EntityId>(parent)?.0.clone());
-    let index = world.get::<Children>(parent)?.iter().position(|child| child == entity)?;
+    let index = world.get::<Children>(parent)?.iter()
+        .take_while(|child| *child != entity)
+        .filter(|child| world.entity(*child).contains::<EntityId>())
+        .count();
     Some(HierarchyPlace { parent_id, index })
 }
 
 /// Undo or redo of moves: puts each object at its place, one after the other.
 ///
-/// An object or a parent that is gone is left out, and so is a move that would make a loop.
-/// The history goes back in order, so neither happens unless a step was lost.
+/// The same rules hold as for a move by the author. A move that is refused leaves its object
+/// where it is, and the author hears of it. The history goes back in order, so that happens
+/// only when a step was lost.
 pub struct PutBack(pub Vec<(String, HierarchyPlace)>);
 
 impl Command for PutBack {
@@ -77,20 +83,15 @@ impl Command for PutBack {
     fn apply(self, world: &mut World) {
         let ids = entities_by_id(world);
         for (entity_id, place) in self.0 {
-            let parent = place.parent_id.as_ref().map(|id| ids.get(id).copied());
-            let (Some(&entity), false) = (ids.get(&entity_id), parent == Some(None)) else {
-                tracing::warn!("undo: '{entity_id}' or its parent is no longer in the scene");
-                continue;
+            let request = ReparentRequest {
+                insert_index: place.parent_id.as_ref().map(|_| place.index),
+                entity_id,
+                new_parent_id: place.parent_id,
+                request_id: None,
             };
-            let parent = parent.flatten();
-            if parent.is_some_and(|parent| is_in(world, parent, entity)) {
-                tracing::warn!("undo: '{entity_id}' cannot go back into an object that it contains");
-                continue;
-            }
-            world.entity_mut(entity).remove::<ChildOf>();
-            if let Some(parent) = parent {
-                let count = world.get::<Children>(parent).map_or(0, |children| children.len());
-                world.entity_mut(parent).insert_children(place.index.min(count), &[entity]);
+            if let Err(error) = process_reparent(world, &ids, &request) {
+                tracing::warn!("undo or redo of a move: '{}': {error}", request.entity_id);
+                emit_reparent_result(&request.entity_id, None, Some(error));
             }
         }
     }
@@ -150,11 +151,11 @@ fn is_in(world: &World, entity: Entity, container: Entity) -> bool {
 
 /// Emit reparent result event to JavaScript.
 #[cfg(target_arch = "wasm32")]
-fn emit_reparent_result(request: &ReparentRequest, error: Option<String>) {
+fn emit_reparent_result(entity_id: &str, request_id: Option<&str>, error: Option<String>) {
     let payload = serde_json::json!({
         "success": error.is_none(),
-        "entityId": request.entity_id,
-        "requestId": request.request_id,
+        "entityId": entity_id,
+        "requestId": request_id,
         "error": error,
     });
 
@@ -163,7 +164,7 @@ fn emit_reparent_result(request: &ReparentRequest, error: Option<String>) {
 
 /// No-op on non-wasm targets.
 #[cfg(not(target_arch = "wasm32"))]
-fn emit_reparent_result(_request: &ReparentRequest, _error: Option<String>) {}
+fn emit_reparent_result(_entity_id: &str, _request_id: Option<&str>, _error: Option<String>) {}
 
 #[cfg(test)]
 mod tests {
@@ -271,6 +272,50 @@ mod tests {
         world.insert_resource(HistoryStack::default());
         ask(&mut world, &[("a", Some("b"), None), ("b", Some("a"), None), ("a", None, None)]);
         assert!(!world.resource::<HistoryStack>().can_undo());
+    }
+
+    /// Neither can happen while the history is whole: these steps are made up.
+    #[test]
+    fn undo_makes_no_loop_and_keeps_the_editor_camera_out_of_objects() {
+        let (mut world, e) = world(&["a", "b", "camera"]);
+        world.entity_mut(e[2]).insert(Undeletable);
+        ask(&mut world, &[("b", Some("a"), None)]);
+        let top = || HierarchyPlace { parent_id: None, index: 0 };
+        let lost = |id: &str, parent: &str| HierarchyMove {
+            entity_id: id.into(), name: id.into(), from: HierarchyPlace { parent_id: Some(parent.into()), index: 0 }, to: top(),
+        };
+        let mut history = HistoryStack::default();
+        history.push(UndoableAction::Reparent { moves: vec![lost("a", "b"), lost("camera", "a")] });
+        world.insert_resource(history);
+        step(&mut world, true);
+        assert_eq!([e[0], e[1], e[2]].map(|x| parent(&world, x)), [None, Some(e[0]), None]);
+    }
+
+    /// The hidden children of a tilemap and an effect are made anew, before or behind the others.
+    #[test]
+    fn undo_counts_the_place_without_hidden_children() {
+        let (mut world, e) = world(&["p", "a", "b"]);
+        ask(&mut world, &[("a", Some("p"), None), ("b", Some("p"), None)]);
+        world.insert_resource(HistoryStack::default());
+        ask(&mut world, &[("b", None, None)]);
+        let hidden = world.spawn_empty().id();
+        world.entity_mut(e[0]).insert_children(0, &[hidden]);
+        step(&mut world, true);
+        assert_eq!(children(&world, e[0]), [hidden, e[1], e[2]]);
+        ask(&mut world, &[("a", None, None)]);
+        step(&mut world, true);
+        assert_eq!(children(&world, e[0]), [hidden, e[1], e[2]]);
+    }
+
+    #[test]
+    fn the_undo_button_names_what_moved() {
+        let (mut world, e) = world(&["a", "b", "c"]);
+        world.entity_mut(e[1]).insert(EntityName("Door".to_string()));
+        world.insert_resource(HistoryStack::default());
+        ask(&mut world, &[("b", Some("a"), None)]);
+        assert_eq!(world.resource::<HistoryStack>().undo_description().unwrap(), "Move 'Door' in the hierarchy");
+        ask(&mut world, &[("b", None, None), ("c", Some("a"), None)]);
+        assert_eq!(world.resource::<HistoryStack>().undo_description().unwrap(), "Move 2 objects in the hierarchy");
     }
 
     #[test]

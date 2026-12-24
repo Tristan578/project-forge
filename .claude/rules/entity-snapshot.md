@@ -32,7 +32,7 @@ paths:
 - Struct fields: `SelectionChangedEvent { selected_ids, primary_id, primary_name }` — NOT a unit struct. New systems must construct it properly
 
 ## History System
-- `UndoableAction` enum (30 variants): TransformChange, MultiTransformChange, Rename, Spawn, Delete, Duplicate, VisibilityChange, MaterialChange, LightChange, PhysicsChange, ScriptChange, AudioChange, ReverbZoneChange, ParticleChange, ShaderChange, CsgOperation, TerrainChange, ExtrudeShape, LatheShape, ArrayEntity, CombineMeshes, JointChange, GameComponentChange, AnimationClipChange, SpriteChange, Physics2dChange, Physics2dToggle, Joint2dChange, TilemapChange, SkeletonChange
+- `UndoableAction` enum (31 variants): TransformChange, MultiTransformChange, Rename, Reparent, Spawn, Delete, Duplicate, VisibilityChange, MaterialChange, LightChange, PhysicsChange, ScriptChange, AudioChange, ReverbZoneChange, ParticleChange, ShaderChange, CsgOperation, TerrainChange, ExtrudeShape, LatheShape, ArrayEntity, CombineMeshes, JointChange, GameComponentChange, AnimationClipChange, SpriteChange, Physics2dChange, Physics2dToggle, Joint2dChange, TilemapChange, SkeletonChange
 - Entity IDs preserved on undo/redo for reference stability
 - `GizmoInteractionState` tracks drag start/end for transform history
 

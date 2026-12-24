@@ -238,7 +238,8 @@ impl EntitySnapshot {
 pub struct HierarchyPlace {
     /// `None` is the top level, which has no order.
     pub parent_id: Option<String>,
-    /// The place among all children of the parent, also those without an `EntityId`.
+    /// The place among the children that the hierarchy shows, which have an `EntityId`. The
+    /// hidden children of a tilemap or an effect are made anew, so counting them would mislead.
     pub index: usize,
 }
 
@@ -246,6 +247,8 @@ pub struct HierarchyPlace {
 #[derive(Debug, Clone)]
 pub struct HierarchyMove {
     pub entity_id: String,
+    /// For the Undo button.
+    pub name: String,
     pub from: HierarchyPlace,
     pub to: HierarchyPlace,
 }
@@ -501,8 +504,10 @@ impl UndoableAction {
             UndoableAction::MultiTransformChange { transforms } => {
                 format!("Transform {} objects", transforms.len())
             }
-            UndoableAction::Reparent { moves } if moves.len() == 1 => "Move in the hierarchy".to_string(),
-            UndoableAction::Reparent { moves } => format!("Move {} objects in the hierarchy", moves.len()),
+            UndoableAction::Reparent { moves } => match moves.as_slice() {
+                [only] => format!("Move '{}' in the hierarchy", only.name),
+                _ => format!("Move {} objects in the hierarchy", moves.len()),
+            },
             UndoableAction::Rename { new_name, .. } => format!("Rename to '{}'", new_name),
             UndoableAction::Spawn { snapshot } => format!("Create '{}'", snapshot.name),
             UndoableAction::Delete { snapshot } => format!("Delete '{}'", snapshot.name),
