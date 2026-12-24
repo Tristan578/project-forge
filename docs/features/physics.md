@@ -42,11 +42,11 @@ SpawnForge uses the Rapier physics engine for real-time 3D physics. Physics runs
 
 | Shape | Description |
 |-------|-------------|
-| Cuboid | Box collider (matches entity scale) |
+| Cuboid | Box as large as the object. On a flat Plane, its top lies on the visible surface |
 | Sphere | Ball collider |
 | Capsule | Pill-shaped (good for characters) |
 | Cylinder | Cylindrical collider |
-| Auto (Trimesh) | Matches the exact mesh geometry |
+| Auto | The shape of the object itself: ball, cylinder, capsule or cone, and a box for everything else, imported models included |
 
 ## Physics Properties
 
@@ -82,7 +82,7 @@ Set global gravity (default: [0, -9.81, 0]):
 
 ## Tips
 - Physics only runs in **Play mode** — press Play to test
-- Set the ground plane to **Static** body type so objects land on it
+- Turn physics on for a Plane, or for a wide flat box or cylinder, and it becomes a **Fixed** ground that stays in place. Everything else starts as **Dynamic** and falls. You can change the body type of either
 - Use **Kinematic** bodies for objects you move via script — they push dynamic bodies without being pushed back
 - **Sensors** are great for trigger zones (detect when player enters an area)
 - All physics changes support **undo/redo**
