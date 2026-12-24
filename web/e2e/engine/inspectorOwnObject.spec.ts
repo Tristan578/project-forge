@@ -55,4 +55,18 @@ test('a second object can get physics after one that has it was selected @engine
   await shows(ground, 'Ground', true, 0);
   await select(ground, 'toggle');
   await shows(player, 'Player', true, 3);
+
+  // After a light, an object has its material again, and no light.
+  const parts = () => page.evaluate(() => {
+    const { primaryLight, primaryMaterial } = (window.__EDITOR_STORE as Store).getState();
+    return { light: primaryLight !== null, material: primaryMaterial !== null };
+  });
+  const lamp = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().spawnEntity('point_light', 'Lamp', [0, 5, 0]));
+  if (!lamp) throw new Error('The engine did not spawn Lamp');
+  await expect.poll(() => page.evaluate((id) =>
+    Object.hasOwn((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes, id), lamp), soon).toBe(true);
+  await select(lamp);
+  await expect.poll(parts, soon).toEqual({ light: true, material: false });
+  await select(player);
+  await expect.poll(parts, soon).toEqual({ light: false, material: true });
 });

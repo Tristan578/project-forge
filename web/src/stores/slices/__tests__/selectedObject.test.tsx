@@ -35,6 +35,7 @@ const everyReport = (id: string): EngineEvent[] => [
   about(id, 'PARTICLE_CHANGED', { particle: { preset: 'fire' }, enabled: true }),
   about(id, 'SHADER_CHANGED', { data: { shaderType: 'toon' } }),
   about(id, 'ANIMATION_STATE_CHANGED', { availableClips: [{ name: 'Walk' }] }),
+  about(id, 'ANIMATION_LIST_CHANGED', { availableClips: [{ name: 'Walk' }] }),
   about(id, 'ANIMATION_CLIP_CHANGED', { duration: 1, tracks: [] }),
   about(id, 'GAME_COMPONENT_CHANGED', { components: [{ type: 'collectible', value: 1, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 90 }] }),
 ];
@@ -99,6 +100,13 @@ describe('the selected object', () => {
 
     expect(values()).toEqual(EMPTY);
     expect(useEditorStore.getState().describedId).toBe('bare');
+    // Whatever its name: nothing else in the store may still hold what the reports wrote,
+    // except the records that keep a value for each object by its id.
+    const initial = useEditorStore.getInitialState() as unknown as Record<string, unknown>;
+    const left = Object.entries(useEditorStore.getState())
+      .filter(([key, value]) => typeof value !== 'function' && JSON.stringify(value) !== JSON.stringify(initial[key]))
+      .map(([key]) => key);
+    expect(left.filter((key) => !/^(selectedIds|primaryId|primaryName|describedId|all[A-Z]\w+)$/.test(key))).toEqual([]);
   });
 
   it.each([
@@ -134,6 +142,16 @@ describe('the selected object', () => {
     await engineSelects('full', everyReport('full'));
     useEditorStore.setState({ engineMode: 'play' });
     useEditorStore.getState().selectEntity('bare', 'replace');
+    expect(values()).toEqual(EMPTY);
+  });
+
+  it('ignores a report that comes before the engine has answered the click', async () => {
+    await engineSelects('full', everyReport('full'));
+    useEditorStore.getState().selectEntity('bare', 'replace');
+    send(about('bare', 'PHYSICS_CHANGED', { ...PHYSICS, enabled: true }));
+    await Promise.resolve();
+    expect(useEditorStore.getState().describedId).toBe('full');
+    await engineSelects('bare', []);
     expect(values()).toEqual(EMPTY);
   });
 

@@ -8,7 +8,7 @@
  * physics showed the ticked Physics box of the last one, and ticking it did nothing.
  *
  * A new field that describes the selected object belongs in this list.
- * `selectedObject.test.ts` fails for a `primary*` field that is missing here.
+ * `selectedObject.test.tsx` fails for a `primary*` field that is missing here.
  */
 import type { GameComponentData, ScriptData } from './types';
 

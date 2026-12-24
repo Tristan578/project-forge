@@ -18,16 +18,16 @@ export function handleAnimationEvent(
     case 'ANIMATION_STATE_CHANGED': {
       const animState = castPayload<AnimationPlaybackState>(data);
       applyWhenPrimary(animState.entityId, () => {
-        applyWhenPrimary(animState.entityId, () => {
         useEditorStore.getState().setEntityAnimation(animState.entityId, animState);
-      });
       });
       return true;
     }
 
     case 'ANIMATION_LIST_CHANGED': {
       const animState = castPayload<AnimationPlaybackState>(data);
-      useEditorStore.getState().setEntityAnimation(animState.entityId, animState);
+      applyWhenPrimary(animState.entityId, () => {
+        useEditorStore.getState().setEntityAnimation(animState.entityId, animState);
+      });
       return true;
     }
 
