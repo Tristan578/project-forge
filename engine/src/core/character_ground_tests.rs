@@ -214,6 +214,37 @@ fn a_small_fast_ball_does_not_pass_through_a_plane() {
 }
 
 #[test]
+fn the_player_gets_its_controller_when_play_starts_between_the_two_lifecycles() {
+    // Nothing orders the system that sets the mode against these two, and a WebGL2 build
+    // ran it in between: "Character controller NOT attached", in every start (#10666).
+    let mut app = App::new();
+    app.insert_resource(EngineMode::Edit);
+    app.add_systems(
+        Update,
+        (
+            super::physics::manage_physics_lifecycle,
+            |mut mode: ResMut<EngineMode>| *mode = EngineMode::Play,
+            super::character_controller::manage_character_controller_lifecycle,
+        )
+            .chain(),
+    );
+    let player = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            PhysicsData::default(),
+            PhysicsEnabled,
+            GameComponents { components: vec![GameComponentData::CharacterController(CharacterControllerData::default())] },
+        ))
+        .id();
+    app.update();
+    app.update();
+    assert!(app.world().get::<KinematicCharacterController>(player).is_some());
+    let skipped = &app.world().resource::<CharacterControllerDiagnostics>().skipped_without_collider;
+    assert!(skipped.is_empty(), "no warning about a player that has physics: {skipped:?}");
+}
+
+#[test]
 fn a_player_that_arrives_after_play_started_gets_its_physics() {
     // An exported game: the scene and Play are sent so close together that the objects
     // can come a frame later (#10666).

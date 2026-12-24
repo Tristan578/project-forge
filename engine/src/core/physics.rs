@@ -378,10 +378,11 @@ pub(crate) fn manage_physics_lifecycle(
         }
     }
 
-    // While playing, attach Rapier components to every object that has none. Not only in
-    // the frame Play starts: an exported game loads its scene and presses Play so close
-    // together that the objects can arrive a frame later, and a player without a collider
-    // falls or walks through everything (#10666).
+    // While playing, attach Rapier components to every object that has none, not only in
+    // the frame Play starts (#10666). The mode can change after this system and before the
+    // character lifecycle of the same frame, which then found no collider and never looked
+    // again. That happened in every start of a WebGL2 build. An object can also arrive after
+    // Play has started.
     if current == EngineMode::Play && !to_attach.is_empty() {
         for (entity, physics_data, transform, entity_type) in to_attach.iter() {
             let collider = make_collider(&physics_data.collider_shape, entity_type.copied(), transform.scale);
