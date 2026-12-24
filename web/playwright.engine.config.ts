@@ -107,6 +107,8 @@ export default defineConfig({
   // boots. It raises its cap to E2E_TIMEOUT_PIPELINE_LIVE_MS.
   // e2e/engine/undoDelete.spec.ts (#10579) deletes an object with children and undoes
   // it through the real bridge: one engine boot, under the default cap.
+  // e2e/engine/blockPuzzle.spec.ts (#10666) solves that starter game with the keyboard. One boot; it
+  // raises its cap to twice E2E_TIMEOUT_PIPELINE_LIVE_MS.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,
