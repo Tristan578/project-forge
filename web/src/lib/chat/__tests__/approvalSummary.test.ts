@@ -50,6 +50,13 @@ describe('describeToolAction', () => {
     }
   });
 
+  it('says when opening something replaces the menus and dialogue of the whole project', () => {
+    const replaced = /replace the menus, HUDs and dialogue of the whole project/;
+    expect(describeToolAction('load_scene', { json: '{}', menus: 'incoming' }, noNames)).toMatch(replaced);
+    expect(describeToolAction('restore_checkpoint', { checkpointId: 'c', menus: 'incoming' }, noNames)).toMatch(replaced);
+    expect(describeToolAction('load_scene', { json: '{}' }, noNames)).not.toMatch(replaced);
+  });
+
   it('says whether code will run, and on what', () => {
     const lookup = (id: string) => (id === 'e1' ? 'Door' : undefined);
     const describeCall = (name: string, input: Record<string, unknown>) => describeToolAction(name, input, lookup);

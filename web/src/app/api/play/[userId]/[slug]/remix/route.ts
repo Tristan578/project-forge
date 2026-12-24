@@ -4,6 +4,7 @@ import { publishedGames, projects, users, gameForks } from '@/lib/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { safeAuth } from '@/lib/auth/safe-auth';
 import { createProject } from '@/lib/projects/service';
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
@@ -121,10 +122,11 @@ async function POST_impl(
       throw new Error('Invalid publication snapshot');
     }
 
-    // Leave the creator's file names and prompts behind, and disable their scripts,
+    // Leave the screens of other scenes and the creator's file names and prompts behind,
+    // and disable their scripts,
     // before the scene lands in someone else's project. Script source is preserved;
     // the remixer opts in to running it.
-    const { sceneData, quarantined } = toRemixScene(publishedScene);
+    const { sceneData, quarantined } = toRemixScene(withOwnScreensOnly(publishedScene));
 
     // Create the remixed project (respects tier-based project limits)
     const remixedProject = await createProject(

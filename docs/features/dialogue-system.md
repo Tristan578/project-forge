@@ -4,7 +4,7 @@ A branching conversation editor for creating NPC dialogue, interactive story mom
 
 ## Overview
 
-The Dialogue System lets you build conversation trees with text, player choices, conditions, and scripted actions. During play mode, an overlay appears automatically when a dialogue starts, displaying the speaker name, the line of text with a typewriter effect, and choice buttons when the player must decide. Trees are saved with the scene and can be triggered by placing a **Dialogue Trigger** game component on any entity.
+The Dialogue System lets you build conversation trees with text, player choices, conditions, and scripted actions. During play mode, an overlay appears automatically when a dialogue starts, displaying the speaker name, the line of text with a typewriter effect, and choice buttons when the player must decide. Trees belong to the project: every scene can use them. They can be triggered by placing a **Dialogue Trigger** game component on any entity.
 
 ## Using the Dialogue Editor
 

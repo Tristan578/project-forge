@@ -4,6 +4,7 @@ import { publishedGames, projects, users } from '@/lib/db/schema';
 import { eq, and, sql } from 'drizzle-orm';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
 import { captureException } from '@/lib/monitoring/sentry-server';
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { toPlayerScene } from '@/lib/security/sceneForOthers';
@@ -110,7 +111,8 @@ async function GET_impl(
       if (!isPublishedSceneData(project.sceneData)) {
         throw new Error('Invalid project scene data');
       }
-      sceneData = project.sceneData;
+      // `toPlayerScene` below leaves out other things, so both are needed.
+      sceneData = withOwnScreensOnly(project.sceneData);
     }
 
     // Increment play count (fire-and-forget)

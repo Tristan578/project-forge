@@ -5,6 +5,7 @@ import { eq, and } from 'drizzle-orm';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { PROJECT_LIMITS } from '@/lib/projects/limits';
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
@@ -64,7 +65,8 @@ async function POST_impl(
     if (!isPublishedSceneData(sourceScene)) {
       throw new Error('Invalid publication snapshot');
     }
-    const { sceneData, quarantined } = toRemixScene(sourceScene);
+    // Both leave something out: the screens of other scenes, and the creator's file names and prompts.
+    const { sceneData, quarantined } = toRemixScene(withOwnScreensOnly(sourceScene));
 
     // Check project limit for user's tier
     const [user] = await queryWithResilience(() => getDb()
