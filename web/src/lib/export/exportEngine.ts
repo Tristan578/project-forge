@@ -1,3 +1,5 @@
+import { DIALOGUE_SCENE_KEY } from '@/lib/scenes/sceneDialogue';
+import { ARRANGEMENT_SCENE_DATA_KEY } from '@/lib/music/arrangementTypes';
 import { bundleScripts } from './scriptBundler';
 import { generateGameHTML, type GameTemplateOptions, type EmbeddedWasmData } from './gameTemplate';
 import { useEditorStore } from '@/stores/editorStore';
@@ -160,6 +162,9 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
         // editor metadata only from this consumer's parsed game-bundle copy.
         delete sceneData.prefabInstances;
         delete sceneData.prefabDefinitions;
+        delete sceneData[ARRANGEMENT_SCENE_DATA_KEY];
+        // Exported games have no dialogue player yet, so the trees would only add size (#10562).
+        delete sceneData[DIALOGUE_SCENE_KEY];
         const uiData = injectUIData(sceneData);
         resolve(uiData);
       } catch (err) {

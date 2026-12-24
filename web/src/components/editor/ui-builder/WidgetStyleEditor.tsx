@@ -16,6 +16,10 @@ export function WidgetStyleEditor() {
 
   if (!widget || !activeScreenId) return null;
 
+  // The AI and imported scenes can hold text or null here.
+  const savedOpacity = parseFloat(String(widget.style.opacity));
+  const opacity = Number.isFinite(savedOpacity) ? savedOpacity : 1;
+
   const handleChange = (field: string, value: unknown) => {
     updateWidgetStyle(activeScreenId, widget.id, { [field]: value });
   };
@@ -113,11 +117,11 @@ export function WidgetStyleEditor() {
               min="0"
               max="1"
               step="0.05"
-              value={widget.style.opacity}
+              value={opacity}
               onChange={(e) => handleChange('opacity', parseFloat(e.target.value))}
               className="mt-1 w-full"
             />
-            <span className="text-zinc-400 text-[10px]">{widget.style.opacity.toFixed(2)}</span>
+            <span className="text-zinc-400 text-[10px]">{opacity.toFixed(2)}</span>
           </label>
 
           {/* Font Properties */}

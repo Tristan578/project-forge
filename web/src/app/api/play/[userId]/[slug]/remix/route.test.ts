@@ -286,12 +286,14 @@ describe('POST /api/play/[userId]/[slug]/remix', () => {
   });
 
   it('copies and quarantines the published snapshot without fetching later private edits', async () => {
-    const publishedSceneData = { entities: [{ scriptData: { source: 'published-code', enabled: true } }] };
+    const dialogue = '{"version":1,"trees":{}}';
+    const publishedSceneData = { dialogue, entities: [{ scriptData: { source: 'published-code', enabled: true } }] };
     const { response, db } = await remixFixture({ publishedSceneData });
     const { createProject } = await import('@/lib/projects/service');
     expect(response.status).toBe(201);
     expect(db.limit).toHaveBeenCalledTimes(3);
     expect(createProject).toHaveBeenCalledWith('remixer-uuid', 'My Game (Remix)', {
+      dialogue,
       entities: [{ scriptData: { source: 'published-code', enabled: false } }],
     });
     expect(publishedSceneData.entities[0].scriptData.enabled).toBe(true);

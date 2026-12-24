@@ -163,6 +163,7 @@ describe('POST /api/community/games/[id]/fork', () => {
   it('copies the published snapshot without fetching the live project and disables scripts before persistence', async () => {
     const source = {
       formatVersion: 2,
+      dialogue: '{"version":1,"trees":{}}',
       entities: [
         { id: 'published', scriptData: { source: 'forge.log("published");', enabled: true } },
         { id: 'second', scriptData: { source: 'forge.log("disabled");', enabled: false } },
