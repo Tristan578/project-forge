@@ -57,30 +57,47 @@ const constraints = fields({
   offsetX: plain, offsetY: plain, minWidth: plain, maxWidth: plain, minHeight: plain, maxHeight: plain,
 } satisfies Rules<WidgetConstraints>);
 
-/** @param allowsImage Whether an image is one that the player will show. */
+/**
+ * The settings of each type of widget.
+ * @param allowsImage Whether an image is one that the player will show.
+ */
+const settingRules = (allowsImage: (src: string) => boolean, widget: Rule) => ({
+  text: { content: plain, binding: plain } satisfies Rules<TextWidgetConfig>,
+  // The id of an asset leads to the creator's files.
+  image: { assetId: null, src: (value) => (typeof value === 'string' && allowsImage(value) ? value : null), fit: plain, alt: plain } satisfies Rules<ImageWidgetConfig>,
+  button: { label: plain, hoverStyle: style, activeStyle: style, action } satisfies Rules<ButtonWidgetConfig>,
+  progress_bar: {
+    valueBinding: plain, min: plain, max: plain, direction: plain, fillColor: plain, trackColor: plain, showLabel: plain, labelFormat: plain,
+  } satisfies Rules<ProgressBarWidgetConfig>,
+  panel: { layout: plain, gap: plain, alignItems: plain } satisfies Rules<PanelWidgetConfig>,
+  grid: {
+    columns: plain, rows: plain, cellWidth: plain, cellHeight: plain, gap: plain, itemBinding: plain, cellTemplate: (value) => widget(value),
+  } satisfies Rules<GridWidgetConfig>,
+  scroll_view: { direction: plain, showScrollbar: plain, scrollbarColor: plain } satisfies Rules<ScrollViewWidgetConfig>,
+  slider: {
+    valueBinding: plain, min: plain, max: plain, step: plain, orientation: plain, trackColor: plain, thumbColor: plain, fillColor: plain,
+  } satisfies Rules<SliderWidgetConfig>,
+  toggle: { valueBinding: plain, onLabel: plain, offLabel: plain, trackColorOn: plain, trackColorOff: plain, thumbColor: plain } satisfies Rules<ToggleWidgetConfig>,
+  // It is not drawn, and it names objects.
+  minimap: {
+    zoom: null, trackedEntityIds: null, trackedEntityTags: null, dotColor: null, dotSize: null, playerDotColor: null, backgroundColor: null, showBorder: null,
+  } satisfies Rules<MinimapWidgetConfig>,
+} satisfies Record<WidgetType, Record<string, Rule | null>>);
+const SETTINGS = Object.fromEntries(Object.entries(settingRules(() => false, () => null)).map(([type, rules]) => [type, Object.keys(rules)]));
+
+/** Without the settings that nobody knows, before the reader spends time on them. */
+function withKnownSettings(widget: unknown): unknown {
+  if (!isRecord(widget) || !isRecord(widget.config) || typeof widget.type !== 'string' || !Object.hasOwn(SETTINGS, widget.type)) return widget;
+  const { config } = widget;
+  return {
+    ...widget,
+    config: Object.fromEntries(SETTINGS[widget.type].filter((name) => Object.hasOwn(config, name))
+      .map((name) => [name, name === 'cellTemplate' ? withKnownSettings(config[name]) : config[name]])),
+  };
+}
+
 function screenRules(allowsImage: (src: string) => boolean, sceneId: string | null) {
-  const configs = {
-    text: { content: plain, binding: plain } satisfies Rules<TextWidgetConfig>,
-    // The id of an asset leads to the creator's files.
-    image: { assetId: null, src: (value) => (typeof value === 'string' && allowsImage(value) ? value : null), fit: plain, alt: plain } satisfies Rules<ImageWidgetConfig>,
-    button: { label: plain, hoverStyle: style, activeStyle: style, action } satisfies Rules<ButtonWidgetConfig>,
-    progress_bar: {
-      valueBinding: plain, min: plain, max: plain, direction: plain, fillColor: plain, trackColor: plain, showLabel: plain, labelFormat: plain,
-    } satisfies Rules<ProgressBarWidgetConfig>,
-    panel: { layout: plain, gap: plain, alignItems: plain } satisfies Rules<PanelWidgetConfig>,
-    grid: {
-      columns: plain, rows: plain, cellWidth: plain, cellHeight: plain, gap: plain, itemBinding: plain, cellTemplate: (value) => widget(value),
-    } satisfies Rules<GridWidgetConfig>,
-    scroll_view: { direction: plain, showScrollbar: plain, scrollbarColor: plain } satisfies Rules<ScrollViewWidgetConfig>,
-    slider: {
-      valueBinding: plain, min: plain, max: plain, step: plain, orientation: plain, trackColor: plain, thumbColor: plain, fillColor: plain,
-    } satisfies Rules<SliderWidgetConfig>,
-    toggle: { valueBinding: plain, onLabel: plain, offLabel: plain, trackColorOn: plain, trackColorOff: plain, thumbColor: plain } satisfies Rules<ToggleWidgetConfig>,
-    // It is not drawn, and it names objects.
-    minimap: {
-      zoom: null, trackedEntityIds: null, trackedEntityTags: null, dotColor: null, dotSize: null, playerDotColor: null, backgroundColor: null, showBorder: null,
-    } satisfies Rules<MinimapWidgetConfig>,
-  } satisfies Record<WidgetType, Record<string, Rule | null>>;
+  const configs = settingRules(allowsImage, (value) => widget(value));
 
   const WIDGET: Omit<Rules<UIWidget>, 'config'> = {
     id: plain, name: plain, type: plain, x: plain, y: plain, width: plain, height: plain, anchor: plain, constraints, style,
@@ -129,7 +146,7 @@ export function makePlayerUi(sceneData: Record<string, unknown>): StoredPlayerUi
     const { screens, whole } = cutUnread(unread.filter((screen) => !isRecord(screen) || !Array.isArray(screen.sceneIds)
       || (sceneId !== null && screen.sceneIds.includes(sceneId))));
     if (!whole) isMissing = true;
-    return screens;
+    return screens.map((screen) => (isRecord(screen) && Array.isArray(screen.widgets) ? { ...screen, widgets: screen.widgets.map(withKnownSettings) } : screen));
   });
   const { screens, whole } = withinLimits((ui?.screens ?? []).filter((screen) => showsInScene(screen, sceneId)));
   if (screens.length === 0) return { keys: {}, isMissing, isMissingWhenOff: isMissing };
