@@ -7248,19 +7248,31 @@
                 "description": "Pixel offset from the anchor on Y (positive = down)"
               },
               "minWidth": {
-                "type": ["number", "null"],
+                "type": [
+                  "number",
+                  "null"
+                ],
                 "description": "Minimum width in px (>= 0), or null for unconstrained"
               },
               "maxWidth": {
-                "type": ["number", "null"],
+                "type": [
+                  "number",
+                  "null"
+                ],
                 "description": "Maximum width in px (>= 0), or null for unconstrained"
               },
               "minHeight": {
-                "type": ["number", "null"],
+                "type": [
+                  "number",
+                  "null"
+                ],
                 "description": "Minimum height in px (>= 0), or null for unconstrained"
               },
               "maxHeight": {
-                "type": ["number", "null"],
+                "type": [
+                  "number",
+                  "null"
+                ],
                 "description": "Maximum height in px (>= 0), or null for unconstrained"
               }
             }
@@ -7325,7 +7337,10 @@
             "type": "boolean"
           },
           "constraints": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "Responsive layout constraints (ui.FR-1.OP-01). Pixel offsets from the anchor plus optional min/max pixel size bounds; omitted sub-fields are merged onto the widget's existing constraints. Pass null to clear all constraints (back to pure anchor/percentage layout).",
             "properties": {
               "offsetX": {
@@ -7337,19 +7352,31 @@
                 "description": "Pixel offset from the anchor on Y (positive = down)"
               },
               "minWidth": {
-                "type": ["number", "null"],
+                "type": [
+                  "number",
+                  "null"
+                ],
                 "description": "Minimum width in px (>= 0), or null for unconstrained"
               },
               "maxWidth": {
-                "type": ["number", "null"],
+                "type": [
+                  "number",
+                  "null"
+                ],
                 "description": "Maximum width in px (>= 0), or null for unconstrained"
               },
               "minHeight": {
-                "type": ["number", "null"],
+                "type": [
+                  "number",
+                  "null"
+                ],
                 "description": "Minimum height in px (>= 0), or null for unconstrained"
               },
               "maxHeight": {
-                "type": ["number", "null"],
+                "type": [
+                  "number",
+                  "null"
+                ],
                 "description": "Maximum height in px (>= 0), or null for unconstrained"
               }
             }
@@ -9580,17 +9607,6 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "entityType": {
-            "type": "string",
-            "enum": [
-              "plane",
-              "cube",
-              "sphere",
-              "cylinder",
-              "capsule"
-            ],
-            "description": "Carrier mesh spawned to hold the sprite (default plane)"
-          },
           "name": {
             "type": "string",
             "description": "Entity name"
@@ -9606,7 +9622,16 @@
           },
           "textureAssetId": {
             "type": "string",
-            "description": "Asset ID for sprite texture"
+            "description": "Asset ID of an uploaded texture, or a built-in picture: builtin:hero, builtin:fox, builtin:person, builtin:slime, builtin:berry, builtin:coin, builtin:gem, builtin:star, builtin:flag, builtin:door, builtin:spikes, builtin:crate, builtin:tree"
+          },
+          "size": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[width, height] in world units (default: about one object at the current 2D zoom)"
           },
           "sortingLayer": {
             "type": "string",
@@ -9643,7 +9668,7 @@
           },
           "textureAssetId": {
             "type": "string",
-            "description": "Asset ID for texture"
+            "description": "Asset ID of an uploaded texture, or a built-in picture: builtin:hero, builtin:fox, builtin:person, builtin:slime, builtin:berry, builtin:coin, builtin:gem, builtin:star, builtin:flag, builtin:door, builtin:spikes, builtin:crate, builtin:tree"
           }
         },
         "required": [

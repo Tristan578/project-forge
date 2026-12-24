@@ -146,6 +146,17 @@ describe('SpriteInspector', () => {
     expectEveryLabelForResolves(container);
   });
 
+  it('changes the sprite to a built-in picture and back to none', () => {
+    setupStore({ spriteData: { ...baseSpriteData, textureAssetId: 'builtin:fox' } });
+    render(<SpriteInspector />);
+    const select = screen.getByRole('combobox', { name: 'Built-in picture' });
+    expect(select).toHaveValue('builtin:fox');
+    fireEvent.change(select, { target: { value: 'builtin:berry' } });
+    expect(mockSetSpriteData).toHaveBeenLastCalledWith('entity-1', expect.objectContaining({ textureAssetId: 'builtin:berry' }));
+    fireEvent.change(select, { target: { value: '' } });
+    expect(mockSetSpriteData).toHaveBeenLastCalledWith('entity-1', expect.objectContaining({ textureAssetId: null }));
+  });
+
   it('renders Draw Pixel Art button', () => {
     setupStore();
     render(<SpriteInspector />);
@@ -234,8 +245,9 @@ describe('SpriteInspector', () => {
   it('calls setSpriteData when layer changed', () => {
     setupStore();
     render(<SpriteInspector />);
-    const selects = screen.getAllByRole('combobox');
-    fireEvent.change(selects[0], { target: { value: 'Background' } });
+    const layer = screen.getByText('Background').closest('select');
+    if (!layer) throw new Error('no layer select');
+    fireEvent.change(layer, { target: { value: 'Background' } });
     expect(mockSetSpriteData).toHaveBeenCalledWith(
       'entity-1',
       expect.objectContaining({ sortingLayer: 'Background' })
