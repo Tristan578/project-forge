@@ -11,7 +11,7 @@ import { createGameState, type GameState } from '@/lib/gameUi/gameState';
 import { getPlayerHealth, onPlayerHealth } from './playerHealth';
 import type { StateValue } from '@/lib/gameUi/values';
 import { MAX_SCREENS, MAX_WIDGETS, withinLimits } from '@/lib/gameUi/limits';
-import { describeScreens, keysOfScreens, MAX_HEALTH } from '@/lib/gameUi/widgetValues';
+import { describeScreens, keysOfScreens, MAX_HEALTH, showsHealth } from '@/lib/gameUi/widgetValues';
 import {
   startScriptRunner,
   type Dispatch, type PlayFrame, type ScriptCollisionEvent, type ScriptGameEvent, type ScriptRunner,
@@ -23,6 +23,9 @@ import type { GameUIData } from '@/stores/uiBuilderTypes';
 export const RESTART_TIMEOUT_MS = 5000;
 /** A restart that a script asks for this soon after the start is one of a row, and this many in a row end the game. */
 export const QUICK_RESTART_MS = 1000;
+/** By then the engine has reported the health of the player, if they have any. */
+export const HEALTH_DUE_MS = 1000;
+const NO_HEALTH = 'A health bar is hidden, because the player has no health. Add a Health component to the object with the Character Controller, or set "health" with forge.state in a script.';
 /** How long scripts have to show an end screen of their own after a win. */
 export const SHOW_WIN_AFTER_MS = 300;
 export const MAX_QUICK_RESTARTS = 5;
@@ -134,6 +137,12 @@ export function createGameSession(host: GameSessionHost): GameSession {
   /** The win is announced, unless the game does that itself with a menu. */
   let winShown = false;
   let winTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Menus that were open at the win, such as an inventory. The announcement waits until they close. `null` before a win. */
+  let menusAtWin: Set<string> | null = null;
+  let winMayShow = false;
+  /** The game has shown an end screen of its own. */
+  let hasEndScreen = false;
+  let healthTimer: ReturnType<typeof setTimeout> | undefined;
   let pauseTimer: ReturnType<typeof setTimeout> | undefined;
   let startedAt = 0;
   let quickRestarts = 0;
@@ -174,10 +183,17 @@ export function createGameSession(host: GameSessionHost): GameSession {
     menuPauseSeen = false;
     sendPause('pause');
   };
-  const hasMenu = () => ui?.screens.open().some(({ blockInput }) => blockInput) ?? false;
+  const openMenus = () => (ui?.screens.open() ?? []).filter(({ blockInput }) => blockInput).map(({ id }) => id);
+  const followWin = () => {
+    if (!menusAtWin) return;
+    const menus = openMenus();
+    if (menus.some((id) => !menusAtWin?.has(id))) hasEndScreen = true;
+    // One that opens again later is new.
+    for (const id of menusAtWin) if (!menus.includes(id)) menusAtWin.delete(id);
+    winShown = winMayShow && !hasEndScreen && menus.length === 0;
+  };
   const changed = () => {
-    // A menu that opens now is the game's own end screen.
-    if (winShown && hasMenu()) winShown = false;
+    followWin();
     for (const listener of listeners) listener();
     // Not from inside the engine's own report, which this can be, and once for all of a task.
     clearTimeout(pauseTimer);
@@ -196,7 +212,9 @@ export function createGameSession(host: GameSessionHost): GameSession {
     clearTimeout(winTimer);
     pausedByMenu = false;
     menuIsHandled = false;
-    winShown = false;
+    clearTimeout(healthTimer);
+    menusAtWin = null;
+    winShown = winMayShow = hasEndScreen = false;
     endHealth();
     runner?.stop();
     runner = null;
@@ -246,9 +264,9 @@ export function createGameSession(host: GameSessionHost): GameSession {
     won = true;
     host.won();
     // Its scripts hear of the win and may open a screen for it.
+    menusAtWin = new Set(openMenus());
     winTimer = setTimeout(() => {
-      if (!isPlaying() || hasMenu()) return;
-      winShown = true;
+      winMayShow = true;
       changed();
     }, SHOW_WIN_AFTER_MS);
     return true;
@@ -303,6 +321,9 @@ export function createGameSession(host: GameSessionHost): GameSession {
     };
     endHealth = onPlayerHealth(changed);
     changed();
+    healthTimer = setTimeout(() => {
+      if (ui?.state.get('health') === undefined && screens.open().some(({ widgets }) => widgets.some(showsHealth))) reportOnce(NO_HEALTH);
+    }, HEALTH_DUE_MS);
     if (!scripts) return;
 
     /** The number of the last thing that scripts asked of the screens. */

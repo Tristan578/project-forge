@@ -65,6 +65,10 @@ export function DataBindingEditor({ screenId, widgetId, property, binding }: Dat
             </select>
           </label>
 
+          {source === 'health' && (
+            <p className="text-[10px] text-zinc-400">For the object with a Character Controller. It needs a Health component, or the bar is hidden in the game.</p>
+          )}
+
           {source === 'script' && (
             <label className="block">
               <span className="text-zinc-400 text-xs">Name of the value</span>

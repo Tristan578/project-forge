@@ -26,7 +26,7 @@ The presets work as they are:
 A menu that does not show on start needs something that opens it: a button, or a script. **Show on key** does not work in Play yet.
 
 ## When the game is won
-SpawnForge says "You Win!" with **Play again** and **Stop**. To show a screen of your own instead, open a menu when the game is won:
+SpawnForge says "You Win!" with **Play again** and **Stop**. The message waits until a menu that is open, such as an inventory, closes. To show a screen of your own instead, open a menu when the game is won:
 
 ```typescript
 function onStart() {
@@ -38,7 +38,7 @@ function onStart() {
 Write its name in a text: `Score: {{score}}`. For a bar, slider, switch or grid, choose what it shows under **Data Binding**.
 
 - **Score** needs no script. It counts what the player collects, and a script can set it with `forge.game.setScore(10)`.
-- **Player: health** needs no script either. It follows the Health component of the object that has a Character Controller, and a bar is full at its highest health.
+- **Player: health** needs no script either. It follows the Health component of the object that has a Character Controller, and a bar is full at its highest health. Without a Health component the bar is hidden.
 - **A value of a script** is empty until a script sets it.
 
 ```typescript

@@ -69,6 +69,12 @@ export function controlValue(config: unknown, lookup: Lookup): StateValue | unde
   return canRead(valueBinding) ? boundValue(valueBinding, lookup) : lookup(valueBinding.stateKey);
 }
 
+/** Whether this is a bar of the player's health. Without a value it would look like death, so it is not drawn. */
+export const showsHealth = ({ type, config }: { type: string; config: unknown }): boolean => {
+  const { valueBinding } = configOf(config);
+  return type === 'progress_bar' && isBinding(valueBinding) && valueBinding.stateKey === 'health';
+};
+
 /** Where a bar or slider ends. */
 export function highest(config: unknown, lookup: Lookup): number {
   const { min, max, valueBinding } = configOf(config);
