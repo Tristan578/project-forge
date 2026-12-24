@@ -86,8 +86,11 @@ describe('DataBindingEditor', () => {
       expect((input as HTMLInputElement).value).toBe('playerHealth');
     });
 
-    it('offers the score, which needs no script, and lets someone type a name that begins with it', () => {
+    it('offers the score and the health of the player, which need no script, and lets someone type a name that begins with it', () => {
       const { rerender } = render(<DataBindingEditor {...BASE_PROPS} binding={binding} />);
+      fireEvent.change(screen.getByLabelText('Shows'), { target: { value: 'score' } });
+      fireEvent.change(screen.getByLabelText('Shows'), { target: { value: 'health' } });
+      expect(mockSetBinding).toHaveBeenLastCalledWith('screen1', 'widget1', 'binding', { ...binding, stateKey: 'health' });
       fireEvent.change(screen.getByLabelText('Shows'), { target: { value: 'score' } });
       const score = { ...binding, stateKey: 'score' };
       expect(mockSetBinding).toHaveBeenLastCalledWith('screen1', 'widget1', 'binding', score);

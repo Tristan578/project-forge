@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWidget } from '@/stores/uiBuilderPresets';
 import type { UIScreen } from '@/stores/uiBuilderTypes';
 import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
+import { setPlayerHealth } from '../playerHealth';
 import { createGameSession, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
 
 type Posted = Record<string, unknown> & { type: string };
@@ -153,6 +154,45 @@ describe('the score', () => {
     expect(score(session)).toBe(40);
     worker().say({ type: 'ui_state', changed: [['score', 'High']], seen: 0 });
     expect(score(session)).toBe('High');
+  });
+});
+
+describe('the health of the player', () => {
+  const at = (session: GameSession, key: string) => session.ui()!.state.get(key);
+
+  it('is there without a script, also when it was reported before the game began', () => {
+    setPlayerHealth({ current: 50, max: 50 });
+    const { session } = setUp({ scripts: false });
+    const changed = vi.fn();
+    session.onChange(changed);
+    session.engineMode('play');
+    expect([at(session, 'health'), at(session, 'maxHealth')]).toEqual([50, 50]);
+    changed.mockClear();
+    // Damage over time leaves fractions.
+    setPlayerHealth({ current: 12.2, max: 50 });
+    expect(at(session, 'health')).toBe(13);
+    expect(changed).toHaveBeenCalledOnce();
+    setPlayerHealth({ current: null, max: null });
+    expect(at(session, 'health')).toBeUndefined();
+    session.stop();
+    changed.mockClear();
+    setPlayerHealth({ current: 1, max: 1 });
+    expect(changed).not.toHaveBeenCalled();
+    setPlayerHealth({});
+  });
+
+  it('is the one of the scripts when they set one, and they see what the visitor sees', () => {
+    setPlayerHealth({ current: 20, max: 40 });
+    const bar = createWidget('progress_bar', { id: 'bar', config: { valueBinding: { stateKey: 'health', direction: 'read', transform: null } } });
+    const { session, worker, posted } = setUp({ ui: () => ({ ui: { screens: [screen('HUD', { showOnStart: true, widgets: [bar] })] }, sceneId: 'main' }) });
+    session.engineMode('play');
+    setPlayerHealth({ current: 10, max: 40 });
+    session.tick(frame);
+    expect(posted('UI_SCREENS').at(-1)).toMatchObject({ provided: { score: 0, health: 10, maxHealth: 40 } });
+    worker().say({ type: 'ui_state', changed: [['health', 3]], seen: 0 });
+    // The highest health of the engine does not belong to it.
+    expect([at(session, 'health'), at(session, 'maxHealth')]).toEqual([3, undefined]);
+    setPlayerHealth({});
   });
 });
 

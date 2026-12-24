@@ -5,6 +5,7 @@ import { createGameSession, type GameSession } from '@/lib/gameSession/gameSessi
 import { createWidget } from '@/stores/uiBuilderPresets';
 import type { UIScreen, UIWidget, WidgetType } from '@/stores/uiBuilderTypes';
 import { MAX_DRAWN, MAX_WIDGETS_PER_FRAME } from '../limits';
+import { setPlayerHealth } from '@/lib/gameSession/playerHealth';
 import { MENU_HELD_MS, MENU_WAIT_MS } from '../menuInput';
 import { createUiRenderer, type UiRenderer } from '../uiRenderer';
 
@@ -122,6 +123,20 @@ describe('what is drawn', () => {
     const fill = (name: string) => (byName(name).firstElementChild!.firstElementChild!.firstElementChild as HTMLElement).style;
     expect([fill('across').width, fill('across').height]).toEqual(['25%', '100%']);
     expect([fill('up').width, fill('up').height]).toEqual(['100%', '25%']);
+  });
+
+  it('fills the bar of the player at the highest health that they can have', () => {
+    setPlayerHealth({ current: 1, max: 4 });
+    play(screen('S', [widget('bar', 'progress_bar', { valueBinding: read('health'), min: 0, max: 100, showLabel: true, labelFormat: '{value}/{max}' })]));
+    const seen = () => [text(), (byName('bar').firstElementChild!.firstElementChild!.firstElementChild as HTMLElement).style.width];
+    expect(seen()).toEqual(['1/4', '25%']);
+    setPlayerHealth({ current: 4, max: 4 });
+    next();
+    expect(seen()).toEqual(['4/4', '100%']);
+    session.write('health', 50);
+    next();
+    expect(seen()).toEqual(['50/100', '50%']);
+    setPlayerHealth({});
   });
 
   it('uses the anchors, and never lets a control leave the area, whatever its author wrote', () => {

@@ -29,10 +29,11 @@ A menu that does not show on start needs something that opens it: a button, or a
 Write its name in a text: `Score: {{score}}`. For a bar, slider, switch or grid, choose what it shows under **Data Binding**.
 
 - **Score** needs no script. It counts what the player collects, and a script can set it with `forge.game.setScore(10)`.
+- **Player: health** needs no script either. It follows the Health component of the object that has a Character Controller, and a bar is full at its highest health.
 - **A value of a script** is empty until a script sets it.
 
 ```typescript
-forge.state.set('health', 80);
+forge.state.set('coins', 80);
 forge.state.set('items', [{ name: 'Key', count: 2 }]); // a grid shows one cell for each
 ```
 
@@ -66,7 +67,7 @@ function onStart() {
 - Images have to be part of the project, and animated ones are not shown.
 - Minimaps do not work in Play yet.
 - A screen draws at most 1,000 widgets and grid cells at a time.
-- In an exported game, `forge.ui` has only `onButton` for screens, a script has to set the score, and a pause menu does not stop the game.
+- In an exported game, `forge.ui` has only `onButton` for screens, a script has to set the score and the health, and a pause menu does not stop the game.
 
 ## Related
 - [Scripting](./scripting.md)

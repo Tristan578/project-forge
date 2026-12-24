@@ -1,6 +1,6 @@
 /** Which values the screens of a game use, and what `forge.ui` answers about them. */
 import type { UIScreen } from '@/stores/uiBuilderTypes';
-import { between, boundValue, canRead, isBinding, MAX_NAME, namesInTemplate, textOf, textOfValue, type Lookup, type StateValue } from './values';
+import { between, boundValue, canRead, isBinding, MAX_NAME, namesInTemplate, readNumber, textOf, textOfValue, type Lookup, type StateValue } from './values';
 
 /** How many values of `forge.state` screens may use. */
 export const MAX_KEYS = 1_000;
@@ -22,13 +22,19 @@ export function keysOfScreens(screens: readonly UIScreen[]): string[] {
     }
     if (typeof value !== 'object' || value === null) return;
     const fields = value as Record<string, unknown>;
-    if (isBinding(value)) add(value.stateKey);
+    if (isBinding(value)) {
+      add(value.stateKey);
+      if (value.stateKey === 'health') add(MAX_HEALTH);
+    }
     if (fields.type === 'set_state') add(fields.key);
     for (const [field, content] of Object.entries(fields)) search(content, field);
   };
   for (const { widgets } of screens) for (const { config } of widgets) search(config);
   return [...keys];
 }
+
+/** The highest health of the player. A bar that shows `health` is full there, if there is one. */
+export const MAX_HEALTH = 'maxHealth';
 
 type Config = Record<string, unknown>;
 /** The settings that the value of a widget comes from. */
@@ -63,13 +69,20 @@ export function controlValue(config: unknown, lookup: Lookup): StateValue | unde
   return canRead(valueBinding) ? boundValue(valueBinding, lookup) : lookup(valueBinding.stateKey);
 }
 
+/** Where a bar or slider ends. */
+export function highest(config: unknown, lookup: Lookup): number {
+  const { min, max, valueBinding } = configOf(config);
+  const own = isBinding(valueBinding) && valueBinding.stateKey === 'health' && !valueBinding.transform ? lookup(MAX_HEALTH) : undefined;
+  return Math.max(readNumber(min, 0), typeof own === 'number' ? own : readNumber(max, 100));
+}
+
 /** The value of a bar, slider or switch, the text of a text or button, and `null` for the rest. */
 export function widgetValue({ type, config }: { type: string; config: unknown }, lookup: Lookup): StateValue | null {
   if (type === 'text' || type === 'button') return widgetText(config, lookup);
   if (type === 'toggle') return isOn(controlValue(config, lookup));
   if (type !== 'progress_bar' && type !== 'slider') return null;
-  const { min, max } = configOf(config);
-  return between(controlValue(config, lookup), min, max);
+  const { min } = configOf(config);
+  return between(controlValue(config, lookup), min, type === 'progress_bar' ? highest(config, lookup) : configOf(config).max);
 }
 
 /** Whether a switch is on. Text can say no as well. */

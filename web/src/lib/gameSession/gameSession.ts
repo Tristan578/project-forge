@@ -8,9 +8,10 @@
 import { refusalOf } from '@/lib/engine/playSceneLoad';
 import { createGameScreens, type GameScreens } from '@/lib/gameUi/gameScreens';
 import { createGameState, type GameState } from '@/lib/gameUi/gameState';
+import { getPlayerHealth, onPlayerHealth } from './playerHealth';
 import type { StateValue } from '@/lib/gameUi/values';
 import { MAX_SCREENS, MAX_WIDGETS, withinLimits } from '@/lib/gameUi/limits';
-import { describeScreens, keysOfScreens } from '@/lib/gameUi/widgetValues';
+import { describeScreens, keysOfScreens, MAX_HEALTH } from '@/lib/gameUi/widgetValues';
 import {
   startScriptRunner,
   type Dispatch, type PlayFrame, type ScriptCollisionEvent, type ScriptGameEvent, type ScriptRunner,
@@ -114,6 +115,8 @@ export function createGameSession(host: GameSessionHost): GameSession {
   let won = false;
   /** What the player has collected, or what a script has said last. */
   let score = 0;
+  /** Ends the listening to the health of the player. */
+  let endHealth = () => {};
   /** A menu that pauses the game is open, and the engine has been told. */
   let pausedByMenu = false;
   let pauseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -157,6 +160,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     clearTimeout(timer);
     clearTimeout(pauseTimer);
     pausedByMenu = false;
+    endHealth();
     runner?.stop();
     runner = null;
     post = null;
@@ -233,9 +237,27 @@ export function createGameSession(host: GameSessionHost): GameSession {
     const keys = keysOfScreens(all);
     const values = createGameState(keys, scripts && ((write) => post?.({ type: 'UI_WRITE', ...write })), changed);
     state = values;
-    // The score that every game has, unless a script gives the name another value.
-    const provided = (key: string): StateValue | undefined => (key === 'score' ? score : undefined);
-    ui = { screens, state: { get: (key) => values.get(key) ?? provided(key) } };
+    // What every game has without a script, unless a script gives the name another value. The
+    // highest health belongs to the health of the engine, not to one that a script counts.
+    const provided = (): Record<string, StateValue> => {
+      const health = getPlayerHealth();
+      return {
+        score,
+        ...(health ? { health: health.current, ...(values.get('health') === undefined ? { [MAX_HEALTH]: health.max } : {}) } : {}),
+      };
+    };
+    ui = {
+      screens,
+      state: {
+        get: (key) => {
+          const own = values.get(key);
+          if (own !== undefined) return own;
+          const all = provided();
+          return Object.hasOwn(all, key) ? all[key] : undefined;
+        },
+      },
+    };
+    endHealth = onPlayerHealth(changed);
     changed();
     if (!scripts) return;
 
@@ -243,18 +265,24 @@ export function createGameSession(host: GameSessionHost): GameSession {
     let seen = 0;
     let sentVersion = 0;
     let sentSeen = 0;
-    let sentScore = 0;
+    let sentProvided = '';
     const { output, ...rest } = scripts;
     const started = startScriptRunner({
       ...rest,
       ui: {
-        init: () => ({ keys, screens: describeScreens(all), sceneId, visible: screens.visible(), provided: { score } }),
+        init: () => {
+          const given = provided();
+          sentProvided = JSON.stringify(given);
+          return { keys, screens: describeScreens(all), sceneId, visible: screens.visible(), provided: given };
+        },
         beforeTick: () => {
-          if (screens.version() === sentVersion && seen === sentSeen && score === sentScore) return null;
+          const given = provided();
+          const written = JSON.stringify(given);
+          if (screens.version() === sentVersion && seen === sentSeen && written === sentProvided) return null;
           sentVersion = screens.version();
           sentSeen = seen;
-          sentScore = score;
-          return { type: 'UI_SCREENS', visible: screens.visible(), seen, provided: { score } };
+          sentProvided = written;
+          return { type: 'UI_SCREENS', visible: screens.visible(), seen, provided: given };
         },
       },
       output: {

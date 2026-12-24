@@ -16,7 +16,7 @@ export function DataBindingEditor({ screenId, widgetId, property, binding }: Dat
 
   // Someone who types `scoreboard` has typed `score` on the way.
   const [isTyping, setIsTyping] = useState(false);
-  const isScore = binding?.stateKey === 'score' && !isTyping;
+  const source = !isTyping && (binding?.stateKey === 'score' || binding?.stateKey === 'health') ? binding.stateKey : 'script';
 
   const handleToggle = () => {
     if (binding) {
@@ -55,16 +55,17 @@ export function DataBindingEditor({ screenId, widgetId, property, binding }: Dat
           <label className="block">
             <span className="text-zinc-400 text-xs">Shows</span>
             <select
-              value={isScore ? 'score' : 'script'}
-              onChange={(e) => handleChange('stateKey', e.target.value === 'score' ? 'score' : '')}
+              value={source}
+              onChange={(e) => handleChange('stateKey', e.target.value === 'script' ? '' : e.target.value)}
               className="mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300"
             >
+              <option value="health">Player: health</option>
               <option value="score">Score</option>
               <option value="script">A value of a script</option>
             </select>
           </label>
 
-          {!isScore && (
+          {source === 'script' && (
             <label className="block">
               <span className="text-zinc-400 text-xs">Name of the value</span>
               <input
@@ -76,10 +77,10 @@ export function DataBindingEditor({ screenId, widgetId, property, binding }: Dat
                 }}
                 onBlur={() => setIsTyping(false)}
                 className="mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300"
-                placeholder="health"
+                placeholder="coins"
               />
               <span className="mt-1 block text-[10px] text-zinc-400">
-                It stays empty until a script sets it: forge.state.set(&quot;{binding.stateKey || 'health'}&quot;, 100)
+                It stays empty until a script sets it: forge.state.set(&quot;{binding.stateKey || 'coins'}&quot;, 100)
               </span>
             </label>
           )}

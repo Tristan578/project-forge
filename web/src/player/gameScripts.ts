@@ -5,6 +5,7 @@
  * Calls that need a service of ours, or another scene, fail with a reason. There is no game
  * UI, dialogue or sound yet (PR 4 and PR 5 of the spec).
  */
+import { setPlayerHealth } from '@/lib/gameSession/playerHealth';
 import { valueOfCollectible } from '@/lib/gameSession/collectibles';
 import { withTimeout } from '@/lib/async/withTimeout';
 import { PLAYER_SCRIPTS_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
@@ -260,6 +261,7 @@ export function createGameScripts(
       if (type === 'RAYCAST2D_HIT') deliverRaycast2dAnswer(readRaycast2dHit(payload));
       if (type === 'RAYCAST2D_MISS') deliverRaycast2dAnswer(null);
       if (!isRecord(payload)) return;
+      if (type === 'PLAYER_HEALTH_CHANGED') setPlayerHealth(payload);
       if (type === 'CHARACTER_GROUNDED_CHANGED' && typeof payload.entityId === 'string') {
         setCharacterGrounded(payload.entityId, payload.grounded === true);
       }

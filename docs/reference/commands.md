@@ -6349,7 +6349,7 @@ Scope: `ui:write` | Token cost: 0
 
 ### `set_ui_binding`
 
-Let a widget follow a value of forge.state, which scripts set with forge.state.set(key, value). 'score' is there without a script: it counts what the player collects. Any other value stays empty until a script sets it.
+Let a widget follow a value of forge.state, which scripts set with forge.state.set(key, value). 'score' and 'health' are there without a script: what the player collects, and the Health component of the object with a character controller. Any other value stays empty until a script sets it.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

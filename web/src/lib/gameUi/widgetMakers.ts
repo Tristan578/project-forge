@@ -4,7 +4,7 @@ import { IMAGE_LIMITS_IN_WORDS } from './limits';
 import { safeColor } from './safeStyle';
 import { fill, type Fields, type View } from './uiViews';
 import { barLabel, between, readNumber, textOf, type StateValue } from './values';
-import { controlValue, isOn, widgetText } from './widgetValues';
+import { controlValue, highest, isOn, widgetText } from './widgetValues';
 
 /** What the renderer gives them. */
 export interface MakerKit {
@@ -89,10 +89,10 @@ export function createMakers({
       item.outer.setAttribute('aria-label', item.widget.name);
       return () => {
         const min = readNumber(config.min, 0);
-        const max = Math.max(min, readNumber(config.max, 100));
+        const max = highest(config, isDesign ? () => undefined : item.lookup);
         const value = isDesign ? (min + max) / 2 : between(controlValue(config, item.lookup), min, max);
         setText(item, barLabel(config.labelFormat, value, min, max, item.lookup).slice(0, textLimit(item)));
-        if (!isNew(item, value)) return;
+        if (!isNew(item, `${value}/${max}`)) return;
         const share = max > min ? (value - min) / (max - min) : 0;
         if (radial) bar.style.background = `conic-gradient(${color} ${share * 360}deg, transparent 0deg)`;
         else bar.style[vertical ? 'height' : 'width'] = `${share * 100}%`;

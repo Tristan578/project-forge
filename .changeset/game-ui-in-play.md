@@ -4,7 +4,7 @@
 
 Menus and HUDs now work when you press Play in the editor. Before this they were only pictures: buttons did nothing, bars were always half full, and a value showed as its name.
 
-- The score needs no script: `{{score}}` counts what the player collects, and a script can still set it.
+- The score and the health of the player need no script: `{{score}}` counts what the player collects, and a bar that shows "Player: health" follows the Health component. A script can still set both.
 - Texts, bars, sliders, switches and grids follow the values that scripts set with `forge.state`, and what the player moves goes to the scripts. A game without scripts can have a working menu too.
 - Every button action works. Choose under **When pressed** which screen a button opens, which value it changes or which function it runs. "Run a script function" runs what a script registers with the new `forge.ui.onButton(name, callback)`. "Restart game" starts the game again from the beginning, and Play stays on. `forge.scene.restart()` does the same now.
 - A menu, which is a screen that blocks input, gets the keys and taps while it is open: Tab and the arrow keys move through it, and the character stops. A HUD leaves the keys to the game.
