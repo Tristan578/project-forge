@@ -86,7 +86,7 @@ The host gives it the engine, the data and a place to draw. In the player that i
 
 The renderer uses plain DOM calls. Layout rules stay in `widgetRenderer.ts`, which moves to `lib/gameUi/` with the defaults, so that the reader does not import from `components/editor`. The editing view uses the same rules. Exports move to this renderer in a follow-up (#10603).
 
-A bar bound to `health` shows what a **script** sets with `forge.state.set('health', ...)`. The engine's own Health component is not connected to it, as today; that is an issue of its own. The session asks one function for the value of a binding, so that another source can be added there. Until then the list of what a game lacks says "The health bar needs a script".
+A bar bound to `health` follows the Health component of the player, which the engine reports with `PLAYER_HEALTH_CHANGED` (#10656). `score` counts what the player collects. A script that sets either with `forge.state.set` has the last word.
 
 ### State, and which copy counts
 
@@ -169,7 +169,6 @@ The list-building functions are in `lib/play/`, and the route's test compares th
 | Menus or HUDs, with the switch off | "Menus and HUDs do not show in published games yet." |
 | Conversations, with the switch off | "Conversations do not show in published games yet." |
 | Conversations, with the switch on | "Visitors can read every line of your conversations, also those that no path reaches." |
-| A bar bound to `health` in a game without scripts | "The health bar needs a script." |
 | Minimaps; Show on key | "Minimaps do not show." "Screens that open with a key do not open." |
 
 **The visitor** sees a line when a game has scripts, menus or conversations that do not work there. Today only scripts count for it. The server therefore says **that** something is missing, without sending it.

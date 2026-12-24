@@ -59,13 +59,6 @@ describe('missingWhenPublished', () => {
     expect(parts(scene(null), ALL)).toEqual(['keyScreens']);
   });
 
-  it('says that a health bar needs a script, until there is one', () => {
-    const bar = (stateKey: string) => ui({ widgets: [{ type: 'progress_bar', config: { valueBinding: { stateKey } } }] });
-    expect(parts({ entities: [], gameUi: bar('health') }, ALL)).toEqual(['healthBar']);
-    expect(parts({ entities: [], gameUi: bar('fuel') }, ALL)).toEqual([]);
-    expect(parts({ entities: [script('forge.state.set("health", 5)')], gameUi: bar('health') }, ALL)).toEqual([]);
-  });
-
   it('counts the images in menus that a visitor would not see', () => {
     const image = (config: object) => ({ type: 'image', config });
     const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';

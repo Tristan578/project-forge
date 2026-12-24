@@ -10,7 +10,7 @@ import { createImageCheck } from '@/lib/gameUi/images';
 
 export type MissingPart =
   | 'models' | 'textures' | 'sound' | 'scripts' | 'menus' | 'conversations' | 'minimap' | 'keyScreens'
-  | 'menuImages' | 'healthBar' | 'otherScenes' | 'keyboard';
+  | 'menuImages' | 'otherScenes' | 'keyboard';
 
 export interface MissingWhenPublished {
   part: MissingPart;
@@ -107,9 +107,6 @@ export function missingWhenPublished(scene: unknown, { scriptsOn }: PublishedGam
       || (!config.src && typeof config.assetId === 'string' && config.assetId !== '')));
     if (images.length > 0) {
       say('menuImages', `${counted(images.length, 'image', 'images')} in menus will be missing. Menus can show still PNG, JPEG, WebP and GIF images that are part of the project, up to 2 MB and 2,048 by 2,048 pixels, and 50 of them.`);
-    }
-    if (scripts.length === 0 && widgets.some(({ type, config }) => type === 'progress_bar' && isRecord(config.valueBinding) && config.valueBinding.stateKey === 'health')) {
-      say('healthBar', 'The health bar needs a script. It shows what a script sets with forge.state.set("health", ...).');
     }
     if (widgets.some(({ type }) => type === 'minimap')) say('minimap', 'Minimaps do not show.');
     if (screens.some(({ showOnKey }) => typeof showOnKey === 'string' && showOnKey !== '')) say('keyScreens', 'Screens that open with a key do not open.');
