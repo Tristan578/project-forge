@@ -5,6 +5,7 @@
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 use super::animation_clip::AnimationClipData;
 use super::asset_manager::AssetRef;
@@ -233,6 +234,18 @@ impl EntitySnapshot {
     }
 }
 
+/// One object of a delete, with what undo needs to put it back in its place.
+#[derive(Debug, Clone)]
+pub struct DeletedEntity {
+    /// `snapshot.parent_id` names the parent it had, deleted with it or not.
+    pub snapshot: EntitySnapshot,
+    /// Position among its siblings, for an object whose parent was not deleted.
+    pub sibling_index: Option<usize>,
+    /// Its pose in the world, for the same objects, in case that parent is gone
+    /// when they come back.
+    pub world_transform: Option<TransformSnapshot>,
+}
+
 /// An action that can be undone/redone.
 #[derive(Debug, Clone)]
 pub enum UndoableAction {
@@ -261,9 +274,10 @@ pub enum UndoableAction {
         snapshot: EntitySnapshot,
     },
 
-    /// Entity was deleted (stores snapshot for respawn on undo)
+    /// Objects were deleted together, with everything under them (#10579).
+    /// Parents come before their children. See `core::entity_tree`.
     Delete {
-        snapshot: EntitySnapshot,
+        deleted: Vec<DeletedEntity>,
     },
 
     /// Entity was duplicated
@@ -456,6 +470,21 @@ pub enum UndoableAction {
         new_enabled: bool,
     },
 
+    /// The game camera of an object was set, changed or removed.
+    GameCameraChange {
+        entity_id: String,
+        old_camera: Option<GameCameraData>,
+        new_camera: Option<GameCameraData>,
+        /// Removing a camera also takes the active flag. Undo gives it back.
+        removed_active: bool,
+    },
+
+    /// Another camera, or none, became the active game camera.
+    ActiveGameCameraChange {
+        old_id: Option<String>,
+        new_id: Option<String>,
+    },
+
     /// Global rendering quality profile changed.
     ///
     /// Unlike every other action here this one targets a global `Resource`
@@ -481,7 +510,15 @@ impl UndoableAction {
             }
             UndoableAction::Rename { new_name, .. } => format!("Rename to '{}'", new_name),
             UndoableAction::Spawn { snapshot } => format!("Create '{}'", snapshot.name),
-            UndoableAction::Delete { snapshot } => format!("Delete '{}'", snapshot.name),
+            UndoableAction::Delete { deleted } => {
+                // What the person deleted, not what came along under it.
+                let ids: HashSet<&str> = deleted.iter().map(|d| d.snapshot.entity_id.as_str()).collect();
+                let is_top = |d: &&DeletedEntity| !d.snapshot.parent_id.as_deref().is_some_and(|p| ids.contains(p));
+                match deleted.iter().filter(is_top).collect::<Vec<_>>().as_slice() {
+                    [only] => format!("Delete '{}'", only.snapshot.name),
+                    several => format!("Delete {} objects", several.len()),
+                }
+            }
             UndoableAction::Duplicate { snapshot, .. } => format!("Duplicate '{}'", snapshot.name),
             UndoableAction::VisibilityChange { new_visible, .. } => {
                 if *new_visible {
@@ -523,6 +560,9 @@ impl UndoableAction {
             UndoableAction::Joint2dChange { .. } => "2D Joint Change".to_string(),
             UndoableAction::TilemapChange { .. } => "Tilemap Change".to_string(),
             UndoableAction::SkeletonChange { .. } => "Skeleton 2D Change".to_string(),
+            UndoableAction::GameCameraChange { new_camera: Some(_), .. } => "Game Camera Change".to_string(),
+            UndoableAction::GameCameraChange { new_camera: None, .. } => "Remove Game Camera".to_string(),
+            UndoableAction::ActiveGameCameraChange { .. } => "Active Camera Change".to_string(),
             UndoableAction::QualityChange { .. } => "Quality Change".to_string(),
         }
     }
@@ -564,6 +604,31 @@ impl HistoryStack {
         while self.undo_stack.len() > self.max_size {
             self.undo_stack.remove(0);
         }
+    }
+
+    /// Fold a new camera setting into the step that already changes this camera.
+    ///
+    /// A slider drag or a cutscene preview sets a camera on every frame. One step
+    /// per frame would push the rest of the person's history out of the stack.
+    /// Only the unbroken run of camera changes on top is searched, because a
+    /// preview can move several cameras in turn. Returns `false` when there is no
+    /// such step, or when it is not the newest one because of an undo.
+    pub fn extend_camera_change(&mut self, entity_id: &str, camera: &GameCameraData) -> bool {
+        if !self.redo_stack.is_empty() {
+            return false;
+        }
+        for action in self.undo_stack.iter_mut().rev() {
+            match action {
+                UndoableAction::GameCameraChange { entity_id: id, new_camera: Some(new_camera), .. } => {
+                    if id == entity_id {
+                        *new_camera = camera.clone();
+                        return true;
+                    }
+                }
+                _ => return false,
+            }
+        }
+        false
     }
 
     /// Pop the most recent action for undo.
