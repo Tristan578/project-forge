@@ -147,6 +147,33 @@ describe('every tool accepts a call that follows the manifest, and keeps to its 
   });
 });
 
+describe('a tool for an object that does not exist', () => {
+  it.each(commands.filter(namesObject).map((tool) => [tool.name, tool] as const))('%s changes nothing and says so', async (name, { parameters }) => {
+    start();
+    setCommandDispatcher((command, payload) => {
+      if (command === 'get_object_state') offerEngineAnswer('OBJECT_STATE', { ...payload as object, found: false });
+      else sent.push([command, payload]);
+      return { success: true };
+    });
+    const args = example({ ...parameters, type: 'object' }, '') as Record<string, unknown>;
+    for (const key of OBJECT_PARAMETERS) if (key in args) args[key] = 'gone';
+    const answer = await executeToolCall(name, args, useEditorStore.getState());
+    expect(answer).toEqual({ success: false, error: expect.stringContaining('no object with id gone') });
+    expect(sent).toEqual([]);
+  });
+
+  it('takes an object that the scene list does not have yet', async () => {
+    start();
+    setCommandDispatcher((command, payload) => {
+      if (command === 'get_object_state') offerEngineAnswer('OBJECT_STATE', { ...payload as object, found: true, name: 'New' });
+      else sent.push([command, payload]);
+      return { success: true };
+    });
+    expect((await executeToolCall('update_physics', { entityId: 'new', friction: 0.5 }, useEditorStore.getState())).success).toBe(true);
+    expect(sent).toHaveLength(1);
+  });
+});
+
 /**
  * The engine's frames stop in a hidden tab: it takes a command and answers nothing. An
  * assistant often works while the person looks at another tab.
