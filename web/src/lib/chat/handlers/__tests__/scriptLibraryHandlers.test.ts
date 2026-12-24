@@ -12,6 +12,7 @@ import { scriptLibraryHandlers } from '../scriptLibraryHandlers';
 
 const mockSaveScript = vi.fn();
 const mockGetScript = vi.fn();
+const mockGetScriptById = vi.fn();
 const mockUpdateScript = vi.fn();
 const mockDeleteScript = vi.fn();
 const mockSearchScripts = vi.fn();
@@ -19,6 +20,7 @@ const mockSearchScripts = vi.fn();
 vi.mock('@/stores/scriptLibraryStore', () => ({
   saveScript: (...args: unknown[]) => mockSaveScript(...args),
   getScript: (...args: unknown[]) => mockGetScript(...args),
+  getScriptById: (...args: unknown[]) => mockGetScriptById(...args),
   updateScript: (...args: unknown[]) => mockUpdateScript(...args),
   deleteScript: (...args: unknown[]) => mockDeleteScript(...args),
   searchScripts: (...args: unknown[]) => mockSearchScripts(...args),
@@ -498,17 +500,17 @@ describe('attach_script_to_entity', () => {
   });
 
   it('returns error when library script is not found', async () => {
-    mockGetScript.mockReturnValue(null);
+    mockGetScriptById.mockReturnValue(null);
     const { result } = await invokeHandler(scriptLibraryHandlers, 'attach_script_to_entity', {
       scriptId: 'nope',
       entityId: 'ent-1',
     });
     expect(result.success).toBe(false);
-    expect(result.error).toContain('Library script not found');
+    expect(result.error).toContain('a name is not enough');
   });
 
   it('attaches library script to entity', async () => {
-    mockGetScript.mockReturnValue({ id: 'lib_1', name: 'Mover', source: 'function update() {}' });
+    mockGetScriptById.mockReturnValue({ id: 'lib_1', name: 'Mover', source: 'function update() {}' });
     const store = createMockStore({ setScript: vi.fn() });
     const result = await scriptLibraryHandlers.attach_script_to_entity(
       { scriptId: 'lib_1', entityId: 'ent-1' },

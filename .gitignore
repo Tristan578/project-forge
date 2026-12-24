@@ -64,6 +64,8 @@ web/public/engine-pkg-webgl2/
 web/public/engine-pkg-webgpu/
 web/public/engine-pkg-webgl2-runtime/
 web/public/engine-pkg-webgpu-runtime/
+# Copied from node_modules by next.config.ts
+web/public/monaco/
 
 # ----- Node / npm -----
 # Bare (no trailing slash) on purpose: worktrees symlink web/node_modules at the
@@ -79,6 +81,7 @@ yarn-error.log*
 web/.next/
 web/out/
 web/test-results/
+web/player-dist/
 web/auth-results/
 web/playwright-report/
 web/playwright-report-crossbrowser/

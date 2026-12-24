@@ -88,7 +88,7 @@ use crate::core::{
 // NOT editor-only: `apply_reverb_zone_commands` is registered in the
 // always-active block, so this import cannot ride the `runtime`-gated group
 // below. The set carries ordering only, never a run condition.
-use crate::core::engine_mode::{ModeRestoreSet, Physics2dWriteSet, ResyncDrainSet, in_play_mode};
+use crate::core::engine_mode::{ModeRestoreSet, Physics2dWriteSet, PlayCommandSet, ResyncDrainSet, in_play_mode};
 
 // Editor-only imports
 #[cfg(not(feature = "runtime"))]
@@ -603,7 +603,7 @@ impl Plugin for SelectionPlugin {
             // Script and audio systems (always-active, split to stay under tuple limit)
             .add_systems(Update, (
                 scripts::apply_script_removals,
-                audio::apply_audio_updates,
+                audio::apply_audio_updates.in_set(PlayCommandSet),
                 audio::apply_audio_removals,
             ))
             .add_systems(Update, (
@@ -633,12 +633,17 @@ impl Plugin for SelectionPlugin {
             // ordering against the preset/undo/load systems.
             .add_systems(Update, query::emit_quality_on_change)
             // Entity factory and particle systems (always-active, split to stay under tuple limit)
-            .add_systems(Update, entity_factory::apply_spawn_requests)
-            .add_systems(Update, entity_factory::apply_delete_requests)
+            .add_systems(Update, entity_factory::apply_spawn_requests.in_set(PlayCommandSet))
+            // Before undo, with the sync point that the edge inserts: undo skips an
+            // object that is still there, so a delete and its undo in one frame
+            // would do nothing while the despawn is queued (#10579).
+            .add_systems(Update, entity_factory::apply_delete_requests
+                .in_set(PlayCommandSet)
+                .before(entity_factory::apply_undo_requests))
             .add_systems(Update, particles::apply_particle_updates)
-            .add_systems(Update, particles::apply_particle_toggles)
+            .add_systems(Update, particles::apply_particle_toggles.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_removals)
-            .add_systems(Update, particles::apply_particle_preset_requests)
+            .add_systems(Update, particles::apply_particle_preset_requests.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_playback);
 
         // WebGPU-only: sync ParticleData to bevy_hanabi GPU effects
@@ -701,7 +706,7 @@ impl Plugin for SelectionPlugin {
                 sprite::apply_erase_tile_requests,
                 sprite::apply_fill_tiles_requests,
                 sprite::apply_set_tile_collision_shape_requests,
-            ))
+            ).in_set(PlayCommandSet))
             // Animated tiles (always-active)
             .add_systems(Update, sprite::animate_tilemap_tiles)
             // Grid 2D config (always-active)
@@ -726,7 +731,6 @@ impl Plugin for SelectionPlugin {
             // 2D play-mode systems: camera bounds clamping + pixel-perfect snapping
             .add_systems(Update, sprite::clamp_camera_2d_bounds.in_set(PlaySystemSet))
             .add_systems(Update, sprite::apply_pixel_perfect_snapping.in_set(PlaySystemSet))
-            .add_systems(PostUpdate, scene_graph::build_scene_graph)
             // Skeletal 2D: init skinned meshes (runs when SkinnedMeshInitialized marker absent).
             // [Copilot mod.rs :399] Explicitly ordered before the skinning chain so that
             // newly-inserted SkinnedMesh2d and BoneWorldTransforms2d components are visible
@@ -749,11 +753,9 @@ impl Plugin for SelectionPlugin {
                 core_systems::apply_pending_transforms,
                 core_systems::apply_pending_visibility,
                 entity_factory::apply_material_updates,
-                game::process_game_component_queries,
-            ))
+            ).in_set(PlayCommandSet))
+            .add_systems(Update, game::process_game_component_queries)
             .add_systems(Update, (
-                game::apply_set_game_camera_requests,
-                game::apply_set_active_game_camera_requests,
                 game::apply_camera_shake_requests,
                 game::process_game_camera_queries,
             ))
@@ -764,8 +766,8 @@ impl Plugin for SelectionPlugin {
                 skeleton2d::apply_bone2d_updates,
                 skeleton2d::apply_skeletal_animation2d_plays,
                 skeleton2d::apply_skeleton2d_skin_sets,
-                skeleton2d::handle_skeleton2d_query,
-            ));
+            ).in_set(PlayCommandSet))
+            .add_systems(Update, skeleton2d::handle_skeleton2d_query);
 
         // Per-system-group CPU timing (performance.FR-1.OP-01/OP-04, #9880).
         // Always-present: a capture session stays inert until JS calls
@@ -798,6 +800,7 @@ impl Plugin for SelectionPlugin {
         app.init_resource::<crate::core::system_timing::SystemTimingBuffer>()
             .init_resource::<observability_bridge::SystemTimingScratch>()
             .add_systems(First, observability_bridge::apply_system_timing_capture_request)
+            .add_systems(First, core::history::follow_engine_mode)
             // `.after(ModeRestoreSet)`: `apply_mode_change_requests` (in that
             // set) is the system that mutates `EngineMode`, and it carries no
             // ordering relationship to these two run_if(in_play_mode) brackets
@@ -1003,6 +1006,9 @@ impl Plugin for SelectionPlugin {
                     performance::apply_performance_budget_commands,
                 ))
                 .add_systems(Update, sprite::render_2d_grid)
+                // Only the editor reads the graph. In a published game nothing would take it, so it
+                // would be built again in every frame (#10628).
+                .add_systems(PostUpdate, scene_graph::build_scene_graph)
                 // `.after(build_scene_graph)` is load-bearing, not tidiness.
                 //
                 // `build_scene_graph` rebuilds `cache.data` and sets `cache.dirty` when

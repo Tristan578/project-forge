@@ -86,7 +86,8 @@ fi
 # run, so removing an override automatically stops excluding it, with no
 # baseline file to rot. Its one accepted blind spot: a package that is BOTH
 # overridden and genuinely drifted is not reported, which is the semantics of an
-# override (you asked for a version outside the declared range).
+# override (you asked for a version outside the declared range). A NESTED override
+# (`{"a": {"b": ...}}`) excuses `b` only for ranges declared below `a`.
 if ! command -v jq >/dev/null 2>&1; then
   echo "::error::jq is required by the lockfile consistency check but was not found on PATH"
   exit 2
@@ -125,20 +126,46 @@ fi
 # jq's stderr is deliberately NOT suppressed: on a malformed report its message
 # names the offending construct, and losing that leaves only a bare exit code.
 findings="$(jq -r --slurpfile manifest "$MANIFEST" '
-  def forced:
-    to_entries
-    | map(
-        if (.value | type) == "string" then [.key]
-        elif (.value | type) == "object"
-          then ((.value | forced) + (if (.value | has(".")) then [.key] else [] end))
-        else [] end)
-    | flatten;
-  (($manifest[0].overrides // {}) | forced | unique) as $forced
-  | (.problems // [])[]
+  # {child, parent}: `parent` is null for a tree-wide override, else the package
+  # the override is nested under.
+  def forced($parent):
+    to_entries[]
+    | if (.value | type) == "string"
+        then (if .key == "." then empty else {child: .key, parent: $parent} end)
+      elif (.value | type) == "object"
+        then (.key as $k
+              | (if (.value | has(".")) then {child: $k, parent: $parent} else empty end),
+                (.value | forced($k)))
+      else empty end;
+  # Every place a package is used, with the packages above it.
+  def uses($above):
+    (.dependencies // {}) | to_entries[]
+    | .key as $k
+    | (if (.value.invalid | type) == "string"
+        then {child: $k, above: $above, invalid: .value.invalid} else empty end),
+      (.value | uses($above + [$k]));
+  [($manifest[0].overrides // {}) | forced(null)] as $forced
+  | [$forced[] | select(.parent == null) | .child] as $everywhere
+  | [uses([])] as $uses
+  # A nested override excuses only the ranges declared below its own parent. The
+  # `invalid` text names each package whose range is broken, so every one of
+  # them must be found, and found only below that parent.
+  | def excused($name):
+      ([$forced[] | select(.child == $name and .parent != null) | .parent]) as $parents
+      | [$uses[] | select(.child == $name)] as $here
+      | ([$here[].invalid | scan("from ([^,]+)") | .[0] | split("node_modules/") | last] | unique) as $sources
+      | ($parents | length) > 0 and ($sources | length) > 0
+        and all($sources[]; . as $source
+          | [$here[] | select((.above | last) == $source)] as $from
+          | ($from | length) > 0
+            and all($from[]; .above as $above | any($parents[]; . as $p | $above | index($p) != null)));
+  (.problems // [])[]
   | . as $problem
   | ([$problem | capture("^(?<kind>[a-z ]+): (?<spec>[^ ,]+)")?] | first) as $parsed
   | select($parsed == null
-           or (($parsed.spec | sub("@[^@]*$"; "")) as $name | ($forced | index($name)) == null))
+           or (($parsed.spec | sub("@[^@]*$"; "")) as $name
+               | (($everywhere | index($name)) == null)
+                 and (($parsed.kind == "invalid" and excused($name)) | not)))
   | $problem
 ' "$consistency_log")"
 jq_status=$?

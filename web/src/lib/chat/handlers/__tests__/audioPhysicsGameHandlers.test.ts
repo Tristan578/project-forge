@@ -1630,7 +1630,7 @@ describe('gameplayHandlers', () => {
     it('deletes existing prefab', async () => {
       const { result } = await invokeHandler(gameplayHandlers, 'delete_prefab', {
         prefabId: 'prefab-1',
-      });
+      }, { setSceneModified: vi.fn() });
       expect(result.success).toBe(true);
     });
 

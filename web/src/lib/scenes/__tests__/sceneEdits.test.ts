@@ -10,7 +10,7 @@ import { readRoutedNames } from '@/lib/engine/__tests__/engineCommandArms';
 import { recoveryProjectOpening } from '@/lib/storage/autoSave';
 import { getCommandBatchDispatcher, getCommandDispatcher, setCommandBatchDispatcher, setCommandDispatcher, useEditorStore } from '@/stores/editorStore';
 import type { SceneGraph } from '@/stores/slices/types';
-import { isSceneEdit } from '../sceneEdits';
+import { asGameCommand, isSceneEdit } from '../sceneEdits';
 import { sceneFixture } from './sceneFixture';
 
 const idb = vi.hoisted(() => vi.fn(async (_key: string, _value: string) => true));
@@ -42,7 +42,7 @@ const EDITS = [
   // Sound, particles and animation
   'set_audio', 'remove_audio', 'import_audio', 'update_audio_bus', 'create_audio_bus', 'delete_audio_bus', 'set_bus_effects',
   'set_reverb_zone', 'toggle_reverb_zone', 'remove_reverb_zone',
-  'set_particle', 'remove_particle', 'toggle_particle', 'set_particle_preset',
+  'set_particle', 'remove_particle', 'toggle_particle', 'set_particle_preset', 'play_particle', 'stop_particle', 'burst_particle',
   'create_animation_clip', 'add_clip_keyframe', 'remove_clip_keyframe', 'update_clip_keyframe', 'set_clip_property', 'remove_animation_clip',
   // Scripts, input, game rules and files
   'set_script', 'remove_script', 'apply_script_template', 'set_input_binding', 'remove_input_binding', 'set_input_preset',
@@ -126,6 +126,15 @@ describe('which commands are edits', () => {
     expect(marks()).toEqual({ scene: false, cloud: true });
     expect(copies()).toEqual(['Edited']);
     getCommandBatchDispatcher()!([{ command: 'get_selection' }, { command: name }]);
+    expect(marks().scene).toBe(true);
+  });
+
+  it('marks nothing for what a script of the running game does through the store', () => {
+    open();
+    later();
+    expect(() => asGameCommand(() => { getCommandDispatcher()!('set_game_camera', {}); throw new Error('x'); })).toThrow('x');
+    expect(marks()).toEqual(SAVED);
+    getCommandDispatcher()!('set_game_camera', {});
     expect(marks().scene).toBe(true);
   });
 
@@ -224,6 +233,19 @@ describe('the automatic export', () => {
     editor().setSceneModified(true);
     later();
     expect(copies()).toEqual(['With a new menu']);
+  });
+
+  it('has what the engine reports in the same frame, so an edit and a save in one moment leave no mark', () => {
+    open();
+    graph(graphOf('a'));
+    later();
+    editor().updateTransform('a', 'position', [1, 0, 0]);
+    editor().saveScene();
+    // The engine sends these before the export, at the end of the frame.
+    history(true);
+    graph(graphOf('a', 'b'));
+    vi.advanceTimersByTime(16);
+    expect(marks()).toEqual({ scene: false, cloud: true });
   });
 
   it('keeps the mark of an edit made while the engine writes the export', () => {

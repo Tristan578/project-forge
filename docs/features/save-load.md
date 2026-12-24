@@ -23,9 +23,12 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 ### Editor UI
 Click **Load** in the toolbar and select a `.forge` file.
 
-### MCP Commands
+**Scripts in a file start turned off.** Scripts run as you when you press Play and can use your tokens, and a file can come from anyone. If the file has scripts that were on, a notice says how many were turned off and offers to turn exactly those back on. Do that for your own backups, and for files from people you trust. Scenes that the AI assistant loads from JSON follow the same rule, without the offer: read them and turn on the ones you trust in the Scripts panel. If you use the offer while a game is running, the scripts turn on when it stops. Your cloud projects, recovery copies, checkpoints and scene switches keep their scripts as they were.
+
+### AI assistant
+The assistant in the editor can load scene JSON, after you approve it. An agent connected over MCP cannot, because a scene file can hold scripts.
 ```json
-{"command": "load_scene", "params": {"sceneData": "..."}}
+{"command": "load_scene", "params": {"json": "..."}}
 ```
 
 ## New Scene
@@ -111,7 +114,7 @@ Files can come from anyone, so the trees are checked on load. A tree that cannot
 What the game does to a tree's variables during Play, through action nodes or `forge.dialogue.setVariable`, lasts until Play stops. It is never saved. While the game runs, a dialogue keeps at most 1,000 items (`items`) and the latest 1,000 triggered events. Items past that are left out during Play only; the saved list is not changed.
 
 ## Auto-Save
-While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play.
+While a project has unsaved edits, the editor keeps a recovery copy in the browser: two seconds after your last edit, and at least every 30 seconds while you go on editing. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play.
 
 ## Cloud Storage
 With a SpawnForge account, projects are stored in the cloud. **Save** (Ctrl+S) stores the whole project: all its scenes, with their names, their order and the start scene, and its menus and conversations. Opening the project on another computer brings all of it back.
@@ -144,6 +147,7 @@ If an old tab says that the project could not be saved, reload it: it can be fro
 - Auto-save is browser-local — clearing browser data loses auto-saved work
 - Save frequently to `.forge` files for reliable backups
 - All entity state is preserved: transforms, materials, physics config, scripts, audio settings, particle settings, and more
+- A reopened project can be played at once. Nothing has to be selected first for its scripts and win condition to work
 
 ## Related
 - [Export](./export.md) — exporting as a playable game

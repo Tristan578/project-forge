@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, it, expect, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { proxy, config } from '../proxy';
+import { CODE_EDITOR_PATH } from '../lib/scripting/codeEditorFiles';
 
 // Next.js's own compiler for `config.matcher`, so the test sees exactly the
 // paths Next.js runs the proxy on rather than a re-implementation of it.
@@ -125,6 +126,8 @@ describe('proxy matcher reaches every page, extension-shaped ones included', () 
       expect(runsProxy(p), p).toBe(false);
     }
     expect(runsProxy('/engine-pkg-webgpu/forge_engine.js')).toBe(false);
+    expect(runsProxy(`${CODE_EDITOR_PATH}/loader.js`)).toBe(false);
+    expect(runsProxy('/monaco')).toBe(true);
     const extensionFiles = publicFiles.filter((n) => /\.(?:html?|css|js|jpe?g|webp|png|gif|svg|ttf|woff2?|ico)$/.test(n));
     expect(extensionFiles.length).toBeGreaterThan(3);
     for (const f of extensionFiles) expect(runsProxy(`/${f}`), f).toBe(false);

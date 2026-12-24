@@ -72,6 +72,14 @@ test('an idle scene sends no graph, and a saved scene stays saved @engine-smoke'
   await frames(page, 5);
   await saveScene();
 
+  // The shortcut on the canvas goes to the engine directly.
+  await page.locator('#game-canvas').focus();
+  await page.keyboard.press('Delete');
+  await expect.poll(() => page.evaluate((entity) => (window.__EDITOR_STORE as Store).getState().sceneGraph.nodes[entity] === undefined, id)).toBe(true);
+  expect(await isModified(page)).toBe(true);
+  await frames(page, 5);
+  await saveScene();
+
   // A game changes nothing that is saved.
   // Past the question about a game that nobody can win.
   expect(await page.evaluate(() => window.__FORGE_DISPATCH?.('play', {}))).toBe(true);

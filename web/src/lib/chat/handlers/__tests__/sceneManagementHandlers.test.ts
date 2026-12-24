@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { invokeHandler } from './handlerTestUtils';
 import { sceneManagementHandlers } from '../sceneManagementHandlers';
@@ -259,6 +260,16 @@ describe('load_scene', () => {
     );
     // Loading over an intact current scene must not strand the editor (#10056).
     expect(store.loadScene).toHaveBeenCalledWith(json, { rejectionStrandsEditor: false, projectSet: 'both' });
+  });
+
+  // `scriptToolApproval.test.ts` lets this tool turn scripts off without asking, because nothing here turns them on.
+  it('tells about the scripts of the scene without a button that turns them on', async () => {
+    const warning = vi.spyOn(toast, 'warning').mockReturnValue('');
+    const json = JSON.stringify({ entities: [{ entityId: 'a', name: 'Coin', scriptData: { source: 'a()', enabled: true } }] });
+    await invokeHandler(sceneManagementHandlers, 'load_scene', { json }, { sceneSetOutcome: () => ({ kind: 'unchanged' }) });
+    expect(warning).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('1 script in this scene'), expect.anything());
+    expect(warning.mock.calls[0][1]).not.toHaveProperty('action');
+    warning.mockRestore();
   });
 
   it('returns failure when json parameter is missing', async () => {

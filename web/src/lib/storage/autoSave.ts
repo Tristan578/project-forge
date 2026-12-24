@@ -1,8 +1,8 @@
 /**
  * Periodic auto-save to IndexedDB with crash recovery support.
  *
- * Saves serialized scene state every 30 seconds using the existing
- * IndexedDB wrapper (forge-backup / crash-backups store).
+ * Keeps the scene two seconds after the last edit (`lib/scenes/sceneEdits.ts`), and at the
+ * latest every 30 seconds while editing goes on, using the existing IndexedDB wrapper (forge-backup / crash-backups store).
  *
  * Key format: `forge:autosave:<projectId>` with a sibling timestamp key.
  */

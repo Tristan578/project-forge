@@ -221,10 +221,11 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
   },
 
   set_active_game_camera: async (args, ctx) => {
-    const p = parseArgs(z.object({ entityId: zEntityId }), args);
+    const p = parseArgs(z.object({ entityId: zEntityId.nullable() }), args);
     if (p.error) return p.error;
-    ctx.store.setActiveGameCamera(p.data.entityId);
-    return { success: true, result: { message: `Active game camera set to ${p.data.entityId}` } };
+    const { entityId } = p.data;
+    ctx.store.setActiveGameCamera(entityId);
+    return { success: true, result: { message: entityId === null ? 'No game camera is active' : `Active game camera set to ${entityId}` } };
   },
 
   camera_shake: async (args, ctx) => {
@@ -338,12 +339,15 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
     return { success: true, result: { prefabs: prefabs.map(pref => ({ id: pref.id, name: pref.name, category: pref.category, description: pref.description })) } };
   },
 
-  delete_prefab: async (args, _ctx) => {
+  delete_prefab: async (args, ctx) => {
     const { deletePrefab } = await import('@/lib/prefabs/prefabStore');
     const p = parseArgs(z.object({ prefabId: z.string().min(1) }), args);
     if (p.error) return p.error;
     const deleted = deletePrefab(p.data.prefabId);
-    return deleted ? { success: true, result: { message: 'Prefab deleted' } } : { success: false, error: 'Prefab not found' };
+    if (!deleted) return { success: false, error: 'Prefab not found' };
+    // Its linked objects and its definition are saved with the scene, and the engine knows neither.
+    ctx.store.setSceneModified(true);
+    return { success: true, result: { message: 'Prefab deleted' } };
   },
 
   get_prefab: async (args, _ctx) => {

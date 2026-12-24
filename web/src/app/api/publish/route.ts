@@ -267,7 +267,8 @@ async function POST_impl(request: NextRequest) {
     return NextResponse.json({ error: 'Project has invalid scene data' }, { status: 422 });
   }
   // The other scenes, and the screens that show only there, are not part of this game.
-  // #10575 adds `toPlayerScene` here. It leaves out other things, so both are needed.
+  // What a player or a remixer may not see is left out when the game is read (`sceneForOthers.ts`),
+  // because a remix needs more of this copy than a player does.
   const publishedScene = withOwnScreensOnly(startScene);
   if (isTooBigToSend(publishedScene)) {
     return NextResponse.json({

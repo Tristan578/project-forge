@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readBrowserDialogue } from '@/lib/scenes/sceneDialogue';
-import { useDialogueStore, variablesOf } from './dialogueStore';
+import { onDialogueEvent, useDialogueStore, variablesOf } from './dialogueStore';
 import type { TextNode, ChoiceNode, ConditionNode, ActionNode, EndNode } from './dialogueStore';
 
 // Mock localStorage
@@ -792,6 +792,20 @@ describe('dialogueStore', () => {
   });
 
   describe('persistence', () => {
+    it('loads a scene even when something that listens to the dialogue fails', () => {
+      const failed = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const id = useDialogueStore.getState().addTree('Old');
+      useDialogueStore.getState().startDialogue(id);
+      const heard = vi.fn();
+      const stops = [onDialogueEvent(() => { throw new Error('broken'); }), onDialogueEvent(heard)];
+      useDialogueStore.getState().loadTrees({});
+      stops.forEach((stop) => stop());
+      expect(useDialogueStore.getState().dialogueTrees).toEqual({});
+      expect(heard).toHaveBeenCalledWith({ type: 'end' });
+      expect(failed).toHaveBeenCalledTimes(1);
+      failed.mockRestore();
+    });
+
     it('reads the trees this browser kept, and never writes there', () => {
       const treeId = useDialogueStore.getState().addTree('Test Tree');
       const { dialogueTrees } = useDialogueStore.getState();
@@ -1291,7 +1305,7 @@ describe('dialogueStore', () => {
       expect(useDialogueStore.getState().runtime.currentNodeId).toBe('choice');
     });
 
-    it('selectChoice with null nextNodeId does nothing', () => {
+    it('selectChoice with null nextNodeId ends the dialogue, as the editor says', () => {
       const treeId = useDialogueStore.getState().addTree('Test', 'Start');
       const tree = useDialogueStore.getState().dialogueTrees[treeId];
       const startNodeId = tree.startNodeId;
@@ -1311,8 +1325,7 @@ describe('dialogueStore', () => {
       useDialogueStore.getState().advanceDialogue();
 
       useDialogueStore.getState().selectChoice('c1');
-      // Should remain on the choice node since nextNodeId is null
-      expect(useDialogueStore.getState().runtime.currentNodeId).toBe('choice');
+      expect(useDialogueStore.getState().runtime.isActive).toBe(false);
     });
 
     it('skipTypewriter does nothing when not on text node', () => {
