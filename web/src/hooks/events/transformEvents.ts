@@ -47,6 +47,25 @@ function scheduleAutoSave() {
   }, TRANSFORM_DEBOUNCE_MS);
 }
 
+/** What the engine calls every new scene (`apply_new_scene` in `engine/src/bridge/scene_io.rs`). */
+const NEW_SCENE_NAME = 'Untitled';
+
+/** A new scene in a project, such as the one that an AI build begins with, leaves the project its name. */
+function nameInProject(name: string): string {
+  const { projectId, sceneName } = useEditorStore.getState();
+  return projectId && name === NEW_SCENE_NAME ? sceneName : name;
+}
+
+function withSceneName(json: string, name: string): string {
+  try {
+    const scene = JSON.parse(json) as { metadata?: Record<string, unknown> };
+    return JSON.stringify({ ...scene, metadata: { ...scene.metadata, name } });
+  } catch {
+    // Not a scene. Whoever reads it says so.
+    return json;
+  }
+}
+
 export function handleTransformEvent(
   type: string,
   data: Record<string, unknown>,
@@ -217,7 +236,7 @@ export function handleTransformEvent(
       // when the running engine binary predates the change — every side effect
       // below is "the scene was exported", not "my request was answered", so
       // none of them may depend on it.
-      const { json: rawJson, name, requestId } = payload;
+      const { requestId } = payload;
       // A checkpoint's own export request (#10050) re-dispatches the raw
       // payload and returns immediately — it is not a user-facing save, so it
       // must NOT run through autosave/panic-recovery/prefab-fold below, or a
@@ -229,6 +248,9 @@ export function handleTransformEvent(
         return true;
       }
       const state = useEditorStore.getState();
+      // A cloud save stores this name as the project's.
+      const name = nameInProject(payload.name);
+      const rawJson = name === payload.name ? payload.json : withSceneName(payload.json, name);
 
       // Fold prefab instances/definitions in HERE, before any consumer below
       // sees the JSON (scene.FR-1 N1). The engine export knows nothing about
@@ -294,7 +316,7 @@ export function handleTransformEvent(
       const payload = castPayload<{ name: string }>(data);
       recoverySceneLoaded();
       useEditorStore.setState({
-        sceneName: payload.name,
+        sceneName: nameInProject(payload.name),
         sceneLoadCount: useEditorStore.getState().sceneLoadCount + 1,
         // The game UI and dialogue are loaded when the engine accepts the scene, and can be
         // edited from then until this event. Those edits are not saved anywhere (#10557).

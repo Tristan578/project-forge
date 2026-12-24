@@ -1679,6 +1679,17 @@ describe('QuickStartDialog', () => {
       expect(setEngineMode).not.toHaveBeenCalled();
     });
 
+    it('brings the view to the front, so that the game can be seen', async () => {
+      const onClose = vi.fn();
+      setState({ orchestratorStatus: 'executing' });
+      const { rerender } = render(<QuickStartDialog open onClose={onClose} />);
+      setState({ orchestratorStatus: 'completed' });
+      rerender(<QuickStartDialog open onClose={onClose} />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Play now' }));
+      expect(hoisted.openPanel).toHaveBeenLastCalledWith('scene-viewport');
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+
     it('closes without an alert of its own when play() was refused: the chat overlay explains', async () => {
       const onClose = await buildToStatus('completed');
       play.mockReturnValueOnce(false);

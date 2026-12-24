@@ -9,3 +9,5 @@ The plan of a generated game is described in everyday words, without "scenes", "
 After you have played a game that AI built for the first time, the editor suggests three first things to change.
 
 A template that is opened in a project no longer gives the project the template's name.
+
+A game that AI builds from your description is saved to the cloud when it is finished, keeps its project's name, and "Play now" shows it instead of the list of steps.
