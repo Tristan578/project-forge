@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useCallback } from 'react';
+import { useDialogLayer } from './useDialogLayer';
 
 export interface UseDialogA11yOptions {
   title: string;
@@ -35,7 +36,7 @@ export const SCROLL_REGION_ATTR = 'data-sf-scroll-region';
  * Handles:
  *   - role="dialog" + aria-modal="true"
  *   - aria-labelledby wired to the title element
- *   - Escape key -> onClose
+ *   - Escape key -> onClose, for the dialog on top only (`useDialogLayer`)
  *   - Focus trap: Tab cycles within the dialog
  *   - Initial focus: first focusable element that is not a keyboard-scroll
  *     region (`SCROLL_REGION_ATTR`), else that region, else the container.
@@ -54,6 +55,7 @@ export function useDialogA11y({
   const titleId = useId();
   const triggerRef = useRef<Element | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const takesKey = useDialogLayer(isOpen);
 
   // Capture the element that opened the dialog so we can return focus on close.
   // Also move focus into the dialog when it opens.
@@ -97,7 +99,8 @@ export function useDialogA11y({
   // Escape key handler
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (!isOpen) return;
+      // Only the dialog on top: one behind it must not close, nor pull the focus back.
+      if (!isOpen || !takesKey(e)) return;
 
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -134,7 +137,7 @@ export function useDialogA11y({
         }
       }
     },
-    [isOpen, onClose],
+    [isOpen, onClose, takesKey],
   );
 
   useEffect(() => {

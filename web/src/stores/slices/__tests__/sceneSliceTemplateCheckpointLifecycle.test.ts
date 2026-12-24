@@ -277,7 +277,7 @@ describe('template load lifecycle through engine events (checkpoint interactions
     expect(harness.store.getState().sceneGraph.nodes.player.name).toBe('Checkpoint Player');
     expect(harness.setScript).not.toHaveBeenCalled();
     expect(harness.addGameComponent).not.toHaveBeenCalled();
-    expect(loadProjectScenes()).toEqual(checkpoint.snapshot);
+    expect(loadProjectScenes()).toEqual({ ...checkpoint.snapshot, shared: {} });
     expect(harness.store.getState().checkpointError).toBeNull();
   });
 

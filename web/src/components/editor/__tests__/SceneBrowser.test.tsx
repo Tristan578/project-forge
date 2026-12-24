@@ -30,7 +30,7 @@ const mockCreateNewScene = vi.fn();
 const mockDeleteScene = vi.fn();
 const mockDuplicateScene = vi.fn(async () => {});
 // scene.FR-3.OP-02 checkpoint actions.
-const mockCreateCheckpoint = vi.fn(async () => ({ id: 'ckpt_1', label: 'cp', createdAt: 't', snapshot: {} }));
+const mockCreateCheckpoint = vi.fn(async () => ({ id: 'ckpt_1', label: 'cp', createdAt: 't', snapshot: { scenes: [] } }));
 const mockListCheckpoints = vi.fn(() => [] as Array<{ id: string; label: string; createdAt: string; snapshot: unknown }>);
 const mockRestoreCheckpoint = vi.fn(async () => true);
 const mockDeleteCheckpoint = vi.fn(() => []);
@@ -242,7 +242,7 @@ describe('SceneBrowser', () => {
 
   it('restores a checkpoint after confirmation', async () => {
     mockListCheckpoints.mockReturnValue([
-      { id: 'cp1', label: 'pre-change', createdAt: 't', snapshot: {} },
+      { id: 'cp1', label: 'pre-change', createdAt: 't', snapshot: { scenes: [] } },
     ]);
     render(<SceneBrowser isOpen onClose={mockOnClose} />);
     fireEvent.click(screen.getByLabelText('Restore pre-change'));
@@ -254,20 +254,20 @@ describe('SceneBrowser', () => {
     await act(async () => {
       fireEvent.click(screen.getByLabelText('Confirm restore pre-change'));
     });
-    expect(mockRestoreCheckpoint).toHaveBeenCalledWith('cp1');
+    expect(mockRestoreCheckpoint).toHaveBeenCalledWith('cp1', 'both');
     mockListCheckpoints.mockReturnValue([]);
   });
 
   it('shows an actionable error when checkpoint restore fails', async () => {
     mockRestoreCheckpoint.mockResolvedValueOnce(false);
-    mockListCheckpoints.mockReturnValue([{ id: 'cp1', label: 'pre-change', createdAt: 't', snapshot: {} }]);
+    mockListCheckpoints.mockReturnValue([{ id: 'cp1', label: 'pre-change', createdAt: 't', snapshot: { scenes: [] } }]);
     render(<SceneBrowser isOpen onClose={mockOnClose} />);
     fireEvent.click(screen.getByLabelText('Restore pre-change'));
     await act(async () => {
       fireEvent.click(screen.getByLabelText('Confirm restore pre-change'));
     });
     expect(screen.getByRole('alert')).toHaveTextContent('previous save is intact');
-    expect(mockRestoreCheckpoint).toHaveBeenCalledWith('cp1');
+    expect(mockRestoreCheckpoint).toHaveBeenCalledWith('cp1', 'both');
     mockListCheckpoints.mockReturnValue([]);
   });
 
@@ -293,7 +293,7 @@ describe('SceneBrowser', () => {
   it('keeps recovery controls busy until the async engine confirmation finishes', async () => {
     let finish!: (success: boolean) => void;
     mockRestoreCheckpoint.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finish = resolve; }));
-    mockListCheckpoints.mockReturnValue([{ id: 'cp1', label: 'pre-change', createdAt: 't', snapshot: {} }]);
+    mockListCheckpoints.mockReturnValue([{ id: 'cp1', label: 'pre-change', createdAt: 't', snapshot: { scenes: [] } }]);
     render(<SceneBrowser isOpen onClose={mockOnClose} />);
     fireEvent.click(screen.getByLabelText('Restore pre-change'));
     fireEvent.click(screen.getByLabelText('Confirm restore pre-change'));
@@ -307,7 +307,7 @@ describe('SceneBrowser', () => {
 
   it('deletes a checkpoint after confirmation', () => {
     mockListCheckpoints.mockReturnValue([
-      { id: 'cp1', label: 'scratch', createdAt: 't', snapshot: {} },
+      { id: 'cp1', label: 'scratch', createdAt: 't', snapshot: { scenes: [] } },
     ]);
     render(<SceneBrowser isOpen onClose={mockOnClose} />);
     fireEvent.click(screen.getByLabelText('Delete checkpoint scratch'));
@@ -321,7 +321,7 @@ describe('SceneBrowser', () => {
 
   it('does not delete a checkpoint when the confirm is cancelled', () => {
     mockListCheckpoints.mockReturnValue([
-      { id: 'cp1', label: 'scratch', createdAt: 't', snapshot: {} },
+      { id: 'cp1', label: 'scratch', createdAt: 't', snapshot: { scenes: [] } },
     ]);
     render(<SceneBrowser isOpen onClose={mockOnClose} />);
     fireEvent.click(screen.getByLabelText('Delete checkpoint scratch'));

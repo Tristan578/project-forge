@@ -4,6 +4,8 @@ import { publishedGames, projects, users, gameForks } from '@/lib/db/schema';
 import { eq, and } from 'drizzle-orm';
 import { safeAuth } from '@/lib/auth/safe-auth';
 import { createProject } from '@/lib/projects/service';
+import { getSceneToPublish, isTooBigToSend } from '@/lib/projects/scenes';
+import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
@@ -108,23 +110,31 @@ async function POST_impl(
     let publishedScene: unknown = game.publishedSceneData;
     if (publishedScene == null) {
       const [sourceProject] = await queryWithResilience(() => getDb()
-        .select({ sceneData: projects.sceneData })
+        .select({ id: projects.id, sceneData: projects.sceneData, scenes: projects.scenes })
         .from(projects)
         .where(and(eq(projects.id, game.projectId), eq(projects.userId, creator.id)))
         .limit(1));
       if (!sourceProject) {
         return NextResponse.json({ error: 'Game data not found' }, { status: 404 });
       }
-      publishedScene = sourceProject.sceneData;
+      // The scene that was open at the last save can be one that the creator has not published.
+      const found = await getSceneToPublish(sourceProject);
+      if ('problem' in found) return NextResponse.json({ error: 'Game data not found' }, { status: 404 });
+      publishedScene = found.sceneData;
     }
     if (!isPublishedSceneData(publishedScene)) {
       throw new Error('Invalid publication snapshot');
     }
 
-    // Leave the creator's file names and prompts behind, and disable their scripts,
+    // Leave the screens of other scenes and the creator's file names and prompts behind,
+    // and disable their scripts,
     // before the scene lands in someone else's project. Script source is preserved;
     // the remixer opts in to running it.
-    const { sceneData, quarantined } = toRemixScene(publishedScene);
+    const { sceneData, quarantined } = toRemixScene(withOwnScreensOnly(publishedScene));
+    // The editor could not open the copy.
+    if (isTooBigToSend(sceneData)) {
+      return NextResponse.json({ error: 'This game is too big to copy.' }, { status: 413 });
+    }
 
     // Create the remixed project (respects tier-based project limits)
     const remixedProject = await createProject(
