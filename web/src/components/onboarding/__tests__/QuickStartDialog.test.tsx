@@ -21,6 +21,7 @@ import { QuickStartDialog } from '../QuickStartDialog';
 import {
   INSUFFICIENT_TOKENS_MESSAGE,
   RESERVATION_UNCONFIRMED_MESSAGE,
+  PLANNING_NOT_PAID_MESSAGE,
   SIGNED_OUT_MESSAGE,
   ENGINE_NOT_READY_MESSAGE,
 } from '@/stores/slices/orchestratorSlice';
@@ -1754,6 +1755,18 @@ describe('QuickStartDialog', () => {
       expect(startQuickStart).toHaveBeenCalledExactlyOnceWith(TEXT, '3d');
     });
 
+    it('says that planning failed, not a build, and links to the way on', async () => {
+      startQuickStart.mockImplementation(async () => {
+        setState({ orchestratorStatus: 'failed', orchestratorError: PLANNING_NOT_PAID_MESSAGE });
+        return true;
+      });
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, projectType: '3d', agreed: true }} />);
+      expect(await screen.findByRole('alert')).toHaveTextContent(PLANNING_NOT_PAID_MESSAGE);
+      expect(screen.getByRole('link', { name: 'See the plans' })).toHaveAttribute('href', '/pricing');
+      expect(screen.getByText('Your game could not be planned.')).toBeInTheDocument();
+      expect(screen.queryByText('The build stopped early.')).toBeNull();
+    });
+
     it('still has the text after a failure', async () => {
       startQuickStart.mockRejectedValue(new Error('The planner is busy.'));
       render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, projectType: '3d', agreed: true }} />);
@@ -1775,7 +1788,7 @@ describe('QuickStartDialog', () => {
       useUserStore.setState(account(0));
       render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, projectType: '3d', agreed: false }} />);
       await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent('You have no tokens');
+      expect(await screen.findByRole('alert')).toHaveTextContent('You do not have enough tokens to plan your game. See the plans');
       expect(field().value).toBe(TEXT);
       expect(startQuickStart).not.toHaveBeenCalled();
 

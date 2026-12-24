@@ -57,6 +57,9 @@ import {
   stageSceneCompletionMode,
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
+import { readGameUiFromSceneData, withGameUi } from '@/lib/scenes/sceneGameUi';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { recoverySceneReplaced } from '@/lib/storage/autoSave';
 import { showError } from '@/lib/toast';
 import {
   buildTemplateSceneFile,
@@ -122,6 +125,8 @@ export interface SceneSlice {
   sceneModified: boolean;
   /** Invalidates asynchronous scene work when another scene is requested. */
   sceneOperationRevision: number;
+  /** How many scenes the engine has reported as loaded (`SCENE_LOADED`). */
+  sceneLoadCount: number;
   /** Whether periodic local saves are enabled. */
   autoSaveEnabled: boolean;
   /** Stored project scene summaries for the Scene Browser. */
@@ -623,9 +628,16 @@ export type TemplateApplyDeps = {
  *
  * The watch is armed BEFORE the command goes out, because a synchronous
  * dispatcher (the test doubles, and a same-frame engine) can finish the load
- * before `dispatchCommand` returns. Require the expected entities in a new
- * nodes map: SCENE_LOADED clones the outgoing graph before the actual graph
- * update arrives, so graph identity alone can report success too early.
+ * before `dispatchCommand` returns.
+ *
+ * It has landed when the engine has reported a load and has then sent a graph
+ * with every expected entity. Both are needed: the outgoing scene can have the
+ * same ids (the same template, opened twice), and SCENE_LOADED arrives while
+ * the store still holds the outgoing nodes.
+ *
+ * The number of entities says nothing. The engine keeps what cannot be deleted,
+ * its Main Camera, so there is always more than the template has. Waiting for
+ * the exact number made every template time out without its scripts (#10670).
  */
 function watchForSceneApplied(
   api: StoreApi<SceneSlice & TemplateApplyDeps>,
@@ -633,7 +645,8 @@ function watchForSceneApplied(
   expectedEntityIds: readonly string[],
   operationRevision: number,
 ): { applied: Promise<boolean>; abandon: () => void } {
-  const previousNodes = api.getState().sceneGraph.nodes;
+  const { sceneLoadCount: loadsBefore } = api.getState();
+  let nodesAtLoad: SceneGraph['nodes'] | null = null;
   let settle: ((value: boolean) => void) | null = null;
   let unsubscribe: (() => void) | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -654,9 +667,10 @@ function watchForSceneApplied(
         finish(false);
         return;
       }
+      if (state.sceneLoadCount === loadsBefore) return;
+      nodesAtLoad ??= state.sceneGraph.nodes;
       if (
-        state.sceneGraph.nodes !== previousNodes
-        && state.nodeCount === expectedEntityIds.length
+        state.sceneGraph.nodes !== nodesAtLoad
         && expectedEntityIds.every((id) => state.sceneGraph.nodes[id] !== undefined)
       ) finish(true);
     });
@@ -694,19 +708,22 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
 }
 
 /**
- * Restore the music arrangement carried by a just-loaded scene, or clear it
- * when the scene has none. Without this, `loadScene`/`newScene` left whatever
- * arrangement was in the store from the PREVIOUS scene — stale tracks/clips
- * that then rode along into the new scene's next cloud save (#10058). `json`
- * is untrusted (AI/chat input, a local file pick, an auto-save entry), so a
- * parse failure clears rather than throws.
+ * Restore the music arrangement and the game UI (#10557) carried by a
+ * just-loaded scene, or clear them when the scene has none. Without this,
+ * `loadScene`/`newScene` left whatever was in those stores from the PREVIOUS
+ * scene, which then rode along into the new scene's next cloud save (#10058).
+ * `json` is untrusted (AI/chat input, a local file pick, an auto-save entry), so
+ * a parse failure clears rather than throws.
  */
-function syncArrangementFromLoadedScene(json: string): void {
+function syncEditorDataFromLoadedScene(json: string): void {
+  let scene: unknown = null;
   try {
-    useMusicArrangementStore.getState().hydrate(readArrangementFromSceneData(JSON.parse(json)));
+    scene = JSON.parse(json);
   } catch {
-    useMusicArrangementStore.getState().hydrate(null);
+    // Read as a scene that has neither.
   }
+  useMusicArrangementStore.getState().hydrate(readArrangementFromSceneData(scene));
+  useUIBuilderStore.getState().loadScreens(readGameUiFromSceneData(scene));
 }
 
 /**
@@ -1051,6 +1068,7 @@ export const createSceneSlice: StateCreator<
   sceneName: 'Untitled',
   sceneModified: false,
   sceneOperationRevision: 0,
+  sceneLoadCount: 0,
   autoSaveEnabled: true,
   scenes: [],
   activeSceneId: null,
@@ -1213,10 +1231,12 @@ export const createSceneSlice: StateCreator<
     // unchanged", which stops being true here, whichever caller loaded.
     clearSceneLoadRefusal();
     // Swap in this scene's own arrangement (or clear it) — see
-    // `syncArrangementFromLoadedScene` (#10058). A deferred replay is the one
+    // `syncEditorDataFromLoadedScene` (#10058). A deferred replay is the one
     // exception: its caller hydrated from this same data when it deferred,
     // and the user may have edited the arrangement since.
-    if (!replayingDeferredSceneLoad) syncArrangementFromLoadedScene(json);
+    if (!replayingDeferredSceneLoad) syncEditorDataFromLoadedScene(json);
+    // Only the editor page opens the project, and only it asks for a deferred load.
+    if (!opts?.deferUntilEngineAttaches) recoverySceneReplaced();
     return true;
   },
   newScene: (opts) => {
@@ -1331,6 +1351,8 @@ export const createSceneSlice: StateCreator<
     // A blank scene has no saved arrangement — clear whatever the previous
     // scene left behind (#10058).
     useMusicArrangementStore.getState().hydrate(null);
+    useUIBuilderStore.getState().loadScreens(null);
+    recoverySceneReplaced();
     return true;
   },
   newSceneRefusal: () => lastNewSceneRefusal,
@@ -1498,9 +1520,8 @@ export const createSceneSlice: StateCreator<
     // stash remains armed across a timeout because the queued load may still
     // emit SCENE_LOADED.
     const rollbackSceneAudio = stageSceneAudio(sceneJson);
-    // And the completion mode (#9998), same contract: a template file carries
-    // none, so this stages the legacy `win` and displaces a rejected load's
-    // leftover. Rolled back together with the audio on every refusal below.
+    // And the completion mode (#9998), same contract: a template without one
+    // stages the legacy `win` and displaces a rejected load's leftover. Rolled back together with the audio on every refusal below.
     const rollbackMode = stageSceneCompletionMode(readCompletionModeFromSceneJson(sceneJson));
     // Guarded like `dispatchSceneLoad`'s: a rollback that threw would turn a
     // refusal, or the typed engine error, into a plain rejection of this
@@ -1558,6 +1579,11 @@ export const createSceneSlice: StateCreator<
       };
     }
 
+    // Now, not after the wait below: an accepted template can still land after this
+    // gives up on it, and must not land under the last scene's UI or music (#10557).
+    syncEditorDataFromLoadedScene(sceneJson);
+    recoverySceneReplaced();
+
     const didApply = await applied;
     if (get().sceneOperationRevision !== operationRevision) return supersededResult;
     if (!didApply) {
@@ -1572,10 +1598,6 @@ export const createSceneSlice: StateCreator<
     // `loadScene`'s accepted path, and the reason a template load is a way out
     // of a rejected scene rather than a banner that never leaves (#10056).
     set({ sceneLoadError: null });
-    // A template never carries its own arrangement, but the arrangement store
-    // from whatever scene was active before this template loaded is still
-    // sitting there — clear it the same way `loadScene` does (#10058).
-    syncArrangementFromLoadedScene(sceneJson);
 
     // Only now that the entities exist can anything be attached to them.
     // Scripts and game components go through the store's own actions rather
@@ -1767,10 +1789,11 @@ export const createSceneSlice: StateCreator<
       // (scene.FR-1 N1) — otherwise restoring silently discards them. The
       // completion mode (#9998) is omitted by the engine for the same reason and
       // this read-back skips the SCENE_EXPORTED fold, so it is added here too.
-      const captured = withCompletionMode(
+      // So is the game UI (#10557).
+      const captured = withGameUi(withCompletionMode(
         withCheckpointPrefabData(await captureCheckpointScene(requestSceneExport)),
         get().sceneGraph.completionMode,
-      );
+      ), useUIBuilderStore.getState().serialize());
       if (!isCurrent()) throw new Error('The project or scene changed while capturing. Try again in the intended scene.');
       const project = saveCurrentSceneData(loadProjectScenes(projectId), captured);
       // A checkpoint is independent of the active save. Failure must not alter
@@ -1845,7 +1868,7 @@ export const createSceneSlice: StateCreator<
       }
       return outcome.accepted;
     };
-    // `dispatchRestoreLoad`, plus the arrangement sync `loadScene`/`newScene`/
+    // `dispatchRestoreLoad`, plus the arrangement and game UI sync `loadScene`/`newScene`/
     // `loadTemplate` get. Used ONLY for the primary restore below, never for
     // this function's own rollback (restoring `prior` on failure): `prior` is
     // the scene that was already active — and whose arrangement is still
@@ -1853,9 +1876,12 @@ export const createSceneSlice: StateCreator<
     // began, so re-syncing there would read "this scene has none" and wipe out
     // the very arrangement the rollback is putting the user back onto. A
     // checkpoint never captures the arrangement either way (#10058).
-    const dispatchRestoreLoadAndSyncArrangement = (json: string): boolean => {
+    const dispatchRestoreLoadAndSyncEditorData = (json: string): boolean => {
       const accepted = dispatchRestoreLoad(json);
-      if (accepted) syncArrangementFromLoadedScene(json);
+      if (accepted) {
+        syncEditorDataFromLoadedScene(json);
+        recoverySceneReplaced();
+      }
       return accepted;
     };
     try {
@@ -1868,7 +1894,11 @@ export const createSceneSlice: StateCreator<
       // with its completion mode (#9998), which the engine read-back lacks, so
       // a recovery re-apply of `prior` restages that mode rather than the
       // legacy default.
-      prior = withCompletionMode(await captureCheckpointScene(requestSceneExport), get().sceneGraph.completionMode);
+      // Its game UI (#10557) comes along for the same reason.
+      prior = withGameUi(
+        withCompletionMode(await captureCheckpointScene(requestSceneExport), get().sceneGraph.completionMode),
+        useUIBuilderStore.getState().serialize(),
+      );
       if (!isCurrent()) throw new Error('The project changed while restoring. Try again in the intended project.');
       const active = result.project.scenes.find((scene) => scene.id === result.project.activeSceneId)!;
       const activeData = active.data ?? emptySceneFile(active.name);
@@ -1885,7 +1915,7 @@ export const createSceneSlice: StateCreator<
       }
       await applyCheckpointScene(activeData, (json) => {
         attempted = true;
-        const accepted = dispatchRestoreLoadAndSyncArrangement(json);
+        const accepted = dispatchRestoreLoadAndSyncEditorData(json);
         attempted = accepted;
         return accepted;
       }, requestSceneExport, isCurrent);
@@ -1914,6 +1944,8 @@ export const createSceneSlice: StateCreator<
           // clear it — a checkpoint capture never carries an arrangement, so
           // the sync would read as "this scene has none" and wipe out the very
           // arrangement the rollback is putting the user back onto (#10058).
+          // The game UI is different: the restore replaced it, and `prior` has it.
+          useUIBuilderStore.getState().loadScreens(readGameUiFromSceneData(prior));
           await applyCheckpointScene(prior, dispatchRestoreLoad, requestSceneExport, isCurrent);
           // Confirmed by the same SCENE_LOADED wait as the success path above —
           // the prior scene is back, so its name/dirty flag come back with it.

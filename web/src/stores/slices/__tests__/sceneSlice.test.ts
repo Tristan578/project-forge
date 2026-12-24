@@ -615,7 +615,7 @@ describe('sceneSlice', () => {
       // Malformed JSON is now caught by `restorePrefabInstances`'s own parse
       // BEFORE `dispatchSceneLoad` ever runs (#10056), so the load is rejected
       // outright and the scene on screen — and its arrangement — is unchanged.
-      // `syncArrangementFromLoadedScene` never runs on a rejected load.
+      // `syncEditorDataFromLoadedScene` never runs on a rejected load.
       useMusicArrangementStore.getState().hydrate(null); // known starting state
       useMusicArrangementStore.getState().addTrack('Live');
 

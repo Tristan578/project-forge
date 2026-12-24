@@ -1,6 +1,6 @@
 'use client';
 
-import { useUIBuilderStore, type UIWidget, type WidgetConstraints } from '@/stores/uiBuilderStore';
+import { useUIBuilderStore, type ButtonAction, type UIWidget, type WidgetConstraints } from '@/stores/uiBuilderStore';
 import { DataBindingEditor } from './DataBindingEditor';
 
 const EMPTY_CONSTRAINTS: WidgetConstraints = {
@@ -357,7 +357,8 @@ export function WidgetPropertyPanel() {
             <label className="block">
               <span className="text-zinc-400">Action</span>
               <select
-                value={widget.config.action.type}
+                // The AI can write a button without an action.
+                value={(widget.config.action as ButtonAction | undefined)?.type ?? 'none'}
                 onChange={(e) => handleConfigChange('action', { type: e.target.value })}
                 className="mt-1 w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-300"
               >

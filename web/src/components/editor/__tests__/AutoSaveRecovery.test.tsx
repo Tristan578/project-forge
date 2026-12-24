@@ -17,9 +17,11 @@ vi.mock('@/hooks/useEngine', () => ({
   getWasmModule: vi.fn(() => null),
 }));
 
+const releaseHold = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/storage/autoSave', () => ({
   loadAutoSaveEntry: vi.fn().mockResolvedValue(null),
   deleteAutoSaveEntry: vi.fn().mockResolvedValue(undefined),
+  holdRecoveryCopy: vi.fn(() => releaseHold),
 }));
 
 vi.mock('lucide-react', async () => {
@@ -35,7 +37,7 @@ vi.mock('@/lib/toast', () => ({
 
 import { useEditorStore } from '@/stores/editorStore';
 import { getWasmModule } from '@/hooks/useEngine';
-import { loadAutoSaveEntry, deleteAutoSaveEntry } from '@/lib/storage/autoSave';
+import { loadAutoSaveEntry, deleteAutoSaveEntry, holdRecoveryCopy } from '@/lib/storage/autoSave';
 import { showError, showPersistentError } from '@/lib/toast';
 import { EngineDispatchThrewError, ENGINE_THREW_RELOAD_GUIDANCE } from '@/lib/scenes/engineDispatchThrew';
 
@@ -330,9 +332,13 @@ describe('AutoSaveRecovery', () => {
       render(<AutoSaveRecovery />);
       await flushPromises();
       await flushPromises();
+      // While it is offered, the stored copy must not be replaced by a new one.
+      expect(holdRecoveryCopy).toHaveBeenCalledOnce();
+      expect(releaseHold).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByRole('button', { name: /restore/i }));
 
+      expect(releaseHold).toHaveBeenCalledOnce();
       expect(setSceneName).toHaveBeenCalledWith('Test Scene');
       expect(vi.mocked(deleteAutoSaveEntry)).toHaveBeenCalledWith('proj-1');
       expect(vi.mocked(showError)).not.toHaveBeenCalled();

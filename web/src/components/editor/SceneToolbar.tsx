@@ -282,7 +282,7 @@ export function SceneToolbar() {
             setEditValue(sceneName);
             setEditing(true);
           }}
-          className="max-w-[160px] truncate rounded px-1 py-0.5 text-xs text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200"
+          className="ph-no-capture max-w-[160px] truncate rounded px-1 py-0.5 text-xs text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200"
           title="Click to rename scene"
         >
           {sceneName}

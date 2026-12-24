@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { GAME_PLAN_TOKEN_COST } from '@/lib/tokens/pricing';
 import { useUserStore } from '@/stores/userStore';
 
 export interface PlanningAccess {
@@ -9,6 +10,8 @@ export interface PlanningAccess {
   access: 'yes' | 'no' | 'unknown';
   /** Tokens the account can spend, or `null` while that is not known. */
   balance: number | null;
+  /** Planning must fail: the tokens are not enough, and the account cannot have a key of its own. */
+  isTooShort: boolean;
   /** On a paid plan people can use an AI key of their own, and then planning costs no tokens. */
   canHaveOwnKey: boolean;
 }
@@ -20,8 +23,8 @@ export function usePlanningAccess(): PlanningAccess {
   const allowed = useUserStore((s) => s.canUseAI());
   const balance = useUserStore((s) => s.spendableTokens);
   const isFree = useUserStore((s) => s.tier === 'starter');
-  if (!known) return { access: 'unknown', balance: null, canHaveOwnKey: false };
-  return { access: allowed ? 'yes' : 'no', balance, canHaveOwnKey: !isFree };
+  if (!known) return { access: 'unknown', balance: null, isTooShort: false, canHaveOwnKey: false };
+  return { access: allowed ? 'yes' : 'no', balance, isTooShort: isFree && balance < GAME_PLAN_TOKEN_COST, canHaveOwnKey: !isFree };
 }
 
 /** Load the profile while `active`, and again when the person comes back from buying tokens in another tab. */

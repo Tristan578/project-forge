@@ -650,7 +650,7 @@ describe('handleTransformEvent', () => {
       localStorage.setItem('forge:autosave', 'previous autosave');
       sessionStorage.setItem('forge:scene-last-json', 'previous recovery');
       const storageWrite = vi.spyOn(Storage.prototype, 'setItem');
-      const cacheWrite = vi.spyOn(autoSave, 'setLastExportedScene');
+      const cacheWrite = vi.spyOn(autoSave, 'keepRecoveryCopy');
       const receive = vi.fn();
       window.addEventListener(SCENE_EXPORTED_EVENT, receive);
       const payload = { json: '{"entities":[]}', name: 'Recovery candidate', requestId: CHECKPOINT_EXPORT_PREFIX + 'capture-42' };
@@ -1006,7 +1006,7 @@ describe('handleTransformEvent', () => {
           sceneGraph: { nodes: {}, rootIds: [], completionMode },
         } as unknown as StoreState);
         const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
-        const cacheWrite = vi.spyOn(autoSave, 'setLastExportedScene');
+        const cacheWrite = vi.spyOn(autoSave, 'keepRecoveryCopy');
         try {
           handleTransformEvent('SCENE_EXPORTED', { json: RAW, name: 'S', requestId }, mockSetGet.set, mockSetGet.get);
           const call = dispatchSpy.mock.calls.find((c) => (c[0] as CustomEvent).type === SCENE_EXPORTED_EVENT);
@@ -1190,6 +1190,7 @@ describe('handleTransformEvent', () => {
 
     it('resets scene state via setState', () => {
       const payload = { name: 'LoadedScene' };
+      vi.mocked(useEditorStore.getState).mockReturnValue({ sceneLoadCount: 4 } as unknown as ReturnType<typeof useEditorStore.getState>);
 
       const result = handleTransformEvent(
         'SCENE_LOADED',
@@ -1201,6 +1202,7 @@ describe('handleTransformEvent', () => {
       expect(result).toBe(true);
       expect(useEditorStore.setState).toHaveBeenCalledWith({
         sceneName: 'LoadedScene',
+        sceneLoadCount: 5,
         sceneModified: false,
         primaryMaterial: null,
         primaryLight: null,

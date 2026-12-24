@@ -5,11 +5,14 @@ import { notifyCaptureWorkloadChange, observeCaptureGraph } from '@/lib/perf/cap
 
 import { useEditorStore, type SceneGraph, type TransformData, type SnapSettings, type CameraPreset, type CoordinateMode, type EngineMode } from '@/stores/editorStore';
 import { saveAutoSave } from '@/lib/sceneFile';
-import { setLastExportedScene } from '@/lib/storage/autoSave';
+import { isRecoverySettling, keepRecoveryCopy, recoverySceneLoaded } from '@/lib/storage/autoSave';
 import { invalidateSceneCache } from '@/lib/ai/cachedContext';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMode';
+import { foldGameUiIntoSceneJson } from '@/lib/scenes/sceneGameUi';
+import { foldArrangementIntoSceneJson, useMusicArrangementStore } from '@/lib/music/arrangementStore';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { completionModeAtSceneBoundary } from '@/stores/slices/sceneGraphSlice';
 import type { SceneNode } from '@/stores/slices/types';
 import { castPayload, type SetFn, type GetFn } from './types';
@@ -25,8 +28,12 @@ const TRANSFORM_DEBOUNCE_MS = DEBOUNCE_TRANSFORM_AUTOSAVE_MS;
 // Debounced auto-save: triggers export_scene command after inactivity
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
 function scheduleAutoSave() {
+  // While a project settles, keep the first deadline: pushing it back for each edit
+  // would let those edits count as part of the project as it was opened.
+  if (autoSaveTimer && isRecoverySettling()) return;
   if (autoSaveTimer) clearTimeout(autoSaveTimer);
   autoSaveTimer = setTimeout(() => {
+    autoSaveTimer = null;
     const state = useEditorStore.getState();
     if (state.autoSaveEnabled && state.engineMode === 'edit') {
       state.saveScene();
@@ -232,13 +239,23 @@ export function handleTransformEvent(
       // export answers within a frame, and the scene-switch capture that could
       // race a load always finishes before that load is dispatched. A scene
       // whose mode was never chosen passes through byte-identical.
-      const json = foldCompletionModeIntoSceneJson(
-        foldExportedSceneJson(rawJson, requestId),
-        state.sceneGraph?.completionMode,
+      //
+      // The game UI (#10557) and the music arrangement are editor-only too, and are
+      // folded live like the mode. Loading a scene without them clears them, so a
+      // recovery copy that left the music out would erase it on restore.
+      const json = foldArrangementIntoSceneJson(
+        foldGameUiIntoSceneJson(
+          foldCompletionModeIntoSceneJson(
+            foldExportedSceneJson(rawJson, requestId),
+            state.sceneGraph?.completionMode,
+          ),
+          useUIBuilderStore.getState().serialize(),
+        ),
+        useMusicArrangementStore.getState().serialize(),
       );
 
-      // Cache for periodic IndexedDB auto-save
-      setLastExportedScene(json, name);
+      // Before `sceneModified` is cleared below, because it decides whether to write.
+      keepRecoveryCopy(json, name, state, useUIBuilderStore.getState().editedSinceLoad());
 
       if (state.autoSaveEnabled) {
         // Auto-save to localStorage with quota management and LRU eviction
@@ -265,9 +282,13 @@ export function handleTransformEvent(
 
     case 'SCENE_LOADED': {
       const payload = castPayload<{ name: string }>(data);
+      recoverySceneLoaded();
       useEditorStore.setState({
         sceneName: payload.name,
-        sceneModified: false,
+        sceneLoadCount: useEditorStore.getState().sceneLoadCount + 1,
+        // The game UI is loaded when the engine accepts the scene, and can be edited
+        // from then until this event. Those edits are not saved anywhere (#10557).
+        sceneModified: useUIBuilderStore.getState().editedSinceLoad(),
         primaryMaterial: null,
         primaryLight: null,
         primaryPhysics: null,
