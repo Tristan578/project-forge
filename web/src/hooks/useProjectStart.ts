@@ -6,6 +6,7 @@ import {
   clearProjectStart, countProjectStartTry, readProjectStart, resetProjectStartTries, type StoredStart,
 } from '@/lib/onboarding/projectStart';
 import { requestProjectSave } from '@/lib/projects/requestSave';
+import { loadAutoSaveEntry } from '@/lib/storage/autoSave';
 import { SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
 import { useEditorStore } from '@/stores/editorStore';
 import { useOnboardingAttemptStore } from '@/stores/onboardingAttemptStore';
@@ -34,6 +35,16 @@ export interface ProjectStartState {
 }
 
 /**
+ * Whether this browser holds unsaved work of the project. It is offered to the person, and neither a
+ * template nor a new game may take its place. The choice is dropped, because it has been used.
+ */
+async function hasRecoveryCopy(projectId: string): Promise<boolean> {
+  if (await loadAutoSaveEntry(projectId) === null) return false;
+  clearProjectStart(projectId);
+  return true;
+}
+
+/**
  * How often a template is begun with. More than once, so that a reload while it loads does not end
  * in an empty project. Not without end, in case it is the template that makes the tab crash.
  */
@@ -53,6 +64,8 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
   const [idea, setIdea] = useState<QuickStartIdea | null>(null);
   const [templateFailure, setTemplateFailure] = useState<string | null>(null);
   const [isLoadingTemplate, setIsLoadingTemplate] = useState(false);
+  /** A template that is open, and not saved yet as far as is known. */
+  const [unsavedStart, setUnsavedStart] = useState<string | null>(null);
   const [prevProjectId, setPrevProjectId] = useState(projectId);
   if (prevProjectId !== projectId) {
     setPrevProjectId(projectId);
@@ -72,6 +85,11 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
     const begin = async () => {
       // React runs an effect twice in development. This one must begin once.
       await Promise.resolve();
+      if (cancelled) return;
+      if (await hasRecoveryCopy(projectId)) {
+        if (!cancelled) setWaiting(null);
+        return;
+      }
       if (cancelled) return;
       // The plan says whether the balance is enough for the build, and reads it from the store.
       if (useUserStore.getState().tokenBalance === null) await useUserStore.getState().fetchBalance();
@@ -101,6 +119,11 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
     const begin = async () => {
       await Promise.resolve();
       if (cancelled) return;
+      if (await hasRecoveryCopy(projectId)) {
+        if (!cancelled) setWaiting(null);
+        return;
+      }
+      if (cancelled) return;
       if (tries >= TEMPLATE_TRIES) {
         clearProjectStart(projectId);
         setTemplateFailure('Your template could not be opened. Choose it again, or another one.');
@@ -121,6 +144,7 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
       if (result.success) {
         // Kept until the project is saved: if this tab is closed before, opening it again finds the template.
         resetProjectStartTries(projectId);
+        setUnsavedStart(projectId);
         useOnboardingStore.getState().selectPath('template');
         useOnboardingStore.getState().completeOnboarding();
         trackEvent(AnalyticsEvent.TEMPLATE_USED, { templateId });
@@ -148,6 +172,11 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
       window.removeEventListener(SCENE_LOADED_EVENT, onSceneLoaded);
     };
   }, [projectId, waiting]);
+
+  const isSaved = useEditorStore((s) => s.cloudSaveStatus === 'saved');
+  useEffect(() => {
+    if (unsavedStart && unsavedStart === projectId && isSaved) clearProjectStart(unsavedStart);
+  }, [unsavedStart, projectId, isSaved]);
 
   const skipTemplate = useCallback(() => {
     if (projectId) clearProjectStart(projectId);

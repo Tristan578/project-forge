@@ -59,6 +59,7 @@ import {
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
 import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
+import { starterSceneFile } from '@/lib/scenes/starterScene';
 import { sceneAccepted } from '@/lib/scenes/deletedEntities';
 import {
   adoptOpenScene, describeScreensWithoutScene, keepProjectSet, planCheckpointSet, planFileSet, showScreensInCopy, takeFileSet, UNCHANGED,
@@ -437,7 +438,7 @@ export interface SceneSlice {
    * @returns Resolves after the accepted switch is recorded or an error is surfaced.
    */
   switchScene: (sceneId: string) => Promise<void>;
-  /** Add an empty scene to the project scene list. */
+  /** Add a scene to the project scene list: in 3D with light and ground, in 2D empty. */
   createNewScene: (name?: string) => void;
   /** Delete a stored project scene when allowed. */
   deleteScene: (sceneId: string) => void;
@@ -1866,7 +1867,9 @@ export const createSceneSlice: StateCreator<
     // engine would open it 3D.
     const list = openSceneList(get().projectId);
     if (!list) return;
-    const { project } = createSceneIn(list, name ?? 'New Scene', get().projectType);
+    const sceneName = name ?? 'New Scene';
+    const { projectType } = get();
+    const { project } = createSceneIn(list, sceneName, projectType, ...(projectType === '2d' ? [] : [starterSceneFile(sceneName)]));
     if (!changeSceneList(() => saveProjectScenes(project, get().projectId))) return;
     get().setScenes(toSceneList(project), project.activeSceneId);
   },

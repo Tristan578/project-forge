@@ -34,7 +34,7 @@ const WAYS: ReadonlyArray<{ kind: StartKind; label: string; description: string;
     description: 'Open a small finished game, and change it. It is free.',
     button: 'Create from template',
   },
-  { kind: 'empty', label: 'Empty project', description: 'Open the editor with nothing in it, and build everything yourself.', button: 'Create' },
+  { kind: 'empty', label: 'Empty project', description: 'Open the editor with only light and ground, and build everything else yourself.', button: 'Create' },
 ];
 
 /** The longest name that the server takes. */

@@ -36,6 +36,7 @@ const OUTSIDE_HANDLERS: Readonly<Record<string, string>> = {
   'lib/scripting/useScriptRunner.ts': 'runs `forge.scene.load`, with which a running game opens a scene of the same project',
   'lib/engine/playSceneLoad.ts': 'loads a published game on its play page, where there is no AI',
   'lib/scenes/sceneManager.ts': 'defines restoreCheckpoint',
+  'lib/scenes/loadStarterScene.ts': 'loads the light and the ground of a new scene, which have no scripts (checked in starterScene.test.ts)',
   'lib/ai/schemaValidator.ts': 'describes the arguments of set_script',
   'lib/chat/approvalPin.ts': 'reads which code an approval question has to show',
   'lib/chat/destructiveCommands.ts': 'the list of gated tools',

@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, act } from '@/test/utils/componentTestUtils';
 import { SceneToolbar } from '../SceneToolbar';
 import { requestProjectSave, SAVE_PROJECT_EVENT } from '@/lib/projects/requestSave';
+import { loadStarterScene } from '@/lib/scenes/loadStarterScene';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 
 vi.mock('@/stores/editorStore', () => ({
@@ -28,6 +29,8 @@ vi.mock('@/lib/sceneFile', () => ({
   downloadSceneFile: vi.fn(),
   openSceneFilePicker: vi.fn(),
 }));
+
+vi.mock('@/lib/scenes/loadStarterScene', () => ({ loadStarterScene: vi.fn(async () => true) }));
 
 vi.mock('@/lib/toast', () => ({
   showError: vi.fn(),
@@ -365,6 +368,14 @@ describe('SceneToolbar', () => {
 
       expect(loadScene).toHaveBeenCalledWith('{"entities":[]}', { rejectionStrandsEditor: false, projectSet: 'both' });
       expect(vi.mocked(showError)).not.toHaveBeenCalled();
+    });
+
+    it.each([[true, 1], [false, 0]])('gives a new scene light and ground when newScene() answers %s (#10674)', async (accepted, times) => {
+      vi.mocked(loadStarterScene).mockClear();
+      mockEditorStore({ newScene: vi.fn(() => accepted), sceneModified: false });
+      render(<SceneToolbar />);
+      await act(async () => { screen.getByRole('button', { name: /new scene/i }).click(); });
+      expect(loadStarterScene).toHaveBeenCalledTimes(times);
     });
 
     it('shows an error when newScene is rejected via the New Scene button', async () => {

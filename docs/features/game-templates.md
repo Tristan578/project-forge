@@ -18,7 +18,7 @@ Bundles load directly into the editor as a normal scene, so every element is edi
 
 - **Describe your game.** AI plans a game from your description. The dialog shows what planning costs before anything runs. The editor then shows the plan and what building it costs, and builds nothing until you press **Build it**.
 - **Start from a template.** Opens one of the templates below in your new project. It is free and uses no tokens.
-- **Empty project.** Opens the editor with nothing in it.
+- **Empty project.** Opens the editor with only light and ground.
 
 The project is named after your description or the template until you write a name yourself.
 

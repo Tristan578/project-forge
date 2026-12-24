@@ -358,11 +358,13 @@ export function saveOpenedProjectScenes(project: ProjectScenes, projectId: strin
  *   type alone when the scene is loaded, so the scene inherits the session's
  *   dimension: even a caller that forgets cannot flip a 2D project to 3D on
  *   the first switch, it only loses the cold-open self-description.
+ * @param data What the scene starts with. Nothing by default.
  */
 export function createScene(
   project: ProjectScenes,
   name: string,
   projectType?: SceneProjectType,
+  data: SceneEntry['data'] = emptySceneFile(name, projectType),
 ): { project: ProjectScenes; sceneId: string } {
   const id = generateSceneId();
   const now = new Date().toISOString();
@@ -370,7 +372,7 @@ export function createScene(
     id,
     name: name || `Scene ${project.scenes.length + 1}`,
     isStartScene: false,
-    data: emptySceneFile(name, projectType),
+    data,
     createdAt: now,
     updatedAt: now,
   };

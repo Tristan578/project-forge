@@ -1574,6 +1574,16 @@ describe('sceneSlice', () => {
       expect(persisted().scenes.find((s) => s.name === 'Hall')?.data?.metadata?.projectType).toBe('3d');
     });
 
+    it('createNewScene gives a 3D scene light and ground, as New Scene does, and leaves a 2D one empty (#10674)', () => {
+      const names = (scene: string) => (persisted().scenes.find((s) => s.name === scene)?.data?.entities as Array<{ name: string }>).map(({ name }) => name);
+      store.setState({ projectType: '3d' });
+      store.getState().createNewScene('Hall');
+      expect(names('Hall')).toEqual(['Sun', 'Ground']);
+      store.setState({ projectType: '2d' });
+      store.getState().createNewScene('Cave');
+      expect(names('Cave')).toEqual([]);
+    });
+
     it('switchScene makes the target active and loads its data', async () => {
       store.getState().createNewScene('Second');
       const target = store.getState().scenes.find((s) => s.name === 'Second');

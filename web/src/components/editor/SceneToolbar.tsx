@@ -12,6 +12,7 @@ import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefab
 import { noticeFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
+import { loadStarterScene } from '@/lib/scenes/loadStarterScene';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
 import { isOpenSceneOnlyHere, type NewestSave } from '@/lib/projects/cloudScenes';
 import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
@@ -289,6 +290,11 @@ export function SceneToolbar() {
       return;
     }
     if (accepted === false) reportNewSceneFailure();
+    else {
+      loadStarterScene().catch((error: unknown) => {
+        showError(sceneDispatchFailureMessage('The new scene could not be given light and ground', error));
+      });
+    }
   }, [newScene, reportNewSceneFailure]);
 
   const handleNew = useCallback(async () => {

@@ -10,6 +10,8 @@ import { parseArgs, sceneDispatchThrewResult } from './types';
 import { captureActiveScene, type SceneCapture } from '@/lib/scenes/captureScene';
 import { newSceneExportRequestId } from '@/lib/engine/sceneExportWire';
 import { EngineDispatchThrewError } from '@/lib/scenes/engineDispatchThrew';
+import { loadStarterScene } from '@/lib/scenes/loadStarterScene';
+import { starterSceneFile } from '@/lib/scenes/starterScene';
 import { noticeFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, type SceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
@@ -153,7 +155,7 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     };
   },
 
-  new_scene: async (_args, ctx): Promise<ExecutionResult> => {
+  new_scene: async (args, ctx): Promise<ExecutionResult> => {
     let accepted: boolean;
     try {
       accepted = ctx.store.newScene();
@@ -173,7 +175,14 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
         error: `${describeNewSceneRefusal(ctx.store.newSceneRefusal())} The current scene is unchanged.`,
       };
     }
-    return { success: true, result: { message: 'New scene created. The project\'s UI screens and dialogue trees are unchanged.' } };
+    const setKept = 'The project\'s UI screens and dialogue trees are unchanged.';
+    if (args.empty === true) return { success: true, result: { message: `New empty scene created. ${setKept}` } };
+    // Awaited: what the next tool adds must come after the light and the ground.
+    const furnished = await loadStarterScene();
+    return {
+      success: true,
+      result: { message: `${furnished ? 'New scene created, with a light and a solid ground.' : 'New empty scene created.'} ${setKept}` },
+    };
   },
 
   get_scene_name: async (_args, ctx): Promise<ExecutionResult> => {
@@ -257,7 +266,10 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     const { createScene, loadProjectScenes, saveProjectScenes } = await import('@/lib/scenes/sceneManager');
     const project = loadProjectScenes(ctx.store.projectId);
     // The live type travels into the new scene so it is self-describing (#10227).
-    const result = createScene(project, p.data.name, ctx.store.projectType);
+    const result = createScene(
+      project, p.data.name, ctx.store.projectType,
+      ...(ctx.store.projectType === '2d' ? [] : [starterSceneFile(p.data.name)]),
+    );
     saveProjectScenes(result.project, ctx.store.projectId);
     ctx.store.setScenes(
       result.project.scenes.map((s) => ({ id: s.id, name: s.name, isStartScene: s.isStartScene })),

@@ -155,7 +155,7 @@ test.describe('Start a project from the dashboard [substituted: project server] 
     await expect(page.getByText('2D Fighter is ready')).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByTitle('Click to rename scene')).toContainText('Robot Boxing');
-    expect(server.created[0].sceneData.entities).toEqual([]);
+    expect(server.created[0].sceneData.entities).toHaveLength(2);
     await expect.poll(() => server.saved.length).toBe(1);
     expect(server.saved[0].name).toBe('Robot Boxing');
     const { entities } = server.saved[0].sceneData as { entities: Array<{ entityId: string; scriptData?: { source: string } }> };

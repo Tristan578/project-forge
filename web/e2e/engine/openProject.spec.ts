@@ -9,6 +9,7 @@
 import { test, expect } from '@playwright/test';
 import { E2E_TIMEOUT_ENGINE_FULL_MS, E2E_TIMEOUT_PIPELINE_LIVE_MS, E2E_TIMEOUT_TEST_MS } from '../constants';
 import { emptySceneFile } from '../../src/lib/scenes/sceneValidation';
+import { starterSceneFile } from '../../src/lib/scenes/starterScene';
 
 const PROJECT_ID = 'e2e-open-project';
 
@@ -47,5 +48,24 @@ test.describe('Open a project [substituted: project server] @engine @engine-smok
     await expectOpen();
     await page.reload({ waitUntil: 'commit', timeout: E2E_TIMEOUT_TEST_MS });
     await expectOpen();
+  });
+
+  // #10674. The engine refuses a scene with one wrong field as a whole.
+  test('a new project has light and solid ground', async ({ page }) => {
+    test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
+    await page.addInitScript(() => {
+      localStorage.setItem('forge:preferred-backend', 'webgl2');
+      localStorage.setItem('forge-welcomed', '1');
+    });
+    await page.route(`**/api/projects/${PROJECT_ID}`, (route) =>
+      route.fulfill({ status: 200, json: route.request().method() === 'GET' ? { name: 'New', sceneData: starterSceneFile('New') } : {} }));
+    await page.goto(`/editor/${PROJECT_ID}`, { waitUntil: 'commit', timeout: E2E_TIMEOUT_TEST_MS });
+    const tree = page.locator('[data-editor-region="hierarchy"]');
+    await expect(tree.getByText('Sun', { exact: true })).toBeVisible({ timeout: E2E_TIMEOUT_ENGINE_FULL_MS });
+    await tree.getByText('Ground', { exact: true }).click();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await expect.poll(() => page.evaluate(() => { const s = (window as any).__EDITOR_STORE.getState(); return [s.physicsEnabled, s.primaryPhysics?.bodyType]; }))
+      .toEqual([true, 'fixed']);
+    await expect(page.getByText('This scene could not be opened')).toHaveCount(0);
   });
 });

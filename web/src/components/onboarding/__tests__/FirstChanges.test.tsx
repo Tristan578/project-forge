@@ -26,10 +26,11 @@ describe('FirstChanges (#10173)', () => {
   const sendMessage = vi.fn();
   beforeEach(() => {
     vi.clearAllMocks();
-    useEditorStore.setState({ engineMode: 'edit', orchestratorStatus: 'completed', sceneGraph: { nodes: { a: node('Ground') }, rootIds: ['a'] } });
+    useEditorStore.setState({ engineMode: 'edit', orchestratorStatus: 'executing', sceneGraph: { nodes: { a: node('Ground') }, rootIds: ['a'] } });
     useOnboardingStore.setState({ firstChangesShown: false });
     useChatStore.setState({ composerDraft: '', sendMessage });
     render(<StrictMode><FirstChanges /></StrictMode>);
+    set({ orchestratorStatus: 'completed' });
   });
   afterEach(cleanup);
 
@@ -62,6 +63,13 @@ describe('FirstChanges (#10173)', () => {
     playAndStop();
     expect(suggestions()).toEqual([]);
     expect(localStorage.getItem('forge-onboarding-v2')).toContain('"firstChangesShown":true');
+  });
+
+  it('says nothing in a project that was opened after another one had been built', () => {
+    cleanup();
+    render(<FirstChanges />);
+    playAndStop();
+    expect(suggestions()).toEqual([]);
   });
 
   it.each(['idle', 'failed', 'cancelled', 'awaiting_approval'] as const)('says nothing when the build is %s', (orchestratorStatus) => {

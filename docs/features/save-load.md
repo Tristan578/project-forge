@@ -32,7 +32,7 @@ The assistant in the editor can load scene JSON, after you approve it. An agent 
 ```
 
 ## New Scene
-Start fresh with a default scene:
+Start fresh. A 3D scene starts with a light and a solid ground, a 2D scene is empty. With `"empty": true` a 3D scene is empty too:
 ```json
 {"command": "new_scene", "params": {}}
 ```
