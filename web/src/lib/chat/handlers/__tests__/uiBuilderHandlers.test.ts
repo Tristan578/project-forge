@@ -848,7 +848,7 @@ describe('get_ui_widget', () => {
       widgetId: 'w1',
     });
     expect(result.success).toBe(false);
-    expect(result.error).toBe('Screen not found');
+    expect(result.error).toContain('Screen not found');
   });
 
   it('returns error when widget is not found in screen', async () => {
@@ -858,7 +858,7 @@ describe('get_ui_widget', () => {
       widgetId: 'w_missing',
     });
     expect(result.success).toBe(false);
-    expect(result.error).toBe('Widget not found');
+    expect(result.error).toContain('Widget not found');
   });
 
   it('returns widget when found by id', async () => {

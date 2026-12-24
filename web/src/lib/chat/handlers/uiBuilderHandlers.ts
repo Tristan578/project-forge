@@ -97,17 +97,28 @@ const describeShowIn = ({ sceneIds }: Pick<UIScreen, 'sceneIds'>, ctx: ToolCallC
 const BOUND_SETTING: Partial<Record<WidgetType, string>> = {
   progress_bar: 'valueBinding', slider: 'valueBinding', toggle: 'valueBinding', text: 'binding', grid: 'itemBinding',
 };
-const screenNotFound = (screenId: string) => ({ success: false as const, error: `Screen not found: ${screenId}. Nothing was changed.` });
-const widgetNotFound = (widgetId: string) => ({ success: false as const, error: `Widget not found: ${widgetId}. Nothing was changed.` });
-/** Tools name a screen or widget by its id or its name. */
-const named = <T extends { id: string; name: string }>(items: readonly T[], target: string): T | undefined =>
-  items.find(({ id }) => id === target) ?? items.find(({ name }) => name === target);
+type Named = { id: string; name: string };
+/** Tools name a screen or widget by its id or its name. A name that several have is none. */
+const named = <T extends Named>(items: readonly T[], target: string): T | undefined => {
+  const withName = items.filter(({ name }) => name === target);
+  return items.find(({ id }) => id === target) ?? (withName.length === 1 ? withName[0] : undefined);
+};
+const notFound = (kind: 'Screen' | 'Widget') => (items: readonly Named[], target: string) => {
+  const same = items.filter(({ name }) => name === target);
+  const error = same.length > 1
+    ? `${same.length} ${kind.toLowerCase()}s are named "${target}". Use the id of the one you mean: ${same.map(({ id }) => id).join(', ')}.`
+    : `${kind} not found: ${target}.`;
+  return { success: false as const, error: `${error} Nothing was changed.` };
+};
+const screenNotFound = notFound('Screen');
+const widgetNotFound = notFound('Widget');
 const OTHER_NAMES = ['value', 'text', 'binding', 'valueBinding', 'items', 'itemBinding', 'data', 'content', 'checked', 'enabled'];
 
 function findPlace(screens: UIScreen[], { screenId, widgetId, property }: { screenId: string; widgetId: string; property: string }) {
   const screen = named(screens, screenId);
   const widget = screen && named(screen.widgets, widgetId);
-  if (!screen || !widget) return { error: `${screen ? `Widget not found: ${widgetId}` : `Screen not found: ${screenId}`}. Nothing was changed.` };
+  if (!screen) return { error: screenNotFound(screens, screenId).error };
+  if (!widget) return { error: widgetNotFound(screen.widgets, widgetId).error };
   if (widget.type === 'button' && ['label', ...OTHER_NAMES].includes(property)) return { screenId: screen.id, widgetId: widget.id, property: 'label', isControl: false };
   const setting = BOUND_SETTING[widget.type];
   if (!setting || !OTHER_NAMES.includes(property)) {
@@ -152,7 +163,7 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     const screen = named(useUIBuilderStore.getState().screens, p.data.screenId);
-    if (!screen) return screenNotFound(p.data.screenId);
+    if (!screen) return screenNotFound(useUIBuilderStore.getState().screens, p.data.screenId);
     useUIBuilderStore.getState().deleteScreen(screen.id);
     return { success: true };
   },
@@ -170,10 +181,9 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     const p = parseArgs(z.object({ screenId: z.string().min(1) }), args);
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
-    const screen = useUIBuilderStore.getState().screens.find(
-      s => s.id === p.data.screenId || s.name === p.data.screenId
-    );
-    if (!screen) return { success: false, error: `Screen not found: ${p.data.screenId}` };
+    const { screens } = useUIBuilderStore.getState();
+    const screen = named(screens, p.data.screenId);
+    if (!screen) return screenNotFound(screens, p.data.screenId);
     return { success: true, result: screen };
   },
 
@@ -195,7 +205,7 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     const screen = named(useUIBuilderStore.getState().screens, p.data.screenId);
-    if (!screen) return screenNotFound(p.data.screenId);
+    if (!screen) return screenNotFound(useUIBuilderStore.getState().screens, p.data.screenId);
     const updates: Record<string, unknown> = {};
     if (p.data.scenes !== undefined) {
       const showIn = readShowIn(p.data.scenes, ctx);
@@ -230,7 +240,7 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     const target = named(useUIBuilderStore.getState().screens, p.data.screenId);
-    if (!target) return screenNotFound(p.data.screenId);
+    if (!target) return screenNotFound(useUIBuilderStore.getState().screens, p.data.screenId);
     const widgetId = useUIBuilderStore.getState().addWidget(
       target.id,
       p.data.type,
@@ -280,9 +290,9 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     const uiStore = useUIBuilderStore.getState();
     const screen = named(uiStore.screens, p.data.screenId);
-    if (!screen) return screenNotFound(p.data.screenId);
+    if (!screen) return screenNotFound(useUIBuilderStore.getState().screens, p.data.screenId);
     const widget = named(screen.widgets, p.data.widgetId);
-    if (!widget) return widgetNotFound(p.data.widgetId);
+    if (!widget) return widgetNotFound(screen.widgets, p.data.widgetId);
     const updates: Record<string, unknown> = {};
     for (const key of ['name', 'x', 'y', 'width', 'height', 'anchor', 'visible'] as const) {
       if (p.data[key] !== undefined) updates[key] = p.data[key];
@@ -308,9 +318,9 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     const screen = named(useUIBuilderStore.getState().screens, p.data.screenId);
-    if (!screen) return screenNotFound(p.data.screenId);
+    if (!screen) return screenNotFound(useUIBuilderStore.getState().screens, p.data.screenId);
     const widget = named(screen.widgets, p.data.widgetId);
-    if (!widget) return widgetNotFound(p.data.widgetId);
+    if (!widget) return widgetNotFound(screen.widgets, p.data.widgetId);
     useUIBuilderStore.getState().removeWidget(screen.id, widget.id);
     return { success: true };
   },
@@ -376,7 +386,7 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     const screen = named(useUIBuilderStore.getState().screens, p.data.screenId);
-    if (!screen) return screenNotFound(p.data.screenId);
+    if (!screen) return screenNotFound(useUIBuilderStore.getState().screens, p.data.screenId);
     const newId = useUIBuilderStore.getState().duplicateScreen(screen.id);
     if (p.data.newName) useUIBuilderStore.getState().renameScreen(newId, p.data.newName);
     return { success: true, result: { screenId: newId } };
@@ -390,9 +400,9 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     const screen = named(useUIBuilderStore.getState().screens, p.data.screenId);
-    if (!screen) return screenNotFound(p.data.screenId);
+    if (!screen) return screenNotFound(useUIBuilderStore.getState().screens, p.data.screenId);
     const widget = named(screen.widgets, p.data.widgetId);
-    if (!widget) return widgetNotFound(p.data.widgetId);
+    if (!widget) return widgetNotFound(screen.widgets, p.data.widgetId);
     const newId = useUIBuilderStore.getState().duplicateWidget(screen.id, widget.id);
     return { success: true, result: { widgetId: newId } };
   },
@@ -406,9 +416,9 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
     const screen = named(useUIBuilderStore.getState().screens, p.data.screenId);
-    if (!screen) return screenNotFound(p.data.screenId);
+    if (!screen) return screenNotFound(useUIBuilderStore.getState().screens, p.data.screenId);
     const widget = named(screen.widgets, p.data.widgetId);
-    if (!widget) return widgetNotFound(p.data.widgetId);
+    if (!widget) return widgetNotFound(screen.widgets, p.data.widgetId);
     useUIBuilderStore.getState().reorderWidget(screen.id, widget.id, p.data.direction);
     return { success: true };
   },
@@ -420,12 +430,11 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     }), args);
     if (p.error) return p.error;
     const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
-    const screen = useUIBuilderStore.getState().screens.find(
-      s => s.id === p.data.screenId || s.name === p.data.screenId
-    );
-    if (!screen) return { success: false, error: 'Screen not found' };
-    const widget = screen.widgets.find(w => w.id === p.data.widgetId || w.name === p.data.widgetId);
-    if (!widget) return { success: false, error: 'Widget not found' };
+    const { screens } = useUIBuilderStore.getState();
+    const screen = named(screens, p.data.screenId);
+    if (!screen) return screenNotFound(screens, p.data.screenId);
+    const widget = named(screen.widgets, p.data.widgetId);
+    if (!widget) return widgetNotFound(screen.widgets, p.data.widgetId);
     return { success: true, result: widget };
   },
 };
