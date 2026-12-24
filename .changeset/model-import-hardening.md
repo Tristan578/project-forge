@@ -2,7 +2,7 @@
 "web": patch
 ---
 
-Models are checked in full before they are imported. A damaged file, or one that could stop the editor, is refused with a message that says what is wrong with it. A model can add up to 10,000 objects, 128 levels of nesting and about 16 million vertices, indices and keyframes. Models that need other files must be exported as one GLB file. Textures, in a model or alone, can be up to 8,192 pixels wide and high.
+Models are checked in full before they are imported. A damaged file, or one that could stop the editor, is refused with a message that says what is wrong with it. A model can add up to 10,000 objects, 128 levels of nesting and about 16 million vertices, indices and keyframes. Models that need other files must be exported as one GLB file. Textures, in a model or alone, can be up to 8,192 pixels wide and high, and at most 64 textures of a model can use the same image.
 
 If a model passes the check and still cannot be shown, a notice now says so. Before, an empty object appeared without a word. Another model put in its place is now shown. Models whose JPEG textures are called `image/jpg` now load.
 

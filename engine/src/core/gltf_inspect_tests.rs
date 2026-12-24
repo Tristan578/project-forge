@@ -109,7 +109,7 @@ fn the_limits_are_those_of_the_shared_file() {
             "MAX_OBJECTS": MAX_OBJECTS, "MAX_DEPTH": MAX_DEPTH, "MAX_VALUES": MAX_VALUES, "MAX_TEXT": MAX_TEXT,
             "MAX_PIXELS": MAX_PIXELS, "MAX_IMAGE_SIDE": MAX_IMAGE_SIDE, "MAX_COLOUR_PROFILE": MAX_COLOUR_PROFILE,
             "MAX_JSON_OBJECTS": MAX_JSON_OBJECTS, "MAX_JSON_VALUES": MAX_JSON_VALUES, "MAX_FAN": MAX_FAN,
-            "MAX_SHAPE_KEYS": MAX_SHAPE_KEYS,
+            "MAX_SHAPE_KEYS": MAX_SHAPE_KEYS, "MAX_IMAGE_USES": MAX_IMAGE_USES,
             "MAX_IMAGE_BYTES": MAX_IMAGE_BYTES, "MAX_SCANNED": MAX_SCANNED, "MAX_UNPACKED_PROFILE": MAX_UNPACKED_PROFILE,
         })
     );
@@ -161,7 +161,7 @@ fn a_small_file_cannot_become_a_huge_scene() {
         ("materials", json!({})),
         ("nodes", json!({})),
         ("meshes", json!({ "primitives": [{ "attributes": { "POSITION": 14 } }] })),
-        ("textures", json!({ "source": 0 })),
+        ("textures", json!({})),
         ("images", json!({ "bufferView": 16, "mimeType": "image/png" })),
         ("skins", json!({ "joints": [1] })),
         ("animations", json!({ "channels": [], "samplers": [] })),
@@ -170,6 +170,12 @@ fn a_small_file_cannot_become_a_huge_scene() {
             let mut model = base();
             let first = model[list].as_array().unwrap().clone();
             model[list] = [first, vec![item.clone(); count]].concat().into_iter().take(count).collect();
+            if list == "textures" {
+                // One image is not enough for all of them.
+                let images = MAX_OBJECTS / MAX_IMAGE_USES + 1;
+                model["images"] = vec![json!({ "uri": PNG }); images].into();
+                model[list] = (0..count).map(|index| json!({ "source": index % images })).collect();
+            }
             verdict(&model)
         };
         assert_eq!(with(MAX_OBJECTS), Ok(()), "{list}");
@@ -701,13 +707,12 @@ fn the_scans_of_all_textures_count_together() {
 
 #[test]
 fn an_image_is_read_once_and_only_when_all_textures_together_are_not_too_much() {
-    // Once for the cost, and once to look for a profile.
-    assert_eq!(textures_of_one_image(1), (Ok(()), 2));
-    assert_eq!(textures_of_one_image(10), (Ok(()), 2));
+    assert_eq!(textures_of_one_image(1), (Ok(()), 1));
+    assert_eq!(textures_of_one_image(10), (Ok(()), 1));
     // Many small parts take longer than as many bytes in one.
-    assert_eq!(textures_of_one_image(200), (Err("image_bytes".into()), 1));
-    // Too many bytes, whatever they are.
-    assert_eq!(textures_of_one_image(MAX_OBJECTS), (Err("image_bytes".into()), 0));
+    assert_eq!(textures_of_one_image(MAX_IMAGE_USES), (Err("image_bytes".into()), 1));
+    // Many images can be the same bytes.
+    assert_eq!(textures_of_one_image(MAX_IMAGE_USES + 1), (Err("image_uses".into()), 0));
 }
 
 /// Without this, 26 MB of empty objects would take several GB before they are counted.
@@ -736,4 +741,40 @@ fn only_the_type_of_an_image_is_corrected() {
     let read = gltf::Glb::from_slice(&fixed).unwrap();
     assert_eq!((read.json.trim_ascii_end(), &*read.bin.unwrap()), (&br#"{"a":"image/jpeg"}"#[..], &b"data"[..]));
     assert_eq!(read.header.length as usize, fixed.len());
+}
+
+#[test]
+fn many_textures_can_have_an_image_of_their_own_but_not_share_one() {
+    let model = |textures: usize, images: usize| {
+        json!({
+            "asset": { "version": "2.0" }, "images": vec![json!({ "uri": PNG }); images],
+            "textures": (0..textures).map(|index| json!({ "source": index % images })).collect::<Vec<_>>(),
+        })
+    };
+    assert_eq!(verdict(&model(MAX_IMAGE_USES, 1)), Ok(()));
+    assert_eq!(verdict(&model(MAX_IMAGE_USES + 1, 1)).unwrap_err(), "image_uses");
+    assert_eq!(verdict(&model(MAX_IMAGE_USES * 3, 3)), Ok(()));
+}
+
+/// Each took tens of seconds: a JPEG 1 pixel wide with 1,000 scans, and a PNG of 11 KB.
+#[test]
+fn a_small_image_cannot_take_long_by_being_used_often() {
+    use crate::core::{deflate_work::fixtures::{empty_block, stream}, image_inspect::fixtures::jpeg};
+    let used = |image: &[u8], kind: &str, copies: usize| {
+        let uri = format!("data:image/{kind};base64,{}", BASE64_STANDARD.encode(image));
+        verdict(&json!({
+            "asset": { "version": "2.0" }, "images": vec![json!({ "uri": uri }); copies],
+            "textures": (0..copies * MAX_IMAGE_USES).map(|index| json!({ "source": index % copies })).collect::<Vec<_>>(),
+        }))
+    };
+    assert_eq!(used(&jpeg(1, 8192, 1, 1000), "jpeg", 1).unwrap_err(), "image_bytes");
+    let part = |kind: &[u8; 4], data: &[u8]| {
+        let body = [&kind[..], data].concat();
+        [&(data.len() as u32).to_be_bytes()[..], &body, &crc(&body).to_be_bytes()].concat()
+    };
+    let png = BASE64_STANDARD.decode(PNG.split_once(',').unwrap().1).unwrap();
+    let blocks = stream(|bits| (0..950).for_each(|at| empty_block(bits, at == 949)));
+    let image = [&png[..33], &part(b"IDAT", &blocks), &part(b"IEND", b"")].concat();
+    assert_eq!(used(&image, "png", 4), Ok(()));
+    assert_eq!(used(&image, "png", 5).unwrap_err(), "image_bytes");
 }
