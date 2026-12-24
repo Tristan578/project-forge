@@ -44,4 +44,5 @@ An edit and Publish in the same moment are in the game: the engine writes the ex
 - `publishProject.test.ts`: every outcome of the save.
 - `cloudScenes.db.test.tsx`, "publishing": the editor, the real routes and a real Postgres.
 - `PublishDialog.test.tsx`: the button, the link, and the end with Copy and Share.
+- `e2e/tests/publish-and-play.spec.ts`: a creator publishes, and a stranger who is signed out opens the link and plays, with the real engine, server and database (engine journeys job).
 - `e2e/tests/publish-button.spec.ts`: in a browser, from the toolbar to the link, wide and narrow. The engine and the server are replaced.
