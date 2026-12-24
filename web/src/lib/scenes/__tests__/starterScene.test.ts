@@ -25,6 +25,10 @@ it('is an empty scene plus a light and a ground that is solid, with its top at h
   expect(ground.transform.position[1] + ground.transform.scale[1] / 2).toBe(0);
 });
 
+it('has no scripts, because the assistant loads it without asking about scripts', () => {
+  expect(JSON.stringify(starterSceneFile('A'))).not.toMatch(/script/i);
+});
+
 it('gives each scene ids of its own', () => {
   const ids = [starterSceneFile('A'), starterSceneFile('B')].flatMap(({ entities }) => entities.map(({ entityId }) => entityId));
   expect(new Set(ids).size).toBe(4);
