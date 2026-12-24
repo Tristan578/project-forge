@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button, Dialog, InlineAlert, Input, Textarea } from '@spawnforge/ui';
 import { X } from 'lucide-react';
 import { cleanLink, isValidLink, linkFromTitle, MAX_LINK_LENGTH } from '@/lib/publishing/gameLink';
@@ -13,15 +13,8 @@ const MAX_TAGS = 5;
 /** How long to wait after the last key before the server is asked about a link. */
 const LINK_CHECK_DELAY_MS = 300;
 
-function Field({ id, label, help, children }: { id: string; label: string; help?: ReactNode; children: ReactNode }) {
-  return (
-    <div>
-      <label htmlFor={id} className="mb-1 block text-xs text-[var(--sf-text-secondary)]">{label}</label>
-      {children}
-      {help && <div id={`${id}-help`} className="mt-1 text-xs text-[var(--sf-text-secondary)]">{help}</div>}
-    </div>
-  );
-}
+const LABEL = 'mb-1 block text-xs text-[var(--sf-text-secondary)]';
+const HELP = 'mt-1 text-xs text-[var(--sf-text-secondary)]';
 
 /** Mounted while it is open, so that it starts anew each time. */
 export function PublishDialog({ onClose }: { onClose: () => void }) {
@@ -44,7 +37,12 @@ export function PublishDialog({ onClose }: { onClose: () => void }) {
 }
 
 function PublishForm({ projectId, onClose }: { projectId: string; onClose: () => void }) {
-  const id = useId();
+  const formId = useId();
+  const startId = useId();
+  const titleId = useId();
+  const linkId = useId();
+  const descriptionId = useId();
+  const tagsId = useId();
   const scenes = useEditorStore((s) => s.scenes);
   const activeSceneId = useEditorStore((s) => s.activeSceneId);
   const fetchPublications = usePublishStore((s) => s.fetchPublications);
@@ -165,59 +163,60 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
       actions={(
         <>
           <Button variant="ghost" onClick={onClose} disabled={step !== null}>Cancel</Button>
-          <Button type="submit" form={`${id}-form`} disabled={!canPublish}>
+          <Button type="submit" form={formId} disabled={!canPublish}>
             {step === 'saving' ? 'Saving…' : step === 'publishing' ? 'Publishing…' : 'Publish'}
           </Button>
         </>
       )}
     >
-      <form id={`${id}-form`} onSubmit={(event) => { void publish(event); }} className="space-y-4 text-sm">
+      <form id={formId} onSubmit={(event) => { void publish(event); }} className="space-y-4 text-sm">
         <p>Your project is saved first, so the game is what you see now. Anyone with the link can play it.</p>
         <span role="status" className="sr-only">{step === 'saving' ? 'Saving the project' : step === 'publishing' ? 'Publishing the game' : ''}</span>
         {start && (
-          <Field
-            id={`${id}-start`}
-            label="Start scene"
-            help={(
-              <>
-                The game is this one scene. Publishing makes it the start scene of the project.
-                {isOtherOpen && (
-                  <strong className="mt-1 block text-[var(--sf-text)]">
-                    You have &quot;{open?.name ?? 'another scene'}&quot; open, but &quot;{start.name}&quot; is what people will play. The game keeps the picture it has of that scene, or gets none.
-                    For a new picture, open that scene first.
-                  </strong>
-                )}
-              </>
-            )}
-          >
+          <div>
+            <label htmlFor={startId} className={LABEL}>Start scene</label>
             <select
-              id={`${id}-start`}
+              id={startId}
               value={start.id}
               disabled={step !== null}
               onChange={(event) => { const { value } = event.target; change(() => setChosenSceneId(value)); }}
-              aria-describedby={`${id}-start-help`}
+              aria-describedby={`${startId}-help`}
               className="h-9 w-full rounded-[var(--sf-radius-md)] border border-[var(--sf-border-strong)] bg-[var(--sf-bg-app)] px-3 text-sm text-[var(--sf-text)]"
             >
               {scenes.map((scene) => <option key={scene.id} value={scene.id}>{scene.name}</option>)}
             </select>
-          </Field>
+            <div id={`${startId}-help`} className={HELP}>
+              The game is this one scene. Publishing makes it the start scene of the project.
+              {isOtherOpen && (
+                <strong className="mt-1 block text-[var(--sf-text)]">
+                  You have &quot;{open?.name ?? 'another scene'}&quot; open, but &quot;{start.name}&quot; is what people will play. The game keeps the picture it has of that scene, or gets none.
+                  For a new picture, open that scene first.
+                </strong>
+              )}
+            </div>
+          </div>
         )}
-        <Field id={`${id}-title`} label="Title">
-          <Input id={`${id}-title`} value={title} maxLength={200} disabled={step !== null} placeholder="My Awesome Game"
+        <div>
+          <label htmlFor={titleId} className={LABEL}>Title</label>
+          <Input id={titleId} value={title} maxLength={200} disabled={step !== null} placeholder="My Awesome Game"
             onChange={(event) => { const { value } = event.target; change(() => setTitle(value)); }} />
-        </Field>
-        <Field id={`${id}-link`} label="Link" help={linkHelp}>
-          <Input id={`${id}-link`} value={link} maxLength={MAX_LINK_LENGTH} disabled={step !== null} error={!isWantedValid || isTaken} aria-describedby={`${id}-link-help`}
+        </div>
+        <div>
+          <label htmlFor={linkId} className={LABEL}>Link</label>
+          <Input id={linkId} value={link} maxLength={MAX_LINK_LENGTH} disabled={step !== null} error={!isWantedValid || isTaken} aria-describedby={`${linkId}-help`}
             autoCapitalize="none" spellCheck={false}
             onChange={(event) => { const { value } = event.target; change(() => setTypedLink(cleanLink(value))); }} />
-        </Field>
-        <Field id={`${id}-description`} label="Description (optional)">
-          <Textarea id={`${id}-description`} value={description} maxLength={5000} rows={2} disabled={step !== null}
+          <div id={`${linkId}-help`} className={HELP}>{linkHelp}</div>
+        </div>
+        <div>
+          <label htmlFor={descriptionId} className={LABEL}>Description (optional)</label>
+          <Textarea id={descriptionId} value={description} maxLength={5000} rows={2} disabled={step !== null}
             onChange={(event) => { const { value } = event.target; change(() => setDescription(value)); }} />
-        </Field>
-        <Field id={`${id}-tags`} label={`Tags (up to ${MAX_TAGS})`}>
+        </div>
+        <div>
+          <label htmlFor={tagsId} className={LABEL}>Tags (up to {MAX_TAGS})</label>
           <div className="flex gap-2">
-            <Input id={`${id}-tags`} value={tagInput} placeholder="e.g. platformer, puzzle" disabled={step !== null || tags.length >= MAX_TAGS}
+            <Input id={tagsId} value={tagInput} placeholder="e.g. platformer, puzzle" disabled={step !== null || tags.length >= MAX_TAGS}
               onChange={(event) => setTagInput(event.target.value)}
               onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addTag(); } }} />
             <Button type="button" variant="ghost" onClick={addTag} disabled={step !== null || tagInput.trim() === '' || tags.length >= MAX_TAGS}>Add</Button>
@@ -234,7 +233,7 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
               ))}
             </ul>
           )}
-        </Field>
+        </div>
         {outcome?.status === 'stopped' && <InlineAlert variant="error">{outcome.message}</InlineAlert>}
       </form>
     </Dialog>

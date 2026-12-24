@@ -92,6 +92,7 @@
           "status": { "type": "string", "enum": ["published", "unpublished", "processing"] },
           "version": { "type": "integer" },
           "url": { "type": "string", "example": "/play/user_xxx/my-awesome-game" },
+          "tags": { "type": "array", "items": { "type": "string" }, "description": "Only in the list of publications" },
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" }
         }
@@ -1011,13 +1012,20 @@
       "get": {
         "tags": ["Publishing"],
         "summary": "Check slug availability",
-        "description": "Checks whether a slug is available for the authenticated user (slugs are scoped per-user, not globally).",
+        "description": "Checks whether a slug is available for the authenticated user (slugs are scoped per-user, not globally). A slug that is taken, reserved or not valid comes with a free one.",
         "security": [{ "ClerkSession": [] }],
         "parameters": [
           {
             "name": "slug",
             "in": "query",
             "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "description": "The project to publish. The slug of its own game is available to it",
             "schema": { "type": "string" }
           }
         ],
@@ -1029,7 +1037,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "available": { "type": "boolean" }
+                    "available": { "type": "boolean" },
+                    "isThisGame": { "type": "boolean", "description": "The game of this project has the slug already" },
+                    "suggestion": { "type": "string", "description": "A free slug, when this one is not available" },
+                    "address": { "type": "string", "example": "/play/user_xxx/my-awesome-game" }
                   }
                 }
               }
