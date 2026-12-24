@@ -203,7 +203,9 @@ jobs:
     needs: [check-validated]
     if: ${{ needs.check-validated.outputs.validated != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Room for two bounded runs of 600 s: a run that Node itself crashed is
+    # repeated once (#10664). A normal run takes about 7 minutes.
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -264,7 +266,8 @@ jobs:
           # green test summary alone cannot stand in for adjudicated thresholds.
           # Invoked by repo-root path because this step runs with
           # working-directory: web.
-          bash "$GITHUB_WORKSPACE/scripts/check-vitest-exit.sh" "$EXIT_CODE" /tmp/vitest-output.txt --coverage
+          bash "$GITHUB_WORKSPACE/scripts/check-vitest-exit.sh" "$EXIT_CODE" /tmp/vitest-output.txt --coverage \
+            --repeat-after-node-crash timeout 600 npx vitest run --coverage
 
   test-mcp:
     name: MCP Tests
