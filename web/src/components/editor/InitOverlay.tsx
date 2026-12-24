@@ -46,12 +46,14 @@ const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(0);
 /** The download in numbers that move, so that a slow line does not look like a standstill. */
 function DownloadBar() {
   const progress = useDownloadProgress();
-  const { receivedBytes, totalBytes } = progress ?? { receivedBytes: 0, totalBytes: null };
-  const percent = totalBytes ? Math.floor((receivedBytes / totalBytes) * 100) : null;
+  const { receivedBytes, totalBytes, state } = progress ?? { receivedBytes: 0, totalBytes: null, state: 'running' };
+  const done = state === 'done' || (totalBytes !== null && receivedBytes === totalBytes);
+  const percent = done ? 100 : totalBytes ? Math.floor((receivedBytes / totalBytes) * 100) : null;
+  const label = done ? 'Preparing the engine' : state === 'retrying' ? 'Connection lost, starting again' : 'Downloading the engine';
   return (
     <div className="mt-4">
       <div className="mb-1 flex justify-between text-xs text-zinc-400">
-        <span id="engine-download-label">Downloading the engine</span>
+        <span id="engine-download-label" aria-live="polite">{label}</span>
         <span>{percent !== null ? `${percent}%` : `${megabytes(receivedBytes)} MB`}</span>
       </div>
       <div
@@ -63,7 +65,7 @@ function DownloadBar() {
         className="h-2 overflow-hidden rounded bg-zinc-800"
       >
         <div
-          className={`h-full bg-blue-500 ${percent === null ? 'w-1/3 animate-pulse' : ''}`}
+          className={`h-full bg-blue-500 ${percent === null ? 'w-1/3' : ''} ${percent === null || done ? 'animate-pulse' : ''}`}
           style={percent !== null ? { width: `${percent}%` } : undefined}
         />
       </div>
@@ -81,8 +83,7 @@ function TimeoutWarning({
   if (phase === 'wasm_loading') {
     return (
       <InlineAlert variant="warning" className="mt-4 text-sm">
-        Slow network? The download has stopped for the moment. It starts again by itself, or
-        press Retry.
+        Slow network? Nothing has arrived for a while. Wait a little longer, or press Retry.
       </InlineAlert>
     );
   }

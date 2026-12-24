@@ -109,6 +109,34 @@ describe('actual engine backend reporting', () => {
     vi.mocked(fetchWasmWithMetrics).mockImplementation(async () => new Response());
   });
 
+  it('starts over with a fresh manifest when another build is under the address, and only twice', async () => {
+    const { fetchWasmWithMetrics } = await import('@/lib/monitoring/cdnAnalytics');
+    const { DownloadChangedError, DOWNLOAD_FAILED_MESSAGE } = await import('@/lib/wasm/steadyDownload');
+    let broken = 1;
+    vi.mocked(fetchWasmWithMetrics).mockImplementation(async (_url, _backend, _start, options) => {
+      if (broken > 0) options?.onFailed?.(new DownloadChangedError('another file'));
+      return new Response();
+    });
+    gpuDownload.mockImplementation(async () => { if (broken > 0) { broken -= 1; throw new TypeError('compile'); } });
+    const first = renderHook(() => engine.useEngine(EDITOR_CANVAS_ID));
+    await waitFor(() => expect(first.result.current.isReady).toBe(true));
+    const calls = vi.mocked(fetchWasmWithMetrics).mock.calls;
+    expect(calls.map(([, backend]) => backend)).toEqual(['webgpu', 'webgpu']);
+    expect(calls[0][3]?.maxBytes).toBe(200_000_000);
+    // The manifest names the build, so it is asked for again each time.
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('manifest'))).toHaveLength(2);
+    first.unmount();
+    engine.resetEngine();
+
+    calls.length = 0;
+    broken = 99;
+    const second = renderHook(() => engine.useEngine(EDITOR_CANVAS_ID));
+    await waitFor(() => expect(second.result.current.error?.message).toBe(DOWNLOAD_FAILED_MESSAGE));
+    expect(calls.filter(([url]) => url.includes('/latest/'))).toHaveLength(3);
+    expect(glDownload).not.toHaveBeenCalled();
+    vi.mocked(fetchWasmWithMetrics).mockImplementation(async () => new Response());
+  });
+
   it('returns unknown after a ready engine crashes and after reset', async () => {
     const { result } = renderHook(() => engine.useEngine(EDITOR_CANVAS_ID));
     await waitFor(() => expect(result.current.isReady).toBe(true));

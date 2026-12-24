@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
-import { DOWNLOAD_FAILED_MESSAGE, DOWNLOAD_STALL_TIMEOUT_MS, DownloadFailedError, downloadSteadily } from '../steadyDownload';
+import { DOWNLOAD_STALL_TIMEOUT_MS } from '@/lib/config/timeouts';
+import { DOWNLOAD_FAILED_MESSAGE, DownloadChangedError, DownloadFailedError, downloadSteadily } from '../steadyDownload';
 
 const URL_ = 'https://cdn.example.com/engine.wasm';
 const FILE = Uint8Array.from({ length: 40 }, (_, index) => index);
@@ -8,7 +9,7 @@ const FILE = Uint8Array.from({ length: 40 }, (_, index) => index);
 type Step = { send: number } | { wait: number } | 'break' | 'silence';
 
 /** An answer that sends `FILE` from its start, step by step, and ends unless told otherwise. */
-function answer(steps: Step[], init: ResponseInit = { status: 200 }): Response {
+function answer(steps: Step[], init: ResponseInit = { headers: { etag: '"a"' } }): Response {
   let sent = 0;
   const queue = [...steps];
   return new Response(new ReadableStream<Uint8Array>({
@@ -99,6 +100,46 @@ describe('downloadSteadily (#10688)', () => {
   it('refuses a second answer that is shorter than what was already read', async () => {
     fetchSpy.mockResolvedValueOnce(answer([{ send: 20 }, 'break'])).mockImplementation(async () => answer([{ send: 5 }]));
     expect(await run()).toBeInstanceOf(DownloadFailedError);
+  });
+
+  // An address without a version, such as `/latest/`, gives another file after a deployment.
+  it.each<[string, Record<string, string>, Record<string, string>, boolean]>([
+    ['the same ETag', { etag: '"a"' }, { etag: 'W/"a"' }, true],
+    ['another ETag', { etag: '"a"', 'last-modified': 'Mon' }, { etag: '"b"', 'last-modified': 'Mon' }, false],
+    ['the same date where the ETag is hidden', { 'last-modified': 'Mon' }, { 'last-modified': 'Mon' }, true],
+    ['another date', { 'last-modified': 'Mon' }, { 'last-modified': 'Tue' }, false],
+    ['nothing to compare', {}, {}, false],
+  ])('joins two answers only when they are provably one file: %s', async (_name, before, after, joined) => {
+    fetchSpy
+      .mockResolvedValueOnce(answer([{ send: 10 }, 'break'], { headers: before }))
+      .mockResolvedValueOnce(answer(whole, { headers: after }));
+    const outcome = await run();
+    if (joined) expect(outcome).toEqual(FILE);
+    else expect(outcome).toBeInstanceOf(DownloadChangedError);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes any file when nothing of the first was read yet', async () => {
+    fetchSpy
+      .mockResolvedValueOnce(answer(['break'], { headers: { etag: '"a"' } }))
+      .mockResolvedValueOnce(answer(whole, { headers: { etag: '"b"' } }));
+    expect(await run()).toEqual(FILE);
+  });
+
+  it('ends a file that is larger than it may be, and takes one of exactly that size', async () => {
+    fetchSpy.mockImplementation(async () => answer(whole));
+    expect(await run({ maxBytes: 40 })).toEqual(FILE);
+    fetchSpy.mockClear();
+    expect(await run({ maxBytes: 39 })).toBeInstanceOf(DownloadChangedError);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  });
+
+  it('says that it starts again before each new attempt', async () => {
+    fetchSpy.mockResolvedValueOnce(answer([{ send: 10 }, 'break'])).mockResolvedValueOnce(status(502)).mockResolvedValueOnce(answer(whole));
+    const onRetry = vi.fn();
+    expect(await run({ onRetry })).toEqual(FILE);
+    expect(onRetry).toHaveBeenCalledTimes(2);
   });
 
   it('does not try again after a 404', async () => {

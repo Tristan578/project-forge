@@ -75,13 +75,16 @@ export const VITEST_ASYNC_UTIL_TIMEOUT_MS = 5_000;
 // Engine / WASM loading
 // ---------------------------------------------------------------------------
 
+/** How long a download may go without a single byte before it is ended and tried again (#10688) */
+export const DOWNLOAD_STALL_TIMEOUT_MS = 30_000;
+
 /** GPU capability detection timeout (WebGPU requestAdapter) */
 export const GPU_INIT_TIMEOUT_MS = 30_000;
 
-/** WASM binary fetch + compile timeout */
+/** How long the engine may go on compiling after the last byte of its download */
 export const WASM_FETCH_TIMEOUT_MS = 60_000;
 
-/** Global engine status timeout (covers GPU + WASM + first frame) */
+/** Everything after the download, up to the first frame. On `/play` it still includes the download. */
 export const ENGINE_GLOBAL_TIMEOUT_MS = 30_000;
 
 /**

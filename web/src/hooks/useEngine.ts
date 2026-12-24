@@ -7,8 +7,8 @@ import { showError } from '@/lib/toast';
 import { fetchWasmWithMetrics } from '@/lib/monitoring/cdnAnalytics';
 import { GPU_INIT_TIMEOUT_MS, WASM_FETCH_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { withTimeout } from '@/lib/async/withTimeout';
-import { clearDownloadProgress, setDownloadProgress } from '@/lib/wasm/downloadProgress';
-import { DownloadFailedError } from '@/lib/wasm/steadyDownload';
+import { clearDownloadProgress, setDownloadProgress, setDownloadState } from '@/lib/wasm/downloadProgress';
+import { DownloadChangedError, DownloadFailedError } from '@/lib/wasm/steadyDownload';
 import { checkCommandBatch, checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
 import { resetPlayTickSnapshot } from '@/hooks/events/playTickSnapshot';
 
@@ -384,12 +384,16 @@ function unpackedSize(manifest: WasmManifest | null, response: Response): number
   return length > 0 && !response.headers.has('content-encoding') ? length : null;
 }
 
+/** The most an engine file may have when no manifest states its size. It has about 100 MB unpacked. */
+const MAX_ENGINE_BYTES = 200_000_000;
+
 async function loadWasmFromPath(
   basePath: string,
   jsFile: string,
   wasmFile: string,
   signal?: AbortSignal,
   onProgress?: (pct: number) => void,
+  freshStarts = 2,
 ): Promise<WasmModule> {
   const manifest = await fetchWasmManifest(basePath, signal);
   const buildId = manifest?.buildId;
@@ -410,11 +414,13 @@ async function loadWasmFromPath(
   const downloaded = new Promise<void>((resolve) => { finish = resolve; });
   const response = await fetchWasmWithMetrics(wasmUrl, backend, performance.now(), {
     signal,
+    maxBytes: manifest?.wasmBytes ?? MAX_ENGINE_BYTES,
+    onRetry: () => setDownloadState('retrying'),
     onProgress: (received) => {
       setDownloadProgress(received, total);
       onProgress?.(total ? Math.min(Math.round((received / total) * 100), 99) : 0);
     },
-    onDone: finish,
+    onDone: () => { setDownloadState('done'); finish(); },
     onFailed: (error) => { failure = error; finish(); },
   });
   total = unpackedSize(manifest, response);
@@ -425,6 +431,11 @@ async function loadWasmFromPath(
     await Promise.race([downloaded, compiled]);
     initOutput = (await withTimeout(compiled, WASM_FETCH_TIMEOUT_MS, 'WASM compile')) as typeof initOutput;
   } catch (error) {
+    if (failure instanceof DownloadChangedError && freshStarts > 0) {
+      // Another build is there now: take its manifest, its script and its engine, all three.
+      setDownloadState('retrying');
+      return loadWasmFromPath(basePath, jsFile, wasmFile, signal, onProgress, freshStarts - 1);
+    }
     // The compiler reports a broken download as an error of its own.
     throw failure ?? error;
   }
@@ -502,7 +513,6 @@ async function loadWasm(): Promise<WasmModule> {
 
     setLoadingState({ phase: 'detecting', progress: 100 });
 
-    clearDownloadProgress();
     // Phase 2: Download WASM module — try each base path (CDN then same-origin) (#8247)
     setLoadingState({ phase: 'downloading', progress: 0 });
     emitEvent('wasm_loading', `Fetching WASM module (${backend})...`);
@@ -519,6 +529,7 @@ async function loadWasm(): Promise<WasmModule> {
         const basePath = paths[i];
         const isCdn = basePath.startsWith('http');
         try {
+          clearDownloadProgress();
           setLoadingState({ phase: 'downloading', progress: 0 });
           const mod = await loadWasmFromPath(basePath, jsFile, wasmFile, signal, (pct) => {
             setLoadingState({ phase: 'downloading', progress: pct });

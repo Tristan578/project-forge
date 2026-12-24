@@ -27,8 +27,11 @@ vi.mock('@/lib/initLog', () => {
 
 import { useEngineStatus, emitStatusEvent } from '../useEngineStatus';
 import { clearInitEvents, type InitEvent } from '@/lib/initLog';
-import { clearDownloadProgress, setDownloadProgress } from '@/lib/wasm/downloadProgress';
-import { DOWNLOAD_STALL_TIMEOUT_MS } from '@/lib/wasm/steadyDownload';
+import { clearDownloadProgress, setDownloadProgress, setDownloadState } from '@/lib/wasm/downloadProgress';
+import { DOWNLOAD_STALL_TIMEOUT_MS, ENGINE_GLOBAL_TIMEOUT_MS } from '@/lib/config/timeouts';
+
+/** The page waits a little longer than the download itself, which starts again after its own limit. */
+const QUIET_MS = DOWNLOAD_STALL_TIMEOUT_MS + 5000;
 
 describe('useEngineStatus', () => {
   let originalLocationDescriptor: PropertyDescriptor | undefined;
@@ -191,7 +194,11 @@ describe('useEngineStatus', () => {
     });
 
     act(() => {
-      vi.advanceTimersByTime(DOWNLOAD_STALL_TIMEOUT_MS + 1);
+      vi.advanceTimersByTime(QUIET_MS - 1);
+    });
+    expect(result.current.isTimedOut).toBe(false);
+    act(() => {
+      vi.advanceTimersByTime(1);
     });
 
     expect(result.current.isTimedOut).toBe(true);
@@ -214,7 +221,7 @@ describe('useEngineStatus', () => {
   it('takes the warning back when the download goes on again, and still times out later phases', () => {
     const { result } = renderHook(() => useEngineStatus());
     act(() => { result.current.logEvent('wasm_loading'); });
-    act(() => { vi.advanceTimersByTime(DOWNLOAD_STALL_TIMEOUT_MS + 1); });
+    act(() => { vi.advanceTimersByTime(QUIET_MS); });
     expect(result.current.isTimedOut).toBe(true);
     expect(result.current.error).toBeNull();
     act(() => { setDownloadProgress(2_000_000, null); });
@@ -223,6 +230,43 @@ describe('useEngineStatus', () => {
     act(() => { vi.advanceTimersByTime(15_001); });
     expect(result.current.timeoutPhase).toBe('renderer_init');
     expect(result.current.isTimedOut).toBe(true);
+  });
+
+  it('does not call a very slow download stopped while bytes arrive', () => {
+    const { result } = renderHook(() => useEngineStatus());
+    act(() => { result.current.logEvent('wasm_loading'); });
+    // 2 kB a second: far less than the bar needs to move.
+    for (let second = 1; second <= 90; second += 1) {
+      act(() => {
+        vi.advanceTimersByTime(1000);
+        setDownloadProgress(second * 2000, 10_000_000);
+      });
+      expect(result.current.isTimedOut).toBe(false);
+    }
+  });
+
+  it('does not call the download stopped while a new attempt runs or the engine is prepared', () => {
+    const { result } = renderHook(() => useEngineStatus());
+    act(() => { result.current.logEvent('wasm_loading'); });
+    act(() => { vi.advanceTimersByTime(DOWNLOAD_STALL_TIMEOUT_MS); setDownloadState('retrying'); });
+    act(() => { vi.advanceTimersByTime(DOWNLOAD_STALL_TIMEOUT_MS); setDownloadState('done'); });
+    act(() => { vi.advanceTimersByTime(QUIET_MS + 1000); });
+    expect(result.current.isTimedOut).toBe(false);
+  });
+
+  it.each([28_000, 300_000])('gives the start its full time after a download of %i ms', (downloadMs) => {
+    const { result } = renderHook(() => useEngineStatus());
+    act(() => { result.current.logEvent('wasm_loading'); });
+    for (let passed = 0; passed < downloadMs; passed += 4000) {
+      act(() => { vi.advanceTimersByTime(4000); setDownloadProgress(passed + 1, null); });
+    }
+    act(() => { result.current.logEvent('wasm_loaded'); });
+    act(() => { vi.advanceTimersByTime(10_000); result.current.logEvent('engine_starting'); });
+    act(() => { vi.advanceTimersByTime(ENGINE_GLOBAL_TIMEOUT_MS - 10_001); });
+    expect(result.current.isTimedOut).toBe(false);
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(result.current.isTimedOut).toBe(true);
+    expect(result.current.timeoutPhase).toBe('engine_starting');
   });
 
   it('does not timeout if phase completes in time', () => {
