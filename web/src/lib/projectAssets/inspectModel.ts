@@ -33,7 +33,7 @@ export const MODEL_LIMITS = {
   MAX_IMAGE_USES: 64,
 } as const;
 const { MAX_OBJECTS, MAX_DEPTH, MAX_VALUES, MAX_TEXT, MAX_PIXELS, MAX_JSON_OBJECTS, MAX_JSON_VALUES, MAX_FAN, MAX_SHAPE_KEYS, MAX_IMAGE_USES } = MODEL_LIMITS;
-const { MAX_IMAGE_BYTES, MAX_SCANNED } = IMAGE_LIMITS;
+const { MAX_IMAGE_BYTES, MAX_SCANNED, MAX_DECODING } = IMAGE_LIMITS;
 
 /** The extensions that the engine's parser knows (`ENABLED_EXTENSIONS` in `gltf-json`). */
 const EXTENSIONS: ReadonlySet<unknown> = new Set([
@@ -391,12 +391,16 @@ class Model {
       works.set(same, work);
       return work.opening;
     });
-    let [pixels, scanned] = [0, 0];
-    ofEachTexture<ImageCost>(({ bytes, type, same }) => sizeOf(bytes, type, works.get(same)!), (more) => { pixels += more.pixels; scanned += more.scanned; });
+    let [pixels, scanned, time] = [0, 0, 0];
+    ofEachTexture<ImageCost>(({ bytes, type, same }) => sizeOf(bytes, type, works.get(same)!), (more) => {
+      pixels += more.pixels;
+      scanned += more.scanned;
+      time += more.time;
+    });
     if (pixels > MAX_PIXELS) {
       refuse('pixels', 'the textures in the model are too large together. Make them smaller, or use fewer');
     }
-    if (scanned > MAX_SCANNED) tooSlow();
+    if (scanned > MAX_SCANNED || time > MAX_DECODING) tooSlow();
   }
 
   private readImage({ bufferView, mimeType, uri }: Fields, index: number): { type: string; bytes: Uint8Array } {

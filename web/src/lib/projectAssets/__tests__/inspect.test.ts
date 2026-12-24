@@ -135,6 +135,15 @@ describe('the work in compressed pixels', () => {
     expect(work(Buffer.concat([compressed, Buffer.alloc(1000)]))).toBe(cost);
   });
 
+  it('follows repeats from far before', () => {
+    const row = (first: number) => Uint8Array.from({ length: 120 }, (_, at) => (at * at * first) % 7);
+    const pixels = Buffer.concat([row(1), Buffer.alloc(12_000), row(2), row(1), Buffer.alloc(16_000, 255), row(1), row(2)]);
+    const compressed = deflateSync(pixels, { level: 9 });
+    const cost = work(compressed);
+    expect(cost).toBeLessThan(BLOCK_COST + 1000 * CODE_COST);
+    expect(work(Buffer.concat([compressed, Buffer.alloc(1000)]))).toBe(cost);
+  });
+
   it('counts what it cannot follow as the worst, and ends when it is too much', () => {
     expect(work(Buffer.concat([stream(...emptyBlock(false)), Buffer.alloc(1000, 0xff)]))).toBeGreaterThan(990 * UNKNOWN_COST);
     for (const short of ['', 'x', 'x\x01', 'none']) expect(deflateCost(Buffer.from(short), Infinity)).toBeLessThan(10_000);
@@ -152,8 +161,29 @@ describe('the work in compressed pixels', () => {
       images: Array.from({ length: copies }, () => ({ uri: `data:image/png;base64,${image.toString('base64')}` })),
       textures: Array.from({ length: copies * MODEL_LIMITS.MAX_IMAGE_USES }, (_, at) => ({ source: at % copies })),
     }, image), 'model');
-    expect(used(4)).toBeNull();
-    expect(used(5)).toContain('take too long to read');
+    expect(used(1)).toBeNull();
+    expect(used(2)).toContain('take too long to read');
+  });
+});
+
+describe('the time of all images', () => {
+  /** Images without content: JPEG with 10 scans of three colours, and PNG. */
+  const scan = [0xff, 0xda, 0, 12, 3, 1, 0, 2, 0, 3, 0, 0, 0, 0];
+  const slow = Buffer.from([0xff, 0xd8, 0xff, 0xc2, 0, 17, 8, 16, 0, 16, 0, 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0,
+    ...Array.from({ length: 10 }, () => scan).flat()]);
+  const model = (...images: [type: string, image: Uint8Array, uses: number][]) => refusal(new TextEncoder().encode(JSON.stringify({
+    asset: { version: '2.0' },
+    images: images.map(([type, image]) => ({ uri: `data:image/${type};base64,${Buffer.from(image).toString('base64')}` })),
+    textures: images.flatMap(([, , uses], source) => Array.from({ length: uses }, () => ({ source }))),
+  })), 'model');
+
+  it('is added, whatever takes it', () => {
+    const chunks = Buffer.alloc(80_000 * 12);
+    for (let at = 4; at < chunks.length; at += 12) chunks.write('npTy', at, 'latin1');
+    const many = Buffer.concat([png(1, 1).subarray(0, 33), chunks, png(1, 1).subarray(33)]);
+    const [scans, large, opening] = [['jpeg', slow, 4], ['png', png(8192, 8064), 1], ['png', many, 12]] as [string, Uint8Array, number][];
+    for (const two of [[scans, large], [scans, opening], [large, opening]]) expect(model(...two)).toBeNull();
+    expect(model(scans, large, opening)).toContain('take too long to read');
   });
 });
 
@@ -243,7 +273,7 @@ describe('models', () => {
   it('has the costs of the engine', () => {
     const costs = (file: string) => Object.fromEntries([...readFileSync(
       fileURLToPath(new URL(`../../../../../engine/src/core/${file}.rs`, import.meta.url)), 'utf8',
-    ).matchAll(/^(?:pub )?const (\w+_COST|XMP_STEP|SCAN_BLOCK): u(?:32|64) = (\d+);/gm)].map(([, name, value]) => [name, Number(value)]));
+    ).matchAll(/^(?:pub )?const (\w+_COST|\w+_TIME|XMP_STEP|SCAN_BLOCK): u(?:32|64) = (\d+);/gm)].map(([, name, value]) => [name, Number(value)]));
     expect(IMAGE_COSTS).toEqual(costs('image_inspect'));
     expect(DEFLATE_COSTS).toEqual(costs('deflate_work'));
   });

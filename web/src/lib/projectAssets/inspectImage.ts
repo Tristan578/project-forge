@@ -9,7 +9,7 @@
 import { inflateSync } from 'node:zlib';
 import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
 import { sniffImageMimeType } from '@/lib/engine/textureFormatGuard';
-import { deflateCost, DEFLATE_COSTS } from './deflateWork';
+import { deflateCost } from './deflateWork';
 import { jpegSize } from './jpegSize';
 import { refuse } from './refused';
 
@@ -23,6 +23,8 @@ export const IMAGE_LIMITS = {
   MAX_IMAGE_BYTES: 2 ** 30,
   /** What the scans of JPEG images may take, as pixels that are gone over, once for each colour in a scan. */
   MAX_SCANNED: 2 ** 31,
+  /** What all images of a model may take together, in tenths of a nanosecond: 15 seconds. */
+  MAX_DECODING: 150_000_000_000,
 } as const;
 const { MAX_COLOUR_PROFILE, MAX_UNPACKED_PROFILE, MAX_IMAGE_BYTES, MAX_SCANNED } = IMAGE_LIMITS;
 
@@ -36,16 +38,24 @@ export const IMAGE_COSTS = {
   JPEG_BYTE_COST: 40, PROGRESSIVE_BYTE_COST: 16,
   /** The largest block of pixels that a scan goes over whole. */
   SCAN_BLOCK: 32,
+  // The parts of `MAX_DECODING`: each unit of the two limits before it, and each pixel.
+  OPENING_TIME: 20, SCAN_TIME: 32, PNG_PIXEL_TIME: 840, JPEG_PIXEL_TIME: 385,
 } as const;
 const {
   MARKER_COST, XMP_STEP, TABLE_COST, CHUNK_COST, PIXEL_CHUNK_COST, JPEG_BYTE_COST, PROGRESSIVE_BYTE_COST, SCAN_BLOCK,
+  OPENING_TIME, SCAN_TIME, PNG_PIXEL_TIME, JPEG_PIXEL_TIME,
 } = IMAGE_COSTS;
 
 /** `weight` is 2 for 16 bits per colour, which take twice the memory. */
 interface Size { width: number; height: number; weight: number }
 
 /** What decoding an image takes. 16-bit pixels count twice. */
-export interface ImageCost { pixels: number; scanned: number }
+export interface ImageCost {
+  pixels: number;
+  scanned: number;
+  /** See `MAX_DECODING`. */
+  time: number;
+}
 
 const tooSlow = (): never => refuse(
   'image_parts', 'an image takes too long to read. Make it smaller, or save it again as PNG or JPEG without extra data',
@@ -75,7 +85,9 @@ export function sizeOf(bytes: Uint8Array, type: string, work: ImageWork): ImageC
   const [blocksWide, blocksHigh] = [width, height].map((pixels) => Math.ceil(pixels / SCAN_BLOCK) * SCAN_BLOCK);
   const scanned = blocksWide * blocksHigh * work.scannedColours + work.scannedBytes;
   if (scanned > MAX_SCANNED) tooSlow();
-  return { pixels: width * height * weight, scanned };
+  const pixels = width * height * weight;
+  const pixelTime = type === 'image/png' ? PNG_PIXEL_TIME : JPEG_PIXEL_TIME;
+  return { pixels, scanned, time: pixels * pixelTime + scanned * SCAN_TIME + work.opening * OPENING_TIME };
 }
 
 /** What can be known of the engine's work from the bytes alone. */
@@ -133,14 +145,15 @@ function profileCost(length: number, data: Uint8Array): number {
   if (length > MAX_COLOUR_PROFILE) tooLarge();
   // A name, a zero, the kind of compression, and the profile.
   const end = data.indexOf(0);
+  const compressed = end < 0 ? data.subarray(0, 0) : data.subarray(end + 2);
   let unpacked: number = MAX_UNPACKED_PROFILE;
   try {
-    unpacked = inflateSync(end < 0 ? data.subarray(0, 0) : data.subarray(end + 2), { maxOutputLength: MAX_UNPACKED_PROFILE }).length;
+    unpacked = inflateSync(compressed, { maxOutputLength: MAX_UNPACKED_PROFILE }).length;
   } catch (error) {
     if ((error as { code?: unknown }).code === 'ERR_BUFFER_TOO_LARGE') tooLarge();
     // The engine goes on without it, after it has unpacked as much as this.
   }
-  return DEFLATE_COSTS.UNKNOWN_COST * length + unpacked;
+  return deflateCost(compressed, MAX_IMAGE_BYTES) + unpacked;
 }
 
 /** `http://ns.adobe.com/xmp/extension/` and a zero. */

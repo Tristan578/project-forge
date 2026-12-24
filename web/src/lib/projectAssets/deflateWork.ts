@@ -10,10 +10,10 @@ export const DEFLATE_COSTS = {
   BYTE_COST: 1,
   CODE_COST: 8,
   /** A block with its own tables, and any other. */
-  BLOCK_COST: 4096,
+  BLOCK_COST: 16384,
   PLAIN_BLOCK_COST: 64,
   /** Each byte that may hold any number of blocks. */
-  UNKNOWN_COST: 384,
+  UNKNOWN_COST: 1024,
 } as const;
 const { BYTE_COST, CODE_COST, BLOCK_COST, PLAIN_BLOCK_COST, UNKNOWN_COST } = DEFLATE_COSTS;
 
