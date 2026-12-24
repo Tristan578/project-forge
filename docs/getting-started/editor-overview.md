@@ -124,6 +124,7 @@ Click **Play** to test your game:
 | Ctrl+Z | Undo |
 | Ctrl+Y / Ctrl+Shift+Z | Redo |
 | Ctrl+S | Save scene |
+| Ctrl+P | Start or stop Play |
 | F | Focus on selection |
 
 ## Related

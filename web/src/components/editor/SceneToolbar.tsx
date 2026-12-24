@@ -216,6 +216,12 @@ export function SceneToolbar() {
     runNewScene();
   }, [runNewScene, sceneModified, confirm]);
 
+  // The save may run a moment after the key press, and must see the state of then.
+  const saveRef = useRef(handleSave);
+  useEffect(() => {
+    saveRef.current = projectId ? handleCloudSave : handleSave;
+  }, [projectId, handleCloudSave, handleSave]);
+
   // Ctrl+S shortcut
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -224,7 +230,7 @@ export function SceneToolbar() {
         // Delegate rather than re-inline the download path: it used to be a copy
         // of handleSave's body, which is one more place the request-id wiring
         // could be forgotten.
-        commitPendingEdits(projectId ? handleCloudSave : handleSave);
+        if (!e.repeat) commitPendingEdits(() => saveRef.current());
       }
       if (e.ctrlKey && e.shiftKey && e.key === 'N') {
         e.preventDefault();
@@ -233,7 +239,7 @@ export function SceneToolbar() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [handleSave, runNewScene, projectId, handleCloudSave]);
+  }, [runNewScene]);
 
   const handleExport = useCallback(() => {
     setShowExportDialog(true);

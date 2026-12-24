@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import { commitPendingEdits } from '@/lib/workspace/commitPendingEdits';
+import { commitPendingEdits, isOutsideTheScene } from '@/lib/workspace/commitPendingEdits';
 import { AddEntityMenu, EntityType } from './AddEntityMenu';
 import { spawnEntityWithFeedback } from './spawnFeedback';
 import { SettingsPanel } from '../settings/SettingsPanel';
@@ -78,6 +78,7 @@ export function Sidebar() {
       // browser's print window (#10643).
       if (e.key === 'p' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
         e.preventDefault();
+        if (e.repeat || isOutsideTheScene(e.target)) return;
         if (engineMode === 'edit') {
           commitPendingEdits(() => {
             if (useEditorStore.getState().engineMode === 'edit') play();

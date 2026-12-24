@@ -21,6 +21,7 @@ import {
   handleRenderErrorEvent,
   resetPlayTickSnapshot,
 } from './events';
+import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { THROTTLED_EVENTS } from './events/throttledEvents';
 import { createSelectionBatcher, type SelectionPayload } from './selectionBatcher';
 import { createPlayModeThrottle } from '@/lib/throttle/playModeThrottle';
@@ -138,6 +139,7 @@ export function useEngineEvents({ wasmModule }: UseEngineEventsOptions): void {
     const handleEvent = (rawEvent: unknown) => {
       const parsedEvent = rawEvent as { type: string; payload: Record<string, unknown> };
       const { type, payload } = parsedEvent;
+      const wasAwaited = offerEngineAnswer(type, payload);
 
       // Intercept SELECTION_CHANGED and route through the batcher so that
       // rapid back-to-back emissions (one per selection request) coalesce
@@ -193,7 +195,7 @@ export function useEngineEvents({ wasmModule }: UseEngineEventsOptions): void {
       if (handleEditModeEvent(type, payload, set, get)) return;
       if (handleRenderErrorEvent(type, payload, set, get)) return;
 
-      console.warn('Unknown engine event:', type);
+      if (!wasAwaited) console.warn('Unknown engine event:', type);
     };
 
     // A callback registered against a (re)initialised engine starts from no

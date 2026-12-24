@@ -5,12 +5,17 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@/test/utils/componentTestUtils';
-import { useEditorStore } from '@/stores/editorStore';
+import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
+import { useEditorStore, setCommandDispatcher } from '@/stores/editorStore';
+import { CustomWgslEditor } from '../CustomWgslEditor';
 import { NumberInput } from '../NumberInput';
 import { SceneToolbar } from '../SceneToolbar';
 import { ScriptEditorPanel } from '../ScriptEditorPanel';
 import { Sidebar } from '../Sidebar';
+import { TerrainInspector } from '../TerrainInspector';
+import { showInfo } from '@/lib/toast';
 
+vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showInfo: vi.fn() }));
 vi.mock('next/dynamic', () => ({
   __esModule: true,
   default: () => function CodeEditor({ value, onChange }: { value?: string; onChange?: (value: string) => void }) {
@@ -21,15 +26,18 @@ vi.mock('next/dynamic', () => ({
 const before = useEditorStore.getState();
 let log: string[];
 
-/** Two frames, because the action waits for the engine. */
+/** The engine answers a query in its next frame. */
 async function frames() {
   await act(async () => {
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    offerEngineAnswer('QUERY_POST_PROCESSING', {});
+    await vi.advanceTimersByTimeAsync(5);
   });
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
   log = [];
+  setCommandDispatcher(() => ({ success: true }));
   useEditorStore.setState({
     engineMode: 'edit',
     projectId: null,
@@ -42,6 +50,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   useEditorStore.setState(before, true);
 });
 
@@ -90,5 +99,78 @@ describe('keyboard save and play', () => {
     fireEvent.keyDown(element, { key: 's', ctrlKey: true });
     await frames();
     expect(log).toEqual(['script e1: new', 'save']);
+  });
+
+  // Two objects often have the same script: a duplicate, or two with the default one.
+  it('saves a draft to the object it was typed for, after another one is selected', async () => {
+    const same = { source: 'old', enabled: true };
+    useEditorStore.setState({ primaryId: 'a', primaryName: 'A', allScripts: { a: same, b: { ...same, enabled: false } } });
+    render(<><ScriptEditorPanel /><SceneToolbar /></>);
+    typeInto('Code', 'new for a');
+    act(() => useEditorStore.setState({ primaryId: 'b', primaryName: 'B' }));
+    expect(screen.getByLabelText('Code')).toHaveValue('old');
+    fireEvent.keyDown(screen.getByLabelText('Code'), { key: 's', ctrlKey: true });
+    await frames();
+    expect(log).toEqual(['script a: new for a', 'save']);
+  });
+
+  it('shows a draft again when its object is selected again', () => {
+    useEditorStore.setState({ primaryId: 'a', primaryName: 'A', allScripts: { a: { source: 'x', enabled: true }, b: { source: 'y', enabled: true } } });
+    render(<ScriptEditorPanel />);
+    typeInto('Code', 'typed');
+    act(() => useEditorStore.setState({ primaryId: 'b' }));
+    act(() => useEditorStore.setState({ primaryId: 'a' }));
+    expect(screen.getByLabelText('Code')).toHaveValue('typed');
+    expect(screen.getByText('unsaved')).toBeInTheDocument();
+  });
+
+  it('keeps a script draft marked as unsaved during Play, and says so', async () => {
+    useEditorStore.setState({ engineMode: 'play', primaryId: 'a', primaryName: 'A', allScripts: { a: { source: 'old', enabled: true } } });
+    render(<><ScriptEditorPanel /><SceneToolbar /></>);
+    fireEvent.keyDown(typeInto('Code', 'new'), { key: 's', ctrlKey: true });
+    await frames();
+    expect(log).toEqual(['save']);
+    expect(screen.getByText('unsaved')).toBeInTheDocument();
+    expect(showInfo).toHaveBeenCalledWith(expect.stringContaining('Press Stop'));
+  });
+
+  it('sends a terrain value that waits for a pause, once', async () => {
+    const terrain = { noiseType: 'perlin', octaves: 4, frequency: 0.03, amplitude: 0.5, heightScale: 10, seed: 1, resolution: 64, size: 50 } as const;
+    useEditorStore.setState({
+      primaryId: 't', terrainData: { t: terrain }, updateTerrain: (id, data) => { log.push(`terrain ${id} ${data.resolution}`); },
+    });
+    render(<><TerrainInspector /><SceneToolbar /></>);
+    const field = screen.getAllByRole('combobox')[0];
+    field.focus();
+    fireEvent.change(field, { target: { value: '128' } });
+    fireEvent.keyDown(field, { key: 's', ctrlKey: true });
+    await frames();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(log).toEqual(['terrain t 128', 'save']);
+  });
+
+  it('saves a custom shader draft, and makes none of an untouched editor', async () => {
+    useEditorStore.setState({ customWgslSource: null, updateCustomWgslSource: (code) => { log.push(`shader ${code}`); } });
+    render(<><CustomWgslEditor /><SceneToolbar /></>);
+    fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+    expect(log).toEqual(['save']);
+    const code = screen.getByDisplayValue('return base_color;');
+    code.focus();
+    fireEvent.change(code, { target: { value: 'return user_color;' } });
+    fireEvent.keyDown(code, { key: 's', ctrlKey: true });
+    await frames();
+    expect(log).toEqual(['save', 'shader return user_color;', 'save']);
+  });
+
+  it('does not start Play from the chat or a dialog, nor for a held key', () => {
+    render(<><div data-chat-panel><textarea aria-label="Chat" /></div>{field()}<Sidebar /></>);
+    expect(fireEvent.keyDown(screen.getByLabelText('Chat'), { key: 'p', ctrlKey: true })).toBe(false);
+    expect(fireEvent.keyDown(document.body, { key: 'p', ctrlKey: true, repeat: true })).toBe(false);
+    const dialog = document.createElement('div');
+    dialog.setAttribute('aria-modal', 'true');
+    document.body.append(dialog);
+    fireEvent.keyDown(document.body, { key: 'p', ctrlKey: true });
+    dialog.remove();
+    expect(log).toEqual([]);
   });
 });

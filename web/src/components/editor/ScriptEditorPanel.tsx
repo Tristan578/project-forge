@@ -9,6 +9,7 @@ import { SCRIPT_TEMPLATES } from '@/lib/scripting/scriptTemplates';
 import { FORGE_TYPE_DEFINITIONS } from '@/lib/scripting/forgeTypes';
 import type { VisualScriptGraph } from '@/lib/scripting/visualScriptTypes';
 import { compileGraph } from '@/lib/scripting/graphCompiler';
+import { showInfo } from '@/lib/toast';
 import { COMMIT_EDITS_EVENT } from '@/lib/workspace/commitPendingEdits';
 
 // Dynamic import Monaco with SSR disabled (it accesses browser APIs)
@@ -29,6 +30,16 @@ function onUpdate(dt) {
 }
 `;
 
+interface ScriptDraft {
+  source: string;
+  /** The stored script that the author started from. */
+  base: string;
+}
+
+/** Ids come from scene files, so an inherited key must not read as a script. */
+const ownScript = <T,>(scripts: Record<string, T>, id: string): T | undefined =>
+  Object.hasOwn(scripts, id) ? scripts[id] : undefined;
+
 export function ScriptEditorPanel() {
   const primaryId = useEditorStore((s) => s.primaryId);
   const primaryName = useEditorStore((s) => s.primaryName);
@@ -42,26 +53,23 @@ export function ScriptEditorPanel() {
 
   const [viewMode, setViewMode] = useState<'code' | 'graph'>('code');
   const [graphData, setGraphData] = useState<VisualScriptGraph>({ nodes: [], edges: [] });
-  const [localSource, setLocalSource] = useState('');
-  const [localEnabled, setLocalEnabled] = useState(true);
-  const [isDirty, setIsDirty] = useState(false);
+  // Code that is typed and not saved yet, by the object it belongs to.
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, ScriptDraft>>(new Map());
   const [showConsole, setShowConsole] = useState(true);
   const consoleRef = useRef<HTMLDivElement>(null);
   const monacoSetup = useRef(false);
 
-  // Derive local state from selection/script changes
-  const currentScript = primaryId ? allScripts[primaryId] ?? primaryScript : null;
-  const derivedSource = currentScript?.source ?? '';
-  const derivedEnabled = currentScript?.enabled ?? true;
+  const currentScript = primaryId ? ownScript(allScripts, primaryId) ?? primaryScript : null;
+  const storedSource = currentScript?.source ?? '';
+  const enabled = currentScript?.enabled ?? true;
+  // A script that was changed elsewhere, such as by the assistant, replaces the draft.
+  const draft = primaryId ? drafts.get(primaryId) : undefined;
+  const isDirty = draft !== undefined && draft.base === storedSource;
+  const source = isDirty ? draft.source : storedSource;
 
-  // Reset local state when the derived values change (React-documented pattern)
-  const [prevDerived, setPrevDerived] = useState({ source: derivedSource, enabled: derivedEnabled });
-  if (prevDerived.source !== derivedSource || prevDerived.enabled !== derivedEnabled) {
-    setPrevDerived({ source: derivedSource, enabled: derivedEnabled });
-    if (localSource !== derivedSource) setLocalSource(derivedSource);
-    if (localEnabled !== derivedEnabled) setLocalEnabled(derivedEnabled);
-    if (isDirty) setIsDirty(false);
-  }
+  const dropDraft = useCallback((entityId: string) => {
+    setDrafts((all) => new Map([...all].filter(([id]) => id !== entityId)));
+  }, []);
 
   // Auto-scroll console
   useEffect(() => {
@@ -72,35 +80,42 @@ export function ScriptEditorPanel() {
 
   const handleSave = useCallback(() => {
     if (!primaryId) return;
-    setScript(primaryId, localSource, localEnabled);
-    setIsDirty(false);
-  }, [primaryId, localSource, localEnabled, setScript]);
+    setScript(primaryId, source, enabled);
+    dropDraft(primaryId);
+  }, [primaryId, source, enabled, setScript, dropDraft]);
 
-  // The code is a draft until it is saved; Ctrl+S and Ctrl+P save it first.
+  // Ctrl+S and Ctrl+P save the drafts first, each one to the object it was typed for.
   useEffect(() => {
-    if (!isDirty) return;
+    if (drafts.size === 0) return;
     const commit = (e: Event) => {
+      const state = useEditorStore.getState();
+      const stored = (id: string) => ownScript(state.allScripts, id) ?? (id === state.primaryId ? state.primaryScript : null);
+      const valid = [...drafts].filter(([id, { base }]) => stored(id)?.source === base);
+      if (valid.length === 0) return;
+      // Stop puts the scripts from before Play back, so a draft would be lost (#10584).
+      if (state.engineMode !== 'edit') {
+        showInfo('Your script changes are not saved yet. Press Stop, then save again.');
+        return;
+      }
       e.preventDefault();
-      handleSave();
+      for (const [id, { source: code }] of valid) setScript(id, code, stored(id)?.enabled ?? true);
+      setDrafts(new Map());
     };
     window.addEventListener(COMMIT_EDITS_EVENT, commit);
     return () => window.removeEventListener(COMMIT_EDITS_EVENT, commit);
-  }, [isDirty, handleSave]);
+  }, [drafts, setScript]);
 
   const handleAddScript = useCallback(() => {
     if (!primaryId) return;
     setScript(primaryId, DEFAULT_SCRIPT, true);
-    setLocalSource(DEFAULT_SCRIPT);
-    setLocalEnabled(true);
-    setIsDirty(false);
-  }, [primaryId, setScript]);
+    dropDraft(primaryId);
+  }, [primaryId, setScript, dropDraft]);
 
   const handleRemoveScript = useCallback(() => {
     if (!primaryId) return;
     removeScript(primaryId);
-    setLocalSource('');
-    setIsDirty(false);
-  }, [primaryId, removeScript]);
+    dropDraft(primaryId);
+  }, [primaryId, removeScript, dropDraft]);
 
   const handleApplyTemplate = useCallback(
     (templateId: string) => {
@@ -108,11 +123,9 @@ export function ScriptEditorPanel() {
       const template = SCRIPT_TEMPLATES.find((t) => t.id === templateId);
       if (!template) return;
       applyScriptTemplate(primaryId, templateId, template.source);
-      setLocalSource(template.source);
-      setLocalEnabled(true);
-      setIsDirty(false);
+      dropDraft(primaryId);
     },
-    [primaryId, applyScriptTemplate]
+    [primaryId, applyScriptTemplate, dropDraft]
   );
 
   // Monaco editor mount handler — register forge.* type definitions
@@ -277,11 +290,11 @@ export function ScriptEditorPanel() {
           <label className="flex items-center gap-1 text-[10px] text-zinc-400">
             <input
               type="checkbox"
-              checked={localEnabled}
+              checked={enabled}
               onChange={(e) => {
-                setLocalEnabled(e.target.checked);
                 if (primaryId) {
-                  setScript(primaryId, localSource, e.target.checked);
+                  setScript(primaryId, source, e.target.checked);
+                  dropDraft(primaryId);
                 }
               }}
               className="h-3 w-3"
@@ -335,9 +348,8 @@ export function ScriptEditorPanel() {
             onCompile={() => {
               const result = compileGraph(graphData);
               if (result.success && primaryId) {
-                setScript(primaryId, result.code, localEnabled);
-                setLocalSource(result.code);
-                setIsDirty(false);
+                setScript(primaryId, result.code, enabled);
+                dropDraft(primaryId);
               }
               if (result.errors.length > 0) {
                 result.errors.forEach((e) => console.warn('[VisualScript]', e.message));
@@ -348,10 +360,12 @@ export function ScriptEditorPanel() {
           <MonacoEditor
           height="100%"
           defaultLanguage="typescript"
-          value={localSource}
+          value={source}
           onChange={(value) => {
-            setLocalSource(value ?? '');
-            setIsDirty(true);
+            if (!primaryId) return;
+            const code = value ?? '';
+            if (code === storedSource) dropDraft(primaryId);
+            else setDrafts((all) => new Map(all).set(primaryId, { source: code, base: storedSource }));
           }}
           onMount={handleEditorDidMount}
           theme="vs-dark"

@@ -5,19 +5,27 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@/test/utils/componentTestUtils';
 import { NumberInput } from '@/components/editor/NumberInput';
-import { commitPendingEdits, COMMIT_EDITS_EVENT } from '../commitPendingEdits';
+import { setCommandDispatcher } from '@/stores/editorStore';
+import { ENGINE_ANSWER_TIMEOUT_MS, offerEngineAnswer } from '@/lib/engine/engineAnswers';
+import { commitPendingEdits, COMMIT_EDITS_EVENT, isOutsideTheScene } from '../commitPendingEdits';
 
 describe('commitPendingEdits', () => {
-  let frames: FrameRequestCallback[];
-  const nextFrame = () => frames.splice(0).forEach((callback) => callback(0));
+  const sent = vi.fn((_command: string, _payload: unknown) => ({ success: true }));
+  /** The engine answers in the middle of its frame; what waits goes on after it. */
+  const engineFrame = async () => {
+    offerEngineAnswer('QUERY_POST_PROCESSING', {});
+    await vi.advanceTimersByTimeAsync(0);
+  };
 
   beforeEach(() => {
-    frames = [];
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.useFakeTimers();
+    sent.mockClear();
+    setCommandDispatcher(sent);
   });
   afterEach(() => {
     cleanup();
-    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    setCommandDispatcher(null as never);
   });
 
   it('runs at once when nothing is being edited', () => {
@@ -26,7 +34,7 @@ describe('commitPendingEdits', () => {
     expect(action).toHaveBeenCalledOnce();
   });
 
-  it('applies the typed value, keeps the focus, and gives the engine a frame before the action', () => {
+  it('applies the typed value, keeps the focus, and waits until the engine has it', async () => {
     const calls: string[] = [];
     render(<NumberInput value={16} precision={0} ariaLabel="Width" onChange={(v) => calls.push(`value ${v}`)} />);
     const field = screen.getByLabelText<HTMLInputElement>('Width');
@@ -39,13 +47,13 @@ describe('commitPendingEdits', () => {
     expect(calls).toEqual(['value 32']);
     expect(document.activeElement).toBe(field);
     expect([field.selectionStart, field.selectionEnd]).toEqual([1, 1]);
-    nextFrame();
+    await vi.advanceTimersByTimeAsync(1000);
     expect(calls).toEqual(['value 32']);
-    nextFrame();
+    await engineFrame();
     expect(calls).toEqual(['value 32', 'save']);
   });
 
-  it('treats an invalid value as leaving the field does, and still runs the action', () => {
+  it('treats an invalid value as leaving the field does, and still runs the action', async () => {
     const onChange = vi.fn();
     const action = vi.fn();
     render(<NumberInput value={16} precision={0} ariaLabel="Width" onChange={onChange} />);
@@ -53,14 +61,13 @@ describe('commitPendingEdits', () => {
     field.focus();
     fireEvent.change(field, { target: { value: 'abc' } });
     act(() => commitPendingEdits(action));
-    nextFrame();
-    nextFrame();
+    await engineFrame();
     expect(onChange).not.toHaveBeenCalled();
     expect(field).toHaveValue('16');
     expect(action).toHaveBeenCalledOnce();
   });
 
-  it('works for a field that closes when it is left, such as the scene name', () => {
+  it('works for a field that closes when it is left, such as the scene name', async () => {
     const commit = vi.fn();
     function Name() {
       const [editing, setEditing] = useState(true);
@@ -70,21 +77,67 @@ describe('commitPendingEdits', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Level 2' } });
     const action = vi.fn();
     commitPendingEdits(action);
-    nextFrame();
-    nextFrame();
+    await engineFrame();
     expect(commit).toHaveBeenCalledExactlyOnceWith('Level 2');
     expect(action).toHaveBeenCalledOnce();
   });
 
-  it('waits when an editor applied its draft, also without a focused field', () => {
+  it('waits when an editor applied its draft, also without a focused field', async () => {
     const apply = (e: Event) => e.preventDefault();
     window.addEventListener(COMMIT_EDITS_EVENT, apply);
     const action = vi.fn();
     commitPendingEdits(action);
     window.removeEventListener(COMMIT_EDITS_EVENT, apply);
     expect(action).not.toHaveBeenCalled();
-    nextFrame();
-    nextFrame();
+    await engineFrame();
     expect(action).toHaveBeenCalledOnce();
+  });
+
+  it('waits for the engine and not for a time, but not for ever', async () => {
+    render(<input aria-label="Field" />);
+    screen.getByLabelText('Field').focus();
+    const action = vi.fn();
+    commitPendingEdits(action);
+    await vi.advanceTimersByTimeAsync(ENGINE_ANSWER_TIMEOUT_MS - 1);
+    expect(action).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2);
+    expect(action).toHaveBeenCalledOnce();
+  });
+
+  it('goes on waiting while the tab is hidden, because the engine makes no frames then', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    render(<input aria-label="Field" />);
+    screen.getByLabelText('Field').focus();
+    const action = vi.fn();
+    commitPendingEdits(action);
+    await vi.advanceTimersByTimeAsync(ENGINE_ANSWER_TIMEOUT_MS * 3);
+    expect(action).not.toHaveBeenCalled();
+    hidden.mockRestore();
+    await engineFrame();
+    expect(action).toHaveBeenCalledOnce();
+  });
+
+  it('runs when the engine refuses the question', () => {
+    render(<input aria-label="Field" />);
+    screen.getByLabelText('Field').focus();
+    sent.mockReturnValueOnce({ success: false });
+    const action = vi.fn();
+    commitPendingEdits(action);
+    return vi.advanceTimersByTimeAsync(0).then(() => expect(action).toHaveBeenCalledOnce());
+  });
+
+  it('leaves the fields of a dialog and of the chat alone', () => {
+    const onBlur = vi.fn();
+    render(<><div data-chat-panel><textarea aria-label="Chat" onBlur={onBlur} /></div><div role="dialog"><input aria-label="In dialog" onBlur={onBlur} /></div></>);
+    const action = vi.fn();
+    for (const name of ['Chat', 'In dialog']) {
+      const field = screen.getByLabelText(name);
+      field.focus();
+      onBlur.mockClear();
+      expect(isOutsideTheScene(field)).toBe(true);
+      commitPendingEdits(action);
+      expect(onBlur).not.toHaveBeenCalled();
+    }
+    expect(action).toHaveBeenCalledTimes(2);
   });
 });

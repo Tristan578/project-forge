@@ -8,7 +8,8 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 ## Saving Scenes
 
 ### Editor UI
-- **Ctrl+S** or click **Save** in the toolbar — downloads a `.forge` file
+- **Ctrl+S** (Cmd+S on a Mac) or click **Save** in the toolbar — downloads a `.forge` file
+- Ctrl+S also takes the value that you are still typing, and code in the script and shader editors that you have not saved. During Play, script code is not saved: press Stop first
 - Auto-save to localStorage happens periodically
 
 ### MCP Commands
