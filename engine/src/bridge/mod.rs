@@ -88,7 +88,7 @@ use crate::core::{
 // NOT editor-only: `apply_reverb_zone_commands` is registered in the
 // always-active block, so this import cannot ride the `runtime`-gated group
 // below. The set carries ordering only, never a run condition.
-use crate::core::engine_mode::{ModeRestoreSet, Physics2dWriteSet, ResyncDrainSet, SpriteAnimationWriteSet, in_play_mode};
+use crate::core::engine_mode::{ModeRestoreSet, Physics2dWriteSet, PlayCommandSet, ResyncDrainSet, SpriteAnimationWriteSet, in_play_mode};
 
 // Editor-only imports
 #[cfg(not(feature = "runtime"))]
@@ -603,12 +603,12 @@ impl Plugin for SelectionPlugin {
             // Script and audio systems (always-active, split to stay under tuple limit)
             .add_systems(Update, (
                 scripts::apply_script_removals,
-                audio::apply_audio_updates,
+                audio::apply_audio_updates.in_set(PlayCommandSet),
                 audio::apply_audio_removals,
             ))
             .add_systems(Update, (
                 audio::apply_audio_playback,
-                audio::apply_audio_bus_updates,
+                audio::apply_audio_bus_changes.in_set(PlayCommandSet),
             ))
             // One system for set/toggle/remove — see its doc comment: they
             // all write the same two components, so as separate systems the
@@ -620,12 +620,6 @@ impl Plugin for SelectionPlugin {
             // queue; without that, Bevy is free to run this first and the
             // editor mirror silently lags one frame behind every undo.
             .add_systems(Update, component_resync::apply_component_resyncs.in_set(ResyncDrainSet))
-            // Audio bus systems (always-active, split to stay under tuple limit)
-            .add_systems(Update, (
-                audio::apply_audio_bus_creates,
-                audio::apply_audio_bus_deletes,
-                audio::apply_audio_bus_effects_updates,
-            ))
             .add_systems(Update, query::apply_quality_presets)
             // The one emitter for `QualitySettings` changes — see its doc
             // comment. Change detection tolerates running before its writers
@@ -633,12 +627,17 @@ impl Plugin for SelectionPlugin {
             // ordering against the preset/undo/load systems.
             .add_systems(Update, query::emit_quality_on_change)
             // Entity factory and particle systems (always-active, split to stay under tuple limit)
-            .add_systems(Update, entity_factory::apply_spawn_requests)
-            .add_systems(Update, entity_factory::apply_delete_requests)
+            .add_systems(Update, entity_factory::apply_spawn_requests.in_set(PlayCommandSet))
+            // Before undo, with the sync point that the edge inserts: undo skips an
+            // object that is still there, so a delete and its undo in one frame
+            // would do nothing while the despawn is queued (#10579).
+            .add_systems(Update, entity_factory::apply_delete_requests
+                .in_set(PlayCommandSet)
+                .before(entity_factory::apply_undo_requests))
             .add_systems(Update, particles::apply_particle_updates)
-            .add_systems(Update, particles::apply_particle_toggles)
+            .add_systems(Update, particles::apply_particle_toggles.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_removals)
-            .add_systems(Update, particles::apply_particle_preset_requests)
+            .add_systems(Update, particles::apply_particle_preset_requests.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_playback);
 
         // WebGPU-only: sync ParticleData to bevy_hanabi GPU effects
@@ -658,7 +657,9 @@ impl Plugin for SelectionPlugin {
             // Scene load (always-active): an exported game boots by handing its
             // scene to the runtime engine through `load_scene`, so the drain
             // must exist in a `runtime` build too (#10195).
-            .add_systems(Update, scene_io::apply_scene_load)
+            .add_systems(Update, scene_io::apply_scene_load
+                .before(audio::apply_audio_bus_changes)
+                .before(ModeRestoreSet))
             // Animation systems (always-active, split to stay under tuple limit)
             .add_systems(Update, (
                 animation::register_gltf_animations,
@@ -707,7 +708,7 @@ impl Plugin for SelectionPlugin {
                 sprite::apply_erase_tile_requests,
                 sprite::apply_fill_tiles_requests,
                 sprite::apply_set_tile_collision_shape_requests,
-            ))
+            ).in_set(PlayCommandSet))
             // Animated tiles (always-active)
             .add_systems(Update, sprite::animate_tilemap_tiles)
             // Grid 2D config (always-active)
@@ -762,11 +763,9 @@ impl Plugin for SelectionPlugin {
                 core_systems::apply_pending_transforms,
                 core_systems::apply_pending_visibility,
                 entity_factory::apply_material_updates,
-                game::process_game_component_queries,
-            ))
+            ).in_set(PlayCommandSet))
+            .add_systems(Update, game::process_game_component_queries)
             .add_systems(Update, (
-                game::apply_set_game_camera_requests,
-                game::apply_set_active_game_camera_requests,
                 game::apply_camera_shake_requests,
                 game::process_game_camera_queries,
             ))
@@ -777,8 +776,8 @@ impl Plugin for SelectionPlugin {
                 skeleton2d::apply_bone2d_updates,
                 skeleton2d::apply_skeletal_animation2d_plays,
                 skeleton2d::apply_skeleton2d_skin_sets,
-                skeleton2d::handle_skeleton2d_query,
-            ));
+            ).in_set(PlayCommandSet))
+            .add_systems(Update, skeleton2d::handle_skeleton2d_query);
 
         // Per-system-group CPU timing (performance.FR-1.OP-01/OP-04, #9880).
         // Always-present: a capture session stays inert until JS calls
@@ -811,6 +810,7 @@ impl Plugin for SelectionPlugin {
         app.init_resource::<crate::core::system_timing::SystemTimingBuffer>()
             .init_resource::<observability_bridge::SystemTimingScratch>()
             .add_systems(First, observability_bridge::apply_system_timing_capture_request)
+            .add_systems(First, core::history::follow_engine_mode)
             // `.after(ModeRestoreSet)`: `apply_mode_change_requests` (in that
             // set) is the system that mutates `EngineMode`, and it carries no
             // ordering relationship to these two run_if(in_play_mode) brackets
@@ -976,9 +976,20 @@ impl Plugin for SelectionPlugin {
                 // and a load queued in the same frame must have been applied by
                 // the drain before the export reads the resource, or the
                 // exported scene carries the type of the scene it REPLACED.
-                .add_systems(Update, scene_io::apply_scene_export.after(sprite::apply_project_type_changes))
+                //
+                // After the two write sets, so that a save holds the edits sent before it.
+                // Before `ModeRestoreSet`, because the restore of Stop is queued: an
+                // export later in that frame would find half of what the game left
+                // (#10615). Before it, the mode still says that a game is running.
+                .add_systems(Update, scene_io::apply_scene_export
+                    .after(sprite::apply_project_type_changes)
+                    .after(PlayCommandSet)
+                    .after(SpriteAnimationWriteSet)
+                    .before(ModeRestoreSet))
+                .add_systems(Update, scene_io::apply_new_scene
+                    .before(audio::apply_audio_bus_changes)
+                    .before(ModeRestoreSet))
                 .add_systems(Update, (
-                    scene_io::apply_new_scene,
                     scene_io::apply_gltf_import,
                     scene_io::apply_texture_load,
                     scene_io::apply_remove_texture,

@@ -602,7 +602,7 @@ const FACTORY_SRC: &str = include_str!("entity_factory.rs");
 /// `ComponentResync::Joint {` carries the brace deliberately: without it the
 /// needle also matches `ComponentResync::Joint2d {`, and the 3D arm would pass
 /// on its 2D neighbour's push.
-const ARM_MARKERS: [(&str, &str); 17] = [
+const ARM_MARKERS: [(&str, &str); 19] = [
     ("TransformChange", "ComponentResync::Transform {"),
     ("MultiTransformChange", "ComponentResync::Transform {"),
     ("MaterialChange", "ComponentResync::Material {"),
@@ -620,6 +620,8 @@ const ARM_MARKERS: [(&str, &str); 17] = [
     ("Physics2dToggle", "ComponentResync::Physics2d {"),
     ("Joint2dChange", "ComponentResync::Joint2d {"),
     ("TilemapChange", "ComponentResync::Tilemap {"),
+    ("GameCameraChange", "ComponentResync::GameCamera {"),
+    ("ActiveGameCameraChange", "ComponentResync::ActiveGameCamera {"),
 ];
 
 /// The two arms that keep their OWN resync queue rather than `ComponentResync`.
@@ -774,6 +776,20 @@ fn every_undo_arm_queues_a_re_report() {
 #[test]
 fn every_redo_arm_queues_a_re_report() {
     assert_arms_report("fn execute_redo(", "redo");
+}
+
+/// Despawning is recursive, so an arm that despawns by itself destroys whatever
+/// was put under the object since, and no step can bring that back (#10579).
+#[test]
+fn no_history_arm_despawns_by_itself() {
+    for function in ["fn execute_undo(", "fn execute_redo("] {
+        for (arm, body) in arms_of(function) {
+            assert!(
+                !body.contains(".despawn("),
+                "`{arm}` in `{function}` calls `despawn`. Use `entity_tree::despawn_recorded`.",
+            );
+        }
+    }
 }
 
 /// `spawn_from_snapshot` restores a dozen components and emitted nothing; the

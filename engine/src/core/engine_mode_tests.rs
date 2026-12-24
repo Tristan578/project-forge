@@ -33,9 +33,9 @@ mod restore_scene_removal_tests {
 
     use crate::core::animation_clip::{AnimationClipData, PlayMode};
     use crate::core::asset_manager::AssetRef;
-    use crate::core::audio::{AudioData, AudioEnabled};
+    use crate::core::audio::{AudioBusConfig, AudioData, AudioEnabled};
     use crate::core::csg::CsgMeshData;
-    use crate::core::engine_mode::{restore_scene, snapshot_scene, RuntimeEntity, SceneSnapshot};
+    use crate::core::engine_mode::{restore_scene, snapshot_scene, EngineMode, RuntimeEntity, SceneSnapshot};
     use crate::core::entity_factory::Undeletable;
     use crate::core::entity_id::{EntityId, EntityName, EntityVisible};
     use crate::core::game_camera::{ActiveGameCamera, GameCameraData};
@@ -92,6 +92,8 @@ mod restore_scene_removal_tests {
             Option<&ScriptData>,
             Option<&AudioData>,
             Option<&AudioEnabled>,
+            Option<&ChildOf>,
+            Option<&Children>,
         )>,
         reverb_particle_shader_query: Query<(
             &EntityId,
@@ -133,6 +135,7 @@ mod restore_scene_removal_tests {
             Option<&crate::core::animation_clip::AnimationClipData>,
         )>,
         selection: Res<Selection>,
+        buses: Res<AudioBusConfig>,
         mut out: ResMut<SceneSnapshot>,
     ) {
         *out = snapshot_scene(
@@ -143,6 +146,7 @@ mod restore_scene_removal_tests {
             &procedural_joint_gc_camera_query,
             &tilemap_skeleton2d_query,
             &selection,
+            &buses,
         );
     }
 
@@ -185,6 +189,7 @@ mod restore_scene_removal_tests {
         world.insert_resource(Assets::<StandardMaterial>::default());
         world.insert_resource(Selection::default());
         world.insert_resource(SceneSnapshot::default());
+        world.insert_resource(AudioBusConfig::default());
         world
     }
 
@@ -752,5 +757,286 @@ mod restore_scene_removal_tests {
         press_stop(&mut world);
         let restored = get::<TerrainData>(&world, entity).expect("TerrainData vanished on Stop");
         assert_eq!(restored, authored_terrain());
+    }
+
+    // ---------------------------------------------------------------------
+    // Hierarchy (#10608)
+    // ---------------------------------------------------------------------
+
+    fn named(world: &mut World, id: &str, x: f32, parent: Option<Entity>) -> Entity {
+        let entity = world
+            .spawn((
+                EntityId(id.into()),
+                EntityType::Cube,
+                EntityName(id.into()),
+                EntityVisible(true),
+                Transform::from_xyz(x, 0.0, 0.0),
+                // Every cube has one, and a restored cube gets one.
+                MaterialData::default(),
+            ))
+            .id();
+        if let Some(parent) = parent {
+            world.entity_mut(entity).insert(ChildOf(parent));
+        }
+        entity
+    }
+
+    fn entity(world: &mut World, id: &str) -> Entity {
+        let mut query = world.query::<(Entity, &EntityId)>();
+        query.iter(world).find(|(_, eid)| eid.0 == id).unwrap_or_else(|| panic!("no '{id}'")).0
+    }
+
+    /// Every object as `id: x [children]`, below its parent.
+    fn tree(world: &mut World) -> Vec<String> {
+        fn describe(world: &World, entity: Entity, depth: usize, out: &mut Vec<String>) {
+            // Parts of an object, such as the tiles of a tilemap, have no id.
+            let id = world.get::<EntityId>(entity).map_or("part", |id| id.0.as_str());
+            let x = world.get::<Transform>(entity).map_or(0.0, |t| t.translation.x);
+            out.push(format!("{}{id} {x}", "  ".repeat(depth)));
+            for child in world.get::<Children>(entity).into_iter().flat_map(|c| c.iter()) {
+                describe(world, child, depth + 1, out);
+            }
+        }
+        let mut roots = world.query_filtered::<(Entity, &EntityId), Without<ChildOf>>();
+        let mut roots: Vec<(String, Entity)> = roots.iter(world).map(|(e, id)| (id.0.clone(), e)).collect();
+        roots.sort();
+        let mut out = Vec::new();
+        for (_, root) in roots {
+            describe(world, root, 0, &mut out);
+        }
+        out
+    }
+
+    /// house > (door, wall > (part, window, picture), roof), and a tree.
+    fn village() -> World {
+        let mut world = test_world();
+        let house = named(&mut world, "house", 1.0, None);
+        named(&mut world, "door", 2.0, Some(house));
+        let wall = named(&mut world, "wall", 3.0, Some(house));
+        world.spawn((Transform::from_xyz(9.0, 0.0, 0.0), ChildOf(wall)));
+        named(&mut world, "window", 4.0, Some(wall));
+        named(&mut world, "picture", 5.0, Some(wall));
+        named(&mut world, "roof", 6.0, Some(house));
+        named(&mut world, "tree", 7.0, None);
+        world
+    }
+
+    #[test]
+    fn stop_puts_what_a_game_deleted_back_in_its_place() {
+        for deleted in [&["door"][..], &["window"], &["picture", "door"], &["wall"], &["house"], &["roof", "tree", "window"]] {
+            let mut world = village();
+            let mut before = tree(&mut world);
+            press_play(&mut world);
+            for id in deleted {
+                let entity = entity(&mut world, id);
+                world.entity_mut(entity).despawn();
+            }
+            press_stop(&mut world);
+            if deleted.iter().any(|id| ["wall", "house"].contains(id)) {
+                // A part belongs to its object, which makes it again.
+                before.retain(|line| !line.contains("part"));
+            }
+            assert_eq!(tree(&mut world), before, "a game deleted {deleted:?}");
+        }
+    }
+
+    /// The editor camera has an id but is not part of the scene, and it survives
+    /// the delete of its parent at the top level.
+    #[test]
+    fn the_editor_camera_does_not_upset_the_order_of_the_others() {
+        let mut world = test_world();
+        let house = named(&mut world, "house", 1.0, None);
+        let camera = world
+            .spawn((
+                EntityId("camera".into()), EntityName("camera".into()), EntityVisible(true),
+                Transform::default(), Undeletable, ChildOf(house),
+            ))
+            .id();
+        for id in ["door", "wall", "roof"] {
+            named(&mut world, id, 2.0, Some(house));
+        }
+        press_play(&mut world);
+        world.entity_mut(camera).remove::<ChildOf>();
+        world.entity_mut(house).despawn();
+        press_stop(&mut world);
+        assert_eq!(tree(&mut world), ["camera 0", "house 1", "  door 2", "  wall 2", "  roof 2"]);
+    }
+
+    #[test]
+    fn stop_undoes_a_move_in_the_hierarchy() {
+        let mut world = village();
+        let before = tree(&mut world);
+        press_play(&mut world);
+        let (window, tree_, roof, house, door) = (
+            entity(&mut world, "window"), entity(&mut world, "tree"), entity(&mut world, "roof"),
+            entity(&mut world, "house"), entity(&mut world, "door"),
+        );
+        world.entity_mut(window).remove::<ChildOf>();
+        world.entity_mut(tree_).insert(ChildOf(roof));
+        world.entity_mut(house).insert_children(0, &[roof]);
+        world.entity_mut(door).insert(Transform::from_xyz(50.0, 0.0, 0.0));
+        press_stop(&mut world);
+        assert_eq!(tree(&mut world), before);
+    }
+
+    #[test]
+    fn stop_removes_what_the_game_put_under_an_authored_object() {
+        let mut world = village();
+        let before = tree(&mut world);
+        press_play(&mut world);
+        let wall = entity(&mut world, "wall");
+        let made = named(&mut world, "made by the game", 8.0, Some(wall));
+        // Nothing would bring the tree back if it went with that object.
+        let tree_ = entity(&mut world, "tree");
+        world.entity_mut(tree_).insert(ChildOf(made));
+        press_stop(&mut world);
+        assert_eq!(tree(&mut world), before);
+    }
+
+    fn editor_camera(world: &mut World) -> Entity {
+        world
+            .spawn((
+                EntityId("camera".into()), EntityName("camera".into()), EntityVisible(true),
+                Transform::from_xyz(5.0, 0.0, 0.0), Undeletable,
+            ))
+            .id()
+    }
+
+    #[test]
+    fn stop_keeps_the_editor_camera_that_a_game_put_under_its_own_object() {
+        for marked in [true, false] {
+            let mut world = village();
+            let camera = editor_camera(&mut world);
+            let before = tree(&mut world);
+            press_play(&mut world);
+            let made = named(&mut world, "made by the game", 0.0, None);
+            if marked {
+                world.entity_mut(made).insert(RuntimeEntity);
+            }
+            world.entity_mut(camera).insert(ChildOf(made));
+            press_stop(&mut world);
+            assert_eq!(tree(&mut world), before, "marked: {marked}");
+        }
+    }
+
+    /// The hierarchy may not become a loop: the scene could not be opened again.
+    #[test]
+    fn stop_makes_no_loop_when_a_game_put_the_editor_camera_under_its_own_child() {
+        let mut world = village();
+        let (camera, house) = (editor_camera(&mut world), entity(&mut world, "house"));
+        let door = entity(&mut world, "door");
+        world.entity_mut(house).insert(ChildOf(camera));
+        press_play(&mut world);
+        world.entity_mut(house).remove::<ChildOf>();
+        world.entity_mut(camera).insert(ChildOf(door));
+        press_stop(&mut world);
+        assert!(world.get::<ChildOf>(camera).is_none());
+        assert_eq!(world.get::<ChildOf>(house).map(ChildOf::parent), Some(camera));
+    }
+
+    #[test]
+    fn the_editor_camera_stays_under_the_object_it_was_under() {
+        let mut world = village();
+        let (camera, house, tree_) = (editor_camera(&mut world), entity(&mut world, "house"), entity(&mut world, "tree"));
+        world.entity_mut(camera).insert(ChildOf(house));
+        world.entity_mut(tree_).insert(ChildOf(camera));
+        let before = tree(&mut world);
+        press_play(&mut world);
+        press_stop(&mut world);
+        assert_eq!(tree(&mut world), before);
+    }
+
+    // ---------------------------------------------------------------------
+    // Saving during Play (#10615)
+    // ---------------------------------------------------------------------
+
+    /// What a save stores of the objects, sorted by id.
+    fn stored(snapshot: &SceneSnapshot, mode: EngineMode) -> Vec<serde_json::Value> {
+        let authored = snapshot.authored(mode, false).expect("a running game has an authored scene");
+        let mut entities = authored.entities.clone();
+        entities.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
+        entities.iter().map(|e| serde_json::to_value(e).unwrap()).collect()
+    }
+
+    #[test]
+    fn what_a_save_stores_is_not_changed_by_the_game() {
+        let mut world = village();
+        let window = entity(&mut world, "window");
+        world.entity_mut(window).insert((authored_script(), authored_material(), authored_game_camera()));
+        press_play(&mut world);
+        let before = stored(world.resource::<SceneSnapshot>(), EngineMode::Play);
+        assert_eq!(before.len(), 7);
+        assert_eq!((&before[6]["entityId"], &before[6]["parentId"]), (&"window".into(), &"wall".into()));
+        assert_eq!(before[6]["scriptData"]["source"], authored_script().source);
+
+        // The game moves, changes, deletes and makes objects.
+        world.entity_mut(window).insert((Transform::from_xyz(99.0, 0.0, 0.0), MaterialData::default()));
+        let (door, tree_) = (entity(&mut world, "door"), entity(&mut world, "tree"));
+        world.entity_mut(door).despawn();
+        named(&mut world, "bullet", 8.0, Some(tree_));
+
+        for mode in [EngineMode::Play, EngineMode::Paused] {
+            assert_eq!(stored(world.resource::<SceneSnapshot>(), mode), before);
+        }
+        // After Stop the live scene is stored, and it is the same.
+        press_stop(&mut world);
+        assert!(world.resource::<SceneSnapshot>().authored(EngineMode::Edit, false).is_none());
+        press_play(&mut world);
+        assert_eq!(stored(world.resource::<SceneSnapshot>(), EngineMode::Play), before);
+    }
+
+    #[test]
+    fn a_scene_opened_during_play_is_what_stop_goes_back_to_and_what_a_save_stores() {
+        let mut world = village();
+        press_play(&mut world);
+        let opened = world.resource::<SceneSnapshot>().entities.clone();
+        let mut buses = AudioBusConfig::default();
+        buses.buses[0].volume = 0.25;
+
+        // Another scene is open when Play starts, and `opened` is loaded over it.
+        let mut world = test_world();
+        named(&mut world, "old", 1.0, None);
+        press_play(&mut world);
+        let old = entity(&mut world, "old");
+        world.entity_mut(old).despawn();
+        world.insert_resource(SceneSnapshot::of_opened_scene(&opened, &buses));
+
+        let snapshot = world.resource::<SceneSnapshot>();
+        assert_eq!(snapshot.authored(EngineMode::Play, false).unwrap().audio_buses.buses[0].volume, 0.25);
+        assert_eq!(stored(snapshot, EngineMode::Play).len(), opened.len());
+        // Children are attached in the order of the file, so that is their order.
+        for (parent, children) in &snapshot.children {
+            let in_file: Vec<_> =
+                opened.iter().filter(|e| e.parent_id.as_ref() == Some(parent)).map(|e| e.entity_id.clone()).collect();
+            assert_eq!(children, &in_file);
+        }
+        assert_eq!(snapshot.children.len(), 2, "house and wall have children");
+        press_stop(&mut world);
+        let mut expected = tree(&mut village());
+        expected.retain(|line| !line.contains("part"));
+        expected.sort();
+        // A scene file does not hold the order of siblings, only their parent.
+        let mut found = tree(&mut world);
+        found.sort();
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn a_save_from_an_editor_in_edit_mode_never_stores_the_scene_from_before_play() {
+        let snapshot = SceneSnapshot::default();
+        for mode in [EngineMode::Edit, EngineMode::Play, EngineMode::Paused] {
+            assert!(snapshot.authored(mode, true).is_none(), "{mode:?}");
+            assert_eq!(snapshot.authored(mode, false).is_some(), !mode.is_edit(), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn the_mixer_of_the_author_is_in_the_snapshot() {
+        let mut world = village();
+        world.resource_mut::<AudioBusConfig>().buses[2].volume = 0.6;
+        press_play(&mut world);
+        world.resource_mut::<AudioBusConfig>().buses[2].volume = 0.05;
+        let authored = world.resource::<SceneSnapshot>().authored(EngineMode::Play, false).unwrap();
+        assert_eq!(authored.audio_buses.buses[2].volume, 0.6);
     }
 }

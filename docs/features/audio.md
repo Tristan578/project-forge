@@ -1,6 +1,6 @@
 ---
 lastVerified: 2026-03-15
-relatedCommands: [set_audio, play_audio, stop_audio, pause_audio, set_audio_bus, set_audio_bus_effects, audio_add_layer, audio_crossfade, remove_audio]
+relatedCommands: [set_audio, play_audio, stop_audio, pause_audio, update_audio_bus, create_audio_bus, delete_audio_bus, set_bus_effects, audio_add_layer, audio_crossfade, remove_audio]
 relatedFiles: [web/src/stores/slices/audioSlice.ts, engine/src/core/commands/audio.rs, engine/src/bridge/audio.rs, engine/src/core/audio.rs, web/src/lib/audio/audioManager.ts]
 ---
 
@@ -42,7 +42,7 @@ Audio in SpawnForge works via the Web Audio API. Each entity can have an audio s
 | Loop | bool | Repeat when finished |
 | Spatial | bool | 3D positional audio |
 | Autoplay | bool | Start playing on Play mode |
-| Bus | string | Audio bus routing (master, sfx, music, ambient, ui) |
+| Bus | string | Audio bus routing (master, sfx, music, ambient, voice, or your own) |
 | Ref Distance | > 0 | Distance at full volume (spatial) |
 | Max Distance | > 0 | Distance where sound is silent (spatial) |
 | Rolloff Factor | > 0 | How quickly sound fades with distance |
@@ -61,21 +61,23 @@ The mixer provides 5 default buses:
 - **SFX** — sound effects
 - **Music** — background music
 - **Ambient** — ambient sounds
-- **UI** — interface sounds
+- **Voice** — speech
+
+The mixer is saved with the scene: volumes, mute, solo, effects, and buses you add or delete. A new scene starts with the default mixer. The Master and SFX buses cannot be deleted. Sounds of a deleted bus play on SFX. Stop puts it back as it was before Play, so balance the sound before Play or after Stop.
 
 ### Bus Controls
 ```json
-{"command": "set_audio_bus", "params": {"busName": "music", "volume": 0.6, "muted": false}}
+{"command": "update_audio_bus", "params": {"busName": "music", "volume": 0.6, "muted": false}}
 ```
 
 ### Effects Chains
-Each bus can have effects: reverb, delay, EQ, compressor, distortion.
+Each bus can have effects: reverb, lowpass, highpass, compressor and delay.
 ```json
-{"command": "set_audio_bus_effects", "params": {
+{"command": "set_bus_effects", "params": {
   "busName": "sfx",
   "effects": [
-    {"type": "reverb", "decay": 1.5, "mix": 0.3},
-    {"type": "compressor", "threshold": -12, "ratio": 4}
+    {"effectType": "reverb", "params": {"preset": 0, "wet": 0.3}, "enabled": true},
+    {"effectType": "compressor", "params": {"threshold": -12, "ratio": 4}, "enabled": true}
   ]
 }}
 ```

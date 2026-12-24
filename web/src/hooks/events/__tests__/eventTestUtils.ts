@@ -35,7 +35,6 @@ export function createMockActions() {
     setSceneGraph: vi.fn(),
     setSelection: vi.fn(),
     setPrimaryTransform: vi.fn(),
-    setEngineMode: vi.fn(),
     setHistory: vi.fn(),
     clearSelection: vi.fn(),
     updateSceneGraph: vi.fn(),

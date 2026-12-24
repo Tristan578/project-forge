@@ -46,12 +46,12 @@ test.describe('Full Demo Walkthrough @engine', () => {
 
   test('play mode starts and stops without crash', async ({ page }) => {
     // Find and click play button
-    const playBtn = page.locator('button[title*="Play"], button[title*="play"]').first();
+    const playBtn = page.getByRole('button', { name: 'Play', exact: true }).first();
     await expect(playBtn).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
     await playBtn.click();
 
     // Wait for the stop button to appear — its presence confirms play mode is active
-    const stopBtn = page.locator('button[title*="Stop"], button[title*="stop"]').first();
+    const stopBtn = page.getByRole('button', { name: 'Stop', exact: true }).first();
     await stopBtn.waitFor({ state: 'visible', timeout: E2E_TIMEOUT_ELEMENT_MS }).catch(() => {/* engine may not reach play in headless */});
     if (await stopBtn.isVisible({ timeout: E2E_TIMEOUT_SHORT_MS }).catch(() => false)) {
       await stopBtn.click();
@@ -97,15 +97,15 @@ test.describe('Full Demo Walkthrough @engine', () => {
     await expect(transformSection.first()).toBeVisible({ timeout: E2E_TIMEOUT_LOAD_MS });
 
     // Step 3: Enter play mode
-    const playBtn = page.locator('button[title*="Play"], button[title*="play"]').first();
+    const playBtn = page.getByRole('button', { name: 'Play', exact: true }).first();
     if (await playBtn.isVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS }).catch(() => false)) {
       await playBtn.click();
       // Wait for play-mode stop button to appear before proceeding
-      const stopBtnInFlow = page.locator('button[title*="Stop"], button[title*="stop"]').first();
+      const stopBtnInFlow = page.getByRole('button', { name: 'Stop', exact: true }).first();
       await stopBtnInFlow.waitFor({ state: 'visible', timeout: E2E_TIMEOUT_SHORT_MS }).catch(() => {/* headless may not reach play */});
 
       // Step 4: Stop play mode
-      const stopBtn = page.locator('button[title*="Stop"], button[title*="stop"]').first();
+      const stopBtn = page.getByRole('button', { name: 'Stop', exact: true }).first();
       if (await stopBtn.isVisible({ timeout: E2E_TIMEOUT_SHORT_MS }).catch(() => false)) {
         await stopBtn.click();
       }

@@ -131,6 +131,15 @@ pub(super) fn apply_component_resyncs(mut pending: ResMut<PendingCommands>) {
             ComponentResync::Tilemap { entity_id, data } => {
                 events::emit_tilemap_changed(&entity_id, data.as_ref());
             }
+            ComponentResync::GameCamera { entity_id, data } => match data {
+                Some(camera) => {
+                    events::emit_game_camera_changed(&entity_id, &camera.mode, &camera.target_entity);
+                }
+                None => events::emit_game_camera_removed(&entity_id),
+            },
+            ComponentResync::ActiveGameCamera { entity_id } => {
+                events::emit_active_game_camera_changed(entity_id.as_deref());
+            }
         }
     }
 }

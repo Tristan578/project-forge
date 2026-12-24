@@ -531,6 +531,17 @@ pub fn emit_procedural_mesh_created(entity_id: &str, name: &str, operation: &str
     }));
 }
 
+/// Emit the procedural mesh event of a merge. `left_out` names the selected objects
+/// without a shape: they are not in the result and are still in the scene.
+pub fn emit_meshes_combined(entity_id: &str, name: &str, left_out: &[String]) {
+    emit_event("PROCEDURAL_MESH_CREATED", &serde_json::json!({
+        "entityId": entity_id,
+        "name": name,
+        "operation": "combine",
+        "leftOut": left_out,
+    }));
+}
+
 /// Emit a procedural mesh error event.
 pub fn emit_procedural_mesh_error(message: &str) {
     emit_event("PROCEDURAL_MESH_ERROR", &serde_json::json!({
@@ -847,12 +858,17 @@ pub fn emit_game_camera_changed(entity_id: &str, mode: &crate::core::game_camera
     emit_event("GAME_CAMERA_CHANGED", &payload);
 }
 
-/// Emit an active game camera changed event.
-pub fn emit_active_game_camera_changed(entity_id: &str) {
+/// Emit that an entity no longer has a game camera.
+pub fn emit_game_camera_removed(entity_id: &str) {
+    emit_event("GAME_CAMERA_REMOVED", &serde_json::json!({ "entityId": entity_id }));
+}
+
+/// Emit an active game camera changed event. `None` means no camera is active.
+pub fn emit_active_game_camera_changed(entity_id: Option<&str>) {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct ActiveGameCameraPayload<'a> {
-        entity_id: &'a str,
+        entity_id: Option<&'a str>,
     }
     emit_event("ACTIVE_GAME_CAMERA_CHANGED", &ActiveGameCameraPayload { entity_id });
 }

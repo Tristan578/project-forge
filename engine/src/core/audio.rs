@@ -3,6 +3,7 @@
 //! Stores audio configuration on entities. All playback execution happens in JS
 //! via the Web Audio API. This component is metadata-only.
 
+use super::pending::audio::AudioBusChange;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -117,6 +118,65 @@ impl Default for AudioBusConfig {
     }
 }
 
+/// Every sound ends in "master", and one without a bus of its own plays on "sfx".
+pub const PERMANENT_BUSES: [&str; 2] = ["master", "sfx"];
+
+impl AudioBusConfig {
+    /// For a mixer from a scene file, which anything can have written. Names are the
+    /// keys of the mixer, so a second bus with one name goes, and one without a name.
+    /// Without "master" the volume of the last scene would stay. A missing "sfx" is
+    /// left missing: its sounds play on "master".
+    pub fn repaired(mut self) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        self.buses.retain(|bus| !bus.name.is_empty() && seen.insert(bus.name.clone()));
+        for bus in &mut self.buses {
+            bus.volume = bus.volume.clamp(0.0, 1.0);
+        }
+        if !seen.contains("master") {
+            self.buses.extend(Self::default().buses.into_iter().filter(|bus| bus.name == "master"));
+        }
+        self
+    }
+
+    /// Apply one change. A change of a bus that does not exist, a second bus with
+    /// the same name and the deletion of a permanent bus do nothing.
+    pub fn apply(&mut self, change: AudioBusChange) {
+        match change {
+            AudioBusChange::Update(update) => {
+                let Some(bus) = self.bus_mut(&update.bus_name) else { return };
+                if let Some(volume) = update.volume {
+                    bus.volume = volume.clamp(0.0, 1.0);
+                }
+                bus.muted = update.muted.unwrap_or(bus.muted);
+                bus.soloed = update.soloed.unwrap_or(bus.soloed);
+            }
+            AudioBusChange::Create(create) => {
+                if self.bus_mut(&create.name).is_none() {
+                    self.buses.push(AudioBusDef {
+                        name: create.name,
+                        volume: create.volume.clamp(0.0, 1.0),
+                        muted: create.muted,
+                        soloed: create.soloed,
+                        effects: vec![],
+                    });
+                }
+            }
+            AudioBusChange::Delete(delete) => {
+                self.buses.retain(|bus| PERMANENT_BUSES.contains(&bus.name.as_str()) || bus.name != delete.bus_name);
+            }
+            AudioBusChange::Effects(update) => {
+                if let Some(bus) = self.bus_mut(&update.bus_name) {
+                    bus.effects = update.effects;
+                }
+            }
+        }
+    }
+
+    fn bus_mut(&mut self, name: &str) -> Option<&mut AudioBusDef> {
+        self.buses.iter_mut().find(|bus| bus.name == name)
+    }
+}
+
 /// Definition of a single audio bus.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,4 +196,35 @@ pub struct AudioEffectDef {
     pub effect_type: String,
     pub params: HashMap<String, f32>,
     pub enabled: bool,
+}
+
+#[cfg(test)]
+mod mixer_tests {
+    use super::*;
+    use crate::core::pending::audio::AudioBusDelete;
+
+    fn names(mixer: &AudioBusConfig) -> Vec<&str> {
+        mixer.buses.iter().map(|bus| bus.name.as_str()).collect()
+    }
+
+    #[test]
+    fn the_buses_that_other_sounds_need_cannot_be_deleted() {
+        let mut mixer = AudioBusConfig::default();
+        for name in names(&AudioBusConfig::default()) {
+            mixer.apply(AudioBusChange::Delete(AudioBusDelete { bus_name: name.into() }));
+        }
+        assert_eq!(names(&mixer), PERMANENT_BUSES);
+    }
+
+    #[test]
+    fn an_odd_mixer_from_a_file_becomes_a_usable_one() {
+        let bus = |name: &str, volume: f32| AudioBusDef { name: name.into(), volume, muted: false, soloed: false, effects: vec![] };
+        let mixer = AudioBusConfig { buses: vec![bus("rain", 7.0), bus("", 0.5), bus("rain", 0.1), bus("wind", -1.0)] }.repaired();
+        assert_eq!(names(&mixer), ["rain", "wind", "master"]);
+        assert_eq!(mixer.buses.iter().map(|b| b.volume).collect::<Vec<_>>(), [1.0, 0.0, 1.0]);
+
+        // Nothing changes in a mixer that the editor made.
+        assert_eq!(names(&AudioBusConfig::default().repaired()), names(&AudioBusConfig::default()));
+        assert_eq!(names(&AudioBusConfig { buses: vec![] }.repaired()), ["master"]);
+    }
 }

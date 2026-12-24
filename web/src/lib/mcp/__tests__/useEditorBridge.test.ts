@@ -19,6 +19,7 @@ import {
   bridgeCategoryPartition,
   BRIDGE_ALLOWED_CATEGORIES,
   BRIDGE_DENIED_CATEGORIES,
+  BRIDGE_DENIED_COMMANDS,
 } from '../bridgeAllowlist';
 import { handleBridgeFrame } from '../bridgeFrame';
 import { getLastBridgeActivity, resetBridgeActivity } from '../bridgeActivity';
@@ -79,17 +80,34 @@ describe('bridge allowlist (#9293)', () => {
     }
   });
 
-  it('allows only the enumerated categories, and 325 of the 383 manifest commands', () => {
+  it('allows only the enumerated categories, and 323 of the 383 manifest commands', () => {
     const allowed = new Set(bridgeAllowedCommands());
     const deniedScopes = new Set(['ai:generate', 'project:manage']);
     for (const cmd of manifest.commands) {
-      const shouldAllow = BRIDGE_ALLOWED_CATEGORIES.has(cmd.category) && !deniedScopes.has(cmd.requiredScope);
+      const shouldAllow = BRIDGE_ALLOWED_CATEGORIES.has(cmd.category) && !deniedScopes.has(cmd.requiredScope)
+        && !BRIDGE_DENIED_COMMANDS.has(cmd.name);
       expect(allowed.has(cmd.name), `${cmd.name} (${cmd.category}, ${cmd.requiredScope})`).toBe(shouldAllow);
     }
     // Pinned, not "greater than": the previous deny-list allowed 308, and a
     // ">250" assertion could not tell the two apart.
     expect(manifest.commands.length).toBe(383);
-    expect(allowed.size).toBe(325);
+    expect(allowed.size).toBe(323);
+  });
+
+  // The dialog in the tab promises that the agent cannot author scripts (#10581).
+  it('refuses every command that takes the source of a script from the agent', () => {
+    for (const name of [
+      'set_script', 'create_script', 'apply_script_template', 'attach_script_to_entity', 'set_visual_script',
+      'create_library_script', 'update_library_script', 'configure_game_mechanics', 'load_scene',
+    ]) {
+      expect(bridgeVerdict(name), name).toMatchObject({ allowed: false, reason: expect.stringContaining('run it from the editor') });
+    }
+    const takesSource = (manifestJson as { commands: Array<{ name: string; parameters: unknown }> }).commands
+      .filter((cmd) => /"(source|script|sceneData|json|graph)":\{/.test(JSON.stringify(cmd.parameters)));
+    expect(takesSource.length).toBeGreaterThan(5);
+    expect(takesSource.map((cmd) => cmd.name).filter((name) => bridgeVerdict(name).allowed))
+      // Only reports whether a scene file is valid.
+      .toEqual(['validate_scene']);
   });
 });
 

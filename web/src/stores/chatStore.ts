@@ -3,6 +3,7 @@ import { estimateMessageTokens } from '../lib/chat/tokenCounter';
 import { showError } from '@/lib/toast';
 import { AI_MODEL_PRIMARY, AI_MODEL_FAST, AI_MODEL_PREMIUM } from '@/lib/ai/models';
 import { detectGameCreationIntent } from '@/lib/chat/intentDetector';
+import { applyPin, pinForApproval, type ApprovalPin } from '@/lib/chat/approvalPin';
 import { isDestructiveCommand } from '@/lib/chat/destructiveCommands';
 import { formatToolResultOutput } from '@/lib/chat/toolResultOutput';
 
@@ -97,6 +98,8 @@ export interface ToolCallStatus {
    * signature with the new approvalId, which the server would reject.
    */
   approvalSignature?: string | undefined;
+  /** What the question showed besides the arguments, and what then has to run. See `lib/chat/approvalPin.ts`. */
+  approvalPin?: ApprovalPin | undefined;
 }
 
 /** A tool call the server blocked pending the user's explicit approval. */
@@ -408,6 +411,8 @@ async function streamOneTurn(
       const gate = gatedApprovalIds.get(id);
       if (gate) {
         const { approvalId, signature } = gate;
+        const { useEditorStore } = await import('./editorStore');
+        const approvalPin = pinForApproval(name, input, useEditorStore.getState().primaryId);
         approvalRequiredTools.push({ id, name, input, approvalId, approvalSignature: signature });
         onUpdate((msg) => {
           const existing = (msg.toolCalls ?? []).some((t) => t.id === id);
@@ -415,6 +420,7 @@ async function streamOneTurn(
             status: 'approval-required' as const,
             approvalId,
             approvalSignature: signature,
+            approvalPin,
             input,
             name,
           };
@@ -431,6 +437,7 @@ async function streamOneTurn(
                   undoable: true,
                   approvalId,
                   approvalSignature: signature,
+                  approvalPin,
                 },
               ],
             };
@@ -1300,7 +1307,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
           applyToolCallUpdate(tc.id, { status: 'denied' });
           continue;
         }
-        const result = await executeToolCall(tc.name, tc.input, useEditorStore.getState());
+        // `tc.input` itself stays as it was signed, because the resume sends it back.
+        const run = applyPin(tc.name, tc.input, tc.approvalPin);
+        const result: Awaited<ReturnType<typeof executeToolCall>> = 'error' in run
+          ? { success: false, error: run.error }
+          : await executeToolCall(tc.name, run.input, useEditorStore.getState());
         applyToolCallUpdate(tc.id, {
           status: result.success ? 'success' : 'error',
           result: result.result,

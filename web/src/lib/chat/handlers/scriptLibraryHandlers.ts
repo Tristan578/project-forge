@@ -138,9 +138,10 @@ export const scriptLibraryHandlers: Record<string, ToolHandler> = {
       entityId: zEntityId,
     }), args);
     if (p.error) return p.error;
-    const { getScript: getLib } = await import('@/stores/scriptLibraryStore');
-    const libScript = getLib(p.data.scriptId);
-    if (!libScript) return { success: false, error: `Library script not found: ${p.data.scriptId}` };
+    // By id only, like the approval question that showed its code (`ToolCallCard`).
+    const { getScriptById } = await import('@/stores/scriptLibraryStore');
+    const libScript = getScriptById(p.data.scriptId);
+    if (!libScript) return { success: false, error: `No library script has the id "${p.data.scriptId}". Use list_library_scripts to find it; a name is not enough here.` };
     ctx.store.setScript(p.data.entityId, libScript.source, true);
     return { success: true, result: { entityId: p.data.entityId, scriptName: libScript.name } };
   },
@@ -227,7 +228,10 @@ export const scriptLibraryHandlers: Record<string, ToolHandler> = {
     const result = await usePublishStore.getState().publishGame(
       ctx.store.projectId ?? '', p.data.title, p.data.slug, p.data.description
     );
-    return result ? { success: true, result: { message: `Published: ${result.url}`, url: result.url } } : { success: false, error: 'Publish failed' };
+    const start = ctx.store.scenes.length > 1 ? ctx.store.scenes.find(({ isStartScene }) => isStartScene) : undefined;
+    return result
+      ? { success: true, result: { message: `Published: ${result.url}${start ? `. The game is the start scene, ${JSON.stringify(start.name.slice(0, 80))}, as last saved.` : ''}`, url: result.url } }
+      : { success: false, error: usePublishStore.getState().publishError ?? 'Publish failed' };
   },
 
   unpublish_game: async (args, _ctx) => {

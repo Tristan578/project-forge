@@ -1,7 +1,9 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
-import { useDialogueStore, getTree } from '@/stores/dialogueStore';
+import { setDialogueReporter, useDialogueStore } from '@/stores/dialogueStore';
+import { scriptTimeoutMessage } from './scriptTimeoutMessage';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { entitiesGoneSincePlay } from '@/lib/scenes/deletedEntities';
 import { audioManager } from '@/lib/audio/audioManager';
 import { extractWaveform } from '@/lib/audio/waveformExtractor';
 import { AsyncChannelRouter } from '@/lib/scripting/asyncChannelRouter';
@@ -183,7 +185,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
    * worker and only re-resets already-empty state.
    *
    * Every path that stops Play from INSIDE the session (the watchdog, a sandbox
-   * boot failure) must call this before `setEngineMode('edit')`, not leave it to
+   * boot failure) must call this before `stop()`, not leave it to
    * the edit-mode branch of the effect below. That branch is guarded on
    * `workerRef.current`, and the play-mode branch on `!workerRef.current`: a
    * ref left pointing at a dead host makes the next Play start nothing, and a
@@ -227,6 +229,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
     }
     useEditorStore.getState().setHudElements([]);
     useUIBuilderStore.getState().resetRuntimeScreens();
+    useDialogueStore.getState().resetRuntime();
   }, []);
 
   const dispatchCommand = useCallback(
@@ -256,6 +259,12 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
     [wasmModule, reportDispatchFailure]
   );
 
+  // A dialogue that had to be stopped says why in the script console.
+  useEffect(() => {
+    setDialogueReporter((message) => addScriptLog({ entityId: '*', level: 'error', message, timestamp: Date.now() }));
+    return () => setDialogueReporter(null);
+  }, [addScriptLog]);
+
   // Sandboxed transport only: fetch the bundled worker text now, not at Play.
   // The 5 s watchdog starts on the first tick, and a cold chunk load of ~150 KB
   // must not be what spends it. A failure here is retried (and reported) when
@@ -274,6 +283,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       sandboxRuntimeFailuresRef.current = 0;
       // A message from the last session can arrive after it was reset at Stop.
       useUIBuilderStore.getState().resetRuntimeScreens();
+      useDialogueStore.getState().resetRuntime();
       // Transport only (#8700). Both branches run the same scriptWorker.ts and
       // receive/emit the same messages; everything below this line is shared.
       // NEXT_PUBLIC_SCRIPT_ISOLATION is read inside getScriptIsolationMode() as a
@@ -315,7 +325,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
                 endPlaySession();
                 addScriptLog({ entityId: '*', level: 'error', message: creatorMessage, timestamp: Date.now() });
                 showError(creatorMessage);
-                useEditorStore.getState().setEngineMode('edit');
+                useEditorStore.getState().stop();
               },
             })
           : new Worker(
@@ -376,6 +386,9 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           watchdogRef.current = null;
         }
         const msg = e.data;
+        // The game has ended, but a message sent before that can still arrive. Its
+        // commands would change the authored scene (#10579). Logs still count.
+        if (useEditorStore.getState().engineMode === 'edit' && msg.type !== 'log' && msg.type !== 'error') return;
         switch (msg.type) {
           case 'commands':
             for (const cmd of msg.commands) {
@@ -430,7 +443,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           case 'ui_screen': {
             try {
               const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-              uiStore.getState().handleRuntimeScreenAction(msg.action, msg.target);
+              uiStore.getState().handleRuntimeScreenAction(msg.action, msg.target, useEditorStore.getState().activeSceneId);
             } catch {
               // uiBuilderStore not available yet
             }
@@ -439,7 +452,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
           case 'ui_widget': {
             try {
               const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-              uiStore.getState().handleRuntimeWidgetAction(msg);
+              uiStore.getState().handleRuntimeWidgetAction(msg, useEditorStore.getState().activeSceneId);
             } catch {
               // uiBuilderStore not available yet
             }
@@ -514,15 +527,9 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
             break;
           }
           case 'dialogue_set_variable': {
-            const dStore = useDialogueStore.getState();
-            // `msg.treeId` comes off a worker `postMessage`, i.e. from a user
-            // script — so `__proto__` reaches here. A bare index would return the
-            // truthy `Object.prototype` and spread its (absent) `variables` into
-            // an `updateTree` call for a tree that does not exist.
-            const tree = getTree(dStore.dialogueTrees, msg.treeId);
-            if (tree) {
-              dStore.updateTree(msg.treeId, { variables: { ...tree.variables, [msg.key]: msg.value } });
-            }
+            // The running game's value, never the authored one, which is saved with the
+            // scene. The store ignores an id that names no tree, `__proto__` included.
+            useDialogueStore.getState().setRuntimeVariable(msg.treeId, msg.key, msg.value);
             break;
           }
           case 'game_win': {
@@ -569,8 +576,10 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       // Gather scripts
       const store = useEditorStore.getState();
       const scripts: { entityId: string; source: string; enabled: boolean }[] = [];
+      // Deleted in the frame that started Play. The graph without them is already here.
+      const gone = new Set(entitiesGoneSincePlay(store.sceneGraph));
 
-      if (store.primaryScript && store.primaryId) {
+      if (store.primaryScript && store.primaryId && !gone.has(store.primaryId)) {
         scripts.push({
           entityId: store.primaryId,
           source: store.primaryScript.source,
@@ -579,7 +588,7 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
       }
 
       for (const [eid, script] of Object.entries(store.allScripts)) {
-        if (!scripts.find(s => s.entityId === eid)) {
+        if (!gone.has(eid) && !scripts.find(s => s.entityId === eid)) {
           scripts.push({ entityId: eid, source: script.source, enabled: script.enabled });
         }
       }
@@ -718,21 +727,24 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
         // Start watchdog — if Worker doesn't respond in 5s, terminate it
         watchdogRef.current ??= setTimeout(() => {
           console.error('[ScriptRunner] Worker timeout — possible infinite loop. Terminating.');
-          showError('Script timed out — possible infinite loop detected. Play mode stopped.');
+          const { allScripts, sceneGraph } = useEditorStore.getState();
+          const timeoutMessage = scriptTimeoutMessage(allScripts, sceneGraph.nodes);
+          showError(timeoutMessage);
           addScriptLog({
             // '*' for the same reason as above: '' matched no entity, so the
             // one message explaining why Play stopped was never displayed.
             entityId: '*',
             level: 'error',
-            message: 'Script execution timed out (possible infinite loop). Play mode stopped.',
+            message: timeoutMessage,
             timestamp: Date.now(),
           });
           // The whole teardown, not just the worker: nulling `workerRef` makes
           // the edit-mode branch below skip everything else it would reset.
           watchdogRef.current = null;
           endPlaySession();
-          // Stop play mode via store action
-          useEditorStore.getState().setEngineMode('edit');
+          // The engine must stop too: a save while it still plays stores the
+          // scene from before Play. Its answer sets the mode.
+          useEditorStore.getState().stop();
         }, WATCHDOG_TIMEOUT_MS);
 
         // Gather 2D state for the worker (tilemap data can change during play via setTile)

@@ -920,8 +920,9 @@ export const compoundHandlers: Record<string, ToolHandler> = {
 
         if (config.script) {
           const script = config.script as Record<string, unknown>;
-          if (script.source) {
-            ctx.store.setScript(entityId, script.source as string, true, script.template as string | undefined);
+          // Text only, as the approval question reads it (`scriptsOf`): anything else was not shown.
+          if (typeof script.source === 'string' && script.source !== '') {
+            ctx.store.setScript(entityId, script.source, true, script.template as string | undefined);
           }
         }
 

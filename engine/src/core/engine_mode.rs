@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use serde::Serialize;
 
 use super::asset_manager::AssetRef;
-use super::audio::{AudioData, AudioEnabled};
+use super::audio::{AudioBusConfig, AudioData, AudioEnabled};
 use super::csg::CsgMeshData;
 use super::entity_factory::Undeletable;
 use super::entity_id::{EntityId, EntityName, EntityVisible};
@@ -64,10 +64,61 @@ impl EngineMode {
 #[derive(Resource, Default)]
 pub struct SceneSnapshot {
     /// Snapshots of all forge entities at the moment Play was pressed.
+    /// `parent_id` is filled in, unlike in most other snapshots.
     pub entities: Vec<EntitySnapshot>,
+    /// The children of each object that had some, in their order.
+    pub children: Vec<(String, Vec<String>)>,
     /// Selection state at snapshot time.
     pub selected_ids: Vec<String>,
     pub primary_id: Option<String>,
+    /// The audio mixer. A script can change it, and it is saved with the scene.
+    pub audio_buses: AudioBusConfig,
+}
+
+impl SceneSnapshot {
+    /// The scene as its author made it, while a game runs or is paused. In Edit
+    /// mode this is `None`: the live scene is the author's (#10615).
+    ///
+    /// It holds the parts of a saved scene that a game can change: the objects and
+    /// the audio buses. The others (environment, quality, input bindings, assets
+    /// and so on) are only changed by the author and stay changed after Stop, so a
+    /// save reads them live.
+    ///
+    /// `editing` says that the editor shows Edit mode. The two can only disagree
+    /// through a bug. The author then changes the live scene, so the snapshot would
+    /// drop that work without a word: the live scene is the answer.
+    pub fn authored(&self, mode: EngineMode, editing: bool) -> Option<&Self> {
+        if editing && !mode.is_edit() {
+            tracing::error!("The editor shows Edit mode, but the engine is in {:?}; saving the live scene", mode);
+        }
+        (!mode.is_edit() && !editing).then_some(self)
+    }
+
+    /// For a scene that is opened while a game runs: from then on that is the
+    /// scene that Stop goes back to and that a save stores.
+    ///
+    /// Only the author opens a scene. `forge.scene.load` plays a transition and
+    /// loads nothing. If it ever does, it must not come here, or a save during Play
+    /// would store the scene of the game over the one that is open.
+    pub fn of_opened_scene(entities: &[EntitySnapshot], audio_buses: &AudioBusConfig) -> Self {
+        let mut children: Vec<(String, Vec<String>)> = Vec::new();
+        let mut index_of: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for entity in entities {
+            let Some(parent_id) = entity.parent_id.as_deref() else { continue };
+            let index = *index_of.entry(parent_id).or_insert_with(|| {
+                children.push((parent_id.to_string(), Vec::new()));
+                children.len() - 1
+            });
+            children[index].1.push(entity.entity_id.clone());
+        }
+        Self {
+            entities: entities.to_vec(),
+            children,
+            selected_ids: Vec::new(),
+            primary_id: None,
+            audio_buses: audio_buses.clone(),
+        }
+    }
 }
 
 /// Marker component for entities spawned during Play mode.
@@ -143,6 +194,19 @@ pub struct Physics2dWriteSet;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SpriteAnimationWriteSet;
 
+/// Systems that apply commands which a running game's scripts can send.
+///
+/// Ordered BEFORE [`ModeRestoreSet`]. Scripts send these every frame, so some
+/// are still queued in the frame of Stop. Applied after the restore, they would
+/// write the game's values into the authored scene, and a camera command would
+/// become an undo step (#10579). Applied before it, the restore reverts them.
+/// The edge also flushes deferred spawns, so that the restore can see them.
+///
+/// Not here: `Physics2dWriteSet`, which is after the restore by an earlier
+/// decision (#9274). Ordering only, no run condition.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PlayCommandSet;
+
 /// Systems that should only run during Play (not Paused, not Edit).
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PlaySystemSet;
@@ -185,7 +249,8 @@ pub fn snapshot_scene(
         Option<&SpotLight>,
         Option<&AssetRef>,
     )>,
-    script_audio_query: &Query<(&EntityId, Option<&ScriptData>, Option<&AudioData>, Option<&AudioEnabled>)>,
+    // The hierarchy rides on this tuple for the reason given for the last one.
+    script_audio_query: &Query<(&EntityId, Option<&ScriptData>, Option<&AudioData>, Option<&AudioEnabled>, Option<&ChildOf>, Option<&Children>)>,
     reverb_particle_shader_query: &Query<(&EntityId, Option<&super::reverb_zone::ReverbZoneData>, Option<&super::reverb_zone::ReverbZoneEnabled>, Option<&ParticleData>, Option<&ParticleEnabled>, Option<&ShaderEffectData>)>,
     csg_sprite_physics2d_query: &Query<(&EntityId, Option<&CsgMeshData>, Option<&SpriteData>, Option<&Physics2dData>, Option<&Physics2dEnabled>, Option<&PhysicsJoint2d>, Option<&SpriteSheetData>, Option<&SpriteAnimatorData>, Option<&AnimationStateMachineData>)>,
     procedural_joint_gc_camera_query: &Query<(&EntityId, Option<&super::procedural_mesh::ProceduralMeshData>, Option<&JointData>, Option<&super::game_components::GameComponents>, Option<&GameCameraData>, Option<&ActiveGameCamera>)>,
@@ -196,14 +261,21 @@ pub fn snapshot_scene(
     // entity deleted during Play comes back stripped on Stop.
     tilemap_skeleton2d_query: &Query<(&EntityId, Option<&TilemapData>, Option<&TilemapEnabled>, Option<&super::skeleton2d::SkeletonData2d>, Option<&super::skeleton2d::SkeletonEnabled2d>, Option<&super::skeletal_animation2d::SkeletalAnimation2d>, Option<&LodData>, Option<&super::terrain::TerrainData>, Option<&super::terrain::TerrainMeshData>, Option<&super::animation_clip::AnimationClipData>)>,
     selection: &Selection,
+    audio_buses: &AudioBusConfig,
 ) -> SceneSnapshot {
     use std::collections::HashMap;
 
     // Materialize each secondary query into a HashMap keyed by entity-ID string.
     // This converts N×M inner-loop lookups (O(N²)) to O(N) total.
-    type ScriptAudioRow = (Option<ScriptData>, Option<AudioData>, bool);
+    let ids: HashMap<Entity, &str> = query.iter().map(|row| (row.0, row.1 .0.as_str())).collect();
+    let id_of = |entity: Entity| ids.get(&entity).map(|id| id.to_string());
+
+    type ScriptAudioRow = (Option<ScriptData>, Option<AudioData>, bool, Option<String>);
     let script_audio_map: HashMap<&str, ScriptAudioRow> = script_audio_query.iter()
-        .map(|(eid, sd, ad, ae)| (eid.0.as_str(), (sd.cloned(), ad.cloned(), ae.is_some())))
+        .map(|(eid, sd, ad, ae, parent, _)| (eid.0.as_str(), (sd.cloned(), ad.cloned(), ae.is_some(), parent.and_then(|p| id_of(p.parent())))))
+        .collect();
+    let children = script_audio_query.iter()
+        .filter_map(|(eid, .., children)| Some((eid.0.clone(), children?.iter().filter_map(id_of).collect())))
         .collect();
 
     type ReverbParticleShaderRow = (Option<super::reverb_zone::ReverbZoneData>, bool, Option<ParticleData>, bool, Option<ShaderEffectData>);
@@ -245,9 +317,9 @@ pub fn snapshot_scene(
         };
 
         // O(1) lookups via pre-built HashMaps (was O(N) per entity)
-        let (script_data, audio_data, audio_enabled) = script_audio_map.get(eid.0.as_str())
-            .map(|(sd, ad, ae)| (sd.clone(), ad.clone(), *ae))
-            .unwrap_or((None, None, false));
+        let (script_data, audio_data, audio_enabled, parent_id) = script_audio_map.get(eid.0.as_str())
+            .map(|(sd, ad, ae, parent)| (sd.clone(), ad.clone(), *ae, parent.clone()))
+            .unwrap_or((None, None, false, None));
 
         let (reverb_zone_data, reverb_zone_enabled, particle_data, particle_enabled, shader_effect_data) = reverb_particle_shader_map.get(eid.0.as_str())
             .map(|(rzd, rze, pd, pe, sed)| (rzd.clone(), *rze, pd.clone(), *pe, sed.clone()))
@@ -311,13 +383,16 @@ pub fn snapshot_scene(
         snap.physics2d_data = physics2d_data_pre;
         snap.physics2d_enabled = physics2d_enabled_pre;
         snap.joint2d_data = joint2d_data_pre;
+        snap.parent_id = parent_id;
         entities.push(snap);
     }
 
     SceneSnapshot {
         entities,
+        children,
         selected_ids: selection.selected_ids(),
         primary_id: selection.primary_id.clone(),
+        audio_buses: audio_buses.clone(),
     }
 }
 
@@ -340,24 +415,10 @@ pub fn restore_scene(
     meshes: &mut ResMut<Assets<Mesh>>,
     materials: &mut ResMut<Assets<StandardMaterial>>,
 ) {
-    // 1. Despawn all runtime entities
-    for entity in runtime_query.iter() {
-        commands.entity(entity).despawn();
-    }
-
-    // 2. Collect existing entity IDs
+    // 1. Collect existing entity IDs
     let existing_ids: Vec<String> = entity_query.iter().map(|(_, eid, ..)| eid.0.clone()).collect();
 
-    // 3. Despawn entities that exist now but weren't in the snapshot
-    // (spawned during play without RuntimeEntity marker)
-    let snapshot_ids: std::collections::HashSet<&str> = snapshot.entities.iter().map(|s| s.entity_id.as_str()).collect();
-    for (entity, eid, ..) in entity_query.iter() {
-        if !snapshot_ids.contains(eid.0.as_str()) {
-            commands.entity(entity).despawn();
-        }
-    }
-
-    // 4. Restore transforms and base component data for entities that still exist.
+    // 2. Restore transforms and base component data for entities that still exist.
     // Build a map from entity_id -> snapshot for O(1) lookups.
     let snapshot_map: std::collections::HashMap<&str, &EntitySnapshot> = snapshot.entities.iter()
         .map(|s| (s.entity_id.as_str(), s))
@@ -631,7 +692,7 @@ pub fn restore_scene(
         }
     }
 
-    // 5. Respawn entities that were deleted during play
+    // 3. Respawn entities that were deleted during play
     for snap in &snapshot.entities {
         if !existing_ids.contains(&snap.entity_id) {
             // `ResyncReport::Each`: these entities were despawned during Play
@@ -648,6 +709,24 @@ pub fn restore_scene(
                 crate::core::component_resync::ResyncReport::Each,
             );
         }
+    }
+
+    // 4. Put every object back under its parent, in its order. Transforms are
+    // relative to the parent, so this is also what puts it back in its place.
+    super::entity_tree::restore_hierarchy(
+        commands,
+        snapshot.entities.iter().map(|snap| (snap.entity_id.clone(), snap.parent_id.clone())).collect(),
+        snapshot.children.clone(),
+    );
+
+    // 5. Despawn what the game made, marked as such or not. Last, because step 4
+    // has now taken out every authored object. The editor camera can still be under
+    // one of these, so those with an id go first: `despawn_recorded` moves it out.
+    let snapshot_ids: std::collections::HashSet<&str> = snapshot.entities.iter().map(|s| s.entity_id.as_str()).collect();
+    let made_by_the_game = existing_ids.into_iter().filter(|id| !snapshot_ids.contains(id.as_str())).collect();
+    super::entity_tree::despawn_recorded(commands, made_by_the_game);
+    for entity in runtime_query.iter() {
+        commands.entity(entity).try_despawn();
     }
 }
 
@@ -715,6 +794,8 @@ mod scene_round_trip_tests {
             Option<&ScriptData>,
             Option<&AudioData>,
             Option<&AudioEnabled>,
+            Option<&ChildOf>,
+            Option<&Children>,
         )>,
         reverb_particle_shader_query: Query<(
             &EntityId,
@@ -766,6 +847,7 @@ mod scene_round_trip_tests {
             &procedural_joint_gc_camera_query,
             &tilemap_skeleton2d_query,
             &selection,
+            &AudioBusConfig::default(),
         );
     }
 
@@ -1530,8 +1612,8 @@ mod scene_round_trip_tests {
         press_play(&mut world);
 
         // A marked runtime spawn that ALSO carries an `EntityId`. Note this is
-        // the weaker of the two cases: step 3's "not in the snapshot" sweep
-        // would reach it even if step 1 never ran, so it pins step 3, not the
+        // the weaker of the two cases: the "not in the snapshot" sweep of step 5
+        // would reach it by itself, so it pins that sweep, not the
         // RuntimeEntity loop.
         world.spawn((
             RuntimeEntity,
@@ -1541,8 +1623,8 @@ mod scene_round_trip_tests {
             EntityVisible(true),
             Transform::default(),
         ));
-        // The case ONLY step 1 can clean up: a runtime spawn with no
-        // `EntityId`. Step 3's `entity_query` requires `&EntityId`, so it
+        // The case ONLY that loop can clean up: a runtime spawn with no
+        // `EntityId`. The sweep's `entity_query` requires `&EntityId`, so it
         // cannot see this entity at all — delete the `RuntimeEntity` despawn
         // loop and this one leaks into Edit mode forever. Bullets, particles
         // and other spawner output routinely look like this.
@@ -1566,7 +1648,7 @@ mod scene_round_trip_tests {
         assert_eq!(
             runtime_query.iter(&world).count(),
             0,
-            "step 1 must despawn EVERY RuntimeEntity, including one carrying no \
+            "step 5 must despawn EVERY RuntimeEntity, including one carrying no \
              EntityId — nothing else in restore_scene can reach it"
         );
         assert!(
