@@ -8,6 +8,7 @@
 import { refusalOf } from '@/lib/engine/playSceneLoad';
 import { createGameScreens, type GameScreens } from '@/lib/gameUi/gameScreens';
 import { createGameState, type GameState } from '@/lib/gameUi/gameState';
+import type { StateValue } from '@/lib/gameUi/values';
 import { MAX_SCREENS, MAX_WIDGETS, withinLimits } from '@/lib/gameUi/limits';
 import { describeScreens, keysOfScreens } from '@/lib/gameUi/widgetValues';
 import {
@@ -46,14 +47,16 @@ export interface GameSessionHost {
   ui: () => { ui: Pick<GameUIData, 'screens'> | null; sceneId: string | null };
   /** `null` for a game without scripts, which then needs no worker. Read for each start. */
   scripts: () => SessionScripts | null;
-  /** The game starts again. What the next start needs can be fetched now. */
-  restarting?: () => void;
   /** Wait for what the next start needs. Returns `false` when it cannot start: the host has said why. */
   ready?: () => Promise<boolean>;
   /** A game starts. Forget what the last one left, which `again` says there was. */
   begin: (again: boolean) => void;
+  /** The game starts again, and the engine goes through Edit. What follows the last game has to end. */
+  restarting?: () => void;
   /** The game was won. */
   won: () => void;
+  /** How much the score grows when this object is collected. */
+  valueOfCollectible: (entityId: string) => number;
   /** Each full frame of the engine, and the time in the game. */
   frame: (frame: PlayFrame, elapsedMs: number) => void;
   /** Tell the author about a problem, once for each. */
@@ -109,6 +112,11 @@ export function createGameSession(host: GameSessionHost): GameSession {
   let state: GameState | null = null;
   let post: ((message: object) => void) | null = null;
   let won = false;
+  /** What the player has collected, or what a script has said last. */
+  let score = 0;
+  /** A menu that pauses the game is open, and the engine has been told. */
+  let pausedByMenu = false;
+  let pauseTimer: ReturnType<typeof setTimeout> | undefined;
   let startedAt = 0;
   let quickRestarts = 0;
   let elapsed = 0;
@@ -117,12 +125,38 @@ export function createGameSession(host: GameSessionHost): GameSession {
   /** Grows when a wait is over, so that what it waited for does nothing any more. */
   let attempt = 0;
   const listeners = new Set<() => void>();
-  const changed = () => { for (const listener of listeners) listener(); };
   const isPlaying = () => phase === 'playing';
+  const takesInput = () => isPlaying() && (!paused || pausedByMenu);
+  /** Pause while a menu that asks for it is open. A pause of the person's own is left to them. */
+  const followMenus = () => {
+    if (!isPlaying()) return;
+    const wanted = ui?.screens.open().some(({ pausesGame }) => pausesGame) ?? false;
+    if (wanted === pausedByMenu || (wanted && paused)) return;
+    pausedByMenu = wanted;
+    try {
+      const refusal = refusalOf(host.send(wanted ? 'pause' : 'resume', {}));
+      if (refusal !== null) console.error('[GameSession] The engine refused to pause or go on:', refusal);
+    } catch (error) {
+      console.error('[GameSession] The engine could not pause or go on:', error);
+    }
+  };
+  const changed = () => {
+    for (const listener of listeners) listener();
+    // Not from inside the engine's own report, which this can be, and once for all of a task.
+    clearTimeout(pauseTimer);
+    pauseTimer = setTimeout(followMenus);
+  };
+  const setScore = (next: number) => {
+    if (next === score) return;
+    score = next;
+    changed();
+  };
 
   const endRun = () => {
     attempt += 1;
     clearTimeout(timer);
+    clearTimeout(pauseTimer);
+    pausedByMenu = false;
     runner?.stop();
     runner = null;
     post = null;
@@ -184,6 +218,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     phase = 'playing';
     paused = false;
     won = false;
+    score = 0;
     startedAt = performance.now();
     elapsed = 0;
     lastFrame = startedAt;
@@ -198,7 +233,9 @@ export function createGameSession(host: GameSessionHost): GameSession {
     const keys = keysOfScreens(all);
     const values = createGameState(keys, scripts && ((write) => post?.({ type: 'UI_WRITE', ...write })), changed);
     state = values;
-    ui = { screens, state: values };
+    // The score that every game has, unless a script gives the name another value.
+    const provided = (key: string): StateValue | undefined => (key === 'score' ? score : undefined);
+    ui = { screens, state: { get: (key) => values.get(key) ?? provided(key) } };
     changed();
     if (!scripts) return;
 
@@ -206,20 +243,26 @@ export function createGameSession(host: GameSessionHost): GameSession {
     let seen = 0;
     let sentVersion = 0;
     let sentSeen = 0;
+    let sentScore = 0;
     const { output, ...rest } = scripts;
     const started = startScriptRunner({
       ...rest,
       ui: {
-        init: () => ({ keys, screens: describeScreens(all), sceneId, visible: screens.visible() }),
+        init: () => ({ keys, screens: describeScreens(all), sceneId, visible: screens.visible(), provided: { score } }),
         beforeTick: () => {
-          if (screens.version() === sentVersion && seen === sentSeen) return null;
+          if (screens.version() === sentVersion && seen === sentSeen && score === sentScore) return null;
           sentVersion = screens.version();
           sentSeen = seen;
-          return { type: 'UI_SCREENS', visible: screens.visible(), seen };
+          sentScore = score;
+          return { type: 'UI_SCREENS', visible: screens.visible(), seen, provided: { score } };
         },
       },
       output: {
         ...output,
+        score: (next) => {
+          setScore(next);
+          output.score(next);
+        },
         uiScreen: ({ action, target, count }) => {
           seen = Math.max(seen, count);
           if (!authored) reportOnce(NO_SCREENS);
@@ -232,7 +275,8 @@ export function createGameSession(host: GameSessionHost): GameSession {
         },
         uiState: ({ changed: list, seen: takenWrites }) => values.fromWorker(list, takenWrites),
         restartScene: () => {
-          if (!isPlaying()) return;
+          // Not when the person has paused the game since the script asked.
+          if (!takesInput()) return;
           quickRestarts = performance.now() - startedAt < QUICK_RESTART_MS ? quickRestarts + 1 : 0;
           if (quickRestarts < MAX_QUICK_RESTARTS) return startAgain();
           fail({
@@ -307,6 +351,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     engineMode: (mode) => {
       inEdit = mode === 'edit';
       if (mode === 'play') {
+        // Also when the person resumes a game that a menu has paused. They have the last word until it closes.
         if (phase === 'playing') paused = false;
         if (phase === 'playing' || phase === 'stopping') return phase === 'stopping';
         const again = phase === 'starting';
@@ -347,6 +392,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     collision: (event) => runner?.collision(event),
     gameEvent: (event) => {
       if (!isPlaying()) return;
+      if (event.eventName === 'collectible_collected' && event.sourceEntityId !== null) setScore(score + host.valueOfCollectible(event.sourceEntityId));
       // Everyone hears of it once, whether a script or the engine won first.
       if (event.eventName === 'game_win' && !win()) return;
       runner?.gameEvent(event);
@@ -362,9 +408,9 @@ export function createGameSession(host: GameSessionHost): GameSession {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    write: (key, value) => isPlaying() && !paused && (state?.write(key, value) ?? false),
+    write: (key, value) => takesInput() && (state?.write(key, value) ?? false),
     press: (action) => {
-      if (!isPlaying() || paused || !isRecord(action)) return false;
+      if (!takesInput() || !isRecord(action)) return false;
       const { type } = action;
       if (typeof type === 'string' && Object.hasOwn(SCREEN_ACTIONS, type)) {
         const done = typeof action.screenId === 'string' && (ui?.screens.act(SCREEN_ACTIONS[type], action.screenId) ?? false);

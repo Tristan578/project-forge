@@ -5,7 +5,7 @@ import { createGameSession, type GameSession } from '@/lib/gameSession/gameSessi
 import { createWidget } from '@/stores/uiBuilderPresets';
 import type { UIScreen, UIWidget, WidgetType } from '@/stores/uiBuilderTypes';
 import { MAX_DRAWN, MAX_WIDGETS_PER_FRAME } from '../limits';
-import { MENU_WAIT_MS } from '../menuInput';
+import { MENU_HELD_MS, MENU_WAIT_MS } from '../menuInput';
 import { createUiRenderer, type UiRenderer } from '../uiRenderer';
 
 const read = (stateKey: string, direction = 'read_write') => ({ stateKey, direction, transform: null });
@@ -35,7 +35,7 @@ const wait = () => vi.advanceTimersByTime(MENU_WAIT_MS);
 function play(...screens: UIScreen[]) {
   session = createGameSession({
     send, ui: () => ({ ui: { screens }, sceneId: 'main' }), scripts: () => null,
-    begin: vi.fn(), won: vi.fn(), frame: vi.fn(), report, failed: vi.fn(), leave: vi.fn(),
+    begin: vi.fn(), valueOfCollectible: () => 1, won: vi.fn(), frame: vi.fn(), report, failed: vi.fn(), leave: vi.fn(),
   });
   session.engineMode('play');
   renderer = createUiRenderer({ root, game, session, escape });
@@ -67,7 +67,7 @@ describe('what is drawn', () => {
       widget('volume', 'slider', { valueBinding: read('health') }),
       widget('sound', 'toggle', { valueBinding: read('on') }),
     ]));
-    expect(text()).toBe('Score: 0/100OFF');
+    expect(text()).toBe('Score: 00/100OFF');
     session.write('score', 7);
     session.write('health', 25);
     session.write('on', true);
@@ -114,6 +114,16 @@ describe('what is drawn', () => {
     expect(hidden).toHaveLength(2);
   });
 
+  it('fills a bar by its value, in each direction', () => {
+    const bar = (id: string, direction: string) => widget(id, 'progress_bar', { valueBinding: read('n'), min: 0, max: 200, direction });
+    play(screen('S', [bar('across', 'horizontal'), bar('up', 'vertical')]));
+    session.write('n', 50);
+    next();
+    const fill = (name: string) => (byName(name).firstElementChild!.firstElementChild!.firstElementChild as HTMLElement).style;
+    expect([fill('across').width, fill('across').height]).toEqual(['25%', '100%']);
+    expect([fill('up').width, fill('up').height]).toEqual(['100%', '25%']);
+  });
+
   it('uses the anchors, and never lets a control leave the area, whatever its author wrote', () => {
     const at = { x: 95, y: 100, width: 10, height: 10 };
     play(screen('S', [
@@ -139,7 +149,7 @@ describe('what is drawn', () => {
     await vi.advanceTimersByTimeAsync(0);
     session.engineMode('play');
     next();
-    expect([text(), byName('Menu')]).toEqual(['open', null]);
+    expect([text(), byName('Menu')]).toEqual(['0open', null]);
   });
 });
 
@@ -261,6 +271,44 @@ describe('a menu', () => {
     expect(pressed()).toBe(1);
   });
 
+  it('is not blocked by a key that nobody reports as lifted', () => {
+    const over = { ...menu('Over', button('go', { type: 'set_state', key: 'pressed', value: 1 })), visible: false, showOnStart: false };
+    // On a Mac there is no keyup for S after Cmd+S.
+    play(over);
+    key(document.body, 'MetaLeft', { metaKey: true });
+    key(document.body, 'KeyS', { metaKey: true });
+    lift('MetaLeft');
+    session.press({ type: 'show_screen', screenId: 'Over' });
+    next();
+    wait();
+    byName('go').click();
+    expect(session.ui()!.state.get('pressed')).toBe(1);
+  });
+
+  it('counts a new press after a second, also when something seems to be held', () => {
+    play({ ...menu('Over', button('go', { type: 'set_state', key: 'pressed', value: 1 })), visible: false, showOnStart: false });
+    key(document.body, 'KeyS');
+    session.press({ type: 'show_screen', screenId: 'Over' });
+    next();
+    vi.advanceTimersByTime(MENU_HELD_MS);
+    // The repeats of the key that is held are not a new press.
+    key(byName('go'), 'KeyS', { repeat: true });
+    byName('go').click();
+    expect(session.ui()!.state.get('pressed')).toBeUndefined();
+    byName('go').lastElementChild!.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, bubbles: true }));
+    byName('go').click();
+    expect(session.ui()!.state.get('pressed')).toBe(1);
+  });
+
+  it('takes the mouse back from the game', () => {
+    const exitPointerLock = vi.fn();
+    Object.assign(document, { exitPointerLock });
+    Object.defineProperty(document, 'pointerLockElement', { configurable: true, get: () => game });
+    play(menu('Main'));
+    expect(exitPointerLock).toHaveBeenCalledOnce();
+    Reflect.deleteProperty(document, 'pointerLockElement');
+  });
+
   it('takes a held Enter for one press, and leaves Escape to its host', () => {
     play(menu('Main', button('go', { type: 'none' })));
     wait();
@@ -303,8 +351,20 @@ describe('what a stranger writes', () => {
     const cell = widget('c', 'text', { content: 'x' });
     play(screen('S', [widget('a', 'grid', { columns: 100, rows: 100, cellTemplate: cell }), widget('b', 'grid', { columns: 100, rows: 100, cellTemplate: cell })]));
     settle();
-    expect(text()!.length).toBe(MAX_DRAWN - 2);
+    // The two grids, and for each cell the cell and its widget.
+    expect(text()!.length).toBe((MAX_DRAWN - 2) / 2);
     expect(report).toHaveBeenCalledOnce();
+  });
+
+  it('cannot be a page full of empty cells, which are counted as well', () => {
+    play(screen('S', Array.from({ length: 400 }, (_, index) => widget(`g${index}`, 'grid', { columns: 100, rows: 100 }))));
+    settle();
+    expect(root.querySelectorAll('*').length).toBeLessThan(3 * MAX_DRAWN);
+    session.press({ type: 'hide_screen', screenId: 'S' });
+    next();
+    session.press({ type: 'show_screen', screenId: 'S' });
+    next();
+    expect(root.querySelectorAll('*').length).toBeGreaterThan(MAX_DRAWN);
   });
 
   it('is spread over frames, and each part gets its newest value', () => {

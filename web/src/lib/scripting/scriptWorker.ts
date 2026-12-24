@@ -1988,7 +1988,7 @@ self.onmessage = (e: MessageEvent) => {
     }
 
     case 'UI_SCREENS': {
-      gameScreens.takeVisible(msg.visible, msg.seen);
+      gameScreens.takeVisible(msg.visible, msg.seen, msg.provided);
       break;
     }
 

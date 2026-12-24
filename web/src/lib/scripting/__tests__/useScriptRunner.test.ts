@@ -101,6 +101,7 @@ vi.mock('@/stores/editorStore', () => ({
       return selector(state);
     },
     {
+      setState: vi.fn(),
       getState: () => ({
         setHudElements: mockSetHudElements,
         setEngineMode: mockSetEngineMode,

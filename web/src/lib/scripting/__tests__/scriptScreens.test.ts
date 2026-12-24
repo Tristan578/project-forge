@@ -26,7 +26,7 @@ const logs = () => of('log').map(({ message }) => message);
 function start(...sources: string[]) {
   send({
     type: 'init', scripts: sources.map((source, index) => ({ entityId: `e${index}`, source, enabled: true })), entities: {}, entityInfos: {},
-    ui: { keys: keysOfScreens(SCREENS), screens: describeScreens(SCREENS), sceneId: 'main', visible: { hud: true, menu: false } },
+    ui: { keys: keysOfScreens(SCREENS), screens: describeScreens(SCREENS), sceneId: 'main', visible: { hud: true, menu: false }, provided: {} },
   });
 }
 
@@ -106,6 +106,14 @@ describe('forge.ui', () => {
     send({ type: 'UI_SCREENS', visible: { hud: true, menu: false }, seen: asked });
     tick();
     expect(logs()).toEqual(['true', 'false']);
+  });
+
+  it('knows the score of a game that sets none, and does not take it for a value of its own', () => {
+    start('function onUpdate() { forge.log([forge.ui.getWidgetValue("HUD", "title"), forge.state.get("score")].join()); }');
+    send({ type: 'UI_SCREENS', visible: {}, seen: 0, provided: { score: 12 } });
+    tick();
+    expect(logs()).toEqual(['Score: 12,']);
+    expect(states()).toEqual([]);
   });
 
   it('runs the callbacks of a button, one for each script, in the order of the scene', () => {

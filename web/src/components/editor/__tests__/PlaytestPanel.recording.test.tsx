@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { announceRestart } from '@/lib/gameSession/runningSession';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@/test/utils/componentTestUtils';
 import { PlaytestPanel } from '../PlaytestPanel';
@@ -52,5 +53,14 @@ describe('runtime recording controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Record input' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stop recording input' }));
     expect(screen.getByRole('button', { name: 'Replay recorded input' })).toBeEnabled();
+  });
+
+  it('drops a recording when the game starts again, and says so', () => {
+    render(<PlaytestPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Record input' }));
+    act(() => announceRestart());
+    expect(screen.getByRole('button', { name: 'Record input' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Replay recorded input' })).toBeDisabled();
+    expect(screen.getByText(/the game started again/)).toBeInTheDocument();
   });
 });

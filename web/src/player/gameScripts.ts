@@ -5,6 +5,7 @@
  * Calls that need a service of ours, or another scene, fail with a reason. There is no game
  * UI, dialogue or sound yet (PR 4 and PR 5 of the spec).
  */
+import { valueOfCollectible } from '@/lib/gameSession/collectibles';
 import { withTimeout } from '@/lib/async/withTimeout';
 import { PLAYER_SCRIPTS_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { buildSetGameCameraPayload } from '@/lib/game/gameCameraPayload';
@@ -214,6 +215,10 @@ export function createGameScripts(
       clearTimeout(slow);
       screen.loading(false);
       return mayPlay;
+    },
+    valueOfCollectible: (entityId) => {
+      const { allGameComponents } = readPlayDataFromSceneData(scene);
+      return valueOfCollectible(Object.hasOwn(allGameComponents, entityId) ? allGameComponents[entityId] : []);
     },
     begin: () => {
       screen.hud([]);

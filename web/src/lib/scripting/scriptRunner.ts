@@ -12,7 +12,7 @@ import type { AsyncRequest } from '@/lib/scripting/asyncTypes';
 import { audioManager } from '@/lib/audio/audioManager';
 import { DeltaSerializer, type SceneSnapshot } from '@/lib/engine/deltaSerializer';
 import type { LocaleBundle } from '@/lib/i18n/gameLocalization';
-import { readStateValue, sizeOfValue } from '@/lib/gameUi/values';
+import { readStateValue, sizeOfValue, type StateValue } from '@/lib/gameUi/values';
 import type { KnownScreen } from '@/lib/gameUi/widgetValues';
 import { checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
 import { getGroundedStates, clearGroundedStates } from '@/lib/scripting/groundedRegistry';
@@ -136,7 +136,7 @@ export interface ScriptDialogue {
 /** The screens of the game, as the scripts know them. */
 export interface ScriptUi {
   /** Goes to the scripts with the start. */
-  init: () => { keys: string[]; screens: KnownScreen[]; sceneId: string | null; visible: Record<string, boolean> };
+  init: () => { keys: string[]; screens: KnownScreen[]; sceneId: string | null; visible: Record<string, boolean>; provided: Record<string, StateValue> };
   /** What to tell the scripts before a frame, if anything. */
   beforeTick: () => object | null;
 }

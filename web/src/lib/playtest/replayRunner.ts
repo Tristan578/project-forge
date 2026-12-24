@@ -339,7 +339,7 @@ export interface ReplayRunOptions {
  * of a runtime the runner had paused. A creator's own Cancel carries none.
  * `replayCancelReason.ts` turns one into the creator's words.
  */
-export type ReplayCancelReason = 'engine-stopped' | 'engine-paused' | 'engine-resumed';
+export type ReplayCancelReason = 'engine-stopped' | 'engine-paused' | 'engine-resumed' | 'game-restarted';
 
 /**
  * How a controlled run ended. A cancelled run carries no outcome, by design;
@@ -743,7 +743,9 @@ export function startReplay(
      */
     const onEngineMode = (mode: string): void => {
       if (TERMINAL_STATES.has(progress.state) || cancelRequested) return;
-      if (mode === 'edit') {
+      if (mode === 'restart') {
+        requestCancel('game-restarted');
+      } else if (mode === 'edit') {
         requestCancel('engine-stopped');
       } else if (mode === 'paused') {
         if (ownPausesPending > 0) {
