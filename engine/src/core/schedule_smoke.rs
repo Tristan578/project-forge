@@ -1068,7 +1068,11 @@ fn deletes_are_applied_before_undo() {
 /// Without it, the steps of a running game stay in the history after Stop (#10608).
 #[test]
 fn the_history_follows_the_engine_mode() {
-    assert!(bridge_code_without_comments().contains(".add_systems(First, core::history::follow_engine_mode)"));
+    assert!(bridge_code_without_comments().contains(
+        ".add_systems(First, (core::history::follow_engine_mode, core::history::open_history_group).chain())"
+    ));
+    // A group holds what the systems between `First` and `Last` record.
+    assert!(bridge_code_without_comments().contains(".add_systems(Last, core::history::close_history_group)"));
     // A scene that is loaded during Play must not make the history forget the game.
     let scene_io = include_str!("../bridge/scene_io.rs");
     assert!(!scene_io.contains("*history = "), "use `HistoryStack::clear`");

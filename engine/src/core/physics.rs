@@ -4,12 +4,17 @@
 //! `PhysicsData` stores persistent config; Rapier components are attached/detached
 //! on Play/Stop transitions.
 
+use std::collections::HashMap;
+
 use bevy::prelude::*;
 use bevy_rapier3d::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::engine_mode::EngineMode;
-use super::pending_commands::EntityType;
+use super::component_resync::ComponentResync;
+use super::entity_id::EntityId;
+use super::history::{HistoryStack, UndoableAction};
+use super::pending_commands::{EntityType, PendingCommands};
 
 // ---------------------------------------------------------------------------
 // Types
@@ -357,6 +362,143 @@ fn plane_collider(scale_y: f32) -> Collider {
         })
         .collect();
     Collider::convex_hull(&corners).unwrap_or_else(|| Collider::cuboid(PLANE_HALF_SIZE, 1e-3, PLANE_HALF_SIZE))
+}
+
+// ---------------------------------------------------------------------------
+// Commands
+// ---------------------------------------------------------------------------
+
+/// System that switches physics on or off for objects (always-active).
+///
+/// Switched on for the first time, an object gets the physics of [`PhysicsData::for_object`].
+/// Switched off, it keeps its data for the next time.
+pub fn apply_physics_toggles(
+    mut pending: ResMut<PendingCommands>,
+    mut commands: Commands,
+    query: Query<(Entity, &EntityId, &Transform, Option<&EntityType>, Option<&PhysicsData>, Has<PhysicsEnabled>)>,
+    mut history: ResMut<HistoryStack>,
+) {
+    // Inserts are queued, so a second toggle in this frame has to be told of the first.
+    let mut changed: HashMap<Entity, (PhysicsData, bool)> = HashMap::new();
+    let toggles: Vec<_> = pending.physics_toggles.drain(..).collect();
+    for toggle in toggles {
+        let Some((entity, _, transform, entity_type, data, enabled)) =
+            query.iter().find(|row| row.1 .0 == toggle.entity_id)
+        else {
+            // Entities are created through deferred `Commands`, so a toggle in the frame
+            // of its `spawn_entity` can find nothing (PF-1213). Without this line the loss
+            // is silent, and shows much later as a game whose objects never collide.
+            tracing::warn!(
+                "toggle_physics ignored: no entity with id '{}' (it may not have been spawned yet)",
+                toggle.entity_id
+            );
+            continue;
+        };
+        let (old_physics, old_enabled) = match changed.get(&entity) {
+            Some((data, enabled)) => (Some(data.clone()), *enabled),
+            None => (data.cloned(), enabled),
+        };
+        if old_physics.is_none() && !toggle.enabled {
+            continue;
+        }
+        let new_physics = old_physics
+            .clone()
+            .unwrap_or_else(|| PhysicsData::for_object(entity_type.copied(), transform.scale));
+        if old_physics.is_none() {
+            commands.entity(entity).insert(new_physics.clone());
+        }
+        if toggle.enabled {
+            commands.entity(entity).insert(PhysicsEnabled);
+        } else {
+            commands.entity(entity).remove::<PhysicsEnabled>();
+        }
+        changed.insert(entity, (new_physics.clone(), toggle.enabled));
+        if old_enabled != toggle.enabled || old_physics.is_none() {
+            history.push(UndoableAction::PhysicsToggle {
+                entity_id: toggle.entity_id.clone(),
+                old_physics,
+                new_physics: new_physics.clone(),
+                old_enabled,
+                new_enabled: toggle.enabled,
+            });
+        }
+        pending.queue_component_resync(ComponentResync::Physics {
+            entity_id: toggle.entity_id,
+            data: new_physics,
+            enabled: toggle.enabled,
+        });
+    }
+}
+
+/// System that applies pending physics updates (always-active — edit physics in any mode).
+///
+/// `update.patch` is a PARTIAL update, so it is merged into the entity's live
+/// `PhysicsData`. History and the JS event must both receive the MERGED result —
+/// the patch alone describes only the changed subset, and `PhysicsChange` stores
+/// full `PhysicsData` on both sides (undo overwrites the component wholesale).
+/// That ordered snapshot→merge→report sequence lives in [`PhysicsPatch::apply_recording`].
+///
+/// REQUIREMENT: the target entity must already carry a `PhysicsData` component.
+/// `update_physics` does NOT create one — use `toggle_physics` (which inserts a
+/// default `PhysicsData`) first. Callers that select entities by `RigidBody` or
+/// `Collider` can hold ids that have no `PhysicsData`; those updates cannot be
+/// applied and are logged as a warning rather than applied to nothing.
+///
+/// A patch that changes nothing (all-`None`, or every field already at the
+/// requested value) pushes NO history entry and emits NO event —
+/// `HistoryStack::push` clears the redo stack, so a no-op update would otherwise
+/// destroy the user's redo history and add an undo entry that restores nothing.
+pub fn apply_physics_updates(
+    mut pending: ResMut<PendingCommands>,
+    mut query: Query<(&EntityId, &mut PhysicsData)>,
+    phys_enabled_query: Query<&EntityId, With<PhysicsEnabled>>,
+    mut history: ResMut<HistoryStack>,
+) {
+    let updates: Vec<_> = pending.physics_updates.drain(..).collect();
+    for update in updates {
+        let mut matched = false;
+        for (entity_id, mut current_physics) in query.iter_mut() {
+            if entity_id.0 != update.entity_id {
+                continue;
+            }
+            matched = true;
+
+            // Snapshot → merge → report, in that order (see apply_recording).
+            // bypass_change_detection so a no-op patch does not mark the
+            // component Changed and re-trigger the selection emit system.
+            let (old_physics, new_physics) = update
+                .patch
+                .apply_recording(current_physics.bypass_change_detection());
+
+            if new_physics != old_physics {
+                current_physics.set_changed();
+
+                // Record for undo
+                history.push(UndoableAction::PhysicsChange {
+                    entity_id: update.entity_id.clone(),
+                    old_physics,
+                    new_physics: new_physics.clone(),
+                });
+
+                // Emit change event
+                let enabled = phys_enabled_query.iter().any(|eid| eid.0 == update.entity_id);
+                pending.queue_component_resync(ComponentResync::Physics {
+                    entity_id: update.entity_id.clone(),
+                    data: new_physics,
+                    enabled,
+                });
+            }
+            break;
+        }
+
+        if !matched {
+            tracing::warn!(
+                "update_physics ignored: entity '{}' has no PhysicsData component \
+                 (enable physics on it first)",
+                update.entity_id
+            );
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

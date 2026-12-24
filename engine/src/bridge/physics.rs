@@ -7,8 +7,7 @@ use bevy::prelude::*;
 use crate::core::{
     entity_id::EntityId,
     history::HistoryStack,
-    pending_commands::{EntityType, PendingCommands},
-    physics::{PhysicsData, PhysicsEnabled},
+    pending_commands::PendingCommands,
     physics_2d::{Physics2dData, Physics2dEnabled},
     engine_mode::EngineMode,
 };
@@ -33,135 +32,16 @@ use crate::core::{
 // out of the group above rather than gating it whole: the names left behind
 // stay live in a runtime build.
 #[cfg(not(feature = "runtime"))]
-use crate::core::selection::{Selection, SelectionChangedEvent};
+use crate::core::{
+    physics::{PhysicsData, PhysicsEnabled},
+    selection::{Selection, SelectionChangedEvent},
+};
 
 use super::events;
 
 // ============================================================================
 // 3D Physics Systems
 // ============================================================================
-
-/// System that applies pending physics updates (always-active — edit physics in any mode).
-///
-/// `update.patch` is a PARTIAL update, so it is merged into the entity's live
-/// `PhysicsData`. History and the JS event must both receive the MERGED result —
-/// the patch alone describes only the changed subset, and `PhysicsChange` stores
-/// full `PhysicsData` on both sides (undo overwrites the component wholesale).
-/// That ordered snapshot→merge→report sequence lives in
-/// [`crate::core::physics::PhysicsPatch::apply_recording`] so it is unit-testable
-/// natively; this module is wasm-only and never compiles under `cargo test`.
-///
-/// REQUIREMENT: the target entity must already carry a `PhysicsData` component.
-/// `update_physics` does NOT create one — use `toggle_physics` (which inserts a
-/// default `PhysicsData`) first. Callers that select entities by `RigidBody` or
-/// `Collider` can hold ids that have no `PhysicsData`; those updates cannot be
-/// applied and are logged as a warning rather than applied to nothing.
-///
-/// A patch that changes nothing (all-`None`, or every field already at the
-/// requested value) pushes NO history entry and emits NO event —
-/// `HistoryStack::push` clears the redo stack, so a no-op update would otherwise
-/// destroy the user's redo history and add an undo entry that restores nothing.
-pub(super) fn apply_physics_updates(
-    mut pending: ResMut<PendingCommands>,
-    mut query: Query<(&EntityId, &mut PhysicsData)>,
-    phys_enabled_query: Query<&EntityId, With<PhysicsEnabled>>,
-    mut history: ResMut<HistoryStack>,
-) {
-    for update in pending.physics_updates.drain(..) {
-        let mut matched = false;
-        for (entity_id, mut current_physics) in query.iter_mut() {
-            if entity_id.0 != update.entity_id {
-                continue;
-            }
-            matched = true;
-
-            // Snapshot → merge → report, in that order (see apply_recording).
-            // bypass_change_detection so a no-op patch does not mark the
-            // component Changed and re-trigger the selection emit system.
-            let (old_physics, new_physics) = update
-                .patch
-                .apply_recording(current_physics.bypass_change_detection());
-
-            if new_physics != old_physics {
-                current_physics.set_changed();
-
-                // Record for undo
-                history.push(crate::core::history::UndoableAction::PhysicsChange {
-                    entity_id: update.entity_id.clone(),
-                    old_physics,
-                    new_physics: new_physics.clone(),
-                });
-
-                // Emit change event
-                let enabled = phys_enabled_query.iter().any(|eid| eid.0 == update.entity_id);
-                events::emit_physics_changed(&update.entity_id, &new_physics, enabled);
-            }
-            break;
-        }
-
-        if !matched {
-            tracing::warn!(
-                "update_physics ignored: entity '{}' has no PhysicsData component \
-                 (enable physics on it first)",
-                update.entity_id
-            );
-        }
-    }
-}
-
-/// System that applies pending physics toggle requests (always-active).
-pub(super) fn apply_physics_toggles(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId, &Transform, Option<&EntityType>, Option<&PhysicsData>, Option<&PhysicsEnabled>)>,
-) {
-    for toggle in pending.physics_toggles.drain(..) {
-        let mut matched = false;
-        for (entity, entity_id, transform, entity_type, physics_data, phys_enabled) in query.iter() {
-            if entity_id.0 == toggle.entity_id {
-                matched = true;
-                if toggle.enabled {
-                    // Enable physics: add PhysicsEnabled marker and PhysicsData if missing
-                    if phys_enabled.is_none() {
-                        commands.entity(entity).insert(PhysicsEnabled);
-                    }
-                    if physics_data.is_none() {
-                        let default_data = PhysicsData::for_object(entity_type.copied(), transform.scale);
-                        events::emit_physics_changed(&toggle.entity_id, &default_data, true);
-                        commands.entity(entity).insert(default_data);
-                    } else if let Some(pd) = physics_data {
-                        events::emit_physics_changed(&toggle.entity_id, pd, true);
-                    }
-                } else {
-                    // Disable physics: remove PhysicsEnabled marker (keep PhysicsData)
-                    if phys_enabled.is_some() {
-                        commands.entity(entity).remove::<PhysicsEnabled>();
-                    }
-                    if let Some(pd) = physics_data {
-                        events::emit_physics_changed(&toggle.entity_id, pd, false);
-                    }
-                }
-                break;
-            }
-        }
-
-        // The queue is drained whether or not anything matched, so a toggle for
-        // an entity that does not exist yet is consumed and lost. That is not
-        // hypothetical: entities are created through deferred `Commands`, so a
-        // toggle dispatched in the same frame as its `spawn_entity` sees
-        // nothing here (PF-1213). Without this branch the loss is completely
-        // silent - no event, no error, and `dispatch_command` has already
-        // answered success - and the symptom surfaces much later as a game
-        // whose entities never collide.
-        if !matched {
-            tracing::warn!(
-                "toggle_physics ignored: no entity with id '{}' \
-                 (it may not have been spawned yet)",
-                toggle.entity_id
-            );
-        }
-    }
-}
 
 /// System that applies pending debug physics toggle requests.
 pub(super) fn apply_debug_physics_toggle(

@@ -1603,10 +1603,35 @@ pub fn spawn_from_snapshot(
     entity
 }
 
-/// System that processes undo requests.
-pub fn apply_undo_requests(
+/// Undo the newest step.
+///
+/// A group is one step here, and its parts run one after the other, the last one first. Each
+/// part is a system run of its own, so that the next one finds the objects and components
+/// that it made.
+pub fn apply_undo_requests(world: &mut World) {
+    if !super::history::take_undo_request() {
+        return;
+    }
+    let Some(action) = world.resource_mut::<HistoryStack>().pop_undo() else { return };
+    for part in single_steps(&action).into_iter().rev() {
+        if let Err(error) = world.run_system_cached_with(undo_step, part) {
+            tracing::error!("Undo failed: {error}");
+        }
+    }
+    world.resource_mut::<HistoryStack>().push_redo(action);
+}
+
+/// Every single step of an action, with groups taken apart.
+fn single_steps(action: &UndoableAction) -> Vec<&UndoableAction> {
+    match action {
+        UndoableAction::Group { actions, .. } => actions.iter().flat_map(single_steps).collect(),
+        single => vec![single],
+    }
+}
+
+fn undo_step(
+    InRef(action): InRef<UndoableAction>,
     mut commands: Commands,
-    mut history: ResMut<HistoryStack>,
     mut query: Query<(Entity, &EntityId, &mut Transform, &mut EntityName, &mut EntityVisible)>,
     mut mat_query: Query<(&EntityId, &mut MaterialData)>,
     mut light_query: Query<(&EntityId, &mut LightData)>,
@@ -1626,26 +1651,35 @@ pub fn apply_undo_requests(
     // the bridge's `emit_quality_on_change`, which watches `Changed<QualitySettings>`.
     mut quality: ResMut<QualitySettings>,
 ) {
-    use super::history::take_undo_request;
-
-    if !take_undo_request() {
+    if let UndoableAction::QualityChange { old_settings, .. } = action {
+        *quality = old_settings.clone();
         return;
     }
-
-    if let Some(action) = history.pop_undo() {
-        if let UndoableAction::QualityChange { old_settings, .. } = &action {
-            *quality = old_settings.clone();
-        } else {
-            execute_undo(&action, &mut commands, &mut query, &mut mat_query, &mut light_query, &mut physics_query, &script_query, &audio_query, &particle_query, &enabled_query, &mut meshes, &mut materials);
-        }
-        history.push_redo(action);
-    }
+    execute_undo(action, &mut commands, &mut query, &mut mat_query, &mut light_query, &mut physics_query, &script_query, &audio_query, &particle_query, &enabled_query, &mut meshes, &mut materials);
 }
 
-/// System that processes redo requests.
-pub fn apply_redo_requests(
+/// Redo the step that was undone last.
+///
+/// A group is one step here, and its parts run one after the other. Each
+/// part is a system run of its own, so that the next one finds the objects and components
+/// that it made.
+pub fn apply_redo_requests(world: &mut World) {
+    if !super::history::take_redo_request() {
+        return;
+    }
+    let Some(action) = world.resource_mut::<HistoryStack>().pop_redo() else { return };
+    for part in single_steps(&action) {
+        if let Err(error) = world.run_system_cached_with(redo_step, part) {
+            tracing::error!("Redo failed: {error}");
+        }
+    }
+    // Use push_undo_only to avoid clearing remaining redo items
+    world.resource_mut::<HistoryStack>().push_undo_only(action);
+}
+
+fn redo_step(
+    InRef(action): InRef<UndoableAction>,
     mut commands: Commands,
-    mut history: ResMut<HistoryStack>,
     mut query: Query<(Entity, &EntityId, &mut Transform, &mut EntityName, &mut EntityVisible)>,
     mut mat_query: Query<(&EntityId, &mut MaterialData)>,
     mut light_query: Query<(&EntityId, &mut LightData)>,
@@ -1662,21 +1696,11 @@ pub fn apply_redo_requests(
     // `QualitySettings` resource and is reapplied here rather than in `execute_redo`.
     mut quality: ResMut<QualitySettings>,
 ) {
-    use super::history::take_redo_request;
-
-    if !take_redo_request() {
+    if let UndoableAction::QualityChange { new_settings, .. } = action {
+        *quality = new_settings.clone();
         return;
     }
-
-    if let Some(action) = history.pop_redo() {
-        if let UndoableAction::QualityChange { new_settings, .. } = &action {
-            *quality = new_settings.clone();
-        } else {
-            execute_redo(&action, &mut commands, &mut query, &mut mat_query, &mut light_query, &mut physics_query, &script_query, &audio_query, &particle_query, &enabled_query, &mut meshes, &mut materials);
-        }
-        // Use push_undo_only to avoid clearing remaining redo items
-        history.push_undo_only(action);
-    }
+    execute_redo(action, &mut commands, &mut query, &mut mat_query, &mut light_query, &mut physics_query, &script_query, &audio_query, &particle_query, &enabled_query, &mut meshes, &mut materials);
 }
 
 /// System that applies pending material updates from the bridge.
@@ -2407,6 +2431,36 @@ fn execute_undo(
         // delegates here — `execute_undo` carries no `ResMut<QualitySettings>`.
         // Present only to keep the match exhaustive.
         UndoableAction::QualityChange { .. } => {}
+        UndoableAction::PhysicsToggle { entity_id, old_physics, new_physics, old_enabled, .. } => {
+            if let Some((entity, ..)) = query.iter().find(|row| &row.1 .0 == entity_id) {
+                write_physics(commands, entity, old_physics.as_ref(), *old_enabled);
+                queue_resync(
+                    ComponentResync::Physics {
+                        entity_id: entity_id.clone(),
+                        // The event has no way to say "none". Switched off, the box is empty.
+                        data: old_physics.clone().unwrap_or_else(|| new_physics.clone()),
+                        enabled: *old_enabled,
+                    },
+                    "undo",
+                );
+            }
+        }
+        // Taken apart by `single_steps`.
+        UndoableAction::Group { .. } => {}
+    }
+}
+
+/// Give an object exactly this physics, or none.
+fn write_physics(commands: &mut Commands, entity: Entity, data: Option<&PhysicsData>, enabled: bool) {
+    let mut entity = commands.entity(entity);
+    match data {
+        Some(data) => entity.insert(data.clone()),
+        None => entity.remove::<PhysicsData>(),
+    };
+    if enabled {
+        entity.insert(PhysicsEnabled);
+    } else {
+        entity.remove::<PhysicsEnabled>();
     }
 }
 
@@ -2958,6 +3012,21 @@ fn execute_redo(
         }
         // See `execute_undo`: applied by `apply_redo_requests`, not here.
         UndoableAction::QualityChange { .. } => {}
+        UndoableAction::PhysicsToggle { entity_id, new_physics, new_enabled, .. } => {
+            if let Some((entity, ..)) = query.iter().find(|row| &row.1 .0 == entity_id) {
+                write_physics(commands, entity, Some(new_physics), *new_enabled);
+                queue_resync(
+                    ComponentResync::Physics {
+                        entity_id: entity_id.clone(),
+                        data: new_physics.clone(),
+                        enabled: *new_enabled,
+                    },
+                    "redo",
+                );
+            }
+        }
+        // Taken apart by `single_steps`.
+        UndoableAction::Group { .. } => {}
     }
 }
 
@@ -4968,7 +5037,7 @@ mod reverb_zone_history_tests {
     /// Run one system once through a Schedule, which also flushes the deferred
     /// `Commands` the undo arms queue — without the flush every assertion below
     /// would read the pre-undo state and pass vacuously.
-    fn run_once(world: &mut World, system: fn(Commands, ResMut<HistoryStack>, Query<(Entity, &EntityId, &mut Transform, &mut EntityName, &mut EntityVisible)>, Query<(&EntityId, &mut crate::core::material::MaterialData)>, Query<(&EntityId, &mut crate::core::lighting::LightData)>, Query<(&EntityId, &mut crate::core::physics::PhysicsData)>, Query<(Entity, &EntityId, Option<&crate::core::scripting::ScriptData>)>, Query<(Entity, &EntityId, Option<&crate::core::audio::AudioData>)>, Query<(Entity, &EntityId, Option<&crate::core::particles::ParticleData>)>, Query<(&EntityId, Has<crate::core::physics::PhysicsEnabled>, Has<crate::core::particles::ParticleEnabled>, Has<crate::core::physics_2d::Physics2dEnabled>)>, ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<QualitySettings>)) {
+    fn run_once(world: &mut World, system: fn(&mut World)) {
         // The undo/redo arms now take `ResMut<QualitySettings>` to service a
         // `QualityChange`; a schedule that fetches a missing resource panics, so
         // every harnessed world gets the default profile whether or not the test
@@ -5222,8 +5291,7 @@ mod quality_history_tests {
         world
     }
 
-    #[allow(clippy::type_complexity)]
-    fn run_once(world: &mut World, system: fn(Commands, ResMut<HistoryStack>, Query<(Entity, &EntityId, &mut Transform, &mut EntityName, &mut EntityVisible)>, Query<(&EntityId, &mut crate::core::material::MaterialData)>, Query<(&EntityId, &mut crate::core::lighting::LightData)>, Query<(&EntityId, &mut crate::core::physics::PhysicsData)>, Query<(Entity, &EntityId, Option<&crate::core::scripting::ScriptData>)>, Query<(Entity, &EntityId, Option<&crate::core::audio::AudioData>)>, Query<(Entity, &EntityId, Option<&crate::core::particles::ParticleData>)>, Query<(&EntityId, Has<crate::core::physics::PhysicsEnabled>, Has<crate::core::particles::ParticleEnabled>, Has<crate::core::physics_2d::Physics2dEnabled>)>, ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<QualitySettings>)) {
+    fn run_once(world: &mut World, system: fn(&mut World)) {
         let mut schedule = Schedule::default();
         schedule.add_systems(system);
         schedule.run(world);

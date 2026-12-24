@@ -499,6 +499,19 @@ pub enum UndoableAction {
         old_settings: QualitySettings,
         new_settings: QualitySettings,
     },
+    /// Physics was switched on or off. `None`: the object had no physics data yet.
+    PhysicsToggle {
+        entity_id: String,
+        old_physics: Option<PhysicsData>,
+        new_physics: PhysicsData,
+        old_enabled: bool,
+        new_enabled: bool,
+    },
+    /// Several steps that the person sees as one. See [`HistoryStack::begin_group`].
+    Group {
+        label: String,
+        actions: Vec<UndoableAction>,
+    },
 }
 
 impl UndoableAction {
@@ -565,6 +578,9 @@ impl UndoableAction {
             UndoableAction::GameCameraChange { new_camera: None, .. } => "Remove Game Camera".to_string(),
             UndoableAction::ActiveGameCameraChange { .. } => "Active Camera Change".to_string(),
             UndoableAction::QualityChange { .. } => "Quality Change".to_string(),
+            UndoableAction::PhysicsToggle { new_enabled: true, .. } => "Turn Physics On".to_string(),
+            UndoableAction::PhysicsToggle { new_enabled: false, .. } => "Turn Physics Off".to_string(),
+            UndoableAction::Group { label, .. } => label.clone(),
         }
     }
 }
@@ -582,7 +598,21 @@ pub struct HistoryStack {
     pub dirty: bool,
     /// A game is running. See [`follow_engine_mode`].
     playing: bool,
+    /// Collects what is pushed until the group ends.
+    open_group: Option<OpenGroup>,
 }
+
+/// A group that has begun and not ended.
+#[derive(Default)]
+struct OpenGroup {
+    label: String,
+    actions: Vec<UndoableAction>,
+    frames: u32,
+}
+
+/// Frames after which a group that nobody ends is ended, about ten seconds. Without it, a
+/// page that failed between begin and end would fold everything that follows into one step.
+const GROUP_FRAME_LIMIT: u32 = 600;
 
 impl Default for HistoryStack {
     fn default() -> Self {
@@ -592,6 +622,7 @@ impl Default for HistoryStack {
             max_size: 100,
             dirty: false,
             playing: false,
+            open_group: None,
         }
     }
 }
@@ -608,9 +639,13 @@ impl HistoryStack {
         if self.playing && !matches!(action, UndoableAction::QualityChange { .. }) {
             return;
         }
-        self.undo_stack.push(action);
         self.redo_stack.clear();
         self.dirty = true;
+        if let Some(group) = &mut self.open_group {
+            group.actions.push(action);
+            return;
+        }
+        self.undo_stack.push(action);
 
         // Enforce max size
         while self.undo_stack.len() > self.max_size {
@@ -629,7 +664,11 @@ impl HistoryStack {
         if !self.redo_stack.is_empty() {
             return false;
         }
-        for action in self.undo_stack.iter_mut().rev() {
+        let newest = match &mut self.open_group {
+            Some(group) => &mut group.actions,
+            None => &mut self.undo_stack,
+        };
+        for action in newest.iter_mut().rev() {
             match action {
                 UndoableAction::GameCameraChange { entity_id: id, new_camera: Some(new_camera), .. } => {
                     if id == entity_id {
@@ -643,8 +682,28 @@ impl HistoryStack {
         false
     }
 
-    /// Pop the most recent action for undo.
+    /// Make one step of everything that is pushed until [`HistoryStack::end_group`].
+    ///
+    /// Groups do not nest: a group that begins inside another belongs to the outer one.
+    /// Nothing is recorded while a game runs, so no group begins either.
+    pub fn begin_group(&mut self, label: String) {
+        if !self.playing && self.open_group.is_none() {
+            self.open_group = Some(OpenGroup { label, ..OpenGroup::default() });
+        }
+    }
+
+    /// End the open group. One in which nothing happened leaves no step.
+    pub fn end_group(&mut self) {
+        if let Some(OpenGroup { label, actions, .. }) = self.open_group.take() {
+            if !actions.is_empty() {
+                self.push_undo_only(UndoableAction::Group { label, actions });
+            }
+        }
+    }
+
+    /// Pop the most recent action for undo. Ends an open group, which is then that action.
     pub fn pop_undo(&mut self) -> Option<UndoableAction> {
+        self.end_group();
         let action = self.undo_stack.pop();
         if action.is_some() {
             self.dirty = true;
@@ -654,6 +713,7 @@ impl HistoryStack {
 
     /// Pop the most recent action for redo.
     pub fn pop_redo(&mut self) -> Option<UndoableAction> {
+        self.end_group();
         let action = self.redo_stack.pop();
         if action.is_some() {
             self.dirty = true;
@@ -695,7 +755,7 @@ impl HistoryStack {
 
     /// Check if undo is available.
     pub fn can_undo(&self) -> bool {
-        !self.undo_stack.is_empty()
+        !self.undo_stack.is_empty() || self.open_group.as_ref().is_some_and(|group| !group.actions.is_empty())
     }
 
     /// Check if redo is available.
@@ -705,7 +765,10 @@ impl HistoryStack {
 
     /// Get the description of the next undo action.
     pub fn undo_description(&self) -> Option<String> {
-        self.undo_stack.last().map(|a| a.description())
+        match &self.open_group {
+            Some(group) if !group.actions.is_empty() => Some(group.label.clone()),
+            _ => self.undo_stack.last().map(|a| a.description()),
+        }
     }
 
     /// Get the description of the next redo action.
@@ -726,9 +789,53 @@ pub fn follow_engine_mode(mode: Res<EngineMode>, mut history: ResMut<HistoryStac
         history.playing = playing;
     }
     if playing {
+        history.end_group();
         take_undo_request();
         take_redo_request();
+        take_group_requests();
     }
+}
+
+/// Begin the group that was asked for, before any command of this frame is applied.
+///
+/// Runs in `First`, and [`close_history_group`] in `Last`, because the commands that belong
+/// to a group are applied by many systems in between. So everything that one frame applies
+/// is in the same group, whatever the order in which begin, edits and end were sent.
+pub fn open_history_group(mut history: ResMut<HistoryStack>) {
+    let label = PENDING_HISTORY.with(|ph| {
+        ph.borrow().group_requests.iter().find_map(|request| match request {
+            GroupRequest::Begin(label) => Some(label.clone()),
+            GroupRequest::End => None,
+        })
+    });
+    if let Some(label) = label {
+        history.begin_group(label);
+    }
+}
+
+/// End the group when that was asked for, after every command of this frame.
+pub fn close_history_group(mut history: ResMut<HistoryStack>) {
+    let requests = take_group_requests();
+    let Some(group) = &mut history.bypass_change_detection().open_group else { return };
+    group.frames += 1;
+    if group.frames > GROUP_FRAME_LIMIT {
+        tracing::warn!("Undo group '{}' was never ended", group.label);
+        history.end_group();
+        return;
+    }
+    let Some(end) = requests.iter().position(|request| *request == GroupRequest::End) else { return };
+    history.end_group();
+    // Another one that was begun after it, and has not ended.
+    if let Some(GroupRequest::Begin(label)) = requests[end..].last() {
+        history.begin_group(label.clone());
+    }
+}
+
+/// A begin or an end of a group, as the browser sent it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GroupRequest {
+    Begin(String),
+    End,
 }
 
 /// Pending undo/redo requests from the bridge.
@@ -736,6 +843,7 @@ pub fn follow_engine_mode(mode: Res<EngineMode>, mut history: ResMut<HistoryStac
 pub struct PendingHistoryCommands {
     pub undo_requested: bool,
     pub redo_requested: bool,
+    pub group_requests: Vec<GroupRequest>,
 }
 
 // Global instance for bridge access (WASM is single-threaded)
@@ -743,7 +851,7 @@ use std::cell::RefCell;
 
 thread_local! {
     static HISTORY_STACK: RefCell<Option<*mut HistoryStack>> = const { RefCell::new(None) };
-    static PENDING_HISTORY: RefCell<PendingHistoryCommands> = const { RefCell::new(PendingHistoryCommands { undo_requested: false, redo_requested: false }) };
+    static PENDING_HISTORY: RefCell<PendingHistoryCommands> = const { RefCell::new(PendingHistoryCommands { undo_requested: false, redo_requested: false, group_requests: Vec::new() }) };
 }
 
 /// Register the HistoryStack resource pointer for bridge access.
@@ -767,6 +875,15 @@ pub fn queue_redo_from_bridge() -> bool {
         ph.borrow_mut().redo_requested = true;
     });
     true
+}
+
+/// Queue a begin or an end of a group from the bridge layer.
+pub fn queue_group_request_from_bridge(request: GroupRequest) {
+    PENDING_HISTORY.with(|ph| ph.borrow_mut().group_requests.push(request));
+}
+
+fn take_group_requests() -> Vec<GroupRequest> {
+    PENDING_HISTORY.with(|ph| std::mem::take(&mut ph.borrow_mut().group_requests))
 }
 
 /// Take pending undo request (clears it).
