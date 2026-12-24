@@ -368,7 +368,7 @@ describe('sceneSlice.loadTemplate', () => {
 
       const result = await harness.store.getState().loadTemplate('2d-platformer', { timeoutMs: 20 });
 
-      expect(result).toMatchObject({ success: false, error: expect.stringContaining('may appear without its scripts or gameplay setup') });
+      expect(result).toMatchObject({ success: false, error: expect.stringContaining('taking longer than usual') });
       expect(loadPrefabInstances()).toEqual([]);
     });
   });

@@ -127,7 +127,10 @@ export interface SceneSlice {
   sceneModified: boolean;
   /** Invalidates asynchronous scene work when another scene is requested. */
   sceneOperationRevision: number;
-  /** How many scenes the engine has reported as loaded (`SCENE_LOADED`). */
+  /**
+   * How many scenes the engine has reported as loaded (`SCENE_LOADED`). Accepting a scene is not
+   * loading it: between the two the outgoing objects are still there.
+   */
   sceneLoadCount: number;
   /** Whether periodic local saves are enabled. */
   autoSaveEnabled: boolean;
@@ -388,9 +391,9 @@ export interface SceneSlice {
    * Resolves with success only after a fresh graph contains the expected
    * entities and their scripts/gameplay components have been attached. Rejected
    * or superseded requests resolve with failure. A timeout also resolves with
-   * failure but does not cancel an accepted engine load: the scene may appear
-   * later without script/gameplay setup. Callers must show the returned error
-   * and offer a retry after the engine responds.
+   * failure, but does not cancel an accepted engine load: the template then opens
+   * later, complete, unless another scene is requested first. Callers must show
+   * the returned error.
    *
    * A THROWN dispatch (rethrown, or caught and answered `threw: true` by the
    * editor's dispatcher) resolves with failure AND sets {@link sceneLoadError}
@@ -626,7 +629,7 @@ export type TemplateApplyDeps = {
 };
 
 /**
- * Resolve `true` once the expected scene has landed, `false` on timeout or supersession.
+ * Resolve `true` once the expected scene has landed, `false` when it is given up or superseded.
  *
  * The watch is armed BEFORE the command goes out, because a synchronous
  * dispatcher (the test doubles, and a same-frame engine) can finish the load
@@ -643,7 +646,6 @@ export type TemplateApplyDeps = {
  */
 function watchForSceneApplied(
   api: StoreApi<SceneSlice & TemplateApplyDeps>,
-  timeoutMs: number,
   expectedEntityIds: readonly string[],
   operationRevision: number,
 ): { applied: Promise<boolean>; abandon: () => void } {
@@ -651,14 +653,12 @@ function watchForSceneApplied(
   let nodesAtLoad: SceneGraph['nodes'] | null = null;
   let settle: ((value: boolean) => void) | null = null;
   let unsubscribe: (() => void) | null = null;
-  let timer: ReturnType<typeof setTimeout> | null = null;
 
   const finish = (value: boolean) => {
     if (!settle) return;
     const resolve = settle;
     settle = null;
     unsubscribe?.();
-    if (timer !== null) clearTimeout(timer);
     resolve(value);
   };
 
@@ -676,7 +676,6 @@ function watchForSceneApplied(
         && expectedEntityIds.every((id) => state.sceneGraph.nodes[id] !== undefined)
       ) finish(true);
     });
-    timer = setTimeout(() => finish(false), timeoutMs);
   });
 
   return { applied, abandon: () => finish(false) };
@@ -1510,7 +1509,6 @@ export const createSceneSlice: StateCreator<
     set({ sceneOperationRevision: operationRevision });
     const { applied, abandon } = watchForSceneApplied(
       api,
-      options?.timeoutMs ?? TEMPLATE_APPLY_TIMEOUT_MS,
       expectedEntityIds,
       operationRevision,
     );
@@ -1586,54 +1584,65 @@ export const createSceneSlice: StateCreator<
     syncEditorDataFromLoadedScene(sceneJson);
     recoverySceneReplaced();
 
-    const didApply = await applied;
-    if (get().sceneOperationRevision !== operationRevision) return supersededResult;
-    if (!didApply) {
+    /** Runs once the engine has the template, also when that takes longer than anyone waits (#10670). */
+    const finish = () => {
+      // The engine has adopted a scene the editor built, so whatever rejection
+      // preceded this no longer describes the viewport — same clear as
+      // `loadScene`'s accepted path, and the reason a template load is a way out
+      // of a rejected scene rather than a banner that never leaves (#10056).
+      set({ sceneLoadError: null });
+
+      // Only now that the entities exist can anything be attached to them.
+      // Scripts and game components go through the store's own actions rather
+      // than riding inside the scene JSON: the engine only re-emits either one
+      // for the SELECTED entity, so a template applied through the file alone
+      // would leave `allScripts` empty — and that map, not the engine, is what
+      // the script worker runs in Play mode.
+      const state = get();
+      for (const entity of template.sceneData.entities) {
+        if (skipped.has(entity.entityId)) continue;
+        for (const component of buildTemplateGameComponents(entity)) {
+          state.addGameComponent(entity.entityId, component);
+        }
+      }
+      for (const [entityId, script] of Object.entries(template.scripts)) {
+        if (skipped.has(entityId)) continue;
+        state.setScript(entityId, script.source, script.enabled);
+      }
+      // NO GENRE PRESET IS APPLIED. Loading a template used to call
+      // `setInputPreset(template.inputPreset)`, which replaced the scene's whole
+      // action map with one genre's handful of bindings — and after presets became
+      // additive it was worse, not better: `fps` defines `move_forward` and
+      // `move_right` as AXES under the same names the defaults use for digital
+      // actions, so merging it left `move_forward` answering true for W *or* S
+      // while digital `move_backward` answered for S alone. The shooter's
+      // `dz -= SPEED` and `dz += SPEED` then cancelled, and backward movement was
+      // dead — the very failure this work exists to remove, reintroduced by the
+      // template's own genre label.
+      //
+      // A template needs nothing a preset provides: every action its scripts name
+      // is in `InputMap::default()`, which `inputActionConformance` enforces. A
+      // template that wants an action of its own declares it in
+      // `sceneData.inputBindings`, which `templateSceneFile` now carries through.
+    };
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const isLate = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), options?.timeoutMs ?? TEMPLATE_APPLY_TIMEOUT_MS); });
+    // Attached to `applied` itself, so that it is complete before anyone who waits goes on.
+    const finished = applied.then((didApply) => {
+      if (!didApply || get().sceneOperationRevision !== operationRevision) return false;
+      finish();
+      return true;
+    });
+    const outcome = await Promise.race([finished, isLate]);
+    clearTimeout(timer);
+    if (outcome === 'late') {
       return {
         success: false,
-        error: `Template "${templateId}" is still waiting for the engine. It may appear without its scripts or gameplay setup. Wait for the engine to respond, then load the template again.`,
+        error: 'The template is taking longer than usual. It opens by itself when the engine is ready. If nothing happens, reload the page and choose it again.',
       };
     }
-
-    // The engine has adopted a scene the editor built, so whatever rejection
-    // preceded this no longer describes the viewport — same clear as
-    // `loadScene`'s accepted path, and the reason a template load is a way out
-    // of a rejected scene rather than a banner that never leaves (#10056).
-    set({ sceneLoadError: null });
-
-    // Only now that the entities exist can anything be attached to them.
-    // Scripts and game components go through the store's own actions rather
-    // than riding inside the scene JSON: the engine only re-emits either one
-    // for the SELECTED entity, so a template applied through the file alone
-    // would leave `allScripts` empty — and that map, not the engine, is what
-    // the script worker runs in Play mode.
-    const state = get();
-    for (const entity of template.sceneData.entities) {
-      if (skipped.has(entity.entityId)) continue;
-      for (const component of buildTemplateGameComponents(entity)) {
-        state.addGameComponent(entity.entityId, component);
-      }
-    }
-    for (const [entityId, script] of Object.entries(template.scripts)) {
-      if (skipped.has(entityId)) continue;
-      state.setScript(entityId, script.source, script.enabled);
-    }
-    // NO GENRE PRESET IS APPLIED. Loading a template used to call
-    // `setInputPreset(template.inputPreset)`, which replaced the scene's whole
-    // action map with one genre's handful of bindings — and after presets became
-    // additive it was worse, not better: `fps` defines `move_forward` and
-    // `move_right` as AXES under the same names the defaults use for digital
-    // actions, so merging it left `move_forward` answering true for W *or* S
-    // while digital `move_backward` answered for S alone. The shooter's
-    // `dz -= SPEED` and `dz += SPEED` then cancelled, and backward movement was
-    // dead — the very failure this work exists to remove, reintroduced by the
-    // template's own genre label.
-    //
-    // A template needs nothing a preset provides: every action its scripts name
-    // is in `InputMap::default()`, which `inputActionConformance` enforces. A
-    // template that wants an action of its own declares it in
-    // `sceneData.inputBindings`, which `templateSceneFile` now carries through.
-    return { success: true, entityCount, skippedEntityIds };
+    return outcome ? { success: true, entityCount, skippedEntityIds } : supersededResult;
   },
   // PF-1097: these four used to dispatch `switch_scene` / `create_scene` /
   // `delete_scene` / `duplicate_scene`. The engine rejects all four by design —
