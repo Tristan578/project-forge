@@ -112,7 +112,11 @@ export function handleGameEvent(
       // all events are forwarded to the script worker so forge.game.onWin fires.
       const payload = castPayload<{ eventName: string; sourceEntityId: string | null; targetEntityId: string | null }>(data);
       if (payload.eventName === 'game_win') {
-        useEditorStore.getState().setGameWon(true);
+        const { gameWon, setGameWon } = useEditorStore.getState();
+        // The scripts hear of a win once. One that won first has told them already
+        // (`game_win` in `useScriptRunner.ts`); `play()` and `stop()` clear the flag.
+        if (gameWon) return true;
+        setGameWon(true);
       }
       getScriptGameEventCallback()?.(payload);
       return true;
