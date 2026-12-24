@@ -141,3 +141,32 @@ test('the HUD counts what the player collects, without a script @engine-smoke', 
   await page.locator('button[title*="Play"], button[title*="play"]').first().click();
   await expect(page.getByTestId('game-ui')).toContainText('Score: 5', { timeout: E2E_TIMEOUT_LOAD_MS });
 });
+
+// #10656. Health changes in the engine without an edit, so only the engine can tell the bar.
+test('the health bar of the HUD follows the player, without a script @engine-smoke', async ({ page, editor }) => {
+  await editor.load();
+  await page.locator('.dv-tab', { hasText: 'UI Builder' }).click();
+  await addScreen(page, 'Health', 'HUD');
+  const player = await page.evaluate(() => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    state.setCompletionMode('sandbox');
+    const id = state.spawnEntity('capsule', 'Player', [0, 1, 0]);
+    if (!id) throw new Error('The engine did not take the spawn');
+    return id;
+  });
+  await editor.waitForEntityCount(1);
+  await page.evaluate((id) => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    state.addGameComponent(id, { type: 'characterController', characterController: { speed: 5, jumpHeight: 2, gravityScale: 0, canDoubleJump: false } });
+    state.addGameComponent(id, {
+      type: 'health', health: { maxHp: 40, currentHp: 10, invincibilitySecs: 0, respawnOnDeath: false, respawnPoint: [0, 1, 0], despawnOnDeath: false },
+    });
+  }, player);
+  await page.waitForTimeout(500);
+  await page.locator('button[title*="Play"], button[title*="play"]').first().click();
+  const bar = page.getByTestId('game-ui').getByRole('progressbar', { name: 'health_bar' });
+  // Full at the highest health of this player, and not at the 100 of the preset.
+  await expect(bar).toHaveAttribute('aria-valuemax', '40', { timeout: E2E_TIMEOUT_LOAD_MS });
+  await expect(bar).toHaveAttribute('aria-valuenow', '10');
+  await expect(bar).toContainText('25%');
+});
