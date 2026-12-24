@@ -9,7 +9,7 @@
  */
 
 import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
-import { IMAGE_LIMITS, inspectImage, openingCost, type ImageCost } from './inspectImage';
+import { IMAGE_LIMITS, sizeOf, workOf, type ImageCost, type ImageWork } from './inspectImage';
 import { AssetRefusedError, refuse } from './refused';
 
 /** Named as in the engine. A test compares them. */
@@ -29,8 +29,10 @@ export const MODEL_LIMITS = {
   /** Triangles around one point, when the engine has to make tangents. */
   MAX_FAN: 1024,
   MAX_SHAPE_KEYS: 256,
+  /** Textures that use one image, which is decoded for each. */
+  MAX_IMAGE_USES: 64,
 } as const;
-const { MAX_OBJECTS, MAX_DEPTH, MAX_VALUES, MAX_TEXT, MAX_PIXELS, MAX_JSON_OBJECTS, MAX_JSON_VALUES, MAX_FAN, MAX_SHAPE_KEYS } = MODEL_LIMITS;
+const { MAX_OBJECTS, MAX_DEPTH, MAX_VALUES, MAX_TEXT, MAX_PIXELS, MAX_JSON_OBJECTS, MAX_JSON_VALUES, MAX_FAN, MAX_SHAPE_KEYS, MAX_IMAGE_USES } = MODEL_LIMITS;
 const { MAX_IMAGE_BYTES, MAX_SCANNED } = IMAGE_LIMITS;
 
 /** The extensions that the engine's parser knows (`ENABLED_EXTENSIONS` in `gltf-json`). */
@@ -352,8 +354,17 @@ class Model {
       const view = has(this.images[index].bufferView) ? this.views[this.images[index].bufferView as number] : null;
       images.set(source, { ...image, same: view ? `${view.source} ${view.offset} ${view.length} ${image.type}` : `image ${index}` });
     }
+    const uses = new Map<string, number>();
+    for (const { source } of this.textures) {
+      const { same } = images.get(source)!;
+      uses.set(same, (uses.get(same) ?? 0) + 1);
+      if (uses.get(same)! > MAX_IMAGE_USES) {
+        refuse('image_uses', `more than ${MAX_IMAGE_USES} textures in the model use the same image. `
+          + 'Let materials share a texture, and export it again');
+      }
+    }
     // Each step reads more of the images than the one before, so the limit is checked before it.
-    const ofEachTexture = <T,>(cost: (image: { type: string; bytes: Uint8Array }) => T, add: (cost: T) => void) => {
+    const ofEachTexture = <T,>(cost: (image: { type: string; bytes: Uint8Array; same: string }) => T, add: (cost: T) => void) => {
       const costs = new Map<string, T>();
       for (const { source } of this.textures) {
         const image = images.get(source)!;
@@ -368,15 +379,20 @@ class Model {
         add(costs.get(image.same)!);
       }
     };
-    const tooSlow = () => refuse('image_bytes', 'the textures in the model take too long to read. Use fewer, or save their images again without extra data');
-    const limit = (cost: (image: { bytes: Uint8Array }) => number) => {
+    const tooSlow = () => refuse('image_bytes', 'the textures in the model take too long to read. Use fewer, make them smaller, or save their images again without extra data');
+    const limit = (cost: (image: { bytes: Uint8Array; same: string }) => number) => {
       let total = 0;
       ofEachTexture(cost, (more) => { if ((total += more) > MAX_IMAGE_BYTES) tooSlow(); });
     };
     limit(({ bytes }) => bytes.length);
-    limit(({ bytes }) => openingCost(bytes));
+    const works = new Map<string, ImageWork>();
+    limit(({ bytes, same }) => {
+      const work = workOf(bytes);
+      works.set(same, work);
+      return work.opening;
+    });
     let [pixels, scanned] = [0, 0];
-    ofEachTexture<ImageCost>(({ bytes, type }) => inspectImage(bytes, type), (more) => { pixels += more.pixels; scanned += more.scanned; });
+    ofEachTexture<ImageCost>(({ bytes, type, same }) => sizeOf(bytes, type, works.get(same)!), (more) => { pixels += more.pixels; scanned += more.scanned; });
     if (pixels > MAX_PIXELS) {
       refuse('pixels', 'the textures in the model are too large together. Make them smaller, or use fewer');
     }

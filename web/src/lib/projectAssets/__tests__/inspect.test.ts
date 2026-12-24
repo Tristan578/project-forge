@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AssetRefusedError, inspectAsset, withinTime } from '../inspect';
-import { deflateSync } from 'node:zlib';
-import { IMAGE_LIMITS, openingCost } from '../inspectImage';
+import { deflateSync, inflateRawSync } from 'node:zlib';
+import { deflateCost, DEFLATE_COSTS } from '../deflateWork';
+import { IMAGE_COSTS, IMAGE_LIMITS, workOf } from '../inspectImage';
+import { jpegSize } from '../jpegSize';
 import { MODEL_LIMITS } from '../inspectModel';
 import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
 import { glb, png } from './files';
@@ -66,12 +68,14 @@ describe('images that are small and slow', () => {
 
   it.each([
     ['XMP segments', scans(8, 1, many(xmp, 160)), scans(8, 1, many(xmp, 16_000))],
-    ['XMP segments after stray bytes', scans(8, 1, Buffer.concat([comment, Buffer.from('?'), many(comment, 1_000)])), scans(8, 1, Buffer.concat([comment, Buffer.from('?'), many(xmp, 1_000), many(comment, 200_000)]))],
+    ['XMP segments before others', scans(8, 1, many(comment, 1_000)), scans(8, 1, Buffer.concat([many(xmp, 1_000), many(comment, 200_000)]))],
+    ['XMP segments after stray bytes', scans(8, 1), scans(8, 1, Buffer.concat([comment, Buffer.from('?'), many(xmp, 16_000)]))],
     ['scans', scans(8192, 5), scans(8192, 11)],
+    ['bytes in its scans', scans(8192, 8), Buffer.concat([scans(8192, 8), Buffer.alloc(40_000_000)])],
     ['Huffman tables', scans(8, 1, segment(0xc4, Buffer.alloc(400))), scans(8, 1, many(segment(0xc4, Buffer.alloc(65_000)), 100))],
   ])('refuses too many %s', (_name, few, tooMany) => {
     expect(refusal(few)).toBeNull();
-    expect(refusal(tooMany)).toBe('An image takes too long to read. Save it again as PNG or JPEG, without extra data.');
+    expect(refusal(tooMany)).toBe('An image takes too long to read. Make it smaller, or save it again as PNG or JPEG without extra data.');
   });
 
   it('charges a colour profile for what it unpacks to', () => {
@@ -86,7 +90,92 @@ describe('images that are small and slow', () => {
     expect(refusal(withProfile(IMAGE_LIMITS.MAX_UNPACKED_PROFILE))).toBeNull();
     expect(refusal(withProfile(IMAGE_LIMITS.MAX_UNPACKED_PROFILE + 1))).toContain('colour profile');
     // 400 small textures with an ordinary one can be used together.
-    expect(openingCost(withProfile(3144)) * 400).toBeLessThan(IMAGE_LIMITS.MAX_IMAGE_BYTES / 4);
+    expect(workOf(withProfile(3144)).opening * 400).toBeLessThan(IMAGE_LIMITS.MAX_IMAGE_BYTES / 4);
+  });
+});
+
+// `deflate_work_tests.rs` has the same streams.
+describe('the work in compressed pixels', () => {
+  /** A zlib stream of numbers with this many bits each, the lowest first. */
+  const stream = (...parts: [value: number, bits: number][]) => {
+    const digits = parts.map(([value, bits]) => [...value.toString(2).padStart(bits, '0')].reverse().join('')).join('');
+    const bytes = digits.match(/.{1,8}/g)!.map((byte) => parseInt([...byte.padEnd(8, '0')].reverse().join(''), 2));
+    return Uint8Array.from([0x78, 1, ...bytes, 0, 0, 0, 0]);
+  };
+  const emptyBlock = (last: boolean): [number, number][] => [
+    [Number(last) + 4, 3], [32 + (14 << 10), 14],
+    ...[16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1].map((symbol): [number, number] => [symbol === 18 ? 1 : symbol < 2 ? 2 : 0, 3]),
+    [3, 2], [127 << 1, 8], [(117 - 11) << 1, 8], [63, 6], [1, 1],
+  ];
+  const work = (bytes: Uint8Array) => deflateCost(bytes, Infinity) - DEFLATE_COSTS.BYTE_COST * bytes.length;
+  const { BLOCK_COST, PLAIN_BLOCK_COST, CODE_COST, UNKNOWN_COST } = DEFLATE_COSTS;
+  const blocks = (count: number) => stream(...Array.from({ length: count }, (_, at) => emptyBlock(at === count - 1)).flat());
+
+  it('counts every block', () => {
+    expect(inflateRawSync(blocks(3).subarray(2))).toHaveLength(0);
+    expect(work(blocks(1000))).toBe(1000 * (BLOCK_COST + CODE_COST));
+    const others = stream([0, 8], ...[3, 0, 0xfc, 0xff, 1, 2, 3].map((byte): [number, number] => [byte, 8]),
+      [3, 3], [0b1000_1110, 8], [0b100_0000, 7], [0, 5], [0, 7]);
+    expect([...inflateRawSync(others.subarray(2))]).toEqual([1, 2, 3, 65, 65, 65, 65]);
+    expect(work(others)).toBe(2 * PLAIN_BLOCK_COST + 4 * CODE_COST);
+  });
+
+  it.each([1, 6, 9])('follows ordinary pixels to their end, at level %i', (level) => {
+    let seed = 1;
+    const pixels = Uint8Array.from({ length: 300_000 }, (_, at) => {
+      seed = (Math.imul(seed, 1_103_515_245) + 12_345) | 0;
+      const noise = Math.min(Math.clz32((seed >>> 16) & 0x7fff) - 17, 15);
+      return Math.floor(at / 500) % 3 === 0 ? at % 500 : noise * noise;
+    });
+    const compressed = deflateSync(pixels, { level });
+    const cost = work(compressed);
+    expect(cost).toBeGreaterThan(BLOCK_COST);
+    expect(cost).toBeLessThan(20 * BLOCK_COST + CODE_COST * pixels.length);
+    // What follows the end is not read by the decoder.
+    expect(work(Buffer.concat([compressed, Buffer.alloc(1000)]))).toBe(cost);
+  });
+
+  it('counts what it cannot follow as the worst, and ends when it is too much', () => {
+    expect(work(Buffer.concat([stream(...emptyBlock(false)), Buffer.alloc(1000, 0xff)]))).toBeGreaterThan(990 * UNKNOWN_COST);
+    for (const short of ['', 'x', 'x\x01', 'none']) expect(deflateCost(Buffer.from(short), Infinity)).toBeLessThan(10_000);
+    expect(deflateCost(blocks(1000), 100_000)).toBeGreaterThan(100_000);
+  });
+
+  it('refuses a small image of blocks without content that many textures use', () => {
+    const data = blocks(950);
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write('IDAT', 4);
+    const image = Buffer.concat([png(1, 1).subarray(0, 33), head, data, Buffer.alloc(4)]);
+    const used = (copies: number) => refusal(glb({
+      asset: { version: '2.0' }, buffers: [{ byteLength: image.length }], bufferViews: Array(copies).fill({ buffer: 0, byteLength: image.length }),
+      images: Array.from({ length: copies }, () => ({ uri: `data:image/png;base64,${image.toString('base64')}` })),
+      textures: Array.from({ length: copies * MODEL_LIMITS.MAX_IMAGE_USES }, (_, at) => ({ source: at % copies })),
+    }, image), 'model');
+    expect(used(4)).toBeNull();
+    expect(used(5)).toContain('take too long to read');
+  });
+});
+
+describe('the size of a JPEG', () => {
+  const start = [0xff, 0xd8];
+  const frame = (side: number) => [0xff, 0xc0, 0, 11, 8, side >> 8, side & 255, side >> 8, side & 255, 1, 1, 0x11, 0];
+  /** A comment that holds the start of a frame. */
+  const comment = [0xff, 0xfe, 0, 2 + 13, ...frame(4)];
+
+  it('is that of the first frame, not one in a comment', () => {
+    expect(jpegSize(Uint8Array.from([...start, ...comment, 0xff, 0xff, ...frame(16_000)]))).toEqual({ width: 16_000, height: 16_000 });
+    expect(jpegSize(Uint8Array.from([...start, 0xff, 0xc4, 0, 2, ...frame(300)]))).toEqual({ width: 300, height: 300 });
+  });
+
+  // Each of these made a reader see 4 x 4, or could.
+  it.each([
+    ...[0x00, 0x01, 0xd0, 0xd7, 0xd8, 0xd9, 0xda].map((marker) => [marker.toString(16), [0xff, marker]] as const),
+    ['a stray byte', [0x3f]] as const, ['a length of 1', [0xff, 0xfe, 0, 1]] as const,
+  ])('is not read after %s', (_name, bytes) => {
+    const file = Uint8Array.from([...start, 0xff, 0xfe, 0, 2, ...bytes, ...comment, ...frame(16_000)]);
+    expect(jpegSize(file)).toBeNull();
+    expect(refusal(file)).toContain('damaged');
   });
 });
 
@@ -149,6 +238,14 @@ describe('models', () => {
     // `asset_import_guard.rs` refuses this one, with a type instead of a code.
     expect([...server].filter((code) => !engine.has(code)).sort()).toEqual(['ktx2']);
     expect([...engine].filter((code) => !server.has(code)).sort()).toEqual([]);
+  });
+
+  it('has the costs of the engine', () => {
+    const costs = (file: string) => Object.fromEntries([...readFileSync(
+      fileURLToPath(new URL(`../../../../../engine/src/core/${file}.rs`, import.meta.url)), 'utf8',
+    ).matchAll(/^(?:pub )?const (\w+_COST|XMP_STEP|SCAN_BLOCK): u(?:32|64) = (\d+);/gm)].map(([, name, value]) => [name, Number(value)]));
+    expect(IMAGE_COSTS).toEqual(costs('image_inspect'));
+    expect(DEFLATE_COSTS).toEqual(costs('deflate_work'));
   });
 
   it('has the limits of the engine', () => {
@@ -275,7 +372,7 @@ describe('models', () => {
   };
 
   // These took 22 seconds and 3 minutes, and were accepted.
-  it.each([[100, 'image_bytes'], [1_000, 'image_bytes'], [10_000, 'image_bytes'], [10, null]])(
+  it.each([[64, 'image_bytes'], [65, 'image_uses'], [10_000, 'image_uses'], [10, null]])(
     'reads an image of many empty parts once for %s textures', (textures, refused) => {
       const file = texturesOfOneImage(textures, emptyParts(1_000_000), 'image/png');
       const started = performance.now();

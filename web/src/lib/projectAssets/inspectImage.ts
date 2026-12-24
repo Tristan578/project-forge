@@ -9,6 +9,8 @@
 import { inflateSync } from 'node:zlib';
 import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
 import { sniffImageMimeType } from '@/lib/engine/textureFormatGuard';
+import { deflateCost, DEFLATE_COSTS } from './deflateWork';
+import { jpegSize } from './jpegSize';
 import { refuse } from './refused';
 
 /** Named as in the engine. A test compares them. */
@@ -19,15 +21,25 @@ export const IMAGE_LIMITS = {
   MAX_UNPACKED_PROFILE: 2 ** 24,
   /** What opening images may take, as the time to read this many bytes. */
   MAX_IMAGE_BYTES: 2 ** 30,
-  /** Pixels that the scans of JPEG images go over, once for each colour in a scan. */
+  /** What the scans of JPEG images may take, as pixels that are gone over, once for each colour in a scan. */
   MAX_SCANNED: 2 ** 31,
 } as const;
 const { MAX_COLOUR_PROFILE, MAX_UNPACKED_PROFILE, MAX_IMAGE_BYTES, MAX_SCANNED } = IMAGE_LIMITS;
 
-// What takes the engine's decoders longer than its size, as the time to read this many bytes.
-// `image_inspect.rs` says why, and has the same numbers.
-const [MARKER_COST, XMP_STEP, TABLE_COST] = [128, 12, 3072];
-const [CHUNK_COST, PIXEL_CHUNK_COST, PIXEL_BYTE_COST, DEFLATE_COST] = [1024, 128, 16, 256];
+/**
+ * What takes the engine's decoders longer than its size, as the time to read this many bytes.
+ * `image_inspect.rs` says why. Named as there; a test compares them.
+ */
+export const IMAGE_COSTS = {
+  MARKER_COST: 128, XMP_STEP: 12, TABLE_COST: 3072, CHUNK_COST: 1024, PIXEL_CHUNK_COST: 128,
+  // In the unit of `MAX_SCANNED`.
+  JPEG_BYTE_COST: 40, PROGRESSIVE_BYTE_COST: 16,
+  /** The largest block of pixels that a scan goes over whole. */
+  SCAN_BLOCK: 32,
+} as const;
+const {
+  MARKER_COST, XMP_STEP, TABLE_COST, CHUNK_COST, PIXEL_CHUNK_COST, JPEG_BYTE_COST, PROGRESSIVE_BYTE_COST, SCAN_BLOCK,
+} = IMAGE_COSTS;
 
 /** `weight` is 2 for 16 bits per colour, which take twice the memory. */
 interface Size { width: number; height: number; weight: number }
@@ -36,7 +48,7 @@ interface Size { width: number; height: number; weight: number }
 export interface ImageCost { pixels: number; scanned: number }
 
 const tooSlow = (): never => refuse(
-  'image_parts', 'an image takes too long to read. Save it again as PNG or JPEG, without extra data',
+  'image_parts', 'an image takes too long to read. Make it smaller, or save it again as PNG or JPEG without extra data',
 );
 
 /**
@@ -44,9 +56,14 @@ const tooSlow = (): never => refuse(
  * @throws {AssetRefusedError} When the image may not be stored.
  */
 export function inspectImage(bytes: Uint8Array, type: string): ImageCost {
-  const { opening, scannedColours } = workOf(bytes);
-  if (opening > MAX_IMAGE_BYTES) tooSlow();
-  const size = sniffImageMimeType(bytes) !== type ? null : type === 'image/png' ? pngSize(bytes) : jpegSize(bytes);
+  const work = workOf(bytes);
+  if (work.opening > MAX_IMAGE_BYTES) tooSlow();
+  return sizeOf(bytes, type, work);
+}
+
+/** The same, with a `work` that is known not to be too much. */
+export function sizeOf(bytes: Uint8Array, type: string, work: ImageWork): ImageCost {
+  const size = sniffImageMimeType(bytes) !== type ? null : type === 'image/png' ? pngSize(bytes) : jpegSizeOf(bytes);
   if (!size || size.width === 0 || size.height === 0) {
     return refuse('image_damaged', 'an image is damaged, or is not what its type says. Save it again as PNG or JPEG');
   }
@@ -55,25 +72,28 @@ export function inspectImage(bytes: Uint8Array, type: string): ImageCost {
   if (Math.max(width, height) > side) {
     refuse('image_side', `an image is ${width} x ${height} pixels. The most is ${side} on each side. Make it smaller`);
   }
-  const scanned = width * height * scannedColours;
+  const [blocksWide, blocksHigh] = [width, height].map((pixels) => Math.ceil(pixels / SCAN_BLOCK) * SCAN_BLOCK);
+  const scanned = blocksWide * blocksHigh * work.scannedColours + work.scannedBytes;
   if (scanned > MAX_SCANNED) tooSlow();
   return { pixels: width * height * weight, scanned };
 }
 
-/**
- * What opening the image takes the engine, compared with `MAX_IMAGE_BYTES`. This reads the
- * whole image: check how many bytes that is before.
- */
-export const openingCost = (bytes: Uint8Array): number => workOf(bytes).opening;
+/** What can be known of the engine's work from the bytes alone. */
+export interface ImageWork {
+  /** Compared with `MAX_IMAGE_BYTES`. */
+  opening: number;
+  /** The colours of all scans of a JPEG. Each goes over all pixels, and whole blocks. */
+  scannedColours: number;
+  /** What the bytes of a JPEG take in the scans. */
+  scannedBytes: number;
+}
 
-/** `scannedColours` are those of all scans of a JPEG. Each goes over all pixels. */
-interface Work { opening: number; scannedColours: number }
-
-function workOf(bytes: Uint8Array): Work {
+/** This reads the whole image: check how many bytes that is before. */
+export function workOf(bytes: Uint8Array): ImageWork {
   const type = sniffImageMimeType(bytes);
-  const { opening, scannedColours } = type === 'image/png' ? { opening: pngWork(bytes), scannedColours: 0 }
-    : type === 'image/jpeg' ? jpegWork(bytes) : { opening: 0, scannedColours: 0 };
-  return { opening: opening + bytes.length, scannedColours };
+  const work = type === 'image/jpeg' ? jpegWork(bytes)
+    : { opening: type === 'image/png' ? pngWork(bytes) : 0, scannedColours: 0, scannedBytes: 0 };
+  return { ...work, opening: work.opening + bytes.length };
 }
 
 const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -86,11 +106,13 @@ const [IHDR, ICCP, IDAT] = ['IHDR', 'iCCP', 'IDAT'].map(chunkType);
 function pngWork(bytes: Uint8Array): number {
   const view = viewOf(bytes);
   let [cost, beforePixels, hasProfile] = [0, true, false];
+  const pixels: Uint8Array[] = [];
   for (let at = 8; at + 8 <= bytes.length;) {
     const [length, type] = [view.getUint32(at), view.getUint32(at + 4)];
     if (type === IDAT) {
       beforePixels = false;
-      cost += PIXEL_CHUNK_COST + PIXEL_BYTE_COST * Math.min(length, bytes.length - at - 8);
+      cost += PIXEL_CHUNK_COST;
+      if (length > 0) pixels.push(bytes.subarray(at + 8, at + 8 + length));
     } else {
       cost += CHUNK_COST;
       // The decoder looks at the first, and at none after the pixels.
@@ -101,7 +123,8 @@ function pngWork(bytes: Uint8Array): number {
     }
     at += 12 + length;
   }
-  return cost;
+  // The decoder reads what they hold together as one.
+  return cost + deflateCost(pixels.length === 1 ? pixels[0] : Buffer.concat(pixels), MAX_IMAGE_BYTES);
 }
 
 /** @param data Can be shorter than the chunk says. */
@@ -117,7 +140,7 @@ function profileCost(length: number, data: Uint8Array): number {
     if ((error as { code?: unknown }).code === 'ERR_BUFFER_TOO_LARGE') tooLarge();
     // The engine goes on without it, after it has unpacked as much as this.
   }
-  return DEFLATE_COST * length + unpacked;
+  return DEFLATE_COSTS.UNKNOWN_COST * length + unpacked;
 }
 
 /** `http://ns.adobe.com/xmp/extension/` and a zero. */
@@ -128,18 +151,25 @@ const EXTENDED_XMP = Buffer.from('http://ns.adobe.com/xmp/extension/\0', 'latin1
  * not one. So this does not follow the segments: each marker is 0xff and a byte that is not
  * 0x00 or 0xff, and none can be missed.
  */
-function jpegWork(bytes: Uint8Array): Work {
+function jpegWork(bytes: Uint8Array): ImageWork {
   const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let [markers, xmp, tables, scannedColours] = [0, 0, 0, 0];
+  let byteCost: number = PROGRESSIVE_BYTE_COST;
   for (let at = nextMarker(file, 0); at >= 0; at = nextMarker(file, at + 1)) {
     const marker = file[at + 1];
     markers += 1;
     if (marker === 0xc4 && at + 4 <= file.length) tables += Math.floor(file.readUInt16BE(at + 2) / 17);
     else if (marker === 0xe1 && file.subarray(at + 4, at + 4 + EXTENDED_XMP.length).equals(EXTENDED_XMP)) xmp += 1;
+    // It can also be in a small preview inside a progressive one: that does no harm.
+    else if (marker === 0xc0 || marker === 0xc1) byteCost = JPEG_BYTE_COST;
     // Any other number of colours is an error.
     else if (marker === 0xda && file[at + 4] >= 1 && file[at + 4] <= 4) scannedColours += file[at + 4];
   }
-  return { opening: xmp * markers * XMP_STEP + markers * MARKER_COST + tables * TABLE_COST, scannedColours };
+  return {
+    opening: xmp * markers * XMP_STEP + markers * MARKER_COST + tables * TABLE_COST,
+    scannedColours,
+    scannedBytes: byteCost * bytes.length,
+  };
 }
 
 function pngSize(bytes: Uint8Array): Size | null {
@@ -148,18 +178,9 @@ function pngSize(bytes: Uint8Array): Size | null {
   return { width: view.getUint32(16), height: view.getUint32(20), weight: bytes[24] === 16 ? 2 : 1 };
 }
 
-function jpegSize(bytes: Uint8Array): Size | null {
-  const view = viewOf(bytes);
-  for (let at = nextMarker(bytes, 2); at >= 0 && at + 9 <= bytes.length;) {
-    const marker = bytes[at + 1];
-    // SOF0 to SOF15 hold the size; C4, C8 and CC in that range are other things.
-    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
-      return { height: view.getUint16(at + 5), width: view.getUint16(at + 7), weight: 1 };
-    }
-    // Some files have bytes between the segments, which the decoder skips.
-    at = nextMarker(bytes, at + 2 + view.getUint16(at + 2));
-  }
-  return null;
+function jpegSizeOf(bytes: Uint8Array): Size | null {
+  const size = jpegSize(bytes);
+  return size && { ...size, weight: 1 };
 }
 
 /** A marker is 0xff and a byte that is not 0x00 or 0xff. @returns Where the next one is, or -1. */
