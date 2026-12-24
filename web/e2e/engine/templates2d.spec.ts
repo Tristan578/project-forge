@@ -28,13 +28,13 @@ interface GameWindow {
  * - `to`: hold the arrow keys until `who` is there. With `jump`, press Space first.
  * - `press`: press a key `times` times.
  * - `sweep`: keep a key down until the round is over, going from side to side.
- * - `strike`: walk right as far as `from`, pressing a key again and again until the round is over.
+ * - `strike`: stay next to `at`, pressing a key again and again until the round is over.
  */
 type Move =
   | { to: [number, number?]; jump?: boolean; secondJump?: boolean; standing?: number }
   | { press: string; times?: number }
   | { sweep: string }
-  | { strike: string; from: number };
+  | { strike: string; at: string };
 
 interface Game { id: string; moves: Move[]; who?: string; won: { game: true } | { hud: string } }
 
@@ -77,6 +77,8 @@ const GAMES: Game[] = [
       { to: [-14.8] }, { to: [-12.5], standing: 4.5 }, { to: [-9], standing: 2.5 }, { to: [-7.9] },
       { to: [7.6] },
       { to: [9.3], jump: true, secondJump: true, standing: 4.5 },
+      // Two jumps carry the player over the slime, wherever it is.
+      { to: [17], jump: true, secondJump: true, standing: 4.5 },
       { to: [18.6] },
     ],
   },
@@ -88,7 +90,7 @@ const GAMES: Game[] = [
     who: 'player1',
     won: { hud: 'PLAYER 1 WINS!' },
     // Walk up and strike until the other one, pushed back with each hit, is down.
-    moves: [{ strike: 'KeyJ', from: 5 }],
+    moves: [{ strike: 'KeyJ', at: 'player2' }],
   },
 ];
 
@@ -112,9 +114,9 @@ function playThrough(page: Page, game: Game): Promise<string[]> {
       const state = game.__EDITOR_STORE.getState();
       return 'hud' in won ? state.hudElements.some(({ text }) => text === won.hud) : state.gameWon;
     };
-    const at = () => {
-      game.__FORGE_DISPATCH('get_entity_details', { entityId: who });
-      const position = game.__FORGE_READ_ENTITY_OBSERVATION?.(who)?.transform?.position;
+    const at = (id = who) => {
+      game.__FORGE_DISPATCH('get_entity_details', { entityId: id });
+      const position = game.__FORGE_READ_ENTITY_OBSERVATION?.(id)?.transform?.position;
       return position ? { x: position[0] ?? 0, y: position[1] ?? 0 } : null;
     };
     const log: string[] = [];
@@ -144,9 +146,14 @@ function playThrough(page: Page, game: Game): Promise<string[]> {
       } else if ('strike' in move) {
         const end = performance.now() + 100_000;
         while (!over() && performance.now() < end) {
-          const walk = (at()?.x ?? 0) < move.from ? [keys.right] : [];
-          hold([...walk, move.strike]); await frames(3);
-          hold(walk); await frames(3);
+          const distance = (at(move.at)?.x ?? 0) - (at()?.x ?? 0);
+          if (Math.abs(distance) > 2) {
+            // A short step: what the engine reports is a few frames old.
+            hold([distance > 0 ? keys.right : keys.left]); await frames(1);
+          } else {
+            hold([move.strike]); await frames(3);
+          }
+          hold([]); await frames(6);
         }
       } else {
         const [x, y] = move.to;

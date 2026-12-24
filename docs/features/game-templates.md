@@ -37,11 +37,11 @@ Bundles load directly into the editor as a normal scene, so every element is edi
 | Template | Difficulty | Description |
 |---|---|---|
 | 2D Platformer | Beginner | Side-scrolling platformer with jumps, enemies, and collectibles. |
-| 2D Top-Down RPG | Beginner | Zelda-style adventure. Explore, talk to NPCs, collect items. Includes dialogue trees. |
-| 2D Shoot-em-up | Intermediate | Vertical scrolling shooter. Dodge bullets, defeat waves of enemies. |
+| 2D Top-Down RPG | Beginner | Explore a walled garden, talk to people and find every gem. |
+| 2D Shoot-em-up | Intermediate | Fly, dodge and shoot until the whole formation is gone. |
 | 2D Puzzle Game | Intermediate | Match-3 puzzle game. Swap tiles to create matches. |
 | 2D Fighter | Intermediate | Two-player fighting game. Attack, defend, knockout opponent. |
-| 2D Metroidvania | Intermediate | Exploration platformer. Unlock abilities, save progress, discover secrets. |
+| 2D Metroidvania | Intermediate | Find the star that teaches a second jump, then reach the door on the cliff. |
 
 ## What Is Included in Each Bundle
 

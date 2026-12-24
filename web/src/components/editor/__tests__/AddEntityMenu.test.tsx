@@ -62,7 +62,7 @@ describe('AddEntityMenu', () => {
     expect(mockSpawnEntity).toHaveBeenCalledWith('cube');
   });
 
-  it('offers a sprite first in a 2D project, by mouse and by keyboard', async () => {
+  it('offers a sprite in a 2D project, by mouse and by keyboard, and nothing a 2D view cannot show', async () => {
     const spawnSprite = vi.fn();
     vi.mocked(useEditorStore).mockImplementation(((selector: (state: unknown) => unknown) =>
       selector({ projectType: '2d', spawnSprite })) as never);
@@ -70,7 +70,7 @@ describe('AddEntityMenu', () => {
     const trigger = screen.getByRole('button', { name: /Add Entity/i });
     fireEvent.click(trigger);
     const items = await screen.findAllByRole('menuitem');
-    expect(items[0]).toHaveTextContent('Sprite');
+    expect(items.map(item => item.textContent)).toEqual(['Sprite']);
     fireEvent.click(items[0]);
     fireEvent.click(trigger);
     fireEvent.keyDown(await screen.findByRole('menu'), { key: 'Enter' });

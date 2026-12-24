@@ -164,7 +164,6 @@ function onUpdate(dt) {
 
   if (slimes.length === 0) {
     over = true;
-    forge.ui.showText('win', 'YOU WIN!', 35, 45, { fontSize: 36, color: '#80ff80' });
     forge.game.win();
   }
 }`,

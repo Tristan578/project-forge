@@ -164,7 +164,6 @@ function checkMatches() {
 
   if (score >= WIN_SCORE && !won) {
     won = true;
-    forge.ui.showText('win', 'YOU WIN!', 35, 45, { fontSize: 36, color: '#00ff00' });
     forge.game.win();
   }
 }
