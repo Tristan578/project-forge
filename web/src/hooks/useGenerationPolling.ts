@@ -620,7 +620,9 @@ export function useGenerationPolling() {
 
         const assetName = (ppResult.metadata.assetName as string) ?? `Music_${job.prompt.slice(0, 20)}`;
         const store = useEditorStore.getState();
-        const { assetId } = importSound(store, { name: assetName, data: base64 });
+        const { assetId, success, error } = importSound(store, { name: assetName, data: base64 });
+        // The job fails below, and its tokens are given back.
+        if (!success) throw new Error(error ?? 'The engine rejected the sound');
 
         // Async/jobId path parity with the sync branch (#9854): a track that
         // arrives via job polling (the durable QStash path, or any non-instant

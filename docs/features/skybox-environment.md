@@ -50,6 +50,10 @@ Controls the base fill light that affects all surfaces evenly.
 ### Quality Preset
 The quick-access **Quality Preset** dropdown (Low / Medium / High / Ultra) adjusts MSAA, shadow quality, bloom, sharpening, and particle density as a group.
 
+## Using Your Own Image
+
+Click **Upload** next to the skybox dropdown and choose a PNG, JPG or WebP. The image should be equirectangular: a panorama twice as wide as it is high. Large images are made smaller, because the sky shows no more detail than about 1,000 pixels across. Where file storage is set up, the image is stored with your project.
+
 ## AI Skybox Generation
 
 Click the **Generate Skybox** button in the Environment section to open the AI skybox generator. Enter a text description of the sky you want (for example, "stormy volcanic sky with orange glow and lightning") and the system generates a custom cubemap using your description. Generated skyboxes also serve as IBL sources just like the built-in presets.

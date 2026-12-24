@@ -417,6 +417,20 @@ describe('generationHandlers', () => {
       }));
     });
 
+    it('says when the editor refuses the sound, and leaves the object as it is', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ audioBase64: 'base64audio' }),
+      });
+      const importAudio = vi.fn(() => ({ success: false, error: 'too long' }));
+      const { result, store } = await invoke('generate_sfx', { prompt: 'explosion', entityId: 'ent-1' }, { importAudio });
+      expect(result).toEqual({
+        success: false,
+        error: 'The sound was generated, but could not be imported: too long. You can download it in the Assets panel.',
+      });
+      expect(store.setAudio).not.toHaveBeenCalled();
+    });
+
     it('generates SFX without entity attachment', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,

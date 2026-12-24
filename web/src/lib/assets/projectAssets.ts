@@ -7,7 +7,9 @@
  */
 
 import { create } from 'zustand';
-import { decodeBase64ToArrayBuffer, registerImportedAudioAsset, syncEntitiesUsingAudioAsset } from '@/lib/audio/entityAudioGraph';
+import {
+  decodeBase64ToArrayBuffer, forgetImportedAudioAsset, registerImportedAudioAsset, syncEntitiesUsingAudioAsset,
+} from '@/lib/audio/entityAudioGraph';
 import { audioManager } from '@/lib/audio/audioManager';
 import type { ProjectAssetKind } from '@/lib/config/projectAssets';
 import { boundDisplayName, textureMimeTypeForFile } from '@/lib/engine/textureFormatGuard';
@@ -29,6 +31,14 @@ export interface FailedFile {
   reason: string;
 }
 
+/** A file that is only in this tab. */
+export interface FailedUpload extends FailedFile {
+  /** Null where there is no project. */
+  projectId: string | null;
+  /** False when the engine refused it: nothing would use it if it were stored. */
+  canRetry: boolean;
+}
+
 interface ProjectAssetsState {
   projectId: string | null;
   /** Whether this server stores files. `unknown` until it has said so. */
@@ -41,9 +51,10 @@ interface ProjectAssetsState {
   stored: ReadonlySet<string>;
   /** Ids whose bytes the engine has in this tab. */
   present: ReadonlySet<string>;
-  /** Uploads in progress, by id. */
+  /** Uploads in progress, by `uploadKey`: they can be of a project that was open before. */
   uploading: ReadonlySet<string>;
-  failedUploads: Readonly<Record<string, FailedFile>>;
+  /** By `uploadKey` too. */
+  failedUploads: Readonly<Record<string, FailedUpload>>;
   /** Files being put back, or null when that is done. */
   restoring: { done: number; total: number } | null;
   failedRestores: Readonly<Record<string, FailedFile>>;
@@ -78,7 +89,9 @@ export interface KeptFile {
  * What is not stored yet, so that a failed upload can be tried again. This and the lists of
  * uploads outlive the project: the file may have been paid for, and is nowhere else.
  */
-const files = new Map<string, KeptFile & { projectId: string }>();
+const files = new Map<string, KeptFile & { projectId: string | null; assetId: string }>();
+/** A remix has the ids of its original, so the id alone could be a file of another project. */
+export const uploadKey = (projectId: string | null, assetId: string) => `${projectId ?? ''}/${assetId}`;
 const uploads = new Set<Promise<void>>();
 /** In which session the engine was given each file. Its answers have only the id. */
 const givenIn = new Map<string, number>();
@@ -113,6 +126,7 @@ export function noticeFilesAreNotKept(): void {
 /** @param projectId Null where there is no project, as on `/dev`. */
 export function openProjectAssets(projectId: string | null): void {
   if (projectId === get().projectId && session > 0) return;
+  forgetSounds();
   session += 1;
   started = false;
   toldNotStored.clear();
@@ -132,10 +146,20 @@ export function projectSceneLoaded(): void {
 
 /** The editor is gone, and with it the way to the engine. */
 export function closeProjectAssets(): void {
+  forgetSounds();
   session += 1;
   engineHasScene = false;
   const { uploading, failedUploads } = get();
   set({ ...CLOSED, uploading, failedUploads });
+}
+
+/**
+ * The engine drops the files of a project when it opens a scene of another. The browser has
+ * the sounds, and a remix that lacks one would play that of its original.
+ */
+function forgetSounds(): void {
+  // Without a project, this can be the first save of what is open.
+  if (get().projectId) get().present.forEach(forgetImportedAudioAsset);
 }
 
 function startRestore(): void {
@@ -251,7 +275,7 @@ async function restoreFile(projectId: string, file: ListedFile, mine: number): P
     const blob = await response.blob();
     if (mine !== session) return null;
     givenIn.set(file.assetId, session);
-    if (file.kind === 'audio') return await restoreSound(file, blob);
+    if (file.kind === 'audio') return await restoreSound(file, blob, mine);
     const data = await toDataUrl(blob);
     if (mine !== session) return null;
     const editor = useEditorStore.getState();
@@ -268,11 +292,16 @@ async function restoreFile(projectId: string, file: ListedFile, mine: number): P
 }
 
 /** Sounds are played by the browser, not by the engine. */
-async function restoreSound(file: Pick<ListedFile, 'assetId' | 'name'>, blob: Blob): Promise<string | null> {
+async function restoreSound(file: Pick<ListedFile, 'assetId' | 'name'>, blob: Blob, mine: number): Promise<string | null> {
   try {
     await audioManager.loadBuffer(file.assetId, await blob.arrayBuffer());
   } catch {
     return 'the browser cannot play it';
+  }
+  if (mine !== session) {
+    // Another project was opened while this was decoded. It may have the same file by now.
+    if (!get().present.has(file.assetId)) forgetImportedAudioAsset(file.assetId);
+    return null;
   }
   // Scenes from before sounds had ids of their own name them by file name.
   registerImportedAudioAsset(file.assetId, file.name);
@@ -312,11 +341,17 @@ export function modelUnusable(assetId: string, reason: string, name: string): vo
 
 /** The person has deleted the file from the scene. Nothing is left to try again. */
 export function forgetAsset(assetId: string): void {
-  files.delete(assetId);
+  forgetUpload(uploadKey(get().projectId, assetId));
   set((state) => ({
-    failedUploads: without(state.failedUploads, assetId), failedRestores: without(state.failedRestores, assetId),
+    failedRestores: without(state.failedRestores, assetId),
     unusable: without(state.unusable, assetId),
   }));
+}
+
+/** Do not try to store this file any more. It is gone when the tab closes. */
+export function forgetUpload(key: string): void {
+  files.delete(key);
+  set((state) => ({ failedUploads: without(state.failedUploads, key) }));
 }
 
 export function restoreFailed(assetId: string, reason: string, name?: string): void {
@@ -334,8 +369,18 @@ export function keepFile(assetId: string, file: KeptFile): void {
     noticeFilesAreNotKept();
     return;
   }
-  files.set(assetId, { ...file, projectId });
-  upload(assetId);
+  const key = uploadKey(projectId, assetId);
+  files.set(key, { ...file, projectId, assetId });
+  upload(key);
+}
+
+/** Keep a file that the engine refused, so that it can be downloaded: it has been paid for. */
+export function keepForDownload(file: KeptFile, reason: string): void {
+  const { projectId } = get();
+  const assetId = crypto.randomUUID();
+  const key = uploadKey(projectId, assetId);
+  files.set(key, { ...file, projectId, assetId });
+  set((state) => ({ failedUploads: { ...state.failedUploads, [key]: { name: file.name, reason, projectId, canRetry: false } } }));
 }
 
 /** A file that the open scene uses. */
@@ -346,6 +391,8 @@ export interface SceneFile {
 }
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** Ids from before files were stored cannot be given to the engine again. */
+export const hasStorableId = (assetId: string) => UUID.test(assetId);
 
 /**
  * The files that a scene uses. The engine's list has no images that belong to no entity,
@@ -370,12 +417,15 @@ export function sceneFiles(
 export async function importAgain({ id, name, kind }: SceneFile, file: File): Promise<void> {
   const isImage = kind !== 'model' && kind !== 'audio';
   const typed = isImage ? new File([file], file.name, { type: textureMimeTypeForFile(file.type, file.name) }) : file;
+  const mine = session;
   let reason: string | null = null;
   let data = '';
   try {
     data = await toDataUrl(typed);
+    // Another project may have been opened while it was read.
+    if (mine !== session) return;
     givenIn.set(id, session);
-    if (kind === 'audio') reason = await restoreSound({ assetId: id, name }, file);
+    if (kind === 'audio') reason = await restoreSound({ assetId: id, name }, file, mine);
     else {
       const editor = useEditorStore.getState();
       const result = editor.restoreAsset(id, kind, data);
@@ -385,6 +435,7 @@ export async function importAgain({ id, name, kind }: SceneFile, file: File): Pr
   } catch {
     reason = 'the file could not be read';
   }
+  if (mine !== session) return;
   if (reason) showPersistentError(`Couldn't import "${boundDisplayName(file.name)}": ${reason}`, { id: `import-again:${id}` });
   else keepFile(id, { name: file.name, kind, data });
 }
@@ -392,8 +443,8 @@ export async function importAgain({ id, name, kind }: SceneFile, file: File): Pr
 const decodedLength = (data: string) => Math.floor(data.slice(data.indexOf(',') + 1).replace(/=+$/, '').length * 0.75);
 
 /** Save a file that could not be stored to the person's computer. */
-export function downloadUnstoredFile(assetId: string): void {
-  const held = files.get(assetId);
+export function downloadUnstoredFile(key: string): void {
+  const held = files.get(key);
   const bytes = held && decodeBase64ToArrayBuffer(held.data);
   if (!held || !bytes) return;
   const url = URL.createObjectURL(new Blob([bytes]));
@@ -413,49 +464,51 @@ function endingOf(bytes: Uint8Array): string {
   return endings.find(([signature]) => start.startsWith(signature))?.[1] ?? '.mp3';
 }
 
-export function retryUploads(): void {
-  for (const assetId of Object.keys(get().failedUploads)) upload(assetId);
+/** @param keys As in `failedUploads`. */
+export function retryUploads(keys: string[]): void {
+  for (const key of keys) upload(key);
 }
 
-function upload(assetId: string): void {
-  const held = files.get(assetId);
-  if (!held || get().uploading.has(assetId)) return;
+function upload(key: string): void {
+  const held = files.get(key);
+  if (!held?.projectId || get().uploading.has(key)) return;
+  const { projectId, assetId } = held;
   set((state) => ({
-    uploading: plus(state.uploading, assetId), failedUploads: without(state.failedUploads, assetId),
+    uploading: plus(state.uploading, key), failedUploads: without(state.failedUploads, key),
   }));
-  const done = turn(() => sendFile(held.projectId, assetId, held)).then(
+  const done = turn(() => sendFile(projectId, assetId, held)).then(
     (kept) => {
       // Deleted from the scene in the meantime.
-      if (kept && !files.has(assetId)) showInfo(STILL_STORED_NOTICE);
+      if (kept && !files.has(key)) showInfo(STILL_STORED_NOTICE);
       // It may have been imported again meanwhile.
-      if (files.get(assetId) === held) files.delete(assetId);
+      if (files.get(key) === held) files.delete(key);
       if (!kept) noticeFilesAreNotKept();
       set((state) => ({
-        uploading: minus(state.uploading, assetId),
+        uploading: minus(state.uploading, key),
         usage: kept && state.usage
           ? { ...state.usage, usedBytes: state.usage.usedBytes + decodedLength(held.data) } : state.usage,
       }));
-      if (held.projectId !== get().projectId) return;
+      if (projectId !== get().projectId) return;
       set((state) => ({
         storage: kept ? 'on' : 'off',
         stored: kept ? plus(state.stored, assetId) : state.stored,
       }));
     },
     (error: unknown) => {
-      if (!files.has(assetId)) {
+      if (!files.has(key)) {
         // Deleted from the scene in the meantime.
-        set((state) => ({ uploading: minus(state.uploading, assetId) }));
+        set((state) => ({ uploading: minus(state.uploading, key) }));
         return;
       }
       const reason = error instanceof UploadError ? error.message : 'The upload was interrupted.';
       if (!(error instanceof UploadError)) console.error('[assets] upload failed', error);
       showPersistentError(
         `"${boundDisplayName(held.name)}" is not stored with your project: ${reason} It stays in this tab. You can retry or download it in the Assets panel.`,
-        { id: `asset-upload:${assetId}` },
+        { id: `asset-upload:${key}` },
       );
       set((state) => ({
-        uploading: minus(state.uploading, assetId),
-        failedUploads: { ...state.failedUploads, [assetId]: { name: held.name, reason } },
+        uploading: minus(state.uploading, key),
+        failedUploads: { ...state.failedUploads, [key]: { name: held.name, reason, projectId, canRetry: true } },
       }));
     },
   );
@@ -531,9 +584,9 @@ export async function uploadsSettled(): Promise<void> {
 
 /** The files of the open scene that would be missing after a reload, as far as is known. */
 export function filesNotStored(): SceneFile[] {
-  const { stored, storage, listRead, failedUploads } = get();
+  const { projectId, stored, storage, listRead, failedUploads } = get();
   const used = sceneFiles(useEditorStore.getState());
-  if (storage !== 'off' && !listRead) return used.filter(({ id }) => Object.hasOwn(failedUploads, id));
+  if (storage !== 'off' && !listRead) return used.filter(({ id }) => Object.hasOwn(failedUploads, uploadKey(projectId, id)));
   return used.filter(({ id }) => !stored.has(id));
 }
 

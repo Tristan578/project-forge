@@ -162,7 +162,20 @@ describe('TilesetPanel', () => {
     });
     render(<TilesetPanel />);
     expect(screen.getByTitle('Tile 0').style.backgroundImage).toBe('none');
-    expect(screen.getByText('The image for this tileset is not available. Import it again to see the tiles.')).toBeInTheDocument();
+    expect(screen.getByText(/The image for this tileset is not available.*import it as a new tileset/)).toBeInTheDocument();
+  });
+
+  it('takes the image of a tileset again, without making a second one', async () => {
+    const id = crypto.randomUUID();
+    setupStore({ tilesets: { [id]: { ...fakeTileset, assetId: id } }, activeTilesetId: id });
+    render(<TilesetPanel />);
+    expect(screen.getByRole('button', { name: 'Import the image again' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Image for dungeon'), {
+      target: { files: [new File(['bytes'], 'again.png', { type: 'image/png' })] },
+    });
+    await vi.waitFor(() => expect(mockSetTilesetImage).toHaveBeenCalledWith(id, 'data:image/png;base64,Ynl0ZXM='));
+    expect(mockRestoreAsset).toHaveBeenCalledWith(id, 'texture', 'data:image/png;base64,Ynl0ZXM=');
+    expect(mockSetTileset).not.toHaveBeenCalled();
   });
 
   it('draws a limited number of tiles when a scene file claims a huge grid', () => {

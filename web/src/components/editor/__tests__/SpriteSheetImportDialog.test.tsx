@@ -41,6 +41,7 @@ vi.mock('@/lib/sprites/sheetImporter', () => ({
 }));
 
 const mockSetSpriteSheet = vi.fn(() => true);
+const mockRemoveSpriteSheet = vi.fn();
 const mockLoadTexture = vi.fn((..._args: unknown[]): { success: boolean; error?: string } => ({ success: true }));
 vi.mock('@/lib/toast', () => ({ showInfo: vi.fn(), showError: vi.fn(), showPersistentError: vi.fn() }));
 
@@ -48,6 +49,7 @@ function setupStore(overrides: { primaryId?: string | null } = {}) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const state: any = {
     primaryId: overrides.primaryId ?? 'ent-1', sprites: { 'ent-1': {} }, setSpriteSheet: mockSetSpriteSheet, loadTexture: mockLoadTexture,
+    spriteSheets: {}, removeSpriteSheet: mockRemoveSpriteSheet,
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => selector(state));
@@ -122,9 +124,7 @@ describe('SpriteSheetImportDialog', () => {
     setupStore();
     const onClose = vi.fn();
     render(<SpriteSheetImportDialog isOpen={true} onClose={onClose} />);
-    // X button is the first button after the title
-    const headerButtons = document.querySelectorAll('.flex.items-center.justify-between button');
-    fireEvent.click(headerButtons[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -196,7 +196,8 @@ describe('SpriteSheetImportDialog', () => {
     mockLoadTexture.mockReturnValueOnce({ success: false, error: 'too large' });
     const onClose = await pickAndImport();
     expect(await screen.findByText(/The image could not be used: too large/)).toBeInTheDocument();
-    expect(mockSetSpriteSheet).not.toHaveBeenCalled();
+    // The sheet was taken before, and names an image that is not there.
+    expect(mockRemoveSpriteSheet).toHaveBeenCalledExactlyOnceWith('ent-1');
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -205,7 +206,15 @@ describe('SpriteSheetImportDialog', () => {
     mockSetSpriteSheet.mockReturnValueOnce(false);
     const onClose = await pickAndImport();
     expect(await screen.findByRole('alert')).toHaveTextContent('This sheet could not be used');
+    expect(mockLoadTexture).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('names the numbers of the grid', async () => {
+    setupStore();
+    await pickAndImport();
+    expect(screen.getByRole('spinbutton', { name: 'Columns' })).toHaveValue(4);
+    expect(screen.getByRole('spinbutton', { name: 'Rows' })).toHaveValue(2);
   });
 
   // ── Accepted file types ───────────────────────────────────────────────

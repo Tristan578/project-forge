@@ -16,8 +16,9 @@ const PROJECT = 'project-1';
 const restoreAsset = vi.fn();
 const setTilesetImage = vi.fn();
 const loadBuffer = vi.fn(async (_id: string, _data: ArrayBuffer) => {});
+const releaseBuffer = vi.fn();
 const createInstance = vi.fn();
-vi.mock('@/lib/audio/audioManager', () => ({ audioManager: { loadBuffer, createInstance, destroyInstance: vi.fn(), releaseBuffer: vi.fn() } }));
+vi.mock('@/lib/audio/audioManager', () => ({ audioManager: { loadBuffer, createInstance, destroyInstance: vi.fn(), releaseBuffer: (id: string) => releaseBuffer(id) } }));
 const answer = (status: number, body: unknown = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const OFF = () => answer(503, { code: 'ASSET_STORAGE_UNAVAILABLE' });
@@ -52,6 +53,9 @@ const importPng = (send: () => { success: boolean; error?: string }) => files.im
   { loadTexture: send } as never, { name: 'wood.png', data: DATA }, 'crate', 'sprite',
 );
 const state = () => assets.useProjectAssets.getState();
+const key = (id: string, project = PROJECT) => assets.uploadKey(project, id);
+const idIn = (uploadKey: string) => uploadKey.split('/')[1];
+const retryAll = () => assets.retryUploads(Object.keys(state().failedUploads));
 const idle = () => vi.waitFor(() => expect(state().restoring).toBeNull());
 
 beforeEach(async () => {
@@ -190,7 +194,7 @@ describe('opening a project', () => {
     scene(meta('a'), meta('b'));
     expect(assets.filesNotStored()).toEqual([]);
     // Only what failed in this tab is known.
-    assets.useProjectAssets.setState({ failedUploads: { b: { name: 'b.png', reason: 'no' } } });
+    assets.useProjectAssets.setState({ failedUploads: { [key('b')]: { name: 'b.png', reason: 'no', projectId: PROJECT, canRetry: true } } });
     expect(assets.filesNotStored().map(({ id }) => id)).toEqual(['b']);
   });
 
@@ -209,6 +213,35 @@ describe('opening a project', () => {
     await assets.restoreFiles();
     assets.assetPresent('a');
     expect(state().present).toEqual(new Set(['a']));
+  });
+
+  it('does not let a remix play a sound of its original that it lacks', async () => {
+    server.list = () => answer(200, { assets: [listed('a', { kind: 'audio', name: 'a.wav' })] });
+    await open();
+    expect(loadBuffer).toHaveBeenCalledWith('a', expect.any(ArrayBuffer));
+    server.list = healthy.list;
+    assets.openProjectAssets('project-2');
+    expect(releaseBuffer).toHaveBeenCalledWith('a');
+    await idle();
+
+    // The same when the other project is opened while the sound is decoded.
+    releaseBuffer.mockClear();
+    let decoded = () => {};
+    loadBuffer.mockImplementationOnce(() => new Promise<void>((resolve) => { decoded = resolve; }));
+    server.list = () => answer(200, { assets: [listed('b', { kind: 'audio', name: 'b.wav' })] });
+    assets.openProjectAssets('project-3');
+    await vi.waitFor(() => expect(loadBuffer).toHaveBeenLastCalledWith('b', expect.any(ArrayBuffer)));
+    server.list = healthy.list;
+    assets.openProjectAssets('project-4');
+    decoded();
+    await vi.waitFor(() => expect(releaseBuffer).toHaveBeenCalledWith('b'));
+    expect(state().present).toEqual(new Set());
+  });
+
+  it('keeps the sounds when what is open becomes a project', () => {
+    assets.assetPresent('a');
+    assets.openProjectAssets(PROJECT);
+    expect(releaseBuffer).not.toHaveBeenCalled();
   });
 
   it('still names a model that cannot be shown after another try', async () => {
@@ -230,7 +263,7 @@ describe('importing', () => {
     importPng(send);
     const id = (send.mock.calls[0] as unknown as string[])[4];
     expect(send).toHaveBeenCalledWith(DATA, 'wood.png', 'crate', 'sprite', id);
-    expect(state().uploading).toEqual(new Set([id]));
+    expect(state().uploading).toEqual(new Set([key(id)]));
     expect(assets.hasUnfinishedUploads()).toBe(true);
     await assets.uploadsSettled();
     expect(state().stored).toEqual(new Set([id]));
@@ -253,12 +286,12 @@ describe('importing', () => {
     server.complete = () => answer(422, { code: 'ASSET_REFUSED', error: 'The image is damaged.' });
     importPng(() => ({ success: true }));
     await assets.uploadsSettled();
-    expect(Object.values(state().failedUploads)).toEqual([{ name: 'wood.png', reason: 'The image is damaged.' }]);
+    expect(Object.values(state().failedUploads)).toEqual([{ name: 'wood.png', reason: 'The image is damaged.', projectId: PROJECT, canRetry: true }]);
     expect(toast.showPersistentError).toHaveBeenCalledWith(
       '"wood.png" is not stored with your project: The image is damaged. It stays in this tab. You can retry or download it in the Assets panel.',
       expect.anything());
     server.complete = healthy.complete;
-    assets.retryUploads();
+    retryAll();
     await assets.uploadsSettled();
     expect(state().failedUploads).toEqual({});
     expect(state().stored.size).toBe(1);
@@ -280,7 +313,7 @@ describe('importing', () => {
     const ids: string[] = [];
     const importOne = () => {
       importPng(() => ({ success: true }));
-      ids.push([...state().uploading].at(-1)!);
+      ids.push(idIn([...state().uploading].at(-1)!));
     };
     importOne();
     await assets.uploadsSettled();
@@ -297,7 +330,7 @@ describe('importing', () => {
   it('says that a file which was deleted while it was sent is stored after all', async () => {
     await open();
     importPng(() => ({ success: true }));
-    const [id] = [...state().uploading];
+    const id = idIn([...state().uploading][0]);
     assets.forgetAsset(id);
     await assets.uploadsSettled();
     expect(state().stored).toEqual(new Set([id]));
@@ -335,7 +368,7 @@ describe('importing', () => {
     assets.closeProjectAssets();
     expect(assets.hasUnfinishedUploads()).toBe(true);
     assets.openProjectAssets('project-2');
-    expect(state().failedUploads[id]).toEqual({ name: 'wood.png', reason: 'Your plan is full.' });
+    expect(state().failedUploads[id]).toEqual({ name: 'wood.png', reason: 'Your plan is full.', projectId: PROJECT, canRetry: true });
 
     const click = vi.fn();
     const link = { click, href: '', download: '' };
@@ -348,11 +381,75 @@ describe('importing', () => {
     // It goes to the project it was made in.
     server.begin = healthy.begin;
     fetchMock.mockClear();
-    assets.retryUploads();
+    retryAll();
     await assets.uploadsSettled();
     expect(fetchMock.mock.calls[0][0]).toBe(`/api/projects/${PROJECT}/assets`);
     expect(assets.hasUnfinishedUploads()).toBe(false);
     expect(state().stored.size).toBe(0);
+  });
+
+  // A remix has the ids of its original.
+  it('stores a file of this project while the last one stores another under the same id', async () => {
+    await open();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      if (input.startsWith(`/api/projects/${PROJECT}/`)) await held;
+      return respond(input, init);
+    });
+    const file = { name: 'a.png', kind: 'texture', data: DATA } as const;
+    assets.keepFile('a', file);
+    assets.openProjectAssets('project-2');
+    assets.keepFile('a', file);
+    await vi.waitFor(() => expect(state().stored).toEqual(new Set(['a'])));
+    expect(state().uploading).toEqual(new Set([key('a')]));
+    release();
+    await assets.uploadsSettled();
+    expect(fetchMock.mock.calls.map(([url]) => url)).toContain(`/api/projects/${PROJECT}/assets`);
+    expect(assets.hasUnfinishedUploads()).toBe(false);
+  });
+
+  it.each([['on', () => healthy.complete()], ['off', () => healthy.complete()], ['on', () => answer(422, { error: 'No.' })]] as const)(
+    'has a sky that was just imported, with storage %s', async (storage, complete) => {
+      if (storage === 'off') server.list = OFF;
+      server.complete = complete;
+      await open();
+      const { assetId } = files.importSky({ setCustomSkybox: () => ({ success: true }) }, { name: 'dawn.png', data: DATA });
+      await assets.uploadsSettled();
+      expect(state().present).toEqual(new Set([assetId]));
+      expect(files.importSky({ setCustomSkybox: () => ({ success: false, error: 'no' }) }, { name: 'dawn.png', data: DATA }).success).toBe(false);
+      expect(state().present.size).toBe(1);
+    });
+
+  it('keeps a generated sound that the engine refuses, for a download and not for a retry', async () => {
+    await open();
+    const setAudio = vi.fn();
+    const sink = files.generatedAudioSink({ importAudio: () => ({ success: false, error: 'too long' }), setAudio } as never);
+    const { attachGeneratedAudio } = await import('@/lib/generate/attachGeneratedAudio');
+    expect(() => attachGeneratedAudio({ kind: 'sfx', prompt: 'boom', audioBase64: 'Ynl0ZXM=', entityId: 'crate', sink }))
+      .toThrow('could not be imported: too long. You can download it in the Assets panel.');
+    expect(setAudio).not.toHaveBeenCalled();
+    expect(Object.values(state().failedUploads)).toEqual([
+      { name: 'sfx-boom', reason: 'the editor could not use it: too long', projectId: PROJECT, canRetry: false }]);
+    expect(assets.hasUnfinishedUploads()).toBe(true);
+    const link = { click: vi.fn(), href: '', download: '' };
+    vi.stubGlobal('document', { createElement: () => link });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+    assets.downloadUnstoredFile(Object.keys(state().failedUploads)[0]);
+    expect(link.click).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['\x89PNG\r\n\x1a\n', '.png'], ['\xff\xd8\xff', '.jpg'], ['glTF', '.glb'], ['{"asset"', '.gltf'], ['RIFF', '.wav'],
+    ['OggS', '.ogg'], ['fLaC', '.flac'], ['ID3', '.mp3'],
+  ])('downloads a file without an ending that starts with %j as %s', async (start, ending) => {
+    await open();
+    assets.keepForDownload({ name: 'music-calm', kind: 'audio', data: btoa(`${start} and more`) }, 'no');
+    const link = { click: vi.fn(), href: '', download: '' };
+    vi.stubGlobal('document', { createElement: () => link });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:x');
+    assets.downloadUnstoredFile(Object.keys(state().failedUploads)[0]);
+    expect(link.download).toBe(`music-calm${ending}`);
   });
 
   it('knows how much of the plan is in use', async () => {
@@ -421,6 +518,17 @@ describe('files from before they were stored', () => {
     expect(loadBuffer).toHaveBeenCalledWith('sound', expect.any(ArrayBuffer));
     await assets.uploadsSettled();
     expect(assets.filesNotStored()).toEqual([]);
+  });
+
+  it.each([['texture', true], ['skybox', false]] as const)('include a %s that no entity has', async (kind, isTileset) => {
+    await open();
+    const id = randomId();
+    if (isTileset) current.setState({ tilesets: { [id]: { assetId: id, name: 'Dungeon' } } as never });
+    await assets.importAgain({ id, name: 'Dungeon', kind }, png());
+    expect(restoreAsset).toHaveBeenCalledWith(id, kind, DATA);
+    expect(setTilesetImage.mock.calls).toEqual(isTileset ? [[id, DATA]] : []);
+    await assets.uploadsSettled();
+    expect(state().stored).toEqual(new Set([id]));
   });
 
   it('include the images of tilesets and the sky, which the engine does not list', () => {

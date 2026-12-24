@@ -1047,7 +1047,7 @@
     },
     {
       "name": "set_custom_skybox",
-      "description": "Apply a custom skybox from a base64-encoded image asset",
+      "description": "Apply a custom skybox from an equirectangular PNG image of at most 10 MB",
       "category": "environment",
       "parameters": {
         "type": "object",
@@ -1058,7 +1058,7 @@
           },
           "dataBase64": {
             "type": "string",
-            "description": "Base64-encoded image data"
+            "description": "Base64-encoded PNG, at most 10 MB decoded"
           }
         },
         "required": [

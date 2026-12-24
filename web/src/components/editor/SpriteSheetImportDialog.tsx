@@ -195,15 +195,6 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
   const handleImport = useCallback(() => {
     if (!image || !primaryId) return;
 
-    const editor = useEditorStore.getState();
-    // The sheet names the image by the id it is imported under, or it is never cut (#10408).
-    const { success, error: reason, assetId } = importTexture(
-      editor, { name: fileName, data: imageData }, primaryId, defaultTextureSlot(primaryId, editor.sprites),
-    );
-    if (!success) {
-      setError(`The image could not be used: ${reason}`);
-      return;
-    }
     const importResult: SpriteSheetImportResult = {
       image,
       width: imageWidth,
@@ -217,9 +208,23 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
       frames,
     };
 
+    // The sheet names the image by the id it is imported under, or it is never cut (#10408).
+    // It goes first: a sheet that is refused must not leave its image behind.
+    const editor = useEditorStore.getState();
+    const before = editor.spriteSheets[primaryId];
+    const assetId = crypto.randomUUID();
     const sheetData = buildSpriteSheetData(assetId, importResult, fileName.replace(/\.[^.]+$/, ''));
     if (!setSpriteSheet(primaryId, sheetData)) {
       setError('This sheet could not be used. Try fewer rows and columns, or another image.');
+      return;
+    }
+    const { success, error: reason } = importTexture(
+      editor, { name: fileName, data: imageData }, primaryId, defaultTextureSlot(primaryId, editor.sprites), assetId,
+    );
+    if (!success) {
+      if (before) setSpriteSheet(primaryId, before);
+      else editor.removeSpriteSheet(primaryId);
+      setError(`The image could not be used: ${reason}`);
       return;
     }
     onClose();
@@ -253,6 +258,7 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
           <h2 id="sprite-import-dialog-title" className="text-base font-semibold text-zinc-100">Import Sprite Sheet</h2>
           <button
             onClick={onClose}
+            aria-label="Close"
             className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
           >
             <X size={18} />
@@ -350,8 +356,9 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs text-zinc-400">Columns</label>
+                    <label htmlFor="sprite-import-columns" className="mb-1 block text-xs text-zinc-400">Columns</label>
                     <input
+                      id="sprite-import-columns"
                       type="number"
                       min={1}
                       max={64}
@@ -362,8 +369,9 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
                   </div>
 
                   <div>
-                    <label className="mb-1 block text-xs text-zinc-400">Rows</label>
+                    <label htmlFor="sprite-import-rows" className="mb-1 block text-xs text-zinc-400">Rows</label>
                     <input
+                      id="sprite-import-rows"
                       type="number"
                       min={1}
                       max={64}

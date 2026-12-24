@@ -104,7 +104,7 @@ export default defineConfig({
   // e2e/engine/modelImport.spec.ts (#10597) imports a model that cannot be shown and
   // another in its place: one engine boot, under the default cap.
   // e2e/engine/projectAssets.spec.ts (#10565) does it for an imported model, texture
-  // and sky, and for a sprite sheet, and looks at the pixels: four engine boots, under
+  // and sky, for a sprite sheet and for a tileset, and looks at the pixels: six engine boots, under
   // the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
 const SRC = fileURLToPath(new URL('../../../', import.meta.url));
-const SENDS_A_FILE = /\b(importGltf|loadTexture|importAudio|setCustomSkybox|restoreAsset)\s*\(|\.(importGltf|loadTexture|importAudio|setCustomSkybox|restoreAsset)\b/;
+const SENDS_A_FILE = /\b(importGltf|loadTexture|importAudio|setCustomSkybox|restoreAsset|setTilesetImage)\s*\(|\.(importGltf|loadTexture|importAudio|setCustomSkybox|restoreAsset|setTilesetImage)\b/;
 /** The slices send the commands. These two decide what is stored. */
 const ALLOWED = ['lib/assets/importFiles.ts', 'lib/assets/projectAssets.ts', 'stores/slices/assetSlice.ts', 'stores/slices/lightingSlice.ts'];
 

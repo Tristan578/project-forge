@@ -3,7 +3,8 @@
 import { useMemo, useRef } from 'react';
 import { Loader2 } from 'lucide-react';
 import {
-  downloadUnstoredFile, forgetAsset, importAgain, NOT_KEPT_NOTICE, restoreFiles, retryUploads, sceneFiles, useProjectAssets, type SceneFile,
+  downloadUnstoredFile, forgetUpload, importAgain, NOT_KEPT_NOTICE, restoreFiles, retryUploads, sceneFiles, useProjectAssets,
+  type FailedUpload, type SceneFile,
 } from '@/lib/assets/projectAssets';
 import type { ProjectAssetKind } from '@/lib/config/projectAssets';
 import { useEditorStore } from '@/stores/editorStore';
@@ -15,12 +16,13 @@ const BUTTON = 'min-h-[24px] rounded bg-zinc-700 px-2 text-xs text-zinc-100 hove
 
 /** What the Assets panel says about storing the project's files (#10565). */
 export function ProjectFilesStatus() {
-  const { storage, listRead, listFailed, stored, present, uploading, failedUploads, restoring, failedRestores, unusable } = useProjectAssets();
+  const { projectId, storage, listRead, listFailed, stored, present, uploading, failedUploads, restoring, failedRestores, unusable } = useProjectAssets();
   const assetRegistry = useEditorStore((s) => s.assetRegistry);
   const tilesets = useEditorStore((s) => s.tilesets);
   const environment = useEditorStore((s) => s.environment);
   const used = useMemo(() => sceneFiles({ assetRegistry, tilesets, environment }), [assetRegistry, tilesets, environment]);
-  const notUploaded = Object.entries(failedUploads);
+  const notUploaded = Object.entries(failedUploads).filter(([, file]) => file.projectId === projectId);
+  const ofOthers = Object.entries(failedUploads).filter(([, file]) => file.projectId !== projectId);
   const notLoaded = Object.entries(failedRestores);
   const notShown = Object.entries(unusable);
   // Until the list has been read, a file that is not here may still be stored.
@@ -47,8 +49,13 @@ export function ProjectFilesStatus() {
         </p>
       )}
       {notUploaded.length > 0 && (
-        <FileList title="Not stored with your project:" files={notUploaded} onDownload={downloadUnstoredFile} onDismiss={forgetAsset}>
-          <button type="button" className={BUTTON} aria-label="Retry: store these files" onClick={retryUploads}>Retry</button>
+        <FileList title="Not stored with your project:" files={notUploaded} onDownload={downloadUnstoredFile} onDismiss={forgetUpload}>
+          <RetryUploads files={notUploaded} label="Retry: store these files" />
+        </FileList>
+      )}
+      {ofOthers.length > 0 && (
+        <FileList title="Not stored with the project you had open before:" files={ofOthers} onDownload={downloadUnstoredFile} onDismiss={forgetUpload}>
+          <RetryUploads files={ofOthers} label="Retry: store the files of the other project" />
         </FileList>
       )}
       {notLoaded.length > 0 && (
@@ -74,6 +81,12 @@ export function ProjectFilesStatus() {
       )}
     </div>
   );
+}
+
+function RetryUploads({ files, label }: { files: [string, FailedUpload][]; label: string }) {
+  const keys = files.filter(([, { canRetry }]) => canRetry).map(([key]) => key);
+  if (keys.length === 0) return null;
+  return <button type="button" className={BUTTON} aria-label={label} onClick={() => retryUploads(keys)}>Retry</button>;
 }
 
 function FileList({ title, files, onDownload, onDismiss, children }: {

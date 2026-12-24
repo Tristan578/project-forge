@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState, useRef } from 'react';
 import { Upload } from 'lucide-react';
 import { importTilesetImage } from '@/lib/assets/importFiles';
+import { hasStorableId, importAgain } from '@/lib/assets/projectAssets';
 import { fileReadFailureMessage, readTextureFile } from '@/lib/engine/textureFormatGuard';
 import { showError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
@@ -35,6 +36,7 @@ export function TilesetPanel() {
   const [selection, setSelection] = useState<TileSelection | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const sameTilesetRef = useRef<HTMLInputElement>(null);
 
   const activeTileset = activeTilesetId ? tilesets[activeTilesetId] : null;
   const tilesetEntries = Object.entries(tilesets);
@@ -203,7 +205,31 @@ export function TilesetPanel() {
             })}
           </div>
           {backgroundImage === 'none' && (
-            <p className="mt-2 text-xs text-zinc-400">The image for this tileset is not available. Import it again to see the tiles.</p>
+            hasStorableId(activeTileset.assetId) ? (
+              <div className="mt-2 text-xs text-zinc-400">
+                <p>The image for this tileset is not available. Import it again to see the tiles.</p>
+                <button
+                  type="button"
+                  className="mt-1 min-h-[24px] rounded bg-zinc-700 px-2 text-zinc-100 hover:bg-zinc-600"
+                  onClick={() => sameTilesetRef.current?.click()}
+                >
+                  Import the image again
+                </button>
+                <input
+                  ref={sameTilesetRef} type="file" accept="image/png,image/jpeg" className="hidden"
+                  aria-label={`Image for ${activeTileset.name ?? 'this tileset'}`}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void importAgain({ id: activeTileset.assetId, name: activeTileset.name ?? 'Tileset', kind: 'texture' }, file);
+                  }}
+                />
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-zinc-400">
+                The image for this tileset is not available. It was imported before images were stored, so import it as a new tileset.
+              </p>
+            )
           )}
           {tileCount > MAX_TILES_SHOWN && (
             <p className="mt-2 text-xs text-zinc-400">

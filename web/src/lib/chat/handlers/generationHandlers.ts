@@ -11,7 +11,7 @@ import { useGenerationStore } from '@/stores/generationStore';
 import type { GenerationType } from '@/stores/generationStore';
 import { enrichPrompt, enrichSfxPrompt, enrichMusicPrompt, enrichVoiceStyle } from '@/lib/generate/promptEnricher';
 import { generatedAudioSink } from '@/lib/assets/importFiles';
-import { attachGeneratedAudio } from '@/lib/generate/attachGeneratedAudio';
+import { attachGeneratedAudio, SoundNotImportedError, type AttachGeneratedAudioOptions } from '@/lib/generate/attachGeneratedAudio';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { EmptyArtifactError } from '@/lib/generate/emptyArtifactError';
 import { DIRECT_CAPABILITY_PROVIDER, getCapabilityUnavailability } from '@/lib/config/providers';
@@ -127,6 +127,16 @@ async function queryStatus(
       ...(data.error ? { error: data.error } : {}),
     },
   };
+}
+
+/** The refusal is for the person, so it is an answer and not an exception. */
+function attachOrRefuse(options: AttachGeneratedAudioOptions): { assetName: string } | { error: string } {
+  try {
+    return { assetName: attachGeneratedAudio(options) };
+  } catch (error) {
+    if (error instanceof SoundNotImportedError) return { error: error.message };
+    throw error;
+  }
 }
 
 export const generationHandlers: Record<string, ToolHandler> = {
@@ -355,13 +365,15 @@ export const generationHandlers: Record<string, ToolHandler> = {
     if (typeof data.audioBase64 !== 'string' || data.audioBase64.length === 0) {
       return { success: false, error: new EmptyArtifactError('Sound effect', 'audio').message };
     }
-    const assetName = attachGeneratedAudio({
+    const attached = attachOrRefuse({
       kind: 'sfx',
       prompt: p.data.prompt,
       audioBase64: data.audioBase64,
       entityId: p.data.entityId,
       sink: generatedAudioSink(ctx.store),
     });
+    if ('error' in attached) return { success: false, error: attached.error };
+    const { assetName } = attached;
 
     return {
       success: true,
@@ -390,13 +402,15 @@ export const generationHandlers: Record<string, ToolHandler> = {
     if (typeof data.audioBase64 !== 'string' || data.audioBase64.length === 0) {
       return { success: false, error: new EmptyArtifactError('Voice', 'audio').message };
     }
-    const assetName = attachGeneratedAudio({
+    const attached = attachOrRefuse({
       kind: 'voice',
       prompt: p.data.text,
       audioBase64: data.audioBase64,
       entityId: p.data.entityId,
       sink: generatedAudioSink(ctx.store),
     });
+    if ('error' in attached) return { success: false, error: attached.error };
+    const { assetName } = attached;
 
     return {
       success: true,
@@ -473,13 +487,15 @@ export const generationHandlers: Record<string, ToolHandler> = {
     // paths, and a truthy non-string would take the sync path and then be cast
     // to `string` on the way into a store action.
     if (typeof data.audioBase64 === 'string' && data.audioBase64.length > 0) {
-      const assetName = attachGeneratedAudio({
+      const attached = attachOrRefuse({
         kind: 'music',
         prompt: p.data.prompt,
         audioBase64: data.audioBase64,
         entityId: musicEntityId && musicAutoPlace ? musicEntityId : undefined,
         sink: generatedAudioSink(ctx.store),
       });
+      if ('error' in attached) return { success: false, error: attached.error };
+      const { assetName } = attached;
       // In-app AI parity with GenerateMusicDialog (#9854): the chat tool's
       // generated track must land as an editable clip in the Music Arrangement
       // editor, not only attach to an entity. `typeof`/`Number.isFinite`, not

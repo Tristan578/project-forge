@@ -233,7 +233,8 @@ export const AssetPanel = memo(function AssetPanel() {
         // As for a model: a throw from the store action is reported as an
         // import failure and the next file still imports.
         try {
-          importSound(useEditorStore.getState(), { name: file.name, data: base64 });
+          const { success, error } = importSound(useEditorStore.getState(), { name: file.name, data: base64 });
+          if (!success) failures.report(assetImportFailureMessage(file.name, new Error(error)));
         } catch (error) {
           failures.report(assetImportFailureMessage(file.name, error));
         }
@@ -309,7 +310,8 @@ export const AssetPanel = memo(function AssetPanel() {
           const base64 = await readOrReport(file, fileToBase64, failures);
           if (base64 === null) continue;
           try {
-            importSound(useEditorStore.getState(), { name: file.name, data: base64 });
+            const { success, error } = importSound(useEditorStore.getState(), { name: file.name, data: base64 });
+            if (!success) failures.report(assetImportFailureMessage(file.name, new Error(error)));
           } catch (error) {
             failures.report(assetImportFailureMessage(file.name, error));
           }

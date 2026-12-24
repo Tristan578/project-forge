@@ -8,11 +8,13 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
+import { loadImageFile } from '@/lib/sprites/sheetImporter';
 import { SceneSettings } from '../SceneSettings';
 import { showError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 
+vi.mock('@/lib/sprites/sheetImporter', () => ({ loadImageFile: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ showInfo: vi.fn(), showError: vi.fn(), showPersistentError: vi.fn() }));
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
@@ -453,6 +455,27 @@ describe('SceneSettings', () => {
     pick();
     await vi.waitFor(() => expect(showError).toHaveBeenCalledWith(
       'Couldn\'t use "dawn.png" as the sky: the sky image is over the 10 MB limit'));
+  });
+
+  it('makes a sky smaller when it is not a small PNG', async () => {
+    setupStore();
+    render(<SceneSettings />);
+    mockSetCustomSkybox.mockReset().mockReturnValue({ success: true });
+    vi.mocked(loadImageFile).mockResolvedValue({ naturalWidth: 8192, naturalHeight: 4096 } as HTMLImageElement);
+    const drawn: number[][] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+      return { drawImage: () => { drawn.push([this.width, this.height]); } } as never;
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,c21hbGw=');
+    const large = new File(['bytes'], 'dawn.png', { type: 'image/png' });
+    Object.defineProperty(large, 'size', { value: 10 * 1024 * 1024 + 1 });
+    for (const file of [large, new File(['bytes'], 'dawn.jpg', { type: 'image/jpeg' })]) {
+      mockSetCustomSkybox.mockClear();
+      fireEvent.change(screen.getByLabelText('Upload skybox image'), { target: { files: [file] } });
+      await vi.waitFor(() => expect(mockSetCustomSkybox).toHaveBeenCalledWith(expect.any(String), 'data:image/png;base64,c21hbGw='));
+    }
+    expect(drawn).toEqual([[2048, 1024], [2048, 1024]]);
+    vi.restoreAllMocks();
   });
 
   it('opens docs on help button', () => {

@@ -20,8 +20,8 @@ import { inferSfxCategory, getSpatialDefaults } from '@/lib/generate/postProcess
 
 /** The two actions this needs, passed in rather than imported. */
 export interface GeneratedAudioSink {
-  /** `importSound`, which gives the clip an id and stores it with the project. */
-  importSound: (dataBase64: string, name: string) => { assetId: string };
+  /** `importGeneratedSound`, which gives the clip an id and stores it with the project. */
+  importSound: (dataBase64: string, name: string) => { assetId: string; success: boolean; error?: string | undefined };
   setAudio: (entityId: string, data: Partial<AudioData>) => void;
 }
 
@@ -63,7 +63,18 @@ export function generatedAudioAssetName(kind: GeneratedAudioKind, prompt: string
   return `${kind}-${prompt.slice(0, 20)}`;
 }
 
-/** Returns the asset name the clip was imported under. */
+/** The clip exists, and the editor could not take it. The message is for the person. */
+export class SoundNotImportedError extends Error {
+  constructor(reason = 'the engine refused it') {
+    super(`The sound was generated, but could not be imported: ${reason}. You can download it in the Assets panel.`);
+    this.name = 'SoundNotImportedError';
+  }
+}
+
+/**
+ * Returns the asset name the clip was imported under.
+ * @throws {SoundNotImportedError} When it was refused. No entity is changed then.
+ */
 export function attachGeneratedAudio({
   kind,
   prompt,
@@ -72,7 +83,8 @@ export function attachGeneratedAudio({
   sink,
 }: AttachGeneratedAudioOptions): string {
   const assetName = generatedAudioAssetName(kind, prompt);
-  const { assetId } = sink.importSound(audioBase64, assetName);
+  const { assetId, success, error } = sink.importSound(audioBase64, assetName);
+  if (!success) throw new SoundNotImportedError(error);
 
   if (entityId) {
     if (kind === 'music') {

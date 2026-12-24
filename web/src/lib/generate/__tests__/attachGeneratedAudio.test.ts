@@ -19,7 +19,7 @@ function sink(): {
   importSound: Mock<GeneratedAudioSink['importSound']>;
   setAudio: Mock<GeneratedAudioSink['setAudio']>;
 } {
-  return { importSound: vi.fn(() => ({ assetId: 'clip-id' })), setAudio: vi.fn() };
+  return { importSound: vi.fn(() => ({ assetId: 'clip-id', success: true })), setAudio: vi.fn() };
 }
 
 describe('generatedAudioAssetName', () => {

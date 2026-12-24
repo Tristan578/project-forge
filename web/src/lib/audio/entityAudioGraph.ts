@@ -12,19 +12,15 @@
  * TWO ID PROBLEMS MAKE THIS MORE THAN A FUNCTION CALL.
  *
  * 1. The engine accepts the bytes for validation and metadata sizing, but it
- *    does not echo them back or let JS choose the asset id. Instead,
- *    `apply_audio_import` mints a fresh `Uuid::new_v4()`. The only thing
- *    correlating the import with the resulting `ASSET_IMPORTED` event is the
- *    name the engine echoes back — hence the name-keyed queue below rather
- *    than a plain `Map<assetId, bytes>`.
+ *    does not echo them back. Editor imports choose the asset id themselves
+ *    (`lib/assets/importFiles.ts`); any other caller gets one that
+ *    `apply_audio_import` mints. The queue below is keyed by the name that
+ *    `ASSET_IMPORTED` echoes back, which works for both.
  *
- * 2. `assetId` on an entity is not always an asset id. The generation handlers
- *    call `importAudio(base64, assetName)` and then `setAudio(entityId, {
- *    assetId: assetName })`, so the entity points at the human-readable name
- *    while the registry keys the uuid. `resolveAudioAssetId` bridges the two.
- *    Rewriting either side is an engine change (a stable, JS-supplied asset id)
- *    and is tracked separately; the alias is what makes the audio audible
- *    without one.
+ * 2. `assetId` on an entity is not always an asset id. Scenes from before
+ *    #10565 name a generated clip by its human-readable name, and music clips
+ *    still do, while the registry keys the uuid. `resolveAudioAssetId` bridges
+ *    the two.
  *
  * The queue is bounded and take-once. Bounded by BOTH entry count and total
  * bytes, because an `ASSET_IMPORTED` that never arrives — a rejected file, a

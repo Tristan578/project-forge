@@ -11,6 +11,7 @@ import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import { importSky } from '@/lib/assets/importFiles';
 import { imageToPng } from '@/lib/assets/imageToPng';
 import { fileReadFailureMessage, readTextureFile } from '@/lib/engine/textureFormatGuard';
+import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
 import { loadImageFile } from '@/lib/sprites/sheetImporter';
 import { showError } from '@/lib/toast';
 import { linearToHex, hexToLinear } from '@/lib/colorUtils';
@@ -18,6 +19,9 @@ import { BridgeToolsSection } from './BridgeToolsSection';
 import { CompletionModeSection } from './CompletionModeSection';
 
 /** Visible tab text, reused as the name of the tab's slider group. */
+/** In pixels. The engine shows no more than half of this. */
+const WIDEST_SKY = 2048;
+
 const GRADING_SECTION_LABELS = {
   shadows: 'Shadows',
   midtones: 'Midtones',
@@ -73,8 +77,9 @@ export function SceneSettings() {
       const file = files?.[0];
       if (!file) return;
       try {
-        // The engine takes a sky as PNG only.
-        const data = file.type === 'image/png' ? await readTextureFile(file) : imageToPng(await loadImageFile(file));
+        // The engine takes a sky as PNG only, of 10 MB.
+        const data = file.type === 'image/png' && file.size <= PROJECT_ASSET_LIMITS.skyboxBytes
+          ? await readTextureFile(file) : imageToPng(await loadImageFile(file), WIDEST_SKY);
         const result = importSky(useEditorStore.getState(), { name: file.name, data });
         if (!result.success) showError(`Couldn't use "${file.name}" as the sky: ${result.error}`);
       } catch {

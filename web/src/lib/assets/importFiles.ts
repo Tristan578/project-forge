@@ -11,7 +11,7 @@ import type { ProjectAssetKind } from '@/lib/config/projectAssets';
 import type { EditorState } from '@/stores/editorStore';
 import type { AssetCommandResult } from '@/stores/slices/assetSlice';
 import type { GeneratedAudioSink } from '@/lib/generate/attachGeneratedAudio';
-import { keepFile } from './projectAssets';
+import { assetPresent, keepFile, keepForDownload } from './projectAssets';
 import { textureKindForSlot } from './textureKinds';
 
 /** The store, or what a chat tool or a test has in its place. */
@@ -42,8 +42,10 @@ export function importModel(target: ImportTarget, file: FileToImport, targetEnti
   return finish(assetId, 'model', file, target.importGltf(file.data, file.name, targetEntityId, assetId));
 }
 
-export function importTexture(target: ImportTarget, file: FileToImport, entityId: string, slot: string): ImportResult {
-  const assetId = crypto.randomUUID();
+/** @param assetId Given when something else, such as a sprite sheet, names the image already. */
+export function importTexture(
+  target: ImportTarget, file: FileToImport, entityId: string, slot: string, assetId: string = crypto.randomUUID(),
+): ImportResult {
   return finish(assetId, textureKindForSlot(slot), file, target.loadTexture(file.data, file.name, entityId, slot, assetId));
 }
 
@@ -62,13 +64,23 @@ export function importSound(target: Pick<ImportTarget, 'importAudio'>, file: Fil
 
 export function importSky(target: Pick<ImportTarget, 'setCustomSkybox'>, file: FileToImport): ImportResult {
   const assetId = crypto.randomUUID();
-  return finish(assetId, 'skybox', file, target.setCustomSkybox(assetId, file.data));
+  const result = target.setCustomSkybox(assetId, file.data);
+  // The engine answers with the settings of the sky, which do not say that it has the file.
+  if (result?.success !== false) assetPresent(assetId);
+  return finish(assetId, 'skybox', file, result);
+}
+
+/** A sound that has been paid for. When the engine refuses it, it can be downloaded in the Assets panel. */
+export function importGeneratedSound(target: Pick<ImportTarget, 'importAudio'>, file: FileToImport): ImportResult {
+  const result = importSound(target, file);
+  if (!result.success) keepForDownload({ name: file.name, kind: 'audio', data: file.data }, `the editor could not use it: ${result.error}`);
+  return result;
 }
 
 /** For `attachGeneratedAudio`: the clip is stored as a generated file. */
 export function generatedAudioSink(store: Pick<EditorState, 'importAudio' | 'setAudio'>): GeneratedAudioSink {
   return {
-    importSound: (data, name) => importSound(store, { data, name }),
+    importSound: (data, name) => importGeneratedSound(store, { data, name }),
     setAudio: (entityId, audio) => store.setAudio(entityId, audio),
   };
 }

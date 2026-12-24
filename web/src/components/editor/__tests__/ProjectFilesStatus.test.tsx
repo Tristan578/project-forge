@@ -3,6 +3,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@/test/utils/componentTestUtils';
+import { importSky } from '@/lib/assets/importFiles';
 import { useProjectAssets } from '@/lib/assets/projectAssets';
 import { useEditorStore, type AssetMetadata } from '@/stores/editorStore';
 import { ProjectFilesStatus } from '../ProjectFilesStatus';
@@ -56,7 +57,7 @@ describe('ProjectFilesStatus', () => {
   it('names failed files with their reasons', () => {
     useProjectAssets.setState({
       stored: new Set(['hero']),
-      failedUploads: { a: { name: 'a.png', reason: 'The image is damaged.' } },
+      failedUploads: { 'p/a': { name: 'a.png', reason: 'The image is damaged.', projectId: 'p', canRetry: true } },
       failedRestores: { b: { name: 'b.png', reason: 'it could not be downloaded' } },
     });
     render(<ProjectFilesStatus />);
@@ -68,6 +69,33 @@ describe('ProjectFilesStatus', () => {
     expect(screen.getByRole('button', { name: 'Try again: load these files' })).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss: a.png' }));
     expect(useProjectAssets.getState().failedUploads).toEqual({});
+  });
+
+  it('keeps the files of another project apart, and offers no retry for a refused one', () => {
+    useProjectAssets.setState({
+      stored: new Set(['hero']),
+      failedUploads: {
+        'p/a': { name: 'sfx-boom', reason: 'the editor could not use it', projectId: 'p', canRetry: false },
+        'q/a': { name: 'theirs.png', reason: 'The upload was interrupted.', projectId: 'q', canRetry: true },
+      },
+    });
+    render(<ProjectFilesStatus />);
+    expect(screen.getByText('Not stored with your project:').parentElement!.textContent).not.toContain('theirs.png');
+    expect(screen.getByText(/project you had open before/).parentElement!.textContent).toContain('theirs.png');
+    expect(screen.queryByRole('button', { name: 'Retry: store these files' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry: store the files of the other project' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss: theirs.png' }));
+    expect(Object.keys(useProjectAssets.getState().failedUploads)).toEqual(['p/a']);
+  });
+
+  it('does not list a sky that was just imported', () => {
+    useProjectAssets.setState({ stored: new Set(['hero']), storage: 'off' });
+    const { environment } = useEditorStore.getState();
+    const { assetId } = importSky({ setCustomSkybox: () => ({ success: true }) }, { name: 'dawn.png', data: 'data:image/png;base64,Ynl0ZXM=' });
+    useEditorStore.setState({ environment: { ...environment, skyboxAssetId: assetId } });
+    render(<ProjectFilesStatus />);
+    expect(screen.queryByText(/were not stored/)).toBeNull();
+    useEditorStore.setState({ environment });
   });
 
   it('offers no second try for a model that cannot be shown', () => {
