@@ -148,6 +148,11 @@ describe('dragging in the hierarchy', () => {
 
   it('shows the top level as one place, and none for an object that is there already', () => {
     render(<SceneHierarchy />);
+    drag('dragStart', 'x');
+    drag('dragOver', 'q', 1);
+    expect(screen.getByRole('tree')).toHaveClass('ring-blue-500');
+    drag('dragOver', 'b', 1);
+    expect(screen.getByRole('tree')).not.toHaveClass('ring-blue-500');
     expect(dragTo('x', 'q', 1)).toEqual([null, 'root']);
     expect(sent.mock.calls).toEqual([['x', null, undefined]]);
     sent.mockClear();
@@ -244,6 +249,26 @@ describe('moving with the keyboard', () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it('shows on the screen why there is no such move, until something else is done', async () => {
+    render(<SceneHierarchy />);
+    const status = screen.getByRole('status');
+    await press('a', 'ArrowUp');
+    expect(status).not.toHaveClass('sr-only');
+    fireEvent.keyDown(row('a'), { key: 'ArrowDown' });
+    expect(status).toHaveClass('sr-only');
+    await press('b', 'ArrowDown');
+    expect(status).toHaveClass('sr-only');
+    expect(status).toHaveTextContent('Name b moved.');
+  });
+
+  it('says the same sentence again when the key is pressed again', async () => {
+    render(<SceneHierarchy />);
+    await press('a', 'ArrowUp');
+    const said = screen.getByRole('status').firstElementChild;
+    expect(await press('a', 'ArrowUp')).toBe('Name a not moved. It is the first one already.');
+    expect(screen.getByRole('status').firstElementChild).not.toBe(said);
+  });
+
   it('says the reason of the engine', async () => {
     refusal = 'The editor camera cannot be put into an object';
     render(<SceneHierarchy />);
@@ -266,7 +291,7 @@ describe('moving with the keyboard', () => {
     render(<SceneHierarchy />);
     act(() => row('b').focus());
     fireEvent.keyDown(row('b'), { key: 'ArrowDown', altKey: true });
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.getByRole('status')).toHaveTextContent(/^$/);
     await act(() => vi.advanceTimersByTimeAsync(REPARENT_ANSWER_TIMEOUT_MS));
     expect(screen.getByRole('status')).toHaveTextContent('The engine has not confirmed the move yet.');
     vi.useRealTimers();
