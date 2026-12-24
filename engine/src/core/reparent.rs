@@ -55,14 +55,22 @@ fn process_reparent(world: &mut World, ids: &HashMap<String, Entity>, request: &
         }
     }
 
-    // Also when the parent stays: the index counts the other children.
+    // Also when the parent stays: the place counts the other children.
     world.entity_mut(entity).remove::<ChildOf>();
     if let Some(parent) = new_parent {
-        let count = world.get::<Children>(parent).map_or(0, |children| children.len());
-        let index = request.insert_index.map_or(count, |index| index.min(count));
+        let index = place_in(world, parent, request.insert_index);
         world.entity_mut(parent).insert_children(index, &[entity]);
     }
     Ok(())
+}
+
+/// Where in the `Children` of `parent` the place `wanted` is. A place counts only what the
+/// hierarchy shows, which has an `EntityId`. An imported model, a tilemap and an effect also
+/// have children without one. No place, or one past the end, is after all of them.
+fn place_in(world: &World, parent: Entity, wanted: Option<usize>) -> usize {
+    let children = world.get::<Children>(parent).map_or(&[][..], |children| children);
+    let mut shown = (0..children.len()).filter(|index| world.entity(children[*index]).contains::<EntityId>());
+    wanted.and_then(|wanted| shown.nth(wanted)).unwrap_or(children.len())
 }
 
 /// Whether `entity` is `container`, or somewhere inside it.
@@ -170,6 +178,24 @@ mod tests {
         // Within the same parent, and past the end.
         ask(&mut world, &[("c", Some("p"), Some(1)), ("a", Some("p"), Some(9))]);
         assert_eq!(children(&world, e[0]), [e[3], e[2], e[1]]);
+    }
+
+    /// Moving A down in [hidden, A, B] changed nothing, and was announced as done.
+    #[test]
+    fn a_place_counts_only_what_the_hierarchy_shows() {
+        let (mut world, e) = world(&["p", "a", "b"]);
+        let [first, last] = [world.spawn_empty().id(), world.spawn_empty().id()];
+        world.entity_mut(e[0]).add_children(&[first, e[1], e[2], last]);
+        let mut shown_after = |entity: &str, index: usize| {
+            ask(&mut world, &[(entity, Some("p"), Some(index))]);
+            let all = children(&world, e[0]);
+            assert_eq!(all.len(), 4);
+            all.into_iter().filter(|child| ![first, last].contains(child)).collect::<Vec<_>>()
+        };
+        assert_eq!(shown_after("a", 1), [e[2], e[1]]);
+        assert_eq!(shown_after("a", 0), [e[1], e[2]]);
+        assert_eq!(shown_after("b", 0), [e[2], e[1]]);
+        assert_eq!(shown_after("b", 9), [e[1], e[2]]);
     }
 
     /// Opening or creating a scene removes every object that is not `Undeletable`, with what
