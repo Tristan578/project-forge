@@ -36,6 +36,7 @@
 
 use crate::core::animation_clip::AnimationClipData;
 use crate::core::audio::AudioData;
+use crate::core::game_camera::GameCameraData;
 use crate::core::game_components::GameComponentData;
 use crate::core::history::{EntitySnapshot, TransformSnapshot};
 use crate::core::lighting::LightData;
@@ -70,6 +71,8 @@ pub enum ComponentResyncKind {
     Physics2d,
     Joint2d,
     Tilemap,
+    GameCamera,
+    ActiveGameCamera,
 }
 
 /// A state re-report for one entity and one component kind.
@@ -173,6 +176,16 @@ pub enum ComponentResync {
         entity_id: String,
         data: Option<TilemapData>,
     },
+    /// `GAME_CAMERA_CHANGED` / `GAME_CAMERA_REMOVED`.
+    GameCamera {
+        entity_id: String,
+        data: Option<GameCameraData>,
+    },
+    /// `ACTIVE_GAME_CAMERA_CHANGED`. Describes the scene, not one entity: `None`
+    /// means that no camera is active.
+    ActiveGameCamera {
+        entity_id: Option<String>,
+    },
 }
 
 impl ComponentResync {
@@ -193,7 +206,9 @@ impl ComponentResync {
             | ComponentResync::Sprite { entity_id, .. }
             | ComponentResync::Physics2d { entity_id, .. }
             | ComponentResync::Joint2d { entity_id, .. }
-            | ComponentResync::Tilemap { entity_id, .. } => entity_id,
+            | ComponentResync::Tilemap { entity_id, .. }
+            | ComponentResync::GameCamera { entity_id, .. } => entity_id,
+            ComponentResync::ActiveGameCamera { entity_id } => entity_id.as_deref().unwrap_or_default(),
         }
     }
 
@@ -215,6 +230,8 @@ impl ComponentResync {
             ComponentResync::Physics2d { .. } => ComponentResyncKind::Physics2d,
             ComponentResync::Joint2d { .. } => ComponentResyncKind::Joint2d,
             ComponentResync::Tilemap { .. } => ComponentResyncKind::Tilemap,
+            ComponentResync::GameCamera { .. } => ComponentResyncKind::GameCamera,
+            ComponentResync::ActiveGameCamera { .. } => ComponentResyncKind::ActiveGameCamera,
         }
     }
 
@@ -241,6 +258,8 @@ impl ComponentResync {
             ComponentResync::Physics2d { data, .. } => data.is_some(),
             ComponentResync::Joint2d { data, .. } => data.is_some(),
             ComponentResync::Tilemap { data, .. } => data.is_some(),
+            ComponentResync::GameCamera { data, .. } => data.is_some(),
+            ComponentResync::ActiveGameCamera { entity_id } => entity_id.is_some(),
         }
     }
 }
@@ -388,6 +407,15 @@ pub fn resyncs_for_snapshot(snapshot: &EntitySnapshot) -> Vec<ComponentResync> {
             data: Some(data.clone()),
         });
     }
+    if let Some(data) = &snapshot.game_camera_data {
+        out.push(ComponentResync::GameCamera {
+            entity_id: id(),
+            data: Some(data.clone()),
+        });
+    }
+    if snapshot.active_game_camera {
+        out.push(ComponentResync::ActiveGameCamera { entity_id: Some(id()) });
+    }
 
     out
 }
@@ -453,6 +481,8 @@ mod tests {
         snapshot.physics2d_data = Some(Default::default());
         snapshot.physics2d_enabled = true;
         snapshot.tilemap_data = Some(Default::default());
+        snapshot.game_camera_data = Some(Default::default());
+        snapshot.active_game_camera = true;
         snapshot.game_components = Some(GameComponents {
             components: vec![GameComponentData::Health(HealthData::default())],
         });
@@ -473,6 +503,8 @@ mod tests {
             ComponentResyncKind::Sprite,
             ComponentResyncKind::Physics2d,
             ComponentResyncKind::Tilemap,
+            ComponentResyncKind::GameCamera,
+            ComponentResyncKind::ActiveGameCamera,
         ] {
             assert!(got.contains(&expected), "missing {expected:?} in {got:?}");
         }

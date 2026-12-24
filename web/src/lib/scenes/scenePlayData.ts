@@ -1,9 +1,11 @@
 /**
- * The per-entity data Play reads from the browser store, taken from a scene file (#10563).
+ * The per-entity data that Play and the AI tools read from the browser store, taken
+ * from a scene file (#10563, #10574).
  *
- * The engine holds all of this too, but reports it only for the entity that is
+ * The engine holds all of this too, but reports most of it only for the entity that is
  * selected. Until each entity had been clicked, Play in a reopened project ran no
- * scripts, and the win check found no win condition.
+ * scripts, the win check found no win condition, and an AI edit to a sprite started
+ * from default values and overwrote its saved look.
  *
  * Read a scene only after the engine has accepted it. The engine checks the file's size,
  * entity count and types, and refuses the whole file if any of them is wrong; nothing
@@ -14,11 +16,12 @@
  */
 import { parseEmittedGameComponents } from '@/lib/engine/gameComponentWire';
 import { parseGameCameraWire } from '@/lib/game/gameCameraPayload';
-import { defaultPhysics2dData, parsePhysics2dWire } from '@/lib/physics/physics2dPayload';
+import { defaultPhysics2dData, parseJoint2dWire, parsePhysics2dWire } from '@/lib/physics/physics2dPayload';
 import { parseSkeletonWire2d } from '@/lib/skeleton2d/skeletonPayload';
-import { parseTilemapWire } from '@/lib/sprite/sprite2dPayload';
+import { parseSpriteWire, parseTilemapWire } from '@/lib/sprite/sprite2dPayload';
 import type {
-  GameCameraData, GameComponentData, Physics2dData, ScriptData, SkeletonData2d, TilemapData,
+  GameCameraData, GameComponentData, Joint2dData, Physics2dData, ReverbZoneData, ScriptData, SkeletalAnimation2d,
+  SkeletonData2d, SpriteData, TerrainDataState, TilemapData,
 } from '@/stores/slices/types';
 
 type Fields = Record<string, unknown>;
@@ -33,6 +36,13 @@ export interface ScenePlayData {
   physics2dEnabled: Record<string, boolean>;
   tilemaps: Record<string, TilemapData>;
   skeletons2d: Record<string, SkeletonData2d>;
+  sprites: Record<string, SpriteData>;
+  joints2d: Record<string, Joint2dData>;
+  reverbZones: Record<string, ReverbZoneData>;
+  reverbZonesEnabled: Record<string, boolean>;
+  terrainData: Record<string, TerrainDataState>;
+  /** Always empty here: the engine reports every clip that a scene restores once it has applied it. */
+  skeletalAnimations2d: Record<string, SkeletalAnimation2d[]>;
   /** Always null here: they describe the selected entity, and a load selects nothing. */
   primaryScript: ScriptData | null;
   primaryGameComponents: GameComponentData[] | null;
@@ -70,20 +80,61 @@ function readPhysics2d(value: unknown): Physics2dData | null {
 const camelCase = (key: string) => key.replace(/_([a-z])/g, (_match, letter: string) => letter.toUpperCase());
 
 /**
- * A scene file nests the camera's settings under the name of its mode, in the engine's
- * spelling: `{ mode: { FirstPerson: { eye_height } }, target_entity }`. Events send
- * `{ mode: 'firstPerson', eyeHeight, targetEntity }` (`GameCameraMode::to_flat` in
- * `engine/src/core/game_camera.rs`).
+ * A scene file nests the settings of a camera mode or a joint type under its name, in
+ * the engine's spelling: `{ FirstPerson: { eye_height } }`. Events send the name and
+ * the settings side by side: `firstPerson`, `eyeHeight` (the `to_flat` functions in
+ * `engine/src/core/game_camera.rs` and `physics_2d.rs`).
  */
-function readCamera(value: unknown): GameCameraData | null {
-  if (!isObject(value) || !isObject(value.mode)) return null;
-  const [variant, settings] = Object.entries(value.mode)[0] ?? [];
+function readVariant(value: unknown): { name: string; settings: Fields } | null {
+  const [variant, settings] = isObject(value) ? Object.entries(value)[0] ?? [] : [];
   if (variant === undefined || !isObject(settings)) return null;
-  return parseGameCameraWire({
-    ...Object.fromEntries(Object.entries(settings).map(([key, setting]) => [camelCase(key), setting])),
-    mode: variant.charAt(0).toLowerCase() + variant.slice(1),
-    targetEntity: value.target_entity,
-  });
+  return {
+    name: variant.charAt(0).toLowerCase() + variant.slice(1),
+    settings: Object.fromEntries(Object.entries(settings).map(([key, setting]) => [camelCase(key), setting])),
+  };
+}
+
+function readCamera(value: unknown): GameCameraData | null {
+  const mode = isObject(value) ? readVariant(value.mode) : null;
+  if (!isObject(value) || !mode) return null;
+  return parseGameCameraWire({ ...mode.settings, mode: mode.name, targetEntity: value.target_entity });
+}
+
+function readJoint2d(value: unknown): Joint2dData | null {
+  const type = isObject(value) ? readVariant(value.joint_type) : null;
+  if (!isObject(value) || !type) return null;
+  return parseJoint2dWire({
+    ...type.settings,
+    entityId: 'entity',
+    targetEntityId: value.target_entity_id,
+    jointType: type.name,
+    localAnchor1: value.local_anchor1,
+    localAnchor2: value.local_anchor2,
+  })?.data ?? null;
+}
+
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+function readReverbZone(value: unknown): ReverbZoneData | null {
+  if (!isObject(value) || !isObject(value.shape)) return null;
+  const { shape, preset, wetMix, decayTime, preDelay, blendRadius, priority } = value;
+  const numbers = [wetMix, decayTime, preDelay, blendRadius, priority];
+  if (typeof preset !== 'string' || !numbers.every(isNumber)) return null;
+  const fields = { preset, wetMix, decayTime, preDelay, blendRadius, priority } as Omit<ReverbZoneData, 'shape'>;
+  if (shape.type === 'sphere' && isNumber(shape.radius)) {
+    return { ...fields, shape: { type: 'sphere', radius: shape.radius } };
+  }
+  if (shape.type !== 'box' || !Array.isArray(shape.size)) return null;
+  const [x, y, z] = shape.size as unknown[];
+  return isNumber(x) && isNumber(y) && isNumber(z) ? { ...fields, shape: { type: 'box', size: [x, y, z] } } : null;
+}
+
+function readTerrain(value: unknown): TerrainDataState | null {
+  if (!isObject(value)) return null;
+  const { noiseType, octaves, frequency, amplitude, heightScale, seed, resolution, size } = value;
+  if (noiseType !== 'perlin' && noiseType !== 'simplex' && noiseType !== 'value') return null;
+  const numbers = { octaves, frequency, amplitude, heightScale, seed, resolution, size };
+  return Object.values(numbers).every(isNumber) ? { noiseType, ...numbers } as TerrainDataState : null;
 }
 
 /**
@@ -94,6 +145,8 @@ export function readPlayDataFromSceneData(scene: unknown): ScenePlayData {
   const data: ScenePlayData = {
     allScripts: {}, allGameComponents: {}, allGameCameras: {}, activeGameCameraId: null,
     physics2d: {}, physics2dEnabled: {}, tilemaps: {}, skeletons2d: {},
+    sprites: {}, joints2d: {}, reverbZones: {}, reverbZonesEnabled: {}, terrainData: {},
+    skeletalAnimations2d: {},
     primaryScript: null, primaryGameComponents: null,
   };
   const entities = isObject(scene) && Array.isArray(scene.entities) ? scene.entities : [];
@@ -121,6 +174,11 @@ export function readPlayDataFromSceneData(scene: unknown): ScenePlayData {
     if (Object.hasOwn(data.physics2d, entityId)) data.physics2dEnabled[entityId] = entity.physics2dEnabled === true;
     keep(data.tilemaps, entity.tilemapData, parseTilemapWire);
     keep(data.skeletons2d, entity.skeleton2dData, parseSkeletonWire2d);
+    keep(data.sprites, entity.spriteData, parseSpriteWire);
+    keep(data.joints2d, entity.joint2dData, readJoint2d);
+    keep(data.reverbZones, entity.reverbZoneData, readReverbZone);
+    if (Object.hasOwn(data.reverbZones, entityId)) data.reverbZonesEnabled[entityId] = entity.reverbZoneEnabled === true;
+    keep(data.terrainData, entity.terrainData, readTerrain);
   }
   return data;
 }

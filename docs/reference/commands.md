@@ -5490,7 +5490,7 @@ Set which entity is the active game camera for play mode
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | Yes | Entity ID to make active camera (or null to clear) |
+| `entityId` | string,null | Yes | Entity ID to make active camera (or null to clear) |
 
 **Example:**
 ```json

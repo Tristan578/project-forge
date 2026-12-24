@@ -131,6 +131,19 @@ pub struct ModeRestoreSet;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Physics2dWriteSet;
 
+/// Systems that apply commands which a running game's scripts can send.
+///
+/// Ordered BEFORE [`ModeRestoreSet`]. Scripts send these every frame, so some
+/// are still queued in the frame of Stop. Applied after the restore, they would
+/// write the game's values into the authored scene, and a camera command would
+/// become an undo step (#10579). Applied before it, the restore reverts them.
+/// The edge also flushes deferred spawns, so that the restore can see them.
+///
+/// Not here: `Physics2dWriteSet`, which is after the restore by an earlier
+/// decision (#9274). Ordering only, no run condition.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PlayCommandSet;
+
 /// Systems that should only run during Play (not Paused, not Edit).
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PlaySystemSet;

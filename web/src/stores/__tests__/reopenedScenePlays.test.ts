@@ -23,6 +23,7 @@ import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { createCheckpoint, saveProjectScenes } from '@/lib/scenes/sceneManager';
 import { attachFixtureValidator, projectFixture, sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
 import { quarantineRemixedScripts } from '@/lib/security/remixSanitizer';
+import { releaseEntityAudio } from '@/lib/audio/entityAudioGraph';
 import { useChatStore } from '@/stores/chatStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { cancelDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
@@ -31,6 +32,9 @@ vi.mock('@/lib/sceneFile', async (original) => ({
   ...(await original<typeof import('@/lib/sceneFile')>()), openSceneFilePicker: vi.fn(),
 }));
 vi.mock('@/lib/export/zipExporter', () => ({ exportAsZip: vi.fn(async () => new Blob(['game'])) }));
+vi.mock('@/lib/audio/entityAudioGraph', async (original) => ({
+  ...(await original<typeof import('@/lib/audio/entityAudioGraph')>()), releaseEntityAudio: vi.fn(),
+}));
 
 type Message = { type: string } & Record<string, unknown>;
 let workerMessages: Message[] = [];
@@ -109,6 +113,11 @@ function attachEngine() {
   let beforePlay = scripts;
   let corrupt = false;
   const report = (type: string, payload: unknown) => emit({ type, payload });
+  const reportGraph = () => report('SCENE_GRAPH_UPDATE', {
+    nodes: Object.fromEntries(current.entities.map(({ entityId, name, parentId, visible }) =>
+      [entityId, { entityId, name, parentId, visible, children: [], components: [] }])),
+    rootIds: current.entities.map(({ entityId }) => entityId),
+  });
   const adopt = (next: typeof current) => {
     current = next;
     scripts = Object.fromEntries(next.entities.flatMap((e) => {
@@ -117,12 +126,31 @@ function attachEngine() {
     }));
     report('SELECTION_CHANGED', { selectedIds: [], primaryId: null, primaryName: null });
     report('SCENE_LOADED', { name: next.metadata.name });
-    report('SCENE_GRAPH_UPDATE', {
-      nodes: Object.fromEntries(next.entities.map(({ entityId, name, parentId, visible }) =>
-        [entityId, { entityId, name, parentId, visible, children: [], components: [] }])),
-      rootIds: next.entities.map(({ entityId }) => entityId),
-    });
+    reportGraph();
   };
+  /** The entity goes away. The bridge says so only by leaving it out of the next graph. */
+  const remove = (id: string) => frame.push(() => {
+    current = { ...current, entities: current.entities.filter(({ entityId }) => entityId !== id) };
+    reportGraph();
+  });
+  /** Undo of a delete, or Stop: `spawn_from_snapshot` re-reports what `resyncs_for_snapshot` lists. */
+  const bringBack = (from: string, id: string) => frame.push(() => {
+    const back = (JSON.parse(from) as typeof current).entities.find(({ entityId }) => entityId === id)!;
+    const { scriptData, gameComponents, gameCameraData, activeGameCamera } = back as unknown as {
+      scriptData?: unknown; gameComponents?: { components: unknown[] }; gameCameraData?: unknown; activeGameCamera?: boolean;
+    };
+    if (scriptData) report('SCRIPT_CHANGED', { entityId: id, script: scriptData });
+    if (gameComponents) report('GAME_COMPONENT_CHANGED', { entityId: id, components: gameComponents.components });
+    // The flat form of the camera in GAME, as `GameCameraMode::to_flat` writes it.
+    if (gameCameraData) {
+      report('GAME_CAMERA_CHANGED', {
+        entityId: id, targetEntity: 'player', mode: 'firstPerson', eyeHeight: 1.5, mouseSensitivity: 0.2, fov: 80, pitchClamp: [-80, 80],
+      });
+    }
+    if (activeGameCamera) report('ACTIVE_GAME_CAMERA_CHANGED', { entityId: id });
+    current = { ...current, entities: [...current.entities, back] };
+    reportGraph();
+  });
   const wasm = {
     set_event_callback: (callback: (event: unknown) => void) => { emit = callback; },
     handle_command: (command: string, payload: unknown) => {
@@ -163,7 +191,7 @@ function attachEngine() {
   const tick = async () => { await act(async () => { for (const step of frame.splice(0)) step(); }); };
   /** Accept the checkpoint, then end up holding something else. */
   const corruptNextRestore = () => { corrupt = true; };
-  return { sent, payloads, replies, tick, engineScripts: () => scripts, corruptNextRestore };
+  return { sent, payloads, replies, tick, engineScripts: () => scripts, corruptNextRestore, remove, bringBack };
 }
 
 const state = () => useEditorStore.getState();
@@ -270,11 +298,14 @@ describe('the store follows the scene', () => {
     const engine = attachEngine();
     state().loadScene(GAME);
     await engine.tick();
-    useEditorStore.setState({ primaryScript: { source: 'old', enabled: true }, primaryGameComponents: [] });
+    useEditorStore.setState({
+      primaryScript: { source: 'old', enabled: true }, primaryGameComponents: [], skeletalAnimations2d: { rig: [] },
+    });
     state().loadScene(OTHER);
     await engine.tick();
     expect(holds()).toEqual({ ...NOTHING, scripts: ['npc'] });
     expect(state()).toMatchObject({ primaryScript: null, primaryGameComponents: null });
+    expect(state().skeletalAnimations2d).toEqual({});
   });
 
   it('is empty after a new scene, and keeps what is added to it before the engine applies it', async () => {
@@ -544,5 +575,191 @@ it('exports the scripts of a reopened project', async () => {
   await exporting;
   expect(vi.mocked(exportAsZip).mock.calls[0][1]).toMatchObject({
     player: { source: 'onUpdate = 1', enabled: true }, coin: { source: 'onStart = 1', enabled: true },
+  });
+});
+
+const SAVED = scene('Saved', [
+  entity('hero', {
+    spriteData: {
+      texture_asset_id: 'hero.png', color_tint: [1, 0.5, 0, 1], flip_x: true, flip_y: false, custom_size: [32, 48],
+      sorting_layer: 'Foreground', sorting_order: 7, anchor: 'BottomCenter',
+    },
+    joint2dData: {
+      target_entity_id: 'cart', joint_type: { Spring: { rest_length: 2.5, stiffness: 60, damping: 0.75 } },
+      local_anchor1: [0.5, -0.5], local_anchor2: [0, 1],
+    },
+  }),
+  entity('cave', {
+    reverbZoneData: {
+      shape: { type: 'sphere', radius: 9 }, preset: 'cave', wetMix: 0.8, decayTime: 3, preDelay: 20, blendRadius: 2, priority: 4,
+    },
+    reverbZoneEnabled: true,
+  }),
+  entity('hills', {
+    terrainData: {
+      noiseType: 'simplex', octaves: 3, frequency: 0.05, amplitude: 0.4, heightScale: 12, seed: 9, resolution: 128, size: 80,
+    },
+  }),
+]);
+
+describe('deleting an object (#10574)', () => {
+  async function openGame() {
+    const engine = attachEngine();
+    state().loadScene(GAME);
+    await engine.tick();
+    return engine;
+  }
+
+  it('drops its script and its win condition, and undo brings both back', async () => {
+    const engine = await openGame();
+    engine.remove('coin');
+    engine.remove('goal');
+    await engine.tick();
+    expect(holds()).toMatchObject({ scripts: ['player'], components: ['player'] });
+    expect(state().play()).toBe(false);
+
+    engine.bringBack(GAME, 'coin');
+    engine.bringBack(GAME, 'goal');
+    await engine.tick();
+    expect(state().play()).toBe(true);
+    await engine.tick();
+    expect((init()?.scripts as { entityId: string }[]).map(({ entityId }) => entityId)).toEqual(['player', 'coin']);
+  });
+
+  it('drops everything else it had, and silences it', async () => {
+    const engine = await openGame();
+    state().setEntityAudio('map', { assetId: 'a' } as never);
+    for (const id of ['camera', 'hero2d', 'map', 'rig']) engine.remove(id);
+    await engine.tick();
+    expect(holds()).toEqual({ ...NOTHING, scripts: ['player', 'coin'], components: ['player', 'coin', 'goal'] });
+    expect(state().entityAudio).toEqual({});
+    expect(releaseEntityAudio).toHaveBeenCalledWith('map');
+  });
+
+  it('takes a camera that comes back from the engine', async () => {
+    const engine = await openGame();
+    const camera = state().allGameCameras.camera;
+    engine.remove('camera');
+    await engine.tick();
+    engine.bringBack(GAME, 'camera');
+    await engine.tick();
+    expect(state()).toMatchObject({ allGameCameras: { camera }, activeGameCameraId: 'camera' });
+  });
+
+  it('does not give a deleted camera to the same object in the next scene', async () => {
+    const engine = await openGame();
+    engine.remove('camera');
+    await engine.tick();
+    state().loadScene(scene('Other', [entity('camera')]));
+    await engine.tick();
+    expect(holds()).toEqual(NOTHING);
+  });
+
+  it('keeps data for an object the engine has not listed yet', async () => {
+    const engine = await openGame();
+    state().setScript('spawning', 'new()', true);
+    engine.remove('rig');
+    await engine.tick();
+    expect(holds().scripts).toContain('spawning');
+  });
+
+  it.each([['Stop reports the scene again', true], ['the next change after Stop does', false]])(
+    'forgets an object deleted in the frame that starts Play, once %s, and never runs its script',
+    async (_when, atStop) => {
+      const engine = await openGame();
+      // The bridge reports the mode in `Update` and the graph after it, in `PostUpdate`.
+      state().play();
+      engine.remove('coin');
+      await engine.tick();
+      expect(Object.keys(started())).toEqual(['player']);
+      engine.remove('rig');
+      await engine.tick();
+
+      state().stop();
+      if (atStop) engine.bringBack(GAME, 'rig');
+      await engine.tick();
+      if (!atStop) {
+        engine.bringBack(GAME, 'rig');
+        await engine.tick();
+      }
+      expect(holds()).toMatchObject({ scripts: ['player'], components: ['player', 'goal'], skeletons: ['rig'] });
+    },
+  );
+
+  it('does not let a late graph of the last scene remove data of the next one', async () => {
+    const engine = await openGame();
+    engine.remove('coin');
+    state().loadScene(scene('Next', [entity('coin', script('next()'))]));
+    expect(holds().scripts).toEqual(['coin']);
+    await engine.tick();
+    expect(holds().scripts).toEqual(['coin']);
+    // And deletions count again from there.
+    engine.remove('coin');
+    await engine.tick();
+    expect(holds()).toEqual(NOTHING);
+  });
+
+  it('forgets the sprite, joint, reverb zone, terrain and field markers of a deleted object', async () => {
+    const engine = attachEngine();
+    state().loadScene(SAVED);
+    await engine.tick();
+    useEditorStore.setState({ gameComponentAdjustments: { hero: {}, cave: {} } });
+    for (const id of ['hero', 'cave', 'hills']) engine.remove(id);
+    await engine.tick();
+    const { sprites, joints2d, reverbZones, reverbZonesEnabled, terrainData, gameComponentAdjustments } = state();
+    expect([sprites, joints2d, reverbZones, reverbZonesEnabled, terrainData, gameComponentAdjustments])
+      .toEqual([{}, {}, {}, {}, {}, {}]);
+  });
+
+  it('leaves an object that a running game removes alone, because Stop restores it', async () => {
+    const engine = await openGame();
+    const before = holds();
+    state().play();
+    await engine.tick();
+    for (const id of ['coin', 'camera']) engine.remove(id);
+    await engine.tick();
+    expect(holds()).toEqual(before);
+    state().stop();
+    for (const id of ['coin', 'camera']) engine.bringBack(GAME, id);
+    await engine.tick();
+    expect(holds()).toEqual(before);
+  });
+});
+
+describe('what the AI reads and edits after a reload (#10574)', () => {
+  it('changes one property of an unselected sprite and keeps the rest', async () => {
+    const engine = attachEngine();
+    state().loadScene(SAVED);
+    await engine.tick();
+    const result = await handlers2d.set_sprite_tint({ entityId: 'hero', color: '#0000ff' }, { store: state() } as never);
+    expect(result).toMatchObject({ success: true });
+    expect(engine.payloads.at(-1)).toEqual({
+      command: 'set_sprite_data', entityId: 'hero', textureAssetId: 'hero.png', colorTint: [0, 0, 1, 1], flipX: true, flipY: false,
+      customSize: [32, 48], sortingLayer: 'Foreground', sortingOrder: 7, anchor: 'BottomCenter',
+    });
+  });
+
+  it('has the saved joints, reverb zones and terrain', async () => {
+    const engine = attachEngine();
+    state().loadScene(SAVED);
+    await engine.tick();
+    expect(await handlers2d.list_joints_2d({}, { store: state() } as never)).toEqual({
+      success: true,
+      result: {
+        count: 1,
+        joints: [{
+          entityId: 'hero', targetEntityId: 'cart', jointType: 'spring', restLength: 2.5, stiffness: 60, damping: 0.75,
+          localAnchor1: [0.5, -0.5], localAnchor2: [0, 1],
+        }],
+      },
+    });
+    expect(state()).toMatchObject({
+      reverbZones: { cave: { shape: { type: 'sphere', radius: 9 }, preset: 'cave', wetMix: 0.8, priority: 4 } },
+      reverbZonesEnabled: { cave: true },
+      terrainData: { hills: { noiseType: 'simplex', heightScale: 12, resolution: 128 } },
+    });
+    state().newScene();
+    const { sprites, joints2d, reverbZones, reverbZonesEnabled, terrainData } = state();
+    expect([sprites, joints2d, reverbZones, reverbZonesEnabled, terrainData]).toEqual([{}, {}, {}, {}, {}]);
   });
 });
