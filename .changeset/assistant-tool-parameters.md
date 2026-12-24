@@ -17,3 +17,5 @@ The assistant does what you ask of it in many places where nothing happened, or 
 - Replacing the model of an object asks for your approval first.
 
 A value that a tool does not know is now named in the answer to the assistant instead of being dropped without a word. Tests run every tool with a call as published, and look for values of another object.
+
+A tool that is asked to change an object that does not exist says so, for every tool that names an object. Many of them reported that all went well.

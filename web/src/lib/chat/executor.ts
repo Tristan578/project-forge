@@ -38,6 +38,7 @@ import { worldHandlers } from './handlers/worldHandlers';
 import { localizationHandlers } from './handlers/localizationHandlers';
 import { economyHandlers } from './handlers/economyHandlers';
 import { cutsceneHandlers } from './handlers/cutsceneHandlers';
+import { missingObjects } from './handlers/objectTools';
 
 /**
  * Ordered list of every handler-domain source map spread into the registry.
@@ -169,6 +170,10 @@ export async function executeToolCall(
     const handler = handlerRegistry[toolName];
 
     if (handler) {
+      const missing = await missingObjects(ctx, input);
+      if (missing.length > 0) {
+        return { success: false, error: `There is no object with id ${missing.join(', ')}. Nothing was changed. Take the ids from get_scene_graph.` };
+      }
       const { args, unread } = watchArguments(input);
       return withUnreadArguments(await handler(args, ctx), toolName, unread());
     }

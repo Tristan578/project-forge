@@ -30,6 +30,27 @@ export async function askAbout(ctx: ToolCallContext, entityId: string | undefine
   return { object: answer };
 }
 
+/** `entityId`, `entityIds`, `entityIdA`, `targetEntityId`, `targetEntity` and the like. */
+const NAMES_OBJECTS = /^(entityId[AB]?|entityIds|\w+EntityIds?|targetEntity)$/;
+
+/**
+ * The objects that a call names and the scene does not have.
+ *
+ * A change to one of them is dropped by the engine without a word, and the tool reported a
+ * success. The scene list is a moment behind, so the engine is asked about an id that is not
+ * in it. Without an answer, as in a hidden tab, nothing counts as missing.
+ */
+export async function missingObjects(ctx: ToolCallContext, input: Record<string, unknown>): Promise<string[]> {
+  const nodes = ctx.store.sceneGraph?.nodes ?? {};
+  const named = Object.entries(input)
+    .filter(([key]) => NAMES_OBJECTS.test(key))
+    .flatMap(([, value]) => value)
+    .filter((id): id is string => typeof id === 'string' && id !== '' && !Object.hasOwn(nodes, id));
+  const unknown = [...new Set(named)];
+  const answers = await Promise.all(unknown.map((id) => readObject(ctx.dispatchCommand, id)));
+  return unknown.filter((_, i) => answers[i]?.found === false);
+}
+
 export type Changed = { error: ExecutionResult } | { error?: undefined; note?: string };
 
 /**
