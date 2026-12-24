@@ -35,6 +35,7 @@ afterEach(() => {
   useEditorStore.setState(before, true);
 });
 
+const row = (name: string) => screen.getByRole('group', { name });
 const button = (name: RegExp) => screen.getByRole('button', { name });
 
 describe('Scripts panel with a keyboard', () => {
@@ -64,6 +65,12 @@ describe('Scripts panel with a keyboard', () => {
     await user.tab();
     await user.keyboard('{Enter}');
     expect(useEditorStore.getState().allScripts.b).toBeUndefined();
+    expect(row('Script of Player')).toHaveFocus();
+    // Still held: the key must not do anything to the next script.
+    await user.keyboard('{Enter}');
+    expect(useEditorStore.getState().allScripts.c?.enabled).toBe(true);
+    expect(openScriptEditor).toHaveBeenCalledTimes(1);
+    await user.tab();
     expect(button(/^Player, /)).toHaveFocus();
   });
 
@@ -71,20 +78,25 @@ describe('Scripts panel with a keyboard', () => {
     const user = userEvent.setup();
     render(<ScriptExplorerPanel />);
     await user.click(button(/^Remove the script of Player$/));
-    expect(button(/^Enemy, /)).toHaveFocus();
+    expect(row('Script of Enemy')).toHaveFocus();
     await user.click(button(/^Remove the script of Enemy$/));
     await user.click(button(/^Remove the script of Door$/));
     expect(screen.getByRole('textbox', { name: 'Filter scripts' })).toHaveFocus();
   });
 
-  it('does the same in the library', async () => {
+  it('does the same in the library, and leaves the script of the selected object alone', async () => {
     const user = userEvent.setup();
+    useEditorStore.setState({ primaryId: 'a' });
     saveScript('One', 'a');
     saveScript('Two', 'b');
     render(<ScriptExplorerPanel />);
     await user.click(button(/^Library/));
-    await user.click(button(/^Delete One$/));
+    button(/^Delete One$/).focus();
+    await user.keyboard('{Enter}');
     expect(loadScripts().map((s) => s.name)).toEqual(['Two']);
-    expect(document.activeElement?.closest('[data-script-row]')).toHaveTextContent('Two');
+    expect(row('Two')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(useEditorStore.getState().allScripts.a?.source).toBe('x');
+    expect(loadScripts().map((s) => s.name)).toEqual(['Two']);
   });
 });
