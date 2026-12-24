@@ -1198,7 +1198,8 @@ describe('files made to do harm, or by accident', () => {
 
   it('one nested too deeply is refused, with a message, and nothing is lost', async () => {
     ui().createScreen('HUD');
-    const deep = `{"entities":${'['.repeat(50_000)}${']'.repeat(50_000)}}`;
+    // Not in `entities`, where a list is left out with the scripts it can hold (`fileScripts.ts`).
+    const deep = `{"entities":[],"x":${'['.repeat(50_000)}${']'.repeat(50_000)}}`;
     render(<SceneToolbar />);
     vi.mocked(openSceneFilePicker).mockResolvedValue(deep);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /load scene/i })); });
