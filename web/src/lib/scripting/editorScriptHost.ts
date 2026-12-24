@@ -12,6 +12,7 @@ import {
   createLeaderboardHandler,
 } from '@/lib/scripting/channels';
 import { handleLocalScriptCommand } from '@/lib/scripting/localScriptCommands';
+import { entitiesGoneSincePlay } from '@/lib/scenes/deletedEntities';
 import { publishPlayTick } from '@/lib/playtest/playTickBus';
 import { getScriptIsolationMode, resolveScriptTransport } from '@/lib/scripting/sandboxConfig';
 import {
@@ -154,11 +155,13 @@ const editorChannels = (dispatchCommand: Dispatch): ReturnType<ScriptRunnerHost[
 
 const game: ScriptGameState = {
   scripts: () => {
-    const { primaryId, primaryScript, allScripts } = useEditorStore.getState();
-    const scripts = primaryScript && primaryId
+    const { primaryId, primaryScript, allScripts, sceneGraph } = useEditorStore.getState();
+    // Deleted in the frame that started Play. The graph without them is already here.
+    const gone = new Set(entitiesGoneSincePlay(sceneGraph));
+    const scripts = primaryScript && primaryId && !gone.has(primaryId)
       ? [{ entityId: primaryId, source: primaryScript.source, enabled: primaryScript.enabled }] : [];
     for (const [entityId, { source, enabled }] of Object.entries(allScripts)) {
-      if (!scripts.some((script) => script.entityId === entityId)) scripts.push({ entityId, source, enabled });
+      if (!gone.has(entityId) && !scripts.some((script) => script.entityId === entityId)) scripts.push({ entityId, source, enabled });
     }
     return scripts;
   },
@@ -217,7 +220,7 @@ const output: Omit<ScriptRunnerOutput, 'log' | 'failed'> = {
   uiScreen: async ({ action, target }) => {
     try {
       const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-      uiStore.getState().handleRuntimeScreenAction(action, target);
+      uiStore.getState().handleRuntimeScreenAction(action, target, useEditorStore.getState().activeSceneId);
     } catch {
       // uiBuilderStore not available yet
     }
@@ -225,7 +228,7 @@ const output: Omit<ScriptRunnerOutput, 'log' | 'failed'> = {
   uiWidget: async (message) => {
     try {
       const uiStore = (await import('@/stores/uiBuilderStore')).useUIBuilderStore;
-      uiStore.getState().handleRuntimeWidgetAction(message);
+      uiStore.getState().handleRuntimeWidgetAction(message, useEditorStore.getState().activeSceneId);
     } catch {
       // uiBuilderStore not available yet
     }
@@ -277,4 +280,5 @@ export const createEditorScriptHost = (
   game,
   dialogue,
   output: { ...output, log, failed },
+  hasEnded: () => useEditorStore.getState().engineMode === 'edit',
 });

@@ -1,5 +1,6 @@
 /**
- * Saving a scene's game UI: the screens and theme made in the UI builder (#10557).
+ * Saving the game UI: the screens and theme made in the UI builder (#10557). They belong to
+ * the project, and every scene file carries all of them (#10571, `projectSet.ts`).
  *
  * The UI lives in `uiBuilderStore`, not in the engine. The scene file reserves
  * `gameUi` for it (`SceneFile::game_ui` in `engine/src/core/scene_file.rs`), as a
@@ -20,10 +21,10 @@ import { nestsDeeperThan } from '@/lib/utils/nesting';
 import type {
   GameUIData, UIScreen, UITheme, UIWidget, UIWidgetBase, WidgetType,
 } from '@/stores/uiBuilderTypes';
+import { GAME_UI_SCENE_KEY } from './sceneSetKeys';
 import { showSceneMessage, withdrawSceneMessage } from './sceneMessages';
 
-/** The top-level scene-file key the UI is stored under. */
-export const GAME_UI_SCENE_KEY = 'gameUi';
+export { GAME_UI_SCENE_KEY };
 
 /**
  * How deeply the saved UI may nest. Real UIs stay under 20. Without a limit, a
@@ -50,7 +51,7 @@ const SCREEN_DEFAULTS = {
   zIndex: 0,
   backgroundColor: 'transparent',
   blockInput: false,
-} satisfies Omit<UIScreen, 'id' | 'widgets' | 'showOnKey'>;
+} satisfies Omit<UIScreen, 'id' | 'widgets' | 'showOnKey' | 'sceneIds'>;
 
 const THEME_DEFAULTS: UITheme = {
   primaryColor: '#3b82f6',
@@ -150,12 +151,19 @@ function readWidget(value: unknown): UIWidget | null {
   } as unknown as UIWidget;
 }
 
+const readStandsFor = (value: unknown) => (Array.isArray(value) ? value : []).filter(isObject)
+  .filter(({ id, name }) => typeof id === 'string' && typeof name === 'string')
+  .map(({ sceneId, id, name }) => ({ sceneId: stringOrNull(sceneId), id: id as string, name: name as string }));
+
 function readScreen(value: unknown): UIScreen | null {
   if (!isObject(value) || typeof value.id !== 'string') return null;
   return {
-    ...readFields(value, SCREEN_DEFAULTS as Omit<UIScreen, 'id' | 'widgets' | 'showOnKey'>),
+    ...readFields(value, SCREEN_DEFAULTS as Omit<UIScreen, 'id' | 'widgets' | 'showOnKey' | 'sceneIds'>),
     id: value.id,
+    // Without the key, and before there was one, a screen shows in every scene.
+    sceneIds: Array.isArray(value.sceneIds) ? strings(value.sceneIds) : null,
     showOnKey: stringOrNull(value.showOnKey),
+    ...('standsFor' in value ? { standsFor: readStandsFor(value.standsFor) } : {}),
     widgets: readList(Array.isArray(value.widgets) ? value.widgets : [], readWidget),
   };
 }
@@ -170,11 +178,22 @@ function readList<T>(items: unknown[], read: (item: unknown) => T | null): T[] {
   const kept = items.map(read).filter((item) => item !== null);
   if (kept.length < items.length) {
     reportUnreadable(
-      'Some of this scene\'s menus or HUD could not be read and were left out. Saving the scene removes them for good.',
+      'Some menus or HUDs in this file could not be read and were left out. Saving removes them for good.',
       { leftOut: items.length - kept.length },
     );
   }
   return kept;
+}
+
+/** Everything finds a screen by its id, so a second one with the same id could never be used. */
+function oneForEachId(screens: UIScreen[]): UIScreen[] {
+  const byId = new Map([...screens].reverse().map((screen) => [screen.id, screen]));
+  if (byId.size === screens.length) return screens;
+  reportUnreadable(
+    'Some menus or HUDs in this file have the same id. The first of each was kept. Saving removes the others for good.',
+    { leftOut: screens.length - byId.size },
+  );
+  return screens.filter((screen) => byId.get(screen.id) === screen);
 }
 
 /**
@@ -193,12 +212,12 @@ export function readGameUiFromSceneData(sceneData: unknown): GameUIData | null {
     if (!isObject(data) || !Array.isArray(data.screens)) throw new Error('It has no list of screens.');
     return {
       version: 1,
-      screens: readList(data.screens, readScreen),
+      screens: oneForEachId(readList(data.screens, readScreen)),
       globalTheme: isObject(data.globalTheme) ? readFields(data.globalTheme, THEME_DEFAULTS) : null,
     };
   } catch (error) {
     reportUnreadable(
-      'This scene\'s menus and HUD could not be read, so it opened without them. Saving the scene removes them for good.',
+      'The menus and HUDs in this file could not be read and were left out. Saving removes them for good.',
       error,
     );
     return null;
@@ -232,7 +251,7 @@ export function foldGameUiIntoSceneJson(json: string, ui: GameUIData): string {
     console.error('[Scenes] The game UI could not be added to the saved scene:', error);
     showSceneMessage(
       'game-ui-not-saved',
-      'Your menus and HUD could not be saved with the scene. Keep this tab open, and remove your latest UI changes before you save again.',
+      'Your menus and HUDs could not be saved. Keep this tab open, and remove your latest UI changes before you save again.',
     );
     return json;
   }

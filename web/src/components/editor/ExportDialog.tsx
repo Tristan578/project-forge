@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef, useId } from 'react';
+import { useDialogLayer } from '@spawnforge/ui';
 import { X, Download, Loader2, Palette, Code, Check, AlertTriangle } from 'lucide-react';
 import { exportGame, downloadBlob } from '@/lib/export/exportEngine';
 import { useEditorStore } from '@/stores/editorStore';
@@ -61,9 +62,11 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   // Close on Escape key + focus trap
+  const takesKey = useDialogLayer(isOpen);
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!takesKey(e)) return;
       if (e.key === 'Escape' && !isExporting && ownsEscape(e.target, dialogRef.current)) {
         // Consumed, so window-level listeners (the tutorial overlay's Escape =
         // skip) know this key closed a dialog and was not meant for them.
@@ -95,7 +98,7 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isExporting, onClose]);
+  }, [isOpen, isExporting, onClose, takesKey]);
 
   // Auto-focus dialog on open
   useEffect(() => {
