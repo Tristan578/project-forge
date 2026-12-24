@@ -202,6 +202,12 @@ describe('GamePlayer', () => {
     expect(screen.getByRole('alert').textContent).not.toMatch(/reload/i);
   });
 
+  it('offers to reload the page after another answer without a game', async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 503, json: () => Promise.resolve({ error: 'Try later.' }) });
+    render(<GamePlayer userId="user-1" slug="busy" />);
+    expect(await screen.findByRole('button', { name: 'Reload the page' })).toBeDefined();
+  });
+
   it('shows Back to SpawnForge link on error', async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,
