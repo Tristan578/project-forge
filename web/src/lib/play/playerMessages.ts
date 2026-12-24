@@ -83,10 +83,10 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
       return isOneOf(FAILURES, fields.reason) ? { type: 'failed', reason: fields.reason } : null;
     case 'render-error': {
       if (typeof fields.payload !== 'object' || fields.payload === null) return null;
-      const payload = fields.payload as Fields;
+      const { errorClass, outcome, detail, occurrence } = fields.payload as Fields;
       return {
         type: 'render-error',
-        payload: { ...payload, ...(typeof payload.detail === 'string' ? { detail: payload.detail.slice(0, MAX_DETAIL) } : {}) },
+        payload: { errorClass, outcome, detail: typeof detail === 'string' ? detail.slice(0, MAX_DETAIL) : detail, occurrence },
       };
     }
     case 'engine':
