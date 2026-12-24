@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { cleanup, fireEvent, render, screen, waitFor } from '@/test/utils/componentTestUtils';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@/test/utils/componentTestUtils';
 import { useUserStore } from '@/stores/userStore';
 import { GAME_PLAN_TOKEN_COST } from '@/lib/tokens/pricing';
 import { NewProjectDialog } from '../NewProjectDialog';
@@ -95,6 +95,16 @@ describe('NewProjectDialog', () => {
       expect(onCreate).toHaveBeenCalledExactlyOnceWith('My Game', { kind: 'empty' });
     });
 
+    it('is not offered to a free account whose tokens are not enough', async () => {
+      account('starter', GAME_PLAN_TOKEN_COST - 1);
+      open();
+      await userEvent.type(ideaField(), 'cats');
+      expect(planButton()).toBeDisabled();
+      expect(screen.getByRole('link', { name: /See the plans/ })).toBeInTheDocument();
+      act(() => account('starter', GAME_PLAN_TOKEN_COST));
+      expect(planButton()).toBeEnabled();
+    });
+
     it('is possible as soon as tokens bought in another tab are there', async () => {
       account('starter', 0);
       open();
@@ -140,6 +150,11 @@ describe('NewProjectDialog', () => {
       expect(nameField().value).toBe('2D Fighter');
       await userEvent.click(screen.getByRole('button', { name: 'Create from template' }));
       expect(onCreate).toHaveBeenCalledExactlyOnceWith('2D Fighter', { kind: 'template', templateId: '2d-fighter' });
+    });
+
+    it('has the focus when it is what the dialog opens with', () => {
+      open({ initialKind: 'template' });
+      expect(document.activeElement).toBe(way('Start from a template'));
     });
 
     it('needs no tokens', async () => {

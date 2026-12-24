@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { emptySceneFile } from '@/lib/scenes/sceneValidation';
 import {
-  _forgetProjectStartsInMemory, clearProjectStart, countProjectStartTry, readProjectStart, stashProjectStart,
+  _forgetProjectStartsInMemory, clearProjectStart, countProjectStartTry, keepStartOnlyIfUnused, readProjectStart, stashProjectStart,
 } from '../projectStart';
 
 const IDEA = { kind: 'description', text: 'a space platformer with lasers' } as const;
@@ -34,6 +35,32 @@ describe('projectStart (#10149, #10150)', () => {
     expect(readProjectStart('p1')).toBeNull();
     countProjectStartTry('p1');
     expect(readProjectStart('p1')).toBeNull();
+  });
+
+  it('removes the older copy when storage is full, so that a reload does not plan and charge again', () => {
+    stashProjectStart('p1', IDEA);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+    countProjectStartTry('p1');
+    expect(readProjectStart('p1')?.tries).toBe(1);
+    _forgetProjectStartsInMemory();
+    expect(readProjectStart('p1')).toBeNull();
+  });
+
+  describe('when the project was saved since', () => {
+    const fresh = emptySceneFile('Star Run', '2d');
+    it.each([
+      ['as it was created', fresh, true],
+      ['with an object', { ...fresh, entities: [{ entityId: 'a' }] }, false],
+      ['saved without objects, but with menus', { ...fresh, gameUi: '{}' }, false],
+      ['damaged', { ...fresh, entities: null }, false],
+      ['missing', null, false],
+    ])('%s', (_what, sceneData, stays) => {
+      stashProjectStart('p1', IDEA);
+      keepStartOnlyIfUnused('p1', sceneData);
+      expect(readProjectStart('p1') !== null).toBe(stays);
+      _forgetProjectStartsInMemory();
+      expect(readProjectStart('p1') !== null).toBe(stays);
+    });
   });
 
   it('leaves nothing behind for an empty project', () => {

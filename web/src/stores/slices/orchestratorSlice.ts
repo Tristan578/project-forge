@@ -205,6 +205,9 @@ let _abortController: AbortController | null = null;
  */
 export const INSUFFICIENT_TOKENS_MESSAGE = 'Your token balance is too low for this build.';
 
+/** The balance is too low to have a game planned, or the account has no AI at all. The link beside it names the way on. */
+export const PLANNING_NOT_PAID_MESSAGE = 'You do not have enough tokens to plan your game.';
+
 /**
  * Shown when the reserve request's outcome is unknown, so the hold may or may
  * not have been taken. Three paths lead here: the request never got a reply
@@ -430,6 +433,7 @@ export const createOrchestratorSlice: StateCreator<
 
       if (!res.ok) {
         const body = await res.json().catch(() => ({ error: 'Unknown error' }));
+        if (res.status === 402 || body.error === 'TIER_REQUIRED') throw new Error(PLANNING_NOT_PAID_MESSAGE);
         // `message` before `error`: /api/game/decompose sends a machine code in
         // `error` (e.g. 'decomposition_failed', 'validation_error') and the
         // human-readable text in `message` — picking `error` first showed users

@@ -9,6 +9,8 @@
  * going there does not load a new page, and only a reload loses it.
  */
 
+import { emptySceneFile } from '@/lib/scenes/sceneValidation';
+
 /** What the person chose in the New Project dialog. */
 export type ProjectStart =
   | { kind: 'description'; text: string }
@@ -28,12 +30,22 @@ const inMemory = new Map<string, StoredStart>();
 
 const keyFor = (projectId: string) => `forge-project-start:${projectId}`;
 
+function removeStored(projectId: string): void {
+  try {
+    sessionStorage.removeItem(keyFor(projectId));
+  } catch {
+    // Blocked, so nothing could be stored either.
+  }
+}
+
 function store(projectId: string, value: StoredStart): void {
   inMemory.set(projectId, value);
   try {
     sessionStorage.setItem(keyFor(projectId), JSON.stringify(value));
   } catch {
-    // Blocked or full. The copy in memory is enough unless the page is reloaded.
+    // Blocked or full. The copy in memory is enough unless the page is reloaded. An older copy must
+    // not stay: with its lower count, a reload would plan again by itself, and charge again.
+    removeStored(projectId);
   }
 }
 
@@ -73,14 +85,35 @@ export function countProjectStartTry(projectId: string): void {
   if (known) store(projectId, { ...known, tries: known.tries + 1 });
 }
 
+/** It worked. It may be done again as long as the project is not saved, see `keepStartOnlyIfUnused`. */
+export function resetProjectStartTries(projectId: string): void {
+  const known = readProjectStart(projectId);
+  if (known) store(projectId, { ...known, tries: 0 });
+}
+
+const UNUSED_KEYS = new Set(Object.keys(emptySceneFile('')));
+
+/** Whether a stored scene is still as the dashboard created it. Every scene that the editor saves has more in it. */
+function isUnused(sceneData: unknown): boolean {
+  if (typeof sceneData !== 'object' || sceneData === null) return false;
+  const { entities } = sceneData as { entities?: unknown };
+  return Array.isArray(entities) && entities.length === 0 && Object.keys(sceneData).every((key) => UNUSED_KEYS.has(key));
+}
+
+/**
+ * Drop the choice if the project has been saved since: a waiting template would replace that work,
+ * for example when it was built in another tab.
+ *
+ * @param sceneData The scene as the server has it. What this tab holds can be older.
+ */
+export function keepStartOnlyIfUnused(projectId: string, sceneData: unknown): void {
+  if (!isUnused(sceneData)) clearProjectStart(projectId);
+}
+
 /** It is done, or the person has decided against it. */
 export function clearProjectStart(projectId: string): void {
   inMemory.delete(projectId);
-  try {
-    sessionStorage.removeItem(keyFor(projectId));
-  } catch {
-    // It could not have been stored either.
-  }
+  removeStored(projectId);
 }
 
 /** Forget the copies in memory, as a reload does. For tests. */

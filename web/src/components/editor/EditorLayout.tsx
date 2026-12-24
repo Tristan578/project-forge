@@ -14,7 +14,7 @@ import { PanelsMenu } from './PanelsMenu';
 import { TokenBalance } from '../settings/TokenBalance';
 import { DrawerPanel } from './DrawerPanel';
 import { MobileToolbar } from './MobileToolbar';
-import { Button } from '@spawnforge/ui';
+import { Button, cn } from '@spawnforge/ui';
 
 // ThemeAmbient: SSR must be disabled — reads data-sf-theme from DOM at runtime
 const ThemeAmbient = dynamic(
@@ -70,13 +70,13 @@ import { useGenerationPolling } from '@/hooks/useGenerationPolling';
 import { useProjectStart } from '@/hooks/useProjectStart';
 import { createReplaySessionRegistry } from '@/lib/playtest/replaySessionRegistry';
 import { requestProjectSave } from '@/lib/projects/requestSave';
+import { hasValidClerkKey } from '@/lib/auth/clerkKey';
 import { startAutoSave } from '@/lib/storage/autoSave';
 import { safeGetItem, safeSetItem } from '@/lib/storage/safeLocalStorage';
 import { UserButton } from '@clerk/nextjs';
 
-// Clerk validates key format — skip rendering Clerk components without a valid key (CI E2E)
-const clerkKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '';
-const hasClerk = clerkKey.startsWith('pk_test_') || clerkKey.startsWith('pk_live_');
+// Without a valid key there is no Clerk provider, and its components throw (CI E2E).
+const hasClerk = hasValidClerkKey();
 
 const MOBILE_DISMISSED_KEY = 'forge-mobile-dismissed';
 
@@ -93,7 +93,8 @@ const TAB_ORDER: RightPanelTab[] = ['inspector', 'chat', 'modify', 'script', 'ui
 function SceneNameDisplay({ sceneName, className }: { sceneName: string; className?: string }) {
   return (
     <span
-      className={className ?? 'max-w-[200px] truncate text-xs text-zinc-400'}
+      // It can come from what the person wrote about their game, which is not for recordings.
+      className={cn('ph-no-capture', className ?? 'max-w-[200px] truncate text-xs text-zinc-400')}
       title={sceneName !== 'Untitled' ? sceneName : undefined}
     >
       {sceneName}
@@ -392,7 +393,7 @@ export function EditorLayout() {
   const [quickStartOpen, setQuickStartOpen] = useState(false);
   const openQuickStart = useCallback(() => setQuickStartOpen(true), []);
   // What the person chose on the dashboard for this project (#10149).
-  const { holdsWelcome, idea, forgetIdea, isOpeningTemplate, templateFailure, dismissTemplateFailure } = useProjectStart(openQuickStart);
+  const { holdsWelcome, idea, forgetIdea, isOpeningTemplate, skipTemplate, templateFailure, dismissTemplateFailure } = useProjectStart(openQuickStart);
   const closeQuickStart = useCallback(() => {
     setQuickStartOpen(false);
     forgetIdea();
@@ -401,6 +402,7 @@ export function EditorLayout() {
   const templateStart = (
     <TemplateStart
       isOpening={isOpeningTemplate}
+      onSkip={skipTemplate}
       failure={templateFailure}
       onApplied={requestProjectSave}
       onClose={dismissTemplateFailure}

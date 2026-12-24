@@ -168,8 +168,33 @@ describe('useProjectStart with a template (#10150)', () => {
     expect(useOnboardingStore.getState()).toMatchObject({ onboardingPath: 'template', onboardingCompleted: true });
     expect(result.current).toMatchObject({ holdsWelcome: false, templateFailure: null });
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    // Until the page sees it saved, a tab that is closed too early would leave an empty project.
     reload();
+    expect(readProjectStart('p1')).toMatchObject({ tries: 0 });
+  });
+
+  it('can be left out while it waits, but not while it loads', async () => {
+    loadTemplate.mockReturnValue(new Promise(() => {}));
+    const waiting = start();
+    act(() => waiting.result.current.skipTemplate?.());
+    expect(waiting.result.current).toMatchObject({ isOpeningTemplate: false, holdsWelcome: false });
+    await sceneLoaded();
+    expect(loadTemplate).not.toHaveBeenCalled();
     expect(readProjectStart('p1')).toBeNull();
+    cleanup();
+
+    stashProjectStart('p1', { kind: 'template', templateId: 'platformer' });
+    const loading = start();
+    await sceneLoaded();
+    expect(loading.result.current).toMatchObject({ isOpeningTemplate: true, skipTemplate: null });
+  });
+
+  it('stops saying that it opens when the project itself could not be opened', () => {
+    const { result } = start();
+    act(() => { useEditorStore.setState({ sceneLoadError: { reason: 'Refused.', at: 0 } }); });
+    expect(result.current.isOpeningTemplate).toBe(false);
+    expect(readProjectStart('p1')).not.toBeNull();
+    act(() => { useEditorStore.setState({ sceneLoadError: null }); });
   });
 
   it('puts the template in the project, under the project\'s name', async () => {
@@ -183,7 +208,7 @@ describe('useProjectStart with a template (#10150)', () => {
     expect(result.current.templateFailure).toBeNull();
     const { PLATFORMER_TEMPLATE } = await import('@/data/templates/platformer');
     const { sceneGraph, allScripts } = useEditorStore.getState();
-    expect(Object.keys(sceneGraph.nodes)).toHaveLength(PLATFORMER_TEMPLATE.sceneData.entities.length);
+    expect(Object.keys(sceneGraph.nodes)).toHaveLength(PLATFORMER_TEMPLATE.sceneData.entities.length + 1); // The engine's camera.
     expect(Object.keys(allScripts).sort()).toEqual(Object.keys(PLATFORMER_TEMPLATE.scripts).sort());
     const load = engine.mock.calls.find(([command]) => command === 'load_scene');
     expect(JSON.parse((load?.[1] as { json: string }).json)).toMatchObject({ metadata: { name: 'Star Run' } });

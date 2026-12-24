@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import type { QuickStartIdea } from '@/components/onboarding/QuickStartDialog';
 import { AnalyticsEvent, trackEvent } from '@/lib/analytics/posthog';
 import { offerCustomizeWithAi } from '@/lib/chat/customizeWithAi';
-import { clearProjectStart, countProjectStartTry, readProjectStart, type StoredStart } from '@/lib/onboarding/projectStart';
+import {
+  clearProjectStart, countProjectStartTry, readProjectStart, resetProjectStartTries, type StoredStart,
+} from '@/lib/onboarding/projectStart';
 import { requestProjectSave } from '@/lib/projects/requestSave';
 import { SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
 import { useEditorStore } from '@/stores/editorStore';
@@ -23,6 +25,8 @@ export interface ProjectStartState {
   forgetIdea: () => void;
   /** The chosen template is waiting for the engine, or loading. */
   isOpeningTemplate: boolean;
+  /** Open the project without it. `null` once it is loading, because that cannot be undone. */
+  skipTemplate: (() => void) | null;
   /** Why it could not be opened. */
   templateFailure: string | null;
   /** The person has chosen another template, or none. */
@@ -44,15 +48,18 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
   const projectId = useEditorStore((s) => s.projectId);
   const read = () => (projectId ? readProjectStart(projectId) : null);
   // Read while rendering, so that the welcome dialog is not there for a moment first.
+  const hasLoadError = useEditorStore((s) => s.sceneLoadError != null);
   const [waiting, setWaiting] = useState<StoredStart | null>(read);
   const [idea, setIdea] = useState<QuickStartIdea | null>(null);
   const [templateFailure, setTemplateFailure] = useState<string | null>(null);
+  const [isLoadingTemplate, setIsLoadingTemplate] = useState(false);
   const [prevProjectId, setPrevProjectId] = useState(projectId);
   if (prevProjectId !== projectId) {
     setPrevProjectId(projectId);
     setWaiting(read());
     setIdea(null);
     setTemplateFailure(null);
+    setIsLoadingTemplate(false);
   }
 
   // Whether the account can use AI is not known before.
@@ -101,6 +108,7 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
         return;
       }
       countProjectStartTry(projectId);
+      setIsLoadingTemplate(true);
       let result: TemplateLoadResult;
       try {
         result = await useEditorStore.getState().loadTemplate(templateId);
@@ -109,17 +117,19 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
         result = { success: false, error: 'Your template could not be opened. Please try again.' };
       }
       if (cancelled) return;
-      clearProjectStart(projectId);
+      setIsLoadingTemplate(false);
       if (result.success) {
+        // Kept until the project is saved: if this tab is closed before, opening it again finds the template.
+        resetProjectStartTries(projectId);
         useOnboardingStore.getState().selectPath('template');
         useOnboardingStore.getState().completeOnboarding();
         trackEvent(AnalyticsEvent.TEMPLATE_USED, { templateId });
         trackEvent(AnalyticsEvent.TEMPLATE_APPLIED, { templateId, source: 'dashboard' });
-        // Until then the project in the cloud is empty.
         requestProjectSave();
         const { getTemplateInfo } = await import('@/data/templates');
         offerCustomizeWithAi(getTemplateInfo(templateId)?.name ?? templateId);
       } else {
+        clearProjectStart(projectId);
         setTemplateFailure(result.error);
       }
       setWaiting(null);
@@ -138,6 +148,11 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
       window.removeEventListener(SCENE_LOADED_EVENT, onSceneLoaded);
     };
   }, [projectId, waiting]);
+
+  const skipTemplate = useCallback(() => {
+    if (projectId) clearProjectStart(projectId);
+    setWaiting(null);
+  }, [projectId]);
 
   // As with every other way out of the welcome dialog: the person knows by now that there are templates.
   const dismissTemplateFailure = useCallback(() => {
@@ -160,7 +175,9 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
     holdsWelcome: waiting !== null || idea !== null || templateFailure !== null,
     idea,
     forgetIdea,
-    isOpeningTemplate: waiting?.start.kind === 'template',
+    // When the project's own scene was refused, a notice about that is on screen, and says to reload.
+    isOpeningTemplate: waiting?.start.kind === 'template' && !hasLoadError,
+    skipTemplate: isLoadingTemplate ? null : skipTemplate,
     templateFailure,
     dismissTemplateFailure,
   };

@@ -17,6 +17,7 @@ import { readGameUiFromSceneData } from '@/lib/scenes/sceneGameUi';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { sceneForProjectOpen } from '@/lib/scenes/sceneProjectType';
 import { recoveryProjectOpening } from '@/lib/storage/autoSave';
+import { keepStartOnlyIfUnused } from '@/lib/onboarding/projectStart';
 import { trackProjectOpen } from '@/lib/workspace/recentProjects';
 import { EditorErrorBoundary } from '@/components/editor/EditorErrorBoundary';
 import { WasmErrorBoundary } from '@/components/editor/WasmErrorBoundary';
@@ -65,6 +66,7 @@ function EditorPageContent() {
         if (!res.ok) { if (res.status === 404) { router.push('/dashboard'); return; } throw new Error('Failed to load project'); }
         const project = await res.json() as { name: string; sceneData: unknown; updatedAt?: string };
         if (cancelled) return;
+        keepStartOnlyIfUnused(projectId, project.sceneData);
         recoveryProjectOpening();
         setProjectId(projectId);
         setSceneName(project.name);

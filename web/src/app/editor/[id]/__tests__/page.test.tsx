@@ -18,6 +18,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, act, waitFor, screen } from '@testing-library/react';
 import EditorPage from '../page';
+import { clearProjectStart, readProjectStart, stashProjectStart } from '@/lib/onboarding/projectStart';
+import { emptySceneFile } from '@/lib/scenes/sceneValidation';
 import { useEditorStore } from '@/stores/editorStore';
 import { hasDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { isRecoverySettling, recoverySceneLoaded, recoverySceneReplaced } from '@/lib/storage/autoSave';
@@ -106,6 +108,20 @@ describe('EditorPage cold open (#10192, deferred scene load ownership)', () => {
     expect(loads).toEqual([
       ['load_scene', { json: JSON.stringify({ ...SCENE_A, metadata: { name: 'A', projectType: '3d' } }) }],
     ]);
+  });
+
+  // The choice from the dashboard stays in the tab. The project can have been built and saved in
+  // another one meanwhile, and the template would replace that work (#10150).
+  it.each([
+    ['drops a waiting template when the project was saved since', { ...emptySceneFile('A', '3d'), entities: [{ entityId: 'mine' }] }, null],
+    ['keeps it for a project that is still as it was created', emptySceneFile('A', '3d'), { kind: 'template', templateId: 'platformer' }],
+  ])('%s', async (_what, sceneData, start) => {
+    stashProjectStart('project-a', { kind: 'template', templateId: 'platformer' });
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ name: 'A', sceneData }))) as unknown as typeof fetch;
+    render(<EditorPage />);
+    await waitFor(() => expect(useEditorStore.getState().projectId).toBe('project-a'));
+    expect(readProjectStart('project-a')?.start ?? null).toEqual(start);
+    clearProjectStart('project-a');
   });
 
   it('drops the deferred load when the page unmounts before the engine attaches', async () => {

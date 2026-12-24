@@ -82,11 +82,18 @@ async function startEngine(page: Page) {
         const loaded = JSON.parse((payload as { json: string }).json) as Scene;
         scene = loaded;
         requestAnimationFrame(() => {
-          const nodes = Object.fromEntries(loaded.entities.map((entity) => [entity.entityId, { ...entity, children: [], components: [], visible: true }]));
-          store.setState({ sceneName: loaded.metadata.name });
+          // The engine keeps its camera through every load (#10670).
+          const camera = { entityId: 'engine-main-camera', name: 'Main Camera', parentId: null };
+          const nodes = Object.fromEntries([camera, ...loaded.entities].map((entity) => [entity.entityId, { ...entity, children: [], components: [], visible: true }]));
+          store.setState({ sceneName: loaded.metadata.name, sceneLoadCount: store.getState().sceneLoadCount + 1 });
           store.getState().setFullGraph({ nodes, rootIds: Object.keys(nodes) });
           window.dispatchEvent(new CustomEvent('forge:scene-loaded'));
         });
+      }
+      if (command === 'set_script') {
+        const { entityId, source } = payload as { entityId: string; source: string };
+        const target = scene?.entities.find((entity) => entity.entityId === entityId);
+        if (target) Object.assign(target, { scriptData: { source } });
       }
       if (command === 'export_scene') {
         const { requestId } = payload as { requestId?: string };
@@ -151,7 +158,11 @@ test.describe('Start a project from the dashboard [substituted: project server] 
     expect(server.created[0].sceneData.entities).toEqual([]);
     await expect.poll(() => server.saved.length).toBe(1);
     expect(server.saved[0].name).toBe('Robot Boxing');
-    expect(server.saved[0].sceneData.entities.length).toBeGreaterThan(5);
+    const { entities } = server.saved[0].sceneData as { entities: Array<{ entityId: string; scriptData?: { source: string } }> };
+    const { FIGHTER_2D_TEMPLATE } = await import('../../src/data/templates/2d-fighter');
+    const ids = entities.map(({ entityId }) => entityId);
+    expect(Object.fromEntries(entities.filter(({ scriptData }) => scriptData).map(({ entityId, scriptData }) => [entityId, scriptData?.source])))
+      .toEqual(Object.fromEntries(Object.entries(FIGHTER_2D_TEMPLATE.scripts).filter(([id]) => ids.includes(id)).map(([id, { source }]) => [id, source])));
   });
 
   for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }]) {

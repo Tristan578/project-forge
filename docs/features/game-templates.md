@@ -25,10 +25,11 @@ The project is named after your description or the template until you write a na
 ## Using Starter Bundles in the Editor
 
 1. Open the **Template Gallery**. The first-visit welcome screens lead to it, and it opens when the template you chose on the dashboard cannot be loaded.
-2. You can also ask the AI chat to load a template.
-3. Browse the cards. Each card shows a difficulty badge, an entity count, and system tags.
-4. Click any bundle card to load it, or click **Blank Project** to start from scratch. You can also type a free-text game description into the AI chat to build something entirely custom.
-5. The bundle loads as your current scene — explore the hierarchy to see how it is built.
+2. Browse the cards. Each card shows a difficulty badge, an entity count, and system tags.
+3. Click any bundle card to load it, or click **Blank Project** to start from scratch. You can also type a free-text game description into the AI chat to build something entirely custom.
+4. The bundle loads as your current scene — explore the hierarchy to see how it is built.
+
+You can also ask the AI chat to load a template.
 
 ## Available Templates
 

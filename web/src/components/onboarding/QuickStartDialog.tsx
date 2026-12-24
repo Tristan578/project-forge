@@ -41,6 +41,7 @@ import { Button, Dialog, InlineAlert, Label, Textarea, cn } from '@spawnforge/ui
 import { useEditorStore } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import {
+  PLANNING_NOT_PAID_MESSAGE,
   isOrchestratorRunLive,
   type OrchestratorStatus,
 } from '@/stores/slices/orchestratorSlice';
@@ -93,6 +94,9 @@ const GENERIC_FAILURE = 'Could not start building your game. Please try again.';
 
 /** Status line while the designed plan waits for the user's "Build it". */
 const PLAN_READY = 'Your game plan is ready. Review it, then build.';
+
+/** Status line for a run that failed before there was a plan. */
+const NOT_PLANNED = 'Your game could not be planned.';
 
 /** Status line between "Build it" and the run reporting 'executing'. */
 const STARTING_BUILD = 'Starting the build…';
@@ -153,9 +157,6 @@ const isToBePlanned = (idea: QuickStartIdea | null): idea is QuickStartIdea =>
   idea !== null && idea.agreed && !plannedIdeas.has(idea);
 
 const NO_DESCRIPTION = 'Describe your game first.';
-
-/** The account has no tokens and no plan with AI. `PlanningCost` shows the way to them. */
-const NO_ACCESS = 'You have no tokens to plan your game with.';
 
 export interface QuickStartDialogProps {
   open: boolean;
@@ -365,7 +366,7 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
         await useUserStore.getState().fetchProfile();
         if (!useUserStore.getState().canUseAI()) {
           setPhase('describe');
-          setError(NO_ACCESS);
+          setError(PLANNING_NOT_PAID_MESSAGE);
           return;
         }
       }
@@ -810,7 +811,9 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
                   ? reviewError
                     ? BUILD_NOT_STARTED
                     : PLAN_READY
-                  : STATUS_MESSAGES[status]}
+                  : status === 'failed' && !currentPlan
+                    ? NOT_PLANNED
+                    : STATUS_MESSAGES[status]}
             </span>
           </div>
 

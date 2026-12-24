@@ -7,13 +7,13 @@ import { BarChart3, Settings, Plus } from 'lucide-react';
 import { Button } from '@spawnforge/ui';
 import { ProjectCard } from './ProjectCard';
 import { NewProjectDialog, type StartKind } from './NewProjectDialog';
+import { hasValidClerkKey } from '@/lib/auth/clerkKey';
 import { emptySceneFile } from '@/lib/scenes/sceneValidation';
 import { FRESH_ENGINE_PROJECT_TYPE } from '@/lib/scenes/sceneProjectType';
 import { stashProjectStart, type ProjectStart } from '@/lib/onboarding/projectStart';
 
 // Without a valid key there is no Clerk provider, and its components throw (CI E2E).
-const clerkKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '';
-const hasClerk = clerkKey.startsWith('pk_test_') || clerkKey.startsWith('pk_live_');
+const hasClerk = hasValidClerkKey();
 
 export interface Project {
   id: string;

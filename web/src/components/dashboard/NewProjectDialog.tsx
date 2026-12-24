@@ -110,13 +110,16 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
   }
 
   useFreshProfile(isOpen);
-  const { access, canHaveOwnKey } = usePlanningAccess();
+  const { access, isTooShort, canHaveOwnKey } = usePlanningAccess();
   // Part of the button, because on a phone the text about it can be scrolled away.
   const price = kind === 'description' ? ` (${canHaveOwnKey ? 'up to ' : ''}${GAME_PLAN_TOKEN_COST} tokens)` : '';
 
   // The dialog moves focus to its first control in the next frame, unless it is inside by then.
+  const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (isOpen && initialKind === 'description') descriptionRef.current?.focus();
+    if (!isOpen) return;
+    if (initialKind === 'description') descriptionRef.current?.focus();
+    else formRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
   }, [isOpen, initialKind]);
 
   const loadTemplates = useCallback(async () => {
@@ -147,7 +150,7 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
 
   const start: ProjectStart | null =
     kind === 'empty' ? { kind }
-      : kind === 'description' && description.trim() !== '' && access !== 'no' ? { kind, text: description.trim() }
+      : kind === 'description' && description.trim() !== '' && access !== 'no' && !isTooShort ? { kind, text: description.trim() }
         : kind === 'template' && template ? { kind, templateId: template.id }
           : null;
   const canCreate = start !== null && name.trim() !== '' && !creating;
@@ -205,7 +208,7 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
         </>
       }
     >
-      <form id={`${id}-form`} onSubmit={submitForm} className="space-y-4">
+      <form ref={formRef} id={`${id}-form`} onSubmit={submitForm} className="space-y-4">
         <fieldset className="space-y-2">
           <legend className="mb-2 text-sm font-medium text-[var(--sf-text)]">How do you want to start?</legend>
           {WAYS.map((way) => (
