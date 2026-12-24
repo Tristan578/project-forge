@@ -83,7 +83,8 @@ describe('scenes given to other people', () => {
   // It turns scripts off but keeps the creator's file names and prompts.
   it('are never only quarantined', () => {
     expect(files.filter((file) => results.get(file)!.quarantinesAlone).toSorted(), 'Use toRemixScene instead')
-      .toEqual(['lib/security/remixSanitizer.ts', 'lib/security/sceneForOthers.ts']);
+      // fileScripts.ts gives nobody a scene: it turns off the scripts of a file that the person opens.
+      .toEqual(['lib/scenes/fileScripts.ts', 'lib/security/remixSanitizer.ts', 'lib/security/sceneForOthers.ts']);
   });
 
   it.each([
