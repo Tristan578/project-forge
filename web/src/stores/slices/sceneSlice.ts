@@ -58,6 +58,8 @@ import {
   stageSceneCompletionMode,
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
+import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
+import { sceneAccepted } from '@/lib/scenes/deletedEntities';
 import {
   adoptOpenScene, describeScreensWithoutScene, keepProjectSet, planCheckpointSet, planFileSet, showScreensInCopy, takeFileSet, UNCHANGED,
   withOffersOf,
@@ -66,8 +68,6 @@ import {
 import { withDialogue } from '@/lib/scenes/sceneDialogue';
 import { withGameUi } from '@/lib/scenes/sceneGameUi';
 import { useDialogueStore } from '@/stores/dialogueStore';
-import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
-import { sceneAccepted } from '@/lib/scenes/deletedEntities';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { recoverySceneReplaced } from '@/lib/storage/autoSave';
 import { SceneListError } from '@/lib/scenes/sceneListTab';
