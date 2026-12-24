@@ -68,6 +68,7 @@ import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useGenerationPolling } from '@/hooks/useGenerationPolling';
 import { useProjectStart } from '@/hooks/useProjectStart';
+import { useWaitingPlan } from '@/hooks/useWaitingPlan';
 import { createReplaySessionRegistry } from '@/lib/playtest/replaySessionRegistry';
 import { requestProjectSave } from '@/lib/projects/requestSave';
 import { hasValidClerkKey } from '@/lib/auth/clerkKey';
@@ -394,6 +395,7 @@ export function EditorLayout() {
   const openQuickStart = useCallback(() => setQuickStartOpen(true), []);
   // What the person chose on the dashboard for this project (#10149).
   const { holdsWelcome, idea, forgetIdea, isOpeningTemplate, skipTemplate, templateFailure, dismissTemplateFailure } = useProjectStart(openQuickStart);
+  useWaitingPlan(openQuickStart);
   const closeQuickStart = useCallback(() => {
     setQuickStartOpen(false);
     forgetIdea();

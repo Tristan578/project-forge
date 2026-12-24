@@ -41,6 +41,7 @@ import { Button, Dialog, InlineAlert, Label, Textarea, cn } from '@spawnforge/ui
 import { useEditorStore } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import {
+  BUILD_LEFT_MESSAGE,
   PLANNING_NOT_PAID_MESSAGE,
   isOrchestratorRunLive,
   type OrchestratorStatus,
@@ -103,6 +104,9 @@ const STARTING_BUILD = 'Starting the build…';
 
 /** Status line for a plan whose build was refused before any step ran. */
 const BUILD_NOT_STARTED = 'The build did not start.';
+
+/** Status line for a build that was stopped because its project was closed. */
+const BUILD_STOPPED = 'The build was stopped.';
 
 /** The dialog's error surface, shared by the review's refusal and a failed run. */
 const ALERT_CLASSES =
@@ -716,7 +720,7 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
               ? 'Describe it in your own words.'
               : 'Describe it in your own words, or leave it blank for our take.'
             : planGate && !startingBuild
-              ? reviewError
+              ? reviewError && reviewError !== BUILD_LEFT_MESSAGE
                 ? 'No build tokens were taken. Close keeps this plan for later.'
                 : 'The build starts, and its tokens are taken, only when you press Build it. Close keeps this plan for later.'
               : status === 'completed'
@@ -809,7 +813,7 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
                 ? STARTING_BUILD
                 : planGate
                   ? reviewError
-                    ? BUILD_NOT_STARTED
+                    ? reviewError === BUILD_LEFT_MESSAGE ? BUILD_STOPPED : BUILD_NOT_STARTED
                     : PLAN_READY
                   : status === 'failed' && !currentPlan
                     ? NOT_PLANNED

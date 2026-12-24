@@ -114,13 +114,14 @@ describe('useProjectStart with a description (#10149)', () => {
     expect(readProjectStart('p1')).toBeNull();
   });
 
-  it('stops what still runs for the project that was open before', async () => {
+  it('shows the plan that is already there when the person left the project and is back (#10663)', async () => {
     stashProjectStart('p1', { kind: 'description', text: TEXT });
     profile(50);
     useEditorStore.setState({ orchestratorStatus: 'awaiting_approval' });
     start();
     await waitFor(() => expect(openQuickStart).toHaveBeenCalledTimes(1));
-    expect(useEditorStore.getState().orchestratorStatus).toBe('cancelled');
+    expect(useEditorStore.getState().orchestratorStatus).toBe('awaiting_approval');
+    expect(readProjectStart('p1')?.tries).toBe(0);
   });
 
   it('does nothing for a project that has none, or for another project', () => {

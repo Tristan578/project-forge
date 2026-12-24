@@ -110,6 +110,18 @@ describe('EditorPage cold open (#10192, deferred scene load ownership)', () => {
     ]);
   });
 
+  it('leaves the plan of the last project there, before this one\'s scene is loaded (#10663)', async () => {
+    const openPlans = vi.spyOn(useEditorStore.getState(), 'openOrchestratorProject');
+    const load = vi.spyOn(useEditorStore.getState(), 'loadScene');
+    useEditorStore.setState({ openOrchestratorProject: openPlans, loadScene: load });
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ name: 'A', sceneData: emptySceneFile('A', '3d') }))) as unknown as typeof fetch;
+    render(<EditorPage />);
+    await waitFor(() => expect(load).toHaveBeenCalled());
+    expect(openPlans).toHaveBeenCalledExactlyOnceWith('project-a');
+    expect(openPlans.mock.invocationCallOrder[0]).toBeLessThan(load.mock.invocationCallOrder[0]);
+    vi.restoreAllMocks();
+  });
+
   // The choice from the dashboard stays in the tab. The project can have been built and saved in
   // another one meanwhile, and the template would replace that work (#10150).
   it.each([

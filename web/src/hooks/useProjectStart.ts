@@ -76,9 +76,14 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
       // The plan says whether the balance is enough for the build, and reads it from the store.
       if (useUserStore.getState().tokenBalance === null) await useUserStore.getState().fetchBalance();
       if (cancelled) return;
-      const { orchestratorStatus, cancelPipeline } = useEditorStore.getState();
-      // A plan or build of the project that was open before. It must not go on in this one.
-      if (isOrchestratorRunLive(orchestratorStatus)) cancelPipeline();
+      // The person left the project while its game was being planned, and is back.
+      if (isOrchestratorRunLive(useEditorStore.getState().orchestratorStatus)) {
+        useOnboardingAttemptStore.getState().startAttempt();
+        setIdea({ text, agreed: false });
+        setWaiting(null);
+        openQuickStart();
+        return;
+      }
       const { profileLoaded: loaded, createdAt, canUseAI } = useUserStore.getState();
       const isRefused = loaded && createdAt !== null && !canUseAI();
       const agreed = tries === 0 && !isRefused;

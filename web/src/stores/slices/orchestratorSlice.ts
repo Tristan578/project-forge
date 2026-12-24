@@ -150,7 +150,54 @@ export interface OrchestratorSlice {
   cancelPipeline: () => void;
   resetOrchestrator: () => void;
   runPipelineFromPlan: () => Promise<void>;
+  /**
+   * Call it before a project's scene is loaded, also when that project is opened again (#10663).
+   *
+   * A plan belongs to the project that it was made for. It waits there, and a design that is
+   * still being made goes on for it. A build cannot go on, because it needs its scene in the
+   * engine: it is stopped, and its plan waits to be built again.
+   */
+  openOrchestratorProject: (projectId: string | null) => void;
 }
+
+/** Everything that belongs to one project's plan. */
+type RunState = Pick<
+  OrchestratorSlice,
+  | 'orchestratorStatus' | 'currentPlan' | 'currentStepIndex' | 'stepStatuses' | 'pendingGate'
+  | 'tokenEstimate' | 'reservationId' | 'orchestratorError' | 'orchestratorWarnings' | 'autoApproveGateIds'
+>;
+
+const NO_RUN: RunState = {
+  orchestratorStatus: 'idle',
+  currentPlan: null,
+  currentStepIndex: 0,
+  stepStatuses: {},
+  pendingGate: null,
+  tokenEstimate: null,
+  reservationId: null,
+  orchestratorError: null,
+  orchestratorWarnings: [],
+  autoApproveGateIds: [],
+};
+
+const runStateOf = (slice: OrchestratorSlice): RunState => ({
+  orchestratorStatus: slice.orchestratorStatus,
+  currentPlan: slice.currentPlan,
+  currentStepIndex: slice.currentStepIndex,
+  stepStatuses: slice.stepStatuses,
+  pendingGate: slice.pendingGate,
+  tokenEstimate: slice.tokenEstimate,
+  reservationId: slice.reservationId,
+  orchestratorError: slice.orchestratorError,
+  orchestratorWarnings: slice.orchestratorWarnings,
+  autoApproveGateIds: slice.autoApproveGateIds,
+});
+
+/** A game that is being designed. It writes to `away` while its project is not open. */
+interface Design { away: RunState | null }
+
+/** The plan of a project that is not open. */
+interface Waiting { state: RunState; design: Design | null; abort: AbortController | null }
 
 /**
  * Build the `stepStatuses` map from a plan, tolerating an empty `steps` slot.
@@ -197,6 +244,26 @@ function findStepIndex(plan: OrchestratorPlan, stepId: string): number {
 // ---------------------------------------------------------------------------
 
 let _abortController: AbortController | null = null;
+
+/** The project whose plan the slice holds. `null` is the editor without a project. */
+let _openProject: string | null = null;
+const _waiting = new Map<string | null, Waiting>();
+let _design: Design | null = null;
+
+/** The running build. `before` is its plan as it was, because the runner writes to the plan. */
+let _build: { plan: OrchestratorPlan; before: OrchestratorPlan; left: boolean } | null = null;
+
+/** Exposed for testing: forget the plans of all projects. */
+export function _forgetProjectPlans(): void {
+  _openProject = null;
+  _waiting.clear();
+  _design = null;
+  _build = null;
+}
+
+/** The plan of a build that was stopped because its project was closed. */
+export const BUILD_LEFT_MESSAGE =
+  'The build was stopped when you left the project, and the tokens held for it were returned. You can build this plan again.';
 
 /**
  * What a refused build reservation reports when the balance is short (402).
@@ -389,16 +456,7 @@ export const createOrchestratorSlice: StateCreator<
   OrchestratorSlice
 > = (set, get) => ({
   // Initial state
-  orchestratorStatus: 'idle',
-  currentPlan: null,
-  currentStepIndex: 0,
-  stepStatuses: {},
-  pendingGate: null,
-  tokenEstimate: null,
-  reservationId: null,
-  orchestratorError: null,
-  orchestratorWarnings: [],
-  autoApproveGateIds: [],
+  ...NO_RUN,
 
   // ---------------------------------------------------------------------------
   // Actions
@@ -407,6 +465,13 @@ export const createOrchestratorSlice: StateCreator<
   startDecomposition: async (prompt, projectType, opts) => {
     // Create abort controller so cancelPipeline can stop in-flight fetches
     _abortController = new AbortController();
+    // Its project can be left before the answer is here.
+    const design: Design = { away: null };
+    _design = design;
+    const write = (state: Partial<RunState>) => {
+      if (design.away) Object.assign(design.away, state);
+      else set(state);
+    };
 
     set({
       orchestratorStatus: 'decomposing',
@@ -446,7 +511,7 @@ export const createOrchestratorSlice: StateCreator<
       const { gdd } = await res.json();
 
       // Build plan client-side
-      set({ orchestratorStatus: 'planning' });
+      write({ orchestratorStatus: 'planning' });
 
       // Read user tier and balance from userStore (separate store)
       // Dynamic import avoids circular dependency with editorStore
@@ -471,9 +536,9 @@ export const createOrchestratorSlice: StateCreator<
       // the plan was never built.
 
       // If cancelled during decomposition, don't override status
-      if (get().orchestratorStatus === 'cancelled') return;
+      if ((design.away ?? get()).orchestratorStatus === 'cancelled') return;
 
-      set({
+      write({
         currentPlan: plan,
         tokenEstimate: plan.tokenEstimate,
         reservationId: null,
@@ -485,13 +550,15 @@ export const createOrchestratorSlice: StateCreator<
       // AbortError from cancellation — don't override 'cancelled' status
       if (err instanceof DOMException && err.name === 'AbortError') return;
 
-      set({
+      write({
         orchestratorStatus: 'failed',
         orchestratorError: err instanceof Error ? err.message : String(err),
       });
     } finally {
       // Clear abort controller after decomposition completes (runPipelineFromPlan creates its own)
-      if (get().orchestratorStatus !== 'executing') {
+      // The handle is another project's by now if this one was left.
+      if (_design === design) _design = null;
+      if (!design.away && get().orchestratorStatus !== 'executing') {
         _abortController = null;
       }
     }
@@ -578,6 +645,40 @@ export const createOrchestratorSlice: StateCreator<
     });
   },
 
+  openOrchestratorProject: (projectId) => {
+    // From "Build it" on, also while the build waits at a gate.
+    const build = _build;
+    if (build && get().currentPlan === build.plan) {
+      build.left = true;
+      _build = null;
+      get().cancelPipeline();
+      set({
+        ...NO_RUN,
+        orchestratorStatus: 'awaiting_approval',
+        currentPlan: build.before,
+        stepStatuses: deriveStepStatuses(build.before),
+        tokenEstimate: build.before.tokenEstimate,
+        orchestratorError: BUILD_LEFT_MESSAGE,
+        autoApproveGateIds: QUICK_START_AUTO_GATES,
+      });
+      _abortController = null;
+    }
+    if (projectId === _openProject) return;
+
+    if (isOrchestratorRunLive(get().orchestratorStatus)) {
+      const state = runStateOf(get());
+      if (_design) _design.away = state;
+      _waiting.set(_openProject, { state, design: _design, abort: _abortController });
+    }
+    const waiting = _waiting.get(projectId);
+    _waiting.delete(projectId);
+    if (waiting?.design) waiting.design.away = null;
+    _design = waiting?.design ?? null;
+    _abortController = waiting?.abort ?? null;
+    _openProject = projectId;
+    set(waiting?.state ?? NO_RUN);
+  },
+
   resetOrchestrator: () => {
     // Abort BEFORE dropping the handle. Nulling it alone leaves an in-flight
     // `runPipeline` running to completion against an engine the user has
@@ -623,12 +724,21 @@ export const createOrchestratorSlice: StateCreator<
     // goes through `settle()` so the guard never outlives this call.
     if (_inFlightPlan === currentPlan) return;
     _inFlightPlan = currentPlan;
+    const build = { plan: currentPlan, before: structuredClone(currentPlan), left: false };
+    _build = build;
     const settle = () => {
       if (_inFlightPlan === currentPlan) _inFlightPlan = null;
+      if (_build === build) _build = null;
     };
 
     // Dynamic imports break circular dependency (editorStore imports this slice)
     const { getCommandDispatcher, getCommandBatchDispatcher } = await import('@/stores/editorStore');
+
+    // Left before anything was reserved.
+    if (build.left) {
+      settle();
+      return;
+    }
 
     const dispatcher = getCommandDispatcher();
     if (!dispatcher) {
@@ -750,10 +860,23 @@ export const createOrchestratorSlice: StateCreator<
       // that would let stale engine state satisfy a new observation (#9899).
       clearEntityObservations();
 
+      // A step that is under way ends in its own time. By then another project can be in the
+      // engine, so nothing of this build may reach the engine or the store any more (#10663).
+      const whileOpen = <A extends unknown[], R>(call: (...args: A) => R) => (...args: A): R => {
+        if (build.left) throw new Error('The project of this build is no longer open.');
+        return call(...args);
+      };
+      const batchDispatcher = getCommandBatchDispatcher();
       const ctx: ExecutorContext = {
-        dispatchCommand: dispatcher,
-        dispatchCommandBatch: getCommandBatchDispatcher() ?? undefined,
-        getStore: () => useEditorStore.getState(),
+        dispatchCommand: whileOpen(dispatcher),
+        dispatchCommandBatch: batchDispatcher ? whileOpen(batchDispatcher) : undefined,
+        // A step can keep the store from before it waited, so each action asks again.
+        getStore: whileOpen(() => new Proxy(useEditorStore.getState(), {
+          get: (state, key) => {
+            const value: unknown = Reflect.get(state, key);
+            return typeof value === 'function' ? whileOpen(value as (...args: unknown[]) => unknown) : value;
+          },
+        })),
         projectType: currentPlan.gdd.projectType,
         userTier: tier as UserTier,
         signal,

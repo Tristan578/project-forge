@@ -67,6 +67,7 @@ function EditorPageContent() {
         const project = await res.json() as { name: string; sceneData: unknown; updatedAt?: string };
         if (cancelled) return;
         keepStartOnlyIfUnused(projectId, project.sceneData);
+        useEditorStore.getState().openOrchestratorProject(projectId);
         recoveryProjectOpening();
         setProjectId(projectId);
         setSceneName(project.name);
