@@ -252,6 +252,61 @@ mod kinematic_contact_types {
         );
     }
 
+    /// The size is that of the object before stretching, and Rapier applies the stretch.
+    #[test]
+    fn a_2d_collider_stretched_to_four_is_four_times_as_large_for_each_shape_also_by_its_parent() {
+        use bevy_rapier2d::plugin::context::RapierContextColliders;
+        use ColliderShape2d::{Auto, Box, Capsule, Circle, ConvexPolygon, Edge};
+        let shapes = [
+            (Auto, [4.0, 8.0]),
+            (Box, [4.0, 8.0]),
+            (Circle, [2.0, 2.0]),
+            (Capsule, [2.0, 8.0]),
+            (ConvexPolygon, [4.0, 4.0]),
+            (Edge, [4.0, 0.0]),
+        ];
+        for (own, parent) in [(4.0, 1.0), (1.0, 4.0), (2.0, 2.0)] {
+            for (shape, expected) in &shapes {
+                let mut app = App::new();
+                app.add_plugins((MinimalPlugins, TransformPlugin))
+                    .add_plugins(RapierPhysicsPlugin::<NoUserData>::default())
+                    .insert_resource(EngineMode::Play)
+                    .add_systems(Update, manage_physics2d_lifecycle);
+                let group = app.world_mut().spawn(Transform::from_scale(Vec3::splat(parent))).id();
+                let object = app
+                    .world_mut()
+                    .spawn((
+                        ChildOf(group),
+                        Transform::from_scale(Vec3::splat(own)),
+                        Physics2dData {
+                            body_type: BodyType2d::Static,
+                            collider_shape: shape.clone(),
+                            size: [1.0, 2.0],
+                            radius: 0.25,
+                            vertices: vec![[-0.5, -0.5], [0.5, -0.5], [0.0, 0.5]],
+                            ..Default::default()
+                        },
+                        Physics2dEnabled,
+                    ))
+                    .id();
+                app.finish();
+                app.cleanup();
+                for _ in 0..3 {
+                    app.update();
+                }
+                let handle = app.world().get::<RapierColliderHandle>(object).expect("no collider").0;
+                let world = app.world_mut();
+                let colliders = world.query::<&RapierContextColliders>().single(world).unwrap();
+                let aabb = colliders.colliders.get(handle).unwrap().compute_aabb();
+                let size = aabb.maxs - aabb.mins;
+                assert!(
+                    (size.x - expected[0]).abs() < 0.02 && (size.y - expected[1]).abs() < 0.02,
+                    "{shape:?}, own {own}, parent {parent}: {size}, not {expected:?}",
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_dynamic_body_keeps_rapier_defaults() {
         let (app, entity) = enter_play_with(BodyType2d::Dynamic);

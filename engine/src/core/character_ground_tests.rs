@@ -279,3 +279,112 @@ fn a_player_that_arrives_after_play_started_gets_its_physics() {
     let skipped = &scene.app.world().resource::<CharacterControllerDiagnostics>().skipped_without_collider;
     assert!(skipped.is_empty(), "no warning about a player that has physics: {skipped:?}");
 }
+
+/// The size of the collider that Rapier really uses, after its own scaling.
+fn collider_size(scene: &mut Scene, entity: Entity) -> Vec3 {
+    scene.play(&[]);
+    let handle = scene.app.world().get::<RapierColliderHandle>(entity).expect("no collider").0;
+    let world = scene.app.world_mut();
+    let colliders = world.query::<&RapierContextColliders>().single(world).unwrap();
+    let aabb = colliders.colliders.get(handle).unwrap().compute_aabb();
+    aabb.maxs - aabb.mins
+}
+
+#[test]
+fn a_collider_is_as_large_as_the_object_for_each_shape_also_under_a_scaled_parent() {
+    use ColliderShape::{Auto, Ball, Capsule, Cuboid, Cylinder};
+    use EntityType as E;
+    // The size of each mesh before stretching.
+    let cases = [
+        (E::Cube, Vec3::ONE, vec![Auto, Cuboid, Ball, Cylinder]),
+        (E::Sphere, Vec3::ONE, vec![Auto, Cuboid, Ball]),
+        (E::Cylinder, Vec3::ONE, vec![Auto, Cuboid, Cylinder]),
+        (E::Cone, Vec3::ONE, vec![Auto, Cuboid]),
+        (E::Capsule, Vec3::new(0.5, 1.5, 0.5), vec![Auto, Cuboid, Cylinder, Capsule]),
+        (E::Torus, Vec3::new(1.0, 0.35, 1.0), vec![Auto, Cuboid]),
+    ];
+    // Stretched by itself, by its parent, and by both.
+    for (own, parent) in [(4.0, 1.0), (1.0, 4.0), (2.0, 2.0)] {
+        for (kind, mesh, shapes) in &cases {
+            for shape in shapes {
+                let mut scene = plane(0.5);
+                let world = scene.app.world_mut();
+                let group = world.spawn(Transform::from_xyz(50.0, 0.0, 0.0).with_scale(Vec3::splat(parent))).id();
+                let object = world
+                    .spawn((
+                        *kind,
+                        ChildOf(group),
+                        Transform::from_scale(Vec3::splat(own)),
+                        PhysicsData { body_type: RigidBodyKind::Fixed, collider_shape: shape.clone(), ..default() },
+                        PhysicsEnabled,
+                    ))
+                    .id();
+                let size = collider_size(&mut scene, object);
+                assert!(
+                    (size - *mesh * 4.0).abs().max_element() < 0.05,
+                    "{kind:?} as {shape:?}, own {own}, parent {parent}: {size}, not {}",
+                    *mesh * 4.0,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_object_stretched_in_one_direction_has_a_collider_stretched_in_that_direction() {
+    use ColliderShape::{Ball, Capsule, Cuboid, Cylinder};
+    for (kind, shape, mesh) in [
+        (EntityType::Cube, Cuboid, Vec3::ONE),
+        (EntityType::Sphere, Ball, Vec3::ONE),
+        (EntityType::Cylinder, Cylinder, Vec3::ONE),
+        (EntityType::Capsule, Capsule, Vec3::new(0.5, 1.5, 0.5)),
+    ] {
+        let mut scene = plane(0.5);
+        let stretch = Vec3::new(4.0, 1.0, 2.0);
+        let object = scene
+            .app
+            .world_mut()
+            .spawn((
+                kind,
+                Transform::from_xyz(50.0, 0.0, 0.0).with_scale(stretch),
+                PhysicsData { body_type: RigidBodyKind::Fixed, collider_shape: shape, ..default() },
+                PhysicsEnabled,
+            ))
+            .id();
+        let size = collider_size(&mut scene, object);
+        // A stretched round shape is a hull of many faces, a little inside the true curve.
+        assert!((size - mesh * stretch).abs().max_element() < 0.1, "{kind:?}: {size}, not {}", mesh * stretch);
+    }
+}
+
+#[test]
+fn the_plane_collider_keeps_its_depth_under_a_scaled_parent() {
+    let mut scene = plane(0.5);
+    let world = scene.app.world_mut();
+    let group = world.spawn(Transform::from_xyz(50.0, 0.0, 0.0).with_scale(Vec3::splat(4.0))).id();
+    let ground = world
+        .spawn((
+            EntityType::Plane,
+            ChildOf(group),
+            Transform::default(),
+            PhysicsData { body_type: RigidBodyKind::Fixed, ..default() },
+            PhysicsEnabled,
+        ))
+        .id();
+    let size = collider_size(&mut scene, ground);
+    assert!((size - Vec3::new(8.0, 0.2, 8.0)).abs().max_element() < 0.01, "{size}");
+}
+
+#[test]
+fn a_capsule_player_stands_on_the_ground_and_not_in_it() {
+    for shape in [ColliderShape::Auto, ColliderShape::Capsule] {
+        let mut scene = plane(1.0);
+        let player = scene.player;
+        scene.app.world_mut().entity_mut(player).insert((
+            EntityType::Capsule,
+            PhysicsData { collider_shape: shape.clone(), ..default() },
+        ));
+        let y = scene.play(&[0.05]);
+        assert!((y - 0.75 - GAP).abs() < 0.005, "{shape:?}: {y}");
+    }
+}

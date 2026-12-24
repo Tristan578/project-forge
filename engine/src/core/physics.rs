@@ -306,22 +306,42 @@ pub const PLANE_COLLIDER_DEPTH: f32 = 0.2;
 /// Half the side of the Plane mesh, before scaling (`Plane3d` of 2 x 2 in `entity_factory`).
 const PLANE_HALF_SIZE: f32 = 1.0;
 
-/// Create a Rapier collider for an object, before scaling.
+/// Half the size of an object's mesh in each direction, before scaling. The meshes are made
+/// in `entity_factory`. A model and a built mesh have no fixed size, and count as a cube.
+fn mesh_half_size(entity_type: Option<EntityType>) -> Vec3 {
+    match entity_type {
+        // `Capsule3d::new(0.25, 1.0)`: the round ends come on top of the length.
+        Some(EntityType::Capsule) => Vec3::new(0.25, 0.75, 0.25),
+        // `Torus::new(0.15, 0.5)`: the inner and the outer radius.
+        Some(EntityType::Torus) => Vec3::new(0.5, 0.175, 0.5),
+        _ => Vec3::splat(0.5),
+    }
+}
+
+/// Create a Rapier collider for an object, as large as its mesh, before scaling.
 ///
 /// Rapier multiplies a collider with the scale of its object (`apply_scale` in
 /// bevy_rapier). A size that already holds the scale is scaled twice: a floor stretched
 /// to 10 got a collider of 100, and one of thickness 0.2 let the player sink into it.
 ///
-/// For Auto, defaults to a box, which for a flat Plane lies under its visible surface.
-pub fn make_collider(shape: &ColliderShape, entity_type: Option<EntityType>, scale: Vec3) -> Collider {
-    match shape {
-        ColliderShape::Cuboid | ColliderShape::Auto if entity_type == Some(EntityType::Plane) => {
-            plane_collider(scale.y)
+/// Auto is the shape of the object itself where Rapier has it, and a box otherwise. For a
+/// flat Plane, the box lies under its visible surface. `world_scale_y` is only for that box.
+pub fn make_collider(shape: &ColliderShape, entity_type: Option<EntityType>, world_scale_y: f32) -> Collider {
+    let half = mesh_half_size(entity_type);
+    let radius = half.x.max(half.z);
+    match (shape, entity_type) {
+        (ColliderShape::Cuboid | ColliderShape::Auto, Some(EntityType::Plane)) => plane_collider(world_scale_y),
+        (ColliderShape::Ball, _) | (ColliderShape::Auto, Some(EntityType::Sphere)) => Collider::ball(half.max_element()),
+        (ColliderShape::Cylinder, _) | (ColliderShape::Auto, Some(EntityType::Cylinder)) => {
+            Collider::cylinder(half.y, radius)
         }
-        ColliderShape::Cuboid | ColliderShape::Auto => Collider::cuboid(0.5, 0.5, 0.5),
-        ColliderShape::Ball => Collider::ball(0.5),
-        ColliderShape::Cylinder => Collider::cylinder(0.5, 0.5),
-        ColliderShape::Capsule => Collider::capsule_y(0.25, 0.25),
+        (ColliderShape::Capsule, _) | (ColliderShape::Auto, Some(EntityType::Capsule)) => {
+            // At most half as wide as high, or nothing is left between the round ends.
+            let radius = radius.min(half.y * 0.5);
+            Collider::capsule_y(half.y - radius, radius)
+        }
+        (ColliderShape::Auto, Some(EntityType::Cone)) => Collider::cone(half.y, radius),
+        (ColliderShape::Cuboid | ColliderShape::Auto, _) => Collider::cuboid(half.x, half.y, half.z),
     }
 }
 
@@ -347,7 +367,7 @@ fn plane_collider(scale_y: f32) -> Collider {
 type PhysicsAttachQuery<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static PhysicsData, &'static Transform, Option<&'static EntityType>),
+    (Entity, &'static PhysicsData, Option<&'static EntityType>),
     (With<PhysicsEnabled>, Without<RigidBody>),
 >;
 
@@ -361,6 +381,7 @@ pub(crate) fn manage_physics_lifecycle(
     engine_mode: Res<EngineMode>,
     mut commands: Commands,
     to_attach: PhysicsAttachQuery,
+    transforms: TransformHelper,
     to_detach: Query<Entity, With<RigidBody>>,
     mut rapier_config: Query<&mut RapierConfiguration>,
     mut prev_mode: Local<Option<EngineMode>>,
@@ -384,8 +405,12 @@ pub(crate) fn manage_physics_lifecycle(
     // again. That happened in every start of a WebGL2 build. An object can also arrive after
     // Play has started.
     if current == EngineMode::Play && !to_attach.is_empty() {
-        for (entity, physics_data, transform, entity_type) in to_attach.iter() {
-            let collider = make_collider(&physics_data.collider_shape, entity_type.copied(), transform.scale);
+        for (entity, physics_data, entity_type) in to_attach.iter() {
+            // Not `GlobalTransform`, which is not yet set for an object that was just loaded.
+            let world_scale_y = transforms
+                .compute_global_transform(entity)
+                .map_or(1.0, |global| global.to_scale_rotation_translation().0.y);
+            let collider = make_collider(&physics_data.collider_shape, entity_type.copied(), world_scale_y);
             let rigid_body = to_rapier_body(&physics_data.body_type);
             let locked_axes = build_locked_axes(physics_data);
 
