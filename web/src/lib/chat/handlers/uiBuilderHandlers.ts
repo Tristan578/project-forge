@@ -9,7 +9,7 @@ import { parseArgs } from './types';
 import type { UIScreen, WidgetConstraints } from '@/stores/uiBuilderStore';
 import type { WidgetType } from '@/stores/uiBuilderTypes';
 
-const zScreenPreset = z.enum(['blank', 'hud', 'main_menu', 'pause_menu', 'game_over', 'inventory', 'dialog']);
+const zScreenPreset = z.enum(['blank', 'hud', 'main_menu', 'pause_menu', 'victory', 'game_over', 'inventory', 'dialog']);
 const zWidgetType = z.enum(['text', 'image', 'button', 'progress_bar', 'panel', 'grid', 'scroll_view', 'slider', 'toggle', 'minimap']);
 
 /**
@@ -126,6 +126,8 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
       backgroundColor: z.string().optional(),
       blockInput: z.boolean().optional(),
       pausesGame: z.boolean().optional(),
+      showOnWin: z.boolean().optional(),
+      showOnNoHealth: z.boolean().optional(),
       scenes: zShowIn.optional(),
     }), args);
     if (p.error) return p.error;
@@ -139,7 +141,9 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     if (p.data.showOnKey !== undefined) uiStore.updateScreen(screenId, { showOnKey: p.data.showOnKey });
     if (p.data.backgroundColor !== undefined) uiStore.updateScreen(screenId, { backgroundColor: p.data.backgroundColor });
     if (p.data.blockInput !== undefined) uiStore.updateScreen(screenId, { blockInput: p.data.blockInput });
-    if (p.data.pausesGame !== undefined) uiStore.updateScreen(screenId, { pausesGame: p.data.pausesGame });
+    for (const flag of ['pausesGame', 'showOnWin', 'showOnNoHealth'] as const) {
+      if (p.data[flag] !== undefined) uiStore.updateScreen(screenId, { [flag]: p.data[flag] });
+    }
     return { success: true, result: { screenId, message: `Created UI screen "${p.data.name}". It belongs to the project and shows in ${showIn?.sceneIds ? 'the chosen scenes' : 'every scene'}.` } };
   },
 
@@ -182,6 +186,8 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
       backgroundColor: z.string().optional(),
       blockInput: z.boolean().optional(),
       pausesGame: z.boolean().optional(),
+      showOnWin: z.boolean().optional(),
+      showOnNoHealth: z.boolean().optional(),
       scenes: zShowIn.optional(),
       transition: z.union([zTransition.shape.type.transform((type) => ({ type })), zTransition.partial()]).optional(),
       zIndex: z.number().optional(),
@@ -196,7 +202,7 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
       if ('error' in showIn) return { success: false, error: showIn.error };
       updates.sceneIds = showIn.sceneIds;
     }
-    for (const key of ['name', 'showOnStart', 'showOnKey', 'backgroundColor', 'blockInput', 'pausesGame', 'zIndex'] as const) {
+    for (const key of ['name', 'showOnStart', 'showOnKey', 'backgroundColor', 'blockInput', 'pausesGame', 'showOnWin', 'showOnNoHealth', 'zIndex'] as const) {
       if (p.data[key] !== undefined) updates[key] = p.data[key];
     }
     if (p.data.transition) {

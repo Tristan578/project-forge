@@ -6994,7 +6994,7 @@
     },
     {
       "name": "create_ui_screen",
-      "description": "Create a new UI screen (menu or HUD) for the game. Screens belong to the project: one screen shows in every scene, so never make a copy for another scene. Limit it with \"scenes\". The presets work as they are: main_menu and hud show on start, and the buttons of a menu close it or start the game again.",
+      "description": "Create a new UI screen (menu or HUD) for the game. Screens belong to the project: one screen shows in every scene, so never make a copy for another scene. Limit it with \"scenes\". The presets work as they are: main_menu and hud show on start, and the buttons of a menu close it or start the game again. victory opens when the game is won, and game_over when the player has no health left.",
       "category": "ui",
       "parameters": {
         "type": "object",
@@ -7028,6 +7028,7 @@
               "hud",
               "main_menu",
               "pause_menu",
+              "victory",
               "game_over",
               "inventory",
               "dialog"
@@ -7049,6 +7050,14 @@
           "blockInput": {
             "type": "boolean",
             "description": "Make it a menu: it has the keys and clicks while it is open. Leave it off for a HUD."
+          },
+          "showOnWin": {
+            "type": "boolean",
+            "description": "Open it when the game is won, in place of the built-in message."
+          },
+          "showOnNoHealth": {
+            "type": "boolean",
+            "description": "Open it when the player has no health left. The player is the object with a character controller, and needs a health component that does not respawn."
           },
           "pausesGame": {
             "type": "boolean",
@@ -7163,6 +7172,14 @@
           "blockInput": {
             "type": "boolean",
             "description": "Make it a menu: it has the keys and clicks while it is open. Leave it off for a HUD."
+          },
+          "showOnWin": {
+            "type": "boolean",
+            "description": "Open it when the game is won, in place of the built-in message."
+          },
+          "showOnNoHealth": {
+            "type": "boolean",
+            "description": "Open it when the player has no health left. The player is the object with a character controller, and needs a health component that does not respawn."
           },
           "pausesGame": {
             "type": "boolean",

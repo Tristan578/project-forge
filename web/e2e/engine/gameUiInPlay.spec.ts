@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
-import { E2E_TIMEOUT_INTERACTION_MS, E2E_TIMEOUT_LOAD_MS } from '../constants';
+import { E2E_TIMEOUT_INTERACTION_MS, E2E_TIMEOUT_LOAD_MS, E2E_TIMEOUT_WASM_MS } from '../constants';
 
 type Store = typeof useEditorStore;
 
@@ -157,10 +157,11 @@ test('the HUD counts what the player collects, without a script @engine-smoke', 
 });
 
 // #10656. Health changes in the engine without an edit, so only the engine can tell the bar.
-test('the health bar is full at first and goes down in a damage zone, without a script @engine-smoke', async ({ page, editor }) => {
+test('the health bar is full at first and goes down in a damage zone until the game is over, without a script @engine-smoke', async ({ page, editor }) => {
   await editor.load();
   await page.locator('.dv-tab', { hasText: 'UI Builder' }).click();
   await addScreen(page, 'Health', 'HUD');
+  await addScreen(page, 'Lost', 'Game Over');
   const ids = await page.evaluate(() => {
     const state = (window.__EDITOR_STORE as Store).getState();
     state.setCompletionMode('sandbox');
@@ -177,7 +178,7 @@ test('the health bar is full at first and goes down in a damage zone, without a 
       type: 'health', health: { maxHp: 40, currentHp: 40, invincibilitySecs: 0, respawnOnDeath: false, respawnPoint: [0, 1, 0], despawnOnDeath: false },
     });
     // Slow enough for the full bar to be seen: it shows whole numbers, rounded up.
-    state.addGameComponent(zone, { type: 'damageZone', damageZone: { damagePerSecond: 2, oneShot: false } });
+    state.addGameComponent(zone, { type: 'damageZone', damageZone: { damagePerSecond: 4, oneShot: false } });
     state.togglePhysics(player, true);
     // All that the bar has shown, because it is full only for a moment.
     const seen: [string | null, string | null][] = [];
@@ -196,4 +197,6 @@ test('the health bar is full at first and goes down in a damage zone, without a 
   // The highest health is that of this player, and not the 100 of the preset.
   expect(first).toEqual([40, 40]);
   expect(rest.at(-1)![0]).toBeLessThan(40);
+  // And the author's own end screen comes when none is left (#10701).
+  await expect(page.getByRole('dialog', { name: 'Lost' })).toBeVisible({ timeout: E2E_TIMEOUT_WASM_MS });
 });

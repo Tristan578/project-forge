@@ -29,6 +29,7 @@ export function ScreenList() {
     { value: 'hud', label: 'HUD' },
     { value: 'main_menu', label: 'Main Menu' },
     { value: 'pause_menu', label: 'Pause Menu' },
+    { value: 'victory', label: 'Victory' },
     { value: 'game_over', label: 'Game Over' },
     { value: 'inventory', label: 'Inventory' },
     { value: 'dialog', label: 'Dialog' },

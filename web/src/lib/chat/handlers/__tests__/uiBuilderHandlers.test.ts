@@ -99,7 +99,7 @@ describe('create_ui_screen', () => {
   });
 
   it('accepts all valid screen presets', async () => {
-    const presets = ['blank', 'hud', 'main_menu', 'pause_menu', 'game_over', 'inventory', 'dialog'];
+    const presets = ['blank', 'hud', 'main_menu', 'pause_menu', 'victory', 'game_over', 'inventory', 'dialog'];
     for (const preset of presets) {
       const { result } = await invokeHandler(uiBuilderHandlers, 'create_ui_screen', {
         name: 'Test',

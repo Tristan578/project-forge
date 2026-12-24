@@ -6137,17 +6137,19 @@ Scope: `scene:read` | Token cost: 0
 
 ### `create_ui_screen`
 
-Create a new UI screen (menu or HUD) for the game. Screens belong to the project: one screen shows in every scene, so never make a copy for another scene. Limit it with "scenes". The presets work as they are: main_menu and hud show on start, and the buttons of a menu close it or start the game again.
+Create a new UI screen (menu or HUD) for the game. Screens belong to the project: one screen shows in every scene, so never make a copy for another scene. Limit it with "scenes". The presets work as they are: main_menu and hud show on start, and the buttons of a menu close it or start the game again. victory opens when the game is won, and game_over when the player has no health left.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `name` | string | Yes | Screen name (e.g., 'HUD', 'Pause Menu') |
-| `preset` | `"blank"` \| `"hud"` \| `"main_menu"` \| `"pause_menu"` \| `"game_over"` \| `"inventory"` \| `"dialog"` | No | Optional screen preset with pre-built widgets |
+| `preset` | `"blank"` \| `"hud"` \| `"main_menu"` \| `"pause_menu"` \| `"victory"` \| `"game_over"` \| `"inventory"` \| `"dialog"` | No | Optional screen preset with pre-built widgets |
 | `showOnStart` | boolean | No | Auto-show when Play mode starts |
 | `showOnKey` | string | No | Key to toggle visibility (e.g., 'Escape', 'Tab') |
 | `backgroundColor` | string | No | Screen backdrop color (CSS color string) |
 | `blockInput` | boolean | No | Make it a menu: it has the keys and clicks while it is open. Leave it off for a HUD. |
 | `pausesGame` | boolean | No | The game stands still while the screen is open, as in a pause menu. |
+| `showOnWin` | boolean | No | Open it when the game is won, in place of the built-in message. |
+| `showOnNoHealth` | boolean | No | Open it when the player has no health left. The player is the object with a character controller, and needs a health component that does not respawn. |
 | `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 
 **Example:**
@@ -6237,6 +6239,8 @@ Update screen properties (name, transition, visibility settings, and the scenes 
 | `backgroundColor` | string | No |  |
 | `blockInput` | boolean | No | Make it a menu: it has the keys and clicks while it is open. Leave it off for a HUD. |
 | `pausesGame` | boolean | No | The game stands still while the screen is open, as in a pause menu. |
+| `showOnWin` | boolean | No | Open it when the game is won, in place of the built-in message. |
+| `showOnNoHealth` | boolean | No | Open it when the player has no health left. The player is the object with a character controller, and needs a health component that does not respawn. |
 | `transition` | object | No |  |
 | `zIndex` | number | No |  |
 | `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |

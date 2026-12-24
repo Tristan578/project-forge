@@ -29,7 +29,11 @@ export function keysOfScreens(screens: readonly UIScreen[]): string[] {
     if (fields.type === 'set_state') add(fields.key);
     for (const [field, content] of Object.entries(fields)) search(content, field);
   };
-  for (const { widgets } of screens) for (const { config } of widgets) search(config);
+  for (const { widgets, showOnNoHealth } of screens) {
+    // A script can count the health itself.
+    if (showOnNoHealth) add('health');
+    for (const { config } of widgets) search(config);
+  }
   return [...keys];
 }
 

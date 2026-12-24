@@ -48,6 +48,14 @@ describe('set_ui_binding', () => {
 });
 
 describe('the other tools', () => {
+  it('make end screens that open on their own', async () => {
+    await call('create_ui_screen', { name: 'Won', preset: 'victory' });
+    await call('create_ui_screen', { name: 'Lost', preset: 'game_over' });
+    await call('create_ui_screen', { name: 'Own', showOnWin: true });
+    await call('update_ui_screen', { screenId: 'Lost', showOnNoHealth: false });
+    expect(useUIBuilderStore.getState().screens.slice(1)).toMatchObject([{ showOnWin: true, blockInput: true }, { showOnNoHealth: false }, { showOnWin: true }]);
+  });
+
   it('find screens and widgets by name, and keep the settings that are not named', async () => {
     await call('add_ui_widget', { screenId: 'HUD', type: 'button', name: 'buy', config: { label: 'Buy' } });
     expect(widget().config).toMatchObject({ label: 'Buy', action: { type: 'none' }, hoverStyle: { opacity: 0.8 } });

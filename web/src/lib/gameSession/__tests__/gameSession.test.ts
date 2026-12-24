@@ -4,7 +4,7 @@ import { createWidget } from '@/stores/uiBuilderPresets';
 import type { UIScreen } from '@/stores/uiBuilderTypes';
 import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
 import { setPlayerHealth } from '../playerHealth';
-import { createGameSession, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, SHOW_WIN_AFTER_MS, HEALTH_DUE_MS, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
+import { createGameSession, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, SHOW_WIN_AFTER_MS, HEALTH_DUE_MS, FRAMES_WITHOUT_HEALTH, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
 
 type Posted = Record<string, unknown> & { type: string };
 
@@ -201,6 +201,83 @@ describe('a health bar', () => {
     vi.advanceTimersByTime(HEALTH_DUE_MS);
     expect(other.host.report).not.toHaveBeenCalled();
     setPlayerHealth({});
+  });
+});
+
+describe('end screens that the author has chosen', () => {
+  const won = { eventName: 'game_win', sourceEntityId: null, targetEntityId: null };
+  const screens = [HUD, screen('Victory', { showOnWin: true, blockInput: true }), screen('Lost', { showOnNoHealth: true, blockInput: true }), screen('Far', { showOnWin: true, showOnNoHealth: true, sceneIds: ['other'] })];
+  const start = (scripts = false) => {
+    const game = setUp({ scripts, ui: () => ({ ui: { screens }, sceneId: 'main' }) });
+    game.session.engineMode('play');
+    const open = () => game.session.ui()!.screens.open().map(({ name }) => name).filter((name) => name !== 'HUD');
+    const frames = (count: number) => { for (let i = 0; i < count; i += 1) game.session.tick(frame); };
+    return { ...game, open, frames };
+  };
+  afterEach(() => setPlayerHealth({}));
+
+  it('open on a win, in place of the message, also one that is no menu', () => {
+    const { session, open } = start();
+    session.gameEvent(won);
+    expect(open()).toEqual(['Victory']);
+    session.press({ type: 'hide_screen', screenId: 'Victory' });
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(session.showsWin()).toBe(false);
+    const plain = setUp({ scripts: false, ui: () => ({ ui: { screens: [screen('Banner', { showOnWin: true })] }, sceneId: 'main' }) }).session;
+    plain.engineMode('play');
+    plain.gameEvent(won);
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(plain.showsWin()).toBe(false);
+  });
+
+  it('open when the health of the player is gone, once, and again in the next game', async () => {
+    const { session, open, frames, engineDoes } = start();
+    // Without health at all nobody has lost it.
+    frames(5);
+    setPlayerHealth({ current: 5, max: 5 });
+    frames(1);
+    setPlayerHealth({ current: 0, max: 5 });
+    frames(FRAMES_WITHOUT_HEALTH - 1);
+    expect(open()).toEqual([]);
+    frames(1);
+    expect(open()).toEqual(['Lost']);
+    session.press({ type: 'hide_screen', screenId: 'Lost' });
+    frames(5);
+    expect(open()).toEqual([]);
+    session.restart();
+    await engineDoes('edit');
+    setPlayerHealth({ current: 5, max: 5 });
+    await engineDoes('play');
+    frames(1);
+    setPlayerHealth({ current: 0, max: 5 });
+    frames(FRAMES_WITHOUT_HEALTH);
+    expect(open()).toEqual(['Lost']);
+  });
+
+  it('do not open for a player who respawns, or after the game was won', () => {
+    const { session, open, frames } = start();
+    for (let death = 0; death < 5; death += 1) {
+      setPlayerHealth({ current: 5, max: 5 });
+      frames(1);
+      setPlayerHealth({ current: 0, max: 5 });
+      frames(1);
+    }
+    expect(open()).toEqual([]);
+    setPlayerHealth({ current: 5, max: 5 });
+    frames(1);
+    session.gameEvent(won);
+    setPlayerHealth({ current: 0, max: 5 });
+    frames(FRAMES_WITHOUT_HEALTH);
+    expect(open()).toEqual(['Victory']);
+  });
+
+  it('follow the health that a script counts, although no bar shows it', () => {
+    const { worker, open, frames } = start(true);
+    worker().say({ type: 'ui_state', changed: [['health', 1]], seen: 0 });
+    frames(1);
+    worker().say({ type: 'ui_state', changed: [['health', 0]], seen: 0 });
+    frames(FRAMES_WITHOUT_HEALTH);
+    expect(open()).toEqual(['Lost']);
   });
 });
 

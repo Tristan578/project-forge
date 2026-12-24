@@ -36,11 +36,12 @@ export function createWidget(
 }
 
 /** How a new screen of each kind behaves. A menu stops the game's controls while it is open. */
-export const PRESET_SCREENS: Partial<Record<ScreenPreset, Partial<Pick<UIScreen, 'showOnStart' | 'blockInput' | 'pausesGame'>>>> = {
+export const PRESET_SCREENS: Partial<Record<ScreenPreset, Partial<Pick<UIScreen, 'showOnStart' | 'blockInput' | 'pausesGame' | 'showOnWin' | 'showOnNoHealth'>>>> = {
   hud: { showOnStart: true },
   main_menu: { showOnStart: true, blockInput: true, pausesGame: true },
   pause_menu: { blockInput: true, pausesGame: true },
-  game_over: { blockInput: true, pausesGame: true },
+  victory: { blockInput: true, pausesGame: true, showOnWin: true },
+  game_over: { blockInput: true, pausesGame: true, showOnNoHealth: true },
   inventory: { blockInput: true },
   dialog: { blockInput: true },
 };
@@ -177,6 +178,7 @@ export function createPresetWidgets(preset: ScreenPreset, screenId: string): UIW
       }));
       break;
 
+    case 'victory':
     case 'game_over':
       widgets.push(createWidget('panel', {
         name: 'overlay',
@@ -188,13 +190,13 @@ export function createPresetWidgets(preset: ScreenPreset, screenId: string): UIW
         style: { backgroundColor: 'rgba(0,0,0,0.8)' },
       }));
       widgets.push(createWidget('text', {
-        name: 'game_over_title',
+        name: `${preset}_title`,
         x: 10,
         y: 22,
         width: 80,
         height: 10,
-        config: { content: 'Game Over', binding: null },
-        style: { fontSize: 48, textAlign: 'center' as const, fontWeight: 'bold' as const, color: '#ef4444' },
+        config: { content: preset === 'victory' ? 'You Win!' : 'Game Over', binding: null },
+        style: { fontSize: 48, textAlign: 'center' as const, fontWeight: 'bold' as const, color: preset === 'victory' ? '#d8b4fe' : '#ef4444' },
       }));
       widgets.push(createWidget('text', {
         name: 'final_score',
@@ -214,7 +216,7 @@ export function createPresetWidgets(preset: ScreenPreset, screenId: string): UIW
         anchor: 'center',
         constraints: BUTTON,
         config: {
-          label: 'Retry',
+          label: preset === 'victory' ? 'Play again' : 'Retry',
           hoverStyle: { opacity: 0.8 },
           activeStyle: { opacity: 0.6 },
           action: { type: 'scene_reset' },

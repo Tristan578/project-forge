@@ -23,7 +23,7 @@ const widgets = [
 ].map((widget) => ({ ...widget, note: SECRET, style: { ...widget.style, note: SECRET }, constraints: { offsetX: 1, offsetY: 0, minWidth: 5, maxWidth: null, minHeight: null, maxHeight: null } }));
 const screen = (id: string, extra: object = {}) => ({
   id, name: id, widgets: [], visible: false, showOnStart: true, showOnKey: SECRET, transition: { type: 'fade', durationMs: 1, easing: 'linear', note: SECRET },
-  zIndex: 1, backgroundColor: 'red', blockInput: true, pausesGame: true, sceneIds: null, note: SECRET, ...extra,
+  zIndex: 1, backgroundColor: 'red', blockInput: true, pausesGame: true, showOnWin: true, showOnNoHealth: true, sceneIds: null, note: SECRET, ...extra,
 });
 const scene = (screens: unknown[], extra: object = {}) => ({ sceneId: 'main', gameUi: JSON.stringify({ version: 1, screens, globalTheme: { note: SECRET } }), ...extra });
 const read = (result: ReturnType<typeof toPlayerGameUi>) => JSON.parse(result.keys.gameUi!) as { screens: UIScreen[]; globalTheme: unknown };
@@ -42,7 +42,7 @@ describe('the menus of a published game', () => {
     expect(sent.widgets.slice(3, 9)).toEqual(known.slice(3, 9));
     expect(sent.widgets[2].config).toEqual({ src: PNG, fit: 'contain', alt: 'Logo' });
     expect(sent.widgets[9].config).toEqual({});
-    expect(sent).toMatchObject({ id: 'Menu', name: 'Menu', showOnStart: true, zIndex: 1, backgroundColor: 'red', blockInput: true, pausesGame: true });
+    expect(sent).toMatchObject({ id: 'Menu', name: 'Menu', showOnStart: true, zIndex: 1, backgroundColor: 'red', blockInput: true, pausesGame: true, showOnWin: true, showOnNoHealth: true });
     // The player's reader finds nothing wrong with it.
     const problems: string[] = [];
     expect(readGameUi(result.keys.gameUi, (message) => problems.push(message))?.screens).toHaveLength(1);
