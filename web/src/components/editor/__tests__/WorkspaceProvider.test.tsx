@@ -241,7 +241,8 @@ describe('WorkspaceProvider', () => {
       if (!Panel) {
         throw new Error(`dockview was given no component for panel '${panelId}'`);
       }
-      return render(<Panel {...({} as IDockviewPanelProps)} />);
+      const api = { isVisible: true, onDidVisibilityChange: () => ({ dispose: () => {} }) };
+      return render(<Panel {...({ api } as unknown as IDockviewPanelProps)} />);
     }
 
     // ONE test covers both the shell and the skeleton on purpose: `React.lazy`

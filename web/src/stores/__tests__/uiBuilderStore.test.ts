@@ -25,7 +25,7 @@ describe('uiBuilderStore', () => {
       selectedWidgetId: null,
       hoveredWidgetId: null,
       copiedWidget: null,
-      isUIEditorActive: false,
+      isPanelShown: false,
       previewMode: false,
       zoom: 1,
       showGrid: false,

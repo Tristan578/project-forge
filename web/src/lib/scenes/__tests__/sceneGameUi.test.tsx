@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** Game UI saved with the scene (#10557), through the real export handler and scene loads. */
+import { widgetValue } from '@/lib/gameUi/widgetValues';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { UIPreviewRenderer } from '@/components/editor/ui-builder/UIPreviewRenderer';
@@ -140,7 +141,7 @@ describe('saving and reopening', () => {
     store.getState().loadScene(save());
 
     expect(ui().serialize()).toEqual(before);
-    expect(render(<UIPreviewRenderer screen={ui().screens[0]} />).getByText('{score}').textContent).toBe('{score}');
+    expect(widgetValue(ui().screens[0].widgets[0], (key) => (key === 'score' ? 7 : undefined))).toBe('7');
   });
 
   it.each([['0.5', '0.50'], [null, '1.00'], ['half', '1.00']])('can style a widget saved with opacity %j', (opacity, shown) => {
@@ -452,7 +453,10 @@ describe('unreadable game UI', () => {
     });
     expect(read.globalTheme?.fontSize).toBe(16);
     expect(warn).toHaveBeenCalledTimes(2);
-    expect(() => render(<UIPreviewRenderer screen={read.screens[0]} />)).not.toThrow();
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('CSS', { supports: () => true });
+    expect(() => render(<UIPreviewRenderer screen={read.screens[0]} onWidgetClick={() => {}} />)).not.toThrow();
+    vi.unstubAllGlobals();
   });
 
   it('lets a save go ahead without the UI when it cannot be added, and says so', () => {

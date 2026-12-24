@@ -109,9 +109,8 @@ export function generateUIRuntimeCode(uiData: string): string {
     return el;
   }
 
-  // Anchor + constraint resolution. Mirrors lib/gameUi/widgetRenderer.ts's
-  // widgetPositionCSS so an exported/played game renders identically to the
-  // in-editor preview: 9-point anchors, fixed pixel offsets folded into
+  // Anchor + constraint resolution. The same rules as resolveWidgetRect in
+  // lib/gameUi/widgetRenderer.ts, as CSS: 9-point anchors, fixed pixel offsets folded into
   // calc(), and pixel min/max size bounds so screens adapt from 360px mobile
   // to desktop without clipping core actions.
   function finiteOr(v, fallback) {

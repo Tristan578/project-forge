@@ -36,12 +36,13 @@ export function createWidget(
 }
 
 /** How a new screen of each kind behaves. A menu stops the game's controls while it is open. */
-export const PRESET_SCREENS: Partial<Record<ScreenPreset, Partial<Pick<UIScreen, 'showOnStart' | 'blockInput'>>>> = {
+export const PRESET_SCREENS: Partial<Record<ScreenPreset, Partial<Pick<UIScreen, 'showOnStart' | 'blockInput' | 'pausesGame'>>>> = {
   hud: { showOnStart: true },
   main_menu: { showOnStart: true, blockInput: true },
-  pause_menu: { blockInput: true },
+  pause_menu: { blockInput: true, pausesGame: true },
   game_over: { blockInput: true },
   inventory: { blockInput: true },
+  dialog: { blockInput: true },
 };
 
 /** A size at which a button can be tapped and its label be read, also on a phone. */
@@ -80,15 +81,6 @@ export function createPresetWidgets(preset: ScreenPreset, screenId: string): UIW
           labelFormat: '{percent}%',
         },
       }));
-      widgets.push(createWidget('text', {
-        name: 'ammo_text',
-        x: 30,
-        y: 90,
-        width: 40,
-        height: 5,
-        config: { content: 'Ammo: {{ammo}}', binding: null },
-        style: { textAlign: 'center' as const },
-      }));
       break;
 
     case 'main_menu':
@@ -117,24 +109,9 @@ export function createPresetWidgets(preset: ScreenPreset, screenId: string): UIW
         },
       }));
       widgets.push(createWidget('button', {
-        name: 'settings_button',
-        x: 50,
-        y: 63,
-        width: 20,
-        height: 6,
-        anchor: 'center',
-        constraints: BUTTON,
-        config: {
-          label: 'Settings',
-          hoverStyle: { opacity: 0.8 },
-          activeStyle: { opacity: 0.6 },
-          action: { type: 'none' },
-        },
-      }));
-      widgets.push(createWidget('button', {
         name: 'quit_button',
         x: 50,
-        y: 79,
+        y: 63,
         width: 20,
         height: 6,
         anchor: 'center',
@@ -315,38 +292,39 @@ export function createPresetWidgets(preset: ScreenPreset, screenId: string): UIW
       widgets.push(createWidget('panel', {
         name: 'dialog_box',
         x: 10,
-        y: 70,
+        y: 60,
         width: 80,
-        height: 25,
+        height: 35,
         config: { layout: 'vertical', gap: 2, alignItems: 'start' as const },
         style: { backgroundColor: 'rgba(24,24,27,0.95)', borderWidth: 1, borderColor: '#3f3f46', borderRadius: 8 },
       }));
       widgets.push(createWidget('text', {
         name: 'speaker_name',
         x: 12,
-        y: 72,
-        width: 20,
-        height: 4,
+        y: 62,
+        width: 76,
+        height: 5,
         config: { content: 'Speaker', binding: null },
         style: { fontSize: 16, fontWeight: 'bold' as const, color: '#60a5fa' },
       }));
       widgets.push(createWidget('text', {
         name: 'dialog_text',
         x: 12,
-        y: 77,
+        y: 68,
         width: 76,
         height: 12,
         config: { content: 'Dialog text goes here...', binding: null },
         style: { fontSize: 14, lineHeight: 1.5 },
       }));
-      widgets.push(createWidget('text', {
-        name: 'continue_hint',
-        x: 75,
-        y: 90,
-        width: 14,
-        height: 3,
-        config: { content: 'Click to continue ▶', binding: null },
-        style: { fontSize: 12, textAlign: 'right' as const, color: '#a1a1aa' },
+      widgets.push(createWidget('button', {
+        name: 'continue_button',
+        x: 88,
+        y: 93,
+        width: 20,
+        height: 6,
+        anchor: 'bottom_right',
+        constraints: BUTTON,
+        config: { label: 'Continue', hoverStyle: { opacity: 0.8 }, activeStyle: { opacity: 0.6 }, action: closeScreen },
       }));
       break;
   }
