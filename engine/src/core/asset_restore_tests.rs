@@ -123,6 +123,17 @@ fn a_sky_is_shown_when_the_scene_names_it_whichever_comes_first() {
         let image = world.resource::<Assets<Image>>().get(&shown).unwrap();
         assert_eq!(image.texture_descriptor.size.depth_or_array_layers, 6);
 
+        // Another scene, with the same sky and another brightness.
+        world.insert_resource(EnvironmentSettings { skybox_asset_id: Some(ID.into()), skybox_brightness: 40.0, ..default() });
+        schedule.run(&mut world);
+        assert_eq!(sky(&mut world).as_ref(), Some(&shown));
+        assert_eq!(world.query::<&bevy::light::Skybox>().single(&world).unwrap().brightness, 40.0);
+
+        // The same scene of another project, where the file is missing.
+        world.resource_mut::<SkyboxHandles>().handles.clear();
+        schedule.run(&mut world);
+        assert_eq!(sky(&mut world), None);
+
         // Another scene, with a built-in sky, and then one without any.
         world.insert_resource(EnvironmentSettings { skybox_preset: Some("sunset".into()), ..default() });
         schedule.run(&mut world);
@@ -212,7 +223,9 @@ fn a_scene_of_another_project_finds_no_file_of_the_last() {
     ] {
         let body = crate::core::parity_util::block_of(include_str!("../bridge/scene_io.rs"), system);
         let forget = body.split(condition).nth(1).and_then(|rest| rest.split('}').next()).expect(system);
-        assert!(forget.contains("textures.0.clear();") && forget.contains("models.clear();"), "{system}");
+        for store in ["textures.0.clear();", "models.clear();", "skies.handles.clear();"] {
+            assert!(forget.contains(store), "{system}: {store}");
+        }
     }
 }
 

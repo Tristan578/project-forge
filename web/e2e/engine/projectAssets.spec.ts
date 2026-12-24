@@ -14,8 +14,8 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR
 /** A flat normal map of one pixel. */
 const NORMAL_MAP = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaPgPAAODAgAApfuJAAAAAElFTkSuQmCC', 'base64');
 const png = (base64: string) => Buffer.from(base64, 'base64');
-/** A blue sky. */
-const SKY = png('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAIAAAA8r+mnAAAAEElEQVR42mNgYPiPA1FNAgAanh/h6S0j9AAAAABJRU5ErkJggg==');
+/** A blue sky, as a JPG: the engine takes only PNG, so the editor converts it. */
+const SKY = png('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAEAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgn/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCe4CqYO//Z');
 /** Two frames of 64 pixels: red, then green. */
 const SHEET = png('iVBORw0KGgoAAAANSUhEUgAAAIAAAABACAIAAABdtOgoAAAAcElEQVR42u3RAQkAAAzDsPo3/esYBGqgpKvpOgEAIAAABACAAAAQAAACAEAAAAgAAAEAIAAABACAAAAQAAACAEAAAAgAAAEAIAAABACAAAAQAAACAEAAAAgAAAEAIAAABACAAAAQAAACAEAAAGh+4AE4OuHSDgDJ4QAAAABJRU5ErkJggg==');
 
@@ -124,7 +124,7 @@ test('an imported model, texture and sky are still there after a reload @engine-
 
   // Nothing selected, so that no gizmo or outline is counted. The settings of the sky show then too.
   await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().clearSelection());
-  await page.getByLabel('Upload skybox image').setInputFiles({ name: 'sky.png', mimeType: 'image/png', buffer: SKY });
+  await page.getByLabel('Upload skybox image').setInputFiles({ name: 'sky.jpg', mimeType: 'image/jpeg', buffer: SKY });
   await expect.poll(arrived).toBe(4);
   const before = await seen(page, ({ red, green, blue }) => Math.min(red, green, blue) > 200);
 
@@ -157,7 +157,7 @@ test('an imported model, texture and sky are still there after a reload @engine-
     store.setProjectId(id);
     return store.loadScene(scene);
   }, [other, saved] as const)).toBe(true);
-  await seen(page, ({ red, green }) => red < before.red / 10 && green < before.green / 10);
+  await seen(page, ({ red, green, blue }) => red < before.red / 10 && green < before.green / 10 && blue < before.blue / 10);
 });
 
 // #10408, #10565. An unsliced sheet would show both colours.
@@ -183,15 +183,8 @@ test('an imported sprite sheet is still cut into frames after a reload @engine-s
   await dialog.locator('input[type=file]').setInputFiles({ name: 'hero.png', mimeType: 'image/png', buffer: SHEET });
   await dialog.getByRole('button', { name: 'Import (2 frames)' }).click();
   await expect.poll(() => [...stored.values()].filter(({ bytes }) => bytes).length).toBe(1);
-  // A sheet shows a frame only with something that plays it. It stands still, on the first.
-  await page.evaluate((entity) => {
-    const store = (window.__EDITOR_STORE as Store).getState();
-    const sheet = store.spriteSheets[entity];
-    store.setSpriteAnimator(entity, {
-      spriteSheetId: sheet.assetId, currentClip: Object.keys(sheet.clips)[0], frameIndex: 0, playing: false, speed: 1,
-    });
-    store.clearSelection();
-  }, id);
+  // Nothing plays it, so it shows its first frame.
+  await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().clearSelection());
 
   const showsTheFirstFrameOnly = () => seen(page, ({ red, green }) => red > 200 && green === 0);
   await showsTheFirstFrameOnly();
@@ -201,4 +194,39 @@ test('an imported sprite sheet is still cut into frames after a reload @engine-s
   await openProject(page);
   expect(await page.evaluate((scene) => (window.__EDITOR_STORE as Store).getState().loadScene(scene), saved)).toBe(true);
   await showsTheFirstFrameOnly();
+});
+
+// #10565. A tileset belongs to no entity, so nothing but the scene names its image.
+test('a tileset is drawn again after a reload @engine-smoke', async ({ page, editor }) => {
+  test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
+  const stored = await serveProject(page);
+  const tileset = '4ec30cf9-d98f-4e67-86d9-470a6cdbbe09';
+  stored.set(tileset, { assetId: tileset, kind: 'texture', name: 'tiles.png', byteSize: SHEET.length, contentType: 'image/png', bytes: SHEET });
+  await editor.load();
+  await openProject(page);
+  await page.evaluate(() => {
+    const store = (window.__EDITOR_STORE as Store).getState();
+    store.setProjectType('2d');
+    store.spawnSprite({ name: 'Ground' });
+  });
+  const ground = () => page.evaluate(() =>
+    Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).find((node) => node.name === 'Ground')?.entityId);
+  await expect.poll(ground).toBeTruthy();
+  await page.evaluate(([entity, assetId]) => {
+    const store = (window.__EDITOR_STORE as Store).getState();
+    store.setTileset(assetId, { assetId, name: 'Tiles', tileSize: [64, 64], gridSize: [2, 1], spacing: 0, margin: 0, tiles: [] });
+    store.setTilemapData(entity, {
+      tilesetAssetId: assetId, tileSize: [64, 64], mapSize: [2, 1], origin: 'Center',
+      layers: [{ name: 'Ground', tiles: [1, null], visible: true, opacity: 1, isCollision: false }],
+    });
+    store.clearSelection();
+  }, [(await ground())!, tileset] as const);
+  await expect(async () => expect(await save(page)).toContain(tileset)).toPass({ timeout: E2E_TIMEOUT_ELEMENT_MS });
+  const saved = await save(page);
+
+  await editor.load();
+  await openProject(page);
+  expect(await page.evaluate((scene) => (window.__EDITOR_STORE as Store).getState().loadScene(scene), saved)).toBe(true);
+  // The second tile, and not the whole image.
+  await seen(page, ({ red, green }) => green > 200 && red === 0);
 });

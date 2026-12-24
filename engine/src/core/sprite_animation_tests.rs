@@ -374,6 +374,18 @@ fn a_new_sheet_without_a_texture_does_not_keep_the_old_slicing() {
     assert_eq!(shown_frame(&world, hero), None);
 }
 
+/// A sheet that was just imported has no animator yet.
+#[test]
+fn a_sheet_that_nothing_plays_shows_its_first_frame() {
+    let mut hero = hero_snapshot();
+    hero.sprite_animator_data = None;
+    let (mut world, mut schedule) = engine_with(hero);
+    let hero = entity(&mut world, HERO);
+    world.entity_mut(hero).insert(Sprite::default());
+    tick(&mut world, &mut schedule);
+    assert_eq!(shown_frame(&world, hero), Some(0));
+}
+
 /// `slice_sprite_sheet` can name another image than the sprite has. The frames would be cut
 /// from that one.
 #[test]

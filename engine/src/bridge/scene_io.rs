@@ -25,7 +25,7 @@ use crate::core::{
     custom_wgsl::CustomWgslSource,
     entity_factory,
     entity_id::EntityId,
-    environment::EnvironmentSettings,
+    environment::{EnvironmentSettings, SkyboxHandles},
     history::{EntitySnapshot as HistEntitySnapshot, HistoryStack},
     input::InputMap,
     pending_commands::{EntityType, PendingCommands, SetProjectTypeRequest},
@@ -371,7 +371,7 @@ pub(super) fn apply_scene_load(
     // not be added flat.
     (mut meshes, mut materials, mut quality): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<QualitySettings>),
     // The files of the project, for `forget_files`, are in a tuple for the same reason.
-    (mut textures, mut models, mut tilesets): (ResMut<TextureHandleMap>, ResMut<GltfMemoryDir>, ResMut<TilesetRegistry>),
+    (mut textures, mut models, mut skies, mut tilesets): (ResMut<TextureHandleMap>, ResMut<GltfMemoryDir>, ResMut<SkyboxHandles>, ResMut<TilesetRegistry>),
     mut selection: ResMut<Selection>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
 ) {
@@ -397,6 +397,7 @@ pub(super) fn apply_scene_load(
     if forget_files {
         textures.0.clear();
         models.clear();
+        skies.handles.clear();
     }
 
     // 1. Despawn all existing entities
@@ -595,7 +596,7 @@ pub(super) fn apply_new_scene(
     mut tilesets: ResMut<TilesetRegistry>,
     mut quality: ResMut<QualitySettings>,
     // In a tuple because of the limit of 16 parameters, as in `apply_scene_load`.
-    (mut textures, mut models): (ResMut<TextureHandleMap>, ResMut<GltfMemoryDir>),
+    (mut textures, mut models, mut skies): (ResMut<TextureHandleMap>, ResMut<GltfMemoryDir>, ResMut<SkyboxHandles>),
     existing_entities: Query<Entity, (With<EntityId>, Without<entity_factory::Undeletable>)>,
     mut selection: ResMut<Selection>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
@@ -606,6 +607,7 @@ pub(super) fn apply_new_scene(
     if pending.new_scene_requests.drain(..).any(|request| request.forget_files) {
         textures.0.clear();
         models.clear();
+        skies.handles.clear();
     }
 
     // 1. Despawn all existing entities

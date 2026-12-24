@@ -110,7 +110,11 @@ pub fn show_sky(
         (None, None) => None,
     };
     match sky {
-        Some(sky) if shown.is_some_and(|shown| shown.image.as_ref() == Some(sky)) => {}
+        // Two scenes can show the same sky, one darker than the other.
+        Some(sky)
+            if shown.is_some_and(|shown| {
+                shown.image.as_ref() == Some(sky) && shown.brightness == settings.skybox_brightness
+            }) => {}
         Some(sky) => {
             commands.entity(camera).insert(bevy::light::Skybox {
                 image: Some(sky.clone()),

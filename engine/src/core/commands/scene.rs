@@ -264,7 +264,7 @@ fn handle_load_texture(payload: serde_json::Value) -> super::CommandResult {
 }
 
 /// Handle restore_asset command: put a stored file back under the id the scene uses.
-/// Payload: { assetId, kind: "model" | "texture" | "data_texture", dataBase64 }
+/// Payload: { assetId, kind: "model" | "texture" | "data_texture" | "skybox", dataBase64 }
 fn handle_restore_asset(payload: serde_json::Value) -> super::CommandResult {
     let request: RestoreAssetRequest = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid restore_asset payload: {}", e))?;
