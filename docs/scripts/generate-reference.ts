@@ -16,10 +16,15 @@ const manifestPath = join(rootDir, 'mcp-server', 'manifest', 'commands.json');
 const outputPath = join(rootDir, 'docs', 'reference', 'commands.md');
 
 interface Parameter {
-  type: string;
+  type?: string | string[];
   description?: string;
   enum?: string[];
-  items?: { type: string };
+  anyOf?: Parameter[];
+  properties?: Record<string, Parameter>;
+  required?: string[];
+  items?: Parameter;
+  minimum?: number;
+  maximum?: number;
   minItems?: number;
   maxItems?: number;
 }
@@ -44,49 +49,40 @@ interface Manifest {
 }
 
 function formatParamType(param: Parameter): string {
+  if (param.anyOf) return param.anyOf.map(formatParamType).join(' \\| ');
   if (param.enum) {
     return param.enum.map(v => `\`"${v}"\``).join(' \\| ');
   }
   if (param.type === 'array' && param.items) {
+    const item = formatParamType(param.items);
     if (param.minItems && param.maxItems && param.minItems === param.maxItems) {
-      return `${param.items.type}[${param.minItems}]`;
+      return `${item}[${param.minItems}]`;
     }
-    return `${param.items.type}[]`;
+    return `${item}[]`;
   }
-  return param.type;
+  return param.type === undefined ? 'any' : [param.type].flat().join(' or ');
 }
 
-function buildExample(cmd: Command): Record<string, unknown> {
-  const example: Record<string, unknown> = {};
-  const required = new Set(cmd.parameters.required ?? []);
-
-  for (const [key, param] of Object.entries(cmd.parameters.properties)) {
-    if (!required.has(key)) continue;
-
-    if (param.enum) {
-      example[key] = param.enum[0];
-    } else if (param.type === 'string') {
-      example[key] = key === 'entityId' ? 'entity_1' : `my_${key}`;
-    } else if (param.type === 'number') {
-      example[key] = 1.0;
-    } else if (param.type === 'integer') {
-      example[key] = 1;
-    } else if (param.type === 'boolean') {
-      example[key] = true;
-    } else if (param.type === 'array') {
-      if (param.items?.type === 'number' && param.minItems === 3) {
-        example[key] = [0.0, 0.0, 0.0];
-      } else if (param.items?.type === 'number' && param.minItems === 4) {
-        example[key] = [1.0, 1.0, 1.0, 1.0];
-      } else if (param.items?.type === 'string') {
-        example[key] = ['entity_1'];
-      } else {
-        example[key] = [];
-      }
+/** A value that the schema allows. `docsCommandExamples.test.ts` checks every one. */
+function exampleValue(param: Parameter, key: string): unknown {
+  if (param.anyOf) return exampleValue(param.anyOf[0], key);
+  if (param.enum) return param.enum[0];
+  switch ([param.type].flat()[0]) {
+    case 'string': return /(entity|parent)Id$/i.test(key) ? 'entity_1' : `my_${key}`;
+    case 'number':
+    case 'integer': return Math.min(Math.max(1, param.minimum ?? 1), param.maximum ?? Infinity);
+    case 'boolean': return true;
+    case 'array': {
+      if (/entityIds$/i.test(key)) return Array.from({ length: param.minItems ?? 1 }, (_, i) => `entity_${i + 1}`);
+      return Array.from({ length: param.minItems ?? 1 }, () => exampleValue(param.items ?? { type: 'string' }, key));
     }
+    case 'object': return requiredValues(param);
+    default: return true;
   }
+}
 
-  return example;
+function requiredValues({ properties = {}, required = [] }: Pick<Parameter, 'properties' | 'required'>): Record<string, unknown> {
+  return Object.fromEntries(required.map((key) => [key, exampleValue(properties[key] ?? {}, key)]));
 }
 
 function categoryDisplayName(cat: string): string {
@@ -189,7 +185,7 @@ function generate(): void {
       }
 
       // Example
-      const example = buildExample(cmd);
+      const example = requiredValues(cmd.parameters);
       lines.push('**Example:**');
       lines.push('```json');
       lines.push(JSON.stringify({ command: cmd.name, params: example }, null, 2));

@@ -4072,7 +4072,12 @@
           },
           "resolution": {
             "type": "string",
-            "description": "Canvas resolution: 'responsive', '1920x1080', '1280x720' (default: responsive)"
+            "enum": [
+              "responsive",
+              "1920x1080",
+              "1280x720"
+            ],
+            "description": "Canvas size (default: responsive, which fills the window)"
           }
         },
         "required": []

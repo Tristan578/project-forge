@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import manifest from '../commands.json';
 
 const DOCS = path.resolve(process.cwd(), '../docs');
-const FOLDERS = ['features', 'guides', 'getting-started'];
+const FOLDERS = ['features', 'guides', 'getting-started', 'reference'];
 
 interface Schema {
   type?: string | string[];
@@ -24,19 +24,35 @@ interface Schema {
 }
 const tools = new Map((manifest as { commands: Array<{ name: string; parameters?: Schema }> }).commands.map((tool) => [tool.name, tool.parameters ?? {}]));
 
-/** The objects in the text that start with a command, also over several lines. */
-function examplesIn(text: string): string[] {
-  return [...text.matchAll(/\{\s*"command":\s*"\w+",\s*"params"/g)].map(({ index }) => {
-    let depth = 0;
-    let inString = false;
-    for (let i = index; i < text.length; i++) {
-      if (text[i] === '"' && text[i - 1] !== '\\') inString = !inString;
-      if (inString) continue;
-      if (text[i] === '{') depth++;
-      if (text[i] === '}' && --depth === 0) return text.slice(index, i + 1);
-    }
-    return text.slice(index);
+interface Example { command: string; params?: unknown }
+
+/**
+ * Every command in the JSON blocks of a page. A block holds one or several objects, one after
+ * the other. An object with `command` and `args` starts a program, in the setup guide.
+ */
+function examplesIn(text: string): Example[] {
+  return [...text.matchAll(/^```json\s*\n([\s\S]*?)^```/gm)].flatMap(([, block]) => {
+    if (!block.includes('"command"')) return [];
+    const objects = objectsIn(block);
+    // What does not parse must not pass unseen.
+    expect(objects.join('').match(/"command"/g)).toEqual(block.match(/"command"/g));
+    return objects.map((object) => JSON.parse(object) as Example & { args?: unknown }).filter((object) => typeof object.command === 'string' && !object.args);
   });
+}
+
+/** The outermost `{...}` of a block. */
+function objectsIn(block: string): string[] {
+  const objects: string[] = [];
+  let depth = 0;
+  let start = 0;
+  let inString = false;
+  for (let i = 0; i < block.length; i++) {
+    if (block[i] === '"' && block[i - 1] !== '\\') inString = !inString;
+    if (inString) continue;
+    if (block[i] === '{' && depth++ === 0) start = i;
+    if (block[i] === '}' && --depth === 0) objects.push(block.slice(start, i + 1));
+  }
+  return objects;
 }
 
 const typeOf = (value: unknown) => (value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value);
@@ -67,9 +83,9 @@ function problems(value: unknown, schema: Schema, at: string): string[] {
   return found;
 }
 
-const examples = FOLDERS.flatMap((folder) => readdirSync(path.join(DOCS, folder))
+const pages = FOLDERS.flatMap((folder) => readdirSync(path.join(DOCS, folder))
   .filter((file) => file.endsWith('.md'))
-  .flatMap((file) => examplesIn(readFileSync(path.join(DOCS, folder, file), 'utf8')).map((text) => [`${folder}/${file}`, text] as const)));
+  .map((file) => ({ page: `${folder}/${file}`, text: readFileSync(path.join(DOCS, folder, file), 'utf8') })));
 
 describe('command examples in the docs', () => {
   it('are of tools that the index of the pages names correctly', () => {
@@ -79,14 +95,22 @@ describe('command examples in the docs', () => {
     expect(named.filter((name) => !tools.has(name))).toEqual([]);
   });
 
-  it('are found', () => {
-    expect(examples.length).toBeGreaterThan(70);
+  it('are of tools that the pages name in their first lines, too', () => {
+    const related = pages.flatMap(({ text }) => /^relatedCommands: \[(.*)\]/m.exec(text)?.[1].split(',') ?? []).map((name) => name.trim());
+    expect(related.length).toBeGreaterThan(15);
+    expect(related.filter((name) => !tools.has(name))).toEqual([]);
   });
 
-  it.each(examples)('%s: %s', (_file, text) => {
-    const { command, params } = JSON.parse(text) as { command: string; params: unknown };
-    const schema = tools.get(command);
-    expect(schema, `there is no tool ${command}`).toBeDefined();
-    expect(problems(params, { properties: {}, ...schema, type: 'object' }, command)).toEqual([]);
+  it('are found', () => {
+    expect(pages.flatMap(({ text }) => examplesIn(text)).length).toBeGreaterThan(85);
+  });
+
+  // The reference is generated from the manifest, with examples that the generator makes up.
+  it.each(pages.filter(({ text }) => text.includes('"command"')))('$page', ({ text }) => {
+    for (const { command, params = {} } of examplesIn(text)) {
+      const schema = tools.get(command);
+      expect(schema, `there is no tool ${command}`).toBeDefined();
+      expect(problems(params, { properties: {}, ...schema, type: 'object' }, command)).toEqual([]);
+    }
   });
 });
