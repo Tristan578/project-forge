@@ -9,6 +9,7 @@ import { useEditorStore, firePlayTick } from '@/stores/editorStore';
 import { parseGameCameraWire } from '@/lib/game/gameCameraPayload';
 import { parseEmittedGameComponents } from '@/lib/engine/gameComponentWire';
 import { pruneEntityAdjustments } from '@/lib/engine/gameComponentCorrections';
+import { useDialogueStore } from '@/stores/dialogueStore';
 import { getScriptGameEventCallback } from '@/lib/scripting/useScriptRunner';
 import { setCharacterGrounded } from '@/lib/scripting/groundedRegistry';
 import { parseSkippedCharacters, describeSkippedCharacters } from '@/lib/engine/characterDiagnostics';
@@ -100,6 +101,7 @@ export function handleGameEvent(
       // goes on unchanged. See `playTickSnapshot.ts`.
       const payload = castPayload<PlayTickFrame>(data);
       replacePlayTickSnapshot(payload);
+      useDialogueStore.getState().nextFrame();
       firePlayTick(payload);
       return true;
     }
@@ -109,6 +111,7 @@ export function handleGameEvent(
       // and handed on as the same full frame `PLAY_TICK` carries, so
       // `useScriptRunner` and `playTickBus` never see a delta. Fires for an
       // empty delta too — see `mergePlayTickDelta`.
+      useDialogueStore.getState().nextFrame();
       firePlayTick(mergePlayTickDelta(castPayload<PlayTickDeltaPayload>(data)));
       return true;
     }
@@ -124,6 +127,15 @@ export function handleGameEvent(
         // (`game_win` in `useScriptRunner.ts`); `play()` and `stop()` clear the flag.
         if (gameWon) return true;
         setGameWon(true);
+      }
+      // A Dialogue Trigger names its tree as the target. One that fired in the last frame
+      // before Stop must not open a dialogue in the next session.
+      if (payload.eventName === 'dialogue_trigger' && payload.targetEntityId
+        && useEditorStore.getState().engineMode !== 'edit') {
+        const { nodes } = useEditorStore.getState().sceneGraph;
+        const { sourceEntityId } = payload;
+        const name = sourceEntityId !== null && Object.hasOwn(nodes, sourceEntityId) ? nodes[sourceEntityId].name : undefined;
+        useDialogueStore.getState().triggerDialogue(payload.targetEntityId, name);
       }
       getScriptGameEventCallback()?.(payload);
       return true;
