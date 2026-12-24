@@ -310,7 +310,7 @@ describe('reparent_entity', () => {
       insertIndex: 2,
     });
     expect(result.success).toBe(true);
-    expect(store.reparentEntity).toHaveBeenCalledWith('ent-1', 'parent-1', 2);
+    expect(store.reparentEntity).toHaveBeenCalledWith('ent-1', 'parent-1', 2, expect.any(String));
   });
 
   it('accepts null newParentId to detach entity', async () => {
@@ -319,7 +319,7 @@ describe('reparent_entity', () => {
       newParentId: null,
     });
     expect(result.success).toBe(true);
-    expect(store.reparentEntity).toHaveBeenCalledWith('ent-1', null, undefined);
+    expect(store.reparentEntity).toHaveBeenCalledWith('ent-1', null, undefined, expect.any(String));
   });
 });
 
