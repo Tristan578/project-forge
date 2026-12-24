@@ -5496,9 +5496,7 @@ Set which entity is the active game camera for play mode
 ```json
 {
   "command": "set_active_game_camera",
-  "params": {
-    "entityId": "entity_1"
-  }
+  "params": {}
 }
 ```
 
