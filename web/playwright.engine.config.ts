@@ -98,9 +98,9 @@ export default defineConfig({
   // preset history, export/load/reset and the QUALITY_CHANGED editor mirror.
   // It uses real commands and engine exports, never optimistic store writes,
   // and shares a single engine boot for all transitions under the default cap.
-  // e2e/engine/gameUiPersistence.spec.ts (#10557, #10562, #10571) saves a HUD, a dialogue
-  // tree, and a HUD that two scenes share, in a test each, reloads the page and opens it
-  // again: two engine boots for each, under the default cap.
+  // e2e/engine/gameUiPersistence.spec.ts (#10557, #10562, #10571, #10563) saves a HUD, a
+  // dialogue tree, a HUD that two scenes share, and a scripted game that it then plays, in
+  // a test each, reloads the page and opens it again: two engine boots for each, under the default cap.
   // e2e/engine/openProject.spec.ts (#10659) opens the project page, not /dev: the only spec
   // here in which a stored scene waits for the engine. Two boots, for the reload.
   testMatch: '**/*.spec.ts',

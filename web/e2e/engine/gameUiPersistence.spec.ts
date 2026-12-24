@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
-import { E2E_TIMEOUT_SHORT_MS } from '../constants';
+import { E2E_TIMEOUT_INTERACTION_MS, E2E_TIMEOUT_SHORT_MS } from '../constants';
 import { SCENE_EXPORTED_EVENT } from '../../src/lib/engine/sceneExportWire';
 
 type Store = typeof useEditorStore;
@@ -63,6 +63,56 @@ test('a HUD made in the UI builder is still there after save, reload and open @e
   await expect(page.getByRole('button', { name: 'My HUD 3 widgets' })).toBeVisible();
   // Exported again by the engine after the load, not echoed from the first save.
   expect(JSON.parse(JSON.parse(await save(page)).gameUi)).toEqual(savedUi);
+});
+
+// #10563. The engine reports scripts and components only for the selected object, so
+// only the real one can show that Play works in a scene where nothing was selected.
+test('a saved game with a script and a goal plays after a reload, with nothing selected @engine-smoke', async ({ page, editor }) => {
+  const MARKER = 'reopened: onUpdate ran';
+  const SCRIPT = `let frames = 0; function onUpdate() { frames += 1; if (frames <= 5) forge.log('${MARKER}'); }`;
+  const playing = () => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().engineMode);
+  const markers = () => page.evaluate((marker) =>
+    (window.__EDITOR_STORE as Store).getState().scriptLogs.filter(({ message }) => message === marker).length, MARKER);
+
+  const inGraph = (id: string) => page.evaluate((entityId) =>
+    entityId in (window.__EDITOR_STORE as Store).getState().sceneGraph.nodes, id);
+
+  await editor.load();
+  const entityId = await page.evaluate(() => {
+    const id = (window.__EDITOR_STORE as Store).getState().spawnEntity('cube', 'Scripted');
+    if (!id) throw new Error('The engine did not spawn a cube');
+    return id;
+  });
+  // The engine drops a script for an object it has not finished spawning.
+  await expect.poll(() => inGraph(entityId), { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(true);
+  await page.evaluate(({ id, script }) => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    state.setScript(id, script, true);
+    state.addGameComponent(id, {
+      type: 'winCondition', winCondition: { conditionType: 'score', targetScore: 100, targetEntityId: null },
+    });
+  }, { id: entityId, script: SCRIPT });
+  // The engine wrote both, so what is loaded below is a real scene file. It applies
+  // them on its next frame, so the first save can come too early.
+  let saved = '';
+  await expect(async () => {
+    saved = await save(page);
+    expect(JSON.parse(saved).entities.find((entity: { entityId: string }) => entity.entityId === entityId)).toMatchObject({
+      scriptData: { enabled: true }, gameComponents: { components: [{ type: 'winCondition' }] },
+    });
+  }).toPass({ timeout: E2E_TIMEOUT_INTERACTION_MS });
+
+  // A reload drops everything the page holds in memory.
+  await editor.load();
+  expect(await markers()).toBe(0);
+  await load(page, saved);
+  await expect.poll(() => inGraph(entityId), { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(true);
+  expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().primaryId)).toBeNull();
+
+  await page.locator('button[title*="Play"], button[title*="play"]').first().click();
+  await expect.poll(playing, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe('play');
+  // Two, because the first frame of a run is a full one and the rest are deltas.
+  await expect.poll(markers, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBeGreaterThanOrEqual(2);
 });
 
 // #10562. The engine does not know the `dialogue` key, so only the real one can show that

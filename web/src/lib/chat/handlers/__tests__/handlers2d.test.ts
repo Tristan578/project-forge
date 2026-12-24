@@ -545,6 +545,17 @@ describe('handlers2d tilemap edge cases', () => {
       );
     });
 
+    it('keeps a collision shape on its tile when the width changes', async () => {
+      const layer = { name: 'Ground', visible: true, opacity: 1, isCollision: true, tiles: [1, 2, 3, 4], collisionShapes: ['none', 'none', 'full', 'none'] };
+      const { store } = await invoke(
+        'resize_tilemap', { entityId: 'e1', width: 3, height: 2 }, { tilemaps: { e1: { ...baseTilemap, mapSize: [2, 2], layers: [layer] } } },
+      );
+      expect(store.setTilemapData).toHaveBeenCalledWith('e1', expect.objectContaining({
+        mapSize: [3, 2],
+        layers: [{ ...layer, tiles: [1, 2, null, 3, 4, null], collisionShapes: ['none', 'none', 'none', 'full', 'none', 'none'] }],
+      }));
+    });
+
     it('fails for missing tilemap', async () => {
       const { result } = await invoke('resize_tilemap', { entityId: 'missing', width: 10, height: 10 });
       expect(result.success).toBe(false);
@@ -732,6 +743,16 @@ describe('handlers2d skeleton2d edge cases', () => {
       );
       expect(result.success).toBe(true);
       expect(store.setSkeleton2d).toHaveBeenCalled();
+    });
+
+    it('update_bone2d keeps what it was not asked to change, such as the depth', async () => {
+      const bone = { name: 'arm', parentBone: null, localPosition: [0, 0], localZ: 3, localRotation: 0, localScale: [1, 1], length: 1, color: [1, 1, 1, 1] };
+      const { result, store } = await invoke(
+        'update_bone2d', { entityId: 'e1', boneName: 'arm', position: [2, 5] },
+        { skeletons2d: { e1: { bones: [bone], skins: {}, ikConstraints: [], activeSkin: null } } },
+      );
+      expect(result.success).toBe(true);
+      expect(store.setSkeleton2d).toHaveBeenCalledWith('e1', expect.objectContaining({ bones: [{ ...bone, localPosition: [2, 5] }] }));
     });
 
     it('creates default skeleton if none exists', async () => {
