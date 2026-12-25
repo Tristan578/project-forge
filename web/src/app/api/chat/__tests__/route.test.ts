@@ -1215,6 +1215,12 @@ describe('POST /api/chat', () => {
         expect(lastAgent()).toMatchObject({ withTools: false, model: AI_MODEL_PRIMARY });
       });
 
+      it('keeps its own model beside a surface that would get the costlier one', async () => {
+        isDeepTierEnabledMock.mockReturnValue(true);
+        await (await POST(makeRequest({ ...validBody(), task: 'plan_changes', surface: 'gdd' }))).text();
+        expect(lastAgent()).toMatchObject({ model: AI_MODEL_PRIMARY });
+      });
+
       it.each(['toString', 'plan', 7])('refuses the unknown task %j before any tokens are taken', async (task) => {
         expect((await POST(makeRequest({ ...validBody(), task }))).status).toBe(400);
         expect(resolveApiKey).not.toHaveBeenCalled();

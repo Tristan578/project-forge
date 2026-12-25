@@ -8,6 +8,7 @@
 
 import type { SceneContext, EntitySummary } from './sceneContext';
 import { fetchAI } from './client';
+import { NAMES_OBJECTS } from '@/lib/chat/handlers/objectTools';
 import type { ExecutionResult } from '@/lib/chat/handlers/types';
 import type { ObjectAnswer } from '@/lib/engine/objectState';
 import type { GameComponentData } from '@/stores/slices/types';
@@ -56,7 +57,7 @@ export function filterEntitiesByScope(
   selectedIds: string[],
   scope: ModificationScope,
 ): EntitySummary[] {
-  if (scope === 'selected' && selectedIds.length > 0) {
+  if (scope === 'selected') {
     const selectedSet = new Set(selectedIds);
     return entities.filter((e) => selectedSet.has(e.id));
   }
@@ -64,10 +65,15 @@ export function filterEntitiesByScope(
   return entities;
 }
 
-/** The scope that a request really has: with nothing selected, "selected" means the scene. */
-export function effectiveScope(request: ModificationRequest, context: SceneContext): ModificationScope {
-  const scope = request.scope ?? 'scene';
-  return scope === 'selected' && context.selectedIds.length === 0 ? 'scene' : scope;
+/**
+ * The objects that a request may change; undefined for the whole scene.
+ * @throws When it is about the selected objects and there are none. It must not become a
+ *   request about the whole scene.
+ */
+export function idsInScope(request: ModificationRequest, context: SceneContext): readonly string[] | undefined {
+  if (request.scope !== 'selected') return undefined;
+  if (context.selectedIds.length === 0) throw new Error('Select an object first, or choose Entire Scene.');
+  return context.selectedIds;
 }
 
 /** What the objects have now, by id. */
@@ -113,7 +119,8 @@ export function buildModificationRequest(
   context: SceneContext,
   values: CurrentValues = { objects: new Map(), components: {} },
 ): { prompt: string; sceneContext: string } {
-  const scope = effectiveScope(request, context);
+  idsInScope(request, context);
+  const scope = request.scope ?? 'scene';
   const relevant = filterEntitiesByScope(context.entities, context.selectedIds, scope);
   let room = VALUES_BUDGET;
   const lines = relevant.map((e) => {
@@ -242,6 +249,7 @@ const STEP_WORDS: Record<string, string> = {
   update_transform: 'Move, turn or resize',
   update_material: 'Change the look of',
   update_light: 'Change the light',
+  toggle_physics: 'Turn physics on or off for',
   update_physics: 'Change the physics of',
   update_ambient_light: 'Change the ambient light',
   update_environment: 'Change the background or the fog',
@@ -266,7 +274,7 @@ export function describeStep(step: ModificationStep, nameOf: (id: string) => str
   if (step.command === 'spawn_entity') {
     return `Add ${text(step.changes.name) ? `"${text(step.changes.name)}"` : `a ${(text(step.changes.entityType) ?? 'object').replaceAll('_', ' ')}`}`;
   }
-  const plannedName = (id: string) => text(plan?.steps.find((other) => other.command === 'spawn_entity' && (other.changes.id ?? other.entityId) === id)?.changes.name);
+  const plannedName = (id: string) => text(plan?.steps.find((other) => plannedId(other) === id)?.changes.name);
   const names = objectsOf(step).map((id) => {
     const name = nameOf(id) ?? plannedName(id);
     return name === undefined ? 'an object' : `"${name}"`;
@@ -285,12 +293,41 @@ function objectsOf(step: ModificationStep): string[] {
   return Object.hasOwn(MODIFIER_COMMANDS[step.command], 'entityId*') && step.entityId ? [step.entityId] : [];
 }
 
-/** Put the real ids of the objects that this plan made in the place of the planned ones. */
-function withRealIds(value: unknown, realIds: ReadonlyMap<string, string>): unknown {
-  if (typeof value === 'string') return realIds.get(value) ?? value;
-  if (Array.isArray(value)) return value.map((entry) => withRealIds(entry, realIds));
+/** The id by which a plan names an object that it makes. */
+function plannedId(step: ModificationStep): string | undefined {
+  const id = step.command === 'spawn_entity' ? step.changes.id ?? step.entityId : undefined;
+  return typeof id === 'string' ? id : undefined;
+}
+
+/**
+ * The steps that change something else than `onlyIds` and the objects that the plan makes.
+ * The model is told about the scope "selected", and does not always listen.
+ */
+export function stepsBeyond(plan: ModificationPlan, onlyIds: readonly string[] | undefined): ModificationStep[] {
+  if (!onlyIds) return [];
+  const own = new Set<string | undefined>(onlyIds);
+  return plan.steps.filter((step) => {
+    if (step.command === 'spawn_entity') {
+      own.add(plannedId(step));
+      return false;
+    }
+    if (!isKnownStep(step)) return false;
+    const ids = objectsOf(step);
+    return ids.length === 0 || ids.some((id) => !own.has(id));
+  });
+}
+
+/**
+ * Put the real ids of the objects that this plan made in the place of the planned ones.
+ *
+ * Only where an object is named: the model may call a new object "checkpoint", which is
+ * also a type of component and a fine name.
+ */
+function withRealIds(value: unknown, realIds: ReadonlyMap<string, string>, namesObject = false): unknown {
+  if (typeof value === 'string') return (namesObject ? realIds.get(value) : undefined) ?? value;
+  if (Array.isArray(value)) return value.map((entry) => withRealIds(entry, realIds, namesObject));
   if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, withRealIds(inner, realIds)]));
+  return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, withRealIds(inner, realIds, NAMES_OBJECTS.test(key))]));
 }
 
 function argumentsOf(step: ModificationStep, realIds: ReadonlyMap<string, string>): Record<string, unknown> {
@@ -299,9 +336,8 @@ function argumentsOf(step: ModificationStep, realIds: ReadonlyMap<string, string
     return Object.fromEntries(Object.entries(step.changes).filter(([key]) => key !== 'id'));
   }
   const ids = objectsOf(step);
-  const changes = withRealIds(step.changes, realIds) as Record<string, unknown>;
-  if (step.command === 'delete_entities') return { ...changes, entityIds: withRealIds(ids, realIds) };
-  return { ...changes, ...(ids.length > 0 && { entityId: withRealIds(ids[0], realIds) }) };
+  const named = step.command === 'delete_entities' ? { entityIds: ids } : ids.length > 0 && { entityId: ids[0] };
+  return withRealIds({ ...step.changes, ...named }, realIds) as Record<string, unknown>;
 }
 
 function noteOf(result: unknown): string | undefined {
@@ -315,8 +351,7 @@ function noteOf(result: unknown): string | undefined {
 /**
  * Run the steps of a plan one after the other.
  * @param run Runs a tool of the assistant. A step that fails does not stop the others.
- * @param onlyIds With the scope "selected", the objects that may change. The model is told, and
- *   does not always listen.
+ * @param onlyIds With the scope "selected", the objects that may change. See `stepsBeyond`.
  */
 export async function executeModificationPlan(
   plan: ModificationPlan,
@@ -325,22 +360,21 @@ export async function executeModificationPlan(
 ): Promise<StepExecutionResult[]> {
   const results: StepExecutionResult[] = [];
   const realIds = new Map<string, string>();
+  const beyond = new Set(stepsBeyond(plan, onlyIds));
   for (const step of plan.steps) {
     if (!isKnownStep(step)) {
       results.push({ step, success: false, error: `There is no command "${step.command}", so this change was not made.` });
       continue;
     }
-    const isNew = step.command === 'spawn_entity';
-    const ids = objectsOf(step);
-    if (onlyIds && !isNew && (ids.length === 0 || ids.some((id) => !onlyIds.includes(id) && !realIds.has(id)))) {
+    if (beyond.has(step)) {
       results.push({ step, success: false, error: 'This goes beyond the selected objects, so it was not made.' });
       continue;
     }
     try {
       const { success, error, result } = await run(step.command, argumentsOf(step, realIds));
-      const planned = isNew ? step.changes.id ?? step.entityId : undefined;
+      const planned = plannedId(step);
       const real = (result as { entityId?: unknown } | undefined)?.entityId;
-      if (typeof planned === 'string' && typeof real === 'string') realIds.set(planned, real);
+      if (planned !== undefined && typeof real === 'string') realIds.set(planned, real);
       const note = noteOf(result);
       results.push(success ? { step, success, ...(note && { note }) } : { step, success, error: error ?? 'The change was not made.' });
     } catch (err) {

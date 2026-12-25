@@ -527,7 +527,9 @@ async function POST_impl(request: NextRequest) {
 
   // Validate surface — unknown values are silently dropped (additive, non-breaking).
   // Never reject the request over this field and never echo the raw value back.
+  // A task has its own model, which a surface must not make costlier.
   const surface: DeepGenSurface | undefined =
+    body.task === undefined &&
     typeof body.surface === 'string' &&
     (DEEP_GEN_SURFACES as readonly string[]).includes(body.surface)
       ? (body.surface as DeepGenSurface)

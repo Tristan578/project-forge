@@ -29,6 +29,8 @@ vi.mock('lucide-react', async () => {
 
 import { useEditorStore, getCommandDispatcher } from '@/stores/editorStore';
 import { planModification } from '@/lib/ai/gameModifier';
+import { buildSceneContext } from '@/lib/ai/sceneContext';
+import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
 
 function mockStore(overrides: Record<string, unknown> = {}) {
   const state: Record<string, unknown> = {
@@ -87,7 +89,7 @@ describe('ModifyPanel', () => {
       target: { value: 'make enemies faster' },
     });
     fireEvent.click(screen.getByText('Plan Changes'));
-    expect(screen.getByText('Analyzing scene and planning modifications...')).toBeInTheDocument();
+    expect(screen.getByText('Planning the changes...')).toBeInTheDocument();
   });
 
   it('shows error message when planModification throws', async () => {
@@ -143,7 +145,7 @@ describe('ModifyPanel', () => {
     fireEvent.click(screen.getByText('Plan Changes'));
     await waitFor(() => screen.getByText('Increase enemy speed by 50%'));
     expect(screen.getByText('Increase enemy speed by 50%')).toBeInTheDocument();
-    expect(screen.getByText('Confidence: 92%')).toBeInTheDocument();
+    expect(screen.getByText('The AI is 92% sure')).toBeInTheDocument();
   });
 
   it('names what a plan deletes, and what it cannot do, before and after Apply', async () => {
@@ -188,15 +190,56 @@ describe('ModifyPanel', () => {
     ]);
   });
 
+  describe('with "Selected"', () => {
+    const plan = (text = 'paint it') => {
+      render(<ModifyPanel />);
+      fireEvent.click(screen.getByText('Selected'));
+      fireEvent.change(screen.getByLabelText('What would you like to change?'), { target: { value: text } });
+      fireEvent.click(screen.getByText('Plan Changes'));
+    };
+
+    it('asks for a selection when there is none, and plans nothing', async () => {
+      plan();
+      expect(await screen.findByText('Select an object first, or choose Entire Scene.')).toBeInTheDocument();
+      expect(planModification).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('What would you like to change?')).toHaveValue('paint it');
+    });
+
+    it('sends the current values of the selected object only, names the steps for others before Apply, and leaves them out', async () => {
+      const object = (name: string) => ({ name, children: [] });
+      mockStore({ sceneGraph: { nodes: { rock: object('Rock'), tree: object('Tree') } }, allGameComponents: { rock: [] } });
+      vi.mocked(buildSceneContext).mockReturnValueOnce({ entities: [], selectedIds: ['rock'] } as unknown as ReturnType<typeof buildSceneContext>);
+      vi.mocked(getCommandDispatcher).mockReturnValue((command, payload) => {
+        if (command === 'get_object_state') offerEngineAnswer('OBJECT_STATE', { ...payload as object, found: true, name: 'Rock' });
+        return { success: true };
+      });
+      const paint = (entityId: string) => ({ action: 'update' as const, command: 'update_material', entityId, component: 'material', changes: { metallic: 1 } });
+      vi.mocked(planModification).mockResolvedValue({
+        steps: [paint('rock'), paint('tree'), { ...paint('tree'), command: 'delete_entities', changes: {} }],
+        affectedEntities: ['rock', 'tree'], summary: 'Shiny', confidence: 1,
+      });
+      runTool.mockResolvedValue({ success: true });
+      plan();
+      expect(await screen.findByText('Will not be made, because they go beyond the selected objects: Change the look of "Tree", Delete "Tree".')).toBeInTheDocument();
+      expect(screen.queryByText(/^Deletes/)).toBeNull();
+      const values = vi.mocked(planModification).mock.lastCall?.[2];
+      expect([...values?.objects.keys() ?? []]).toEqual(['rock']);
+      expect(values?.components).toEqual({ rock: [] });
+      fireEvent.click(screen.getByText('Apply Changes'));
+      await screen.findByText('1 succeeded');
+      expect(runTool.mock.calls.map(([tool, args]) => [tool, args])).toEqual([['update_material', { entityId: 'rock', metallic: 1 }]]);
+    });
+  });
+
   it('renders scope selector with Selected and Entire Scene buttons', () => {
     render(<ModifyPanel />);
-    expect(screen.getByTitle('Only modify selected entities')).toBeInTheDocument();
-    expect(screen.getByTitle('Modify any entity in the scene')).toBeInTheDocument();
+    expect(screen.getByTitle('Change only the selected objects')).toBeInTheDocument();
+    expect(screen.getByTitle('Change any object in the scene')).toBeInTheDocument();
   });
 
   it('toggles scope when scope buttons are clicked', () => {
     render(<ModifyPanel />);
-    const selectedBtn = screen.getByTitle('Only modify selected entities');
+    const selectedBtn = screen.getByTitle('Change only the selected objects');
     fireEvent.click(selectedBtn);
     expect(selectedBtn.getAttribute('aria-pressed')).toBe('true');
   });

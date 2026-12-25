@@ -255,9 +255,9 @@ describe('filterEntitiesByScope', () => {
     expect(result[0].id).toBe('e1');
   });
 
-  it('returns all entities for "selected" scope when no selection', () => {
+  it('returns nothing for "selected" scope when no selection', () => {
     const result = filterEntitiesByScope(entities, [], 'selected');
-    expect(result).toHaveLength(3);
+    expect(result).toHaveLength(0);
   });
 
   it('returns all entities for "scene" scope', () => {
@@ -287,13 +287,11 @@ describe('buildModificationRequest', () => {
     expect(build({ description: 'x' }, { entities: [] }).sceneContext).toContain('(empty scene)');
   });
 
-  it('lists only the selected objects for that scope, and all of them when nothing is selected', () => {
+  it('lists only the selected objects for that scope, and never the scene when nothing is selected', () => {
     const selected = build({ description: 'x', scope: 'selected' });
     expect(selected.prompt).toContain('Scope: selected');
     expect(selected.sceneContext).not.toContain('Enemy');
-    const none = build({ description: 'x', scope: 'selected' }, { selectedIds: [] });
-    expect(none.prompt).toContain('Scope: scene');
-    expect(none.sceneContext).toContain('Enemy');
+    expect(() => build({ description: 'x', scope: 'selected' }, { selectedIds: [] })).toThrow('Select an object first');
   });
 
   it('gives the current values that a step can set, and only within its room', () => {

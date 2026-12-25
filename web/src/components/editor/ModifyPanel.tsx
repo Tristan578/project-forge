@@ -8,10 +8,11 @@ import { buildSceneContext, type SceneContextStore } from '@/lib/ai/sceneContext
 import {
   deletedBy,
   describeStep,
-  effectiveScope,
+  idsInScope,
   isKnownStep,
   planModification,
   executeModificationPlan,
+  stepsBeyond,
   type ModificationPlan,
   type ModificationStep,
   type ModificationScope,
@@ -59,7 +60,7 @@ export function ModifyPanel() {
       };
       const sceneContext = buildSceneContext(storeSnapshot);
       const request = { description: description.trim(), scope };
-      const onlyIds = effectiveScope(request, sceneContext) === 'selected' ? sceneContext.selectedIds : undefined;
+      const onlyIds = idsInScope(request, sceneContext);
       const asked = (onlyIds ?? sceneContext.entities.map(({ id }) => id)).slice(0, MAX_OBJECTS_READ);
       const dispatch = getCommandDispatcher();
       // Without an answer, as in a hidden tab, the model gets the list without values.
@@ -70,7 +71,7 @@ export function ModifyPanel() {
       setPlanIds(onlyIds);
       setPanelState('planned');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to generate modification plan');
+      setError(err instanceof Error ? err.message : 'The changes could not be planned. Try again.');
       setPanelState('error');
     }
   }, [description, scope, sceneGraph, selectedIds, ambientLight, environment, engineMode]);
@@ -80,7 +81,7 @@ export function ModifyPanel() {
 
     const dispatch = getCommandDispatcher();
     if (!dispatch) {
-      setError('Engine not connected. Please wait for WASM to load.');
+      setError('The editor is still starting. Try again in a moment.');
       setPanelState('error');
       return;
     }
@@ -91,7 +92,7 @@ export function ModifyPanel() {
       setResults(await executeModificationPlan(plan, (tool, args) => executeToolCall(tool, args, useEditorStore.getState()), planIds));
       setPanelState('done');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to execute modification plan');
+      setError(err instanceof Error ? err.message : 'The changes could not be made. Try again.');
       setPanelState('error');
     }
   }, [plan, planIds]);
@@ -117,9 +118,10 @@ export function ModifyPanel() {
   const failCount = results.filter((r) => !r.success).length;
   const nameOf = (id: string) => (Object.hasOwn(sceneGraph.nodes, id) ? sceneGraph.nodes[id].name : undefined);
   const describe = (step: ModificationStep) => describeStep(step, nameOf, plan ?? undefined);
-  const deleted = plan?.steps.flatMap(deletedBy) ?? [];
+  const beyond = plan ? stepsBeyond(plan, planIds) : [];
+  const deleted = plan?.steps.filter((step) => !beyond.includes(step)).flatMap(deletedBy) ?? [];
   const deletesMore = deleted.some((id) => Object.hasOwn(sceneGraph.nodes, id) && sceneGraph.nodes[id].children.length > 0);
-  const taken = plan?.steps.filter((step) => step.command === 'remove_game_component') ?? [];
+  const taken = plan?.steps.filter((step) => step.command === 'remove_game_component' && !beyond.includes(step)) ?? [];
   const unknown = plan?.steps.filter((step) => !isKnownStep(step)) ?? [];
 
   return (
@@ -158,7 +160,7 @@ export function ModifyPanel() {
                 ? 'bg-zinc-700 text-white'
                 : 'text-zinc-400 hover:text-zinc-300'
             }`}
-            title="Only modify selected entities"
+            title="Change only the selected objects"
             aria-pressed={scope === 'selected'}
           >
             Selected
@@ -170,7 +172,7 @@ export function ModifyPanel() {
                 ? 'bg-zinc-700 text-white'
                 : 'text-zinc-400 hover:text-zinc-300'
             }`}
-            title="Modify any entity in the scene"
+            title="Change any object in the scene"
             aria-pressed={scope === 'scene'}
           >
             Entire Scene
@@ -193,7 +195,7 @@ export function ModifyPanel() {
       {panelState === 'planning' && (
         <div className="flex items-center gap-2 text-xs text-zinc-400">
           <Loader2 size={14} className="animate-spin" />
-          Analyzing scene and planning modifications...
+          Planning the changes...
         </div>
       )}
 
@@ -219,8 +221,8 @@ export function ModifyPanel() {
           <div className="mb-2 text-xs text-zinc-300">{plan.summary}</div>
           <div className="mb-2 flex items-center gap-3 text-xs text-zinc-400">
             <span>{plan.steps.length} step{plan.steps.length !== 1 ? 's' : ''}</span>
-            <span>{plan.affectedEntities.length} entit{plan.affectedEntities.length !== 1 ? 'ies' : 'y'}</span>
-            <span>Confidence: {Math.round(plan.confidence * 100)}%</span>
+            <span>{plan.affectedEntities.length} object{plan.affectedEntities.length !== 1 ? 's' : ''}</span>
+            <span>The AI is {Math.round(plan.confidence * 100)}% sure</span>
           </div>
 
           {/* Expandable steps */}
@@ -275,6 +277,12 @@ export function ModifyPanel() {
             </p>
           )}
 
+          {panelState === 'planned' && beyond.length > 0 && (
+            <p className="mt-2 text-xs text-amber-300">
+              Will not be made, because {beyond.length === 1 ? 'it goes' : 'they go'} beyond the selected objects: {beyond.map(describe).join(', ')}.
+            </p>
+          )}
+
           {/* Apply / Done buttons */}
           {panelState === 'planned' && (
             <div className="mt-2 flex gap-2">
@@ -296,7 +304,7 @@ export function ModifyPanel() {
           {panelState === 'executing' && (
             <div className="mt-2 flex items-center gap-2 text-xs text-zinc-400">
               <Loader2 size={14} className="animate-spin" />
-              Applying modifications...
+              Making the changes...
             </div>
           )}
 
@@ -326,7 +334,7 @@ export function ModifyPanel() {
                 onClick={handleReset}
                 className="rounded border border-zinc-700 px-3 py-1 text-xs text-zinc-400 transition-colors hover:text-zinc-200"
               >
-                New Modification
+                Change something else
               </button>
             </div>
           )}
