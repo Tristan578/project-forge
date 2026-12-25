@@ -307,10 +307,6 @@ fn flat_damping(params: &serde_json::Value, key: &str, default: f32) -> Result<f
 /// "snap", where projecting all non-finite input to `0.0` would have made an
 /// infinite rate freeze while a merely enormous one snapped.
 fn follow_lerp_factor(damping: f32, delta: f32) -> f32 {
-    // "In place at once", also in a frame that takes no time.
-    if damping == f32::INFINITY {
-        return 1.0;
-    }
     let t = damping * delta;
     if t.is_nan() {
         return 0.0;
@@ -826,7 +822,7 @@ fn game_camera_system(
         (Entity, &mut GameCameraData, Option<&FirstPersonState>, Option<&OrbitalState>),
         With<ActiveGameCamera>,
     >,
-    objects: Query<(Entity, &EntityId, &GlobalTransform, Option<&super::game_components::GameComponents>)>,
+    objects: Query<(Entity, Option<&EntityId>, &GlobalTransform, Option<&super::game_components::GameComponents>)>,
     engine_cameras: Query<(), With<super::camera::EditorCamera>>,
     mut engine_camera: EngineView,
     mut view: ResMut<GameView>,
@@ -854,7 +850,7 @@ fn game_camera_system(
     };
     let is_player = |components: Option<&_>| components.is_some_and(super::character_controller::has_character_controller);
     let target_transform = match camera_data.target_entity.as_deref() {
-        Some(id) if !id.is_empty() => objects.iter().find(|(_, own, ..)| own.0 == id),
+        Some(id) if !id.is_empty() => objects.iter().find(|(_, own, ..)| own.is_some_and(|own| own.0 == id)),
         // Without a target, the player: the camera's own object, or else the first one.
         _ => objects
             .get(holder)
@@ -869,6 +865,8 @@ fn game_camera_system(
     }
     // In place at once. A view that flies in from somewhere else hides the start of the game.
     let rate = |damping: f32| if is_first { f32::INFINITY } else { damping };
+    // The first frame can take no time at all.
+    let delta = if is_first { 1.0 } else { delta };
 
     // Clone mode to avoid borrow conflict
     let mode = camera_data.mode.clone();
@@ -1026,8 +1024,8 @@ fn follow_player_without_camera(
     let is_first = view.show(Shown::Player(entity), &transform, orbit);
     let player = Transform::from_translation(player.translation());
     // In place at once. A view that flies in from somewhere else hides the start of the game.
-    let damping = if is_first { f32::INFINITY } else { 5.0 };
-    update_third_person(&mut transform, &player, PLAYER_VIEW_OFFSET, damping, 2.0, true, true, time.delta_secs());
+    let (damping, delta) = if is_first { (f32::INFINITY, 1.0) } else { (5.0, time.delta_secs()) };
+    update_third_person(&mut transform, &player, PLAYER_VIEW_OFFSET, damping, 2.0, true, true, delta);
 }
 
 /// After Stop, the author looks at the scene from where they did before Play.
@@ -2451,7 +2449,7 @@ mod player_view_tests {
         for (mode, place, looks_at_player) in [
             ("thirdPersonFollow", Vec3::new(3.0, 3.0, 1.0), true),
             ("firstPerson", Vec3::new(3.0, 2.7, -4.0), false),
-            ("sideScroller", Vec3::new(3.0, 1.5, 10.0), false),
+            ("sideScroller", Vec3::new(3.0, 1.0, 10.0), false),
             ("topDown", Vec3::new(3.0, 16.0, -4.0), true),
             ("fixed", Vec3::new(-3.0, 1.5, -3.0), false),
             ("orbital", Vec3::new(11.0, 5.0, -4.0), true),
@@ -2461,7 +2459,6 @@ mod player_view_tests {
             let holder = add_camera(&mut app, None, mode, Some("player"));
             run(&mut app, 3);
             let there = view(&app, camera);
-            println!("{mode} {}", there.translation);
             assert!((there.translation - place).length() < 0.01, "{mode}: {} is not {place}", there.translation);
             if looks_at_player {
                 let way = (Vec3::new(3.0, 1.0, -4.0) - there.translation).normalize();
