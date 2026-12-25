@@ -67,6 +67,9 @@ export const InspectorPanel = memo(function InspectorPanel() {
     primaryId ? (s.sceneGraph.nodes[primaryId]?.components ?? EMPTY_COMPONENTS) : EMPTY_COMPONENTS
   );
   const is2D = projectType === '2d';
+  // The engine reports the sprite of an object as it is selected. The names in the scene
+  // graph do not have one, so asking those never showed the sections below (#10464).
+  const isSprite = useEditorStore((s) => primaryId !== null && Object.hasOwn(s.sprites, primaryId));
   const skeletons2d = useEditorStore((s) => s.skeletons2d);
   const hasSkeleton = primaryId ? !!skeletons2d[primaryId] : false;
 
@@ -355,7 +358,7 @@ export const InspectorPanel = memo(function InspectorPanel() {
       )}
 
       {/* 2D Sprite section (only for sprite entities in 2D projects) */}
-      {is2D && entityComponents.includes('Sprite') && isSectionVisible('sprite') && (
+      {is2D && isSprite && isSectionVisible('sprite') && (
         <InspectorErrorBoundary section="Sprite">
           <CollapsibleSection id="sprite" title="Sprite">
             <SpriteInspector />
@@ -364,7 +367,7 @@ export const InspectorPanel = memo(function InspectorPanel() {
       )}
 
       {/* Sprite Animation section (for sprites with animation data) */}
-      {is2D && entityComponents.includes('Sprite') && isSectionVisible('sprite-animation') && (
+      {is2D && isSprite && isSectionVisible('sprite-animation') && (
         <InspectorErrorBoundary section="Sprite Animation">
           <CollapsibleSection id="sprite-animation" title="Sprite Animation">
             <SpriteAnimationInspector />
@@ -373,7 +376,7 @@ export const InspectorPanel = memo(function InspectorPanel() {
       )}
 
       {/* Skeletal 2D Animation section (for entities with skeleton data in 2D projects) */}
-      {is2D && primaryId && (hasSkeleton || entityComponents.includes('Sprite')) && isSectionVisible('skeleton-2d') && (
+      {is2D && primaryId && (hasSkeleton || isSprite) && isSectionVisible('skeleton-2d') && (
         <InspectorErrorBoundary section="Skeleton 2D">
           <CollapsibleSection id="skeleton-2d" title="Skeleton 2D">
             <SkeletonInspector entityId={primaryId} />
