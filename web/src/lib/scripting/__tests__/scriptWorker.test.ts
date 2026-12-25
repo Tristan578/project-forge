@@ -936,7 +936,8 @@ describe('scriptWorker', () => {
   it('forge.camera APIs push correct commands', async () => {
     const handler = await setupWorker();
     const code = `function onStart() {
-      forge.camera.follow("e1", [0, 5, -10]);
+      forge.camera.follow("e1", [0, 5, 10]);
+      forge.camera.follow("e2");
       forge.camera.stopFollow();
     }`;
 
@@ -944,7 +945,9 @@ describe('scriptWorker', () => {
 
     const cmdMsg = mockPostMessage.mock.calls.find((c) => c[0]?.type === 'commands');
     const cmds = cmdMsg![0].commands;
-    expect(cmds).toContainEqual(expect.objectContaining({ cmd: 'camera_follow', entityId: 'e1', offset: [0, 5, -10] }));
+    expect(cmds).toContainEqual(expect.objectContaining({ cmd: 'camera_follow', entityId: 'e1', offset: [0, 5, 10] }));
+    // Behind the player, as the engine's own default (#10692).
+    expect(cmds).toContainEqual(expect.objectContaining({ cmd: 'camera_follow', entityId: 'e2', offset: [0, 2, 5] }));
     expect(cmds).toContainEqual(expect.objectContaining({ cmd: 'camera_stop_follow' }));
     // `setPosition` and `lookAt` are gone: `camera_set_position` and
     // `camera_look_at` have no engine arm, so both pushed a command the engine
