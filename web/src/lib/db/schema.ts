@@ -18,7 +18,6 @@ import {
   uniqueIndex,
   index,
   pgEnum,
-  primaryKey,
   vector,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
