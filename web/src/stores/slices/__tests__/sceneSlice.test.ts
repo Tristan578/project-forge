@@ -1446,6 +1446,10 @@ describe('sceneSlice', () => {
     const { csgSubtract, combineMeshes } = store.getState();
     expect(csgSubtract('a', 'b', true, 'Door', 'id-1')).toEqual({ success: true });
     expect(mockDispatch).toHaveBeenLastCalledWith('csg_subtract', { entityIdA: 'a', entityIdB: 'b', deleteSources: true, name: 'Door', requestId: 'id-1' });
+    for (const [action, command] of [['csgUnion', 'csg_union'], ['csgIntersect', 'csg_intersect']] as const) {
+      store.getState()[action]('a', 'b', true, 'Door', 'id-1');
+      expect(mockDispatch).toHaveBeenLastCalledWith(command, { entityIdA: 'a', entityIdB: 'b', deleteSources: true, name: 'Door', requestId: 'id-1' });
+    }
     combineMeshes(['a', 'b']);
     expect(mockDispatch.mock.lastCall?.[1]).not.toHaveProperty('requestId');
     mockDispatch.mockReturnValueOnce({ success: false, error: 'no' });

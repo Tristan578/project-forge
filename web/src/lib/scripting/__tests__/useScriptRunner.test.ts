@@ -12,6 +12,13 @@ import { useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { renderHook, act } from '@testing-library/react';
 
+/** The code of the worker while it is on its way. `null`: it is there. */
+const mockLoading = vi.hoisted((): { promise: Promise<void> | null } => ({ promise: null }));
+vi.mock('@/lib/scripting/scriptWorkerLoader', () => ({
+  newScriptWorker: () => new Worker(new URL('http://localhost/worker.js')),
+  loadScriptWorker: () => mockLoading.promise,
+}));
+
 // ---------------------------------------------------------------------------
 // Mock Worker
 // ---------------------------------------------------------------------------
@@ -127,6 +134,7 @@ vi.mock('@/stores/editorStore', () => ({
         sourceLocale: 'en',
         previewLocale: 'ja',
       }),
+      subscribe: () => () => {},
     },
   ),
   setPlayTickCallback: vi.fn((cb: ((data: unknown) => void) | null) => {
@@ -1097,6 +1105,30 @@ describe('useScriptRunner', () => {
 
     // Play should NOT have been stopped
     expect(mockStop).not.toHaveBeenCalled();
+  });
+
+  // What the runner does in the wait is in `scriptRunner.test.ts`. This is that the editor tells it.
+  it('sends no frame, and suspects no script, while the code of the worker is on its way', async () => {
+    let arrived = () => {};
+    mockLoading.promise = new Promise((resolve) => { arrived = resolve; });
+    try {
+      mockEngineMode = 'play';
+      renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+      const tick = () => mockPlayTickCallback!({ entities: {}, entityInfos: {}, inputState: {} });
+      const ticks = () => workerPostMessages.filter((message) => (message as { type: string }).type === 'tick').length;
+      act(() => {
+        tick();
+        vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS + 1);
+      });
+      expect(ticks()).toBe(0);
+      expect(mockStop).not.toHaveBeenCalled();
+      arrived();
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      act(tick);
+      expect(ticks()).toBe(1);
+    } finally {
+      mockLoading.promise = null;
+    }
   });
 
   // A script that never calls forge.* sends no commands, logs or errors, so

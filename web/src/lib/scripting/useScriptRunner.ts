@@ -7,6 +7,7 @@ import { resetPlayTickBus } from '@/lib/playtest/playTickBus';
 import { getScriptIsolationMode, resolveScriptTransport } from '@/lib/scripting/sandboxConfig';
 import { loadSandboxWorkerSource } from '@/lib/scripting/sandboxOrigin';
 import { createEditorScriptHost } from './editorScriptHost';
+import { loadScriptWorker } from './scriptWorkerLoader';
 import {
   resetScriptRegistries, startScriptRunner,
   type PlayFrame, type ScriptCollisionEvent, type ScriptGameEvent, type ScriptRunner, type ScriptRunnerHost,
@@ -59,13 +60,12 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
     return () => setDialogueReporter(null);
   }, [addScriptLog]);
 
-  // Sandboxed transport only: fetch the bundled worker text now, not at Play.
-  // The 5 s watchdog starts on the first tick, and a cold chunk load of ~150 KB
-  // must not be what spends it. A failure here is retried (and reported) when
-  // Play actually starts.
+  // Fetch the code of the worker now, not at Play: ~150 KB must not be what the
+  // first Play waits for. A failure here is retried (and reported) when Play
+  // actually starts.
   useEffect(() => {
-    if (resolveScriptTransport(getScriptIsolationMode()).transport !== 'sandboxed-origin') return;
-    loadSandboxWorkerSource().catch(() => undefined);
+    const sandboxed = resolveScriptTransport(getScriptIsolationMode()).transport === 'sandboxed-origin';
+    (sandboxed ? loadSandboxWorkerSource() : loadScriptWorker())?.catch(() => undefined);
   }, []);
 
   useEffect(() => {

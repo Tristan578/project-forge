@@ -7,14 +7,26 @@
 
 'use client';
 
-import { useState, useCallback, useRef, useMemo, useLayoutEffect, memo, type MouseEvent, type KeyboardEvent } from 'react';
+import { useState, useCallback, useRef, useMemo, useLayoutEffect, useId, memo, type MouseEvent, type KeyboardEvent } from 'react';
 import { Layers, PackagePlus } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useEditorStore, getCommandDispatcher, type SceneGraph } from '@/stores/editorStore';
 import { SceneNode } from './SceneNode';
 import { ContextMenu } from './ContextMenu';
 import { HierarchySearch } from './HierarchySearch';
-import { computeInvalidTargets, type DropTarget, type DropZone } from '@/lib/dndUtils';
+import {
+  computeInvalidTargets,
+  isPlaceWithoutEffect,
+  keyboardTarget,
+  type HierarchyMove,
+  movingTogether,
+  planMoves,
+  shownDropTarget,
+  type DropTarget,
+  type MoveDirection,
+} from '@/lib/dndUtils';
+import { askToMove, describeUnmoved } from '@/lib/engine/reparentResults';
+import { showError, showInfo } from '@/lib/toast';
 import { filterHierarchy } from '@/lib/hierarchyFilter';
 
 /**
@@ -84,6 +96,14 @@ export function computeNavIndex(
   }
 }
 
+/** Alt and an arrow key moves the focused object, or the selection that it is part of. */
+const MOVE_KEYS: Record<string, MoveDirection> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowRight: 'in',
+  ArrowLeft: 'out',
+};
+
 /**
  * Renders the filtered scene tree with one roving row Tab stop (container only
  * when empty), visible-row arrow navigation and entity keyboard commands.
@@ -106,6 +126,7 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
   const renameEntity = useEditorStore((s) => s.renameEntity);
   const reparentEntity = useEditorStore((s) => s.reparentEntity);
   const hierarchyFilter = useEditorStore((s) => s.hierarchyFilter);
+  const engineMode = useEditorStore((s) => s.engineMode);
 
   // Memoize filter results
   const filterResult = useMemo(() => {
@@ -195,10 +216,13 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
     const previousIds = previousVisibleIds.current;
     previousVisibleIds.current = flatNodeIds;
     const previousFocus = lastTreeFocus.current;
-    if (!focusedEntityId || indexMap.has(focusedEntityId) || !previousFocus ||
+    if (!focusedEntityId || !previousFocus ||
         previousFocus.isConnected || document.activeElement !== document.body) return;
     const previousIndex = Math.max(0, previousIds.indexOf(focusedEntityId));
-    const nextId = flatNodeIds[Math.min(previousIndex, flatNodeIds.length - 1)];
+    // An object that moved to another parent has a new row; it keeps the focus.
+    const nextId = indexMap.has(focusedEntityId)
+      ? focusedEntityId
+      : flatNodeIds[Math.min(previousIndex, flatNodeIds.length - 1)];
     if (nextId) {
       // The native focus event updates the roving state through onRowFocus.
       focusRow(nextId);
@@ -214,8 +238,76 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
     setFocusedEntityId((prev) => (prev === entityId ? prev : entityId));
   }, []);
 
+  // What a screen reader says about a move with the keyboard. A reason why there is no such
+  // move is on the screen too, because then nothing else happens there.
+  const [moveStatus, setMoveStatus] = useState({ text: '', isShown: false, count: 0 });
+  const say = useCallback((text: string, isShown = false) => {
+    setMoveStatus(({ count }) => ({ text, isShown, count: count + 1 }));
+  }, []);
+  const hideMoveStatus = useCallback(() => {
+    setMoveStatus((status) => (status.isShown ? { ...status, text: '', isShown: false } : status));
+  }, []);
+  const moveHintId = useId();
+
+  /**
+   * Send the moves, and tell the author once what did not work.
+   * @returns What to announce instead of the new place, or null when everything moved.
+   */
+  const sendMoves = useCallback(async (moves: readonly HierarchyMove[]): Promise<string | null> => {
+    if (engineMode !== 'edit') {
+      for (const move of moves) reparentEntity(move.entityId, move.newParentId, move.insertIndex);
+      const text = 'The game is running. The move takes effect when you press Stop.';
+      showInfo(text);
+      return text;
+    }
+    const names = moves.map((move) => sceneGraph.nodes[move.entityId]?.name ?? 'An object');
+    const answers = await Promise.all(moves.map((move) =>
+      askToMove((requestId) => reparentEntity(move.entityId, move.newParentId, move.insertIndex, requestId))));
+    const unmoved = describeUnmoved(answers.map((answer, i) => ({ name: names[i], answer })));
+    if (!unmoved) return null;
+    if (unmoved.refused) showError(unmoved.text, { id: 'reparent-refused' });
+    else showInfo(unmoved.text);
+    return unmoved.text;
+  }, [sceneGraph, reparentEntity, engineMode]);
+
+  const moveWithKeyboard = useCallback(async (entityId: string, direction: MoveDirection) => {
+    const ids = movingTogether(entityId, selectedIds, sceneGraph);
+    if (ids.length === 0) return;
+    const nameOf = (id: string | null) => (id === null ? 'the top level' : sceneGraph.nodes[id]?.name ?? 'an object');
+    const what = ids.length === 1 ? nameOf(ids[0]) : `${ids.length} objects`;
+    const target = keyboardTarget(ids, direction, sceneGraph);
+    if (typeof target === 'string') {
+      say(`${what} not moved. ${target}`, true);
+      return;
+    }
+    const moves = planMoves(ids, target, sceneGraph);
+    const { newParentId } = moves[0];
+    // Collapsed, it would hide the object that was just put into it.
+    if (newParentId !== null) {
+      setExpandedIds((collapsed) => new Set([...collapsed].filter((id) => id !== newParentId)));
+    }
+    const problem = await sendMoves(moves);
+    if (problem) {
+      say(problem);
+      return;
+    }
+    const others = newParentId === null ? [] : (sceneGraph.nodes[newParentId]?.children ?? []).filter((id) => !ids.includes(id));
+    // Only the last place is counted with all of them there; the others are in front of it.
+    const lastIndex = moves[moves.length - 1].insertIndex ?? others.length + ids.length - 1;
+    const place = newParentId === null ? '' : `, place ${lastIndex - ids.length + 2} of ${others.length + ids.length}`;
+    say(`${what} moved. Now in ${nameOf(newParentId)}${place}.`);
+  }, [selectedIds, sceneGraph, sendMoves, say]);
+
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (flatNodeIds.length === 0) return;
+
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && Object.hasOwn(MOVE_KEYS, e.key)) {
+      if (editingEntityId) return;
+      // Alt+Left and Alt+Right would leave the page.
+      e.preventDefault();
+      if (rovingActiveId) void moveWithKeyboard(rovingActiveId, MOVE_KEYS[e.key]);
+      return;
+    }
 
     const currentIndex = focusedEntityId ? (indexMap.get(focusedEntityId) ?? -1) : -1;
 
@@ -336,18 +428,19 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
       default:
         return; // Don't prevent default for unhandled keys
     }
-  }, [flatNodeIds, indexMap, focusedEntityId, sceneGraph, effectiveExpandedIds, toggleExpanded, selectEntity, selectedIds, deleteSelectedEntities, setEditingEntityId, focusRow, toggleVisibility, editingEntityId]);
+  }, [flatNodeIds, indexMap, focusedEntityId, sceneGraph, effectiveExpandedIds, toggleExpanded, selectEntity, selectedIds, deleteSelectedEntities, setEditingEntityId, focusRow, toggleVisibility, editingEntityId, rovingActiveId, moveWithKeyboard]);
 
   // Drag state
   const [dragState, setDragState] = useState<{
     isDragging: boolean;
     draggedEntityId: string | null;
-    draggedEntityName: string | null;
+    /** All that move: the selection, when the dragged object is part of it. */
+    movingIds: string[];
     invalidTargetIds: Set<string>;
   }>({
     isDragging: false,
     draggedEntityId: null,
-    draggedEntityName: null,
+    movingIds: [],
     invalidTargetIds: new Set(),
   });
 
@@ -435,89 +528,50 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
   }, [contextMenu.entityId, selectedIds, selectEntity, deleteSelectedEntities]);
 
   // Drag handlers
-  const handleDragStart = useCallback((entityId: string, entityName: string) => {
-    const invalidIds = computeInvalidTargets(entityId, sceneGraph);
+  const handleDragStart = useCallback((entityId: string) => {
+    const movingIds = movingTogether(entityId, selectedIds, sceneGraph);
+    const invalidIds = new Set(movingIds.flatMap((id) => [...computeInvalidTargets(id, sceneGraph)]));
     setDragState({
       isDragging: true,
       draggedEntityId: entityId,
-      draggedEntityName: entityName,
+      movingIds,
       invalidTargetIds: invalidIds,
     });
-  }, [sceneGraph]);
+  }, [sceneGraph, selectedIds]);
 
   const handleDragEnd = useCallback(() => {
     setDragState({
       isDragging: false,
       draggedEntityId: null,
-      draggedEntityName: null,
+      movingIds: [],
       invalidTargetIds: new Set(),
     });
     setDropTarget(null);
   }, []);
 
-  const handleDragOver = useCallback((
-    entityId: string,
-    zone: DropZone,
-    depth: number
-  ) => {
-    setDropTarget({ entityId, zone, depth });
-  }, []);
+  /** Remember where a drop would land. Null: nowhere, and no line is shown. */
+  const handleDragOver = useCallback((target: DropTarget | null) => {
+    const hasEffect = target !== null && !isPlaceWithoutEffect(dragState.movingIds, target, sceneGraph);
+    setDropTarget(hasEffect ? shownDropTarget(target, sceneGraph) : null);
+  }, [dragState.movingIds, sceneGraph]);
 
-  const handleDrop = useCallback((targetEntityId: string) => {
-    if (!dragState.draggedEntityId) return;
-    if (dragState.invalidTargetIds.has(targetEntityId)) return;
-
-    const zone = dropTarget?.zone ?? 'on';
-
-    // Calculate new parent and insert index based on zone
-    let newParentId: string | null;
-    let insertIndex: number | undefined;
-
-    if (zone === 'on') {
-      // Drop ON: target becomes parent
-      newParentId = targetEntityId;
-      insertIndex = undefined; // Add at end
-    } else {
-      // Drop BEFORE/AFTER: target's parent becomes parent
-      const targetNode = sceneGraph.nodes[targetEntityId];
-      newParentId = targetNode?.parentId ?? null;
-
-      // Calculate insert index using a Map for O(1) lookup instead of O(N) indexOf.
-      const siblings = newParentId
-        ? sceneGraph.nodes[newParentId]?.children ?? []
-        : sceneGraph.rootIds;
-      const siblingIndexMap = new Map(siblings.map((id, i) => [id, i]));
-      const targetIndex = siblingIndexMap.get(targetEntityId) ?? -1;
-      insertIndex = zone === 'before' ? targetIndex : targetIndex + 1;
-      // The place is counted without the object itself, which leaves its old one first.
-      const from = siblingIndexMap.get(dragState.draggedEntityId);
-      if (from !== undefined && from < insertIndex) insertIndex -= 1;
-    }
-
-    // Send command to Rust
-    reparentEntity(dragState.draggedEntityId, newParentId, insertIndex);
-
-    // Reset drag state
+  const handleDrop = useCallback(() => {
+    if (dropTarget) void sendMoves(planMoves(dragState.movingIds, dropTarget, sceneGraph));
     handleDragEnd();
-  }, [dragState, dropTarget, sceneGraph, reparentEntity, handleDragEnd]);
+  }, [dragState.movingIds, dropTarget, sceneGraph, sendMoves, handleDragEnd]);
 
-  // Handle drop on empty root area
+  // The empty area below the rows: the top level.
   const handleRootDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
-
-    if (!dragState.draggedEntityId) return;
-
-    // Reparent to root (null parent)
-    reparentEntity(dragState.draggedEntityId, null, undefined);
-    handleDragEnd();
-  }, [dragState.draggedEntityId, reparentEntity, handleDragEnd]);
+    handleDrop();
+  }, [handleDrop]);
 
   const handleRootDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
-    if (dragState.isDragging) {
-      setDropTarget({ entityId: null, zone: 'root', depth: 0 });
-    }
-  }, [dragState.isDragging]);
+    if (dragState.isDragging) handleDragOver({ entityId: null, zone: 'root', depth: 0 });
+  }, [dragState.isDragging, handleDragOver]);
+
+  const isRootDrop = dragState.isDragging && dropTarget?.zone === 'root';
 
   return (
     <div ref={containerRef} className="flex flex-col h-full relative">
@@ -544,7 +598,7 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
           aria-required-children violation. Putting the EmptyState back inside
           this node is what tripped that violation (#9875 review). */}
       <div
-        className={`${hasEntities ? 'flex-1 ' : ''}overflow-y-auto py-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sf-accent)]`}
+        className={`${hasEntities ? 'flex-1 ' : ''}overflow-y-auto py-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--sf-accent)]${isRootDrop ? ' ring-2 ring-inset ring-blue-500' : ''}`}
         data-editor-region="hierarchy"
         tabIndex={flatNodeIds.length === 0 ? 0 : -1}
         onFocus={(event) => {
@@ -554,9 +608,14 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
         }}
         role="tree"
         aria-label="Scene hierarchy"
+        aria-describedby={moveHintId}
         onClick={handleBackgroundClick}
         onContextMenu={handleBackgroundContextMenu}
-        onKeyDown={handleKeyDown}
+        onKeyDown={(event) => {
+          if (!event.altKey) hideMoveStatus();
+          handleKeyDown(event);
+        }}
+        onBlur={hideMoveStatus}
         onDragOver={handleRootDragOver}
         onDrop={handleRootDrop}
       >
@@ -587,7 +646,7 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
                 isDragging={dragState.isDragging}
                 draggedEntityId={dragState.draggedEntityId}
                 invalidTargetIds={dragState.invalidTargetIds}
-                dropTarget={dropTarget?.entityId === rootId ? dropTarget : null}
+                dropTarget={dropTarget}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
                 onDragOver={handleDragOver}
@@ -604,11 +663,21 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
             );
           })}
 
-        {/* Root drop zone indicator */}
-        {dragState.isDragging && dropTarget?.zone === 'root' && (
-          <div className="h-0.5 bg-blue-500 rounded-full mx-2 mt-2" />
+        {/* Sticks to the lower edge, because the end of a long tree is not in view. */}
+        {isRootDrop && (
+          <div aria-hidden="true" data-drop-line="root" className="sticky bottom-0 mx-0.5 mt-2 border-t-2 border-blue-500 bg-[var(--sf-bg-surface)] px-2 py-0.5 text-[10px] text-blue-300">
+            Top level
+          </div>
         )}
       </div>
+
+      <p id={moveHintId} hidden>
+        Alt with an arrow key moves the object: up, down, right into the object before it, left out of its parent.
+      </p>
+      {/* A new element for each message: the same text twice is otherwise said only once. */}
+      <p role="status" className={moveStatus.isShown ? 'border-t border-[var(--sf-border)] px-3 py-1.5 text-xs text-amber-300' : 'sr-only'}>
+        <span key={moveStatus.count}>{moveStatus.text}</span>
+      </p>
 
       {/* Empty-scene / no-match states — siblings of the tree, never its
           children, so they cannot trip aria-required-children on role="tree". */}
