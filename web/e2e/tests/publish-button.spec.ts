@@ -95,7 +95,7 @@ test.describe('Publish button [substituted: engine] [substituted: server] @ui', 
     await expect(dialog).not.toContainText('Secret ending');
     await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Your game is published' })).toBeVisible();
-    expect(requests.at(-1)).toMatchObject({ call: 'publish', body: { linesArePublic: true } });
+    expect(requests.at(-1)).toMatchObject({ call: 'publish', body: { publicConversations: ['gate'] } });
   });
 
   test('publishes nothing when the project cannot be saved', async ({ page, editor }) => {

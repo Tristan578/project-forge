@@ -293,7 +293,7 @@ async function POST_impl(request: NextRequest) {
   const untold = Object.values(conversationsOfGame(ownScene[DIALOGUE_SCENE_KEY], [ownScene]).trees).filter(({ id }) => !agreed.has(id));
   if (untold.length > 0) {
     return NextResponse.json({
-      error: `Nothing was published. ${LINES_ARE_PUBLIC} You have not agreed to that for "${untold[0].name.slice(0, 40)}"${untold.length > 1 ? ` and ${untold.length - 1} more` : ''}. Look at the list again, and publish when you agree.`,
+      error: `${LINES_ARE_PUBLIC} You have not agreed to that for "${untold[0].name.slice(0, 40)}"${untold.length > 1 ? ` and ${untold.length - 1} more` : ''}. Look at the list again, and publish when you agree.`,
       code: LINES_ARE_PUBLIC_CODE,
     }, { status: 409 });
   }

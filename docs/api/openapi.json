@@ -953,7 +953,7 @@
                   "thumbnail": { "type": "string", "nullable": true, "description": "A data URL of a JPEG, PNG or WebP image, at most 200 KB. Without one, a game of the same scene keeps the image it has" },
                   "thumbnailSceneId": { "type": "string", "maxLength": 64, "description": "The scene that the thumbnail shows. The image is dropped when the game consists of another one" },
                   "saveRevision": { "type": "integer", "minimum": 0, "description": "The save to publish. Refused with 409 PROJECT_CHANGED when there is a newer one. Default: the last save" },
-                  "linesArePublic": { "type": "boolean", "description": "The person has been told that visitors can read every line of the conversations of the game, also those that no path reaches. Without true, a game that can start conversations is refused with 409 LINES_NOT_CONFIRMED" }
+                  "publicConversations": { "type": "array", "maxItems": 10000, "items": { "type": "string", "maxLength": 200 }, "description": "The ids of the conversations that the person has agreed to make public, every line of them. A game that would be stored with another one is refused with 409 LINES_NOT_CONFIRMED" }
                 }
               }
             }
@@ -977,7 +977,7 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "description": "Publish limit reached for tier" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "description": "SCENE_NOT_READY: the scene is not in the cloud yet, or is empty. PROJECT_CHANGED: the project was saved again since. LINK_TAKEN: another published game of this person has the slug. LINES_NOT_CONFIRMED: visitors can read every line of its conversations, and the request does not say linesArePublic" },
+          "409": { "description": "SCENE_NOT_READY: the scene is not in the cloud yet, or is empty. PROJECT_CHANGED: the project was saved again since. LINK_TAKEN: another published game of this person has the slug. LINES_NOT_CONFIRMED: the saved copy can start a conversation that is not in publicConversations" },
           "413": { "description": "GAME_TOO_BIG: the scene, with the menus and conversations of the project, is over 4.4 MB. GAME_UI_TOO_LARGE: the menus and HUDs alone are over 2 MB" }
         }
       }

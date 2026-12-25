@@ -29,8 +29,8 @@ export interface PublishExtras {
   thumbnailSceneId?: string | undefined;
   /** The save to publish. The server refuses when there is a newer one. */
   saveRevision?: number | undefined;
-  /** The author has been told that visitors can read every line of the conversations. */
-  linesArePublic?: boolean | undefined;
+  /** The ids of the conversations that the author has agreed to make public. */
+  publicConversations?: string[] | undefined;
 }
 
 /** What is known about a link. `unknown` when the server could not be asked. */
