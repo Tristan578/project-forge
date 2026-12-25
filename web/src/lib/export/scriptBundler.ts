@@ -99,6 +99,7 @@ export function bundleScripts(
     getTransform: function(id) { return window.__forgeTransforms?.[id] || {position:[0,0,0],rotation:[0,0,0],scale:[1,1,1]}; },
     setPosition: function(id, x, y, z) { pendingCommands.push({cmd: 'update_transform', entityId: id, position: [x,y,z]}); },
     setRotation: function(id, rx, ry, rz) { pendingCommands.push({cmd: 'update_transform', entityId: id, rotation: [rx,ry,rz]}); },
+    setVisibility: function(id, visible) { pendingCommands.push({cmd: 'set_visibility', entityId: id, visible: visible}); },
     translate: function(id, dx, dy, dz) {
       const t = this.getTransform(id);
       this.setPosition(id, t.position[0]+dx, t.position[1]+dy, t.position[2]+dz);

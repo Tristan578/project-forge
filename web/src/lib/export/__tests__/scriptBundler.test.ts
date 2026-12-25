@@ -272,4 +272,15 @@ ${ids
     win['__forgeGrounded'] = { player: true };
     expect(probe()['constructor']).toBe('boolean:false');
   });
+
+  // An exported game had no such function, so a collected coin stayed on the screen (#10700).
+  it('lets a script hide and show an object', () => {
+    const { code } = bundleScripts({
+      coin: { source: "function onStart() { forge.setVisibility('coin', false); }", enabled: true } as ScriptData,
+    });
+    const page: { __forgeScriptStart?: () => void; __forgeFlushCommands?: () => unknown[] } = {};
+    new Function('window', code)(page);
+    page.__forgeScriptStart!();
+    expect(page.__forgeFlushCommands!()).toEqual([{ cmd: 'set_visibility', entityId: 'coin', visible: false }]);
+  });
 });
