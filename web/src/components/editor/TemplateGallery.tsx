@@ -194,7 +194,7 @@ export function TemplateGallery({ isOpen, onClose }: TemplateGalleryProps) {
           <TemplateCard
             id={null}
             name="Blank Project"
-            description="Start from scratch with an empty scene"
+            description="Start from scratch, in 3D with a light and a ground"
             gradient="linear-gradient(135deg, #404040, #262626)"
             icon="Compass"
             accentColor="#606060"

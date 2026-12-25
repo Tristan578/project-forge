@@ -6,7 +6,8 @@ import { buildLightFromPartial, buildMaterialFromPartial, buildPhysicsFromPartia
 import { emptySceneFile } from './sceneValidation';
 
 /** Wide enough for a first game, with the top at height 0. */
-const GROUND_SIZE: [number, number, number] = [20, 0.5, 20];
+export const STARTER_GROUND_HEIGHT = 0.5;
+const GROUND_SIZE: [number, number, number] = [20, STARTER_GROUND_HEIGHT, 20];
 /** Linear, as the engine reads it: 0.2 already looks like middle grey. */
 const GROUND_COLOR = [0.06, 0.2, 0.05, 1];
 
