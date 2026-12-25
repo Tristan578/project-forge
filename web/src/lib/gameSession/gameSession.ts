@@ -149,6 +149,8 @@ export function createGameSession(host: GameSessionHost): GameSession {
   /** The player has had health in this game. */
   let wasAlive = false;
   let hasLost = false;
+  /** The author's own Game Over screen has opened. A later win does not change that. */
+  let lostScreenShown = false;
   /** Frames since then in which they had none. */
   let framesWithout = 0;
   /** Opens the screens that the author has chosen for a moment, and returns whether there are any. */
@@ -224,7 +226,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     menuIsHandled = false;
     clearTimeout(healthTimer);
     menusAtWin = null;
-    winShown = winMayShow = hasEndScreen = wasAlive = hasLost = false;
+    winShown = winMayShow = hasEndScreen = wasAlive = hasLost = lostScreenShown = false;
     framesWithout = 0;
     openFor = null;
     endHealth();
@@ -278,7 +280,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     host.won();
     // Its scripts hear of the win and may open a screen for it.
     menusAtWin = new Set(openMenus());
-    if (!hasLost && openFor?.('showOnWin')) hasEndScreen = true;
+    if (lostScreenShown || openFor?.('showOnWin')) hasEndScreen = true;
     winTimer = setTimeout(() => {
       winMayShow = true;
       changed();
@@ -301,7 +303,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     framesWithout += 1;
     if (!wasAlive || framesWithout < FRAMES_WITHOUT_HEALTH) return;
     hasLost = true;
-    if (!won) openFor?.('showOnNoHealth');
+    if (!won) lostScreenShown = openFor?.('showOnNoHealth') ?? false;
   };
 
   const reported = new Set<string>();

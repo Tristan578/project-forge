@@ -271,6 +271,21 @@ describe('end screens that the author has chosen', () => {
     expect(open()).toEqual(['Victory']);
   });
 
+  it.each([[true, ['Lost']], [false, ['Victory']]])('for a win after the health was gone (with a Game Over screen: %s)', (hasLostScreen, expected) => {
+    const { session } = setUp({ scripts: false, ui: () => ({ ui: { screens: screens.filter(({ name }) => hasLostScreen || name !== 'Lost') }, sceneId: 'main' }) });
+    const open = () => session.ui()!.screens.open().map(({ name }) => name).filter((name) => name !== 'HUD');
+    session.engineMode('play');
+    setPlayerHealth({ current: 5, max: 5 });
+    session.tick(frame);
+    setPlayerHealth({ current: 0, max: 5 });
+    for (let i = 0; i < FRAMES_WITHOUT_HEALTH; i += 1) session.tick(frame);
+    session.gameEvent(won);
+    expect(open()).toEqual(expected);
+    session.press({ type: 'hide_screen', screenId: expected[0] });
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(session.showsWin()).toBe(false);
+  });
+
   it('follow the health that a script counts, although no bar shows it', () => {
     const { worker, open, frames } = start(true);
     worker().say({ type: 'ui_state', changed: [['health', 1]], seen: 0 });
