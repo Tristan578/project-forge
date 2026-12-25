@@ -452,7 +452,7 @@ describe('ToolCallCard', () => {
 describe('a tool that replaces unsaved work', () => {
   const card = (name: string, input = {}) => render(<ToolCallCard toolCall={{ id: 'tc-r', name, input, status: 'approval-required', undoable: false, approvalId: 'a' }} />);
   const setEditor = (state: Record<string, unknown>) => vi.mocked(useEditorStore).mockImplementation(((selector: (s: Record<string, unknown>) => unknown) =>
-    selector({ undo: vi.fn(), sceneGraph: { nodes: sceneNodes, rootIds: ['e-1'] }, engineMode: 'edit', projectId: 'p', ...state })) as never);
+    selector({ undo: vi.fn(), sceneGraph: { nodes: sceneNodes, rootIds: ['e-1'] }, projectId: 'p', ...state })) as never);
   afterEach(() => { cleanup(); setEditor({}); });
 
   it.each([
@@ -477,11 +477,6 @@ describe('a tool that replaces unsaved work', () => {
     expect(screen.queryByTestId('approval-unsaved')).toBeNull();
   });
 
-  it('offers no save while the game runs', () => {
-    setEditor({ sceneModified: true, engineMode: 'play' });
-    card('new_scene');
-    expect(screen.getByTestId('approval-unsaved').querySelector('button')).toBeNull();
-  });
 });
 
 describe('the question whether to publish', () => {

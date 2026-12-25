@@ -7,6 +7,7 @@ import { SceneToolbar } from '../SceneToolbar';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 
 vi.mock('@/stores/editorStore', () => ({
+  getCommandDispatcher: () => null,
   useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})) }),
 }));
 
@@ -30,6 +31,7 @@ vi.mock('@/lib/sceneFile', () => ({
 
 vi.mock('@/lib/toast', () => ({
   showError: vi.fn(),
+  showInfo: vi.fn(),
   showPersistentError: vi.fn(),
   dismissToast: vi.fn(),
 }));
@@ -58,7 +60,7 @@ vi.mock('@/lib/projects/cloudSave', () => ({
 import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
 import { isPublishing } from '@/lib/publishing/publishProject';
-import { showError, showPersistentError } from '@/lib/toast';
+import { showError, showInfo, showPersistentError } from '@/lib/toast';
 
 vi.mock('@/lib/publishing/publishProject', () => ({ isPublishing: vi.fn(() => false) }));
 import { EngineDispatchThrewError, ENGINE_THREW_RELOAD_GUIDANCE } from '@/lib/scenes/engineDispatchThrew';
@@ -284,6 +286,23 @@ describe('SceneToolbar', () => {
       expect(saveToCloud).not.toHaveBeenCalled();
       // The browser does not offer to save the page either.
       expect(pressed.defaultPrevented).toBe(true);
+    });
+
+    // #10615: the engine answers with the scene from before Play, so the save itself
+    // goes on, and the person is told what is in it.
+    it.each([['edit', 0], ['play', 1], ['paused', 1]] as const)('says in %s mode what Ctrl+S saves (%i notice)', (engineMode, notices) => {
+      vi.useFakeTimers();
+      const saveToCloud = vi.fn();
+      mockEditorStore({ projectId: 'proj_1', engineMode, saveToCloud, setCloudSaveStatus: vi.fn(), setLastCloudSave: vi.fn() });
+      render(<SceneToolbar />);
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }));
+      });
+      expect(saveToCloud).toHaveBeenCalledOnce();
+      expect(vi.mocked(showInfo)).toHaveBeenCalledTimes(notices);
+      // Nothing answers here, so the save gives up. Until then it would take the export of another test.
+      vi.runAllTimers();
+      vi.useRealTimers();
     });
 
     it('downloads the already-folded JSON unmodified, without re-reading the live registry', () => {

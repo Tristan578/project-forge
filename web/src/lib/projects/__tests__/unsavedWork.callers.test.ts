@@ -15,6 +15,7 @@ const WITHOUT_A_QUESTION: Readonly<Record<string, string>> = {
   'data/templates/index.ts': 'reads a template from its file',
   'app/editor/[id]/page.tsx': 'opens a project: the page before it was left through a link, a button or the history, which UnsavedWorkGuard and useLeaveTo ask about',
   'components/editor/AutoSaveRecovery.tsx': 'offers the copy of unsaved work as soon as a project opens',
+  'lib/scripting/scriptRunner.ts': 'a script of the running game shows a transition, which leaves the open scene',
   'lib/game-creation/executors/sceneCreateExecutor.ts': 'a step of the plan that the panel or the dialog has asked about',
 };
 

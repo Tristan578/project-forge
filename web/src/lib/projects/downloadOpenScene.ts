@@ -2,7 +2,8 @@ import { isSceneExportResponseFor, newSceneExportRequestId, SCENE_EXPORTED_EVENT
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
 import { downloadSceneFile } from '@/lib/sceneFile';
 import { showError } from '@/lib/toast';
-import { useEditorStore } from '@/stores/editorStore';
+import { applyPendingEdits } from '@/lib/workspace/pendingEdits';
+import { getCommandDispatcher, useEditorStore } from '@/stores/editorStore';
 
 /** The engine answers within a frame. A tab in the background draws none. */
 const EXPORT_TIMEOUT_MS = 15_000;
@@ -10,11 +11,18 @@ const NOT_DOWNLOADED = 'The editor did not hand over the scene, so no file was m
 
 /** Download the open scene as a file. @returns Whether the file was made. The author is told when it was not. */
 export function downloadOpenScene(): Promise<boolean> {
-  const { sceneLoadError, saveScene } = useEditorStore.getState();
+  const { sceneLoadError } = useEditorStore.getState();
   if (sceneLoadError) {
     showError(`${sceneLoadError.reason} Saving is disabled until a scene loads successfully.`);
     return Promise.resolve(false);
   }
+  // What the author is still typing, and script drafts, belong to the file (#10643).
+  const committed = applyPendingEdits(getCommandDispatcher());
+  return committed ? committed.then(exportAndDownload) : exportAndDownload();
+}
+
+function exportAndDownload(): Promise<boolean> {
+  const { saveScene } = useEditorStore.getState();
   return new Promise((resolve) => {
     const requestId = newSceneExportRequestId();
     const stop = (isDone: boolean) => {

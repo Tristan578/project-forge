@@ -8,14 +8,15 @@ import { isOpenSceneOnlyHere } from '@/lib/projects/cloudScenes';
 import { downloadOpenScene } from '@/lib/projects/downloadOpenScene';
 import { saveOpenProject } from '@/lib/projects/saveOpenProject';
 import { useEditorStore, type EditorState } from '@/stores/editorStore';
+import { hasScriptDrafts } from '@/stores/scriptDraftStore';
 import { useUnsavedWorkStore, type UnsavedAsker, type UnsavedScope } from '@/stores/unsavedWorkStore';
 
 type Marks = Pick<EditorState, 'sceneModified' | 'openSceneModified' | 'cloudModified' | 'cloudSaveStatus'>;
 
-/** What is known at once. A save that is under way can still fail, and then the work is in no other place. */
+/** What is known at once. Script code that is not saved goes with its scene (#10643). A save that is under way can still fail, and then the work is in no other place. */
 export function hasUnsavedMark(scope: UnsavedScope, marks: Marks = useEditorStore.getState()): boolean {
   const { sceneModified, openSceneModified, cloudModified, cloudSaveStatus } = marks;
-  return sceneModified || openSceneModified || cloudSaveStatus === 'saving' || (scope === 'project' && cloudModified);
+  return sceneModified || openSceneModified || hasScriptDrafts() || cloudSaveStatus === 'saving' || (scope === 'project' && cloudModified);
 }
 
 /**
@@ -55,12 +56,15 @@ async function askNow(scope: UnsavedScope, asker: UnsavedAsker, projectId: strin
   return answer === 'lose' || (await saveWork(scope) && isStillOpen());
 }
 
+/** While the game runs, a save leaves script drafts where they are, and tells the author. */
+const areDraftsHeldBack = () => useEditorStore.getState().engineMode !== 'edit' && hasScriptDrafts();
+
 /** Save the project, or download the scene when it is in none. @returns Whether all that would be lost is saved. */
 export async function saveWork(scope: UnsavedScope): Promise<boolean> {
   const { projectId, activeSceneId } = useEditorStore.getState();
-  if (!projectId) return downloadOpenScene();
+  if (!projectId) return await downloadOpenScene() && !areDraftsHeldBack();
   const outcome = await saveOpenProject();
-  if (outcome.status !== 'saved') return false;
+  if (outcome.status !== 'saved' || areDraftsHeldBack()) return false;
   const { isPartial, leftOut } = outcome.result;
   if (!isPartial) return true;
   // The message of the save says what was left out.

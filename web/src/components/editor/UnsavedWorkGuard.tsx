@@ -63,8 +63,7 @@ function watchHistory(): () => void {
 export function UnsavedWorkGuard() {
   const question = useUnsavedWorkStore((s) => s.question);
   const hasProject = useEditorStore((s) => s.projectId !== null);
-  // A save during Play would hold what the game has done to the scene.
-  const canSave = useEditorStore((s) => s.engineMode === 'edit');
+  const isEditing = useEditorStore((s) => s.engineMode === 'edit');
 
   useEffect(() => {
     // The browser shows words of its own, and has no button to save.
@@ -109,7 +108,7 @@ export function UnsavedWorkGuard() {
           <>
             <Button variant="ghost" onClick={() => answer('cancel')}>Cancel</Button>
             <Button variant="destructive" onClick={() => answer('lose')}>Go on without saving</Button>
-            {canSave && <Button onClick={() => answer('save')}>{hasProject ? 'Save first' : 'Download first'}</Button>}
+            <Button onClick={() => answer('save')}>{hasProject ? 'Save first' : 'Download first'}</Button>
           </>
         )}
       >
@@ -118,8 +117,8 @@ export function UnsavedWorkGuard() {
             ? `The open scene has changes that are not saved, and ${isAssistant ? 'the assistant wants to put another one in its place' : 'another one would take its place'}.`
             : `This project has changes that are not saved${isAssistant ? ', and the assistant wants to replace them' : ''}.`}
           {' '}Without saving they are lost.
-          {!canSave && ' To save them, cancel and stop the game first.'}
-          {canSave && !hasProject && ' This scene is not in a project, so it is saved as a file.'}
+          {!isEditing && ' The scene is saved as it was before Play.'}
+          {!hasProject && ' This scene is not in a project, so it is saved as a file.'}
         </p>
       </Dialog>
     </OverEverything>

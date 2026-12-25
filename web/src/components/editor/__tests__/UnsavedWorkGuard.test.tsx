@@ -6,6 +6,7 @@ import { downloadOpenScene } from '@/lib/projects/downloadOpenScene';
 import { saveOpenProject } from '@/lib/projects/saveOpenProject';
 import { askBeforeLosingWork } from '@/lib/projects/unsavedWork';
 import { useEditorStore } from '@/stores/editorStore';
+import { dropScriptDrafts, keepScriptDraft } from '@/stores/scriptDraftStore';
 import { UnsavedWorkGuard } from '../UnsavedWorkGuard';
 
 const isOpenSceneOnlyHere = vi.hoisted(() => vi.fn(async () => false));
@@ -73,13 +74,25 @@ describe('the question', () => {
     expect(saveOpenProject).not.toHaveBeenCalled();
   });
 
-  it('offers no save while the game runs, which would save what the game did', async () => {
+  it('says while the game runs which scene is saved', async () => {
     useEditorStore.setState({ sceneModified: true, engineMode: 'play' });
+    vi.mocked(saveOpenProject).mockResolvedValue({ status: 'saved', result: { ok: true } });
     const outcome = askBeforeLosingWork('scene');
-    expect((await screen.findByRole('dialog')).textContent).toContain('stop the game first');
-    expect(screen.queryByRole('button', { name: 'Save first' })).toBeNull();
-    answer('Cancel');
-    expect(await outcome).toBe(false);
+    expect((await screen.findByRole('dialog')).textContent).toContain('as it was before Play');
+    answer('Save first');
+    expect(await outcome).toBe(true);
+  });
+
+  it.each([['edit', true], ['play', false]] as const)('counts script code that is not saved, and in %s mode goes on after a save: %s', async (engineMode, goesOn) => {
+    useEditorStore.setState({ engineMode });
+    keepScriptDraft('crate', { source: 'new', base: '' });
+    // A save during Play leaves the draft, and so does one after its object was deleted.
+    vi.mocked(saveOpenProject).mockResolvedValue({ status: 'saved', result: { ok: true } });
+    const outcome = askBeforeLosingWork('scene');
+    await screen.findByRole('dialog');
+    answer('Save first');
+    expect(await outcome).toBe(goesOn);
+    dropScriptDrafts(['crate']);
   });
 
   it('lets the assistant wait for the answer before, and says who asks', async () => {

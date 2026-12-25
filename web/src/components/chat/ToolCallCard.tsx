@@ -9,6 +9,7 @@ import { usePublishStore } from '@/stores/publishStore';
 import { describeToolAction, type GameToPublish } from '@/lib/chat/approvalSummary';
 import { scriptsOf } from '@/lib/chat/approvalPin';
 import { hasUnsavedMark, saveWork } from '@/lib/projects/unsavedWork';
+import { useScriptDraftStore } from '@/stores/scriptDraftStore';
 import type { UnsavedScope } from '@/stores/unsavedWorkStore';
 import { missingFromGame, MISSING_IN_ANY_GAME } from '@/lib/publishing/gameContents';
 import { describeCorrection, readCorrections } from '@/lib/engine/gameComponentCorrections';
@@ -431,8 +432,8 @@ function replacedBy({ name, input }: ToolCallStatus): UnsavedScope | null {
 
 /** Saving on the card, so that nobody has to be asked a second time. */
 function SaveBeforeApproving({ scope }: { scope: UnsavedScope }) {
+  useScriptDraftStore();
   const isUnsaved = useEditorStore((s) => hasUnsavedMark(scope, s));
-  const canSave = useEditorStore((s) => s.engineMode === 'edit');
   const hasProject = useEditorStore((s) => Boolean(s.projectId));
   const [isSaving, setIsSaving] = useState(false);
   if (!isUnsaved && !isSaving) return null;
@@ -443,11 +444,9 @@ function SaveBeforeApproving({ scope }: { scope: UnsavedScope }) {
   return (
     <div data-testid="approval-unsaved" className="mb-1.5 text-[11px] text-zinc-300">
       <p>{scope === 'scene' ? 'The open scene' : 'This project'} has changes that are not saved. If you approve before saving, you are asked about them.</p>
-      {canSave && (
-        <button type="button" onClick={save} disabled={isSaving} className="min-h-11 rounded py-2 pr-3 text-[13px] text-zinc-200 underline disabled:opacity-40">
-          {isSaving ? 'Saving...' : hasProject ? 'Save now' : 'Download now'}
-        </button>
-      )}
+      <button type="button" onClick={save} disabled={isSaving} className="min-h-11 rounded py-2 pr-3 text-[13px] text-zinc-200 underline disabled:opacity-40">
+        {isSaving ? 'Saving...' : hasProject ? 'Save now' : 'Download now'}
+      </button>
     </div>
   );
 }

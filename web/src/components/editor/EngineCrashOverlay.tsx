@@ -3,6 +3,7 @@
 import { reloadOnPurpose } from '@/lib/navigation/leaveOnPurpose';
 import { useState, useEffect, useCallback } from 'react';
 import { AlertTriangle, RefreshCw, RotateCcw, Save } from 'lucide-react';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { onEngineCrash, isEngineCrashed, getEngineCrashMessage, resetEngine, recoverEngine } from '@/hooks/useEngine';
 import { EDITOR_CANVAS_ID } from '@/lib/engine/canvasId';
 
@@ -51,10 +52,12 @@ export function EngineCrashOverlay() {
     reloadOnPurpose();
   }, []);
 
+  // Focuses the dialog, so that a key held when the engine crashed does not press a button.
+  const dialogRef = useDialogA11y(undefined, { initialFocus: 'dialog' });
   if (!crashed) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/80 backdrop-blur-sm" role="alertdialog" aria-modal="true" aria-labelledby="engine-crash-title" aria-describedby="engine-crash-desc">
+    <div ref={dialogRef} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/80 backdrop-blur-sm" role="alertdialog" aria-modal="true" aria-labelledby="engine-crash-title" aria-describedby="engine-crash-desc">
       <div className="mx-4 max-w-md rounded-lg border border-zinc-700 bg-zinc-900 p-6 shadow-2xl">
         <div className="mb-4 flex items-center gap-3">
           <AlertTriangle className="h-8 w-8 shrink-0 text-red-500" />

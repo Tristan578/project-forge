@@ -5,7 +5,8 @@ import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
 import { rememberAddedSets } from '@/lib/scenes/projectSet';
 import { dismissToast, showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
-import { useEditorStore } from '@/stores/editorStore';
+import { applyPendingEdits } from '@/lib/workspace/pendingEdits';
+import { getCommandDispatcher, useEditorStore } from '@/stores/editorStore';
 import { useSaveConflictStore } from '@/stores/saveConflictStore';
 import { replaceNewerSave, saveSceneToCloud, type CloudSaveResult } from './cloudSave';
 
@@ -29,7 +30,7 @@ interface SaveOptions {
  * author is asked, and "Replace" saves again.
  */
 export function saveOpenProject({ quiet = false }: SaveOptions = {}): Promise<SaveOutcome> {
-  const { projectId, sceneLoadError, isEngineAttached, saveToCloud } = useEditorStore.getState();
+  const { projectId, sceneLoadError, isEngineAttached } = useEditorStore.getState();
   const fail = (message: string): SaveOutcome => {
     if (!quiet) showError(message);
     return { status: 'failed', message };
@@ -38,6 +39,15 @@ export function saveOpenProject({ quiet = false }: SaveOptions = {}): Promise<Sa
   // Without this the engine is never asked, and the indicator would show "saving" for ever (#10056).
   if (sceneLoadError) return Promise.resolve(fail(`${sceneLoadError.reason} Your saved project was left untouched.`));
   if (!isEngineAttached()) return Promise.resolve(fail('The editor is still loading. Try again in a moment.'));
+  // What the author is still typing, and script drafts, belong to the save (#10643). Whoever
+  // waits for the outcome must get one while the tab is hidden, too.
+  const committed = applyPendingEdits(getCommandDispatcher(), quiet ? 'stop' : 'wait');
+  return committed ? committed.then(() => exportAndStore(projectId, quiet, fail)) : exportAndStore(projectId, quiet, fail);
+}
+
+function exportAndStore(projectId: string, quiet: boolean, fail: (message: string) => SaveOutcome): Promise<SaveOutcome> {
+  const { projectId: openId, saveToCloud } = useEditorStore.getState();
+  if (openId !== projectId) return Promise.resolve(fail('Another project was opened before this one was saved.'));
   return new Promise((resolve) => {
     const requestId = newSceneExportRequestId();
     const stopWaiting = () => {

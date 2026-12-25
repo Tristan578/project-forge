@@ -87,8 +87,9 @@ export interface AutoSaveState {
 }
 
 /**
- * Whether the scene has edits to protect. Never during Play: the engine would
- * export the running game, with everything where the physics has left it.
+ * Whether the scene has edits to protect. Never during Play: the engine answers
+ * with the scene from before Play, so a copy would add only the last seconds
+ * before it.
  */
 function isRecoveryCopyDue(state: AutoSaveState): state is AutoSaveState & { projectId: string } {
   return state.autoSaveEnabled && state.sceneModified && state.engineMode === 'edit' && Boolean(state.projectId);

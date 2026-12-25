@@ -76,7 +76,8 @@ test('an idle scene sends no graph, and a saved scene stays saved @engine-smoke'
   await page.locator('#game-canvas').focus();
   await page.keyboard.press('Delete');
   await expect.poll(() => page.evaluate((entity) => (window.__EDITOR_STORE as Store).getState().sceneGraph.nodes[entity] === undefined, id)).toBe(true);
-  expect(await isModified(page)).toBe(true);
+  // The history of the engine says so, in an event of its own.
+  await expect.poll(() => isModified(page)).toBe(true);
   await frames(page, 5);
   await saveScene();
 
@@ -110,11 +111,14 @@ test('a scene that is opened counts as saved, also when it is opened twice @engi
     store.updateMaterial(id, { ...store.primaryMaterial!, metallic: 0.25 });
     store.updateTransform(id, 'position', [7, 0, 0]);
     store.renameEntity(id, 'Box');
+    // The component gets to the coin a frame after the coin is there. The export waits for it.
+    store.addGameComponent(store.spawnEntity('sphere', 'Coin')!, { type: 'collectible', collectible: { value: 7, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 0 } });
     store.saveScene();
   }), [(await crate())!, E2E_TIMEOUT_ELEMENT_MS] as const);
   // The export of a frame holds the edits of that frame, on which publishing relies (#10653).
   const { entities } = JSON.parse(scene) as { entities: Array<{ name: string }> };
   expect(entities.find(({ name }) => name === 'Box')).toMatchObject({ transform: { position: [7, 0, 0] }, materialData: { metallic: 0.25 } });
+  expect(entities.find(({ name }) => name === 'Coin')).toMatchObject({ gameComponents: { components: [{ type: 'collectible', value: 7 }] } });
 
   for (let time = 0; time < 2; time += 1) {
     await countGraphs(page);

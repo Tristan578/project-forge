@@ -13,7 +13,7 @@ import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
 import { isPublishing } from '@/lib/publishing/publishProject';
-import { showError } from '@/lib/toast';
+import { showError, showInfo } from '@/lib/toast';
 import { Save, FolderOpen, FilePlus, FileDown, Download, Undo2, Redo2, Layers } from 'lucide-react';
 import { ExportDialog } from './ExportDialog';
 import { SaveConflictHost } from './SaveConflictHost';
@@ -38,6 +38,7 @@ export function SceneToolbar() {
   const sceneLoadRefusal = useEditorStore((s) => s.sceneLoadRefusal);
   const renameOpenScene = useEditorStore((s) => s.renameOpenScene);
   const engineMode = useEditorStore((s) => s.engineMode);
+  const sceneLoadError = useEditorStore((s) => s.sceneLoadError);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
   const canUndo = useEditorStore((s) => s.canUndo);
@@ -155,6 +156,9 @@ export function SceneToolbar() {
     if (goesOn === true || await goesOn) runNewScene();
   }, [runNewScene]);
 
+  // Both commit what is still being typed, for whoever asks for them.
+  const handleSaveOrDownload = projectId ? handleCloudSave : handleSave;
+
   // Ctrl+S shortcut
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -164,11 +168,12 @@ export function SceneToolbar() {
         // of handleSave's body, which is one more place the request-id wiring
         // could be forgotten.
         // The project was saved a moment ago for this, and the author waits in the dialog.
-        if (isPublishing()) return;
-        if (projectId) {
-          handleCloudSave();
-        } else {
-          handleSave();
+        if (e.repeat || isPublishing()) return;
+        handleSaveOrDownload();
+        // The engine answers with the scene from before Play (#10615). A refusal has
+        // its own message.
+        if (engineMode !== 'edit' && !sceneLoadError) {
+          showInfo('Saving your scene as it was before Play. Changes made during Play are not saved.');
         }
       }
       if (e.ctrlKey && e.shiftKey && e.key === 'N') {
@@ -179,7 +184,7 @@ export function SceneToolbar() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [handleSave, handleNew, engineMode, projectId, handleCloudSave]);
+  }, [handleNew, handleSaveOrDownload, engineMode, sceneLoadError]);
 
   const handleExport = useCallback(() => {
     setShowExportDialog(true);
@@ -253,10 +258,11 @@ export function SceneToolbar() {
 
       {/* Save button */}
       <button
-        onClick={projectId ? handleCloudSave : handleSave}
+        onClick={handleSaveOrDownload}
         disabled={!isEdit}
         className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
-        title={projectId ? 'Save the project (Ctrl+S)' : 'Save this scene as a file (Ctrl+S)'}
+        title={!isEdit ? 'Press Stop to save here. Ctrl+S, or Cmd+S on a Mac, saves the scene as it was before Play.'
+          : projectId ? 'Save the project (Ctrl+S, or Cmd+S on a Mac)' : 'Save this scene as a file (Ctrl+S, or Cmd+S on a Mac)'}
         aria-label="Save"
       >
         <Save size={13} />

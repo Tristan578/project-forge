@@ -83,10 +83,10 @@ export function resumeSceneExport(): void {
 
 let isGameCommand = false;
 /** Run what a script of the running game asks for through the editor's store. It is no edit of the author. */
-export function asGameCommand(run: () => void): void {
+export function asGameCommand<T>(run: () => T): T {
   isGameCommand = true;
   try {
-    run();
+    return run();
   } finally {
     isGameCommand = false;
   }
