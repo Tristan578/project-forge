@@ -740,3 +740,16 @@ fn a_texture_on_a_material_repeats_and_a_sprite_does_not() {
     }
     assert!(matches!(texture_slot_owner("sprite").unwrap().sampler(), ImageSampler::Default));
 }
+
+/// The bridge is not compiled here, so this reads the call in which the texture is made.
+#[test]
+fn the_bridge_makes_a_texture_with_the_sampler_of_its_slot() {
+    let source = include_str!("../bridge/scene_io.rs");
+    let (_, body) = source.split_once("fn apply_texture_load(").expect("apply_texture_load");
+    let (_, call) = body.split_once("= Image::from_buffer(").expect("the call that makes the image");
+    let (arguments, _) = call.split_once(");").expect("the end of the call");
+    let arguments: Vec<_> = arguments.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    assert_eq!(arguments.len(), 6, "{arguments:?}");
+    assert_eq!(arguments[4], "owner.map_or(ImageSampler::Default, asset_import_guard::TextureSlotOwner::sampler),");
+    assert!(body.contains("\n        let owner = asset_import_guard::texture_slot_owner(&request.slot);"));
+}
