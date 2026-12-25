@@ -215,6 +215,14 @@ export function syncEntityAudioInstance(
   audioManager.createInstance(entityId, assetId, audio);
 }
 
+/** Another scene is open. The engine reports the sound of an entity only when it is selected. */
+export function syncOpenedScene(entityAudio: Record<string, AudioData>): void {
+  for (const [entityId, audio] of Object.entries(entityAudio)) {
+    // One whose sound is not decoded yet follows when it is (`ingestImportedAudioAsset`).
+    if (audio.assetId !== null && audioManager.getBuffer(resolveAudioAssetId(audio.assetId))) syncEntityAudioInstance(entityId, audio);
+  }
+}
+
 /**
  * Re-create instances for every entity pointing at `assetId`.
  *

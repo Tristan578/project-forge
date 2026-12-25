@@ -9,7 +9,7 @@ import { showError } from '@/lib/toast';
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { isRecoverySettling, keepRecoveryCopy, recoverySceneLoaded } from '@/lib/storage/autoSave';
 import { invalidateSceneCache } from '@/lib/ai/cachedContext';
-import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
+import { releaseEntityAudio, resetEntityAudioGraphForScene, syncOpenedScene } from '@/lib/audio/entityAudioGraph';
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMode';
 import { foldDialogueIntoSceneJson } from '@/lib/scenes/sceneDialogue';
@@ -373,6 +373,7 @@ export function handleTransformEvent(
         // editorStore.ts.
       });
       resetEntityAudioGraphForScene();
+      syncOpenedScene(useEditorStore.getState().entityAudio);
       invalidateSceneCache(); // PF-319: new scene = completely new context
       window.dispatchEvent(new CustomEvent(SCENE_LOADED_EVENT));
       return true;

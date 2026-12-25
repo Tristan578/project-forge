@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { useEditorStore } from '@/stores/editorStore';
 import type { AudioData } from '@/stores/slices/types';
 import { audioManager } from '../audioManager';
-import { resetEntityAudioGraph } from '../entityAudioGraph';
+import { resetEntityAudioGraph, syncOpenedScene } from '../entityAudioGraph';
 import { pauseGameSounds, startGameSounds, stopGameSounds } from '../gameSounds';
 
 interface Sound { clip: string; gain: () => number }
@@ -73,6 +73,7 @@ beforeEach(() => {
     sceneGraph: { nodes: { music: node('music'), door: node('door'), quiet: node('quiet') }, rootIds: ['music', 'door', 'quiet'] },
     entityAudio: { music: audio('song', true), door: audio('creak', false), quiet: audio(null, true), deleted: audio('song', true) },
   });
+  syncOpenedScene(useEditorStore.getState().entityAudio);
 });
 afterEach(() => {
   stopGameSounds();

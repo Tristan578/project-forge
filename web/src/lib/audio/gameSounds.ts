@@ -5,7 +5,6 @@
  */
 import { useEditorStore } from '@/stores/editorStore';
 import { audioManager } from './audioManager';
-import { syncEntityAudioInstance } from './entityAudioGraph';
 
 let running = false;
 /** The music that its author set up. What a script sets up goes with the game. */
@@ -27,8 +26,6 @@ export function startGameSounds(): void {
   ownTracks = new Set(audioManager.getAdaptiveTracks());
   for (const trackId of ownTracks) audioManager.playAdaptiveMusic(trackId);
   for (const [entityId, audio] of soundsInScene()) {
-    // After a scene was opened, a sound is only made ready when its object is selected.
-    syncEntityAudioInstance(entityId, audio);
     if (audio.autoplay) audioManager.play(entityId);
   }
 }

@@ -6,6 +6,7 @@ const createInstance = vi.fn();
 const destroyInstance = vi.fn();
 const destroyAll = vi.fn();
 const releaseBuffer = vi.fn();
+const getBuffer = vi.fn<(assetId: string) => unknown>();
 
 vi.mock('../audioManager', () => ({
   audioManager: {
@@ -14,6 +15,7 @@ vi.mock('../audioManager', () => ({
     destroyInstance: (...args: unknown[]) => destroyInstance(...args),
     destroyAll: (...args: unknown[]) => destroyAll(...args),
     releaseBuffer: (...args: unknown[]) => releaseBuffer(...args),
+    getBuffer: (assetId: string) => getBuffer(assetId),
   },
 }));
 
@@ -29,6 +31,7 @@ const {
   resolveAudioAssetId,
   syncEntitiesUsingAudioAsset,
   syncEntityAudioInstance,
+  syncOpenedScene,
   takeAudioImport,
 } = await import('../entityAudioGraph');
 
@@ -287,6 +290,16 @@ describe('resetEntityAudioGraphForScene', () => {
     resetEntityAudioGraphForScene();
 
     expect(resolveAudioAssetId('sfx-laser')).toBe('uuid-1');
+  });
+});
+
+describe('syncOpenedScene', () => {
+  it('makes every sound ready whose file is here, without a selection (#10673)', () => {
+    getBuffer.mockImplementation((id) => (id === 'uuid-1' ? {} : undefined));
+    registerImportedAudioAsset('uuid-1', 'sfx-laser');
+    const laser = audio({ assetId: 'sfx-laser' });
+    syncOpenedScene({ gun: laser, radio: audio({ assetId: 'not-here' }), lamp: audio({ assetId: null }) });
+    expect(createInstance.mock.calls).toEqual([['gun', 'uuid-1', laser]]);
   });
 });
 

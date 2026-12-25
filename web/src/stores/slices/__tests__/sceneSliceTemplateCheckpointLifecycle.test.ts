@@ -9,7 +9,7 @@ vi.mock('@/stores/editorStore', () => ({
 }));
 vi.mock('@/lib/audio/entityAudioGraph', () => ({
   releaseEntityAudio: vi.fn(),
-  resetEntityAudioGraphForScene: vi.fn(),
+  resetEntityAudioGraphForScene: vi.fn(), syncOpenedScene: vi.fn(),
 }));
 vi.mock('@/lib/ai/cachedContext', () => ({ invalidateSceneCache: vi.fn() }));
 vi.mock('@/lib/storage/autoSave', () => ({ keepRecoveryCopy: vi.fn(), recoverySceneLoaded: vi.fn(), recoverySceneReplaced: vi.fn(), isRecoverySettling: vi.fn(() => false) }));
