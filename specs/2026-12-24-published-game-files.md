@@ -128,4 +128,4 @@ Tests, besides those for each row of §5:
 ## 7. Decided
 
 1. **Five minutes after unpublishing** are accepted, and #10654 says so. Taking a file away at once, for moderation, has an issue of its own.
-2. **What is inside a file.** We remove file names, but a photo can hold the place where it was taken, which can be someone's home. Models and sounds can hold an author's name. The dialog says so. #10714 removes it from photos, also from those stored before, and is a condition for the public launch.
+2. **What is inside a file.** We remove file names, but a photo can hold the place where it was taken, which can be someone's home. Models and sounds can hold an author's name. #10714 takes it out of photos and sounds in the browser, before the hash is made, and the server refuses a file that still has it (`lib/projectAssets/clean`). File storage is not switched on before that, so no stored file has to be cleaned. Names and notes inside a model stay, and the dialog says so: animations find parts by name, and many licences ask that the author is named.

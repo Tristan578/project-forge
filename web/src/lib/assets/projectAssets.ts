@@ -13,6 +13,8 @@ import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { showInfo, showPersistentError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import type { AssetCommandResult } from '@/stores/slices/assetSlice';
+import { cleanFile } from '@/lib/projectAssets/clean/cleanFile';
+import { uprightPhoto } from './uprightPhoto';
 import { textureKindForId } from './textureKinds';
 
 const PARALLEL_TRANSFERS = 4;
@@ -278,7 +280,7 @@ export async function importAgain(assetId: string, file: File): Promise<void> {
   const typed = kind === 'model' ? file : new File([file], file.name, { type: textureMimeTypeForFile(file.type, file.name) });
   let reason: string | undefined;
   try {
-    const data = await toDataUrl(typed);
+    const data = await toDataUrl(kind === 'model' ? typed : await uprightPhoto(typed));
     if (asset.kind === 'audio') {
       editor.importAudio(data.split(',')[1] ?? '', asset.name, assetId);
       return;
@@ -364,7 +366,9 @@ async function turn<T>(run: () => Promise<T>): Promise<T> {
 
 /** @returns False when this server does not store files. */
 async function sendFile(projectId: string, assetId: string, { file, kind }: { file: File; kind: ProjectAssetKind }): Promise<boolean> {
-  const bytes = await file.arrayBuffer();
+  // What the engine got was turned upright, too (`readTextureFile`).
+  const picked = new Uint8Array(await (kind === 'model' ? file : await uprightPhoto(file)).arrayBuffer());
+  const bytes = new Uint8Array(cleanFile(picked));
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
   const contentType = kind === 'model'
     ? (/\.gltf$/i.test(file.name) ? 'model/gltf+json' : 'model/gltf-binary')

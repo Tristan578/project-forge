@@ -23,6 +23,7 @@
  */
 
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
+import { uprightPhoto } from '@/lib/assets/uprightPhoto';
 
 /** Canonical MIME types the engine decodes; mirrors `ALLOWED_TEXTURE_MIME_TYPES`. */
 export const ALLOWED_TEXTURE_MIME_TYPES = ['image/png', 'image/jpeg'] as const;
@@ -317,15 +318,17 @@ function errorDetail(error: unknown): string {
 /**
  * Read a picked texture file as a data URL, header included - the header is
  * how the engine learns the format - with the type filled in from the
- * extension when the OS declared none. Rejects when the FileReader fails;
+ * extension when the OS declared none. A photo that is stored lying down is turned upright,
+ * which the engine does not do. Rejects when the FileReader fails;
  * the caller shows `fileReadFailureMessage` for that.
  */
-export function readTextureFile(file: File): Promise<string> {
+export async function readTextureFile(file: File): Promise<string> {
+  const upright = await uprightPhoto(file);
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () =>
       resolve(declareTextureType(reader.result as string, textureMimeTypeForFile(file.type, file.name)));
     reader.onerror = () => reject(new Error(`FileReader error for "${file.name}"`));
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(upright);
   });
 }

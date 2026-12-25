@@ -255,8 +255,8 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
             </p>
 
             <p className="text-xs text-zinc-400">
-              Visitors get the files that your game uses. A photo can hold the place where it was taken, and models and
-              sounds can hold the name of their author. Use files without them if you do not want to share that.
+              Visitors get the files that your game uses. Where a photo was taken and the titles of sounds are taken out when
+              you import them. The names and notes inside a model stay, such as its author, because many licences ask for that.
             </p>
 
             {publishError && (

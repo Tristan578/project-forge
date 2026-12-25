@@ -204,7 +204,7 @@ describe('PublishDialog', () => {
     const { rerender } = render(<PublishDialog isOpen={false} onClose={mockOnClose} />);
     rerender(<PublishDialog isOpen={true} onClose={mockOnClose} />);
     expect(screen.getByRole('alert')).toHaveTextContent('jump.wav');
-    expect(screen.getByText(/A photo can hold the place where it was taken/)).toBeInTheDocument();
+    expect(screen.getByText(/names and notes inside a model stay/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Publish without them' }));
     expect(await screen.findByText(/Every visitor downloads 120 MB of files/)).toBeInTheDocument();
     expect(mockPublishGame.mock.calls[0][7]).toEqual(['f1']);

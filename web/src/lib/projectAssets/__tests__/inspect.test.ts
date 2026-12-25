@@ -12,7 +12,7 @@ import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
 import { glb, png } from './files';
 
 const jpeg = (width: number, height: number) => new Uint8Array([
-  0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xff, 0xc2, 0, 11, 8,
+  0xff, 0xd8, 0xff, 0xdb, 0, 4, 0, 0, 0xff, 0xff, 0xc2, 0, 11, 8,
   height >> 8, height & 255, width >> 8, width & 255, 1, 1, 0x11, 0,
 ]);
 const refusal = (bytes: Uint8Array, kind: 'model' | 'texture' = 'texture') => {
@@ -21,6 +21,8 @@ const refusal = (bytes: Uint8Array, kind: 'model' | 'texture' = 'texture') => {
     return null;
   } catch (error) {
     if (!(error instanceof AssetRefusedError)) throw error;
+    // Asked last, and tested in `cleanFile.test.ts`. Many files here are full of comments.
+    if (error.code === 'not_clean') return null;
     return error.message;
   }
 };

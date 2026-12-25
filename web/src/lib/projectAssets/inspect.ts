@@ -8,6 +8,7 @@
 import { runInNewContext } from 'node:vm';
 import { PROJECT_ASSET_LIMITS, type ProjectAssetKind } from '@/lib/config/projectAssets';
 import { sniffImageMimeType } from '@/lib/engine/textureFormatGuard';
+import { cleanFile } from './clean/cleanFile';
 import { inspectImage } from './inspectImage';
 import { inspectModel } from './inspectModel';
 import { AssetRefusedError, refuse } from './refused';
@@ -26,7 +27,14 @@ export const MAX_CHECK_MS = 15_000;
  * @throws {AssetRefusedError} When the file may not be stored.
  */
 export function inspectAsset(kind: ProjectAssetKind, bytes: Uint8Array): string {
-  return withinTime(() => inspect(kind, bytes), MAX_CHECK_MS);
+  return withinTime(() => {
+    const type = inspect(kind, bytes);
+    // The editor has cleaned it, so this is a tab from before that, or no editor.
+    if (cleanFile(bytes) !== bytes) {
+      refuse('not_clean', 'the file still says more than its content, such as where a photo was taken. Reload the editor, and import it again');
+    }
+    return type;
+  }, MAX_CHECK_MS);
 }
 
 /** Run this, and refuse the file when it takes longer. It stops wherever it is, in any loop. */
