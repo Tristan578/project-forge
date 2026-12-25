@@ -46,6 +46,7 @@ vi.mock('@/components/ui/InfoTooltip', () => ({
 }));
 
 import { useEditorStore } from '@/stores/editorStore';
+import { useProjectAssets } from '@/lib/assets/projectAssets';
 import { useUserStore } from '@/stores/userStore';
 import { useGenerationGate } from '@/hooks/useGenerationGate';
 
@@ -68,6 +69,28 @@ function mockEditorStore(overrides: Record<string, unknown> = {}) {
 describe('AudioInspector', () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => cleanup());
+
+  // #10828: the settings of a sound are there after a reload even if its file is not.
+  it('says that an object is silent when the file of its sound is not here, and not while it is on its way', () => {
+    const before = useProjectAssets.getState();
+    mockEditorStore({
+      entityAudio: { 'ent-1': { assetId: 'song', volume: 1, pitch: 1, loopAudio: true, spatial: false, maxDistance: 50, refDistance: 1, rolloffFactor: 1, autoplay: true, bus: 'music' } },
+      assetRegistry: { song: { id: 'song', name: 'song.wav', kind: 'audio', fileSize: 1, source: { type: 'upload', filename: 'song.wav' } } },
+    });
+    const shown = (state: Partial<typeof before>) => {
+      useProjectAssets.setState({ ...before, projectId: 'p', storage: 'on', listRead: true, ...state });
+      render(<AudioInspector />);
+      const found = screen.queryByText(/This object is silent/) !== null;
+      cleanup();
+      return found;
+    };
+    expect(shown({})).toBe(true);
+    expect(shown({ listRead: false, listFailed: true, storage: 'unknown' })).toBe(true);
+    expect(shown({ present: new Set(['song']) })).toBe(false);
+    expect(shown({ restoring: { done: 0, total: 1 } })).toBe(false);
+    expect(shown({ listRead: false, storage: 'unknown' })).toBe(false);
+    useProjectAssets.setState(before);
+  });
 
   it('shows Add Audio button when no audio is attached', () => {
     mockEditorStore();

@@ -12,6 +12,7 @@ import { useUserStore } from '@/stores/userStore';
 import { canAccessPanel, canAccessPanelBeforeProfileLoad, effectiveTier, getRequiredTier, TIER_LABELS } from '@/lib/ai/tierAccess';
 import { useGenerationGate, combineGenerationGates } from '@/hooks/useGenerationGate';
 import { resolveAudioAssetId } from '@/lib/audio/entityAudioGraph';
+import { useProjectAssets } from '@/lib/assets/projectAssets';
 
 // The shared SliderInput composite has no `term` tooltip slot, so where a row
 // carried one we compose the InfoTooltip alongside the composite rather than
@@ -222,6 +223,10 @@ export function AudioInspector() {
   const selectedAssetMissing =
     selectedAssetId !== '' && !audioAssets.some((a) => a.id === selectedAssetId);
 
+  // Until the project's list has been read, the file can still be on its way.
+  const soundIsSilent = useProjectAssets(({ present, restoring, listRead, listFailed, storage }) =>
+    selectedAssetId !== '' && !present.has(selectedAssetId) && !restoring && (listRead || listFailed || storage === 'off'));
+
   const handleUpdate = useCallback(
     (partial: Partial<AudioData>) => {
       if (primaryId) {
@@ -368,6 +373,11 @@ export function AudioInspector() {
               ))}
             </select>
           </div>
+          {soundIsSilent && (
+            <p role="status" className="text-xs text-amber-300">
+              This object is silent: the file of its sound is not here. In the Assets panel you can load or import it again.
+            </p>
+          )}
 
           {/* Bus Assignment */}
           <div className="flex items-center gap-2">

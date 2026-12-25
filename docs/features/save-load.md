@@ -125,6 +125,7 @@ The scene names its models, textures and sounds by id. The files themselves are 
 - Custom skyboxes, generated models and images, sprite sheets and tileset images are not stored yet. They are gone after a reload.
 - Published games, remixes and downloaded `.forge` files do not carry the files yet.
 - A file can be up to 50 MB, and an image up to 8192 pixels on each side. All your files together can take 500 MB on Starter, 5 GB on Hobbyist, 25 GB on Creator and 100 GB on Pro. Generated sounds count too.
+- An object whose sound could not be loaded says so in the inspector.
 - A file that could not be stored stays in the tab. The Assets panel lets you store it again or download it.
 - A file that was imported before files were stored is listed in the Assets panel. Import it again there, and it comes back everywhere it was used.
 - Deleting a project deletes its files, and any game published from it. The dashboard asks first when people can play such a game. A project cannot be deleted while a game made from it is under review after reports.

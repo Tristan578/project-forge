@@ -172,9 +172,14 @@ test('an imported model, texture and sound are still there after a reload @engin
   for (const { assetId } of [normal, texture, model, sound]) expect(kept).toContain(assetId);
   await expect(page.getByText(/could not be loaded|Not loaded/)).toHaveCount(0);
 
-  // Play starts the sound that was brought back, although nothing was selected since.
+  // The preview plays the sound that was brought back, although nothing was selected since.
   const started = () => page.evaluate(() => (window as unknown as { __started: number[] }).__started);
   expect(await started()).toEqual([]);
-  await page.getByRole('button', { name: 'Play', exact: true }).first().click();
+  await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().playAudio(id), (await entity('Crate'))!);
   await expect.poll(started).toEqual([0.5]);
+  await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().stopAudio(id), (await entity('Crate'))!);
+
+  // So does Play, by itself: the sound has Autoplay.
+  await page.getByRole('button', { name: 'Play', exact: true }).first().click();
+  await expect.poll(started).toEqual([0.5, 0.5]);
 });
