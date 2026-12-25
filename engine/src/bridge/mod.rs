@@ -916,9 +916,15 @@ impl Plugin for SelectionPlugin {
                     material::apply_shader_removals,
                     entity_factory::apply_undo_requests,
                     entity_factory::apply_redo_requests,
-                    core::reparent::apply_reparent_requests,
                     core_systems::apply_selection_requests,
                 ).in_set(EditorApplySet))
+                // The assistant makes an object and moves it at once. These are the systems
+                // that make objects under an id which the caller has chosen, so that a move
+                // in the same frame can name it.
+                .add_systems(Update, core::reparent::apply_reparent_requests
+                    .in_set(EditorApplySet)
+                    .after(entity_factory::apply_spawn_requests)
+                    .after(entity_factory::apply_terrain_spawn_requests))
                 .add_systems(Update, material::apply_custom_wgsl_source_updates.in_set(EditorApplySet))
                 .add_systems(Update, material::apply_register_custom_shader_requests.in_set(EditorApplySet))
                 .add_systems(Update, material::apply_apply_custom_shader_requests.in_set(EditorApplySet))
