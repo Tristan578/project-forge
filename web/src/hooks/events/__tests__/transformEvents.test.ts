@@ -1205,6 +1205,7 @@ describe('handleTransformEvent', () => {
 
     it('resets scene state via setState', () => {
       const payload = { name: 'LoadedScene' };
+      vi.mocked(useEditorStore.getState).mockReturnValue({ sceneLoadCount: 4 } as unknown as ReturnType<typeof useEditorStore.getState>);
 
       const result = handleTransformEvent(
         'SCENE_LOADED',
@@ -1217,6 +1218,7 @@ describe('handleTransformEvent', () => {
       expect(useEditorStore.setState).toHaveBeenCalledWith({
         sceneName: 'LoadedScene',
         newSceneName: null,
+        sceneLoadCount: 5,
         sceneModified: false,
         openSceneModified: false,
         canUndo: false,

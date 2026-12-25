@@ -1427,7 +1427,8 @@ describe('load_template', () => {
     const { sceneGraph, nodeCount } = harness.store.getState();
     expect(nodeCount).toBeGreaterThan(0);
     expect(Object.keys(sceneGraph.nodes)).toContain('player');
-    expect((result.result as Record<string, unknown>).entityCount).toBe(nodeCount);
+    // The engine keeps its camera, which is not part of the template.
+    expect((result.result as Record<string, unknown>).entityCount).toBe(nodeCount - 1);
   });
 
   it('reports failure for a template that does not exist, and spawns nothing', async () => {
