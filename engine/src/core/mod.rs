@@ -45,6 +45,7 @@ pub mod json_guard;
 pub mod lighting;
 pub mod lod;
 pub mod material;
+pub mod mesh_attributes;
 pub mod mesh_refusals;
 pub mod slow_cut;
 pub mod mesh_simplify;

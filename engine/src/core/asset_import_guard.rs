@@ -42,6 +42,7 @@
 //! `asset_import_guard_tests.rs`, declared below with a relative `#[path]` so
 //! the probe finds them next to this file.
 
+use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -314,6 +315,22 @@ pub fn texture_slot_owner(slot: &str) -> Option<TextureSlotOwner> {
         Some(TextureSlotOwner::Material)
     } else {
         None
+    }
+}
+
+impl TextureSlotOwner {
+    /// How the texture is read outside its edges. On a material it repeats, which is what the
+    /// Scale of the Material Inspector is for: Bevy's default draws the last pixel on and on.
+    /// A sprite is drawn once, and repeating would let its other side show at the edge.
+    pub fn sampler(self) -> ImageSampler {
+        match self {
+            Self::Sprite => ImageSampler::Default,
+            Self::Material => ImageSampler::Descriptor(ImageSamplerDescriptor {
+                address_mode_u: ImageAddressMode::Repeat,
+                address_mode_v: ImageAddressMode::Repeat,
+                ..ImageSamplerDescriptor::linear()
+            }),
+        }
     }
 }
 
