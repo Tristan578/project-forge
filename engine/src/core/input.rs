@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use super::engine_mode::{PlaySystemSet, in_play_mode};
+use super::engine_mode::{EngineMode, ModeFollowSet, ModeRestoreSet, PlaySystemSet, in_play_mode};
 
 // ---------------------------------------------------------------------------
 // Types
@@ -698,6 +698,14 @@ pub fn capture_input(
     }
 }
 
+/// Without this, the first script tick of the next Play would report the keys that were
+/// down when the last game stopped (#10641).
+fn release_input_after_play(mode: Res<EngineMode>, mut input: ResMut<InputState>) {
+    if mode.is_edit() && !(input.actions.is_empty() && input.players.is_empty()) {
+        *input = InputState::default();
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Plugin
 // ---------------------------------------------------------------------------
@@ -709,8 +717,9 @@ impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InputMap>()
             .init_resource::<InputState>()
-            .configure_sets(Update, PlaySystemSet.run_if(in_play_mode))
-            .add_systems(Update, capture_input.in_set(PlaySystemSet));
+            .configure_sets(Update, PlaySystemSet.run_if(in_play_mode).before(ModeRestoreSet))
+            .add_systems(Update, capture_input.in_set(PlaySystemSet))
+            .add_systems(Update, release_input_after_play.in_set(ModeFollowSet));
     }
 }
 

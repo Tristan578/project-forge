@@ -46,6 +46,7 @@ describe('DrawerPanel', () => {
     expect(screen.getByTestId('drawer-content')).toBeInTheDocument();
   });
 
+<<<<<<< HEAD
   it('has a button that closes it, and is out of reach of Tab when closed (#10729)', () => {
     const { rerender } = render(<DrawerPanel {...defaultProps} />);
     expect(screen.getByRole('dialog').hasAttribute('inert')).toBe(false);
@@ -54,6 +55,17 @@ describe('DrawerPanel', () => {
     rerender(<DrawerPanel {...defaultProps} open={false} />);
     expect(screen.queryByRole('button', { name: 'Close panel' })).toBeNull();
     expect(screen.getByRole('dialog', { hidden: true }).hasAttribute('inert')).toBe(true);
+=======
+  it('is a dialog only while it is open, and is out of reach of the keyboard otherwise', () => {
+    const drawer = (open: boolean) => <DrawerPanel side="left" open={open} onClose={() => {}}><button>Inside</button></DrawerPanel>;
+    const { container, rerender } = render(drawer(false));
+    const panel = container.querySelector('[role="dialog"]')!;
+    expect(panel.hasAttribute('aria-modal')).toBe(false);
+    expect(panel.hasAttribute('inert')).toBe(true);
+    rerender(drawer(true));
+    expect(panel.getAttribute('aria-modal')).toBe('true');
+    expect(panel.hasAttribute('inert')).toBe(false);
+>>>>>>> feat/add-script-opens-editor
   });
 
   it('hides backdrop and translates off-screen when closed', () => {

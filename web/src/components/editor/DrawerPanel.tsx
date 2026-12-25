@@ -115,7 +115,9 @@ export function DrawerPanel({ side, open, onClose, width = 280, children }: Draw
       <div
         ref={drawerRef}
         role="dialog"
-        aria-modal="true"
+        // Closed, it stays in the page and only slides out of view.
+        aria-modal={open || undefined}
+        inert={!open}
         aria-label={label}
         tabIndex={-1}
         // Moved out of the window, but still there: Tab must not walk through it.
