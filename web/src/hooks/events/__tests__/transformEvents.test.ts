@@ -19,14 +19,13 @@ vi.mock('@/stores/editorStore', () => ({
 vi.mock('@/lib/audio/entityAudioGraph', () => ({
   releaseEntityAudio: vi.fn(),
   resetEntityAudioGraphForScene: vi.fn(),
-  syncOpenedScene: vi.fn(),
 }));
 
 vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showError: vi.fn() }));
 
 import { showError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
-import { releaseEntityAudio, resetEntityAudioGraphForScene, syncOpenedScene } from '@/lib/audio/entityAudioGraph';
+import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
 import { handleTransformEvent } from '../transformEvents';
 import * as autoSave from '@/lib/storage/autoSave';
 import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';

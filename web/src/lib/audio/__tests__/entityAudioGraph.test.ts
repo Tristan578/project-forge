@@ -239,6 +239,13 @@ describe('releaseEntityAudio', () => {
 });
 
 describe('resetEntityAudioGraphForScene', () => {
+  // A sound was silent after a change of scene, until its entity was selected.
+  it('makes the sounds of the scene that is open now, as far as they are loaded', () => {
+    resetEntityAudioGraphForScene({ bell: audio({ assetId: 'ding' }), whale: audio({ assetId: 'not-there' }) });
+    expect(destroyAll).toHaveBeenCalledOnce();
+    expect(createInstance.mock.calls.map(([entityId]) => entityId)).toEqual(['bell']);
+  });
+
   it('tears down every instance as well as the module state', () => {
     // Instances outlive a scene load otherwise — they are keyed by an entity id
     // the incoming scene will reuse for something else entirely.
