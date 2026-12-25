@@ -19,7 +19,7 @@ const GOOD = [
   { type: 'camera_set_target', entityId: 'e' },
   { type: 'camera_shake', intensity: 1, duration: 2 },
   { type: 'camera_set_property', property: 'followDistance', value: 4 },
-  { type: 'scene_load', sceneName: 'Two', transition: { type: 'wipe', duration: 100, color: '#fff', direction: 'left', easing: 'linear' } },
+  { type: 'scene_load', sceneName: 'Two', transition: { type: 'wipe', duration: 100, color: '#fff', direction: 'left', easing: 'linear' }, state: '{"lives":2}' },
   { type: 'dialogue_start', treeId: 't' },
   { type: 'dialogue_set_variable', treeId: 't', key: 'k', value: { any: 1 }, count: 3 },
   { type: 'game_set_score', score: 7 },

@@ -558,6 +558,21 @@ describe('scriptWorker', () => {
     );
   });
 
+  it('hands forge.state on to the next scene, and names what is no plain data', async () => {
+    const handler = await setupWorker();
+    await handler(initMsg([{ entityId: 'e1', enabled: true, source: `function onStart() {
+      const loop = {}; loop.self = loop;
+      forge.state.set('lives', 2); forge.state.set('bag', ['key']); forge.state.set('loop', loop); forge.state.set('__proto__', 1);
+      forge.scene.load('Level2');
+    }` }]));
+    const load = mockPostMessage.mock.calls.map(([message]) => message).find(({ type }) => type === 'scene_load');
+    expect(JSON.parse(load.state)).toMatchObject({ lives: 2, bag: ['key'] });
+    expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'log', level: 'warn', message: expect.stringContaining('loop') }));
+
+    await handler({ data: { ...initMsg([{ entityId: 'e1', enabled: true, source: 'function onStart() { forge.log(String(forge.state.get("lives")) + forge.state.get("bag")[0] + forge.state.get("toString")); }' }]).data, state: load.state } } as MessageEvent);
+    expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'log', message: '2keyundefined' }));
+  });
+
   it('forge.scene.restart posts scene_restart message', async () => {
     const handler = await setupWorker();
     const code = 'function onStart() { forge.scene.restart(); }';
@@ -2451,19 +2466,13 @@ describe('scriptWorker', () => {
 
   // ─── Scene Info Message ─────────────────────────────────────────
 
-  it('scene_info sets current scene and all scene names', async () => {
+  it('knows the names of the scenes from the start', async () => {
     const handler = await setupWorker();
-    const code = `function onUpdate(dt) {
-      forge.log(forge.scene.getCurrent());
-    }`;
-
-    await handler(initMsg([{ entityId: 'e1', enabled: true, source: code }]));
-
-    await handler({ data: { type: 'scene_info', currentScene: 'Level2', allSceneNames: ['Level1', 'Level2'] } });
-    await handler({ data: { type: 'tick', dt: 0.016 } });
+    const { data } = initMsg([{ entityId: 'e1', enabled: true, source: 'function onStart() { forge.log(forge.scene.getCurrent() + forge.scene.getAll().length); }' }]);
+    await handler({ data: { ...data, scenes: { current: 'Level2', all: ['Level1', 'Level2'] } } });
 
     expect(mockPostMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'log', message: 'Level2' })
+      expect.objectContaining({ type: 'log', message: 'Level22' })
     );
   });
 
