@@ -3,9 +3,12 @@
  */
 
 import { z } from 'zod';
-import { askAbout } from './objectTools';
+import { askAbout, changeObject, changeResult } from './objectTools';
 import { ownEntry, zEntityId, zF32, zVec3, zVec2, parseArgs } from './types';
-import type { ToolHandler } from './types';
+import type { ExecutionResult, ToolHandler } from './types';
+import { runMeshOperation, type MeshOperationSent } from '@/lib/engine/meshOperations';
+import { readObject } from '@/lib/engine/objectState';
+import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { buildPhysicsPatch } from '@/lib/physics/updatePhysicsPayload';
 import type { JointData } from '@/stores/editorStore';
 
@@ -26,12 +29,26 @@ const zCsgPair = z.object({
   name: z.string().min(1).optional(),
 });
 
-/** What the engine reads for all three CSG commands; it names an unnamed result itself. */
-function csgPayload({ entityIdA, entityIdB, deleteSources, name }: z.infer<typeof zCsgPair>) {
-  return { entityIdA, entityIdB, deleteSources: deleteSources ?? true, ...(name !== undefined && { name }) };
-}
-
 const zLatheProfile = z.array(zVec2).min(2);
+
+/** Send a merge or a cut and tell the assistant what the engine did, or why it did nothing. */
+async function meshOperation(label: string, send: (requestId: string) => MeshOperationSent): Promise<ExecutionResult> {
+  const answer = await runMeshOperation(send);
+  switch (answer.status) {
+    case 'done': {
+      const { name, entityId, leftOut, gone } = answer;
+      const rest = leftOut ? ` Left out, because they have no shape of their own: ${leftOut}. They are still in the scene.` : '';
+      const unknown = gone > 0 ? ` ${gone} of the ids name no object in the scene.` : '';
+      return { success: true, result: { message: `${label} made "${boundDisplayName(name)}".${rest}${unknown}`, entityId } };
+    }
+    case 'refused':
+      return { success: false, error: `${label} did nothing. ${answer.reason}` };
+    case 'not-sent':
+      return { success: false, error: `${label} did nothing. ${answer.reason ?? 'The engine did not accept the command.'}` };
+    case 'unanswered':
+      return { success: true, result: { message: `${label} was sent, but the engine has not confirmed it yet. Check the scene before you go on.` } };
+  }
+}
 
 // ===== Handlers =====
 
@@ -77,8 +94,15 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
     // real selection. Nothing needs writing here: the engine echoes
     // `PHYSICS_CHANGED` for the selected entity and `physicsEvents.ts` feeds
     // `setPrimaryPhysics` from that.
-    ctx.dispatchCommand('update_physics', buildPhysicsPatch(entityId, physInput));
-    return { success: true };
+    //
+    // The engine drops the patch without a word when the object has no physics, also when
+    // `toggle_physics` was sent in the same frame. So ask first: the answer comes after
+    // everything that was sent before. No answer, as in a hidden tab, is no refusal.
+    const object = await readObject(ctx.dispatchCommand, entityId);
+    if (object?.found && object.physics === null) {
+      return { success: false, error: `${object.name ?? entityId} has no physics, so nothing changed. Turn it on with toggle_physics first.` };
+    }
+    return changeResult(await changeObject(ctx, 'update_physics', entityId, buildPhysicsPatch(entityId, physInput)));
   },
 
   toggle_physics: async (args, ctx) => {
@@ -218,22 +242,22 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
   csg_union: async (args, ctx) => {
     const p = parseArgs(zCsgPair, args);
     if (p.error) return p.error;
-    ctx.dispatchCommand('csg_union', csgPayload(p.data));
-    return { success: true, result: { message: 'CSG union queued' } };
+    const { entityIdA, entityIdB, deleteSources = true, name } = p.data;
+    return meshOperation('Union', (requestId) => ctx.store.csgUnion(entityIdA, entityIdB, deleteSources, name, requestId));
   },
 
   csg_subtract: async (args, ctx) => {
     const p = parseArgs(zCsgPair, args);
     if (p.error) return p.error;
-    ctx.dispatchCommand('csg_subtract', csgPayload(p.data));
-    return { success: true, result: { message: 'CSG subtract queued' } };
+    const { entityIdA, entityIdB, deleteSources = true, name } = p.data;
+    return meshOperation('Subtract', (requestId) => ctx.store.csgSubtract(entityIdA, entityIdB, deleteSources, name, requestId));
   },
 
   csg_intersect: async (args, ctx) => {
     const p = parseArgs(zCsgPair, args);
     if (p.error) return p.error;
-    ctx.dispatchCommand('csg_intersect', csgPayload(p.data));
-    return { success: true, result: { message: 'CSG intersect queued' } };
+    const { entityIdA, entityIdB, deleteSources = true, name } = p.data;
+    return meshOperation('Intersect', (requestId) => ctx.store.csgIntersect(entityIdA, entityIdB, deleteSources, name, requestId));
   },
 
   spawn_terrain: async (args, ctx) => {
@@ -401,8 +425,8 @@ export const physicsJointHandlers: Record<string, ToolHandler> = {
     );
     if (p.error) return p.error;
 
-    ctx.store.combineMeshes(p.data.entityIds, p.data.deleteSources, p.data.name);
-    return { success: true, result: { message: `Combining ${p.data.entityIds.length} meshes` } };
+    const { entityIds, deleteSources, name } = p.data;
+    return meshOperation('Combine', (requestId) => ctx.store.combineMeshes(entityIds, deleteSources, name, requestId));
   },
 
 

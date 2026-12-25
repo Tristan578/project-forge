@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useDialogLayer } from '@spawnforge/ui';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { MessageSquare, LayoutGrid, Plus, Compass, Lock, X } from 'lucide-react';
 import { useOnboardingStore, type OnboardingPath } from '@/stores/onboardingStore';
 import { useUserStore } from '@/stores/userStore';
@@ -100,7 +100,6 @@ export function OnboardingWizard({ onComplete, onStartAi }: OnboardingWizardProp
   const [showTemplates, setShowTemplates] = useState(false);
   const [loadingTemplate, setLoadingTemplate] = useState<string | null>(null);
   const [templateError, setTemplateError] = useState<string | null>(null);
-  const dialogRef = useRef<HTMLDivElement>(null);
   // A template load is asynchronous and the store does not cancel it, so a
   // result can land after the user has left this screen. Two guards: every
   // exit (Back, Escape, the X) is inert while a load is pending, and a result
@@ -115,33 +114,12 @@ export function OnboardingWizard({ onComplete, onStartAi }: OnboardingWizardProp
     };
   }, []);
 
-  // Focus trap: focus the dialog on mount
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    dialogRef.current?.focus();
-    return () => {
-      prev?.focus();
-    };
-  }, []);
-
-  // Escape dismisses the wizard (goes to blank path)
-  const takesKey = useDialogLayer(true);
-  const handleEscape = useCallback(
-    (e: KeyboardEvent) => {
-      if (!takesKey(e)) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        if (templateLoading) return;
-        onComplete();
-      }
-    },
-    [onComplete, templateLoading, takesKey]
-  );
-
-  useEffect(() => {
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
-  }, [handleEscape]);
+  // Escape dismisses the wizard (goes to blank path). The wizard itself takes the
+  // focus, not its first control: that one dismisses it.
+  const handleEscape = useCallback(() => {
+    if (!templateLoading) onComplete();
+  }, [onComplete, templateLoading]);
+  const dialogRef = useDialogA11y(handleEscape, { initialFocus: 'dialog' });
 
   const handleSelectPath = useCallback(
     (path: OnboardingPath) => {

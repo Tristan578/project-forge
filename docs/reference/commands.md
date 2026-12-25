@@ -325,12 +325,12 @@ Scope: `scene:read` | Token cost: 0
 
 ### `load_scene`
 
-Load a scene from a JSON string (.forge format). Replaces the entire current scene. UI screens and dialogue trees in it are joined with the project's; see "menus".
+Load a scene from a JSON string (.forge format). Replaces the entire current scene. Its scripts arrive turned off, and the person turns on those they trust in the Scripts panel. UI screens and dialogue trees in it are joined with the project's; see "menus".
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `json` | string | Yes | Complete scene JSON in .forge format |
 | `menus` | `"both"` \| `"project"` \| `"incoming"` | No | What to do with the UI screens and dialogue trees in the file, when they differ from the project's. "both" (default) keeps everything, and the project's own theme, "project" leaves out the file's, "incoming" replaces the project's for good. |
+| `json` | string | Yes | Complete scene JSON in .forge format |
 
 **Example:**
 ```json
@@ -714,8 +714,8 @@ Restore a recovery checkpoint by ID, replacing the active project with its snaps
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `checkpointId` | string | Yes | ID of the checkpoint to restore |
 | `menus` | `"both"` \| `"project"` \| `"incoming"` | No | What to do with the UI screens and dialogue trees in the checkpoint, when they differ from the project's. "both" (default) keeps everything, and the project's own theme, "project" leaves out the checkpoint's, "incoming" replaces the project's for good. |
+| `checkpointId` | string | Yes | ID of the checkpoint to restore |
 
 **Example:**
 ```json
@@ -2527,7 +2527,7 @@ Copy a script from the library and attach it to an entity
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `scriptId` | string | Yes | Library script ID or name |
+| `scriptId` | string | Yes | Library script ID, from list_library_scripts. A name is not accepted |
 | `entityId` | string | Yes | Entity to attach the script to |
 
 **Example:**
@@ -2901,7 +2901,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `delete_audio_bus`
 
-Delete a custom audio bus (cannot delete master/default buses)
+Delete an audio bus. The master and sfx buses cannot be deleted. Sounds of a deleted bus play on sfx.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -4276,7 +4276,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `csg_union`
 
-Combine two mesh entities using CSG union (boolean add)
+Combine two mesh entities using CSG union (boolean add). The originals are deleted unless deleteSources is false; their children move under the new entity and keep their place in the world. Both need a shape of their own: a light or an imported model cannot be used. Works only while the game is stopped.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -4302,7 +4302,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `csg_subtract`
 
-Subtract mesh B from mesh A using CSG boolean subtraction
+Subtract mesh B from mesh A using CSG boolean subtraction. The originals are deleted unless deleteSources is false; their children move under the new entity and keep their place in the world. Both need a shape of their own: a light or an imported model cannot be used. Works only while the game is stopped.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -4328,7 +4328,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `csg_intersect`
 
-Compute the intersection of two mesh entities using CSG boolean intersection
+Compute the intersection of two mesh entities using CSG boolean intersection. The originals are deleted unless deleteSources is false; their children move under the new entity and keep their place in the world. Both need a shape of their own: a light or an imported model cannot be used. Works only while the game is stopped.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -4441,7 +4441,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `combine_meshes`
 
-Merge multiple mesh entities into a single entity
+Merge multiple mesh entities into a single entity. The originals are deleted unless deleteSources is false; their children move under the new entity and keep their place in the world. Entities without a shape of their own (lights, imported models) are left out and stay in the scene. Works only while the game is stopped.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -5467,9 +5467,7 @@ Set which entity is the active game camera for play mode
 ```json
 {
   "command": "set_active_game_camera",
-  "params": {
-    "entityId": "entity_1"
-  }
+  "params": {}
 }
 ```
 
@@ -6139,13 +6137,13 @@ Create a new UI screen (menu or HUD) for the game. Screens belong to the project
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
+| `scenes` | undefined | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 | `name` | string | Yes | Screen name (e.g., 'HUD', 'Pause Menu') |
 | `preset` | `"blank"` \| `"hud"` \| `"main_menu"` \| `"pause_menu"` \| `"game_over"` \| `"inventory"` \| `"dialog"` | No | Optional screen preset with pre-built widgets |
 | `showOnStart` | boolean | No | Auto-show when Play mode starts |
 | `showOnKey` | string | No | Key to toggle visibility (e.g., 'Escape', 'Tab') |
 | `backgroundColor` | string | No | Screen backdrop color (CSS color string) |
 | `blockInput` | boolean | No | Block 3D input when screen is visible |
-| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 
 **Example:**
 ```json
@@ -6227,6 +6225,7 @@ Update screen properties (name, transition, visibility settings, and the scenes 
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
+| `scenes` | undefined | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 | `screenId` | string | Yes | Screen ID or name |
 | `name` | string | No |  |
 | `showOnStart` | boolean | No |  |
@@ -6235,7 +6234,6 @@ Update screen properties (name, transition, visibility settings, and the scenes 
 | `blockInput` | boolean | No |  |
 | `transition` | object | No |  |
 | `zIndex` | number | No |  |
-| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 
 **Example:**
 ```json

@@ -1,7 +1,9 @@
 import { toast } from 'sonner';
 
-export function showError(message: string): void {
-  toast.error(message);
+/** @param options With an `id`, a later message takes the place of an earlier one that has it. */
+export function showError(message: string, options?: { id: string }): void {
+  if (options) toast.error(message, options);
+  else toast.error(message);
 }
 
 /**
