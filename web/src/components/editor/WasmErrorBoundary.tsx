@@ -3,6 +3,7 @@
 import { reloadOnPurpose } from '@/lib/navigation/leaveOnPurpose';
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { RescueWork } from './RescueWork';
 import { captureException } from '@/lib/monitoring/sentry-client';
 import { safeLocalStorageSet } from '@/lib/storage/storageQuota';
 import { saveToIndexedDB, loadFromIndexedDB, deleteFromIndexedDB } from '@/lib/storage/indexedDBFallback';
@@ -196,6 +197,8 @@ export class WasmErrorBoundary extends Component<Props, State> {
               <p className="mb-4 text-sm text-zinc-300">
                 The game engine encountered an unexpected error and needs to restart.
               </p>
+
+              <RescueWork />
 
               {hasBackup && (
                 <div className="mb-4 rounded bg-blue-900/30 p-3 text-sm text-blue-300">

@@ -80,7 +80,7 @@ use crate::core::{
     scene,
     scene_file::SceneName,
     scene_graph::{self, SceneGraphCache},
-    selection::{Selection, SelectionChangedEvent},
+    selection::{Selection, SelectionChangedEvent, SelectionReported},
     shader_effects::ShaderEffectsPlugin,
     custom_wgsl::CustomWgslPlugin,
 };
@@ -389,7 +389,8 @@ impl Plugin for SelectionPlugin {
             .init_resource::<core::sprite::SortingLayerConfig>()
             .init_resource::<core::terrain::TerrainChangeEvents>()
             .init_resource::<scripts::PlayTickCache>()
-            .add_message::<SelectionChangedEvent>();
+            .add_message::<SelectionChangedEvent>()
+            .add_message::<SelectionReported>();
 
         #[cfg(not(feature = "runtime"))]
         app.init_resource::<PickBuffer>();
@@ -402,6 +403,7 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, query::process_quality_queries)
             .add_systems(Update, query::process_reverb_zone_queries)
             .add_systems(Update, query::process_play_state_queries)
+            .add_systems(Last, query::process_object_state_queries)
             .add_systems(Update, render_errors::emit_command_error_reports)
             // Render-error reports (#8887). Always-active: a published game can
             // hit a GPU error as easily as the editor can.
@@ -631,7 +633,6 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, particles::apply_particle_updates.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_toggles.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_removals.in_set(PlayCommandSet))
-            .add_systems(Update, particles::apply_particle_preset_requests.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_playback.in_set(PlayCommandSet));
 
         // WebGPU-only: sync ParticleData to bevy_hanabi GPU effects

@@ -39,7 +39,11 @@ When adding a **new ECS component**, update these domain-scoped files:
     writes a `primary*` store field must go through `applyWhenPrimary(entityId, ...)`
     (`hooks/events/primaryGate.ts`) — the resync drain emits for non-selected
     entities too, and the gate's microtask deferral is what keeps a same-tick
-    `SELECTION_CHANGED` from being read as the previous selection
+    `SELECTION_CHANGED` from being read as the previous selection.
+    A field about the selected object also goes into
+    `web/src/stores/slices/selectedObject.ts`, which empties it for every new selection,
+    and its engine report on selection listens to `SelectionReported`, not
+    `SelectionChangedEvent`. Without both, an object shows the values of the one before (#10665).
 12. `web/src/lib/chat/handlers/<domain>Handlers.ts` — Tool call handler(s) (registered in `executor.ts` handler registry)
 13. `web/src/components/editor/<Inspector>.tsx` — Inspector panel
 

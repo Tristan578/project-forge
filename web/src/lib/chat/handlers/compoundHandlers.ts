@@ -13,9 +13,13 @@
  *   9. setup_game_from_description
  */
 
+import { z } from 'zod';
 import type { ToolHandler, ExecutionResult, ToolCallContext } from './types';
-import type { EntityType, InputBinding, SceneNode } from './types';
-import { ownEntry, parseArgs, sceneDispatchThrewResult, zSetupGameFromDescription } from './types';
+import type { EntityType, InputBinding, MaterialData, SceneNode } from './types';
+import { ownEntry, parseArgs, sceneDispatchThrewResult, toRadians, zEntityId, zF32, zSetupGameFromDescription, zVec3, zVec4 } from './types';
+import { askAbout } from './objectTools';
+import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
+import { buildPhysicsPatch } from '@/lib/physics/updatePhysicsPayload';
 import { askBeforeLosingWork, KEPT_OPEN_SCENE } from '@/lib/projects/unsavedWork';
 import { getPresetById } from '@/lib/materialPresets';
 import { getCapabilityUnavailability } from '@/lib/config/providers';
@@ -153,6 +157,40 @@ function planGameFromDescription(
 
 // ===== Handler Registry =====
 
+/** Names and shapes as the manifest has them; a name it does not have is refused. */
+const zStyle = z.object({
+  targetEntityIds: z.array(zEntityId).optional(),
+  palette: z.strictObject({
+    primary: zVec4.optional(),
+    secondary: zVec4.optional(),
+    accent: zVec4.optional(),
+    background: zVec4.optional(),
+  }).optional(),
+  materialOverrides: z.strictObject({
+    metallic: zF32.optional(),
+    roughness: zF32.optional(),
+    emissiveMultiplier: zF32.optional(),
+  }).optional(),
+  lighting: z.strictObject({
+    ambientColor: zVec3.optional(),
+    ambientBrightness: zF32.optional(),
+    skyboxPreset: z.string().min(1).optional(),
+    fogEnabled: z.boolean().optional(),
+    fogColor: zVec3.optional(),
+    fogStart: zF32.optional(),
+    fogEnd: zF32.optional(),
+  }).optional(),
+  postProcessing: z.strictObject({
+    bloomEnabled: z.boolean().optional(),
+    bloomIntensity: zF32.optional(),
+    chromaticAberrationEnabled: z.boolean().optional(),
+    chromaticAberrationStrength: zF32.optional(),
+    colorGradingExposure: zF32.optional(),
+    colorGradingSaturation: zF32.optional(),
+    sharpeningEnabled: z.boolean().optional(),
+  }).optional(),
+});
+
 export const compoundHandlers: Record<string, ToolHandler> = {
   describe_scene: async (args, ctx): Promise<ExecutionResult> => {
     const detail = (args.detail as string) ?? 'standard';
@@ -247,8 +285,7 @@ export const compoundHandlers: Record<string, ToolHandler> = {
     };
   },
 
-  analyze_gameplay: async (args, ctx): Promise<ExecutionResult> => {
-    const _focus = (args.focus as string) ?? 'overview';
+  analyze_gameplay: async (_args, ctx): Promise<ExecutionResult> => {
     const { sceneGraph } = ctx.store;
     const allNodes = Object.values(sceneGraph.nodes);
 
@@ -510,7 +547,7 @@ export const compoundHandlers: Record<string, ToolHandler> = {
         nameToId[entName] = entityId;
 
         if (ent.position) ctx.store.updateTransform(entityId, 'position', ent.position as [number, number, number]);
-        if (ent.rotation) ctx.store.updateTransform(entityId, 'rotation', ent.rotation as [number, number, number]);
+        if (ent.rotation) ctx.store.updateTransform(entityId, 'rotation', toRadians(ent.rotation as [number, number, number]));
         if (ent.scale) ctx.store.updateTransform(entityId, 'scale', ent.scale as [number, number, number]);
 
         if (ent.material) {
@@ -798,7 +835,6 @@ export const compoundHandlers: Record<string, ToolHandler> = {
     // keeps the scene's own bindings, rather than being told it is a platformer.
     const inputPreset = args.inputPreset as string | undefined;
     const cameraFollow = (args.cameraFollow as boolean) ?? true;
-    const _cameraOffset = (args.cameraOffset as [number, number, number]) ?? [0, 5, -10];
 
     const results: Array<{ action: string; success: boolean; entityId?: string; error?: string }> = [];
     const nameToId: Record<string, string> = Object.create(null) as Record<string, string>;
@@ -860,6 +896,8 @@ export const compoundHandlers: Record<string, ToolHandler> = {
     const customBindings = (args.customBindings as Array<Record<string, unknown>>) ?? [];
     const entityConfigs = (args.entityConfigs as Array<Record<string, unknown>>) ?? [];
     const qualityPreset = args.qualityPreset as string | undefined;
+    const gravity = (args.physicsDefaults as { gravity?: unknown } | undefined)?.gravity;
+    const physicsDefaults = typeof gravity === 'number' && Number.isFinite(gravity) ? { gravityScale: gravity } : {};
 
     const results: Array<{ action: string; success: boolean; entityId?: string; error?: string }> = [];
     const corrections: GameComponentFieldCorrection[] = [];
@@ -903,7 +941,11 @@ export const compoundHandlers: Record<string, ToolHandler> = {
 
         if (config.physics) {
           ctx.store.togglePhysics(entityId, true);
-          ctx.store.updatePhysics(entityId, buildPhysicsFromPartial(config.physics as Record<string, unknown>));
+          // Only the given values: the engine keeps the others of this object.
+          ctx.dispatchCommand('update_physics', buildPhysicsPatch(entityId, {
+            ...physicsDefaults,
+            ...(config.physics as Parameters<typeof buildPhysicsPatch>[1]),
+          }));
         }
 
         if (config.gameComponents) {
@@ -960,11 +1002,9 @@ export const compoundHandlers: Record<string, ToolHandler> = {
   },
 
   apply_style: async (args, ctx): Promise<ExecutionResult> => {
-    const targetEntityIds = args.targetEntityIds as string[] | undefined;
-    const palette = args.palette as Record<string, [number, number, number, number]> | undefined;
-    const materialOverrides = args.materialOverrides as Record<string, unknown> | undefined;
-    const lighting = args.lighting as Record<string, unknown> | undefined;
-    const postProcessing = args.postProcessing as Record<string, unknown> | undefined;
+    const p = parseArgs(zStyle, args);
+    if (p.error) return p.error;
+    const { targetEntityIds, palette, materialOverrides, lighting, postProcessing } = p.data;
 
     const results: Array<{ action: string; success: boolean; entityId?: string; error?: string }> = [];
 
@@ -985,18 +1025,11 @@ export const compoundHandlers: Record<string, ToolHandler> = {
       const thirdSize = Math.ceil(entitiesWithVolume.length / 3);
       for (let i = 0; i < entitiesWithVolume.length; i++) {
         const entityId = entitiesWithVolume[i].id;
-        const mat = buildMaterialFromPartial({});
-        let color: [number, number, number, number] = mat.baseColor;
-
-        if (i < thirdSize && palette.primary) {
-          color = palette.primary;
-        } else if (i < thirdSize * 2 && palette.secondary) {
-          color = palette.secondary;
-        } else if (palette.accent) {
-          color = palette.accent;
-        }
-
-        ctx.store.updateMaterial(entityId, { ...mat, baseColor: color });
+        const second = i < thirdSize * 2 ? palette.secondary : undefined;
+        const color = (i < thirdSize ? palette.primary : second) ?? palette.accent;
+        if (!color) continue;
+        // Only the colour: the engine keeps the rest of each material.
+        ctx.dispatchCommand('update_material', { entityId, baseColor: color });
         results.push({
           // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank entity display name is unset; falls back to showing the raw entity id
           action: `apply palette to ${ownEntry(ctx.store.sceneGraph.nodes, entityId)?.name || entityId}`,
@@ -1009,23 +1042,23 @@ export const compoundHandlers: Record<string, ToolHandler> = {
     if (materialOverrides && targets.length > 0) {
       for (const entityId of targets) {
         try {
-          const mat = buildMaterialFromPartial({});
-          const updated = { ...mat };
-
-          if (materialOverrides.metallic !== undefined) updated.metallic = materialOverrides.metallic as number;
-          if (materialOverrides.roughness !== undefined)
-            updated.perceptualRoughness = materialOverrides.roughness as number;
-          if (materialOverrides.emissiveMultiplier !== undefined) {
-            const mult = materialOverrides.emissiveMultiplier as number;
-            updated.emissive = [
-              mat.emissive[0] * mult,
-              mat.emissive[1] * mult,
-              mat.emissive[2] * mult,
-              mat.emissive[3],
+          const { metallic, roughness, emissiveMultiplier } = materialOverrides;
+          let emissive: MaterialData['emissive'] | undefined;
+          if (emissiveMultiplier !== undefined) {
+            const { object, error } = await askAbout(ctx, entityId);
+            if (error) throw new Error(error.error);
+            const current = object.material?.emissive ?? [0, 0, 0, 1];
+            emissive = [
+              current[0] * emissiveMultiplier,
+              current[1] * emissiveMultiplier,
+              current[2] * emissiveMultiplier,
+              current[3],
             ];
           }
-
-          ctx.store.updateMaterial(entityId, updated);
+          ctx.dispatchCommand('update_material', {
+            entityId,
+            ...omitUndefinedValues({ metallic, perceptualRoughness: roughness, emissive }),
+          });
           results.push({
             // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank entity display name is unset; falls back to showing the raw entity id
             action: `apply material override to ${ownEntry(ctx.store.sceneGraph.nodes, entityId)?.name || entityId}`,
@@ -1053,7 +1086,7 @@ export const compoundHandlers: Record<string, ToolHandler> = {
       }
 
       if (lighting.skyboxPreset) {
-        ctx.store.setSkybox(lighting.skyboxPreset as string);
+        ctx.store.setSkybox(lighting.skyboxPreset);
         results.push({ action: `set skybox "${lighting.skyboxPreset}"`, success: true });
       }
 
@@ -1068,8 +1101,23 @@ export const compoundHandlers: Record<string, ToolHandler> = {
     }
 
     if (postProcessing) {
-      ctx.store.updatePostProcessing(postProcessing);
-      results.push({ action: 'update post-processing', success: true });
+      const {
+        bloomEnabled, bloomIntensity, chromaticAberrationEnabled, chromaticAberrationStrength,
+        colorGradingExposure, colorGradingSaturation, sharpeningEnabled,
+      } = postProcessing;
+      const grading = omitUndefinedValues({ exposure: colorGradingExposure, postSaturation: colorGradingSaturation });
+      const effects = {
+        bloom: omitUndefinedValues({ enabled: bloomEnabled, intensity: bloomIntensity }),
+        chromaticAberration: omitUndefinedValues({ enabled: chromaticAberrationEnabled, intensity: chromaticAberrationStrength }),
+        // It has no switch of its own here, and its values do nothing while it is off.
+        colorGrading: Object.keys(grading).length > 0 ? { enabled: true, global: grading } : {},
+        sharpening: omitUndefinedValues({ enabled: sharpeningEnabled }),
+      };
+      const changed = Object.fromEntries(Object.entries(effects).filter(([, values]) => Object.keys(values).length > 0));
+      const response = ctx.dispatchCommand('update_post_processing', changed);
+      results.push(response && !response.success
+        ? { action: 'update post-processing', success: false, error: response.error ?? 'The engine refused the change.' }
+        : { action: 'update post-processing', success: true });
     }
 
     const successCount = results.filter((r) => r.success).length;

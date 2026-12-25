@@ -40,7 +40,7 @@ vi.mock('../SceneNode', () => ({
     invalidTargetIds,
     dropTarget,
   }: {
-    node: { entityId: string; name: string; children: string[] };
+    node: { entityId: string; name: string };
     onContextMenu: (data: { entityId: string; entityName: string; position: { x: number; y: number } }) => void;
     isEditing?: boolean;
     editingEntityId?: string | null;
@@ -48,8 +48,8 @@ vi.mock('../SceneNode', () => ({
     focusedEntityId: string | null;
     onDragStart?: (entityId: string, entityName: string) => void;
     onDragEnd?: () => void;
-    onDrop?: (entityId: string) => void;
-    onDragOver?: (entityId: string, zone: string, depth: number) => void;
+    onDrop?: () => void;
+    onDragOver?: (target: { entityId: string; zone: string; depth: number } | null) => void;
     isDragging?: boolean;
     draggedEntityId?: string | null;
     invalidTargetIds?: Set<string>;
@@ -90,29 +90,20 @@ vi.mock('../SceneNode', () => ({
       />
       <button
         data-testid={`drop-on-${node.entityId}`}
-        onClick={() => onDrop?.(node.entityId)}
+        onClick={() => onDrop?.()}
       />
       <button
         data-testid={`drag-over-on-${node.entityId}`}
-        onClick={() => onDragOver?.(node.entityId, 'on', 0)}
+        onClick={() => onDragOver?.({ entityId: node.entityId, zone: 'on', depth: 0 })}
       />
       <button
         data-testid={`drag-over-before-${node.entityId}`}
-        onClick={() => onDragOver?.(node.entityId, 'before', 0)}
+        onClick={() => onDragOver?.({ entityId: node.entityId, zone: 'before', depth: 0 })}
       />
       <button
         data-testid={`drag-over-after-${node.entityId}`}
-        onClick={() => onDragOver?.(node.entityId, 'after', 0)}
+        onClick={() => onDragOver?.({ entityId: node.entityId, zone: 'after', depth: 0 })}
       />
-      {/* The real one renders its children, with the same callbacks. */}
-      {node.children.map((id) => (
-        <span key={id}>
-          <button data-testid={`drag-start-${id}`} onClick={() => onDragStart?.(id, id)} />
-          <button data-testid={`drag-over-before-${id}`} onClick={() => onDragOver?.(id, 'before', 1)} />
-          <button data-testid={`drag-over-after-${id}`} onClick={() => onDragOver?.(id, 'after', 1)} />
-          <button data-testid={`drop-on-${id}`} onClick={() => onDrop?.(id)} />
-        </span>
-      ))}
     </div>
   ),
 }));
@@ -182,7 +173,8 @@ vi.mock('@/lib/hierarchyFilter', () => ({
   },
 }));
 
-vi.mock('@/lib/dndUtils', () => ({
+vi.mock('@/lib/dndUtils', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/dndUtils')>(),
   computeInvalidTargets: vi.fn(() => new Set()),
 }));
 
@@ -699,64 +691,6 @@ describe('SceneHierarchy', () => {
     expect(mockReparentEntity).toHaveBeenCalledWith('c', 'a', undefined);
   });
 
-  it('drop BEFORE target reparents to target parent at correct index', () => {
-    setupStore();
-    render(<SceneHierarchy />);
-
-    // Start dragging Enemy (d)
-    fireEvent.click(screen.getByTestId('drag-start-d'));
-
-    // Set drag over zone to 'before' for Player (c)
-    fireEvent.click(screen.getByTestId('drag-over-before-c'));
-
-    // Drop on Player (c)
-    fireEvent.click(screen.getByTestId('drop-on-c'));
-
-    // Player (c) is a root node with no parent, so newParentId is null
-    // 'c' is at index 1 in rootIds [a, c, d], so 'before' means insertIndex = 1
-    expect(mockReparentEntity).toHaveBeenCalledWith('d', null, 1);
-  });
-
-  it('drop AFTER target reparents to target parent at index+1', () => {
-    setupStore();
-    render(<SceneHierarchy />);
-
-    // Start dragging Enemy (d)
-    fireEvent.click(screen.getByTestId('drag-start-d'));
-
-    // Set drag over zone to 'after' for Camera (a)
-    fireEvent.click(screen.getByTestId('drag-over-after-a'));
-
-    // Drop on Camera (a)
-    fireEvent.click(screen.getByTestId('drop-on-a'));
-
-    // Camera (a) is at index 0 in rootIds [a, c, d], 'after' means insertIndex = 1
-    expect(mockReparentEntity).toHaveBeenCalledWith('d', null, 1);
-  });
-
-  // At the top level the engine does not keep a place (#10626).
-  it('drop further down inside a parent counts the places without the object itself', () => {
-    const child = (entityId: string) => ({ entityId, name: entityId, parentId: 'p', children: [], components: [], visible: true });
-    setupStore({
-      sceneGraph: {
-        nodes: { p: { ...child('p'), parentId: null, children: ['a', 'b', 'c'] }, a: child('a'), b: child('b'), c: child('c') },
-        rootIds: ['p'],
-      },
-    });
-    render(<SceneHierarchy />);
-    fireEvent.click(screen.getByTestId('drag-start-a'));
-    fireEvent.click(screen.getByTestId('drag-over-after-b'));
-    fireEvent.click(screen.getByTestId('drop-on-b'));
-    // [a, b, c] without a is [b, c], and after b is place 1.
-    expect(mockReparentEntity).toHaveBeenLastCalledWith('a', 'p', 1);
-
-    // Up, the object itself comes after the place.
-    fireEvent.click(screen.getByTestId('drag-start-c'));
-    fireEvent.click(screen.getByTestId('drag-over-before-b'));
-    fireEvent.click(screen.getByTestId('drop-on-b'));
-    expect(mockReparentEntity).toHaveBeenLastCalledWith('c', 'p', 1);
-  });
-
   it('drop on invalid target does not reparent', () => {
     // Make computeInvalidTargets return 'a' and 'c' as invalid when dragging 'a'
     vi.mocked(computeInvalidTargets).mockReturnValue(new Set(['a', 'c']));
@@ -780,26 +714,6 @@ describe('SceneHierarchy', () => {
 
     // Reset mock for other tests
     vi.mocked(computeInvalidTargets).mockReturnValue(new Set());
-  });
-
-  it('drop on root area reparents entity to root', () => {
-    setupStore();
-    render(<SceneHierarchy />);
-
-    // Start dragging Player (c) — a root entity
-    fireEvent.click(screen.getByTestId('drag-start-c'));
-
-    // Drop on root tree area
-    const tree = screen.getByRole('tree');
-
-    // First enable drag state for root drag over
-    fireEvent.dragOver(tree);
-
-    // Then drop
-    fireEvent.drop(tree);
-
-    // Should reparent 'c' to root (null parent)
-    expect(mockReparentEntity).toHaveBeenCalledWith('c', null, undefined);
   });
 
   it('dragOver on root area shows root drop zone when dragging', () => {

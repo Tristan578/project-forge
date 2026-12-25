@@ -15,8 +15,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { EditorState, SceneNode } from '@/stores/editorStore';
 
 // ── Mock getCommandDispatcher (required by executor.ts wrapper) ───────────────
+const mockDispatch = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/editorStore', () => ({
-  getCommandDispatcher: vi.fn(() => vi.fn()),
+  getCommandDispatcher: vi.fn(() => mockDispatch),
   getCommandBatchDispatcher: vi.fn(() => null),
 }));
 
@@ -681,7 +682,7 @@ describe('legacy: configure_game_mechanics', () => {
     }, store);
 
     expect(store.togglePhysics).toHaveBeenCalledWith('e1', true);
-    expect(store.updatePhysics).toHaveBeenCalledWith('e1', expect.objectContaining({ bodyType: 'fixed' }));
+    expect(mockDispatch).toHaveBeenCalledWith('update_physics', { entityId: 'e1', bodyType: 'fixed' });
   });
 
   it('reports failure for entity not found by name', async () => {
@@ -781,7 +782,7 @@ describe('legacy: apply_style', () => {
       materialOverrides: { metallic: 1.0, roughness: 0.1 },
     }, store);
 
-    expect(store.updateMaterial).toHaveBeenCalledWith('m', expect.objectContaining({ metallic: 1.0 }));
+    expect(mockDispatch).toHaveBeenCalledWith('update_material', { entityId: 'm', metallic: 1.0, perceptualRoughness: 0.1 });
   });
 
   it('calls updateAmbientLight when lighting.ambientBrightness provided', async () => {
@@ -798,18 +799,16 @@ describe('legacy: apply_style', () => {
     );
   });
 
-  it('calls updatePostProcessing when postProcessing provided', async () => {
+  it('sends the effects when postProcessing is provided', async () => {
     const store = makeStore({
       sceneGraph: { nodes: {}, rootIds: [] },
     });
 
     await executeToolCall('apply_style', {
-      postProcessing: { bloom: { enabled: true, intensity: 0.5 } },
+      postProcessing: { bloomEnabled: true, bloomIntensity: 0.5 },
     }, store);
 
-    expect(store.updatePostProcessing).toHaveBeenCalledWith(
-      expect.objectContaining({ bloom: expect.objectContaining({ enabled: true }) })
-    );
+    expect(mockDispatch).toHaveBeenCalledWith('update_post_processing', { bloom: { enabled: true, intensity: 0.5 } });
   });
 });
 

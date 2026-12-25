@@ -26,6 +26,11 @@ The Multi-Scene system lets you build a game with multiple distinct levels, menu
 - If the open scene has unsaved changes, the editor asks first: **Save first**, **Go on without saving** or **Cancel**. It asks the same when a file, a template, a checkpoint, a generated game or the assistant would replace the scene.
 - The Template Gallery opens when creating a new project, so you can pick a starting template or a blank scene.
 
+### Letting AI Build a Game
+- A game that AI builds gets a scene of its own. The scene that is open is stored first, with changes you have not saved, and stays in the project: open the scene list with the **Browse scenes** icon (stacked layers) to go back to it.
+- If a game is running, it is stopped first.
+- If the open scene cannot be stored, for example because the browser has no room, the build stops and your scene stays open.
+
 ### Exporting a Game
 - Click the **Export** icon (download arrow) to open the Export dialog and package your game as a deployable bundle.
 

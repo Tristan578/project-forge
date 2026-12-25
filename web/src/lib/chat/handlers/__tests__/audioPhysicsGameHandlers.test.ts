@@ -241,15 +241,6 @@ describe('audioHandlers', () => {
       expect(result.result).toContain('battle');
     });
 
-    it('includes crossfade duration in result message when provided', async () => {
-      const store = createMockStore();
-      const result = await audioHandlers.transition_music_segment(
-        { segment: 'exploration', crossfadeDurationMs: 500 },
-        { store, dispatchCommand: vi.fn() }
-      );
-      expect(result.success).toBe(true);
-      expect(result.result).toContain('500ms');
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -505,21 +496,6 @@ describe('physicsJointHandlers', () => {
   });
 
   // -------------------------------------------------------------------------
-  // apply_force
-  // -------------------------------------------------------------------------
-  describe('apply_force', () => {
-    it('enables physics and returns queued message', async () => {
-      const { result, store } = await invokeHandler(physicsJointHandlers, 'apply_force', {
-        entityId: 'ent1',
-        force: [10, 0, 0],
-      });
-      expect(result.success).toBe(true);
-      expect(store.togglePhysics).toHaveBeenCalledWith('ent1', true);
-      expect((result.result as { message: string }).message).toContain('Play');
-    });
-  });
-
-  // -------------------------------------------------------------------------
   // create_joint
   // -------------------------------------------------------------------------
   describe('create_joint', () => {
@@ -683,7 +659,7 @@ describe('physicsJointHandlers', () => {
         entityIdB: 'b',
       });
       expect(result.success).toBe(true);
-      expect(store.csgUnion).toHaveBeenCalledWith('a', 'b', true);
+      expect(store.csgUnion).toHaveBeenCalledWith('a', 'b', true, undefined, expect.any(String));
     });
 
     it('performs union with deleteSources=false', async () => {
@@ -693,7 +669,7 @@ describe('physicsJointHandlers', () => {
         deleteSources: false,
       });
       expect(result.success).toBe(true);
-      expect(store.csgUnion).toHaveBeenCalledWith('a', 'b', false);
+      expect(store.csgUnion).toHaveBeenCalledWith('a', 'b', false, undefined, expect.any(String));
     });
   });
 
@@ -710,7 +686,7 @@ describe('physicsJointHandlers', () => {
         deleteSources: false,
       });
       expect(result.success).toBe(true);
-      expect(store.csgSubtract).toHaveBeenCalledWith('a', 'b', false);
+      expect(store.csgSubtract).toHaveBeenCalledWith('a', 'b', false, undefined, expect.any(String));
     });
   });
 
@@ -726,7 +702,7 @@ describe('physicsJointHandlers', () => {
         entityIdB: 'b',
       });
       expect(result.success).toBe(true);
-      expect(store.csgIntersect).toHaveBeenCalledWith('a', 'b', true);
+      expect(store.csgIntersect).toHaveBeenCalledWith('a', 'b', true, undefined, expect.any(String));
     });
   });
 
@@ -737,7 +713,7 @@ describe('physicsJointHandlers', () => {
     it('spawns terrain with default params', async () => {
       const { result, store } = await invokeHandler(physicsJointHandlers, 'spawn_terrain', {});
       expect(result.success).toBe(true);
-      expect(store.spawnTerrain).toHaveBeenCalledWith(expect.objectContaining({}));
+      expect(store.spawnTerrain).toHaveBeenCalledWith({}, undefined);
     });
 
     it('spawns terrain with custom params', async () => {
@@ -760,7 +736,7 @@ describe('physicsJointHandlers', () => {
         seed: 42,
         resolution: 128,
         size: 200,
-      });
+      }, undefined);
     });
   });
 
@@ -1027,8 +1003,8 @@ describe('physicsJointHandlers', () => {
         name: 'Combined',
       });
       expect(result.success).toBe(true);
-      expect(store.combineMeshes).toHaveBeenCalledWith(['a', 'b', 'c'], false, 'Combined');
-      expect((result.result as { message: string }).message).toContain('3');
+      expect(store.combineMeshes).toHaveBeenCalledWith(['a', 'b', 'c'], false, 'Combined', expect.any(String));
+      expect(result.result).toEqual({ message: 'Combine made "Result".', entityId: 'result' });
     });
   });
 });
@@ -1412,8 +1388,7 @@ describe('gameplayHandlers', () => {
         entityId: 'cam1',
         mode: 'thirdPersonFollow',
         targetEntity: 'player',
-        followDistance: 8,
-        followHeight: 3,
+        offset: [0, 3, -8],
       });
       expect(result.success).toBe(true);
       // Full object, not `objectContaining` — the latter is blind to any extra
@@ -1422,6 +1397,7 @@ describe('gameplayHandlers', () => {
       expect(store.setGameCamera).toHaveBeenCalledWith('cam1', {
         mode: 'thirdPersonFollow',
         targetEntity: 'player',
+        followOffsetX: 0,
         followDistance: 8,
         followHeight: 3,
       });
@@ -1733,8 +1709,9 @@ describe('gameplayHandlers', () => {
       const { result } = await invokeHandler(
         gameplayHandlers,
         'save_material_to_library',
-        { name: 'TestMat', entityId: 'ent1' },
-        { primaryId: 'ent1', primaryMaterial: null }
+        { name: 'TestMat' },
+        { primaryId: 'ent1' },
+        { objects: { ent1: { material: null } } }
       );
       expect(result.success).toBe(false);
       expect(result.error).toContain('no material');

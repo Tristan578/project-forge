@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
 import dynamic from 'next/dynamic';
 import { X } from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { CanvasArea } from './CanvasArea';
 import { SceneHierarchy } from './SceneHierarchy';
 import { InspectorPanel } from './InspectorPanel';
+import { lazyPart } from './PartBoundary';
 import { PlayControls } from './PlayControls';
 import { ProjectName } from './ProjectName';
 import { PublishButton } from './PublishButton';
@@ -26,20 +27,20 @@ const ThemeAmbient = dynamic(
 );
 
 // Lazy-load heavy panels that aren't visible on initial render
-const ScriptEditorPanel = lazy(() => import('./ScriptEditorPanel').then(m => ({ default: m.ScriptEditorPanel })));
-const UIBuilderPanel = lazy(() => import('./UIBuilderPanel').then(m => ({ default: m.UIBuilderPanel })));
-const ShaderEditorPanel = lazy(() => import('./ShaderEditorPanel').then(m => ({ default: m.ShaderEditorPanel })));
-const ChatPanel = lazy(() => import('../chat/ChatPanel').then(m => ({ default: m.ChatPanel })));
-const ModifyPanel = lazy(() => import('./ModifyPanel').then(m => ({ default: m.ModifyPanel })));
-const GDDPanel = lazy(() => import('./GDDPanel').then(m => ({ default: m.GDDPanel })));
-const KeyboardShortcutsPanel = lazy(() => import('./KeyboardShortcutsPanel').then(m => ({ default: m.KeyboardShortcutsPanel })));
-const ShortcutCheatSheet = lazy(() => import('./ShortcutCheatSheet').then(m => ({ default: m.ShortcutCheatSheet })));
-const FeedbackDialog = lazy(() => import('./FeedbackDialog').then(m => ({ default: m.FeedbackDialog })));
+const ScriptEditorPanel = lazyPart('Script Editor', () => import('./ScriptEditorPanel').then(m => ({ default: m.ScriptEditorPanel })));
+const UIBuilderPanel = lazyPart('UI Builder', () => import('./UIBuilderPanel').then(m => ({ default: m.UIBuilderPanel })));
+const ShaderEditorPanel = lazyPart('Shader Editor', () => import('./ShaderEditorPanel').then(m => ({ default: m.ShaderEditorPanel })), 'dialog');
+const ChatPanel = lazyPart('AI Chat', () => import('../chat/ChatPanel').then(m => ({ default: m.ChatPanel })));
+const ModifyPanel = lazyPart('Modify', () => import('./ModifyPanel').then(m => ({ default: m.ModifyPanel })));
+const GDDPanel = lazyPart('Game Design Document', () => import('./GDDPanel').then(m => ({ default: m.GDDPanel })));
+const KeyboardShortcutsPanel = lazyPart('Keyboard shortcuts', () => import('./KeyboardShortcutsPanel').then(m => ({ default: m.KeyboardShortcutsPanel })), 'dialog');
+const ShortcutCheatSheet = lazyPart('The shortcut overview', () => import('./ShortcutCheatSheet').then(m => ({ default: m.ShortcutCheatSheet })), 'dialog');
+const FeedbackDialog = lazyPart('The feedback form', () => import('./FeedbackDialog').then(m => ({ default: m.FeedbackDialog })), 'dialog');
 // MCP editor bridge (#9293): the hook, the command manifest and the chat
 // executor all hang off this import, so an ordinary tab never loads them.
-const McpBridgeIndicator = lazy(() => import('./McpBridgeIndicator').then(m => ({ default: m.McpBridgeIndicator })));
-const BehaviorTreePanel = lazy(() => import('./BehaviorTreePanel').then(m => ({ default: m.BehaviorTreePanel })));
-const QuickStartDialog = lazy(() => import('../onboarding/QuickStartDialog').then(m => ({ default: m.QuickStartDialog })));
+const McpBridgeIndicator = lazyPart('The connection to your assistant', () => import('./McpBridgeIndicator').then(m => ({ default: m.McpBridgeIndicator })), 'dialog');
+const BehaviorTreePanel = lazyPart('Behavior Tree', () => import('./BehaviorTreePanel').then(m => ({ default: m.BehaviorTreePanel })));
+const QuickStartDialog = lazyPart('Make me a game', () => import('../onboarding/QuickStartDialog').then(m => ({ default: m.QuickStartDialog })), 'dialog');
 
 import { WorkspaceProvider } from './WorkspaceProvider';
 import { SceneTransitionOverlay } from './SceneTransitionOverlay';
@@ -61,6 +62,7 @@ import { useChatStore, type RightPanelTab } from '@/stores/chatStore';
 import { e2eHooksEnabled } from '@/lib/e2e/testHooks';
 import { useMcpBridgeRequested } from '@/lib/mcp/bridgeOptIn';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { useShaderEditorStore } from '@/stores/shaderEditorStore';
 import { useEditorStore, getCommandDispatcher, setCommandDispatcher } from '@/stores/editorStore';
 import type { CommandResponse } from '@/hooks/useEngine';
 import { recordEntityObservation, readEntityObservation } from '@/lib/game-creation/engineObservation';
@@ -84,7 +86,7 @@ const MOBILE_DISMISSED_KEY = 'forge-mobile-dismissed';
 
 // ---- Mobile-only components (unchanged) ----
 
-const ReviewPanel = lazy(() => import('./ReviewPanel').then(m => ({ default: m.ReviewPanel })));
+const ReviewPanel = lazyPart('Review', () => import('./ReviewPanel').then(m => ({ default: m.ReviewPanel })));
 
 const TAB_ORDER: RightPanelTab[] = ['inspector', 'chat', 'modify', 'script', 'ui', 'gdd', 'review', 'behavior'];
 
@@ -350,6 +352,13 @@ function ChatOverlay() {
       </div>
     </>
   );
+}
+
+/** It is opened from the material inspector, through its own store. */
+function ShaderEditorOverlay() {
+  const isOpen = useShaderEditorStore((s) => s.isOpen);
+  const close = useShaderEditorStore((s) => s.closeShaderEditor);
+  return <ShaderEditorPanel open={isOpen} onClose={close} />;
 }
 
 // ---- Main EditorLayout ----
@@ -730,7 +739,7 @@ export function EditorLayout() {
         <Suspense fallback={null}>
           <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} />
           <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} />
-          <ShaderEditorPanel />
+          <ShaderEditorOverlay />
           <KeyboardShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
           <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
           <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
@@ -801,7 +810,7 @@ export function EditorLayout() {
       <Suspense fallback={null}>
         <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} />
         <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} />
-        <ShaderEditorPanel />
+        <ShaderEditorOverlay />
         <KeyboardShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
         <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />

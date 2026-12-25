@@ -5,6 +5,7 @@ import { notifyCaptureWorkloadChange, observeCaptureGraph } from '@/lib/perf/cap
 
 import { useEditorStore, type SceneGraph, type TransformData, type SnapSettings, type CameraPreset, type CoordinateMode, type EngineMode } from '@/stores/editorStore';
 import { saveAutoSave } from '@/lib/sceneFile';
+import { settleReparent } from '@/lib/engine/reparentResults';
 import { showError } from '@/lib/toast';
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { keepRecoveryCopy, recoverySceneLoaded } from '@/lib/storage/autoSave';
@@ -54,10 +55,14 @@ export function handleTransformEvent(
   switch (type) {
     case 'SELECTION_CHANGED': {
       const payload = castPayload<{ selectedIds: string[]; primaryId: string | null; primaryName: string | null }>(data);
-      useEditorStore.getState().setSelection(
+      const state = useEditorStore.getState();
+      const ownName = payload.primaryId === null ? undefined : state.sceneGraph?.nodes[payload.primaryId]?.name;
+      state.setSelection(
         payload.selectedIds,
         payload.primaryId,
-        payload.primaryName
+        // The engine sends no name after a delete, and the name of the object that was
+        // clicked away after a Ctrl+click.
+        ownName ?? payload.primaryName
       );
       // When selection becomes empty the inspector must not show stale transform
       // data for the previously-selected entity. This covers the delete flow:
@@ -186,8 +191,9 @@ export function handleTransformEvent(
     }
 
     case 'REPARENT_RESULT': {
-      const payload = castPayload<{ success: boolean; entityId: string; error?: string }>(data);
-      if (!payload.success) {
+      const payload = castPayload<{ success: boolean; entityId: string; requestId?: string | null; error?: string }>(data);
+      const isReported = settleReparent(payload.requestId, payload.success, payload.error);
+      if (!payload.success && !isReported) {
         console.error(
           `Failed to reparent entity ${payload.entityId}: ${payload.error}`
         );
