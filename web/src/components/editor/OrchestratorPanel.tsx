@@ -37,6 +37,7 @@ import {
 import type { PlanStep, ExecutorName } from '@/lib/game-creation/types';
 import { ApprovalGateDialog } from './ApprovalGateDialog';
 import { GameKind } from '@/components/onboarding/GameKind';
+import { EarlierSceneNote } from './EarlierSceneNote';
 import { TokenCostBar } from './TokenCostBar';
 import { useQuickStartOwnsGate } from './quickStartGateOwner';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
@@ -560,6 +561,9 @@ export function OrchestratorPanel() {
           </button>
         )}
 
+        {status === 'completed' && plan && (
+          <EarlierSceneNote plan={plan} className="mb-2 text-xs text-[var(--sf-text-secondary)]" />
+        )}
         {(status === 'completed' || status === 'failed' || status === 'cancelled') && (
           <button
             onClick={handleReset}
