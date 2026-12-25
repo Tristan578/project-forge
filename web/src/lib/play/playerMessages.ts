@@ -29,6 +29,8 @@ export type FrameMessage =
   | { type: 'failed'; reason: PlayerFailure }
   /** The engine's `RENDER_ERROR` payload, which `parseRenderErrorReport` checks. */
   | { type: 'render-error'; payload: Record<string, unknown> }
+  /** The engine skipped a command for an object that was deleted. For our reports only. */
+  | { type: 'command-error'; command: string }
   /** Which engine build is running, and where it came from. */
   | { type: 'engine'; backend: EngineBackend; fromCdn: boolean }
   /** An engine address failed, and the next one is tried. */
@@ -60,6 +62,8 @@ export type ScriptFailure = (typeof SCRIPT_FAILURES)[number];
 
 const MAX_TITLE = 500;
 const MAX_DETAIL = 2000;
+/** As long as the engine makes it (`command_errors.rs`). */
+const MAX_COMMAND = 200;
 
 type Fields = Record<string, unknown>;
 
@@ -106,6 +110,8 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
         payload: { errorClass, outcome, detail: typeof detail === 'string' ? detail.slice(0, MAX_DETAIL) : detail, occurrence },
       };
     }
+    case 'command-error':
+      return typeof fields.command === 'string' ? { type: 'command-error', command: fields.command.slice(0, MAX_COMMAND) } : null;
     case 'engine':
       return isOneOf(BACKENDS, fields.backend) ? { type: 'engine', backend: fields.backend, fromCdn: fields.fromCdn === true } : null;
     case 'origin-skipped':
