@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useViewport } from '@/hooks/useViewport';
 import { useEngineEvents } from '@/hooks/useEngineEvents';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
@@ -9,6 +9,7 @@ import { getWasmModule } from '@/hooks/useEngine';
 import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
+import { pauseGameSounds, startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { InitOverlay } from './InitOverlay';
 import { OnboardingChecklist } from './OnboardingChecklist';
 import { PerformanceProfiler } from './PerformanceProfiler';
@@ -70,6 +71,13 @@ export function CanvasArea() {
 
   // Pointer lock for FirstPerson camera mouse look
   usePointerLock(CANVAS_ID);
+
+  // By the mode, so also after a stop that the engine reports, such as Esc.
+  useEffect(() => {
+    if (engineMode === 'play') startGameSounds();
+    else if (engineMode === 'paused') pauseGameSounds();
+    else stopGameSounds();
+  }, [engineMode]);
 
   // Build key→action map from customizable registry (re-reads on each render
   // so localStorage changes take effect immediately)

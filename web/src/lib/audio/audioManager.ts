@@ -129,6 +129,10 @@ class AudioManager {
   // Note: Reverb-based occlusion is not yet implemented. Only lowpass filter + Q modulation is active.
   private adaptiveTracks: Map<string, AdaptiveMusicTrack> = new Map();
   private snapshots: Map<string, AudioSnapshot> = new Map();
+  /** A paused game: the whole context stands still, and only `resumeAll` or `stopAll` starts it. */
+  private isHeld = false;
+  /** Goes up with `stopAll`, so that the end of an old fade cannot stop a sound of the next game. */
+  private session = 0;
 
   /**
    * Lazily initialize AudioContext (handles browser autoplay policy).
@@ -143,6 +147,7 @@ class AudioManager {
             document.removeEventListener('click', resumeOnInteraction);
             document.removeEventListener('keydown', resumeOnInteraction);
           };
+          if (this.isHeld) return;
           if (this.ctx?.state !== 'suspended') {
             detach();
             return;
@@ -627,6 +632,51 @@ class AudioManager {
     this.cancelAllOneShots();
   }
 
+  private stopLater(entityId: string, delayMs: number, slot?: string): void {
+    const { session } = this;
+    setTimeout(() => { if (session === this.session) this.stop(entityId, slot); }, delayMs);
+  }
+
+  /**
+   * End every sound: those of objects, their layers, the stems of adaptive music and one-shots.
+   * The instances stay, ready to play again, with their fades taken back.
+   */
+  stopAll(): void {
+    this.session += 1;
+    for (const [key, { entityId, gainNode }] of this.instances) {
+      this.stop(entityId, key === entityId ? undefined : key.slice(entityId.length + 1));
+      gainNode.gain.cancelScheduledValues(0);
+    }
+    this.cancelAllOneShots();
+    // A one-shot that was cut off never reported its end.
+    this.activeDuckTriggers.clear();
+    for (const rule of this.duckingRules) this.releaseDuck(rule);
+    this.resumeAll();
+  }
+
+  /** Hold every sound where it is. New ones wait, too. */
+  pauseAll(): void {
+    this.isHeld = true;
+    this.ctx?.suspend().catch(() => { /* closed */ });
+  }
+
+  resumeAll(): void {
+    if (!this.isHeld) return;
+    this.isHeld = false;
+    this.ctx?.resume().catch(() => { /* the browser still waits for a click or a key */ });
+  }
+
+  /** The tracks of adaptive music that are set up. */
+  getAdaptiveTracks(): string[] {
+    return Array.from(this.adaptiveTracks.keys());
+  }
+
+  /** Start the stems of a track that are not playing. */
+  playAdaptiveMusic(trackId: string): void {
+    const entityId = `adaptive_${trackId}`;
+    for (const slot of this.getEntitySlots(entityId)) this.play(entityId, slot);
+  }
+
   /**
    * Check if an entity's audio is currently playing.
    */
@@ -750,7 +800,7 @@ class AudioManager {
       fromInstance.gainNode.gain.cancelScheduledValues(now);
       fromInstance.gainNode.gain.setValueAtTime(fromInstance.gainNode.gain.value, now);
       fromInstance.gainNode.gain.linearRampToValueAtTime(0, now + duration);
-      setTimeout(() => this.stop(fromEntityId, fromSlot), durationMs);
+      this.stopLater(fromEntityId, durationMs, fromSlot);
     }
     if (toInstance) {
       const rawCrossfadeGain = toInstance.gainNode.gain.value;
@@ -790,7 +840,7 @@ class AudioManager {
     instance.gainNode.gain.setValueAtTime(instance.gainNode.gain.value, now);
     instance.gainNode.gain.linearRampToValueAtTime(0, now + durationMs / 1000);
     if (stopAfter) {
-      setTimeout(() => this.stop(entityId, slot), durationMs);
+      this.stopLater(entityId, durationMs, slot);
     }
   }
 
