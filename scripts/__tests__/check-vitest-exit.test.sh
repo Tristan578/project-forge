@@ -479,9 +479,21 @@ expect_repeat "crash after green tests but before the coverage report → one re
 
 run_repeat 133 "$NODE_CRASH_133_OUTPUT" 134 "$NODE_CRASH_134_OUTPUT" --coverage
 expect_repeat "two crashes → one repeat only, gate keeps the second code" 134 1
+if grep -q '^::error::Node itself crashed twice (exit 133, then 134)' <<<"$OUT" && ! grep -q 'likely killed mid-run' <<<"$OUT"; then
+  pass "two crashes are called two crashes"
+else
+  fail "the final error does not say that Node crashed twice: $OUT"
+fi
+if grep -q 'jit_page.has_value' "$TMPDIR_T/repeat-output.txt.node-crash" && grep -q 'Mutex corrupt' "$TMPDIR_T/repeat-output.txt"; then
+  pass "the output of the first crash is kept beside that of the repeat"
+else
+  fail "the output of the first crash was lost"
+fi
 
 run_repeat 133 "$NODE_CRASH_133_OUTPUT" 1 "$TESTFAIL_OUTPUT" --coverage
 expect_repeat "crash, then a failed test → gate 1, no third run" 1 1
+run_repeat 133 "$NODE_CRASH_133_OUTPUT" 134 "$TESTFAIL_OUTPUT" --coverage
+if grep -q 'crashed twice' <<<"$OUT"; then fail "a failed test in the repeat is reported as a crash"; else pass "a failed test in the repeat is not reported as a crash"; fi
 run_repeat 133 "$NODE_CRASH_133_OUTPUT" 1 "$COVERAGE_GLOBAL_OUTPUT" --coverage
 expect_repeat "crash, then a missed coverage threshold → gate 1" 1 1
 run_repeat 133 "$NODE_CRASH_133_OUTPUT" 124 "$PASS_OUTPUT" --coverage
@@ -613,6 +625,12 @@ pin_coverage_wiring() {
     pass "$label: a crash of Node repeats exactly the first command"
   else
     fail "$label: first run is '$first' but the repeat is '$repeat'"
+  fi
+  if grep -A8 'name: Keep the output of a crash of Node' <<<"$body" | tr -d ' ' | tr '\n' '|' \
+    | grep -qE '^-name:KeeptheoutputofacrashofNode\|if:always\(\)\|uses:actions/upload-artifact@[0-9a-f]{40}#v7\|with:\|name:vitest-node-crash\|path:/tmp/vitest-output\.txt\.node-crash\|if-no-files-found:ignore\|'; then
+    pass "$label: the output of a crashed run is uploaded"
+  else
+    fail "$label: no step uploads /tmp/vitest-output.txt.node-crash"
   fi
   # Both bounded runs have to fit in the job, or the job limit cuts the repeat.
   minutes="$(awk '/^  test-web:/{f=1; next} f && /^  [a-z]/{exit} f && /^    timeout-minutes:/{print $2}' <<<"$body")"

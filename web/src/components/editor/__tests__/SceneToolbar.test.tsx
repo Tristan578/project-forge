@@ -32,6 +32,7 @@ vi.mock('@/lib/sceneFile', () => ({
 
 vi.mock('@/lib/toast', () => ({
   showError: vi.fn(),
+  showInfo: vi.fn(),
   showPersistentError: vi.fn(),
   dismissToast: vi.fn(),
 }));
@@ -59,7 +60,7 @@ vi.mock('@/lib/projects/cloudSave', () => ({
 
 import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
-import { showError, showPersistentError } from '@/lib/toast';
+import { showError, showInfo, showPersistentError } from '@/lib/toast';
 import { EngineDispatchThrewError, ENGINE_THREW_RELOAD_GUIDANCE } from '@/lib/scenes/engineDispatchThrew';
 
 function mockEditorStore(overrides: Record<string, unknown> = {}) {
@@ -286,6 +287,19 @@ describe('SceneToolbar', () => {
       emitExport({ json: JSON.stringify(FOLDED_SCENE), name: 'S', requestId });
       expect(mockSaveSceneToCloud).toHaveBeenCalledTimes(1);
       expect(mockSaveSceneToCloud.mock.calls[0][0]).toBe('proj_1');
+    });
+
+    // #10615: the engine answers with the scene from before Play, so the save itself
+    // goes on, and the person is told what is in it.
+    it.each([['edit', 0], ['play', 1], ['paused', 1]] as const)('says in %s mode what Ctrl+S saves (%i notice)', (engineMode, notices) => {
+      const saveToCloud = vi.fn();
+      mockEditorStore({ projectId: 'proj_1', engineMode, saveToCloud, setCloudSaveStatus: vi.fn(), setLastCloudSave: vi.fn() });
+      render(<SceneToolbar />);
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }));
+      });
+      expect(saveToCloud).toHaveBeenCalledOnce();
+      expect(vi.mocked(showInfo)).toHaveBeenCalledTimes(notices);
     });
 
     it('downloads the already-folded JSON unmodified, without re-reading the live registry', () => {
