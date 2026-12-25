@@ -1,9 +1,8 @@
 'use client';
 
 import { useCallback } from 'react';
-import { useRouter } from 'next/navigation';
 import { AlertCircle, ArrowUpCircle, CreditCard, Key } from 'lucide-react';
-import { askBeforeLosingWork } from '@/lib/projects/unsavedWork';
+import { useLeaveTo } from '@/hooks/useLeaveTo';
 import { useChatStore } from '@/stores/chatStore';
 import { useUserStore } from '@/stores/userStore';
 import { TIER_DISPLAY_NAMES } from '@/lib/billing/tierPlans';
@@ -17,7 +16,6 @@ export function TokenDepletedModal() {
   const showModal = useChatStore((s) => s.showTokenDepletedModal);
   const setShowModal = useChatStore((s) => s.setShowTokenDepletedModal);
   const tier = useUserStore((s) => s.tier);
-  const router = useRouter();
 
   const tierLabel = TIER_DISPLAY_NAMES[tier] ?? tier;
 
@@ -26,11 +24,7 @@ export function TokenDepletedModal() {
   // store slice on the way to a billing page the user is expected to come back
   // from. It is also what `@next/next/no-location-assign-relative-destination`
   // flags — the rule and the behaviour want the same thing here.
-  const leaveFor = useCallback((address: string) => {
-    const goesOn = askBeforeLosingWork('project');
-    if (goesOn === true) router.push(address);
-    else void goesOn.then((isAgreed) => { if (isAgreed) router.push(address); });
-  }, [router]);
+  const leaveFor = useLeaveTo();
 
   const handleUpgrade = useCallback(() => {
     setShowModal(false);

@@ -59,4 +59,43 @@ test.describe('Unsaved work @ui @dev', () => {
     await page.reload({ waitUntil: 'commit' });
     expect(asked).toEqual(['beforeunload']);
   });
+
+  test('is asked about when Back or Forward shows another page of the app', async ({ page }) => {
+    // Client side, as from the dashboard: no page is loaded, so the browser itself does not ask.
+    const showPage = (address: string) => page.evaluate((to) =>
+      (window as unknown as { next: { router: { push: (address: string) => void } } }).next.router.push(to), address);
+    const inEditor = page.getByRole('button', { name: 'Make me a game' });
+    const question = page.getByRole('dialog', { name: 'Save your changes first?' });
+    const step = (steps: number) => page.evaluate((by) => { history.go(by); }, steps);
+    const answer = async (name: string) => {
+      await question.getByRole('button', { name }).click();
+      await expect(question).toBeHidden();
+    };
+    await showPage('/docs');
+    await expect(page).toHaveURL(/\/docs/, { timeout: E2E_TIMEOUT_TEST_MS });
+    await showPage('/dev');
+    await expect(inEditor).toBeVisible({ timeout: E2E_TIMEOUT_TEST_MS });
+    await showPage('/docs');
+    await expect(inEditor).toBeHidden({ timeout: E2E_TIMEOUT_TEST_MS });
+    await step(-1);
+    await expect(inEditor).toBeVisible({ timeout: E2E_TIMEOUT_TEST_MS });
+    await setModified(page, true);
+
+    for (const steps of [-1, 1, -1]) {
+      await step(steps);
+      await expect(question).toBeVisible();
+      await expect(page).toHaveURL(/\/dev$/);
+      await answer('Cancel');
+      await expect(page).toHaveURL(/\/dev$/);
+      await expect(inEditor).toBeVisible();
+    }
+    await step(-1);
+    await expect(question).toBeVisible();
+    await answer('Go on without saving');
+    await expect(page).toHaveURL(/\/docs/);
+    await expect(inEditor).toBeHidden({ timeout: E2E_TIMEOUT_TEST_MS });
+    // Where the author was is still one step ahead.
+    await step(1);
+    await expect(page).toHaveURL(/\/dev$/);
+  });
 });

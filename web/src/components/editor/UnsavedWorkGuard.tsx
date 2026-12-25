@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { Button, Dialog } from '@spawnforge/ui';
+import { hearHistoryStepsFirst } from '@/lib/navigation/historySteps';
 import { isLeavingOnPurpose, leaveOnPurpose } from '@/lib/navigation/leaveOnPurpose';
 import { askBeforeLosingWork, hasUnsavedMark } from '@/lib/projects/unsavedWork';
 import { useEditorStore } from '@/stores/editorStore';
@@ -18,7 +20,45 @@ function linkAway(event: MouseEvent): HTMLAnchorElement | null {
   return link;
 }
 
-/** Asks before unsaved work is lost: shows the question of `askBeforeLosingWork`, and watches the tab and the links. */
+/** Where the tab is in its history. Not every browser says. */
+const historyIndex = (): number | undefined =>
+  (window as { navigation?: { currentEntry: { index: number } | null } }).navigation?.currentEntry?.index;
+
+/**
+ * Back and Forward within the app load no page, so the browser does not ask. They have happened when
+ * the page hears of it: go to where the author was, ask, and go again when they agree.
+ */
+function watchHistory(): () => void {
+  let index = historyIndex();
+  const { pathname } = window.location;
+  let isAsking = false;
+  let isReturning = false;
+  const onPopState = (event: PopStateEvent) => {
+    if (window.location.pathname === pathname) {
+      index = historyIndex();
+      // The app has never heard of the step away.
+      if (isReturning) event.stopImmediatePropagation();
+      isReturning = false;
+      return;
+    }
+    if (isLeavingOnPurpose() || !(isAsking || hasUnsavedMark('project'))) return;
+    event.stopImmediatePropagation();
+    const now = historyIndex();
+    // Where the browser does not say, it was most likely Back.
+    const steps = (now !== undefined && index !== undefined && now - index) || -1;
+    isReturning = true;
+    window.history.go(-steps);
+    if (isAsking) return;
+    isAsking = true;
+    void Promise.resolve(askBeforeLosingWork('project')).then((goesOn) => {
+      isAsking = false;
+      if (goesOn) leaveOnPurpose(() => window.history.go(steps));
+    });
+  };
+  return hearHistoryStepsFirst(onPopState);
+}
+
+/** Asks before unsaved work is lost: shows the question of `askBeforeLosingWork`, and watches the tab, its history and the links. */
 export function UnsavedWorkGuard() {
   const question = useUnsavedWorkStore((s) => s.question);
   const hasProject = useEditorStore((s) => s.projectId !== null);
@@ -38,6 +78,7 @@ export function UnsavedWorkGuard() {
       event.stopPropagation();
       void Promise.resolve(askBeforeLosingWork('project')).then((goesOn) => { if (goesOn) leaveOnPurpose(() => link.click()); });
     };
+    useUnsavedWorkStore.setState({ isWatched: true });
     window.addEventListener('beforeunload', onUnload);
     // Before the links of the app, which go on without loading a page.
     document.addEventListener('click', onClick, true);
@@ -45,12 +86,18 @@ export function UnsavedWorkGuard() {
       window.removeEventListener('beforeunload', onUnload);
       document.removeEventListener('click', onClick, true);
       // Nobody is left to answer.
+      useUnsavedWorkStore.setState({ isWatched: false });
       useUnsavedWorkStore.getState().question?.answer('cancel');
     };
   }, []);
 
+  // Another project can take the place of this one without a new guard.
+  const pathname = usePathname();
+  useEffect(() => watchHistory(), [pathname]);
+
   if (!question) return null;
-  const { scope, answer } = question;
+  const { scope, asker, answer } = question;
+  const isAssistant = asker === 'assistant';
   return (
     <OverEverything>
       <Dialog
@@ -66,7 +113,9 @@ export function UnsavedWorkGuard() {
         )}
       >
         <p className="text-sm">
-          {scope === 'scene' ? 'The open scene has changes that are not saved, and another one would take its place.' : 'This project has changes that are not saved.'}
+          {scope === 'scene'
+            ? `The open scene has changes that are not saved, and ${isAssistant ? 'the assistant wants to put another one in its place' : 'another one would take its place'}.`
+            : `This project has changes that are not saved${isAssistant ? ', and the assistant wants to replace them' : ''}.`}
           {' '}Without saving they are lost.
           {!canSave && ' To save them, cancel and stop the game first.'}
           {canSave && !hasProject && ' This scene is not in a project, so it is saved as a file.'}

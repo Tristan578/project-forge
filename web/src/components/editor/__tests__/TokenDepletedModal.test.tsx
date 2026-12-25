@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { TokenDepletedModal } from '../TokenDepletedModal';
 
+vi.mock('@/stores/unsavedWorkStore', () => ({ useUnsavedWorkStore: { getState: () => ({ isWatched: true }) } }));
 const askBeforeLosingWork = vi.hoisted(() => vi.fn((_scope: string): true | Promise<boolean> => true));
 vi.mock('@/lib/projects/unsavedWork', () => ({ askBeforeLosingWork }));
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useLeaveTo } from '@/hooks/useLeaveTo';
 import { useUserStore } from '@/stores/userStore';
 import { CreditCard, ExternalLink } from 'lucide-react';
 
@@ -13,7 +13,7 @@ interface BillingStatus {
 }
 
 export function BillingTab() {
-  const router = useRouter();
+  const leaveTo = useLeaveTo();
   const tier = useUserStore((s) => s.tier);
   const tokenBalance = useUserStore((s) => s.tokenBalance);
   const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null);
@@ -79,7 +79,7 @@ export function BillingTab() {
   };
 
   const handleUpgrade = () => {
-    router.push('/pricing');
+    leaveTo('/pricing');
   };
 
   const getTierColor = (tierName: string) => {

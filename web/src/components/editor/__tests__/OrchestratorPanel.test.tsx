@@ -23,7 +23,7 @@ const askBeforeLosingWork = vi.hoisted(() => vi.fn((_scope: string): true | Prom
 vi.mock('@/lib/projects/unsavedWork', () => ({ askBeforeLosingWork }));
 
 vi.mock('@/stores/editorStore', () => ({
-  useEditorStore: vi.fn(() => ({})),
+  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})) }),
 }));
 
 // The real hook reads window/visualViewport; the panel only branches on `mode`,
@@ -83,6 +83,7 @@ function mockStore(overrides: Record<string, unknown> = {}) {
       mockImplementation: (impl: (selector: (s: unknown) => unknown) => unknown) => void;
     }
   ).mockImplementation(selector => selector(state));
+  vi.mocked(useEditorStore.getState).mockReturnValue(state as never);
 }
 
 const MOCK_PLAN = {
@@ -501,6 +502,18 @@ describe('OrchestratorPanel', () => {
       await act(async () => { fireEvent.click(screen.getByText('Start Building')); });
       expect(mockRunPipelineFromPlan).toHaveBeenCalledTimes(isAgreed ? 1 : 0);
     }
+  });
+
+  it('does not build another plan than the one that the author was asked about', async () => {
+    mockStore({ orchestratorStatus: 'awaiting_approval', currentPlan: MOCK_PLAN, stepStatuses: {} });
+    render(<OrchestratorPanel />);
+    mockRunPipelineFromPlan.mockClear();
+    let answer: (isAgreed: boolean) => void = () => {};
+    askBeforeLosingWork.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByText('Start Building'));
+    mockStore({ orchestratorStatus: 'awaiting_approval', currentPlan: { ...MOCK_PLAN }, stepStatuses: {} });
+    await act(async () => { answer(true); });
+    expect(mockRunPipelineFromPlan).not.toHaveBeenCalled();
   });
 
   it('Cancel button during execution calls cancelPipeline', () => {

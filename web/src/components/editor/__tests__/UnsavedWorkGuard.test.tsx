@@ -55,7 +55,7 @@ describe('the question', () => {
 
   it.each([['saved', true], ['failed', false], ['cancelled', false]] as const)('saves the project first, and goes on when that %s: %s', async (status, goesOn) => {
     useEditorStore.setState({ sceneModified: true });
-    vi.mocked(saveOpenProject).mockResolvedValue({ status } as never);
+    vi.mocked(saveOpenProject).mockResolvedValue({ status, result: { ok: true } } as never);
     const outcome = askBeforeLosingWork('scene');
     await screen.findByRole('dialog');
     answer('Save first');
@@ -82,13 +82,86 @@ describe('the question', () => {
     expect(await outcome).toBe(false);
   });
 
-  it('is answered with no when another one takes its place, or nobody is left to answer', async () => {
+  it('lets the assistant wait for the answer before, and says who asks', async () => {
+    useEditorStore.setState({ sceneModified: true });
+    const first = askBeforeLosingWork('scene');
+    const second = askBeforeLosingWork('scene', 'assistant');
+    expect((await screen.findByRole('dialog')).textContent).not.toContain('assistant');
+    answer('Cancel');
+    expect(await first).toBe(false);
+    expect((await screen.findByRole('dialog')).textContent).toContain('the assistant wants to put another one in its place');
+    answer('Go on without saving');
+    expect(await second).toBe(true);
+    const project = askBeforeLosingWork('project', 'assistant');
+    expect((await screen.findByRole('dialog')).textContent).toContain('the assistant wants to replace them');
+    answer('Cancel');
+    expect(await project).toBe(false);
+  });
+
+  it('is not asked a second time when the answer before it has saved everything', async () => {
+    useEditorStore.setState({ sceneModified: true });
+    vi.mocked(saveOpenProject).mockImplementation(async () => {
+      useEditorStore.setState(SAVED);
+      return { status: 'saved', result: { ok: true } };
+    });
+    const first = askBeforeLosingWork('scene');
+    const second = askBeforeLosingWork('scene', 'assistant');
+    await screen.findByRole('dialog');
+    answer('Save first');
+    expect(await first).toBe(true);
+    expect(await second).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('is not asked about a project that was closed while it waited', async () => {
+    useEditorStore.setState({ sceneModified: true });
+    const first = askBeforeLosingWork('scene');
+    const second = askBeforeLosingWork('scene', 'assistant');
+    await screen.findByRole('dialog');
+    act(() => { useEditorStore.setState({ projectId: 'other' }); });
+    answer('Cancel');
+    expect(await first).toBe(false);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await second).toBe(false);
+  });
+
+  it('is answered with no when nobody is left to answer', async () => {
     useEditorStore.setState({ sceneModified: true });
     const first = askBeforeLosingWork('scene');
     const second = askBeforeLosingWork('scene');
-    expect(await first).toBe(false);
+    await screen.findByRole('dialog');
     cleanup();
+    expect(await first).toBe(false);
     expect(await second).toBe(false);
+  });
+
+  it.each([
+    ['scene', 'others', true],
+    ['scene', ['other'], true],
+    ['scene', ['open'], false],
+    ['project', 'others', false],
+    ['project', ['other'], false],
+  ] as const)('does not go on over what a save has left out: %s, %j', async (scope, leftOut, goesOn) => {
+    useEditorStore.setState({ sceneModified: true, activeSceneId: 'open' });
+    vi.mocked(saveOpenProject).mockResolvedValue({ status: 'saved', result: { ok: true, isPartial: true, leftOut: typeof leftOut === 'string' ? leftOut : [...leftOut] } });
+    const outcome = askBeforeLosingWork(scope);
+    await screen.findByRole('dialog');
+    answer('Save first');
+    expect(await outcome).toBe(goesOn);
+  });
+
+  it.each(['Go on without saving', 'Save first'])('does not go on in another project: %s', async (name) => {
+    useEditorStore.setState({ sceneModified: true });
+    vi.mocked(saveOpenProject).mockImplementation(async () => {
+      useEditorStore.setState({ projectId: 'other' });
+      return { status: 'saved', result: { ok: true } };
+    });
+    const outcome = askBeforeLosingWork('scene');
+    await screen.findByRole('dialog');
+    if (name !== 'Save first') act(() => { useEditorStore.setState({ projectId: 'other' }); });
+    answer(name);
+    expect(await outcome).toBe(false);
   });
 });
 

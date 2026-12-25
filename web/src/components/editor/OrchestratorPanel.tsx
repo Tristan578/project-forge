@@ -385,10 +385,13 @@ export function OrchestratorPanel() {
   const handleStartPipeline = useCallback(() => {
     disarmDiscard();
     // The game is built in a new scene.
-    const goesOn = askBeforeLosingWork('scene');
-    if (goesOn === true) void runPipelineFromPlan();
-    else void goesOn.then((isAgreed) => { if (isAgreed) void runPipelineFromPlan(); });
-  }, [runPipelineFromPlan, disarmDiscard]);
+    void (async () => {
+      const goesOn = askBeforeLosingWork('scene');
+      // Another plan can have come while the author was asked.
+      if (goesOn !== true && !(await goesOn && useEditorStore.getState().currentPlan === plan)) return;
+      await runPipelineFromPlan();
+    })();
+  }, [runPipelineFromPlan, disarmDiscard, plan]);
 
   const handleCancel = useCallback(() => {
     cancelPipeline();

@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@/test/utils/componentTestUtils';
 import { ToolCallCard } from '../ToolCallCard';
+import { saveWork } from '@/lib/projects/unsavedWork';
+import { useEditorStore } from '@/stores/editorStore';
 import { usePublishStore } from '@/stores/publishStore';
 import { TOOL_CALL_STATUSES, type ToolCallStatus, type ToolCallStatusName } from '@/stores/chatStore';
 
@@ -16,6 +18,11 @@ vi.mock('lucide-react', () => ({
   XCircle: (props: Record<string, unknown>) => <span data-testid="x-circle-icon" {...props} />,
   ShieldAlert: (props: Record<string, unknown>) => <span data-testid="shield-alert-icon" {...props} />,
   Ban: (props: Record<string, unknown>) => <span data-testid="ban-icon" {...props} />,
+}));
+
+vi.mock('@/lib/projects/unsavedWork', () => ({
+  hasUnsavedMark: (_scope: string, { sceneModified }: { sceneModified?: boolean }) => sceneModified === true,
+  saveWork: vi.fn(async () => true),
 }));
 
 const sceneNodes: Record<string, { entityId: string; name: string }> = {
@@ -437,6 +444,41 @@ describe('ToolCallCard', () => {
       expect(document.querySelectorAll('button button')).toHaveLength(0);
       cleanup();
     });
+  });
+});
+
+describe('a tool that replaces unsaved work', () => {
+  const card = (name: string, input = {}) => render(<ToolCallCard toolCall={{ id: 'tc-r', name, input, status: 'approval-required', undoable: false, approvalId: 'a' }} />);
+  const setEditor = (state: Record<string, unknown>) => vi.mocked(useEditorStore).mockImplementation(((selector: (s: Record<string, unknown>) => unknown) =>
+    selector({ undo: vi.fn(), sceneGraph: { nodes: sceneNodes, rootIds: ['e-1'] }, engineMode: 'edit', projectId: 'p', ...state })) as never);
+  afterEach(() => { cleanup(); setEditor({}); });
+
+  it.each([
+    ['new_scene', {}, 'scene'], ['load_scene', {}, 'scene'], ['load_template', {}, 'scene'],
+    ['create_scene_from_description', { clearExisting: true }, 'scene'], ['restore_checkpoint', {}, 'project'],
+  ])('offers to save before %s is approved', async (name, input, scope) => {
+    setEditor({ sceneModified: true });
+    card(name, input);
+    expect(screen.getByTestId('approval-unsaved').textContent).toContain('you are asked about them');
+    fireEvent.click(screen.getByRole('button', { name: 'Save now' }));
+    expect(screen.getByRole('button', { name: 'Saving...' })).toHaveProperty('disabled', true);
+    expect(saveWork).toHaveBeenLastCalledWith(scope);
+    await screen.findByRole('button', { name: 'Save now' });
+  });
+
+  it.each([
+    ['everything is saved', {}, 'new_scene'],
+    ['the tool replaces nothing', { sceneModified: true }, 'create_scene_from_description'],
+  ])('says nothing when %s', (_what, state, name) => {
+    setEditor(state);
+    card(name);
+    expect(screen.queryByTestId('approval-unsaved')).toBeNull();
+  });
+
+  it('offers no save while the game runs', () => {
+    setEditor({ sceneModified: true, engineMode: 'play' });
+    card('new_scene');
+    expect(screen.getByTestId('approval-unsaved').querySelector('button')).toBeNull();
   });
 });
 

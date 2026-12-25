@@ -456,7 +456,7 @@ export const compoundHandlers: Record<string, ToolHandler> = {
     // asked to replace, then report success — the same false-success class
     // `newScene` was made boolean to close (#10056). Stop before spawning.
     if (clearExisting) {
-      if (!await askBeforeLosingWork('scene')) return { success: false, error: KEPT_OPEN_SCENE };
+      if (!await askBeforeLosingWork('scene', 'assistant')) return { success: false, error: KEPT_OPEN_SCENE };
       let cleared: boolean;
       try {
         cleared = ctx.store.newScene();

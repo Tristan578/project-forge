@@ -1,3 +1,5 @@
+// First: it has to listen before the router does.
+import '@/lib/navigation/historySteps';
 import * as Sentry from '@sentry/nextjs';
 import { registerBotIdProtection } from '@/lib/security/botIdClient';
 import {
