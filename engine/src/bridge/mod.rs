@@ -402,6 +402,7 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, query::process_quality_queries)
             .add_systems(Update, query::process_reverb_zone_queries)
             .add_systems(Update, query::process_play_state_queries)
+            .add_systems(Last, query::process_object_state_queries)
             .add_systems(Update, render_errors::emit_command_error_reports)
             // Render-error reports (#8887). Always-active: a published game can
             // hit a GPU error as easily as the editor can.
@@ -542,10 +543,13 @@ impl Plugin for SelectionPlugin {
             // resolve by topological accident (PF-1172 / #9274, #10616).
             .add_systems(Update, core_systems::apply_mode_change_requests.in_set(ModeRestoreSet))
             .add_systems(Update, scripts::apply_input_binding_updates.in_set(PlayCommandSet))
-            .add_systems(Update, physics::apply_physics_updates.in_set(PlayCommandSet))
-            .add_systems(Update, physics::apply_physics_toggles.in_set(PlayCommandSet))
+            // The toggle first: it adds the physics that the update changes.
+            .add_systems(Update, (
+                physics::apply_physics_toggles,
+                physics::apply_physics_updates,
+            ).chain().in_set(PlayCommandSet))
             .add_systems(Update, physics::apply_force_applications.in_set(PlayCommandSet))
-            .add_systems(Update, scripts::apply_script_updates.in_set(PlayCommandSet))
+            .add_systems(Update, scripts::apply_script_changes.in_set(PlayCommandSet))
             // 2D Physics systems (always-active, metadata-only).
             //
             // The toggle/update pair is `.chain()`ed, and the order is load-bearing:
@@ -559,8 +563,7 @@ impl Plugin for SelectionPlugin {
             // is applied second, resetting the patch. A bare tuple is UNORDERED with
             // no sync point at all, so leaving these unchained lets a
             // `set_physics_2d` + enable pair on a fresh entity resolve either way
-            // nondeterministically. The 3D pair needs no such ordering because
-            // `apply_physics_updates` never inserts.
+            // nondeterministically. The 3D pair above has the same order.
             //
             // `.in_set(Physics2dWriteSet)` closes the SECOND ambiguity on the
             // same components (PF-1172 / #9274). The chain above makes the pair
@@ -596,7 +599,6 @@ impl Plugin for SelectionPlugin {
             ))
             // Script and audio systems (always-active, split to stay under tuple limit)
             .add_systems(Update, (
-                scripts::apply_script_removals.in_set(PlayCommandSet),
                 audio::apply_audio_updates.in_set(PlayCommandSet),
                 audio::apply_audio_removals.in_set(PlayCommandSet),
             ))
@@ -631,7 +633,6 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, particles::apply_particle_updates.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_toggles.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_removals.in_set(PlayCommandSet))
-            .add_systems(Update, particles::apply_particle_preset_requests.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_playback.in_set(PlayCommandSet));
 
         // WebGPU-only: sync ParticleData to bevy_hanabi GPU effects
