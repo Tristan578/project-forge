@@ -71,10 +71,6 @@ export function useCelebrations(): UseCelebrationsReturn {
       const count = state.nodeCount;
       if (count === prevCount) return;
 
-      if (prevCount === 0 && count > 0) {
-        const d = checkMilestone('FIRST_ENTITY');
-        if (d) enqueueData(d.title, d.message);
-      }
       if (prevCount < 50 && count >= 50) {
         const d = checkMilestone('ENTITY_COUNT_50');
         if (d) enqueueData(d.title, d.message);
@@ -90,25 +86,8 @@ export function useCelebrations(): UseCelebrationsReturn {
     return unsub;
   }, [enqueueData]);
 
-  // Subscribe to engine mode changes for FIRST_PLAY
-  useEffect(() => {
-    let playFired = false;
-    let prevMode = useEditorStore.getState().engineMode;
-
-    const unsub = useEditorStore.subscribe((state) => {
-      const mode = state.engineMode;
-      if (mode === prevMode) return;
-      prevMode = mode;
-
-      if (!playFired && mode === 'play') {
-        playFired = true;
-        const d = checkMilestone('FIRST_PLAY');
-        if (d) enqueueData(d.title, d.message);
-      }
-    });
-
-    return unsub;
-  }, [enqueueData]);
+  // Nothing for the first object or the first Play (#10805): a card would cover the view, and take
+  // the Esc that stops the game.
 
   // Subscribe to pipeline status for FIRST_AI_GENERATION (#10170). Only a run
   // that actually finishes counts: 'executing' -> 'completed' is the one
