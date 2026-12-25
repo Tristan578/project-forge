@@ -362,6 +362,9 @@ test.describe('A generated 2D platformer @engine @engine-smoke', () => {
         { timeout: E2E_TIMEOUT_INTERACTION_MS },
       )
       .toEqual({ projectType: '2d', zoom: 48 });
+    // A person can see which picture the fox has, and choose another one.
+    await page.getByText('Fox', { exact: true }).first().click();
+    await expect(page.getByLabel('Built-in picture')).toHaveValue('builtin:fox', { timeout: E2E_TIMEOUT_INTERACTION_MS });
     // Asked of the engine, not of the Play button: the button refuses every
     // reopened game until #10668 is fixed, 3D ones too.
     await page.evaluate(() => (window as unknown as EditorWindow).__FORGE_DISPATCH('play', {}));
