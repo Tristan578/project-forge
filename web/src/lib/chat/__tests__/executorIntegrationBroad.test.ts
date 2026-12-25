@@ -112,6 +112,10 @@ const dispatchSpy = vi.fn<(cmd: string, payload: unknown) => void>();
 function seedEditorStore(): EditorState {
   const partial: Partial<EditorState> = {
     sceneName: 'Test Scene',
+    // An earlier tool's edit would make the next one ask before it replaces the scene.
+    sceneModified: false,
+    openSceneModified: false,
+    cloudModified: false,
     sceneGraph: {
       nodes: {
         'entity-1': {

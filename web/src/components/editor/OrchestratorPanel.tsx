@@ -26,6 +26,7 @@ import {
   Sparkles,
   AlertTriangle,
 } from 'lucide-react';
+import { askBeforeLosingWork } from '@/lib/projects/unsavedWork';
 import { useEditorStore } from '@/stores/editorStore';
 import type { OrchestratorStatus } from '@/stores/slices/orchestratorSlice';
 import { useDiscardConfirm } from '@/hooks/useDiscardConfirm';
@@ -383,7 +384,10 @@ export function OrchestratorPanel() {
 
   const handleStartPipeline = useCallback(() => {
     disarmDiscard();
-    void runPipelineFromPlan();
+    // The game is built in a new scene.
+    const goesOn = askBeforeLosingWork('scene');
+    if (goesOn === true) void runPipelineFromPlan();
+    else void goesOn.then((isAgreed) => { if (isAgreed) void runPipelineFromPlan(); });
   }, [runPipelineFromPlan, disarmDiscard]);
 
   const handleCancel = useCallback(() => {

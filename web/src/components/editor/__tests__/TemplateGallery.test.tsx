@@ -4,11 +4,14 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@/test/utils/componentTestUtils';
+import { render, screen, fireEvent, act, cleanup, waitFor } from '@/test/utils/componentTestUtils';
 import { TemplateGallery } from '../TemplateGallery';
 import { useEditorStore } from '@/stores/editorStore';
 import { AnalyticsEvent } from '@/lib/analytics/posthog';
 import { EngineDispatchThrewError, ENGINE_THREW_RELOAD_GUIDANCE } from '@/lib/scenes/engineDispatchThrew';
+
+const askBeforeLosingWork = vi.hoisted(() => vi.fn((_scope: string): true | Promise<boolean> => true));
+vi.mock('@/lib/projects/unsavedWork', () => ({ askBeforeLosingWork }));
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
@@ -117,6 +120,21 @@ describe('TemplateGallery', () => {
     render(<TemplateGallery isOpen={true} onClose={mockOnClose} />);
     fireEvent.click(screen.getByLabelText('Close template gallery'));
     expect(mockOnClose).toHaveBeenCalled();
+  });
+
+  it.each(['Blank Project', 'Platformer'])('leaves the open scene alone when the author keeps it: %s', async (card) => {
+    let answer: (isAgreed: boolean) => void = () => {};
+    askBeforeLosingWork.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    render(<TemplateGallery isOpen={true} onClose={mockOnClose} />);
+    const button = (await screen.findByText(card)).closest('button')!;
+    fireEvent.click(button);
+    // One at a time.
+    expect(button).toBeDisabled();
+    await act(async () => { answer(false); });
+    expect(button).not.toBeDisabled();
+    expect(mockNewScene).not.toHaveBeenCalled();
+    expect(mockLoadTemplate).not.toHaveBeenCalled();
+    expect(mockOnClose).not.toHaveBeenCalled();
   });
 
   it('calls newScene and onClose when Blank Project selected', () => {

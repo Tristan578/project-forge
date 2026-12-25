@@ -1,17 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useCallback, useState } from 'react';
+import { downloadOpenScene } from '@/lib/projects/downloadOpenScene';
+import { askBeforeLosingWork } from '@/lib/projects/unsavedWork';
 import { useEditorStore } from '@/stores/editorStore';
-import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
+import { openSceneFilePicker } from '@/lib/sceneFile';
 import { saveOpenProject } from '@/lib/projects/saveOpenProject';
 import { planFileSet, type SetChoice } from '@/lib/scenes/projectSet';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
-import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
 import { noticeFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
-import { isOpenSceneOnlyHere } from '@/lib/projects/cloudScenes';
 import { isPublishing } from '@/lib/publishing/publishProject';
 import { showError } from '@/lib/toast';
 import { Save, FolderOpen, FilePlus, FileDown, Download, Undo2, Redo2, Layers } from 'lucide-react';
@@ -19,23 +19,6 @@ import { ExportDialog } from './ExportDialog';
 import { SaveConflictHost } from './SaveConflictHost';
 import { SaveStatus } from './SaveStatus';
 import { SceneBrowser } from './SceneBrowser';
-import { useConfirmDialog } from '@/hooks/useConfirmDialog';
-import {
-  SCENE_EXPORTED_EVENT,
-  isSceneExportResponseFor,
-  newSceneExportRequestId,
-  type SceneExportedDetail,
-} from '@/lib/engine/sceneExportWire';
-
-// The prefab-instance registry (and its transitive definitions) is folded into
-// `e.detail.json` upstream, at the single `SCENE_EXPORTED` choke point in
-// `transformEvents.ts` — every consumer of that event, this toolbar's
-// download/cloud-save included, now receives already-folded JSON. Folding was
-// previously duplicated here, reading the LIVE registry at answer-time, which
-// raced a concurrent scene load (scene.FR-1 N1 BUG-3): `handleSave` /
-// `handleCloudSave` below stage the registry as it stood at REQUEST time
-// instead, so the upstream fold reflects what was active when the save was
-// asked for rather than whatever is active when the answer happens to land.
 
 // The toast for a `loadScene`/`newScene` that THREW is `sceneDispatchFailureMessage`
 // (`@/lib/scenes/engineDispatchThrew`): the store re-raises an engine throw as
@@ -49,7 +32,6 @@ export function SceneToolbar() {
   const sceneName = useEditorStore((s) => s.sceneName);
   const sceneModified = useEditorStore((s) => s.sceneModified);
   const cloudModified = useEditorStore((s) => s.cloudModified);
-  const saveScene = useEditorStore((s) => s.saveScene);
   const loadScene = useEditorStore((s) => s.loadScene);
   const newScene = useEditorStore((s) => s.newScene);
   const newSceneRefusal = useEditorStore((s) => s.newSceneRefusal);
@@ -63,60 +45,16 @@ export function SceneToolbar() {
   const undoDescription = useEditorStore((s) => s.undoDescription);
   const redoDescription = useEditorStore((s) => s.redoDescription);
   const projectId = useEditorStore((s) => s.projectId);
-  const cloudSaveStatus = useEditorStore((s) => s.cloudSaveStatus);
-  const setCloudModified = useEditorStore((s) => s.setCloudModified);
-  const openSceneModified = useEditorStore((s) => s.openSceneModified);
-  const setOpenSceneModified = useEditorStore((s) => s.setOpenSceneModified);
-  // Set while the engine is holding a scene it REJECTED rather than this
-  // project's. `saveScene`/`saveToCloud` already refuse in that state, but a
-  // silent refusal from a button press reads as a broken button — this is what
-  // turns the store's data guard into an answer for the user (#10056).
-  const sceneLoadError = useEditorStore((s) => s.sceneLoadError);
   const scenes = useEditorStore((s) => s.scenes);
   const activeSceneId = useEditorStore((s) => s.activeSceneId);
 
-  const { confirm, ConfirmDialogPortal } = useConfirmDialog();
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(sceneName);
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [showSceneBrowser, setShowSceneBrowser] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  // Correlation ids for the two exports this toolbar can be waiting on, or null
-  // when it is waiting on neither. These replace the plain pending-flags that
-  // used to consume whichever export landed first, whoever triggered it
-  // (PF-1103); holding the id is what makes "is this mine?" answerable.
-  const pendingDownloadRef = useRef<string | null>(null);
 
-  // Listen for SCENE_EXPORTED to download the scene.
-  useEffect(() => {
-    const handleExported = (e: CustomEvent<SceneExportedDetail>) => {
-      const downloadId = pendingDownloadRef.current;
-      if (downloadId !== null && isSceneExportResponseFor(downloadId, e.detail)) {
-        pendingDownloadRef.current = null;
-        downloadSceneFile(e.detail.json, e.detail.name);
-        // Without a project the file is the author's only save. The copy that auto-save makes is not one.
-        if (!projectId) {
-          setCloudModified(false);
-          setOpenSceneModified(false);
-        }
-      }
-    };
-    window.addEventListener(SCENE_EXPORTED_EVENT, handleExported as EventListener);
-    return () => window.removeEventListener(SCENE_EXPORTED_EVENT, handleExported as EventListener);
-  }, [projectId, setCloudModified, setOpenSceneModified]);
-
-  const handleSave = useCallback(() => {
-    if (sceneLoadError) {
-      showError(`${sceneLoadError.reason} Saving is disabled until a scene loads successfully.`);
-      return;
-    }
-    const requestId = newSceneExportRequestId();
-    pendingDownloadRef.current = requestId;
-    // Stage the registry as it stands RIGHT NOW, before the async round trip —
-    // not whatever it holds when the answer lands (scene.FR-1 N1 BUG-3).
-    stagePrefabInstancesForExport(requestId, loadPrefabInstances());
-    saveScene(requestId);
-  }, [saveScene, sceneLoadError]);
+  const handleSave = useCallback(() => { void downloadOpenScene(); }, []);
 
   const handleCloudSave = useCallback(() => { void saveOpenProject(); }, []);
 
@@ -133,6 +71,7 @@ export function SceneToolbar() {
       showSceneLoadRefusal(`The scene was not loaded. ${describeSceneLoadRefusal(refusal)} The current scene is unchanged.`, refusal);
       return;
     }
+    if (!await askBeforeLosingWork('scene')) return;
     // Its menus, HUDs and dialogue would join the project's (#10571). Ask before anything is loaded.
     let projectSet: SetChoice = 'both';
     // For a file that cannot be read this is `null`, and `loadScene` refuses it below.
@@ -212,13 +151,9 @@ export function SceneToolbar() {
   };
 
   const handleNew = useCallback(async () => {
-    // Other scenes, menus and conversations stay, so only the open scene counts.
-    // A save that is under way can still fail, and then the scene is in no other place.
-    if (sceneModified || openSceneModified || cloudSaveStatus === 'saving' || (projectId !== null && await isOpenSceneOnlyHere(projectId))) {
-      if (!await confirm('Replace the open scene with a new one? Its unsaved changes will be lost.')) return;
-    }
-    runNewScene();
-  }, [runNewScene, sceneModified, openSceneModified, cloudSaveStatus, projectId, confirm]);
+    const goesOn = askBeforeLosingWork('scene');
+    if (goesOn === true || await goesOn) runNewScene();
+  }, [runNewScene]);
 
   // Ctrl+S shortcut
   useEffect(() => {
@@ -386,7 +321,6 @@ export function SceneToolbar() {
         <Download size={13} />
       </button>
     </div>
-    <ConfirmDialogPortal />
     </>
   );
 }

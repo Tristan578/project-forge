@@ -2,6 +2,7 @@
  * Hook for tracking engine initialization status with timeout detection and retry logic.
  */
 
+import { reloadOnPurpose } from '@/lib/navigation/leaveOnPurpose';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   type InitPhase,
@@ -203,7 +204,7 @@ export function useEngineStatus(): EngineStatus & {
 
     // Reload the page to retry
     if (typeof window !== 'undefined') {
-      window.location.reload();
+      reloadOnPurpose();
     }
   }, [retryCount, clearTimeouts]);
 

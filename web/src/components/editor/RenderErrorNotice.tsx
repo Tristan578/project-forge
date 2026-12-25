@@ -21,6 +21,7 @@
  * still works after the viewport stops and is the first thing the copy asks for.
  */
 
+import { reloadOnPurpose } from '@/lib/navigation/leaveOnPurpose';
 import { useCallback } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button, InlineAlert } from '@spawnforge/ui';
@@ -33,7 +34,7 @@ const TARGET = 'min-h-[44px]';
 
 /** Indirection so tests can observe a reload without navigating jsdom. */
 export const renderErrorNoticeActions = {
-  reload: () => window.location.reload(),
+  reload: () => reloadOnPurpose(),
 };
 
 export function RenderErrorNotice() {

@@ -1,5 +1,6 @@
 'use client';
 
+import { reloadOnPurpose } from '@/lib/navigation/leaveOnPurpose';
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { captureException } from '@/lib/monitoring/sentry-client';
@@ -92,7 +93,7 @@ export class WasmErrorBoundary extends Component<Props, State> {
 
   private handleReload = () => {
     // Clear error state and reload page
-    window.location.reload();
+    reloadOnPurpose();
   };
 
   private handleRestore = () => {
@@ -125,7 +126,7 @@ export class WasmErrorBoundary extends Component<Props, State> {
       if (backupData) {
         if (restoreFromPayload(backupData)) {
           localStorage.removeItem('forge-editor-crash-backup');
-          window.location.reload();
+          reloadOnPurpose();
         } else {
           // Restore failed (e.g. quota still exceeded) — preserve backup
           console.error('[CrashBackup] Restore into localStorage failed; preserving backup.');
@@ -142,7 +143,7 @@ export class WasmErrorBoundary extends Component<Props, State> {
         if (data) {
           if (restoreFromPayload(data)) {
             return deleteFromIndexedDB('forge-editor-crash-backup').then(() => {
-              window.location.reload();
+              reloadOnPurpose();
             });
           }
           // Restore failed — preserve the IndexedDB backup

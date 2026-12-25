@@ -47,6 +47,7 @@ import { EarlierSetsOffer } from '@/components/editor/EarlierSetsOffer';
 import { SceneBrowser } from '@/components/editor/SceneBrowser';
 import { formatSavedAt } from '@/components/editor/SaveStatus';
 import { SceneToolbar } from '@/components/editor/SceneToolbar';
+import { UnsavedWorkGuard } from '@/components/editor/UnsavedWorkGuard';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
 import { loadProjectScenes, saveProjectScenes, type ProjectScenes, type SceneFileData } from '@/lib/scenes/sceneManager';
@@ -148,7 +149,7 @@ async function open() {
   openCloudScenes(loaded, editor().setScenes);
   await Promise.resolve();
   editor().setCloudSaveStatus('idle');
-  render(<SceneToolbar />);
+  render(<><SceneToolbar /><UnsavedWorkGuard /></>);
 }
 async function save(expected: 'saved' | 'error' = 'saved') {
   editor().setCloudSaveStatus('idle');
@@ -589,8 +590,8 @@ describe('a save', () => {
     const isAsked = async () => {
       fireEvent.keyDown(window, { key: 'N', ctrlKey: true, shiftKey: true });
       try {
-        const question = await screen.findByRole('alertdialog', {}, { timeout: 300 });
-        expect(question.textContent).toContain('Replace the open scene with a new one? Its unsaved changes will be lost.');
+        const question = await screen.findByRole('dialog', { name: 'Save your changes first?' }, { timeout: 300 });
+        expect(question.textContent).toContain('The open scene has changes that are not saved');
         fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
         return true;
       } catch {
@@ -632,6 +633,30 @@ describe('a save', () => {
     expect(markOf(engine)).not.toBe('main 2');
   });
 
+  it('can come first when another scene takes the place of the open one, which stays when the save fails', async () => {
+    await saveTwoLevels();
+    const newSceneAfter = async (answer: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'New scene' }));
+      fireEvent.click(await screen.findByRole('button', { name: answer }));
+      await act(async () => { await Promise.resolve(); });
+    };
+    edit('main 2');
+    act(() => { useEditorStore.setState({ sceneModified: true }); });
+    fault = (_url, method) => (method === 'PUT' ? 'offline' : undefined);
+    await newSceneAfter('Save first');
+    await waitFor(() => expect(editor().cloudSaveStatus).toBe('error'));
+    expect(markOf(engine)).toBe('main 2');
+    fault = undefined;
+    await newSceneAfter('Save first');
+    await waitFor(() => expect(markOf(engine)).not.toBe('main 2'));
+    expect(await cloudMarks()).toMatchObject({ Main: 'main 2' });
+    edit('scratch');
+    act(() => { useEditorStore.setState({ sceneModified: true }); });
+    await newSceneAfter('Go on without saving');
+    expect(markOf(engine)).not.toBe('scratch');
+    expect(await cloudMarks()).toMatchObject({ Main: 'main 2' });
+  });
+
   it('is needed after a change to the list, and after an edit that was only kept for recovery', async () => {
     const mark = () => screen.queryByText('*') !== null;
     await saveTwoLevels();
@@ -656,7 +681,7 @@ describe('a save', () => {
     expect(JSON.parse([...idb.values()][0])).toMatchObject({ basedOn: 2 });
     // A new scene in its place would lose them, whichever mark is set.
     fireEvent.click(screen.getByRole('button', { name: 'New scene' }));
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Save your changes first?' })).getByRole('button', { name: 'Cancel' }));
     expect(markOf(engine)).toBe('main 1b');
     fireEvent.click(screen.getByRole('button', { name: 'Download a copy' }));
     await act(async () => { await Promise.resolve(); });

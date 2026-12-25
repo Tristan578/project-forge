@@ -7,6 +7,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { TokenDepletedModal } from '../TokenDepletedModal';
 
+const askBeforeLosingWork = vi.hoisted(() => vi.fn((_scope: string): true | Promise<boolean> => true));
+vi.mock('@/lib/projects/unsavedWork', () => ({ askBeforeLosingWork }));
+
 vi.mock('lucide-react', () => ({
   AlertCircle: (props: Record<string, unknown>) => <span data-testid="alert-icon" {...props} />,
   ArrowUpCircle: (props: Record<string, unknown>) => <span data-testid="arrow-icon" {...props} />,
@@ -86,6 +89,17 @@ describe('TokenDepletedModal', () => {
     expect(screen.getByTestId('upgrade-plan-button')).toBeInTheDocument();
     expect(screen.getByTestId('buy-token-pack-button')).toBeInTheDocument();
     expect(screen.getByTestId('byok-link')).toBeInTheDocument();
+  });
+
+  it('stays when the author keeps their unsaved work', async () => {
+    mockChatState.showTokenDepletedModal = true;
+    askBeforeLosingWork.mockReturnValueOnce(Promise.resolve(false));
+    render(<TokenDepletedModal />);
+    fireEvent.click(screen.getByTestId('upgrade-plan-button'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(askBeforeLosingWork).toHaveBeenLastCalledWith('project');
+    expect(pushMock).not.toHaveBeenCalled();
   });
 
   it('navigates to /pricing when Upgrade Plan is clicked', () => {

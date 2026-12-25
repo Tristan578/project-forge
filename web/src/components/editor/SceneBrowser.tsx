@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import { Button } from '@spawnforge/ui';
+import { askBeforeLosingWork } from '@/lib/projects/unsavedWork';
 import { planCheckpointSet } from '@/lib/scenes/projectSet';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { useEditorStore } from '@/stores/editorStore';
@@ -82,6 +83,8 @@ export function SceneBrowser({ isOpen, onClose }: SceneBrowserProps) {
       setBusy(true);
       setActionError(null);
       const restore = async () => {
+        const goesOn = askBeforeLosingWork('project');
+        if (goesOn !== true && !await goesOn) return null;
         // Its menus, HUDs and dialogue would join the project's (#10571).
         const snapshot = checkpoints.find((checkpoint) => checkpoint.id === checkpointId)?.snapshot;
         const plan = snapshot === undefined ? null : planCheckpointSet(snapshot, 'both');

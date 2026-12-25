@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useDialogLayer } from '@spawnforge/ui';
 import { Gamepad2, Zap, Crosshair, Puzzle, Compass, X, AlertTriangle, Loader2 } from 'lucide-react';
+import { askBeforeLosingWork } from '@/lib/projects/unsavedWork';
 import { useEditorStore } from '@/stores/editorStore';
 import { trackEvent, AnalyticsEvent } from '@/lib/analytics/posthog';
 import { offerCustomizeWithAi } from '@/lib/chat/customizeWithAi';
@@ -88,6 +89,13 @@ export function TemplateGallery({ isOpen, onClose }: TemplateGalleryProps) {
   }, [isOpen]);
 
   const handleSelectTemplate = async (templateId: string | null) => {
+    const goesOn = askBeforeLosingWork('scene');
+    if (goesOn !== true) {
+      setPendingTemplateId(templateId ?? '');
+      const isAgreed = await goesOn;
+      setPendingTemplateId(null);
+      if (!isAgreed) return;
+    }
     if (templateId === null) {
       // Blank project. Firing GAME_CREATED and closing no matter what
       // `newScene()` returned reported a blank project the engine never

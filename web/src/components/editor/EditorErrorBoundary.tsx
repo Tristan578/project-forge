@@ -1,5 +1,6 @@
 'use client';
 
+import { reloadOnPurpose } from '@/lib/navigation/leaveOnPurpose';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, ArrowLeft } from 'lucide-react';
 import { captureException } from '@/lib/monitoring/sentry-client';
@@ -23,7 +24,7 @@ export class EditorErrorBoundary extends Component<Props, State> {
     this.setState({ errorInfo });
   }
 
-  private handleReload = () => { window.location.reload(); };
+  private handleReload = () => { reloadOnPurpose(); };
 
   // A hard navigation is the point here, not an oversight the rule would fix.
   // This runs with `hasError: true` latched on a boundary that React will not

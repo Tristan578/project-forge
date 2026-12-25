@@ -20,6 +20,9 @@ vi.mock('@/stores/editorStore', () => ({
   getCommandBatchDispatcher: vi.fn(() => null),
 }));
 
+const askBeforeLosingWork = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('@/lib/projects/unsavedWork', () => ({ askBeforeLosingWork, KEPT_OPEN_SCENE: 'kept' }));
+
 import { executeToolCall } from '../executor';
 
 // ── Store factory ─────────────────────────────────────────────────────────────
@@ -484,6 +487,15 @@ describe('legacy: create_scene_from_description', () => {
     }, store);
 
     expect(store.newScene).toHaveBeenCalledOnce();
+  });
+
+  it('changes nothing when the user keeps the open scene', async () => {
+    askBeforeLosingWork.mockResolvedValueOnce(false);
+    const store = makeStore({ primaryId: 'ent1' });
+    const result = await executeToolCall('create_scene_from_description', { entities: [{ name: 'Box', type: 'cube' }], clearExisting: true }, store);
+    expect(result).toMatchObject({ success: false, error: 'kept' });
+    expect(store.newScene).not.toHaveBeenCalled();
+    expect(store.spawnEntity).not.toHaveBeenCalled();
   });
 
   it('does NOT call newScene when clearExisting is false', async () => {

@@ -3,6 +3,7 @@
 import { useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, ArrowUpCircle, CreditCard, Key } from 'lucide-react';
+import { askBeforeLosingWork } from '@/lib/projects/unsavedWork';
 import { useChatStore } from '@/stores/chatStore';
 import { useUserStore } from '@/stores/userStore';
 import { TIER_DISPLAY_NAMES } from '@/lib/billing/tierPlans';
@@ -25,10 +26,16 @@ export function TokenDepletedModal() {
   // store slice on the way to a billing page the user is expected to come back
   // from. It is also what `@next/next/no-location-assign-relative-destination`
   // flags — the rule and the behaviour want the same thing here.
+  const leaveFor = useCallback((address: string) => {
+    const goesOn = askBeforeLosingWork('project');
+    if (goesOn === true) router.push(address);
+    else void goesOn.then((isAgreed) => { if (isAgreed) router.push(address); });
+  }, [router]);
+
   const handleUpgrade = useCallback(() => {
     setShowModal(false);
-    router.push('/pricing');
-  }, [setShowModal, router]);
+    leaveFor('/pricing');
+  }, [setShowModal, leaveFor]);
 
   // `/settings?tab=tokens`: the Tokens tab is where the packs are sold (the
   // Billing tab only upgrades plans). Settings sections are TABS on /settings,
@@ -36,8 +43,8 @@ export function TokenDepletedModal() {
   // deliberately non-dismissible, so a dead link here strands a paying user.
   const handleBuyTokens = useCallback(() => {
     setShowModal(false);
-    router.push(SETTINGS_TOKENS_HREF);
-  }, [setShowModal, router]);
+    leaveFor(SETTINGS_TOKENS_HREF);
+  }, [setShowModal, leaveFor]);
 
   // The tab id is `keys`, NOT `api-keys` (SettingsPage TABS). This one matters
   // more than it looks: SettingsPage validates ?tab= against its tab ids and
@@ -45,8 +52,8 @@ export function TokenDepletedModal() {
   // render a page that looks fine while quietly failing the BYOK journey.
   const handleByok = useCallback(() => {
     setShowModal(false);
-    router.push(SETTINGS_KEYS_HREF);
-  }, [setShowModal, router]);
+    leaveFor(SETTINGS_KEYS_HREF);
+  }, [setShowModal, leaveFor]);
 
   if (!showModal) return null;
 

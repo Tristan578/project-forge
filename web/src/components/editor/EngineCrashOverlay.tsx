@@ -1,5 +1,6 @@
 'use client';
 
+import { reloadOnPurpose } from '@/lib/navigation/leaveOnPurpose';
 import { useState, useEffect, useCallback } from 'react';
 import { AlertTriangle, RefreshCw, RotateCcw, Save } from 'lucide-react';
 import { onEngineCrash, isEngineCrashed, getEngineCrashMessage, resetEngine, recoverEngine } from '@/hooks/useEngine';
@@ -35,7 +36,7 @@ export function EngineCrashOverlay() {
 
   const handleReloadEngine = useCallback(() => {
     resetEngine();
-    window.location.reload();
+    reloadOnPurpose();
   }, []);
 
   const handleSaveAndRefresh = useCallback(() => {
@@ -47,7 +48,7 @@ export function EngineCrashOverlay() {
       }
     } catch { /* If localStorage fails, still reload */ }
     resetEngine();
-    window.location.reload();
+    reloadOnPurpose();
   }, []);
 
   if (!crashed) return null;

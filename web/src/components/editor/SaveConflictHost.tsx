@@ -1,5 +1,6 @@
 'use client';
 
+import { reloadOnPurpose } from '@/lib/navigation/leaveOnPurpose';
 import { keepSetForLater } from '@/lib/scenes/projectSet';
 import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
 import { showError } from '@/lib/toast';
@@ -22,7 +23,7 @@ export function SaveConflictHost() {
         + 'Nothing was changed. Cancel and download the scene as a file, or free up browser storage, and try again.');
       return;
     }
-    window.location.reload();
+    reloadOnPurpose();
   };
   return (
     <SaveConflictDialog

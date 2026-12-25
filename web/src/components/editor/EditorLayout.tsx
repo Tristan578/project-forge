@@ -52,6 +52,7 @@ import { GenerationStatus } from './GenerationStatus';
 import { HelpMenu } from './HelpMenu';
 import { AutoSaveRecovery } from './AutoSaveRecovery';
 import { ProjectSetChoiceDialog } from './ProjectSetChoiceDialog';
+import { UnsavedWorkGuard } from './UnsavedWorkGuard';
 import { TokenWarningBanner } from './TokenWarningBanner';
 import { TokenDepletedModal } from './TokenDepletedModal';
 import { Celebration } from '@/components/ui/Celebration';
@@ -719,6 +720,7 @@ export function EditorLayout() {
         <AutoSaveRecovery />
         <SaveConflictHost />
         <ProjectSetChoiceDialog />
+        <UnsavedWorkGuard />
         <ChatOverlay />
         <SceneTransitionOverlay />
         <DialogueOverlay />
@@ -789,6 +791,7 @@ export function EditorLayout() {
 
       <AutoSaveRecovery />
       <ProjectSetChoiceDialog />
+      <UnsavedWorkGuard />
       <ChatOverlay />
       <SceneTransitionOverlay />
       <DialogueOverlay />

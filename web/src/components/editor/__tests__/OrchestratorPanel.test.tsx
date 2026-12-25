@@ -4,7 +4,7 @@
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen, fireEvent } from '@/test/utils/componentTestUtils';
+import { render, cleanup, screen, fireEvent, act } from '@/test/utils/componentTestUtils';
 import { OrchestratorPanel, STEP_LABELS } from '../OrchestratorPanel';
 import { useEditorStore } from '@/stores/editorStore';
 import {
@@ -18,6 +18,9 @@ import {
   SIGNED_OUT_MESSAGE,
 } from '@/stores/slices/orchestratorSlice';
 import type { OrchestratorPlan } from '@/lib/game-creation/types';
+
+const askBeforeLosingWork = vi.hoisted(() => vi.fn((_scope: string): true | Promise<boolean> => true));
+vi.mock('@/lib/projects/unsavedWork', () => ({ askBeforeLosingWork }));
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
@@ -487,6 +490,17 @@ describe('OrchestratorPanel', () => {
 
     fireEvent.click(screen.getByText('Start Building'));
     expect(mockRunPipelineFromPlan).toHaveBeenCalled();
+  });
+
+  it('builds only after the author agrees to lose the open scene', async () => {
+    mockStore({ orchestratorStatus: 'awaiting_approval', currentPlan: MOCK_PLAN, stepStatuses: {} });
+    render(<OrchestratorPanel />);
+    mockRunPipelineFromPlan.mockClear();
+    for (const isAgreed of [false, true]) {
+      askBeforeLosingWork.mockReturnValueOnce(Promise.resolve(isAgreed));
+      await act(async () => { fireEvent.click(screen.getByText('Start Building')); });
+      expect(mockRunPipelineFromPlan).toHaveBeenCalledTimes(isAgreed ? 1 : 0);
+    }
   });
 
   it('Cancel button during execution calls cancelPipeline', () => {

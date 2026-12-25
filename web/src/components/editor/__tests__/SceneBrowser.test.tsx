@@ -8,6 +8,9 @@ import { render, screen, fireEvent, cleanup, act } from '@/test/utils/componentT
 import { SceneBrowser } from '../SceneBrowser';
 import { useEditorStore } from '@/stores/editorStore';
 
+const askBeforeLosingWork = vi.hoisted(() => vi.fn((_scope: string): true | Promise<boolean> => true));
+vi.mock('@/lib/projects/unsavedWork', () => ({ askBeforeLosingWork }));
+
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(),
 }));
@@ -238,6 +241,16 @@ describe('SceneBrowser', () => {
     expect(mockCreateCheckpoint).toHaveBeenCalled();
     // The list is re-read after creating so the new checkpoint appears.
     expect(mockListCheckpoints.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('restores nothing when the author wants to keep unsaved work', async () => {
+    mockListCheckpoints.mockReturnValue([{ id: 'cp1', label: 'pre-change', createdAt: 't', snapshot: { scenes: [] } }]);
+    askBeforeLosingWork.mockReturnValueOnce(Promise.resolve(false));
+    render(<SceneBrowser isOpen onClose={mockOnClose} />);
+    fireEvent.click(screen.getByLabelText('Restore pre-change'));
+    await act(async () => { fireEvent.click(screen.getByLabelText('Confirm restore pre-change')); });
+    expect(askBeforeLosingWork).toHaveBeenLastCalledWith('project');
+    expect(mockRestoreCheckpoint).not.toHaveBeenCalled();
   });
 
   it('restores a checkpoint after confirmation', async () => {

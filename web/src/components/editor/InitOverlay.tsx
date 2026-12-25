@@ -1,5 +1,6 @@
 'use client';
 
+import { reloadOnPurpose } from '@/lib/navigation/leaveOnPurpose';
 import { Button, InlineAlert } from '@spawnforge/ui';
 import { useEngineStatus, PHASE_LABELS, type PhaseStatus } from '@/hooks/useEngineStatus';
 import { copyInitLogToClipboard } from '@/lib/initLog';
@@ -161,7 +162,7 @@ export function InitOverlay() {
 
   const handleSwitchToWebGL2 = () => {
     setPreferredBackend('webgl2');
-    window.location.reload();
+    reloadOnPurpose();
   };
 
   const showFailedState = retryCount >= 3 || (!canRetry && (isTimedOut || error));
@@ -226,7 +227,7 @@ export function InitOverlay() {
                     <button
                       onClick={() => {
                         setPreferredBackend('webgl2');
-                        window.location.reload();
+                        reloadOnPurpose();
                       }}
                       className="rounded bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-500"
                     >

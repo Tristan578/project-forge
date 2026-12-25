@@ -116,6 +116,9 @@ What the game does to a tree's variables during Play, through action nodes or `f
 ## Auto-Save
 While a project has unsaved edits, the editor keeps a recovery copy in the browser: two seconds after your last edit, and at least every 30 seconds while you go on editing. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play.
 
+## Before unsaved work is lost
+When something would replace the open scene or leave the project while there are unsaved changes, the editor asks: **Save first**, **Go on without saving** or **Cancel**. If the save fails, nothing is replaced. Without a project, **Download first** saves the scene as a file. While the game runs there is no save button: cancel and stop the game first. When you close or reload the tab, the browser asks in its own words and cannot offer to save. With nothing unsaved, nobody is asked.
+
 ## Cloud Storage
 With a SpawnForge account, projects are stored in the cloud. **Save** (Ctrl+S) stores the whole project: all its scenes, with their names, their order and the start scene, and its menus and conversations. Opening the project on another computer brings all of it back.
 

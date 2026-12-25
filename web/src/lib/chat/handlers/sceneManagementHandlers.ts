@@ -3,6 +3,7 @@
  * scene transitions, templates, quality presets, and documentation tools.
  */
 
+import { askBeforeLosingWork, KEPT_OPEN_SCENE } from '@/lib/projects/unsavedWork';
 import type { SetOutcome } from '@/lib/scenes/projectSet';
 import { z } from 'zod';
 import type { ToolHandler, ExecutionResult, InputBinding } from './types';
@@ -123,6 +124,7 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     // Its scripts are turned off first: the JSON can come from anyone, and Play would
     // run them as the person who is signed in.
     const { json, turnedOff } = turnOffFileScripts(p.data.json);
+    if (!await askBeforeLosingWork('scene')) return { success: false, error: KEPT_OPEN_SCENE };
     let accepted: boolean;
     try {
       accepted = ctx.store.loadScene(json, { rejectionStrandsEditor: false, projectSet: p.data.menus ?? 'both' });
@@ -154,6 +156,7 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
   },
 
   new_scene: async (_args, ctx): Promise<ExecutionResult> => {
+    if (!await askBeforeLosingWork('scene')) return { success: false, error: KEPT_OPEN_SCENE };
     let accepted: boolean;
     try {
       accepted = ctx.store.newScene();
@@ -497,6 +500,7 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
   restore_checkpoint: async (args, ctx): Promise<ExecutionResult> => {
     const p = parseArgs(z.object({ checkpointId: z.string().min(1), menus: zSetChoice.optional() }), args);
     if (p.error) return p.error;
+    if (!await askBeforeLosingWork('project')) return { success: false, error: KEPT_OPEN_SCENE };
     const restored = await ctx.store.restoreCheckpoint(p.data.checkpointId, p.data.menus ?? 'both');
     return restored
       ? { success: true, result: { message: `Restored checkpoint. ${describeSetOutcome(ctx.store.sceneSetOutcome())}` } }
@@ -618,6 +622,7 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     // is not attached yet, and a scene the engine acknowledged but never
     // applied. Anything short of an explicit success is a failure here — this
     // handler used to discard the result and report success unconditionally.
+    if (!await askBeforeLosingWork('scene')) return { success: false, error: KEPT_OPEN_SCENE };
     const result = await ctx.store.loadTemplate(p.data.templateId);
     if (!result?.success) {
       return { success: false, error: result?.error ?? `Failed to load template: ${p.data.templateId}` };
