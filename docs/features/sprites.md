@@ -6,7 +6,7 @@ A 2D project is made of sprites: flat pictures that the view looks straight at. 
 
 1. Open a 2D project. An empty scene can also become 2D: with nothing selected, choose **2D** under **2D or 3D** in the Inspector.
 2. Click **Add Entity** in the sidebar and choose **Sprite**.
-3. In the Inspector, open **Sprite** and choose a **Built-in picture**, or an image that you uploaded.
+3. In the Inspector, open **Sprite** and choose a **Picture**: a built-in one, one of yours, or a new one that you upload or draw. **None** is a plain square.
 
 There are 13 built-in pictures: hero, fox, person, slime, berry, coin, gem, star, flag, door, spikes, crate and tree. They need no upload, and work in saved projects and in exported and published games. The asset id of one is `builtin:` and its name, for example `builtin:fox`.
 

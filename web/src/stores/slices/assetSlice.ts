@@ -2,6 +2,7 @@
  * Asset slice - manages asset registry and texture loading.
  */
 
+import { dropSentPicture, keepSentPicture } from '@/lib/sprite/uploadedPictures';
 import { StateCreator } from 'zustand';
 import { decodeBase64ToArrayBuffer, queueAudioImport } from '@/lib/audio/entityAudioGraph';
 import { checkTexturePayload } from '@/lib/engine/textureFormatGuard';
@@ -138,8 +139,11 @@ export const createAssetSlice: StateCreator<AssetSlice, [], [], AssetSlice> = (s
       return { success: false, error: check.error };
     }
     if (!dispatchCommand) return { success: false, error: ENGINE_NOT_ATTACHED };
+    keepSentPicture(name, dataBase64);
     const response = dispatchCommand('load_texture', { dataBase64, name, entityId, slot });
-    return surfaceRefusal('load_texture', response, name);
+    const result = surfaceRefusal('load_texture', response, name);
+    if (!result.success) dropSentPicture(name);
+    return result;
   },
   removeTexture: (entityId, slot) => {
     if (dispatchCommand) dispatchCommand('remove_texture', { entityId, slot });

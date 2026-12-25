@@ -2,6 +2,7 @@
  * Event handlers for scripts, audio, audio buses, reverb zones.
  */
 
+import { nameSentPicture } from '@/lib/sprite/uploadedPictures';
 import { useEditorStore, type ScriptData, type AudioData, type AudioBusDef, type ReverbZoneData, type ReverbShape, type InputBinding, type InputPreset, type AssetMetadata } from '@/stores/editorStore';
 import { forgetImportedAudioAsset, ingestImportedAudioAsset, syncEntityAudioInstance } from '@/lib/audio/entityAudioGraph';
 import { castPayload, type SetFn, type GetFn } from './types';
@@ -208,6 +209,8 @@ export function handleAudioEvent(
 
     case 'ASSET_IMPORTED': {
       const payload = castPayload<{ assetId: string; name: string; kind: string; fileSize: number }>(data);
+      // Before the registry changes, which is what the previews follow.
+      if (payload.kind === 'texture') nameSentPicture(payload.name, payload.assetId);
       useEditorStore.getState().addAssetToRegistry({
         id: payload.assetId,
         name: payload.name,
