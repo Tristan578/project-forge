@@ -57,6 +57,8 @@ jobs:
       # Read by scripts/ci-tree-already-validated.sh on a push to main.
       pull-requests: read
       checks: read
+      # Read by scripts/resolve-ci-diff-range.sh for a manual run on main.
+      actions: read
     outputs:
       needs-web: ${{ steps.changes.outputs.web }}
       needs-web-build-inputs: ${{ steps.changes.outputs.web-build-inputs }}
