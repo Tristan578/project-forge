@@ -10,8 +10,8 @@ export function PublicLinesNotice({ conversations, button }: { conversations: re
     <>
       <p>
         {PUBLISHED_GAMES_TODAY.scriptsOn
-          ? 'Visitors can read every line of these conversations, also those that no path reaches:'
-          : 'Published games do not show conversations yet. These are part of the game all the same, and whoever makes a copy of it can read every line:'}
+          ? 'Visitors can read every line of these conversations, also those that no path reaches. Whoever makes a copy of the game sees their names too:'
+          : 'Published games do not show conversations yet. These are part of the game all the same, and whoever makes a copy of it can read every line, and their names:'}
       </p>
       <ul className="mt-1 list-disc break-words pl-4">
         {conversations.slice(0, MAX_LISTED).map(({ id, name }) => <li key={id}>{name}</li>)}
