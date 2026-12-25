@@ -95,7 +95,7 @@ describe('conversations of a published game that nothing in it starts', () => {
     const [{ id: projectId }] = await sql()`SELECT id FROM projects WHERE user_id = ${author.id}`;
     const { visitor } = state;
     state.visitor = { id: author.id, clerkId: author.clerkId, tier: 'pro' };
-    const response = await PUBLISH(new NextRequest('http://localhost/x', { method: 'POST', body: JSON.stringify({ projectId, title: 'Game', slug: 'game', linesArePublic: true }) }));
+    const response = await PUBLISH(new NextRequest('http://localhost/x', { method: 'POST', body: JSON.stringify({ projectId, title: 'Game', slug: 'game', publicConversations: ['gate'] }) }));
     state.visitor = visitor;
     expect(response.status).toBe(200);
   };
