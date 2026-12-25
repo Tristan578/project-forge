@@ -263,15 +263,19 @@ pub(super) fn sync_hanabi_effects(
     // --- Handle newly enabled particles: spawn child effect entity ---
     for (entity, data) in added_q.iter() {
         let handle = build_hanabi_effect(data, &mut effects);
-        let child = commands.spawn((
-            Name::new("particle_effect"),
-            bevy_hanabi::ParticleEffect::new(handle),
-            HanabiEffectParent(entity),
-            Transform::default(),
-            Visibility::default(),
-        )).id();
-        commands.entity(entity).insert(HanabiEffectLink(child));
-        commands.entity(entity).add_child(child);
+        // The object can be gone when this is applied. An effect without it would stay.
+        commands.entity(entity).queue_silenced(move |mut owner: EntityWorldMut| {
+            let child = owner.world_scope(|world| {
+                world.spawn((
+                    Name::new("particle_effect"),
+                    bevy_hanabi::ParticleEffect::new(handle),
+                    HanabiEffectParent(entity),
+                    Transform::default(),
+                    Visibility::default(),
+                )).id()
+            });
+            owner.insert(HanabiEffectLink(child)).add_child(child);
+        });
     }
 
     // --- Handle data changes: recreate effect asset ---
@@ -284,7 +288,7 @@ pub(super) fn sync_hanabi_effects(
         for (child_entity, parent_link) in effect_parent_q.iter() {
             if parent_link.0 == entity {
                 let new_handle = build_hanabi_effect(data, &mut effects);
-                commands.entity(child_entity).insert(
+                commands.entity(child_entity).try_insert(
                     bevy_hanabi::ParticleEffect::new(new_handle),
                 );
                 break;

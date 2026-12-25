@@ -69,6 +69,7 @@ jobs:
       needs-api: ${{ steps.changes.outputs.api }}
       needs-skills: ${{ steps.changes.outputs.skills }}
       needs-observatory: ${{ steps.changes.outputs.observatory }}
+      needs-player: ${{ steps.changes.outputs.player }}
       needs-any-code: ${{ steps.changes.outputs.any-code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,9 +102,11 @@ jobs:
           BASE_SHA: ${{ steps.refs.outputs.base-sha }}
           HEAD_SHA: ${{ steps.refs.outputs.head-sha }}
         run: |
-          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+          # Both places of a moved file, and names with accents as they are: git by default
+          # leaves out the old place, and quotes such names so that no pattern matches them.
+          CHANGED=$(git -c core.quotePath=false diff --no-renames --name-only "$BASE_SHA" "$HEAD_SHA")
 
-          web=false; web_build_inputs=false; engine=false; mcp=false; ci=false; docs=false; design=false; hooks=false; deps=false; agentic=false; onboarding=false; codex=false; ghaw=false; api=false; skills=false; observatory=false
+          web=false; web_build_inputs=false; engine=false; mcp=false; ci=false; docs=false; design=false; hooks=false; deps=false; agentic=false; onboarding=false; codex=false; ghaw=false; api=false; skills=false; observatory=false; player=false
 
           # docs/capability-matrix.md is prose, but its ONLY gate is a web unit
           # test (web/src/lib/config/__tests__/capabilityMatrix.test.ts): the
@@ -266,6 +269,13 @@ jobs:
           # Observatory unit/type checks stay independent of the heavy app/engine fan-out.
           echo "$CHANGED" | grep -q '^tools/observatory/' && observatory=true
 
+          # The published-game player's tests need three browsers, so they run only for its
+          # own files. The list is in the script, whose test compares it with what the
+          # player's bundle contains. If the script fails, this step fails: a detector that
+          # does not answer with true or false must not read as "nothing changed".
+          player=$(node scripts/player-changes.mjs <<<"$CHANGED") || player=""
+          case "$player" in true|false) ;; *) echo "::error::scripts/player-changes.mjs did not say whether the published-game player changed."; exit 1 ;; esac
+
           any_code=false
           if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
             any_code=true
@@ -288,12 +298,13 @@ jobs:
             echo "api=$api"
             echo "skills=$skills"
             echo "observatory=$observatory"
+            echo "player=$player"
             echo "any-code=$any_code"
           } >> "$GITHUB_OUTPUT"
 
           echo "Changed paths detected:"
-          echo "  web=$web engine=$engine mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory any-code=$any_code"
-          if [ "$any_code" = "false" ] && [ "$hooks" = "false" ] && [ "$deps" = "false" ] && [ "$api" = "false" ] && [ "$skills" = "false" ] && [ "$observatory" = "false" ]; then
+          echo "  web=$web engine=$engine mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory player=$player any-code=$any_code"
+          if [ "$any_code" = "false" ] && [ "$hooks" = "false" ] && [ "$deps" = "false" ] && [ "$api" = "false" ] && [ "$skills" = "false" ] && [ "$observatory" = "false" ] && [ "$player" = "false" ]; then
             echo "No relevant changes — downstream jobs will be skipped"
           fi
 
@@ -314,6 +325,16 @@ jobs:
       # remains owned by coverage-ratchet.yml and ships through its PR.
       can-commit-ratchet: false
     secrets: inherit
+
+  # ---- Published-game player ----
+  # What a published game can reach, in three browser engines (#10605). The browsers take
+  # minutes, so a pull request that cannot affect the player skips this and CI Success
+  # does not wait for it.
+  player-tests:
+    name: Player Tests
+    needs: [ci-gate]
+    if: ${{ needs.ci-gate.outputs.needs-player == 'true' }}
+    uses: ./.github/workflows/player-host-test.yml
 
   # ---- CI-only checks ----
 
@@ -3003,6 +3024,7 @@ jobs:
     needs:
       - ci-gate
       - quality-gates
+      - player-tests
       - command-parity
       - observatory-tests
       - build-nextjs
