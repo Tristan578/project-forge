@@ -18,6 +18,10 @@ vi.mock('@/stores/editorStore', () => ({
   useEditorStore: Object.assign(vi.fn(() => ({})), { subscribe: vi.fn(() => vi.fn()) }),
 }));
 
+vi.mock('@/lib/onboarding/readTutorialFacts', () => ({
+  readTutorialFacts: () => ({ names: {}, selectedId: null }),
+}));
+
 vi.mock('@/data/tutorials', () => ({
   TUTORIALS: [
     {

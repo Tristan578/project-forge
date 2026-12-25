@@ -232,6 +232,7 @@ export function ScriptEditorPanel() {
           {/* Template dropdown */}
           <select
             aria-label="Apply script template"
+            data-testid="script-template"
             className="rounded bg-zinc-800 px-1 py-0.5 text-[10px] text-zinc-400 outline-none"
             value=""
             onChange={(e) => {

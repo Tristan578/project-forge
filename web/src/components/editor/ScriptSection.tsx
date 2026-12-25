@@ -33,7 +33,7 @@ export function ScriptSection({ entityId, entityName }: { entityId: string; enti
       {script ? (
         <div className="space-y-2">
         <div className="flex items-center gap-2">
-          <button type="button" onClick={open} className={`flex-1 ${BUTTON}`}>Open Script</button>
+          <button type="button" data-testid="script-open" onClick={open} className={`flex-1 ${BUTTON}`}>Open Script</button>
           <label className="flex items-center gap-1 text-xs text-zinc-400">
             <input
               type="checkbox"
@@ -68,6 +68,7 @@ export function ScriptSection({ entityId, entityName }: { entityId: string; enti
       ) : (
         <button
           type="button"
+          data-testid="script-add"
           onClick={() => {
             setScript(entityId, starterScript(entityName), true);
             open();

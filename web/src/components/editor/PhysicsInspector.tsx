@@ -13,10 +13,12 @@ interface CheckboxRowProps {
 }
 
 function CheckboxRow({ label, checked, onChange }: CheckboxRowProps) {
+  const id = useId();
   return (
     <div className="flex items-center gap-2">
-      <label className="w-20 shrink-0 text-xs text-zinc-400">{label}</label>
+      <label htmlFor={id} className="w-20 shrink-0 text-xs text-zinc-400">{label}</label>
       <input
+        id={id}
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
@@ -73,7 +75,7 @@ export function PhysicsInspector() {
   );
 
   return (
-    <div className="border-t border-zinc-800 pt-4">
+    <div data-testid="physics-settings" className="border-t border-zinc-800 pt-4">
       <div className="mb-3 flex items-center justify-between">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
           Physics

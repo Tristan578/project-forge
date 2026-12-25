@@ -326,7 +326,7 @@ function ChatOverlay() {
         onClick={() => setChatOverlayOpen(false)}
       />
       {/* Chat panel */}
-      <div className="fixed left-1/2 top-[10vh] z-50 flex h-[70vh] w-[600px] max-w-[90vw] -translate-x-1/2 flex-col rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+      <div data-testid="chat-overlay" className="fixed left-1/2 top-[10vh] z-50 flex h-[70vh] w-[600px] max-w-[90vw] -translate-x-1/2 flex-col rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
         <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-1.5">
           <span className="text-xs font-medium text-zinc-400">AI Chat (Ctrl+K to toggle)</span>
           <button

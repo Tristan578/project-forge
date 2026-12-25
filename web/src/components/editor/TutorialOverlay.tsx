@@ -8,8 +8,16 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useId, useSyncExternalStore } from 'react';
 import { X, ChevronRight, Trophy } from 'lucide-react';
 import { useOnboardingStore } from '@/stores/onboardingStore';
-import { useEditorStore } from '@/stores/editorStore';
+import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
+import { readTutorialFacts } from '@/lib/onboarding/readTutorialFacts';
+import { isActionDone, startingPoint } from '@/lib/onboarding/tutorialActions';
+import { findTutorialTarget } from '@/lib/onboarding/tutorialTarget';
 import { TUTORIALS, type TutorialStep } from '@/data/tutorials';
+
+const LOOK_EVERY_MS = 200;
+
+const sameRect = (a: DOMRect | null, b: DOMRect | null) =>
+  a === b || (a !== null && b !== null && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height);
 
 export function TutorialOverlay() {
   const activeTutorialId = useOnboardingStore((s) => s.activeTutorial);
@@ -18,6 +26,8 @@ export function TutorialOverlay() {
   const retreatTutorial = useOnboardingStore((s) => s.retreatTutorial);
   const skipTutorial = useOnboardingStore((s) => s.skipTutorial);
   const completeTutorial = useOnboardingStore((s) => s.completeTutorial);
+  const startTutorial = useOnboardingStore((s) => s.startTutorial);
+  const compact = useResponsiveLayout().mode === 'compact';
 
   const [actionCompleted, setActionCompleted] = useState(false);
   const [highlightRect, setHighlightRect] = useState<DOMRect | null>(null);
@@ -43,15 +53,6 @@ export function TutorialOverlay() {
   if (prevStep_ !== tutorialStep) {
     setPrevStep_(tutorialStep);
     setActionCompleted(currentStep?.actionRequired ? false : true);
-  }
-
-  // Prev-value pattern: Update highlightRect when target changes
-  const [prevTarget, setPrevTarget] = useState(currentStep?.target ?? '');
-  if (prevTarget !== (currentStep?.target ?? '')) {
-    setPrevTarget(currentStep?.target ?? '');
-    if (!currentStep?.target) {
-      setHighlightRect(null);
-    }
   }
 
   const handleNext = useCallback(() => {
@@ -125,109 +126,38 @@ export function TutorialOverlay() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeTutorialId]);
 
-  // Update highlight position via DOM query
+  // Look again and again: a target can appear, move or scroll without a sign of its own, such as
+  // the Inspector's sections after a selection, and an action can be done in any store.
   useEffect(() => {
-    if (!currentStep?.target) return;
+    if (!currentStep) return;
+    const { target, actionRequired, autoAdvance, delay } = currentStep;
+    let before = actionRequired ? readTutorialFacts() : null;
+    let done = false;
+    let shown: HTMLElement | null = null;
+    let advance: ReturnType<typeof setTimeout> | undefined;
 
-    const updateHighlight = () => {
-      const el = document.querySelector(currentStep.target!);
-      if (el) {
-        const rect = el.getBoundingClientRect();
-        setHighlightRect(rect);
-      } else {
-        setHighlightRect(null);
-      }
+    const look = (atStart: boolean) => {
+      const element = findTutorialTarget(target);
+      if (element && element !== shown) element.scrollIntoView?.({ block: 'nearest' });
+      shown = element;
+      const rect = element?.getBoundingClientRect() ?? null;
+      setHighlightRect((last) => (sameRect(last, rect) ? last : rect));
+
+      if (done || !actionRequired || !before) return;
+      const now = readTutorialFacts();
+      before = startingPoint(before, now);
+      done = isActionDone(actionRequired, before, now);
+      if (!done) return;
+      setActionCompleted(true);
+      // Something that was done before the step began does not take the card away unread.
+      if (autoAdvance && !atStart) advance = setTimeout(advanceTutorial, delay ?? 500);
     };
-
-    updateHighlight();
-    window.addEventListener('resize', updateHighlight, { passive: true });
-    return () => window.removeEventListener('resize', updateHighlight);
-  }, [currentStep?.target]);
-
-  // Action detection via subscription
-  useEffect(() => {
-    if (!currentStep?.actionRequired) return;
-
-    const unsubscribe = useEditorStore.subscribe((state, prevState) => {
-      const { type, value: _value } = currentStep.actionRequired!;
-
-      switch (type) {
-        case 'select-entity':
-          if (state.primaryId && !prevState.primaryId) {
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
-            }
-          }
-          break;
-
-        case 'transform-change':
-          if (
-            state.primaryId &&
-            state.primaryTransform !== prevState.primaryTransform
-          ) {
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
-            }
-          }
-          break;
-
-        case 'material-change':
-          if (
-            state.primaryId &&
-            state.primaryMaterial !== prevState.primaryMaterial
-          ) {
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
-            }
-          }
-          break;
-
-        case 'entity-created':
-          if (Object.keys(state.sceneGraph.nodes).length > Object.keys(prevState.sceneGraph.nodes).length) {
-            // Check if correct entity type (simplified - just check count increase for now)
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
-            }
-          }
-          break;
-
-        case 'play-mode':
-          if (state.engineMode === 'play' && prevState.engineMode === 'edit') {
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), currentStep.delay ?? 500);
-            }
-          }
-          break;
-
-        case 'edit-mode':
-          if (state.engineMode === 'edit' && prevState.engineMode !== 'edit') {
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
-            }
-          }
-          break;
-
-        case 'script-edit':
-          if (
-            state.primaryId &&
-            state.primaryScript !== prevState.primaryScript
-          ) {
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
-            }
-          }
-          break;
-      }
-    });
-
-    return unsubscribe;
+    look(true);
+    const timer = setInterval(() => look(false), LOOK_EVERY_MS);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(advance);
+    };
   }, [currentStep, advanceTutorial]);
 
   // Early return after all hooks
@@ -241,6 +171,7 @@ export function TutorialOverlay() {
   // return to Edit Mode") while the engine is still playing, and must leave
   // the Stop button reachable, exactly as before. A step that asks the user to
   // DO something never blocks: the click on the real control is the step.
+  const following = TUTORIALS.find((t) => t.id === tutorial.next);
   const blocksPage = tutorial.blocksPage === true && !currentStep.actionRequired;
   const pointerEvents = blocksPage ? 'pointer-events-auto' : 'pointer-events-none';
 
@@ -250,7 +181,7 @@ export function TutorialOverlay() {
       <div
         data-testid="tutorial-backdrop"
         aria-hidden="true"
-        className={`fixed inset-0 z-[100] bg-black/60 ${pointerEvents}`}
+        className={`fixed inset-0 z-[100] ${highlightRect ? '' : 'bg-black/60'} ${pointerEvents}`}
       />
 
       {/* Highlight border */}
@@ -264,7 +195,8 @@ export function TutorialOverlay() {
             top: `${highlightRect.top - 8}px`,
             width: `${highlightRect.width + 16}px`,
             height: `${highlightRect.height + 16}px`,
-            boxShadow: '0 0 20px rgba(59, 130, 246, 0.5)',
+            // The second shadow darkens everything around the place, which itself stays bright.
+            boxShadow: '0 0 20px rgba(59, 130, 246, 0.5), 0 0 0 200vmax rgba(0, 0, 0, 0.6)',
           }}
         />
       )}
@@ -272,7 +204,14 @@ export function TutorialOverlay() {
       {/* Instruction bubble */}
       <TutorialBubble
         stepKey={`${activeTutorialId}:${tutorialStep}`}
-        step={currentStep}
+        step={compact && currentStep.compactDescription
+          ? { ...currentStep, description: currentStep.compactDescription }
+          : currentStep}
+        following={isLastStep && following ? following.name : null}
+        onFollowing={() => {
+          completeTutorial();
+          startTutorial(following!.id);
+        }}
         stepNumber={tutorialStep + 1}
         totalSteps={tutorial.steps.length}
         actionCompleted={actionCompleted}
@@ -358,6 +297,14 @@ function placeBubble(
   };
 
   switch (position) {
+    case 'corner':
+      // The scene: the middle has to stay free, that is where the objects are.
+      return {
+        left: clampLeft(rect.left + EDGE),
+        width,
+        bottom: Math.max(EDGE, viewportH - rect.bottom + EDGE),
+        maxHeight: Math.max(BUBBLE_MIN_HEIGHT, rect.height / 2),
+      };
     case 'top':
       return vertical('above');
     case 'bottom':
@@ -445,6 +392,9 @@ interface TutorialBubbleProps {
   /** Changes on every step of every tutorial; focus moves to Next when it does. */
   stepKey: string;
   step: TutorialStep;
+  /** Name of the tutorial that comes next, on the last card. */
+  following: string | null;
+  onFollowing: () => void;
   stepNumber: number;
   totalSteps: number;
   actionCompleted: boolean;
@@ -474,6 +424,8 @@ const FOCUSABLE =
 function TutorialBubble({
   stepKey,
   step,
+  following,
+  onFollowing,
   stepNumber,
   totalSteps,
   actionCompleted,
@@ -626,16 +578,21 @@ function TutorialBubble({
             onClick={onSkip}
             className="min-h-11 rounded bg-zinc-800 px-3 py-1.5 text-sm font-medium text-zinc-400 hover:text-zinc-200 transition-colors"
           >
-            Skip Tutorial
+            {following ? 'Close' : 'Skip Tutorial'}
           </button>
           <button
             ref={nextRef}
             type="button"
-            onClick={onNext}
+            onClick={following ? onFollowing : onNext}
             disabled={!actionCompleted && !!step.actionRequired}
             className="flex min-h-11 items-center gap-1 rounded bg-blue-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
-            {isLastStep ? (
+            {following ? (
+              <>
+                Next: {following}
+                <ChevronRight size={16} aria-hidden="true" />
+              </>
+            ) : isLastStep ? (
               <>
                 Complete
                 <Trophy size={16} aria-hidden="true" />

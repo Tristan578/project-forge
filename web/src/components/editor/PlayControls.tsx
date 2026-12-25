@@ -58,6 +58,7 @@ export function PlayControls() {
         className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-zinc-700 hover:text-red-400 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-zinc-400"
         title="Stop"
         aria-label="Stop"
+        data-testid="play-controls-stop"
       >
         <Square size={13} />
       </button>

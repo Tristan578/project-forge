@@ -5,10 +5,11 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@/test/utils/componentTestUtils';
 import { NumberInput } from '@/components/editor/NumberInput';
-import { setCommandDispatcher } from '@/stores/editorStore';
+import { setCommandDispatcher, useEditorStore } from '@/stores/editorStore';
+import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { ENGINE_ANSWER_TIMEOUT_MS, offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import { showInfo } from '@/lib/toast';
-import { commitPendingEdits } from '../commitPendingEdits';
+import { commitPendingEdits, playWithPendingEdits } from '../commitPendingEdits';
 import { COMMIT_EDITS_EVENT, isOutsideTheScene } from '../pendingEdits';
 
 vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showInfo: vi.fn() }));
@@ -31,6 +32,18 @@ describe('commitPendingEdits', () => {
     cleanup();
     vi.useRealTimers();
     setCommandDispatcher(null as never);
+  });
+
+  it.each([true, false])('shows the scene when the game starts, and only then (%s)', (started) => {
+    const setActive = vi.fn();
+    const { api, setApi } = useWorkspaceStore.getState();
+    const { play } = useEditorStore.getState();
+    setApi({ getPanel: (id: string) => (id === 'scene-viewport' ? { api: { setActive } } : undefined) } as never);
+    useEditorStore.setState({ engineMode: 'edit', play: () => started });
+    playWithPendingEdits();
+    expect(setActive).toHaveBeenCalledTimes(started ? 1 : 0);
+    useEditorStore.setState({ play });
+    setApi(api);
   });
 
   it('runs at once when nothing is being edited', () => {

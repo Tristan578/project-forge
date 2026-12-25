@@ -342,7 +342,7 @@ describe('capabilities tour blocks the controls it points at (#10171)', () => {
     const onPlay = vi.fn();
     render(
       <>
-        <button type="button" aria-label="Play" onClick={onPlay} />
+        <button type="button" aria-label="Play" data-testid="play-controls-play" onClick={onPlay} />
         <TutorialOverlay />
       </>,
     );
@@ -369,12 +369,9 @@ describe('capabilities tour blocks the controls it points at (#10171)', () => {
     expect(reached).toBe(true);
   });
 
-  // Blocking is the capabilities tour's opt-in, not a rule inferred from a step
-  // having no actionRequired. The older tutorials end on a highlight-only card
-  // that says "Press Stop" while the engine is still in play mode (their
-  // press-play step auto-advances on entering it); blocking there would leave
+  // While the game plays, the tutorial asks for Stop. Blocking there would leave
   // the user unable to do what the card asks.
-  it("an older tutorial's closing 'Press Stop' card lets the real Stop button and Tab through", async () => {
+  it("a tutorial's 'Press Stop' card lets the real Stop button and Tab through", async () => {
     const user = userEvent.setup();
     const stop = vi.fn();
     const originalStop = useEditorStore.getState().stop;
@@ -387,10 +384,8 @@ describe('capabilities tour blocks the controls it points at (#10171)', () => {
         </>,
       );
       const steps = TUTORIALS.find((t) => t.id === 'first-scene')!.steps;
-      const last = steps.length - 1;
-      expect(steps[last]!.id).toBe('congratulations');
-      expect(steps[last]!.actionRequired).toBeUndefined();
-      expect(steps[last]!.description).toContain('Press Stop');
+      const last = steps.findIndex((s) => s.id === 'press-stop');
+      expect(steps[last]!.description).toContain('Press "Stop"');
       act(() => {
         useOnboardingStore.setState({ activeTutorial: 'first-scene', tutorialStep: last });
       });

@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { HelpCircle, Keyboard, BookOpen, Compass, GraduationCap, RotateCcw, MessageSquareText } from 'lucide-react';
+import { TUTORIALS } from '@/data/tutorials';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 
@@ -98,9 +99,9 @@ export function HelpMenu({ onOpenShortcuts, onOpenFeedback }: HelpMenuProps) {
     [close]
   );
 
-  const handleRestartTutorial = () => {
+  const handleStartTutorial = (id: string) => {
     close();
-    startTutorial('first-scene');
+    startTutorial(id);
   };
 
   // Highlight-only tour of AI building, Play and Export (#10171). It spends no
@@ -157,7 +158,7 @@ export function HelpMenu({ onOpenShortcuts, onOpenFeedback }: HelpMenuProps) {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full mt-1 z-[60] w-52 rounded-lg border border-zinc-700 bg-zinc-900 py-1 shadow-xl"
+          className="absolute right-0 top-full mt-1 z-[60] w-64 rounded-lg border border-zinc-700 bg-zinc-900 py-1 shadow-xl"
           onKeyDown={handleMenuKeyDown}
         >
           <MenuItem
@@ -179,11 +180,14 @@ export function HelpMenu({ onOpenShortcuts, onOpenFeedback }: HelpMenuProps) {
             label="What can SpawnForge do?"
             onClick={handleCapabilitiesTour}
           />
-          <MenuItem
-            icon={<GraduationCap size={14} />}
-            label="Restart Tutorial"
-            onClick={handleRestartTutorial}
-          />
+          {TUTORIALS.filter(({ id }) => id !== 'capabilities').map(({ id, name }) => (
+            <MenuItem
+              key={id}
+              icon={<GraduationCap size={14} />}
+              label={`Tutorial: ${name}`}
+              onClick={() => handleStartTutorial(id)}
+            />
+          ))}
           <MenuItem
             icon={<RotateCcw size={14} />}
             label="Show Welcome Screen"

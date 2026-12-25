@@ -504,6 +504,7 @@ export const MaterialInspector = memo(function MaterialInspector() {
           <label htmlFor={fieldId('base-color')} className="w-20 shrink-0 text-xs text-zinc-400">Color<InfoTooltip term="baseColor" /></label>
           <input
             id={fieldId('base-color')}
+            data-testid="material-base-color"
             type="color"
             value={baseColorHex}
             onChange={(e) => {

@@ -90,11 +90,13 @@ describe('HelpMenu', () => {
     expect(screen.getByText('Documentation')).toBeInTheDocument();
   });
 
-  it('shows Restart Tutorial menu item', () => {
+  it('offers every hands-on tutorial by name', () => {
     setupStore();
     render(<HelpMenu onOpenShortcuts={mockOnOpenShortcuts} onOpenFeedback={mockOnOpenFeedback} />);
     fireEvent.click(screen.getByLabelText('Help menu'));
-    expect(screen.getByText('Restart Tutorial')).toBeInTheDocument();
+    for (const name of ['Your First Scene', 'Make It Move', 'Build with AI', 'Physics Playground']) {
+      expect(screen.getByRole('menuitem', { name: `Tutorial: ${name}` })).toBeInTheDocument();
+    }
   });
 
   it('shows Send Feedback menu item', () => {
@@ -112,12 +114,12 @@ describe('HelpMenu', () => {
     expect(mockOnOpenShortcuts).toHaveBeenCalled();
   });
 
-  it('calls startTutorial when Restart Tutorial is clicked', () => {
+  it('starts the tutorial that is clicked', () => {
     setupStore();
     render(<HelpMenu onOpenShortcuts={mockOnOpenShortcuts} onOpenFeedback={mockOnOpenFeedback} />);
     fireEvent.click(screen.getByLabelText('Help menu'));
-    fireEvent.click(screen.getByText('Restart Tutorial'));
-    expect(mockStartTutorial).toHaveBeenCalledWith('first-scene');
+    fireEvent.click(screen.getByText('Tutorial: Make It Move'));
+    expect(mockStartTutorial).toHaveBeenCalledWith('make-it-move');
   });
 
   // #10171: the highlight-only capabilities tour. Starting it again after an

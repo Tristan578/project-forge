@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { ArrowRight, X } from 'lucide-react';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { TUTORIALS, TutorialStep } from '@/data/tutorials';
+import { findTutorialTarget } from '@/lib/onboarding/tutorialTarget';
 
 export function TutorialOverlay() {
   const {
@@ -25,7 +26,7 @@ export function TutorialOverlay() {
   const updatePosition = useCallback(() => {
     if (!currentStep?.target) return;
 
-    const element = document.querySelector(currentStep.target);
+    const element = findTutorialTarget(currentStep.target);
     if (!element) return;
 
     const rect = element.getBoundingClientRect();

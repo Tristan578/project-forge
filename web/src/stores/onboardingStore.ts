@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { TUTORIALS } from '@/data/tutorials';
 import { TIP_COOLDOWN_MS } from '@/lib/config/timeouts';
+import { useComplexityStore } from '@/stores/complexitySlice';
 
 export type OnboardingPath = 'ai' | 'template' | 'blank' | 'tour';
 export type VisibilityTier = 'novice' | 'intermediate' | 'advanced' | 'expert';
@@ -115,6 +117,9 @@ export const useOnboardingStore = create<OnboardingState>()(
 
       // Actions
       startTutorial: (id: string) => {
+        const needed = TUTORIALS.find((tutorial) => tutorial.id === id)?.needsLevel;
+        const complexity = useComplexityStore.getState();
+        if (needed && complexity.level === 'beginner') complexity.setLevel(needed);
         set({
           activeTutorial: id,
           tutorialStep: 0,
