@@ -17,6 +17,7 @@
  * and calls `wasm.handle_command`. That reference is the lone parameter.
  */
 import { MAX_COMMAND_PAYLOAD_DEPTH, MAX_COMMAND_PAYLOAD_CONTAINERS } from '@/lib/engine/commandPayloadGuard';
+import { MAX_SCRIPT_FRAME_SECONDS } from '@/lib/scripting/scriptLimits';
 
 export interface GameLoopFragmentOptions {
   /**
@@ -108,6 +109,8 @@ function __forgePayloadProblem(payload) {
 function gameLoop() {
   var now = performance.now();
   var dt = (now - lastTime) / 1000;
+  // As in the editor: a longer frame would throw what a script moves (scriptLimits.ts).
+  if (dt > ${MAX_SCRIPT_FRAME_SECONDS}) dt = ${MAX_SCRIPT_FRAME_SECONDS};
   lastTime = now;
 
   // Performance harness (perfHarnessFragment.ts): records this frame's
