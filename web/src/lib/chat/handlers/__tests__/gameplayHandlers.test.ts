@@ -699,7 +699,7 @@ describe('set_game_camera', () => {
     const { store } = await invokeHandler(gameplayHandlers, 'set_game_camera', {
       entityId: 'cam-1',
       mode: 'thirdPersonFollow',
-      offset: [0, 4, -5],
+      offset: [0, 4, 5],
     }, {
       allGameCameras: {
         'cam-1': {

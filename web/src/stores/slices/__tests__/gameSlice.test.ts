@@ -514,7 +514,7 @@ describe('gameSlice', () => {
         entityId: 'entity-1',
         mode: 'thirdPersonFollow',
         targetEntity: null,
-        offset: [0, 2.0, -5.0],
+        offset: [0, 2.0, 5.0],
         damping: 0.8,
       });
     });

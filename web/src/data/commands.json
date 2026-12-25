@@ -5964,7 +5964,7 @@
             "items": {
               "type": "number"
             },
-            "description": "Camera offset from target as [x, y, z] (thirdPersonFollow, default [0, 2, -5])",
+            "description": "Camera offset from target as [x, y, z] (thirdPersonFollow, default [0, 2, 5])",
             "minItems": 3,
             "maxItems": 3
           },

@@ -1226,7 +1226,7 @@ function buildForgeApi(scriptEntityId: string) {
         pendingCommands.push({
           cmd: 'camera_follow',
           entityId: eid,
-          offset: offset ?? [0, 2, -5],
+          offset: offset ?? [0, 2, 5],
         });
       },
       stopFollow: () => {
