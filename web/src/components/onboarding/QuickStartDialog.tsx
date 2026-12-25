@@ -62,6 +62,7 @@ import type { ApprovalGate, OrchestratorPlan } from '@/lib/game-creation/types';
 import { FRESH_ENGINE_PROJECT_TYPE, type SceneProjectType } from '@/lib/scenes/sceneProjectType';
 import { PlanningCost } from './PlanningCost';
 import { ApprovalGateActions, ApprovalGateSummary } from '@/components/editor/ApprovalGateDialog';
+import { EarlierSceneNote } from '@/components/editor/EarlierSceneNote';
 import { TokenCostBar, TokenCostTotal } from '@/components/editor/TokenCostBar';
 import { claimQuickStartGate } from '@/components/editor/quickStartGateOwner';
 
@@ -847,6 +848,9 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
               lets the outer scroll carry the inner box out of view on a short
               viewport. */}
           {pendingGate && <ApprovalGateSummary gate={pendingGate} />}
+          {status === 'completed' && currentPlan && (
+            <EarlierSceneNote plan={currentPlan} className="text-sm text-[var(--sf-text-secondary)]" />
+          )}
         </div>
       )}
 
