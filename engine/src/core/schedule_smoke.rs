@@ -1052,7 +1052,7 @@ fn script_commands_are_applied_before_the_mode_restore() {
         "audio::apply_audio_updates",
         "audio::apply_audio_bus_changes",
         "particles::apply_particle_toggles",
-        "particles::apply_particle_preset_requests",
+        "particles::apply_particle_updates",
         "sprite::apply_paint_tile_requests",
         "sprite::apply_erase_tile_requests",
         "sprite::apply_fill_tiles_requests",

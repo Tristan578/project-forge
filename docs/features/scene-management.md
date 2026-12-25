@@ -62,7 +62,7 @@ Double-click an entity name in the Hierarchy, or use the name field in the Inspe
 ## Querying the Scene
 ```json
 {"command": "get_scene_graph", "params": {}}
-{"command": "get_entity_info", "params": {"entityId": "entity_1"}}
+{"command": "get_entity_details", "params": {"entityId": "entity_1"}}
 {"command": "get_selection", "params": {}}
 ```
 
