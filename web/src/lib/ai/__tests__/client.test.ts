@@ -258,10 +258,11 @@ describe('streamAI', () => {
 
     const chunks: string[] = [];
     const { streamAI } = await import('../client');
-    const result = await streamAI('prompt', undefined, { onText: (c) => chunks.push(c) });
+    const result = await streamAI('prompt', { task: 'plan_changes' }, { onText: (c) => chunks.push(c) });
 
     expect(result).toBe('chunk1 chunk2');
     expect(chunks).toEqual(['chunk1 ', 'chunk2']);
+    expect(JSON.parse(mockFetch.mock.lastCall?.[1].body)).toMatchObject({ task: 'plan_changes' });
   });
 
   it('fires onProgress callbacks', async () => {

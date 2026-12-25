@@ -4,14 +4,14 @@
  * and error handling.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import {
   parseModificationPlan,
   executeModificationPlan,
   planModification,
-  buildModificationPrompt,
+  buildModificationRequest,
+  describeStep,
   filterEntitiesByScope,
-  MODIFIER_SYSTEM_PROMPT,
   type ModificationPlan,
 } from '../gameModifier';
 import { buildSceneContext, type SceneContext, type SceneContextStore } from '../sceneContext';
@@ -45,7 +45,7 @@ function createValidPlanJSON(overrides?: Partial<ModificationPlan>): string {
         entityId: 'e2',
         component: 'physics',
         changes: { gravityScale: 2.0 },
-        command: 'set_physics',
+        command: 'update_physics',
       },
     ],
     affectedEntities: ['e2'],
@@ -66,7 +66,7 @@ describe('parseModificationPlan', () => {
     expect(plan.steps).toHaveLength(1);
     expect(plan.steps[0].action).toBe('update');
     expect(plan.steps[0].entityId).toBe('e2');
-    expect(plan.steps[0].command).toBe('set_physics');
+    expect(plan.steps[0].command).toBe('update_physics');
     expect(plan.affectedEntities).toEqual(['e2']);
     expect(plan.summary).toBe('Increased enemy gravity scale');
     expect(plan.confidence).toBe(0.9);
@@ -76,7 +76,7 @@ describe('parseModificationPlan', () => {
     const wrapped = '```json\n' + createValidPlanJSON() + '\n```';
     const plan = parseModificationPlan(wrapped);
     expect(plan.steps).toHaveLength(1);
-    expect(plan.steps[0].command).toBe('set_physics');
+    expect(plan.steps[0].command).toBe('update_physics');
   });
 
   it('handles code fences without language tag', () => {
@@ -95,7 +95,7 @@ describe('parseModificationPlan', () => {
 
   it('defaults confidence to 0.5 if missing', () => {
     const json = JSON.stringify({
-      steps: [{ action: 'update', entityId: 'e1', component: 'transform', changes: {}, command: 'set_transform' }],
+      steps: [{ action: 'update', entityId: 'e1', component: 'transform', changes: {}, command: 'update_transform' }],
       affectedEntities: ['e1'],
       summary: 'test',
     });
@@ -106,8 +106,8 @@ describe('parseModificationPlan', () => {
   it('derives affectedEntities from steps when missing', () => {
     const json = JSON.stringify({
       steps: [
-        { action: 'update', entityId: 'e1', component: 'material', changes: {}, command: 'set_material' },
-        { action: 'update', entityId: 'e2', component: 'material', changes: {}, command: 'set_material' },
+        { action: 'update', entityId: 'e1', component: 'material', changes: {}, command: 'update_material' },
+        { action: 'update', entityId: 'e2', component: 'material', changes: {}, command: 'update_material' },
       ],
       summary: 'changed materials',
     });
@@ -123,23 +123,13 @@ describe('parseModificationPlan', () => {
     expect(plan.summary).toBe('1 modification step(s) planned');
   });
 
-  it('skips steps with invalid action', () => {
-    const json = JSON.stringify({
-      steps: [
-        { action: 'update', entityId: 'e1', component: 'material', changes: {}, command: 'set_material' },
-        { action: 'invalid_action', entityId: 'e2', component: 'x', changes: {}, command: 'x' },
-      ],
-      affectedEntities: ['e1'],
-      summary: 'test',
-      confidence: 0.8,
-    });
-    const plan = parseModificationPlan(json);
-    expect(plan.steps).toHaveLength(1);
-    expect(plan.steps[0].entityId).toBe('e1');
+  it('keeps a step whose action it does not know, because the command decides', () => {
+    const json = JSON.stringify({ steps: [{ action: 'change', component: 'material', changes: {}, command: 'update_material' }], summary: 's', confidence: 1 });
+    expect(parseModificationPlan(json).steps).toEqual([expect.objectContaining({ action: 'update', command: 'update_material' })]);
   });
 
   it('throws on non-JSON input', () => {
-    expect(() => parseModificationPlan('not json at all')).toThrow('Failed to parse AI response as JSON');
+    expect(() => parseModificationPlan('not json at all')).toThrow('did not answer with a plan');
   });
 
   it('throws on non-object response', () => {
@@ -164,9 +154,9 @@ describe('parseModificationPlan', () => {
   it('handles multi-step plans', () => {
     const json = JSON.stringify({
       steps: [
-        { action: 'update', entityId: 'e1', component: 'transform', changes: { position: [0, 5, 0] }, command: 'set_transform' },
-        { action: 'update', entityId: 'e2', component: 'material', changes: { baseColor: [1, 0, 0, 1] }, command: 'set_material' },
-        { action: 'update', entityId: 'e3', component: 'light', changes: { intensity: 5.0 }, command: 'set_light' },
+        { action: 'update', entityId: 'e1', component: 'transform', changes: { position: [0, 5, 0] }, command: 'update_transform' },
+        { action: 'update', entityId: 'e2', component: 'material', changes: { baseColor: [1, 0, 0, 1] }, command: 'update_material' },
+        { action: 'update', entityId: 'e3', component: 'light', changes: { intensity: 5.0 }, command: 'update_light' },
       ],
       affectedEntities: ['e1', 'e2', 'e3'],
       summary: 'Multiple entity updates',
@@ -183,96 +173,68 @@ describe('parseModificationPlan', () => {
 // ---------------------------------------------------------------------------
 
 describe('executeModificationPlan', () => {
-  let dispatch: ReturnType<typeof vi.fn<(cmd: string, payload: unknown) => void>>;
-
-  beforeEach(() => {
-    dispatch = vi.fn<(cmd: string, payload: unknown) => void>();
+  const run = vi.fn<(tool: string, args: Record<string, unknown>) => Promise<{ success: boolean; error?: string; result?: unknown }>>();
+  const planOf = (...steps: Array<Partial<ModificationPlan['steps'][number]>>): ModificationPlan => ({
+    steps: steps.map((step) => ({ action: 'update', component: 'x', changes: {}, command: 'update_material', ...step })),
+    affectedEntities: [], summary: 'test', confidence: 1,
   });
 
-  it('dispatches correct commands for each step', () => {
-    const plan: ModificationPlan = {
-      steps: [
-        { action: 'update', entityId: 'e1', component: 'transform', changes: { position: [0, 5, 0] }, command: 'set_transform' },
-        { action: 'update', entityId: 'e2', component: 'material', changes: { baseColor: [1, 0, 0, 1] }, command: 'set_material' },
-      ],
-      affectedEntities: ['e1', 'e2'],
-      summary: 'test',
-      confidence: 0.9,
-    };
+  beforeEach(() => {
+    run.mockReset();
+    run.mockResolvedValue({ success: true });
+  });
 
-    const results = executeModificationPlan(plan, dispatch);
-
-    expect(dispatch).toHaveBeenCalledTimes(2);
-    expect(dispatch).toHaveBeenCalledWith('set_transform', { entityId: 'e1', position: [0, 5, 0] });
-    expect(dispatch).toHaveBeenCalledWith('set_material', { entityId: 'e2', baseColor: [1, 0, 0, 1] });
-    expect(results).toHaveLength(2);
+  it('runs each step as a tool, one after the other', async () => {
+    const results = await executeModificationPlan(planOf(
+      { command: 'update_transform', entityId: 'e1', changes: { position: [0, 5, 0] } },
+      { command: 'update_environment', entityId: 'e1', changes: { fogEnabled: true } },
+      { command: 'delete_entities', entityId: 'e2' },
+      { command: 'delete_entities', changes: { entityIds: ['e2', 'e3'] } },
+    ), run, () => false);
+    expect(run.mock.calls).toEqual([
+      ['update_transform', { entityId: 'e1', position: [0, 5, 0] }],
+      ['update_environment', { fogEnabled: true }],
+      ['delete_entities', { entityIds: ['e2'] }],
+      ['delete_entities', { entityIds: ['e2', 'e3'] }],
+    ]);
     expect(results.every((r) => r.success)).toBe(true);
   });
 
-  it('includes entityId in payload when present', () => {
-    const plan: ModificationPlan = {
-      steps: [{ action: 'update', entityId: 'e5', component: 'physics', changes: { gravityScale: 0 }, command: 'set_physics' }],
-      affectedEntities: ['e5'],
-      summary: 'test',
-      confidence: 0.8,
-    };
-
-    executeModificationPlan(plan, dispatch);
-    expect(dispatch).toHaveBeenCalledWith('set_physics', { entityId: 'e5', gravityScale: 0 });
+  it.each(['set_environment', 'set_script', 'constructor', ''])('does not run %j, and says which change was not made', async (command) => {
+    const results = await executeModificationPlan(planOf({ command, component: 'weather' }, {}), run, () => false);
+    expect(results[0]).toMatchObject({ success: false, error: expect.stringContaining('this change was not made'), step: { component: 'weather' } });
+    expect(results[1].success).toBe(true);
+    expect(run).toHaveBeenCalledOnce();
   });
 
-  it('omits entityId from payload when not present (e.g. environment changes)', () => {
-    const plan: ModificationPlan = {
-      steps: [{ action: 'update', component: 'environment', changes: { clearColor: [0.5, 0.3, 0.1] }, command: 'set_environment' }],
-      affectedEntities: [],
-      summary: 'test',
-      confidence: 0.9,
-    };
-
-    executeModificationPlan(plan, dispatch);
-    expect(dispatch).toHaveBeenCalledWith('set_environment', { clearColor: [0.5, 0.3, 0.1] });
+  it('gives the reason of a tool that fails, and goes on', async () => {
+    run.mockResolvedValueOnce({ success: false, error: 'Lamp has no material' }).mockRejectedValueOnce(new Error('Engine error'));
+    const results = await executeModificationPlan(planOf({}, {}, {}), run, () => false);
+    expect(results.map(({ success, error }) => [success, error])).toEqual([
+      [false, 'Lamp has no material'], [false, 'Engine error'], [true, undefined],
+    ]);
   });
 
-  it('reports error when command is missing', () => {
-    const plan: ModificationPlan = {
-      steps: [{ action: 'update', entityId: 'e1', component: 'x', changes: {}, command: '' }],
-      affectedEntities: ['e1'],
-      summary: 'test',
-      confidence: 0.5,
-    };
-
-    const results = executeModificationPlan(plan, dispatch);
-    expect(results[0].success).toBe(false);
-    expect(results[0].error).toBe('Missing command name');
-    expect(dispatch).not.toHaveBeenCalled();
+  it('changes nothing beyond the selected objects, except what the plan adds', async () => {
+    run.mockResolvedValueOnce({ success: true, result: { entityId: 'real' } });
+    const results = await executeModificationPlan(planOf(
+      { command: 'spawn_entity', changes: { id: 'new', entityType: 'cube' } },
+      { entityId: 'new' }, { entityId: 'e1' }, { entityId: 'e2' },
+      { command: 'delete_entities', changes: { entityIds: ['e1', 'e2'] } }, { command: 'set_skybox', entityId: 'e1' },
+    ), run, () => false, ['e1']);
+    expect(results.map(({ success }) => success)).toEqual([true, true, true, false, false, false]);
+    expect(results[3].error).toContain('beyond the selected objects');
+    expect(run).toHaveBeenCalledTimes(3);
   });
 
-  it('catches dispatch errors and reports them', () => {
-    dispatch.mockImplementation(() => { throw new Error('Engine error'); });
-
-    const plan: ModificationPlan = {
-      steps: [{ action: 'update', entityId: 'e1', component: 'material', changes: {}, command: 'set_material' }],
-      affectedEntities: ['e1'],
-      summary: 'test',
-      confidence: 0.9,
-    };
-
-    const results = executeModificationPlan(plan, dispatch);
-    expect(results[0].success).toBe(false);
-    expect(results[0].error).toBe('Engine error');
-  });
-
-  it('handles empty plan gracefully', () => {
-    const plan: ModificationPlan = {
-      steps: [],
-      affectedEntities: [],
-      summary: 'nothing',
-      confidence: 1,
-    };
-
-    const results = executeModificationPlan(plan, dispatch);
-    expect(results).toHaveLength(0);
-    expect(dispatch).not.toHaveBeenCalled();
+  it('passes on what a tool did not use, or will do later', async () => {
+    run.mockResolvedValueOnce({ success: true, result: { ignoredParameters: { names: ['roughness'] } } })
+      .mockResolvedValueOnce({ success: true, result: { note: 'It shows later.' } })
+      .mockResolvedValueOnce({ success: true, result: { warning: 'The preset sets every value.' } });
+    const [ignored, later, warned] = await executeModificationPlan(planOf({}, {}, {}), run, () => false);
+    expect(warned.note).toBe('The preset sets every value.');
+    expect(ignored.note).toContain('roughness');
+    expect(later.note).toBe('It shows later.');
   });
 });
 
@@ -293,9 +255,9 @@ describe('filterEntitiesByScope', () => {
     expect(result[0].id).toBe('e1');
   });
 
-  it('returns all entities for "selected" scope when no selection', () => {
+  it('returns nothing for "selected" scope when no selection', () => {
     const result = filterEntitiesByScope(entities, [], 'selected');
-    expect(result).toHaveLength(3);
+    expect(result).toHaveLength(0);
   });
 
   it('returns all entities for "scene" scope', () => {
@@ -313,38 +275,69 @@ describe('filterEntitiesByScope', () => {
 // buildModificationPrompt
 // ---------------------------------------------------------------------------
 
-describe('buildModificationPrompt', () => {
-  it('includes the user description', () => {
-    const ctx = createMockSceneContext();
-    const prompt = buildModificationPrompt({ description: 'make enemies faster' }, ctx);
+describe('buildModificationRequest', () => {
+  const build = (request: Parameters<typeof buildModificationRequest>[0], overrides?: Partial<SceneContext>, values?: Parameters<typeof buildModificationRequest>[2]) =>
+    buildModificationRequest(request, createMockSceneContext(overrides), values);
+
+  it('sends the request as the message, and the objects as the scene', () => {
+    const { prompt, sceneContext } = build({ description: 'make enemies faster' });
     expect(prompt).toContain('make enemies faster');
+    expect(prompt).not.toContain('Enemy');
+    for (const name of ['Player', 'Enemy', 'Sun']) expect(sceneContext).toContain(name);
+    expect(build({ description: 'x' }, { entities: [] }).sceneContext).toContain('(empty scene)');
   });
 
-  it('includes entity list', () => {
-    const ctx = createMockSceneContext();
-    const prompt = buildModificationPrompt({ description: 'test' }, ctx);
-    expect(prompt).toContain('Player');
-    expect(prompt).toContain('Enemy');
-    expect(prompt).toContain('Sun');
+  it('lists only the selected objects for that scope, and never the scene when nothing is selected', () => {
+    const selected = build({ description: 'x', scope: 'selected' });
+    expect(selected.prompt).toContain('Scope: selected');
+    expect(selected.sceneContext).not.toContain('Enemy');
+    expect(() => build({ description: 'x', scope: 'selected' }, { selectedIds: [] })).toThrow('Select an object first');
   });
 
-  it('shows scope', () => {
-    const ctx = createMockSceneContext();
-    const prompt = buildModificationPrompt({ description: 'test', scope: 'selected' }, ctx);
-    expect(prompt).toContain('Scope: selected');
+  it('gives the current values that a step can set, and only within its room', () => {
+    const material = { baseColor: [1, 0, 0, 1], metallic: 0.123456, uvScale: [1, 1] };
+    const object = (id: string) => [id, { entityId: id, found: true, name: id, transform: { position: [1, 2, 3], rotation: [0, Math.PI / 2, 0], scale: [1, 1, 1] }, material, light: null, physics: { friction: 0.5 }, physicsEnabled: false }] as const;
+    const follower = { type: 'follower', follower: { speed: 3 } };
+    const values = (ids: string[]) => ({ objects: new Map(ids.map(object)), components: { e2: [follower] } }) as unknown as Parameters<typeof buildModificationRequest>[2];
+    const { sceneContext } = build({ description: 'x' }, undefined, values(['e2']));
+    expect(sceneContext).toContain('"rotation":[0,90,0]');
+    expect(sceneContext).toContain('"metallic":0.123');
+    expect(sceneContext).toContain('follower {"speed":3}');
+    expect(sceneContext).not.toMatch(/uvScale|friction/);
+
+    const many = Array.from({ length: 2000 }, (_, i) => ({ id: `o${i}`, name: `Object ${i}`, type: 'mesh', components: ['Mesh3d'], visible: true, parentId: null }));
+    const large = build({ description: 'x' }, { entities: many }, values(many.map(({ id }) => id))).sceneContext;
+    expect(large).toContain('Object 1999');
+    expect(large.length).toBeLessThan(300_000);
+  });
+});
+
+describe('describeStep', () => {
+  const plan: ModificationPlan = {
+    steps: [
+      { action: 'add', component: 'object', command: 'spawn_entity', changes: { id: 'new', name: 'Lamp', entityType: 'cube' } },
+      { action: 'update', component: 'material', command: 'update_material', entityId: 'new', changes: {} },
+      { action: 'update', component: 'speed', command: 'update_game_component', entityId: 'e2', changes: { componentType: 'follower', properties: { speed: 6 } } },
+      { action: 'remove', component: 'health', command: 'remove_game_component', entityId: 'e2', changes: { componentName: 'health' } },
+      { action: 'update', component: 'sky', command: 'set_skybox', changes: { preset: 'night' } },
+      { action: 'update', component: 'weather', command: 'set_weather', changes: {} },
+    ],
+    affectedEntities: [], summary: '', confidence: 1,
+  };
+
+  it('says in words what a step does, without ids or names of commands', () => {
+    expect(plan.steps.map((step) => describeStep(step, (id) => (id === 'e2' ? 'Enemy' : undefined), plan))).toEqual([
+      'Add "Lamp"', 'Change the look of "Lamp"', 'Change the behaviour of "Enemy" (follower, speed)', 'Take behaviour from "Enemy" (health)',
+      'Change the sky', 'weather (cannot be changed here)',
+    ]);
   });
 
-  it('filters entities by selected scope', () => {
-    const ctx = createMockSceneContext({ selectedIds: ['e1'] });
-    const prompt = buildModificationPrompt({ description: 'test', scope: 'selected' }, ctx);
-    expect(prompt).toContain('Player');
-    expect(prompt).not.toContain('"Enemy"');
-  });
-
-  it('handles empty scene', () => {
-    const ctx = createMockSceneContext({ entities: [] });
-    const prompt = buildModificationPrompt({ description: 'test' }, ctx);
-    expect(prompt).toContain('(empty scene)');
+  it('names the new object, and not one of the scene that has the same id', () => {
+    const paint = { action: 'update' as const, component: 'material', command: 'update_material', entityId: 'tree', changes: {} };
+    const spawn = (name?: string) => ({ action: 'add' as const, component: 'object', command: 'spawn_entity', changes: { id: 'tree', name } });
+    const say = (...steps: ModificationPlan['steps']) => steps.map((step) => describeStep(step, () => 'Old oak', { ...plan, steps }));
+    expect(say({ ...paint }, spawn('Crate'), paint)).toEqual(['Change the look of "Old oak"', 'Add "Crate"', 'Change the look of "Crate"']);
+    expect(say(spawn(), paint)[1]).toBe('Change the look of the new object');
   });
 });
 
@@ -427,108 +420,41 @@ describe('buildSceneContext', () => {
 });
 
 // ---------------------------------------------------------------------------
-// planModification (with mocked fetch)
+// planModification
 // ---------------------------------------------------------------------------
 
 describe('planModification', () => {
-  it('calls the AI API and returns a parsed plan', async () => {
-    const mockResponse = createValidPlanJSON();
-    const fetchFn = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ content: mockResponse }),
-    });
+  afterEach(() => vi.unstubAllGlobals());
 
-    const ctx = createMockSceneContext();
-    const plan = await planModification(
-      { description: 'make enemies faster' },
-      ctx,
-      { fetchFn },
-    );
+  /** What /api/chat sends: a stream of events, and not a JSON object. */
+  function answer(text: string) {
+    const half = Math.ceil(text.length / 2);
+    const events = [text.slice(0, half), text.slice(half)].map((delta) => `data: ${JSON.stringify({ type: 'text-delta', id: '1', delta })}\n\n`).join('');
+    const bytes = new TextEncoder().encode(`${events}data: [DONE]\n\n`);
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(new ReadableStream({
+      start(controller) {
+        // The network cuts where it likes: here in the middle of the first event.
+        for (const chunk of [bytes.slice(0, 20), bytes.slice(20)]) controller.enqueue(chunk);
+        controller.close();
+      },
+    }), { headers: { 'x-vercel-ai-ui-message-stream': 'v1' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
 
-    expect(fetchFn).toHaveBeenCalledOnce();
+  it('names its task, leaves the instructions to the server, and reads the plan out of the stream', async () => {
+    const fetchMock = answer(createValidPlanJSON());
+    const plan = await planModification({ description: 'make it red' }, createMockSceneContext());
     expect(plan.steps).toHaveLength(1);
-    expect(plan.confidence).toBe(0.9);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.task).toBe('plan_changes');
+    expect(body.systemOverride).toBeUndefined();
+    expect(body.sceneContext).toContain('Enemy');
+    expect(JSON.stringify(body.messages)).toContain('make it red');
   });
 
-  it('handles text field in response', async () => {
-    const mockResponse = createValidPlanJSON();
-    const fetchFn = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ text: mockResponse }),
-    });
-
-    const ctx = createMockSceneContext();
-    const plan = await planModification({ description: 'test' }, ctx, { fetchFn });
-    expect(plan.steps).toHaveLength(1);
-  });
-
-  it('handles choices format in response', async () => {
-    const mockResponse = createValidPlanJSON();
-    const fetchFn = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ choices: [{ message: { content: mockResponse } }] }),
-    });
-
-    const ctx = createMockSceneContext();
-    const plan = await planModification({ description: 'test' }, ctx, { fetchFn });
-    expect(plan.steps).toHaveLength(1);
-  });
-
-  it('throws on non-OK response', async () => {
-    const fetchFn = vi.fn().mockResolvedValue({
-      ok: false,
-      status: 500,
-      statusText: 'Internal Server Error',
-    });
-
-    const ctx = createMockSceneContext();
-    await expect(
-      planModification({ description: 'test' }, ctx, { fetchFn }),
-    ).rejects.toThrow('AI API returned 500');
-  });
-
-  it('throws on empty response', async () => {
-    const fetchFn = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({}),
-    });
-
-    const ctx = createMockSceneContext();
-    await expect(
-      planModification({ description: 'test' }, ctx, { fetchFn }),
-    ).rejects.toThrow('AI API returned empty response');
-  });
-
-  it('sends system prompt and user prompt in request body', async () => {
-    const fetchFn = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ content: createValidPlanJSON() }),
-    });
-
-    const ctx = createMockSceneContext();
-    await planModification({ description: 'make it red' }, ctx, { fetchFn });
-
-    const body = JSON.parse(fetchFn.mock.calls[0][1].body);
-    expect(body.system).toBe(MODIFIER_SYSTEM_PROMPT);
-    expect(body.messages[0].role).toBe('user');
-    expect(body.messages[0].content).toContain('make it red');
-  });
-});
-
-// ---------------------------------------------------------------------------
-// MODIFIER_SYSTEM_PROMPT
-// ---------------------------------------------------------------------------
-
-describe('MODIFIER_SYSTEM_PROMPT', () => {
-  it('mentions key engine commands', () => {
-    expect(MODIFIER_SYSTEM_PROMPT).toContain('set_transform');
-    expect(MODIFIER_SYSTEM_PROMPT).toContain('set_material');
-    expect(MODIFIER_SYSTEM_PROMPT).toContain('spawn_entity');
-    expect(MODIFIER_SYSTEM_PROMPT).toContain('set_skybox');
-  });
-
-  it('mentions scope handling', () => {
-    expect(MODIFIER_SYSTEM_PROMPT).toContain('selected');
-    expect(MODIFIER_SYSTEM_PROMPT).toContain('scene');
+  it('says so when the answer is no plan', async () => {
+    answer('Sure, I made it red!');
+    await expect(planModification({ description: 'make it blue' }, createMockSceneContext())).rejects.toThrow('did not answer with a plan');
   });
 });
