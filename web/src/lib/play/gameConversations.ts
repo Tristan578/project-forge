@@ -55,12 +55,15 @@ export function conversationsOfGame(raw: unknown, scenes: readonly unknown[]): G
 /**
  * A copy of a scene with only what belongs to a game made of it: the screens that show in it and
  * the conversations that it can start. For what is stored as a published game, and for a remix or
- * a fork of one, which can have been published before this left anything out.
+ * a fork of one, which can have been published before this left anything out. Where the author
+ * put the parts of a conversation in the editor stays behind, too.
  */
 export function withOwnPartsOnly(sceneData: Record<string, unknown>): Record<string, unknown> {
   const scene = withOwnScreensOnly(sceneData);
   if (!Object.hasOwn(scene, DIALOGUE_SCENE_KEY)) return scene;
   const { [DIALOGUE_SCENE_KEY]: raw, ...rest } = scene;
   const { trees } = conversationsOfGame(raw, [scene]);
-  return Object.keys(trees).length === 0 ? rest : { ...rest, [DIALOGUE_SCENE_KEY]: JSON.stringify({ version: 1, trees }) };
+  const own = Object.fromEntries(Object.entries(trees).map(([id, tree]) =>
+    [id, { ...tree, nodes: tree.nodes.map(({ position: _position, ...node }) => node) }]));
+  return Object.keys(own).length === 0 ? rest : { ...rest, [DIALOGUE_SCENE_KEY]: JSON.stringify({ version: 1, trees: own }) };
 }

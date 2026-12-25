@@ -102,7 +102,7 @@ test('text gets smaller to fit, but not below 12 pixels or its own size, and doe
     ] })]);
     // Frames and not a time: a busy machine draws fewer.
     const frame = async () => { for (let count = 0; count < 5; count += 1) await new Promise(requestAnimationFrame); };
-    const size = (index: number) => parseFloat(getComputedStyle(document.querySelectorAll<HTMLElement>('#ui > div > div > div > div')[index]).fontSize);
+    const size = (index: number) => parseFloat(getComputedStyle(document.querySelectorAll<HTMLElement>('#ui > div > div > div > div > div')[index]).fontSize);
     const scores: number[] = [];
     for (const score of [9, 10, 9, 10, 99999999, 9, 10]) {
       window.running.session.write('score', score);
@@ -255,7 +255,8 @@ for (const [width, height] of [[360, 640], [1440, 900]] as const) {
     await page.setViewportSize({ width, height });
     const differences = await page.evaluate(async () => {
       const wait = async () => { for (let count = 0; count < 5; count += 1) await new Promise(requestAnimationFrame); };
-      const measure = () => [...document.querySelectorAll<HTMLElement>('#ui *')].filter((element) => element.childElementCount === 0).map((element) => {
+      // Without the layer of the conversation, which only a game has.
+      const measure = () => [...document.querySelectorAll<HTMLElement>('#ui > :first-child *')].filter((element) => element.childElementCount === 0).map((element) => {
         const { left, top, width: w, height: h } = element.getBoundingClientRect();
         return [element.tagName, ...[left, top, w, h].map(Math.round), getComputedStyle(element).fontSize].join(' ');
       });

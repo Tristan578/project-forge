@@ -131,6 +131,13 @@ describe('a line', () => {
     expect(at()).toBe('c');
   });
 
+  it('does not react to a tap in the moment in which it opens', () => {
+    play();
+    start();
+    tap(box()!);
+    expect([at(), dialogue.get().runtime.typewriterComplete]).toEqual(['a', false]);
+  });
+
   it('is whole at once for someone who wants no movement', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     play();
