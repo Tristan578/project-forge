@@ -14,6 +14,7 @@ pub struct CsgRequest {
     pub result_name: Option<String>,
     /// Echoed on the event that answers this request.
     pub request_id: Option<String>,
+    pub announcement: crate::core::slow_cut::Announcement,
 }
 
 #[derive(Debug, Clone)]

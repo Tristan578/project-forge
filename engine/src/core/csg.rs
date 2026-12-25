@@ -301,6 +301,22 @@ fn too_detailed(near_a: &[CsgPolygon<()>], near_b: &[CsgPolygon<()>]) -> Option<
     None
 }
 
+/// From here on a cut can take a second in the browser, and the author is told first
+/// (`core::slow_cut`). Two balls of the Add menu have 1,066 faces near each other, or more
+/// when they are closer.
+const FACES_WORTH_A_MESSAGE: usize = 800;
+
+/// Whether [`perform_csg`] would keep the author waiting. Linear in the faces.
+pub fn takes_long(mesh_a: &CsgMesh<()>, mesh_b: &CsgMesh<()>, operation: CsgOperation) -> bool {
+    let only_copies = operation != CsgOperation::Union
+        && (place(mesh_a, mesh_b) != Place::Near || place(mesh_b, mesh_a) != Place::Near);
+    if only_copies {
+        return false;
+    }
+    let (near_a, near_b) = (faces_near(mesh_a, mesh_b), faces_near(mesh_b, mesh_a));
+    near_a.len() + near_b.len() >= FACES_WORTH_A_MESSAGE && too_detailed(&near_a, &near_b).is_none()
+}
+
 /// Perform a CSG boolean operation on two meshes.
 ///
 /// csgrs is used only where the surfaces meet. Elsewhere it is slow, and wrong for
@@ -428,6 +444,27 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// What is quick, or refused, needs no message that it can take long.
+    #[test]
+    fn only_a_cut_with_many_faces_takes_long() {
+        use CsgOperation::{Intersect, Subtract, Union};
+        let ball = |x: f32, size: f32, sectors| {
+            bevy_mesh_to_csg(&Sphere::new(size).mesh().uv(sectors, sectors / 2), &Transform::from_xyz(x, 0.0, 0.0)).unwrap()
+        };
+        for (name, a, b, slow) in [
+            ("few faces", ball(0.0, 1.0, 8), ball(0.5, 1.0, 8), false),
+            ("many faces", ball(0.0, 1.0, 32), ball(0.1, 1.0, 32), true),
+            ("too many faces", ball(0.0, 1.0, 80), ball(0.1, 1.0, 80), false),
+            ("apart", ball(0.0, 1.0, 40), ball(9.0, 1.0, 40), false),
+        ] {
+            for operation in [Union, Subtract, Intersect] {
+                assert_eq!(takes_long(&a, &b, operation), slow, "{name}, {operation:?}");
+            }
+        }
+        let (small, large) = (ball(0.0, 1.0, 40), ball(0.0, 5.0, 40));
+        assert!(!takes_long(&small, &large, Subtract) && !takes_long(&large, &small, Subtract), "one inside the other");
     }
 
     #[test]

@@ -76,6 +76,17 @@ pub fn empty_result(operation: CsgOperation, a: &str, b: &str) -> String {
     }
 }
 
+/// Before a cut that blocks the tab. See `core::slow_cut`.
+pub fn working(operation: CsgOperation, a: &str, b: &str) -> String {
+    let (a, b) = (short(a), short(b));
+    let what = match operation {
+        CsgOperation::Union => format!("Uniting \"{a}\" and \"{b}\"."),
+        CsgOperation::Subtract => format!("Cutting \"{b}\" out of \"{a}\"."),
+        CsgOperation::Intersect => format!("Keeping what \"{a}\" and \"{b}\" have in common."),
+    };
+    format!("{what} This can take several seconds, and the editor does not answer until it is done.")
+}
+
 pub fn too_detailed(a: &str, b: &str, reason: &TooDetailed) -> String {
     let why = match reason {
         TooDetailed::Faces { faces, limit } => format!("are too detailed for this: {faces} faces meet, and the limit is {limit}"),
@@ -122,6 +133,10 @@ mod tests {
             "\"Box\" is completely inside \"Wall\", so nothing would be left. To cut the other way, select \"Wall\" first.",
         );
         assert_eq!(empty_result(Intersect, "Box", "Wall"), "\"Box\" and \"Wall\" do not overlap, so they have no part in common.");
+        assert_eq!(
+            working(Subtract, "Box", "Ball"),
+            "Cutting \"Ball\" out of \"Box\". This can take several seconds, and the editor does not answer until it is done.",
+        );
         let message = too_detailed("Hill", "Ball", &TooDetailed::Faces { faces: 5000, limit: 4000 });
         assert!(message.starts_with("\"Hill\" and \"Ball\" are too detailed for this: 5000 faces meet, and the limit is 4000. Use"));
         assert!(too_detailed("A", "B", &TooDetailed::Crossings).starts_with("\"A\" and \"B\" cross in too many places for this. Use"));
@@ -141,6 +156,7 @@ mod tests {
             empty_result(CsgOperation::Subtract, &long, &long),
             too_detailed(&long, &long, &TooDetailed::Faces { faces: 1, limit: 0 }),
             unusable_shape(&long),
+            working(CsgOperation::Intersect, &long, &long),
         ] {
             assert!(message.chars().count() < 400 && message.contains(&cut), "{message}");
         }

@@ -45,6 +45,11 @@ export function showPersistentWarning(
   toast.warning(message, { duration: Infinity, closeButton: true, ...options });
 }
 
+/** Says what the editor does now. Stays until {@link dismissToast} closes it. */
+export function showWorking(message: string, options: { id: string }): void {
+  toast.loading(message, options);
+}
+
 /** Close the toast raised with `id`, if it is still up. A no-op otherwise. */
 export function dismissToast(id: string): void {
   toast.dismiss(id);

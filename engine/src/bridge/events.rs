@@ -516,6 +516,14 @@ pub fn emit_csg_completed(entity_id: &str, name: &str, operation: crate::core::c
     }));
 }
 
+/// Emit that a cut which blocks the tab starts soon. The author reads `message`.
+pub fn emit_csg_started(message: &str, request_id: Option<&str>) {
+    emit_event("CSG_STARTED", &serde_json::json!({
+        "message": message,
+        "requestId": request_id,
+    }));
+}
+
 /// Emit a CSG operation error event. The author reads `message`.
 pub fn emit_csg_error(message: &str, request_id: Option<&str>) {
     emit_event("CSG_ERROR", &serde_json::json!({

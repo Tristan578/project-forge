@@ -73,6 +73,7 @@ fn handle_csg(payload: serde_json::Value, operation: CsgOperation) -> super::Com
         delete_sources,
         result_name,
         request_id: super::scene::parse_request_id(&payload, "csg")?,
+        announcement: Default::default(),
     };
 
     if queue_csg_from_bridge(request) {

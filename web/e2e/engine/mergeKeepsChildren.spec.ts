@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
-import { E2E_TIMEOUT_INTERACTION_MS } from '../constants';
+import { E2E_TIMEOUT_INTERACTION_MS, E2E_TIMEOUT_WASM_MS } from '../constants';
 import { save } from '../lib/saveScene';
 
 type Store = typeof useEditorStore;
@@ -230,4 +230,53 @@ test('a merge or a cut without two shapes changes nothing and says why @engine-s
   await expect(page.getByText('Combine needs at least two objects with a shape.', { exact: true }).last()).toBeVisible(soon);
   expect(await parents(page)).toEqual(before);
   expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().undoDescription)).not.toMatch(/Combine|CSG/i);
+});
+
+// #10760. The cut runs on the thread that draws, so what is not on the screen before it
+// starts is not seen until it is over. Only the real engine takes that long.
+test('a detailed union says so on the screen before it starts @engine-smoke', async ({ page, editor }, testInfo) => {
+  await editor.load();
+  await page.evaluate(() => {
+    // Two balls of 1,536 faces each, just below the limit for what may meet.
+    const ball = Array.from({ length: 13 }, (_, i): [number, number] => {
+      const angle = (i / 12 - 0.5) * Math.PI;
+      return [Math.max(0, Math.cos(angle)), Math.sin(angle)];
+    });
+    const { latheShape } = (window.__EDITOR_STORE as Store).getState();
+    latheShape(ball, { segments: 64, name: 'Moon', position: [0, 0, 0] });
+    latheShape(ball, { segments: 64, name: 'Sun', position: [0.2, 0.1, 0.05] });
+  });
+  await expect.poll(() => parents(page), soon).toMatchObject({ Moon: null, Sun: null });
+
+  // Each frame notes whether the message can be read, and the end of the work is noted too.
+  const seen = await page.evaluateHandle(() => {
+    const notes = { frames: [] as { at: number; readable: boolean }[], done: 0 };
+    const frame = () => {
+      const toast = [...document.querySelectorAll('[data-sonner-toast]')].find((one) => one.textContent?.includes('Uniting "Moon" and "Sun"'));
+      notes.frames.push({ at: performance.now(), readable: toast !== undefined && Number(getComputedStyle(toast).opacity) > 0.5 });
+      if (!notes.done) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    const log = console.log;
+    console.log = (...line: unknown[]) => {
+      if (String(line[0]).startsWith('CSG union completed')) notes.done = performance.now();
+      log(...line);
+    };
+    return notes;
+  });
+  await page.evaluate(() => {
+    const { sceneGraph, csgUnion } = (window.__EDITOR_STORE as Store).getState();
+    const id = (wanted: string) => Object.values(sceneGraph.nodes).find(({ name }) => name === wanted)!.entityId;
+    csgUnion(id('Moon'), id('Sun'));
+  });
+  await expect.poll(() => seen.evaluate(({ done }) => done), { timeout: E2E_TIMEOUT_WASM_MS }).toBeGreaterThan(0);
+
+  const { frames, done } = await seen.jsonValue();
+  const last = frames.filter(({ at }) => at < done).at(-1)!;
+  const seconds = ((done - last.at) / 1000).toFixed(1);
+  testInfo.annotations.push({ type: 'blocked', description: `The tab did not answer for ${seconds} s` });
+  console.log(`The union of 3,072 faces kept the tab from answering for ${seconds} s`);
+  expect(last.readable, 'the last frame before the work did not show the message').toBe(true);
+  await expect(page.getByText('Uniting "Moon" and "Sun"', { exact: false })).toHaveCount(0, soon);
+  await expect.poll(() => parents(page), soon).toMatchObject({ 'Union Result': null });
 });
