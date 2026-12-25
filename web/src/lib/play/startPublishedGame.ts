@@ -15,6 +15,12 @@ export interface StartPublishedGameOptions {
   canvasId: string;
   /** The published scene, as an object. */
   scene: unknown;
+  /** For a scene that does not say it, because it is older than the setting. */
+  projectType?: '2d' | '3d' | undefined;
+  /** How long the engine may take to accept the scene. */
+  sceneTimeoutMs?: number;
+  /** Lower the quality on a phone. Yes by default. */
+  reduceQuality?: boolean;
   /** Ends every wait. The game does not start after it. */
   signal: AbortSignal;
   /** Where to get the engine. */
@@ -41,7 +47,7 @@ export interface StartPublishedGameOptions {
  * @throws {SceneLoadCancelled} When `signal` ends the start during the scene load.
  */
 export async function startPublishedGame({
-  canvasId, scene, signal, engine, loadEngine = () => loadPlayEngine(engine), onCanvasTaken, onEvent, onRenderError, onRefused, beforePlay, onStage,
+  canvasId, scene, projectType, sceneTimeoutMs, reduceQuality = true, signal, engine, loadEngine = () => loadPlayEngine(engine), onCanvasTaken, onEvent, onRenderError, onRefused, beforePlay, onStage,
 }: StartPublishedGameOptions): Promise<PlayEngineRuntime | null> {
   // No deadline for all of it: the engine is large, and a slow line needs minutes (#10712).
   // Each step inside ends by itself when nothing happens any more.
@@ -81,7 +87,7 @@ export async function startPublishedGame({
   // string has no `json` field and is refused — and the engine only
   // accepts commands once its first frame has run, so this waits for that
   // within a bound (#10196).
-  await loadSceneWhenReady((command, payload) => runtime.handle_command(command, payload), scene, { signal });
+  await loadSceneWhenReady((command, payload) => runtime.handle_command(command, payload), scene, { signal, ...(sceneTimeoutMs !== undefined && { timeoutMs: sceneTimeoutMs }) });
   if (signal.aborted) return null;
   onStage?.('start');
 
@@ -94,16 +100,16 @@ export async function startPublishedGame({
   // engine and a refusal is a failed start, like `play`'s, rather than a
   // blank canvas. A 3D or legacy scene (no key) needs nothing: 3D is the
   // engine's default.
-  if (readProjectTypeFromSceneData(scene) === '2d') {
+  if ((readProjectTypeFromSceneData(scene) ?? projectType) === '2d') {
     const refusal = refusalOf(runtime.handle_command('set_project_type', { projectType: '2d' }));
     if (refusal !== null) throw new Error(`The game could not start: 2D mode was refused: ${refusal}`);
   }
 
   // Auto-reduce quality on mobile
-  const isMobile =
+  const isMobile = reduceQuality && (
     /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     'ontouchstart' in window ||
-    navigator.maxTouchPoints > 0;
+    navigator.maxTouchPoints > 0);
   if (isMobile) {
     // A refused command used to be silent here (#10196). The game is still
     // playable, so this is reported and is not an error screen.

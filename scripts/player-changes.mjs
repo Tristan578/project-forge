@@ -38,6 +38,7 @@ export const PLAYER_PATHS = [
   'web/src/lib/audio/',
   'web/src/lib/config/',
   'web/src/lib/engine/',
+  'web/src/lib/export/',
   'web/src/lib/flags/',
   'web/src/lib/game/',
   'web/src/lib/gameSession/',

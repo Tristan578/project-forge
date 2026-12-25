@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
 import { exportGame } from '@/lib/export/exportEngine';
-import { bundleScripts } from '@/lib/export/scriptBundler';
 import { exportAsZip } from '@/lib/export/zipExporter';
 import { SCENE_EXPORTED_EVENT } from '@/lib/engine/sceneExportWire';
 import { useEditorStore } from '@/stores/editorStore';
 
-vi.mock('@/lib/export/scriptBundler', () => ({ bundleScripts: vi.fn(() => ({ code: '' })) }));
 vi.mock('@/lib/export/zipExporter', () => ({ exportAsZip: vi.fn(async () => new Blob(['game'])) }));
 
 const script = (source: string) => ({ source, enabled: true, template: null });
@@ -25,7 +23,7 @@ it('takes the scripts of the exported scene, not those of the store', async () =
     },
   });
   await exportGame({ title: 'Game', mode: 'zip', resolution: 'responsive', bgColor: '#000000', includeDebug: false });
-  const authored = { door: script('old') };
-  expect(bundleScripts).toHaveBeenCalledExactlyOnceWith(authored);
-  expect(vi.mocked(exportAsZip).mock.calls[0][1]).toEqual(authored);
+  expect(vi.mocked(exportAsZip).mock.calls[0][0]).toMatchObject({
+    entities: [{ entityId: 'door', scriptData: script('old') }, { entityId: 'wall', scriptData: null }],
+  });
 });

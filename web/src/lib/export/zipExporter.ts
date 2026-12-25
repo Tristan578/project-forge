@@ -6,16 +6,12 @@
 
 import { extractAssets } from './assetExtractor';
 import type { GameTemplateOptions } from './gameTemplate';
-import { bundleScripts } from './scriptBundler';
 import { generateLoadingHtml, generateLoadingScript, type LoadingScreenConfig } from './loadingScreen';
 import { generatePostMessageBridge } from './embedGenerator';
 import type { ExportFormat } from './presets';
-import type { ScriptData } from '@/stores/editorStore';
 import { compressTexture, COMPRESSION_PRESETS, type CompressionConfig } from './textureCompression';
 import { escapeHtml, escapeScriptContent, validateCssColor } from './exportUtils';
-import { generateGameLoopFragment } from './gameLoopFragment';
-import { generateEventCallbackFragment } from './eventCallbackFragment';
-import { generateSceneLoadFragment } from './sceneLoadFragment';
+import { generatePlayFragment, loadExportedPlayer } from './playFragment';
 import { generatePerfHarnessBootstrap } from './perfHarnessFragment';
 
 export interface ZipExportOptions {
@@ -88,7 +84,6 @@ async function fetchWasmEngineFiles(signal?: AbortSignal): Promise<ZipEntry[]> {
  */
 export async function exportAsZip(
   sceneData: unknown,
-  scripts: Record<string, ScriptData>,
   options: ZipExportOptions,
 ): Promise<Blob> {
   const { signal } = options;
@@ -98,8 +93,8 @@ export async function exportAsZip(
   if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError');
   const { modifiedScene, assets } = await extractAssets(sceneData);
 
-  // 2. Bundle scripts
-  const scriptBundle = bundleScripts(scripts);
+  // 2. The player, which has the script runner, menus and messages in it
+  const player = await loadExportedPlayer();
 
   // 3. Prepare ZIP entries
   const entries: ZipEntry[] = [];
@@ -110,10 +105,10 @@ export async function exportAsZip(
     content: JSON.stringify(modifiedScene, null, 2),
   });
 
-  // Add scripts.js
+  // Add player.js
   entries.push({
-    path: 'scripts.js',
-    content: scriptBundle.code,
+    path: 'player.js',
+    content: player,
   });
 
   // Add extracted assets (with optional texture compression)
@@ -317,7 +312,6 @@ export function generateZipIndexHtml(options: {
 <body>
   ${loadingScreenHtml}
   <canvas id="game-canvas"></canvas>
-  <div id="forge-ui-root"></div>
   <div id="forge-touch-overlay"></div>
 
   <script>
@@ -332,11 +326,10 @@ export function generateZipIndexHtml(options: {
     ${generatePerfHarnessBootstrap()}
   </script>
 
-  <script type="module">
-    // Scene load helper shared with the single-HTML exporter (sceneLoadFragment.ts).
-${generateSceneLoadFragment({ indent: '    ' })}
+  <script src="player.js"></script>
 
-    // Load game data and scripts
+  <script type="module">
+    // Load game data
     var sceneData;
     try {
       var sceneRes = await fetch('game.json');
@@ -348,68 +341,27 @@ ${generateSceneLoadFragment({ indent: '    ' })}
     }
     window.__forgeSceneData = sceneData;
 
-    // Load and execute script bundle
-    try {
-      var scriptRes = await fetch('scripts.js');
-      var scriptCode = await scriptRes.text();
-      if (scriptCode && scriptCode.trim().length > 0) {
-        var scriptEl = document.createElement('script');
-        scriptEl.textContent = scriptCode;
-        document.body.appendChild(scriptEl);
-      }
-    } catch (err) {
-      console.warn('[Game] Could not load scripts.js:', err);
-    }
-
     // Initialize WASM engine
     async function initializeEngine() {
       if (window.__forgePerfHooks) window.__forgePerfHooks.initStart();
-      ${includeDebug ? "console.log('[Game] Detecting rendering backend...');" : ''}
-      ${wasmAvailability}
-      if (window.__forgePerfHooks) window.__forgePerfHooks.backend(variant);
-      ${includeDebug ? "console.log('[Game] Using ' + variant + ' renderer');" : ''}
-
-      var basePath = './engine-pkg-' + variant;
-      var jsUrl = basePath + '/forge_engine.js';
-
-      ${includeDebug ? "console.log('[Game] Loading WASM from ' + jsUrl);" : ''}
-
-      var wasm = await import(jsUrl);
-      var wasmExports = await wasm.default(basePath + '/forge_engine_bg.wasm');
-      if (window.__forgePerfHooks) window.__forgePerfHooks.wasm(wasmExports);
-
-      // Set up event callback for script integration (shared with the
-      // single-HTML exporter — see eventCallbackFragment.ts).
-      if (wasm.set_event_callback) {
-        wasm.set_event_callback(${generateEventCallbackFragment({ indent: '        ' })});
-      }
-
-      // Initialize engine with canvas
-      wasm.init_engine('game-canvas');
-
       // Orientation lock
       ${orientationLock && ['landscape', 'portrait'].includes(orientationLock)
         ? `if (screen.orientation && screen.orientation.lock) { screen.orientation.lock('${orientationLock}').catch(function() {}); }`
         : '// No orientation lock requested'
       }
-
-      // Load scene data. The engine reads payload.json and refuses commands
-      // until its first update, so this waits (bounded) and sends { json } —
-      // a bare JSON string was refused and the game started empty (#10013).
-      var sceneLoad = await __forgeLoadScene(wasm.handle_command, window.__forgeSceneData);
-      if (window.__forgePerfHooks) window.__forgePerfHooks.sceneLoad(sceneLoad);
-      // Project dimension: 2D games need the engine's 2D camera, the only one sprites render through.
-      ${projectType === '2d' ? "wasm.handle_command('set_project_type', { projectType: '2d' });" : ''}
-
-      // Auto-play after short delay to let the engine settle
-      await new Promise(function(r) { setTimeout(r, 500); });
-      wasm.handle_command('play', '{}');
-
-      // Run script onStart hooks
-      if (window.__forgeScriptStart) window.__forgeScriptStart();
-
-      // Main game loop (shared with the single-HTML exporter — see gameLoopFragment.ts)
-${generateGameLoopFragment({ handleCommand: 'wasm.handle_command', indent: '      ' })}
+      ${generatePlayFragment({
+        projectType,
+        reduceQuality: false,
+        loadEngine: `
+      ${wasmAvailability}
+      if (window.__forgePerfHooks) window.__forgePerfHooks.backend(variant);
+      ${includeDebug ? "console.log('[Game] Using ' + variant + ' renderer');" : ''}
+      var basePath = './engine-pkg-' + variant;
+      var wasm = await import(basePath + '/forge_engine.js');
+      var wasmExports = await wasm.default(basePath + '/forge_engine_bg.wasm');
+      if (window.__forgePerfHooks) window.__forgePerfHooks.wasm(wasmExports);
+      return wasm;`,
+      })}
 
       // Signal engine ready (for loading screen)
       window.dispatchEvent(new CustomEvent('forge:engine-ready'));

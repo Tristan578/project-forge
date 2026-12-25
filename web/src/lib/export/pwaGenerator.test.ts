@@ -182,7 +182,7 @@ describe('pwaGenerator', () => {
       const sw = generateServiceWorker();
       expect(sw).toContain('index.html');
       expect(sw).toContain('game.json');
-      expect(sw).toContain('scripts.js');
+      expect(sw).toContain('player.js');
       expect(sw).toContain('manifest.json');
     });
 

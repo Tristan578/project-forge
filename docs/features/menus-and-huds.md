@@ -77,7 +77,6 @@ function onStart() {
 - Minimaps do not work in Play yet.
 - A screen draws at most 1,000 widgets and grid cells at a time.
 - In a published game, menus and HUDs work as in Play, once scripts in published games are switched on. Conversations do not show there yet.
-- In an exported game, `forge.ui` has only `onButton` for screens, a script has to set the score and the health and open the end screens, and a pause menu does not stop the game.
 
 ## Related
 - [Scripting](./scripting.md)

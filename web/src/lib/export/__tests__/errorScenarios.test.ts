@@ -16,6 +16,7 @@ import { downloadBlob } from '../exportEngine';
 import { SCENE_EXPORTED_EVENT } from '@/lib/engine/sceneExportWire';
 
 // ── Hoist mock references ────────────────────────────────────────────────────
+vi.mock('@/lib/export/exportedPlayer.bundle', () => ({ default: '/* player */' }));
 const mocks = vi.hoisted(() => {
   const saveScene = vi.fn();
   const getState = vi.fn();
@@ -99,39 +100,8 @@ describe('exportGame: missing scene data', () => {
     vi.restoreAllMocks();
   });
 
-  it('falls back to store state when scene-exported event has null json', async () => {
-    vi.useFakeTimers();
-
-    mocks.getState.mockReturnValue(
-      makeStoreState({ sceneName: 'Fallback Scene' })
-    );
-
-    const { exportGame } = await import('../exportEngine');
-
-    const exportPromise = exportGame({
-      title: 'Test Game',
-      mode: 'single-html',
-      resolution: 'responsive',
-      bgColor: '#000000',
-      includeDebug: false,
-    });
-
-    // Dispatch a bad event (no .detail.json) so the try/catch inside the
-    // handler resolves via buildSceneFromStore — this still produces valid output
-    // because the fallback runs before the 5 s timeout fires.
-    scheduleSceneExportedEvent({ json: null }, 50);
-    await vi.advanceTimersByTimeAsync(100);
-
-    const blob = await exportPromise;
-
-    // Should still produce a Blob even when scene data is malformed.
-    expect(blob).toBeInstanceOf(Blob);
-    expect(blob.size).toBeGreaterThan(0);
-
-    vi.useRealTimers();
-  });
-
-  it.each(['play', 'paused'])('refuses the store as a fallback in %s mode, because it follows the game (#10615)', async (engineMode) => {
+  // The store has no complete scene, and during Play it follows the game (#10615).
+  it.each(['edit', 'play', 'paused'])('refuses a scene that cannot be read, in %s mode', async (engineMode) => {
     vi.useFakeTimers();
     mocks.getState.mockReturnValue(makeStoreState({ engineMode }));
     const { exportGame } = await import('../exportEngine');
@@ -140,7 +110,7 @@ describe('exportGame: missing scene data', () => {
     }).catch((e: Error) => e);
     scheduleSceneExportedEvent({ json: null }, 50);
     await vi.advanceTimersByTimeAsync(100);
-    expect(await result).toMatchObject({ message: expect.stringContaining('Press Stop') });
+    expect(await result).toMatchObject({ message: expect.stringContaining('could not be read') });
     vi.useRealTimers();
   });
 

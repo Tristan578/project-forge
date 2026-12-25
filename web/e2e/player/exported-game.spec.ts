@@ -9,6 +9,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, test as base, type Page } from '@playwright/test';
+import { generateGameHTML } from '@/lib/export/gameTemplate';
+import type { MobileTouchConfig } from '@/lib/export/touchControls';
+import { FORGE_TYPE_DEFINITIONS } from '@/lib/scripting/forgeTypes';
+import { parseDeclaredMembers } from '@/lib/scripting/__tests__/declaredMembers';
+import { generateZipIndexHtml } from '@/lib/export/zipExporter';
 import { bundleExportedPlayer } from '../../scripts/exported-player-loader.cjs';
 
 const SCRIPT = `
@@ -18,6 +23,7 @@ const SCRIPT = `
     mine = forge.spawn('cube', { name: 'Made', position: [1, 2, 3] });
     forge.setColor(entityId, 1, 0, 0);
     forge.ui.showText('hello', 'Hello from the script', 10, 10);
+    forge.state.set('coins', 7);
   }
   function onUpdate() {
     if (forge.input.justPressed('jump')) {
@@ -28,13 +34,10 @@ const SCRIPT = `
     }
   }`;
 
-const page = (player: string, source: string) => `<!doctype html>
-<html><head><meta charset="utf-8"><style>#game-canvas { width: 640px; height: 360px; }</style></head>
-<body><canvas id="game-canvas"></canvas>
-<script>${player.replace(/<\/script/gi, '<\\/script')}</script>
-<script>
-  window.commands = [];
+/** What wasm-bindgen would give, without a binary. */
+const ENGINE = `
   let emit, playing = false, first = true, tapped = false;
+  window.commands = [];
   const mode = (value) => { playing = value === 'play'; first = true; setTimeout(() => emit({ type: 'ENGINE_MODE_CHANGED', payload: { mode: value } })); };
   addEventListener('keydown', (event) => { if (event.code === 'Space') tapped = true; });
   const frame = () => {
@@ -48,39 +51,66 @@ const page = (player: string, source: string) => `<!doctype html>
     }
     requestAnimationFrame(frame);
   };
-  const loadEngine = async () => ({
-    set_event_callback: (callback) => { emit = callback; },
-    init_engine: () => requestAnimationFrame(frame),
-    handle_command: (command, payload) => {
-      window.commands.push([command, payload]);
-      if (command === 'play' || command === 'stop') mode(command === 'play' ? 'play' : 'edit');
-      return { success: true };
-    },
-  });
-  const scene = { formatVersion: 3, metadata: { name: 'Game' }, entities: [{ entityId: 'hero', name: 'Hero', scriptData: { source: ${JSON.stringify(source).replaceAll('<', '\\u003c')}, enabled: true } }] };
-  SpawnForgeGame.play({ canvas: document.getElementById('game-canvas'), scene, loadEngine }).catch((error) => { window.failed = String(error); });
-</script></body></html>`;
+  export default async function () { return {}; }
+  export function set_event_callback(callback) { emit = callback; }
+  export function init_engine() { requestAnimationFrame(frame); }
+  export function handle_command(command, payload) {
+    window.commands.push([command, payload]);
+    if (command === 'play' || command === 'stop') mode(command === 'play' ? 'play' : 'edit');
+    return { success: true };
+  }`;
 
-interface World { open: (page: Page, from: 'server' | 'disk', source: string) => Promise<void> }
+const HUD = {
+  id: 'hud', name: 'HUD', visible: false, showOnStart: true, zIndex: 0, blockInput: false, sceneIds: null, transition: { type: 'none', durationMs: 0, easing: 'linear' },
+  widgets: [{ id: 'coins', type: 'text', name: 'Coins', x: 50, y: 50, width: 40, height: 10, anchor: 'center', visible: true, style: {}, config: { content: 'Coins: {{coins}}' } }],
+};
+const sceneWith = (source: string) => ({
+  formatVersion: 3, metadata: { name: 'Game' }, sceneId: 'main', gameUi: JSON.stringify({ screens: [HUD] }),
+  entities: [{ entityId: 'hero', name: 'Hero', scriptData: { source, enabled: true } }],
+});
+const TOUCH: MobileTouchConfig = {
+  enabled: true, autoShow: false, preset: 'platformer', autoReduceQuality: false,
+  buttons: [{ id: 'jump', action: 'jump', position: { bottom: 20, right: 20 }, size: 60 }],
+} as unknown as MobileTouchConfig;
+
+/** One HTML file from a server or a disk, or the files of a ZIP on a server. */
+type Way = 'server' | 'disk' | 'zip';
+interface World { open: (page: Page, from: Way, source: string) => Promise<void> }
 
 const test = base.extend<object, { world: World }>({
   world: [async ({}, use) => {
     const { code } = await bundleExportedPlayer({ minify: true });
     const folder = await mkdtemp(path.join(tmpdir(), 'exported-game-'));
-    let html = '';
-    const server: Server = createServer((_request, response) => { response.writeHead(200, { 'content-type': 'text/html' }).end(html); });
+    let files: Record<string, string> = {};
+    const server: Server = createServer((request, response) => {
+      const name = (request.url ?? '/').slice(1) || 'index.html';
+      if (!Object.hasOwn(files, name)) return void response.writeHead(404).end();
+      const type = name.endsWith('.js') ? 'text/javascript' : name.endsWith('.json') ? 'application/json' : 'text/html';
+      response.writeHead(200, { 'content-type': type }).end(files[name]);
+    });
     await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
     let count = 0;
+    const base64 = (text: string) => Buffer.from(text).toString('base64');
     await use({
-      open: async (tab, from, source) => {
-        html = page(code, source);
-        if (from === 'server') {
+      open: async (tab, way, source) => {
+        const scene = sceneWith(source);
+        const look = { title: 'My "game"', bgColor: '#000000', resolution: '1280x720', includeDebug: false } as const;
+        const html = way === 'zip'
+          ? generateZipIndexHtml({ ...look, loadingScreenHtml: '', loadingScript: '', hasWebGPU: false, hasWebGL2: true })
+          : generateGameHTML({
+            ...look, sceneData: JSON.stringify(scene), player: code, mobileTouchConfig: JSON.stringify(TOUCH),
+            embeddedWasm: { webgl2: { jsBase64: base64(ENGINE), wasmBase64: '' } },
+          });
+        if (way === 'disk') {
+          const file = path.join(folder, `game-${count += 1}.html`);
+          await writeFile(file, html);
+          await tab.goto(pathToFileURL(file).href);
+        } else {
+          files = { 'index.html': html, 'player.js': code, 'game.json': JSON.stringify(scene), 'engine-pkg-webgl2/forge_engine.js': ENGINE };
           await tab.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
-          return;
         }
-        const file = path.join(folder, `game-${count += 1}.html`);
-        await writeFile(file, html);
-        await tab.goto(pathToFileURL(file).href);
+        // Click to start.
+        await tab.locator('body').click();
       },
     });
     server.closeAllConnections();
@@ -91,10 +121,45 @@ const test = base.extend<object, { world: World }>({
 
 const commands = (tab: Page) => tab.evaluate(() => (window as unknown as { commands: [string, Record<string, unknown>][] }).commands);
 
-for (const from of ['server', 'disk'] as const) {
+test('an exported game has every function of the script API, and says why some cannot work', async ({ page: tab, world }) => {
+  const declared = [...parseDeclaredMembers(FORGE_TYPE_DEFINITIONS)].filter(([, kind]) => kind === 'function').map(([name]) => name);
+  expect(declared.length).toBeGreaterThan(100);
+  const console: string[] = [];
+  tab.on('console', (message) => console.push(message.text()));
+  await world.open(tab, 'server', `function onStart() {
+    const names = ${JSON.stringify(declared)};
+    const find = (name) => name.split('.').slice(1).reduce((place, key) => place?.[key], forge);
+    forge.log('missing: ' + JSON.stringify(names.filter((name) => typeof find(name) !== 'function')));
+    const asked = { 'ai.generateTexture': ['x'], 'asset.loadImage': ['x'], 'leaderboard.submit': ['x', 'y', 1], 'audio.detectLoopPoints': ['x'] };
+    for (const [name, args] of Object.entries(asked)) find('forge.' + name)(...args).then(() => forge.log(name + ' worked'), (error) => forge.log('refused: ' + error.message));
+  }`);
+  await expect.poll(() => console.find((line) => line.includes('missing: '))).toContain('missing: []');
+  await expect.poll(() => console.filter((line) => line.includes('refused: ')).map((line) => /refused: (?:\[req_\d+\] )?(.*)$/.exec(line)![1]).sort()).toEqual([
+    'Sound is not available in an exported game yet.',
+    'forge.ai is not available in an exported game.',
+    'forge.asset is not available in an exported game.',
+    'forge.leaderboard is not available in an exported game yet.',
+  ]);
+});
+
+test.describe('on a phone', () => {
+  test.use({ hasTouch: true });
+  test('touch controls reach the scripts of an exported game', async ({ page: tab, world }) => {
+  await world.open(tab, 'server', SCRIPT);
+  await expect(tab.locator('#hud')).toHaveText('Hello from the script');
+  await tab.evaluate(() => {
+    const { pressed, justPressed } = (window as unknown as { __forgeTouchInput: Record<string, Record<string, boolean>> }).__forgeTouchInput;
+    pressed.jump = justPressed.jump = true;
+  });
+  await expect(tab.locator('#hud')).toHaveText('Jumps: 1');
+  });
+});
+
+for (const from of ['server', 'disk', 'zip'] as const) {
   test(`a game exported as a file runs its scripts as in Play (from a ${from})`, async ({ page: tab, world }) => {
     await world.open(tab, from, SCRIPT);
     await expect(tab.locator('#hud')).toHaveText('Hello from the script');
+    await expect(tab.locator('#ui')).toContainText('Coins: 7');
     const names = async () => (await commands(tab)).map(([command]) => command);
     expect((await names()).slice(0, 2)).toEqual(['load_scene', 'play']);
     // Both were missing in the API that exported games had.

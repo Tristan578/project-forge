@@ -1,110 +1,81 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
+import type { ExportedGame } from '@/player/exported/main';
 import { generateGameHTML } from '../gameTemplate';
 import { getDefaultTouchPreset } from '../touchControls';
 
 const scene = { entities: [{ id: 'fixture-entity' }] };
 const options = {
   title: 'Bootstrap fixture', bgColor: '#000000', resolution: 'responsive' as const,
-  sceneData: JSON.stringify(scene), scriptBundle: '', includeDebug: false,
+  sceneData: JSON.stringify(scene), player: '/* player */', includeDebug: false,
   projectType: '2d' as const,
   mobileTouchConfig: JSON.stringify({ ...getDefaultTouchPreset('platformer'), enabled: true, autoReduceQuality: true }),
 };
 
-/** Execute generated module code; only browser scheduling and WASM imports are replaced. */
-async function executeBootstrap(html: string, { failure, armed = true }: { failure?: Error; armed?: boolean } = {}) {
+/** Run the page's own module. The player is a stand-in: e2e/player/exported-game.spec.ts has the real one. */
+async function start(html: string, { failure, armed = true }: { failure?: Error; armed?: boolean } = {}) {
   const page = new DOMParser().parseFromString(html, 'text/html');
   const source = page.querySelector('script[type="module"]')!.textContent!;
-  const hooks = {
-    initStart: vi.fn(), backend: vi.fn(), wasm: vi.fn(),
-    sceneLoad: vi.fn(), fail: vi.fn(), frame: vi.fn(),
-  };
-  const wasmOutput = { memory: { buffer: { byteLength: 1024 } } };
-  const calls: Array<{ command: string; payload: unknown }> = [];
-  const order: string[] = [];
-  const timers: Array<() => void> = [];
-  const frames: Array<() => void> = [];
-  const engine = {
-    default: vi.fn(async () => { if (failure) throw failure; return wasmOutput; }),
-    init_engine: vi.fn(() => { order.push('init'); }),
-    handle_command: vi.fn((command: string, payload: unknown) => {
-      order.push(command);
-      calls.push({ command, payload });
-      return { success: true };
-    }),
-    set_event_callback: vi.fn(),
-  };
-  const gameWindow = { __forgeSceneData: scene, ...(armed ? { __forgePerfHooks: hooks } : {}) };
-  const load = vi.fn(async () => engine);
-  // Dynamic import remains awaited and preserves the generated fallback logic.
-  const evaluate = new Function(
-    '__import', 'window', 'document', 'navigator', 'performance',
-    'setTimeout', 'requestAnimationFrame', 'console',
-    source.replace(/\bimport\(/g, '__import(') + '\nreturn init;',
-  );
-  const init = evaluate(
-    load, gameWindow, page, { userAgent: 'Android', maxTouchPoints: 1 },
-    { now: () => 100 },
-    (callback: () => void) => { timers.push(callback); },
-    (callback: () => void) => { frames.push(callback); },
-    { error: vi.fn(), log: vi.fn() },
+  const hooks = { initStart: vi.fn(), backend: vi.fn(), wasm: vi.fn(), sceneLoad: vi.fn(), sceneApplied: vi.fn(), fail: vi.fn(), frame: vi.fn() };
+  const wasmOutput = { memory: {} };
+  const engine = { default: vi.fn(async () => { if (failure) throw failure; return wasmOutput; }) };
+  const play = vi.fn(async (game: ExportedGame) => {
+    expect(await game.loadEngine()).toBe(engine);
+    game.onSceneAccepted?.();
+    game.onEvent?.('SCENE_LOADED', { name: 'Level' });
+    game.onFrame?.(100);
+  });
+  const init = new Function('__import', 'window', 'document', 'navigator', 'console', 'SpawnForgeGame',
+    `${source.replace(/\bimport\(/g, '__import(')}\nreturn init;`)(
+    async () => engine, { __forgeSceneData: scene, ...(armed ? { __forgePerfHooks: hooks } : {}) }, page, {}, { error: vi.fn(), log: vi.fn() }, { play },
   ) as () => Promise<void>;
   await init();
-  timers.shift()?.(); // Actual generated autoplay callback.
-  frames.shift()?.(); // Actual generated game loop.
-  return { hooks, engine, calls, order, wasmOutput, page };
+  return { hooks, wasmOutput, page, play };
 }
 
-function expectSuccessfulBootstrap(result: Awaited<ReturnType<typeof executeBootstrap>>) {
-  expect(result.hooks.initStart).toHaveBeenCalledOnce();
-  expect(result.hooks.backend).toHaveBeenCalledWith('webgl2');
-  expect(result.hooks.wasm).toHaveBeenCalledWith(result.wasmOutput);
-  expect(result.hooks.sceneLoad).toHaveBeenCalledWith({ success: true });
-  expect(result.hooks.frame).toHaveBeenCalledWith(100);
-  expect(result.hooks.fail).not.toHaveBeenCalled();
-  expect(result.order).toEqual(['init', 'load_scene', 'set_project_type', 'set_quality', 'play']);
-  expect(result.calls).toContainEqual({ command: 'load_scene', payload: { json: JSON.stringify(scene) } });
-  expect(result.calls).toContainEqual({ command: 'set_project_type', payload: { projectType: '2d' } });
-  expect(result.calls).toContainEqual({ command: 'set_quality', payload: { preset: 'low' } });
-  expect(result.page.getElementById('loading')!.classList.contains('hidden')).toBe(true);
-}
-
-describe('generated export bootstrap integration', () => {
-  it('executes the hook calls and real scene helper in startup order', async () => {
-    const result = await executeBootstrap(generateGameHTML(options));
-    expect(result.engine.init_engine).toHaveBeenCalledWith('game-canvas');
-    expectSuccessfulBootstrap(result);
+describe('the page of an exported game', () => {
+  it('gives the player the scene, the settings and the engine, and shows the game', async () => {
+    const { play, page } = await start(generateGameHTML(options));
+    expect(play).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      canvas: page.getElementById('game-canvas'), scene, projectType: '2d', reduceQuality: true,
+    }));
+    expect(page.getElementById('loading')!.classList.contains('hidden')).toBe(true);
   });
 
-  it.each(['initStart()', 'backend(variant)', 'wasm(wasmExports)', 'sceneLoad(sceneLoad)', 'frame(now)'])(
-    'rejects a commented-out executable hook: %s', async (hook) => {
-      const call = 'if (window.__forgePerfHooks) window.__forgePerfHooks.' + hook + ';';
-      const html = generateGameHTML(options);
-      expect(html).toContain(call);
-      const mutated = html.replace(call, '// ' + call);
-      const result = await executeBootstrap(mutated);
-      expect(() => expectSuccessfulBootstrap(result)).toThrow();
-    },
-  );
+  it('leaves the quality alone unless the author asked for less on a phone', async () => {
+    const { play } = await start(generateGameHTML({ ...options, mobileTouchConfig: undefined, projectType: '3d' }));
+    expect(play.mock.calls[0][0].reduceQuality).toBe(false);
+    expect(play.mock.calls[0][0].projectType).toBeUndefined();
+  });
 
-  it('forwards initialization failure to the harness and user-visible error', async () => {
+  it('tells a performance capture of each step', async () => {
+    const { hooks, wasmOutput } = await start(generateGameHTML(options));
+    expect(hooks.initStart).toHaveBeenCalledOnce();
+    expect(hooks.backend).toHaveBeenCalledWith('webgl2');
+    expect(hooks.wasm).toHaveBeenCalledWith(wasmOutput);
+    expect(hooks.sceneLoad).toHaveBeenCalledWith({ success: true });
+    expect(hooks.sceneApplied).toHaveBeenCalledWith('Level');
+    expect(hooks.frame).toHaveBeenCalledWith(100);
+    expect(hooks.fail).not.toHaveBeenCalled();
+  });
+
+  it('says what went wrong, to the player and to a capture', async () => {
     const failure = new Error('WASM failed');
-    const result = await executeBootstrap(generateGameHTML(options), { failure });
-    expect(result.hooks.fail).toHaveBeenCalledWith(failure);
-    expect(result.page.querySelector('#loading p')!.textContent).toContain('WASM failed');
-    expect(result.calls).toEqual([]);
+    const { hooks, page } = await start(generateGameHTML(options), { failure });
+    expect(hooks.fail).toHaveBeenCalledWith(failure);
+    expect(page.querySelector('#loading p')!.textContent).toContain('WASM failed');
+    expect(page.getElementById('loading')!.classList.contains('hidden')).toBe(false);
   });
 
-  it('detects a commented-out failure hook', async () => {
-    const call = 'if (window.__forgePerfHooks) window.__forgePerfHooks.fail(err);';
-    const failure = new Error('WASM failed');
-    const result = await executeBootstrap(generateGameHTML(options).replace(call, '// ' + call), { failure });
-    expect(() => expect(result.hooks.fail).toHaveBeenCalledWith(failure)).toThrow();
+  it('needs no capture', async () => {
+    const { play } = await start(generateGameHTML(options), { armed: false });
+    expect(play.mock.calls[0][0].onFrame).toBeUndefined();
   });
 
-  it('initializes an ordinary uninstrumented game without requiring hooks', async () => {
-    const result = await executeBootstrap(generateGameHTML(options), { armed: false });
-    expect(result.order).toEqual(['init', 'load_scene', 'set_project_type', 'set_quality', 'play']);
-    expect(result.page.getElementById('loading')!.classList.contains('hidden')).toBe(true);
+  it('keeps the scene and the player inside their script tags', () => {
+    const page = new DOMParser().parseFromString(generateGameHTML({
+      ...options, player: 'window.a = "</script><b id=x>"', sceneData: JSON.stringify({ name: '</script><b id=y>' }),
+    }), 'text/html');
+    expect([page.getElementById('x'), page.getElementById('y')]).toEqual([null, null]);
   });
 });

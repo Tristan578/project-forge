@@ -121,16 +121,6 @@ const ACCOUNTED_FOR: Record<string, { calls: number; reason: string }> = {
     reason:
       'prose only: the doc of rethrowCaughtEngineThrow names the useEngineEvents catch it converts back into a throw (#10202); the slice dispatches through the registered dispatcher, never directly',
   },
-
-  // --- Emitted into an exported game, which runs its own engine instance ---
-  'lib/export/gameLoopFragment.ts': { calls: 0, reason: 'emits player JS; not a call in this app' },
-  'lib/export/gameTemplate.ts': { calls: 3, reason: 'emits player JS; not a call in this app' },
-  'lib/export/sceneLoadFragment.ts': {
-    calls: 1,
-    reason:
-      "emits player JS (__forgeLoadScene) that dispatches load_scene through the export's own handle_command, passed in as `send`; the one call-shaped match is the doc comment quoting the pre-#10013 exporter call",
-  },
-  'lib/export/zipExporter.ts': { calls: 2, reason: 'emits player JS; not a call in this app' },
 };
 
 function sourceFiles(dir: string, out: string[] = []): string[] {

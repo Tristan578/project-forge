@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { E2E_PERF_CAPTURE_SLACK_MS } from '../constants';
 import { EDITOR_PACKAGES, RUNTIME_PACKAGES, startPerfCaptureServer, type PerfCaptureServer } from './perfCaptureServer';
+import { bundleExportedPlayer } from '../../scripts/exported-player-loader.cjs';
 import { generateGameHTML } from '@/lib/export/gameTemplate';
 import { PERF_FIXTURES } from '@/lib/perf/perfFixtures';
 import { PERF_FIXTURE_FILES } from '@/lib/perf/fixtures/fixtureScenes';
@@ -231,7 +232,7 @@ test.describe('Exported fixture performance capture @perf-gpu', () => {
             bgColor: '#101014',
             resolution: 'responsive',
             sceneData: JSON.stringify(scene),
-            scriptBundle: '',
+            player: (await bundleExportedPlayer()).code,
             includeDebug: false,
             // What exportGame passes from the editor's project type.
             projectType: fixture.dimension,

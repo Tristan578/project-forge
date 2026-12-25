@@ -17,6 +17,7 @@ import { useEngineEvents } from '@/hooks/useEngineEvents';
 import { handlers2d } from '@/lib/chat/handlers/handlers2d';
 import { sceneManagementHandlers } from '@/lib/chat/handlers/sceneManagementHandlers';
 import { exportGame } from '@/lib/export/exportEngine';
+import { readSceneScripts } from '@/lib/scripting/sceneScripts';
 import { exportAsZip } from '@/lib/export/zipExporter';
 import { openSceneFilePicker } from '@/lib/sceneFile';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
@@ -569,9 +570,8 @@ it('exports the scripts of a reopened project', async () => {
   await vi.waitFor(() => expect(engine.sent).toContain('export_scene'));
   await engine.tick();
   await exporting;
-  expect(vi.mocked(exportAsZip).mock.calls[0][1]).toMatchObject({
-    player: { source: 'onUpdate = 1', enabled: true }, coin: { source: 'onStart = 1', enabled: true },
-  });
+  const exported = readSceneScripts(vi.mocked(exportAsZip).mock.calls[0][0]).scripts;
+  expect(exported).toEqual(expect.arrayContaining([{ entityId: 'player', source: 'onUpdate = 1' }, { entityId: 'coin', source: 'onStart = 1' }]));
 });
 
 const SAVED = scene('Saved', [

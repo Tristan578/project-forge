@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { downloadBlob } from './exportEngine';
 
+vi.mock('@/lib/export/exportedPlayer.bundle', () => ({ default: '/* player */' }));
 describe('exportEngine', () => {
   describe('downloadBlob', () => {
     let createObjectURLSpy: ReturnType<typeof vi.fn>;

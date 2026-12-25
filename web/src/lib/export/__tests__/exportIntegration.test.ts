@@ -4,17 +4,14 @@
  *
  * Tests the full pipeline flow between modules:
  * - extractAssets: scene walk → asset extraction → dedup → path replacement
- * - bundleScripts: enabled filtering → closure wrapping → forge API runtime
- * - generateGameHTML: all options combined (scene + scripts + WASM + UI + touch)
+ * - generateGameHTML: all options combined (scene + player + WASM + touch)
  *
  * @vitest-environment jsdom
  */
 
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
 import { extractAssets } from '../assetExtractor';
-import { bundleScripts } from '../scriptBundler';
 import { generateGameHTML, type EmbeddedWasmData } from '../gameTemplate';
-import type { ScriptData } from '@/stores/editorStore';
 
 // FNV-1a hash — deterministic, sufficient for asset dedup testing.
 function fnv1aDigest(data: BufferSource): ArrayBuffer {
@@ -78,23 +75,13 @@ function makeDataUrl(mime: string, data: string) {
   return `data:${mime};base64,${data}`;
 }
 
-function makeScripts(
-  entries: [string, { source: string; enabled: boolean }][]
-): Record<string, ScriptData> {
-  const out: Record<string, ScriptData> = {};
-  for (const [id, { source, enabled }] of entries) {
-    out[id] = { source, enabled };
-  }
-  return out;
-}
-
 function makeBaseOptions(overrides: Partial<Parameters<typeof generateGameHTML>[0]> = {}) {
   return {
     title: 'Test Game',
     bgColor: '#000000',
     resolution: 'responsive' as const,
     sceneData: '{"entities":[]}',
-    scriptBundle: '',
+    player: '/* player */',
     includeDebug: false,
     ...overrides,
   };
@@ -224,92 +211,8 @@ describe('Export Pipeline Integration', () => {
     });
   });
 
-  describe('Script bundling → HTML integration', () => {
-    it('should bundle enabled scripts and include forge API runtime', () => {
-      const scripts = makeScripts([
-        [
-          'entity-1',
-          {
-            source: 'function onStart() { forge.log("hello"); }',
-            enabled: true,
-          },
-        ],
-        [
-          'entity-2',
-          {
-            source: 'function onUpdate(dt) { forge.translate(self, 0, dt, 0); }',
-            enabled: true,
-          },
-        ],
-      ]);
-
-      const bundle = bundleScripts(scripts);
-      expect(bundle.count).toBe(2);
-      expect(bundle.code).toContain('forge.log');
-      expect(bundle.code).toContain('forge.translate');
-      expect(bundle.code).toContain('__forgeFlushCommands');
-      expect(bundle.code).toContain('__forgeScriptStart');
-      expect(bundle.code).toContain('__forgeScriptUpdate');
-
-      // Feed bundle into HTML generator
-      const html = generateGameHTML(
-        makeBaseOptions({
-          title: 'Script Test',
-          sceneData: '{"entities":[]}',
-          scriptBundle: bundle.code,
-        })
-      );
-
-      expect(html).toContain('forge.log');
-      expect(html).toContain('__forgeFlushCommands');
-    });
-
-    it('should filter disabled scripts from bundle', () => {
-      const scripts = makeScripts([
-        ['entity-1', { source: 'function onStart() {}', enabled: true }],
-        [
-          'entity-2',
-          {
-            source: 'function onStart() { DISABLED_MARKER(); }',
-            enabled: false,
-          },
-        ],
-      ]);
-
-      const bundle = bundleScripts(scripts);
-      expect(bundle.count).toBe(1);
-      expect(bundle.code).not.toContain('DISABLED_MARKER');
-    });
-
-    it('should produce empty bundle for no scripts', () => {
-      const bundle = bundleScripts({});
-      expect(bundle.count).toBe(0);
-      expect(bundle.code).toBe('');
-    });
-
-    it('should wrap script source as string literal via closure pattern', () => {
-      const scripts = makeScripts([
-        [
-          'entity-1',
-          {
-            source: 'function onStart() { var x = "test"; }',
-            enabled: true,
-          },
-        ],
-      ]);
-
-      const bundle = bundleScripts(scripts);
-
-      // The source is JSON-stringified and passed directly to the Function constructor
-      // (injectLoopGuards may transform the source, so we check the JSON-encoded prefix)
-      expect(bundle.code).toContain('"function onStart()');
-      // Script wrapping uses the Function constructor to prevent closure breakout
-      expect(bundle.code).toContain("new Function('forge'");
-    });
-  });
-
   describe('Full HTML generation with all options', () => {
-    it('should generate complete HTML with scene data + scripts + WASM', () => {
+    it('should generate complete HTML with scene data + player + WASM', () => {
       const html = generateGameHTML(
         makeBaseOptions({
           title: 'Full Game',
@@ -318,7 +221,7 @@ describe('Export Pipeline Integration', () => {
           sceneData: JSON.stringify({
             entities: [{ id: 'cube-1', type: 'Cube' }],
           }),
-          scriptBundle: 'window.__forgeScriptStart = function() {};',
+          player: 'const thePlayer = 1;',
           includeDebug: true,
           embeddedWasm: mockWasm,
         })
@@ -332,8 +235,8 @@ describe('Export Pipeline Integration', () => {
       // Scene data embedded
       expect(html).toContain('cube-1');
 
-      // Scripts embedded
-      expect(html).toContain('__forgeScriptStart');
+      // The player embedded
+      expect(html).toContain('const thePlayer = 1;');
 
       // WASM embedded
       expect(html).toContain('forge-wasm-webgl2-js');
@@ -347,14 +250,6 @@ describe('Export Pipeline Integration', () => {
 
       // Background
       expect(html).toContain('#1a1a2e');
-    });
-
-    it('should include UI root div always (for runtime population)', () => {
-      const html = generateGameHTML(
-        makeBaseOptions({ uiData: '{"screens":[]}' })
-      );
-
-      expect(html).toContain('forge-ui-root');
     });
 
     it('should include touch overlay div always', () => {
@@ -397,83 +292,6 @@ describe('Export Pipeline Integration', () => {
     });
   });
 
-  describe('Script bundle forge API completeness', () => {
-    it('should include all forge API namespaces in bundle', () => {
-      const scripts = makeScripts([
-        ['e1', { source: 'function onStart() {}', enabled: true }],
-      ]);
-      const { code } = bundleScripts(scripts);
-
-      // The forge object is defined with property syntax (not dot notation)
-      expect(code).toContain('const forge = {');
-
-      // Core logging
-      expect(code).toContain('log: function');
-      expect(code).toContain('warn: function');
-      expect(code).toContain('error: function');
-
-      // Sub-namespaces
-      expect(code).toContain('state: {');
-      expect(code).toContain('input: {');
-      expect(code).toContain('audio: {');
-      expect(code).toContain('physics: {');
-
-      // Top-level transform methods
-      expect(code).toContain('getTransform: function');
-      expect(code).toContain('setPosition: function');
-      expect(code).toContain('setRotation: function');
-      expect(code).toContain('translate: function');
-      expect(code).toContain('rotate: function');
-    });
-
-    it('should include all audio methods', () => {
-      const scripts = makeScripts([
-        ['e1', { source: 'function onStart() {}', enabled: true }],
-      ]);
-      const { code } = bundleScripts(scripts);
-
-      // Audio methods are properties inside the audio object literal
-      expect(code).toContain('play: function');
-      expect(code).toContain('stop: function');
-      expect(code).toContain('pause: function');
-      expect(code).toContain('setVolume: function');
-      expect(code).toContain('setPitch: function');
-      expect(code).toContain('isPlaying: function');
-    });
-
-    it('should include physics force methods', () => {
-      const scripts = makeScripts([
-        ['e1', { source: 'function onStart() {}', enabled: true }],
-      ]);
-      const { code } = bundleScripts(scripts);
-
-      expect(code).toContain('applyForce: function');
-      expect(code).toContain('applyImpulse: function');
-      expect(code).toContain('applyTorque: function');
-    });
-
-    it('should register lifecycle hooks (onStart, onUpdate, onDestroy)', () => {
-      const scripts = makeScripts([
-        [
-          'e1',
-          {
-            source:
-              'function onStart() {} function onUpdate(dt) {} function onDestroy() {}',
-            enabled: true,
-          },
-        ],
-      ]);
-      const { code } = bundleScripts(scripts);
-
-      expect(code).toContain('__forgeScriptStart');
-      expect(code).toContain('__forgeScriptUpdate');
-      expect(code).toContain('__forgeScriptDestroy');
-      expect(code).toContain('onStart');
-      expect(code).toContain('onUpdate');
-      expect(code).toContain('onDestroy');
-    });
-  });
-
   describe('Pipeline edge cases', () => {
     it('should handle null and undefined values in scene tree', async () => {
       const scene = {
@@ -499,17 +317,6 @@ describe('Export Pipeline Integration', () => {
 
       const { modifiedScene } = await extractAssets(scene);
       expect(modifiedScene).toBeDefined();
-    });
-
-    it('should handle very large script source gracefully', () => {
-      const bigSource = `function onStart() { ${' '.repeat(100000)} }`;
-      const scripts = makeScripts([
-        ['e1', { source: bigSource, enabled: true }],
-      ]);
-
-      const bundle = bundleScripts(scripts);
-      expect(bundle.count).toBe(1);
-      expect(bundle.code.length).toBeGreaterThan(100000);
     });
 
     it('should handle malformed data URL gracefully (no crash)', async () => {
@@ -572,42 +379,4 @@ describe('Export Pipeline Integration', () => {
     });
   });
 
-  describe('Touch input survives the PLAY_TICK overwrite (#8754)', () => {
-    // The engine's set_event_callback overwrites window.__forgeInputState
-    // wholesale on every PLAY_TICK/PLAY_TICK_DELTA (engine keyboard/gamepad
-    // state only — the engine knows nothing about JS touch input). The gameLoop
-    // merges __forgeTouchInput on top of __forgeInputState as a separate
-    // additive layer. If that merge runs AFTER __forgeScriptUpdate(dt) reads the
-    // input, an intervening PLAY_TICK obliterates the merged touch state before
-    // the next frame's script read ever sees it — touch controls are dead in
-    // exported mobile games (Sentry HIGH, #8754). The merge MUST run before the
-    // frame's script update so it lands in the same synchronous gameLoop tick
-    // the script reads (JS is single-threaded — no PLAY_TICK can interleave
-    // between the merge and the read).
-    it('merges touch input before the frame script update inside the gameLoop', () => {
-      const html = generateGameHTML(makeBaseOptions());
-
-      // Scope the assertions to the gameLoop function BODY, not the whole HTML.
-      // The merge must run every frame inside the loop — a regression that moved
-      // it to a one-time init block (before `function gameLoop`) would still
-      // satisfy a naive whole-document index check while reintroducing the bug,
-      // so bound the search to the body (loop start → its self-scheduling rAF).
-      const loopStart = html.indexOf('function gameLoop()');
-      const loopEnd = html.indexOf('requestAnimationFrame(gameLoop)', loopStart);
-      expect(loopStart).toBeGreaterThanOrEqual(0);
-      expect(loopEnd).toBeGreaterThan(loopStart);
-      const loopBody = html.slice(loopStart, loopEnd);
-
-      // Both operations live inside the per-frame loop body...
-      expect(loopBody).toContain('// Merge touch input');
-      expect(loopBody).toContain('window.__forgeScriptUpdate(dt)');
-      // ...the touch edge state is flushed as part of the merge...
-      expect(loopBody).toContain('__forgeTouchFlush');
-      // ...and the merge runs BEFORE the frame's script read so the engine's
-      // per-frame PLAY_TICK overwrite of __forgeInputState can't drop it (#8754).
-      expect(loopBody.indexOf('// Merge touch input')).toBeLessThan(
-        loopBody.indexOf('window.__forgeScriptUpdate(dt)')
-      );
-    });
-  });
 });

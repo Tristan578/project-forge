@@ -10,6 +10,7 @@ import { generateResponsiveEmbedSnippet, generateEmbedSnippet } from '@/lib/expo
 import type { LoadingScreenConfig } from '@/lib/export/loadingScreen';
 import { COMPRESSION_PRESETS, estimateCompression, type CompressionConfig, type CompressionFormat } from '@/lib/export/textureCompression';
 import { showError } from '@/lib/toast';
+import { ExportLimits } from './ExportLimits';
 
 function parseResolution(res: string): [number, number] {
   const parts = res.split('x');
@@ -275,6 +276,8 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
 
         {/* Body */}
         <div className="max-h-[70vh] space-y-4 overflow-y-auto p-4">
+          <ExportLimits />
+
           {/* Export Presets */}
           <div>
             <label className="mb-2 block text-xs font-medium text-zinc-300">Quick Presets</label>

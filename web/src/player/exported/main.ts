@@ -6,6 +6,7 @@
  * `scripts/exported-player-loader.cjs` bundles this file with the script worker inside, as text
  * for the editor. It asks no server for anything, so that a file also plays from a disk.
  */
+import { EXPORTED_SCENE_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
 import type { PlayEngineRuntime } from '@/lib/engine/loadPlayEngine';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
 import type { PlayFrame } from '@/lib/scripting/scriptRunner';
@@ -28,11 +29,15 @@ export interface ExportedGame {
   canvas: HTMLCanvasElement;
   /** The exported scene, as an object. */
   scene: unknown;
+  projectType?: '2d' | '3d';
+  reduceQuality?: boolean;
   /** Instantiates the engine that came with the file. */
   loadEngine: () => Promise<PlayEngineRuntime>;
+  /** The engine has taken the scene. */
+  onSceneAccepted?: () => void;
   /** Every event of the engine, for measurements. */
   onEvent?: (type: string, payload: unknown) => void;
-  /** Each full frame of the engine. */
+  /** Each frame of the browser while the game is there. */
   onFrame?: (now: number) => void;
 }
 
@@ -75,7 +80,7 @@ function withTouch(frame: PlayFrame): PlayFrame {
  * Play the game. Called once, after a click, because a browser gives a page no sound before.
  * @throws When the game cannot start. The message is for the player to read.
  */
-export async function play({ canvas, scene, loadEngine, onEvent, onFrame }: ExportedGame): Promise<void> {
+export async function play({ canvas, scene, projectType, reduceQuality = false, loadEngine, onSceneAccepted, onEvent, onFrame }: ExportedGame): Promise<void> {
   addScreen(canvas);
   canvas.tabIndex = 0;
   let engine: PlayEngineRuntime | null = null;
@@ -94,20 +99,30 @@ export async function play({ canvas, scene, loadEngine, onEvent, onFrame }: Expo
     engine = await startPublishedGame({
       canvasId: canvas.id,
       scene,
+      projectType,
+      reduceQuality,
+      sceneTimeoutMs: EXPORTED_SCENE_LOAD_TIMEOUT_MS,
       signal: new AbortController().signal,
       loadEngine,
       onEvent: (type, payload) => {
         onEvent?.(type, payload);
-        if (type === 'PLAY_TICK_DELTA') onFrame?.(performance.now());
         played.onEvent(type, payload);
       },
       onRenderError: (payload) => console.error('[Game] The engine could not draw something:', payload),
       onRefused: (_command, error) => console.warn('[Game]', error),
+      onStage: (stage) => { if (stage === 'start') onSceneAccepted?.(); },
       beforePlay: async () => (mayPlay = await played.ready()),
     });
   } catch (error) {
     played.stop();
     throw error;
+  }
+  if (onFrame) {
+    const next = () => {
+      onFrame(performance.now());
+      requestAnimationFrame(next);
+    };
+    requestAnimationFrame(next);
   }
   if (!mayPlay) return;
   screen.say(STARTED);

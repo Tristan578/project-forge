@@ -1,10 +1,9 @@
 import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
-import { showsInScene } from '@/lib/ui/screenScenes';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { ARRANGEMENT_SCENE_DATA_KEY } from '@/lib/music/arrangementTypes';
-import { bundleScripts } from './scriptBundler';
+import { loadExportedPlayer } from './playFragment';
 import { generateGameHTML, type GameTemplateOptions, type EmbeddedWasmData } from './gameTemplate';
-import { useEditorStore, type ScriptData } from '@/stores/editorStore';
+import { useEditorStore } from '@/stores/editorStore';
 import {
   SCENE_EXPORTED_EVENT,
   isSceneExportResponseFor,
@@ -44,19 +43,6 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
   throwIfAborted(signal);
   const sceneData = await getSceneData(signal);
 
-  // 2. Bundle scripts
-  throwIfAborted(signal);
-  // Those of the exported scene. During Play the store can hold newer ones (#10615).
-  const sceneScripts = scriptsOf(sceneData);
-  const scripts = bundleScripts(sceneScripts);
-
-  throwIfAborted(signal);
-
-  // 3. Get UI data. The game is this one scene, so it has only the screens that show there (#10571).
-  const ui = useUIBuilderStore.getState().serialize();
-  const screens = ui.screens.filter((screen) => showsInScene(screen, store.activeSceneId));
-  const uiDataJson = screens.length > 0 ? JSON.stringify({ ...ui, screens, sceneId: store.activeSceneId }) : undefined;
-
   // 4. Get mobile touch config
   const mobileTouchConfig = store.mobileTouchConfig;
   const mobileTouchConfigJson = mobileTouchConfig?.enabled ? JSON.stringify(mobileTouchConfig) : undefined;
@@ -82,7 +68,7 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
       signal,
     };
 
-    return await exportAsZip(sceneData, sceneScripts, zipOptions);
+    return await exportAsZip(sceneData, zipOptions);
   }
 
   // Default: Single HTML export
@@ -103,9 +89,8 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
     bgColor: options.bgColor,
     resolution: options.resolution,
     sceneData: JSON.stringify(sceneData),
-    scriptBundle: scripts.code,
+    player: await loadExportedPlayer(),
     includeDebug: options.includeDebug,
-    uiData: uiDataJson,
     mobileTouchConfig: mobileTouchConfigJson,
     embeddedWasm,
     orientationLock: options.orientationLock,
@@ -115,22 +100,10 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
   return new Blob([html], { type: 'text/html' });
 }
 
-function scriptsOf(sceneData: unknown): Record<string, ScriptData> {
-  const { scripts, entities } = sceneData as {
-    /** Only in the scene that `buildSceneFromStore` makes. */
-    scripts?: Record<string, ScriptData>;
-    entities?: { entityId: string; scriptData?: ScriptData | null }[];
-  };
-  if (scripts) return scripts;
-  return Object.fromEntries((entities ?? []).flatMap(({ entityId, scriptData }) => (scriptData ? [[entityId, scriptData]] : [])));
-}
-
 async function getSceneData(signal?: AbortSignal): Promise<unknown> {
   // Checked BEFORE any listener is armed. `store.saveScene` below refuses while
   // a scene load stands rejected (#10056), so without this the export would sit
   // through the full 5 s timeout and then blame the engine for not responding —
-  // and worse, fall through to `buildSceneFromStore()` and ship a game built
-  // from a scene the engine never accepted.
   const sceneLoadError = useEditorStore.getState().sceneLoadError;
   if (sceneLoadError) {
     throw new Error(`${sceneLoadError.reason} Load the scene successfully before exporting.`);
@@ -175,14 +148,7 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
         resolve(uiData);
       } catch (err) {
         console.error('[Export] Failed to parse scene data:', err);
-        // The store follows the running game. Only the engine still knows the scene
-        // from before Play, so there is nothing to fall back to (#10615).
-        const { engineMode } = useEditorStore.getState();
-        if (engineMode === 'play' || engineMode === 'paused') {
-          reject(new Error('The scene could not be read while the game is running. Press Stop, then export again.'));
-          return;
-        }
-        resolve(buildSceneFromStore());
+        reject(new Error('The scene could not be read for the export. Save the project, reload the page and try again.'));
       }
     };
 
@@ -227,23 +193,6 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
 
 function injectUIData(sceneData: Record<string, unknown>): unknown {
   return withOwnScreensOnly({ ...sceneData, [GAME_UI_SCENE_KEY]: JSON.stringify(useUIBuilderStore.getState().serialize()) });
-}
-
-function buildSceneFromStore(): unknown {
-  // Fallback: construct scene data from Zustand store when the engine
-  // export event doesn't fire. Include all store data needed to produce
-  // a playable scene — not just the entity graph (#8185).
-  const store = useEditorStore.getState();
-  return {
-    name: store.sceneName || 'Untitled Game',
-    entities: store.sceneGraph,
-    scripts: store.allScripts,
-    ambientLight: store.ambientLight,
-    environment: store.environment,
-    primaryMaterial: store.primaryMaterial,
-    primaryPhysics: store.primaryPhysics,
-    physicsEnabled: store.physicsEnabled,
-  };
 }
 
 /**

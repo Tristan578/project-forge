@@ -1,10 +1,7 @@
-import { generateUIRuntimeCode } from './uiRuntime';
 import { generateTouchCSS, generateTouchJS } from './touchControls';
 import type { MobileTouchConfig } from './touchControls';
 import { escapeHtml, escapeScriptContent, validateCssColor } from './exportUtils';
-import { generateGameLoopFragment } from './gameLoopFragment';
-import { generateEventCallbackFragment } from './eventCallbackFragment';
-import { generateSceneLoadFragment } from './sceneLoadFragment';
+import { generatePlayFragment } from './playFragment';
 import { generatePerfHarnessBootstrap } from './perfHarnessFragment';
 
 export interface EmbeddedWasmData {
@@ -17,9 +14,8 @@ export interface GameTemplateOptions {
   bgColor: string;
   resolution: 'responsive' | '1920x1080' | '1280x720' | { width: number; height: number };
   sceneData: string;       // JSON scene data
-  scriptBundle: string;    // JS script bundle
+  player: string;          // The player, from loadExportedPlayer()
   includeDebug: boolean;
-  uiData?: string | undefined;         // JSON-encoded GameUIData
   mobileTouchConfig?: string | undefined;  // JSON-encoded MobileTouchConfig
   embeddedWasm?: Record<string, EmbeddedWasmData> | undefined;  // Inlined WASM for single-HTML portability
   orientationLock?: 'landscape' | 'portrait' | 'none' | undefined;  // Screen orientation lock for mobile
@@ -62,7 +58,7 @@ function generateBrandingHTML(): string {
 }
 
 export function generateGameHTML(options: GameTemplateOptions): string {
-  const { title, bgColor, resolution, sceneData, scriptBundle, includeDebug, uiData, mobileTouchConfig, embeddedWasm, orientationLock, creatorTier, hideBranding, projectType } = options;
+  const { title, bgColor, resolution, sceneData, player, includeDebug, mobileTouchConfig, embeddedWasm, orientationLock, creatorTier, hideBranding, projectType } = options;
 
   const canvasStyle = resolution === 'responsive'
     ? 'width: 100vw; height: 100vh;'
@@ -106,18 +102,18 @@ export function generateGameHTML(options: GameTemplateOptions): string {
     <p>Loading ${escapeHtml(title)}...</p>
   </div>
   <canvas id="game-canvas"></canvas>
-  <div id="forge-ui-root"></div>
   <div id="forge-touch-overlay"></div>
 
   <script>
     // Scene data
     window.__forgeSceneData = ${escapeScriptContent(sceneData)};
-    ${uiData ? `window.__forgeUIData = ${escapeScriptContent(uiData)};` : ''}
   </script>
 
   ${touchJS ? `<script>${touchJS}</script>` : ''}
 
-  ${scriptBundle ? `<script>\n${escapeScriptContent(scriptBundle)}\n</script>` : ''}
+  <script>
+${escapeScriptContent(player)}
+</script>
 
   ${embeddedWasm ? generateEmbeddedWasmScripts(embeddedWasm) : ''}
 
@@ -128,63 +124,29 @@ export function generateGameHTML(options: GameTemplateOptions): string {
   </script>
 
   <script type="module">
-    // Scene load helper shared with the ZIP exporter (sceneLoadFragment.ts).
-${generateSceneLoadFragment({ indent: '    ' })}
-
-    // Detect WebGPU and load appropriate runtime
     async function init() {
       if (window.__forgePerfHooks) window.__forgePerfHooks.initStart();
       try {
-        const hasWebGPU = !!navigator.gpu;
-        let variant = hasWebGPU ? 'webgpu' : 'webgl2';
-        ${includeDebug ? "console.log('[Forge] Using ' + variant + ' renderer');" : ''}
-
-        ${embeddedWasm ? generateEmbeddedWasmLoader(includeDebug) : generateExternalWasmLoader()}
-        if (window.__forgePerfHooks) window.__forgePerfHooks.backend(variant);
-
-        // Initialize WASM — pass binary directly when embedded, otherwise auto-fetches
-        const wasmExports = await init_wasm(${embeddedWasm ? 'wasmBytes.buffer' : ''});
-        if (window.__forgePerfHooks) window.__forgePerfHooks.wasm(wasmExports);
-
-        // Set up event callback for script integration (shared with the ZIP
-        // exporter — see eventCallbackFragment.ts).
-        set_event_callback(${generateEventCallbackFragment({ indent: '        ' })});
-
-        // Initialize engine
-        init_engine('game-canvas');
-
-        // Load scene. The engine reads payload.json and refuses commands until
-        // its first update, so this waits (bounded) and sends { json } —
-        // a bare JSON string was refused and the game started empty (#10013).
-        const sceneLoad = await __forgeLoadScene(handle_command, window.__forgeSceneData);
-        if (window.__forgePerfHooks) window.__forgePerfHooks.sceneLoad(sceneLoad);
-        // Project dimension: 2D games need the engine's 2D camera, the only one sprites render through.
-        ${projectType === '2d' ? "handle_command('set_project_type', { projectType: '2d' });" : ''}
-
-        // Auto-reduce quality on mobile (object payload, after the engine is ready)
-        var _isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-        if (_isMobile && ${touchConfig?.autoReduceQuality ? 'true' : 'false'}) {
-          handle_command('set_quality', { preset: 'low' });
-        }
-
         // Orientation lock
         ${orientationLock && ['landscape', 'portrait'].includes(orientationLock)
           ? `if (screen.orientation && screen.orientation.lock) { screen.orientation.lock('${orientationLock}').catch(function() {}); }`
           : '// No orientation lock requested'
         }
-
-        // Auto-play
-        setTimeout(function() {
-          handle_command('play', '{}');
-          if (window.__forgeScriptStart) window.__forgeScriptStart();
-
-          // Script update loop (shared with the ZIP exporter — see gameLoopFragment.ts)
-${generateGameLoopFragment({ handleCommand: 'handle_command', indent: '          ' })}
-
-          // Hide loading screen
-          document.getElementById('loading').classList.add('hidden');
-        }, 500);
-
+        ${generatePlayFragment({
+          projectType,
+          reduceQuality: touchConfig?.autoReduceQuality === true,
+          loadEngine: `
+        // Detect WebGPU and load the matching engine
+        let variant = navigator.gpu ? 'webgpu' : 'webgl2';
+        ${includeDebug ? "console.log('[Forge] Using ' + variant + ' renderer');" : ''}
+        ${embeddedWasm ? generateEmbeddedWasmLoader(includeDebug) : generateExternalWasmLoader()}
+        if (window.__forgePerfHooks) window.__forgePerfHooks.backend(variant);
+        // The bytes when they are in this file, otherwise the module finds its own.
+        const wasmExports = await wasm_module.default(${embeddedWasm ? 'wasmBytes.buffer' : ''});
+        if (window.__forgePerfHooks) window.__forgePerfHooks.wasm(wasmExports);
+        return wasm_module;`,
+        })}
+        document.getElementById('loading').classList.add('hidden');
       } catch (err) {
         if (window.__forgePerfHooks) window.__forgePerfHooks.fail(err);
         console.error('[Forge] Failed to initialize:', err);
@@ -201,19 +163,9 @@ ${generateGameLoopFragment({ handleCommand: 'handle_command', indent: '         
     document.querySelector('#loading p').textContent = 'Click to start ${escapeHtml(title)}';
   </script>
 
-  ${uiData ? generateUIRuntimeScript(uiData) : ''}
-
   ${shouldShowBranding(creatorTier, hideBranding) ? generateBrandingHTML() : ''}
 </body>
 </html>`;
-}
-
-function generateUIRuntimeScript(uiData: string): string {
-  const runtimeCode = generateUIRuntimeCode(uiData);
-  return `
-  <script>
-    ${escapeScriptContent(runtimeCode)}
-  </script>`;
 }
 
 /**
@@ -258,8 +210,7 @@ function generateEmbeddedWasmLoader(includeDebug: boolean): string {
 
         // Dynamic import of the JS glue module from Blob URL
         var wasm_module = await import(jsBlobUrl);
-        URL.revokeObjectURL(jsBlobUrl);
-        const { default: init_wasm, init_engine, handle_command, set_event_callback } = wasm_module;`;
+        URL.revokeObjectURL(jsBlobUrl);`;
 }
 
 /**
@@ -273,6 +224,5 @@ function generateExternalWasmLoader(): string {
           wasm_module = await import(basePath + '/engine-pkg-' + variant + '-runtime/forge_engine.js');
         } catch {
           wasm_module = await import(basePath + '/engine-pkg-' + variant + '/forge_engine.js');
-        }
-        const { default: init_wasm, init_engine, handle_command, set_event_callback } = wasm_module;`;
+        }`;
 }
