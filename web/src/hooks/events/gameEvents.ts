@@ -138,10 +138,13 @@ export function handleGameEvent(
       // before Stop must not open a dialogue in the next session.
       if (payload.eventName === 'dialogue_trigger' && payload.targetEntityId
         && useEditorStore.getState().engineMode !== 'edit') {
-        const { nodes } = useEditorStore.getState().sceneGraph;
+        const { sceneGraph: { nodes }, allGameComponents } = useEditorStore.getState();
         const { sourceEntityId } = payload;
         const name = sourceEntityId !== null && Object.hasOwn(nodes, sourceEntityId) ? nodes[sourceEntityId].name : undefined;
-        useDialogueStore.getState().triggerDialogue(payload.targetEntityId, name);
+        // The engine never fires such a trigger again in this game.
+        const firesOnce = sourceEntityId !== null && Object.hasOwn(allGameComponents, sourceEntityId)
+          && allGameComponents[sourceEntityId].some((component) => component.type === 'dialogueTrigger' && component.dialogueTrigger.oneShot);
+        useDialogueStore.getState().triggerDialogue(payload.targetEntityId, name, firesOnce ? sourceEntityId : undefined);
       }
       getScriptGameEventCallback()?.(payload);
       return true;
