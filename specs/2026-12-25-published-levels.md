@@ -43,7 +43,13 @@ The player's frame cannot ask our API, and that stays so. The page fetches the l
 - A load of a level that is not there yet covers the game, says "Loading..." and waits. The page then loads that one first. After three failed attempts the game goes on where it was, and a message says that the level could not be loaded.
 - Two new messages: `level` (page to frame: id, name, scene) and `level-wanted` (frame to page: id). The frame takes a level only when its id was in the list.
 
-`levels.find` answers at once today. It has to be allowed to answer later: `find` may return a promise, and the session keeps the game running until it settles. That is a small change in `gameSession.ts`.
+`levels.find` answers at once today. It may return a promise as well, which is a change in `gameSession.ts`:
+
+- The game is covered and stands still while it waits, so the score and `forge.state` are both those of the call.
+- `isLeaving` is set before the wait, so a second load or a restart by a script is ignored meanwhile. It is taken back when nothing comes.
+- `attempt` is compared after the wait. After Stop or "Restart game" the answer does nothing.
+- `isPlaying()` is asked again after the wait, and `mayStartAgain()` only then.
+- A failed download is said to the visitor and can be tried again. Only a scene that the game does not have is refused for good.
 
 ## Exported games
 
