@@ -198,7 +198,14 @@ function play(page: Page, foxId: string, legs: Leg[]): Promise<{ log: string[]; 
           await until(`jumping to ${target}`, arrived, legMs);
           hold([]);
           const standing = leg.landingTop + 0.5;
-          await until(`landing on ${leg.landingTop}`, () => Math.abs(fox()[1] - standing) < 0.1, legMs);
+          // At rest there, and not on the way up past it.
+          let [last, still] = [Infinity, 0];
+          await until(`landing on ${leg.landingTop}`, () => {
+            const height = fox()[1];
+            still = Math.abs(height - last) < 0.005 && Math.abs(height - standing) < 0.1 ? still + 1 : 0;
+            last = height;
+            return still >= 3;
+          }, legMs);
         }
         hold([]);
         log.push(`${JSON.stringify(leg)} -> ${fox().map(n => n.toFixed(2)).join(', ')}`);
