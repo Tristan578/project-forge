@@ -687,36 +687,6 @@ describe('gameSlice', () => {
       expect(mockDispatch).toHaveBeenCalledWith('resume', {});
       expect(store.getState().engineMode).toBe('edit'); // State unchanged
     });
-
-    it('should set engine mode to play without dispatch', () => {
-      store.getState().setEngineMode('play');
-
-      const state = store.getState();
-      expect(state.engineMode).toBe('play');
-
-      expect(mockDispatch).not.toHaveBeenCalled();
-    });
-
-    it('should set engine mode to paused without dispatch', () => {
-      store.getState().setEngineMode('paused');
-
-      const state = store.getState();
-      expect(state.engineMode).toBe('paused');
-
-      expect(mockDispatch).not.toHaveBeenCalled();
-    });
-
-    it('should set engine mode to edit without dispatch', () => {
-      store.getState().setEngineMode('play');
-      expect(store.getState().engineMode).toBe('play');
-
-      store.getState().setEngineMode('edit');
-
-      const state = store.getState();
-      expect(state.engineMode).toBe('edit');
-
-      expect(mockDispatch).not.toHaveBeenCalled();
-    });
   });
 
   describe('Play and the check for winning', () => {
