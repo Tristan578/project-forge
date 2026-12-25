@@ -152,6 +152,11 @@ export interface ScriptRunnerHost {
   dialogue?: ScriptDialogue;
   ui?: ScriptUi;
   /**
+   * What to say to the author when the scripts do not answer. Left out where the host has
+   * words of its own for the failure, as the player has for a visitor.
+   */
+  timeoutMessage?: () => string;
+  /**
    * Whether the game is over although `stop` has not been called yet. Then what the scripts
    * still ask for is ignored. `() => false` where the host calls `stop` as the game ends.
    */
@@ -195,7 +200,7 @@ const tilemapStates = (tilemaps: Record<string, TilemapData>) => Object.fromEntr
 );
 
 /** Start the scripts of a game. One runner is one session: from Play to Stop. */
-export function startScriptRunner({ engine, createWorker, channels, game, output, dialogue, ui, hasEnded }: ScriptRunnerHost): ScriptRunner {
+export function startScriptRunner({ engine, createWorker, channels, game, output, dialogue, ui, timeoutMessage, hasEnded }: ScriptRunnerHost): ScriptRunner {
   // What was already reported this session. `dispatchCommand` runs inside the
   // per-frame command drain, so a bad call in `onUpdate` would otherwise log at
   // 60Hz and bury every other line in the script console.
@@ -636,10 +641,11 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     // Start watchdog — if Worker doesn't answer a frame in 5s, terminate it
     watchdog ??= setTimeout(() => {
       console.error('[ScriptRunner] Worker timeout — possible infinite loop. Terminating.');
+      const message = timeoutMessage?.();
       fail({
         reason: 'timeout',
-        notice: 'Script timed out — possible infinite loop detected. Play mode stopped.',
-        log: 'Script execution timed out (possible infinite loop). Play mode stopped.',
+        notice: message ?? 'Script timed out — possible infinite loop detected. Play mode stopped.',
+        log: message ?? 'Script execution timed out (possible infinite loop). Play mode stopped.',
       });
     }, WATCHDOG_TIMEOUT_MS);
 

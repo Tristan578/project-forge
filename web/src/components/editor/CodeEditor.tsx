@@ -22,6 +22,8 @@ async function loadCodeEditor(): Promise<LoadedEditor> {
 }
 
 interface CodeEditorProps {
+  /** Which script this is. Each has an undo history of its own: undo must not bring in the code of another object. */
+  documentId: string;
   value: string;
   onChange: (value: string) => void;
   onMount: OnMount;
@@ -32,7 +34,7 @@ interface CodeEditorProps {
  * The code editor, or a plain text field that says why when the code editor cannot load, so that
  * a script can always be read and changed (#10687).
  */
-export function CodeEditor({ value, onChange, onMount, options }: CodeEditorProps) {
+export function CodeEditor({ documentId, value, onChange, onMount, options }: CodeEditorProps) {
   const [loaded, setLoaded] = useState<LoadedEditor | 'failed' | null>(null);
 
   useEffect(() => {
@@ -74,6 +76,7 @@ export function CodeEditor({ value, onChange, onMount, options }: CodeEditorProp
           script as usual. To try again, save your project and reload the page.
         </p>
         <textarea
+          key={documentId}
           aria-label="Script code"
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -89,6 +92,7 @@ export function CodeEditor({ value, onChange, onMount, options }: CodeEditorProp
   const LoadedMonacoEditor = loaded;
   return (
     <LoadedMonacoEditor
+      key={documentId}
       height="100%"
       defaultLanguage="typescript"
       value={value}
