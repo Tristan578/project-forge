@@ -154,6 +154,16 @@ describe('a player on its own origin', () => {
     expect(vi.mocked(captureException).mock.calls.length + vi.mocked(captureMessage).mock.calls.length).toBe(20);
   });
 
+  it('has a few skipped commands reported, and a render error after them still shown', async () => {
+    await open();
+    say(READY);
+    for (let i = 0; i < 30; i++) say({ type: 'command-error', command: `insert<${i}>` });
+    expect(captureException).toHaveBeenCalledTimes(5);
+    expect(captureException).toHaveBeenLastCalledWith(expect.any(Error), expect.objectContaining({ source: 'command_error_handler', command: 'insert<4>' }));
+    say({ type: 'render-error', payload: { errorClass: 'validation', outcome: 'stopped', detail: 'x', occurrence: 1 } });
+    expect(screen.getByTestId('play-render-error')).toHaveAttribute('data-outcome', 'stopped');
+  });
+
   it('gets the focus when the screen becomes full, and when it is left', async () => {
     await open();
     screen.getByTitle('Fullscreen').focus();

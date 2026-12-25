@@ -511,6 +511,47 @@ pub fn apply_physics_updates(
     }
 }
 
+/// Create a Rapier collider for an object, as large as its mesh, before scaling.
+///
+/// Rapier multiplies a collider with the scale of its object (`apply_scale` in
+/// bevy_rapier). A size that already holds the scale is scaled twice: a floor stretched
+/// to 10 got a collider of 100, and one of thickness 0.2 let the player sink into it.
+///
+/// Auto is the shape of the object itself where Rapier has it, and a box otherwise. For a
+/// flat Plane, the box lies under its visible surface. `world_scale_y` is only for that box.
+pub fn make_collider(shape: &ColliderShape, entity_type: Option<EntityType>, world_scale_y: f32) -> Collider {
+    let half = mesh_half_size(entity_type);
+    let radius = half.x.max(half.z);
+    match (shape, entity_type) {
+        (ColliderShape::Cuboid | ColliderShape::Auto, Some(EntityType::Plane)) => plane_collider(world_scale_y),
+        (ColliderShape::Ball, _) | (ColliderShape::Auto, Some(EntityType::Sphere)) => Collider::ball(half.max_element()),
+        (ColliderShape::Cylinder, _) | (ColliderShape::Auto, Some(EntityType::Cylinder)) => {
+            Collider::cylinder(half.y, radius)
+        }
+        (ColliderShape::Capsule, _) | (ColliderShape::Auto, Some(EntityType::Capsule)) => {
+            // At most half as wide as high, or nothing is left between the round ends.
+            let radius = radius.min(half.y * 0.5);
+            Collider::capsule_y(half.y - radius, radius)
+        }
+        (ColliderShape::Auto, Some(EntityType::Cone)) => Collider::cone(half.y, radius),
+        (ColliderShape::Cuboid | ColliderShape::Auto, _) => Collider::cuboid(half.x, half.y, half.z),
+    }
+}
+
+/// A slab with its top on the surface of the Plane, [`PLANE_COLLIDER_DEPTH`] deep in the
+/// world however the Plane is stretched.
+fn plane_collider(scale_y: f32) -> Collider {
+    let depth = PLANE_COLLIDER_DEPTH / scale_y.abs().max(1e-3);
+    let corners: Vec<Vec3> = [0.0, -depth]
+        .into_iter()
+        .flat_map(|y| {
+            [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)]
+                .map(|(x, z)| Vec3::new(x * PLANE_HALF_SIZE, y, z * PLANE_HALF_SIZE))
+        })
+        .collect();
+    Collider::convex_hull(&corners).unwrap_or_else(|| Collider::cuboid(PLANE_HALF_SIZE, 1e-3, PLANE_HALF_SIZE))
+}
+
 // ---------------------------------------------------------------------------
 // Lifecycle systems
 // ---------------------------------------------------------------------------
