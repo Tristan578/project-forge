@@ -5,14 +5,31 @@ import { Celebration } from '../Celebration';
 
 describe('Celebration', () => {
   const onDismiss = vi.fn();
-  const show = () => render(<Celebration title="50 objects!" message="Keep building." onDismiss={onDismiss} />);
+  const note = (celebration: { id: string; title: string; message: string } | null) => <Celebration celebration={celebration} onDismiss={onDismiss} />;
+  const fifty = { id: 'a', title: '50 objects!', message: 'Keep building.' };
+  const show = () => render(note(fifty));
 
   beforeEach(() => { vi.useFakeTimers(); onDismiss.mockClear(); });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-  it('says what was reached', () => {
-    show();
-    expect(screen.getByRole('status')).toHaveTextContent('50 objects!Keep building.');
+  it('says what was reached in a status element that was there before, without its button', () => {
+    const { rerender } = render(note(null));
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+    rerender(note(fifty));
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toHaveTextContent('50 objects!Keep building.');
+    expect(status).not.toContainElement(screen.getByRole('button', { name: 'Close' }));
+  });
+
+  it('leaves each its own five seconds', () => {
+    const { rerender } = show();
+    vi.advanceTimersByTime(4000);
+    rerender(note({ id: 'b', title: '100 objects!', message: 'A real game.' }));
+    vi.advanceTimersByTime(4000);
+    expect(onDismiss).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
   it('goes after five seconds, or when it is closed', () => {

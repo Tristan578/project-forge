@@ -199,7 +199,7 @@ describe('keyboard save and play', () => {
   });
 
   it('goes on while the celebration is on the screen, which blocks nothing', async () => {
-    render(<>{field()}<Celebration title="Done" message="" onDismiss={() => {}} /><SceneToolbar /></>);
+    render(<>{field()}<Celebration celebration={{ id: 'a', title: 'Done', message: '' }} onDismiss={() => {}} /><SceneToolbar /></>);
     fireEvent.keyDown(typeInto('Size', '7'), { key: 's', ctrlKey: true });
     await frames();
     expect(log).toEqual(['size 7', 'save']);
