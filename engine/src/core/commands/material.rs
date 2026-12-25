@@ -819,6 +819,7 @@ mod tests {
         pending.material_updates.push(MaterialUpdate {
             entity_id: "entity-1".to_string(),
             material_data: update,
+            base_color: None,
         });
         world.insert_resource(pending);
         world.insert_resource(crate::core::history::HistoryStack::default());
@@ -837,6 +838,27 @@ mod tests {
             .get::<MaterialData>(entity)
             .expect("the entity keeps its material")
             .attenuation_distance
+    }
+
+    /// `forge.setColor` and `forge.setEmissive` on a sprite, which has no material (#9815).
+    #[test]
+    fn the_colour_of_a_sprite_is_its_tint_and_a_glow_leaves_it_alone() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = bevy::prelude::World::new();
+        world.insert_resource(crate::core::pending::PendingCommands::default());
+        world.insert_resource(crate::core::history::HistoryStack::default());
+        let sprite = world
+            .spawn((crate::core::entity_id::EntityId("e".to_string()), crate::core::sprite::SpriteData::default()))
+            .id();
+        for (base_color, tint) in [(Some([1.0, 0.0, 0.0, 0.5]), [1.0, 0.0, 0.0, 0.5]), (None, [1.0, 0.0, 0.0, 0.5])] {
+            world.resource_mut::<crate::core::pending::PendingCommands>().material_updates.push(MaterialUpdate {
+                entity_id: "e".to_string(),
+                material_data: MaterialData::default(),
+                base_color,
+            });
+            world.run_system_once(crate::core::entity_factory::apply_material_updates).unwrap();
+            assert_eq!(world.get::<crate::core::sprite::SpriteData>(sprite).unwrap().color_tint, tint);
+        }
     }
 
     #[test]
