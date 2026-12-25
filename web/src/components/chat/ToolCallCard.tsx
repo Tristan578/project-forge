@@ -10,6 +10,7 @@ import { describeToolAction, type GameToPublish } from '@/lib/chat/approvalSumma
 import { scriptsOf } from '@/lib/chat/approvalPin';
 import { hasUnsavedMark, saveWork } from '@/lib/projects/unsavedWork';
 import type { UnsavedScope } from '@/stores/unsavedWorkStore';
+import { missingFromGame, MISSING_IN_ANY_GAME } from '@/lib/publishing/gameContents';
 import { describeCorrection, readCorrections } from '@/lib/engine/gameComponentCorrections';
 
 /** Script code as it is written. In the arguments below it, it is one line full of `\\n`. */
@@ -381,9 +382,10 @@ function summarizeInput(name: string, input: Record<string, unknown>): string {
 }
 
 /** For the question whether to publish: what was open when it was asked, and whether people play an earlier version now. */
-function useGameToPublish({ name, status, approvalPin }: ToolCallStatus): { game: GameToPublish | undefined; isHeld: boolean; retry: (() => void) | null } {
+function useGameToPublish({ name, status, approvalPin }: ToolCallStatus): { game: GameToPublish | undefined; isHeld: boolean; retry: (() => void) | null; missing: string[] } {
   const publications = usePublishStore((s) => s.publications);
   const fetchPublications = usePublishStore((s) => s.fetchPublications);
+  const [missing, setMissing] = useState<string[] | null>(null);
   const [list, setList] = useState<'loading' | 'known' | 'failed'>('loading');
   const [attempt, setAttempt] = useState(0);
   const isAsked = name === 'publish_game' && status === 'approval-required';
@@ -393,8 +395,18 @@ function useGameToPublish({ name, status, approvalPin }: ToolCallStatus): { game
     void fetchPublications().then((isKnown) => { if (!isGone) setList(isKnown ? 'known' : 'failed'); });
     return () => { isGone = true; };
   }, [isAsked, attempt, fetchPublications]);
-  if (name !== 'publish_game') return { game: undefined, isHeld: false, retry: null };
   const pinned = approvalPin?.game;
+  const isChecked = isAsked && Boolean(pinned);
+  const startSceneId = pinned?.startScene?.id;
+  useEffect(() => {
+    if (!isChecked) return;
+    let isGone = false;
+    void missingFromGame(startSceneId).then((parts) => {
+      if (!isGone) setMissing(parts === null ? [MISSING_IN_ANY_GAME] : parts.map(({ text }) => text));
+    });
+    return () => { isGone = true; };
+  }, [isChecked, startSceneId]);
+  if (name !== 'publish_game') return { game: undefined, missing: [], isHeld: false, retry: null };
   return {
     game: {
       projectName: pinned?.projectName,
@@ -403,7 +415,9 @@ function useGameToPublish({ name, status, approvalPin }: ToolCallStatus): { game
       live: isAsked && list !== 'known' ? list
         : publications.filter((game) => game.projectId === pinned?.projectId && game.status === 'published').map(({ slug }) => slug),
     },
-    isHeld: isAsked && list !== 'known',
+    // Whoever agrees should know first what people will not see.
+    missing: missing ?? [],
+    isHeld: isAsked && (list !== 'known' || (isChecked && missing === null)),
     retry: isAsked && list === 'failed' ? () => { setList('loading'); setAttempt((n) => n + 1); } : null,
   };
 }
@@ -612,6 +626,12 @@ export function ToolCallCard({
               </p>
             )}
             {replacedScope !== null && <SaveBeforeApproving scope={replacedScope} />}
+            {publishing.missing.length > 0 && (
+              <div data-testid="approval-missing" className="mb-1.5 text-[11px] text-zinc-300">
+                <p>Not in the published game yet:</p>
+                <ul className="list-disc pl-4">{publishing.missing.map((text) => <li key={text}>{text}</li>)}</ul>
+              </div>
+            )}
             {toolCall.name === 'attach_script_to_entity' && !pin?.libraryScript && (
               <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">This script is not in your library, so nothing will be added.</p>
             )}

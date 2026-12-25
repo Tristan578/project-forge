@@ -16,7 +16,7 @@ import { sceneToPublish } from './publishProject';
 const PUBLISHED_GAMES_TODAY: PublishedGamesToday = { scriptsOn: false, drawsGameUi: false };
 
 /** For a game that cannot be looked at. */
-export const MISSING_IN_ANY_GAME = 'Published games do not have scripts, sound, menus, HUDs or conversations yet.';
+export const MISSING_IN_ANY_GAME = 'Published games do not have imported models or images, scripts, sound, menus, HUDs or conversations yet.';
 
 /** @returns What this game will lack, the most noticeable first, or `null` when its scene cannot be read. Never throws. */
 export async function missingFromGame(sceneId?: string): Promise<MissingWhenPublished[] | null> {

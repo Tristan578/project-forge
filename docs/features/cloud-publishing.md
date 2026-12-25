@@ -4,7 +4,7 @@ Publish your game to a shareable URL so anyone can play it in their browser — 
 
 ## Overview
 
-Cloud Publishing saves your project, takes its start scene with its assets, uploads them to our hosting infrastructure, and gives you a public URL you can share with anyone. Published games run entirely in the browser using WebAssembly, just like the editor preview. Your game continues to run even if you are not logged in.
+Cloud Publishing saves your project, uploads its start scene to our hosting infrastructure, and gives you a public URL you can share with anyone. Published games run entirely in the browser using WebAssembly. They cannot do everything yet that a game does when you press Play in the editor: see step 8. Your game continues to run even if you are not logged in.
 
 ## Publishing a Game
 
@@ -15,7 +15,7 @@ Cloud Publishing saves your project, takes its start scene with its assets, uplo
 5. If another of your games has this link, the dialog offers a free one. A game that is published already keeps its link, title, description and tags.
 6. Optionally add a **Description** to tell players what the game is about.
 7. If the project has several scenes, check the **Start scene**. A published game is this one scene. If another one is open, the dialog says which one people will play.
-8. Read the list of what is **not in the published game yet**. Published games have no scripts, sound, menus, HUDs or conversations today. The dialog names those that your game uses.
+8. Read the list of what is **not in the published game yet**. Published games have no imported models or images, scripts, sound, menus, HUDs or conversations today. The dialog names those that your game uses.
 9. Click **Publish**. The project is saved first, and then published as it is. If it cannot be saved, nothing is published and the dialog says why. If there is a newer version from another tab or computer, you choose which one to keep.
 10. The dialog then shows the link, with **Copy link**, and **Share** where the browser has it.
 
