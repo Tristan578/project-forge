@@ -23,11 +23,6 @@ export const MAX_MESSAGES_PER_FRAME = 1000;
  */
 export const MAX_DROPPED_MESSAGES = 10_000;
 /**
- * Fewer than the limit can still be more than the browser hands over, and what waits then
- * fills the memory. Scripts that send more than this for a frame may not be late with it.
- */
-export const MANY_MESSAGES = 100;
-/**
  * Characters of `forge.state` that the scripts send for the screens. The worker keeps what is
  * more for the next frame, so only a script that escaped it goes over.
  */
@@ -48,17 +43,10 @@ export const MAX_DIALOGUE_MESSAGES_PER_FRAME = 100;
  */
 export const MAX_DIALOGUE_WORK = 1_000_000;
 
-/** A worker this many ticks behind gets no further credit for them. */
-const MAX_WAITING_TICKS = 30;
-/** The same for the work that dialogue calls cause, where a whole frame's worth is slow. */
-export const MAX_WAITING_TICKS_OF_WORK = 4;
-
 /** What the main thread still accepts from the worker. */
 export interface FrameAllowance {
   /** A tick was sent to the worker. */
   tick: () => void;
-  /** The worker says that it finished one. */
-  tickDone: () => void;
   /** How much `take` would still allow. */
   left: () => number;
   /** Take up to `count`. Returns how many are allowed: none for a count that is not a number above zero. */
@@ -66,19 +54,13 @@ export interface FrameAllowance {
 }
 
 /**
- * Allows `perFrame` for each tick sent. A slow worker answers several ticks at once, so
- * what those were allowed is kept until it has finished them. An idle one saves up nothing
- * beyond the next frame.
+ * Allows `perFrame` for each tick sent. The worker gets one at a time, and what it was allowed
+ * for the last one can still be on its way. More than that is not saved up.
  */
-export function createFrameAllowance(perFrame: number, maxWaiting = MAX_WAITING_TICKS): FrameAllowance {
+export function createFrameAllowance(perFrame: number): FrameAllowance {
   let left = perFrame;
-  let waiting = 0;
   return {
-    tick: () => {
-      waiting = Math.min(waiting + 1, maxWaiting);
-      left = Math.min(left + perFrame, perFrame * (waiting + 1));
-    },
-    tickDone: () => { waiting = Math.max(waiting - 1, 0); },
+    tick: () => { left = Math.min(left + perFrame, 2 * perFrame); },
     left: () => left,
     take: (count) => {
       const allowed = Number.isFinite(count) && count > 0 ? Math.min(Math.floor(count), left) : 0;

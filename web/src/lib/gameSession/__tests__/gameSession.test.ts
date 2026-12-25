@@ -39,7 +39,7 @@ function setUp({ scripts = true, ...changes }: Partial<Omit<GameSessionHost, 'sc
       localization: () => ({ locales: {}, sourceLocale: 'en', previewLocale: null }),
       skeletons2d: () => ({}), tilemaps: () => ({}), physics2d: () => ({}),
     },
-    output: { log: vi.fn(), localCommand: () => false, hud: vi.fn(), camera: vi.fn(), cameraShake: vi.fn(), loadScene: vi.fn(), score: vi.fn() },
+    output: { log: vi.fn(), localCommand: () => false, hud: vi.fn(), camera: vi.fn(), cameraShake: vi.fn(), loadScene: vi.fn(), score: vi.fn(), scriptsStopped: vi.fn() },
   };
   const host = {
     send: vi.fn((_command: string, _payload: unknown): unknown => ({ success: true })),

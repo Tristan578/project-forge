@@ -49,6 +49,25 @@ describe('set_ui_binding', () => {
 });
 
 describe('the other tools', () => {
+  it('ask for the id when several screens or widgets have the name', async () => {
+    await call('create_ui_screen', { name: 'HUD' });
+    const [first, second] = useUIBuilderStore.getState().screens;
+    for (const id of [first.id, second.id]) {
+      await call('add_ui_widget', { screenId: id, type: 'text', name: 'same' });
+      await call('add_ui_widget', { screenId: id, type: 'text', name: 'same' });
+    }
+    const before = structuredClone(useUIBuilderStore.getState().screens);
+    const place = { property: 'value', stateKey: 'x' };
+    for (const [tool, args] of [['get_ui_screen', {}], ['update_ui_screen', { name: 'New' }], ['delete_ui_screen', {}], ['duplicate_ui_screen', {}], ['add_ui_widget', { type: 'text' }]] as const) {
+      expect(await call(tool, { ...args, screenId: 'HUD' }), tool).toMatchObject({ success: false, error: expect.stringContaining(`2 screens are named "HUD". Use the id of the one you mean: ${first.id}, ${second.id}.`) });
+    }
+    for (const [tool, args] of [['get_ui_widget', {}], ['update_ui_widget', { x: 1 }], ['remove_ui_widget', {}], ['duplicate_ui_widget', {}], ['reorder_ui_widget', { direction: 'up' }], ['set_ui_binding', place], ['remove_ui_binding', place]] as const) {
+      expect(await call(tool, { ...args, screenId: second.id, widgetId: 'same' }), tool).toMatchObject({ success: false, error: expect.stringContaining('2 widgets are named "same"') });
+    }
+    expect(useUIBuilderStore.getState().screens).toEqual(before);
+    expect(await call('get_ui_screen', { screenId: second.id })).toMatchObject({ success: true, result: { id: second.id } });
+  });
+
   it('let new health of the player end the game once there is a screen for that, and that of an enemy come back', async () => {
     const addGameComponent = vi.fn();
     const store = { addGameComponent, allGameComponents: { hero: [{ type: 'characterController' }] }, activeSceneId: 'one' };

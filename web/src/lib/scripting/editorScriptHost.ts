@@ -7,7 +7,6 @@ import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { audioManager } from '@/lib/audio/audioManager';
 import { createOcclusionChecks } from '@/lib/audio/occlusionChecks';
 import type { GameSessionHost, SessionScripts } from '@/lib/gameSession/gameSession';
-import { showError } from '@/lib/toast';
 import { extractWaveform } from '@/lib/audio/waveformExtractor';
 import {
   createPhysicsHandler,
@@ -29,6 +28,7 @@ import {
   SCRIPT_SANDBOX_UNSUPPORTED_MESSAGE,
   type ScriptWorkerLike,
 } from '@/lib/scripting/sandboxOrigin';
+import { dismissToast, showError, showPersistentError, showPersistentWarning } from '@/lib/toast';
 import type { GameCameraData, ScriptLogEntry } from '@/stores/slices/types';
 import { connectDialogue, dialogueVariables } from './dialogueBridge';
 import { scriptTimeoutMessage } from './scriptTimeoutMessage';
@@ -161,6 +161,7 @@ const editorChannels = (dispatchCommand: Dispatch): ReturnType<ScriptRunnerHost[
 });
 
 const game: ScriptGameState = {
+  soundsPlaying: () => audioManager.getPlayingStates(),
   scripts: () => {
     const { primaryId, primaryScript, allScripts, sceneGraph } = useEditorStore.getState();
     // Deleted in the frame that started Play. The graph without them is already here.
@@ -244,8 +245,18 @@ function putCamerasBack(): void {
   useEditorStore.setState({ allGameCameras: cameras });
 }
 
+const STOPPED_SCRIPTS = 'stopped-scripts';
+/** The messages about slow scripts since the last Play. */
+const slowMessages = new Set<string>();
+/** Names for a message, and how many more there are. */
+const listed = (names: readonly string[]) => {
+  const shown = names.slice(0, 5).map((name) => `"${name}"`);
+  if (names.length > shown.length) shown.push(`${names.length - shown.length} more`);
+  return shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
+};
+
 const output: Omit<SessionScripts['output'], 'log'> = {
-  localCommand: (command, payload) => handleLocalScriptCommand(command, payload, () => ({ ...useEditorStore.getState(), setGameCamera: setCameraFromScript })),
+  localCommand: (command, payload) => handleLocalScriptCommand(command, payload, () => ({ ...useEditorStore.getState(), audio: audioManager, setGameCamera: setCameraFromScript })),
   hud: (elements) => useEditorStore.getState().setHudElements(elements),
   camera: (change) => {
     const store = useEditorStore.getState();
@@ -260,6 +271,18 @@ const output: Omit<SessionScripts['output'], 'log'> = {
   },
   loadScene: (name, transition) => { void useEditorStore.getState().startSceneTransition(name, transition); },
   score: (score) => useEditorStore.getState().setGameScore(score),
+  // The script console shows it as well, but only while the object is selected.
+  scriptsStopped: (names) => showPersistentError(
+    `${names.length === 1 ? 'The script of' : 'The scripts of'} ${listed(names)} ${names.length === 1 ? 'was' : 'were'} too slow or never ended, and ${names.length === 1 ? 'was' : 'were'} stopped. The rest of the game goes on. Select the object and open its script to see why.`,
+    { id: STOPPED_SCRIPTS },
+  ),
+  scriptsSlow: (names) => {
+    const id = `slow-script:${names.join()}`;
+    slowMessages.add(id);
+    showPersistentWarning(names.length === 1
+      ? `The script of "${names[0]}" is slow, and the game stutters. Select the object and open its script to see how slow.`
+      : `Your scripts are slow together, and the game stutters. Those of ${listed(names)} take the most time.`, { id });
+  },
 };
 
 /**
@@ -293,6 +316,9 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
     },
     restarting: announceRestart,
     begin: (again) => {
+      dismissToast(STOPPED_SCRIPTS);
+      slowMessages.forEach(dismissToast);
+      slowMessages.clear();
       // Play does this itself for the first start (`gameSlice.ts`, `transformEvents.ts`).
       if (!again) return;
       putCamerasBack();

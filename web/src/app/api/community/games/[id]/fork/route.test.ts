@@ -85,9 +85,7 @@ describe('POST /api/community/games/[id]/fork', () => {
 
   it('should fork a game and return 201 with new project id', async () => {
     // Game query - destructured [game] from the array
-    const gameChain = mockDbChain([{ id: 'game-1', projectId: 'proj-1', userId: 'creator-1', status: 'published', title: 'Test Game' }]);
-    // Original project query
-    const projectChain = mockDbChain([{ id: 'proj-1', sceneData: {}, entityCount: 5, formatVersion: 1 }]);
+    const gameChain = mockDbChain([{ id: 'game-1', projectId: 'proj-1', userId: 'creator-1', status: 'published', title: 'Test Game', publishedSceneData: { entities: [] } }]);
     // User tier query
     const userChain = mockDbChain([{ tier: 'creator' }]);
     // User projects count (resolves at .where(), no .limit())
@@ -96,7 +94,6 @@ describe('POST /api/community/games/[id]/fork', () => {
     const mockDb = {
       select: vi.fn()
         .mockReturnValueOnce(gameChain)
-        .mockReturnValueOnce(projectChain)
         .mockReturnValueOnce(userChain)
         .mockReturnValueOnce(userProjectsChain),
       insert: vi.fn().mockReturnValue({
@@ -116,8 +113,7 @@ describe('POST /api/community/games/[id]/fork', () => {
   });
 
   it('should return 403 when project limit reached', async () => {
-    const gameChain = mockDbChain([{ id: 'game-1', projectId: 'proj-1', title: 'Test', status: 'published', publishedSceneData: null, userId: 'creator-1' }]);
-    const projectChain = mockDbChain([{ id: 'proj-1', sceneData: {}, entityCount: 5, formatVersion: 1 }]);
+    const gameChain = mockDbChain([{ id: 'game-1', projectId: 'proj-1', title: 'Test', status: 'published', publishedSceneData: {}, userId: 'creator-1' }]);
     const userChain = mockDbChain([{ tier: 'starter' }]);
     // Simulate 3 existing projects (starter limit is 3)
     const userProjectsChain = mockDbChain([{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }]);
@@ -125,7 +121,6 @@ describe('POST /api/community/games/[id]/fork', () => {
     const mockDb = {
       select: vi.fn()
         .mockReturnValueOnce(gameChain)
-        .mockReturnValueOnce(projectChain)
         .mockReturnValueOnce(userChain)
         .mockReturnValueOnce(userProjectsChain),
     };
@@ -222,25 +217,23 @@ describe('POST /api/community/games/[id]/fork', () => {
     expect(insert).not.toHaveBeenCalled();
   });
 
-  it('does not copy a legacy game that the editor could not open', async () => {
+  it('does not copy a game that the editor could not open', async () => {
     const insert = vi.fn();
     const select = vi.fn()
-      .mockReturnValueOnce(mockDbChain([{ id: 'game-1', projectId: 'proj-1', userId: 'creator-1', title: 'Legacy', status: 'published', publishedSceneData: null }]))
-      .mockReturnValueOnce(mockDbChain([{ sceneData: { entities: ['x'.repeat(4_400_000)] }, entityCount: 1, formatVersion: 3 }]));
+      .mockReturnValueOnce(mockDbChain([{ id: 'game-1', projectId: 'proj-1', userId: 'creator-1', title: 'Big', status: 'published', publishedSceneData: { entities: ['x'.repeat(4_400_000)] } }]));
     vi.mocked(getDb).mockReturnValue({ select, insert } as never);
     expect((await requestFork()).status).toBe(413);
     expect(insert).not.toHaveBeenCalled();
   });
 
-  it.each(['snapshot', 'older project'])('leaves the creator\'s file names behind (%s)', async (from) => {
+  it('leaves the creator\'s file names behind', async () => {
     const scene = {
       assets: { a1: { id: 'a1', name: 'private.glb', kind: 'gltf_model', fileSize: 1, source: { type: 'upload', filename: 'private.glb' } } },
       entities: [{ entityId: 'e1', assetRef: { assetId: 'a1', assetName: 'private.glb', assetType: 'gltf_model' } }],
     };
     const game = { id: 'game-1', projectId: 'proj-1', userId: 'creator-1', title: 'Game', status: 'published' };
     const rows = [
-      [{ ...game, publishedSceneData: from === 'snapshot' ? scene : null }],
-      ...(from === 'snapshot' ? [] : [[{ sceneData: scene, entityCount: 1, formatVersion: 3 }]]),
+      [{ ...game, publishedSceneData: scene }],
       [{ tier: 'creator' }],
       [],
     ];
@@ -258,18 +251,18 @@ describe('POST /api/community/games/[id]/fork', () => {
     });
   });
 
-  it('quarantines scripts in the legacy fallback and preserves its project metadata', async () => {
+  it('quarantines scripts, and takes only what shows in the scene of the game', async () => {
     // The second screen belongs to a scene that is not in the game (#10571).
     const source = {
-      entities: [{ scriptData: { source: 'legacy-source', enabled: true } }],
+      formatVersion: 3,
+      entities: [{ scriptData: { source: 'their-code', enabled: true } }],
       sceneId: 's', gameUi: JSON.stringify({ screens: [{ id: 'a', sceneIds: null }, { id: 'secret', sceneIds: ['other'] }] }),
     };
     const select = vi.fn()
       .mockReturnValueOnce(mockDbChain([{
-        id: 'game-1', projectId: 'proj-1', userId: 'creator-1', title: 'Legacy',
-        status: 'published', publishedSceneData: null,
+        id: 'game-1', projectId: 'proj-1', userId: 'creator-1', title: 'Theirs',
+        status: 'published', publishedSceneData: source,
       }]))
-      .mockReturnValueOnce(mockDbChain([{ sceneData: source, entityCount: 9, formatVersion: 3 }]))
       .mockReturnValueOnce(mockDbChain([{ tier: 'creator' }]))
       .mockReturnValueOnce(mockDbChain([]));
     const values = vi.fn().mockReturnThis();
@@ -279,13 +272,23 @@ describe('POST /api/community/games/[id]/fork', () => {
     vi.mocked(getDb).mockReturnValue({ select, insert } as never);
     const response = await requestFork();
     expect(response.status).toBe(201);
-    expect(select).toHaveBeenCalledTimes(4);
+    expect(select).toHaveBeenCalledTimes(3);
     expect(values.mock.calls[0][0]).toMatchObject({
-      entityCount: 9, formatVersion: 3,
-      sceneData: { entities: [{ scriptData: { source: 'legacy-source', enabled: false } }] },
+      entityCount: 1, formatVersion: 3,
+      sceneData: { entities: [{ scriptData: { source: 'their-code', enabled: false } }] },
     });
     expect(values.mock.calls[0][0].sceneData.gameUi).not.toContain('secret');
     expect(source.entities[0].scriptData.enabled).toBe(true);
+  });
+
+  it('is refused for a game without a copy of its own, and reads nothing of the draft (#10633)', async () => {
+    const select = vi.fn().mockReturnValueOnce(mockDbChain([{ id: 'game-1', projectId: 'proj-1', userId: 'creator-1', title: 'Old', status: 'published', publishedSceneData: null }]));
+    const insert = vi.fn();
+    vi.mocked(getDb).mockReturnValue({ select, insert } as never);
+    const response = await requestFork();
+    expect([response.status, (await response.json()).error]).toEqual([404, 'This game has to be published again before it can be copied.']);
+    expect(select).toHaveBeenCalledOnce();
+    expect(insert).not.toHaveBeenCalled();
   });
 
 });

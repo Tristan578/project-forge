@@ -1,6 +1,7 @@
 /** Async modal loading/failure and keyboard dismissal/focus regressions. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@/test/utils/componentTestUtils';
+import * as toasts from '@/lib/toast';
 import { GameDetailModal } from '../GameDetailModal';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -241,6 +242,23 @@ describe('GameDetailModal', () => {
     });
     expect(mockFetch).toHaveBeenCalledWith('/api/community/games/game-1/fork', { method: 'POST' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why a game cannot be copied, and stays open', async () => {
+    const toast = vi.spyOn(toasts, 'showError').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const game = { id: 'game-1', title: 'T', description: null, authorName: 'A', authorId: 'user-1', playCount: 0, likeCount: 0, avgRating: 0, ratingCount: 0, tags: [], thumbnail: null, cdnUrl: null, createdAt: '2025-01-01T00:00:00.000Z', comments: [] };
+    mockFetch.mockImplementation(async (url: string) => (url.endsWith('/fork')
+      ? { ok: false, json: async () => ({ error: 'This game has to be published again before it can be copied.' }) }
+      : { ok: true, json: async () => ({ game }) }));
+    const onClose = vi.fn();
+    render(<GameDetailModal gameId="game-1" onClose={onClose} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Fork' }));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('This game has to be published again before it can be copied.'));
+    expect(onClose).not.toHaveBeenCalled();
+    mockFetch.mockReset();
+    toast.mockRestore();
+    log.mockRestore();
   });
 
   // a11y (#9048): the icon-only close button must have an accessible name.

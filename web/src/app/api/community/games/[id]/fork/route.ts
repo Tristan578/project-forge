@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, queryWithResilience } from '@/lib/db/client';
 import { publishedGames, projects, gameForks, users } from '@/lib/db/schema';
-import { eq, and } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { PROJECT_LIMITS } from '@/lib/projects/limits';
-import { getSceneToPublish, isTooBigToSend } from '@/lib/projects/scenes';
+import { isTooBigToSend } from '@/lib/projects/scenes';
 import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
@@ -39,36 +39,16 @@ async function POST_impl(
       return NextResponse.json({ error: 'Game not found' }, { status: 404 });
     }
 
-    // New publications copy their saved revision. Looking up the live project
-    // would expose changes the creator has not published yet.
-    let sourceScene: unknown = game.publishedSceneData;
-    let entityCount = 0;
-    let formatVersion = 1;
-    if (sourceScene == null) {
-      const [originalProject] = await queryWithResilience(() => getDb()
-        .select()
-        .from(projects)
-        .where(and(eq(projects.id, game.projectId), eq(projects.userId, game.userId)))
-        .limit(1));
-      if (!originalProject) {
-        return NextResponse.json({ error: 'Original project not found' }, { status: 404 });
-      }
-      // The scene that was open at the last save can be one that the creator has not published.
-      const found = await getSceneToPublish(originalProject);
-      if ('problem' in found) return NextResponse.json({ error: 'Original project not found' }, { status: 404 });
-      sourceScene = found.sceneData;
-      entityCount = originalProject.entityCount;
-      formatVersion = originalProject.formatVersion;
-    } else if (isPublishedSceneData(sourceScene)) {
-      entityCount = Array.isArray(sourceScene.entities) ? sourceScene.entities.length : 0;
-      if (typeof sourceScene.formatVersion === 'number' &&
-          Number.isSafeInteger(sourceScene.formatVersion) && sourceScene.formatVersion > 0) {
-        formatVersion = sourceScene.formatVersion;
-      }
-    }
+    // Exactly the published revision. Without a copy of its own there is none, and the project
+    // would show what nobody has published (#10633).
+    const sourceScene: unknown = game.publishedSceneData;
+    if (sourceScene == null) return NextResponse.json({ error: 'This game has to be published again before it can be copied.' }, { status: 404 });
     if (!isPublishedSceneData(sourceScene)) {
       throw new Error('Invalid publication snapshot');
     }
+    const entityCount = Array.isArray(sourceScene.entities) ? sourceScene.entities.length : 0;
+    const formatVersion = typeof sourceScene.formatVersion === 'number' && Number.isSafeInteger(sourceScene.formatVersion)
+      && sourceScene.formatVersion > 0 ? sourceScene.formatVersion : 1;
     // Both leave something out: the screens of other scenes, and the creator's file names and prompts.
     const { sceneData, quarantined } = toRemixScene(withOwnScreensOnly(sourceScene));
     // The editor could not open the copy.

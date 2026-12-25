@@ -263,6 +263,48 @@ describe('scripts of a published game', () => {
     expect(FakeWorker.made).toHaveLength(2);
   });
 
+  it('that were stopped alone are named, the game goes on, and it can be played again', async () => {
+    const { mode, tick } = await playing();
+    const notice = document.getElementById('notice')!;
+    expect(notice.hidden).toBe(true);
+    worker().say({ type: 'script_timeout', entityId: 'hero', hookName: 'onUpdate', message: '<b>' });
+    expect(notice.hidden).toBe(false);
+    expect(text('notice-text')).toBe('A part of this game ("Hero") was too slow and has stopped. The game may not work as it should.');
+    expect(text('status')).toBe(text('notice-text'));
+    expect(document.activeElement?.id).not.toBe('notice-again');
+    expect(stoppedReason()).toBeNull();
+    expect(failed).not.toHaveBeenCalled();
+    tick({ hero: at(1) });
+    expect(worker().posted.at(-1)!.type).toBe('tick');
+    // It can lie on the game's own buttons.
+    document.getElementById('notice-close')!.click();
+    expect(notice.hidden).toBe(true);
+    document.getElementById('notice-again')!.click();
+    mode('edit');
+    ready();
+    await passed();
+    mode('play');
+    expect(text('notice-text')).toBe('');
+    worker().say({ type: 'script_timeout', entityId: 'hero', hookName: 'onUpdate', message: '' });
+    expect(notice.hidden).toBe(false);
+    expect(text('notice-text')).toContain('It may run better on another device.');
+    // Not under the message that the game has ended.
+    mode('edit');
+    expect(stoppedReason()).toBe('The game has ended.');
+    expect(notice.hidden).toBe(true);
+  });
+
+  it('that stop after the notice was closed are told again', () => {
+    const screen = createScreen(() => {});
+    const notice = document.getElementById('notice')!;
+    screen.scriptsStopped(['Hero']);
+    document.getElementById('notice-close')!.click();
+    expect(notice.hidden).toBe(true);
+    screen.scriptsStopped(['Hero', 'Door']);
+    expect(notice.hidden).toBe(false);
+    expect(text('notice-text')).toContain('2 parts of this game were too slow');
+  });
+
   it('that send messages without end stop the game', async () => {
     const { tick } = await playing();
     tick();
@@ -459,6 +501,7 @@ describe('the menus of a published game', () => {
     await mayPlay;
     mode('play');
     tick({ hero: at(1), quiet: at(2) });
+    worker().say({ type: 'tick_done' });
     await passed(400);
     expect(sent('pause')).toHaveLength(1);
     mode('paused');

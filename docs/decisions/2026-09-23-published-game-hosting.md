@@ -23,10 +23,9 @@ the **immutable publication snapshot** that `POST /api/publish` commits:
    `published_games.cdn_bundle_key` (`web/src/lib/storage/publishedGameStorage.ts`).
 3. The play route checks `status = 'published'` on every request, reads the
    mirror through the authenticated S3 API, falls back to the Postgres snapshot,
-   and answers `Cache-Control: private, no-store`. A row published before
-   #10053 and not republished since has no snapshot in either place; for those
-   legacy rows play, remix and fork still read the live `projects.sceneData`
-   until the creator republishes (`CLAUDE.md`, `PUBLISH_TO_R2`).
+   and answers `Cache-Control: private, no-store`. A row without a
+   snapshot in either place cannot be played, remixed or forked until the
+   creator publishes again (#10633; until 2026-12-24 it showed the project).
 
 This repository adds **no public binding, no CORS rule, no Worker route and no
 public-URL minting** for those objects, and none will be added under this
@@ -54,7 +53,7 @@ judged against the condition as written rather than a softened one.
 | Publish uploads the game's data to object storage | Done by #10053: `writePublishedGameBundle` on every publish when `PUBLISH_TO_R2` is on; the Postgres snapshot is written unconditionally. |
 | Objects are stored with correct content types | Done: `application/json`, validated on read against a schema-v1 manifest (owner, slug, version). |
 | Published data is reachable at a public CDN URL with CORS and long-lived caching | **Not done, by this decision.** |
-| Republishing does not leak unpublished edits (the defect behind the "urgent" priority) | Done by #10053 for every publication committed since it merged: play, remix and fork read the committed snapshot. A legacy row with no snapshot keeps serving the live project until its creator republishes once. |
+| Republishing does not leak unpublished edits (the defect behind the "urgent" priority) | Done by #10053 for every publication committed since it merged: play, remix and fork read the committed snapshot. Since #10633 a row with no snapshot answers "Game not found" until its creator publishes again. |
 
 ## Why not a public CDN read path
 

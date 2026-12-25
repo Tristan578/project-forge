@@ -1,4 +1,4 @@
-import { audioManager } from '@/lib/audio/audioManager';
+import type { audioManager } from '@/lib/audio/audioManager';
 import type {
   AnimParamData,
   AnimationStateMachineData,
@@ -46,6 +46,8 @@ const DEFAULT_MUSIC_TRACK_ID = 'default';
  * satisfies this by structure.
  */
 export interface LocalCommandStore {
+  /** What plays the sounds. Without it their commands are taken and nothing is heard. */
+  audio?: typeof audioManager;
   primaryId: string | null;
   activeGameCameraId: string | null;
   allGameCameras: Record<string, GameCameraData>;
@@ -93,10 +95,11 @@ export function handleLocalScriptCommand(
   payload: Record<string, unknown>,
   getStore: () => LocalCommandStore,
 ): boolean {
+  const { audio } = getStore();
   switch (cmdName) {
     // ─── Audio layering / transitions ──────────────────────────────────────
     case 'audio_add_layer':
-      audioManager.addLayer(
+      audio?.addLayer(
         payload.entityId as string,
         payload.slotName as string,
         payload.assetId as string,
@@ -110,20 +113,20 @@ export function handleLocalScriptCommand(
       );
       return true;
     case 'audio_remove_layer':
-      audioManager.removeLayer(payload.entityId as string, payload.slotName as string);
+      audio?.removeLayer(payload.entityId as string, payload.slotName as string);
       return true;
     case 'audio_remove_all_layers':
-      audioManager.removeAllLayers(payload.entityId as string);
+      audio?.removeAllLayers(payload.entityId as string);
       return true;
     case 'audio_crossfade':
-      audioManager.crossfade(
+      audio?.crossfade(
         payload.fromEntityId as string,
         payload.toEntityId as string,
         payload.durationMs as number
       );
       return true;
     case 'audio_play_one_shot':
-      audioManager.playOneShot(payload.assetId as string, {
+      audio?.playOneShot(payload.assetId as string, {
         position: payload.position as [number, number, number] | undefined,
         bus: payload.bus as string | undefined,
         volume: payload.volume as number | undefined,
@@ -131,25 +134,25 @@ export function handleLocalScriptCommand(
       });
       return true;
     case 'audio_fade_in':
-      audioManager.fadeIn(payload.entityId as string, payload.durationMs as number);
+      audio?.fadeIn(payload.entityId as string, payload.durationMs as number);
       return true;
     case 'audio_fade_out':
-      audioManager.fadeOut(payload.entityId as string, payload.durationMs as number);
+      audio?.fadeOut(payload.entityId as string, payload.durationMs as number);
       return true;
     case 'audio_save_snapshot':
-      audioManager.saveSnapshot(
+      audio?.saveSnapshot(
         payload.name as string,
         payload.crossfadeDurationMs as number | undefined
       );
       return true;
     case 'audio_load_snapshot':
-      audioManager.loadSnapshot(
+      audio?.loadSnapshot(
         payload.name as string,
         payload.durationMs as number | undefined
       );
       return true;
     case 'audio_detect_loop_points':
-      audioManager.detectLoopPoints(
+      audio?.detectLoopPoints(
         payload.assetId as string,
         {
           maxResults: payload.maxResults as number | undefined,
@@ -175,7 +178,7 @@ export function handleLocalScriptCommand(
     case 'set_music_intensity': {
       const intensity = Number(payload.intensity);
       const clamped = Number.isFinite(intensity) ? Math.max(0, Math.min(1, intensity)) : 0;
-      audioManager.setMusicIntensity(
+      audio?.setMusicIntensity(
         (payload.trackId as string | undefined) ?? DEFAULT_MUSIC_TRACK_ID,
         clamped,
         payload.rampMs as number | undefined,
@@ -194,7 +197,7 @@ export function handleLocalScriptCommand(
       )
         .filter(([, assetId]) => typeof assetId === 'string')
         .map(([name, assetId]) => ({ name, assetId }));
-      audioManager.setAdaptiveMusic(
+      audio?.setAdaptiveMusic(
         (payload.trackId as string | undefined) ?? DEFAULT_MUSIC_TRACK_ID,
         stems,
       );

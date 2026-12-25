@@ -1244,6 +1244,7 @@ describe('useScriptRunner', () => {
       setCharacterGrounded('player-1', true);
       mockPlayTickCallback!(TICK);
     });
+    act(() => { latestWorker!.simulateMessage({ type: 'tick_done' }); });
     act(() => {
       // The engine emits changes only, so this is the single notification the
       // script will ever get about leaving the ground.

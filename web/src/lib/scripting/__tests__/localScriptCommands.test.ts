@@ -36,7 +36,6 @@ const audioManagerMock = vi.hoisted(() => ({
   setAdaptiveMusic: vi.fn(),
 }));
 
-vi.mock('@/lib/audio/audioManager', () => ({ audioManager: audioManagerMock }));
 
 // The module keeps its own `DEFAULT_MUSIC_TRACK_ID = 'default'` rather than
 // importing one, so this mirrors that value instead of mocking an export that
@@ -47,6 +46,7 @@ import { handleLocalScriptCommand, type LocalCommandStore } from '../localScript
 
 function makeStore(overrides: Partial<LocalCommandStore> = {}): LocalCommandStore {
   return {
+    audio: audioManagerMock as unknown as NonNullable<LocalCommandStore['audio']>,
     primaryId: 'cam-primary',
     activeGameCameraId: null,
     allGameCameras: {},
@@ -523,4 +523,11 @@ describe('audio commands reach audioManager', () => {
       minLoopDuration: 2,
     });
   });
+});
+
+it('takes the commands for sounds in a game that plays none', () => {
+  const { audio: _none, ...store } = makeStore();
+  expect(run('audio_play_one_shot', { assetId: 'beep' }, store).handled).toBe(true);
+  expect(run('set_music_intensity', { intensity: 1 }, store).handled).toBe(true);
+  expect(audioManagerMock.playOneShot).not.toHaveBeenCalled();
 });

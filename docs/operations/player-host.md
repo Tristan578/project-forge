@@ -118,7 +118,6 @@ Published games run their creators' scripts only when the player is on and the P
 - `PLAYER_ORIGIN` is set and step 7 is done. Without the player domain no script runs, whatever the flag says.
 - Vercel has `NEXT_PUBLIC_POSTHOG_KEY` and `POSTHOG_PERSONAL_API_KEY` for production. The second one is a personal API key of the same PostHog project that can read feature flags. Without both the answer is always off. A new or changed variable needs a deployment.
 - [#10636](https://github.com/Tristan578/project-forge/issues/10636) is closed. Until then a hostile script can fill the memory of the browser, and in WebKit, so probably also in Safari, a flood of messages slows the whole tab down until the visitor closes it.
-- Games that were published before we kept a copy at publishing (`published_games.published_scene_data` is empty) show the project as it is now. Their scripts run in that state too, also changes that the creator has not published. Ask those creators to publish again, or accept it.
 
 **Turn it on:** in PostHog, open Feature flags and create `published-game-scripts`, or open it. It must be a boolean flag with one condition set: no filters, and 100% of users. The site cannot evaluate anything else, such as 10% or a filter, and then answers off. Enable it and save.
 

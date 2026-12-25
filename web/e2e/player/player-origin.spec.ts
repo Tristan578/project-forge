@@ -580,6 +580,27 @@ test('a visitor uses a menu: with a script, and in a game without one', async ({
   expect(workers).toEqual([]);
 });
 
+/** Counts its updates, and takes 400 ms for each that `when` says, in a loop that the loop guards do not see. */
+const slowWhen = (when: string) => `
+var n = 0; var wait = (0).constructor.constructor('var end = Date.now() + 400; while (Date.now() < end);');
+function onUpdate() {
+  n += 1;
+  if (${when}) wait();
+  forge.ui.showText('n', String(n), 5, 5);
+}`;
+
+test('a script goes on after one slow moment, and is stopped alone, with its name, when it is always slow', async ({ page, world }) => {
+  const once = await playScript(page, world, slowWhen('n === 3'));
+  await expect.poll(async () => Number(await once.locator('#hud').textContent())).toBeGreaterThan(30);
+  await expect(once.locator('#notice')).toBeHidden();
+
+  const always = await playScript(page, world, slowWhen('true'));
+  await expect(always.locator('#notice')).toContainText('A part of this game ("Hero") was too slow and has stopped.', { timeout: 30_000 });
+  await expect(always.getByRole('alert')).toBeHidden();
+  await always.locator('#notice-again').click();
+  await expect.poll(async () => (await commandsOf(always, 'play')).length).toBe(2);
+});
+
 test('with the switch off, the same game plays without its script', async ({ page, world }) => {
   const workers: string[] = [];
   page.on('worker', (worker) => workers.push(worker.url()));
