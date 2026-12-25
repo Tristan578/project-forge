@@ -4,11 +4,14 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import { Plus, Box, Circle, Square, Cylinder, Triangle, Donut, Pill, Lightbulb, Sun, Flashlight, Mountain, RotateCcw, Image as ImageIcon } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
 import { builtinSpriteId } from '@/lib/sprite/builtinSprites';
+import { fitInWindow, fitInWindowAbove } from '@/lib/dom/fitInWindow';
 
 export type EntityType = 'cube' | 'sphere' | 'plane' | 'cylinder' | 'cone' | 'torus' | 'capsule' | 'terrain' | 'point_light' | 'directional_light' | 'spot_light';
 
 interface AddEntityMenuProps {
   onSpawn: (type: EntityType) => void;
+  /** For a button at the lower edge of the window. */
+  opensUp?: boolean;
 }
 
 interface MenuItem {
@@ -50,7 +53,7 @@ const commonActionItems = [
 // project would be in the Hierarchy and nowhere on screen (#10671).
 const actionItems2d = [{ id: 'sprite' as const, label: 'Sprite' }];
 
-export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
+export function AddEntityMenu({ onSpawn, opensUp = false }: AddEntityMenuProps) {
   const [open, setOpen] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -213,7 +216,7 @@ export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
           MobileToolbar's fixed 320px-budget row, where it also needs
           `shrink-0` from the parent) and in Sidebar's 56px-wide desktop rail,
           where extra headroom is harmless. The dropdown below positions off
-          this button's own box (`left-full top-0 ml-2`), so growing the
+          this button's own box, so growing the
           trigger does not shift it. */}
       <button
         onClick={() => setOpen(!open)}
@@ -232,10 +235,11 @@ export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
 
       {open && (
         <div
+          ref={opensUp ? fitInWindowAbove : fitInWindow}
           role="menu"
           aria-label="Add entity"
           onKeyDown={handleMenuKeyDown}
-          className="absolute left-full top-0 z-50 ml-2 min-w-[160px] rounded-lg border border-zinc-700 bg-zinc-800 py-1 shadow-xl"
+          className={`absolute z-50 min-w-[160px] ${opensUp ? 'bottom-full right-0 mb-2' : 'left-full top-0 ml-2'} rounded-lg border border-zinc-700 bg-zinc-800 py-1 shadow-xl`}
         >
           {is2d ? (
             <div role="group" aria-label="2D">

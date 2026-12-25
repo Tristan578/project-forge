@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import commands from '@/data/commands.json';
+import { PICTURE_COLORS, PICTURE_ROWS } from '../builtinSpritePictures';
 import {
   BUILTIN_SPRITES,
   builtinSpriteFor,
@@ -21,6 +22,13 @@ describe('built-in pictures', () => {
     const inEngine = [...RUST.matchAll(/^ {8}name: "([a-z]+)",$/gm)].map(match => match[1]);
     expect(inEngine.length).toBeGreaterThan(0);
     expect(BUILTIN_SPRITES.map(sprite => sprite.name)).toEqual(inEngine);
+  });
+
+  it('shows in the inspector what the engine draws', () => {
+    const colors = [...RUST.matchAll(/b'(\w)' => \[(\d+), (\d+), (\d+)\]/g)].map(([, letter, ...rgb]) => [letter, rgb.map(Number)]);
+    expect(Object.fromEntries(colors)).toEqual(PICTURE_COLORS);
+    const rows = [...RUST.matchAll(/name: "([a-z]+)",\s*rows: \[([^\]]*)\]/g)].map(([, name, text]) => [name, [...text.matchAll(/"([^"]+)"/g)].map(([, row]) => row)]);
+    expect(Object.fromEntries(rows)).toEqual(PICTURE_ROWS);
   });
 
   it('tells the assistant about every one of them', () => {

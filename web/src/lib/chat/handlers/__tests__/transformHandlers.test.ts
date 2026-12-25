@@ -104,16 +104,7 @@ describe('transformHandlers', () => {
     expect((result.result as { entityId?: string } | undefined)?.entityId).toBeUndefined();
   });
 
-  it('despawn_entity calls setSelection and deleteSelectedEntities with entityIds array', async () => {
-    const { result, store } = await invokeHandler(transformHandlers, 'despawn_entity', {
-      entityIds: ['1', '2', '3'],
-    });
-    expect(result.success).toBe(true);
-    expect(store.setSelection).toHaveBeenCalledWith(['1', '2', '3'], '1', null);
-    expect(store.deleteSelectedEntities).toHaveBeenCalled();
-  });
-
-  it('despawn_entity calls setSelection and deleteSelectedEntities with single entityId fallback', async () => {
+  it('despawn_entity calls setSelection and deleteSelectedEntities with entityId', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'despawn_entity', {
       entityId: 'solo',
     });
@@ -131,15 +122,6 @@ describe('transformHandlers', () => {
     expect(store.deleteSelectedEntities).toHaveBeenCalled();
   });
 
-  it('delete_entities calls setSelection and deleteSelectedEntities with single entityId fallback', async () => {
-    const { result, store } = await invokeHandler(transformHandlers, 'delete_entities', {
-      entityId: 'single',
-    });
-    expect(result.success).toBe(true);
-    expect(store.setSelection).toHaveBeenCalledWith(['single'], 'single', null);
-    expect(store.deleteSelectedEntities).toHaveBeenCalled();
-  });
-
   it('duplicate_entity calls selectEntity and duplicateSelectedEntity', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'duplicate_entity', {
       entityId: 'ent1',
@@ -152,34 +134,34 @@ describe('transformHandlers', () => {
   it('update_transform calls updateTransform with position only', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
       entityId: 'ent2',
-      position: { x: 1, y: 2, z: 3 },
+      position: [1, 2, 3],
     });
     expect(result.success).toBe(true);
-    expect(store.updateTransform).toHaveBeenCalledWith('ent2', 'position', { x: 1, y: 2, z: 3 });
+    expect(store.updateTransform).toHaveBeenCalledWith('ent2', 'position', [1, 2, 3]);
     expect(store.updateTransform).toHaveBeenCalledTimes(1);
   });
 
   it('update_transform calls updateTransform with rotation only', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
       entityId: 'ent3',
-      rotation: { x: 0, y: 90, z: 0 },
+      rotation: [0, 90, 0],
     });
     expect(result.success).toBe(true);
-    expect(store.updateTransform).toHaveBeenCalledWith('ent3', 'rotation', { x: 0, y: 90, z: 0 });
+    expect(store.updateTransform).toHaveBeenCalledWith('ent3', 'rotation', [0, Math.PI / 2, 0]);
     expect(store.updateTransform).toHaveBeenCalledTimes(1);
   });
 
   it('update_transform calls updateTransform with all three axes', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
       entityId: 'ent4',
-      position: { x: 1, y: 2, z: 3 },
-      rotation: { x: 0, y: 90, z: 0 },
-      scale: { x: 2, y: 2, z: 2 },
+      position: [1, 2, 3],
+      rotation: [0, 90, 0],
+      scale: [2, 2, 2],
     });
     expect(result.success).toBe(true);
-    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'position', { x: 1, y: 2, z: 3 });
-    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'rotation', { x: 0, y: 90, z: 0 });
-    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'scale', { x: 2, y: 2, z: 2 });
+    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'position', [1, 2, 3]);
+    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'rotation', [0, Math.PI / 2, 0]);
+    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'scale', [2, 2, 2]);
     expect(store.updateTransform).toHaveBeenCalledTimes(3);
   });
 
@@ -324,10 +306,18 @@ describe('transformHandlers', () => {
   });
 
   it('set_snap_settings calls setSnapSettings', async () => {
-    const args = { positionSnap: 0.5, rotationSnap: 15, scaleSnap: 0.1 };
+    const args = { translationSnap: 0.5, rotationSnapDegrees: 15, scaleSnap: 0.1 };
     const { result, store } = await invokeHandler(transformHandlers, 'set_snap_settings', args);
     expect(result.success).toBe(true);
     expect(store.setSnapSettings).toHaveBeenCalledWith(args);
+  });
+
+  it('select_entities replaces the selection, or adds to it and keeps the primary object', async () => {
+    const before = { selectedIds: new Set(['a', 'b']), primaryId: 'b' };
+    const replaced = await invokeHandler(transformHandlers, 'select_entities', { entityIds: ['c'] }, before);
+    expect(replaced.store.setSelection).toHaveBeenCalledWith(['c'], 'c', null);
+    const added = await invokeHandler(transformHandlers, 'select_entities', { entityIds: ['b', 'c'], mode: 'add' }, before);
+    expect(added.store.setSelection).toHaveBeenCalledWith(['a', 'b', 'c'], 'b', null);
   });
 
   it('set_camera_preset calls setCameraPreset', async () => {

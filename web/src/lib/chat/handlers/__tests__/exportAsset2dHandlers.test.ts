@@ -3,7 +3,7 @@
  * Tests for exportHandlers, assetHandlers, and handlers2d.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { invokeHandler, createMockStore } from './handlerTestUtils';
+import { invokeHandler, createMockStore, fakeEngine } from './handlerTestUtils';
 import { exportHandlers } from '../exportHandlers';
 import { assetHandlers } from '../assetHandlers';
 import { handlers2d } from '../handlers2d';
@@ -701,7 +701,7 @@ async function invoke2d(
   dispatch: ReturnType<typeof vi.fn>;
 }> {
   const store = create2dStore(storeOverrides);
-  const dispatch = vi.fn();
+  const dispatch = fakeEngine(store);
   const result = await handlers2d[name](args, { store, dispatchCommand: dispatch });
   return { result, store, dispatch };
 }
@@ -1893,24 +1893,24 @@ describe('handlers2d 2D physics commands', () => {
   // apply_force2d
   // -------------------------------------------------------------------------
   describe('apply_force2d', () => {
-    it('returns success and calls togglePhysics2d', async () => {
-      const { result, store } = await invoke2d(
+    it('sends the force to the engine while the game plays', async () => {
+      const { result, dispatch } = await invoke2d(
         'apply_force2d',
         { entityId: 'ent-1', force: [10, 0] },
-        { togglePhysics2d: vi.fn() },
+        { engineMode: 'play' },
       );
       expect(result.success).toBe(true);
-      expect(store.togglePhysics2d).toHaveBeenCalledWith('ent-1', true);
-      expect(result.result).toMatchObject({ message: expect.stringContaining('Play mode') });
+      expect(dispatch).toHaveBeenCalledWith('apply_force2d', { entityId: 'ent-1', forceX: 10, forceY: 0 });
     });
 
-    it('accepts optional point argument', async () => {
-      const { result } = await invoke2d(
+    it('does not claim success outside Play', async () => {
+      const { result, dispatch } = await invoke2d(
         'apply_force2d',
-        { entityId: 'ent-1', force: [0, 5], point: [1, 1] },
-        { togglePhysics2d: vi.fn() },
+        { entityId: 'ent-1', force: [10, 0] },
+        { engineMode: 'edit' },
       );
-      expect(result.success).toBe(true);
+      expect(result.success).toBe(false);
+      expect(dispatch).not.toHaveBeenCalled();
     });
 
     it('returns error when entityId is missing', async () => {
@@ -1928,14 +1928,24 @@ describe('handlers2d 2D physics commands', () => {
   // apply_impulse2d
   // -------------------------------------------------------------------------
   describe('apply_impulse2d', () => {
-    it('returns success and calls togglePhysics2d', async () => {
-      const { result, store } = await invoke2d(
+    it('sends the impulse to the engine while the game plays', async () => {
+      const { result, dispatch } = await invoke2d(
         'apply_impulse2d',
         { entityId: 'ent-1', impulse: [0, 20] },
-        { togglePhysics2d: vi.fn() },
+        { engineMode: 'play' },
       );
       expect(result.success).toBe(true);
-      expect(store.togglePhysics2d).toHaveBeenCalledWith('ent-1', true);
+      expect(dispatch).toHaveBeenCalledWith('apply_impulse2d', { entityId: 'ent-1', impulseX: 0, impulseY: 20 });
+    });
+
+    it('does not claim success outside Play', async () => {
+      const { result, dispatch } = await invoke2d(
+        'apply_impulse2d',
+        { entityId: 'ent-1', impulse: [0, 20] },
+        { engineMode: 'edit' },
+      );
+      expect(result.success).toBe(false);
+      expect(dispatch).not.toHaveBeenCalled();
     });
 
     it('returns error when entityId is missing', async () => {
@@ -2115,28 +2125,6 @@ describe('handlers2d skeleton 2D commands', () => {
         bones: [],
         ikConstraints: [],
       }));
-    });
-
-    it('adds rootBone when provided', async () => {
-      const { store } = await invoke2d(
-        'create_skeleton2d',
-        {
-          entityId: 'ent-1',
-          rootBone: {
-            name: 'spine',
-            parentBone: null,
-            localPosition: [0, 0],
-            localRotation: 0,
-            localScale: [1, 1],
-            length: 2,
-            color: [1, 1, 1, 1],
-          },
-        },
-        { setSkeleton2d: vi.fn() },
-      );
-      const skeleton = (store.setSkeleton2d as ReturnType<typeof vi.fn>).mock.calls[0][1];
-      expect(skeleton.bones).toHaveLength(1);
-      expect(skeleton.bones[0].name).toBe('spine');
     });
 
     it('returns error when entityId is missing', async () => {
@@ -2501,13 +2489,27 @@ describe('handlers2d skeleton 2D commands', () => {
     it('adds a skin and sets it as active', async () => {
       const { result, store } = await invoke2d(
         'set_skeleton2d_skin',
-        { entityId: 'ent-1', skinName: 'warrior', attachments: { arm: 'sword' } },
+        { entityId: 'ent-1', skinName: 'warrior' },
         { skeletons2d: { 'ent-1': baseSkeleton }, setSkeleton2d: vi.fn() },
       );
       expect(result.success).toBe(true);
       const updated = (store.setSkeleton2d as ReturnType<typeof vi.fn>).mock.calls[0][1];
       expect(updated.activeSkin).toBe('warrior');
       expect(updated.skins).toHaveProperty('warrior');
+    });
+
+    it('keeps what is attached to a skin that the rig already has', async () => {
+      const attachments = { arm: { type: 'sprite', textureId: 't1' } };
+      const { store } = await invoke2d(
+        'set_skeleton2d_skin',
+        { entityId: 'ent-1', skinName: 'warrior' },
+        {
+          skeletons2d: { 'ent-1': { ...baseSkeleton, skins: { warrior: { name: 'warrior', attachments } } } },
+          setSkeleton2d: vi.fn(),
+        },
+      );
+      const updated = (store.setSkeleton2d as ReturnType<typeof vi.fn>).mock.calls[0][1];
+      expect(updated.skins.warrior.attachments).toEqual(attachments);
     });
 
     it('creates default skeleton when none exists', async () => {

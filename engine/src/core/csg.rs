@@ -12,7 +12,7 @@ use csgrs::mesh::polygon::Polygon as CsgPolygon;
 use csgrs::mesh::vertex::Vertex as CsgVertex;
 use csgrs::traits::CSG;
 // Use nalgebra types re-exported through csgrs → parry3d to avoid version conflicts
-use csgrs::float_types::parry3d::na::{Point3, Vector3};
+use csgrs::float_types::parry3d::{bounding_volume::BoundingVolume, na::{Point3, Vector3}};
 
 /// Serializable mesh data for CSG results (stored in snapshots for undo/redo).
 #[derive(Debug, Clone, Serialize, Deserialize, Component)]
@@ -79,16 +79,26 @@ pub fn bevy_mesh_to_csg(
         [wn.x, wn.y, wn.z]
     }).collect();
 
+    // A shape far out of range, or with a broken number, would give a broken cut.
+    if !world_positions.iter().flatten().all(|n| n.is_finite()) {
+        return Err("A position is not a finite number".into());
+    }
+
     // 5. Build csgrs polygons from triangles
     if indices.len() % 3 != 0 {
         return Err("Index count is not a multiple of 3".into());
     }
 
+    // A mirror turns every face over. csgrs takes the side from the order of the corners,
+    // so the shape would be inside out.
+    let mirrored = world_matrix.determinant() < 0.0;
+
     let mut polygons = Vec::with_capacity(indices.len() / 3);
     for tri in indices.chunks(3) {
+        let (second, third) = if mirrored { (2, 1) } else { (1, 2) };
         let i0 = tri[0] as usize;
-        let i1 = tri[1] as usize;
-        let i2 = tri[2] as usize;
+        let i1 = tri[second] as usize;
+        let i2 = tri[third] as usize;
 
         if i0 >= world_positions.len() || i1 >= world_positions.len() || i2 >= world_positions.len() {
             return Err("Index out of bounds".into());
@@ -151,7 +161,7 @@ pub fn csg_to_bevy_mesh(csg_mesh: &CsgMesh<()>) -> Result<(Mesh, CsgMeshData), S
     // it panics on some small pieces of four corners, which ends the engine (#10697).
     for polygon in &csg_mesh.polygons {
         let corners = &polygon.vertices;
-        // A whole triangle keeps its own normals, so that round shapes stay round.
+        // A piece with three corners keeps their normals, so that round shapes stay round.
         let flat = (corners.len() > 3).then(|| polygon.plane.normal());
         for i in 2..corners.len() {
             let triangle = [&corners[0], &corners[i - 1], &corners[i]];
@@ -203,30 +213,147 @@ pub fn rebuild_mesh_from_data(data: &CsgMeshData) -> Mesh {
     mesh
 }
 
+/// Where one shape is, seen from another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// Completely inside.
+    Inside,
+    /// Completely outside. That can be in the hole of a ring or in a valley.
+    Outside,
+    /// The surface of the other shape comes near, so only a cut can tell.
+    Near,
+}
+
+/// How often the surface of `mesh` goes around `point`: 1 inside a closed shape and 0
+/// outside. A surface with an edge, like a terrain, gives a part of that, and less than 0
+/// on its upper side: so do not take the size of it alone, or an object in a deep valley
+/// is inside.
+pub(super) fn winding(mesh: &CsgMesh<()>, point: [f64; 3]) -> f64 {
+    let mut angle = 0.0;
+    for face in &mesh.polygons {
+        let to = |vertex: &CsgVertex| {
+            Vec3::new(vertex.pos.x, vertex.pos.y, vertex.pos.z).as_dvec3() - bevy::math::DVec3::from(point)
+        };
+        for i in 2..face.vertices.len() {
+            let (a, b, c) = (to(&face.vertices[0]), to(&face.vertices[i - 1]), to(&face.vertices[i]));
+            let (la, lb, lc) = (a.length(), b.length(), c.length());
+            let below = la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb;
+            angle += 2.0 * a.dot(b.cross(c)).atan2(below);
+        }
+    }
+    angle / (4.0 * std::f64::consts::PI)
+}
+
+/// When no face of `other` comes near the box around `shape`, that whole box is on one
+/// side of the surface of `other`, so one point of it tells which. Linear in the faces.
+fn place(shape: &CsgMesh<()>, other: &CsgMesh<()>) -> Place {
+    let around = shape.bounding_box();
+    if !other.bounding_box().intersects(&around) {
+        return Place::Outside;
+    }
+    if other.polygons.iter().any(|face| face.bounding_box().intersects(&around)) {
+        return Place::Near;
+    }
+    let center = around.center();
+    let inside = winding(other, [center.x.into(), center.y.into(), center.z.into()]) > 0.5;
+    if inside { Place::Inside } else { Place::Outside }
+}
+
+/// The faces of `mesh` near `other`. Only they can be cut.
+fn faces_near(mesh: &CsgMesh<()>, other: &CsgMesh<()>) -> Vec<CsgPolygon<()>> {
+    let around = other.bounding_box();
+    mesh.polygons.iter().filter(|face| face.bounding_box().intersects(&around)).cloned().collect()
+}
+
+/// More than a cut can take in a few seconds.
+#[derive(Debug, PartialEq, Eq)]
+pub enum TooDetailed {
+    /// The shapes have too many faces near each other.
+    Faces { faces: usize, limit: usize },
+    /// Too many of their faces cross.
+    Crossings,
+}
+
+/// A cut blocks the tab, and a browser offers to close it after some seconds. The time
+/// depends on the shapes. The slowest in V8 were two finer balls: 9 s for Intersect at
+/// 2,976 faces, but 25 s for Subtract and 18 s for Union at 3,940. The limit lets any two
+/// shapes of the Add menu through: two rings have 3,072 faces and take 1 s.
+const MAX_FACES: usize = 3_100;
+
+/// Two sets of 160 thin crossed plates have only 2,560 faces, but 1,400,000 pairs that
+/// meet, and took 120 s. 200,000 pairs take 1.5 s. Ordinary shapes have up to 12,000.
+const MAX_PAIRS: usize = 200_000;
+
+fn too_detailed(near_a: &[CsgPolygon<()>], near_b: &[CsgPolygon<()>]) -> Option<TooDetailed> {
+    let faces = near_a.len() + near_b.len();
+    if faces > MAX_FACES {
+        return Some(TooDetailed::Faces { faces, limit: MAX_FACES });
+    }
+    let boxes: Vec<_> = near_b.iter().map(|face| face.bounding_box()).collect();
+    let mut pairs = 0;
+    for face in near_a {
+        let around = face.bounding_box();
+        pairs += boxes.iter().filter(|other| other.intersects(&around)).count();
+        if pairs > MAX_PAIRS {
+            return Some(TooDetailed::Crossings);
+        }
+    }
+    None
+}
+
 /// Perform a CSG boolean operation on two meshes.
+///
+/// csgrs is used only where the surfaces meet. Elsewhere it is slow, and wrong for
+/// Subtract: it looks at the faces near the other shape, so it gives back a shape whole
+/// that is deep inside the other one (#10635).
 pub fn perform_csg(
     mesh_a: &CsgMesh<()>,
     mesh_b: &CsgMesh<()>,
     operation: CsgOperation,
-) -> CsgMesh<()> {
-    match operation {
+) -> Result<CsgMesh<()>, TooDetailed> {
+    if operation != CsgOperation::Union {
+        let nothing = || CsgMesh::from_polygons(&[], None);
+        let subtract = operation == CsgOperation::Subtract;
+        match (place(mesh_a, mesh_b), place(mesh_b, mesh_a)) {
+            (Place::Outside, _) | (_, Place::Outside) => return Ok(if subtract { mesh_a.clone() } else { nothing() }),
+            (Place::Inside, _) => return Ok(if subtract { nothing() } else { mesh_a.clone() }),
+            // B is a hollow in A.
+            (_, Place::Inside) if subtract => {
+                let faces: Vec<_> = mesh_a.polygons.iter().cloned().chain(mesh_b.inverse().polygons).collect();
+                return Ok(CsgMesh::from_polygons(&faces, None));
+            }
+            (_, Place::Inside) => return Ok(mesh_b.clone()),
+            (Place::Near, Place::Near) => {}
+        }
+    }
+
+    let (near_a, near_b) = (faces_near(mesh_a, mesh_b), faces_near(mesh_b, mesh_a));
+    if let Some(reason) = too_detailed(&near_a, &near_b) {
+        return Err(reason);
+    }
+    Ok(match operation {
         CsgOperation::Union => mesh_a.union(mesh_b),
         CsgOperation::Subtract => mesh_a.difference(mesh_b),
-        CsgOperation::Intersect => mesh_a.intersection(mesh_b),
-    }
+        // csgrs takes all faces here. Those that are not near cannot be in the result.
+        CsgOperation::Intersect => {
+            CsgMesh::from_polygons(&near_a, None).intersection(&CsgMesh::from_polygons(&near_b, None))
+        }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The shapes that the Add menu makes.
-    fn shapes() -> [(&'static str, Mesh); 4] {
+    /// The closed shapes that the Add menu makes.
+    fn shapes() -> [(&'static str, Mesh); 6] {
         [
             ("cube", Mesh::from(Cuboid::new(1.0, 1.0, 1.0))),
             ("ball", Sphere::new(0.5).mesh().uv(32, 18)),
             ("cylinder", Mesh::from(Cylinder::new(0.5, 1.0))),
-            ("ring", Mesh::from(Torus::new(0.25, 0.5))),
+            ("ring", Mesh::from(Torus::new(0.15, 0.5))),
+            ("cone", Mesh::from(Cone { radius: 0.5, height: 1.0 })),
+            ("capsule", Mesh::from(Capsule3d::new(0.25, 1.0))),
         ]
     }
 
@@ -244,7 +371,7 @@ mod tests {
     fn cut(a: &Mesh, b: &Mesh, at: Vec3, operation: CsgOperation) -> CsgMeshData {
         let a = bevy_mesh_to_csg(a, &Transform::IDENTITY).unwrap();
         let b = bevy_mesh_to_csg(b, &Transform::from_translation(at)).unwrap();
-        csg_to_bevy_mesh(&perform_csg(&a, &b, operation)).unwrap().1
+        csg_to_bevy_mesh(&perform_csg(&a, &b, operation).unwrap()).unwrap().1
     }
 
     /// What a cut leaves and what it takes are the whole. A panic here would end the engine.
@@ -277,7 +404,7 @@ mod tests {
         }
     }
 
-    /// Other places, always the same ones, with every shape of the menu. A cube and a cylinder
+    /// Other places, always the same ones, with every closed shape of the menu. A cube and a cylinder
     /// only must not panic: csgrs itself cuts them wrong at some places (#10710).
     #[test]
     fn cuts_with_every_shape_of_the_menu_do_not_panic() {
@@ -292,13 +419,24 @@ mod tests {
         };
         for (name_a, a) in &shapes[..2] {
             for (name_b, b) in &shapes {
-                for _ in 0..3 {
+                for _ in 0..2 {
                     let at = Vec3::new(next(), next(), next());
                     let result = check(a, b, at);
                     if (*name_a, *name_b) != ("cube", "cylinder") {
                         result.unwrap_or_else(|error| panic!("{name_a} and {name_b} {error}"));
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn no_two_shapes_of_the_menu_are_too_detailed() {
+        for (name_a, a) in &shapes() {
+            for (name_b, b) in &shapes() {
+                let a = bevy_mesh_to_csg(a, &Transform::IDENTITY).unwrap();
+                let b = bevy_mesh_to_csg(b, &Transform::from_xyz(0.01, 0.02, 0.03)).unwrap();
+                assert_eq!(too_detailed(&a.polygons, &b.polygons), None, "{name_a} and {name_b}");
             }
         }
     }

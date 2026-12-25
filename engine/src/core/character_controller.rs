@@ -22,12 +22,17 @@
 //! collisions. Any other 2D character keeps the legacy direct-translation path.
 
 use bevy::prelude::*;
+use bevy_rapier3d::parry::bounding_volume::BoundingVolume;
+use bevy_rapier3d::parry::query::{cast_shapes, contact, Contact, ShapeCastOptions};
 use bevy_rapier3d::prelude::*;
+use bevy_rapier3d::rapier::geometry::{Collider as RapierCollider, ColliderHandle, ColliderSet};
+use bevy_rapier3d::rapier::math::Pose;
 use std::collections::HashMap;
 
 use super::engine_mode::EngineMode;
 use super::entity_id::EntityId;
 use super::game_components::{GameComponentData, GameComponents};
+use super::physics::{PhysicsData, PhysicsEnabled};
 use super::project_type::ProjectType;
 
 /// Downward acceleration applied to an airborne character, in units/s².
@@ -568,7 +573,12 @@ type CharacterMissingColliderTargets<'w, 's> = Query<
     'w,
     's,
     (Entity, Option<&'static EntityId>, &'static GameComponents),
-    (Without<Collider>, Without<KinematicCharacterController>),
+    (
+        Without<Collider>,
+        Without<KinematicCharacterController>,
+        // One that has both gets its collider within a frame.
+        Or<(Without<PhysicsEnabled>, Without<PhysicsData>)>,
+    ),
 >;
 
 /// Characters that entered Play with no collider and therefore kept the legacy
@@ -619,6 +629,7 @@ pub fn manage_character_controller_lifecycle(
     to_attach: CharacterAttachTargets,
     missing_collider: CharacterMissingColliderTargets,
     to_detach: Query<Entity, With<KinematicCharacterController>>,
+    diagnostics: Option<Res<CharacterControllerDiagnostics>>,
     mut prev_mode: Local<Option<EngineMode>>,
 ) {
     let current = *engine_mode;
@@ -629,8 +640,9 @@ pub fn manage_character_controller_lifecycle(
     // engine's own default is 3D — so absent must behave exactly like 3D.
     let is_2d = matches!(project_type.as_deref(), Some(ProjectType::TwoD));
 
+    // In every frame of Play, for the reason given in `manage_physics_lifecycle`.
     let entering_play = current == EngineMode::Play && prev.is_none_or(|p| p == EngineMode::Edit);
-    if entering_play && !is_2d {
+    if current == EngineMode::Play && !is_2d {
         let mut attached = 0usize;
         for (entity, components) in to_attach.iter() {
             if !has_character_controller(components) {
@@ -638,10 +650,14 @@ pub fn manage_character_controller_lifecycle(
             }
             commands
                 .entity(entity)
-                .insert(make_controller())
-                .insert(CharacterMotionState::default())
-                .insert(RigidBody::KinematicPositionBased)
-                .insert(LockedAxes::ROTATION_LOCKED)
+                .try_insert(make_controller())
+                .try_insert(CharacterMotionState::default())
+                .try_insert(RigidBody::KinematicPositionBased)
+                .try_insert(LockedAxes::ROTATION_LOCKED)
+                // The body data can say Dynamic, for which `manage_physics_lifecycle` turns it on.
+                // A character is swept by its controller. With it on, a teleport is swept too,
+                // and ends at the first wall on the way.
+                .try_insert(Ccd::disabled())
                 // Rapier's narrow phase only generates contacts for the body
                 // pairs named here, and the DEFAULT set is dynamic-vs-anything
                 // only. A `KinematicPositionBased` character therefore produces
@@ -655,7 +671,7 @@ pub fn manage_character_controller_lifecycle(
                 // `default() | ...` rather than a bare pair: dynamic props still
                 // need their own contacts, and dropping the defaults here would
                 // trade one silent break for another.
-                .insert(
+                .try_insert(
                     ActiveCollisionTypes::default()
                         | ActiveCollisionTypes::KINEMATIC_STATIC
                         | ActiveCollisionTypes::KINEMATIC_KINEMATIC,
@@ -679,6 +695,11 @@ pub fn manage_character_controller_lifecycle(
             .map(|(entity, id, _)| id.map_or_else(|| format!("{entity}"), |id| id.0.clone()))
             .collect();
         skipped.sort();
+        // The first record of a Play session is written even when it is empty.
+        let known = diagnostics.filter(|_| !entering_play);
+        if known.is_some_and(|d| d.skipped_without_collider == skipped) {
+            return;
+        }
         if !skipped.is_empty() {
             tracing::warn!(
                 "Character controller NOT attached to {} entities ({}): they have no collider, \
@@ -708,6 +729,108 @@ pub fn manage_character_controller_lifecycle(
                 .remove::<ActiveCollisionTypes>();
         }
     }
+}
+
+/// Closer than this to something solid, a character is moved away from it before it walks.
+///
+/// Rapier keeps [`CONTROLLER_OFFSET`] between the two by itself. Half of it is out of reach
+/// of the rounding in a character that simply stands.
+const SEPARATE_BELOW: f32 = CONTROLLER_OFFSET * 0.5;
+
+/// The distance a character is moved away to: a little more than Rapier keeps itself.
+const SEPARATE_TO: f32 = CONTROLLER_OFFSET + 1e-3;
+
+/// Move every character out of what it touches or stands in, before Rapier walks it (#10666).
+///
+/// Rapier sweeps the character along its path, and expects it to start free. From a start
+/// in contact the sweep has no reliable normal, and `KinematicCharacterController` does not
+/// repair that (`check_and_fix_penetrations` is empty): the character fell through the
+/// ground or not, depending on the length of the first frame. A player placed ON the ground
+/// starts exactly in contact.
+pub(crate) fn separate_characters(
+    mut contexts: Query<(&mut RapierContextColliders, &mut RapierRigidBodySet)>,
+    mut characters: Query<
+        (&RapierContextEntityLink, &RapierColliderHandle, &RapierRigidBodyHandle, &mut Transform),
+        With<KinematicCharacterController>,
+    >,
+) {
+    for (context, collider, body, mut transform) in &mut characters {
+        let Ok((mut colliders, mut bodies)) = contexts.get_mut(context.0) else { continue };
+        let Some(push) = way_out(&colliders.colliders, collider.0) else { continue };
+        // Rapier sweeps from the position of the collider, and the body follows the
+        // Transform, so all three move together.
+        if let Some(raw) = colliders.colliders.get_mut(collider.0) {
+            let mut position = *raw.position();
+            position.translation += push;
+            raw.set_position(position);
+        }
+        if let Some(raw) = bodies.bodies.get_mut(body.0) {
+            let mut position = *raw.position();
+            position.translation += push;
+            raw.set_position(position, true);
+        }
+        transform.translation += push;
+    }
+}
+
+/// The move that frees a character from everything solid it is in, or `None` if it is free.
+fn way_out(colliders: &ColliderSet, character: ColliderHandle) -> Option<Vec3> {
+    let own = colliders.get(character)?;
+    let mut total = Vec3::ZERO;
+    // Out of one can be into the next, as in the corner of a room.
+    for _ in 0..4 {
+        let mut position = *own.position();
+        position.translation += total;
+        let deepest = colliders
+            .iter()
+            .filter(|(handle, other)| *handle != character && !other.is_sensor() && other.is_enabled())
+            .filter_map(|(_, other)| {
+                let aabb = own.shape().compute_aabb(&position).loosened(SEPARATE_BELOW);
+                if !aabb.intersects(&other.compute_aabb()) {
+                    return None;
+                }
+                let contact = contact(&position, own.shape(), other.position(), other.shape(), SEPARATE_BELOW).ok()??;
+                Some((contact.dist, push_out(&position, own, other, &contact)))
+            })
+            .min_by(|(a, _), (b, _)| a.total_cmp(b));
+        let Some((_, push)) = deepest.filter(|(_, push)| push.is_finite()) else { break };
+        total += push;
+    }
+    (total != Vec3::ZERO).then_some(total)
+}
+
+/// The move that takes a character out of one collider.
+///
+/// The shortest one, except that a character is not pressed down through a floor it stands
+/// in with its middle on the surface: there the way up is preferred up to twice the length.
+fn push_out(position: &Pose, own: &RapierCollider, other: &RapierCollider, contact: &Contact) -> Vec3 {
+    let shortest = contact.normal2 * (SEPARATE_TO - contact.dist);
+    if shortest.y > -GROUND_NORMAL_MIN_Y * shortest.length() {
+        return shortest;
+    }
+    // From above both, down onto the collider.
+    let height = other.compute_aabb().maxs.y - own.shape().compute_aabb(position).mins.y + 2.0 * SEPARATE_TO;
+    let mut above = *position;
+    above.translation.y += height;
+    let options = ShapeCastOptions { target_distance: SEPARATE_TO, max_time_of_impact: height, ..default() };
+    match cast_shapes(&above, Vec3::NEG_Y, own.shape(), other.position(), Vec3::ZERO, other.shape(), options) {
+        Ok(Some(hit)) if height - hit.time_of_impact <= 2.0 * shortest.length() => {
+            Vec3::Y * (height - hit.time_of_impact)
+        }
+        _ => shortest,
+    }
+}
+
+/// Register [`separate_characters`], and what has to run before it, between the movement of the frame and Rapier's sweep.
+pub(crate) fn add_separation_system(app: &mut App) {
+    app.add_systems(
+        PostUpdate,
+        // First to the new place, then out of what is there.
+        (super::physics::stop_teleported_bodies, separate_characters)
+            .chain()
+            .before(PhysicsSet::SyncBackend)
+            .run_if(|mode: Res<EngineMode>| mode.is_playing()),
+    );
 }
 
 /// The grounded changes to emit this frame, given the state JS was last told
