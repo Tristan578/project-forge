@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { invokeHandler } from './handlerTestUtils';
 import { physicsJointHandlers } from '../physicsJointHandlers';
+import { answerMeshOperation, MESH_OPERATION_TIMEOUT_MS } from '@/lib/engine/meshOperations';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -13,6 +14,10 @@ beforeEach(() => {
 // ===========================================================================
 // update_physics
 // ===========================================================================
+
+/** Without the questions about the object, which come before and after the change. */
+const changesSent = (dispatch: { mock: { calls: unknown[][] } }) =>
+  dispatch.mock.calls.filter(([command]) => command === 'update_physics') as [string, Record<string, unknown>][];
 
 describe('update_physics', () => {
   it('returns error when entityId is missing', async () => {
@@ -26,12 +31,12 @@ describe('update_physics', () => {
     const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'update_physics', {
       entityId: 'ent-1',
       bodyType: 'fixed',
-    }, { primaryPhysics: null });
+    });
 
     expect(result.success).toBe(true);
-    expect(dispatchCommand).toHaveBeenCalledTimes(1);
-    const [command, payload] = dispatchCommand.mock.calls[0] as [string, Record<string, unknown>];
-    expect(command).toBe('update_physics');
+    const changes = changesSent(dispatchCommand);
+    expect(changes).toHaveLength(1);
+    const [[, payload]] = changes;
     // FULL-shape equality on purpose. `expect.objectContaining` is exactly what
     // let the old 13-field payload go unnoticed: it asserts what IS there and is
     // blind to the ten invented fields that flipped platforms to dynamic.
@@ -59,7 +64,7 @@ describe('update_physics', () => {
       restitution: 0.9,
     }, { primaryPhysics: selectedEntityPhysics });
 
-    const [, payload] = dispatchCommand.mock.calls[0] as [string, Record<string, unknown>];
+    const [[, payload]] = changesSent(dispatchCommand);
     expect(payload).toEqual({ entityId: 'ground', restitution: 0.9 });
     // And the global selection state stays untouched — `store.updatePhysics`
     // writes `primaryPhysics` unconditionally, desyncing the inspector from the
@@ -102,8 +107,8 @@ describe('update_physics', () => {
       entityId: 'ent-1',
       lockTranslationY: true,
       lockRotationX: true,
-    }, { primaryPhysics: null });
-    const [, payload] = dispatchCommand.mock.calls[0] as [string, Record<string, unknown>];
+    });
+    const [[, payload]] = changesSent(dispatchCommand);
     // The four unnamed lock flags must be ABSENT, not `false` — the engine's
     // PhysicsPatch leaves an absent field alone, whereas a `false` would unlock
     // an axis the user never mentioned.
@@ -386,44 +391,44 @@ describe('csg operations', () => {
   });
 
   it('csg_union dispatches to the engine with correct args', async () => {
-    const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_union', {
+    const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_union', {
       entityIdA: 'ent-1',
       entityIdB: 'ent-2',
     });
     expect(result.success).toBe(true);
-    expect(dispatchCommand).toHaveBeenCalledWith('csg_union', { entityIdA: 'ent-1', entityIdB: 'ent-2', deleteSources: true });
+    expect(store.csgUnion).toHaveBeenCalledWith('ent-1', 'ent-2', true, undefined, expect.any(String));
   });
 
-  it.each(['csg_union', 'csg_subtract', 'csg_intersect'])('%s gives the result the requested name', async (tool) => {
-    const { dispatchCommand } = await invokeHandler(physicsJointHandlers, tool, { entityIdA: 'a', entityIdB: 'b', name: 'Door frame' });
-    expect(dispatchCommand).toHaveBeenCalledWith(tool, expect.objectContaining({ name: 'Door frame' }));
+  it.each([['csg_union', 'csgUnion'], ['csg_subtract', 'csgSubtract'], ['csg_intersect', 'csgIntersect']] as const)('%s gives the result the requested name', async (tool, action) => {
+    const { store } = await invokeHandler(physicsJointHandlers, tool, { entityIdA: 'a', entityIdB: 'b', name: 'Door frame' });
+    expect(store[action]).toHaveBeenCalledWith('a', 'b', true, 'Door frame', expect.any(String));
   });
 
   it('csg_union passes deleteSources=false when specified', async () => {
-    const { dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_union', {
+    const { store } = await invokeHandler(physicsJointHandlers, 'csg_union', {
       entityIdA: 'ent-1',
       entityIdB: 'ent-2',
       deleteSources: false,
     });
-    expect(dispatchCommand).toHaveBeenCalledWith('csg_union', { entityIdA: 'ent-1', entityIdB: 'ent-2', deleteSources: false });
+    expect(store.csgUnion).toHaveBeenCalledWith('ent-1', 'ent-2', false, undefined, expect.any(String));
   });
 
   it('csg_subtract dispatches to the engine', async () => {
-    const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_subtract', {
+    const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_subtract', {
       entityIdA: 'ent-1',
       entityIdB: 'ent-2',
     });
     expect(result.success).toBe(true);
-    expect(dispatchCommand).toHaveBeenCalledWith('csg_subtract', { entityIdA: 'ent-1', entityIdB: 'ent-2', deleteSources: true });
+    expect(store.csgSubtract).toHaveBeenCalledWith('ent-1', 'ent-2', true, undefined, expect.any(String));
   });
 
   it('csg_intersect dispatches to the engine', async () => {
-    const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_intersect', {
+    const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_intersect', {
       entityIdA: 'ent-1',
       entityIdB: 'ent-2',
     });
     expect(result.success).toBe(true);
-    expect(dispatchCommand).toHaveBeenCalledWith('csg_intersect', { entityIdA: 'ent-1', entityIdB: 'ent-2', deleteSources: true });
+    expect(store.csgIntersect).toHaveBeenCalledWith('ent-1', 'ent-2', true, undefined, expect.any(String));
   });
 });
 
@@ -774,14 +779,57 @@ describe('combine_meshes', () => {
       ['ent-1', 'ent-2', 'ent-3'],
       true,
       'Combined',
+      expect.any(String),
     );
   });
 
-  it('result message includes count of entities', async () => {
-    const { result } = await invokeHandler(physicsJointHandlers, 'combine_meshes', {
-      entityIds: ['ent-1', 'ent-2'],
+  // #10635: the assistant said "Combining 2 meshes" whatever the engine then did.
+  const tools = [
+    ['csg_union', 'csgUnion', { entityIdA: 'a', entityIdB: 'b' }],
+    ['csg_subtract', 'csgSubtract', { entityIdA: 'a', entityIdB: 'b' }],
+    ['csg_intersect', 'csgIntersect', { entityIdA: 'a', entityIdB: 'b' }],
+    ['combine_meshes', 'combineMeshes', { entityIds: ['a', 'b'] }],
+  ] as const;
+
+  it.each(tools)('%s gives the reason when the engine refuses', async (tool, action, args) => {
+    const refuse = vi.fn((...sent: unknown[]) => {
+      answerMeshOperation(sent.at(-1) as string, { status: 'refused', reason: '"Lamp" has no shape of its own.' });
+      return { success: true };
     });
-    const data = result.result as { message: string };
-    expect(data.message).toContain('2');
+    const { result } = await invokeHandler(physicsJointHandlers, tool, args, { [action]: refuse });
+    expect(result).toEqual({ success: false, error: expect.stringContaining('did nothing. "Lamp" has no shape of its own.') });
+  });
+
+  it.each(tools)('%s says that the engine did not take the command', async (tool, action, args) => {
+    const { result } = await invokeHandler(physicsJointHandlers, tool, args, { [action]: vi.fn(() => ({ success: false })) });
+    expect(result).toEqual({ success: false, error: expect.stringContaining('did not accept') });
+    const told = await invokeHandler(physicsJointHandlers, tool, args, { [action]: vi.fn(() => ({ success: false, error: 'Stop the game first.' })) });
+    expect(told.result).toEqual({ success: false, error: expect.stringContaining('did nothing. Stop the game first.') });
+  });
+
+  it('names what was left out', async () => {
+    const combineMeshes = vi.fn((...sent: unknown[]) => {
+      answerMeshOperation(sent.at(-1) as string, { status: 'done', name: 'T'.repeat(500), entityId: 't', leftOut: 'Lamp, Robot', gone: 1 });
+      return { success: true };
+    });
+    const { result } = await invokeHandler(physicsJointHandlers, 'combine_meshes', { entityIds: ['a', 'b', 'c', 'd'] }, { combineMeshes });
+    expect(result).toEqual({
+      success: true,
+      result: {
+        entityId: 't',
+        message: `Combine made "${'T'.repeat(60)}…". Left out, because they have no shape of their own: Lamp, Robot. They are still in the scene. 1 of the ids name no object in the scene.`,
+      },
+    });
+  });
+
+  it('does not claim a result that the engine has not confirmed', async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = invokeHandler(physicsJointHandlers, 'combine_meshes', { entityIds: ['a', 'b'] }, { combineMeshes: vi.fn(() => ({ success: true })) });
+      await vi.advanceTimersByTimeAsync(MESH_OPERATION_TIMEOUT_MS);
+      expect((await pending).result).toMatchObject({ result: { message: expect.stringContaining('not confirmed') } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

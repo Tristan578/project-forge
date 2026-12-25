@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useDialogLayer } from '@spawnforge/ui';
+import { useState, useCallback, useId } from 'react';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { X } from 'lucide-react';
 
 interface NewProjectDialogProps {
@@ -44,31 +44,32 @@ export function NewProjectDialog({ isOpen, onClose, onCreate }: NewProjectDialog
     }
   }, [name, creating, onCreate, onClose]);
 
-  const takesKey = useDialogLayer(isOpen);
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (!takesKey(e)) return;
-      if (e.key === 'Escape') handleClose();
-      if (e.key === 'Enter' && name.trim() && !creating) {
-        e.preventDefault();
-        void handleSubmit();
-      }
-    };
-    if (isOpen) {
-      window.addEventListener('keydown', handler);
-      return () => window.removeEventListener('keydown', handler);
-    }
-  }, [isOpen, name, creating, handleClose, handleSubmit, takesKey]);
+  const id = useId();
+  const dialogRef = useDialogA11y(handleClose);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-      <div className="w-[400px] rounded-lg border border-zinc-700 bg-zinc-900 shadow-xl">
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={`${id}-title`}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleSubmit();
+        }}
+        className="w-[400px] rounded-lg border border-zinc-700 bg-zinc-900 shadow-xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-700 px-4 py-3">
-          <h2 className="font-semibold text-zinc-200">New Project</h2>
+          <h2 id={`${id}-title`} className="font-semibold text-zinc-200">New Project</h2>
           <button
+            type="button"
+            aria-label="Close"
             onClick={handleClose}
             disabled={creating}
             className="text-zinc-400 hover:text-zinc-200 disabled:opacity-50"
@@ -79,10 +80,11 @@ export function NewProjectDialog({ isOpen, onClose, onCreate }: NewProjectDialog
 
         {/* Content */}
         <div className="p-4">
-          <label className="mb-2 block text-sm text-zinc-400">
+          <label htmlFor={`${id}-name`} className="mb-2 block text-sm text-zinc-400">
             Project Name
           </label>
           <input
+            id={`${id}-name`}
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -92,13 +94,14 @@ export function NewProjectDialog({ isOpen, onClose, onCreate }: NewProjectDialog
             placeholder="My Game"
           />
           {error && (
-            <p className="mt-2 text-sm text-red-400">{error}</p>
+            <p role="alert" className="mt-2 text-sm text-red-400">{error}</p>
           )}
         </div>
 
         {/* Footer */}
         <div className="flex justify-end gap-2 border-t border-zinc-700 px-4 py-3">
           <button
+            type="button"
             onClick={handleClose}
             disabled={creating}
             className="rounded px-4 py-1.5 text-sm text-zinc-400 hover:bg-zinc-800 disabled:opacity-50"
@@ -106,14 +109,14 @@ export function NewProjectDialog({ isOpen, onClose, onCreate }: NewProjectDialog
             Cancel
           </button>
           <button
-            onClick={handleSubmit}
+            type="submit"
             disabled={!name.trim() || creating}
             className="rounded bg-blue-600 px-4 py-1.5 text-sm text-white hover:opacity-90 disabled:opacity-50"
           >
             {creating ? 'Creating...' : 'Create'}
           </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 }

@@ -64,6 +64,7 @@ function example(schema: Schema, key: string, form = 0): unknown {
 const EXPECTED_REFUSAL = new RegExp([
   'not found', 'No library script has', 'No .+ (for|on) entity', 'has no .+ component', 'is not a terrain', 'No idea with id', // B has only what `start` gives it
   'No (2D camera|world data|performance|cutscene)', 'Already in edit mode', 'Not (in play mode|paused)', 'Start Play first', 'in Play', "can't be won yet",
+  'has no physics', 'no audio bus named', 'already a bus named',
   'not available yet', 'not yet implemented',
   'AudioContext is not defined', 'window is not defined', 'Failed to parse URL', '(Unp|P)ublish failed', // no browser and no server
   'Unknown (palette|device profile)', '[Uu]nsupported (source )?locale', 'not valid JSON', 'malformed', 'Failed to import', // 'text' is no such value
@@ -147,6 +148,54 @@ describe('every tool accepts a call that follows the manifest, and keeps to its 
   });
 });
 
+describe('a tool for an object that does not exist', () => {
+  it.each(commands.filter(namesObject).map((tool) => [tool.name, tool] as const))('%s changes nothing and says so', async (name, { parameters }) => {
+    start();
+    setCommandDispatcher((command, payload) => {
+      if (command === 'get_object_state') offerEngineAnswer('OBJECT_STATE', { ...payload as object, found: false });
+      else sent.push([command, payload]);
+      return { success: true };
+    });
+    const args = example({ ...parameters, type: 'object' }, '') as Record<string, unknown>;
+    for (const key of OBJECT_PARAMETERS) if (key in args) args[key] = 'gone';
+    const answer = await executeToolCall(name, args, useEditorStore.getState());
+    expect(answer).toEqual({ success: false, error: expect.stringContaining('no object with id gone') });
+    expect(sent).toEqual([]);
+  });
+
+  // Each on its own: with another missing object in the call, nobody sees that one is not asked about.
+  const alsoNamed = commands.flatMap((tool) => ['entityIds', 'entityIdB', 'targetEntity']
+    .filter((key) => tool.parameters?.properties?.[key]).map((key) => [tool.name, key, tool] as const));
+  it.each(alsoNamed)('%s asks about %s too', async (name, key, { parameters }) => {
+    start();
+    setCommandDispatcher((command, payload) => {
+      const id = (payload as { entityId?: string }).entityId;
+      if (command === 'get_object_state') offerEngineAnswer('OBJECT_STATE', { ...payload as object, found: id !== 'gone' });
+      else sent.push([command, payload]);
+      return { success: true };
+    });
+    const args = example({ ...parameters, type: 'object' }, '') as Record<string, unknown>;
+    args[key] = key === 'entityIds' ? ['b', 'gone'] : 'gone';
+    const answer = await executeToolCall(name, args, useEditorStore.getState());
+    expect(answer).toEqual({ success: false, error: expect.stringContaining('no object with id gone') });
+    expect(sent).toEqual([]);
+  });
+  it('finds each of the three names in the manifest', () => {
+    expect(new Set(alsoNamed.map(([, key]) => key)).size).toBe(3);
+  });
+
+  it('takes an object that the scene list does not have yet', async () => {
+    start();
+    setCommandDispatcher((command, payload) => {
+      if (command === 'get_object_state') offerEngineAnswer('OBJECT_STATE', { ...payload as object, found: true, name: 'New' });
+      else sent.push([command, payload]);
+      return { success: true };
+    });
+    expect((await executeToolCall('update_physics', { entityId: 'new', friction: 0.5 }, useEditorStore.getState())).success).toBe(true);
+    expect(sent).toHaveLength(1);
+  });
+});
+
 /**
  * The engine's frames stop in a hidden tab: it takes a command and answers nothing. An
  * assistant often works while the person looks at another tab.
@@ -170,9 +219,10 @@ describe('while the editor tab is hidden', () => {
     ['update_light', { intensity: 5 }],
     ['set_particle', { maxParticles: 500 }],
     ['set_particle_preset', { preset: 'fire' }],
+    ['update_physics', { friction: 0.5 }],
   ])('%s says that the change comes later, and not that it failed', async (name, change) => {
     const answer = await executeToolCall(name, { entityId: 'b', ...change }, useEditorStore.getState());
-    expect(sent[0]).toEqual([name, { entityId: 'b', ...change }]);
+    expect(sent.filter(([command]) => command !== 'get_object_state')).toEqual([[name, { entityId: 'b', ...change }]]);
     expect(answer).toEqual({ success: true, result: expect.objectContaining({ note: expect.stringContaining('visible again') }) });
   });
 
@@ -254,6 +304,15 @@ describe('partial changes', () => {
     const call = (entityId: string) => executeToolCall('update_material', { entityId, metallic: 1 }, useEditorStore.getState());
     expect((await call('b')).error).toBe('Lamp has no material, so nothing changed.');
     expect((await call('gone')).error).toContain('no object with id gone');
+  });
+
+  // The engine drops the patch with a warning in the console.
+  it('sends no physics change to an object without physics, and says what to do', async () => {
+    start();
+    const { success, error } = await executeToolCall('update_physics', { entityId: 'b', restitution: 0.9 }, useEditorStore.getState());
+    expect(success).toBe(false);
+    expect(error).toBe('Object b has no physics, so nothing changed. Turn it on with toggle_physics first.');
+    expect(sent).toEqual([]);
   });
 });
 

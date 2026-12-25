@@ -49,7 +49,7 @@
       "title": "Audio",
       "tags": ["audio", "sound", "music", "volume", "pitch", "loop", "spatial", "3d audio", "bus", "mixer", "reverb", "delay", "crossfade", "one-shot", "fade"],
       "related": ["features/scripting", "features/asset-pipeline", "features/export"],
-      "commands": ["set_audio", "remove_audio", "play_audio", "stop_audio", "pause_audio", "update_audio_bus", "set_bus_effects", "audio_add_layer", "audio_remove_layer", "audio_crossfade", "audio_play_one_shot", "audio_fade_in", "audio_fade_out"]
+      "commands": ["set_audio", "remove_audio", "play_audio", "stop_audio", "pause_audio", "update_audio_bus", "create_audio_bus", "delete_audio_bus", "set_bus_effects", "audio_add_layer", "audio_remove_layer", "audio_crossfade", "audio_play_one_shot", "audio_fade_in", "audio_fade_out"]
     },
     "features/scripting": {
       "title": "Scripting",

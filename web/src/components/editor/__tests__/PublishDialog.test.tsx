@@ -134,6 +134,12 @@ describe('PublishDialog', () => {
     expect(screen.getByText('Publish Game')).toBeInTheDocument();
   });
 
+  it('says what a published game cannot do yet', () => {
+    setupStore();
+    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
+    expect(screen.getByText(/Menus, dialogue and sound are missing/)).toBeDefined();
+  });
+
   it('renders title input with placeholder', () => {
     setupStore({ sceneName: 'My Scene' });
     render(<PublishDialog isOpen={true} onClose={mockOnClose} />);

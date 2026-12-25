@@ -23,6 +23,7 @@ import {
   ChevronUp,
   ChevronDown,
 } from 'lucide-react';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useEditorStore } from '@/stores/editorStore';
 import {
   type RGBA,
@@ -628,6 +629,7 @@ export const PixelArtEditor = memo(function PixelArtEditor({
     }
   }, [color, customPalette]);
 
+  const dialogRef = useDialogA11y();
   if (!open) return null;
 
   const TOOLS: { id: Tool; icon: typeof Pencil; label: string; shortcut: string }[] = [
@@ -640,11 +642,11 @@ export const PixelArtEditor = memo(function PixelArtEditor({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="pixel-art-editor-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
       <div className="flex max-h-[90vh] w-[900px] max-w-[95vw] flex-col rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-          <h2 className="text-sm font-semibold text-zinc-200">Pixel Art Editor</h2>
+          <h2 id="pixel-art-editor-title" className="text-sm font-semibold text-zinc-200">Pixel Art Editor</h2>
           <div className="flex items-center gap-2">
             {/* Canvas size */}
             <select

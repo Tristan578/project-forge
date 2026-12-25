@@ -18,6 +18,7 @@ pub mod camera;
 pub mod camera_2d;
 pub mod camera_presets;
 pub mod character_controller;
+pub mod command_errors;
 pub mod commands;
 pub mod component_carry;
 pub mod component_resync;
@@ -44,6 +45,7 @@ pub mod json_guard;
 pub mod lighting;
 pub mod lod;
 pub mod material;
+pub mod mesh_refusals;
 pub mod mesh_simplify;
 pub mod observability;
 pub mod object_state;
@@ -101,6 +103,7 @@ pub mod tileset;
 /// Undoing a delete restores the whole tree (#10579). Carries its own
 /// `#![cfg(test)]`, like the modules above.
 mod undo_delete_tests;
+mod undo_merge_tests;
 pub mod viewport;
 pub mod visibility;
 

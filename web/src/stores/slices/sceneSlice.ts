@@ -3,7 +3,7 @@
  */
 
 import { StateCreator, StoreApi } from 'zustand';
-import type { CompletionMode, GameComponentData, ProjectType, SceneGraph, SceneTransitionConfig, TerrainDataState } from './types';
+import type { CompletionMode, EngineMode, GameComponentData, ProjectType, SceneGraph, SceneTransitionConfig, TerrainDataState } from './types';
 import type { LoosePartial } from '@/lib/types/looseOptional';
 import { DEFAULT_TRANSITION } from './types';
 import {
@@ -28,7 +28,9 @@ import {
   type SceneCheckpoint,
 } from '@/lib/scenes/sceneManager';
 import { captureActiveScene, type SceneCapture } from '@/lib/scenes/captureScene';
+import { applyPendingEdits } from '@/lib/workspace/pendingEdits';
 import { newSceneExportRequestId } from '@/lib/engine/sceneExportWire';
+import type { MeshOperationSent } from '@/lib/engine/meshOperations';
 import { ENGINE_GAVE_NO_DETAIL, boundEngineError, describeSceneRefusal, emptySceneFile, setSceneValidator } from '@/lib/scenes/sceneValidation';
 import {
   EngineDispatchThrewError,
@@ -381,12 +383,15 @@ export interface SceneSlice {
   sculptTerrain: (entityId: string, position: [number, number], radius: number, strength: number) => void;
   /** Mirror terrain metadata received from the engine. */
   setTerrainData: (entityId: string, data: TerrainDataState) => void;
+  // `csgUnion`, `csgSubtract`, `csgIntersect` and `combineMeshes` answer
+  // whether the engine took the command. Whether it then did it comes on an event, which
+  // echoes `requestId`: see `lib/engine/meshOperations.ts`.
   /** Dispatch a union of two mesh entities. */
-  csgUnion: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgUnion: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch subtraction of the second mesh from the first. */
-  csgSubtract: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgSubtract: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch intersection of two mesh entities. */
-  csgIntersect: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgIntersect: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch extrusion using the supplied shape parameters. */
   extrudeShape: (shape: string, params: Record<string, unknown>) => void;
   /** Dispatch a lathe mesh from the supplied profile. */
@@ -394,7 +399,7 @@ export interface SceneSlice {
   /** Dispatch a procedural array of an entity. */
   arrayEntity: (entityId: string, params: Record<string, unknown>) => void;
   /** Dispatch mesh combination with optional source deletion. */
-  combineMeshes: (entityIds: string[], deleteSources?: boolean, name?: string) => void;
+  combineMeshes: (entityIds: string[], deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Update the export UI progress flag. */
   setExporting: (value: boolean) => void;
   /** Select a project and invalidate old project work. */
@@ -685,6 +690,7 @@ export type SceneSliceDeps = ScenePlayData & {
    * scene created in a 2D project is a 2D scene (#10227).
    */
   projectType: ProjectType;
+  engineMode?: EngineMode;
   setScript: (entityId: string, source: string, enabled: boolean, template?: string) => void;
   setInputPreset: (preset: 'fps' | 'platformer' | 'topdown' | 'racing') => void;
   addGameComponent: (entityId: string, component: GameComponentData) => void;
@@ -736,6 +742,37 @@ function watchForSceneApplied(
   });
 
   return { applied, abandon: () => finish(false) };
+}
+
+/** The engine keeps a merge or a cut that is sent during Play until Stop. */
+const STOP_FIRST = 'Stop the game first. Shapes can be merged and cut only while you edit.';
+
+/** Without a `requestId` a button sent it, so the author has to see why nothing happens. */
+function sendMeshOperation(
+  mode: EngineMode | undefined,
+  requestId: string | undefined,
+  send: (dispatchCommand: SceneDispatcher, id: { requestId?: string }) => DispatchResult,
+): MeshOperationSent {
+  if (mode && mode !== 'edit') {
+    if (!requestId) showError(STOP_FIRST);
+    return { success: false, error: STOP_FIRST };
+  }
+  if (!dispatchCommand) return { success: false, error: 'The engine is not ready yet.' };
+  const answer = send(dispatchCommand, requestId ? { requestId } : {});
+  if (answer?.success !== false) return { success: true };
+  return { success: false, error: answer.error === undefined ? undefined : boundEngineError(answer.error) };
+}
+
+/**
+ * Give the engine what the author is still typing, script drafts included, before the
+ * scene is read out and left (#10643). A draft does not survive the scene it belongs to.
+ * @returns Null when there was nothing to commit: then ask for the scene at once, so that
+ *   nothing can change it in between.
+ */
+export function commitEditsBeforeCapture(): Promise<void> | null {
+  // The assistant switches scenes too, and must get an answer while the tab is hidden: the
+  // export that follows then fails, and nothing is left or lost.
+  return applyPendingEdits(dispatchCommand, 'stop');
 }
 
 /**
@@ -836,6 +873,8 @@ function syncEditorDataFromLoadedScene(
  * is a user-facing save that should still tick both.
  */
 async function capturePrefabAwareScene(): Promise<SceneCapture> {
+  const edits = commitEditsBeforeCapture();
+  if (edits) await edits;
   const requestId = newSceneExportRequestId();
   stagePrefabInstancesForExport(requestId, loadPrefabInstances());
   const capture = await captureActiveScene(() => requestSceneExport(requestId));
@@ -1518,15 +1557,15 @@ export const createSceneSlice: StateCreator<
   setTerrainData: (entityId, data) => {
     set(state => ({ terrainData: { ...state.terrainData, [entityId]: data } }));
   },
-  csgUnion: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_union', { entityIdA, entityIdB, deleteSources });
-  },
-  csgSubtract: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_subtract', { entityIdA, entityIdB, deleteSources });
-  },
-  csgIntersect: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_intersect', { entityIdA, entityIdB, deleteSources });
-  },
+  csgUnion: (entityIdA, entityIdB, deleteSources, name, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('csg_union', { entityIdA, entityIdB, deleteSources, name, ...id })),
+  csgSubtract: (entityIdA, entityIdB, deleteSources, name, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('csg_subtract', { entityIdA, entityIdB, deleteSources, name, ...id })),
+  csgIntersect: (entityIdA, entityIdB, deleteSources, name, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('csg_intersect', { entityIdA, entityIdB, deleteSources, name, ...id })),
   extrudeShape: (shape, params) => {
     if (dispatchCommand) dispatchCommand('extrude_shape', { shape, ...params });
   },
@@ -1536,9 +1575,9 @@ export const createSceneSlice: StateCreator<
   arrayEntity: (entityId, params) => {
     if (dispatchCommand) dispatchCommand('array_entity', { entityId, ...params });
   },
-  combineMeshes: (entityIds, deleteSources, name) => {
-    if (dispatchCommand) dispatchCommand('combine_meshes', { entityIds, deleteSources, name });
-  },
+  combineMeshes: (entityIds, deleteSources, name, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('combine_meshes', { entityIds, deleteSources, name, ...id })),
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;
@@ -1912,6 +1951,8 @@ export const createSceneSlice: StateCreator<
     const isCurrent = () => get().projectId === projectId && get().projectRevision === projectRevision && get().sceneOperationRevision === sceneOperationRevision && get().activeSceneId === activeSceneId;
     set({ checkpointBusy: true, checkpointError: null });
     try {
+      const edits = commitEditsBeforeCapture();
+      if (edits) await edits;
       // Fold the live prefab registry into the captured scene so the checkpoint
       // records the linked instances/definitions the engine export omits
       // (scene.FR-1 N1) — otherwise restoring silently discards them. The
@@ -2027,6 +2068,8 @@ export const createSceneSlice: StateCreator<
       // with its completion mode (#9998), which the engine read-back lacks, so
       // a recovery re-apply of `prior` restages that mode rather than the
       // legacy default.
+      const edits = commitEditsBeforeCapture();
+      if (edits) await edits;
       prior = withCompletionMode(await captureCheckpointScene(requestSceneExport), get().sceneGraph.completionMode);
       if (!isCurrent()) throw new Error('The project changed while restoring. Try again in the intended project.');
       const plan = planCheckpointSet(result.project, projectSet);
@@ -2078,9 +2121,13 @@ export const createSceneSlice: StateCreator<
           // arrangement the rollback is putting the user back onto (#10058).
           // The per-entity data is different: the restore replaced it, and `prior` has it.
           // So are the menus, HUDs and dialogue, which the restore can have changed.
-          setOpenedScene(set, prior);
+          // After the dispatch, which empties the scripts of the scene that it replaces.
           (putBackSet as (() => void) | null)?.();
-          await applyCheckpointScene(prior, dispatchRestoreLoad, requestSceneExport, isCurrent);
+          await applyCheckpointScene(prior, (json) => {
+            const accepted = dispatchRestoreLoad(json);
+            setOpenedScene(set, prior);
+            return accepted;
+          }, requestSceneExport, isCurrent);
           // Confirmed by the same SCENE_LOADED wait as the success path above —
           // the prior scene is back, so its name/dirty flag come back with it.
           // The save lockout comes off too UNLESS `prior` was captured under a
