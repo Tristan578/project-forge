@@ -20,6 +20,7 @@ pub mod camera_presets;
 pub mod character_controller;
 #[cfg(test)]
 mod character_ground_tests;
+pub mod command_errors;
 pub mod commands;
 pub mod component_carry;
 pub mod component_resync;
@@ -95,6 +96,7 @@ pub mod snap;
 mod snapshot_producer_parity_tests;
 pub mod sprite;
 pub mod system_timing;
+pub mod teleport;
 pub mod terrain;
 pub mod tilemap;
 pub mod tileset;

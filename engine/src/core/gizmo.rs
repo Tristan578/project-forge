@@ -34,7 +34,8 @@ impl Plugin for ForgeGizmoPlugin {
                 handle_coordinate_mode_shortcut,
                 track_gizmo_interaction,
                 emit_transform_changes,
-            ));
+            ))
+            .add_systems(PostUpdate, super::selection::forget_deleted_objects);
     }
 }
 
@@ -174,8 +175,8 @@ fn sync_gizmo_targets(
     // Add gizmo to ALL selected entities that have transforms
     for &entity in selection.entities.iter() {
         if transforms.get(entity).is_ok() && !gizmo_targets.contains(entity) {
-            // `try_`: an object that is deleted in this frame is still selected here, and a
-            // plain insert into it ends the engine (#10666).
+            // `try_`: an object that is deleted in this frame can still be selected here, and
+            // a plain insert into it ends the engine (#10721).
             commands.entity(entity).try_insert(GizmoTarget::default());
         }
     }

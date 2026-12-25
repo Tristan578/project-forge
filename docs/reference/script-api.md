@@ -25,7 +25,7 @@ namespace set).
 | Function | Returns | Description |
 |----------|---------|-------------|
 | `forge.getTransform(entityId)` | `{position, rotation, scale} \| null` | Get entity transform |
-| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position |
+| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position. In Play, a jump of more than half a unit stops a physics object: it stays where you put it, until something moves it again. Small steps in every frame do not stop it, so it still falls. |
 | `forge.setRotation(entityId, x, y, z)` | `void` | Set absolute rotation (euler degrees) |
 | `forge.setScale(entityId, x, y, z)` | `void` | Set absolute scale |
 | `forge.translate(entityId, dx, dy, dz)` | `void` | Move relative to current position |
@@ -38,6 +38,25 @@ namespace set).
 | `forge.setColor(entityId, r, g, b, a?)` | `void` | Set base color (RGBA, 0–1 range) |
 | `forge.setVisibility(entityId, visible)` | `void` | Show or hide an entity |
 | `forge.setEmissive(entityId, r, g, b, intensity?)` | `void` | Set emissive glow (RGB + intensity) |
+
+## In a published game
+
+Published games run the same scripts, on a web domain of their own, once that is switched on. These parts do not work there yet:
+
+| Part | What happens |
+|---|---|
+| `forge.ai`, `forge.asset`, `forge.leaderboard`, `forge.audio.detectLoopPoints` and `getWaveform` | The call fails with a reason |
+| `forge.scene.load` | Nothing. Only the scene that was open when you published is in the game |
+| `forge.ui.showScreen` and other game UI, `forge.dialogue`, sound, `forge.sprite` animation | Nothing |
+| `forge.i18n` | Returns the source text |
+
+`forge.log` writes to the browser's console. These stop the game with a message, and the player can start it again:
+
+- a script that does not answer for 5 seconds
+- scripts that send messages without end, which also ends Play in the editor
+- a script that calls `forge.scene.restart()` within a second of the start, five times in a row
+
+`forge.scene.reset()` ends a published game, with a button to play it again.
 
 ## forge.scene
 
