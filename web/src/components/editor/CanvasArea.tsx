@@ -11,7 +11,6 @@ import { useChatStore } from '@/stores/chatStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
 import { InitOverlay } from './InitOverlay';
 import { startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
-import { startFollowingPlayer, stopFollowingPlayer } from '@/lib/gameParts/followCamera';
 import { notePlayStarted, notePlayStopped } from '@/lib/gameParts/startAgain';
 import { SimpleScore } from './SimpleScore';
 import { StartHint } from './StartHint';
@@ -98,11 +97,9 @@ export function CanvasArea() {
   // Also after a stop that the engine reports, such as Esc.
   useEffect(() => {
     if (engineMode === 'play') {
-      startFollowingPlayer();
       startGameSounds();
       notePlayStarted();
     } else if (engineMode === 'edit') {
-      stopFollowingPlayer();
       stopGameSounds();
       notePlayStopped();
     }
