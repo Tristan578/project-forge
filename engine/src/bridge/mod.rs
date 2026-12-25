@@ -543,8 +543,11 @@ impl Plugin for SelectionPlugin {
             // resolve by topological accident (PF-1172 / #9274, #10616).
             .add_systems(Update, core_systems::apply_mode_change_requests.in_set(ModeRestoreSet))
             .add_systems(Update, scripts::apply_input_binding_updates.in_set(PlayCommandSet))
-            .add_systems(Update, physics::apply_physics_updates.in_set(PlayCommandSet))
-            .add_systems(Update, physics::apply_physics_toggles.in_set(PlayCommandSet))
+            // The toggle first: it adds the physics that the update changes.
+            .add_systems(Update, (
+                physics::apply_physics_toggles,
+                physics::apply_physics_updates,
+            ).chain().in_set(PlayCommandSet))
             .add_systems(Update, physics::apply_force_applications.in_set(PlayCommandSet))
             .add_systems(Update, scripts::apply_script_changes.in_set(PlayCommandSet))
             // 2D Physics systems (always-active, metadata-only).
@@ -560,8 +563,7 @@ impl Plugin for SelectionPlugin {
             // is applied second, resetting the patch. A bare tuple is UNORDERED with
             // no sync point at all, so leaving these unchained lets a
             // `set_physics_2d` + enable pair on a fresh entity resolve either way
-            // nondeterministically. The 3D pair needs no such ordering because
-            // `apply_physics_updates` never inserts.
+            // nondeterministically. The 3D pair above has the same order.
             //
             // `.in_set(Physics2dWriteSet)` closes the SECOND ambiguity on the
             // same components (PF-1172 / #9274). The chain above makes the pair
