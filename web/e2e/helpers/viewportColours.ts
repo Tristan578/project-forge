@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { E2E_TIMEOUT_DRAWN_MS } from '../constants';
 
 export interface ViewportColours { red: number; green: number; blue: number }
 
@@ -9,10 +10,10 @@ export interface ViewportColours { red: number; green: number; blue: number }
  * are done once here, because the count is meant to be polled.
  */
 export async function lookAtViewport(page: Page): Promise<() => Promise<ViewportColours>> {
-  await page.locator('.dv-tab', { hasText: /^Scene$/ }).click();
+  await page.locator('.dv-tab', { hasText: /^Scene$/ }).click({ timeout: E2E_TIMEOUT_DRAWN_MS });
   const clip = (await page.locator('#game-canvas').boundingBox())!;
   return async () => {
-    const png = (await page.screenshot({ clip })).toString('base64');
+    const png = (await page.screenshot({ clip, timeout: E2E_TIMEOUT_DRAWN_MS })).toString('base64');
     return page.evaluate(async (data) => {
       const image = new Image();
       image.src = `data:image/png;base64,${data}`;
