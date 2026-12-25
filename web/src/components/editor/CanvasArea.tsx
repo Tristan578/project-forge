@@ -10,6 +10,8 @@ import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
 import { InitOverlay } from './InitOverlay';
+import { OnboardingChecklist } from './OnboardingChecklist';
+import { PerformanceProfiler } from './PerformanceProfiler';
 import { RenderErrorNotice } from './RenderErrorNotice';
 import { ViewPresetButtons } from './ViewPresetButtons';
 import { UICanvasOverlay } from './ui-builder/UICanvasOverlay';
@@ -163,6 +165,10 @@ export function CanvasArea() {
 
       {/* UI Runtime Renderer - visible in play/paused mode */}
       {engineMode !== 'edit' && <UIRuntimeRenderer />}
+
+      {/* Inside the view, so that they never cover a control of the panels (#10805) */}
+      {engineMode === 'edit' && <OnboardingChecklist />}
+      <PerformanceProfiler />
 
       {/* Initialization overlay with progress and error handling */}
       <InitOverlay />

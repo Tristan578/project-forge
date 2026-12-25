@@ -45,8 +45,6 @@ import { SceneTransitionOverlay } from './SceneTransitionOverlay';
 import { DialogueOverlay } from '../game/DialogueOverlay';
 import { TutorialOverlay } from './TutorialOverlay';
 import { OnboardingGate } from '../onboarding/OnboardingGate';
-import { OnboardingChecklist } from './OnboardingChecklist';
-import { PerformanceProfiler } from './PerformanceProfiler';
 import { GenerationStatus } from './GenerationStatus';
 import { HelpMenu } from './HelpMenu';
 import { AutoSaveRecovery } from './AutoSaveRecovery';
@@ -736,7 +734,6 @@ export function EditorLayout() {
         <SceneTransitionOverlay />
         <DialogueOverlay />
         <TutorialOverlay />
-        <OnboardingChecklist />
         <TokenDepletedModal />
         <Suspense fallback={null}>
           <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} isHeld={holdsWelcome} />
@@ -748,14 +745,7 @@ export function EditorLayout() {
           <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
           <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
         </Suspense>
-        {activeCelebration && (
-          <Celebration
-            key={activeCelebration.id}
-            title={activeCelebration.title}
-            message={activeCelebration.message}
-            onDismiss={dismissCelebration}
-          />
-        )}
+        <Celebration celebration={activeCelebration} onDismiss={dismissCelebration} />
       </div>
     );
   }
@@ -807,7 +797,6 @@ export function EditorLayout() {
       <SceneTransitionOverlay />
       <DialogueOverlay />
       <TutorialOverlay />
-      <OnboardingChecklist />
       <TokenDepletedModal />
       <Suspense fallback={null}>
         <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} isHeld={holdsWelcome} />
@@ -824,15 +813,7 @@ export function EditorLayout() {
           <McpBridgeIndicator />
         </Suspense>
       )}
-      <PerformanceProfiler />
-      {activeCelebration && (
-        <Celebration
-          key={activeCelebration.id}
-          title={activeCelebration.title}
-          message={activeCelebration.message}
-          onDismiss={dismissCelebration}
-        />
-      )}
+      <Celebration celebration={activeCelebration} onDismiss={dismissCelebration} />
       <ThemeAmbient />
     </div>
   );

@@ -34,42 +34,21 @@ afterEach(() => {
 });
 
 describe('useCelebrations — FIRST_AI_GENERATION (#10170)', () => {
-  it('celebrates once and records the milestone when a run completes', () => {
+  it('is recorded once, and puts nothing over "Play now" (#10811)', () => {
     const { result } = renderHook(() => useCelebrations());
 
     setStatus('decomposing');
     setStatus('awaiting_approval');
     setStatus('executing');
+    expect(recorded()).toEqual([]);
+
+    setStatus('completed');
+    expect(recorded()).toEqual(['FIRST_AI_GENERATION']);
     expect(result.current.activeCelebration).toBeNull();
-
-    setStatus('completed');
-
-    expect(result.current.activeCelebration?.title).toBe('First AI generation!');
-    expect(recorded()).toContain('FIRST_AI_GENERATION');
-  });
-
-  it('queues nothing for a later run once the milestone is recorded', () => {
-    const { result } = renderHook(() => useCelebrations());
-    setStatus('executing');
-    setStatus('completed');
-    act(() => result.current.dismissCelebration());
-
-    setStatus('decomposing');
-    setStatus('executing');
-    setStatus('completed');
-
-    expect(result.current.activeCelebration).toBeNull();
-    expect(recorded().filter((m) => m === 'FIRST_AI_GENERATION')).toHaveLength(1);
-  });
-
-  it('queues nothing when the milestone was recorded in an earlier session', () => {
-    localStorage.setItem(MILESTONE_STORAGE_KEY, JSON.stringify(['FIRST_AI_GENERATION']));
-    const { result } = renderHook(() => useCelebrations());
 
     setStatus('executing');
     setStatus('completed');
-
-    expect(result.current.activeCelebration).toBeNull();
+    expect(recorded()).toEqual(['FIRST_AI_GENERATION']);
   });
 
   it.each([['failed'], ['cancelled']] as const)(

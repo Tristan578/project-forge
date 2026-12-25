@@ -153,7 +153,8 @@ export function OnboardingChecklist() {
     if (typeof window === 'undefined') return true;
     return !!window.localStorage.getItem(STORAGE_KEY);
   });
-  const [collapsed, setCollapsed] = useState(false);
+  // Closed at first: open, it covers a good part of a small view.
+  const [collapsed, setCollapsed] = useState(true);
   const [completedTasks, setCompletedTasks] = useState<Set<string>>(new Set());
 
   const tutorialCompleted = useOnboardingStore((s) => s.tutorialCompleted);
@@ -217,7 +218,7 @@ export function OnboardingChecklist() {
   const progressPercent = Math.round((totalCompleted / totalTasks) * 100);
 
   return (
-    <div className="fixed bottom-4 left-4 z-30 w-80 rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+    <div className="absolute bottom-2 left-2 z-10 w-72 max-w-[calc(100%-1rem)] rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2">
         <div className="flex items-center gap-2">
@@ -261,7 +262,7 @@ export function OnboardingChecklist() {
           </div>
 
           {/* Task lists */}
-          <div className="max-h-96 overflow-y-auto px-3 py-2">
+          <div className="max-h-[min(24rem,50vh)] overflow-y-auto px-3 py-2">
             {/* Basics */}
             <div className="mb-3">
               <div className="mb-2 flex items-center gap-2">

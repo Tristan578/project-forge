@@ -5,6 +5,7 @@ import {
   E2E_TIMEOUT_ENGINE_FULL_MS,
   E2E_TIMEOUT_INTERACTION_MS,
   E2E_TIMEOUT_PIPELINE_LIVE_MS,
+  E2E_TIMEOUT_SHORT_MS,
   E2E_TIMEOUT_TEST_MS,
 } from '../constants';
 import foxBerries from '../fixtures/gdd/fox-berries-2d.json';
@@ -324,8 +325,7 @@ async function seeTheFoxInPlay(page: Page): Promise<void> {
   const canvas = page.locator('canvas#game-canvas');
   await expect
     .poll(async () => countColour(page, await canvas.screenshot(), [232, 121, 43]), {
-      // The "First playtest!" card covers the middle of the canvas for a moment.
-      timeout: E2E_TIMEOUT_INTERACTION_MS + 20_000,
+      timeout: E2E_TIMEOUT_INTERACTION_MS,
       message: 'the fox is not on screen',
     })
     .toBeGreaterThan(200);
@@ -356,8 +356,8 @@ test.describe('A generated 2D platformer @engine @engine-smoke', () => {
     }, fox.id);
     expect(state).toEqual({ projectType: '2d', zoom: 48, body: true });
 
-    // The "First …!" cards lie over this button, for five seconds each (#10811).
-    await page.getByTestId('quick-start-play-now').click({ timeout: E2E_TIMEOUT_INTERACTION_MS + 20_000 });
+    // At once: nothing may lie over it (#10811).
+    await page.getByTestId('quick-start-play-now').click({ timeout: E2E_TIMEOUT_SHORT_MS });
     await seeTheFoxInPlay(page);
     const canvas = page.locator('canvas#game-canvas');
     await testInfo.attach('play', { body: await canvas.screenshot(), contentType: 'image/png' });
