@@ -363,7 +363,7 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   const results = await deleteWithFiles(neonSql, statements, fileStatements);
   const gameKeys: string[] = [];
   for (const row of results?.[deletedGamesStatement] ?? []) {
-    const key = resolveOwnedPublishedGameKey(row.cdn_bundle_key, row.clerk_id, row.slug);
+    const key = resolveOwnedPublishedGameKey(row.cdn_bundle_key as string | null, row.clerk_id as string, row.slug as string);
     if (key) gameKeys.push(key);
   }
 

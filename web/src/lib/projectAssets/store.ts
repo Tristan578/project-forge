@@ -352,13 +352,17 @@ export function markBlobsOfProjects(sql: Sql, target: ReturnType<Sql>): { lock: 
  */
 export async function deleteWithFiles(
   sql: Sql, statements: ReturnType<Sql>[], fileStatements: readonly ReturnType<Sql>[],
-): ReturnType<Sql['transaction']> {
+): Promise<Record<string, unknown>[][]> {
   const run = (queries: ReturnType<Sql>[]) => queryWithResilience(() => sql.transaction(queries));
   try {
     return await run(statements);
   } catch (error) {
     const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
     if (code !== UNDEFINED_TABLE || !/"(asset_blobs|asset_uploads|project_assets)"/.test(String(message))) throw error;
+    // Postgres names the first table it misses. While `project_assets` is there, it can name
+    // files, and deleting without a look at them would leave them behind with no trace.
+    const [found] = await queryWithResilience(() => sql`SELECT to_regclass('project_assets') IS NOT NULL AS stored`);
+    if (found.stored) throw error;
     captureException(error, { scope: 'projectAssets.tablesMissing' });
     // Nothing of the first attempt was kept.
     return run(statements.map((statement) => (fileStatements.includes(statement) ? sql`SELECT 1 WHERE false` : statement)));

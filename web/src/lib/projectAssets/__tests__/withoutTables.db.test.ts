@@ -29,11 +29,22 @@ let ana: SeededUser;
 beforeAll(async () => {
   state.harness = await createTestHarness();
   ana = await seedUser(sql(), { clerkId: 'user_ana' });
-  await sql()`DROP TABLE project_assets, asset_uploads, asset_blobs`;
 });
 afterAll(async () => { await state.harness.close(); });
 
+it('deletes nothing while the table that names the files is there and another is missing', async () => {
+  const project = await seedProject(ana);
+  await sql()`ALTER TABLE asset_uploads RENAME TO asset_uploads_away`;
+  await expect(deleteProject(ana.id, project)).rejects.toMatchObject({ code: '42P01' });
+  await expect(deleteUserAccount(ana.id)).rejects.toMatchObject({ code: '42P01' });
+  expect(await count(ana)).toBe(1);
+  expect(report).not.toHaveBeenCalled();
+  await sql()`ALTER TABLE asset_uploads_away RENAME TO asset_uploads`;
+  expect(await deleteProject(ana.id, project)).toBe('deleted');
+});
+
 it('deletes a project and says that the tables are missing', async () => {
+  await sql()`DROP TABLE project_assets, asset_uploads, asset_blobs`;
   const [gone, kept] = [await seedProject(ana), await seedProject(ana)];
   expect(await deleteProject(ana.id, gone)).toBe('deleted');
   expect(await sql()`SELECT id FROM projects`).toEqual([{ id: kept }]);
