@@ -114,6 +114,8 @@ export default defineConfig({
   // Stop: one engine boot, under the default cap.
   // e2e/engine/modelImport.spec.ts (#10597) imports a model that cannot be shown and
   // another in its place: one engine boot, under the default cap.
+  // e2e/engine/hiddenObjects.spec.ts (#10700) lets a script hide and show an object and
+  // looks at the picture: one engine boot, under the default cap.
   // e2e/engine/saveDuringPlay.spec.ts (#10615) saves while a script changes the scene,
   // while the game is paused, and after Stop: one engine boot, under the default cap.
   // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:
