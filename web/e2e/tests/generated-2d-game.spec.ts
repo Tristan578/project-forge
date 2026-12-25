@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../fixtures/editor.fixture';
 import {
   E2E_TIMEOUT_ELEMENT_MS,
+  E2E_TIMEOUT_ENGINE_FULL_MS,
   E2E_TIMEOUT_INTERACTION_MS,
   E2E_TIMEOUT_PIPELINE_LIVE_MS,
   E2E_TIMEOUT_TEST_MS,
@@ -14,6 +15,7 @@ import { collectEngineConsole, expectNoEngineRejections } from '../helpers/engin
  *
  * The language model's answer is a fixture; everything after it is real: the
  * plan builder, the executors, the WASM engine, the Play button and the keys.
+ * The first test starts where a person does, on the dashboard (#10745).
  * The player in this test knows what a person knows from looking at the
  * screen, which is where the fox, the platforms and the berries are. It walks
  * and jumps with the arrow keys and the space bar until the engine says the
@@ -39,6 +41,7 @@ interface EditorState {
   runPipelineFromPlan: () => Promise<void>;
   resolveGate: (decision: 'approved' | 'rejected') => void;
   loadScene: (json: string) => boolean;
+  isEngineAttached: () => boolean;
 }
 
 interface EditorWindow {
@@ -84,6 +87,13 @@ async function buildGame(page: Page, gdd: unknown = foxBerries): Promise<void> {
     // Not awaited: it only settles once every gate below is approved.
     void store.getState().runPipelineFromPlan();
   });
+  await approveUntilBuilt(page, () => page.evaluate(() => {
+    (window as unknown as EditorWindow).__EDITOR_STORE.getState().resolveGate('approved');
+  }));
+}
+
+/** Answer every gate with `approve` until the build is over, and expect that it succeeded. */
+async function approveUntilBuilt(page: Page, approve: () => Promise<void>): Promise<void> {
   for (let gate = 0; gate <= MAX_GATES; gate += 1) {
     const handle = await page.waitForFunction(
       () => {
@@ -105,11 +115,70 @@ async function buildGame(page: Page, gdd: unknown = foxBerries): Promise<void> {
       expect(status, JSON.stringify(outcome)).toBe('completed');
       return;
     }
-    await page.evaluate(() => {
-      (window as unknown as EditorWindow).__EDITOR_STORE.getState().resolveGate('approved');
-    });
+    const answered = await page.evaluate(() => (window as unknown as EditorWindow).__EDITOR_STORE.getState().pendingGate?.id);
+    await approve();
+    // Until the answer is taken, the same gate would be seen again.
+    await page.waitForFunction(
+      id => (window as unknown as EditorWindow).__EDITOR_STORE.getState().pendingGate?.id !== id,
+      answered,
+      { timeout: E2E_TIMEOUT_INTERACTION_MS },
+    );
   }
   throw new Error(`more than ${MAX_GATES} approval gates`);
+}
+
+const PROJECT_ID = 'e2e-fox';
+
+/** The way of a person: describe the game on the dashboard, read the plan, press "Build it". */
+async function describeAndBuildGame(page: Page): Promise<void> {
+  let project: unknown = null;
+  await page.addInitScript(() => {
+    localStorage.setItem('forge:preferred-backend', 'webgl2');
+    localStorage.setItem('forge-mobile-dismissed', '1');
+    localStorage.setItem('forge-checklist-dismissed', '1');
+    localStorage.setItem('forge-cookie-consent', 'false');
+  });
+  await page.route('**/api/projects', route => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: [] });
+    project = route.request().postDataJSON();
+    return route.fulfill({ status: 201, json: { id: PROJECT_ID } });
+  });
+  await page.route(`**/api/projects/${PROJECT_ID}`, route =>
+    route.fulfill({ json: route.request().method() === 'PUT' ? { success: true } : project }),
+  );
+  await page.route('**/api/user/profile', route => route.fulfill({ json: {
+    displayName: 'E2E', email: 'e2e@example.com', tier: 'starter', createdAt: '2026-12-01T00:00:00.000Z',
+    activeFeatures: null, spendableTokens: 5000,
+  } }));
+  await page.route('**/api/tokens/balance', route => route.fulfill({ json: {
+    monthlyRemaining: 5000, monthlyTotal: 5000, addon: 0, total: 5000, nextRefillDate: null,
+  } }));
+  const asked: unknown[] = [];
+  await page.route('**/api/game/decompose', route => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({ json: { gdd: foxBerries } });
+  });
+  await page.route('**/api/game/pipeline', route => route.fulfill({ json: { reservationId: 'e2e-res' } }));
+
+  await page.goto('/dev/dashboard', { waitUntil: 'commit', timeout: E2E_TIMEOUT_TEST_MS });
+  await page.getByTestId('empty-state-ai-cta').click();
+  const dialog = page.getByRole('dialog', { name: 'New Project' });
+  await dialog.getByRole('textbox', { name: 'What is your game about?' }).fill('a platformer where a fox collects berries');
+  await expect(dialog.getByRole('radio', { name: 'Flat (2D)' })).toBeChecked();
+  await page.keyboard.press('Control+Enter');
+
+  const build = page.getByRole('button', { name: 'Build it' });
+  // Includes the start of the engine.
+  await expect(build).toBeEnabled({ timeout: E2E_TIMEOUT_ENGINE_FULL_MS });
+  await expect(page.getByText('This will be a flat (2D) game.').first()).toBeVisible();
+  expect(asked).toEqual([expect.objectContaining({ projectType: '2d' })]);
+  await page.waitForFunction(
+    () => (window as unknown as EditorWindow).__EDITOR_STORE.getState().isEngineAttached(),
+    undefined,
+    { timeout: E2E_TIMEOUT_ENGINE_FULL_MS },
+  );
+  await build.click();
+  await approveUntilBuilt(page, () => page.getByRole('button', { name: 'Approve' }).click());
 }
 
 interface Thing { id: string; name: string; position: Vec3; scale: Vec3 }
@@ -265,10 +334,11 @@ async function seeTheFoxInPlay(page: Page): Promise<void> {
 test.describe('A generated 2D platformer @engine @engine-smoke', () => {
   test.describe.configure({ timeout: 2 * E2E_TIMEOUT_PIPELINE_LIVE_MS });
 
-  test('is drawn, can be played and is won by collecting every berry', async ({ page, editor }, testInfo) => {
+  test('is described on the dashboard, built, played, and won by collecting every berry [substituted: project server]', {
+    annotation: { type: 'substitution', description: 'project server' },
+  }, async ({ page }, testInfo) => {
     const engineConsole = collectEngineConsole(page);
-    await editor.load();
-    await buildGame(page);
+    await describeAndBuildGame(page);
     expectNoEngineRejections(engineConsole);
 
     const things = await look(page);
@@ -286,7 +356,7 @@ test.describe('A generated 2D platformer @engine @engine-smoke', () => {
     }, fox.id);
     expect(state).toEqual({ projectType: '2d', zoom: 48, body: true });
 
-    await page.locator('button[aria-label="Play"]').click();
+    await page.getByTestId('quick-start-play-now').click();
     await seeTheFoxInPlay(page);
     const canvas = page.locator('canvas#game-canvas');
     await testInfo.attach('play', { body: await canvas.screenshot(), contentType: 'image/png' });
