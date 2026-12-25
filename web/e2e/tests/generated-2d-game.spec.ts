@@ -356,7 +356,8 @@ test.describe('A generated 2D platformer @engine @engine-smoke', () => {
     }, fox.id);
     expect(state).toEqual({ projectType: '2d', zoom: 48, body: true });
 
-    await page.getByTestId('quick-start-play-now').click();
+    // The "First …!" cards lie over this button, for five seconds each (#10811).
+    await page.getByTestId('quick-start-play-now').click({ timeout: E2E_TIMEOUT_INTERACTION_MS + 20_000 });
     await seeTheFoxInPlay(page);
     const canvas = page.locator('canvas#game-canvas');
     await testInfo.attach('play', { body: await canvas.screenshot(), contentType: 'image/png' });
