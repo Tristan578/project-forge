@@ -27,6 +27,7 @@ import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 import { DEBOUNCE_TRANSFORM_AUTOSAVE_MS } from '@/lib/config/timeouts';
+import { getRunningSession } from '@/lib/gameSession/runningSession';
 import { recordEntityObservation } from '@/lib/game-creation/engineObservation';
 import { foldExportedSceneJson } from '@/lib/prefabs/prefabSceneFold';
 import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
@@ -102,9 +103,12 @@ export function handleTransformEvent(
       }
       useEditorStore.getState().setFullGraph(payload);
       useEditorStore.getState().recomputeLightState(payload);
-      // Mark scene as modified and trigger debounced auto-save
-      useEditorStore.setState({ sceneModified: true });
-      scheduleAutoSave();
+      // Mark scene as modified and trigger debounced auto-save. What a running game does to
+      // the scene is no change of the author's, and Stop takes it back.
+      if (before.engineMode === 'edit') {
+        useEditorStore.setState({ sceneModified: true });
+        scheduleAutoSave();
+      }
       // Invalidate scene context cache so the next AI call rebuilds it
       invalidateSceneCache();
       return true;
@@ -221,6 +225,15 @@ export function handleTransformEvent(
 
     case 'ENGINE_MODE_CHANGED': {
       const payload = castPayload<{ mode: EngineMode }>(data);
+      // A game that starts again goes through Edit. For the editor it plays on: nothing is
+      // saved, and the toolbar stays as it is.
+      const session = getRunningSession();
+      if (session?.isRestarting()) {
+        session.engineMode(payload.mode);
+        // The last game may have been paused, by a menu or by the person. The new one plays.
+        if (payload.mode === 'play') useEditorStore.setState({ engineMode: 'play' });
+        return true;
+      }
       const { engineMode, sceneGraph } = useEditorStore.getState();
       if (engineMode === 'edit' && payload.mode !== 'edit') rememberEntitiesBeforePlay(sceneGraph);
       // Here, and not where the scripts start: a trigger the player stands on fires in

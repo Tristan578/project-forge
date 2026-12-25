@@ -105,7 +105,7 @@ A screen shows in every scene, unless **Show in** in its settings names some. It
 
 Files can come from anyone, so the UI is checked on load. A widget without an id or a type, or a screen without an id, is left out and the editor says so. A value that could not be drawn becomes its default. Everything else is kept as it was, including fields this version does not know.
 
-What scripts do to the UI during Play (`forge.ui`) is kept apart from what was authored. It is never saved, and it is dropped when Play stops. Once a script has changed the UI, edits made in the UI builder during that Play session are kept but appear in the game only after Stop.
+What scripts do to the UI during Play (`forge.ui`) is kept apart from what was authored. It is never saved, and it is dropped when Play stops. Edits made in the UI builder during Play are kept, and the game shows them when it starts the next time.
 
 ### Dialogue
 The dialogue trees are stored in the top-level `dialogue` key, as a JSON string: `{"version":1,"trees":{…}}`, by tree id. The engine ignores the key, so the editor adds the trees to every save and reads them back on every load: the `.forge` download, auto-save, cloud save and checkpoints. A file with no `dialogue` key has none.

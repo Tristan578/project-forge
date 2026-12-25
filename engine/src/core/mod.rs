@@ -59,6 +59,7 @@ pub mod pending_commands {
     pub use super::pending::*;
 }
 pub mod physics;
+pub mod player_health;
 pub mod physics_2d;
 pub mod physics_2d_sim;
 pub mod play_tick_delta;

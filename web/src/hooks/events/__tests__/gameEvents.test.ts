@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { getPlayerHealth } from '@/lib/gameSession/playerHealth';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { createMockSetGet, createMockActions, type StoreState } from './eventTestUtils';
 
@@ -884,6 +885,16 @@ describe('handleGameEvent', () => {
       expect(setGameWon).not.toHaveBeenCalled();
       expect(mockScriptGameEventCallback).toHaveBeenCalledWith(payload);
     });
+  });
+
+  it('keeps the health of the player for the screens of the game, and forgets it when the game ends', () => {
+    const report = (payload: object) => handleGameEvent('PLAYER_HEALTH_CHANGED', payload as never, mockSetGet.set, mockSetGet.get);
+    expect(report({ current: 7.2, max: 10 })).toBe(true);
+    expect(getPlayerHealth()).toEqual({ current: 8, max: 10 });
+    report({ current: 0.25, max: 1 });
+    expect(getPlayerHealth()).toEqual({ current: 0.3, max: 1 });
+    report({ current: null, max: null });
+    expect(getPlayerHealth()).toBeNull();
   });
 
   /**

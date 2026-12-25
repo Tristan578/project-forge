@@ -77,7 +77,17 @@ export function ScreenSettingsPanel() {
             onChange={(e) => handleChange('blockInput', e.target.checked)}
             className="rounded border-zinc-700 bg-zinc-800 text-blue-600"
           />
-          <span className="text-zinc-400">Block 3D input</span>
+          <span className="text-zinc-400">Is a menu (gets the keys and clicks while it is open)</span>
+        </label>
+
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={activeScreen.pausesGame === true}
+            onChange={(e) => handleChange('pausesGame', e.target.checked)}
+            className="rounded border-zinc-700 bg-zinc-800 text-blue-600"
+          />
+          <span className="text-zinc-400">Pause the game while it is open</span>
         </label>
       </div>
 

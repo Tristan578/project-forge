@@ -14,12 +14,8 @@ export function UICanvasOverlay() {
 
   if (!activeScreen) return null;
 
-  const handleWidgetClick = (widgetId: string) => {
-    selectWidget(widgetId);
-  };
-
   return (
-    <div className="pointer-events-none absolute inset-0 z-10">
+    <div className="pointer-events-none absolute inset-0 isolate z-0">
       {/* Grid overlay */}
       {showGrid && (
         <div
@@ -33,14 +29,7 @@ export function UICanvasOverlay() {
       )}
 
       {/* Widget preview */}
-      <div className="pointer-events-auto relative h-full w-full">
-        <UIPreviewRenderer
-          screen={activeScreen}
-          selectedWidgetId={selectedWidgetId}
-          onWidgetClick={handleWidgetClick}
-          editorMode
-        />
-      </div>
+      <UIPreviewRenderer screen={activeScreen} selectedWidgetId={selectedWidgetId} onWidgetClick={selectWidget} />
     </div>
   );
 }

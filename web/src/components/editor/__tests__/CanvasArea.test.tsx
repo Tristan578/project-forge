@@ -57,20 +57,20 @@ vi.mock('../ui-builder/UICanvasOverlay', () => ({
   UICanvasOverlay: () => null,
 }));
 
-vi.mock('../ui-builder/UIRuntimeRenderer', () => ({
-  UIRuntimeRenderer: () => null,
-}));
+vi.mock('../GameUi', () => ({ GameUi: () => <div data-testid="game-ui" /> }));
 
 import { useEditorStore } from '@/stores/editorStore';
 import { useViewport } from '@/hooks/useViewport';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { useRenderErrorStore } from '@/stores/renderErrorStore';
 
+const mockStop = vi.fn();
 function mockEditorStore(overrides: Record<string, unknown> = {}) {
   const state: Record<string, unknown> = {
     hudElements: [],
     engineMode: 'edit',
     gameWon: false,
+    stop: mockStop,
     selectedIds: new Set(['entity-1']),
     primaryId: 'entity-1',
     ...overrides,
@@ -261,7 +261,7 @@ describe('CanvasArea', () => {
     const { container } = render(<CanvasArea />);
     const canvas = container.querySelector('canvas')!;
     fireEvent.keyDown(canvas, { key: 'Escape' });
-    expect(mockHandleCommand).toHaveBeenCalledWith('stop', {});
+    expect(mockStop).toHaveBeenCalledOnce();
   });
 
   it('keyboard shortcuts are no-op in play mode (except Escape)', () => {
@@ -319,46 +319,25 @@ describe('CanvasArea', () => {
     const { container } = render(<CanvasArea />);
     const canvas = container.querySelector('canvas')!;
     fireEvent.keyDown(canvas, { key: 'Escape' });
-    expect(mockHandleCommand).toHaveBeenCalledWith('stop', {});
+    expect(mockStop).toHaveBeenCalledOnce();
   });
 
-  // -- Win overlay (#8764) — the visible "you won" surface for the core journey --
-
-  it('shows the "You Win!" overlay in play mode when gameWon is true', () => {
-    mockEditorStore({ engineMode: 'play', gameWon: true });
-    const { container } = render(<CanvasArea />);
-    const overlay = container.querySelector('[role="status"]');
-    expect(overlay).not.toBeNull();
-    // Announced politely (a win is a status update, not an interrupting alert).
-    expect(overlay?.getAttribute('aria-live')).toBe('polite');
-    // Must not capture clicks/keys so Esc-to-return still reaches the canvas.
-    expect(overlay?.className).toContain('pointer-events-none');
-    expect(container.textContent).toContain('You Win!');
-    expect(container.textContent).toContain('Press Esc to return to the editor');
+  it('has a place for the announcement of a win during Play and a pause only', () => {
+    for (const [engineMode, isThere] of [['play', true], ['paused', true], ['edit', false]] as const) {
+      mockEditorStore({ engineMode });
+      const { container } = render(<CanvasArea />);
+      expect(container.querySelector('[role="status"]') !== null, engineMode).toBe(isThere);
+      cleanup();
+    }
   });
 
-  it('does not show the win overlay in play mode when gameWon is false', () => {
-    mockEditorStore({ engineMode: 'play', gameWon: false });
-    const { container } = render(<CanvasArea />);
-    expect(container.querySelector('[role="status"]')).toBeNull();
-    expect(container.textContent).not.toContain('You Win!');
-  });
-
-  it('does not show the win overlay in edit mode even if gameWon is true (no flash on edit)', () => {
-    // gameWon is reset to false on play()/stop(), but guard on engineMode too so
-    // a stale flag can never paint the win banner over the editor.
-    mockEditorStore({ engineMode: 'edit', gameWon: true });
-    const { container } = render(<CanvasArea />);
-    expect(container.querySelector('[role="status"]')).toBeNull();
-    expect(container.textContent).not.toContain('You Win!');
-  });
-
-  it('shows the win overlay in paused mode when gameWon is true', () => {
-    // The win can land on the frame play is auto-paused; the overlay gates on
-    // engineMode !== 'edit', so paused must still surface it.
-    mockEditorStore({ engineMode: 'paused', gameWon: true });
-    const { container } = render(<CanvasArea />);
-    expect(container.querySelector('[role="status"]')).not.toBeNull();
-    expect(container.textContent).toContain('You Win!');
+  it('puts the game\'s own screens below everything of the editor', () => {
+    mockEditorStore({ engineMode: 'play', gameWon: true, hudElements: [{ id: 'a', text: 'A', x: 0, y: 0, visible: true }] });
+    const { container, getByTestId } = render(<CanvasArea />);
+    // Later elements are above it: it is the first one after the canvas, and has an order of its own.
+    expect(container.querySelector('canvas')!.nextElementSibling).toBe(getByTestId('game-ui'));
+    cleanup();
+    mockEditorStore({ engineMode: 'edit' });
+    expect(render(<CanvasArea />).queryByTestId('game-ui')).toBeNull();
   });
 });

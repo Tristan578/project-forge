@@ -12,12 +12,21 @@ import { WidgetPropertyPanel } from './ui-builder/WidgetPropertyPanel';
 import { WidgetStyleEditor } from './ui-builder/WidgetStyleEditor';
 import { ScreenSettingsPanel } from './ui-builder/ScreenSettingsPanel';
 
-export function UIBuilderPanel() {
+/** @param isShown Whether one can see it. A tab behind another one stays mounted. */
+export function UIBuilderPanel({ isShown = true }: { isShown?: boolean }) {
+  const setPanelShown = useUIBuilderStore((s) => s.setPanelShown);
+  const selectWidget = useUIBuilderStore((s) => s.selectWidget);
   const activeScreenId = useUIBuilderStore((s) => s.activeScreenId);
   const selectedWidgetId = useUIBuilderStore((s) => s.selectedWidgetId);
   const uiUndo = useUIBuilderStore((s) => s.uiUndo);
   const uiRedo = useUIBuilderStore((s) => s.uiRedo);
   const engineMode = useEditorStore((s) => s.engineMode);
+
+  // The view shows the screen meanwhile (`CanvasArea.tsx`).
+  useEffect(() => {
+    setPanelShown(isShown);
+    return () => setPanelShown(false);
+  }, [isShown, setPanelShown]);
 
   // Intercept Ctrl+Z/Ctrl+Y when UI tab is active
   const handleKeyDown = useCallback(
@@ -55,8 +64,11 @@ export function UIBuilderPanel() {
           <ScreenList />
         </div>
         <button
-          className="rounded p-1 text-zinc-400 hover:text-zinc-300 transition-colors"
-          title="UI Settings"
+          onClick={() => selectWidget(null)}
+          disabled={!activeScreenId}
+          className="rounded p-1 text-zinc-400 hover:text-zinc-300 transition-colors disabled:opacity-30"
+          title="Screen settings"
+          aria-label="Screen settings"
         >
           <Settings size={16} />
         </button>
@@ -92,6 +104,12 @@ export function UIBuilderPanel() {
             {/* Widget Properties or Screen Settings */}
             {selectedWidgetId ? (
               <>
+                <button
+                  onClick={() => selectWidget(null)}
+                  className="self-start text-xs text-blue-400 hover:text-blue-300"
+                >
+                  Back to the settings of the screen
+                </button>
                 <div>
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2">
                     Widget Properties

@@ -524,6 +524,13 @@ impl Plugin for SelectionPlugin {
                 game::emit_character_grounded_system
                     .after(crate::core::game_components::system_character_controller),
             )
+            // The health bar. After both systems that change health, so that it is this frame's.
+            .add_systems(
+                Update,
+                game::emit_player_health_system
+                    .after(crate::core::game_components::system_health)
+                    .after(crate::core::game_components::system_damage_zone),
+            )
             // Tell the creator when a character could not be driven at all
             // (PF-1214). `.after(...)` is load-bearing for the same reason as
             // above: the lifecycle writes the diagnostics resource on the

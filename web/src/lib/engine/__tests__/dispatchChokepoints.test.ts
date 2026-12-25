@@ -47,9 +47,12 @@ const ACCOUNTED_FOR: Record<string, { calls: number; reason: string }> = {
     reason: 'sendCommand / sendCommandBatch, each behind checkCommandPayload / checkCommandBatch',
   },
   'lib/scripting/scriptRunner.ts': {
-    calls: 2,
-    reason:
-      'dispatchCommand, behind checkCommandPayload; plus the audio-occlusion raycast, whose payload is a fixed five-key literal of numbers built in this file',
+    calls: 1,
+    reason: 'dispatchCommand, behind checkCommandPayload',
+  },
+  'lib/scripting/editorScriptHost.ts': {
+    calls: 0,
+    reason: 'called as handle_command?.(), which is not counted: what the session sends, fixed {} for play and stop, and the audio-occlusion raycast, a fixed literal of numbers (lib/audio/occlusionChecks.ts); scripts go through scriptRunner.ts',
   },
   // The store's own wrapper is the third; it reaches the engine through the
   // dispatchers this file registers, so both are covered by the store guard.
@@ -61,7 +64,7 @@ const ACCOUNTED_FOR: Record<string, { calls: number; reason: string }> = {
 
   // --- Callers with payloads that cannot carry unbounded structure --------
   'components/editor/CanvasArea.tsx': {
-    calls: 16,
+    calls: 15,
     reason: 'fixed object literals built in the file',
   },
   'hooks/usePointerLock.ts': { calls: 1, reason: 'fixed { dx, dy } literal' },

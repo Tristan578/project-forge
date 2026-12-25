@@ -217,6 +217,8 @@ export interface UIScreen {
   zIndex: number;
   backgroundColor: string;
   blockInput: boolean;
+  /** The game stands still while it is open. */
+  pausesGame?: boolean;
   /** The scenes it shows in, by id; `null` for every scene (`lib/ui/screenScenes.ts`). */
   sceneIds: string[] | null;
   /**
