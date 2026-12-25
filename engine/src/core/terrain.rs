@@ -278,7 +278,7 @@ pub fn build_terrain_mesh(heights: &[f32], resolution: u32, size: f32) -> Mesh {
             let pz = -half_size + z as f32 * step;
             let py = heights[z * res + x];
             positions.push([px, py, pz]);
-            // A texture covers the whole terrain once.
+            // Once over the whole terrain. No texture can be put on a terrain yet.
             uvs.push([x as f32 / (res - 1) as f32, z as f32 / (res - 1) as f32]);
 
             // Height-based vertex coloring
