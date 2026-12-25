@@ -42,7 +42,7 @@ async function POST_impl(
     // Exactly the published revision. Without a copy of its own there is none, and the project
     // would show what nobody has published (#10633).
     const sourceScene: unknown = game.publishedSceneData;
-    if (sourceScene == null) return NextResponse.json({ error: 'Game not found' }, { status: 404 });
+    if (sourceScene == null) return NextResponse.json({ error: 'This game has to be published again before it can be copied.' }, { status: 404 });
     if (!isPublishedSceneData(sourceScene)) {
       throw new Error('Invalid publication snapshot');
     }

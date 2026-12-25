@@ -286,7 +286,7 @@ describe('POST /api/community/games/[id]/fork', () => {
     const insert = vi.fn();
     vi.mocked(getDb).mockReturnValue({ select, insert } as never);
     const response = await requestFork();
-    expect([response.status, (await response.json()).error]).toEqual([404, 'Game not found']);
+    expect([response.status, (await response.json()).error]).toEqual([404, 'This game has to be published again before it can be copied.']);
     expect(select).toHaveBeenCalledOnce();
     expect(insert).not.toHaveBeenCalled();
   });

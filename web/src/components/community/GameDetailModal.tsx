@@ -6,6 +6,7 @@ import { X, Play, Heart, GitFork, ExternalLink, Share2, Check } from 'lucide-rea
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { StarRating } from './StarRating';
 import { CommentSection } from './CommentSection';
+import { showError } from '@/lib/toast';
 import { useCommunityStore } from '@/stores/communityStore';
 import { useRouter } from 'next/navigation';
 
@@ -150,6 +151,7 @@ export function GameDetailModal({ gameId, onClose }: GameDetailModalProps) {
       onClose();
     } catch (err) {
       console.error('Failed to fork game:', err);
+      showError(err instanceof Error ? err.message : 'This game could not be copied. Try again.');
     }
   };
 

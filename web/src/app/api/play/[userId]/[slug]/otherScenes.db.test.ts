@@ -65,10 +65,10 @@ describe('the other scenes of a published project', () => {
     expect(body).not.toContain('saveId');
   });
 
-  it.each([['play', PLAY, 'GET'], ['a remix', REMIX, 'POST'], ['a fork', FORK, 'POST']] as const)(
-    'are not found by %s, nor is the draft, in a game without a snapshot (#10633)', async (_what, route, method) => {
+  it.each([['play', PLAY, 'GET', 'Game not found'], ['a remix', REMIX, 'POST', 'published again'], ['a fork', FORK, 'POST', 'published again']] as const)(
+    'are not found by %s, nor is the draft, in a game without a snapshot (#10633)', async (_what, route, method, error) => {
       const response = await route(request(method), params() as never) as Response;
-      expect([response.status, JSON.parse(await response.text())]).toEqual([404, { error: 'Game not found' }]);
+      expect([response.status, JSON.parse(await response.text())]).toEqual([404, { error: expect.stringContaining(error) }]);
       expect(await sql()`SELECT 1 FROM projects WHERE user_id = ${state.visitor.id}`).toEqual([]);
     });
 
