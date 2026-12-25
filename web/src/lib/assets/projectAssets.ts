@@ -11,6 +11,7 @@ import {
   decodeBase64ToArrayBuffer, forgetImportedAudioAsset, registerImportedAudioAsset, syncEntitiesUsingAudioAsset,
 } from '@/lib/audio/entityAudioGraph';
 import { audioManager } from '@/lib/audio/audioManager';
+import { startLateSound } from '@/lib/audio/gameSounds';
 import type { ProjectAssetKind } from '@/lib/config/projectAssets';
 import { textureMimeTypeForFile } from '@/lib/engine/textureFormatGuard';
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
@@ -267,6 +268,7 @@ async function restoreSound(file: Pick<ListedFile, 'assetId' | 'name'>, blob: Bl
   // Scenes from before sounds had ids of their own name them by file name.
   registerImportedAudioAsset(file.assetId, file.name);
   syncEntitiesUsingAudioAsset(file.assetId, useEditorStore.getState().entityAudio);
+  startLateSound(file.assetId);
   assetPresent(file.assetId);
   return null;
 }

@@ -334,6 +334,7 @@ export function handleTransformEvent(
       sceneOpened();
       useEditorStore.setState({
         sceneName: payload.name,
+        sceneLoadCount: useEditorStore.getState().sceneLoadCount + 1,
         // The game UI and dialogue belong to the project, and can hold edits that are
         // not saved anywhere, whichever scene was opened (#10557, #10571).
         sceneModified: editorDataEditedSinceLoad(),
@@ -378,7 +379,7 @@ export function handleTransformEvent(
         // engine accepted the command — `forgetOutgoingSceneAdjustments` in
         // editorStore.ts.
       });
-      resetEntityAudioGraphForScene();
+      resetEntityAudioGraphForScene(useEditorStore.getState().entityAudio);
       invalidateSceneCache(); // PF-319: new scene = completely new context
       window.dispatchEvent(new CustomEvent(SCENE_LOADED_EVENT));
       return true;

@@ -6,6 +6,7 @@ const createInstance = vi.fn();
 const destroyInstance = vi.fn();
 const destroyAll = vi.fn();
 const releaseBuffer = vi.fn();
+const getBuffer = vi.fn((assetId: string): unknown => (assetId === 'not-there' ? undefined : {}));
 
 vi.mock('../audioManager', () => ({
   audioManager: {
@@ -14,6 +15,7 @@ vi.mock('../audioManager', () => ({
     destroyInstance: (...args: unknown[]) => destroyInstance(...args),
     destroyAll: (...args: unknown[]) => destroyAll(...args),
     releaseBuffer: (...args: unknown[]) => releaseBuffer(...args),
+    getBuffer: (assetId: string) => getBuffer(assetId),
   },
 }));
 
@@ -236,6 +238,13 @@ describe('releaseEntityAudio', () => {
 });
 
 describe('resetEntityAudioGraphForScene', () => {
+  // A sound was silent after a change of scene, until its entity was selected.
+  it('makes the sounds of the scene that is open now, as far as they are loaded', () => {
+    resetEntityAudioGraphForScene({ bell: audio({ assetId: 'ding' }), whale: audio({ assetId: 'not-there' }) });
+    expect(destroyAll).toHaveBeenCalledOnce();
+    expect(createInstance.mock.calls.map(([entityId]) => entityId)).toEqual(['bell']);
+  });
+
   it('tears down every instance as well as the module state', () => {
     // Instances outlive a scene load otherwise — they are keyed by an entity id
     // the incoming scene will reuse for something else entirely.

@@ -287,6 +287,15 @@ for path in docs/README.md engine/src/lib.rs web/src/app/page.tsx web/src/compon
   assert_output "a change elsewhere does not wait for the browsers" "$path" player false
 done
 assert_output "a list without files runs the player's tests" "" player true
+# A dispatch on main's tip: the same pair of commits as a proven push, without a proof.
+BASE_SHA=aaa HEAD_SHA=aaa assert_output "the same commit as base and head is no proof" "" player true
+PROVEN=false assert_output "only the word true is a proof" "" player true
+# What resolve-ci-diff-range.sh emits for a push that CI has already proved.
+if all="$(PROVEN=true run_gate "")" && [ "$(grep -c '=false$' <<<"$all")" -ge 17 ] && ! grep -v '=false$' <<<"$all"; then
+  pass "a proven push runs no path-gated job at all"
+else
+  fail "a proven push still fires: $all"
+fi
 if player_err="$(CHANGED=docs/README.md GITHUB_OUTPUT="$TMPDIR_TEST/player-err" bash -e -c 'cd "$2" && source "$1"' _ "$STEP_BODY" "$TMPDIR_TEST" 2>&1)"; then
   fail "the step passes although it could not ask whether the player changed"
 elif grep -q '^::error::.*player-changes' <<<"$player_err"; then

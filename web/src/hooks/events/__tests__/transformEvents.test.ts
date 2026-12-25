@@ -1087,6 +1087,13 @@ describe('handleTransformEvent', () => {
       takeStagedSceneCompletionMode();
     });
 
+    it('hands the sounds of the opened scene over, so that they need no selection (#10673)', () => {
+      const entityAudio = { speaker: { assetId: 'ding' } };
+      vi.mocked(useEditorStore.getState).mockReturnValue({ ...useEditorStore.getState(), entityAudio } as never);
+      handleTransformEvent('SCENE_LOADED', { name: 'Opened' }, mockSetGet.set, mockSetGet.get);
+      expect(resetEntityAudioGraphForScene).toHaveBeenCalledExactlyOnceWith(entityAudio);
+    });
+
     it('notifies checkpoint recovery only after scene metadata and audio are adopted', () => {
       stageSceneAudio(JSON.stringify({
         entities: [{ entityId: 'speaker', audioData: { assetId: 'incoming-audio', bus: 'music' } }],
@@ -1219,6 +1226,7 @@ describe('handleTransformEvent', () => {
 
     it('resets scene state via setState', () => {
       const payload = { name: 'LoadedScene' };
+      vi.mocked(useEditorStore.getState).mockReturnValue({ sceneLoadCount: 4 } as unknown as ReturnType<typeof useEditorStore.getState>);
 
       const result = handleTransformEvent(
         'SCENE_LOADED',
@@ -1230,6 +1238,7 @@ describe('handleTransformEvent', () => {
       expect(result).toBe(true);
       expect(useEditorStore.setState).toHaveBeenCalledWith({
         sceneName: 'LoadedScene',
+        sceneLoadCount: 5,
         sceneModified: false,
         openSceneModified: false,
         primaryMaterial: null,
