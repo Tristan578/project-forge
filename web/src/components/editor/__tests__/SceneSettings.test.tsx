@@ -28,6 +28,7 @@ vi.mock('@/components/editor/SceneStatistics', () => ({
   SceneStatistics: () => <div data-testid="scene-statistics">Stats</div>,
 }));
 
+vi.mock('@/components/editor/SceneTypeSection', () => ({ SceneTypeSection: () => null }));
 // The picker drives the real store in its own suite (CompletionModeSection.test.tsx).
 vi.mock('@/components/editor/CompletionModeSection', () => ({
   CompletionModeSection: () => <div data-testid="completion-mode-section">Completion mode</div>,

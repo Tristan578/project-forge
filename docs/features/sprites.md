@@ -4,7 +4,7 @@ A 2D project is made of sprites: flat pictures that the view looks straight at. 
 
 ## Add a sprite
 
-1. Open a 2D project.
+1. Open a 2D project. An empty scene can also become 2D: with nothing selected, choose **2D** under **2D or 3D** in the Inspector.
 2. Click **Add Entity** in the sidebar and choose **Sprite**.
 3. In the Inspector, open **Sprite** and choose a **Built-in picture**, or an image that you uploaded.
 

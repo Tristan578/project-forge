@@ -11,6 +11,7 @@ import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import { linearToHex, hexToLinear } from '@/lib/colorUtils';
 import { BridgeToolsSection } from './BridgeToolsSection';
 import { CompletionModeSection } from './CompletionModeSection';
+import { SceneTypeSection } from './SceneTypeSection';
 
 /** Visible tab text, reused as the name of the tab's slider group. */
 const GRADING_SECTION_LABELS = {
@@ -115,6 +116,7 @@ export function SceneSettings() {
   return (
     <div className="space-y-4" data-testid="scene-settings">
       {/* Completion mode (#9998) — the scene-wide rule for how the game ends. */}
+      <SceneTypeSection />
       <CompletionModeSection />
 
       {/* Scene Statistics */}
