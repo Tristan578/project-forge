@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use crate::core::{
     entity_id::EntityId,
-    audio::{AudioData, AudioEnabled, AudioBusConfig},
+    audio::AudioBusConfig,
     reverb_zone::{
         plan_reverb_zone_write, resolve_reverb_zone_commands, ReverbZoneCommand, ReverbZoneData,
         ReverbZoneEnabled, ReverbZoneEvent, ReverbZoneResync,
@@ -13,6 +13,8 @@ use crate::core::{
 };
 // Editor-only: consumed solely by the selection-emit systems below, which
 // already carry `#[cfg(not(feature = "runtime"))]`.
+#[cfg(not(feature = "runtime"))]
+use crate::core::audio::AudioData;
 #[cfg(not(feature = "runtime"))]
 use crate::core::selection::{Selection, SelectionChangedEvent};
 use super::events;

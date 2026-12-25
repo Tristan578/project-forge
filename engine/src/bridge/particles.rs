@@ -4,9 +4,8 @@
 use bevy::prelude::*;
 use crate::core::{
     entity_id::EntityId,
-    particles::{ParticleChange, ParticleData, ParticleEnabled},
+    particles::{ParticleData, ParticleEnabled},
     pending_commands::PendingCommands,
-    history::HistoryStack,
 };
 // Editor-only: consumed solely by the selection-emit systems below, which
 // already carry `#[cfg(not(feature = "runtime"))]`.

@@ -13,12 +13,7 @@ use crate::core::{
     game_components::GameComponents,
 };
 #[cfg(not(feature = "runtime"))]
-use crate::core::{
-    history::{HistoryStack, UndoableAction},
-    game_components::{build_game_component, StagedGameComponents},
-};
-#[cfg(not(feature = "runtime"))]
-use crate::bridge::{log, Selection, SelectionChangedEvent};
+use crate::bridge::{Selection, SelectionChangedEvent};
 use crate::core::character_controller::{
     CharacterControllerDiagnostics, CharacterMotionState, DiagnosticsMirror, GroundedMirror,
 };

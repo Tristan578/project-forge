@@ -7,13 +7,14 @@ use crate::core::{
     entity_id::{EntityId, EntityName},
     input::{InputMap, InputState},
     pending_commands::{EntityType, PendingCommands},
-    scripting::ScriptData,
     engine_mode::EngineMode,
 };
 use crate::bridge::events;
 // Editor-only: consumed solely by the selection-emit systems below, which
 // already carry `#[cfg(not(feature = "runtime"))]`.
 // `events` stays ungated — `emit_play_tick_system` is always-active.
+#[cfg(not(feature = "runtime"))]
+use crate::core::scripting::ScriptData;
 #[cfg(not(feature = "runtime"))]
 use crate::bridge::{Selection, SelectionChangedEvent};
 
