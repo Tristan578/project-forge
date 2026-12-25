@@ -49,7 +49,7 @@ vi.mock('../InitOverlay', () => ({
   InitOverlay: () => null,
 }));
 
-vi.mock('@/lib/audio/gameSounds', () => ({ startGameSounds: vi.fn(), stopGameSounds: vi.fn() }));
+vi.mock('@/lib/audio/gameSounds', () => ({ startGameSounds: vi.fn(), pauseGameSounds: vi.fn(), stopGameSounds: vi.fn() }));
 
 vi.mock('../ViewPresetButtons', () => ({
   ViewPresetButtons: () => null,
@@ -65,7 +65,7 @@ vi.mock('../ui-builder/UIRuntimeRenderer', () => ({
 
 import { useEditorStore } from '@/stores/editorStore';
 import { useViewport } from '@/hooks/useViewport';
-import { startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
+import { pauseGameSounds, startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { useRenderErrorStore } from '@/stores/renderErrorStore';
 
@@ -118,7 +118,7 @@ describe('CanvasArea', () => {
 
   // #8887: the render-error notice must be mounted over the viewport, or a
   // stopped viewport is back to freezing with no explanation.
-  it('starts the sounds of the game with Play, and ends them with Stop (#10673)', () => {
+  it('starts the sounds of the game with Play, holds them with Pause, and ends them with Stop (#10673)', () => {
     mockEditorStore();
     const { rerender } = render(<CanvasArea />);
     expect(startGameSounds).not.toHaveBeenCalled();
@@ -130,6 +130,7 @@ describe('CanvasArea', () => {
     vi.mocked(stopGameSounds).mockClear();
     mockEditorStore({ engineMode: 'paused' });
     rerender(<CanvasArea />);
+    expect(pauseGameSounds).toHaveBeenCalledTimes(1);
     expect(stopGameSounds).not.toHaveBeenCalled();
     mockEditorStore({ engineMode: 'edit' });
     rerender(<CanvasArea />);

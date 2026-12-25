@@ -9,7 +9,7 @@ import { getWasmModule } from '@/hooks/useEngine';
 import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
-import { startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
+import { pauseGameSounds, startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { InitOverlay } from './InitOverlay';
 import { RenderErrorNotice } from './RenderErrorNotice';
 import { ViewPresetButtons } from './ViewPresetButtons';
@@ -73,7 +73,8 @@ export function CanvasArea() {
   // By the mode, so also after a stop that the engine reports, such as Esc.
   useEffect(() => {
     if (engineMode === 'play') startGameSounds();
-    else if (engineMode === 'edit') stopGameSounds();
+    else if (engineMode === 'paused') pauseGameSounds();
+    else stopGameSounds();
   }, [engineMode]);
 
   // Build key→action map from customizable registry (re-reads on each render

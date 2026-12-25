@@ -1,54 +1,154 @@
 /**
  * @vitest-environment jsdom
+ *
+ * With the real `audioManager`: only the browser's audio nodes are replaced. What counts is
+ * which of them still sound.
  */
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { useEditorStore } from '@/stores/editorStore';
 import type { AudioData } from '@/stores/slices/types';
 import { audioManager } from '../audioManager';
-import { startGameSounds, stopGameSounds } from '../gameSounds';
+import { resetEntityAudioGraph } from '../entityAudioGraph';
+import { pauseGameSounds, startGameSounds, stopGameSounds } from '../gameSounds';
 
+interface Sound { clip: string; gain: () => number }
+let sounding: Set<Sound>;
+let contextState: 'running' | 'suspended';
+
+class Param {
+  value = 1;
+  cancelScheduledValues() {}
+  setValueAtTime(value: number) { this.value = value; }
+  linearRampToValueAtTime(value: number) { this.value = value; }
+}
+class Node {
+  gain = new Param();
+  connect<T>(target: T): T { return target; }
+  disconnect() {}
+}
+class Source extends Node {
+  buffer: { clip: string } | null = null;
+  loop = false;
+  playbackRate = new Param();
+  onended: (() => void) | null = null;
+  private sound: Sound | null = null;
+  private output: Node | null = null;
+  override connect<T>(target: T): T { this.output = target as Node; return target; }
+  start() {
+    this.sound = { clip: this.buffer!.clip, gain: () => this.output!.gain.value };
+    sounding.add(this.sound);
+  }
+  stop() { if (this.sound) sounding.delete(this.sound); }
+}
+class Context {
+  currentTime = 0;
+  destination = new Node();
+  get state() { return contextState; }
+  createGain() { return new Node(); }
+  createBufferSource() { return new Source(); }
+  decodeAudioData(data: ArrayBuffer) { return Promise.resolve({ clip: new TextDecoder().decode(data) }); }
+  suspend() { contextState = 'suspended'; return Promise.resolve(); }
+  resume() { contextState = 'running'; return Promise.resolve(); }
+}
+
+const audible = () => [...sounding].map(({ clip }) => clip).toSorted();
 const node = (entityId: string) => ({ entityId, name: entityId, parentId: null, children: [], components: [], visible: true });
-const audio = (autoplay: boolean, assetId: string | null = 'clip') => ({ autoplay, assetId } as AudioData);
-
-const spies = () => ({
-  play: vi.spyOn(audioManager, 'play').mockImplementation(() => {}),
-  stop: vi.spyOn(audioManager, 'stop').mockImplementation(() => {}),
-  oneShots: vi.spyOn(audioManager, 'cancelAllOneShots').mockImplementation(() => {}),
+const audio = (assetId: string | null, autoplay: boolean): AudioData => ({
+  assetId, autoplay, volume: 0.8, pitch: 1, loopAudio: true, spatial: false, maxDistance: 50, refDistance: 1, rolloffFactor: 1, bus: 'music',
 });
-let play: ReturnType<typeof spies>['play'];
-let stop: ReturnType<typeof spies>['stop'];
-let oneShots: ReturnType<typeof spies>['oneShots'];
+
+beforeAll(async () => {
+  sounding = new Set();
+  contextState = 'running';
+  vi.stubGlobal('AudioContext', Context);
+  for (const clip of ['song', 'creak', 'pad', 'drums', 'bang']) {
+    await audioManager.loadBuffer(clip, new TextEncoder().encode(clip).buffer as ArrayBuffer);
+  }
+});
+afterAll(() => { vi.unstubAllGlobals(); });
 
 beforeEach(() => {
-  ({ play, stop, oneShots } = spies());
-  vi.spyOn(audioManager, 'getPlayingStates').mockReturnValue({ music: true, ended: false });
-  vi.spyOn(audioManager, 'getEntitySlots').mockImplementation((id) => (id === 'music' ? ['', 'drums'] : ['']));
+  vi.useFakeTimers();
   useEditorStore.setState({
-    sceneGraph: { nodes: { music: node('music'), door: node('door'), empty: node('empty') }, rootIds: ['music', 'door', 'empty'] },
-    entityAudio: { music: audio(true), door: audio(false), empty: audio(true, null), deleted: audio(true) },
+    sceneGraph: { nodes: { music: node('music'), door: node('door'), quiet: node('quiet') }, rootIds: ['music', 'door', 'quiet'] },
+    entityAudio: { music: audio('song', true), door: audio('creak', false), quiet: audio(null, true), deleted: audio('song', true) },
   });
 });
-afterEach(() => { stopGameSounds(); vi.restoreAllMocks(); });
-
-it('starts exactly the sounds with Autoplay, once for each Play', () => {
-  startGameSounds();
-  // Resume after a pause.
-  startGameSounds();
-  expect(play.mock.calls).toEqual([['music']]);
-
+afterEach(() => {
   stopGameSounds();
-  startGameSounds();
-  expect(play).toHaveBeenCalledTimes(2);
+  for (const trackId of audioManager.getAdaptiveTracks()) audioManager.stopAdaptiveMusic(trackId);
+  audioManager.destroyAll();
+  resetEntityAudioGraph();
+  sounding.clear();
+  vi.useRealTimers();
 });
 
-it('ends every sound with Stop, also those that a script started', () => {
+it('starts exactly the sounds with Autoplay, although no object was selected since the scene was opened', () => {
   startGameSounds();
+  expect(audible()).toEqual(['song']);
+  // A script can play the others.
+  audioManager.play('door');
+  expect(audible()).toEqual(['creak', 'song']);
+});
+
+it('ends everything with Stop: objects, layers, music of stems only, and one-shots', () => {
+  startGameSounds();
+  audioManager.play('door');
+  audioManager.addLayer('music', 'more', 'drums');
+  // On an object without a sound of its own.
+  audioManager.addLayer('quiet', 'layer', 'pad');
+  audioManager.setAdaptiveMusic('main', [{ name: 'pad', assetId: 'pad' }, { name: 'drums', assetId: 'drums' }]);
+  audioManager.setMusicIntensity('main', 1);
+  audioManager.playOneShot('bang');
+  expect(audible()).toEqual(['bang', 'creak', 'drums', 'drums', 'pad', 'pad', 'song']);
+
   stopGameSounds();
-  expect(stop.mock.calls).toEqual([['music', ''], ['music', 'drums'], ['ended', '']]);
-  expect(oneShots).toHaveBeenCalledTimes(1);
+  expect(audible()).toEqual([]);
+  // The music that a script set up does not come back by itself.
+  startGameSounds();
+  expect(audible()).toEqual(['song']);
+});
+
+it('plays the music of the author in every game', () => {
+  audioManager.setAdaptiveMusic('own', [{ name: 'pad', assetId: 'pad' }]);
+  startGameSounds();
+  expect(audible()).toEqual(['pad', 'song']);
+  stopGameSounds();
+  expect(audible()).toEqual([]);
+  startGameSounds();
+  expect(audible()).toEqual(['pad', 'song']);
+});
+
+it('starts each game with the sound as its author made it, whatever a script did to it', () => {
+  startGameSounds();
+  audioManager.fadeOut('music', 5000);
+  stopGameSounds();
+  startGameSounds();
+  expect([...sounding].map(({ clip, gain }) => [clip, gain()])).toEqual([['song', 0.8]]);
+  // The end of the old fade belongs to the last game.
+  vi.advanceTimersByTime(6000);
+  expect(audible()).toEqual(['song']);
+});
+
+it('holds every sound with Pause, and goes on without starting any anew', () => {
+  startGameSounds();
+  pauseGameSounds();
+  expect(contextState).toBe('suspended');
+  startGameSounds();
+  expect(contextState).toBe('running');
+  expect(audible()).toEqual(['song']);
+
+  pauseGameSounds();
+  stopGameSounds();
+  // Or no preview in the editor could be heard.
+  expect(contextState).toBe('running');
 });
 
 it('leaves a preview alone while no game runs', () => {
+  audioManager.createInstance('door', 'creak', audio('creak', false));
+  audioManager.play('door');
+  pauseGameSounds();
   stopGameSounds();
-  expect(stop).not.toHaveBeenCalled();
+  expect(audible()).toEqual(['creak']);
+  expect(contextState).toBe('running');
 });
