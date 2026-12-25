@@ -44,7 +44,7 @@ function design(one: UIScreen) {
         screens: { open: () => [one], override: () => undefined, act: () => false, change: () => false, visible: () => ({}), version: () => 0 },
         state: { get: () => undefined },
       }),
-      onChange: () => () => {}, write: () => false, press: () => false, report: () => {},
+      onChange: () => () => {}, conversation: () => null, write: () => false, press: () => false, report: () => {},
     },
   });
 }

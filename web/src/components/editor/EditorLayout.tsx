@@ -40,7 +40,6 @@ const QuickStartDialog = lazy(() => import('../onboarding/QuickStartDialog').the
 
 import { WorkspaceProvider } from './WorkspaceProvider';
 import { SceneTransitionOverlay } from './SceneTransitionOverlay';
-import { DialogueOverlay } from '../game/DialogueOverlay';
 import { TutorialOverlay } from './TutorialOverlay';
 import { OnboardingGate } from '../onboarding/OnboardingGate';
 import { OnboardingChecklist } from './OnboardingChecklist';
@@ -714,7 +713,6 @@ export function EditorLayout() {
         <ProjectSetChoiceDialog />
         <ChatOverlay />
         <SceneTransitionOverlay />
-        <DialogueOverlay />
         <TutorialOverlay />
         <OnboardingChecklist />
         <TokenDepletedModal />
@@ -783,7 +781,6 @@ export function EditorLayout() {
       <ProjectSetChoiceDialog />
       <ChatOverlay />
       <SceneTransitionOverlay />
-      <DialogueOverlay />
       <TutorialOverlay />
       <OnboardingChecklist />
       <TokenDepletedModal />

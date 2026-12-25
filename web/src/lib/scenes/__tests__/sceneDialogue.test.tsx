@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { DialogueTreeEditor } from '@/components/editor/DialogueTreeEditor';
-import { DialogueOverlay } from '@/components/game/DialogueOverlay';
+import { createConversationBox } from '@/lib/gameUi/conversationBox';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 import { dialogueHandlers } from '@/lib/chat/handlers/dialogueHandlers';
@@ -12,7 +12,7 @@ import { recoveryProjectOpening } from '@/lib/storage/autoSave';
 import { dismissToast, showPersistentError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import {
-  MAX_CONDITION_DEPTH, MAX_DIALOGUE_HOPS, MAX_DIALOGUE_LIST, MAX_DIALOGUE_WORK, setDialogueReporter, useDialogueStore, variablesOf, type Condition, type DialogueNode, type DialogueTree,
+  MAX_CONDITION_DEPTH, MAX_DIALOGUE_HOPS, MAX_DIALOGUE_LIST, MAX_DIALOGUE_WORK, setDialogueReporter, useDialogueStore, variablesOf, editorDialogue, type Condition, type DialogueNode, type DialogueTree,
 } from '@/stores/dialogueStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { createSceneTestStore } from '@/stores/slices/__tests__/sceneSliceTestStore';
@@ -695,13 +695,17 @@ describe('dialogue that cannot be trusted', () => {
     unmount();
 
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    useEditorStore.setState({ engineMode: 'play' });
+    vi.stubGlobal('requestAnimationFrame', (draw: () => void) => { draw(); return 1; });
     for (const { id } of dialogue().dialogueTrees.t.nodes) {
       dialogue().updateTree('t', { startNodeId: id });
       dialogue().startDialogue('t');
-      render(<DialogueOverlay />).unmount();
+      const root = document.createElement('div');
+      createConversationBox({
+        root, game: root, session: { conversation: () => editorDialogue, onChange: () => () => {}, report: vi.fn() },
+        escape: () => false, opened: () => {}, closed: () => {},
+      }).destroy();
     }
-    useEditorStore.setState({ engineMode: 'edit' });
+    vi.unstubAllGlobals();
   });
 
   it('lets a save go ahead without the trees when they cannot be added, and says so', () => {

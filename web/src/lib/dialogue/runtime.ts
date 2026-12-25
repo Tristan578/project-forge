@@ -462,9 +462,16 @@ export interface DialogueRuntime {
   processCurrentNode: () => void;
   /** Hear about each dialogue that starts or ends, and each choice. Returns a function that stops it. */
   onEvent: (listener: (event: DialogueEvent) => void) => () => void;
+  /** Called after each change of the running dialogue. Returns a function that ends it. */
+  onChange: (listener: () => void) => () => void;
 }
 
-export function createDialogueRuntime({ get, set, stopped, note }: DialogueHost): DialogueRuntime {
+export function createDialogueRuntime({ get, set: write, stopped, note }: DialogueHost): DialogueRuntime {
+  const changeListeners = new Set<() => void>();
+  const set: DialogueHost['set'] = (change) => {
+    write(change);
+    for (const listener of changeListeners) listener();
+  };
   /** What the author has been told in this session. */
   const told = new Set<string>();
   /** Say something in the script console, once per session for each `about`. */
@@ -572,7 +579,7 @@ export function createDialogueRuntime({ get, set, stopped, note }: DialogueHost)
           // Add to history and set displayed text
           stopAt({
             displayedText: currentNode.text,
-            typewriterComplete: true,
+            typewriterComplete: false,
             history: [
               ...get().runtime.history.slice(1 - MAX_DIALOGUE_LIST),
               { speaker: currentNode.speaker, text: currentNode.text },
@@ -880,6 +887,10 @@ export function createDialogueRuntime({ get, set, stopped, note }: DialogueHost)
     onEvent: (listener) => {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
+    },
+    onChange: (listener) => {
+      changeListeners.add(listener);
+      return () => { changeListeners.delete(listener); };
     },
   };
 }

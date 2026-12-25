@@ -8,6 +8,7 @@
  */
 import type { GameSession, SessionUi } from '@/lib/gameSession/gameSession';
 import type { UIScreen, UIWidget } from '@/stores/uiBuilderTypes';
+import { createConversationBox } from './conversationBox';
 import { createImageCheck } from './images';
 import { MAX_ALL_TEXT, MAX_DRAWN, MAX_LEVELS, MAX_TEXT_PER_FRAME, MAX_WIDGETS_PER_FRAME } from './limits';
 import { createMenuInput } from './menuInput';
@@ -36,7 +37,7 @@ export interface UiRendererHost {
   root: HTMLElement;
   /** What the game is drawn on. It has the keys while no menu is open. */
   game: HTMLElement;
-  session: Pick<GameSession, 'ui' | 'onChange' | 'write' | 'press' | 'report'>;
+  session: Pick<GameSession, 'ui' | 'onChange' | 'write' | 'press' | 'report' | 'conversation'>;
   /** Escape was pressed on a screen, and `inMenu` says on which kind. Returns whether that did something. */
   escape: (inMenu: boolean) => boolean;
   /**
@@ -95,11 +96,28 @@ export function createUiRenderer({
     const area = item.widget.type === 'scroll_view' ? item.face.firstElementChild : item.widget.type === 'grid' ? item.face : null;
     return scrolls(area) && item.outer.style.display !== 'none' ? area : null;
   };
+  /** The screens. A conversation is drawn above them. */
+  const layer = make('div', { ...fill });
+  root.append(layer);
   const input = design ? null : createMenuInput({
     root, game, mayTakeFocusAtStart,
+    isCovered: () => conversation?.isOpen() ?? false,
     menu: () => topMenu()?.element ?? null,
     controls: (inside) => (open.find(({ element }) => element === inside)?.views ?? []).flatMap(withCells).map(stopOf).filter((stop) => stop !== null),
     escape: () => escape(topMenu() !== null),
+  });
+  const conversation = design ? null : createConversationBox({
+    root, game, session,
+    escape: () => escape(true),
+    opened: () => {
+      // It remembers where the focus was in the menu, while that is still there.
+      input?.menuChanged(false);
+      layer.toggleAttribute('inert', true);
+    },
+    closed: () => {
+      layer.toggleAttribute('inert', false);
+      input?.menuChanged(false);
+    },
   });
 
   const request = () => {
@@ -435,7 +453,7 @@ export function createUiRenderer({
   // --- Drawing ---------------------------------------------------------------
 
   const clear = () => {
-    root.replaceChildren();
+    layer.replaceChildren();
     open = [];
     allViews = [];
     allText = drawn = cursor = left = 0;
@@ -452,8 +470,8 @@ export function createUiRenderer({
       forget(open.filter((item) => !kept.includes(item)).flatMap(({ views }) => views));
       open = wanted.map((screen) => kept.find((item) => item.screen === screen) ?? createScreen(screen));
       // In place, because an element that is moved loses the focus.
-      for (const element of [...root.children]) if (!open.some((item) => item.element === element)) element.remove();
-      open.forEach(({ element }, index) => { if (root.children[index] !== element) root.insertBefore(element, root.children[index] ?? null); });
+      for (const element of [...layer.children]) if (!open.some((item) => item.element === element)) element.remove();
+      open.forEach(({ element }, index) => { if (layer.children[index] !== element) layer.insertBefore(element, layer.children[index] ?? null); });
       const menu = topMenu();
       const menuIndex = menu ? open.indexOf(menu) : 0;
       open.forEach(({ element }, index) => element.toggleAttribute('inert', !design && index < menuIndex));
@@ -542,6 +560,7 @@ export function createUiRenderer({
   return {
     setInsets: (next) => {
       insets = next;
+      conversation?.setInsets(next);
       layoutNeeded = true;
       request();
     },
@@ -551,8 +570,10 @@ export function createUiRenderer({
       stopListening();
       resized.disconnect();
       root.removeEventListener('mousedown', keepFocus);
+      conversation?.destroy();
       input?.destroy();
       clear();
+      layer.remove();
     },
   };
 }

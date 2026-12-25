@@ -18,7 +18,7 @@ export {
 export type { DialogueEvent, DialogueHistoryEntry, DialogueRuntimeState } from '@/lib/dialogue/runtime';
 export { MAX_DIALOGUE_WORK } from '@/lib/scripting/scriptLimits';
 
-interface DialogueStore extends DialogueData, Omit<DialogueRuntime, 'get' | 'onEvent'> {
+interface DialogueStore extends DialogueData, Omit<DialogueRuntime, 'get' | 'onEvent' | 'onChange'> {
   // Data - the project's, saved with every scene (`lib/scenes/projectSet.ts`)
   dialogueTrees: Record<string, DialogueTree>;
   /** `dialogueTrees` as they were last loaded or saved, to tell whether they were edited since. */
