@@ -1369,10 +1369,13 @@ describe('useGenerationPolling', () => {
       expect(mockImportAudio).toHaveBeenCalledWith(
         'data:audio/mpeg;base64,dGVzdA==',
         expect.any(String),
+        expect.any(String),
       );
     });
 
     expect(mockSetAudio).toHaveBeenCalledWith('ent-music-1', expect.objectContaining({
+      // The id of the clip, so that it is found again after a reload.
+      assetId: mockImportAudio.mock.lastCall![2],
       loopAudio: true,
       bus: 'music',
       autoplay: true,

@@ -5,7 +5,7 @@ import { X, Image as ImageIcon, Pencil } from 'lucide-react';
 import { useEditorStore, type SpriteData, type SpriteAnchor } from '@/stores/editorStore';
 import { PixelArtEditor } from './PixelArtEditor';
 import { readTextureFile, fileReadFailureMessage, textureLoadFailureMessage } from '@/lib/engine/textureFormatGuard';
-import { importProjectFile } from '@/lib/assets/projectAssets';
+import { importTexture } from '@/lib/assets/importFiles';
 import { showError } from '@/lib/toast';
 
 /** Anchor point grid positions */
@@ -28,7 +28,6 @@ export function SpriteInspector() {
   const [pixelEditorOpen, setPixelEditorOpen] = useState(false);
 
   const setSpriteData = useEditorStore((s) => s.setSpriteData);
-  const loadTexture = useEditorStore((s) => s.loadTexture);
 
   const handleUpdate = useCallback(
     (partial: Partial<SpriteData>) => {
@@ -57,13 +56,11 @@ export function SpriteInspector() {
     // is caught rather than left to propagate because this is an event
     // handler, where a rejection reaches nobody.
     try {
-      importProjectFile(file, 'texture', (assetId) => assetId
-        ? loadTexture(dataUrl, file.name, primaryId, 'sprite', assetId)
-        : loadTexture(dataUrl, file.name, primaryId, 'sprite'));
+      importTexture(useEditorStore.getState(), { name: file.name, data: dataUrl }, primaryId, 'sprite');
     } catch (error) {
       showError(textureLoadFailureMessage(file.name, error));
     }
-  }, [primaryId, loadTexture]);
+  }, [primaryId]);
 
   const handleSelectTexture = useCallback((assetId: string) => {
     if (!primaryId) return;

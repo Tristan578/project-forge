@@ -7,7 +7,7 @@ const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
 /** What a stored file is. A `data_texture` holds numbers, such as a normal map. */
-export const PROJECT_ASSET_KINDS = ['model', 'texture', 'data_texture'] as const;
+export const PROJECT_ASSET_KINDS = ['model', 'texture', 'data_texture', 'audio'] as const;
 export type ProjectAssetKind = (typeof PROJECT_ASSET_KINDS)[number];
 
 export const PROJECT_ASSET_LIMITS = {

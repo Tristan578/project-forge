@@ -9,6 +9,7 @@ import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useAIGeneration } from '@/hooks/useAIGeneration';
 import { useGenerationGate } from '@/hooks/useGenerationGate';
 import { GenerationUnavailableNotice } from './GenerationUnavailableNotice';
+import { generatedAudioSink } from '@/lib/assets/importFiles';
 import { attachGeneratedAudio } from '@/lib/generate/attachGeneratedAudio';
 import { EmptyArtifactError } from '@/lib/generate/emptyArtifactError';
 
@@ -112,7 +113,7 @@ export function GenerateSoundDialog({ isOpen, onClose, entityId }: GenerateSound
         prompt: soundType === 'sfx' ? sfxPrompt.trim() : voiceText.trim(),
         audioBase64: data.audioBase64,
         entityId: attachToEntity && entityId ? entityId : undefined,
-        sink: store,
+        sink: generatedAudioSink(store),
       });
     });
 

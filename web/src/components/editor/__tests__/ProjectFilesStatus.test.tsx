@@ -56,16 +56,35 @@ describe('ProjectFilesStatus', () => {
   it('names failed files with their reasons', () => {
     useProjectAssets.setState({
       stored: new Set(['hero']),
-      failedUploads: { a: { name: 'a.png', reason: 'The image is damaged.' } },
+      failedUploads: { 'p/a': { name: 'a.png', reason: 'The image is damaged.', projectId: 'p', canRetry: true } },
       failedRestores: { b: { name: 'b.png', reason: 'it could not be downloaded' } },
     });
     render(<ProjectFilesStatus />);
     expect(screen.getByText('a.png: The image is damaged.')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Download: a.png' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Download: b.png' })).toBeNull();
     expect(screen.getByText('b.png: it could not be downloaded')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Retry: store these files' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Try again: load these files' })).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss: a.png' }));
     expect(useProjectAssets.getState().failedUploads).toEqual({});
+  });
+
+  it('keeps the files of another project apart, and offers no retry for a refused one', () => {
+    useProjectAssets.setState({
+      stored: new Set(['hero']),
+      failedUploads: {
+        'p/a': { name: 'sfx-boom', reason: 'the editor could not use it', projectId: 'p', canRetry: false },
+        'q/a': { name: 'theirs.png', reason: 'The upload was interrupted.', projectId: 'q', canRetry: true },
+      },
+    });
+    render(<ProjectFilesStatus />);
+    expect(screen.getByText('Not stored with your project:').parentElement!.textContent).not.toContain('theirs.png');
+    expect(screen.getByText(/project you had open before/).parentElement!.textContent).toContain('theirs.png');
+    expect(screen.queryByRole('button', { name: 'Retry: store these files' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry: store the files of the other project' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss: theirs.png' }));
+    expect(Object.keys(useProjectAssets.getState().failedUploads)).toEqual(['p/a']);
   });
 
   it('offers no second try for a model that cannot be shown', () => {

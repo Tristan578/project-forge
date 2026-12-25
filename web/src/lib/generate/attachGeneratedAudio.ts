@@ -18,9 +18,10 @@
 import type { AudioData } from '@/stores/slices/types';
 import { inferSfxCategory, getSpatialDefaults } from '@/lib/generate/postProcess';
 
-/** The two store actions this needs, passed in rather than imported. */
+/** The two actions this needs, passed in rather than imported. */
 export interface GeneratedAudioSink {
-  importAudio: (dataBase64: string, name: string) => void;
+  /** `importGeneratedSound`, which gives the clip an id and stores it with the project. */
+  importSound: (dataBase64: string, name: string) => { assetId: string; success: boolean; error?: string | undefined };
   setAudio: (entityId: string, data: Partial<AudioData>) => void;
 }
 
@@ -57,16 +58,23 @@ const MUSIC_DEFAULTS = {
   // misspelling a compile error instead.
 } as const satisfies Partial<AudioData>;
 
-/**
- * The asset name is also what lands in the entity's `assetId`, which is not an
- * asset id — see the header of `lib/audio/entityAudioGraph.ts` for why the
- * engine leaves us no way to supply one.
- */
+/** What the person sees. The entity holds the clip's id. */
 export function generatedAudioAssetName(kind: GeneratedAudioKind, prompt: string): string {
   return `${kind}-${prompt.slice(0, 20)}`;
 }
 
-/** Returns the asset name the clip was imported under. */
+/** The clip exists, and the editor could not take it. The message is for the person. */
+export class SoundNotImportedError extends Error {
+  constructor(reason = 'the engine refused it') {
+    super(`The sound was generated, but could not be imported: ${reason}. You can download it in the Assets panel.`);
+    this.name = 'SoundNotImportedError';
+  }
+}
+
+/**
+ * Returns the asset name the clip was imported under.
+ * @throws {SoundNotImportedError} When it was refused. No entity is changed then.
+ */
 export function attachGeneratedAudio({
   kind,
   prompt,
@@ -75,15 +83,16 @@ export function attachGeneratedAudio({
   sink,
 }: AttachGeneratedAudioOptions): string {
   const assetName = generatedAudioAssetName(kind, prompt);
-  sink.importAudio(audioBase64, assetName);
+  const { assetId, success, error } = sink.importSound(audioBase64, assetName);
+  if (!success) throw new SoundNotImportedError(error);
 
   if (entityId) {
     if (kind === 'music') {
-      sink.setAudio(entityId, { assetId: assetName, pitch: 1.0, bus: 'music', ...MUSIC_DEFAULTS });
+      sink.setAudio(entityId, { assetId, pitch: 1.0, bus: 'music', ...MUSIC_DEFAULTS });
     } else {
       const spatial = getSpatialDefaults(kind === 'voice' ? 'voice' : inferSfxCategory(prompt));
       sink.setAudio(entityId, {
-        assetId: assetName,
+        assetId,
         volume: spatial.volume,
         pitch: 1.0,
         loopAudio: spatial.loopAudio,

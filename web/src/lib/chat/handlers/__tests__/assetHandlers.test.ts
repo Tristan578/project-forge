@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { assetHandlers } from '../assetHandlers';
 import { invokeHandler } from './handlerTestUtils';
 
@@ -224,7 +224,14 @@ describe('assetHandlers', () => {
       });
 
       expect(result.success).toBe(true);
-      expect(store.importAudio).toHaveBeenCalledWith('UklGR...', 'bgm.mp3');
+      // The id is what the scene and the stored file agree on.
+      expect(store.importAudio).toHaveBeenCalledWith('UklGR...', 'bgm.mp3', expect.stringMatching(/^[0-9a-f-]{36}$/));
+    });
+
+    it('says why the editor refused the sound', async () => {
+      const importAudio = vi.fn(() => ({ success: false, error: 'too long' }));
+      const { result } = await invokeHandler(assetHandlers, 'import_audio', { dataBase64: 'UklGR...', name: 'bgm.mp3' }, { importAudio });
+      expect(result).toEqual({ success: false, error: 'too long' });
     });
 
     it('rejects empty name', async () => {

@@ -125,6 +125,12 @@ describe('storing a file', () => {
     expect((await beginAssetUpload(ana, project, describeFile(png(4, 4), { kind: 'model' }))).status).toBe('upload');
   });
 
+  it('does not take a stored image for a sound', async () => {
+    const project = await seedProject(ana);
+    await store(ana, project, png(4, 4));
+    expect((await beginAssetUpload(ana, project, describeFile(png(4, 4), { kind: 'audio' }))).status).toBe('upload');
+  });
+
   it.each([
     ['other bytes than announced', png(4, 4), png(5, 5)],
     ['a file that is not an image', new Uint8Array([1, 2, 3]), new Uint8Array([1, 2, 3])],
@@ -252,6 +258,15 @@ describe('limits', () => {
       (SELECT id FROM asset_blobs WHERE sha256 = ${createHash('sha256').update(png(5, 5)).digest('hex')})`;
     const refused = await beginAssetUpload(ana, one, claim(500 * MB));
     expect(refused).toMatchObject({ status: 'over_quota', usedBytes: png(4, 4).length });
+  });
+
+  // The browser cannot be asked what was generated, or anyone could get past their limit.
+  it('has no exception for a file that is said to be generated', async () => {
+    const project = await seedProject(ana);
+    for (let i = 0; i < 10; i += 1) await beginAssetUpload(ana, project, claim(50 * MB));
+    await sql()`INSERT INTO token_usage (user_id, operation, tokens, source) VALUES (${ana.id}, 'texture_generation', 30, 'monthly')`;
+    const said = { ...claim(MB), origin: 'generated' } as NewAsset;
+    expect((await beginAssetUpload(ana, project, said)).status).toBe('over_quota');
   });
 
   it('stops at the number of files in a project', async () => {
