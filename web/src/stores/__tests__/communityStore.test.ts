@@ -391,6 +391,15 @@ describe('communityStore', () => {
       },
     );
 
+    it.each([
+      [{ error: 'This game is too big to copy.' }, 'This game is too big to copy.'],
+      [{}, 'The game could not be copied. Try again.'],
+    ])('says why a game was not copied: %j', async (body, message) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify(body), { status: 413 }));
+      await expect(useCommunityStore.getState().forkGame('game-1')).rejects.toThrow(message);
+    });
+
     it('should handle fork error', async () => {
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       vi.mocked(fetch).mockResolvedValue({

@@ -11,7 +11,7 @@ use crate::core::{
 // Editor-only: consumed solely by the selection-emit systems below, which
 // already carry `#[cfg(not(feature = "runtime"))]`.
 #[cfg(not(feature = "runtime"))]
-use crate::core::selection::{Selection, SelectionChangedEvent};
+use crate::core::selection::{Selection, SelectionReported};
 use super::events;
 
 /// System that applies pending particle presets and single values (always-active), in the
@@ -196,7 +196,7 @@ pub(super) fn emit_particle_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &ParticleData, Option<&ParticleEnabled>), Changed<ParticleData>>,
     selection_query: Query<(&EntityId, Option<&ParticleData>, Option<&ParticleEnabled>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {

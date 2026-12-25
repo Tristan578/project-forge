@@ -336,6 +336,8 @@ export async function deleteUserAccount(userId: string): Promise<void> {
 
   // 8. Projects (after generation_jobs)
   if (projectIds.length > 0) {
+    // In the order in which uploads and saves lock them (`storage` in lib/projects/scenes.ts), or the two could wait for each other for ever.
+    statements.push(neonSql`SELECT id FROM projects WHERE user_id = ${userId} ORDER BY id FOR UPDATE`);
     statements.push(neonSql`DELETE FROM projects WHERE user_id = ${userId}`);
   }
 

@@ -87,7 +87,15 @@ impl SceneSnapshot {
     /// `editing` says that the editor shows Edit mode. The two can only disagree
     /// through a bug. The author then changes the live scene, so the snapshot would
     /// drop that work without a word: the live scene is the answer.
-    pub fn authored(&self, mode: EngineMode, editing: bool) -> Option<&Self> {
+    ///
+    /// `mode_changed` says that the mode changed in this very frame. Exports run at the end
+    /// of it. With Play the game has then moved things already, and the editor has not heard
+    /// of the mode yet. With Stop the objects have only just been put back. The snapshot holds
+    /// the author's scene in both cases, with the edits that were sent before.
+    pub fn authored(&self, mode: EngineMode, mode_changed: bool, editing: bool) -> Option<&Self> {
+        if mode_changed {
+            return Some(self);
+        }
         if editing && !mode.is_edit() {
             tracing::error!("The editor shows Edit mode, but the engine is in {:?}; saving the live scene", mode);
         }

@@ -5,15 +5,17 @@ import { notifyCaptureWorkloadChange, observeCaptureGraph } from '@/lib/perf/cap
 
 import { useEditorStore, type SceneGraph, type TransformData, type SnapSettings, type CameraPreset, type CoordinateMode, type EngineMode } from '@/stores/editorStore';
 import { saveAutoSave } from '@/lib/sceneFile';
+import { settleReparent } from '@/lib/engine/reparentResults';
 import { showError } from '@/lib/toast';
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
-import { isRecoverySettling, keepRecoveryCopy, recoverySceneLoaded } from '@/lib/storage/autoSave';
+import { keepRecoveryCopy, recoverySceneLoaded } from '@/lib/storage/autoSave';
 import { invalidateSceneCache } from '@/lib/ai/cachedContext';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
 import { takeStagedSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { foldCompletionModeIntoSceneJson } from '@/lib/scenes/sceneCompletionMode';
 import { foldDialogueIntoSceneJson } from '@/lib/scenes/sceneDialogue';
 import { foldGameUiIntoSceneJson } from '@/lib/scenes/sceneGameUi';
+import { endSceneExport, noteSceneEdited, noteSceneGraph, noteSceneLoaded } from '@/lib/scenes/sceneEdits';
 import { foldSceneIdIntoSceneJson } from '@/lib/scenes/sceneSetKeys';
 import { foldArrangementIntoSceneJson, useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useDialogueStore } from '@/stores/dialogueStore';
@@ -26,33 +28,15 @@ import type { SceneNode } from '@/stores/slices/types';
 import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
-import { DEBOUNCE_TRANSFORM_AUTOSAVE_MS } from '@/lib/config/timeouts';
 import { recordEntityObservation } from '@/lib/game-creation/engineObservation';
 import { foldExportedSceneJson } from '@/lib/prefabs/prefabSceneFold';
 import { spriteAnimationAtModeChange } from '@/lib/sprite/playSpriteAnimation';
+import { foldSceneNameIntoSceneJson } from '@/lib/scenes/sceneName';
 import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
-
-const TRANSFORM_DEBOUNCE_MS = DEBOUNCE_TRANSFORM_AUTOSAVE_MS;
 
 /** Whether the project's game UI or dialogue was edited since they were loaded or saved. */
 const editorDataEditedSinceLoad = () =>
   useUIBuilderStore.getState().editedSinceLoad() || useDialogueStore.getState().editedSinceLoad();
-
-// Debounced auto-save: triggers export_scene command after inactivity
-let autoSaveTimer: ReturnType<typeof setTimeout> | null = null;
-function scheduleAutoSave() {
-  // While a project settles, keep the first deadline: pushing it back for each edit
-  // would let those edits count as part of the project as it was opened.
-  if (autoSaveTimer && isRecoverySettling()) return;
-  if (autoSaveTimer) clearTimeout(autoSaveTimer);
-  autoSaveTimer = setTimeout(() => {
-    autoSaveTimer = null;
-    const state = useEditorStore.getState();
-    if (state.autoSaveEnabled && state.engineMode === 'edit') {
-      state.saveScene();
-    }
-  }, TRANSFORM_DEBOUNCE_MS);
-}
 
 export function handleTransformEvent(
   type: string,
@@ -72,10 +56,14 @@ export function handleTransformEvent(
   switch (type) {
     case 'SELECTION_CHANGED': {
       const payload = castPayload<{ selectedIds: string[]; primaryId: string | null; primaryName: string | null }>(data);
-      useEditorStore.getState().setSelection(
+      const state = useEditorStore.getState();
+      const ownName = payload.primaryId === null ? undefined : state.sceneGraph?.nodes[payload.primaryId]?.name;
+      state.setSelection(
         payload.selectedIds,
         payload.primaryId,
-        payload.primaryName
+        // The engine sends no name after a delete, and the name of the object that was
+        // clicked away after a Ctrl+click.
+        ownName ?? payload.primaryName
       );
       // When selection becomes empty the inspector must not show stale transform
       // data for the previously-selected entity. This covers the delete flow:
@@ -103,9 +91,7 @@ export function handleTransformEvent(
       }
       useEditorStore.getState().setFullGraph(payload);
       useEditorStore.getState().recomputeLightState(payload);
-      // Mark scene as modified and trigger debounced auto-save
-      useEditorStore.setState({ sceneModified: true });
-      scheduleAutoSave();
+      noteSceneGraph(payload);
       // Invalidate scene context cache so the next AI call rebuilds it
       invalidateSceneCache();
       return true;
@@ -115,9 +101,7 @@ export function handleTransformEvent(
       const node = castPayload<SceneNode>(data);
       useEditorStore.getState().addNode(node);
       useEditorStore.getState().onLightNodeAdded(node);
-      useEditorStore.setState({ sceneModified: true });
-      scheduleAutoSave();
-      invalidateSceneCache(); // PF-319: AI must see new entities
+      noteSceneEdited(); // PF-319: AI must see new entities
       return true;
     }
 
@@ -133,9 +117,7 @@ export function handleTransformEvent(
       // its sound are really released (#10574).
       useEditorStore.getState().setEntityAudio(payload.entityId, null);
       releaseEntityAudio(payload.entityId);
-      useEditorStore.setState({ sceneModified: true });
-      scheduleAutoSave();
-      invalidateSceneCache(); // PF-319: AI must not see deleted entities
+      noteSceneEdited(); // PF-319: AI must not see deleted entities
       return true;
     }
 
@@ -143,9 +125,7 @@ export function handleTransformEvent(
       const payload = castPayload<{ entityId: string } & Partial<SceneNode>>(data);
       const { entityId, ...changes } = payload;
       useEditorStore.getState().updateNode(entityId, changes);
-      useEditorStore.setState({ sceneModified: true });
-      scheduleAutoSave();
-      invalidateSceneCache(); // PF-319: AI must see renamed/modified entities
+      noteSceneEdited(); // PF-319: AI must see renamed/modified entities
       return true;
     }
 
@@ -186,12 +166,9 @@ export function handleTransformEvent(
         payload.undoDescription,
         payload.redoDescription
       );
-      // Something can be undone, so something was edited: this is the only event that
-      // reports a change of a component's values. Opening a scene empties the history.
-      if (payload.canUndo && useEditorStore.getState().engineMode === 'edit') {
-        useEditorStore.setState({ sceneModified: true });
-        scheduleAutoSave();
-      }
+      // A gizmo and the shortcuts of the viewport bypass the editor's commands. An empty
+      // history is a new scene's, and what the game does while it runs is put back.
+      if ((payload.canUndo || payload.canRedo) && useEditorStore.getState().engineMode === 'edit') noteSceneEdited();
       return true;
     }
 
@@ -215,8 +192,9 @@ export function handleTransformEvent(
     }
 
     case 'REPARENT_RESULT': {
-      const payload = castPayload<{ success: boolean; entityId: string; error?: string }>(data);
-      if (!payload.success) {
+      const payload = castPayload<{ success: boolean; entityId: string; requestId?: string | null; error?: string }>(data);
+      const isReported = settleReparent(payload.requestId, payload.success, payload.error);
+      if (!payload.success && !isReported) {
         console.error(
           `Failed to reparent entity ${payload.entityId}: ${payload.error}`
         );
@@ -244,15 +222,19 @@ export function handleTransformEvent(
       // when the running engine binary predates the change — every side effect
       // below is "the scene was exported", not "my request was answered", so
       // none of them may depend on it.
-      const { json: rawJson, name, requestId } = payload;
-      // A checkpoint's own export request (#10050) re-dispatches the raw
-      // payload and returns immediately — it is not a user-facing save, so it
+      const { requestId } = payload;
+      const { newSceneName } = useEditorStore.getState();
+      const name = newSceneName ?? payload.name;
+      const rawJson = foldSceneNameIntoSceneJson(payload.json, newSceneName ?? null);
+      const isEditedSince = endSceneExport();
+      // A checkpoint's own export request (#10050) re-dispatches the engine's
+      // payload, with the name, and returns immediately — it is not a user-facing save, so it
       // must NOT run through autosave/panic-recovery/prefab-fold below, or a
       // checkpoint capture would double as an (unwanted) autosave tick and
       // would consume this requestId's staged prefab snapshot before the
       // save it actually belongs to ever sees it.
       if (requestId?.startsWith(CHECKPOINT_EXPORT_PREFIX)) {
-        window.dispatchEvent(new CustomEvent<SceneExportedDetail>(SCENE_EXPORTED_EVENT, { detail: payload }));
+        window.dispatchEvent(new CustomEvent<SceneExportedDetail>(SCENE_EXPORTED_EVENT, { detail: { ...payload, json: rawJson, name } }));
         return true;
       }
       const state = useEditorStore.getState();
@@ -293,8 +275,6 @@ export function handleTransformEvent(
       ), state.activeSceneId);
 
       const editorDataEdited = editorDataEditedSinceLoad();
-      // The first export after opening a project shows what was opened, although the engine has reported it like edits.
-      const isAsOpened = isRecoverySettling() && !editorDataEdited;
       // Before `sceneModified` is cleared below, because it decides whether to write.
       keepRecoveryCopy(json, name, state, editorDataEdited);
 
@@ -313,9 +293,10 @@ export function handleTransformEvent(
       // Reset sceneModified since the scene has been persisted (PF-528). Not in the cloud, though: only the
       // toolbar knows when it asked for that, and clears `cloudModified` in the event below.
       useEditorStore.setState({
-        sceneModified: false,
-        ...((state.sceneModified || editorDataEdited) && !isAsOpened && state.projectId !== null ? { cloudModified: true } : {}),
-        ...(state.sceneModified && !isAsOpened ? { openSceneModified: true } : {}),
+        // An edit made while the engine was writing this export may not be in it.
+        sceneModified: isEditedSince,
+        ...(state.sceneModified || editorDataEdited ? { cloudModified: true } : {}),
+        ...(state.sceneModified ? { openSceneModified: true } : {}),
       });
       useUIBuilderStore.getState().markSaved();
       useDialogueStore.getState().markSaved();
@@ -331,13 +312,21 @@ export function handleTransformEvent(
     case 'SCENE_LOADED': {
       const payload = castPayload<{ name: string }>(data);
       recoverySceneLoaded();
+      const isEditedSince = noteSceneLoaded();
       sceneOpened();
       useEditorStore.setState({
         sceneName: payload.name,
+        newSceneName: null,
         sceneLoadCount: useEditorStore.getState().sceneLoadCount + 1,
         // The game UI and dialogue belong to the project, and can hold edits that are
         // not saved anywhere, whichever scene was opened (#10557, #10571).
-        sceneModified: editorDataEditedSinceLoad(),
+        // The assistant can also have built on the scene in the same moment as it asked for it.
+        sceneModified: isEditedSince || editorDataEditedSinceLoad(),
+        // The engine drops its history with the scene, and does not report that.
+        canUndo: false,
+        canRedo: false,
+        undoDescription: null,
+        redoDescription: null,
         openSceneModified: false,
         primaryMaterial: null,
         primaryLight: null,

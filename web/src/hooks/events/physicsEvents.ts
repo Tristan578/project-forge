@@ -44,18 +44,8 @@ const OCCLUSION_RAYCAST_PREFIX = 'audio_occlusion:';
  * `primaryPhysics` has no reader at all.
  */
 function applyPrimaryPhysics(entityId: string, physData: PhysicsData, enabled: boolean): void {
-  const primaryId = useEditorStore.getState().primaryId;
-
-  if (primaryId === entityId) {
+  applyWhenPrimary(entityId, () => {
     useEditorStore.getState().setPrimaryPhysics(physData, enabled);
-    return;
-  }
-
-  queueMicrotask(() => {
-    const state = useEditorStore.getState();
-    if (state.primaryId === entityId) {
-      state.setPrimaryPhysics(physData, enabled);
-    }
   });
 }
 
