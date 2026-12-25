@@ -5,10 +5,10 @@ import { emitStatusEvent } from './useEngineStatus';
 import { addBreadcrumb, captureException, setTag } from '@/lib/monitoring/sentry-client';
 import { showError } from '@/lib/toast';
 import { fetchWasmWithMetrics } from '@/lib/monitoring/cdnAnalytics';
-import { GPU_INIT_TIMEOUT_MS, WASM_FETCH_TIMEOUT_MS } from '@/lib/config/timeouts';
+import { GPU_INIT_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { withTimeout } from '@/lib/async/withTimeout';
 import { clearDownloadProgress, setDownloadProgress } from '@/lib/wasm/downloadProgress';
-import { DownloadFailedError } from '@/lib/wasm/steadyDownload';
+import { compileSteadily, DownloadFailedError, unpackedSize } from '@/lib/wasm/steadyDownload';
 import { checkCommandBatch, checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
 import { resetPlayTickSnapshot } from '@/hooks/events/playTickSnapshot';
 
@@ -374,16 +374,6 @@ export async function fetchWasmManifest(basePath: string, signal?: AbortSignal):
   }
 }
 
-/**
- * The size to measure the download against. The browser unpacks the file on the way, so the
- * `Content-Length` of a packed answer is far too small; a manifest states the unpacked size.
- */
-function unpackedSize(manifest: WasmManifest | null, response: Response): number | null {
-  if (manifest?.wasmBytes) return manifest.wasmBytes;
-  const length = Number(response.headers.get('content-length') ?? '0');
-  return length > 0 && !response.headers.has('content-encoding') ? length : null;
-}
-
 async function loadWasmFromPath(
   basePath: string,
   jsFile: string,
@@ -405,29 +395,21 @@ async function loadWasmFromPath(
   // The download has no limit of its own, only one for standing still (#10688). The compiler
   // reads along, and gets its limit once the last byte is there.
   let total: number | null = null;
-  let failure: unknown;
-  let finish: () => void = () => undefined;
-  const downloaded = new Promise<void>((resolve) => { finish = resolve; });
-  const response = await fetchWasmWithMetrics(wasmUrl, backend, performance.now(), {
-    signal,
-    onProgress: (received) => {
-      setDownloadProgress(received, total);
-      onProgress?.(total ? Math.min(Math.round((received / total) * 100), 99) : 0);
+  const initOutput = await compileSteadily(
+    async (callbacks) => {
+      const response = await fetchWasmWithMetrics(wasmUrl, backend, performance.now(), {
+        signal,
+        onProgress: (received) => {
+          setDownloadProgress(received, total);
+          onProgress?.(total ? Math.min(Math.round((received / total) * 100), 99) : 0);
+        },
+        ...callbacks,
+      });
+      total = unpackedSize(manifest?.wasmBytes, response);
+      return response;
     },
-    onDone: finish,
-    onFailed: (error) => { failure = error; finish(); },
-  });
-  total = unpackedSize(manifest, response);
-
-  const compiled = Promise.resolve(wasm.default(response));
-  let initOutput: { memory?: { buffer?: { byteLength?: unknown } } } | undefined;
-  try {
-    await Promise.race([downloaded, compiled]);
-    initOutput = (await withTimeout(compiled, WASM_FETCH_TIMEOUT_MS, 'WASM compile')) as typeof initOutput;
-  } catch (error) {
-    // The compiler reports a broken download as an error of its own.
-    throw failure ?? error;
-  }
+    (response) => wasm.default(response) as Promise<{ memory?: { buffer?: { byteLength?: unknown } } } | undefined>,
+  );
   const memory = initOutput?.memory;
   engineWasmMemory =
     memory && memory.buffer && typeof memory.buffer.byteLength === 'number'

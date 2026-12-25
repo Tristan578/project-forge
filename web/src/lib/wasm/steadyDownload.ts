@@ -5,6 +5,9 @@
  * 4 Mbit/s, however steadily the bytes arrived.
  */
 
+import { withTimeout } from '@/lib/async/withTimeout';
+import { WASM_FETCH_TIMEOUT_MS } from '@/lib/config/timeouts';
+
 /** How long a download may go without a single byte before it is ended and tried again. */
 export const DOWNLOAD_STALL_TIMEOUT_MS = 30_000;
 
@@ -145,4 +148,38 @@ export async function downloadSteadily(url: string, options: DownloadOptions = {
   });
 
   return new Response(body, { status: first.status, statusText: first.statusText, headers: first.headers });
+}
+
+/**
+ * Compile a file while it arrives. The download has no limit but the one for standing still, and
+ * the compiler gets its own once the last byte is there (#10688).
+ * @param download Starts the download with the callbacks that it is given.
+ * @param compile Reads the response, such as the `default` of a wasm-bindgen module.
+ * @throws What broke the download, and not what the compiler makes of it.
+ */
+export async function compileSteadily<T>(
+  download: (callbacks: Required<Pick<DownloadOptions, 'onDone' | 'onFailed'>>) => Promise<Response>,
+  compile: (response: Response) => Promise<T> | T,
+): Promise<T> {
+  let failure: unknown;
+  let finish: () => void = () => undefined;
+  const downloaded = new Promise<void>((resolve) => { finish = resolve; });
+  const response = await download({ onDone: finish, onFailed: (error) => { failure = error; finish(); } });
+  const compiled = Promise.resolve(compile(response));
+  try {
+    await Promise.race([downloaded, compiled]);
+    return await withTimeout(compiled, WASM_FETCH_TIMEOUT_MS, 'WASM compile');
+  } catch (error) {
+    throw failure ?? error;
+  }
+}
+
+/**
+ * The size to measure the download against. The browser unpacks the file on the way, so the
+ * `Content-Length` of a packed answer is far too small; the manifest states the unpacked size.
+ */
+export function unpackedSize(statedBytes: number | undefined, response: Response): number | null {
+  if (statedBytes) return statedBytes;
+  const length = Number(response.headers.get('content-length') ?? '0');
+  return length > 0 && !response.headers.has('content-encoding') ? length : null;
 }
