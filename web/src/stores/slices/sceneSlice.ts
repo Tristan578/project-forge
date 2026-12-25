@@ -3,7 +3,7 @@
  */
 
 import { StateCreator, StoreApi } from 'zustand';
-import type { CompletionMode, GameComponentData, ProjectType, SceneGraph, SceneTransitionConfig, TerrainDataState } from './types';
+import type { CompletionMode, EngineMode, GameComponentData, ProjectType, SceneGraph, SceneTransitionConfig, TerrainDataState } from './types';
 import type { LoosePartial } from '@/lib/types/looseOptional';
 import { DEFAULT_TRANSITION } from './types';
 import {
@@ -30,6 +30,7 @@ import {
 import { captureActiveScene, type SceneCapture } from '@/lib/scenes/captureScene';
 import { applyPendingEdits } from '@/lib/workspace/pendingEdits';
 import { newSceneExportRequestId } from '@/lib/engine/sceneExportWire';
+import type { MeshOperationSent } from '@/lib/engine/meshOperations';
 import { ENGINE_GAVE_NO_DETAIL, boundEngineError, describeSceneRefusal, emptySceneFile, setSceneValidator } from '@/lib/scenes/sceneValidation';
 import {
   EngineDispatchThrewError,
@@ -389,12 +390,15 @@ export interface SceneSlice {
   sculptTerrain: (entityId: string, position: [number, number], radius: number, strength: number) => void;
   /** Mirror terrain metadata received from the engine. */
   setTerrainData: (entityId: string, data: TerrainDataState) => void;
+  // `csgUnion`, `csgSubtract`, `csgIntersect` and `combineMeshes` answer
+  // whether the engine took the command. Whether it then did it comes on an event, which
+  // echoes `requestId`: see `lib/engine/meshOperations.ts`.
   /** Dispatch a union of two mesh entities. */
-  csgUnion: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgUnion: (entityIdA: string, entityIdB: string, deleteSources?: boolean, requestId?: string) => MeshOperationSent;
   /** Dispatch subtraction of the second mesh from the first. */
-  csgSubtract: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgSubtract: (entityIdA: string, entityIdB: string, deleteSources?: boolean, requestId?: string) => MeshOperationSent;
   /** Dispatch intersection of two mesh entities. */
-  csgIntersect: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgIntersect: (entityIdA: string, entityIdB: string, deleteSources?: boolean, requestId?: string) => MeshOperationSent;
   /** Dispatch extrusion using the supplied shape parameters. */
   extrudeShape: (shape: string, params: Record<string, unknown>) => void;
   /** Dispatch a lathe mesh from the supplied profile. */
@@ -402,7 +406,7 @@ export interface SceneSlice {
   /** Dispatch a procedural array of an entity. */
   arrayEntity: (entityId: string, params: Record<string, unknown>) => void;
   /** Dispatch mesh combination with optional source deletion. */
-  combineMeshes: (entityIds: string[], deleteSources?: boolean, name?: string) => void;
+  combineMeshes: (entityIds: string[], deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Update the export UI progress flag. */
   setExporting: (value: boolean) => void;
   /** Select a project and invalidate old project work. */
@@ -694,6 +698,7 @@ export type SceneSliceDeps = ScenePlayData & SceneSpriteAnimation & {
    * scene created in a 2D project is a 2D scene (#10227).
    */
   projectType: ProjectType;
+  engineMode?: EngineMode;
   setScript: (entityId: string, source: string, enabled: boolean, template?: string) => void;
   setInputPreset: (preset: 'fps' | 'platformer' | 'topdown' | 'racing') => void;
   addGameComponent: (entityId: string, component: GameComponentData) => void;
@@ -750,6 +755,25 @@ function watchForSceneApplied(
   });
 
   return { applied, abandon: () => finish(false) };
+}
+
+/** The engine keeps a merge or a cut that is sent during Play until Stop. */
+const STOP_FIRST = 'Stop the game first. Shapes can be merged and cut only while you edit.';
+
+/** Without a `requestId` a button sent it, so the author has to see why nothing happens. */
+function sendMeshOperation(
+  mode: EngineMode | undefined,
+  requestId: string | undefined,
+  send: (dispatchCommand: SceneDispatcher, id: { requestId?: string }) => DispatchResult,
+): MeshOperationSent {
+  if (mode && mode !== 'edit') {
+    if (!requestId) showError(STOP_FIRST);
+    return { success: false, error: STOP_FIRST };
+  }
+  if (!dispatchCommand) return { success: false, error: 'The engine is not ready yet.' };
+  const answer = send(dispatchCommand, requestId ? { requestId } : {});
+  if (answer?.success !== false) return { success: true };
+  return { success: false, error: answer.error === undefined ? undefined : boundEngineError(answer.error) };
 }
 
 /**
@@ -1550,15 +1574,15 @@ export const createSceneSlice: StateCreator<
   setTerrainData: (entityId, data) => {
     set(state => ({ terrainData: { ...state.terrainData, [entityId]: data } }));
   },
-  csgUnion: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_union', { entityIdA, entityIdB, deleteSources });
-  },
-  csgSubtract: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_subtract', { entityIdA, entityIdB, deleteSources });
-  },
-  csgIntersect: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_intersect', { entityIdA, entityIdB, deleteSources });
-  },
+  csgUnion: (entityIdA, entityIdB, deleteSources, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('csg_union', { entityIdA, entityIdB, deleteSources, ...id })),
+  csgSubtract: (entityIdA, entityIdB, deleteSources, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('csg_subtract', { entityIdA, entityIdB, deleteSources, ...id })),
+  csgIntersect: (entityIdA, entityIdB, deleteSources, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('csg_intersect', { entityIdA, entityIdB, deleteSources, ...id })),
   extrudeShape: (shape, params) => {
     if (dispatchCommand) dispatchCommand('extrude_shape', { shape, ...params });
   },
@@ -1568,9 +1592,9 @@ export const createSceneSlice: StateCreator<
   arrayEntity: (entityId, params) => {
     if (dispatchCommand) dispatchCommand('array_entity', { entityId, ...params });
   },
-  combineMeshes: (entityIds, deleteSources, name) => {
-    if (dispatchCommand) dispatchCommand('combine_meshes', { entityIds, deleteSources, name });
-  },
+  combineMeshes: (entityIds, deleteSources, name, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('combine_meshes', { entityIds, deleteSources, name, ...id })),
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;

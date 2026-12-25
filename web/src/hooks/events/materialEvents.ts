@@ -5,9 +5,13 @@
 import { useEditorStore, type MaterialData, type EnvironmentData, type PostProcessingData } from '@/stores/editorStore';
 import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
-import { showInfo, showPersistentError } from '@/lib/toast';
+import { dismissToast, showInfo, showPersistentError, showPersistentWarning } from '@/lib/toast';
+import { answerMeshOperation, nameLeftOut } from '@/lib/engine/meshOperations';
 import { modelLoadFailureMessage, textureApplyFailureMessage } from '@/lib/engine/textureFormatGuard';
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
+
+/** One toast for the last refusal. It stays, because it says what to do. */
+const MESH_REFUSAL_TOAST = 'mesh-operation-refused';
 
 export function handleMaterialEvent(
   type: string,
@@ -68,8 +72,10 @@ export function handleMaterialEvent(
     }
 
     case 'CSG_COMPLETED': {
-      const payload = castPayload<{ entityId: string; name: string; operation: string }>(data);
+      const payload = castPayload<{ entityId: string; name: string; operation: string; requestId?: string | null }>(data);
       console.log(`CSG ${payload.operation} completed: ${payload.name} (${payload.entityId})`);
+      answerMeshOperation(payload.requestId, { status: 'done', name: payload.name, entityId: payload.entityId, leftOut: '', gone: 0 });
+      dismissToast(MESH_REFUSAL_TOAST);
       return true;
     }
 
@@ -110,19 +116,39 @@ export function handleMaterialEvent(
     }
 
     case 'CSG_ERROR': {
-      const payload = castPayload<{ message: string }>(data);
-      console.error(`CSG error: ${payload.message}`);
+      const payload = castPayload<{ message: string; requestId?: string | null }>(data);
+      console.warn(`CSG refused: ${payload.message}`, payload.requestId ?? '');
+      // The author pressed a button and nothing changed, so say why (#10635).
+      showPersistentError(payload.message, { id: MESH_REFUSAL_TOAST });
+      answerMeshOperation(payload.requestId, { status: 'refused', reason: payload.message });
       return true;
     }
 
     case 'PROCEDURAL_MESH_CREATED': {
-      const payload = castPayload<{ entityId: string; name: string; operation: string }>(data);
+      const payload = castPayload<{ entityId: string; name: string; operation: string; leftOut?: string[]; leftOutCount?: number; goneCount?: number; requestId?: string | null }>(data);
       console.log(`Procedural mesh ${payload.operation} completed: ${payload.name} (${payload.entityId})`);
+      const leftOut = nameLeftOut(payload.leftOut ?? [], payload.leftOutCount);
+      answerMeshOperation(payload.requestId, {
+        status: 'done', name: payload.name, entityId: payload.entityId, leftOut, gone: payload.goneCount ?? 0,
+      });
+      dismissToast(MESH_REFUSAL_TOAST);
+      if (leftOut) {
+        showPersistentWarning(
+          `Not combined: ${leftOut}. Lights, imported models and other objects without a shape of their own stay in the scene.`,
+          { id: 'mesh-left-out' },
+        );
+      }
       return true;
     }
 
     case 'PROCEDURAL_MESH_ERROR': {
-      const payload = castPayload<{ message: string }>(data);
+      const payload = castPayload<{ message: string; operation?: string; requestId?: string | null }>(data);
+      if (payload.operation === 'combine') {
+        console.warn(`Combine refused: ${payload.message}`);
+        showPersistentError(payload.message, { id: MESH_REFUSAL_TOAST });
+        answerMeshOperation(payload.requestId, { status: 'refused', reason: payload.message });
+        return true;
+      }
       console.error(`Procedural mesh error: ${payload.message}`);
       return true;
     }

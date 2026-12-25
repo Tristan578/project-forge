@@ -4280,7 +4280,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `csg_union`
 
-Combine two mesh entities using CSG union (boolean add)
+Combine two mesh entities using CSG union (boolean add). The originals are deleted unless deleteSources is false; their children move under the new entity and keep their place in the world. Both need a shape of their own: a light or an imported model cannot be used. Works only while the game is stopped.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -4306,7 +4306,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `csg_subtract`
 
-Subtract mesh B from mesh A using CSG boolean subtraction
+Subtract mesh B from mesh A using CSG boolean subtraction. The originals are deleted unless deleteSources is false; their children move under the new entity and keep their place in the world. Both need a shape of their own: a light or an imported model cannot be used. Works only while the game is stopped.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -4332,7 +4332,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `csg_intersect`
 
-Compute the intersection of two mesh entities using CSG boolean intersection
+Compute the intersection of two mesh entities using CSG boolean intersection. The originals are deleted unless deleteSources is false; their children move under the new entity and keep their place in the world. Both need a shape of their own: a light or an imported model cannot be used. Works only while the game is stopped.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -4445,7 +4445,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `combine_meshes`
 
-Merge multiple mesh entities into a single entity
+Merge multiple mesh entities into a single entity. The originals are deleted unless deleteSources is false; their children move under the new entity and keep their place in the world. Entities without a shape of their own (lights, imported models) are left out and stay in the scene. Works only while the game is stopped.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

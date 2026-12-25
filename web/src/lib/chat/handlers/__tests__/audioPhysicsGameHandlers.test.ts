@@ -683,7 +683,7 @@ describe('physicsJointHandlers', () => {
         entityIdB: 'b',
       });
       expect(result.success).toBe(true);
-      expect(store.csgUnion).toHaveBeenCalledWith('a', 'b', true);
+      expect(store.csgUnion).toHaveBeenCalledWith('a', 'b', true, expect.any(String));
     });
 
     it('performs union with deleteSources=false', async () => {
@@ -693,7 +693,7 @@ describe('physicsJointHandlers', () => {
         deleteSources: false,
       });
       expect(result.success).toBe(true);
-      expect(store.csgUnion).toHaveBeenCalledWith('a', 'b', false);
+      expect(store.csgUnion).toHaveBeenCalledWith('a', 'b', false, expect.any(String));
     });
   });
 
@@ -710,7 +710,7 @@ describe('physicsJointHandlers', () => {
         deleteSources: false,
       });
       expect(result.success).toBe(true);
-      expect(store.csgSubtract).toHaveBeenCalledWith('a', 'b', false);
+      expect(store.csgSubtract).toHaveBeenCalledWith('a', 'b', false, expect.any(String));
     });
   });
 
@@ -726,7 +726,7 @@ describe('physicsJointHandlers', () => {
         entityIdB: 'b',
       });
       expect(result.success).toBe(true);
-      expect(store.csgIntersect).toHaveBeenCalledWith('a', 'b', true);
+      expect(store.csgIntersect).toHaveBeenCalledWith('a', 'b', true, expect.any(String));
     });
   });
 
@@ -1027,8 +1027,8 @@ describe('physicsJointHandlers', () => {
         name: 'Combined',
       });
       expect(result.success).toBe(true);
-      expect(store.combineMeshes).toHaveBeenCalledWith(['a', 'b', 'c'], false, 'Combined');
-      expect((result.result as { message: string }).message).toContain('3');
+      expect(store.combineMeshes).toHaveBeenCalledWith(['a', 'b', 'c'], false, 'Combined', expect.any(String));
+      expect(result.result).toEqual({ message: 'Combine made "Result".', entityId: 'result' });
     });
   });
 });

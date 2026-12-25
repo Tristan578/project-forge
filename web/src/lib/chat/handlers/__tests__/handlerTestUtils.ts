@@ -3,6 +3,13 @@
  */
 import { vi } from 'vitest';
 import type { ToolCallContext, ExecutionResult } from '../types';
+import { answerMeshOperation } from '@/lib/engine/meshOperations';
+
+/** The engine takes the command and answers it on an event. The request id comes last. */
+const meshOperationThatWorks = () => vi.fn((...args: unknown[]) => {
+  answerMeshOperation(args.at(-1) as string, { status: 'done', name: 'Result', entityId: 'result', leftOut: '', gone: 0 });
+  return { success: true };
+});
 
 /**
  * Creates a mock store with vi.fn() for all commonly used actions.
@@ -162,13 +169,13 @@ export function createMockStore(overrides: Record<string, unknown> = {}): ToolCa
     sculptTerrain: vi.fn(),
 
     // CSG / Procedural
-    csgUnion: vi.fn(),
-    csgSubtract: vi.fn(),
-    csgIntersect: vi.fn(),
+    csgUnion: meshOperationThatWorks(),
+    csgSubtract: meshOperationThatWorks(),
+    csgIntersect: meshOperationThatWorks(),
     extrudeShape: vi.fn(),
     latheShape: vi.fn(),
     arrayEntity: vi.fn(),
-    combineMeshes: vi.fn(),
+    combineMeshes: meshOperationThatWorks(),
 
     // Particle
     primaryParticle: null,
