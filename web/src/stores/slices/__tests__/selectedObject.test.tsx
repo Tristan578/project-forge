@@ -148,9 +148,12 @@ describe('the selected object', () => {
   it('ignores a report that comes before the engine has answered the click', async () => {
     await engineSelects('full', everyReport('full'));
     useEditorStore.getState().selectEntity('bare', 'replace');
+    const before = useEditorStore.getState().primaryPhysics;
     send(about('bare', 'PHYSICS_CHANGED', { ...PHYSICS, enabled: true }));
     await Promise.resolve();
     expect(useEditorStore.getState().describedId).toBe('full');
+    // Checked here: the engine's answer below empties the fields in any case.
+    expect(useEditorStore.getState().primaryPhysics).toBe(before);
     await engineSelects('bare', []);
     expect(values()).toEqual(EMPTY);
   });
