@@ -693,7 +693,7 @@
     },
     {
       "name": "set_custom_wgsl_source",
-      "description": "Set the scene-global custom WGSL shader source code. All entities with shaderType='custom_wgsl' use this code. WebGPU only — WebGL2 falls back to standard PBR. The userCode is a WGSL function body receiving base_color, world_pos, world_normal, uv, time, user_params_0..3, user_color and must return vec4<f32>.",
+      "description": "Set the scene-global custom WGSL shader source code. All entities with shaderType='custom_wgsl' use this code. The userCode is a WGSL function body receiving base_color, world_pos, world_normal, uv, time, user_params_0..3, user_color and must return vec4<f32>.",
       "category": "materials",
       "parameters": {
         "type": "object",

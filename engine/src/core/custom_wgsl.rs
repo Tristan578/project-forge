@@ -364,6 +364,54 @@ pub fn validate_wgsl_source(code: &str) -> WgslValidation {
     }
 }
 
+/// The function around the code of the scene's own shader, as in `custom_wgsl_template.wgsl`.
+const USER_EFFECT: &str = "fn user_effect(base_color: vec4<f32>, world_pos: vec3<f32>, world_normal: vec3<f32>, uv: vec2<f32>, time: f32, user_params_0: vec4<f32>, user_params_1: vec4<f32>, user_params_2: vec4<f32>, user_params_3: vec4<f32>, user_color: vec4<f32>) -> vec4<f32> {";
+/// The function around the code of a slot, as in [`CustomShaderRegistry::build_combined_wgsl`].
+const SLOT_EFFECT: &str = "fn custom_shader(color: vec4<f32>, uv: vec2<f32>, time: f32, params: array<f32, 16>) -> vec4<f32> {";
+
+/// [`validate_wgsl_source`], and then whether the code is a shader at all. A graphics card that
+/// is given one that is not stops the drawing of the whole view.
+pub fn validate_user_effect(code: &str) -> WgslValidation {
+    validate_body(USER_EFFECT, code)
+}
+
+/// The same for the code of a slot.
+pub fn validate_slot_effect(code: &str) -> WgslValidation {
+    validate_body(SLOT_EFFECT, code)
+}
+
+fn validate_body(function: &str, code: &str) -> WgslValidation {
+    let first = validate_wgsl_source(code);
+    if !first.valid {
+        return first;
+    }
+    // The code begins on the second line.
+    let shader = format!("{function}\n{code}\n}}");
+    let refusal = match naga::front::wgsl::parse_str(&shader) {
+        Err(error) => Some((error.location(&shader), error.message().to_string())),
+        Ok(module) => naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+            .validate(&module)
+            .err()
+            .map(|error| {
+                let mut text = error.as_inner().to_string();
+                let mut cause = std::error::Error::source(error.as_inner());
+                while let Some(inner) = cause {
+                    text = format!("{text}: {inner}");
+                    cause = inner.source();
+                }
+                // One of the places is the whole function, which says nothing.
+                (error.spans().map(|(span, _)| span.location(&shader)).find(|at| at.line_number > 1), text)
+            }),
+    };
+    WgslValidation {
+        valid: refusal.is_none(),
+        error: refusal.map(|(location, text)| match location {
+            Some(at) if at.line_number > 1 => format!("Line {}: {text}", at.line_number - 1),
+            _ => text,
+        }),
+    }
+}
+
 // --- GPU Types ---
 
 /// GPU uniform block for the custom WGSL extension.
@@ -452,6 +500,37 @@ impl Plugin for CustomWgslPlugin {
 
         // Insert the mega-shader registry (empty, all stubs).
         app.init_resource::<CustomShaderRegistry>();
+    }
+}
+
+#[cfg(test)]
+mod effect_tests {
+    use super::{validate_slot_effect, validate_user_effect, CustomWgslSource, SLOT_EFFECT, USER_EFFECT};
+
+    #[test]
+    fn code_that_is_no_shader_is_refused_with_its_line() {
+        assert!(validate_user_effect(&CustomWgslSource::default().user_code).valid);
+        assert!(validate_user_effect("let wave = sin(uv.x + time);\nreturn vec4<f32>(base_color.rgb * wave, user_color.a);").valid);
+        assert!(validate_slot_effect("return color * params[3];").valid);
+        for (code, line) in [
+            ("return base_colour;", "Line 1"),
+            ("let a = 1.0;\nreturn vec3<f32>(a);", "Line 2"),
+            ("let a = ;\nreturn base_color;", "Line 1"),
+            ("let a = 1.0;", ""),
+        ] {
+            let refused = validate_user_effect(code);
+            assert!(!refused.valid, "{code}");
+            assert!(refused.error.unwrap().starts_with(line), "{code}");
+        }
+    }
+
+    /// The code is checked in a function written here, and runs in the one of the shader.
+    #[test]
+    fn code_is_checked_with_the_names_that_it_can_use() {
+        let words = |text: &str| text.split_whitespace().collect::<String>().replace(",)", ")");
+        assert!(words(include_str!("../shaders/custom_wgsl_template.wgsl")).contains(&words(USER_EFFECT)));
+        let slot = words(SLOT_EFFECT).replace("custom_shader", "custom_shader_1");
+        assert!(words(&super::CustomShaderRegistry::default().build_combined_wgsl()).contains(&slot));
     }
 }
 

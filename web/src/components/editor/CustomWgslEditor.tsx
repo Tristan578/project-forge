@@ -226,7 +226,7 @@ export function CustomWgslEditor({ className = '' }: CustomWgslEditorProps) {
 
       {/* Usage hint */}
       <p className="text-xs text-zinc-400 leading-relaxed">
-        WebGPU only. Ctrl+Enter to compile. Entities use this shader when{' '}
+        Ctrl+Enter to compile. Entities use this shader when{' '}
         <code className="text-zinc-400">shaderType = &quot;custom_wgsl&quot;</code>.
       </p>
     </div>
