@@ -28,11 +28,6 @@ on:
         required: false
         type: boolean
         default: false
-      rollback_production:
-        description: 'Rollback production to a previous deployment URL (leave blank to skip)'
-        required: false
-        type: string
-        default: ''
       allow_destructive_migration:
         description: 'Approve a destructive production schema change (DROP TABLE/COLUMN, type change). Leave off unless you have read the diff.'
         required: false
@@ -61,91 +56,7 @@ env:
   RUSTFLAGS: --cfg=web_sys_unstable_apis
 
 jobs:
-  # ---- Manual Rollback (workflow_dispatch only, bypasses quality gates) ----
-  # Trigger via: gh workflow run cd.yml -f rollback_production=https://prev-deploy.vercel.app
-  rollback-production-manual:
-    name: Rollback Production (Manual)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    if: ${{ github.event.inputs.rollback_production != '' && github.event.inputs.rollback_production != null }}
-    permissions:
-      contents: read
-      deployments: write
-      # For the rollback record below. Job-scoped, not workflow-scoped.
-      issues: write
-    environment:
-      name: production
-    steps:
-      # checkout is required so setup-node can read .node-version from the workspace
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
-
-      - name: Cache pinned Vercel CLI
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/vercel-cli
-          key: vercel-cli-55.0.0-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-vercel-cli.sh', '.node-version') }}
-      - name: Install verified Vercel CLI
-        env:
-          VERCEL_CLI_VERSION: 55.0.0
-          VERCEL_CLI_PREFIX: ${{ runner.temp }}/vercel-cli
-        run: bash scripts/install-vercel-cli.sh
-
-      # Instant Rollback, not `vercel promote`: with Rolling Releases enabled a
-      # promote of the old build starts a staged rollout of it when nothing is
-      # ramping, and is a silent no-op while a rollout is active — neither
-      # reverts traffic. `vercel rollback` aborts any active rolling release and
-      # points production at the target at once (#9624). Side effect: the
-      # project is then in rolled-back state — auto-assignment of production
-      # domains is off until a rolling release completes — and the record
-      # below says so.
-      - name: Roll production back to the previous deployment (Instant Rollback)
-        id: promote-previous
-        env:
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_TEAM_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          ROLLBACK_URL: ${{ github.event.inputs.rollback_production }}
-        run: |
-          echo "Rolling back production to: $ROLLBACK_URL"
-          vercel rollback "$ROLLBACK_URL" --yes --scope "$VERCEL_ORG_ID" --token="$VERCEL_TOKEN"
-          echo "Rollback complete. Production now at: $ROLLBACK_URL"
-          echo "::warning::Instant Rollback turns auto-assignment of production domains OFF: pushes to main no longer go live by themselves until a rolling release completes. The next CD run starts its rollout explicitly; if it reports it could not become the canary, undo by hand: vercel promote <fixed-deployment-url> (vercel.com/docs/instant-rollback#undo-a-rollback)."
-
-      # Was a Slack post gated on `vars.SLACK_WEBHOOK_INCIDENTS != ''`. That repo
-      # variable has never existed, and an empty-string guard SKIPS rather than
-      # errors, so this step read like working alerting and had never fired.
-      # Replaced with a mechanism that has no escape hatch: a missing input is a
-      # red step, not a skipped one (PF-1216 / #9438).
-      - name: Record the manual rollback
-        if: ${{ !cancelled() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NOTIFY_KEY: prod-rollback-manual
-          NOTIFY_TITLE: 'Production was manually rolled back'
-          NOTIFY_LABELS: priority-p0,area-infra
-          ACTOR: ${{ github.actor }}
-          ROLLBACK_URL: ${{ github.event.inputs.rollback_production }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          PROMOTE_OUTCOME: ${{ steps.promote-previous.outcome }}
-        run: |
-          NOTIFY_BODY="Production was manually rolled back by \`${ACTOR}\`.
-
-          **Restored URL:** ${ROLLBACK_URL}
-          **\`vercel rollback\` outcome:** ${PROMOTE_OUTCOME}
-          **Run:** ${RUN_URL}
-
-          **Auto-assignment of production domains is now OFF** (Instant Rollback side effect): pushes to \`main\` do not go live by themselves until a rolling release completes. The next CD run starts its rollout explicitly (\`rolling-release/start\`); if it reports it could not become the canary, undo by hand with \`vercel promote <fixed-deployment-url>\` (vercel.com/docs/instant-rollback#undo-a-rollback).
-
-          A manual rollback means production was serving something bad. Record the
-          cause here, then close this issue. See \`docs/production-support.md\`."
-          export NOTIFY_BODY
-          bash scripts/notify-workflow-failure.sh
-
   # ---- Quality Gates (must all pass before any deployment) ----
-
   # Quality gate jobs run on every trigger (push to main and workflow_dispatch).
   # This ensures merges that bypass branch protection are still validated before deploy.
   lint:
@@ -1316,6 +1227,8 @@ jobs:
       deployments: write
       # For the auto-rollback incident issue below. Job-scoped, not workflow-scoped.
       issues: write
+      # Whether somebody rolled production back since this run started.
+      actions: read
     environment:
       name: production
       url: ${{ steps.deploy.outputs.url }}
@@ -1664,6 +1577,15 @@ jobs:
             --build-env NEXT_PUBLIC_ENGINE_VERSION="$ENGINE_VERSION" > vercel-upload.json
           bash scripts/assert-vercel-engine-manifest.sh vercel-upload.json
 
+      # A rollback by hand does not wait for this run (#10845), and it wins.
+      - name: Stop when somebody rolled production back
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: bash scripts/cd-rolling-release.sh stop-after-rollback
+
       - name: Deploy to production (remote build)
         id: deploy
         env:
@@ -1684,6 +1606,15 @@ jobs:
             --build-env NEXT_PUBLIC_ENGINE_VERSION="$ENGINE_VERSION" "${player[@]}")
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Deployed to production: $url"
+
+      # Again, because the build takes minutes and the next step starts the rollout.
+      - name: Stop when production was rolled back during the build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: bash scripts/cd-rolling-release.sh stop-after-rollback
 
       # A production deploy that lands while an older rolling release is still
       # ramping is never rolled out ("the project's state won't change" —
@@ -1774,6 +1705,18 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: bash scripts/cd-rolling-release.sh superseded "$DEPLOY_URL"
 
+      # The version this run would go back to is the one it found at its start, and that
+      # can be the one somebody just rolled back from.
+      - name: Did somebody roll production back?
+        id: by-hand
+        if: ${{ failure() && steps.superseded.outputs.superseded == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: bash scripts/cd-rolling-release.sh rolled-back
+
       - name: Superseded by a later deployment (no rollback)
         if: ${{ failure() && steps.superseded.outputs.superseded == 'true' }}
         env:
@@ -1792,7 +1735,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Rollback production on failed verification
-        if: ${{ failure() && steps.superseded.outputs.superseded == 'false' && steps.prev-deploy.outputs.prev_url != '' }}
+        if: ${{ failure() && steps.superseded.outputs.superseded == 'false' && steps.by-hand.outputs.rolled_back != 'true' && steps.prev-deploy.outputs.prev_url != '' }}
         env:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_TEAM_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -1858,13 +1801,13 @@ jobs:
             echo
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Same replacement as the manual-rollback record above: the previous Slack
+      # Same replacement as in rollback-production.yml: the previous Slack
       # step's `vars.SLACK_WEBHOOK_INCIDENTS != ''` clause silently skipped it in
       # every run this repo has ever had (PF-1216 / #9438). The condition below
       # deliberately keeps only the clauses that describe the ROLLBACK, so this
       # fires exactly when the rollback step above ran.
       - name: Open the auto-rollback incident issue
-        if: ${{ failure() && steps.superseded.outputs.superseded == 'false' && steps.prev-deploy.outputs.prev_url != '' }}
+        if: ${{ failure() && steps.superseded.outputs.superseded == 'false' && steps.by-hand.outputs.rolled_back != 'true' && steps.prev-deploy.outputs.prev_url != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           NOTIFY_KEY: prod-rollback-auto

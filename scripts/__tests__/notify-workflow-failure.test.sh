@@ -237,7 +237,7 @@ echo "=== workflow wiring ==="
 # guard is the empty-string escape hatch this replaces, and it reads like
 # working alerting while being dead.
 WF="$HERE/../../.github/workflows"
-for f in cd.yml security-alerts.yml post-deploy-smoke.yml; do
+for f in cd.yml rollback-production.yml security-alerts.yml post-deploy-smoke.yml; do
   if [ ! -f "$WF/$f" ]; then
     fail "$f not found at $WF/$f"
     continue
@@ -259,7 +259,7 @@ done
 
 # Each call site must declare issues: write, or the notifier 403s at runtime —
 # a failure only observable during the incident it was supposed to announce.
-for f in cd.yml security-alerts.yml post-deploy-smoke.yml; do
+for f in cd.yml rollback-production.yml security-alerts.yml post-deploy-smoke.yml; do
   [ -f "$WF/$f" ] || continue
   if grep -qE '^[[:space:]]*issues:[[:space:]]*write[[:space:]]*$' "$WF/$f"; then
     pass "$f declares issues: write"

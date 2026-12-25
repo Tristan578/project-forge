@@ -138,7 +138,7 @@ Fixed by pinning every LINE of all four gate-bearing jobs' `steps:` lists (both 
 
 ## `environment:` on the deploy jobs
 
-The last member of the family sits outside the audit chain but on the same door: `environment:` on cd.yml's two deploy jobs names the GitHub Environment carrying the required reviewers, wait timers and branch policies, and a deeper-indented line under `name: production` folds the plain scalar to `production decoy` — GitHub creates an unknown environment ON DEMAND with NO protection rules, so the deploy proceeds unreviewed while every line stays byte-identical (170/0 green pre-pin, PyYAML-confirmed). Pinned verbatim plus a count pin on the key. `rollback-production-manual` (cd.yml:59) has the same shape but is not a job the suite cuts — logged on PF-1012.
+The last member of the family sits outside the audit chain but on the same door: `environment:` on cd.yml's two deploy jobs names the GitHub Environment carrying the required reviewers, wait timers and branch policies, and a deeper-indented line under `name: production` folds the plain scalar to `production decoy` — GitHub creates an unknown environment ON DEMAND with NO protection rules, so the deploy proceeds unreviewed while every line stays byte-identical (170/0 green pre-pin, PyYAML-confirmed). Pinned verbatim plus a count pin on the key. The `rollback` job of `rollback-production.yml` has the same shape but is not a job the suite cuts — logged on PF-1012.
 
 ## Portability trap: bash 3.2 heredocs
 

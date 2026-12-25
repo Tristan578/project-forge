@@ -2302,11 +2302,6 @@ on:
         required: false
         type: boolean
         default: false
-      rollback_production:
-        description: 'Rollback production to a previous deployment URL (leave blank to skip)'
-        required: false
-        type: string
-        default: ''
       allow_destructive_migration:
         description: 'Approve a destructive production schema change (DROP TABLE/COLUMN, type change). Leave off unless you have read the diff.'
         required: false
@@ -2324,8 +2319,7 @@ STEPS_EOF
   readonly expected_preamble_cd
   assert_preamble_lines "$cd_exec" "cd.yml" "${expected_preamble_cd%$'\n'}"
 
-  assert_job_key_lines "$cd_exec" "cd.yml" "  rollback-production-manual:
-  lint:
+  assert_job_key_lines "$cd_exec" "cd.yml" "  lint:
   typecheck:
   test-web:
   test-mcp:
@@ -3649,7 +3643,7 @@ fi
 # It is a pin whose evidence is the artifact's own text (round 30's lesson), not
 # one that consumes the audited program's output. Regenerate after editing any
 # fixture: the failure message prints the observed value, which IS the new pin.
-readonly SELF_EXEC_EXPECTED_DROP=712
+readonly SELF_EXEC_EXPECTED_DROP=707
 self_exec_total="$(awk 'END { print NR }' "$SELF")"
 self_exec_kept="$(awk 'END { print NR }' <<<"$SELF_EXEC")"
 self_exec_dropped=$(( self_exec_total - self_exec_kept ))

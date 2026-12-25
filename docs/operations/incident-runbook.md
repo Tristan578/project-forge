@@ -94,7 +94,7 @@ rollout is active — neither reverts traffic.
 2. Roll back with Instant Rollback — one of:
    - Vercel dashboard > Deployments > `⋮` on the last known-good deployment > **Instant Rollback**
    - `vercel rollback <last-good-deployment-url> --yes --scope tnolan`
-   - `gh workflow run cd.yml -f rollback_production=<last-good-deployment-url>`
+   - `gh workflow run rollback-production.yml -f deployment_url=<last-good-deployment-url>` (runs at once, beside a running deployment, which then does not go live)
 3. Verify the rollback is live: `curl -s https://www.spawnforge.ai/api/health | jq .commit`
    must equal the restored deployment's commit (a status code says nothing about
    which build answered).

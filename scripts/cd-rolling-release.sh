@@ -76,6 +76,16 @@
 # `owner=<id>`; a lookup that cannot answer says `false` with a warning — a
 # probe failure whose cause cannot be established is still rolled back.
 #
+# WHY `rolled-back` AND `stop-after-rollback` EXIST (#10845)
+#
+# A rollback by hand is a workflow of its own, so it does not wait for a running
+# deployment. That deployment would undo it: it starts its rollout itself, and when its
+# checks fail it goes back to the version it found at its start. Both commands ask GitHub
+# for runs of rollback-production.yml since this run started, whatever became of them.
+# `stop-after-rollback` fails when there is one, and when GitHub does not answer: then
+# nothing goes live. `rolled-back` writes rolled_back=true|false, and without an answer
+# says false, like `superseded`: a failed deployment is still rolled back.
+#
 # WHAT `disposition` TELLS cd.yml WHEN ensure-canary FAILS
 #
 # Not every failure exit is equal. Some prove this build is NOT serving (a
@@ -110,6 +120,8 @@
 #   VERCEL_API_URL        test seam (default https://api.vercel.com)
 #   RR_POLL_ATTEMPTS      ensure-canary polling budget (default 20)
 #   RR_POLL_INTERVAL_S    seconds between polls (default 6)
+#   GH_TOKEN GITHUB_REPOSITORY GITHUB_RUN_ID   for the two commands about a rollback
+#                         by hand; the token needs actions: read
 #   GITHUB_OUTPUT         when set: `lkg` appends prev_url=<url>;
 #                         `ensure-canary` appends
 #                         disposition=<unknown|untouched|started|mutated>
@@ -506,14 +518,61 @@ cmd_superseded() {
   emit_output superseded false
 }
 
+# ---------- a rollback by hand ----------------------------------------------
+
+# Sets BY_HAND to the address of the newest run of rollback-production.yml since this
+# run started, or to nothing. Fails when GitHub does not say.
+BY_HAND=""
+rollback_by_hand() {
+  local since answer attempt
+  for attempt in 1 2 3; do
+    if since=$(gh api "repos/${GITHUB_REPOSITORY:?}/actions/runs/${GITHUB_RUN_ID:?}" --jq .run_started_at 2>/dev/null) \
+      && [[ "$since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$ ]] \
+      && answer=$(SINCE="$since" gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/rollback-production.yml/runs?event=workflow_dispatch&per_page=20" \
+        --jq '(.workflow_runs | arrays | "asked"), (.workflow_runs[] | select(.created_at >= env.SINCE) | .html_url)' 2>/dev/null) \
+      && [ "${answer%%$'\n'*}" = "asked" ]; then
+      BY_HAND=$(sed -n 2p <<<"$answer")
+      return 0
+    fi
+    [ "$attempt" -eq 3 ] || sleep "$poll_interval"
+  done
+  return 1
+}
+
+cmd_stop_after_rollback() {
+  if ! rollback_by_hand; then
+    echo "::error::GitHub did not say whether somebody rolled production back, so this deployment does not go live. Start this run again." >&2
+    exit 1
+  fi
+  if [ -n "$BY_HAND" ]; then
+    echo "::error::Somebody rolled production back while this deployment was running (${BY_HAND}), so it does not go live. The next merge deploys again; to deploy this commit, start this run again." >&2
+    exit 1
+  fi
+  echo "Nobody rolled production back since this run started"
+}
+
+cmd_rolled_back() {
+  if ! rollback_by_hand; then
+    echo "::warning::GitHub did not say whether somebody rolled production back; answering rolled_back=false so the rollback proceeds"
+    emit_output rolled_back false
+  elif [ -n "$BY_HAND" ]; then
+    echo "::notice::Somebody rolled production back (${BY_HAND}). This run changes nothing any more."
+    emit_output rolled_back true
+  else
+    emit_output rolled_back false
+  fi
+}
+
 # ---------- dispatch -------------------------------------------------------
 
 case "$cmd" in
   lkg) cmd_lkg ;;
   ensure-canary) cmd_ensure_canary "$arg" ;;
   superseded) cmd_superseded "$arg" ;;
+  stop-after-rollback) cmd_stop_after_rollback ;;
+  rolled-back) cmd_rolled_back ;;
   *)
-    echo "usage: $0 lkg | ensure-canary <deployment-url> | superseded <deployment-url>" >&2
+    echo "usage: $0 lkg | ensure-canary <deployment-url> | superseded <deployment-url> | stop-after-rollback | rolled-back" >&2
     exit 2
     ;;
 esac

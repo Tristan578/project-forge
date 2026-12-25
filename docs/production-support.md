@@ -164,7 +164,7 @@ gh run list --workflow=cd.yml --limit=5
 # Option A: Vercel Dashboard > Deployments > find last-known-good > "Instant Rollback"
 #   (NOT "Promote to Production": under Rolling Releases a promote starts a staged
 #   rollout of the old build, or no-ops while a rollout is active)
-# Option B: Manual rollback via CLI (or dispatch cd.yml with rollback_production=<url>):
+# Option B: Manual rollback via CLI (or: gh workflow run rollback-production.yml -f deployment_url=<url>):
 vercel rollback <last-good-deployment-url> --yes --scope=<team> --token=$VERCEL_TOKEN
 #   Afterwards auto-assignment of production domains is OFF until a rolling release
 #   completes (Instant Rollback side effect): CD's ensure-canary starts the next
@@ -825,7 +825,7 @@ now opens (or comments on) a GitHub issue, so this is the list to watch:
 | Event | Issue title | Labels | Dedupe key |
 |---|---|---|---|
 | CD auto-rolled production back after a failed health check or smoke test | `Production auto-rollback fired: ...` | `ci-failure`, `priority-p0`, `area-infra` | `prod-rollback-auto` |
-| Someone manually rolled production back (`gh workflow run cd.yml -f rollback_production=...`) | `Production was manually rolled back` | `ci-failure`, `priority-p0`, `area-infra` | `prod-rollback-manual` |
+| Someone manually rolled production back (`gh workflow run rollback-production.yml -f deployment_url=...`) | `Production was manually rolled back` | `ci-failure`, `priority-p0`, `area-infra` | `prod-rollback-manual` |
 | The daily `Security Alerts` cron went red (unremediated Dependabot/CodeQL alerts, or a missing `SECURITY_ALERTS_TOKEN`) | `Security alert debt: ...` | `ci-failure`, `security`, `area-infra`, `priority-p1` | `security-alerts-cron` |
 | Post-deploy smoke tests failed on the `workflow_run` path — i.e. production is broken *behind a green deploy* | `Production smoke tests are failing after a green deploy` | `ci-failure`, `priority-p0`, `area-infra` | `post-deploy-smoke` |
 

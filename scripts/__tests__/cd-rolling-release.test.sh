@@ -728,10 +728,80 @@ if ! grep -qF "grep -E 'READY'" "$CD"; then
 else
   fail "cd.yml still greps 'READY' out of 'vercel ls' — that never matched ('● Ready')"
 fi
-if ! grep -qE '^\s*vercel promote ' "$CD" && [ "$(grep -cE '^\s*vercel rollback "\$[A-Z_]+" --yes' "$CD")" -ge 2 ]; then
-  pass "no rollback path in cd.yml promotes: both the automatic and the manual rollback use Instant Rollback"
+ROLLBACK_WF="$HERE/../../.github/workflows/rollback-production.yml"
+instant_rollbacks() { grep -cE '^\s*vercel rollback "\$[A-Z_]+" --yes' "$1"; }
+readonly -f instant_rollbacks
+if ! grep -qE '^\s*vercel promote ' "$CD" "$ROLLBACK_WF" && [ "$(instant_rollbacks "$CD")" -eq 1 ] && [ "$(instant_rollbacks "$ROLLBACK_WF")" -eq 1 ]; then
+  pass "no rollback path promotes: both the automatic and the manual rollback use Instant Rollback"
 else
-  fail "cd.yml still has a 'vercel promote' rollback path (promote starts a staged rollout of the old build, or no-ops mid-rollout) — automatic AND manual must use vercel rollback"
+  fail "there is a 'vercel promote' rollback path (promote starts a staged rollout of the old build, or no-ops mid-rollout) — automatic AND manual must use vercel rollback"
+fi
+
+echo ""
+echo "--- a rollback by hand wins over a running deployment (#10845) ---"
+# The real --jq runs on real documents. This run started at 10:00.
+cat > "$TMP/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$GH_LOG"
+case "$2" in
+  repos/o/r/actions/runs/7) doc='{"run_started_at":"2026-01-01T10:00:00Z"}' ;;
+  "repos/o/r/actions/workflows/rollback-production.yml/runs?event=workflow_dispatch&per_page=20") doc="$ROLLBACKS" ;;
+  *) exit 1 ;;
+esac
+[ "$doc" != ERROR ] || exit 1
+jq -r "$4" <<<"$doc" | tr -d '\r'
+STUB
+chmod +x "$TMP/bin/gh"
+# by_hand <command> <runs of rollback-production.yml> -> BH_RC, BH_OUT and the outputs in $TMP/out
+by_hand() {
+  : > "$TMP/out"; : > "$TMP/gh.log"
+  BH_RC=0
+  BH_OUT="$(GH_LOG="$TMP/gh.log" ROLLBACKS="$2" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=7 run "$1")" || BH_RC=$?
+}
+readonly -f by_hand
+at_time() { printf '{"created_at":"2026-01-01T%s:00Z","status":"%s","conclusion":%s,"html_url":"https://example.test/run"}' "$1" "$2" "$3"; }
+readonly -f at_time
+expect_by_hand() {
+  local label="$1" runs="$2" stops="$3" output="$4"
+  by_hand stop-after-rollback "$runs"
+  if [ "$BH_RC" -eq "$stops" ]; then pass "$label: stop-after-rollback exits $stops"; else fail "$label: stop-after-rollback exited $BH_RC, expected $stops: $BH_OUT"; fi
+  by_hand rolled-back "$runs"
+  if [ "$BH_RC" -eq 0 ] && [ "$(cat "$TMP/out")" = "rolled_back=$output" ]; then pass "$label: rolled_back=$output"; else fail "$label: expected rolled_back=$output, got rc=$BH_RC [$(cat "$TMP/out")]"; fi
+}
+readonly -f expect_by_hand
+expect_by_hand "no rollback ever" '{"workflow_runs":[]}' 0 false
+expect_by_hand "one before this run" "{\"workflow_runs\":[$(at_time 09:59 completed '"success"')]}" 0 false
+expect_by_hand "one since this run started" "{\"workflow_runs\":[$(at_time 10:01 completed '"success"'),$(at_time 08:00 completed '"success"')]}" 1 true
+expect_by_hand "one that is still running" "{\"workflow_runs\":[$(at_time 10:01 in_progress null)]}" 1 true
+expect_by_hand "one that failed" "{\"workflow_runs\":[$(at_time 10:01 completed '"failure"')]}" 1 true
+expect_by_hand "GitHub does not answer" ERROR 1 false
+expect_by_hand "an answer that is no list" '{"message":"Not Found"}' 1 false
+by_hand stop-after-rollback ERROR
+if [ "$(grep -c 'rollback-production.yml' "$TMP/gh.log")" -eq 3 ]; then pass "it asks three times before it gives up"; else fail "it asked $(grep -c 'rollback-production.yml' "$TMP/gh.log") times, expected 3"; fi
+
+if [ -f "$ROLLBACK_WF" ] && grep -qxF '  group: rollback-production' "$ROLLBACK_WF" && grep -qxF '  cancel-in-progress: false' "$ROLLBACK_WF"; then
+  pass "a rollback by hand has a queue of its own"
+else
+  fail "rollback-production.yml is missing or shares its queue"
+fi
+if ! grep -rlE '^ *group: .*rollback-production' "$HERE/../../.github/workflows" | grep -qv '/rollback-production\.yml$'; then
+  pass "no other workflow is in that queue"
+else
+  fail "another workflow is in the rollback's queue and could replace it"
+fi
+# shellcheck disable=SC2016  # the sed expression is about the text of the workflow
+# Asked before the deployment, again before the rollout, and before this run rolls back.
+order="$(grep -nE '^        run: bash scripts/cd-rolling-release\.sh |^      - name: (Deploy to production \(remote build\)|Rollback production on failed verification)$' "$CD" | sed -E 's/^[0-9]+: *(run: bash scripts\/cd-rolling-release\.sh|- name:) //; s/ "\$DEPLOY_URL"//')"
+want=$'lkg\nstop-after-rollback\nDeploy to production (remote build)\nstop-after-rollback\nensure-canary\nsuperseded\nrolled-back\nRollback production on failed verification'
+if [ "$order" = "$want" ]; then
+  pass "cd.yml asks before it goes live, before its rollout and before it rolls back"
+else
+  fail "cd.yml asks at other places: $(tr '\n' ';' <<<"$order")"
+fi
+if [ "$(grep -cF "steps.by-hand.outputs.rolled_back != 'true'" "$CD")" -eq 2 ]; then
+  pass "neither the automatic rollback nor its issue follows a rollback by hand"
+else
+  fail "the automatic rollback or its issue ignores a rollback by hand"
 fi
 
 echo ""
