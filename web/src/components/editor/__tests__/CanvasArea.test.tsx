@@ -49,6 +49,10 @@ vi.mock('../InitOverlay', () => ({
   InitOverlay: () => null,
 }));
 
+vi.mock('@/lib/audio/gameSounds', () => ({ startGameSounds: vi.fn(), pauseGameSounds: vi.fn(), stopGameSounds: vi.fn() }));
+vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => <p>getting started</p> }));
+vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => <p>performance</p> }));
+
 vi.mock('../ViewPresetButtons', () => ({
   ViewPresetButtons: () => null,
 }));
@@ -63,6 +67,7 @@ vi.mock('../ui-builder/UIRuntimeRenderer', () => ({
 
 import { useEditorStore } from '@/stores/editorStore';
 import { useViewport } from '@/hooks/useViewport';
+import { pauseGameSounds, startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { useRenderErrorStore } from '@/stores/renderErrorStore';
 
@@ -111,6 +116,42 @@ describe('CanvasArea', () => {
     // desktop layout branches), so a second call would signal an accidental
     // double-mount and double registration.
     expect(useScriptRunner).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts the sounds of the game with Play, holds them with Pause, and ends them with Stop (#10673)', () => {
+    mockEditorStore();
+    const { rerender } = render(<CanvasArea />);
+    expect(startGameSounds).not.toHaveBeenCalled();
+
+    mockEditorStore({ engineMode: 'play' });
+    rerender(<CanvasArea />);
+    expect(startGameSounds).toHaveBeenCalledTimes(1);
+
+    vi.mocked(stopGameSounds).mockClear();
+    mockEditorStore({ engineMode: 'paused' });
+    rerender(<CanvasArea />);
+    expect(pauseGameSounds).toHaveBeenCalledTimes(1);
+    expect(stopGameSounds).not.toHaveBeenCalled();
+    mockEditorStore({ engineMode: 'edit' });
+    rerender(<CanvasArea />);
+    expect(stopGameSounds).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the Getting Started list while editing, and gives the view to the game in Play (#10805)', () => {
+    mockEditorStore();
+    const { getByText, rerender } = render(<CanvasArea />);
+    const list = getByText('getting started');
+    expect(list).toBeVisible();
+    mockEditorStore({ engineMode: 'play' });
+    rerender(<CanvasArea />);
+    expect(list).not.toBeVisible();
+    // The Performance box measures the running game, too.
+    expect(getByText('performance')).toBeVisible();
+    // The same list comes back, open or closed as it was, with what is done.
+    mockEditorStore();
+    rerender(<CanvasArea />);
+    expect(getByText('getting started')).toBe(list);
+    expect(list).toBeVisible();
   });
 
   // #8887: the render-error notice must be mounted over the viewport, or a

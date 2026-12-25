@@ -368,7 +368,7 @@ export function handleTransformEvent(
         // engine accepted the command — `forgetOutgoingSceneAdjustments` in
         // editorStore.ts.
       });
-      resetEntityAudioGraphForScene();
+      resetEntityAudioGraphForScene(useEditorStore.getState().entityAudio);
       invalidateSceneCache(); // PF-319: new scene = completely new context
       window.dispatchEvent(new CustomEvent(SCENE_LOADED_EVENT));
       return true;
