@@ -27,6 +27,10 @@ async function loadCodeEditor(): Promise<LoadedEditor> {
 }
 
 interface CodeEditorProps {
+  /** Whose script this is. A request for the focus names its object. */
+  entityId: string;
+  /** Which script this is. Each has an undo history of its own: undo must not bring in the code of another object. */
+  documentId: string;
   value: string;
   onChange: (value: string) => void;
   onMount: OnMount;
@@ -37,15 +41,15 @@ interface CodeEditorProps {
  * The code editor, or a plain text field that says why when the code editor cannot load, so that
  * a script can always be read and changed (#10687).
  */
-export function CodeEditor({ value, onChange, onMount, options }: CodeEditorProps) {
+export function CodeEditor({ entityId, documentId, value, onChange, onMount, options }: CodeEditorProps) {
   const [loaded, setLoaded] = useState<Shown>(null);
   const [slow, setSlow] = useState(false);
-  const focusWanted = useScriptFocus((s) => s.wanted);
+  const focusWanted = useScriptFocus((s) => s.entityId === entityId);
   const field = useRef<{ focus: () => void } | null>(null);
 
   const giveFocus = useCallback(() => {
-    if (field.current && takeScriptFocus()) field.current.focus();
-  }, []);
+    if (field.current && takeScriptFocus(entityId)) field.current.focus();
+  }, [entityId]);
   useEffect(() => {
     if (focusWanted) giveFocus();
   }, [focusWanted, loaded, giveFocus]);
@@ -84,7 +88,7 @@ export function CodeEditor({ value, onChange, onMount, options }: CodeEditorProp
           <button
             type="button"
             onClick={() => {
-              requestScriptFocus();
+              requestScriptFocus(entityId);
               setLoaded('plain');
             }}
             className="rounded bg-zinc-800 px-2 py-1 text-zinc-300 hover:bg-zinc-700"
@@ -104,6 +108,7 @@ export function CodeEditor({ value, onChange, onMount, options }: CodeEditorProp
           script as usual. To try again, save your project and reload the page.
         </p>}
         <textarea
+          key={documentId}
           ref={(element) => { field.current = element; }}
           aria-label="Script code"
           value={value}
@@ -119,20 +124,28 @@ export function CodeEditor({ value, onChange, onMount, options }: CodeEditorProp
 
   const LoadedMonacoEditor = loaded;
   return (
-    <LoadedMonacoEditor
-      height="100%"
-      defaultLanguage="typescript"
-      value={value}
-      onChange={(next = '') => onChange(next)}
-      onMount={(editor, monaco) => {
-        onMount(editor, monaco);
-        field.current = editor;
-        giveFocus();
-      }}
-      theme="vs-dark"
-      // With its newer input method Monaco types into a plain `div`. The editor's shortcuts then
-      // take the keys: X switched the axes and never reached the code, Delete deleted the object.
-      options={{ ...options, editContext: false }}
-    />
+    <div className="flex h-full flex-col">
+      <div className="min-h-0 flex-1">
+        <LoadedMonacoEditor
+          key={documentId}
+          height="100%"
+          defaultLanguage="typescript"
+          value={value}
+          onChange={(next = '') => onChange(next)}
+          onMount={(editor, monaco) => {
+            onMount(editor, monaco);
+            field.current = editor;
+            giveFocus();
+          }}
+          theme="vs-dark"
+          // With its newer input method Monaco types into a plain `div`. The editor's shortcuts then
+          // take the keys: X switched the axes and never reached the code, Delete deleted the object.
+          options={{ ...options, editContext: false }}
+        />
+      </div>
+      <p className="px-2 py-0.5 text-[10px] text-zinc-400">
+        Tab moves the code in. To leave the code with Tab, press Ctrl+M first (Ctrl+Shift+M on a Mac).
+      </p>
+    </div>
   );
 }

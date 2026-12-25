@@ -20,9 +20,10 @@ function findPackage(webDir: string): string {
  * @param webDir The `web` directory; `monaco-editor` is looked up from there.
  */
 export function codeEditorAddresses(webDir: string): string {
-  const files = readdirSync(path.join(findPackage(webDir), 'min', 'vs'), { recursive: true, withFileTypes: true })
+  const directory = path.join(findPackage(webDir), 'min', 'vs');
+  const files = readdirSync(directory, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
-    .map((entry) => path.relative(path.join(findPackage(webDir), 'min', 'vs'), path.join(entry.parentPath, entry.name)))
+    .map((entry) => path.relative(directory, path.join(entry.parentPath, entry.name)))
     .map((file) => file.replaceAll(path.sep, '/').replaceAll('.', '\\.'))
     .sort();
   return `${CODE_EDITOR_PATH}/:file(${files.join('|')})`;

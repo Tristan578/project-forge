@@ -2,8 +2,10 @@
 
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import { starterScript } from '@/lib/scripting/starterScript';
+import { ownEntry } from '@/lib/scripting/scriptDrafts';
 import { useChatStore } from '@/stores/chatStore';
 import { useEditorStore } from '@/stores/editorStore';
+import { dropScriptDrafts } from '@/stores/scriptDraftStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { CollapsibleSection } from './CollapsibleSection';
 
@@ -14,7 +16,7 @@ const BUTTON = 'rounded bg-[var(--sf-bg-surface)] px-2 py-1.5 text-xs text-zinc-
  * on and off, and remove it (#10689).
  */
 export function ScriptSection({ entityId, entityName }: { entityId: string; entityName: string | null }) {
-  const script = useEditorStore((s) => s.allScripts[entityId]);
+  const script = useEditorStore((s) => ownEntry(s.allScripts, entityId));
   const setScript = useEditorStore((s) => s.setScript);
   const removeScript = useEditorStore((s) => s.removeScript);
   const setRightPanelTab = useChatStore((s) => s.setRightPanelTab);
@@ -29,6 +31,7 @@ export function ScriptSection({ entityId, entityName }: { entityId: string; enti
   return (
     <CollapsibleSection id="script" title="Script" headerRight={<InfoTooltip term="script" />}>
       {script ? (
+        <div className="space-y-2">
         <div className="flex items-center gap-2">
           <button type="button" onClick={open} className={`flex-1 ${BUTTON}`}>Open Script</button>
           <label className="flex items-center gap-1 text-xs text-zinc-400">
@@ -42,7 +45,25 @@ export function ScriptSection({ entityId, entityName }: { entityId: string; enti
             />
             {script.enabled ? 'On' : 'Off'}
           </label>
-          <button type="button" aria-label="Remove script" onClick={() => removeScript(entityId)} className={BUTTON}>Remove</button>
+        </div>
+        {!script.enabled && (
+          <p className="text-[10px] text-zinc-400">
+            This script does not run. If it came with a file from someone else, open and read it before
+            you turn it on: scripts run as you and can use your tokens.
+          </p>
+        )}
+        <button
+          type="button"
+          aria-label="Remove script"
+          onClick={() => {
+            // First, or their own click would be reported as a change from elsewhere.
+            dropScriptDrafts([entityId]);
+            removeScript(entityId);
+          }}
+          className="mt-2 text-xs text-zinc-400 underline hover:text-red-400"
+        >
+          Remove
+        </button>
         </div>
       ) : (
         <button

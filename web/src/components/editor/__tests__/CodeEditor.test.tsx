@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@/test/utils/componentTestUtils';
 import { CODE_EDITOR_PATH } from '@/lib/scripting/codeEditorFiles';
-import { requestScriptFocus, useScriptFocus } from '@/lib/scripting/scriptFocus';
+import { dropScriptFocus, requestScriptFocus, useScriptFocus } from '@/lib/scripting/scriptFocus';
 import { CODE_EDITOR_LOAD_TIMEOUT_MS, CODE_EDITOR_OFFER_MS, CodeEditor } from '../CodeEditor';
 
 const monaco = vi.hoisted(() => ({ config: vi.fn(), init: vi.fn() }));
@@ -17,7 +17,7 @@ vi.mock('@monaco-editor/react', () => ({
   ),
 }));
 
-const props = { value: 'let a = 1;', onChange: vi.fn(), onMount: vi.fn(), options: {} };
+const props = { entityId: 'a', documentId: 'scene/a', value: 'let a = 1;', onChange: vi.fn(), onMount: vi.fn(), options: {} };
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
 
 describe('CodeEditor (#10687)', () => {
@@ -28,9 +28,21 @@ describe('CodeEditor (#10687)', () => {
   });
   afterEach(() => {
     cleanup();
-    useScriptFocus.setState({ opener: null, wanted: false });
+    dropScriptFocus();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  // Undo would otherwise put the code of the last object into this one.
+  it('starts a new editor for another script', async () => {
+    monaco.init.mockResolvedValue({});
+    const { rerender } = render(<CodeEditor {...props} />);
+    await settle();
+    const first = screen.getByTestId('monaco');
+    rerender(<CodeEditor {...props} value="let b;" />);
+    expect(screen.getByTestId('monaco')).toBe(first);
+    rerender(<CodeEditor {...props} documentId="scene/b" />);
+    expect(screen.getByTestId('monaco')).not.toBe(first);
   });
 
   it('loads the editor from our own site, then shows it', async () => {
@@ -41,6 +53,8 @@ describe('CodeEditor (#10687)', () => {
     expect(monaco.config).toHaveBeenCalledWith({ paths: { vs: CODE_EDITOR_PATH } });
     expect(CODE_EDITOR_PATH.startsWith('/')).toBe(true);
     expect(screen.getByTestId('monaco').textContent).toBe('let a = 1;');
+    // In this editor Tab writes; there has to be a way out.
+    expect(screen.getByText(/To leave the code with Tab, press Ctrl\+M/)).not.toBeNull();
   });
 
   it('passes an emptied editor on as empty text', async () => {
@@ -84,7 +98,7 @@ describe('CodeEditor (#10687)', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     fireEvent.click(screen.getByRole('button', { name: 'Write in a plain text field instead' }));
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Script code' }));
-    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+    expect(screen.queryByText(/could not be loaded|Ctrl\+M/)).toBeNull();
     arrive({});
     await settle();
     expect(screen.getByRole('textbox', { name: 'Script code' })).not.toBeNull();
@@ -93,12 +107,23 @@ describe('CodeEditor (#10687)', () => {
   describe('focus for someone who asked for the script (#10689)', () => {
     it('takes the focus when it has loaded, and only then', async () => {
       monaco.init.mockResolvedValue({});
-      requestScriptFocus();
+      requestScriptFocus('a');
       render(<CodeEditor {...props} />);
       expect(document.activeElement).toBe(document.body);
       await settle();
       expect(document.activeElement).toBe(screen.getByTestId('monaco'));
-      expect(useScriptFocus.getState().wanted).toBe(false);
+      expect(useScriptFocus.getState().entityId).toBeNull();
+    });
+
+    it('waits for the object that was asked for, and does not lose the focus to the one before', async () => {
+      monaco.init.mockResolvedValue({});
+      const { rerender } = render(<CodeEditor {...props} />);
+      await settle();
+      // The Scripts panel asks before the engine has confirmed the selection.
+      act(() => requestScriptFocus('b'));
+      expect(document.activeElement).toBe(document.body);
+      rerender(<CodeEditor {...props} entityId="b" documentId="scene/b" />);
+      expect(document.activeElement).toBe(screen.getByTestId('monaco'));
     });
 
     it('leaves the focus alone when nobody asked', async () => {
@@ -112,13 +137,13 @@ describe('CodeEditor (#10687)', () => {
       monaco.init.mockResolvedValue({});
       render(<CodeEditor {...props} />);
       await settle();
-      act(() => requestScriptFocus());
+      act(() => requestScriptFocus('a'));
       expect(document.activeElement).toBe(screen.getByTestId('monaco'));
     });
 
     it('gives it to the plain text field when the editor cannot load', async () => {
       monaco.init.mockRejectedValue(new Error('blocked'));
-      requestScriptFocus();
+      requestScriptFocus('a');
       render(<CodeEditor {...props} />);
       await settle();
       expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Script code' }));
@@ -126,13 +151,13 @@ describe('CodeEditor (#10687)', () => {
 
     it('does not take it from someone who began to type elsewhere', async () => {
       monaco.init.mockResolvedValue({});
-      requestScriptFocus();
+      requestScriptFocus('a');
       render(<><input aria-label="Chat" /><CodeEditor {...props} /></>);
       const chat = screen.getByRole('textbox', { name: 'Chat' });
       chat.focus();
       await settle();
       expect(document.activeElement).toBe(chat);
-      expect(useScriptFocus.getState().wanted).toBe(false);
+      expect(useScriptFocus.getState().entityId).toBeNull();
     });
   });
 });

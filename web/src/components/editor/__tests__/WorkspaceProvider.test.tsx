@@ -174,6 +174,14 @@ describe('WorkspaceProvider', () => {
     expect(mockSetApi).toHaveBeenCalledWith(api);
   });
 
+  it('forgets the dock when the compact layout takes it away (#10689)', () => {
+    const { unmount } = render(<WorkspaceProvider />);
+    capturedOnReady?.({ api: makeMockApi() });
+    expect(mockSetApi).not.toHaveBeenCalledWith(null);
+    unmount();
+    expect(mockSetApi).toHaveBeenLastCalledWith(null);
+  });
+
   // ── onReady: no saved layout → apply default preset ───────────────────
 
   it('applies default preset when no localStorage layout exists', async () => {

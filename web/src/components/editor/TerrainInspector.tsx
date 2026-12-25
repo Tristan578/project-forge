@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useCallback, useId } from 'react';
+import { useState, useCallback, useEffect, useId, useRef } from 'react';
 import { Shuffle, HelpCircle } from 'lucide-react';
 import { useEditorStore, type TerrainDataState } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { COMMIT_EDITS_EVENT } from '@/lib/workspace/pendingEdits';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
 
 export function TerrainInspector() {
@@ -24,7 +25,8 @@ export function TerrainInspector() {
   const isTerrain = !!entityType || !!terrainData;
 
   const [localData, setLocalData] = useState<TerrainDataState | null>(terrainData);
-  const [updateTimer, setUpdateTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
+  /** The change that is sent when the author pauses. */
+  const pendingRef = useRef<{ timer: ReturnType<typeof setTimeout>; send: () => void } | null>(null);
 
   // Sync local state with the store. Derived state, so it is applied during
   // render rather than in an effect.
@@ -37,12 +39,25 @@ export function TerrainInspector() {
   const debouncedUpdate = useCallback((updatedData: TerrainDataState) => {
     if (!primaryId) return;
 
-    if (updateTimer) clearTimeout(updateTimer);
-    const timer = setTimeout(() => {
+    if (pendingRef.current) clearTimeout(pendingRef.current.timer);
+    const send = () => {
+      pendingRef.current = null;
       updateTerrain(primaryId, updatedData);
-    }, 250);
-    setUpdateTimer(timer);
-  }, [primaryId, updateTimer, updateTerrain]);
+    };
+    pendingRef.current = { timer: setTimeout(send, 250), send };
+  }, [primaryId, updateTerrain]);
+
+  // Ctrl+S and Ctrl+P do not wait for the pause.
+  useEffect(() => {
+    const commit = (e: Event) => {
+      if (!pendingRef.current) return;
+      e.preventDefault();
+      clearTimeout(pendingRef.current.timer);
+      pendingRef.current.send();
+    };
+    window.addEventListener(COMMIT_EDITS_EVENT, commit);
+    return () => window.removeEventListener(COMMIT_EDITS_EVENT, commit);
+  }, []);
 
   const handleChange = (field: keyof TerrainDataState, value: number | string) => {
     if (!localData || !primaryId) return;

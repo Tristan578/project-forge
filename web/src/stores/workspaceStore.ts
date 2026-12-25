@@ -50,6 +50,7 @@ export interface WorkspaceState {
   loadCustomPreset: (index: number) => void;
   toggleChatOverlay: () => void;
   setChatOverlayOpen: (open: boolean) => void;
+  /** Show the script editor, and have it take the focus once it shows the script of this object. */
   openScriptEditor: (entityId: string, entityName: string) => void;
   /** Open a panel by ID (or activate if already open) */
   openPanel: (panelId: string) => void;
@@ -271,8 +272,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   openSettings: (tab = 'tokens') => set({ settingsTab: tab }),
   closeSettings: () => set({ settingsTab: null }),
 
-  openScriptEditor: (_entityId, entityName) => {
-    requestScriptFocus();
+  openScriptEditor: (entityId, entityName) => {
+    requestScriptFocus(entityId);
     const { api } = get();
     if (!api) return;
 

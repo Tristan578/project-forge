@@ -1,6 +1,6 @@
 /**
- * The script an object gets from "Add Script" (#10689): short, commented, and it already does
- * something you can see when you press Play.
+ * The script an object gets from "Add Script" (#10689): short and commented. It
+ * writes a message to the console when you press Play, and says which line makes the object move.
  * @param objectName The name shown in the comments and in the first message.
  */
 export function starterScript(objectName: string | null | undefined): string {

@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen } from '@/test/utils/componentTestUt
 import { starterScript } from '@/lib/scripting/starterScript';
 import { useChatStore } from '@/stores/chatStore';
 import { useEditorStore } from '@/stores/editorStore';
+import * as toast from '@/lib/toast';
+import { hasScriptDrafts, keepScriptDraft } from '@/stores/scriptDraftStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { ScriptSection } from '../ScriptSection';
 
@@ -47,6 +49,27 @@ describe('ScriptSection (#10689)', () => {
     expect(toggle.checked).toBe(false);
     fireEvent.click(toggle);
     expect(script()).toEqual({ source: 'mine', enabled: true, template: 'coin' });
+  });
+
+  it('asks to read a script that is off before it is turned on', () => {
+    useEditorStore.setState({ allScripts: { 'ent-1': { source: 'mine', enabled: false } } });
+    render(<ScriptSection entityId="ent-1" entityName="Player" />);
+    expect(screen.getByText(/open and read it before\s+you turn it on/)).not.toBeNull();
+    fireEvent.click(screen.getByRole('switch', { name: 'Script on' }));
+    expect(screen.queryByText(/open and read it/)).toBeNull();
+  });
+
+  it('removes unsaved code with its script, without calling it a change from elsewhere', () => {
+    const notice = vi.spyOn(toast, 'showInfo');
+    useEditorStore.setState({
+      allScripts: { 'ent-1': { source: 'mine', enabled: true } },
+      sceneGraph: { rootIds: ['ent-1'], nodes: { 'ent-1': { entityId: 'ent-1', name: 'Player', parentId: null, children: [], components: [], visible: true } } },
+    });
+    keepScriptDraft('ent-1', { source: 'not saved', base: 'mine' });
+    render(<ScriptSection entityId="ent-1" entityName="Player" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove script' }));
+    expect(hasScriptDrafts()).toBe(false);
+    expect(notice).not.toHaveBeenCalled();
   });
 
   it('removes a script and offers to add one again', () => {

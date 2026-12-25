@@ -6,12 +6,14 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
+import { act, render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { ScriptEditorPanel } from '../ScriptEditorPanel';
+import { dropScriptFocus, requestScriptFocus } from '@/lib/scripting/scriptFocus';
 import { useEditorStore } from '@/stores/editorStore';
+import { dropScriptDrafts } from '@/stores/scriptDraftStore';
 
 vi.mock('@/stores/editorStore', () => ({
-  useEditorStore: vi.fn(() => ({})),
+  useEditorStore: Object.assign(vi.fn(() => ({})), { subscribe: () => () => undefined }),
 }));
 
 vi.mock('next/dynamic', () => ({
@@ -80,6 +82,8 @@ describe('ScriptEditorPanel', () => {
 
   afterEach(() => {
     cleanup();
+    dropScriptDrafts(['ent-1', 'ent-2']);
+    dropScriptFocus();
   });
 
   // ── No entity selected ────────────────────────────────────────────────
@@ -309,5 +313,19 @@ describe('ScriptEditorPanel', () => {
     rerender(<ScriptEditorPanel />);
     expect(code.value).toBe('saved');
     expect(screen.queryByText('unsaved')).toBeNull();
+  });
+
+  it('shows the code when the script of this object is asked for while the graph is open', () => {
+    setupStore({ allScripts: { 'ent-1': { source: 'saved', enabled: true } } });
+    render(<ScriptEditorPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    expect(screen.queryByRole('textbox', { name: 'Script code' })).toBeNull();
+    act(() => requestScriptFocus('ent-2'));
+    expect(screen.queryByRole('textbox', { name: 'Script code' })).toBeNull();
+    act(() => requestScriptFocus('ent-1'));
+    expect(screen.getByRole('textbox', { name: 'Script code' })).not.toBeNull();
+    // The graph can still be opened while the request waits, and ends it.
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }));
+    expect(screen.queryByRole('textbox', { name: 'Script code' })).toBeNull();
   });
 });

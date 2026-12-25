@@ -89,7 +89,7 @@ test.describe('Code editor under the production policy @ui', () => {
       const field = page.getByRole('textbox', { name: 'Script code' });
       await expect(field).toHaveValue('let score = 1;');
       await field.fill('let score = 2;');
-      await page.getByTitle('Save (Ctrl+S)').last().click();
+      await page.getByTitle('Save (Ctrl+S, or Cmd+S on a Mac)').last().click();
       expect(await page.evaluate(() =>
         (window.__EDITOR_STORE as typeof useEditorStore).getState().allScripts['player']?.source)).toBe('let score = 2;');
     });
@@ -104,8 +104,10 @@ test.describe('Add Script opens the new script @ui', () => {
   ];
   for (const { name, viewport } of layouts) {
     test(`by keyboard, ready to type, in the ${name} layout`, async ({ page, editor }) => {
-      await page.setViewportSize(viewport);
+      // The compact layout comes from a wide window made narrow: the dock was there, and is gone.
+      await page.setViewportSize(layouts[0].viewport);
       await editor.loadPage();
+      await page.setViewportSize(viewport);
       await page.evaluate(() => {
         (window.__EDITOR_STORE as typeof useEditorStore).setState({ primaryId: 'player', primaryName: 'Player', allScripts: {} });
       });
