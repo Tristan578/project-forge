@@ -73,7 +73,7 @@ export const COMPLETION_MODE_INFO: Readonly<Record<CompletionMode, { label: stri
  * the field existed) and any unexpected value that a hand-edited or older
  * `.forge` file might carry. Both the check in Play (`validateWinnability`)
  * and the plan builder's default-goal guarantee read this one predicate, so the
- * game the pipeline plans and the game Play accepts cannot disagree. Fail-CLOSED:
+ * game the pipeline plans and what Play says about it cannot disagree. Fail-CLOSED:
  * absence, or a value we do not recognise, is `win`, never "no goal needed".
  * @param mode The scene's or brief's mode, possibly absent or untrusted.
  * @returns False only for the three modes that intentionally have no goal.

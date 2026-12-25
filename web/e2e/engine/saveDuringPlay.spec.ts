@@ -40,7 +40,7 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
   await editor.load();
   const ids = await page.evaluate(() => {
     const { spawnEntity, setCompletionMode } = (window.__EDITOR_STORE as Store).getState();
-    // Without a goal, Play refuses a scene that is not a sandbox.
+    // A sandbox needs no goal, so Play shows no note about one.
     if (!setCompletionMode('sandbox').ok) throw new Error('The scene did not become a sandbox');
     return (['Table', 'Lamp', 'Vandal'] as const).map((name, i) => {
       const id = spawnEntity('cube', name, [i + 1, 2, 3]);

@@ -702,6 +702,13 @@ describe('play', () => {
     expect(store.play).toHaveBeenCalledTimes(1);
   });
 
+  it('does not claim to play when the engine is not there', async () => {
+    const { result } = await invokeHandler(entityHandlers, 'play', {}, {
+      engineMode: 'edit', ...winnableStore, play: vi.fn(() => false),
+    });
+    expect(result).toEqual({ success: false, error: 'The game engine is still loading. Try again in a moment.' });
+  });
+
   it('enters play for a sandbox scene with a player but no win condition (#9901)', async () => {
     // The AI play path must forward sceneGraph.completionMode into
     // validateWinnability, not just default to 'win'. A sandbox scene with a

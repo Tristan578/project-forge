@@ -11,7 +11,7 @@ import { validateWinnability } from '@/lib/playMode/winnabilityValidator';
 import type { GameComponentData } from '@/stores/slices/types';
 import { addGoal, freePlace } from '../addGoal';
 
-type Thing = { name: string; position: number[]; scale: number[]; physics?: Record<string, unknown> };
+type Thing = { name: string; position: number[]; scale: number[]; physics?: Record<string, unknown>; physicsEnabled?: boolean };
 let things: Record<string, Thing>;
 
 const state = () => useEditorStore.getState();
@@ -33,7 +33,7 @@ function addThing(id: string, name: string, thing: Partial<Thing> = {}) {
 /** What the engine does after the call has returned. */
 const later = (work: () => void) => { setImmediate(work); };
 
-const dispatch = vi.fn((command: string, payload: unknown) => {
+const answer = (command: string, payload: unknown) => {
   const { entityId = '', ...rest } = payload as { entityId?: string } & Record<string, unknown>;
   const known = things[entityId];
   switch (command) {
@@ -41,21 +41,24 @@ const dispatch = vi.fn((command: string, payload: unknown) => {
       later(() => addThing(rest.id as string, rest.name as string, { position: rest.position as number[] }));
       break;
     case 'get_entity_details':
-      if (known) later(() => recordEntityObservation({ entityId, rotation: [0, 0, 0], physics: null, ...known }));
+      if (known) later(() => recordEntityObservation({ entityId, rotation: [0, 0, 0], physics: null, physicsEnabled: false, ...known }));
       break;
     case 'update_transform': if (known) Object.assign(known, rest); break;
-    case 'toggle_physics': if (known) later(() => { known.physics ??= {}; }); break;
+    case 'toggle_physics': if (known) later(() => { known.physics ??= {}; known.physicsEnabled = rest.enabled as boolean; }); break;
     case 'update_physics': if (known?.physics) Object.assign(known.physics, rest); break;
     case 'stop': later(() => useEditorStore.setState({ engineMode: 'edit' })); break;
   }
   return { success: true };
-});
+};
+const dispatch = vi.fn(answer);
 
 beforeEach(() => {
+  dispatch.mockImplementation(answer);
   things = {};
   setCommandDispatcher(dispatch);
   useEditorStore.setState({
     sceneGraph: { nodes: {}, rootIds: [] }, allGameComponents: {}, engineMode: 'edit', projectType: '3d',
+    projectId: null, openedSceneCount: 0,
   });
 });
 afterEach(() => { dispatch.mockClear(); });
@@ -63,7 +66,7 @@ afterEach(() => { dispatch.mockClear(); });
 describe('addGoal', () => {
   it('stops the game first, and gives an empty scene ground, a player and a goal', async () => {
     useEditorStore.setState({ engineMode: 'play' });
-    expect(await addGoal()).toEqual({ ok: true, message: 'Added a player and a goal. Press Play and win.' });
+    expect(await addGoal()).toEqual({ ok: true, message: 'The game was stopped. Added a player and a goal. Press Play and win.' });
     expect(canBeWon()).toBe(true);
     expect(dispatch.mock.calls[0][0]).toBe('stop');
     const [ground, player, goal] = ['Ground', 'Player', 'Goal'].map((name) => named(name)[0]);
@@ -107,8 +110,49 @@ describe('addGoal', () => {
     addThing('sign', 'Sign');
     useEditorStore.setState({ allGameComponents: { flag: [rule('flag')], sign: [rule('gone')] } });
     expect(await addGoal()).toMatchObject({ message: 'Added a player. Press Play and win.' });
+    // Nothing would notice the touch without it.
+    expect(things.flag).toMatchObject({ physicsEnabled: true, physics: { bodyType: 'fixed', isSensor: true } });
     expect(named('Goal')).toEqual([]);
     expect(state().allGameComponents.sign).toEqual([rule('gone')]);
+  });
+
+  const CONTROLLER: GameComponentData = {
+    type: 'characterController', characterController: { speed: 5, jumpHeight: 2, gravityScale: 1, canDoubleJump: false },
+  };
+
+  it('gives a player made in the Inspector the physics that it lacks', async () => {
+    addThing('hero', 'Hero');
+    useEditorStore.setState({ allGameComponents: { hero: [CONTROLLER] } });
+    expect(await addGoal()).toMatchObject({ message: 'Added a goal. Press Play and win.' });
+    expect(named('Player')).toEqual([]);
+    expect(things.hero).toMatchObject({ physicsEnabled: true, physics: { bodyType: 'dynamic', isSensor: false } });
+  });
+
+  it('switches physics on again without changing what was set by hand', async () => {
+    addThing('hero', 'Hero', { physics: { bodyType: 'dynamic', friction: 0.9 }, physicsEnabled: false });
+    useEditorStore.setState({ allGameComponents: { hero: [CONTROLLER] } });
+    await addGoal();
+    expect(things.hero).toMatchObject({ physicsEnabled: true, physics: { bodyType: 'dynamic', friction: 0.9 } });
+    expect(things.hero.physics).not.toHaveProperty('isSensor');
+  });
+
+  it.each([
+    ['another project is opened', { projectId: 'other' }],
+    ['another scene is opened', { openedSceneCount: 99 }],
+    ['Play is pressed', { engineMode: 'play' as const }],
+  ])('adds nothing more when %s meanwhile', async (_when, change) => {
+    addThing('box', 'Box');
+    const adding = addGoal();
+    useEditorStore.setState(change);
+    expect(await adding).toMatchObject({ ok: false, error: expect.stringContaining('nothing more was added') });
+    expect(dispatch.mock.calls.filter(([command]) => command === 'spawn_entity')).toEqual([]);
+  });
+
+  it('says so when the game does not stop, and adds nothing', async () => {
+    useEditorStore.setState({ engineMode: 'play' });
+    dispatch.mockImplementation(() => ({ success: true }));
+    expect(await addGoal()).toEqual({ ok: false, error: 'The game did not stop. Press Stop and try again.' });
+    expect(dispatch.mock.calls.map(([command]) => command)).toEqual(['stop']);
   });
 
   it('does it once for two quick clicks', async () => {

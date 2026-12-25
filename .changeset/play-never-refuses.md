@@ -2,7 +2,7 @@
 "web": minor
 ---
 
-Play always starts. A game without a goal used to be refused, with a message in the AI chat about a component that beginners could not see. Now it runs, and a small note says once per project what is missing. "Add a goal" adds a goal, and a player and ground if there are none. "It needs no goal" keeps the game as it is.
+Play always starts. A game without a goal used to be refused, with a message in the AI chat about a component that beginners could not see. Now it runs, and a small note says what is missing until you answer it. "Add a goal" adds a goal, and a player and ground if there are none. "It needs no goal" keeps the game as it is.
 
 The keys work as soon as Play starts, without a click into the view first.
 

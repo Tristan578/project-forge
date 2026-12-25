@@ -453,6 +453,8 @@ export interface ObservedEntity {
   };
   /** Whether the object was ever given 3D physics, even if that is switched off now. */
   hasPhysics?: boolean;
+  /** Whether its 3D physics is switched on. */
+  physicsEnabled?: boolean;
 }
 
 /**

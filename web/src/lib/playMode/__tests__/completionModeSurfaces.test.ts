@@ -158,8 +158,8 @@ describe('identical validation and errors', () => {
   });
 });
 
-describe('a win goal that is missing fails both gates in every mode', () => {
-  it.each(COMPLETION_MODES)('%s mode: a reach-goal pointing at a deleted entity blocks Play and verify', async (mode) => {
+describe('a win goal that is missing is reported by Play and verify in every mode', () => {
+  it.each(COMPLETION_MODES)('%s mode: a reach-goal pointing at a deleted entity is reported, and fails verify', async (mode) => {
     // The mode only removes the REQUIREMENT for a goal. A goal that exists but
     // cannot be satisfied is still a broken game, whatever the mode.
     seedSceneWithoutGoal({

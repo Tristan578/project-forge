@@ -41,6 +41,10 @@ describe('NoWayToWinNote', () => {
     await waitFor(() => expect(showError).toHaveBeenCalledWith('The game did not stop.'));
     expect(useEditorStore.getState().noWayToWin).toBe(true);
     expect(screen.getByRole('button', { name: 'Add a goal' })).toBeEnabled();
+    // It is not answered yet, so the next Play shows it again.
+    cleanup();
+    render(<NoWayToWinNote onDismiss={vi.fn()} />);
+    expect(screen.getByRole('status')).toBeInTheDocument();
   });
 
   it('lets a game go without a goal, which is saved with the scene', () => {
@@ -48,13 +52,14 @@ describe('NoWayToWinNote', () => {
     render(<NoWayToWinNote onDismiss={onDismiss} />);
     fireEvent.click(screen.getByRole('button', { name: 'It needs no goal' }));
     expect(useEditorStore.getState().sceneGraph.completionMode).toBe('sandbox');
+    expect(showSuccess).toHaveBeenCalledWith(expect.stringContaining('Scene Settings, Completion mode'));
     expect(useEditorStore.getState().noWayToWin).toBe(false);
     expect(onDismiss).toHaveBeenCalled();
   });
 
-  it('is shown once for each project', () => {
+  it('is answered once for each project', () => {
     const first = render(<NoWayToWinNote onDismiss={vi.fn()} />);
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close this note' }));
     first.unmount();
     render(<NoWayToWinNote onDismiss={vi.fn()} />).unmount();
     expect(screen.queryByRole('status')).toBeNull();
@@ -63,11 +68,13 @@ describe('NoWayToWinNote', () => {
     expect(screen.getByRole('status')).toBeInTheDocument();
   });
 
-  it('names a goal that is out of reach, also after the note about none', () => {
-    render(<NoWayToWinNote onDismiss={vi.fn()} />).unmount();
+  it('says why a goal is out of reach, also after the note about none was closed', () => {
+    render(<NoWayToWinNote onDismiss={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Close this note' }));
+    cleanup();
     useEditorStore.setState({ allGameComponents: BROKEN_GOAL });
     render(<NoWayToWinNote onDismiss={vi.fn()} />);
-    expect(screen.getByRole('status')).toHaveTextContent('the goal cannot be reached yet');
+    expect(screen.getByRole('status')).toHaveTextContent('you cannot win yet: the object to reach is not in the scene.');
     expect(screen.queryByRole('button', { name: 'It needs no goal' })).toBeNull();
   });
 

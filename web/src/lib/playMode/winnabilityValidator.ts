@@ -239,6 +239,18 @@ export function validateWinnability(
   return { winnable: false, issues };
 }
 
+/** The first reason of a report in words for someone who does not program. It continues a sentence. */
+export function plainReason({ issues }: WinnabilityReport): string {
+  switch (issues[0]?.code) {
+    case 'NO_PLAYER': return 'there is no player';
+    case 'GOAL_TARGET_MISSING': return 'the object to reach is not in the scene';
+    case 'NO_COLLECTIBLES': return 'there is nothing to collect';
+    case 'INVALID_TARGET_SCORE': return 'the score to reach is not set';
+    case 'UNKNOWN_WIN_CONDITION': return 'the goal is of a kind that does not work';
+    default: return 'there is no goal';
+  }
+}
+
 /**
  * Render a winnability report into an actionable chat message. Returns an empty
  * string when the scene is winnable (nothing to surface).
