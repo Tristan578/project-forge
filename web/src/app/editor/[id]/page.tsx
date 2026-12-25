@@ -34,7 +34,7 @@ function EditorPageContent() {
   const [error, setError] = useState<string | null>(null);
   const setProjectId = useEditorStore((s) => s.setProjectId);
   const loadScene = useEditorStore((s) => s.loadScene);
-  const setSceneName = useEditorStore((s) => s.setSceneName);
+  const setProjectName = useEditorStore((s) => s.setProjectName);
   const setLastCloudSave = useEditorStore((s) => s.setLastCloudSave);
 
   // Inject <link rel="preload"> for the WASM JS glue file as early as possible
@@ -61,7 +61,7 @@ function EditorPageContent() {
         if (cancelled) return;
         recoveryProjectOpening();
         setProjectId(projectId);
-        setSceneName(project.name);
+        setProjectName(project.name);
         trackProjectOpen(projectId, project.name);
         // Populate lastCloudSave from the project's server-side timestamp so
         // AutoSaveRecovery can correctly compare auto-save age against the last
@@ -129,7 +129,7 @@ function EditorPageContent() {
       // or /dev), where the next save wrote it over that project's scene.
       cancelDeferredSceneLoad();
     };
-  }, [projectId, router, setProjectId, loadScene, setSceneName, setLastCloudSave]);
+  }, [projectId, router, setProjectId, loadScene, setProjectName, setLastCloudSave]);
 
   if (loading) return (<div className="flex h-full items-center justify-center bg-zinc-950"><div className="text-zinc-400">Loading project...</div></div>);
   if (error) return (<div className="flex h-full items-center justify-center bg-zinc-950"><div className="text-center"><div role="alert" className="mb-2 text-red-400">{error}</div><button onClick={() => window.location.reload()} className="mr-2 rounded bg-zinc-700 px-4 py-2 text-sm text-white hover:bg-zinc-600">Try again</button><button onClick={() => router.push('/dashboard')} className="rounded bg-blue-600 px-4 py-2 text-sm text-white hover:opacity-90">Back to Dashboard</button></div></div>);

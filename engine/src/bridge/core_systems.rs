@@ -371,12 +371,12 @@ pub(super) fn emit_selection_events(
     }
 }
 
-/// System that emits scene graph updates when the graph is dirty.
+/// System that emits scene graph updates when the graph is dirty, or its listener is new.
 #[cfg(not(feature = "runtime"))]
 pub(super) fn emit_scene_graph_updates(
     mut cache: ResMut<SceneGraphCache>,
 ) {
-    if cache.dirty && events::has_event_callback() {
+    if events::has_event_callback() && (events::take_callback_is_new() || cache.dirty) {
         events::emit_scene_graph_update(&cache.data);
         cache.dirty = false;
     }

@@ -12,6 +12,7 @@ import {
   createScene as createSceneIn,
   deleteScene as deleteSceneIn,
   duplicateScene as duplicateSceneIn,
+  renameScene,
   setStartScene as setStartSceneIn,
   switchScene as switchSceneIn,
   saveCurrentSceneData,
@@ -70,7 +71,7 @@ import { withDialogue } from '@/lib/scenes/sceneDialogue';
 import { withGameUi } from '@/lib/scenes/sceneGameUi';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
-import { recoverySceneReplaced } from '@/lib/storage/autoSave';
+import { recoverySceneReplaced, recoverySceneSwitched } from '@/lib/storage/autoSave';
 import { SceneListError } from '@/lib/scenes/sceneListTab';
 import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import {
@@ -136,17 +137,26 @@ function isEngineLoadThrewLockout(error: SceneLoadError | null): boolean {
 export interface SceneSlice {
   /** Name displayed for the active viewport. */
   sceneName: string;
+  /** The name that the author gave the open scene since it was loaded. The engine does not know it. */
+  newSceneName: string | null;
+  /** The name of the open project, or `null` without one. */
+  projectName: string | null;
   /** Whether the active viewport has unsaved edits. */
   sceneModified: boolean;
   /**
-   * The project has changes that the cloud lacks (#10600). `sceneModified` cannot say that: every
-   * automatic export for the recovery copy clears it.
+   * The project has changes that the cloud lacks (#10600) or, without a project, that no downloaded
+   * file has. `sceneModified` cannot say that: every automatic export for the recovery copy clears it.
    */
   cloudModified: boolean;
   /** The open scene has changes that the author has not saved: to the cloud or, without a project, as a file. */
   openSceneModified: boolean;
   /** Invalidates asynchronous scene work when another scene is requested. */
   sceneOperationRevision: number;
+  /**
+   * How many scenes the engine has reported as loaded (`SCENE_LOADED`). Accepting a scene is not
+   * loading it: between the two the outgoing objects are still there.
+   */
+  sceneLoadCount: number;
   /** Goes up when the engine has accepted another scene. Unlike the revision, not for a request that fails. */
   openedSceneCount: number;
   /** Whether periodic local saves are enabled. */
@@ -300,11 +310,12 @@ export interface SceneSlice {
    *   that clears the outgoing scene's mode, so writing it any earlier would be
    *   wiped. `scene_create` passes the brief's mode here; omitted, the new
    *   scene is legacy `win`.
+   * @param opts.isSwitch It is a scene of the project that has no content yet.
    * @returns Whether the engine accepted a new scene.
    * @throws {EngineDispatchThrewError} The engine call threw; prefab rollback
    *   may remain partial.
    */
-  newScene: (opts?: { completionMode?: CompletionMode | undefined }) => boolean;
+  newScene: (opts?: { completionMode?: CompletionMode | undefined; isSwitch?: boolean | undefined }) => boolean;
   /**
    * Why the most recent {@link newScene} call answered `false`, or `null` if
    * it answered `true`, threw, or has not been called.
@@ -353,6 +364,10 @@ export interface SceneSlice {
   isEngineAttached: () => boolean;
   /** Update the displayed scene name. */
   setSceneName: (name: string) => void;
+  /** The project has its own name, which no scene changes (#10669). */
+  setProjectName: (name: string | null) => void;
+  /** The author renames the open scene: here, in the list of scenes, and in the next export. @returns Whether the list could be stored. */
+  renameOpenScene: (name: string) => boolean;
   /** Update the active scene dirty flag. */
   setSceneModified: (modified: boolean) => void;
   setCloudModified: (modified: boolean) => void;
@@ -412,9 +427,9 @@ export interface SceneSlice {
    * Resolves with success only after a fresh graph contains the expected
    * entities and their scripts/gameplay components have been attached. Rejected
    * or superseded requests resolve with failure. A timeout also resolves with
-   * failure but does not cancel an accepted engine load: the scene may appear
-   * later without script/gameplay setup. Callers must show the returned error
-   * and offer a retry after the engine responds.
+   * failure, but does not cancel an accepted engine load: the template then opens
+   * later, complete, unless another scene is requested first. Callers must show
+   * the returned error.
    *
    * A THROWN dispatch (rethrown, or caught and answered `threw: true` by the
    * editor's dispatcher) resolves with failure AND sets {@link sceneLoadError}
@@ -439,8 +454,8 @@ export interface SceneSlice {
   deleteScene: (sceneId: string) => void;
   /** Persist the live scene first, so duplicating the ACTIVE scene copies its current contents. */
   duplicateScene: (sceneId: string) => Promise<void>;
-  /** Choose the scene that the game starts with. */
-  setStartScene: (sceneId: string) => void;
+  /** Choose the scene that the game starts with. @returns False when the list of scenes could not be stored. The author has been told. */
+  setStartScene: (sceneId: string) => boolean;
   /**
    * Capture a named recovery checkpoint of the whole project (scene.FR-3.OP-02).
    * Reads the live scene back out of the engine first — same guard as switch /
@@ -626,6 +641,8 @@ export interface LoadSceneOptions {
   projectSet?: SetChoice | 'ignore' | 'own';
   /** The file is this project's recovery copy, so it can be another of its scenes. */
   isRecoveryCopy?: boolean;
+  /** Another scene of the project, as it is stored: not a change of the project. */
+  isSwitch?: boolean;
 }
 
 /**
@@ -692,31 +709,36 @@ export type SceneSliceDeps = ScenePlayData & {
 };
 
 /**
- * Resolve `true` once the expected scene has landed, `false` on timeout or supersession.
+ * Resolve `true` once the expected scene has landed, `false` when it is given up or superseded.
  *
  * The watch is armed BEFORE the command goes out, because a synchronous
  * dispatcher (the test doubles, and a same-frame engine) can finish the load
- * before `dispatchCommand` returns. Require the expected entities in a new
- * nodes map: SCENE_LOADED clones the outgoing graph before the actual graph
- * update arrives, so graph identity alone can report success too early.
+ * before `dispatchCommand` returns.
+ *
+ * It has landed when the engine has reported a load and has then sent a graph
+ * with every expected entity. Both are needed: the outgoing scene can have the
+ * same ids (the same template, opened twice), and SCENE_LOADED arrives while
+ * the store still holds the outgoing nodes.
+ *
+ * The number of entities says nothing. The engine keeps what cannot be deleted,
+ * its Main Camera, so there is always more than the template has. Waiting for
+ * the exact number made every template time out without its scripts (#10670).
  */
 function watchForSceneApplied(
   api: StoreApi<SceneSlice & SceneSliceDeps>,
-  timeoutMs: number,
   expectedEntityIds: readonly string[],
   operationRevision: number,
 ): { applied: Promise<boolean>; abandon: () => void } {
-  const previousNodes = api.getState().sceneGraph.nodes;
+  const { sceneLoadCount: loadsBefore } = api.getState();
+  let nodesAtLoad: SceneGraph['nodes'] | null = null;
   let settle: ((value: boolean) => void) | null = null;
   let unsubscribe: (() => void) | null = null;
-  let timer: ReturnType<typeof setTimeout> | null = null;
 
   const finish = (value: boolean) => {
     if (!settle) return;
     const resolve = settle;
     settle = null;
     unsubscribe?.();
-    if (timer !== null) clearTimeout(timer);
     resolve(value);
   };
 
@@ -727,13 +749,13 @@ function watchForSceneApplied(
         finish(false);
         return;
       }
+      if (state.sceneLoadCount === loadsBefore) return;
+      nodesAtLoad ??= state.sceneGraph.nodes;
       if (
-        state.sceneGraph.nodes !== previousNodes
-        && state.nodeCount === expectedEntityIds.length
+        state.sceneGraph.nodes !== nodesAtLoad
         && expectedEntityIds.every((id) => state.sceneGraph.nodes[id] !== undefined)
       ) finish(true);
     });
-    timer = setTimeout(() => finish(false), timeoutMs);
   });
 
   return { applied, abandon: () => finish(false) };
@@ -776,6 +798,17 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
   if (capture.status === 'failed') return null;
   if (capture.status === 'unavailable') return project;
   return saveCurrentSceneData(project, capture.data);
+}
+
+/** The engine accepted another scene in place of the open one. Unless it is the project's own, the project in the cloud lacks it. */
+function noteReplaced(get: () => SceneSlice, set: (partial: Partial<SceneSlice>) => void, isSwitch = false): void {
+  if (isSwitch) {
+    recoverySceneSwitched();
+    return;
+  }
+  recoverySceneReplaced();
+  // Without a project the author still has the file it came from.
+  set({ cloudModified: get().projectId !== null });
 }
 
 type OpenedSceneSetter = (update: (state: SceneSliceDeps & SceneSlice) => Partial<SceneSliceDeps & SceneSlice>) => void;
@@ -1163,8 +1196,11 @@ export const createSceneSlice: StateCreator<
   SceneSlice
 > = (set, get, api) => ({
   sceneName: 'Untitled',
+  newSceneName: null,
+  projectName: null,
   sceneModified: false,
   sceneOperationRevision: 0,
+  sceneLoadCount: 0,
   openedSceneCount: 0,
   autoSaveEnabled: true,
   scenes: [],
@@ -1350,7 +1386,7 @@ export const createSceneSlice: StateCreator<
       if (opts?.isRecoveryCopy) adoptOpenScene(json, get().projectId, get().setScenes);
     }
     // Only the editor page opens the project, and only it asks for a deferred load.
-    if (!opts?.deferUntilEngineAttaches) recoverySceneReplaced();
+    if (!opts?.deferUntilEngineAttaches) noteReplaced(get, set, opts?.isSwitch);
     return true;
   },
   newScene: (opts) => {
@@ -1468,7 +1504,7 @@ export const createSceneSlice: StateCreator<
     useMusicArrangementStore.getState().hydrate(null);
     sceneAccepted();
     setOpenedScene(set, null);
-    recoverySceneReplaced();
+    noteReplaced(get, set, opts?.isSwitch);
     return true;
   },
   newSceneRefusal: () => lastNewSceneRefusal,
@@ -1476,6 +1512,19 @@ export const createSceneSlice: StateCreator<
   sceneSetOutcome: () => lastSetOutcome,
   isEngineAttached: () => dispatchCommand !== null,
   setSceneName: (name) => set({ sceneName: name }),
+  setProjectName: (name) => set({ projectName: name }),
+  renameOpenScene: (name) => {
+    const { projectId, activeSceneId } = get();
+    if (activeSceneId !== null) {
+      const list = openSceneList(projectId);
+      if (!list) return false;
+      const project = renameScene(list, activeSceneId, name);
+      if (!changeSceneList(() => saveProjectScenes(project, projectId))) return false;
+      get().setScenes(toSceneList(project), project.activeSceneId);
+    }
+    set({ sceneName: name, newSceneName: name, sceneModified: true });
+    return true;
+  },
   cloudModified: false,
   openSceneModified: false,
   setSceneModified: (modified) => set({ sceneModified: modified }),
@@ -1557,7 +1606,7 @@ export const createSceneSlice: StateCreator<
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;
-    set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
+    set({ projectId: id, projectName: null, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
   },
   saveToCloud: (requestId) => {
     // Same refusal as `saveScene`, and the one that matters most: this path
@@ -1630,7 +1679,6 @@ export const createSceneSlice: StateCreator<
     set({ sceneOperationRevision: operationRevision });
     const { applied, abandon } = watchForSceneApplied(
       api,
-      options?.timeoutMs ?? TEMPLATE_APPLY_TIMEOUT_MS,
       expectedEntityIds,
       operationRevision,
     );
@@ -1642,9 +1690,8 @@ export const createSceneSlice: StateCreator<
     // stash remains armed across a timeout because the queued load may still
     // emit SCENE_LOADED.
     const rollbackSceneAudio = stageSceneAudio(sceneJson);
-    // And the completion mode (#9998), same contract: a template file carries
-    // none, so this stages the legacy `win` and displaces a rejected load's
-    // leftover. Rolled back together with the audio on every refusal below.
+    // And the completion mode (#9998), same contract: a template without one
+    // stages the legacy `win` and displaces a rejected load's leftover. Rolled back together with the audio on every refusal below.
     const rollbackMode = stageSceneCompletionMode(readCompletionModeFromSceneJson(sceneJson));
     // Guarded like `dispatchSceneLoad`'s: a rollback that threw would turn a
     // refusal, or the typed engine error, into a plain rejection of this
@@ -1706,53 +1753,64 @@ export const createSceneSlice: StateCreator<
     // gives up on it, and must not land under the last scene's music (#10557).
     syncEditorDataFromLoadedScene(sceneJson, set);
     setPlan?.commit();
-    recoverySceneReplaced();
+    noteReplaced(get, set);
 
-    const didApply = await applied;
-    if (get().sceneOperationRevision !== operationRevision) return supersededResult;
-    if (!didApply) {
+    /** Runs once the engine has the template, also when that takes longer than anyone waits (#10670). */
+    const finish = () => {
+      // The engine has adopted a scene the editor built, so whatever rejection
+      // preceded this no longer describes the viewport — same clear as
+      // `loadScene`'s accepted path, and the reason a template load is a way out
+      // of a rejected scene rather than a banner that never leaves (#10056).
+      set({ sceneLoadError: null });
+
+      // Only now that the entities exist can anything be attached to them.
+      // Scripts and game components are not in the template's scene JSON, so they go
+      // through the store's own actions, which send them to the engine as well.
+      const state = get();
+      for (const entity of template.sceneData.entities) {
+        if (skipped.has(entity.entityId)) continue;
+        for (const component of buildTemplateGameComponents(entity)) {
+          state.addGameComponent(entity.entityId, component);
+        }
+      }
+      for (const [entityId, script] of Object.entries(template.scripts)) {
+        if (skipped.has(entityId)) continue;
+        state.setScript(entityId, script.source, script.enabled);
+      }
+      // NO GENRE PRESET IS APPLIED. Loading a template used to call
+      // `setInputPreset(template.inputPreset)`, which replaced the scene's whole
+      // action map with one genre's handful of bindings — and after presets became
+      // additive it was worse, not better: `fps` defines `move_forward` and
+      // `move_right` as AXES under the same names the defaults use for digital
+      // actions, so merging it left `move_forward` answering true for W *or* S
+      // while digital `move_backward` answered for S alone. The shooter's
+      // `dz -= SPEED` and `dz += SPEED` then cancelled, and backward movement was
+      // dead — the very failure this work exists to remove, reintroduced by the
+      // template's own genre label.
+      //
+      // A template needs nothing a preset provides: every action its scripts name
+      // is in `InputMap::default()`, which `inputActionConformance` enforces. A
+      // template that wants an action of its own declares it in
+      // `sceneData.inputBindings`, which `templateSceneFile` now carries through.
+    };
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const isLate = new Promise<'late'>((resolve) => { timer = setTimeout(() => resolve('late'), options?.timeoutMs ?? TEMPLATE_APPLY_TIMEOUT_MS); });
+    // Attached to `applied` itself, so that it is complete before anyone who waits goes on.
+    const finished = applied.then((didApply) => {
+      if (!didApply || get().sceneOperationRevision !== operationRevision) return false;
+      finish();
+      return true;
+    });
+    const outcome = await Promise.race([finished, isLate]);
+    clearTimeout(timer);
+    if (outcome === 'late') {
       return {
         success: false,
-        error: `Template "${templateId}" is still waiting for the engine. It may appear without its scripts or gameplay setup. Wait for the engine to respond, then load the template again.`,
+        error: 'The template is taking longer than usual. It opens by itself when the engine is ready. If nothing happens, reload the page and choose it again.',
       };
     }
-
-    // The engine has adopted a scene the editor built, so whatever rejection
-    // preceded this no longer describes the viewport — same clear as
-    // `loadScene`'s accepted path, and the reason a template load is a way out
-    // of a rejected scene rather than a banner that never leaves (#10056).
-    set({ sceneLoadError: null });
-
-    // Only now that the entities exist can anything be attached to them.
-    // Scripts and game components are not in the template's scene JSON, so they go
-    // through the store's own actions, which send them to the engine as well.
-    const state = get();
-    for (const entity of template.sceneData.entities) {
-      if (skipped.has(entity.entityId)) continue;
-      for (const component of buildTemplateGameComponents(entity)) {
-        state.addGameComponent(entity.entityId, component);
-      }
-    }
-    for (const [entityId, script] of Object.entries(template.scripts)) {
-      if (skipped.has(entityId)) continue;
-      state.setScript(entityId, script.source, script.enabled);
-    }
-    // NO GENRE PRESET IS APPLIED. Loading a template used to call
-    // `setInputPreset(template.inputPreset)`, which replaced the scene's whole
-    // action map with one genre's handful of bindings — and after presets became
-    // additive it was worse, not better: `fps` defines `move_forward` and
-    // `move_right` as AXES under the same names the defaults use for digital
-    // actions, so merging it left `move_forward` answering true for W *or* S
-    // while digital `move_backward` answered for S alone. The shooter's
-    // `dz -= SPEED` and `dz += SPEED` then cancelled, and backward movement was
-    // dead — the very failure this work exists to remove, reintroduced by the
-    // template's own genre label.
-    //
-    // A template needs nothing a preset provides: every action its scripts name
-    // is in `InputMap::default()`, which `inputActionConformance` enforces. A
-    // template that wants an action of its own declares it in
-    // `sceneData.inputBindings`, which `templateSceneFile` now carries through.
-    return { success: true, entityCount, skippedEntityIds };
+    return outcome ? { success: true, entityCount, skippedEntityIds } : supersededResult;
   },
   // PF-1097: these four used to dispatch `switch_scene` / `create_scene` /
   // `delete_scene` / `duplicate_scene`. The engine rejects all four by design —
@@ -1801,8 +1859,8 @@ export const createSceneSlice: StateCreator<
         // viewport rather than being folded into a no-op (#10079). `newScene()`
         // sets the same lockout on its own throw path, so both branches below
         // leave saving locked identically (#10079 follow-up, Sentry).
-        ? get().loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' })
-        : get().newScene();
+        ? get().loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore', isSwitch: true })
+        : get().newScene({ isSwitch: true });
     } catch (error) {
       // `loadScene`/`newScene` attempted audio and prefab registry rollback
       // before rethrowing; prefab storage restoration is best-effort — and
@@ -1876,11 +1934,12 @@ export const createSceneSlice: StateCreator<
   },
   setStartScene: (sceneId) => {
     const list = openSceneList(get().projectId);
-    if (!list) return;
+    if (!list) return false;
     const project = setStartSceneIn(list, sceneId);
-    if (!project.scenes.some(({ id }) => id === sceneId)) return;
-    if (!changeSceneList(() => saveProjectScenes(project, get().projectId))) return;
+    if (!project.scenes.some(({ id }) => id === sceneId)) return false;
+    if (!changeSceneList(() => saveProjectScenes(project, get().projectId))) return false;
     get().setScenes(toSceneList(project), project.activeSceneId);
+    return true;
   },
   duplicateScene: async (sceneId) => {
     if (!dispatchCommand) return;
@@ -2030,7 +2089,7 @@ export const createSceneSlice: StateCreator<
         syncEditorDataFromLoadedScene(json, set);
         putBackSet = keepProjectSet();
         commitSet();
-        recoverySceneReplaced();
+        noteReplaced(get, set);
       }
       return accepted;
     };

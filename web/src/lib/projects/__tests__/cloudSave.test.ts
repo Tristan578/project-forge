@@ -16,7 +16,7 @@ describe('cloudSave', () => {
     expect(result.savedAt).toBeDefined();
   });
 
-  it('sends PUT with correct body', async () => {
+  it('sends the scene, and not a name for the project (#10669)', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response('', { status: 200 }),
     );
@@ -26,7 +26,7 @@ describe('cloudSave', () => {
     expect(fetchSpy).toHaveBeenCalledWith('/api/projects/proj-1', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'My Scene', sceneData: { entities: [] } }),
+      body: JSON.stringify({ sceneData: { entities: [] } }),
     });
   });
 

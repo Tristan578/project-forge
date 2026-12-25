@@ -408,6 +408,19 @@ describe('chatStore — server-side tool approval (PF-8860)', () => {
     expect(store.getState().pausedTurnState).not.toBeNull();
   });
 
+  it('publishes with the conversations that the question listed, and not with those that the model names', async () => {
+    const input = { title: 'Maze', slug: 'maze', conversations: ['claimed'] };
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(mockSSEResponse(gatedTurn({ toolName: 'publish_game', input })))
+      .mockResolvedValue(mockSSEResponse(makeApprovalResumeSSEEvents({ approvalId: 'ap-1', toolCallId: 'tc-del', approved: true, text: 'Done.' })));
+    vi.doMock('../editorStore', () => ({ useEditorStore: { getState: () => ({ projectId: 'p', projectName: null, scenes: [], primaryId: null }) } }));
+    const { useChatStore: store } = await import('../chatStore');
+    store.setState(INITIAL);
+    await store.getState().sendMessage('publish it');
+    await store.getState().resumeAfterApproval(store.getState().messages[1].id, [{ toolCallId: 'tc-del', approved: true, conversations: ['gate'] }]);
+    expect(executeToolCall).toHaveBeenCalledExactlyOnceWith('publish_game', { title: 'Maze', slug: 'maze', projectId: 'p', conversations: ['gate'] }, expect.anything());
+  });
+
   it('treats a blocked call with no decision as DENIED, never as approved', async () => {
     const fetchSpy = vi
       .spyOn(globalThis, 'fetch')

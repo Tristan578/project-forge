@@ -39,10 +39,13 @@ vi.mock('@/lib/storage/indexedDBFallback', () => ({
 }));
 
 import { GET, PUT } from '@/app/api/projects/[id]/route';
+import { GET as LIST_GAMES } from '@/app/api/publish/list/route';
+import { POST as PUBLISH } from '@/app/api/publish/route';
 import { GET as GET_SCENE, PUT as PUT_SCENE } from '@/app/api/projects/[id]/scenes/[version]/route';
 import { AutoSaveRecovery } from '@/components/editor/AutoSaveRecovery';
 import { EarlierSetsOffer } from '@/components/editor/EarlierSetsOffer';
 import { SceneBrowser } from '@/components/editor/SceneBrowser';
+import { formatSavedAt } from '@/components/editor/SaveStatus';
 import { SceneToolbar } from '@/components/editor/SceneToolbar';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { sceneFixture } from '@/lib/scenes/__tests__/sceneFixture';
@@ -51,7 +54,12 @@ import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
 import { offeredSets } from '@/lib/scenes/projectSet';
 import { downloadSceneFile } from '@/lib/sceneFile';
 import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
+import { publishProject } from '@/lib/publishing/publishProject';
 import { useEditorStore } from '@/stores/editorStore';
+import { useSaveConflictStore } from '@/stores/saveConflictStore';
+import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
+import { COMMIT_EDITS_EVENT } from '@/lib/workspace/pendingEdits';
+import { setCommandDispatcher } from '@/stores/editorStore';
 import { useScenesOnlyHereStore } from '@/stores/scenesOnlyHereStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
@@ -81,6 +89,7 @@ const route = async (url: string, init: RequestInit = {}): Promise<Response> => 
   if (problem === 'slow') await held;
   const [, , , projectId, , version] = url.split('/');
   const request = new NextRequest(`http://localhost${url}`, { method, ...(init.body ? { body: init.body as string } : {}) });
+  if (url.startsWith('/api/publish')) return (method === 'POST' ? await PUBLISH(request) : await LIST_GAMES()) as Response;
   const answer = version === undefined
     ? await (method === 'PUT' ? PUT : GET)(request, { params: Promise.resolve({ id: projectId }) })
     : await (method === 'PUT' ? PUT_SCENE : GET_SCENE)(request, { params: Promise.resolve({ id: projectId, version }) });
@@ -91,18 +100,19 @@ const route = async (url: string, init: RequestInit = {}): Promise<Response> => 
 // ---- The engine ----
 let engine: Record<string, unknown>;
 const handle = (name: string, data: Record<string, unknown>) => handleTransformEvent(name, data, vi.fn(), vi.fn() as never);
+const nameOf = (scene: Record<string, unknown>) => (scene.metadata as { name?: string } | undefined)?.name ?? 'Scene';
 function attachEngine() {
   setSceneDispatcher((command, payload) => {
     if (command === 'export_scene') {
       const { requestId } = payload as { requestId?: string };
       const json = JSON.stringify(engine);
-      queueMicrotask(() => handle('SCENE_EXPORTED', { json, name: 'Scene', ...(requestId ? { requestId } : {}) }));
+      queueMicrotask(() => handle('SCENE_EXPORTED', { json, name: nameOf(engine), ...(requestId ? { requestId } : {}) }));
     }
     if (command === 'load_scene' || command === 'new_scene') {
       const { gameUi: _ui, dialogue: _dialogue, sceneId: _id, ...scene } = (command === 'new_scene'
         ? sceneFixture('New') : JSON.parse((payload as { json: string }).json)) as Record<string, unknown>;
       engine = { ...scene, gameUi: null };
-      queueMicrotask(() => handle('SCENE_LOADED', { name: 'Scene' }));
+      queueMicrotask(() => handle('SCENE_LOADED', { name: nameOf(engine) }));
     }
     return { success: true };
   });
@@ -253,6 +263,59 @@ describe('another computer', () => {
 });
 
 describe('a save', () => {
+  it('happens with the Save button, says when, and leaves the name of the project alone (#10669)', async () => {
+    const status = () => screen.getByRole('status').textContent;
+    await saveTwoLevels();
+    vi.mocked(downloadSceneFile).mockClear();
+    act(() => { editor().newScene(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(status()).toBe('Unsaved changes');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(status()).toBe(`Saved ${formatSavedAt(editor().lastCloudSave!)}`), { timeout: 5000 });
+    expect((await cloud()).scene_data.metadata?.name).toBe('New');
+    expect(await sql()`SELECT name FROM projects WHERE id = ${id}`).toEqual([{ name: 'Game' }]);
+    expect(downloadSceneFile).not.toHaveBeenCalled();
+    fault = (_url, method) => (method === 'PUT' ? 'offline' : undefined);
+    await save('error');
+    expect(status()).toBe('Not saved');
+  });
+
+  it('keeps the new name of the open scene, in its file, in the list and in a download', async () => {
+    const rename = (from: string, to: string) => {
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${from}`) }));
+      const input = screen.getByDisplayValue(from);
+      fireEvent.change(input, { target: { value: ` ${to} ` } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+    };
+    await saveTwoLevels();
+    expect(screen.queryByText('*')).toBeNull();
+    rename('Main', 'Cave');
+    // As long as nothing is saved, New Scene would lose it.
+    expect(editor().sceneModified).toBe(true);
+    await save();
+    expect(await cloudMarks()).toEqual({ Cave: 'main 1', 'Level 2': 'level 1' });
+    expect((await cloud()).scene_data.metadata?.name).toBe('Cave');
+    fireEvent.click(screen.getByLabelText('Download a copy'));
+    await waitFor(() => expect(downloadSceneFile).toHaveBeenCalled());
+    const [file, name] = vi.mocked(downloadSceneFile).mock.calls[0];
+    expect([(JSON.parse(file) as SceneFileData).metadata?.name, name]).toEqual(['Cave', 'Cave']);
+    // Another scene has its own name, and this one has the new one when the author is back.
+    await goTo('Level 2');
+    expect(editor().sceneName).toBe('Level 2');
+    await goTo('Cave');
+    expect(editor().sceneName).toBe('Cave');
+    leave();
+    await open();
+    expect([editor().sceneName, list().scenes.map((entry) => entry.name)]).toEqual(['Cave', ['Cave', 'Level 2']]);
+    // The assistant does the same.
+    act(() => { editor().renameOpenScene('Tower'); });
+    expect(screen.getByRole('button', { name: /^Tower/ })).toBeTruthy();
+    act(() => { editor().newScene(); });
+    await act(async () => { await Promise.resolve(); });
+    await save();
+    expect((await cloud()).scene_data.metadata?.name).toBe('New');
+  });
+
   it('of a project from before sends all scenes once, and says so', async () => {
     const before: ProjectScenes = {
       version: '1.0', activeSceneId: 'a',
@@ -424,7 +487,7 @@ describe('a save', () => {
 
     const changes: Array<() => unknown> = [
       async () => { await goTo('Level 2'); edit('level 2'); await goTo('Main'); },
-      () => { act(() => editor().setStartScene(idOf('Level 2'))); },
+      () => { act(() => { editor().setStartScene(idOf('Level 2')); }); },
       () => { act(() => editor().createNewScene('Level 3')); },
       () => { saveProjectScenes({ ...list(), scenes: list().scenes.map((s) => (s.name === 'Level 3' ? { ...s, name: 'Boss' } : s)) }, id); },
       () => { saveProjectScenes({ ...list(), scenes: [...list().scenes].reverse() }, id); },
@@ -512,7 +575,7 @@ describe('a save', () => {
     expect(editor().openSceneModified).toBe(true);
     const download = async () => {
       vi.mocked(downloadSceneFile).mockClear();
-      fireEvent.click(editor().projectId ? screen.getByLabelText('Download as a file') : screen.getByLabelText('Save'));
+      fireEvent.click(editor().projectId ? screen.getByLabelText('Download a copy') : screen.getByLabelText('Save'));
       await waitFor(() => expect(downloadSceneFile).toHaveBeenCalledOnce());
     };
     await download();
@@ -552,8 +615,17 @@ describe('a save', () => {
     await act(async () => { editor().saveScene('automatic'); await Promise.resolve(); });
     await save();
     // Now only the other scenes and their order are unsaved.
-    act(() => editor().setStartScene(idOf('Level 2')));
+    act(() => { editor().setStartScene(idOf('Level 2')); });
     expect(editor().cloudModified).toBe(true);
+    // A save that has not ended can still fail.
+    let finish = () => {};
+    held = new Promise<void>((resolve) => { finish = resolve; });
+    fault = (_url, method) => (method === 'PUT' ? 'slow' : undefined);
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    await waitFor(() => expect(editor().cloudSaveStatus).toBe('saving'));
+    expect(await isAsked()).toBe(true);
+    finish();
+    await waitFor(() => expect(editor().cloudSaveStatus).toBe('saved'));
     // The game runs.
     act(() => { useEditorStore.setState({ engineMode: 'play' }); });
     expect(await isAsked()).toBe(false);
@@ -568,11 +640,12 @@ describe('a save', () => {
     await saveTwoLevels();
     expect(mark()).toBe(false);
     await open();
-    // The engine reports what it has opened as if it were edits.
-    act(() => { useEditorStore.setState({ sceneModified: true }); });
+    // The engine sends the graph of what it has opened.
+    act(() => { handleTransformEvent('SCENE_GRAPH_UPDATE', { nodes: {}, rootIds: ['opened'] }, vi.fn(), vi.fn() as never); });
+    expect(mark()).toBe(false);
     await act(async () => { editor().saveScene('opened'); await Promise.resolve(); });
     expect(mark()).toBe(false);
-    act(() => editor().setStartScene(idOf('Level 2')));
+    act(() => { editor().setStartScene(idOf('Level 2')); });
     expect(mark()).toBe(true);
     await save();
     expect(mark()).toBe(false);
@@ -588,7 +661,7 @@ describe('a save', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New scene' }));
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
     expect(markOf(engine)).toBe('main 1b');
-    fireEvent.click(screen.getByRole('button', { name: 'Download as a file' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download a copy' }));
     await act(async () => { await Promise.resolve(); });
     expect(mark()).toBe(true);
     requests = [];
@@ -605,7 +678,13 @@ describe('a save', () => {
     await saveTwoLevels();
     saveProjectScenes({ ...list(), scenes: list().scenes.map((s) => (s.name === 'Level 2' ? { ...s, data: level('x'.repeat(SCENE_LIMITS.bytesPerRequest)) } : s)) }, id);
     await save('error');
-    expect(failed()).toContain('The scene "Level 2" is too big');
+    expect(failed()).toContain('The scene "Level 2" is too big. Split it into smaller scenes, or remove large terrains and meshes.');
+    // The open one is sent with the menus and conversations.
+    act(() => editor().deleteScene(idOf('Level 2')));
+    edit('x'.repeat(SCENE_LIMITS.bytesPerRequest));
+    await save('error');
+    expect(failed()).toContain('The scene "Main" is too big, together with the menus and conversations of the project. Split it');
+    expect(failed()).toContain('or shorten its menus and conversations.');
   });
 
   it('whose answer got lost is not taken for someone else\'s', async () => {
@@ -820,6 +899,107 @@ describe('after a server from before has saved', () => {
     expect(await screen.findByRole('dialog', { name: 'There is a newer version of this project' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Replace it with mine' }));
     await waitFor(async () => expect(await cloudMarks()).toMatchObject({ Main: 'main 2' }));
+  });
+});
+
+describe('publishing', () => {
+  const publish = (sceneId?: string) => act(() => publishProject({ projectId: id, title: 'Game', slug: 'my-game', sceneId }));
+  const played = async () => markOf((await sql()`SELECT published_scene_data FROM published_games`)[0]?.published_scene_data);
+
+  /** Something is still being typed. The engine has it a frame after it was asked to take it. */
+  function typing(mark: string, onFrame: () => void = () => {}) {
+    const commit = (event: Event) => {
+      window.removeEventListener(COMMIT_EDITS_EVENT, commit);
+      event.preventDefault();
+    };
+    window.addEventListener(COMMIT_EDITS_EVENT, commit);
+    setCommandDispatcher((command) => {
+      if (command === 'get_post_processing') {
+        queueMicrotask(() => {
+          edit(mark);
+          onFrame();
+          offerEngineAnswer('QUERY_POST_PROCESSING', {});
+        });
+      }
+      return { success: true };
+    });
+    attachEngine();
+  }
+
+  it('takes along what is still being typed, as a save does (#10643)', async () => {
+    await saveTwoLevels();
+    typing('typed 1');
+    await save();
+    expect(await cloudMarks()).toMatchObject({ Main: 'typed 1' });
+    typing('typed 2');
+    expect(await publish()).toMatchObject({ status: 'published' });
+    expect(await played()).toBe('typed 2');
+    // Another project is opened in that moment.
+    typing('typed 3', () => { useEditorStore.setState({ projectId: randomUUID() }); });
+    requests = [];
+    expect(await publish()).toMatchObject({ status: 'stopped', message: expect.stringContaining('Another project was opened') });
+    expect(requests).toEqual([]);
+    expect(await cloudMarks()).toMatchObject({ Main: 'typed 2' });
+  });
+
+  it('publishes what is on the screen, without a save before', async () => {
+    await saveTwoLevels();
+    edit('main 2');
+    expect(await publish()).toMatchObject({ status: 'published', url: '/play/clerk/my-game', sceneName: 'Main', note: null });
+    expect(await played()).toBe('main 2');
+    expect(await cloudMarks()).toMatchObject({ Main: 'main 2' });
+    // Another scene that was edited and left, while this one is open.
+    await goTo('Level 2');
+    edit('level 2');
+    await goTo('Main');
+    expect(await publish(idOf('Level 2'))).toMatchObject({ status: 'published', sceneName: 'Level 2' });
+    expect(await played()).toBe('level 2');
+    expect((await cloud()).scenes!.items.find(({ isStart }) => isStart)?.name).toBe('Level 2');
+    expect(editor().cloudModified).toBe(false);
+  });
+
+  it('asks about a newer version first, and publishes after the answer', async () => {
+    await saveTwoLevels();
+    await saveElsewhere('theirs');
+    edit('mine');
+    const answer = async (name: string) => {
+      const outcome = publishProject({ projectId: id, title: 'Game', slug: 'my-game' });
+      fireEvent.click(await screen.findByRole('button', { name }));
+      return act(() => outcome);
+    };
+    expect(await answer('Cancel')).toMatchObject({ status: 'stopped' });
+    expect(await played()).toBeUndefined();
+    expect(await answer('Replace it with mine')).toMatchObject({ status: 'published' });
+    expect(await played()).toBe('mine');
+  });
+
+  it('neither saves nor publishes another project that was opened during the question', async () => {
+    await saveTwoLevels();
+    await saveElsewhere('theirs');
+    edit('mine');
+    const outcome = publishProject({ projectId: id, title: 'Game', slug: 'my-game' });
+    const button = await screen.findByRole('button', { name: 'Replace it with mine' });
+    const answer = useSaveConflictStore.getState().conflict!;
+    act(() => { useEditorStore.setState({ projectId: randomUUID() }); });
+    expect(button.isConnected).toBe(false);
+    requests = [];
+    answer.answer('replace');
+    expect(await act(() => outcome)).toMatchObject({ status: 'stopped', message: expect.stringContaining('Another project was opened') });
+    expect(requests).toEqual([]);
+  });
+
+  it('publishes nothing when another computer saves between the two steps, or when the save fails', async () => {
+    await saveTwoLevels();
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url === '/api/publish') await saveElsewhere('theirs');
+      return real(url, init);
+    });
+    expect(await publish()).toMatchObject({ status: 'stopped', message: expect.stringContaining('was saved in another tab or on another computer in the meantime') });
+    vi.stubGlobal('fetch', real);
+    fault = (_url, method) => (method === 'PUT' ? 'offline' : undefined);
+    expect(await publish()).toMatchObject({ status: 'stopped', message: expect.stringContaining('Check your connection') });
+    expect(await played()).toBeUndefined();
   });
 });
 

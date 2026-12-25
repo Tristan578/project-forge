@@ -1,12 +1,16 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Check, X, Loader2, ChevronDown, ChevronRight, Undo2, RotateCcw, Eye, XCircle, ShieldAlert, Ban } from 'lucide-react';
 import { InlineAlert } from '@spawnforge/ui';
 import type { ToolCallStatus } from '@/stores/chatStore';
 import { useEditorStore } from '@/stores/editorStore';
-import { describeToolAction } from '@/lib/chat/approvalSummary';
+import { usePublishStore } from '@/stores/publishStore';
+import { describeToolAction, type GameToPublish } from '@/lib/chat/approvalSummary';
 import { scriptsOf } from '@/lib/chat/approvalPin';
+import { conversationsInGame, missingFromGame, MISSING_IN_ANY_GAME } from '@/lib/publishing/gameContents';
+import type { PublicConversation } from '@/lib/publishing/linesArePublic';
+import { PublicLinesNotice } from '@/components/editor/PublicLinesNotice';
 import { describeCorrection, readCorrections } from '@/lib/engine/gameComponentCorrections';
 
 /** Script code as it is written. In the arguments below it, it is one line full of `\\n`. */
@@ -33,7 +37,7 @@ interface ToolCallCardProps {
    * Wiring the gate to the preview handlers would execute a destructive call
    * while the server still considered it blocked.
    */
-  onApproveGated?: (id: string) => void;
+  onApproveGated?: (id: string, conversations?: string[]) => void;
   onDenyGated?: (id: string) => void;
   /**
    * The answer already recorded for this call while a sibling blocked call is
@@ -377,6 +381,53 @@ function summarizeInput(name: string, input: Record<string, unknown>): string {
   }
 }
 
+/** For the question whether to publish: what was open when it was asked, and whether people play an earlier version now. */
+function useGameToPublish({ name, status, approvalPin }: ToolCallStatus): { game: GameToPublish | undefined; isHeld: boolean; retry: (() => void) | null; missing: string[]; conversations: PublicConversation[]; isLookingUp: boolean } {
+  const publications = usePublishStore((s) => s.publications);
+  const fetchPublications = usePublishStore((s) => s.fetchPublications);
+  const [missing, setMissing] = useState<string[] | null>(null);
+  const [conversations, setConversations] = useState<PublicConversation[]>([]);
+  const [list, setList] = useState<'loading' | 'known' | 'failed'>('loading');
+  const [attempt, setAttempt] = useState(0);
+  const isAsked = name === 'publish_game' && status === 'approval-required';
+  useEffect(() => {
+    if (!isAsked) return;
+    let isGone = false;
+    void fetchPublications().then((isKnown) => { if (!isGone) setList(isKnown ? 'known' : 'failed'); });
+    return () => { isGone = true; };
+  }, [isAsked, attempt, fetchPublications]);
+  const pinned = approvalPin?.game;
+  const isChecked = isAsked && Boolean(pinned);
+  const startSceneId = pinned?.startScene?.id;
+  useEffect(() => {
+    if (!isChecked) return;
+    let isGone = false;
+    void Promise.all([missingFromGame(startSceneId), conversationsInGame(startSceneId)]).then(([parts, found]) => {
+      if (isGone) return;
+      setConversations(found);
+      setMissing(parts === null ? [MISSING_IN_ANY_GAME] : parts.map(({ text }) => text));
+    });
+    return () => { isGone = true; };
+  }, [isChecked, startSceneId]);
+  const isLookingUp = isChecked && missing === null;
+  if (name !== 'publish_game') return { game: undefined, missing: [], conversations: [], isLookingUp: false, isHeld: false, retry: null };
+  return {
+    game: {
+      projectName: pinned?.projectName,
+      startScene: pinned?.startScene?.name,
+      // An answered question needs no list any more.
+      live: isAsked && list !== 'known' ? list
+        : publications.filter((game) => game.projectId === pinned?.projectId && game.status === 'published').map(({ slug }) => slug),
+    },
+    // Whoever agrees should know first what people will not see.
+    missing: missing ?? [],
+    conversations,
+    isLookingUp,
+    isHeld: isLookingUp || (isAsked && list !== 'known'),
+    retry: isAsked && list === 'failed' ? () => { setList('loading'); setAttempt((n) => n + 1); } : null,
+  };
+}
+
 export function ToolCallCard({
   toolCall,
   onApprove,
@@ -395,11 +446,13 @@ export function ToolCallCard({
   // graph the editor is already subscribed to, so a renamed entity is
   // described by its current name.
   const lookupEntityName = (entityId: string) => sceneNodes[entityId]?.name;
+  const publishing = useGameToPublish(toolCall);
   const pin = toolCall.approvalPin;
   const action = describeToolAction(
     toolCall.name,
     !pin?.entityId ? toolCall.input : { ...toolCall.input, entityId: pin.entityId },
     lookupEntityName,
+    publishing.game,
   );
   const summary = action || summarizeInput(toolCall.name, toolCall.input);
 
@@ -547,11 +600,27 @@ export function ToolCallCard({
                 {action}
               </p>
             )}
+            {/* Always there, so that a screen reader hears what is put into it. */}
+            {toolCall.name === 'publish_game' && (
+              <p role="status" className="mb-1.5 text-[11px] text-zinc-300 empty:mb-0">{publishing.isLookingUp ? 'Checking what the published game will lack…' : ''}</p>
+            )}
+            {publishing.missing.length > 0 && (
+              <div data-testid="approval-missing" className="mb-1.5 text-[11px] text-zinc-300">
+                <p>Not in the published game yet:</p>
+                <ul className="list-disc pl-4">{publishing.missing.map((text) => <li key={text}>{text}</li>)}</ul>
+              </div>
+            )}
+            {publishing.conversations.length > 0 && (
+              <div data-testid="approval-lines" className="mb-1.5 text-[11px] text-zinc-300"><PublicLinesNotice conversations={publishing.conversations} button="Approve" /></div>
+            )}
             {toolCall.name === 'attach_script_to_entity' && !pin?.libraryScript && (
               <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">This script is not in your library, so nothing will be added.</p>
             )}
             {pin?.entityId === null && (
               <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">No object is selected, so nothing will be added.</p>
+            )}
+            {pin?.game === null && (
+              <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">No project from the cloud is open, so nothing will be published.</p>
             )}
             {pin?.visualScript === null && (
               <p data-testid="approval-script" className="mb-1.5 text-[11px] text-zinc-300">This visual script does not compile, so nothing will be added.</p>
@@ -573,8 +642,8 @@ export function ToolCallCard({
               in the app that should be hard to hit accurately on a phone. */}
           <div className="flex items-center gap-2 border-t border-rose-600/30 px-2 py-2">
             <button
-              onClick={() => onApproveGated?.(toolCall.id)}
-              disabled={gatedDecision !== undefined}
+              onClick={() => (publishing.conversations.length > 0 ? onApproveGated?.(toolCall.id, publishing.conversations.map(({ id }) => id)) : onApproveGated?.(toolCall.id))}
+              disabled={gatedDecision !== undefined || publishing.isHeld}
               aria-label={`Approve ${label}`}
               className={`flex min-h-11 min-w-[88px] items-center justify-center gap-1 rounded px-3 py-2 text-[13px] font-medium ${
                 gatedDecision === true
@@ -598,6 +667,11 @@ export function ToolCallCard({
               <X size={14} />
               <span>Deny</span>
             </button>
+            {publishing.retry && (
+              <button type="button" onClick={publishing.retry} className="min-h-11 rounded px-3 py-2 text-[13px] text-zinc-200 underline">
+                Check again
+              </button>
+            )}
             {gatedDecision !== undefined && (
               <span className="text-[10px] text-zinc-400">
                 Waiting for the other blocked actions to be answered

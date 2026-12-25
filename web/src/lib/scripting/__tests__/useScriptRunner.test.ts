@@ -166,6 +166,8 @@ vi.mock('@/lib/toast', async (importOriginal) => {
 // A CALL-THROUGH wrapper, not a stub: every test runs the real
 // `createSandboxedScriptHost` unless it swaps the implementation, which only
 // the sandbox runtime-failure suite at the bottom does (and restores after).
+const asGameCommand = vi.hoisted(() => vi.fn((run: () => unknown) => run()));
+vi.mock('@/lib/scenes/sceneEdits', () => ({ asGameCommand }));
 vi.mock('../sandboxOrigin', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../sandboxOrigin')>();
   return { ...actual, createSandboxedScriptHost: vi.fn(actual.createSandboxedScriptHost) };
@@ -776,6 +778,25 @@ describe('useScriptRunner', () => {
       'cam-1',
       expect.objectContaining({ mode: 'firstPerson' }),
     );
+  });
+
+  it('does not count what a script does to the camera as an edit of the scene (#10628)', () => {
+    mockEngineMode = 'play';
+    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    asGameCommand.mockClear();
+    mockSetGameCamera.mockClear();
+    // Only what runs inside it is left out.
+    asGameCommand.mockImplementation(() => {});
+    act(() => {
+      latestWorker!.simulateMessage({ type: 'camera_set_mode', mode: 'firstPerson' });
+      latestWorker!.simulateMessage({ type: 'camera_set_target', entityId: 'player' });
+      latestWorker!.simulateMessage({ type: 'camera_set_property', property: 'fov', value: 90 });
+      // This one is a command that the editor carries out itself.
+      latestWorker!.simulateMessage({ type: 'commands', commands: [{ cmd: 'camera_follow', entityId: 'player' }] });
+    });
+    asGameCommand.mockImplementation((run) => run());
+    expect(asGameCommand).toHaveBeenCalledTimes(4);
+    expect(mockSetGameCamera).not.toHaveBeenCalled();
   });
 
   it('ignores what a script sent before Stop, except its log', () => {

@@ -7,6 +7,7 @@ export interface PublicationListItem {
   slug: string;
   title: string;
   description: string | null;
+  tags?: string[];
   // 'flagged' = auto-hidden pending moderation review (#8354). /api/publish/list
   // returns publishedGames.status verbatim for every row the owner has, so this
   // union must admit it — the value crosses a JSON boundary, which means
@@ -22,11 +23,20 @@ export interface PublishedGameInfo extends PublicationListItem {
   playCount: number;
 }
 
-/** A picture for the list of games, and the scene that it shows. */
-export interface GamePicture {
-  thumbnail: string | null;
-  thumbnailSceneId: string | undefined;
+export interface PublishExtras {
+  /** A picture for the list of games, and the scene that it shows. */
+  thumbnail?: string;
+  thumbnailSceneId?: string | undefined;
+  /** The save to publish. The server refuses when there is a newer one. */
+  saveRevision?: number | undefined;
+  /** The ids of the conversations that the author has agreed to make public. */
+  publicConversations?: string[] | undefined;
 }
+
+/** What is known about a link. `unknown` when the server could not be asked. */
+export type LinkCheck =
+  | { status: 'free' | 'this_game' | 'taken'; suggestion: string | null; address: string }
+  | { status: 'signed_out' | 'unknown' };
 
 interface PublishState {
   publications: PublicationListItem[];
@@ -34,10 +44,11 @@ interface PublishState {
   publishError: string | null;
 
   // Actions
-  fetchPublications: () => Promise<void>;
-  publishGame: (projectId: string, title: string, slug: string, description?: string, tags?: string[], sceneId?: string, picture?: GamePicture) => Promise<PublishedGameInfo | null>;
+  /** @returns Whether the list arrived. */
+  fetchPublications: () => Promise<boolean>;
+  publishGame: (projectId: string, title: string, slug: string, description?: string, tags?: string[], sceneId?: string, extras?: PublishExtras) => Promise<PublishedGameInfo | null>;
   unpublishGame: (id: string) => Promise<boolean>;
-  checkSlug: (slug: string) => Promise<boolean>;
+  checkSlug: (slug: string, projectId: string) => Promise<LinkCheck>;
 }
 
 export const usePublishStore = create<PublishState>((set, get) => ({
@@ -48,21 +59,22 @@ export const usePublishStore = create<PublishState>((set, get) => ({
   fetchPublications: async () => {
     try {
       const res = await fetch('/api/publish/list');
-      if (!res.ok) return;
+      if (!res.ok) return false;
       const data = await res.json() as { publications?: PublicationListItem[] };
       set({ publications: data.publications ?? [] });
+      return true;
     } catch {
-      // silently fail
+      return false;
     }
   },
 
-  publishGame: async (projectId, title, slug, description, tags, sceneId, picture) => {
+  publishGame: async (projectId, title, slug, description, tags, sceneId, extras) => {
     set({ isPublishing: true, publishError: null });
     try {
       const res = await fetch('/api/publish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId, title, slug, description, tags, sceneId, ...picture }),
+        body: JSON.stringify({ projectId, title, slug, description, tags, sceneId, ...extras }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: 'Publish failed' }));
@@ -91,14 +103,15 @@ export const usePublishStore = create<PublishState>((set, get) => ({
     }
   },
 
-  checkSlug: async (slug) => {
+  checkSlug: async (slug, projectId) => {
     try {
-      const res = await fetch(`/api/publish/check-slug?slug=${encodeURIComponent(slug)}`);
-      if (!res.ok) return false;
-      const data = await res.json();
-      return data.available;
+      const res = await fetch(`/api/publish/check-slug?slug=${encodeURIComponent(slug)}&projectId=${encodeURIComponent(projectId)}`);
+      if (res.status === 401) return { status: 'signed_out' };
+      if (!res.ok) return { status: 'unknown' };
+      const { available, isThisGame, suggestion, address } = await res.json() as { available: boolean; isThisGame?: boolean; suggestion?: string; address?: string };
+      return { status: isThisGame ? 'this_game' : available ? 'free' : 'taken', suggestion: suggestion ?? null, address: address ?? '' };
     } catch {
-      return false;
+      return { status: 'unknown' };
     }
   },
 }));

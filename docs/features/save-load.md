@@ -119,7 +119,7 @@ Files can come from anyone, so the trees are checked on load. A tree that cannot
 What the game does to a tree's variables during Play, through action nodes or `forge.dialogue.setVariable`, lasts until Play stops. It is never saved. While the game runs, a dialogue keeps at most 1,000 items (`items`) and the latest 1,000 triggered events. Items past that are left out during Play only; the saved list is not changed.
 
 ## Auto-Save
-While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play. The last one can miss what you changed in the seconds before Play.
+While a project has unsaved edits, the editor keeps a recovery copy in the browser: two seconds after your last edit, and at least every 30 seconds while you go on editing. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play. The last one can miss what you changed in the two seconds before Play.
 
 ## Cloud Storage
 With a SpawnForge account, projects are stored in the cloud. **Save** (Ctrl+S) stores the whole project: all its scenes, with their names, their order and the start scene, and its menus and conversations. Opening the project on another computer brings all of it back.
@@ -145,7 +145,7 @@ If an old tab says that the project could not be saved, reload it: it can be fro
 
 **When the browser is full.** The project still opens. If this browser holds another version of a scene and there is no room to keep both, the editor says so and replaces neither. You cannot go to another scene until there is room, and saves leave that version out. In the Scene Browser you can **Download** it, delete old checkpoints to free up space, and **Try again**.
 
-**Publishing.** A published game is one scene: the start scene, as you last saved it to the cloud. The publish dialog names it, and you can choose another there, which becomes the start scene when you publish. The others are not part of the game. In a project from before, the scene that is published now becomes the start scene.
+**Publishing.** A published game is one scene: the start scene. Publishing saves the project first. The publish dialog names the scene, and you can choose another there, which becomes the start scene when you publish. The others are not part of the game. In a project from before, the scene that is published now becomes the start scene.
 
 ## Tips
 - `.forge` files are human-readable JSON — you can inspect or edit them in a text editor
