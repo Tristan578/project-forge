@@ -11,7 +11,7 @@ import { handleGameEvent } from '@/hooks/events/gameEvents';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { getScriptCollisionCallback, useScriptRunner } from '../useScriptRunner';
 import { MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME } from '../scriptLimits';
-import { MAX_VARIABLES_SIZE, MAX_WAITING_DIALOGUES, onDialogueEvent, takeDialogueWork, useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
+import { editorDialogue, MAX_VARIABLES_SIZE, MAX_WAITING_DIALOGUES, onDialogueEvent, takeDialogueWork, useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
 import { connectDialogue, MAX_CORRECTIONS } from '../dialogueBridge';
 import { audioManager } from '@/lib/audio/audioManager';
 import { useEditorStore } from '@/stores/editorStore';
@@ -605,7 +605,7 @@ describe('limits on scripts', () => {
     useDialogueStore.getState().loadTrees({ gate: GATE });
     mode('play');
     takeDialogueWork();
-    const connection = connectDialogue(() => {});
+    const connection = connectDialogue(editorDialogue, () => {});
     dialogue(() => useDialogueStore.getState().setRuntimeVariable('gate', 'gold', Array(5000).fill(1)));
     takeDialogueWork();
     connection.sendVariables();

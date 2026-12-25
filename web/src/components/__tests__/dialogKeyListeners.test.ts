@@ -18,7 +18,6 @@ const NOT_A_DIALOG: Record<string, string> = {
   'components/editor/PixelArtEditor.tsx': 'listens for tool keys; Escape is a field\'s own',
   'components/editor/SceneToolbar.tsx': 'listens for Ctrl+S and Ctrl+Shift+N; Escape is a field\'s own',
   'components/editor/TutorialOverlay.tsx': 'leaves keys alone that something else has used',
-  'components/game/DialogueOverlay.tsx': 'part of the running game',
   'components/ui/Celebration.tsx': 'covers nothing that can be used, and goes by itself',
 };
 

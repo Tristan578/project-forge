@@ -93,7 +93,6 @@ vi.mock('../ShortcutCheatSheet', () => ({ ShortcutCheatSheet: () => null }));
 vi.mock('../FeedbackDialog', () => ({ FeedbackDialog: () => null }));
 vi.mock('../WorkspaceProvider', () => ({ WorkspaceProvider: () => <div data-testid="workspace-provider">Workspace</div> }));
 vi.mock('../SceneTransitionOverlay', () => ({ SceneTransitionOverlay: () => null }));
-vi.mock('../../game/DialogueOverlay', () => ({ DialogueOverlay: () => null }));
 vi.mock('../TutorialOverlay', () => ({ TutorialOverlay: () => null }));
 vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => null }));
 vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => null }));

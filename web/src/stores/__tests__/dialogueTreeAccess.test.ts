@@ -1,6 +1,6 @@
 /**
  * Guards the one rule that makes every other dialogue fix hold: nothing outside
- * `dialogueStore.ts` reads the tree map by index.
+ * `lib/dialogue/trees.ts` reads the tree map by index.
  *
  * `dialogueTrees` is a plain object keyed by ids that come from persisted JSON,
  * from generated content, and from the chat handlers — so `"__proto__"`,
@@ -34,7 +34,7 @@ const SRC = join(__dirname, '..', '..');
  * The store is where the guarded accessors live, so it is the one file that must
  * index the map directly — `getTree` cannot be implemented in terms of itself.
  */
-const STORE = join(SRC, 'stores', 'dialogueStore.ts');
+const STORE = join(SRC, 'lib', 'dialogue', 'trees.ts');
 
 /** Matches `dialogueTrees[...]`, and the `state.`/`get().` prefixed forms. */
 const BARE_INDEX = /\bdialogueTrees\s*\[/;
@@ -228,7 +228,7 @@ describe('dialogue tree access — lint rule / scan agreement', () => {
    * so a reordered list is a deliberate edit rather than a silent one.
    */
   const EXPECTED_EXEMPTIONS = [
-    'src/stores/dialogueStore.ts',
+    'src/lib/dialogue/trees.ts',
     'src/**/__tests__/**',
     'src/**/test/**',
     'src/**/*.{test,spec}.{ts,tsx}',
@@ -323,6 +323,6 @@ describe('dialogue tree access — lint rule / scan agreement', () => {
     // file — it is collected and then skipped inside the violation loop, so it
     // stays available for the `Object.hasOwn` pin above. Both mechanisms exempt
     // it; they just do it in different places, and that is worth stating.
-    expect(walked).toContain('stores/dialogueStore.ts');
+    expect(walked).toContain('lib/dialogue/trees.ts');
   });
 });

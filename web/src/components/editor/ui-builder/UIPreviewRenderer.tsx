@@ -40,7 +40,7 @@ export function UIPreviewRenderer({ screen, selectedWidgetId = null, onWidgetCli
           redraw.current = listener;
           return () => { redraw.current = () => {}; };
         },
-        write: () => false, press: () => false, report: () => {},
+        conversation: () => null, write: () => false, press: () => false, report: () => {},
       },
       escape: () => false,
       design: { select: (id) => shown.current.onWidgetClick(id), selected: () => shown.current.selectedWidgetId },

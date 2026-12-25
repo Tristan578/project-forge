@@ -1,5 +1,6 @@
 /** One game from Play to Stop, with the real script runner and stand-ins for the worker and the engine. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createGameDialogue } from '@/lib/dialogue/gameDialogue';
 import { createWidget } from '@/stores/uiBuilderPresets';
 import type { UIScreen } from '@/stores/uiBuilderTypes';
 import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
@@ -107,6 +108,32 @@ describe('another scene as a level', () => {
     expect(levelsPlayed(host)[1]).toBe(levelsPlayed(host)[0]);
     expect(host.begin).toHaveBeenLastCalledWith(true, 0);
     expect(posted('init')[0].state).toBeUndefined();
+  });
+
+  it('ends the conversation of the last one, and keeps the variables until the game starts again', async () => {
+    const tree = { id: 'talk', name: 'Talk', startNodeId: 'n', variables: { gold: 1 }, nodes: [{ id: 'n', type: 'text', speaker: 'Guard', text: 'Halt!', next: null }] };
+    const dialogue = createGameDialogue(JSON.stringify({ version: 1, trees: { talk: tree } }), vi.fn());
+    const { session, engineDoes, worker, posted } = setUp({ dialogue });
+    session.engineMode('play');
+    worker().say({ type: 'dialogue_set_variable', treeId: 'talk', key: 'gold', value: 5 });
+    worker().say({ type: 'dialogue_start', treeId: 'talk' });
+    expect(session.conversation()).toBe(dialogue);
+    vi.advanceTimersByTime(2000);
+    worker().say(toLevel('Two'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.conversation()).toBeNull();
+    // The engine reports one more trigger of the scene that has ended.
+    dialogue.triggerDialogue('talk');
+    await engineDoes('edit');
+    await engineDoes('play');
+    expect(session.conversation()).toBeNull();
+    expect(JSON.stringify(posted('init')[0])).toContain('"gold":5');
+
+    vi.advanceTimersByTime(2000);
+    worker().say({ type: 'scene_restart' });
+    await engineDoes('edit');
+    await engineDoes('play');
+    expect(JSON.stringify(posted('init')[0])).toContain('"gold":1');
   });
 
   it.each(['the person', 'a script that names the first scene'])('gives way to the first scene for %s', async (who) => {

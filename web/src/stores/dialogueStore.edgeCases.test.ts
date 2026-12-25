@@ -563,7 +563,8 @@ describe('dialogueStore — edge cases (PF-360)', () => {
 
       const { runtime } = useDialogueStore.getState();
       expect(runtime.displayedText).toBe(longText);
-      expect(runtime.typewriterComplete).toBe(true);
+      // The box shows it letter by letter, and then says that it is complete.
+      expect(runtime.typewriterComplete).toBe(false);
     });
 
     it('startDialogue resets history to empty array', () => {

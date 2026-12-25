@@ -3,7 +3,7 @@
  * state of the game, its screens, and the player's own (`gameSession.ts`).
  *
  * Calls that need a service of ours, or another scene, fail with a reason. There is no
- * dialogue or sound yet.
+ * sound yet.
  */
 import { setPlayerHealth } from '@/lib/gameSession/playerHealth';
 import { valueOfCollectible } from '@/lib/gameSession/collectibles';
@@ -18,7 +18,8 @@ import { setCharacterGrounded } from '@/lib/scripting/groundedRegistry';
 import { handleLocalScriptCommand } from '@/lib/scripting/localScriptCommands';
 import { createPlayTickFrames, type PlayTickDeltaPayload } from '@/lib/scripting/playTickFrames';
 import { deliverRaycast2dAnswer, readRaycast2dHit } from '@/lib/scripting/raycast2dRegistry';
-import { GAME_UI_SCENE_KEY, readSceneId } from '@/lib/scenes/sceneSetKeys';
+import { createGameDialogue } from '@/lib/dialogue/gameDialogue';
+import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY, readSceneId } from '@/lib/scenes/sceneSetKeys';
 import { readGameUi } from '@/lib/gameUi/readGameUi';
 import { createUiRenderer, type Insets } from '@/lib/gameUi/uiRenderer';
 import { readSceneScripts } from '@/lib/scripting/sceneScripts';
@@ -202,8 +203,10 @@ export function createPlayedGame(
   };
 
   const ui = readGameUi(isRecord(scene) ? scene[GAME_UI_SCENE_KEY] : null, (message) => console.warn(`[Game] ${message}`));
+  const dialogue = createGameDialogue(isRecord(scene) ? scene[DIALOGUE_SCENE_KEY] : null, (message) => console.warn(`[Game] ${message}`));
   const session = createGameSession({
     send,
+    dialogue,
     ui: () => ({ ui, sceneId: readSceneId(scene) }),
     scripts: () => {
       if (!hasScripts) return null;
@@ -293,11 +296,15 @@ export function createPlayedGame(
       if (type === 'CHARACTER_GROUNDED_CHANGED' && typeof payload.entityId === 'string') {
         setCharacterGrounded(payload.entityId, payload.grounded === true);
       }
+      const isPlaying = session.ui() !== null;
+      if (type === 'PLAY_TICK_DELTA' && isPlaying) dialogue.nextFrame();
       if (type === 'PLAY_TICK_DELTA') session.tick(frames.merge(payload as unknown as PlayTickDeltaPayload));
       if (type === 'COLLISION_EVENT') {
         session.collision({ entityA: String(payload.entityA), entityB: String(payload.entityB), started: payload.started === true });
       }
       if (type === 'GAME_EVENT') {
+        // A Dialogue Trigger names its conversation as the target.
+        if (payload.eventName === 'dialogue_trigger' && typeof payload.targetEntityId === 'string' && isPlaying) dialogue.triggerDialogue(payload.targetEntityId);
         session.gameEvent({
           eventName: String(payload.eventName),
           sourceEntityId: typeof payload.sourceEntityId === 'string' ? payload.sourceEntityId : null,

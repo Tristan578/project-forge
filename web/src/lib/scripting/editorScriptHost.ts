@@ -2,7 +2,7 @@
 import { valueOfCollectible } from '@/lib/gameSession/collectibles';
 import { announceRestart } from '@/lib/gameSession/runningSession';
 import { useEditorStore } from '@/stores/editorStore';
-import { MAX_DIALOGUE_WORK, takeDialogueWork, useDialogueStore } from '@/stores/dialogueStore';
+import { editorDialogue } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { audioManager } from '@/lib/audio/audioManager';
 import { playSoundsOfLevel } from '@/lib/audio/entityAudioGraph';
@@ -33,9 +33,8 @@ import { dismissToast, showError, showLoading, showPersistentError, showPersiste
 import type { GameCameraData, ScriptLogEntry } from '@/stores/slices/types';
 import { DEFAULT_TRANSITION } from '@/stores/slices/types';
 import { findEditorLevel, openEditorLevel } from './editorLevel';
-import { connectDialogue, dialogueVariables } from './dialogueBridge';
 import { scriptTimeoutMessage } from './scriptTimeoutMessage';
-import type { Dispatch, ScriptDialogue, ScriptGameState, ScriptRunnerHost } from './scriptRunner';
+import type { Dispatch, ScriptGameState, ScriptRunnerHost } from './scriptRunner';
 
 type Log = (entry: ScriptLogEntry) => void;
 
@@ -195,35 +194,6 @@ const game: ScriptGameState = {
   physics2d: () => useEditorStore.getState().physics2d,
 };
 
-const dialogue: ScriptDialogue = {
-  variables: () => dialogueVariables(),
-  connect: connectDialogue,
-  takeWork: takeDialogueWork,
-  workPerFrame: MAX_DIALOGUE_WORK,
-  handle: (message) => {
-    const store = useDialogueStore.getState();
-    switch (message.type) {
-      case 'dialogue_start':
-        store.startDialogue(message.treeId);
-        break;
-      case 'dialogue_end':
-        store.endDialogue();
-        break;
-      case 'dialogue_advance':
-        store.advanceDialogue();
-        break;
-      case 'dialogue_skip':
-        store.skipTypewriter();
-        break;
-      case 'dialogue_set_variable':
-        // The running game's value, never the authored one, which is saved with the
-        // scene. The store ignores an id that names no tree, `__proto__` included.
-        return store.setRuntimeVariable(message.treeId, message.key, message.value);
-    }
-    return true;
-  },
-};
-
 /**
  * What scripts did to cameras, by object. The engine puts its own cameras back at the end of a
  * game, and the inspector has to show the same. One that something else has changed since, such
@@ -335,7 +305,7 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
       for (const id of level?.tooLarge ?? []) say('error', `The script of "${id}" is too large to run.`);
       if (!playing().scripts().some(({ enabled }) => enabled)) return null;
       return {
-        engine, createWorker: (fail) => createEditorWorker(log, fail), channels: editorChannels, game: playing(), dialogue, output: { ...output, ...level?.output, log },
+        engine, createWorker: (fail) => createEditorWorker(log, fail), channels: editorChannels, game: playing(), output: { ...output, ...level?.output, log },
         timeoutMessage: () => {
           const { allScripts, sceneGraph } = useEditorStore.getState();
           return scriptTimeoutMessage(level?.allScripts ?? allScripts, sceneGraph.nodes);
@@ -343,6 +313,7 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
         hasEnded: () => useEditorStore.getState().engineMode === 'edit',
       };
     },
+    dialogue: editorDialogue,
     valueOfCollectible: (entityId) => {
       const allGameComponents = level?.components ?? useEditorStore.getState().allGameComponents;
       return valueOfCollectible(Object.hasOwn(allGameComponents, entityId) ? allGameComponents[entityId] : []);
@@ -381,7 +352,6 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
       useEditorStore.getState().setHudElements([]);
       useEditorStore.getState().setGameWon(false);
       useEditorStore.getState().setGameScore(score);
-      useDialogueStore.getState().resetRuntime();
     },
     won: () => useEditorStore.getState().setGameWon(true),
     frame: (frame, elapsedMs) => {
@@ -413,5 +383,5 @@ export function resetEditorSession(): void {
   putCamerasBack();
   resetPlayTickBus();
   useEditorStore.getState().setHudElements([]);
-  useDialogueStore.getState().resetRuntime();
+  editorDialogue.resetRuntime();
 }

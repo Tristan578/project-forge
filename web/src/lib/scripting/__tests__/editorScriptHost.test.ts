@@ -3,7 +3,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { onGameRestart } from '@/lib/gameSession/runningSession';
 import { getLatestPlayTick, publishPlayTick, resetPlayTickBus } from '@/lib/playtest/playTickBus';
-import { useDialogueStore } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
 import type { GameCameraData } from '@/stores/slices/types';
 import * as audioGraph from '@/lib/audio/entityAudioGraph';
@@ -42,7 +41,6 @@ describe('the editor as a place to play in', () => {
     output.score(3);
     output.hud([element]);
     host.won();
-    useDialogueStore.setState({ runtime: { ...useDialogueStore.getState().runtime, isActive: true } });
     publishPlayTick({ entities: {}, inputState: { pressed: {}, axes: {} }, elapsedMs: 1 });
   };
 
@@ -69,7 +67,6 @@ describe('the editor as a place to play in', () => {
     expect(store().allGameCameras.cam).toMatchObject({ followDistance: 9 });
     host.begin(true, 0);
     expect(store()).toMatchObject({ allGameCameras: { cam: authored, other: authored }, hudElements: [], gameWon: false, gameScore: 0 });
-    expect(useDialogueStore.getState().runtime.isActive).toBe(false);
     expect(getLatestPlayTick()).toBeNull();
   });
 

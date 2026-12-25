@@ -47,7 +47,7 @@ Published games run the same scripts, on a web domain of their own, once that is
 |---|---|
 | `forge.ai`, `forge.asset`, `forge.leaderboard`, `forge.audio.detectLoopPoints` and `getWaveform` | The call fails with a reason |
 | `forge.scene.load` | Nothing. Only the scene that was open when you published is in the game |
-| `forge.dialogue`, sound, `forge.sprite` animation | Nothing |
+| Sound, `forge.sprite` animation | Nothing |
 | `forge.i18n` | Returns the source text |
 
 Menus, HUDs and all of `forge.ui` work as in the editor's Play, except for minimaps and screens that open with a key.
@@ -371,7 +371,7 @@ A screen can show text of up to 1,000 characters, a number, `true` or `false`, o
 | `forge.dialogue.isActive()` | `boolean` | Is a dialogue currently active? |
 | `forge.dialogue.end()` | `void` | End the current dialogue |
 | `forge.dialogue.advance()` | `void` | Advance to the next node (text nodes only) |
-| `forge.dialogue.skip()` | `void` | Skip typewriter animation |
+| `forge.dialogue.skip()` | `void` | Show the whole line at once, in place of letter by letter |
 | `forge.dialogue.setVariable(treeId, key, value)` | `void` | Set a dialogue variable: text, a number, true or false, or lists and objects of these |
 | `forge.dialogue.getVariable(treeId, key)` | `any` | Get a dialogue variable. You see your own change at once, and what a dialogue changed from the next frame or dialogue event |
 | `forge.dialogue.onStart(cb)` | `void` | Callback on dialogue start; `cb(treeId)` |

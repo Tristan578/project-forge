@@ -102,7 +102,7 @@ test('text gets smaller to fit, but not below 12 pixels or its own size, and doe
     ] })]);
     // Frames and not a time: a busy machine draws fewer.
     const frame = async () => { for (let count = 0; count < 5; count += 1) await new Promise(requestAnimationFrame); };
-    const size = (index: number) => parseFloat(getComputedStyle(document.querySelectorAll<HTMLElement>('#ui > div > div > div > div')[index]).fontSize);
+    const size = (index: number) => parseFloat(getComputedStyle(document.querySelectorAll<HTMLElement>('#ui > div > div > div > div > div')[index]).fontSize);
     const scores: number[] = [];
     for (const score of [9, 10, 9, 10, 99999999, 9, 10]) {
       window.running.session.write('score', score);
@@ -255,7 +255,8 @@ for (const [width, height] of [[360, 640], [1440, 900]] as const) {
     await page.setViewportSize({ width, height });
     const differences = await page.evaluate(async () => {
       const wait = async () => { for (let count = 0; count < 5; count += 1) await new Promise(requestAnimationFrame); };
-      const measure = () => [...document.querySelectorAll<HTMLElement>('#ui *')].filter((element) => element.childElementCount === 0).map((element) => {
+      // Without the layer of the conversation, which only a game has.
+      const measure = () => [...document.querySelectorAll<HTMLElement>('#ui > :first-child *')].filter((element) => element.childElementCount === 0).map((element) => {
         const { left, top, width: w, height: h } = element.getBoundingClientRect();
         return [element.tagName, ...[left, top, w, h].map(Math.round), getComputedStyle(element).fontSize].join(' ');
       });
@@ -345,4 +346,70 @@ test('thousands of widgets that change in every frame leave the page time to rea
     return longest;
   });
   expect(slowest).toBeLessThan(1000);
+});
+
+test.describe('a conversation', () => {
+  const talk = (text: string, answers: string[]) => ({
+    talk: {
+      id: 'talk', startNodeId: 'a', nodes: [
+        { id: 'a', type: 'text', speaker: 'Guard', text, next: 'b' },
+        { id: 'b', type: 'choice', speaker: 'Guard', text: 'Who are you?', choices: answers.map((answer, index) => ({ id: `c${index}`, text: answer, nextNodeId: 'c' })) },
+        { id: 'c', type: 'text', speaker: 'Guard', text: 'Pass.', next: null },
+      ],
+    },
+  });
+  const start = (page: Page, trees: object) => page.evaluate((all) => {
+    window.running = window.gameUi.play([], all);
+    window.running.dialogue.startDialogue('talk');
+  }, trees);
+  const at = (page: Page) => page.evaluate(() => window.running.dialogue.get().runtime.currentNodeId);
+  const box = (page: Page) => page.getByRole('dialog', { name: 'Conversation' });
+
+  for (const [width, height] of [[360, 640], [640, 360], [1440, 900]] as const) {
+    test(`fits and can be tapped at ${width} by ${height}, however much is said`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await start(page, talk('Halt! '.repeat(400), Array.from({ length: 20 }, (_, index) => `Answer ${index + 1} ${'x'.repeat(index * 5)}`)));
+      const inside = async () => {
+        const { x, y, width: w, height: h } = (await box(page).boundingBox())!;
+        expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
+        expect(x + w).toBeLessThanOrEqual(width);
+        expect(y + h).toBeLessThanOrEqual(height);
+        for (const button of await box(page).getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        expect(await box(page).evaluate((element) => [...element.querySelectorAll('*')].every((part) => part.scrollWidth <= part.clientWidth + 1 || getComputedStyle(part).display === 'inline'))).toBe(true);
+      };
+      await expect(box(page)).toBeFocused();
+      await inside();
+      await settle(page);
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await expect(page.getByRole('group', { name: 'Guard: Who are you?' })).toBeFocused();
+      await inside();
+      await settle(page);
+      await page.getByRole('button', { name: 'Answer 20' }).click();
+      await expect.poll(() => at(page)).toBe('c');
+    });
+  }
+
+  test('goes on with a tap anywhere, and none of it reaches the game', async ({ page }) => {
+    await start(page, talk('Halt! '.repeat(50), ['A friend']));
+    await expect(box(page)).toBeVisible();
+    await settle(page);
+    await page.evaluate(() => { window.gameUi.heard.length = 0; });
+    await page.mouse.dblclick(20, 20);
+    expect(await at(page)).toBe('b');
+    await settle(page);
+    await page.keyboard.press('1');
+    await expect.poll(() => at(page)).toBe('c');
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Enter');
+    await expect(box(page)).toHaveCount(0);
+    expect(await page.evaluate(() => window.gameUi.heard)).toEqual([]);
+    await expect(page.locator('canvas')).toBeFocused();
+  });
+
+  test('is whole at once for someone who wants less movement', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await start(page, talk('Halt! '.repeat(400), ['A friend']));
+    await expect.poll(() => page.evaluate(() => window.running.dialogue.get().runtime.typewriterComplete), { timeout: 2000 }).toBe(true);
+  });
 });

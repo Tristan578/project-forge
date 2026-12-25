@@ -6,10 +6,12 @@ import { publishedGames, projects } from '@/lib/db/schema';
 import { eq, ne, and, or, isNotNull, inArray, sql } from 'drizzle-orm';
 import { moderateContent } from '@/lib/moderation/contentFilter';
 import { checkTrademark } from '@/lib/moderation/trademarkFilter';
+import { conversationsOfGame, withOwnPartsOnly } from '@/lib/play/gameConversations';
 import { MAX_PLAYER_UI_BYTES, makePlayerUi } from '@/lib/play/playerGameUi';
 import { getSceneToPublish, isTooBigToSend } from '@/lib/projects/scenes';
+import { LINES_ARE_PUBLIC, LINES_ARE_PUBLIC_CODE } from '@/lib/publishing/linesArePublic';
 import { PUBLISH_LIMITS, SCENE_LIMITS } from '@/lib/projects/limits';
-import { PLAYER_UI_KEY, readSceneId, SCENE_ID_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
+import { DIALOGUE_SCENE_KEY, PLAYER_UI_KEY, readSceneId, SCENE_ID_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { toPlayerScene } from '@/lib/security/sceneForOthers';
 import { logger } from '@/lib/logging/logger';
 import { extractRequestId } from '@/lib/logging/requestContext';
@@ -35,6 +37,8 @@ const publishSchema = z.object({
   tags: z.unknown().optional(),
   // The scene that the game consists of. Without it, the project's start scene (#10600).
   sceneId: z.string().max(64).optional(),
+  // The ids of the conversations that the creator has agreed to make public, every line of them.
+  publicConversations: z.array(z.string().max(200)).max(10_000).optional(),
 });
 
 // projects.id and published_games.project_id are uuid columns, but publishSchema
@@ -263,11 +267,12 @@ async function POST_impl(request: NextRequest) {
   if (!isPublishedSceneData(startScene)) {
     return NextResponse.json({ error: 'Project has invalid scene data' }, { status: 422 });
   }
-  // The other scenes, and the screens that show only there, are not part of this game.
+  // The other scenes, the screens that show only there, and conversations that nothing here
+  // starts are not part of this game.
   // What a player or a remixer may not see is left out when the game is read (`sceneForOthers.ts`),
   // because a remix needs more of this copy than a player does.
-  const ownScene = withOwnScreensOnly(startScene);
-  const playerUi = makePlayerUi(ownScene);
+  const ownScene = withOwnPartsOnly(startScene);
+  const playerUi = makePlayerUi(withOwnScreensOnly(startScene));
   if (!playerUi) {
     return NextResponse.json(
       {
@@ -276,6 +281,16 @@ async function POST_impl(request: NextRequest) {
       },
       { status: 413 },
     );
+  }
+  // Whoever plays, remixes or forks the game can read all that is stored.
+  // It is this copy that counts: the project can have changed since the creator was asked.
+  const agreed = new Set(body.publicConversations);
+  const untold = Object.values(conversationsOfGame(ownScene[DIALOGUE_SCENE_KEY], [ownScene]).trees).filter(({ id }) => !agreed.has(id));
+  if (untold.length > 0) {
+    return NextResponse.json({
+      error: `Nothing was published. ${LINES_ARE_PUBLIC} You have not agreed to that for "${untold[0].name.slice(0, 40)}"${untold.length > 1 ? ` and ${untold.length - 1} more` : ''}. Look at the list again, and publish when you agree.`,
+      code: LINES_ARE_PUBLIC_CODE,
+    }, { status: 409 });
   }
   // What a remix gets, and what a player gets. Each has to fit in one answer.
   if (isTooBigToSend(ownScene) || isTooBigToSend({ ...toPlayerScene(ownScene), ...playerUi.keys })) {

@@ -26,6 +26,7 @@ vi.mock('@/lib/monitoring/sentry-server', () => ({ captureException: vi.fn(), ca
 
 import { GET as PLAY } from './route';
 import { POST as REMIX } from './remix/route';
+import { POST as PUBLISH } from '@/app/api/publish/route';
 import { POST as FORK } from '@/app/api/community/games/[id]/fork/route';
 
 const sql = () => state.harness.neonSql;
@@ -83,4 +84,33 @@ describe('the other scenes of a published project', () => {
     expect(copy.scene).not.toContain(SECRET);
     expect(await sql()`SELECT 1 FROM project_scenes WHERE project_id = ${copy.id}`).toEqual([]);
   });
+});
+
+describe('conversations of a published game that nothing in it starts', () => {
+  const talk = (id: string, text: string) => ({ id, name: text, startNodeId: 'n', nodes: [{ id: 'n', type: 'text', speaker: 'Guard', text, next: null, position: { x: 7, y: 7 } }] });
+  const dialogue = JSON.stringify({ version: 1, trees: { gate: talk('gate', 'Halt!'), draft: talk('draft', SECRET) } });
+  const entities = [{ entityId: 's', scriptData: { source: 'forge.dialogue.start("gate")', enabled: true } }];
+  const publishIt = async () => {
+    await sql()`UPDATE projects SET scenes = NULL, scene_data = ${JSON.stringify({ entities, dialogue })}::jsonb WHERE user_id = ${author.id}`;
+    const [{ id: projectId }] = await sql()`SELECT id FROM projects WHERE user_id = ${author.id}`;
+    const { visitor } = state;
+    state.visitor = { id: author.id, clerkId: author.clerkId, tier: 'pro' };
+    const response = await PUBLISH(new NextRequest('http://localhost/x', { method: 'POST', body: JSON.stringify({ projectId, title: 'Game', slug: 'game', publicConversations: ['gate'] }) }));
+    state.visitor = visitor;
+    expect(response.status).toBe(200);
+  };
+  /** A game that was published before they were left out. */
+  const publishedBefore = () => sql()`UPDATE published_games SET published_scene_data = ${JSON.stringify({ entities, dialogue })}::jsonb`;
+
+  it.each([['a remix', REMIX, publishIt], ['a fork', FORK, publishIt], ['a remix of an older one', REMIX, publishedBefore], ['a fork of an older one', FORK, publishedBefore]] as const)(
+    'are nowhere in %s, and the others are', async (_what, route, prepare) => {
+      await prepare();
+      if (prepare === publishIt) expect(JSON.stringify(await sql()`SELECT * FROM published_games`)).not.toContain(SECRET);
+      const response = await route(request('POST'), params() as never) as Response;
+      expect(response.status).toBeLessThan(300);
+      const [copy] = await sql()`SELECT scene_data::text AS scene FROM projects WHERE user_id = ${state.visitor.id}`;
+      expect(copy.scene).toContain('Halt!');
+      expect(copy.scene).not.toContain(SECRET);
+      expect(copy.scene).not.toContain('position');
+    });
 });

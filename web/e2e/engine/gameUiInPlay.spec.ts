@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { useDialogueStore } from '@/stores/dialogueStore';
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
 import { E2E_TIMEOUT_INTERACTION_MS, E2E_TIMEOUT_LOAD_MS, E2E_TIMEOUT_WASM_MS } from '../constants';
@@ -199,4 +200,92 @@ test('the health bar is full at first and goes down in a damage zone until the g
   expect(rest.at(-1)![0]).toBeLessThan(20);
   // And the author's own end screen comes when none is left (#10701).
   await expect(page.getByRole('dialog', { name: 'Lost' })).toBeVisible({ timeout: E2E_TIMEOUT_WASM_MS });
+});
+
+// #10650. Only the real engine can show that it lets go of a key when a conversation takes the focus.
+test('a conversation stops the character, and gives the keys back at its end @engine-smoke', async ({ page, editor }) => {
+  await editor.load();
+  await page.locator('.dv-tab', { hasText: 'UI Builder' }).click();
+  await addScreen(page, 'Counter', 'HUD');
+  await page.evaluate(() => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    state.setCompletionMode('sandbox');
+    const id = state.spawnEntity('cube', 'Scripted');
+    if (!id) throw new Error('The engine did not spawn a cube');
+    state.setScript(id, `
+let frames = 0;
+let started = false;
+function onUpdate() {
+  frames += 1;
+  const walking = forge.input.isPressed('move_forward');
+  forge.state.set('score', 'frame ' + frames + (walking ? ' walking' : ' standing'));
+  if (walking && !started) { started = true; forge.dialogue.start('talk'); }
+}`, true);
+  });
+  await page.evaluate((trees) => (window.__DIALOGUE_STORE as typeof useDialogueStore).getState().loadTrees(trees), {
+    talk: {
+      id: 'talk', name: 'Talk', startNodeId: 'a', variables: {},
+      nodes: [
+        { id: 'a', type: 'text' as const, speaker: 'Guard', text: 'Halt! '.repeat(40), next: 'b' },
+        { id: 'b', type: 'choice' as const, text: 'Your name?', choices: [{ id: 'x', text: 'A friend', nextNodeId: null }, { id: 'y', text: 'Nobody', nextNodeId: null }] },
+      ],
+    },
+  });
+  await editor.waitForEntityCount(1);
+  await page.locator('button[title*="Play"], button[title*="play"]').first().click();
+  const ui = page.getByTestId('game-ui');
+  await expect(ui).toContainText('standing', { timeout: E2E_TIMEOUT_LOAD_MS });
+  await page.locator('#game-canvas').click();
+  await page.keyboard.down('KeyW');
+  const box = page.getByRole('dialog', { name: 'Conversation' });
+  await expect(box).toBeVisible();
+  await expect(box).toBeFocused();
+  // The key is still down, and the game does not have it any more.
+  await expect(ui).toContainText('standing');
+  await page.keyboard.up('KeyW');
+  await page.waitForTimeout(400);
+  // The line is still appearing: the first completes it, and the second goes on.
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Space');
+  const question = page.getByRole('group', { name: 'Your name?' });
+  await expect(question).toBeFocused();
+  // Too early for a choice.
+  await page.keyboard.press('1');
+  await expect(question).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Tab');
+  await expect(question.getByRole('button', { name: 'A friend' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(box).toHaveCount(0);
+  await expect(page.locator('#game-canvas')).toBeFocused();
+  await page.keyboard.down('KeyW');
+  await expect(ui).toContainText('walking');
+  await page.keyboard.up('KeyW');
+});
+
+// #10650. The engine decides when a Dialogue Trigger fires.
+test('a Dialogue Trigger starts a conversation without a script @engine-smoke', async ({ page, editor }) => {
+  await editor.load();
+  const ids = await page.evaluate(() => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    state.setCompletionMode('sandbox');
+    const player = state.spawnEntity('capsule', 'Player', [0, 1, 0]);
+    const guard = state.spawnEntity('cube', 'Guard', [1, 1, 0]);
+    if (!player || !guard) throw new Error('The engine did not take the spawn');
+    const tree = (window.__DIALOGUE_STORE as typeof useDialogueStore).getState().addTree('Talk', 'Who goes there?');
+    return { player, guard, tree };
+  });
+  await editor.waitForEntityCount(2);
+  await page.evaluate(({ player, guard, tree }) => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    state.addGameComponent(player, { type: 'characterController', characterController: { speed: 5, jumpHeight: 2, gravityScale: 0, canDoubleJump: false } });
+    state.addGameComponent(guard, { type: 'dialogueTrigger', dialogueTrigger: { treeId: tree, triggerRadius: 5, requireInteract: false, interactKey: 'interact', oneShot: true } });
+  }, ids);
+  await page.locator('button[title*="Play"], button[title*="play"]').first().click();
+  const box = page.getByRole('dialog', { name: 'Conversation' });
+  await expect(box).toContainText('Who goes there?', { timeout: E2E_TIMEOUT_LOAD_MS });
+  // It reacts a moment after it opens.
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(box).toHaveCount(0);
 });

@@ -5,6 +5,8 @@
  * A plain module, used by the editor's Play and by the player of published games. What is
  * different between the two comes in as a {@link GameSessionHost}.
  */
+import type { DialogueRuntime } from '@/lib/dialogue/runtime';
+import { scriptDialogue } from '@/lib/scripting/dialogueBridge';
 import { showsInScene } from '@/lib/ui/screenScenes';
 import { refusalOf } from '@/lib/engine/playSceneLoad';
 import { createGameScreens, type GameScreens } from '@/lib/gameUi/gameScreens';
@@ -51,7 +53,7 @@ export interface SessionFailure {
 }
 
 /** The scripts of a game. The session answers the rest of the output itself. */
-export type SessionScripts = Omit<ScriptRunnerHost, 'output' | 'ui'> & {
+export type SessionScripts = Omit<ScriptRunnerHost, 'output' | 'ui' | 'dialogue'> & {
   output: Omit<ScriptRunnerOutput, 'uiScreen' | 'uiWidget' | 'uiState' | 'loadScene' | 'restartScene' | 'win' | 'frame' | 'failed'>;
 };
 
@@ -69,6 +71,11 @@ export interface GameSessionHost {
   ui: () => { ui: Pick<GameUIData, 'screens'> | null; sceneId: string | null };
   /** `null` for a game without scripts, which then needs no worker. Read for each start. */
   scripts: () => SessionScripts | null;
+  /**
+   * The conversations of the game. The host lets them start for triggers, which the engine can
+   * report before the session has started, and gives them each frame.
+   */
+  dialogue?: DialogueRuntime;
   /** Wait for what the next start needs. Returns `false` when it cannot start: the host has said why. */
   ready?: () => Promise<boolean>;
   /** A game starts. Forget what the last one left, which `again` says there was. */
@@ -131,6 +138,8 @@ export interface GameSession {
   ui: () => SessionUi | null;
   /** Called when something on the screens is different. Returns a function that ends it. */
   onChange: (listener: () => void) => () => void;
+  /** The conversation that is open, and can go on. `null` also while the person has paused the game. */
+  conversation: () => DialogueRuntime | null;
   /** The visitor changed a value. Returns `false` when the game does not take it now. */
   write: (key: string, value: unknown) => boolean;
   /** The visitor pressed a button with this action. Returns `false` when the game does not take it now. */
@@ -158,6 +167,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
   let score = 0;
   /** Ends the listening to the health of the player. */
   let endHealth = () => {};
+  let endDialogue = () => {};
   /** The pause is that of a menu, and closing it ends the pause. */
   let pausedByMenu = false;
   /** The engine has reported that pause. */
@@ -252,7 +262,11 @@ export function createGameSession(host: GameSessionHost): GameSession {
     changed();
   };
 
+  /** Draw again, for what does not change the screens of the game itself. */
+  const redraw = () => { for (const listener of listeners) listener(); };
   const endRun = () => {
+    host.dialogue?.resetRuntime(handedOn !== null);
+    endDialogue();
     attempt += 1;
     isLeaving = false;
     clearTimeout(timer);
@@ -361,6 +375,8 @@ export function createGameSession(host: GameSessionHost): GameSession {
     phase = 'playing';
     paused = false;
     won = false;
+    // What the last scene reported after its end. The variables go on to the next level, as `forge.state` does.
+    if (again) host.dialogue?.resetRuntime(handedOn !== null);
     const { score: before, state: carriedState } = handedOn ?? { score: 0, state: undefined };
     handedOn = null;
     score = before;
@@ -405,6 +421,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
       },
     };
     endHealth = onPlayerHealth(changed);
+    endDialogue = host.dialogue?.onChange(redraw) ?? (() => {});
     changed();
     healthTimer = setTimeout(() => {
       if (ui?.state.get('health') === undefined && screens.open().some(({ widgets }) => widgets.some(showsHealth))) reportOnce(NO_HEALTH);
@@ -419,6 +436,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     const { output, ...rest } = scripts;
     const started = startScriptRunner({
       ...rest,
+      ...(host.dialogue ? { dialogue: scriptDialogue(host.dialogue) } : {}),
       ...(carriedState === undefined ? {} : { state: carriedState }),
       ui: {
         init: () => {
@@ -579,6 +597,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
           paused = false;
           // Not the menu, which would have closed. The next pause is the person's own.
           if (menuPauseSeen) pausedByMenu = menuPauseSeen = false;
+          redraw();
         }
         if (phase === 'playing' || phase === 'stopping') return phase === 'stopping';
         const again = phase === 'starting';
@@ -595,6 +614,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
         paused = true;
         menuPauseSeen = pausedByMenu;
         lastFrame = null;
+        redraw();
         runner?.pause();
         return phase === 'stopping';
       }
@@ -633,6 +653,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
       if (restarting && inEdit) host.leave();
     },
     ui: () => ui,
+    conversation: () => (takesInput() && host.dialogue?.get().runtime.isActive ? host.dialogue : null),
     onChange: (listener) => {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

@@ -1,4 +1,5 @@
 /** Runs a session and its renderer in a page of their own, for `game-ui.spec.ts`. */
+import { createGameDialogue } from '@/lib/dialogue/gameDialogue';
 import { createGameSession } from '@/lib/gameSession/gameSession';
 import { createUiRenderer } from '@/lib/gameUi/uiRenderer';
 import { createPresetWidgets, createWidget, PRESET_SCREENS } from '@/stores/uiBuilderPresets';
@@ -18,9 +19,10 @@ const screen = (id: string, extra: Partial<UIScreen>): UIScreen => ({
 });
 const preset = (kind: ScreenPreset) => screen(kind, { widgets: createPresetWidgets(kind, kind), ...PRESET_SCREENS[kind] });
 
-function play(screens: UIScreen[]) {
+function play(screens: UIScreen[], trees: object = {}) {
+  const dialogue = createGameDialogue(JSON.stringify({ version: 1, trees }), (message) => problems.push(message));
   const session = createGameSession({
-    send: () => ({ success: true }), ui: () => ({ ui: { screens }, sceneId: null }), scripts: () => null,
+    send: () => ({ success: true }), ui: () => ({ ui: { screens }, sceneId: null }), scripts: () => null, dialogue,
     begin: () => {}, valueOfCollectible: () => 1, won: () => {}, frame: () => {}, report: (message) => problems.push(message), failed: () => {}, leave: () => {},
   });
   session.engineMode('play');
@@ -31,7 +33,7 @@ function play(screens: UIScreen[]) {
       return !inMenu;
     },
   });
-  return { session, renderer };
+  return { session, renderer, dialogue };
 }
 
 /** The same screen as the UI builder draws it. */
@@ -44,7 +46,7 @@ function design(one: UIScreen) {
         screens: { open: () => [one], override: () => undefined, act: () => false, change: () => false, visible: () => ({}), version: () => 0 },
         state: { get: () => undefined },
       }),
-      onChange: () => () => {}, write: () => false, press: () => false, report: () => {},
+      onChange: () => () => {}, conversation: () => null, write: () => false, press: () => false, report: () => {},
     },
   });
 }
