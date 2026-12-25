@@ -6,6 +6,7 @@ import { useEditorStore } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { loadScripts, saveScript, deleteScript as deleteLibraryScript, duplicateScript, exportScript, importScript, type LibraryScript } from '@/stores/scriptLibraryStore';
 import { SCRIPT_TEMPLATES } from '@/lib/scripting/scriptTemplates';
+import { fitInWindow } from '@/lib/dom/fitInWindow';
 
 type Tab = 'entity' | 'library';
 
@@ -216,7 +217,7 @@ export function ScriptExplorerPanel() {
               <Plus size={12} />
             </button>
             {showNewMenu && (
-              <div className="absolute right-0 top-full z-50 mt-1 w-48 rounded border border-zinc-700 bg-zinc-800 py-1 shadow-lg">
+              <div ref={fitInWindow} className="absolute right-0 top-full z-50 mt-1 w-48 rounded border border-zinc-700 bg-zinc-800 py-1 shadow-lg">
                 <button
                   onClick={handleNewBlank}
                   className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-zinc-300 hover:bg-zinc-700"
