@@ -8264,6 +8264,7 @@
               },
               "gravityScale": {
                 "type": "number",
+                "description": "1 is normal gravity, 0.5 is half of it (default: 1)",
                 "default": 1
               }
             }

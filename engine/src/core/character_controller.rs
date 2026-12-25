@@ -140,7 +140,7 @@ pub const VERTICAL_BLOCK_EPSILON: f32 = 1e-4;
 /// meets an overhead surface keeps its whole upward speed: the controller
 /// re-requests `+v*dt` every frame, Rapier clamps every frame, and the
 /// character glides along the underside of the platform until gravity has eaten
-/// the velocity — roughly 0.8s and ~48 frames at the default `jumpHeight` of
+/// the velocity — roughly 0.8s and ~48 frames at a `jumpHeight` of
 /// 8.0. Rapier still prevents penetration, so the symptom is a stuck-looking
 /// player rather than tunnelling.
 ///
@@ -1184,8 +1184,8 @@ mod tests {
 
     /// Rapier refuses the motion but never writes the refusal back into our
     /// velocity, so without this the character keeps requesting `+v*dt` for the
-    /// whole ascent and glides along the ceiling. At the default jump height
-    /// (8.0) that is ~0.8s and ~48 frames of the player stuck to the underside
+    /// whole ascent and glides along the ceiling. At a jump height
+    /// of 8.0 that is ~0.8s and ~48 frames of the player stuck to the underside
     /// of a platform.
     #[test]
     fn a_jump_into_a_ceiling_stops_rising_immediately() {
