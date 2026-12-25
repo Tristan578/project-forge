@@ -118,6 +118,8 @@ export default defineConfig({
   // while the game is paused, and after Stop: one engine boot, under the default cap.
   // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:
   // one engine boot, under the default cap.
+  // e2e/engine/shaderEffects.spec.ts (#10833) puts every shader effect on one object: one
+  // engine boot, under the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,

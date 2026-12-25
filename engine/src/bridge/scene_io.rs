@@ -341,6 +341,13 @@ pub(super) fn apply_scene_export(
     }
 }
 
+fn swap_to(source: &CustomWgslSource) -> crate::core::pending_commands::CustomWgslSourceUpdate {
+    crate::core::pending_commands::CustomWgslSourceUpdate {
+        user_code: source.user_code.clone(),
+        name: source.name.clone(),
+    }
+}
+
 /// System that processes scene load requests.
 ///
 /// Compiled and registered in EVERY build, including `runtime`: the exporters
@@ -540,20 +547,10 @@ pub(super) fn apply_scene_load(
         *snapshot = SceneSnapshot::of_opened_scene(&scene_file.entities, &bus_config);
     }
 
-    // 9.7. Restore custom WGSL source if present
-    if let Some(wgsl) = scene_file.custom_wgsl_source {
-        *custom_wgsl_source = wgsl;
-        // Queue a hot-swap via PendingCommands so the shader asset is updated next frame.
-        pending.custom_wgsl_source_updates.push(
-            crate::core::pending_commands::CustomWgslSourceUpdate {
-                user_code: custom_wgsl_source.user_code.clone(),
-                name: custom_wgsl_source.name.clone(),
-            }
-        );
-    } else {
-        // Reset to default passthrough on new/cleared scene.
-        *custom_wgsl_source = CustomWgslSource::default();
-    }
+    // 9.7. The custom shader of the scene, or none. The queue also swaps the shader itself,
+    // which otherwise stayed that of the scene before.
+    *custom_wgsl_source = scene_file.custom_wgsl_source.unwrap_or_default();
+    pending.custom_wgsl_source_updates.push(swap_to(&custom_wgsl_source));
 
     // 10. Emit events
     events::emit_scene_loaded(&scene_name.0);
@@ -628,6 +625,8 @@ pub(super) fn apply_new_scene(
     // every other resource above — a new scene must reset it by hand.
     // `emit_quality_on_change` re-reports the reset to the editor mirror.
     *quality = QualitySettings::default();
+    // This writes the resource too.
+    pending.custom_wgsl_source_updates.push(swap_to(&CustomWgslSource::default()));
     scene_name.0 = "Untitled".to_string();
 
     // 5. Emit events

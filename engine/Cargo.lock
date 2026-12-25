@@ -2722,6 +2722,7 @@ dependencies = [
  "csgrs",
  "getrandom 0.3.4",
  "js-sys",
+ "naga",
  "noise",
  "serde",
  "serde-wasm-bindgen",

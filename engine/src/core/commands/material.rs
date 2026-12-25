@@ -21,7 +21,7 @@ use crate::core::pending_commands::{
     CustomWgslSourceUpdate, QueryRequest,
     RegisterCustomShaderRequest, ApplyCustomShaderRequest, RemoveCustomShaderRequest,
 };
-use crate::core::custom_wgsl::{validate_wgsl_source, CUSTOM_SHADER_SLOT_COUNT};
+use crate::core::custom_wgsl::{validate_slot_effect, validate_user_effect, CUSTOM_SHADER_SLOT_COUNT};
 
 /// Material and lighting command dispatcher.
 pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::CommandResult> {
@@ -391,7 +391,7 @@ fn handle_set_custom_wgsl_source(payload: serde_json::Value) -> super::CommandRe
 
     // Pre-validate so we can log at the command layer, but still queue the update.
     // The bridge system will re-validate, set compile_status, and emit the result event.
-    let validation = validate_wgsl_source(&data.user_code);
+    let validation = validate_user_effect(&data.user_code);
     if !validation.valid {
         tracing::warn!(
             "WGSL validation warning (will be reported via compile event): {:?}",
@@ -425,7 +425,7 @@ fn handle_validate_wgsl(payload: serde_json::Value) -> super::CommandResult {
     let data: ValidateWgslPayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid validate_wgsl payload: {}", e))?;
 
-    let validation = validate_wgsl_source(&data.code);
+    let validation = validate_user_effect(&data.code);
     if validation.valid {
         Ok(())
     } else {
@@ -465,7 +465,7 @@ fn handle_register_custom_shader(payload: serde_json::Value) -> super::CommandRe
     }
 
     // Validate the user's WGSL body before queuing.
-    let validation = validate_wgsl_source(&data.wgsl_code);
+    let validation = validate_slot_effect(&data.wgsl_code);
     if !validation.valid {
         return Err(format!(
             "WGSL validation failed: {}",
