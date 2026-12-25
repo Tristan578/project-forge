@@ -440,6 +440,13 @@ export interface SceneSlice {
   switchScene: (sceneId: string) => Promise<void>;
   /** Add an empty scene to the project scene list. */
   createNewScene: (name?: string) => void;
+  /**
+   * Store the open scene in the project's list as it is now, before something takes its place (#10746).
+   *
+   * @returns `null` once it is stored, or when there is no engine and so no open scene. Otherwise
+   *   why not, for the author: then nothing may replace the scene.
+   */
+  storeOpenScene: () => Promise<string | null>;
   /** Delete a stored project scene when allowed. */
   deleteScene: (sceneId: string) => void;
   /** Persist the live scene first, so duplicating the ACTIVE scene copies its current contents. */
@@ -653,6 +660,8 @@ function changeSceneList(change: () => void): boolean {
     throw error;
   }
 }
+
+const OPEN_SCENE_NOT_STORED = 'It could not be stored in this browser. Save the project, then try again.';
 
 /** The stored list, or `null` when this tab must not use it. The author has been told then. */
 function openSceneList(projectId: string | null): ReturnType<typeof loadProjectScenes> | null {
@@ -1869,6 +1878,25 @@ export const createSceneSlice: StateCreator<
     }
     saveProjectScenes(result.project, get().projectId);
     get().setScenes(toSceneList(result.project), result.project.activeSceneId);
+  },
+  storeOpenScene: async () => {
+    if (!dispatchCommand) return null;
+    const { projectId, sceneLoadError } = get();
+    // The engine does not hold this project's scene then (#10056).
+    if (sceneLoadError) return `${sceneLoadError.reason} Reload the page, then try again.`;
+    const captured = await capturePrefabAwareScene();
+    if (get().projectId !== projectId) return 'Another project was opened meanwhile.';
+    // In a browser there is an engine by now, so this means that it refused. Its scene is still there to lose.
+    if (captured.status === 'unavailable' && typeof window !== 'undefined') return OPEN_SCENE_NOT_STORED;
+    try {
+      if (captured.status === 'failed') throw new Error(captured.reason);
+      const list = openSceneList(projectId);
+      const project = list && withCapturedScene(list, captured);
+      if (project && changeSceneList(() => saveProjectScenes(project, projectId))) return null;
+    } catch (error) {
+      console.error('[Scenes] The open scene could not be stored:', error);
+    }
+    return OPEN_SCENE_NOT_STORED;
   },
   createNewScene: (name) => {
     if (!dispatchCommand) return;
