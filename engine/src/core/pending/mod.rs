@@ -231,7 +231,6 @@ pub struct PendingCommands {
     pub particle_updates: Vec<ParticleUpdate>,
     pub particle_toggles: Vec<ParticleToggle>,
     pub particle_removals: Vec<ParticleRemoval>,
-    pub particle_preset_requests: Vec<ParticlePresetRequest>,
     pub particle_playback: Vec<ParticlePlayback>,
     // procedural domain
     pub csg_requests: Vec<CsgRequest>,

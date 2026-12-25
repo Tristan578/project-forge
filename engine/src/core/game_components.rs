@@ -1853,7 +1853,7 @@ fn system_checkpoint(
 
 /// Teleporter system: on trigger enter, teleport the colliding entity to target_position.
 /// Respects cooldown to prevent rapid re-triggering.
-fn system_teleporter(
+pub(crate) fn system_teleporter(
     time: Res<Time>,
     runtime: Option<ResMut<GameComponentRuntime>>,
     mut entities: Query<(&EntityId, &GameComponents, &mut Transform)>,

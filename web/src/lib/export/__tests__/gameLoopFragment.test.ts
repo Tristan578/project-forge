@@ -61,6 +61,20 @@ describe('generateGameLoopFragment', () => {
     return warnings;
   }
 
+  it('tells scripts of a long frame as one of 0.1 s, as the editor does (#10781)', () => {
+    const heard: number[] = [];
+    let now = 0;
+    let next = () => {};
+    new Function('window', 'performance', 'requestAnimationFrame', 'handle_command', frag)(
+      { __forgeScriptUpdate: (dt: number) => heard.push(dt) }, { now: () => now }, (loop: () => void) => { next = loop; }, () => {},
+    );
+    for (const at of [16, 1016]) {
+      now = at;
+      next();
+    }
+    expect(heard).toEqual([0.016, 0.1]);
+  });
+
   it('flushes each queued script command as the command OBJECT, name split off (#10196)', () => {
     const calls: Array<[string, unknown]> = [];
     const queued = { cmd: 'apply_force', entityId: 'e1', force: [0, 5, 0], isImpulse: true };
