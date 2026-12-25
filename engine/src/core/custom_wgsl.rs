@@ -303,6 +303,12 @@ pub fn validate_wgsl_source(code: &str) -> WgslValidation {
         let mut open: i32 = 0;
         let mut close: i32 = 0;
         while i < len {
+            if close > open {
+                return WgslValidation {
+                    valid: false,
+                    error: Some("Unbalanced braces: one closes what the code has not opened".to_string()),
+                };
+            }
             // Block comment /*
             if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'*' {
                 i += 2;
@@ -385,10 +391,18 @@ fn validate_body(function: &str, code: &str) -> WgslValidation {
     if !first.valid {
         return first;
     }
+    // Bevy works on lines that begin with it before anything else reads the shader, also in a
+    // comment. In WGSL it means nothing.
+    if code.contains('#') {
+        return WgslValidation { valid: false, error: Some("Custom code must not contain #".to_string()) };
+    }
     // The code begins on the second line.
     let shader = format!("{function}\n{code}\n}}");
     let refusal = match naga::front::wgsl::parse_str(&shader) {
         Err(error) => Some((error.location(&shader), error.message().to_string())),
+        Ok(module) if !is_one_function(&module) => {
+            Some((None, "Custom code must stay inside its function: it can declare no functions, structs or variables beside it".to_string()))
+        }
         Ok(module) => naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
             .validate(&module)
             .err()
@@ -410,6 +424,20 @@ fn validate_body(function: &str, code: &str) -> WgslValidation {
             _ => text,
         }),
     }
+}
+
+/// Whether nothing is there but the function around the code. Code that closes that function
+/// early would otherwise bring its own beside it, which then stands in the real shader.
+fn is_one_function(module: &naga::Module) -> bool {
+    module.functions.len() == 1
+        && module.entry_points.is_empty()
+        && module.global_variables.is_empty()
+        && module.constants.is_empty()
+        && module.overrides.is_empty()
+        // `modf` and `frexp` answer with structs of the language, which begin like this.
+        && module.types.iter().all(|(_, kind)| {
+            !matches!(kind.inner, naga::TypeInner::Struct { .. }) || kind.name.as_deref().is_some_and(|name| name.starts_with("__"))
+        })
 }
 
 // --- GPU Types ---
@@ -522,6 +550,35 @@ mod effect_tests {
             assert!(!refused.valid, "{code}");
             assert!(refused.error.unwrap().starts_with(line), "{code}");
         }
+    }
+
+    /// A published or remixed game brings the code of a stranger.
+    #[test]
+    fn code_cannot_leave_its_function() {
+        for escape in [
+            "return base_color; } fn other(a: f32) -> f32 { return a;",
+            "return base_color; } struct Mine { a: f32,",
+            "return base_color; } const MINE = 1.0; fn other() {",
+            "return base_color; } override mine: f32; fn other() {",
+            "return base_color; } var<private> mine: f32; fn other() {",
+            "return base_color; } @fragment fn mine() -> @location(0) vec4<f32> { return vec4<f32>(1.0);",
+            "/*\n#import bevy_pbr::mesh_view_bindings::view\n*/ return base_color;",
+            "return base_color; /*",
+        ] {
+            assert!(!validate_user_effect(escape).valid, "{escape}");
+            assert!(!validate_slot_effect(&escape.replace("base_color", "color")).valid, "{escape}");
+            // WGSL ends a line at a carriage return as well. The count of braces does not, so
+            // this passes it, and the function that naga finds beside ours is what refuses it.
+            if !escape.starts_with("/*") && !escape.ends_with("/*") {
+                let (inside, outside) = escape.split_once(" } ").unwrap();
+                let hidden = format!("{inside} // {{ \r}} {outside}");
+                assert!(!validate_user_effect(&hidden).valid, "{hidden:?}");
+            }
+        }
+        // What a function can do inside itself is not touched.
+        let own = "const HALF = 0.5;\nvar sum = 0.0;\nfor (var i = 0; i < 3; i++) { sum += HALF; }\nlet parts = modf(sum);\nreturn vec4<f32>(parts.fract, parts.whole, 0.0, 1.0); // }";
+        let checked = validate_user_effect(own);
+        assert!(checked.valid, "{:?}", checked.error);
     }
 
     /// The code is checked in a function written here, and runs in the one of the shader.
