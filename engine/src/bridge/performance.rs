@@ -209,7 +209,7 @@ pub(super) fn regenerate_missing_lod_meshes(
                 lod_meshes.levels[i + 1] = Some(handle);
             }
 
-            commands.entity(entity).insert(lod_meshes);
+            commands.entity(entity).try_insert(lod_meshes);
             tracing::info!("Regenerated LOD meshes for entity after scene load");
         }
     }
