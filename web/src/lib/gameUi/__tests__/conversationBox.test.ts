@@ -313,6 +313,11 @@ describe('with other things on the page', () => {
     expect(document.activeElement).toBe(field);
     expect(down(' ').defaultPrevented).toBe(false);
     expect(at()).toBe('a');
+    // A press on the box is a wish for its keys.
+    wait();
+    tap(box()!);
+    expect(document.activeElement).toBe(box());
+    field.focus();
     dialogue.endDialogue();
     next();
     expect(document.activeElement).toBe(field);

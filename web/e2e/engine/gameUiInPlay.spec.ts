@@ -284,6 +284,8 @@ test('a Dialogue Trigger starts a conversation without a script @engine-smoke', 
   await page.locator('button[title*="Play"], button[title*="play"]').first().click();
   const box = page.getByRole('dialog', { name: 'Conversation' });
   await expect(box).toContainText('Who goes there?', { timeout: E2E_TIMEOUT_LOAD_MS });
+  // It reacts a moment after it opens.
+  await page.waitForTimeout(400);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(box).toHaveCount(0);
 });

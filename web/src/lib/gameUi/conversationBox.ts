@@ -159,6 +159,10 @@ export function createConversationBox({ root, game, session, escape, opened, clo
     else talk.skipTypewriter();
   };
   layer.addEventListener('click', goOn);
+  // From a field beside the game, or when the game was not on show as the box opened.
+  layer.addEventListener('pointerdown', () => {
+    if (isOpen && !box.contains(page.activeElement)) (isChoice ? choices : box).focus({ preventScroll: true });
+  });
   layer.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
     const isButton = (event.target as Element).closest('button') !== null;
