@@ -259,6 +259,25 @@ pub struct DeletedEntity {
     pub world_transform: Option<TransformSnapshot>,
 }
 
+/// What a merge or a cut took out of the scene to make its result (#10607).
+/// Empty when the person kept the source objects.
+#[derive(Debug, Clone, Default)]
+pub struct ReplacedSources {
+    /// The source objects. Each has its place, also under another source.
+    pub deleted: Vec<DeletedEntity>,
+    /// The children that moved from a source to the result.
+    pub moved: Vec<MovedChild>,
+}
+
+/// Where a child was before it moved to the result of a merge or a cut.
+#[derive(Debug, Clone)]
+pub struct MovedChild {
+    pub entity_id: String,
+    pub parent_id: String,
+    pub sibling_index: usize,
+    pub transform: TransformSnapshot,
+}
+
 /// An action that can be undone/redone.
 #[derive(Debug, Clone)]
 pub enum UndoableAction {
@@ -373,14 +392,9 @@ pub enum UndoableAction {
 
     /// CSG boolean operation performed
     CsgOperation {
-        /// Snapshot of entity A (for restore on undo if deleted)
-        source_a_snapshot: Option<EntitySnapshot>,
-        /// Snapshot of entity B (for restore on undo if deleted)
-        source_b_snapshot: Option<EntitySnapshot>,
+        replaced: ReplacedSources,
         /// Snapshot of the result entity (for delete on undo)
         result_snapshot: EntitySnapshot,
-        /// Whether source entities were deleted
-        sources_deleted: bool,
     },
 
     /// Terrain noise parameters or sculpt operation changed
@@ -410,7 +424,7 @@ pub enum UndoableAction {
 
     /// Combine operation performed
     CombineMeshes {
-        source_snapshots: Vec<EntitySnapshot>,
+        replaced: ReplacedSources,
         result_snapshot: EntitySnapshot,
     },
 

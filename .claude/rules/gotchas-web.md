@@ -49,7 +49,7 @@ paths:
 
 ## WASM / CDN
 - **WASM CDN same-origin fallback** — JS glue (`forge_engine.js`) and WASM binary (`forge_engine_bg.wasm`) are a coupled pair. Both MUST load from the same origin. Cannot load JS from CDN and WASM from same-origin. `useEngine.getWasmBasePaths()` (editor) and `loadPlayEngine.getPlayEngineBasePaths()` (`/play`, a deliberate leaf copy — the public bundle must not import the editor graph) both handle this; `loadPlayEngine.test.ts` pins the two to identical output, so a CDN layout change must land in both.
-- **`fetchWithRetry` 4xx handling** — The throw on 4xx is inside the try-catch loop. Must rethrow permanent errors explicitly or they get caught and retried as transient failures.
+- **The engine's download has no overall time limit (#10688)** — `downloadSteadily` in `web/src/lib/wasm/steadyDownload.ts` ends an attempt only after `DOWNLOAD_STALL_TIMEOUT_MS` without a byte. Do not wrap it in `withTimeout`: a limit on the whole file shuts out slow connections. A 4xx ends it at once; a 5xx, a broken connection or a standstill leads to a new attempt, three in all. In the middle of the file a new attempt is joined only when it is provably the same file: `immutable` (the path names a commit), or an equal ETag or Last-Modified. The engine CDN exposes neither header to the page. Otherwise the reader gets `DownloadChangedError` and must start over with a fresh manifest, script and binary.
 - **Same-origin WASM in production** — Requires CD pipeline to copy WASM artifacts to `web/public/` before `next build`. Already done in `cd.yml` lines 400-409.
 
 ## UI & Frontend
@@ -69,6 +69,7 @@ paths:
   - **`type="application/ld+json"` is a CSP data block, not executable script** — `script-src` never gates it, so JSON-LD needs no nonce (verified in production: un-nonced ld+json tags produce zero violations). Don't cite it as evidence a nonce is working.
   - **A nonce forces dynamic rendering**, which is why the statically-cached marketing pages keep `'unsafe-inline'` instead. Only add a nonce to a route that is already dynamic (`/play` awaits `safeAuth()`).
   - **Repro against a PRODUCTION build, never `next dev`** — the dev server keeps `'unsafe-eval'`/inline for Fast Refresh, so the bug is invisible: `cd web && npm run build && npx next start`, then load `/play/<userId>/<slug>` in a real browser and check for CSP violations in the console.
+- **A menu that opens from a button takes `fitInWindow` (or `fitInWindowAbove`, when it opens upwards) from `web/src/lib/dom/fitInWindow.ts` as its `ref`.** It ends the menu inside the window and lets it scroll. Without it the Panels menu went on below the edge of a small window, where nobody could reach its last entries (#10790).
 
 ## E2E & Scripts
 - **`test.use({ trace | video | screenshot })` inside a `test.describe` is a LOAD error that empties the whole run.** All three are worker-scoped options; Playwright refuses them in a describe ("it forces a new worker"). The error aborts collection for the entire config, so `npx playwright test --list --config playwright.engine.config.ts` printed `Total: 0 tests in 0 files`, and not just one missing spec. Set them at file level, as `describeJourney()` in `web/e2e/fixtures/journey.fixture.ts` does, and run `--list` against a config after touching any fixture it loads (#10157).

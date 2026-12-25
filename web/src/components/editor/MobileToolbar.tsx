@@ -48,7 +48,7 @@ export function MobileToolbar({ onToggleLeft, onToggleRight, onQuickStart }: Mob
     // horizontal padding/gap, or widen a divider without re-checking the
     // budget pinned by MobileToolbar.test.tsx (6 x 44px + 2 x 1px dividers +
     // AddEntityMenu's 44px = 310px).
-    <div className="fixed bottom-0 left-0 right-0 z-30 flex h-12 items-center justify-between border-t border-zinc-700 bg-zinc-900">
+    <div data-bottom-bar="" className="fixed bottom-0 left-0 right-0 z-30 flex h-12 items-center justify-between border-t border-zinc-700 bg-zinc-900">
       {/* Left: panel toggle */}
       <button
         onClick={onToggleLeft}
@@ -78,7 +78,7 @@ export function MobileToolbar({ onToggleLeft, onToggleRight, onQuickStart }: Mob
           </button>
         ))}
         <div className="h-6 w-px shrink-0 bg-zinc-700" />
-        <AddEntityMenu onSpawn={(type) => spawnEntityWithFeedback(spawnEntity, type)} />
+        <AddEntityMenu opensUp onSpawn={(type) => spawnEntityWithFeedback(spawnEntity, type)} />
         <div className="h-6 w-px shrink-0 bg-zinc-700" />
         <Button
           size="sm"
