@@ -65,6 +65,10 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@spawnforge/ui"],
+  // Development only. The player's local setup opens the site on this address, because
+  // games run on names under `localhost` (docs/operations/player-host.md), and Next
+  // refuses its own development requests from an address that is not listed.
+  allowedDevOrigins: ["127.0.0.1"],
   // @sentry/profiling-node ships a native V8 CpuProfiler .node addon, which
   // Turbopack cannot bundle. Next 16.2.12 ALREADY externalizes it by default —
   // it is listed under "Native Node.js addons" in

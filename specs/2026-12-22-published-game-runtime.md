@@ -58,9 +58,10 @@ The export is not a model to copy: it runs scripts unisolated, which is acceptab
 | Freeze the tab | Loop guards, and a watchdog that can end the worker |
 | Break the engine with a huge or deeply nested command | The existing allowlist and payload limits, plus a command cap **outside** the worker. Today's `MAX_COMMANDS_PER_FRAME` is applied inside `scriptWorker.ts`, where an escaped script can skip it by calling `postMessage` itself |
 | Use the host page to make a request for it (`forge.ai`, `forge.asset`, `forge.leaderboard`) | The player does not register those channels |
-| Change what other games store | Nothing is stored; `worker-src 'none'` in the worker, and the player origin holds no data worth taking |
+| Leave data for the next game, or read what the last one left (IndexedDB, Cache Storage, private files) | Each game has an origin of its own (§5.4). A worker's policy does not cover storage, so on one shared origin nothing would stop it |
+| Talk to another open game (`BroadcastChannel`) | The same |
 
-**What remains.** A game can use processor time while it still answers the watchdog. It can draw something misleading inside its own area; the SpawnForge header with the title, creator and Report button stays outside it. Scripts see action states such as `jump`, not raw keys, so text typed elsewhere is out of reach.
+**What remains.** Two games can share a process of the browser, because their names belong to one site. The host asks browsers to separate them (`Origin-Agent-Cluster`), which is a request and not a promise. Adding the player domain to the [Public Suffix List](https://publicsuffix.org/) would make each game a site of its own; that decision is on #10592. A game can use processor time while it still answers the watchdog. It can draw something misleading inside its own area; the SpawnForge header with the title, creator and Report button stays outside it. Scripts see action states such as `jump`, not raw keys, so text typed elsewhere is out of reach.
 
 `revokeNetworkGlobals()` and name shadowing stay as a second layer. They are not the boundary: `(0).constructor.constructor` defeats shadowing, and the list of names to revoke must be kept complete by hand.
 
@@ -81,9 +82,10 @@ Serve the player from a domain that is **not** under `spawnforge.ai`, and show i
 
 - **Not a subdomain.** `play.spawnforge.ai` is a different origin but the same *site*. Code there could set cookies for all of `spawnforge.ai`, and its requests count as same-site, so `SameSite` cookies would no longer protect our API and sign-in hosts. A separate domain removes both concerns.
 - **The whole player, not only scripts.** The engine, UI, dialogue and sound all handle a stranger's data. Moving them together keeps `/play`'s policy as strict as it is now, and avoids sending every tick between origins.
+- **One name for each game.** The player's domain is only a base. Each game runs on `https://<label>.<player domain>`, because storage and `BroadcastChannel` belong to an origin, and an escaped script reaches them whatever its policy says. Measured in all three engines: on one shared origin the next game finds what the last one left and hears it; on two names it does not. The names are one *site*, so they could still share cookies. The player sets none, a script in a worker cannot, and the host sets none.
 - **Safari gets the same protection as other browsers.** With option B, a Safari version that refuses the worker cannot run scripts at all, so every scripted game fails there. Option C does not depend on that behaviour.
 
-**Owner decision needed:** register the domain. Until then PR 1 can be built and tested on two local hosts, `localhost` and `127.0.0.1`. Two ports of one host are not enough: they share cookies and count as the same site. This spec calls the domain `PLAYER_ORIGIN`.
+**Owner decision needed:** register the domain. Until then PR 1 can be built and tested on one machine, with the site on `127.0.0.1` and each game on a name under `localhost`, which all three engines send to the machine itself. Two ports of one host are not enough: they share cookies and count as the same site. This spec calls the base `PLAYER_ORIGIN`.
 
 What each option means for a player on Safari: with A the game runs but nothing the browser enforces protects them; with B it runs or fails depending on their Safari version; with C it runs with the same protection as in Chrome; with D it should run, more slowly.
 
@@ -100,21 +102,26 @@ On 2026-12-22, on Windows 11, with Playwright's Chromium 159, Firefox 159 and We
 | Separate-origin worker served **with** `connect-src 'none'`, escaped `fetch` | Refused, nothing received | Same | Same |
 | The same worker, using `importScripts`, `import()` and a nested worker | Nothing received | Same | Same |
 | Frame still answers while its worker is stuck in `for(;;)`, and can call `terminate()` | Yes | Yes | Yes |
+| Escaped script finds the IndexedDB and Cache Storage of a game on **the same** origin | Yes (control) | Yes | Yes |
+| The same for private files (OPFS) | Yes (control) | Yes | Not available in this build on Windows |
+| The same three, of a game on **another name** | Nothing found | Same | Same |
+| Escaped script hears a `BroadcastChannel` of an open game on the same origin, and on another name | Yes (control), no | Same | Same |
 
 The first row disagrees with the CI result in SEC-2, which was recorded on Linux, so the WebKit failure is not explained. One lead: the frame revokes the worker's `blob:` address straight after creating the worker, and [WebKit bug 329354](https://bugs.webkit.org/show_bug.cgi?id=329354) (fixed 2026-11-05) describes workers misbehaving in exactly that case. Revoking after the worker's first message is a cheap thing to try for the **editor** under #10550. It is not needed for option C.
 
 ### 5.4 Shape
 
 ```
-spawnforge.ai/play/<user>/<slug>            PLAYER_ORIGIN/<build>/                  worker
+spawnforge.ai/play/<user>/<slug>            <label>.<player domain>/<build>/        worker
 title, share, remix, report    ──start──>   engine, HUD, UI, dialogue, sound  <──>  creator's scripts
 fetches the game               <─status──   no cookies, no API, no stored data      no network, no page
 ```
 
-- **Outer page.** Fetches the game from `/api/play`, waits for `ready` from the frame, and sends it the scene. It accepts messages only from that frame at `PLAYER_ORIGIN`, only of the known types, and only shows them as text. `frame-src` in `buildPlayContentSecurityPolicy()` gains `PLAYER_ORIGIN`; nothing else in it is loosened.
+- **The label.** `g` and 40 hexadecimal digits of a SHA-256 hash of the owner's id and the slug. Republishing keeps it, and it says nothing readable. The host serves names of this form only.
+- **Outer page.** Fetches the game from `/api/play`, waits for `ready` from the frame, and sends it the scene once. It accepts messages only from that frame at that game's exact origin, and only of the known types. Failures arrive as codes, and the words are the page's own. `ready` carries a version, unknown fields are ignored, and a page and player of different versions ask for a reload. `frame-src` in the policy of **every** page gains `https://*.<player domain>`, because the router can enter `/play` from any page without loading a document, as after sign-in. A policy cannot limit this to one level of names; the domain has no address or certificate for deeper ones.
 - **Frame element.** `sandbox="allow-scripts allow-same-origin allow-pointer-lock"`, `allow="autoplay; fullscreen; gamepad"`. `allow-same-origin` is safe here, and only here, because the frame's origin is not ours: it keeps its own. No `allow-top-navigation`, `allow-popups`, `allow-forms` or `allow-modals`.
-- **Player host.** Static files under a build id, served by a Cloudflare Worker and R2 bucket like `infra/engine-cdn`. No API, no secrets, no `Set-Cookie`. Policy: scripts from itself, `'wasm-unsafe-eval'` and the engine CDN; `connect-src` itself and the engine CDN, because the engine is loaded from the same host when no CDN is configured; `img-src` and `media-src` limited to itself, `data:` and `blob:`; `frame-ancestors` our own origins.
-- **Script worker.** One self-contained file (`sandbox-worker-loader.cjs` already builds it), served with `default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'; worker-src 'none'`. A worker loaded from an address follows the policy sent with its own file, which is what makes this work. If that header is missing, the player must refuse to run scripts: the worker tries a request at start and reports whether it was blocked.
+- **Player host.** Static files under a build id, served on every game's name by a Cloudflare Worker and R2 bucket like `infra/engine-cdn`. No API, no secrets, no `Set-Cookie`. Policy: scripts from itself, `'wasm-unsafe-eval'` and the engine CDN; `connect-src` itself and the engine CDN, because the engine is loaded from the same host when no CDN is configured; `img-src` and `media-src` limited to itself, `data:` and `blob:`; `frame-ancestors` our own origins.
+- **Script worker.** One self-contained file (`sandbox-worker-loader.cjs` already builds it), served with `default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'; worker-src 'none'; frame-ancestors 'none'`. A worker loaded from an address follows the policy sent with its own file, which is what makes this work. If that header is missing, the player must refuse to run scripts: the worker tries a request at start and reports whether it was blocked.
 - **"Click to play" is inside the frame.** Browsers, Safari above all, allow sound only after a click in the frame that plays it.
 
 ## 6. Plan
@@ -125,9 +132,11 @@ Each PR ships alone. Until PR 3 is on, visitors see what they see today.
 
 Same behaviour as now, in the new place. Adds the player bundle, its host, the frame, the messages between them, and local and CI setups on two hosts (§5.2).
 
-- Given a published game, when it is opened, then it renders and plays as before, inside a frame whose origin is `PLAYER_ORIGIN`.
+- Given a published game, when it is opened, then it renders and plays as before, inside a frame whose origin is that game's own name under `PLAYER_ORIGIN`.
+- Given two games, when a script of one escapes, then it finds nothing that the other stored and cannot talk to it, and a control on one shared origin does both.
+- Given another page of ours, when the router goes from it to `/play` without loading a document, then the game plays.
 - Given a readable cookie set on the outer page's host as a control, when code in the frame reads `document.cookie` or calls our API, then it finds no cookie of ours and the frame's policy refuses the request.
-- The messages between the page and the frame are written down in one typed module that both sides import: at least `ready`, `start` (scene and title), `status` (loading, playing, ended, failed with a reason) and `stop`.
+- The messages between the page and the frame are written down in one typed module that both sides import: at least `ready`, `start` (scene and title), `status` (loading, playing, ended), `failed` with a reason code, and `stop`.
 - Given a message to either side from another origin or of an unknown type, when it arrives, then it is ignored.
 - Given another website, when it tries to frame the player, then the browser refuses.
 - Given a player host that cannot be reached, when a game is opened, then the visitor sees an error with a retry, not an empty frame.
@@ -143,6 +152,8 @@ No change in behaviour. Moves the logic of `useScriptRunner.ts` into a plain mod
 - Given a scene file, when scripts are read from it, then every enabled script is returned with its entity, malformed entries are skipped, and the size limit applies.
 
 ### PR 3: Run scripts, HUD and win message in published games
+
+**Before it merges,** the job in `player-host-test.yml` must be part of what `CI Success` needs, because `main` requires only that check. The job already runs and reports on every pull request.
 
 Uses PR 1 and PR 2. Passes on ticks, input, collisions, game events, ground contact and raycast answers, and handles camera calls. Behind a switch that turns scripts off for all published games without a deployment: a boolean in the PostHog flag evaluator that already serves the provider kill switches (`lib/flags/posthogFlags.ts`), read by `/api/play` and sent with the game. Call it `published-game-scripts`. The evaluator needs `POSTHOG_PERSONAL_API_KEY` and `NEXT_PUBLIC_POSTHOG_KEY`, and answers with the caller's default when they are missing, the flag is unknown or nothing is cached, so the default must be **off**. A change takes effect in about 30 seconds on a busy server. The first request after a quiet period can still see the old value, and games that are already open keep running.
 
@@ -189,3 +200,4 @@ PR 1 and PR 2 can be built at the same time, except that PR 2's check of the pla
 2. **The ZIP, PWA and embed exports contain no game UI.** Only the single-file export includes it (#9883).
 3. **Publishing covers only the open scene.** `forge.scene.load()` cannot work in a published game until every scene is published. PR 3 must make it fail with a reason.
 4. **The leaderboard API needs sign-in** although its design is anonymous. Opening it is a separate decision, because it accepts writes.
+5. **The engine CDN that runs today refuses other sites.** On 2026-12-22 `engine.spawnforge.ai` answered `Access-Control-Allow-Origin` with one of our own addresses only, although `infra/engine-cdn/worker.js` answers `*`. A player on its own domain cannot load the engine until that is changed. The upload in PR 1 checks for it, and `docs/operations/player-host.md` says what to do.

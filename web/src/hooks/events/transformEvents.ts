@@ -219,6 +219,9 @@ export function handleTransformEvent(
       const payload = castPayload<{ mode: EngineMode }>(data);
       const { engineMode, sceneGraph } = useEditorStore.getState();
       if (engineMode === 'edit' && payload.mode !== 'edit') rememberEntitiesBeforePlay(sceneGraph);
+      // Here, and not where the scripts start: a trigger the player stands on fires in
+      // the first frame, which can be earlier. Resuming from a pause keeps the dialogue.
+      if (payload.mode === 'play' && engineMode === 'edit') useDialogueStore.getState().resetRuntime();
       useEditorStore.setState({ engineMode: payload.mode });
       return true;
     }

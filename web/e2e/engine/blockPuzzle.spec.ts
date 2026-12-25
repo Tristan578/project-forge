@@ -69,8 +69,9 @@ test('Block Puzzle can be solved with the keyboard, and not without the blocks @
 
   // A block that was pushed the wrong way can be had back.
   await hold(page, 'w', 'block_03', ([, , z]) => z <= 1);
-  await hold(page, 'e', 'block_03', ([, , z]) => z > 1.9);
-  expect((await position(page, 'player'))[2]).toBeGreaterThan(2.5);
+  await hold(page, 'e', 'player', ([, y, z]) => y < 1.1 && z > 2.9);
+  // It stays there. The player on the way back once hit it, and it flew behind them.
+  for (let look = 0; look < 10; look += 1) expect((await position(page, 'block_03'))[2]).toBeCloseTo(2, 1);
 
   // Each block is between the player and its plate, once the player stands in its row.
   await hold(page, 'w', 'block_03', ([, , z]) => z <= -0.95);

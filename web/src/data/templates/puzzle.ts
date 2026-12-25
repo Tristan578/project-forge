@@ -66,7 +66,8 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
         parentId: null,
         visible: true,
         transform: {
-          translation: [0, 1, 5],
+          // In the editor's view, which Play uses, also when the window is as high as it is wide.
+          translation: [0, 1, 3],
           rotation: [0, 0, 0, 1],
           scale: [0.5, 0.8, 0.5],
         },
@@ -509,19 +510,55 @@ const STARTS = { block_01: [2, 0], block_02: [-2, -3], block_03: [0, 2] };
 
 function onStart() {
   for (const block of Object.keys(STARTS)) forge.state.set("placed_" + block, false);
-  forge.ui.showText("hint", "WASD: push a block onto each green plate. Then leave through the red door. Stuck? E starts over with the blocks that are left.", 15, 92, {
-    fontSize: 14, color: "#aaaaaa"
+  // Two short texts, because one long one runs out of a small window. At the top, because the
+  // editor's own panels cover the bottom.
+  forge.ui.showText("hint", "WASD: push a block onto each green plate, then use the red door.", 5, 14, {
+    fontSize: 14, color: "#ffffff"
+  });
+  forge.ui.showText("hintStuck", "Stuck? E starts over with the blocks that are left.", 5, 21, {
+    fontSize: 14, color: "#ffffff"
+  });
+}
+
+let wasPressed = false;
+let step = 0;
+let from = null;
+let held = [];
+
+// A block that was sliding goes on sliding when it is put back. So each is held in its place
+// until the player is close enough to push it.
+function holdBlocks() {
+  const player = forge.getTransform("player")?.position;
+  held = held.filter((block) => {
+    const [x, z] = STARTS[block];
+    if (player && player[1] < 3 && Math.hypot(player[0] - x, player[2] - z) < 0.9) return false;
+    forge.setPosition(block, x, 0.5, z);
+    return true;
   });
 }
 
 function onUpdate(_dt) {
   // A block in a corner cannot be pulled out again. The ones on a plate stay there.
   // The player goes back as well, or a block could land on them.
-  if (!forge.input.isPressed("interact")) return;
-  forge.setPosition("player", 0, 1, 5);
-  for (const [block, [x, z]] of Object.entries(STARTS)) {
-    if (!forge.state.get("placed_" + block)) forge.setPosition(block, x, 0.5, z);
+  const isPressed = forge.input.isPressed("interact");
+  if (isPressed && !wasPressed && step === 0) {
+    from = forge.getTransform("player")?.position || [0, 1, 3];
+    step = 1;
   }
+  wasPressed = isPressed;
+  if (step === 0) return holdBlocks();
+  // Up, across and down again. On the ground the player would hit every block on the way.
+  if (step <= 3) {
+    forge.setPosition("player", from[0], 4, from[2]);
+  } else if (step <= 7) {
+    forge.setPosition("player", 0, 4, 3);
+    held = Object.keys(STARTS).filter((block) => !forge.state.get("placed_" + block));
+    holdBlocks();
+  } else {
+    forge.setPosition("player", 0, 1, 3);
+    step = -1;
+  }
+  step += 1;
 }`,
       enabled: true,
     },
