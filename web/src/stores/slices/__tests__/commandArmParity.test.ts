@@ -55,8 +55,7 @@ const ALLOWED_UNROUTED: Record<string, string> = {
  */
 const UNDISPATCHED_AT_BASELINE = [
   'get_animation_state', 'list_animations', 'get_animation_graph',
-  'get_audio', 'update_audio_bus', 'create_audio_bus', 'delete_audio_bus',
-  'get_audio_buses', 'set_bus_effects', 'get_reverb_zone',
+  'get_audio', 'get_audio_buses', 'get_reverb_zone',
   'enter_edit_mode', 'exit_edit_mode', 'set_selection_mode', 'select_elements',
   'mesh_operation', 'recalc_normals', 'get_game_components',
   'list_game_component_types', 'mouse_delta', 'get_game_camera', 'get_shader',

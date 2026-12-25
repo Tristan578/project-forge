@@ -54,6 +54,8 @@ pub struct RemoveTextureRequest {
 #[derive(Debug, Clone, Default)]
 pub struct SceneExportRequest {
     pub request_id: Option<String>,
+    /// The editor that asks shows Edit mode. See `SceneSnapshot::authored`.
+    pub editing: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -90,11 +92,16 @@ impl PendingCommands {
         self.scene_export_requests.push(request);
     }
 
+    /// A mixer change that was sent before belongs to the scene that goes away. One
+    /// that is sent after it is for the new scene, and is applied after the load.
     pub fn queue_scene_load(&mut self, request: SceneLoadRequest) {
+        self.audio_bus_changes.clear();
         self.scene_load_requests.push(request);
     }
 
+    /// See [`Self::queue_scene_load`] for the mixer.
     pub fn queue_new_scene(&mut self) {
+        self.audio_bus_changes.clear();
         self.new_scene_requests.push(NewSceneRequest);
     }
 
@@ -225,6 +232,7 @@ mod export_correlation_tests {
     fn req(id: Option<&str>) -> SceneExportRequest {
         SceneExportRequest {
             request_id: id.map(str::to_owned),
+            editing: false,
         }
     }
 

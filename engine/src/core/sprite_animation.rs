@@ -98,7 +98,7 @@ fn sync_sprite_sheet_atlas(
             if let Some(data) = data {
                 sprite.image = shown_image(data, None, &texture_handles).unwrap_or_default();
             }
-            commands.entity(entity).remove::<AtlasLayoutHandle>();
+            commands.entity(entity).try_remove::<AtlasLayoutHandle>();
         }
     }
 
@@ -162,7 +162,8 @@ fn sync_sprite_sheet_atlas(
             sprite.image = image.clone();
         }
         let layout = atlas_layouts.add(layout);
-        commands.entity(entity).insert(AtlasLayoutHandle(layout.clone()));
+        // Stop can remove the object before this is applied.
+        commands.entity(entity).try_insert(AtlasLayoutHandle(layout.clone()));
         sprite.texture_atlas = Some(TextureAtlas { layout, index: 0 });
     }
 }

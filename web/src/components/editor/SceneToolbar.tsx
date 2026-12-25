@@ -15,7 +15,7 @@ import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sce
 import { isOpenSceneOnlyHere, type NewestSave } from '@/lib/projects/cloudScenes';
 import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
 import type { SceneEntry } from '@/lib/scenes/sceneManager';
-import { dismissToast, showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
+import { dismissToast, showError, showInfo, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { Save, FolderOpen, FilePlus, FileDown, Download, Cloud, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
 import { ExportDialog } from './ExportDialog';
 import { SaveConflictDialog } from './SaveConflictDialog';
@@ -305,6 +305,11 @@ export function SceneToolbar() {
         } else {
           handleSave();
         }
+        // The engine answers with the scene from before Play (#10615). A refusal has
+        // its own message.
+        if (engineMode !== 'edit' && !sceneLoadError) {
+          showInfo('Saving your scene as it was before Play. Changes made during Play are not saved.');
+        }
       }
       if (e.ctrlKey && e.shiftKey && e.key === 'N') {
         e.preventDefault();
@@ -314,7 +319,7 @@ export function SceneToolbar() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [handleSave, handleNew, engineMode, projectId, handleCloudSave]);
+  }, [handleSave, handleNew, engineMode, projectId, handleCloudSave, sceneLoadError]);
 
   const handleExport = useCallback(() => {
     setShowExportDialog(true);
@@ -397,7 +402,8 @@ export function SceneToolbar() {
         onClick={projectId ? handleCloudSave : handleSave}
         disabled={!isEdit}
         className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
-        title={projectId ? 'Save the project to the cloud (Ctrl+S)' : 'Save (Ctrl+S)'}
+        title={!isEdit ? 'Press Stop to save here. Ctrl+S saves the scene as it was before Play.'
+          : projectId ? 'Save the project to the cloud (Ctrl+S)' : 'Save (Ctrl+S)'}
         aria-label="Save"
       >
         <Save size={13} />

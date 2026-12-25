@@ -128,6 +128,15 @@ describe('Play', () => {
     expect(dispatch).toHaveBeenCalledWith('set_sprite_animator', expect.objectContaining({ currentClip: 'run', speed: 2 }));
   });
 
+  // The engine goes back to that scene, too (#10615).
+  it('goes back to the scene that was opened during the game on Stop', () => {
+    load(animatedScene('hero'));
+    report('ENGINE_MODE_CHANGED', { mode: 'play' });
+    load(animatedScene('boss'));
+    report('ENGINE_MODE_CHANGED', { mode: 'edit' });
+    expect(shownEntities()).toEqual(of('boss'));
+  });
+
   it('forgets the entries of an object that is deleted', () => {
     load(animatedScene('hero'));
     report('SCENE_LOADED', {});

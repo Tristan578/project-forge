@@ -18,6 +18,7 @@ use bevy::prelude::*;
 // What the two always-compiled systems need: `apply_gltf_scene_spawn` takes
 // `EntityType`; `apply_scene_load` takes the resources a scene file writes
 // and the snapshot type it spawns from (#10195).
+use crate::core::engine_mode::{EngineMode, SceneSnapshot};
 use crate::core::{
     asset_manager::AssetRegistry,
     asset_restore::AssetStores,
@@ -70,6 +71,10 @@ use crate::core::{
 };
 
 /// System that processes scene export requests.
+///
+/// Every save, recovery copy, publish and export is an answer of this system. While
+/// a game runs or is paused it answers with the scene as it was before Play, never
+/// with what the game made of it (#10615). See [`SceneSnapshot::authored`].
 #[cfg(not(feature = "runtime"))]
 pub(super) fn apply_scene_export(
     mut pending: ResMut<PendingCommands>,
@@ -87,7 +92,7 @@ pub(super) fn apply_scene_export(
     // Bundled: this system is at Bevy's 16-parameter cap. The project type is
     // the live resource, written into `metadata.projectType` so the dimension a
     // scene was authored in travels with it (#10227).
-    (custom_wgsl_source, project_type, tilesets): (Res<CustomWgslSource>, Res<ProjectType>, Res<TilesetRegistry>),
+    (custom_wgsl_source, project_type, tilesets, mode, snapshot): (Res<CustomWgslSource>, Res<ProjectType>, Res<TilesetRegistry>, Res<EngineMode>, Res<SceneSnapshot>),
     entity_query: Query<(
         Entity,
         &EntityId,
@@ -147,9 +152,13 @@ pub(super) fn apply_scene_export(
     // strand every caller but one waiting on an id that is never emitted.
     let requests: Vec<_> = std::mem::take(&mut pending.scene_export_requests);
 
-    // Build entity snapshots
-    let mut snapshots = Vec::new();
-    for (entity, eid, name, transform, visible, ent_type, mat_data, light_data, phys_data, phys_enabled, asset_ref) in entity_query.iter() {
+    let authored = snapshot.authored(*mode, requests.iter().any(|request| request.editing));
+    let audio_buses = authored.map_or(&*bus_config, |scene| &scene.audio_buses);
+    let mut snapshots = authored.map(|scene| scene.entities.clone()).unwrap_or_default();
+
+    // In Edit mode the live objects are the author's. Build their snapshots.
+    let live_entities = authored.is_none().then(|| entity_query.iter()).into_iter().flatten();
+    for (entity, eid, name, transform, visible, ent_type, mat_data, light_data, phys_data, phys_enabled, asset_ref) in live_entities {
         // Use EntityType component if available, else guess from light data
         let entity_type = ent_type.copied().unwrap_or_else(|| {
             if let Some(ld) = light_data {
@@ -317,7 +326,7 @@ pub(super) fn apply_scene_export(
         tilesets.0.clone(),
         &post_processing_settings,
         &quality,
-        &bus_config,
+        audio_buses,
         snapshots,
         None,
         wgsl_source,
@@ -370,7 +379,7 @@ pub(super) fn apply_scene_load(
     // this system is at the cap, so `tilesets` below and `quality` here could
     // not be added flat.
     (mut meshes, mut materials, mut quality): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>, ResMut<QualitySettings>),
-    mut tilesets: ResMut<TilesetRegistry>,
+    (mut tilesets, mode, mut snapshot): (ResMut<TilesetRegistry>, Res<EngineMode>, ResMut<SceneSnapshot>),
     mut selection: ResMut<Selection>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
 ) {
@@ -537,7 +546,13 @@ pub(super) fn apply_scene_load(
     *post_processing_settings = scene_file.post_processing;
 
     // 9.6. Restore audio bus config
-    *bus_config = scene_file.audio_buses;
+    *bus_config = scene_file.audio_buses.repaired();
+
+    // While a game runs, Stop would put the last scene back over this one, and a
+    // save would store the objects of that one (#10615).
+    if !mode.is_edit() {
+        *snapshot = SceneSnapshot::of_opened_scene(&scene_file.entities, &bus_config);
+    }
 
     // 9.7. Restore custom WGSL source if present
     if let Some(wgsl) = scene_file.custom_wgsl_source {
@@ -583,7 +598,7 @@ pub(super) fn apply_new_scene(
     mut asset_registry: ResMut<AssetRegistry>,
     mut post_processing_settings: ResMut<PostProcessingSettings>,
     mut bus_config: ResMut<AudioBusConfig>,
-    mut tilesets: ResMut<TilesetRegistry>,
+    (mut tilesets, mode, mut snapshot): (ResMut<TilesetRegistry>, Res<EngineMode>, ResMut<SceneSnapshot>),
     mut quality: ResMut<QualitySettings>,
     existing_entities: Query<Entity, (With<EntityId>, Without<entity_factory::Undeletable>)>,
     mut selection: ResMut<Selection>,
@@ -618,6 +633,10 @@ pub(super) fn apply_new_scene(
     *asset_registry = AssetRegistry::default();
     *post_processing_settings = PostProcessingSettings::default();
     *bus_config = AudioBusConfig::default();
+    // As for an opened scene: see `apply_scene_load`.
+    if !mode.is_edit() {
+        *snapshot = SceneSnapshot::of_opened_scene(&[], &bus_config);
+    }
     *tilesets = TilesetRegistry::default();
     // The quality profile is a resource that outlives entity teardown, so — like
     // every other resource above — a new scene must reset it by hand.
@@ -847,7 +866,7 @@ pub(super) fn apply_gltf_scene_spawn(
             {
                 tracing::warn!("glTF asset for entity {} could not be loaded: {}", eid.0, error);
                 // `restore_asset` or another import can still bring bytes that work.
-                commands.entity(entity).remove::<GltfSourceHandle>().insert(GltfBytesMissing);
+                commands.entity(entity).try_remove::<GltfSourceHandle>().try_insert(GltfBytesMissing);
                 if let Some(asset_ref) = asset_ref {
                     events::emit_model_load_failed(
                         asset_ref,
@@ -867,22 +886,19 @@ pub(super) fn apply_gltf_scene_spawn(
         } else {
             tracing::warn!("glTF asset for entity {} has no scenes", eid.0);
             // Mark as processed even if no scene, to avoid re-checking
-            commands.entity(entity).insert(GltfSceneSpawned);
+            commands.entity(entity).try_insert(GltfSceneSpawned);
             if let Some(asset_ref) = asset_ref {
                 events::emit_model_load_failed(asset_ref, "it has no scene, so there is nothing to show. Export it again with its objects in a scene");
             }
             continue;
         };
 
-        // Spawn the glTF scene as a child of our root entity
-        let scene_child = commands.spawn((
-            WorldAssetRoot(scene_handle),
-            Transform::default(),
-        )).id();
-        commands.entity(scene_child).insert(ChildOf(entity));
-
-        // Mark the root entity as processed
-        commands.entity(entity).insert(GltfSceneSpawned);
+        // The scene is a child of our root entity, which can be gone when this is applied.
+        // A scene without its root would stay in the world.
+        commands.entity(entity).queue_silenced(move |mut root: EntityWorldMut| {
+            root.with_child((WorldAssetRoot(scene_handle), Transform::default()));
+            root.insert(GltfSceneSpawned);
+        });
 
         tracing::info!("Spawned glTF scene for entity: {}", eid.0);
     }
@@ -900,11 +916,11 @@ pub(super) fn apply_gltf_scene_spawn(
 
         if let Some(path) = memory_dir.stored_model(&asset_ref.asset_id) {
             let gltf_handle = crate::core::asset_manager::load_model(&asset_server, path);
-            commands.entity(entity).insert(GltfSourceHandle(gltf_handle));
+            commands.entity(entity).try_insert(GltfSourceHandle(gltf_handle));
             tracing::info!("Loading glTF asset from memory for entity: {}", eid.0);
         } else {
             // Not looked for again until `restore_asset` brings the bytes.
-            commands.entity(entity).insert(GltfBytesMissing);
+            commands.entity(entity).try_insert(GltfBytesMissing);
             tracing::warn!("No in-memory data for glTF asset {} on entity {}", asset_ref.asset_id, eid.0);
         }
     }

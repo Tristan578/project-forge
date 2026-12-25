@@ -111,7 +111,15 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
       return { success: false, error: `${ctx.store.sceneLoadError.reason} Nothing was exported.` };
     }
     ctx.store.saveScene();
-    return { success: true, result: { message: 'Scene export triggered' } };
+    const running = ctx.store.engineMode === 'play' || ctx.store.engineMode === 'paused';
+    return {
+      success: true,
+      result: {
+        message: running
+          ? 'Scene export triggered. A game is running, so this is the scene as it was before Play. Changes made during Play are not in it.'
+          : 'Scene export triggered',
+      },
+    };
   },
 
   load_scene: async (args, ctx): Promise<ExecutionResult> => {
