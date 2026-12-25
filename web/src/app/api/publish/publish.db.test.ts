@@ -675,12 +675,36 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     const version = 'b'.repeat(64);
     const items = [{ id: 'a', name: 'Level', isStart: false, version: null }, { id: 'b', name: 'Title', isStart: true, version }];
     const half = 'x'.repeat(2_300_000);
-    await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities: [], sceneId: 'a', dialogue: half })}::jsonb,
+    // Conversations count when the scene can start them.
+    const talks = { entityId: 's', scriptData: { source: 'forge.dialogue.start("talk")', enabled: true } };
+    const dialogue = JSON.stringify({ version: 1, trees: { talk: { id: 'talk', startNodeId: 'n', nodes: [{ id: 'n', type: 'text', speaker: 'Guard', text: half, next: null }] } } });
+    await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities: [], sceneId: 'a', dialogue })}::jsonb,
       scenes = ${JSON.stringify({ saveId: 's', openId: 'a', savedAt: 0, items })}::jsonb WHERE id = ${projectId}::uuid`;
-    await harness().neonSql`INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${projectId}::uuid, ${version}, ${JSON.stringify({ entities: [half] })}::jsonb, 2300015)`;
-    expect(await publish(owner, validBody({ projectId }))).toMatchObject({ status: 413, json: { code: 'GAME_TOO_BIG', error: expect.stringContaining('4.4 MB') } });
+    await harness().neonSql`INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${projectId}::uuid, ${version}, ${JSON.stringify({ entities: [talks, half] })}::jsonb, 2300100)`;
+    expect(await publish(owner, validBody({ projectId, linesArePublic: true }))).toMatchObject({ status: 413, json: { code: 'GAME_TOO_BIG', error: expect.stringContaining('4.4 MB') } });
     expect(await stored(owner.id)).toEqual([]);
     expect((await publish(owner, validBody({ projectId, sceneId: 'a' }))).status).toBe(200);
+  });
+
+  it('needs the creator to agree that every line of its conversations can be read', async () => {
+    const owner = await seedUser(harness().neonSql, { tier: 'creator' });
+    const projectId = await seedProject(owner.id);
+    const dialogue = JSON.stringify({ version: 1, trees: { talk: { id: 'talk', startNodeId: 'n', nodes: [{ id: 'n', type: 'text', speaker: 'Guard', text: 'Halt!', next: null }] } } });
+    const entities = [{ entityId: 's', scriptData: { source: 'forge.dialogue.start("talk")', enabled: true } }];
+    await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities, dialogue })}::jsonb WHERE id = ${projectId}::uuid`;
+    for (const extra of [{}, { linesArePublic: false }]) {
+      expect(await publish(owner, validBody({ projectId, ...extra }))).toMatchObject({ status: 409, json: { code: 'LINES_NOT_CONFIRMED', error: expect.stringContaining('every line') } });
+    }
+    expect(await stored(owner.id)).toEqual([]);
+    expect((await publish(owner, validBody({ projectId, linesArePublic: true }))).status).toBe(200);
+    expect((await stored(owner.id))[0].published_scene_data).toMatchObject({ playerUi: { keys: { dialogue: expect.stringContaining('Halt!') } } });
+    // One that nothing starts is not stored, and neither is one that nobody can read, so there is nothing to agree to.
+    await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities: [], dialogue })}::jsonb WHERE id = ${projectId}::uuid`;
+    expect((await publish(owner, validBody({ projectId }))).status).toBe(200);
+    expect((await stored(owner.id))[0].published_scene_data).toEqual({ entities: [] });
+    await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities, dialogue: '{"trees":{"talk":"Halt!"' })}::jsonb WHERE id = ${projectId}::uuid`;
+    expect((await publish(owner, validBody({ projectId }))).status).toBe(200);
+    expect(JSON.stringify((await stored(owner.id))[0].published_scene_data)).not.toContain('Halt!');
   });
 
   it('publishes the start scene when another one was open at the last save (#10600)', async () => {

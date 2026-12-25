@@ -9,7 +9,9 @@ import { createImageCheck } from '@/lib/gameUi/images';
 import { cutUnread, withinLimits } from '@/lib/gameUi/limits';
 import { readGameUi } from '@/lib/gameUi/readGameUi';
 import { isBinding, readStateValue } from '@/lib/gameUi/values';
-import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY, PLAYER_UI_KEY, readSceneId } from '@/lib/scenes/sceneSetKeys';
+import { GAME_UI_SCENE_KEY, PLAYER_UI_KEY, readSceneId } from '@/lib/scenes/sceneSetKeys';
+import { makePlayerDialogue } from './playerDialogue';
+import { fields, isRecord, list, type KeysOfUnion, type Rule, type Rules } from './sentFields';
 import { showsInScene } from '@/lib/ui/screenScenes';
 import type {
   BindingTransform, ButtonAction, ButtonWidgetConfig, DataBinding, GridWidgetConfig, ImageWidgetConfig, MinimapWidgetConfig, PanelWidgetConfig,
@@ -17,26 +19,10 @@ import type {
   WidgetConstraints, WidgetStyle, WidgetType,
 } from '@/stores/uiBuilderTypes';
 
-type Fields = Record<string, unknown>;
-/** Returns what to send of a value, or `undefined` for nothing. */
-type Rule = (value: unknown) => unknown;
-/** Every field of `T` with what is sent of it. `null` is a field that stays here. */
-type Rules<T> = Record<keyof T, Rule | null>;
-type KeysOfUnion<T> = T extends unknown ? keyof T : never;
-
-const isRecord = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** Text, a number, yes or no, or nothing. A binding can stand in the place of any of them. */
 const plain: Rule = (value) => (isBinding(value) ? binding(value)
   : value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? value : undefined);
 const numbers: Rule = (value) => (Array.isArray(value) && value.every((item) => typeof item === 'number') ? value : undefined);
-const fields = (rules: Record<string, Rule | null>): Rule => (value) => (isRecord(value)
-  ? Object.fromEntries(Object.entries(rules).flatMap(([name, rule]) => {
-    const sent = rule && Object.hasOwn(value, name) ? rule(value[name]) : undefined;
-    return sent === undefined ? [] : [[name, sent]];
-  })) : null);
-const list = (rule: Rule): Rule => (value) => (Array.isArray(value) ? value.map(rule).filter((item) => item !== undefined && item !== null) : undefined);
-
 const transform = fields({
   type: plain, template: plain, min: plain, max: plain, factor: plain, decimals: plain,
   entries: list(fields({ from: plain, to: plain })),
@@ -123,11 +109,15 @@ export const MAX_PLAYER_UI_BYTES = 2 * 1024 * 1024;
 
 /** What publishing stores with the copy of the scene, under `PLAYER_UI_KEY`. */
 export interface StoredPlayerUi {
-  /** `gameUi` and `sceneId` for the scene, or nothing when there are no screens that can be sent. */
-  keys: { gameUi?: string; sceneId?: string };
+  /**
+   * `gameUi` and `sceneId` for the scene, when there are screens that can be sent, and `dialogue`
+   * when the scene can start conversations. The creator has to agree to that one, because
+   * visitors can read all of it.
+   */
+  keys: { gameUi?: string; sceneId?: string; dialogue?: string };
   /** The game has menus, HUDs or conversations that the visitor does not get. */
   isMissing: boolean;
-  /** The same for as long as published games show no menus. */
+  /** The same for as long as published games show no menus and conversations. */
   isMissingWhenOff: boolean;
 }
 
@@ -138,9 +128,9 @@ export interface StoredPlayerUi {
  * @returns `null` when the menus are larger than a published game may have.
  */
 export function makePlayerUi(sceneData: Record<string, unknown>): StoredPlayerUi | null {
-  // They come with their own player code (section 7 of specs/2026-12-23-published-game-ui.md).
-  const hasDialogue = hasConversations(sceneData[DIALOGUE_SCENE_KEY]);
-  let isMissing = hasDialogue;
+  const { dialogue, isMissing: isDialogueMissing } = makePlayerDialogue(sceneData);
+  const talk = dialogue === undefined ? {} : { dialogue };
+  let isMissing = isDialogueMissing;
   const sceneId = readSceneId(sceneData);
   const ui = readGameUi(sceneData[GAME_UI_SCENE_KEY], () => { isMissing = true; }, (unread) => {
     const { screens, whole } = cutUnread(unread.filter((screen) => !isRecord(screen) || !Array.isArray(screen.sceneIds)
@@ -149,7 +139,7 @@ export function makePlayerUi(sceneData: Record<string, unknown>): StoredPlayerUi
     return screens.map((screen) => (isRecord(screen) && Array.isArray(screen.widgets) ? { ...screen, widgets: screen.widgets.map(withKnownSettings) } : screen));
   });
   const { screens, whole } = withinLimits((ui?.screens ?? []).filter((screen) => showsInScene(screen, sceneId)));
-  if (screens.length === 0) return { keys: {}, isMissing, isMissingWhenOff: isMissing };
+  if (screens.length === 0) return { keys: talk, isMissing, isMissingWhenOff: isMissing || dialogue !== undefined };
   const allowsImage = createImageCheck();
   const rules = screenRules((src) => {
     const allowed = src === '' || allowsImage(src);
@@ -159,7 +149,7 @@ export function makePlayerUi(sceneData: Record<string, unknown>): StoredPlayerUi
   const gameUi = JSON.stringify({ version: 1, screens: screens.map(rules), globalTheme: null });
   if (new TextEncoder().encode(gameUi).length > MAX_PLAYER_UI_BYTES) return null;
   return {
-    keys: { gameUi, ...(sceneId === null ? {} : { sceneId }) },
+    keys: { gameUi, ...(sceneId === null ? {} : { sceneId }), ...talk },
     // Nothing opens the first kind in a published game, and the second is not drawn.
     isMissing: isMissing || !whole || screens.some(({ showOnKey, widgets }) => (showOnKey ?? '') !== '' || widgets.some(({ type }) => type === 'minimap')),
     isMissingWhenOff: true,
@@ -175,20 +165,9 @@ export function readPlayerUi(copy: Record<string, unknown>, isOn: boolean): Pick
   const stored = copy[PLAYER_UI_KEY];
   if (!isRecord(stored)) return { keys: {}, isMissing: false };
   if (!isOn) return { keys: {}, isMissing: stored.isMissingWhenOff === true };
-  const { gameUi, sceneId } = isRecord(stored.keys) ? stored.keys : {};
+  const { gameUi, sceneId, dialogue } = isRecord(stored.keys) ? stored.keys : {};
   return {
-    keys: { ...(typeof gameUi === 'string' ? { gameUi } : {}), ...(typeof sceneId === 'string' ? { sceneId } : {}) },
+    keys: { ...(typeof gameUi === 'string' ? { gameUi } : {}), ...(typeof sceneId === 'string' ? { sceneId } : {}), ...(typeof dialogue === 'string' ? { dialogue } : {}) },
     isMissing: stored.isMissing === true,
   };
-}
-
-function hasConversations(raw: unknown): boolean {
-  if (typeof raw !== 'string') return false;
-  try {
-    const { trees } = JSON.parse(raw) as { trees?: unknown };
-    return isRecord(trees) && Object.keys(trees).length > 0;
-  } catch {
-    // There is something, and nobody can read it.
-    return true;
-  }
 }

@@ -552,3 +552,51 @@ describe('the menus of a published game', () => {
     expect(document.activeElement?.id).toBe('again');
   });
 });
+
+describe('conversations', () => {
+  const TALK = { id: 'talk', name: 'Talk', startNodeId: 'a', variables: { met: false }, nodes: [{ id: 'a', type: 'text', speaker: 'Guard', text: 'Halt!', next: null }] };
+  const dialogue = JSON.stringify({ version: 1, trees: { talk: TALK } });
+  const box = () => document.querySelector('#ui [role="dialog"][aria-label="Conversation"]');
+  const trigger = { eventName: 'dialogue_trigger', sourceEntityId: 'npc', targetEntityId: 'talk' };
+
+  it('start for a Dialogue Trigger in a game without scripts, and not after its end', async () => {
+    const { scripts, mode } = setUp({ entities: [], dialogue });
+    expect(await scripts.ready()).toBe(true);
+    scripts.onEvent('GAME_EVENT', trigger);
+    mode('play');
+    await passed(20);
+    expect(box()).toBeNull();
+    scripts.onEvent('GAME_EVENT', trigger);
+    await passed(20);
+    expect(box()!.textContent).toContain('Halt!');
+    mode('edit');
+    await passed(20);
+    expect(box()).toBeNull();
+    scripts.onEvent('GAME_EVENT', trigger);
+    mode('play');
+    await passed(20);
+    expect(box()).toBeNull();
+  });
+
+  it('start for scripts, which get their variables and hear of them', async () => {
+    const { scripts, mode } = setUp({ ...SCENE, dialogue });
+    const mayPlay = scripts.ready();
+    ready();
+    await mayPlay;
+    mode('play');
+    expect(JSON.stringify(worker().posted.find(({ type }) => type === 'init'))).toContain('"met":false');
+    worker().say({ type: 'dialogue_start', treeId: 'talk' });
+    await passed(20);
+    expect(box()!.textContent).toContain('Halt!');
+    expect(JSON.stringify(worker().posted)).toContain('"start"');
+  });
+
+  it('that cannot be read leave the game as it is', async () => {
+    const { mode, scripts } = setUp({ entities: [], dialogue: '{' });
+    mode('play');
+    scripts.onEvent('GAME_EVENT', trigger);
+    await passed(20);
+    expect(box()).toBeNull();
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('could not be read'));
+  });
+});

@@ -304,7 +304,6 @@ describe('POST /api/play/[userId]/[slug]/remix', () => {
     expect(response.status).toBe(201);
     expect(db.limit).toHaveBeenCalledTimes(3);
     expect(createProject).toHaveBeenCalledWith('remixer-uuid', 'My Game (Remix)', {
-      dialogue,
       entities: [{ scriptData: { source: 'published-code', enabled: false } }],
     });
     expect(publishedSceneData.entities[0].scriptData.enabled).toBe(true);

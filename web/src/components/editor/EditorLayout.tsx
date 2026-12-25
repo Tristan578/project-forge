@@ -40,7 +40,6 @@ const QuickStartDialog = lazy(() => import('../onboarding/QuickStartDialog').the
 
 import { WorkspaceProvider } from './WorkspaceProvider';
 import { SceneTransitionOverlay } from './SceneTransitionOverlay';
-import { DialogueOverlay } from '../game/DialogueOverlay';
 import { TutorialOverlay } from './TutorialOverlay';
 import { OnboardingGate } from '../onboarding/OnboardingGate';
 import { OnboardingChecklist } from './OnboardingChecklist';
@@ -509,6 +508,8 @@ export function EditorLayout() {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).__EDITOR_STORE = useEditorStore;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (window as any).__DIALOGUE_STORE = useDialogueStore;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).__CHAT_STORE = useChatStore;
       // Expose command dispatcher for agent viewport integration.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -714,7 +715,6 @@ export function EditorLayout() {
         <ProjectSetChoiceDialog />
         <ChatOverlay />
         <SceneTransitionOverlay />
-        <DialogueOverlay />
         <TutorialOverlay />
         <OnboardingChecklist />
         <TokenDepletedModal />
@@ -783,7 +783,6 @@ export function EditorLayout() {
       <ProjectSetChoiceDialog />
       <ChatOverlay />
       <SceneTransitionOverlay />
-      <DialogueOverlay />
       <TutorialOverlay />
       <OnboardingChecklist />
       <TokenDepletedModal />

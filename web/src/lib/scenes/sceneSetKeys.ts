@@ -77,7 +77,7 @@ export function foldSceneIdIntoSceneJson(json: string, sceneId: string | null): 
 /**
  * A copy of a scene that only has the UI screens that show in it, for a game that is
  * published, remixed or exported: it is this one scene, and the others are the author's own
- * business. Dialogue stays whole, because a script can start any of it.
+ * business. For the conversations see `withOwnPartsOnly` in `lib/play/gameConversations.ts`.
  */
 export function withOwnScreensOnly<T>(sceneData: T): T {
   if (typeof sceneData !== 'object' || sceneData === null) return sceneData;

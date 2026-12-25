@@ -6,7 +6,7 @@ import { withApiMiddleware } from '@/lib/api/middleware';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { PROJECT_LIMITS } from '@/lib/projects/limits';
 import { isTooBigToSend } from '@/lib/projects/scenes';
-import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
+import { withOwnPartsOnly } from '@/lib/play/gameConversations';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
@@ -49,8 +49,8 @@ async function POST_impl(
     const entityCount = Array.isArray(sourceScene.entities) ? sourceScene.entities.length : 0;
     const formatVersion = typeof sourceScene.formatVersion === 'number' && Number.isSafeInteger(sourceScene.formatVersion)
       && sourceScene.formatVersion > 0 ? sourceScene.formatVersion : 1;
-    // Both leave something out: the screens of other scenes, and the creator's file names and prompts.
-    const { sceneData, quarantined } = toRemixScene(withOwnScreensOnly(sourceScene));
+    // Both leave something out: the screens of other scenes and conversations that nothing starts, and the creator's file names and prompts.
+    const { sceneData, quarantined } = toRemixScene(withOwnPartsOnly(sourceScene));
     // The editor could not open the copy.
     if (isTooBigToSend(sceneData)) {
       return NextResponse.json({ error: 'This game is too big to copy.' }, { status: 413 });

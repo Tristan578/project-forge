@@ -20,6 +20,12 @@ export interface MenuInputHost {
   escape: () => boolean;
   /** Whether the first menu, or the game, may take the focus from this element around the game. */
   mayTakeFocusAtStart?: ((element: Element) => boolean) | undefined;
+  /** Whether a menu may take the focus from this element, which is not in the root. */
+  mayTakeFocusFrom?: (element: Element) => boolean;
+  /** What gets the focus in the menu, in place of its first control or the one that had it before. */
+  startAt?: () => HTMLElement;
+  /** Something above all menus has the keys now. */
+  isCovered?: () => boolean;
 }
 
 export interface MenuInput {
@@ -30,7 +36,7 @@ export interface MenuInput {
   destroy: () => void;
 }
 
-export function createMenuInput({ root, game, menu, controls, escape, mayTakeFocusAtStart }: MenuInputHost): MenuInput {
+export function createMenuInput({ root, game, menu, controls, escape, mayTakeFocusAtStart, mayTakeFocusFrom, startAt, isCovered }: MenuInputHost): MenuInput {
   const page = root.ownerDocument;
   const view = page.defaultView!;
   /** Keys by their code, and fingers by their number. */
@@ -64,7 +70,7 @@ export function createMenuInput({ root, game, menu, controls, escape, mayTakeFoc
   const mayMoveFocus = (isStart: boolean) => {
     const focused = page.activeElement;
     return focused === null || focused === page.body || focused === game || root.contains(focused)
-      || (isStart && mayTakeFocusAtStart?.(focused) === true);
+      || (isStart && mayTakeFocusAtStart?.(focused) === true) || mayTakeFocusFrom?.(focused) === true;
   };
   const focus = (element: HTMLElement) => element.focus({ preventScroll: true });
 
@@ -86,7 +92,7 @@ export function createMenuInput({ root, game, menu, controls, escape, mayTakeFoc
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (!root.contains(event.target as Node)) return;
+    if (!root.contains(event.target as Node) || isCovered?.()) return;
     if (event.key === 'Escape') {
       if (!event.repeat && escape()) event.preventDefault();
       return;
@@ -132,7 +138,7 @@ export function createMenuInput({ root, game, menu, controls, escape, mayTakeFoc
     accepts,
     menuChanged: (isStart) => {
       const next = menu();
-      const move = mayMoveFocus(isStart);
+      const move = !isCovered?.() && mayMoveFocus(isStart);
       const focused = page.activeElement;
       if (current && focused instanceof view.HTMLElement && current.contains(focused)) focusIn.set(current, focused);
       current = next;
@@ -143,7 +149,7 @@ export function createMenuInput({ root, game, menu, controls, escape, mayTakeFoc
         if (page.pointerLockElement === game) page.exitPointerLock();
         if (!move) return;
         const before = focusIn.get(next);
-        focus(before?.isConnected ? before : controls(next)[0] ?? next);
+        focus(startAt?.() ?? (before?.isConnected ? before : controls(next)[0] ?? next));
       } else {
         waiting = false;
         if (move) focus(game);

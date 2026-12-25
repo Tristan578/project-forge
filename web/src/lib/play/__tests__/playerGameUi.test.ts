@@ -80,11 +80,15 @@ describe('the menus of a published game', () => {
       expect(toPlayerGameUi(scene([screen('Menu', extra)]), true).isMissing).toBe(isMissing);
     });
 
-  it('say that conversations are missing, and do not send them', () => {
-    const dialogue = JSON.stringify({ trees: { a: { id: 'a', text: SECRET } } });
-    expect(toPlayerGameUi({ dialogue }, true)).toEqual({ keys: {}, isMissing: true });
-    expect(toPlayerGameUi({ dialogue: '{"trees":{}}' }, true).isMissing).toBe(false);
-    expect(toPlayerGameUi(scene([screen('Menu')], { dialogue }), true)).toMatchObject({ isMissing: true, keys: { sceneId: 'main' } });
+  it('come with the conversations that the scene can start, also when there are no menus', () => {
+    const dialogue = JSON.stringify({ trees: { a: { id: 'a', startNodeId: 'n', nodes: [{ id: 'n', type: 'text', speaker: 'Guard', text: 'Halt!', next: null }] } } });
+    const entities = [{ entityId: 's', scriptData: { source: 'forge.dialogue.start("a")', enabled: true } }];
+    const alone = toPlayerGameUi({ dialogue, entities }, true);
+    expect(alone).toEqual({ keys: { dialogue: expect.stringContaining('Halt!') }, isMissing: false });
+    expect(toPlayerGameUi({ dialogue, entities }, false)).toEqual({ keys: {}, isMissing: true });
+    expect(toPlayerGameUi({ dialogue }, false)).toEqual({ keys: {}, isMissing: false });
+    expect(toPlayerGameUi(scene([screen('Menu', { showOnKey: null })], { dialogue, entities }), true)).toMatchObject({ isMissing: false, keys: { sceneId: 'main', dialogue: alone.keys.dialogue } });
+    expect(toPlayerGameUi({ dialogue: '{' }, true)).toEqual({ keys: {}, isMissing: true });
   });
 
   it('cost a visitor nothing to read, whatever is in them', () => {

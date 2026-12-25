@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGameSession, type GameSession } from '@/lib/gameSession/gameSession';
 import { setRunningSession } from '@/lib/gameSession/runningSession';
+import { editorDialogue, useDialogueStore } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { GameUi } from '../GameUi';
@@ -20,7 +21,7 @@ beforeEach(() => {
   ui.loadScreens(null);
   ui.addWidget(ui.createScreen('Main', 'main_menu'), 'slider');
   session = createGameSession({
-    send: () => ({ success: true }), ui: () => ({ ui: useUIBuilderStore.getState().serialize(), sceneId: null }), scripts: () => null,
+    send: () => ({ success: true }), ui: () => ({ ui: useUIBuilderStore.getState().serialize(), sceneId: null }), scripts: () => null, dialogue: editorDialogue,
     begin: vi.fn(), valueOfCollectible: () => 1, won: vi.fn(), frame: vi.fn(), report: vi.fn(), failed: vi.fn(), leave: vi.fn(),
   });
   session.engineMode('play');
@@ -72,6 +73,22 @@ describe('GameUi', () => {
     act(() => setRunningSession(session));
     next();
     expect(document.activeElement).toBe(screen.getByLabelText('Chat'));
+  });
+
+  it('draws a conversation of the project above the menus, and Escape ends that first', () => {
+    render(<><canvas id="c" tabIndex={0} /><GameUi canvasId="c" /></>);
+    act(() => setRunningSession(session));
+    next();
+    act(() => useDialogueStore.getState().startDialogue(useDialogueStore.getState().addTree('Talk', 'Hello')));
+    next();
+    const box = screen.getByRole('dialog', { name: 'Conversation' });
+    expect(box.textContent).toContain('Hello');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    next();
+    expect(screen.queryByRole('dialog', { name: 'Conversation' })).toBeNull();
+    expect(stop).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   it('stops Play with Escape, and with the shortcut also from a slider, which the sidebar leaves out', () => {

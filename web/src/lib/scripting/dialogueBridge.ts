@@ -1,8 +1,11 @@
 /** Keeps the script worker informed about the running dialogue, for `forge.dialogue`. */
 
 import {
-  addDialogueWork, getTree, listTrees, MAX_VARIABLE_SIZE, onDialogueEvent, useDialogueStore, variablesOf, type DialogueEvent,
-} from '@/stores/dialogueStore';
+  addDialogueWork, MAX_VARIABLE_SIZE, takeDialogueWork, variablesOf, type DialogueData, type DialogueEvent, type DialogueRuntime,
+} from '@/lib/dialogue/runtime';
+import { getTree, listTrees } from '@/lib/dialogue/trees';
+import { MAX_DIALOGUE_WORK } from './scriptLimits';
+import type { ScriptDialogue } from './scriptRunner';
 import { countPlainData } from '@/lib/utils/plainData';
 
 type Variables = Record<string, Record<string, unknown>>;
@@ -16,7 +19,7 @@ export type DialogueMessage =
   | { type: 'DIALOGUE_VARIABLES'; changed: Variables; replace: boolean; seen: number };
 
 /** Every tree's variables as the running game sees them. */
-export function dialogueVariables(state = useDialogueStore.getState()): Variables {
+export function dialogueVariables(state: DialogueData): Variables {
   return Object.fromEntries(listTrees(state.dialogueTrees).map((tree) => [tree.id, variablesOf(state, tree.id, tree)]));
 }
 
@@ -43,10 +46,10 @@ const sizeOf = (value: unknown) => countPlainData(value, MAX_VARIABLE_SIZE) ?? M
 /**
  * Report each dialogue event as it happens, and the variables before each event and each
  * tick. Sending them for every change would copy them to the worker many times in a frame.
- * Call this once the worker has its `init` message, which carries `dialogueVariables()`.
+ * Call this once the worker has its `init` message, which carries `dialogueVariables`.
  */
-export function connectDialogue(post: (message: DialogueMessage) => void): DialogueConnection {
-  const start = useDialogueStore.getState();
+export function connectDialogue(dialogue: DialogueRuntime, post: (message: DialogueMessage) => void): DialogueConnection {
+  const start = dialogue.get();
   let sentTrees = start.dialogueTrees;
   let sent = start.runtimeVariables;
   /** What scripts have set since then, by tree and key. The limits per frame keep it small. */
@@ -57,7 +60,7 @@ export function connectDialogue(post: (message: DialogueMessage) => void): Dialo
   let seen = 0;
 
   /** Take the refused variables to correct in this tick, by tree. */
-  const takeCorrections = (state: ReturnType<typeof useDialogueStore.getState>) => {
+  const takeCorrections = (state: DialogueData) => {
     const taken = new Map<string, Set<string>>();
     let count = 0;
     let size = 0;
@@ -75,7 +78,7 @@ export function connectDialogue(post: (message: DialogueMessage) => void): Dialo
   };
 
   const sendVariables = () => {
-    const state = useDialogueStore.getState();
+    const state = dialogue.get();
     const { dialogueTrees, runtimeVariables } = state;
     if (dialogueTrees === sentTrees && runtimeVariables === sent && scriptValues.size === 0 && refused.size === 0) return;
     const before = sent;
@@ -120,7 +123,7 @@ export function connectDialogue(post: (message: DialogueMessage) => void): Dialo
   /** Note the message, and return whether the script now has a value of its own for it. */
   const note = ({ treeId, key, count }: { treeId: string; key: string; count: number }) => {
     seen = Math.max(seen, count);
-    return key !== '__proto__' && Object.hasOwn(useDialogueStore.getState().dialogueTrees, treeId);
+    return key !== '__proto__' && Object.hasOwn(dialogue.get().dialogueTrees, treeId);
   };
   const scriptSet: DialogueConnection['scriptSet'] = (message) => {
     if (!note(message)) return;
@@ -140,9 +143,38 @@ export function connectDialogue(post: (message: DialogueMessage) => void): Dialo
   // A trigger can fire before the worker exists.
   const { isActive, activeTreeId } = start.runtime;
   if (isActive && activeTreeId !== null) post({ type: 'DIALOGUE_EVENT', event: { type: 'start', treeId: activeTreeId } });
-  const stop = onDialogueEvent((event) => {
+  const stop = dialogue.onEvent((event) => {
     sendVariables();
     post({ type: 'DIALOGUE_EVENT', event });
   });
   return { sendVariables, scriptSet, scriptRefused, stop };
 }
+
+/** A running dialogue as the scripts of its game see it. */
+export const scriptDialogue = (dialogue: DialogueRuntime): ScriptDialogue => ({
+  variables: () => dialogueVariables(dialogue.get()),
+  connect: (post) => connectDialogue(dialogue, post),
+  takeWork: takeDialogueWork,
+  workPerFrame: MAX_DIALOGUE_WORK,
+  handle: (message) => {
+    switch (message.type) {
+      case 'dialogue_start':
+        dialogue.startDialogue(message.treeId);
+        break;
+      case 'dialogue_end':
+        dialogue.endDialogue();
+        break;
+      case 'dialogue_advance':
+        dialogue.advanceDialogue();
+        break;
+      case 'dialogue_skip':
+        dialogue.skipTypewriter();
+        break;
+      case 'dialogue_set_variable':
+        // The running game's value, never the authored one, which is saved with the
+        // scene. It ignores an id that names no tree, `__proto__` included.
+        return dialogue.setRuntimeVariable(message.treeId, message.key, message.value);
+    }
+    return true;
+  },
+});

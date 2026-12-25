@@ -6,7 +6,6 @@ export interface GameParts {
   scripts: Record<string, { source: string; enabled: boolean }>;
   /** Objects with a sound. */
   sounds: number;
-  conversations: number;
   screens: readonly Pick<UIScreen, 'sceneIds' | 'showOnKey' | 'widgets'>[];
   sceneId: string | null;
 }
@@ -20,13 +19,12 @@ const CALLS: [RegExp, string][] = [
 ];
 
 /** @returns One sentence for each part that will be missing. Empty when nothing is. */
-export function missingInExport({ scripts, sounds, conversations, screens, sceneId }: GameParts): string[] {
+export function missingInExport({ scripts, sounds, screens, sceneId }: GameParts): string[] {
   const sources = Object.values(scripts).flatMap(({ enabled, source }) => (enabled ? [source] : []));
   const uses = (call: RegExp) => sources.some((source) => call.test(source));
   const own = screens.filter((screen) => showsInScene(screen, sceneId));
   return [
     ...(sounds > 0 || uses(/\bforge\s*\.\s*audio\b/) ? ['Sound and music do not play yet.'] : []),
-    ...(conversations > 0 || uses(/\bforge\s*\.\s*dialogue\b/) ? ['Conversations do not show yet.'] : []),
     ...CALLS.flatMap(([call, text]) => (uses(call) ? [text] : [])),
     ...(own.some(({ widgets }) => widgets.some(({ type }) => type === 'minimap')) ? ['Minimaps do not show.'] : []),
     ...(own.some(({ showOnKey }) => showOnKey) ? ['Screens that open with a key do not open.'] : []),

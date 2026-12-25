@@ -8,6 +8,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act, waitFor } from '@/test/utils/componentTestUtils';
 import { ExportDialog } from '../ExportDialog';
+import { LINES_ARE_PUBLIC } from '@/lib/publishing/linesArePublic';
+import { useDialogueStore } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
 
 vi.mock('@/stores/editorStore', () => ({
@@ -67,6 +69,17 @@ describe('ExportDialog', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('says that players can read the conversations that the game has', () => {
+    useDialogueStore.setState({ dialogueTrees: { talk: { id: 'talk', name: 'Talk', nodes: [], startNodeId: '', variables: {} } } });
+    for (const [source, isTold] of [['forge.dialogue.start("talk")', true], ['forge.log("x")', false]] as const) {
+      setupStore({ allScripts: { hero: { source, enabled: true } } });
+      render(<ExportDialog isOpen onClose={vi.fn()} />);
+      expect(screen.queryByText(LINES_ARE_PUBLIC) !== null).toBe(isTold);
+      cleanup();
+    }
+    useDialogueStore.setState({ dialogueTrees: {} });
   });
 
   it('says what of this game will be missing in the file', () => {

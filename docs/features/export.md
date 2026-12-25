@@ -40,7 +40,7 @@ The exported game uses a **runtime build** of the engine:
 - No undo/redo or debug visualization
 - No scene hierarchy panel
 - Physics, scripts, input, menus and HUDs work as in Play
-- Sound, conversations and other scenes of the project do not work in an exported game yet
+- Sound and other scenes of the project do not work in an exported game yet
 - `forge.ai`, `forge.asset`, `forge.leaderboard` and `forge.multiplayer` need our servers, so they are not available. A script that calls them gets an error with the reason
 - Significantly smaller than the editor WASM binary
 

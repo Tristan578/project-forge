@@ -64,8 +64,9 @@ const HUD = {
   id: 'hud', name: 'HUD', visible: false, showOnStart: true, zIndex: 0, blockInput: false, sceneIds: null, transition: { type: 'none', durationMs: 0, easing: 'linear' },
   widgets: [{ id: 'coins', type: 'text', name: 'Coins', x: 50, y: 50, width: 40, height: 10, anchor: 'center', visible: true, style: {}, config: { content: 'Coins: {{coins}}' } }],
 };
+const TALK = { id: 'talk', startNodeId: 'a', variables: {}, nodes: [{ id: 'a', type: 'text', speaker: 'Guard', text: 'Halt!', next: null }] };
 const sceneWith = (source: string) => ({
-  formatVersion: 3, metadata: { name: 'Game' }, sceneId: 'main', gameUi: JSON.stringify({ screens: [HUD] }),
+  formatVersion: 3, metadata: { name: 'Game' }, sceneId: 'main', dialogue: JSON.stringify({ version: 1, trees: { talk: TALK } }), gameUi: JSON.stringify({ screens: [HUD] }),
   entities: [{ entityId: 'hero', name: 'Hero', scriptData: { source, enabled: true } }],
 });
 const TOUCH: MobileTouchConfig = {
@@ -155,6 +156,11 @@ test('an exported game has every function of the script API, and says why some c
     'forge.asset is not available in an exported game.',
     'forge.leaderboard is not available in an exported game yet.',
   ]);
+});
+
+test('a script starts a conversation in an exported game', async ({ page: tab, world }) => {
+  await world.open(tab, 'server', 'function onStart() { forge.dialogue.start("talk"); }');
+  await expect(tab.getByRole('dialog', { name: 'Conversation' })).toContainText('Halt!');
 });
 
 test.describe('on a phone', () => {
