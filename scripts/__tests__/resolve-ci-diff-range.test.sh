@@ -218,6 +218,46 @@ git -C "$PROVEN/repo" checkout --quiet HEAD^
 PUSHED="$(rev main)"
 expect_push "the checkout is not the pushed commit" full "$(rev main^)"
 
+# ---- numbers only: said for a pull request and a branch, never for main ------
+#
+# The real number-changes.mjs on real commits.
+NUMBERS="$TMPROOT/numbers"
+(
+  git init --quiet --initial-branch=main "$NUMBERS" && cd "$NUMBERS" || exit 1
+  git config user.email test@example.com
+  git config user.name test
+  mkdir web
+  lock() { printf '{"packages":{"":{},"web":{"version":"%s"}}}\n' "$1" >package-lock.json; printf '{"version":"%s"}\n' "$1" >web/package.json; }
+  lock 1.0.0 && git add . && git commit --quiet -m one
+  lock 1.0.1 && git commit --quiet -am two
+  git update-ref refs/remotes/origin/main HEAD
+  git checkout --quiet -b release
+  lock 1.1.0 && git commit --quiet -am "version packages"
+  git checkout --quiet -b more
+  echo x >web/a.ts && git add . && git commit --quiet -m more
+) || { echo "numbers fixture setup failed"; exit 1; }
+numbers_of() {
+  local out="$TMPROOT/numbers.out"
+  : >"$out"
+  (cd "$NUMBERS" && env GITHUB_OUTPUT="$out" GH_CLI="$PASSED_GH" STUB_PASSED="$(git -C "$NUMBERS" rev-parse main^)" PASSED_RETRY_SECONDS=0 DEFAULT_BRANCH=main "$@" bash "$SCRIPT") >/dev/null 2>&1
+  sed -n 's/^numbers=//p' "$out"
+}
+readonly -f numbers_of
+at() { git -C "$NUMBERS" rev-parse "$1"; }
+readonly -f at
+expect_numbers() {
+  local label="$1" want="$2" got
+  shift 2
+  got="$(numbers_of "$@")"
+  if [ "$got" = "$want" ]; then pass "numbers: $label -> '${want:-everything runs}'"; else fail "numbers: $label: expected '$want', got '$got'"; fi
+}
+readonly -f expect_numbers
+expect_numbers "a pull request with versions only" versions EVENT_NAME=pull_request PR_BASE_SHA="$(at main)" PR_HEAD_SHA="$(at release)"
+expect_numbers "a manual run on the release branch" versions EVENT_NAME=workflow_dispatch DISPATCH_SHA="$(at release)"
+expect_numbers "one more file" "" EVENT_NAME=pull_request PR_BASE_SHA="$(at main)" PR_HEAD_SHA="$(at more)"
+expect_numbers "the same versions pushed to main" "" EVENT_NAME=push PUSH_BEFORE_SHA="$(at main^)" PUSH_HEAD_SHA="$(at main)"
+expect_numbers "a manual run on main" "" EVENT_NAME=workflow_dispatch DISPATCH_SHA="$(at main)"
+
 # ---- workflow_dispatch: merge-base against the default branch --------------
 run_resolve EVENT_NAME=workflow_dispatch DISPATCH_SHA="$TOPIC_SHA" DEFAULT_BRANCH=main
 if [ "$RESOLVE_RC" -eq 0 ] &&

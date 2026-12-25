@@ -37,6 +37,10 @@
 # that CI has already proved (see THE ONE DELIBERATE EMPTY RANGE). Read `proven`, never
 # base = head: until #10750 a workflow_dispatch on main's tip gave the same pair without
 # any proof.
+# And `numbers=versions` or `numbers=coverage` when the whole difference is nothing but
+# version numbers or coverage thresholds (scripts/number-changes.mjs, #10826). Only for a
+# pull request, or a manual run off the default branch: a run on main saves the caches that
+# pull requests read, and their keys contain the lockfile, versions included.
 #
 # FAILURE POSTURE — the important part. Every ci-gate output is a grep over the
 # resolved diff. An EMPTY diff is not a safe default: it sets all fourteen
@@ -112,6 +116,7 @@ push_is_proven() {
 }
 
 proven=false
+may_be_numbers=false
 # Set LAST_PASSED to the newest commit below $1 on the default branch on which CI passed.
 # Without one among the last PASSED_LOOKBACK, or without an answer from GitHub, it is the
 # oldest of those: too much is tested then, never too little. Only a success counts; a
@@ -153,6 +158,7 @@ case "$EVENT_NAME" in
     [ -n "$PR_HEAD_SHA" ] || die "pull_request event with an empty head SHA"
     base_sha="$PR_BASE_SHA"
     head_sha="$PR_HEAD_SHA"
+    may_be_numbers=true
     ;;
   push)
     [ -n "$PUSH_BEFORE_SHA" ] || die "push event with an empty before SHA"
@@ -198,6 +204,8 @@ case "$EVENT_NAME" in
         || die "${head_sha} is on ${DEFAULT_BRANCH} and has no parent — refusing to emit an empty diff range"
       base_sha="$LAST_PASSED"
       announce_last_passed
+    else
+      may_be_numbers=true
     fi
     ;;
   "")
@@ -208,10 +216,25 @@ case "$EVENT_NAME" in
     ;;
 esac
 
+numbers=""
+if [ "$may_be_numbers" = "true" ]; then
+  case "$(node "$SCRIPT_DIR/number-changes.mjs" "$base_sha" "$head_sha" 2>/dev/null)" in
+    versions)
+      numbers=versions
+      echo "::notice title=Only version numbers changed::Versions of our own packages, their changelogs and used changesets, and nothing else. Only the checks that read those files run (scripts/number-changes.mjs)."
+      ;;
+    coverage)
+      numbers=coverage
+      echo "::notice title=Only coverage thresholds changed::Higher thresholds and the lines that repeat them, and nothing else. The web tests run, but no browser and no engine (scripts/number-changes.mjs)."
+      ;;
+  esac
+fi
+
 {
   echo "base-sha=${base_sha}"
   echo "head-sha=${head_sha}"
   if [ "$proven" = "true" ]; then echo "proven=true"; fi
+  if [ -n "$numbers" ]; then echo "numbers=$numbers"; fi
 } >> "$GITHUB_OUTPUT"
 
 echo "Diff range for ${EVENT_NAME}: ${base_sha}..${head_sha}"
