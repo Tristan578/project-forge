@@ -144,6 +144,25 @@ describe('the work in compressed pixels', () => {
     expect(work(Buffer.concat([compressed, Buffer.alloc(1000)]))).toBe(cost);
   });
 
+  it('reads pixels that are spread over many parts as one', () => {
+    const data = blocks(20);
+    const whole = png(1, 1);
+    const part = (bytes: Uint8Array) => {
+      const head = Buffer.alloc(8);
+      head.writeUInt32BE(bytes.length, 0);
+      head.write('IDAT', 4);
+      return Buffer.concat([head, bytes, Buffer.alloc(4)]);
+    };
+    const cost = (parts: Uint8Array[]) => {
+      const image = Buffer.concat([whole.subarray(0, 33), ...parts.map(part)]);
+      return workOf(image).opening - image.length - parts.length * IMAGE_COSTS.PIXEL_CHUNK_COST;
+    };
+    const bytes = Array.from(data, (byte) => Uint8Array.of(byte));
+    expect(cost([data])).toBeGreaterThan(20 * BLOCK_COST);
+    expect(cost(bytes)).toBe(cost([data]));
+    expect(cost([new Uint8Array(0), ...bytes, new Uint8Array(0)])).toBe(cost([data]));
+  });
+
   it('counts what it cannot follow as the worst, and ends when it is too much', () => {
     expect(work(Buffer.concat([stream(...emptyBlock(false)), Buffer.alloc(1000, 0xff)]))).toBeGreaterThan(990 * UNKNOWN_COST);
     for (const short of ['', 'x', 'x\x01', 'none']) expect(deflateCost(Buffer.from(short), Infinity)).toBeLessThan(10_000);
