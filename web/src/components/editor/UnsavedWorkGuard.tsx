@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
-import { Button, Dialog, Z_INDEX } from '@spawnforge/ui';
+import { Button, Dialog } from '@spawnforge/ui';
 import { isLeavingOnPurpose, leaveOnPurpose } from '@/lib/navigation/leaveOnPurpose';
 import { askBeforeLosingWork, hasUnsavedMark } from '@/lib/projects/unsavedWork';
 import { useEditorStore } from '@/stores/editorStore';
 import { useUnsavedWorkStore } from '@/stores/unsavedWorkStore';
+import { OverEverything } from './OverEverything';
 
 /** A link that takes this tab somewhere else, if the click follows one. */
 function linkAway(event: MouseEvent): HTMLAnchorElement | null {
@@ -51,8 +52,7 @@ export function UnsavedWorkGuard() {
   if (!question) return null;
   const { scope, answer } = question;
   return (
-    // Above the template gallery and the welcome window, which ask, too.
-    <div className="relative" style={{ zIndex: Z_INDEX.tooltips }}>
+    <OverEverything>
       <Dialog
         open
         onClose={() => answer('cancel')}
@@ -72,6 +72,6 @@ export function UnsavedWorkGuard() {
           {canSave && !hasProject && ' This scene is not in a project, so it is saved as a file.'}
         </p>
       </Dialog>
-    </div>
+    </OverEverything>
   );
 }

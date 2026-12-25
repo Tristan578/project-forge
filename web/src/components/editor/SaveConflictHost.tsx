@@ -6,6 +6,7 @@ import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
 import { showError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import { useSaveConflictStore } from '@/stores/saveConflictStore';
+import { OverEverything } from './OverEverything';
 import { SaveConflictDialog } from './SaveConflictDialog';
 
 /** Asks which version to keep when a save finds a newer one, whoever has started the save. Once in each layout. */
@@ -25,14 +26,18 @@ export function SaveConflictHost() {
     }
     reloadOnPurpose();
   };
+  // Another project can be open by now.
+  if (!conflict || conflict.projectId !== projectId) return null;
   return (
-    <SaveConflictDialog
-      // Another project can be open by now.
-      open={conflict !== null && conflict.projectId === projectId}
-      savedAt={conflict?.newest.updatedAt ?? null}
-      onOpenNewer={openNewer}
-      onReplace={() => conflict?.answer('replace')}
-      onClose={() => conflict?.answer('cancel')}
-    />
+    // "Save first" can lead here from the template gallery.
+    <OverEverything>
+      <SaveConflictDialog
+        open
+        savedAt={conflict.newest.updatedAt}
+        onOpenNewer={openNewer}
+        onReplace={() => conflict.answer('replace')}
+        onClose={() => conflict.answer('cancel')}
+      />
+    </OverEverything>
   );
 }

@@ -46,6 +46,7 @@ import { AutoSaveRecovery } from '@/components/editor/AutoSaveRecovery';
 import { EarlierSetsOffer } from '@/components/editor/EarlierSetsOffer';
 import { SceneBrowser } from '@/components/editor/SceneBrowser';
 import { formatSavedAt } from '@/components/editor/SaveStatus';
+import * as sceneFile from '@/lib/sceneFile';
 import { SceneToolbar } from '@/components/editor/SceneToolbar';
 import { UnsavedWorkGuard } from '@/components/editor/UnsavedWorkGuard';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
@@ -650,6 +651,16 @@ describe('a save', () => {
     await newSceneAfter('Save first');
     await waitFor(() => expect(markOf(engine)).not.toBe('main 2'));
     expect(await cloudMarks()).toMatchObject({ Main: 'main 2' });
+    // A file from the computer, too.
+    edit('main 3');
+    act(() => { useEditorStore.setState({ sceneModified: true }); });
+    const pick = vi.spyOn(sceneFile, 'openSceneFilePicker').mockResolvedValue('{"metadata":{"name":"File"},"entities":[]}');
+    fireEvent.click(screen.getByRole('button', { name: 'Load scene' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await act(async () => { await Promise.resolve(); });
+    expect(pick).toHaveBeenCalledOnce();
+    expect(markOf(engine)).toBe('main 3');
+    pick.mockRestore();
     edit('scratch');
     act(() => { useEditorStore.setState({ sceneModified: true }); });
     await newSceneAfter('Go on without saving');
