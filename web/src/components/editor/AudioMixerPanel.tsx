@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, memo } from 'react';
+import { useId, useState, memo } from 'react';
 import { useEditorStore, type AudioBusDef, type AudioEffectDef } from '@/stores/editorStore';
 import { SlidersHorizontal, Plus, Volume2, X } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -315,12 +315,15 @@ export const AudioMixerPanel = memo(function AudioMixerPanel() {
   const updateAudioBus = useEditorStore((s) => s.updateAudioBus);
   const setBusEffects = useEditorStore((s) => s.setBusEffects);
   const createAudioBus = useEditorStore((s) => s.createAudioBus);
+  const running = useEditorStore((s) => s.engineMode === 'play' || s.engineMode === 'paused');
 
+  const nameTakenId = useId();
   const [newBusName, setNewBusName] = useState('');
   const [showAddBusDialog, setShowAddBusDialog] = useState(false);
+  const nameTaken = audioBuses.some(({ name }) => name === newBusName.trim());
 
   const handleAddBus = () => {
-    if (newBusName.trim()) {
+    if (newBusName.trim() && !nameTaken) {
       createAudioBus(newBusName.trim(), 1.0);
       setNewBusName('');
       setShowAddBusDialog(false);
@@ -353,6 +356,12 @@ export const AudioMixerPanel = memo(function AudioMixerPanel() {
         </div>
       </div>
 
+      {running && (
+        <p role="status" className="px-3 py-2 border-b border-zinc-800 text-xs text-zinc-300">
+          Stop puts the mixer back as it was before Play. Changes you make now are not kept.
+        </p>
+      )}
+
       {/* Add Bus Dialog */}
       {showAddBusDialog && (
         <div className="px-3 py-2 border-b border-zinc-800 bg-zinc-800/30">
@@ -364,6 +373,8 @@ export const AudioMixerPanel = memo(function AudioMixerPanel() {
               onKeyDown={(e) => e.key === 'Enter' && handleAddBus()}
               placeholder="Bus name..."
               aria-label="New bus name"
+              aria-invalid={nameTaken}
+              aria-describedby={nameTaken ? nameTakenId : undefined}
               className="flex-1 rounded bg-zinc-900 px-2 py-1 text-xs text-zinc-200 outline-none focus:ring-1 focus:ring-blue-500"
               autoFocus
             />
@@ -383,6 +394,11 @@ export const AudioMixerPanel = memo(function AudioMixerPanel() {
               Cancel
             </button>
           </div>
+          {nameTaken && (
+            <p id={nameTakenId} role="alert" className="mt-1 text-xs text-red-400">
+              There is already a bus with this name.
+            </p>
+          )}
         </div>
       )}
 

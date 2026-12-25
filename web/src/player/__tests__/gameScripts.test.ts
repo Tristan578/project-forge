@@ -1,0 +1,386 @@
+/** The player's scripts, with the real runner and a stand-in for the worker and the engine. */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PLAYER_SCRIPTS_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
+import { MAX_DROPPED_MESSAGES } from '@/lib/scripting/scriptLimits';
+import { WATCHDOG_TIMEOUT_MS } from '@/lib/scripting/scriptRunner';
+import { createGameScripts } from '../gameScripts';
+import { createScreen } from '../screen';
+
+type Posted = Record<string, unknown> & { type: string };
+
+class FakeWorker {
+  static made: FakeWorker[] = [];
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  posted: Posted[] = [];
+  terminate = vi.fn();
+  constructor(readonly address: string) { FakeWorker.made.push(this); }
+  postMessage(message: Posted) { this.posted.push(structuredClone(message)); }
+  say(data: unknown) { this.onmessage?.({ data }); }
+}
+const worker = () => FakeWorker.made.at(-1)!;
+const ready = () => worker().say({ type: 'policy', locked: true });
+
+const SCENE = {
+  entities: [
+    { entityId: 'hero', name: 'Hero', scriptData: { source: 'run()', enabled: true } },
+    { entityId: 'quiet', name: 'Quiet', scriptData: { source: 'never()', enabled: false } },
+    { entityId: 'cam', name: 'Camera', activeGameCamera: true, gameCameraData: { mode: { ThirdPersonFollow: { offset: [0, 2, -5], damping: 5 } }, target_entity: 'hero' } },
+  ],
+};
+const inputState = { pressed: {}, justPressed: {}, justReleased: {}, axes: {} };
+const at = (x: number) => ({ position: [x, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] });
+const engine = { handle_command: vi.fn((_command: string, _payload: unknown): unknown => ({ success: true })) };
+const sent = (command: string) => engine.handle_command.mock.calls.filter(([name]) => name === command).map(([, payload]) => payload);
+const failed = vi.fn();
+const text = (id: string) => document.getElementById(id)!.textContent;
+
+function setUp() {
+  let restart = () => {};
+  const scripts = createGameScripts(SCENE, () => engine, createScreen(() => restart()), failed);
+  restart = scripts.restart;
+  const mode = (value: string) => scripts.onEvent('ENGINE_MODE_CHANGED', { mode: value });
+  const tick = (changedEntities = {}) => scripts.onEvent('PLAY_TICK_DELTA', { inputState, changedEntities });
+  return { scripts, mode, tick };
+}
+/** Up to the first frame, as `startPublishedGame` does it. */
+async function playing() {
+  const game = setUp();
+  const mayPlay = game.scripts.ready();
+  ready();
+  expect(await mayPlay).toBe(true);
+  game.mode('play');
+  return game;
+}
+const passed = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+const stoppedReason = () => (document.getElementById('stopped')!.hidden ? null : text('stopped-reason'));
+/** The visitor presses the button, and the next session starts. */
+async function again() {
+  document.getElementById('again')!.dispatchEvent(new MouseEvent('click', { detail: 1 }));
+  ready();
+  await passed();
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  FakeWorker.made = [];
+  vi.stubGlobal('Worker', FakeWorker);
+  for (const method of ['error', 'warn', 'info'] as const) vi.spyOn(console, method).mockImplementation(() => {});
+  const html = readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('scripts of a published game', () => {
+  it('load their worker while the engine loads, and get nothing before it is known to be locked in', async () => {
+    const { scripts, mode, tick } = setUp();
+    expect(worker().address).toBe('script-worker.js');
+    const settled = vi.fn();
+    const mayPlay = scripts.ready().then(settled);
+    await passed(PLAYER_SCRIPTS_LOAD_TIMEOUT_MS - 1);
+    // Loading is not part of the time that a script has to answer.
+    expect(settled).not.toHaveBeenCalled();
+    expect(worker().posted).toEqual([]);
+    ready();
+    await mayPlay;
+    expect(settled).toHaveBeenCalledWith(true);
+    expect(worker().posted).toEqual([]);
+    mode('play');
+    tick({ hero: at(1) });
+    expect(worker().posted.map(({ type }) => type)).toEqual(['init', 'scene_info', 'tick']);
+    expect(worker().posted[0]).toMatchObject({ scripts: [{ entityId: 'hero', source: 'run()', enabled: true }], entityInfos: { hero: { name: 'Hero' } } });
+    expect(FakeWorker.made).toHaveLength(1);
+  });
+
+  it.each([
+    ['its policy is missing', () => worker().say({ type: 'policy', locked: false }), 'unprotected', 'could not be started safely'],
+    ['something else speaks first', () => worker().say({ type: 'commands', commands: [{ cmd: 'stop' }] }), 'unprotected', 'could not be started safely'],
+    ['it cannot be loaded', () => worker().onerror!(), 'worker', 'Check your connection'],
+    ['it takes too long', () => { vi.advanceTimersByTime(PLAYER_SCRIPTS_LOAD_TIMEOUT_MS); }, 'worker', 'Check your connection'],
+  ])('do not run when %s, and the visitor is told and can try again', async (_why, happen, reason, words) => {
+    const { scripts, mode } = setUp();
+    const mayPlay = scripts.ready();
+    happen();
+    expect(await mayPlay).toBe(false);
+    const first = worker();
+    expect(first.posted).toEqual([]);
+    expect(first.terminate).toHaveBeenCalled();
+    expect(stoppedReason()).toContain(words);
+    expect(failed).toHaveBeenCalledExactlyOnceWith(reason);
+    await again();
+    expect(worker()).not.toBe(first);
+    expect(sent('play')).toHaveLength(1);
+    mode('play');
+    expect(worker().posted[0].type).toBe('init');
+    expect(stoppedReason()).toBeNull();
+  });
+
+  it('do not run when the browser refuses to make a worker, and the visitor is told', async () => {
+    vi.stubGlobal('Worker', class { constructor() { throw new Error('refused'); } });
+    const { scripts } = setUp();
+    expect(await scripts.ready()).toBe(false);
+    expect(failed).toHaveBeenCalledExactlyOnceWith('worker');
+  });
+
+  it('stop the game when they cannot be started, instead of leaving it without them', async () => {
+    const { scripts, mode } = setUp();
+    const mayPlay = scripts.ready();
+    ready();
+    await mayPlay;
+    worker().postMessage = () => { throw new Error('cannot be cloned'); };
+    expect(() => mode('play')).not.toThrow();
+    // Not from inside the engine's own report.
+    expect(sent('stop')).toHaveLength(0);
+    await passed();
+    expect(sent('stop')).toHaveLength(1);
+    expect(stoppedReason()).toContain('could not be started');
+    expect(failed).toHaveBeenCalledExactlyOnceWith('start');
+  });
+
+  it('get full frames, input, contacts, game events and the ground', async () => {
+    const { scripts, tick } = await playing();
+    scripts.onEvent('CHARACTER_GROUNDED_CHANGED', { entityId: 'hero', grounded: true });
+    tick({ hero: at(1), cam: at(2) });
+    tick({ hero: at(3) });
+    scripts.onEvent('COLLISION_EVENT', { entityA: 'hero', entityB: 'cam', started: true });
+    scripts.onEvent('GAME_EVENT', { eventName: 'coin', sourceEntityId: 'cam', targetEntityId: null });
+    const ticks = worker().posted.filter(({ type }) => type === 'tick');
+    expect(ticks[0]).toMatchObject({ inputState, groundedStates: { hero: true } });
+    expect(worker().posted.at(-2)).toMatchObject({ type: 'COLLISION_EVENT', entityA: 'hero', entityB: 'cam', started: true });
+    expect(worker().posted.at(-1)).toMatchObject({ type: 'GAME_EVENT', eventName: 'coin', sourceEntityId: 'cam' });
+  });
+
+  it('move things, change the camera, and show their HUD and the win message', async () => {
+    const { scripts } = await playing();
+    worker().say({ type: 'commands', commands: [{ cmd: 'set_visibility', entityId: 'hero', visible: false }, { cmd: 'load_scene', json: '{}' }] });
+    expect(sent('set_visibility')).toEqual([{ entityId: 'hero', visible: false }]);
+    expect(sent('load_scene')).toEqual([]);
+
+    worker().say({ type: 'camera_set_property', property: 'followDistance', value: 9 });
+    // The rest of the camera stays as it was published.
+    expect(sent('set_game_camera')).toEqual([expect.objectContaining({ entityId: 'cam', mode: 'thirdPersonFollow', offset: [0, 2, -9], targetEntity: 'hero' })]);
+    worker().say({ type: 'camera_shake', intensity: 1, duration: 2 });
+    expect(sent('camera_shake')).toEqual([{ entityId: 'cam', intensity: 1, duration: 2 }]);
+
+    const hud = { id: 'a', text: '<img src=x>', x: 10, y: 20, fontSize: 0, color: 'red', visible: true };
+    worker().say({ type: 'ui', elements: [hud, { ...hud, id: 'b', text: 'hidden', visible: false }, { ...hud, id: 'c', text: 'plain', color: 'url(https://x.example)' }] });
+    const [first, second] = document.getElementById('hud')!.children as unknown as HTMLElement[];
+    expect(text('hud')).toBe('<img src=x>plain');
+    expect([first.style.left, first.style.top, first.style.fontSize, first.style.color]).toEqual(['10%', '20%', '24px', 'red']);
+    expect(second.style.color).toBe('');
+
+    expect(text('win')).toBe('');
+    worker().say({ type: 'game_win' });
+    worker().say({ type: 'game_win' });
+    expect(text('win')).toBe('You Win!');
+    expect(worker().posted.filter(({ eventName }) => eventName === 'game_win')).toHaveLength(1);
+    scripts.stop();
+    expect(worker().terminate).toHaveBeenCalled();
+  });
+
+  it.each([['the engine', 'a script'], ['a script', 'the engine']])('hear of a win once when %s wins and then %s', async (first) => {
+    const { scripts } = await playing();
+    const engineWins = () => scripts.onEvent('GAME_EVENT', { eventName: 'game_win', sourceEntityId: null, targetEntityId: null });
+    const scriptWins = () => worker().say({ type: 'game_win' });
+    for (const win of first === 'the engine' ? [engineWins, scriptWins] : [scriptWins, engineWins]) win();
+    expect(text('win')).toBe('You Win!');
+    expect(worker().posted.filter(({ eventName }) => eventName === 'game_win')).toHaveLength(1);
+  });
+
+  it('can be played again after a win', async () => {
+    const { mode } = await playing();
+    const button = document.getElementById('win-again')!;
+    expect(button.hidden).toBe(true);
+    worker().say({ type: 'game_win' });
+    expect(button.hidden).toBe(false);
+    // The visitor may still be playing.
+    expect(document.activeElement).not.toBe(button);
+    button.click();
+    expect(sent('stop')).toHaveLength(1);
+    mode('edit');
+    ready();
+    await passed();
+    expect(sent('play')).toHaveLength(1);
+    mode('play');
+    expect(text('win')).toBe('');
+    expect(button.hidden).toBe(true);
+  });
+
+  it.each(['ai', 'asset', 'leaderboard', 'multiplayer'])('get a reason, and no request, for a call of forge.%s', async (channel) => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const { tick } = await playing();
+    const method = { ai: 'generateTexture', asset: 'loadImage', leaderboard: 'submit', multiplayer: 'connect' }[channel];
+    worker().say({ type: 'async_request', requestId: 'r', channel, method, args: {} });
+    await vi.advanceTimersByTimeAsync(0);
+    tick();
+    const [response] = worker().posted.findLast(({ type }) => type === 'tick')!.asyncResponses as { status: string; error: string }[];
+    expect(response).toMatchObject({ status: 'error', error: expect.stringMatching(/is not available/) });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('that never answer stop the game with a message, and it can be played again', async () => {
+    const { mode, tick } = await playing();
+    tick();
+    worker().say({ type: 'log', entityId: 'hero', level: 'info', message: 'not an answer' });
+    await passed(WATCHDOG_TIMEOUT_MS);
+    await passed(1);
+    expect(sent('stop')).toHaveLength(1);
+    expect(stoppedReason()).toBe('This game was stopped, because its script did not answer.');
+    expect(document.activeElement?.id).toBe('again');
+    expect(failed).toHaveBeenCalledExactlyOnceWith('timeout');
+    mode('edit');
+
+    await again();
+    expect(stoppedReason()).toBeNull();
+    expect(sent('play')).toHaveLength(1);
+    mode('play');
+    expect(FakeWorker.made).toHaveLength(2);
+  });
+
+  it('that send messages without end stop the game', async () => {
+    const { tick } = await playing();
+    tick();
+    const first = worker();
+    for (let i = 0; i < 2 * MAX_DROPPED_MESSAGES; i += 1) first.say({ type: 'x' });
+    expect(first.terminate).toHaveBeenCalled();
+    expect(stoppedReason()).toContain('asked for too much');
+    expect(failed).toHaveBeenCalledExactlyOnceWith('flood');
+  });
+
+  it('keep the message when a visitor is still pressing keys', async () => {
+    const { tick } = await playing();
+    tick();
+    await passed(WATCHDOG_TIMEOUT_MS);
+    const button = document.getElementById('again')!;
+    button.click();
+    expect(stoppedReason()).not.toBeNull();
+    expect(button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true }))).toBe(false);
+    await passed(1000);
+    button.click();
+    expect(stoppedReason()).toBeNull();
+  });
+
+  it('can end the game, which can then be played again', async () => {
+    const { mode } = await playing();
+    worker().say({ type: 'commands', commands: [{ cmd: 'stop' }] });
+    expect(sent('stop')).toHaveLength(1);
+    mode('edit');
+    expect(stoppedReason()).toBe('The game has ended.');
+    expect(failed).not.toHaveBeenCalled();
+    await again();
+    expect(sent('play')).toHaveLength(1);
+  });
+
+  it('restart the game from the beginning, once the engine has put it back', async () => {
+    const { mode } = await playing();
+    const first = worker();
+    first.say({ type: 'ui', elements: [{ id: 'a', text: 'Score 9', x: 0, y: 0, visible: true }] });
+    first.say({ type: 'scene_restart' });
+    first.say({ type: 'scene_restart' });
+    // The next worker is on its way already.
+    expect(FakeWorker.made).toHaveLength(2);
+    ready();
+    await passed();
+    expect(sent('stop')).toHaveLength(1);
+    expect(sent('play')).toHaveLength(0);
+    mode('edit');
+    // Not from inside the engine's own report.
+    expect(sent('play')).toHaveLength(0);
+    await passed();
+    expect(sent('play')).toHaveLength(1);
+    mode('play');
+    expect(text('hud')).toBe('');
+    expect(FakeWorker.made).toHaveLength(2);
+    expect(stoppedReason()).toBeNull();
+  });
+
+  /** A script asks for a restart `after` so many milliseconds of each session. */
+  async function restartOften(times: number, after: number) {
+    const { mode } = await playing();
+    for (let i = 0; i < times && failed.mock.calls.length === 0; i += 1) {
+      await passed(after);
+      worker().say({ type: 'scene_restart' });
+      if (failed.mock.calls.length > 0) break;
+      ready();
+      mode('edit');
+      await passed();
+      mode('play');
+    }
+  }
+  it('that restart the game say nothing about it to a screen reader', async () => {
+    document.getElementById('status')!.textContent = 'before';
+    await restartOften(1, 1500);
+    expect(text('status')).toBe('before');
+  });
+  it('that restart the game again and again stop it', async () => {
+    await restartOften(20, 100);
+    expect(stoppedReason()).toBe('This game was stopped, because it kept starting again.');
+    expect(failed).toHaveBeenCalledExactlyOnceWith('restarts');
+    expect(sent('play')).toHaveLength(4);
+  });
+  it('may restart a short game as often as they like', async () => {
+    await restartOften(20, 1500);
+    expect(failed).not.toHaveBeenCalled();
+    expect(sent('play')).toHaveLength(20);
+  });
+
+  it('show that they load again only when it takes a moment', async () => {
+    const { mode } = await playing();
+    worker().say({ type: 'commands', commands: [{ cmd: 'stop' }] });
+    mode('edit');
+    document.getElementById('again')!.dispatchEvent(new MouseEvent('click', { detail: 1 }));
+    const busy = document.getElementById('busy')!;
+    expect(busy.hidden).toBe(true);
+    expect(text('status')).toBe('Loading game...');
+    await passed(300);
+    expect(busy.hidden).toBe(false);
+    ready();
+    await passed();
+    expect(busy.hidden).toBe(true);
+    expect(text('status')).toBe('The game has started.');
+  });
+
+  it.each([['refuses', () => ({ success: false, error: 'no camera' })], ['throws', () => { throw new Error('dead'); }]])(
+    'say so when the engine %s to play again', async (_how, answer) => {
+      const { mode } = await playing();
+      worker().say({ type: 'commands', commands: [{ cmd: 'stop' }] });
+      mode('edit');
+      engine.handle_command.mockImplementation((command) => (command === 'play' ? answer() : { success: true }));
+      await again();
+      expect(stoppedReason()).toContain('could not be started');
+      expect(failed).toHaveBeenCalledExactlyOnceWith('start');
+      engine.handle_command.mockImplementation(() => ({ success: true }));
+    },
+  );
+
+  it('start nothing more after the page has ended the game', async () => {
+    const { scripts, mode } = await playing();
+    worker().say({ type: 'scene_restart' });
+    mode('edit');
+    scripts.stop();
+    expect(worker().terminate).toHaveBeenCalled();
+    engine.handle_command.mockClear();
+    ready();
+    await passed(PLAYER_SCRIPTS_LOAD_TIMEOUT_MS);
+    mode('play');
+    expect(engine.handle_command).not.toHaveBeenCalled();
+    expect(worker().posted).toEqual([]);
+    expect(failed).not.toHaveBeenCalled();
+  });
+
+  it('cannot fill the console, and are told once what does not work yet', async () => {
+    await playing();
+    for (let i = 0; i < 3; i += 1) worker().say({ type: 'scene_load', sceneName: 'Two', transition: {} });
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 1000; i += 1) worker().say({ type: 'log', entityId: 'hero', level: 'info', message: 'again' });
+    expect(vi.mocked(console.info).mock.calls.length).toBe(200);
+  });
+});

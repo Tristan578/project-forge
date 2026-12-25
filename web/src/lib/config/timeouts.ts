@@ -118,6 +118,13 @@ export const PLAY_GAME_FETCH_TIMEOUT_MS = 15_000;
 export const PLAYER_FRAME_READY_TIMEOUT_MS = 20_000;
 
 /**
+ * How long a published game waits for the file of its script worker once everything else is
+ * there. It is about 150 KB and begins to load together with the engine, so only a
+ * connection that has nearly stopped takes this long.
+ */
+export const PLAYER_SCRIPTS_LOAD_TIMEOUT_MS = 30_000;
+
+/**
  * Settle delay between `load_scene` and entering play mode on `/play`.
  *
  * Bevy needs a frame or two to finish spawning the loaded scene before the

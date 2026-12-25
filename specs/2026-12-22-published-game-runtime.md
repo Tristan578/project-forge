@@ -38,7 +38,7 @@ The export is not a model to copy: it runs scripts unisolated, which is acceptab
 
 1. **The engine reports a script only for the selected entity** (`emit_script_on_selection`), so nothing fills `allScripts` when a scene loads. The player must read scripts from the scene JSON. The editor has the same gap when a project is reopened (§8).
 2. **Imported models, textures and sounds are not in the scene.** It holds their ids, names and sizes; the bytes stay in the browser that imported them (`GltfMemoryDir`, `audioManager`). No player can show or play them until they are stored with the project. This is the largest gap that this spec does not close.
-3. **`/api/play` sends only the scene keys in `PLAYER_SCENE_KEYS`**. PR 3 adds `completionMode`, PR 4 adds the game UI and dialogue to it, and PR 5 the music. It leaves out the `assets` list (#10560), because it holds upload names and AI prompts, and empties `assetRef.assetName` for the same reason. When asset bytes are stored, the player needs a separate list with only an id, a type and an address.
+3. **`/api/play` sends only the scene keys in `PLAYER_SCENE_KEYS`**. PR 4 adds the game UI and dialogue to it, and PR 5 the music. PR 3 needs nothing new: the scripts are part of each object, and `completionMode` only decides whether the editor lets Play start. It leaves out the `assets` list (#10560), because it holds upload names and AI prompts, and empties `assetRef.assetName` for the same reason. When asset bytes are stored, the player needs a separate list with only an id, a type and an address.
 4. **The runner is tied to the editor.** `useScriptRunner.ts` is a React hook that reads the editor store throughout, and `/play` must not import the editor's code (`loadPlayEngine.ts`).
 
 ## 3. Goals and limits
@@ -79,6 +79,8 @@ The export is not a model to copy: it runs scripts unisolated, which is acceptab
 ### 5.2 Recommendation: C, on a separate registrable domain
 
 Serve the player from a domain that is **not** under `spawnforge.ai`, and show it in a frame on `/play`.
+
+**SpawnForge sets this up once, for all games.** Creators register nothing and configure nothing. They click Publish and share a link on `spawnforge.ai`; the player's domain is only the address of the frame inside that page.
 
 - **Not a subdomain.** `play.spawnforge.ai` is a different origin but the same *site*. Code there could set cookies for all of `spawnforge.ai`, and its requests count as same-site, so `SameSite` cookies would no longer protect our API and sign-in hosts. A separate domain removes both concerns.
 - **The whole player, not only scripts.** The engine, UI, dialogue and sound all handle a stranger's data. Moving them together keeps `/play`'s policy as strict as it is now, and avoids sending every tick between origins.
@@ -157,7 +159,7 @@ The module is `lib/scripting/scriptRunner.ts`. It gets everything through a `Scr
 
 `main` requires only the check `CI Success`, so the player's tests are part of it (`player-tests` in `ci.yml`, [#10605](https://github.com/Tristan578/project-forge/issues/10605)). They run when a change can affect the player.
 
-Uses PR 1 and PR 2. Passes on ticks, input, collisions, game events, ground contact and raycast answers, and handles camera calls. Behind a switch that turns scripts off for all published games without a deployment: a boolean in the PostHog flag evaluator that already serves the provider kill switches (`lib/flags/posthogFlags.ts`), read by `/api/play` and sent with the game. Call it `published-game-scripts`. The evaluator needs `POSTHOG_PERSONAL_API_KEY` and `NEXT_PUBLIC_POSTHOG_KEY`, and answers with the caller's default when they are missing, the flag is unknown or nothing is cached, so the default must be **off**. A change takes effect in about 30 seconds on a busy server. The first request after a quiet period can still see the old value, and games that are already open keep running.
+Uses PR 1 and PR 2. Passes on ticks, input, collisions, game events, ground contact and raycast answers, and handles camera calls. Behind a switch that turns scripts off for all published games without a deployment: a boolean in the PostHog flag evaluator that already serves the provider kill switches (`lib/flags/posthogFlags.ts`), read by `/api/play` and sent with the game. Call it `published-game-scripts`. The evaluator needs `POSTHOG_PERSONAL_API_KEY` and `NEXT_PUBLIC_POSTHOG_KEY`, and answers with the caller's default when they are missing, the flag is unknown or nothing is cached, so the default must be **off**. A change takes effect within 30 seconds. An "on" that is more than 3 minutes old and cannot be read again counts as off. Games that are already open keep running.
 
 - Given a game whose script moves an entity when `jump` is pressed, when a signed-out visitor plays it, then the entity moves.
 - Given a script that calls `forge.game.win()` or shows HUD text, when it runs, then the visitor sees the same message and text as in the editor.
@@ -168,6 +170,8 @@ Uses PR 1 and PR 2. Passes on ticks, input, collisions, game events, ground cont
 - Given a worker file served without its policy, when a game starts, then its scripts do not run and the failure is reported.
 - Given the switch is off, when a scripted game is opened, then it behaves as it does today.
 - `CLAUDE.md` (SEC-2) and `docs/capability-matrix.md`, which already say that published games run scripts, are made accurate in this PR.
+
+How it works: `src/player/gameScripts.ts` is the player's `ScriptRunnerHost`. The worker checks its own policy first (`policyProbe.ts`), with `data:` addresses, so that being offline does not look like being locked in, and names the exact policy that refused them, because a weaker one can refuse `data:` too. It gets no script until it has. It loads together with the engine, and the engine plays only when it is ready, so a slow connection does not count as a script that hangs. When scripts stop answering, send messages without end, restart the game again and again, or may not run, the player stops the engine and says so over the game, with "Play again"; the page's header stays. `forge.scene.restart()` starts the game again, `forge.scene.load()`, game UI, dialogue, sound, sprite animation, `forge.i18n` texts and the services of ours do nothing yet, or fail with a reason in the browser's console.
 
 ### PR 4: Game UI and dialogue
 
