@@ -239,6 +239,11 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
               )}
             </div>
 
+            <p className="text-xs text-zinc-400">
+              Published games cannot do everything that Play in the editor can yet. Menus, dialogue and
+              sound are missing, scripts may not run, and there are no on-screen controls for phones.
+            </p>
+
             {publishError && (
               <div className="rounded bg-red-900/30 p-2 text-xs text-red-400">
                 {publishError}
