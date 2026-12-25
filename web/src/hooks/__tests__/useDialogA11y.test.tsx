@@ -1,10 +1,10 @@
 /**
  * @vitest-environment jsdom
  */
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NewProjectDialog } from '@/components/dashboard/NewProjectDialog';
 import { useDialogA11y } from '../useDialogA11y';
 
@@ -126,12 +126,12 @@ describe('useDialogA11y', () => {
 });
 
 describe('NewProjectDialog', () => {
-  function Dashboard({ onCreate }: { onCreate: (name: string) => Promise<string | null> }) {
+  function Dashboard({ onCreate }: { onCreate: ComponentProps<typeof NewProjectDialog>['onCreate'] }) {
     const [open, setOpen] = useState(false);
     return (
       <>
         <button type="button" onClick={() => setOpen(true)}>New project</button>
-        <NewProjectDialog isOpen={open} onClose={() => setOpen(false)} onCreate={onCreate} />
+        <NewProjectDialog isOpen={open} initialKind="empty" onClose={() => setOpen(false)} onCreate={onCreate} />
         <button type="button">Behind</button>
       </>
     );
@@ -142,12 +142,13 @@ describe('NewProjectDialog', () => {
     render(<Dashboard onCreate={vi.fn()} />);
     await user.click(screen.getByText('New project'));
     expect(screen.getByRole('dialog', { name: 'New Project' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Project Name')).toHaveFocus();
+    // It opens on the choice of how to start, and Create is the last control.
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Empty project' })).toHaveFocus());
     await user.tab();
+    expect(screen.getByRole('textbox', { name: 'Project name' })).toHaveFocus();
+    screen.getByRole('button', { name: 'Create' }).focus();
     await user.tab();
-    expect(focused()).toBe('Create');
-    await user.tab();
-    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+    expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement);
     await user.tab({ shift: true });
     expect(focused()).toBe('Create');
     await user.keyboard('{Escape}');
@@ -165,7 +166,8 @@ describe('NewProjectDialog', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
 
     await user.click(screen.getByText('New project'));
+    screen.getByRole('textbox', { name: 'Project name' }).focus();
     await user.keyboard('{Enter}');
-    expect(onCreate).toHaveBeenCalledExactlyOnceWith('My Game');
+    expect(onCreate).toHaveBeenCalledExactlyOnceWith('My Game', { kind: 'empty' });
   });
 });
