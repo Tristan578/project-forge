@@ -16,7 +16,7 @@ test.describe('Play Mode @engine', () => {
 
   test('play button enters play mode', async ({ page, editor }) => {
     // Find and click play button
-    const playBtn = page.locator('button[title*="Play"], button[title*="play"]').first();
+    const playBtn = page.getByRole('button', { name: 'Play', exact: true }).first();
     await expect(playBtn).toBeVisible();
     await playBtn.click();
 
@@ -28,12 +28,12 @@ test.describe('Play Mode @engine', () => {
 
   test('stop button returns to edit mode', async ({ page, editor }) => {
     // Enter play mode first
-    const playBtn = page.locator('button[title*="Play"], button[title*="play"]').first();
+    const playBtn = page.getByRole('button', { name: 'Play', exact: true }).first();
     await playBtn.click();
 
 
     // Click stop
-    const stopBtn = page.locator('button[title*="Stop"], button[title*="stop"]').first();
+    const stopBtn = page.getByRole('button', { name: 'Stop', exact: true }).first();
     await stopBtn.click();
 
 
@@ -43,12 +43,12 @@ test.describe('Play Mode @engine', () => {
 
   test('pause button pauses play mode', async ({ page, editor }) => {
     // Enter play mode
-    const playBtn = page.locator('button[title*="Play"], button[title*="play"]').first();
+    const playBtn = page.getByRole('button', { name: 'Play', exact: true }).first();
     await playBtn.click();
 
 
     // Click pause
-    const pauseBtn = page.locator('button[title*="Pause"], button[title*="pause"]').first();
+    const pauseBtn = page.getByRole('button', { name: 'Pause', exact: true }).first();
     await pauseBtn.click();
 
 
@@ -58,20 +58,18 @@ test.describe('Play Mode @engine', () => {
 
   test('resume from paused returns to play', async ({ page, editor }) => {
     // Play then pause
-    const playBtn = page.locator('button[title*="Play"], button[title*="play"]').first();
+    const playBtn = page.getByRole('button', { name: 'Play', exact: true }).first();
     await playBtn.click();
 
 
-    const pauseBtn = page.locator('button[title*="Pause"], button[title*="pause"]').first();
+    const pauseBtn = page.getByRole('button', { name: 'Pause', exact: true }).first();
     await pauseBtn.click();
 
 
     // Resume (play button should now work as resume)
     // In paused mode, the play/resume button is re-enabled
     const resumeBtn = page
-      .locator(
-        'button[title*="Play"], button[title*="Resume"], button[title*="play"], button[title*="resume"]'
-      )
+      .getByRole('button', { name: /^(Play|Resume)$/ })
       .first();
     await resumeBtn.click();
 
@@ -82,16 +80,16 @@ test.describe('Play Mode @engine', () => {
 
   test('stop from paused returns to edit', async ({ page, editor }) => {
     // Play then pause
-    const playBtn = page.locator('button[title*="Play"], button[title*="play"]').first();
+    const playBtn = page.getByRole('button', { name: 'Play', exact: true }).first();
     await playBtn.click();
 
 
-    const pauseBtn = page.locator('button[title*="Pause"], button[title*="pause"]').first();
+    const pauseBtn = page.getByRole('button', { name: 'Pause', exact: true }).first();
     await pauseBtn.click();
 
 
     // Stop
-    const stopBtn = page.locator('button[title*="Stop"], button[title*="stop"]').first();
+    const stopBtn = page.getByRole('button', { name: 'Stop', exact: true }).first();
     await stopBtn.click();
 
 
@@ -116,7 +114,7 @@ test.describe('Play Mode @engine', () => {
   });
 
   test('mode indicator shows Playing when in play mode', async ({ page }) => {
-    const playBtn = page.locator('button[title*="Play"], button[title*="play"]').first();
+    const playBtn = page.getByRole('button', { name: 'Play', exact: true }).first();
     await playBtn.click();
 
 
@@ -126,11 +124,11 @@ test.describe('Play Mode @engine', () => {
 
   test('mode indicator shows Paused when paused', async ({ page }) => {
     // Play then pause
-    const playBtn = page.locator('button[title*="Play"], button[title*="play"]').first();
+    const playBtn = page.getByRole('button', { name: 'Play', exact: true }).first();
     await playBtn.click();
 
 
-    const pauseBtn = page.locator('button[title*="Pause"], button[title*="pause"]').first();
+    const pauseBtn = page.getByRole('button', { name: 'Pause', exact: true }).first();
     await pauseBtn.click();
 
 
@@ -149,11 +147,11 @@ test.describe('Play Mode @engine', () => {
     const beforeCount = Object.keys(beforeNodes).length;
 
     // Play and stop
-    const playBtn = page.locator('button[title*="Play"], button[title*="play"]').first();
+    const playBtn = page.getByRole('button', { name: 'Play', exact: true }).first();
     await playBtn.click();
 
 
-    const stopBtn = page.locator('button[title*="Stop"], button[title*="stop"]').first();
+    const stopBtn = page.getByRole('button', { name: 'Stop', exact: true }).first();
     await stopBtn.click();
 
 
@@ -164,7 +162,7 @@ test.describe('Play Mode @engine', () => {
   });
 
   test('export button is disabled during play mode', async ({ page }) => {
-    const playBtn = page.locator('button[title*="Play"], button[title*="play"]').first();
+    const playBtn = page.getByRole('button', { name: 'Play', exact: true }).first();
     await playBtn.click();
 
 

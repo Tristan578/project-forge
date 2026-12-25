@@ -78,7 +78,9 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
         endPlaySession();
         addScriptLog({ entityId: '*', level: 'error', message: log, timestamp: Date.now() });
         showError(notice);
-        useEditorStore.getState().setEngineMode('edit');
+        // The engine must stop too: a save while it still plays stores the
+        // scene from before Play. Its answer sets the mode.
+        useEditorStore.getState().stop();
       }));
       if (!runner.isStopped()) {
         runnerRef.current = runner;
