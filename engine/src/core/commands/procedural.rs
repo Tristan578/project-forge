@@ -965,4 +965,17 @@ mod manifest_tests {
         assert!(checked >= 8, "found only {checked} defaults");
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
+
+    /// Not a number, so the test above passes over it.
+    #[test]
+    fn a_star_is_half_as_wide_inside_as_the_manifest_says() {
+        let commands = commands();
+        let (_, extrude) = commands.iter().find(|(name, _)| name == "extrude_shape").unwrap();
+        let text = extrude["properties"]["innerRadius"]["description"].as_str().unwrap();
+        assert!(text.ends_with("Default: half of radius"), "{text}");
+        for radius in [0.5, 2.0] {
+            let star = |inner: Value| send("extrude_shape", &json!({ "shape": "star", "radius": radius, "innerRadius": inner }));
+            assert_eq!(star(Value::Null), star(json!(radius / 2.0)));
+        }
+    }
 }

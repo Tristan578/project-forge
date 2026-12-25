@@ -21,7 +21,7 @@ Extrudes a 2D profile shape along an axis to create a 3D mesh.
   "name": "Pillar",
   "shape": "circle",
   "radius": 0.5,
-  "height": 3.0,
+  "length": 3.0,
   "segments": 16,
   "position": [0, 1.5, 0]
 }}
@@ -66,8 +66,8 @@ Create patterns of entities in grid or circular arrangements.
 {"command": "array_entity", "params": {
   "entityId": "entity_1",
   "pattern": "circle",
-  "count": 8,
-  "radius": 5.0
+  "circleCount": 8,
+  "circleRadius": 5.0
 }}
 ```
 
@@ -84,27 +84,32 @@ Merge multiple mesh entities into a single entity:
 ## Parameters Reference
 
 ### Extrude
-| Parameter | Description |
-|-----------|-------------|
-| shape | circle, square, hexagon, star |
-| radius | Profile radius |
-| height | Extrusion length |
-| segments | Subdivision count (more = smoother) |
+| Parameter | Description | Default | Limits |
+|-----------|-------------|---------|--------|
+| shape | circle, square, hexagon, star | required | |
+| radius | Radius of a circle or hexagon, outer radius of a star | 0.5 | at least 0.01 |
+| length | Extrusion length | 2 | at least 0.01 |
+| segments | Subdivision count of a circle (more = smoother) | 16 | 3 to 64 |
+| size | Side length of a square | 1 | at least 0.01 |
+| innerRadius | Inner radius of a star | half of `radius` | at least 0.01 |
+| starPoints | Points of a star | 5 | 3 to 20 |
 
 ### Lathe
-| Parameter | Description |
-|-----------|-------------|
-| profile | Array of [radius, height] points |
-| segments | Revolution subdivisions |
+| Parameter | Description | Default | Limits |
+|-----------|-------------|---------|--------|
+| profile | Array of [radius, height] points | required | at least 2 points |
+| segments | Revolution subdivisions | 32 | 8 to 64 |
 
 ### Array
-| Parameter | Description |
-|-----------|-------------|
-| pattern | "grid" or "circle" |
-| countX/Y/Z | Copies per axis (grid) |
-| count | Total copies (circle) |
-| spacingX/Y/Z | Distance between copies (grid) |
-| radius | Arrangement radius (circle) |
+| Parameter | Description | Default | Limits |
+|-----------|-------------|---------|--------|
+| pattern | "grid" or "circle" | required | |
+| countX/Y/Z | Copies per axis (grid) | 3 / 1 / 3 | 1 to 20 each |
+| spacingX/Y/Z | Distance between copies (grid) | 2 each | |
+| circleCount | Total copies (circle) | 8 | 2 to 100 |
+| circleRadius | Arrangement radius (circle) | 5 | |
+
+A number outside its limits is moved to the nearest one that is allowed.
 
 ## Tips
 - Array creates independent copies — modify the original and re-array for changes
