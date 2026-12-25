@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWidget } from '@/stores/uiBuilderPresets';
 import type { UIScreen } from '@/stores/uiBuilderTypes';
 import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
+import { WATCHDOG_TIMEOUT_MS } from '@/lib/scripting/scriptRunner';
 import { setPlayerHealth } from '../playerHealth';
 import { createGameSession, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, SHOW_WIN_AFTER_MS, HEALTH_DUE_MS, FRAMES_WITHOUT_HEALTH, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
 
@@ -555,6 +556,19 @@ describe('starting again', () => {
     await engineDoes('edit');
     expect(host.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'start' }));
     expect(host.leave).toHaveBeenCalledOnce();
+  });
+
+  // An editor that shows Edit while the engine plays loses work (#10615).
+  it.each([() => ({ success: false, error: 'no' }), () => { throw new Error('no'); }])('leaves the editor in Play when a script hangs and the engine does not stop', async (answer) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { session, host, commands } = setUp({ send: vi.fn(answer) });
+    session.engineMode('play');
+    session.tick(frame);
+    await vi.advanceTimersByTimeAsync(WATCHDOG_TIMEOUT_MS + 1);
+    expect(host.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'timeout' }));
+    expect(commands()).toEqual(['stop']);
+    expect(host.leave).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 
   it('says so before the engine leaves the game', () => {
