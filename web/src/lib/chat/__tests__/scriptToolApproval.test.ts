@@ -33,7 +33,9 @@ const OUTSIDE_HANDLERS: Readonly<Record<string, string>> = {
   'stores/editorStore.ts': 'puts the slices together',
   'lib/game-creation/executors/behaviorScriptExecutor.ts': 'a step of the pipeline, which the person starts from its panel; no tool runs it (checked below)',
   'lib/game-creation/executors/customScriptExecutor.ts': 'a step of the pipeline, as above',
-  'lib/scripting/useScriptRunner.ts': 'runs `forge.scene.load`, with which a running game opens a scene of the same project',
+  'lib/scripting/scriptDrafts.ts': 'saves the code that the person typed in the script editor, on or off as it was; a tool can bring the moment forward, not choose the code',
+  'lib/scripting/editorScriptHost.ts': 'runs `forge.scene.load`, with which a running game opens a scene of the same project',
+  'lib/scripting/scriptRunner.ts': 'passes that on from the script to its host',
   'lib/engine/playSceneLoad.ts': 'loads a published game on its play page, where there is no AI',
   'lib/scenes/sceneManager.ts': 'defines restoreCheckpoint',
   'lib/ai/schemaValidator.ts': 'describes the arguments of set_script',
@@ -41,6 +43,7 @@ const OUTSIDE_HANDLERS: Readonly<Record<string, string>> = {
   'lib/chat/destructiveCommands.ts': 'the list of gated tools',
   'lib/mcp/bridgeAllowlist.ts': 'refuses load_scene over the MCP bridge',
   'lib/chat/approvalSummary.ts': 'describes them to the person',
+  'lib/scenes/fileScripts.ts': 'turns the scripts of a picked file back on, from the button of its notice; load_scene shows that notice without the button',
 };
 
 const parse = (name: string, text: string) => ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true);

@@ -2165,7 +2165,7 @@
     },
     {
       "name": "load_scene",
-      "description": "Load a scene from a JSON string (.forge format). Replaces the entire current scene. UI screens and dialogue trees in it are joined with the project's; see \"menus\".",
+      "description": "Load a scene from a JSON string (.forge format). Replaces the entire current scene. Its scripts arrive turned off, and the person turns on those they trust in the Scripts panel. UI screens and dialogue trees in it are joined with the project's; see \"menus\".",
       "category": "scene",
       "parameters": {
         "type": "object",
@@ -2787,7 +2787,7 @@
     },
     {
       "name": "delete_audio_bus",
-      "description": "Delete a custom audio bus (cannot delete master/default buses)",
+      "description": "Delete an audio bus. The master and sfx buses cannot be deleted. Sounds of a deleted bus play on sfx.",
       "category": "audio",
       "parameters": {
         "type": "object",
@@ -5965,7 +5965,10 @@
         "type": "object",
         "properties": {
           "entityId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "Entity ID to make active camera (or null to clear)"
           }
         },
@@ -9562,7 +9565,7 @@
     },
     {
       "name": "publish_game",
-      "description": "Publish the current project to a shareable URL",
+      "description": "Publish the current project to a shareable URL. The game is the start scene, as last saved to the cloud, not the scene that is open",
       "category": "publishing",
       "parameters": {
         "type": "object",
@@ -10346,7 +10349,7 @@
           },
           "gravityScale": {
             "type": "number",
-            "description": "Gravity multiplier"
+            "description": "Gravity multiplier. Use 0 for a game seen from above: a character then moves in all four directions and does not jump"
           },
           "isSensor": {
             "type": "boolean",

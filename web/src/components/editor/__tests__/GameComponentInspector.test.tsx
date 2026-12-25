@@ -57,13 +57,10 @@ function setupStore(overrides: {
   primaryId?: string | null;
   primaryGameComponents?: GameComponentData[] | null;
   dialogueTrees?: Record<string, unknown>;
-  /**
-   * `jumpHeight` does not mean the same thing in the two project types — an apex
-   * height in metres on the 3D kinematic path, a rise rate on the 2D legacy one —
-   * so the Add Component default, the slider range and the unit all follow from
-   * it (PF-1228). Defaults to '3d', matching `spriteSlice`.
-   */
+  /** Defaults to '3d', matching `spriteSlice`. */
   projectType?: '2d' | '3d';
+  physics2d?: Record<string, { gravityScale: number }>;
+  inputBindings?: Array<{ actionName: string; player?: number }>;
   /** PF-1148: entityId -> component type -> field -> correction. */
   gameComponentAdjustments?: Record<string, unknown>;
 } = {}) {
@@ -76,6 +73,8 @@ function setupStore(overrides: {
       updateGameComponent: mockUpdateGameComponent,
       removeGameComponent: mockRemoveGameComponent,
       projectType: overrides.projectType ?? '3d',
+      physics2d: overrides.physics2d ?? {},
+      inputBindings: overrides.inputBindings ?? [],
       gameComponentAdjustments: overrides.gameComponentAdjustments ?? {},
     };
     return selector(state);
@@ -162,45 +161,27 @@ describe('GameComponentInspector', () => {
 
   /**
    * The manual Add Component path used to hand every project the engine's own
-   * `CharacterControllerData::default()` — `jumpHeight: 8`. On the 2D legacy path
-   * that number is a rise rate and 8 is what it was tuned against; on the 3D
-   * kinematic path it is an apex height in metres, so the same literal asked for
-   * an eight-metre jump with 2.6 seconds of hang time. Nothing could report it:
-   * `dispatchCommand` returns void and a tall jump is a valid jump (PF-1228).
+   * `CharacterControllerData::default()` — `jumpHeight: 8`, which is a height in
+   * metres and 2.6 seconds in the air (PF-1228, #10378).
    *
    * Asserted as a full shape rather than `objectContaining`, because the failure
    * mode here is a field carrying the wrong number while the asserted ones look
    * right.
    */
-  it('adds character_controller with a landable jump in a 3D project', () => {
-    setupStore({ primaryGameComponents: [], projectType: '3d' });
+  it.each(['2d', '3d'] as const)('adds character_controller with a landable jump in a %s project', (projectType) => {
+    setupStore({ primaryGameComponents: [], projectType });
     render(<GameComponentInspector />);
     fireEvent.click(screen.getByText('Add'));
     fireEvent.click(screen.getByText('Character Controller'));
 
     expect(mockAddGameComponent).toHaveBeenCalledWith('ent-1', {
       type: 'characterController',
-      characterController: defaultCharacterController('3d'),
+      characterController: defaultCharacterController(),
     });
     const added = mockAddGameComponent.mock.calls[0]![1] as {
       characterController: { jumpHeight: number };
     };
-    expect(added.characterController.jumpHeight).not.toBe(8);
     expect(added.characterController.jumpHeight).toBeCloseTo(1.03, 2);
-  });
-
-  it('adds character_controller with the engine default in a 2D project', () => {
-    setupStore({ primaryGameComponents: [], projectType: '2d' });
-    render(<GameComponentInspector />);
-    fireEvent.click(screen.getByText('Add'));
-    fireEvent.click(screen.getByText('Character Controller'));
-
-    // 8 is correct here: the legacy path nudges the transform by
-    // `jump_height * 0.5 * dt` with no gravity integrator, so it is a speed.
-    expect(mockAddGameComponent).toHaveBeenCalledWith('ent-1', {
-      type: 'characterController',
-      characterController: { speed: 5, jumpHeight: 8, gravityScale: 1, canDoubleJump: false },
-    });
   });
 
   it('adds collectible with correct defaults', () => {
@@ -331,7 +312,7 @@ describe('GameComponentInspector', () => {
 
     expect(mockAddGameComponent).toHaveBeenCalledWith('ent-1', expect.objectContaining({
       type: 'dialogueTrigger',
-      dialogueTrigger: expect.objectContaining({ triggerRadius: 3, requireInteract: true }),
+      dialogueTrigger: expect.objectContaining({ triggerRadius: 3, requireInteract: true, interactKey: 'interact' }),
     }));
   });
 
@@ -350,11 +331,10 @@ describe('GameComponentInspector', () => {
   });
 
   /**
-   * The readout used to print a bare "8.0" for a number that is metres in one
-   * project type and a rise rate in the other, and the slider ran to a fixed 20
-   * in both. That ambiguity is what let a 26-foot default jump ship unnoticed,
-   * so the unit and the range are asserted here rather than left to the eye
-   * (PF-1228).
+   * The readout used to print a bare "8.0" for a number of metres, and the
+   * slider ran to a fixed 20. That is what let a 26-foot default jump ship
+   * unnoticed, so the unit and the range are asserted here rather than left to
+   * the eye (PF-1228).
    */
   function jumpHeightRow(): HTMLElement {
     const row = screen.getByText('Jump Height').parentElement?.parentElement;
@@ -373,7 +353,7 @@ describe('GameComponentInspector', () => {
     const row = jumpHeightRow();
     expect(row.textContent).toContain('1.0 m');
     const slider = row.querySelector('input[type="range"]') as HTMLInputElement;
-    expect(Number(slider.max)).toBeCloseTo(jumpHeightSliderMax('3d', 1, 1), 10);
+    expect(Number(slider.max)).toBeCloseTo(jumpHeightSliderMax(1, 1), 10);
     // The ceiling is derived, not a round authoring number.
     expect(Number(slider.max)).toBeCloseTo(2.76, 2);
   });
@@ -387,25 +367,26 @@ describe('GameComponentInspector', () => {
     });
     render(<GameComponentInspector />);
     const slider = jumpHeightRow().querySelector('input[type="range"]') as HTMLInputElement;
-    expect(Number(slider.max)).toBeCloseTo(jumpHeightSliderMax('3d', 4, 1), 10);
-    expect(Number(slider.max)).toBeGreaterThan(jumpHeightSliderMax('3d', 1, 1));
+    expect(Number(slider.max)).toBeCloseTo(jumpHeightSliderMax(4, 1), 10);
+    expect(Number(slider.max)).toBeGreaterThan(jumpHeightSliderMax(1, 1));
   });
 
-  it('shows Jump Height unitless with the authoring range in 2D', () => {
+  // A 2D character falls by its body, so its own Gravity Scale does nothing (#10378).
+  it('takes the gravity of a 2D character from its 2D physics, and says where to set it', () => {
     setupStore({
       projectType: '2d',
+      physics2d: { 'ent-1': { gravityScale: 3 } },
       primaryGameComponents: [
-        { type: 'characterController', characterController: { speed: 5, jumpHeight: 8, gravityScale: 1, canDoubleJump: false } },
+        { type: 'characterController', characterController: { speed: 5, jumpHeight: 1, gravityScale: 1, canDoubleJump: false } },
       ],
     });
     render(<GameComponentInspector />);
     const row = jumpHeightRow();
-    // No unit: the legacy path's number is a rise rate whose unit is an artifact
-    // of the missing integrator, not something to tell a creator to reason in.
-    expect(row.textContent).toContain('8.0');
-    expect(row.textContent).not.toContain(' m');
+    expect(row.textContent).toContain('1.0 m');
     const slider = row.querySelector('input[type="range"]') as HTMLInputElement;
-    expect(Number(slider.max)).toBe(20);
+    expect(Number(slider.max)).toBeCloseTo(jumpHeightSliderMax(3, 1), 10);
+    expect(screen.queryByText('Gravity Scale')).toBeNull();
+    expect(screen.getByText(/Gravity is set under 2D Physics/)).toBeTruthy();
   });
 
   it('raises the Jump Height ceiling for a value already above it', () => {
@@ -489,7 +470,7 @@ describe('GameComponentInspector', () => {
     expect(screen.getByText('Goal ID').textContent).toBe('Goal ID');
   });
 
-  it('renders DialogueTrigger section with interact key when requireInteract is true', () => {
+  it('renders DialogueTrigger section with the interact action when requireInteract is true', () => {
     setupStore({
       primaryGameComponents: [
         { type: 'dialogueTrigger', dialogueTrigger: { treeId: '', triggerRadius: 3, requireInteract: true, interactKey: 'e', oneShot: false } },
@@ -497,7 +478,45 @@ describe('GameComponentInspector', () => {
     });
     render(<GameComponentInspector />);
     expect(screen.getByText('Dialogue Trigger').textContent).toBe('Dialogue Trigger');
-    expect(screen.getByText('Key').textContent).toBe('Key');
+    expect(screen.getByText('Action').textContent).toBe('Action');
+  });
+
+  describe('the action of a Dialogue Trigger', () => {
+    const show = (interactKey: string, actions: string[]) => {
+      setupStore({
+        inputBindings: [...actions.map((actionName) => ({ actionName, player: 0 })), { actionName: 'second_player', player: 1 }],
+        primaryGameComponents: [
+          { type: 'dialogueTrigger', dialogueTrigger: { treeId: '', triggerRadius: 3, requireInteract: true, interactKey, oneShot: false } },
+        ],
+      });
+      render(<GameComponentInspector />);
+      return screen.getByLabelText<HTMLSelectElement>('Action');
+    };
+    const warning = () => screen.queryByText(/This scene has no input action named/)?.textContent;
+
+    it('is chosen from the actions of the scene', () => {
+      const field = show('interact', ['jump', 'interact']);
+      expect([...field.options].map((option) => option.value)).toEqual(['jump', 'interact']);
+      expect(field.value).toBe('interact');
+      expect(warning()).toBeUndefined();
+      fireEvent.change(field, { target: { value: 'jump' } });
+      expect(mockUpdateGameComponent).toHaveBeenCalledWith('ent-1', expect.objectContaining({
+        dialogueTrigger: { treeId: '', triggerRadius: 3, requireInteract: true, interactKey: 'jump', oneShot: false },
+      }));
+    });
+
+    it('warns about one that the scene does not have', () => {
+      const field = show('use', ['jump', 'interact']);
+      expect(field.selectedOptions[0].textContent).toBe('⚠ Missing action (use)');
+      expect(warning()).toContain('no input action named "use"');
+    });
+
+    it.each(['e', 'E'])('reads %s as the interact action, unless there is an action of that name', (key) => {
+      expect(show(key, ['jump', 'interact']).value).toBe('interact');
+      expect(warning()).toBeUndefined();
+      cleanup();
+      expect(show(key, ['interact', key]).value).toBe(key);
+    });
   });
 
   it('offers the walkable stored trees and survives an unwalkable one', () => {

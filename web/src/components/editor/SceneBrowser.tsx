@@ -6,6 +6,8 @@ import { planCheckpointSet } from '@/lib/scenes/projectSet';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { X, Plus, Trash2, Copy, CheckCircle2, Save, RotateCcw } from 'lucide-react';
+import { ScenesOnlyHere } from './ScenesOnlyHere';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import type { SceneCheckpoint } from '@/lib/scenes/sceneManager';
 
 interface SceneBrowserProps {
@@ -168,10 +170,13 @@ export function SceneBrowser({ isOpen, onClose }: SceneBrowserProps) {
     [handleSwitch]
   );
 
+  const dialogRef = useDialogA11y(onClose);
   if (!isOpen) return null;
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-label="Scene Browser"
       aria-modal="true"
@@ -290,6 +295,8 @@ export function SceneBrowser({ isOpen, onClose }: SceneBrowserProps) {
             );
           })}
         </div>
+
+        <ScenesOnlyHere key={projectId} busy={busy} />
 
         {/* Checkpoints */}
         <div className="border-t border-[var(--sf-border)] px-4 py-3">

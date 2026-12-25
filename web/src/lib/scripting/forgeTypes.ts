@@ -126,7 +126,7 @@ declare namespace forge {
   namespace physics2d {
     /** Apply a continuous force (2D) */
     function applyForce(entityId: string, forceX: number, forceY: number): void;
-    /** Apply an instant impulse (2D) */
+    /** Apply an instant impulse (2D). On a character, the sideways part lasts one step: its controller sets that speed in every frame */
     function applyImpulse(entityId: string, impulseX: number, impulseY: number): void;
     /** Get current velocity (2D) */
     function getVelocity(entityId: string): { x: number; y: number } | null;
@@ -458,15 +458,15 @@ declare namespace forge {
     function advance(): void;
     /** Skip typewriter animation */
     function skip(): void;
-    /** Set a dialogue variable */
+    /** Set a dialogue variable: text, a number, true or false, or lists and objects of these */
     function setVariable(treeId: string, key: string, value: any): void;
-    /** Get a dialogue variable */
+    /** Get a dialogue variable. You see your own change at once, and what a dialogue changed from the next frame or dialogue event */
     function getVariable(treeId: string, key: string): any;
-    /** Register a callback for dialogue start events */
+    /** Register a callback for dialogue start events. A second one in the same script replaces the first */
     function onStart(callback: (treeId: string) => void): void;
-    /** Register a callback for dialogue end events */
+    /** Register a callback for dialogue end events. A second one in the same script replaces the first */
     function onEnd(callback: () => void): void;
-    /** Register a callback for choice selection events */
+    /** Register a callback for choice selection events. A second one in the same script replaces the first */
     function onChoice(callback: (choiceId: string, choiceText: string) => void): void;
   }
 

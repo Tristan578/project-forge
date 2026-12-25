@@ -23,8 +23,8 @@ Gives an entity player-controlled movement with physics-based walking and jumpin
 | Property | Description |
 |---|---|
 | Speed | Movement speed (units/sec), range 0-20 |
-| Jump Height | Peak height of a jump, range 0-20 |
-| Gravity Scale | Multiplier on gravity, range 0-5 |
+| Jump Height | Height of a jump in metres. The slider ends at the height of a jump that takes 1.5 seconds |
+| Gravity Scale | Multiplier on gravity, range 0-5. 3D only: a 2D character uses Gravity under 2D Physics |
 | Double Jump | Allow a second jump while airborne |
 
 ### Health
@@ -128,15 +128,15 @@ Defines a rule for winning the game. Choose Score, Collect All, or Reach Goal.
 | Goal ID | Entity ID to reach for the Reach Goal type |
 
 ### Dialogue Trigger
-Starts a dialogue tree when the player comes within range or presses an interact key. Requires a dialogue tree created in the **Dialogue Editor** panel.
+Starts a dialogue tree when the player comes within range or presses an interact key. Requires a dialogue tree created in the **Dialogue Editor** panel, and an entity with a **Character Controller** as the player. If another dialogue is running, this one starts when that ends.
 
 | Property | Description |
 |---|---|
 | Tree | The dialogue tree to start |
 | Radius | Distance at which the trigger activates |
-| Require Interact | Wait for a key press rather than proximity alone |
-| Key | Interaction key (default: E) |
-| One Shot | Trigger the dialogue only once |
+| Require Interact | Wait for the player to press the action rather than starting on proximity alone |
+| Action | The input action to wait for, from the scene's **Input Bindings** (default: `interact`, the E key) |
+| One Shot | Trigger the dialogue only once per Play session. Without it, a proximity trigger fires each time the player comes near |
 
 ## Tips
 

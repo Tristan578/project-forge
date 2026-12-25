@@ -3,17 +3,24 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
-import { saveSceneToCloud } from '@/lib/projects/cloudSave';
-import { planFileSet, rememberAddedSets, type SetChoice } from '@/lib/scenes/projectSet';
+import { replaceNewerSave, saveSceneToCloud } from '@/lib/projects/cloudSave';
+import { keepSetForLater, planFileSet, rememberAddedSets, type SetChoice } from '@/lib/scenes/projectSet';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
+import { noticeFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
-import { showError } from '@/lib/toast';
-import { Save, FolderOpen, FilePlus, Download, Cloud, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
+import { isOpenSceneOnlyHere, type NewestSave } from '@/lib/projects/cloudScenes';
+import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
+import type { SceneEntry } from '@/lib/scenes/sceneManager';
+import { dismissToast, showError, showInfo, showPersistentError, showPersistentInfo } from '@/lib/toast';
+import { commitPendingEdits } from '@/lib/workspace/commitPendingEdits';
+import { hasScriptDrafts } from '@/stores/scriptDraftStore';
+import { Save, FolderOpen, FilePlus, FileDown, Download, Cloud, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
 import { ExportDialog } from './ExportDialog';
+import { SaveConflictDialog } from './SaveConflictDialog';
 import { SceneBrowser } from './SceneBrowser';
 import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import {
@@ -40,9 +47,13 @@ import {
 // plain error (a storage write refused) set no lockout and is reported as the
 // failure it is. Same sentence the Scene Browser's `switchScene` shows.
 
+/** One message about cloud saves at a time. */
+const CLOUD_SAVE_TOAST = 'cloud-save';
+
 export function SceneToolbar() {
   const sceneName = useEditorStore((s) => s.sceneName);
   const sceneModified = useEditorStore((s) => s.sceneModified);
+  const cloudModified = useEditorStore((s) => s.cloudModified);
   const saveScene = useEditorStore((s) => s.saveScene);
   const loadScene = useEditorStore((s) => s.loadScene);
   const newScene = useEditorStore((s) => s.newScene);
@@ -60,6 +71,9 @@ export function SceneToolbar() {
   const cloudSaveStatus = useEditorStore((s) => s.cloudSaveStatus);
   const saveToCloud = useEditorStore((s) => s.saveToCloud);
   const setCloudSaveStatus = useEditorStore((s) => s.setCloudSaveStatus);
+  const setCloudModified = useEditorStore((s) => s.setCloudModified);
+  const openSceneModified = useEditorStore((s) => s.openSceneModified);
+  const setOpenSceneModified = useEditorStore((s) => s.setOpenSceneModified);
   const setLastCloudSave = useEditorStore((s) => s.setLastCloudSave);
   // Set while the engine is holding a scene it REJECTED rather than this
   // project's. `saveScene`/`saveToCloud` already refuse in that state, but a
@@ -74,6 +88,7 @@ export function SceneToolbar() {
   const [editValue, setEditValue] = useState(sceneName);
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [showSceneBrowser, setShowSceneBrowser] = useState(false);
+  const [conflict, setConflict] = useState<{ projectId: string; newest: NewestSave; mine: SceneEntry } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Correlation ids for the two exports this toolbar can be waiting on, or null
   // when it is waiting on neither. These replace the plain pending-flags that
@@ -91,6 +106,7 @@ export function SceneToolbar() {
       if (downloadId !== null && isSceneExportResponseFor(downloadId, e.detail)) {
         pendingDownloadRef.current = null;
         downloadSceneFile(e.detail.json, e.detail.name);
+        if (!projectId) setOpenSceneModified(false);
       }
 
       const cloudSaveId = pendingCloudSaveRef.current;
@@ -100,21 +116,34 @@ export function SceneToolbar() {
         // Persist the music arrangement alongside the scene (#9854) so it
         // survives save → reopen through the same project payload.
         const arrangement = useMusicArrangementStore.getState().serialize();
+        setCloudSaveStatus('saving');
+        // What changes from here on is not in this save.
+        setCloudModified(false);
+        setOpenSceneModified(false);
         const forgetAdded = rememberAddedSets(projectId);
         void saveSceneToCloud(projectId, name, json, arrangement).then((result) => {
+          // Another project can be open by now.
+          if (useEditorStore.getState().projectId !== projectId) return;
           if (result.ok && result.savedAt) {
             setCloudSaveStatus('saved');
             setLastCloudSave(result.savedAt);
             forgetAdded();
-          } else {
-            setCloudSaveStatus('error');
+            if (result.isPartial) setCloudModified(true);
+            dismissToast(CLOUD_SAVE_TOAST);
+            if (result.message) showPersistentInfo(result.message, { id: CLOUD_SAVE_TOAST });
+            return;
           }
+          setCloudSaveStatus('error');
+          setCloudModified(true);
+          setOpenSceneModified(true);
+          if (result.conflict) setConflict({ projectId, ...result.conflict });
+          else showPersistentError(result.message ?? 'Your project was not saved to the cloud. Try again.', { id: CLOUD_SAVE_TOAST });
         });
       }
     };
     window.addEventListener(SCENE_EXPORTED_EVENT, handleExported as EventListener);
     return () => window.removeEventListener(SCENE_EXPORTED_EVENT, handleExported as EventListener);
-  }, [projectId, setCloudSaveStatus, setLastCloudSave]);
+  }, [projectId, setCloudSaveStatus, setLastCloudSave, setCloudModified, setOpenSceneModified]);
 
   const handleSave = useCallback(() => {
     if (sceneLoadError) {
@@ -149,15 +178,45 @@ export function SceneToolbar() {
     saveToCloud(requestId);
   }, [projectId, saveToCloud, sceneLoadError]);
 
+  const handleReplaceNewer = () => {
+    if (!conflict) return;
+    replaceNewerSave(conflict.projectId, conflict.newest);
+    setConflict(null);
+    // Exported again, because the author can have gone on working.
+    handleCloudSave();
+  };
+
+  const handleOpenNewer = () => {
+    if (!conflict) return;
+    try {
+      keepScenesHere(conflict.projectId, [conflict.mine]);
+      keepSetForLater(conflict.projectId);
+    } catch (error) {
+      console.error('[Scenes] The scene, or the menus and conversations, could not be kept in this browser:', error);
+      showError(`This browser has no room to keep your version of the scene "${conflict.mine.name.slice(0, 40)}", or your menus and conversations. `
+        + 'Nothing was changed. Cancel and download the scene as a file, or free up browser storage, and try again.');
+      return;
+    }
+    window.location.reload();
+  };
+
   const handleLoad = useCallback(async () => {
     const json = await openSceneFilePicker();
     if (!json) return;
+    // First, because the question below and `loadScene` have to see the same file.
+    let file: ReturnType<typeof turnOffFileScripts>;
+    try {
+      file = turnOffFileScripts(json);
+    } catch {
+      // It is nested too deeply, which `loadScene` refuses in the same words.
+      const refusal = { kind: 'unreadable' } as const;
+      showSceneLoadRefusal(`The scene was not loaded. ${describeSceneLoadRefusal(refusal)} The current scene is unchanged.`, refusal);
+      return;
+    }
     // Its menus, HUDs and dialogue would join the project's (#10571). Ask before anything is loaded.
     let projectSet: SetChoice = 'both';
     // For a file that cannot be read this is `null`, and `loadScene` refuses it below.
-    // When #10573 turns the scripts of a file off, do it before this call: this and
-    // `loadScene` have to see the same file.
-    const plan = planFileSet(json, 'both', { scenes, activeSceneId });
+    const plan = planFileSet(file.json, 'both', { scenes, activeSceneId });
     if (plan?.differs) {
       const choice = await useProjectSetChoiceStore.getState().ask({ source: 'file', ...plan });
       if (choice === null) return;
@@ -168,7 +227,7 @@ export function SceneToolbar() {
     // and saving of the current scene stays enabled (#10056).
     let accepted: boolean;
     try {
-      accepted = loadScene(json, { rejectionStrandsEditor: false, projectSet });
+      accepted = loadScene(file.json, { rejectionStrandsEditor: false, projectSet });
     } catch (error) {
       // A THROWN dispatch is re-raised after `loadScene` has locked saving
       // (#10079, #10202): the import may have half-applied over the current
@@ -185,7 +244,9 @@ export function SceneToolbar() {
       // `sceneLoadRefusal()` says which of those it was.
       const refusal = sceneLoadRefusal();
       showSceneLoadRefusal(`The scene was not loaded. ${describeSceneLoadRefusal(refusal)} The current scene is unchanged.`, refusal);
+      return;
     }
+    noticeFileScripts(file.turnedOff, { offer: true });
   }, [loadScene, sceneLoadRefusal, scenes, activeSceneId]);
 
   /**
@@ -226,34 +287,46 @@ export function SceneToolbar() {
   }, [newScene, reportNewSceneFailure]);
 
   const handleNew = useCallback(async () => {
-    if (sceneModified) {
-      if (!await confirm('Discard unsaved changes and create a new scene?')) return;
+    // Other scenes, menus and conversations stay, so only the open scene counts.
+    if (sceneModified || openSceneModified || hasScriptDrafts() || (projectId !== null && await isOpenSceneOnlyHere(projectId))) {
+      if (!await confirm('Replace the open scene with a new one? Its unsaved changes will be lost.')) return;
     }
     runNewScene();
-  }, [runNewScene, sceneModified, confirm]);
+  }, [runNewScene, sceneModified, openSceneModified, projectId, confirm]);
+
+  // The save may run a moment after the key press or the click, and must see the state of then.
+  const saveRef = useRef(handleSave);
+  const downloadRef = useRef(handleSave);
+  useEffect(() => {
+    saveRef.current = projectId ? handleCloudSave : handleSave;
+    downloadRef.current = handleSave;
+  }, [projectId, handleCloudSave, handleSave]);
 
   // Ctrl+S shortcut
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key === 's') {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         // Delegate rather than re-inline the download path: it used to be a copy
         // of handleSave's body, which is one more place the request-id wiring
         // could be forgotten.
-        if (projectId) {
-          handleCloudSave();
-        } else {
-          handleSave();
+        if (e.repeat) return;
+        commitPendingEdits(() => saveRef.current());
+        // The engine answers with the scene from before Play (#10615). A refusal has
+        // its own message.
+        if (engineMode !== 'edit' && !sceneLoadError) {
+          showInfo('Saving your scene as it was before Play. Changes made during Play are not saved.');
         }
       }
       if (e.ctrlKey && e.shiftKey && e.key === 'N') {
         e.preventDefault();
-        runNewScene();
+        // As the button does, which is off while the game runs.
+        if (engineMode === 'edit') void handleNew();
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [handleSave, runNewScene, projectId, handleCloudSave]);
+  }, [handleNew, engineMode, sceneLoadError]);
 
   const handleExport = useCallback(() => {
     setShowExportDialog(true);
@@ -265,6 +338,13 @@ export function SceneToolbar() {
     <>
       <ExportDialog isOpen={showExportDialog} onClose={() => setShowExportDialog(false)} />
       <SceneBrowser isOpen={showSceneBrowser} onClose={() => setShowSceneBrowser(false)} />
+      <SaveConflictDialog
+        open={conflict !== null && conflict.projectId === projectId}
+        savedAt={conflict?.newest.updatedAt ?? null}
+        onOpenNewer={handleOpenNewer}
+        onReplace={handleReplaceNewer}
+        onClose={() => setConflict(null)}
+      />
       <div className="flex items-center gap-1">
       {/* Scene name (click to edit) */}
       {editing ? (
@@ -296,7 +376,7 @@ export function SceneToolbar() {
           title="Click to rename scene"
         >
           {sceneName}
-          {sceneModified && <span className="ml-0.5 text-yellow-500">*</span>}
+          {(sceneModified || (projectId !== null && cloudModified)) && <span className="ml-0.5 text-yellow-500">*</span>}
         </button>
       )}
 
@@ -326,14 +406,28 @@ export function SceneToolbar() {
 
       {/* Save button */}
       <button
-        onClick={handleSave}
+        onClick={() => commitPendingEdits(() => saveRef.current())}
         disabled={!isEdit}
         className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
-        title="Save (Ctrl+S)"
+        title={!isEdit ? 'Press Stop to save here. Ctrl+S, or Cmd+S on a Mac, saves the scene as it was before Play.'
+          : projectId ? 'Save the project to the cloud (Ctrl+S, or Cmd+S on a Mac)' : 'Save (Ctrl+S, or Cmd+S on a Mac)'}
         aria-label="Save"
       >
         <Save size={13} />
       </button>
+
+      {/* Without a project, Save does this. */}
+      {projectId && (
+        <button
+          onClick={() => commitPendingEdits(() => downloadRef.current())}
+          disabled={!isEdit}
+          className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
+          title="Download this scene as a .forge file"
+          aria-label="Download as a file"
+        >
+          <FileDown size={13} />
+        </button>
+      )}
 
       {/* Cloud save indicator — accessible with live region for screen readers */}
       {projectId && (

@@ -325,12 +325,12 @@ Scope: `scene:read` | Token cost: 0
 
 ### `load_scene`
 
-Load a scene from a JSON string (.forge format). Replaces the entire current scene. UI screens and dialogue trees in it are joined with the project's; see "menus".
+Load a scene from a JSON string (.forge format). Replaces the entire current scene. Its scripts arrive turned off, and the person turns on those they trust in the Scripts panel. UI screens and dialogue trees in it are joined with the project's; see "menus".
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `json` | string | Yes | Complete scene JSON in .forge format |
 | `menus` | `"both"` \| `"project"` \| `"incoming"` | No | What to do with the UI screens and dialogue trees in the file, when they differ from the project's. "both" (default) keeps everything, and the project's own theme, "project" leaves out the file's, "incoming" replaces the project's for good. |
+| `json` | string | Yes | Complete scene JSON in .forge format |
 
 **Example:**
 ```json
@@ -714,8 +714,8 @@ Restore a recovery checkpoint by ID, replacing the active project with its snaps
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `checkpointId` | string | Yes | ID of the checkpoint to restore |
 | `menus` | `"both"` \| `"project"` \| `"incoming"` | No | What to do with the UI screens and dialogue trees in the checkpoint, when they differ from the project's. "both" (default) keeps everything, and the project's own theme, "project" leaves out the checkpoint's, "incoming" replaces the project's for good. |
+| `checkpointId` | string | Yes | ID of the checkpoint to restore |
 
 **Example:**
 ```json
@@ -2525,7 +2525,7 @@ Copy a script from the library and attach it to an entity
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `scriptId` | string | Yes | Library script ID or name |
+| `scriptId` | string | Yes | Library script ID, from list_library_scripts. A name is not accepted |
 | `entityId` | string | Yes | Entity to attach the script to |
 
 **Example:**
@@ -2899,7 +2899,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `delete_audio_bus`
 
-Delete a custom audio bus (cannot delete master/default buses)
+Delete an audio bus. The master and sfx buses cannot be deleted. Sounds of a deleted bus play on sfx.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -5463,15 +5463,13 @@ Set which entity is the active game camera for play mode
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string | Yes | Entity ID to make active camera (or null to clear) |
+| `entityId` | string,null | Yes | Entity ID to make active camera (or null to clear) |
 
 **Example:**
 ```json
 {
   "command": "set_active_game_camera",
-  "params": {
-    "entityId": "entity_1"
-  }
+  "params": {}
 }
 ```
 
@@ -6141,13 +6139,13 @@ Create a new UI screen (menu or HUD) for the game. Screens belong to the project
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
+| `scenes` | undefined | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 | `name` | string | Yes | Screen name (e.g., 'HUD', 'Pause Menu') |
 | `preset` | `"blank"` \| `"hud"` \| `"main_menu"` \| `"pause_menu"` \| `"game_over"` \| `"inventory"` \| `"dialog"` | No | Optional screen preset with pre-built widgets |
 | `showOnStart` | boolean | No | Auto-show when Play mode starts |
 | `showOnKey` | string | No | Key to toggle visibility (e.g., 'Escape', 'Tab') |
 | `backgroundColor` | string | No | Screen backdrop color (CSS color string) |
 | `blockInput` | boolean | No | Block 3D input when screen is visible |
-| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 
 **Example:**
 ```json
@@ -6229,6 +6227,7 @@ Update screen properties (name, transition, visibility settings, and the scenes 
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
+| `scenes` | undefined | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 | `screenId` | string | Yes | Screen ID or name |
 | `name` | string | No |  |
 | `showOnStart` | boolean | No |  |
@@ -6237,7 +6236,6 @@ Update screen properties (name, transition, visibility settings, and the scenes 
 | `blockInput` | boolean | No |  |
 | `transition` | object | No |  |
 | `zIndex` | number | No |  |
-| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 
 **Example:**
 ```json
@@ -7018,7 +7016,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `publish_game`
 
-Publish the current project to a shareable URL
+Publish the current project to a shareable URL. The game is the start scene, as last saved to the cloud, not the scene that is open
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -7570,7 +7568,7 @@ Configure 2D physics on an entity
 | `mass` | number | No | Mass (dynamic bodies only) |
 | `friction` | number | No | Surface friction (0-2) |
 | `restitution` | number | No | Bounciness (0-1) |
-| `gravityScale` | number | No | Gravity multiplier |
+| `gravityScale` | number | No | Gravity multiplier. Use 0 for a game seen from above: a character then moves in all four directions and does not jump |
 | `isSensor` | boolean | No | Trigger volume (no collision response) |
 | `lockRotation` | boolean | No | Prevent rotation |
 | `continuousDetection` | boolean | No | CCD for fast objects |

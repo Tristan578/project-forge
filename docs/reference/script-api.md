@@ -39,6 +39,25 @@ namespace set).
 | `forge.setVisibility(entityId, visible)` | `void` | Show or hide an entity |
 | `forge.setEmissive(entityId, r, g, b, intensity?)` | `void` | Set emissive glow (RGB + intensity) |
 
+## In a published game
+
+Published games run the same scripts, on a web domain of their own, once that is switched on. These parts do not work there yet:
+
+| Part | What happens |
+|---|---|
+| `forge.ai`, `forge.asset`, `forge.leaderboard`, `forge.audio.detectLoopPoints` and `getWaveform` | The call fails with a reason |
+| `forge.scene.load` | Nothing. Only the scene that was open when you published is in the game |
+| `forge.ui.showScreen` and other game UI, `forge.dialogue`, sound, `forge.sprite` animation | Nothing |
+| `forge.i18n` | Returns the source text |
+
+`forge.log` writes to the browser's console. These stop the game with a message, and the player can start it again:
+
+- a script that does not answer for 5 seconds
+- scripts that send messages without end, which also ends Play in the editor
+- a script that calls `forge.scene.restart()` within a second of the start, five times in a row
+
+`forge.scene.reset()` ends a published game, with a button to play it again.
+
 ## forge.scene
 
 | Function | Returns | Description |
@@ -109,7 +128,7 @@ whenever it is non-zero — that is, for **both** of its directions — so
 | Function | Returns | Description |
 |----------|---------|-------------|
 | `forge.physics2d.applyForce(entityId, forceX, forceY)` | `void` | Apply continuous force (2D) |
-| `forge.physics2d.applyImpulse(entityId, impulseX, impulseY)` | `void` | Apply instant impulse (2D) |
+| `forge.physics2d.applyImpulse(entityId, impulseX, impulseY)` | `void` | Apply instant impulse (2D). On a character with a Character Controller, the sideways part lasts one step, because the controller sets the sideways speed in every frame |
 | `forge.physics2d.getVelocity(entityId)` | `{x, y} \| null` | Current velocity (2D) |
 | `forge.physics2d.getAngularVelocity(entityId)` | `number \| null` | Current angular velocity (rad/s) |
 | `forge.physics2d.raycast(ox, oy, dx, dy, maxDistance?)` | `Promise<hit \| null>` | First hit `{entityId, point, normal, distance}` |
@@ -328,11 +347,13 @@ function onUpdate() {
 | `forge.dialogue.end()` | `void` | End the current dialogue |
 | `forge.dialogue.advance()` | `void` | Advance to the next node (text nodes only) |
 | `forge.dialogue.skip()` | `void` | Skip typewriter animation |
-| `forge.dialogue.setVariable(treeId, key, value)` | `void` | Set a dialogue variable |
-| `forge.dialogue.getVariable(treeId, key)` | `any` | Get a dialogue variable |
+| `forge.dialogue.setVariable(treeId, key, value)` | `void` | Set a dialogue variable: text, a number, true or false, or lists and objects of these |
+| `forge.dialogue.getVariable(treeId, key)` | `any` | Get a dialogue variable. You see your own change at once, and what a dialogue changed from the next frame or dialogue event |
 | `forge.dialogue.onStart(cb)` | `void` | Callback on dialogue start; `cb(treeId)` |
 | `forge.dialogue.onEnd(cb)` | `void` | Callback on dialogue end |
 | `forge.dialogue.onChoice(cb)` | `void` | Callback on choice; `cb(choiceId, choiceText)` |
+
+Each script has one callback of each kind. A second `onStart`, `onEnd` or `onChoice` in the same script replaces the first.
 
 ## forge.sprite
 

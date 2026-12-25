@@ -10,9 +10,11 @@ use bevy::prelude::*;
 use bevy_rapier2d::prelude::*;
 
 use super::character_controller::{has_character_controller, CharacterMotionState};
-use super::engine_mode::EngineMode;
+use super::component_resync::ComponentResync;
+use super::engine_mode::{ComponentResyncSet, EngineMode, ModeFollowSet, ModeRestoreSet};
 use super::entity_id::EntityId;
 use super::game_components::GameComponents;
+use super::pending_commands::PendingCommands;
 use super::project_type::ProjectType;
 use super::physics_2d::{BodyType2d, ColliderShape2d, JointType2d, Physics2dData, Physics2dEnabled, PhysicsJoint2d};
 
@@ -107,7 +109,8 @@ fn manage_physics2d_lifecycle(
         (Entity, &Physics2dData, &Transform, Option<&GameComponents>),
         (With<Physics2dEnabled>, Without<RigidBody>),
     >,
-    to_detach: Query<Entity, (With<RigidBody>, With<Physics2dEnabled>)>,
+    // Not only those that are enabled now: a script can have disabled one.
+    to_detach: Query<Entity, With<RigidBody>>,
     mut rapier_config: Query<&mut RapierConfiguration>,
     mut prev_mode: Local<Option<EngineMode>>,
 ) {
@@ -134,8 +137,16 @@ fn manage_physics2d_lifecycle(
             let collider = make_collider_2d(physics_data);
             let rigid_body = to_rapier_body_2d(&physics_data.body_type);
 
+            // A 2D character on a DYNAMIC body is moved through that body's
+            // velocity by `system_character_controller` (#10378).
+            let is_character = is_2d
+                && matches!(physics_data.body_type, BodyType2d::Dynamic)
+                && components.is_some_and(has_character_controller);
+
+            // A character stays upright: walking against an edge would tip it over,
+            // and lying on its side it stands on another part of its shape.
             let mut locked_axes = LockedAxes::empty();
-            if physics_data.lock_rotation {
+            if physics_data.lock_rotation || is_character {
                 locked_axes |= LockedAxes::ROTATION_LOCKED;
             }
 
@@ -182,17 +193,11 @@ fn manage_physics2d_lifecycle(
                 ec.insert(Ccd::enabled());
             }
 
-            // A 2D character on a DYNAMIC body is moved through that body's
-            // velocity by `system_character_controller` (#10378), which keeps
-            // its jump budget, coyote time and input buffer here. Inserted
-            // fresh each Play so no fall speed or spent jump survives a Stop;
-            // `insert_if_new` because a 3D lifecycle may already own one.
-            // A kinematic or static 2D character gets none and keeps the
-            // legacy direct-translation path.
-            if is_2d
-                && matches!(physics_data.body_type, BodyType2d::Dynamic)
-                && components.is_some_and(has_character_controller)
-            {
+            // Its jump budget, coyote time and input buffer. Inserted fresh each
+            // Play so no fall speed or spent jump survives a Stop; `insert_if_new`
+            // because a 3D lifecycle may already own one. A kinematic or static 2D
+            // character gets none and keeps the legacy direct-translation path.
+            if is_character {
                 ec.insert_if_new(CharacterMotionState::default());
             }
         }
@@ -310,8 +315,8 @@ mod dynamic_character_jump {
     //! reads Rapier's narrow phase, which only a stepped simulation fills.
     use super::*;
     use crate::core::game_components::{
-        system_character_controller, CharacterControllerData, GameComponentData,
-        GameComponentRuntime, GameComponents,
+        system_character_controller, system_moving_platform, CharacterControllerData, GameComponentData,
+        GameComponentRuntime, GameComponents, MovingPlatformData, PlatformLoopMode,
     };
     use crate::core::input::{ActionValue, InputState};
     use bevy::time::TimeUpdateStrategy;
@@ -339,7 +344,7 @@ mod dynamic_character_jump {
         app.insert_resource(InputState::default());
         app.add_systems(
             Update,
-            (manage_physics2d_lifecycle, sync_gravity2d, system_character_controller).chain(),
+            (manage_physics2d_lifecycle, sync_gravity2d, system_moving_platform, system_character_controller).chain(),
         );
 
         app.world_mut().spawn((
@@ -544,6 +549,198 @@ mod dynamic_character_jump {
         assert!((end - STANDING_Y).abs() < 0.05, "back on the floor after two seconds, got y={end}");
     }
 
+    /// A platform in the scene, 4 units long, at `x` with its top at the height of the floor.
+    fn platform(app: &mut App, x: f32, waypoints: Vec<[f32; 3]>, speed: f32) -> Entity {
+        let mut components = GameComponents::default();
+        components.components.push(GameComponentData::MovingPlatform(MovingPlatformData {
+            speed,
+            waypoints,
+            pause_duration: 0.0,
+            loop_mode: PlatformLoopMode::PingPong,
+        }));
+        app.world_mut()
+            .spawn((
+                EntityId::new("platform"),
+                RigidBody::KinematicPositionBased,
+                Collider::cuboid(2.0, 0.5),
+                Friction::coefficient(0.5),
+                components,
+                Transform::from_xyz(x, FLOOR_TOP + 0.5, 0.0),
+            ))
+            .id()
+    }
+
+    fn place(app: &mut App, player: Entity, x: f32, y: f32) {
+        app.world_mut().get_mut::<Transform>(player).unwrap().translation = Vec3::new(x, y, 0.0);
+        app.world_mut().get_mut::<Velocity>(player).unwrap().linear = Vec2::ZERO;
+    }
+
+    /// The controller writes the horizontal speed every frame. With 0 for "no key", a
+    /// platform slid away from under its rider (#10378).
+    #[test]
+    fn a_standing_player_rides_a_platform_that_moves_sideways_and_turns_around() {
+        let (mut app, player) = sim(controller(2.0, false));
+        let platform = platform(&mut app, 5.0, vec![[0.0; 3], [6.0, 0.0, 0.0]], 3.0);
+        place(&mut app, player, 5.0, STANDING_Y + 1.02);
+        let x = |app: &App, entity| app.world().get::<Transform>(entity).unwrap().translation.x;
+        for _ in 0..20 {
+            frame(&mut app, player, false, false);
+        }
+        let offset = x(&app, player) - x(&app, platform);
+        let (mut far, mut back) = (f32::MIN, f32::MAX);
+        // There and back again takes four seconds.
+        for i in 0..240 {
+            let at = frame(&mut app, player, false, false);
+            let now = at.x - x(&app, platform);
+            assert!((now - offset).abs() < 0.3, "frame {i}: the player slid from {offset} to {now}");
+            assert!((at.y - STANDING_Y - 1.0).abs() < 0.05, "frame {i}: fell off, y={}", at.y);
+            far = far.max(x(&app, platform));
+            if far > 10.9 {
+                back = back.min(x(&app, platform));
+            }
+        }
+        assert!(far > 10.9 && back < 6.0, "inert fixture: the platform went to {far} and back to {back}");
+    }
+
+    #[test]
+    fn walking_on_a_moving_platform_adds_to_its_speed() {
+        let (mut app, player) = sim(controller(2.0, false));
+        platform(&mut app, 5.0, vec![[0.0; 3], [60.0, 0.0, 0.0]], 3.0);
+        place(&mut app, player, 3.6, STANDING_Y + 1.02);
+        for _ in 0..20 {
+            frame(&mut app, player, false, false);
+        }
+        let start = frame(&mut app, player, false, false).x;
+        let mut end = start;
+        // At 5 units a second on 4 units of platform, before the edge comes.
+        for _ in 0..24 {
+            end = frame(&mut app, player, false, true).x;
+        }
+        assert!((end - start - 0.4 * 8.0).abs() < 0.35, "0.4 s at 3 + 5 units a second, covered {}", end - start);
+    }
+
+    #[test]
+    fn a_player_jumps_again_and_again_on_a_lift_that_goes_up() {
+        let (mut app, player) = sim(controller(3.0, false));
+        platform(&mut app, 5.0, vec![[0.0; 3], [0.0, 60.0, 0.0]], 3.0);
+        place(&mut app, player, 5.0, STANDING_Y + 1.02);
+        for _ in 0..20 {
+            frame(&mut app, player, false, false);
+        }
+        for jump in 0..3 {
+            frame(&mut app, player, true, false);
+            let mut fastest = f32::MIN;
+            for _ in 0..90 {
+                frame(&mut app, player, false, false);
+                fastest = fastest.max(app.world().get::<Velocity>(player).unwrap().linear.y);
+            }
+            assert!(fastest > 6.0, "jump {jump} did not launch, fastest {fastest}");
+        }
+    }
+
+    #[test]
+    fn a_player_jumps_from_a_slope_and_from_a_floor_that_was_made_after_it() {
+        for angle in [0.0_f32, 0.5] {
+            let (mut app, player) = sim(controller(2.0, false));
+            app.world_mut().spawn((
+                EntityId::new("ground"),
+                RigidBody::Fixed,
+                Collider::cuboid(6.0, 0.5),
+                Friction::coefficient(1.0),
+                Transform::from_xyz(10.0, 5.0, 0.0).with_rotation(Quat::from_rotation_z(angle)),
+            ));
+            place(&mut app, player, 10.0, 6.4);
+            for _ in 0..60 {
+                frame(&mut app, player, false, false);
+            }
+            let start = frame(&mut app, player, false, false).y;
+            assert!(start > 5.0, "inert fixture: at {angle} the player stands at {start}");
+            frame(&mut app, player, true, false);
+            let rise = apex_over(&mut app, player, 60) - start;
+            assert!((rise - 2.0).abs() < 0.35, "at {angle} the jump rose {rise}");
+        }
+    }
+
+    /// A coin or a zone is not something to stand on.
+    #[test]
+    fn a_sensor_under_the_player_gives_no_jump() {
+        let (mut app, player) = sim(controller(2.0, false));
+        app.world_mut().spawn((
+            EntityId::new("zone"),
+            RigidBody::Fixed,
+            Collider::cuboid(3.0, 20.0),
+            Sensor,
+            Transform::from_xyz(10.0, 30.0, 0.0),
+        ));
+        place(&mut app, player, 10.0, 40.0);
+        for _ in 0..30 {
+            frame(&mut app, player, false, false);
+        }
+        frame(&mut app, player, true, false);
+        assert!(app.world().get::<Velocity>(player).unwrap().linear.y < -3.0, "it must go on falling");
+    }
+
+    /// Nor is a wall: a press beside one in the air does nothing.
+    #[test]
+    fn a_press_while_falling_along_a_wall_does_nothing() {
+        let (mut app, player) = sim(controller(2.0, false));
+        app.world_mut().spawn((
+            EntityId::new("wall"),
+            RigidBody::Fixed,
+            Collider::cuboid(0.5, 20.0),
+            Friction::coefficient(0.6),
+            Transform::from_xyz(11.0, 30.0, 0.0),
+        ));
+        place(&mut app, player, 9.98, 40.0);
+        for _ in 0..30 {
+            frame(&mut app, player, false, true);
+        }
+        frame(&mut app, player, true, true);
+        assert!(app.world().get::<Velocity>(player).unwrap().linear.y < -3.0, "it must go on falling");
+    }
+
+    /// A top-down game: no gravity on the body, so both axes are steered, and a press
+    /// of the jump key moves nothing.
+    #[test]
+    fn a_body_without_gravity_is_steered_and_does_not_jump() {
+        let (mut app, player) = sim(controller(2.0, false));
+        app.world_mut().get_mut::<GravityScale>(player).unwrap().0 = 0.0;
+        place(&mut app, player, 0.0, 10.0);
+        frame(&mut app, player, true, false);
+        let mut at = Vec3::ZERO;
+        for _ in 0..60 {
+            at = frame(&mut app, player, false, true);
+        }
+        assert!((at.x - 5.0).abs() < 0.2 && (at.y - 10.0).abs() < 0.01, "ended at {at}");
+    }
+
+    /// Walking into an edge must not tip a character over, whatever its physics say.
+    #[test]
+    fn a_character_stays_upright_and_starts_each_game_fresh() {
+        let (mut app, player) = sim(controller(2.0, true));
+        app.world_mut().insert_resource(EngineMode::Edit);
+        app.world_mut().get_mut::<Physics2dData>(player).unwrap().lock_rotation = false;
+        app.world_mut().get_mut::<CharacterMotionState>(player).unwrap().jumps_used = 2;
+        app.update();
+        assert!(app.world().get::<CharacterMotionState>(player).is_none(), "Stop leaves nothing of the game");
+        app.world_mut().insert_resource(EngineMode::Play);
+        app.update();
+        assert_eq!(app.world().get::<LockedAxes>(player), Some(&LockedAxes::ROTATION_LOCKED));
+        assert_eq!(app.world().get::<CharacterMotionState>(player).unwrap().jumps_used, 0);
+    }
+
+    /// A scene file is not checked. One body at no finite place ends the simulation.
+    #[test]
+    fn a_speed_from_a_scene_file_that_is_no_number_leaves_the_player_where_it_is() {
+        for speed in [f32::NAN, f32::INFINITY, f32::MAX] {
+            let (mut app, player) = sim(CharacterControllerData { speed, ..controller(f32::MAX, false) });
+            for _ in 0..5 {
+                frame(&mut app, player, true, true);
+            }
+            assert!(app.world().get::<Transform>(player).unwrap().translation.is_finite(), "speed {speed}");
+        }
+    }
+
     /// On the floor the authored friction still applies, so a character keeps
     /// the grip its physics settings give it.
     #[test]
@@ -610,7 +807,7 @@ fn manage_joint2d_lifecycle(
     engine_mode: Res<EngineMode>,
     mut commands: Commands,
     to_attach: Query<(Entity, &PhysicsJoint2d), Without<ImpulseJoint>>,
-    to_detach: Query<Entity, (With<ImpulseJoint>, With<PhysicsJoint2d>)>,
+    to_detach: Query<Entity, With<ImpulseJoint>>,
     entity_id_query: Query<(Entity, &EntityId)>,
     mut prev_mode: Local<Option<EngineMode>>,
 ) {
@@ -702,6 +899,29 @@ fn manage_joint2d_lifecycle(
     }
 }
 
+/// Tell the browser the 2D physics of the scene after Stop. A script can switch it, and
+/// the browser heard of that. The next edit in the inspector would send it as the
+/// author's. 2D joints need no report: a script has no command that changes them.
+fn report_physics2d_after_stop(
+    mode: Res<EngineMode>,
+    mut was_playing: Local<bool>,
+    bodies: Query<(&EntityId, &Physics2dData, Has<Physics2dEnabled>)>,
+    mut removed: RemovedComponents<Physics2dData>,
+    ids: Query<&EntityId, Without<Physics2dData>>,
+    mut pending: ResMut<PendingCommands>,
+) {
+    let removed: Vec<Entity> = removed.read().collect();
+    let was_playing = std::mem::replace(&mut *was_playing, !mode.is_edit());
+    if !(was_playing && mode.is_edit()) {
+        return;
+    }
+    let now = bodies.iter().map(|(id, data, enabled)| (id, Some(data.clone()), enabled));
+    let gone = removed.into_iter().filter_map(|entity| ids.get(entity).ok()).map(|id| (id, None, false));
+    for (id, data, enabled) in now.chain(gone) {
+        pending.queue_component_resync(ComponentResync::Physics2d { entity_id: id.0.clone(), data, enabled });
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Plugin
 // ---------------------------------------------------------------------------
@@ -715,11 +935,13 @@ impl Plugin for Physics2dPlugin {
             .add_plugins(RapierDebugRenderPlugin::default())
             .init_resource::<Gravity2d>()
             .init_resource::<DebugPhysics2dEnabled>()
-            .add_systems(Update, (
-                manage_physics2d_lifecycle,
-                sync_debug_physics2d,
-                sync_gravity2d,
-                manage_joint2d_lifecycle,
-            ));
+            .add_systems(Update, (sync_debug_physics2d, sync_gravity2d))
+            .add_systems(
+                Update,
+                (manage_physics2d_lifecycle, manage_joint2d_lifecycle)
+                    .chain()
+                    .in_set(ModeFollowSet),
+            )
+            .add_systems(Update, report_physics2d_after_stop.after(ModeRestoreSet).before(ComponentResyncSet));
     }
 }
