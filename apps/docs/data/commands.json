@@ -1637,7 +1637,7 @@
     },
     {
       "name": "play",
-      "description": "Enter play mode — starts game simulation, snapshots scene state. It starts whether or not the game can be won: `winnable` in the answer says which, and the message names what is missing",
+      "description": "Enter play mode — starts game simulation, snapshots scene state. Always starts; the result says so when the game cannot be won yet.",
       "category": "runtime",
       "parameters": {
         "type": "object",
@@ -2195,11 +2195,16 @@
     },
     {
       "name": "new_scene",
-      "description": "Clear the current scene and start fresh with default settings. UI screens and dialogue trees belong to the project and are not changed.",
+      "description": "Clear the current scene and start a new one with default settings. A 3D scene starts with a light and a solid ground, as in the editor. UI screens and dialogue trees belong to the project and are not changed.",
       "category": "scene",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "empty": {
+            "type": "boolean",
+            "description": "Start without the light and the ground (default: false)"
+          }
+        }
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
@@ -5195,7 +5200,7 @@
     },
     {
       "name": "create_scene",
-      "description": "Create a new empty scene in the project. UI screens and dialogue trees belong to the project and are not changed.",
+      "description": "Create a new scene in the project. A 3D scene starts with a light and a solid ground named \"Ground\", a 2D scene is empty. UI screens and dialogue trees belong to the project and are not changed.",
       "category": "scene",
       "parameters": {
         "type": "object",
@@ -5640,7 +5645,7 @@
     },
     {
       "name": "set_completion_mode",
-      "description": "Set how the open scene's game counts as complete. \"win\" (what a scene with no mode plays as) needs at least one win condition the player can complete: without one, Play still starts and says that the game cannot be won, and verification fails. \"endless\", \"sandbox\" and \"narrative\" need none. A win condition the scene does have is still validated in every mode. Saved with the scene file and undoable from Scene Settings. Set it when the creator asks for a sandbox, endless or story game; never infer it from entity names.",
+      "description": "Set how the open scene's game counts as complete. \"win\" (what a scene with no mode plays as) needs a win condition the player can complete, and Play shows a note while there is none; \"endless\", \"sandbox\" and \"narrative\" need none. A win condition the scene does have is still validated in every mode. Saved with the scene file and undoable from Scene Settings. Set it when the creator asks for a sandbox, endless or story game; never infer it from entity names.",
       "category": "scene",
       "parameters": {
         "type": "object",
@@ -5790,6 +5795,39 @@
         "required": [
           "entityId",
           "componentName"
+        ]
+      },
+      "tokenCost": 0,
+      "requiredScope": "scene:write",
+      "destructive": false,
+      "visibility": "public"
+    },
+    {
+      "name": "set_game_part",
+      "description": "Give an object a part in a 3D game, with everything that needs: physics, game components and the links between objects. player: moved with the keys. coin: collected on touch. enemy: follows the player, who starts again when touched. goal: reach it to win. ground: solid to stand on. none: takes away what the last part added. Without entityId a new object is added on a free place. Coins win the game once all are collected, unless there is a goal. The same as the part buttons in the editor. Prefer this over adding physics and components one by one.",
+      "category": "game_components",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "part": {
+            "type": "string",
+            "enum": [
+              "player",
+              "coin",
+              "enemy",
+              "goal",
+              "ground",
+              "none"
+            ],
+            "description": "The part to play"
+          },
+          "entityId": {
+            "type": "string",
+            "description": "The object to change. Leave it out to add a new one."
+          }
+        },
+        "required": [
+          "part"
         ]
       },
       "tokenCost": 0,

@@ -278,7 +278,7 @@ export function SceneToolbar() {
   const runNewScene = useCallback(() => {
     let accepted: boolean;
     try {
-      accepted = newScene();
+      accepted = newScene({ starter: true });
     } catch (error) {
       showError(sceneDispatchFailureMessage('A new scene could not be created', error));
       return;

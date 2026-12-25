@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
-import { checkMilestone, type MilestoneId } from '@/lib/celebrations/milestones';
+import { checkMilestone, recordMilestone, type MilestoneId, type QuietMilestoneId } from '@/lib/celebrations/milestones';
 
 export interface ActiveCelebration {
   id: string;
@@ -16,7 +16,7 @@ export interface UseCelebrationsReturn {
   /** Dismiss the current celebration and advance the queue. */
   dismissCelebration: () => void;
   /** Manually trigger a milestone check (for external event sources). */
-  triggerMilestone: (milestone: MilestoneId) => void;
+  triggerMilestone: (milestone: Exclude<MilestoneId, QuietMilestoneId>) => void;
 }
 
 let _celebrationCounter = 0;
@@ -50,7 +50,7 @@ export function useCelebrations(): UseCelebrationsReturn {
   }, []);
 
   const triggerMilestone = useCallback(
-    (milestone: MilestoneId) => {
+    (milestone: Exclude<MilestoneId, QuietMilestoneId>) => {
       const data = checkMilestone(milestone);
       if (data) enqueueData(data.title, data.message);
     },
@@ -71,10 +71,6 @@ export function useCelebrations(): UseCelebrationsReturn {
       const count = state.nodeCount;
       if (count === prevCount) return;
 
-      if (prevCount === 0 && count > 0) {
-        const d = checkMilestone('FIRST_ENTITY');
-        if (d) enqueueData(d.title, d.message);
-      }
       if (prevCount < 50 && count >= 50) {
         const d = checkMilestone('ENTITY_COUNT_50');
         if (d) enqueueData(d.title, d.message);
@@ -90,25 +86,12 @@ export function useCelebrations(): UseCelebrationsReturn {
     return unsub;
   }, [enqueueData]);
 
-  // Subscribe to engine mode changes for FIRST_PLAY
-  useEffect(() => {
-    let playFired = false;
-    let prevMode = useEditorStore.getState().engineMode;
-
-    const unsub = useEditorStore.subscribe((state) => {
-      const mode = state.engineMode;
-      if (mode === prevMode) return;
-      prevMode = mode;
-
-      if (!playFired && mode === 'play') {
-        playFired = true;
-        const d = checkMilestone('FIRST_PLAY');
-        if (d) enqueueData(d.title, d.message);
-      }
-    });
-
-    return unsub;
-  }, [enqueueData]);
+  // Recorded only. A card over the first seconds of the first game hid the game, and took
+  // the Esc that should have stopped it (#10674).
+  useEffect(() => useEditorStore.subscribe((state, previous) => {
+    if (state.engineMode === 'play' && previous.engineMode !== 'play') recordMilestone('FIRST_PLAY');
+    if (state.gameWon && !previous.gameWon) recordMilestone('FIRST_WIN');
+  }), []);
 
   // Subscribe to pipeline status for FIRST_AI_GENERATION (#10170). Only a run
   // that actually finishes counts: 'executing' -> 'completed' is the one

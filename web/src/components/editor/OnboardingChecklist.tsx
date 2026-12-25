@@ -21,53 +21,53 @@ interface ChecklistTask {
   checkCompletion: (state: ReturnType<typeof useEditorStore.getState>) => boolean;
 }
 
+type EditorSnapshot = ReturnType<typeof useEditorStore.getState>;
+
+// `?? {}`: these run on whatever snapshot they are given, and must never throw.
+const hasComponent = (state: EditorSnapshot, type: string) =>
+  Object.values(state.allGameComponents ?? {}).some((list) => list.some((component) => component.type === type));
+
 const CHECKLIST_TASKS: ChecklistTask[] = [
   {
-    id: 'create-entity',
-    title: 'Create Your First Entity',
-    description: 'Add any entity to your scene',
+    id: 'add-player',
+    title: 'Add a player',
+    description: 'Press + at the top left and choose Player',
     category: 'basics',
-    checkCompletion: (state) => state.nodeCount > 1, // Excluding camera
+    checkCompletion: (state) => hasComponent(state, 'characterController'),
   },
   {
-    id: 'customize-material',
-    title: 'Customize a Material',
-    description: 'Change a material color or texture',
+    id: 'add-coin',
+    title: 'Add a coin or a goal',
+    description: 'Now there is a way to win',
     category: 'basics',
-    checkCompletion: (state) => {
-      if (!state.primaryMaterial) return false;
-      const [r, g, b] = state.primaryMaterial.baseColor;
-      // Check if color changed from default gray (0.5, 0.5, 0.5)
-      return r !== 0.5 || g !== 0.5 || b !== 0.5;
-    },
+    checkCompletion: (state) => hasComponent(state, 'collectible') || hasComponent(state, 'winCondition'),
   },
   {
-    id: 'add-physics',
-    title: 'Add Physics',
-    description: 'Enable physics on an entity',
+    id: 'press-play',
+    title: 'Press Play',
+    description: 'Walk with the arrow keys. Esc stops the game',
     category: 'basics',
-    checkCompletion: (state) => state.physicsEnabled,
+    checkCompletion: () => hasCelebrated('FIRST_PLAY'),
   },
   {
-    id: 'write-script',
-    title: 'Write a Script',
-    description: 'Add a script to any entity',
+    id: 'win-game',
+    title: 'Win your game',
+    description: 'Collect all coins or reach the goal',
     category: 'basics',
-    checkCompletion: (state) =>
-      Object.values(state.allScripts).some((s) => s.source.trim().length > 50),
+    checkCompletion: () => hasCelebrated('FIRST_WIN'),
   },
   {
     id: 'use-ai-chat',
-    title: 'Use AI Chat',
-    description: 'Send a message to the AI assistant',
+    title: 'Ask the AI',
+    description: 'Press Ctrl+K and say what you want',
     category: 'basics',
     checkCompletion: () =>
       useChatStore.getState().messages.filter((m) => m.role === 'user').length > 0,
   },
   {
     id: 'build-with-ai',
-    title: 'Build a Game with AI',
-    description: 'Describe a game and let AI build it',
+    title: 'Let the AI build a game',
+    description: 'Press "Make me a game" and describe it',
     category: 'basics',
     // Completion is recomputed from live state on every store change, so a
     // status check alone would untick the moment the next run starts. The
@@ -78,9 +78,9 @@ const CHECKLIST_TASKS: ChecklistTask[] = [
   },
   {
     id: 'export-game',
-    title: 'Export Your Game',
-    description: 'Export your game as a standalone file',
-    category: 'basics',
+    title: 'Download your game',
+    description: 'Press the download arrow at the top',
+    category: 'advanced',
     checkCompletion: () => {
       // Export success tracked via cloudSaveStatus or isExporting completed
       const state = useEditorStore.getState();
@@ -89,8 +89,8 @@ const CHECKLIST_TASKS: ChecklistTask[] = [
   },
   {
     id: 'create-prefab',
-    title: 'Create a Prefab',
-    description: 'Save an entity as a reusable prefab',
+    title: 'Save an object to use again',
+    description: 'Panels, then Prefabs',
     category: 'advanced',
     checkCompletion: () => {
       try {
@@ -103,15 +103,15 @@ const CHECKLIST_TASKS: ChecklistTask[] = [
   },
   {
     id: 'add-particles',
-    title: 'Add Particle Effects',
-    description: 'Add a particle system to your scene',
+    title: 'Add fire, smoke or sparks',
+    description: 'Complexity Level at the bottom left: Expert. Then Particles in the Inspector',
     category: 'advanced',
     checkCompletion: (state) => state.particleEnabled,
   },
   {
     id: 'add-audio',
-    title: 'Add Audio',
-    description: 'Add an audio component to an entity',
+    title: 'Add a sound',
+    description: 'Complexity Level at the bottom left: Intermediate. Then Audio in the Inspector',
     category: 'advanced',
     // Any entity carrying audio completes this, not just the most recently
     // changed one — the store holds a map now rather than a single component.
@@ -122,29 +122,26 @@ const CHECKLIST_TASKS: ChecklistTask[] = [
   },
   {
     id: 'build-ui',
-    title: 'Build a UI Screen',
-    description: 'Create a UI widget',
+    title: 'Make a menu or a score display',
+    description: 'The UI Builder tab on the right',
     category: 'advanced',
     checkCompletion: (state) => state.hudElements.length > 0,
   },
   {
     id: 'add-animation',
-    title: 'Use Skeletal Animation',
-    description: 'Load a GLTF model with animation',
+    title: 'Use a model that moves',
+    description: 'Assets tab: import a 3D model with animations',
     category: 'advanced',
     checkCompletion: (state) => state.primaryAnimationClip !== null,
   },
   {
     id: 'publish-game',
-    title: 'Publish to Cloud',
-    description: 'Publish your game to the cloud',
+    title: 'Publish your game',
+    description: 'So that others can play it',
     category: 'advanced',
     checkCompletion: (state) => state.projectId !== null && state.cloudSaveStatus === 'saved',
   },
 ];
-
-/** Basics tasks that do not gate the Advanced section (see `advancedUnlocked`). */
-const ADVANCED_GATE_EXEMPT = new Set(['build-with-ai']);
 
 const STORAGE_KEY = 'forge-checklist-dismissed';
 
@@ -153,7 +150,9 @@ export function OnboardingChecklist() {
     if (typeof window === 'undefined') return true;
     return !!window.localStorage.getItem(STORAGE_KEY);
   });
-  const [collapsed, setCollapsed] = useState(false);
+  // Closed at first: the hint in the view leads through the first steps, and open it covers
+  // a good part of a small view.
+  const [collapsed, setCollapsed] = useState(true);
   const [completedTasks, setCompletedTasks] = useState<Set<string>>(new Set());
 
   const tutorialCompleted = useOnboardingStore((s) => s.tutorialCompleted);
@@ -205,19 +204,10 @@ export function OnboardingChecklist() {
   const advancedCompleted = advancedTasks.filter((t) => completedTasks.has(t.id)).length;
   const totalCompleted = completedTasks.size;
   const totalTasks = CHECKLIST_TASKS.length;
-  // Advanced unlocks on the six ORIGINAL basics. "Build a Game with AI" was
-  // added later (#10170), and nothing about the unlock is persisted — it is
-  // recomputed from live state — so gating on it would re-lock Advanced for
-  // every returning user who had already earned it. It still counts toward the
-  // Basics and overall progress; it just isn't part of the gate.
-  const advancedUnlocked = basicsTasks
-    .filter((t) => !ADVANCED_GATE_EXEMPT.has(t.id))
-    .every((t) => completedTasks.has(t.id));
-
   const progressPercent = Math.round((totalCompleted / totalTasks) * 100);
 
   return (
-    <div className="fixed bottom-4 left-4 z-30 w-80 rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+    <div className="absolute bottom-2 left-2 z-10 w-72 max-w-[calc(100%-1rem)] rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2">
         <div className="flex items-center gap-2">
@@ -261,7 +251,7 @@ export function OnboardingChecklist() {
           </div>
 
           {/* Task lists */}
-          <div className="max-h-96 overflow-y-auto px-3 py-2">
+          <div className="max-h-[min(24rem,50vh)] overflow-y-auto px-3 py-2">
             {/* Basics */}
             <div className="mb-3">
               <div className="mb-2 flex items-center gap-2">
@@ -283,22 +273,14 @@ export function OnboardingChecklist() {
               </div>
             </div>
 
-            {/* Advanced (locked until basics done) */}
             <div>
               <div className="mb-2 flex items-center gap-2">
                 <h4 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                  Advanced
+                  Next steps
                 </h4>
-                {!advancedUnlocked && (
-                  <span className="rounded bg-amber-900/30 px-1.5 py-0.5 text-xs text-amber-400">
-                    Locked
-                  </span>
-                )}
-                {advancedUnlocked && (
-                  <span className="text-xs text-zinc-400">
-                    {advancedCompleted}/{advancedTasks.length}
-                  </span>
-                )}
+                <span className="text-xs text-zinc-400">
+                  {advancedCompleted}/{advancedTasks.length}
+                </span>
               </div>
               <div className="space-y-1.5">
                 {advancedTasks.map((task) => (
@@ -306,7 +288,6 @@ export function OnboardingChecklist() {
                     key={task.id}
                     task={task}
                     completed={completedTasks.has(task.id)}
-                    locked={!advancedUnlocked}
                   />
                 ))}
               </div>
@@ -320,7 +301,7 @@ export function OnboardingChecklist() {
                   <span className="font-semibold">All tasks complete!</span>
                 </div>
                 <p className="mt-1 text-green-400/80">
-                  You&apos;ve explored all the core features. Keep building!
+                  You did it all. Keep building!
                 </p>
               </div>
             )}
@@ -334,20 +315,14 @@ export function OnboardingChecklist() {
 function TaskItem({
   task,
   completed,
-  locked = false,
 }: {
   task: ChecklistTask;
   completed: boolean;
-  locked?: boolean;
 }) {
   return (
     <div
       className={`flex items-start gap-2 rounded px-2 py-1.5 transition-colors ${
-        locked
-          ? 'opacity-40'
-          : completed
-            ? 'bg-green-900/20'
-            : 'hover:bg-zinc-800'
+        completed ? 'bg-green-900/20' : 'hover:bg-zinc-800'
       }`}
     >
       {completed ? (

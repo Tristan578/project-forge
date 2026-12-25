@@ -49,6 +49,13 @@ vi.mock('../InitOverlay', () => ({
   InitOverlay: () => null,
 }));
 
+vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => <p>getting started</p> }));
+vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => null }));
+vi.mock('../StartHint', () => ({ StartHint: () => <p>start here</p> }));
+vi.mock('../SimpleScore', () => ({ SimpleScore: () => <p>score</p> }));
+vi.mock('@/lib/gameParts/startAgain', () => ({ notePlayStarted: vi.fn(), notePlayStopped: vi.fn() }));
+vi.mock('@/lib/audio/gameSounds', () => ({ startGameSounds: vi.fn(), stopGameSounds: vi.fn() }));
+
 vi.mock('../NoWayToWinNote', () => ({
   NoWayToWinNote: () => <p>no way to win</p>,
 }));
@@ -67,6 +74,7 @@ vi.mock('../ui-builder/UIRuntimeRenderer', () => ({
 
 import { useEditorStore } from '@/stores/editorStore';
 import { useViewport } from '@/hooks/useViewport';
+import { startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { useRenderErrorStore } from '@/stores/renderErrorStore';
 
@@ -119,6 +127,24 @@ describe('CanvasArea', () => {
 
   // #8887: the render-error notice must be mounted over the viewport, or a
   // stopped viewport is back to freezing with no explanation.
+  it('starts the sounds of the game with Play, and ends them with Stop (#10673)', () => {
+    mockEditorStore();
+    const { rerender } = render(<CanvasArea />);
+    expect(startGameSounds).not.toHaveBeenCalled();
+
+    mockEditorStore({ engineMode: 'play' });
+    rerender(<CanvasArea />);
+    expect(startGameSounds).toHaveBeenCalledTimes(1);
+
+    vi.mocked(stopGameSounds).mockClear();
+    mockEditorStore({ engineMode: 'paused' });
+    rerender(<CanvasArea />);
+    expect(stopGameSounds).not.toHaveBeenCalled();
+    mockEditorStore({ engineMode: 'edit' });
+    rerender(<CanvasArea />);
+    expect(stopGameSounds).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the render-error notice over the viewport when the engine reports one', () => {
     mockEditorStore();
     useRenderErrorStore.getState().reset();
@@ -373,6 +399,27 @@ describe('CanvasArea', () => {
       expect(queryAllByText('no way to win')).toHaveLength(shown);
       unmount();
     }
+  });
+
+  it('helps while editing, and gives the view to the game in Play (#10667, #10674)', () => {
+    vi.mocked(useViewport).mockReturnValue({ ...vi.mocked(useViewport)('x'), isReady: true });
+    mockEditorStore();
+    const { queryByText, rerender } = render(<CanvasArea />);
+    expect(queryByText('getting started')).toBeInTheDocument();
+    expect(queryByText('start here')).toBeInTheDocument();
+    expect(queryByText('score')).toBeNull();
+
+    mockEditorStore({ engineMode: 'play' });
+    rerender(<CanvasArea />);
+    expect(queryByText('getting started')).toBeNull();
+    expect(queryByText('start here')).toBeNull();
+    expect(queryByText('score')).toBeInTheDocument();
+    expect(startGameSounds).toHaveBeenCalledTimes(1);
+
+    vi.mocked(stopGameSounds).mockClear();
+    mockEditorStore({ engineMode: 'edit' });
+    rerender(<CanvasArea />);
+    expect(stopGameSounds).toHaveBeenCalledTimes(1);
   });
 
   describe('keys in Play (#10668)', () => {

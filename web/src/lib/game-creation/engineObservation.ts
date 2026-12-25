@@ -81,6 +81,19 @@ export function recordEntityObservation(payload: unknown): void {
   });
 }
 
+/** The editor camera as `QUERY_CAMERA_STATE` reports it. Angles in radians. */
+export interface ObservedCamera { yaw: number; pitch: number; radius: number; focus: [number, number, number] }
+let camera: ObservedCamera | undefined;
+
+export function recordCameraObservation(payload: unknown): void {
+  const { yaw, pitch, radius, focus } = (payload ?? {}) as Record<string, unknown>;
+  const middle = asVec3(focus);
+  if (!middle || ![yaw, pitch, radius].every((value) => Number.isFinite(value))) return;
+  camera = { yaw: yaw as number, pitch: pitch as number, radius: radius as number, focus: middle };
+}
+
+export const readCameraObservation = (): ObservedCamera | undefined => camera;
+
 /** The most recently observed snapshot for `entityId`, or `undefined`. */
 export function readEntityObservation(entityId: string): ObservedEntity | undefined {
   return observations.get(entityId);

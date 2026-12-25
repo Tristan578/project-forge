@@ -261,6 +261,6 @@ export function formatWinnabilityMessage(report: WinnabilityReport): string {
   return [
     "This game can't be won yet:",
     ...bullets,
-    'It can still be played. To make it winnable, add or repair a win condition. If it needs no goal, set its completion mode to sandbox.',
+    'It can still be played. To make it winnable, use set_game_part with part "goal", or repair the win condition.',
   ].join('\n');
 }

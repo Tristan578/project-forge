@@ -1,8 +1,11 @@
 'use client';
 
 import { createContext, useCallback, useContext, useId, useMemo, useState } from 'react';
-import { Badge, InlineAlert } from '@spawnforge/ui';
+import { Badge, Button, InlineAlert } from '@spawnforge/ui';
 import { ownEntry } from '@/lib/chat/handlers/types';
+import { needsPhysics } from '@/lib/gameParts/gameParts';
+import { addMissingPhysics } from '@/lib/gameParts/gamePartActions';
+import { showError, showSuccess } from '@/lib/toast';
 import { useEditorStore, type GameComponentData, type DialogueTriggerData, GAME_COMPONENT_TYPES } from '@/stores/editorStore';
 import { useDialogueStore, listTrees } from '@/stores/dialogueStore';
 import { ChevronDown, ChevronRight, Trash2, Plus } from 'lucide-react';
@@ -752,6 +755,16 @@ export function GameComponentInspector() {
   // PF-1148: which fields hold a value other than the one asked for.
   const adjustmentMap: GameComponentAdjustments = useEditorStore((s) => s.gameComponentAdjustments);
 
+  const physicsEnabled = useEditorStore((s) => s.physicsEnabled);
+  const cannotBeTouched = projectType === '3d' && !physicsEnabled && primaryId !== null
+    && needsPhysics(primaryId, primaryGameComponents ?? []);
+  const handleAddPhysics = async () => {
+    if (!primaryId) return;
+    const result = await addMissingPhysics(primaryId);
+    if (result.ok) showSuccess(result.message);
+    else showError(result.error);
+  };
+
   const [addMenuOpen, setAddMenuOpen] = useState(false);
 
   const attachedTypes = (primaryGameComponents ?? []).map((c) => {
@@ -924,6 +937,12 @@ export function GameComponentInspector() {
       </div>
 
       <div className="space-y-2">
+        {cannotBeTouched && (
+          <InlineAlert className="flex items-center justify-between gap-2 text-xs">
+            <span>Nothing can touch this yet, so it does nothing in the game.</span>
+            <Button size="sm" className="shrink-0" onClick={() => void handleAddPhysics()}>Fix it</Button>
+          </InlineAlert>
+        )}
         {(primaryGameComponents ?? []).map((comp) => (
           // Only the corrections the displayed value still bears out: the
           // inspector shows the engine's echo, which undo or a play session

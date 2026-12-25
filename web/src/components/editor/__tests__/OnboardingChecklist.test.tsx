@@ -37,6 +37,13 @@ vi.mock('lucide-react', () => ({
 }));
 
 describe('OnboardingChecklist', () => {
+  /** Render it opened, as after a click on its arrow. */
+  function renderOpen() {
+    const view = render(<OnboardingChecklist />);
+    fireEvent.click(screen.getByTitle('Expand'));
+    return view;
+  }
+
   function setupStore(tutorialCompleted: Record<string, boolean> = {}) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(useOnboardingStore).mockImplementation((selector: any) => {
@@ -74,33 +81,23 @@ describe('OnboardingChecklist', () => {
 
   it('renders Progress label', () => {
     setupStore();
-    render(<OnboardingChecklist />);
+    renderOpen();
     expect(screen.getByText('Progress')).toBeInTheDocument();
   });
 
   it('renders Basics section', () => {
     setupStore();
-    render(<OnboardingChecklist />);
+    renderOpen();
     expect(screen.getByText('Basics')).toBeInTheDocument();
   });
 
-  it('renders Advanced section', () => {
+  it('starts with a first game, and asks only for what a beginner can see (#10667)', () => {
     setupStore();
-    render(<OnboardingChecklist />);
-    expect(screen.getByText('Advanced')).toBeInTheDocument();
-  });
-
-  it('shows "Locked" badge on Advanced when basics not complete', () => {
-    setupStore();
-    render(<OnboardingChecklist />);
-    expect(screen.getByText('Locked')).toBeInTheDocument();
-  });
-
-  it('renders checklist task titles', () => {
-    setupStore();
-    render(<OnboardingChecklist />);
-    expect(screen.getByText('Create Your First Entity')).toBeInTheDocument();
-    expect(screen.getByText('Write a Script')).toBeInTheDocument();
+    renderOpen();
+    const titles = ['Add a player', 'Add a coin or a goal', 'Press Play', 'Win your game'];
+    for (const title of titles) expect(screen.getByText(title)).toBeInTheDocument();
+    expect(screen.queryByText(/physics|script|entity/i)).toBeNull();
+    expect(screen.queryByText('Locked')).toBeNull();
   });
 
   // #10171: finishing a hands-on tutorial means the user has onboarded and the
@@ -157,22 +154,22 @@ describe('OnboardingChecklist', () => {
 
   it('collapses content when collapse button is clicked', () => {
     setupStore();
-    render(<OnboardingChecklist />);
+    renderOpen();
     fireEvent.click(screen.getByTitle('Collapse'));
     expect(screen.queryByText('Progress')).toBeNull();
   });
 
-  it('expands content again after clicking collapse twice', () => {
+  it('is closed at first, and opens and closes with the arrow', () => {
     setupStore();
     render(<OnboardingChecklist />);
-    fireEvent.click(screen.getByTitle('Collapse'));
+    expect(screen.queryByText('Progress')).toBeNull();
     fireEvent.click(screen.getByTitle('Expand'));
     expect(screen.getByText('Progress')).toBeInTheDocument();
   });
 
   it('shows task count as 0/13 by default', () => {
     setupStore();
-    render(<OnboardingChecklist />);
+    renderOpen();
     expect(screen.getByText('0 / 13')).toBeInTheDocument();
   });
 
@@ -190,10 +187,7 @@ describe('OnboardingChecklist', () => {
 
       act(() => {
         listener({
-          nodeCount: 1,
-          primaryMaterial: null,
-          physicsEnabled: false,
-          allScripts: {},
+          allGameComponents: {},
           cloudSaveStatus: 'idle',
           particleEnabled: false,
           entityAudio: {},
@@ -210,7 +204,7 @@ describe('OnboardingChecklist', () => {
       // The store holds a map of entity → AudioData now, not one component, so
       // the predicate has to count the map rather than read a single field.
       setupStore();
-      render(<OnboardingChecklist />);
+      renderOpen();
 
       emitState({ entityAudio: { 'ent-1': { assetId: 'asset-1' } } });
 
@@ -219,7 +213,7 @@ describe('OnboardingChecklist', () => {
 
     it('leaves the audio task incomplete when no entity carries audio', () => {
       setupStore();
-      render(<OnboardingChecklist />);
+      renderOpen();
 
       emitState({ entityAudio: {} });
 
@@ -231,19 +225,26 @@ describe('OnboardingChecklist', () => {
       // it: `Object.keys(undefined)` throws, and this predicate runs against
       // whatever snapshot the subscription hands it.
       setupStore();
-      render(<OnboardingChecklist />);
+      renderOpen();
 
       expect(() => emitState({ entityAudio: undefined })).not.toThrow();
       expect(screen.getByText('0 / 13')).toBeInTheDocument();
     });
 
+    it.each(['FIRST_PLAY', 'FIRST_WIN'])('keeps %s ticked after the game has stopped', (milestone) => {
+      localStorage.setItem('spawnforge-celebrated-milestones', JSON.stringify([milestone]));
+      setupStore();
+      renderOpen();
+      emitState();
+      expect(screen.getByText('1 / 13')).toBeInTheDocument();
+    });
+
     it('counts several completed tasks together', () => {
       setupStore();
-      render(<OnboardingChecklist />);
+      renderOpen();
 
       emitState({
-        nodeCount: 3,
-        physicsEnabled: true,
+        allGameComponents: { hero: [{ type: 'characterController' }], gold: [{ type: 'collectible' }] },
         entityAudio: { 'ent-1': { assetId: 'asset-1' } },
       });
 
@@ -253,7 +254,7 @@ describe('OnboardingChecklist', () => {
     // #10170: the first AI-built game. Completion is rebuilt from each snapshot,
     // so the status alone would untick the task when the next run starts; the
     // FIRST_AI_GENERATION record (written by useCelebrations) keeps it ticked.
-    describe('"Build a Game with AI"', () => {
+    describe('"Let the AI build a game"', () => {
       const recordFirstAiGeneration = () =>
         localStorage.setItem(
           'spawnforge-celebrated-milestones',
@@ -262,7 +263,7 @@ describe('OnboardingChecklist', () => {
 
       it('ticks when a run completes', () => {
         setupStore();
-        render(<OnboardingChecklist />);
+        renderOpen();
 
         emitState({ orchestratorStatus: 'completed' });
 
@@ -273,7 +274,7 @@ describe('OnboardingChecklist', () => {
         'stays unticked when the run is %s',
         (status) => {
           setupStore();
-          render(<OnboardingChecklist />);
+          renderOpen();
 
           emitState({ orchestratorStatus: status });
 
@@ -283,7 +284,7 @@ describe('OnboardingChecklist', () => {
 
       it('stays ticked when a new run starts once the milestone is recorded', () => {
         setupStore();
-        render(<OnboardingChecklist />);
+        renderOpen();
         emitState({ orchestratorStatus: 'completed' });
         recordFirstAiGeneration();
 
@@ -294,7 +295,7 @@ describe('OnboardingChecklist', () => {
 
       it('would untick on the next run without the record: the status alone is not enough', () => {
         setupStore();
-        render(<OnboardingChecklist />);
+        renderOpen();
         emitState({ orchestratorStatus: 'completed' });
 
         emitState({ orchestratorStatus: 'decomposing' });
@@ -303,77 +304,11 @@ describe('OnboardingChecklist', () => {
       });
     });
 
-    // #10170 review: "Build a Game with AI" joined Basics after users had
-    // already unlocked Advanced with the six original tasks. Nothing about the
-    // unlock is persisted — it is recomputed from live state — so counting the
-    // new task in the gate would re-lock Advanced for every one of them.
-    describe('Advanced unlock', () => {
-      /**
-       * Satisfy the six original basics, with no AI build ever completed. Two of
-       * them read other stores rather than the snapshot: "Use AI Chat" reads the
-       * chat history and "Export Your Game" reads `useEditorStore.getState()`.
-       */
-      function completeSixOriginalBasics(over: Record<string, unknown> = {}) {
-        vi.mocked(useChatStore.getState).mockImplementation(
-          () => ({ messages: [{ role: 'user', content: 'hi' }] }) as never,
-        );
-        vi.mocked(_useEditorStore.getState).mockImplementation(
-          () => ({ cloudSaveStatus: 'saved' }) as never,
-        );
-        emitState({
-          nodeCount: 3,
-          primaryMaterial: { baseColor: [1, 0, 0, 1] },
-          physicsEnabled: true,
-          allScripts: { s1: { source: 'x'.repeat(60) } },
-          cloudSaveStatus: 'saved',
-          ...over,
-        });
-      }
-
-      /** A section's "done/total" count: JSX splits it across text nodes. */
-      const sectionCount = (text: string) =>
-        screen.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === text);
-
-      it('stays unlocked for a user with the six original basics and no AI build', () => {
-        setupStore();
-        render(<OnboardingChecklist />);
-
-        completeSixOriginalBasics();
-
-        // Basics reads 6 of 7 — the AI task is still offered, just not a gate.
-        expect(sectionCount('6/7')).toBeInTheDocument();
-        expect(screen.queryByText('Locked')).toBeNull();
-        expect(sectionCount('0/6')).toBeInTheDocument();
-      });
-
-      it('stays locked when an AI build stands in for one of the original basics', () => {
-        // A new user still has to do the original basics: the AI task is not a
-        // substitute for any of them.
-        setupStore();
-        render(<OnboardingChecklist />);
-
-        completeSixOriginalBasics({ physicsEnabled: false, orchestratorStatus: 'completed' });
-
-        expect(sectionCount('6/7')).toBeInTheDocument();
-        expect(screen.getByText('Locked')).toBeInTheDocument();
-      });
-
-      it('is locked for a brand-new user with nothing done', () => {
-        setupStore();
-        render(<OnboardingChecklist />);
-
-        emitState();
-
-        expect(sectionCount('0/7')).toBeInTheDocument();
-        expect(screen.getByText('Locked')).toBeInTheDocument();
-      });
-    });
-
     it('drops a task back to incomplete when the state that satisfied it goes away', () => {
       // The listener rebuilds the whole set rather than adding to it, so an
       // undo has to be able to un-complete a task.
       setupStore();
-      render(<OnboardingChecklist />);
+      renderOpen();
 
       emitState({ entityAudio: { 'ent-1': { assetId: 'asset-1' } } });
       expect(screen.getByText('1 / 13')).toBeInTheDocument();

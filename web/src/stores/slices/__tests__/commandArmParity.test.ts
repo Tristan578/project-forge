@@ -60,7 +60,7 @@ const UNDISPATCHED_AT_BASELINE = [
   'mesh_operation', 'recalc_normals', 'get_game_components',
   'list_game_component_types', 'mouse_delta', 'get_game_camera', 'get_shader',
   'get_mode', 'get_scene_graph', 'get_selection',
-  'get_entity_details', 'get_camera_state', 'get_particle', 'get_physics',
+  'get_camera_state', 'get_particle', 'get_physics',
   'apply_force', 'list_joints', 'set_physics2d', 'update_physics2d',
   'toggle_physics2d', 'remove_physics2d', 'set_2d_collider_shape',
   'set_2d_body_type', 'create_2d_joint', 'update_2d_joint', 'remove_2d_joint',

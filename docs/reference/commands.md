@@ -1,6 +1,6 @@
 # Command Reference
 
-Reference for all 383 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
+Reference for all 384 registered MCP commands. Registration does not imply that a command is available through every entry point; compatibility commands may return an unavailable error.
 
 > This file is auto-generated from `mcp-server/manifest/commands.json`.
 > Run `npx tsx docs/scripts/generate-reference.ts` to regenerate.
@@ -28,7 +28,7 @@ Reference for all 383 registered MCP commands. Registration does not imply that 
 - [Documentation](#documentation) (3 commands)
 - [Shaders](#shaders) (10 commands)
 - [Prefab](#prefab) (9 commands)
-- [Game_components](#game_components) (5 commands)
+- [Game_components](#game_components) (6 commands)
 - [Game_cameras](#game_cameras) (4 commands)
 - [Generation](#generation) (24 commands)
 - [Ui](#ui) (15 commands)
@@ -348,7 +348,11 @@ Scope: `scene:write` | Token cost: 0
 
 ### `new_scene`
 
-Clear the current scene and start fresh with default settings. UI screens and dialogue trees belong to the project and are not changed.
+Clear the current scene and start a new one with default settings. A 3D scene starts with a light and a solid ground, as in the editor. UI screens and dialogue trees belong to the project and are not changed.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `empty` | boolean | No | Start without the light and the ground (default: false) |
 
 **Example:**
 ```json
@@ -364,7 +368,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `create_scene`
 
-Create a new empty scene in the project. UI screens and dialogue trees belong to the project and are not changed.
+Create a new scene in the project. A 3D scene starts with a light and a solid ground named "Ground", a 2D scene is empty. UI screens and dialogue trees belong to the project and are not changed.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -646,7 +650,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `set_completion_mode`
 
-Set how the open scene's game counts as complete. "win" (what a scene with no mode plays as) needs at least one win condition the player can complete: without one, Play still starts and says that the game cannot be won, and verification fails. "endless", "sandbox" and "narrative" need none. A win condition the scene does have is still validated in every mode. Saved with the scene file and undoable from Scene Settings. Set it when the creator asks for a sandbox, endless or story game; never infer it from entity names.
+Set how the open scene's game counts as complete. "win" (what a scene with no mode plays as) needs a win condition the player can complete, and Play shows a note while there is none; "endless", "sandbox" and "narrative" need none. A win condition the scene does have is still validated in every mode. Saved with the scene file and undoable from Scene Settings. Set it when the creator asks for a sandbox, endless or story game; never infer it from entity names.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -1870,7 +1874,7 @@ Scope: `performance:read` | Token cost: 0
 
 ### `play`
 
-Enter play mode — starts game simulation, snapshots scene state. It starts whether or not the game can be won: `winnable` in the answer says which, and the message names what is missing
+Enter play mode — starts game simulation, snapshots scene state. Always starts; the result says so when the game cannot be won yet.
 
 **Example:**
 ```json
@@ -5365,6 +5369,29 @@ Remove a game component from an entity
   "params": {
     "entityId": "entity_1",
     "componentName": "character_controller"
+  }
+}
+```
+
+Scope: `scene:write` | Token cost: 0
+
+---
+
+### `set_game_part`
+
+Give an object a part in a 3D game, with everything that needs: physics, game components and the links between objects. player: moved with the keys. coin: collected on touch. enemy: follows the player, who starts again when touched. goal: reach it to win. ground: solid to stand on. none: takes away what the last part added. Without entityId a new object is added on a free place. Coins win the game once all are collected, unless there is a goal. The same as the part buttons in the editor. Prefer this over adding physics and components one by one.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `part` | `"player"` \| `"coin"` \| `"enemy"` \| `"goal"` \| `"ground"` \| `"none"` | Yes | The part to play |
+| `entityId` | string | No | The object to change. Leave it out to add a new one. |
+
+**Example:**
+```json
+{
+  "command": "set_game_part",
+  "params": {
+    "part": "player"
   }
 }
 ```

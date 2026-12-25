@@ -1506,6 +1506,11 @@
       "requiredScope": "scene:write"
     },
     {
+      "name": "set_game_part",
+      "category": "game_components",
+      "requiredScope": "scene:write"
+    },
+    {
       "name": "set_gizmo_mode",
       "category": "editor",
       "requiredScope": "scene:write"

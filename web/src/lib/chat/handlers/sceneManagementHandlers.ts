@@ -163,10 +163,11 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     };
   },
 
-  new_scene: async (_args, ctx): Promise<ExecutionResult> => {
+  new_scene: async (args, ctx): Promise<ExecutionResult> => {
+    const starter = args.empty !== true;
     let accepted: boolean;
     try {
-      accepted = ctx.store.newScene();
+      accepted = ctx.store.newScene({ starter });
     } catch (error) {
       // Same as `load_scene`: a thrown `new_scene` can have despawned the
       // outgoing scene mid-apply, so "unchanged" below would be a lie (#10202)
@@ -183,7 +184,9 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
         error: `${describeNewSceneRefusal(ctx.store.newSceneRefusal())} The current scene is unchanged.`,
       };
     }
-    return { success: true, result: { message: 'New scene created. The project\'s UI screens and dialogue trees are unchanged.' } };
+    const setKept = 'The project\'s UI screens and dialogue trees are unchanged.';
+    const what = starter && ctx.store.projectType === '3d' ? 'New scene created, with a light and a solid ground.' : 'New empty scene created.';
+    return { success: true, result: { message: `${what} ${setKept}` } };
   },
 
   get_scene_name: async (_args, ctx): Promise<ExecutionResult> => {
@@ -267,13 +270,14 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     const { createScene, loadProjectScenes, saveProjectScenes } = await import('@/lib/scenes/sceneManager');
     const project = loadProjectScenes(ctx.store.projectId);
     // The live type travels into the new scene so it is self-describing (#10227).
-    const result = createScene(project, p.data.name, ctx.store.projectType);
+    const { projectType } = ctx.store;
+    const result = createScene(project, p.data.name, projectType);
     saveProjectScenes(result.project, ctx.store.projectId);
     ctx.store.setScenes(
       result.project.scenes.map((s) => ({ id: s.id, name: s.name, isStartScene: s.isStartScene })),
       result.project.activeSceneId
     );
-    return { success: true, result: { sceneId: result.sceneId, message: `Created scene "${p.data.name}"` } };
+    return { success: true, result: { sceneId: result.sceneId, message: `Created scene "${p.data.name}"${projectType === '3d' ? ', with a light and a solid ground' : ', which is empty'}` } };
   },
 
   switch_scene: async (args, ctx): Promise<ExecutionResult> => {

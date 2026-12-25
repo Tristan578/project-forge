@@ -3,12 +3,15 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
+import { addGamePart } from '@/lib/gameParts/gamePartActions';
 import { AddEntityMenu } from '../AddEntityMenu';
 import { useEditorStore } from '@/stores/editorStore';
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: vi.fn(() => ({})),
 }));
+
+vi.mock('@/lib/gameParts/gamePartActions', () => ({ addGamePart: vi.fn(async () => ({ ok: true, entityId: 'new', message: '' })) }));
 
 describe('AddEntityMenu', () => {
   const mockSpawnEntity = vi.fn();
@@ -49,6 +52,26 @@ describe('AddEntityMenu', () => {
     expect(await screen.findByText('Meshes')).toBeInTheDocument();
     expect(screen.getAllByText('Cube').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Sphere').length).toBeGreaterThan(0);
+  });
+
+  it('offers the parts of a game first, and adds one with a click (#10667)', async () => {
+    render(<AddEntityMenu onSpawn={mockSpawnEntity} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add Entity/i }));
+    expect(screen.getAllByRole('menuitem').slice(0, 5).map((item) => item.textContent))
+      .toEqual(['Player', 'Coin', 'Enemy', 'Goal', 'Ground']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Coin' }));
+    expect(addGamePart).toHaveBeenCalledWith('coin');
+    expect(mockSpawnEntity).not.toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
+  it('chooses the same with the keyboard', () => {
+    render(<AddEntityMenu onSpawn={mockSpawnEntity} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add Entity/i }));
+    const menu = screen.getByRole('menu');
+    for (let step = 0; step < 5; step += 1) fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    fireEvent.keyDown(menu, { key: 'Enter' });
+    expect(mockSpawnEntity).toHaveBeenCalledWith('cube');
   });
 
   it('spawns entity when menu item is clicked', async () => {

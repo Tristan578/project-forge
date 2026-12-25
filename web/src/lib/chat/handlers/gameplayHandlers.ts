@@ -17,6 +17,8 @@ import {
 } from '@/lib/engine/gameComponentWire';
 import { withCorrectionSummary, type GameComponentFieldCorrection } from '@/lib/engine/gameComponentCorrections';
 import { NUMERIC_CAMERA_FIELDS } from '@/lib/game/gameCameraPayload';
+import { GAME_PARTS } from '@/lib/gameParts/gameParts';
+import { addGamePart, setGamePart } from '@/lib/gameParts/gamePartActions';
 import { LINKED_PREFAB_UNAVAILABLE_REASON } from '@/lib/prefabs/prefabAvailability';
 
 // Derived, not hand-listed: the hand-written list had silently fallen one type
@@ -110,6 +112,25 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
     ctx.store.removeGameComponent(p.data.entityId, p.data.componentName);
     return { success: true };
+  },
+
+  // The same functions as the part buttons (#10667), so both give the same result.
+  set_game_part: async (args) => {
+    const p = parseArgs(z.object({
+      part: z.enum([...GAME_PARTS, 'none']),
+      entityId: zEntityId.optional(),
+    }), args);
+    if (p.error) return p.error;
+    const { part, entityId } = p.data;
+    if (part === 'none' && entityId === undefined) {
+      return { success: false, error: 'entityId is needed for part "none".' };
+    }
+    const result = entityId === undefined && part !== 'none'
+      ? await addGamePart(part)
+      : await setGamePart(entityId ?? '', part === 'none' ? null : part);
+    return result.ok
+      ? { success: true, result: { entityId: result.entityId, message: result.message } }
+      : { success: false, error: result.error };
   },
 
   get_game_components: async (args, ctx) => {

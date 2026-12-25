@@ -6,6 +6,22 @@ Pre-built interactive behaviors you can attach to any entity in your scene — n
 
 Game Components are drag-and-drop behaviors that turn ordinary objects into interactive game elements. Instead of writing code to make a moving platform, a health system, or a collectible coin, you pick the component from a menu and configure it with sliders and checkboxes. Each entity can have multiple components attached at the same time.
 
+## The quick way: "What does this do?"
+
+In a 3D game, select an object. At the top of the **Inspector Panel**, choose what it is. The choice adds everything it needs, physics included, and takes away what the last choice added.
+
+| Choice | In the game |
+|---|---|
+| Player | You move it with the keys |
+| Coin | Touch it to collect it. All coins collected wins the game, unless there is a goal |
+| Enemy | It follows the player. A touch starts the whole game again, coins too (in the editor's Play so far) |
+| Goal | Reach it to win |
+| Ground | You can stand on it |
+
+The **+** menu adds the same five ready made. The AI assistant does the same with `set_game_part`.
+
+The steps below are for everything beyond that. They need **Complexity Level** "Intermediate" (at the bottom of the tools on the left).
+
 ## Using Game Components in the Editor
 
 1. Select an entity in the **Scene Hierarchy** or viewport.

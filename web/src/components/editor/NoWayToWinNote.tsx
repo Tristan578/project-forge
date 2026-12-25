@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@spawnforge/ui';
 import { useEditorStore } from '@/stores/editorStore';
-import { addGoal } from '@/lib/gameParts/addGoal';
+import { missingWayToWin } from '@/lib/gameParts/gameParts';
+import { addWayToWin } from '@/lib/gameParts/gamePartActions';
 import { plainReason, validateWinnability } from '@/lib/playMode/winnabilityValidator';
 import { safeGetItem, safeSetItem } from '@/lib/storage/safeLocalStorage';
 import { showError, showSuccess } from '@/lib/toast';
@@ -18,11 +19,12 @@ export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
   const setNoWayToWin = useEditorStore((s) => s.setNoWayToWin);
   const setCompletionMode = useEditorStore((s) => s.setCompletionMode);
   const projectId = useEditorStore((s) => s.projectId);
-  // `addGoal` is for 3D games so far.
+  // Parts are for 3D games so far.
   const canAdd = useEditorStore((s) => s.projectType !== '2d');
   // Read once: Play removes collected objects, and their components, from the scene.
   const [hasGoal] = useState(() => Object.values(useEditorStore.getState().allGameComponents)
     .some((components) => components.some(({ type }) => type === 'winCondition')));
+  const [missing] = useState(() => missingWayToWin(useEditorStore.getState()));
   const [reason] = useState(() => {
     const { sceneGraph, allGameComponents } = useEditorStore.getState();
     return plainReason(validateWinnability(sceneGraph, allGameComponents, sceneGraph.completionMode));
@@ -39,7 +41,7 @@ export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
 
   const handleAdd = async () => {
     setBusy(true);
-    const result = await addGoal();
+    const result = await addWayToWin();
     if (result.ok) {
       safeSetItem(key, '1');
       setNoWayToWin(false);
@@ -58,6 +60,9 @@ export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
 
   if (wasAnswered) return null;
 
+  let offer = 'Add a goal';
+  if (missing && !missing.needsGoal) offer = missing.needsPlayer ? 'Add a player' : 'Win by collecting all coins';
+
   return (
     <div
       role="status"
@@ -65,7 +70,7 @@ export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
     >
       <span>{hasGoal ? `You can play, but you cannot win yet: ${reason}.` : 'You can play, but there is no way to win yet.'}</span>
       {canAdd && (
-        <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={handleAdd} disabled={busy}>Add a goal</Button>
+        <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={handleAdd} disabled={busy}>{offer}</Button>
       )}
       {/* A goal that is there was meant, so it is not offered to go without. */}
       {!hasGoal && (

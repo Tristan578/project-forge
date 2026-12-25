@@ -10,6 +10,7 @@ import { isQuotaError } from '../storage/storageQuota';
 import { beforeListIsStored, listForTab, sceneListTab } from './sceneListTab';
 import { splitProjectSet, type EarlierSet, type StoredProjectSet } from './sceneSetKeys';
 import type { SceneProjectType } from './sceneProjectType';
+import { starterSceneFile } from './starterScene';
 import type { CompletionMode } from '@/lib/playMode/completionMode';
 
 /** Scene payload retained losslessly; persistence validates its full Rust SceneFile schema. */
@@ -358,11 +359,13 @@ export function saveOpenedProjectScenes(project: ProjectScenes, projectId: strin
  *   type alone when the scene is loaded, so the scene inherits the session's
  *   dimension: even a caller that forgets cannot flip a 2D project to 3D on
  *   the first switch, it only loses the cold-open self-description.
+ * @param data What the scene starts with. Nothing by default.
  */
 export function createScene(
   project: ProjectScenes,
   name: string,
   projectType?: SceneProjectType,
+  { empty = false }: { empty?: boolean } = {},
 ): { project: ProjectScenes; sceneId: string } {
   const id = generateSceneId();
   const now = new Date().toISOString();
@@ -370,7 +373,7 @@ export function createScene(
     id,
     name: name || `Scene ${project.scenes.length + 1}`,
     isStartScene: false,
-    data: emptySceneFile(name, projectType),
+    data: projectType === '3d' && !empty ? starterSceneFile(name) : emptySceneFile(name, projectType),
     createdAt: now,
     updatedAt: now,
   };

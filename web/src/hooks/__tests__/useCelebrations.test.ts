@@ -3,13 +3,15 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, cleanup } from '@testing-library/react';
 import { useEditorStore } from '@/stores/editorStore';
 
 // Mock checkMilestone
 const mockCheckMilestone = vi.fn();
+const mockRecordMilestone = vi.fn();
 vi.mock('@/lib/celebrations/milestones', () => ({
   checkMilestone: (id: string) => mockCheckMilestone(id),
+  recordMilestone: (id: string) => mockRecordMilestone(id),
 }));
 
 // Must import AFTER mocking
@@ -27,6 +29,7 @@ describe('useCelebrations', () => {
   });
 
   afterEach(() => {
+    cleanup();
     vi.restoreAllMocks();
   });
 
@@ -44,7 +47,7 @@ describe('useCelebrations', () => {
       const { result } = renderHook(() => useCelebrations());
 
       act(() => {
-        result.current.triggerMilestone('FIRST_ENTITY');
+        result.current.triggerMilestone('FIRST_SCENE');
       });
 
       expect(result.current.activeCelebration).not.toBeNull();
@@ -64,7 +67,7 @@ describe('useCelebrations', () => {
       const { result } = renderHook(() => useCelebrations());
 
       act(() => {
-        result.current.triggerMilestone('FIRST_ENTITY');
+        result.current.triggerMilestone('FIRST_SCENE');
         result.current.triggerMilestone('ENTITY_COUNT_50');
       });
 
@@ -85,7 +88,7 @@ describe('useCelebrations', () => {
       const { result } = renderHook(() => useCelebrations());
 
       act(() => {
-        result.current.triggerMilestone('FIRST_ENTITY');
+        result.current.triggerMilestone('FIRST_SCENE');
       });
 
       expect(result.current.activeCelebration).toEqual(
@@ -99,48 +102,14 @@ describe('useCelebrations', () => {
       const { result } = renderHook(() => useCelebrations());
 
       act(() => {
-        result.current.triggerMilestone('FIRST_ENTITY');
+        result.current.triggerMilestone('FIRST_SCENE');
       });
 
       expect(result.current.activeCelebration).toBeNull();
     });
   });
 
-  describe('store subscription — FIRST_ENTITY (PF-872 regression)', () => {
-    it('fires FIRST_ENTITY milestone when nodeCount goes from 0 to 1', () => {
-      mockCheckMilestone.mockImplementation((id: string) => {
-        if (id === 'FIRST_ENTITY') return { title: 'First entity!', message: 'Welcome.' };
-        return null;
-      });
-
-      const { result } = renderHook(() => useCelebrations());
-
-      // Simulate engine emitting nodeCount = 1
-      act(() => {
-        useEditorStore.setState({ nodeCount: 1 });
-      });
-
-      expect(result.current.activeCelebration?.title).toBe('First entity!');
-    });
-
-    it('does NOT fire FIRST_ENTITY when nodeCount increases but was already > 0', () => {
-      mockCheckMilestone.mockImplementation((id: string) => {
-        if (id === 'FIRST_ENTITY') return { title: 'First entity!', message: 'Welcome.' };
-        return null;
-      });
-
-      // Start with nodeCount already > 0
-      useEditorStore.setState({ nodeCount: 5 });
-
-      const { result } = renderHook(() => useCelebrations());
-
-      act(() => {
-        useEditorStore.setState({ nodeCount: 6 });
-      });
-
-      expect(result.current.activeCelebration).toBeNull();
-    });
-
+  describe('store subscription — entity counts', () => {
     it('fires ENTITY_COUNT_50 when crossing the 50-entity threshold', () => {
       mockCheckMilestone.mockImplementation((id: string) => {
         if (id === 'ENTITY_COUNT_50') return { title: '50 entities!', message: 'Nice scene.' };
@@ -174,49 +143,17 @@ describe('useCelebrations', () => {
     });
   });
 
-  describe('store subscription — FIRST_PLAY (PF-872 regression)', () => {
-    it('fires FIRST_PLAY milestone when engineMode changes to play', () => {
-      mockCheckMilestone.mockImplementation((id: string) => {
-        if (id === 'FIRST_PLAY') return { title: 'First play!', message: 'Go go go.' };
-        return null;
-      });
-
-      useEditorStore.setState({ engineMode: 'edit' });
+  describe('the first Play and the first win (#10674)', () => {
+    it('are recorded without a card over the game', () => {
+      mockCheckMilestone.mockReturnValue({ title: 'Card', message: 'Over the game' });
       const { result } = renderHook(() => useCelebrations());
 
-      act(() => {
-        useEditorStore.setState({ engineMode: 'play' });
-      });
+      act(() => { useEditorStore.setState({ engineMode: 'play' }); });
+      act(() => { useEditorStore.setState({ gameWon: true }); });
 
-      expect(result.current.activeCelebration?.title).toBe('First play!');
-    });
-
-    it('does not fire FIRST_PLAY a second time', () => {
-      let callCount = 0;
-      mockCheckMilestone.mockImplementation((id: string) => {
-        if (id === 'FIRST_PLAY') {
-          callCount++;
-          return { title: 'First play!', message: 'Go.' };
-        }
-        return null;
-      });
-
-      useEditorStore.setState({ engineMode: 'edit' });
-      const { result } = renderHook(() => useCelebrations());
-
-      act(() => {
-        useEditorStore.setState({ engineMode: 'play' });
-      });
-      act(() => {
-        result.current.dismissCelebration();
-        useEditorStore.setState({ engineMode: 'edit' });
-        useEditorStore.setState({ engineMode: 'play' });
-      });
-
-      // checkMilestone('FIRST_PLAY') is called on every mode transition, but
-      // playFired guards the actual enqueue (once per hook mount).
-      // The mock returns a value each call, but the second transition is gated.
-      expect(callCount).toBe(1);
+      expect(mockRecordMilestone.mock.calls).toEqual([['FIRST_PLAY'], ['FIRST_WIN']]);
+      expect(result.current.activeCelebration).toBeNull();
+      useEditorStore.setState({ gameWon: false });
     });
   });
 

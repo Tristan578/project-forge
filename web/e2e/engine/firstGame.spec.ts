@@ -1,15 +1,16 @@
 /**
- * The first game of someone who does not program (#10668).
+ * The first game of someone who does not program (#10667, #10668, #10674).
  *
  * Every step is a click or a key, as a person would do it. The store is only read.
  */
 import type { Page } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
-import { emptySceneFile } from '../../src/lib/scenes/sceneValidation';
 import {
   E2E_TIMEOUT_ENGINE_FULL_MS, E2E_TIMEOUT_INTERACTION_MS, E2E_TIMEOUT_PIPELINE_LIVE_MS, E2E_TIMEOUT_TEST_MS,
 } from '../constants';
+import { emptySceneFile } from '../../src/lib/scenes/sceneValidation';
+import { starterSceneFile } from '../../src/lib/scenes/starterScene';
 
 type Store = typeof useEditorStore;
 
@@ -61,32 +62,86 @@ async function walkTo(page: Page, name: string, [x, , z]: number[]) {
   }).toPass({ timeout: E2E_TIMEOUT_TEST_MS });
 }
 
-/** The engine's own first scene has objects. A project that was just made has none. */
-async function openEmptyProject(page: Page) {
+/** A project as the dashboard creates it, opened by someone who is here for the first time. */
+async function openNewProject(page: Page, sceneData: object = starterSceneFile('My game')) {
   await page.addInitScript(() => {
     localStorage.setItem('forge:preferred-backend', 'webgl2');
     localStorage.setItem('forge-welcomed', '1');
     localStorage.setItem('forge-mobile-dismissed', '1');
-    localStorage.setItem('forge-checklist-dismissed', '1');
   });
   await page.route('**/api/projects/e2e-first-game', (route) => route.fulfill({
     status: 200,
-    json: route.request().method() === 'GET' ? { name: 'My game', sceneData: emptySceneFile('My game', '3d') } : {},
+    json: route.request().method() === 'GET' ? { name: 'My game', sceneData } : {},
   }));
   await page.goto('/editor/e2e-first-game', { waitUntil: 'commit', timeout: E2E_TIMEOUT_TEST_MS });
-  await page.waitForFunction(() => {
-    // The camera is there once the engine is, and stays through every load.
-    const names = Object.values((window.__EDITOR_STORE as Store | undefined)?.getState().sceneGraph.nodes ?? {}).map(({ name }) => name);
-    return names.includes('Main Camera') && !names.includes('Player');
-  }, undefined, { timeout: E2E_TIMEOUT_ENGINE_FULL_MS });
+
+  const hint = page.getByRole('status').filter({ has: page.getByRole('button', { name: 'Close this hint' }) });
+  const nodes = () => page.evaluate(() => Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).map((node) => node.name));
+  return { hint, nodes };
 }
 
-test.describe('A first game [substituted: project server] @engine @engine-smoke', {
+test.describe('From an empty project to "You Win!" [substituted: project server] @engine @engine-smoke', {
   annotation: [{ type: 'substitution', description: 'project server' }],
 }, () => {
-  test('Play starts an empty project, and one click makes it a game that can be won', async ({ page }) => {
+  test('with five clicks and the arrow keys', async ({ page }) => {
     test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
-    await openEmptyProject(page);
+    const { hint, nodes } = await openNewProject(page);
+    await expect(hint).toContainText('add a player', { timeout: E2E_TIMEOUT_ENGINE_FULL_MS });
+    expect((await nodes()).sort()).toEqual(['Ground', 'Main Camera', 'Sun']);
+
+    // Five clicks: a player, three coins, Play.
+    await hint.getByRole('button', { name: 'Player' }).click();
+    for (const name of ['Coin', 'Coin 2', 'Coin 3']) {
+      await hint.getByRole('button', { name: 'Coin' }).click();
+      await expect.poll(nodes, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toContain(name);
+    }
+    // The new object is selected, and says what it does.
+    await expect(page.getByRole('group', { name: 'What does this do?' }).getByRole('button', { pressed: true })).toContainText('Coin');
+    const coins = [await positionOf(page, 'Coin'), await positionOf(page, 'Coin 2'), await positionOf(page, 'Coin 3')];
+    await hint.getByRole('button', { name: 'Play now' }).click();
+    await expect(playing(page)).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
+    await expect(page.getByText('You can play, but there is no way to win yet.')).toHaveCount(0);
+    await expect(page.getByText('Collected: 0 of 3')).toBeVisible();
+
+    // The way to one coin can lead over another, so only the end counts.
+    for (const coin of coins) await walkTo(page, 'Player', coin);
+    await expect(page.getByText('Collected: 3 of 3')).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
+    await expect(page.getByText('You Win!')).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
+
+    // Esc brings back the scene as it was made.
+    await page.keyboard.press('Escape');
+    await expect(playing(page)).toHaveCount(0, { timeout: E2E_TIMEOUT_INTERACTION_MS });
+    await expect.poll(nodes, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toHaveLength(7);
+  });
+
+  test('an enemy lets you start again, and the goal ends the game', async ({ page }) => {
+    test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
+    const { hint, nodes } = await openNewProject(page);
+    await expect(hint).toContainText('add a player', { timeout: E2E_TIMEOUT_ENGINE_FULL_MS });
+    await hint.getByRole('button', { name: 'Player' }).click();
+    await hint.getByRole('button', { name: 'Goal' }).click();
+    await expect.poll(nodes, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toContain('Goal');
+    await page.getByRole('button', { name: 'Add Entity' }).click();
+    await page.getByRole('menuitem', { name: 'Enemy' }).click();
+    await expect(page.getByRole('group', { name: 'What does this do?' }).getByRole('button', { pressed: true }))
+      .toContainText('Enemy', { timeout: E2E_TIMEOUT_INTERACTION_MS });
+    const goal = await positionOf(page, 'Goal');
+
+    // Whoever stands still is caught.
+    await pressPlay(page);
+    await expect(page.getByText('Caught! You start again.')).toBeVisible({ timeout: E2E_TIMEOUT_TEST_MS });
+    await expect(playing(page)).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
+    await expect(page.getByText('You Win!')).toHaveCount(0);
+
+    await walkTo(page, 'Player', goal);
+    await expect(page.getByText('You Win!')).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
+  });
+
+  test('Play starts an empty scene, and one click makes it a game that can be won', async ({ page }) => {
+    test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
+    const { hint, nodes } = await openNewProject(page, emptySceneFile('My game', '3d'));
+    await expect(hint).toContainText('add a player', { timeout: E2E_TIMEOUT_ENGINE_FULL_MS });
+    expect(await nodes()).toEqual(['Main Camera']);
 
     await pressPlay(page);
     await expect(page.getByText('You can play, but there is no way to win yet.')).toBeVisible();

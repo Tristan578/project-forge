@@ -9,7 +9,13 @@ import { getWasmModule } from '@/hooks/useEngine';
 import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
+import { startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { InitOverlay } from './InitOverlay';
+import { notePlayStarted, notePlayStopped } from '@/lib/gameParts/startAgain';
+import { SimpleScore } from './SimpleScore';
+import { StartHint } from './StartHint';
+import { OnboardingChecklist } from './OnboardingChecklist';
+import { PerformanceProfiler } from './PerformanceProfiler';
 import { NoWayToWinNote } from './NoWayToWinNote';
 import { RenderErrorNotice } from './RenderErrorNotice';
 import { ViewPresetButtons } from './ViewPresetButtons';
@@ -60,6 +66,9 @@ export function CanvasArea() {
   const engineMode = useEditorStore((s) => s.engineMode);
   const gameWon = useEditorStore((s) => s.gameWon);
   const noWayToWin = useEditorStore((s) => s.noWayToWin);
+  const startingAgain = useEditorStore((s) => s.startingAgain);
+  // Starting again stops the game for a moment, which must not show the editor's boxes.
+  const isEditing = engineMode === 'edit' && !startingAgain;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rightPanelTab = useChatStore((s) => s.rightPanelTab);
 
@@ -82,6 +91,17 @@ export function CanvasArea() {
   useEffect(() => {
     if (engineMode === 'play' && !isTextField(document.activeElement)) {
       canvasRef.current?.focus({ preventScroll: true });
+    }
+  }, [engineMode]);
+
+  // Also after a stop that the engine reports, such as Esc.
+  useEffect(() => {
+    if (engineMode === 'play') {
+      startGameSounds();
+      notePlayStarted();
+    } else if (engineMode === 'edit') {
+      stopGameSounds();
+      notePlayStopped();
     }
   }, [engineMode]);
 
@@ -175,6 +195,16 @@ export function CanvasArea() {
         </div>
       )}
 
+      {engineMode !== 'edit' && <SimpleScore />}
+
+      {startingAgain && (
+        <div role="status" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <p className="rounded-2xl bg-[var(--sf-bg-surface)]/90 px-8 py-5 text-3xl font-bold text-[var(--sf-text)] shadow-2xl">
+            Caught! You start again.
+          </p>
+        </div>
+      )}
+
       {engineMode !== 'edit' && noWayToWin && (
         <NoWayToWinNote onDismiss={() => canvasRef.current?.focus({ preventScroll: true })} />
       )}
@@ -184,6 +214,11 @@ export function CanvasArea() {
 
       {/* UI Runtime Renderer - visible in play/paused mode */}
       {engineMode !== 'edit' && <UIRuntimeRenderer />}
+
+      {/* Inside the view, so that they never cover a control of the panels (#10667) */}
+      {isEditing && <OnboardingChecklist />}
+      {isEditing && isReady && <StartHint />}
+      <PerformanceProfiler />
 
       {/* Initialization overlay with progress and error handling */}
       <InitOverlay />

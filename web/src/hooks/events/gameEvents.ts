@@ -9,6 +9,7 @@ import { useEditorStore, firePlayTick } from '@/stores/editorStore';
 import { parseGameCameraWire } from '@/lib/game/gameCameraPayload';
 import { parseEmittedGameComponents } from '@/lib/engine/gameComponentWire';
 import { pruneEntityAdjustments } from '@/lib/engine/gameComponentCorrections';
+import { handleDeath } from '@/lib/gameParts/startAgain';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { getScriptGameEventCallback } from '@/lib/scripting/useScriptRunner';
 import { setCharacterGrounded } from '@/lib/scripting/groundedRegistry';
@@ -127,6 +128,10 @@ export function handleGameEvent(
         // (`game_win` in `useScriptRunner.ts`); `play()` and `stop()` clear the flag.
         if (gameWon) return true;
         setGameWon(true);
+      } else if (payload.eventName === 'collectible_collected') {
+        useEditorStore.getState().countCollected();
+      } else if (payload.eventName === 'entity_death') {
+        void handleDeath(payload.sourceEntityId);
       }
       // A Dialogue Trigger names its tree as the target. One that fired in the last frame
       // before Stop must not open a dialogue in the next session.

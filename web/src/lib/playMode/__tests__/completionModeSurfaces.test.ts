@@ -158,8 +158,8 @@ describe('identical validation and errors', () => {
   });
 });
 
-describe('a win goal that is missing is reported by Play and verify in every mode', () => {
-  it.each(COMPLETION_MODES)('%s mode: a reach-goal pointing at a deleted entity is reported, and fails verify', async (mode) => {
+describe('a win goal that is missing fails verification in every mode', () => {
+  it.each(COMPLETION_MODES)('%s mode: a reach-goal pointing at a deleted entity fails verify, and Play tells only in win mode', async (mode) => {
     // The mode only removes the REQUIREMENT for a goal. A goal that exists but
     // cannot be satisfied is still a broken game, whatever the mode.
     seedSceneWithoutGoal({
@@ -167,7 +167,8 @@ describe('a win goal that is missing is reported by Play and verify in every mod
     });
     await setMode('ai', mode);
 
-    expect(playIsHappy()).toBe(false);
+    // Whoever chose another mode is not told about winning in Play (#10668).
+    expect(playIsHappy()).toBe(mode !== 'win');
     const verified = await verify();
     expect(verified.success).toBe(false);
     expect(verified.codes).toContain('GOAL_TARGET_MISSING');

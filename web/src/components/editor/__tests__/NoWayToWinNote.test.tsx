@@ -4,11 +4,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@/test/utils/componentTestUtils';
 import { useEditorStore } from '@/stores/editorStore';
-import { addGoal } from '@/lib/gameParts/addGoal';
+import { componentsFor } from '@/lib/gameParts/gameParts';
+import { addWayToWin } from '@/lib/gameParts/gamePartActions';
 import { showError, showSuccess } from '@/lib/toast';
 import { NoWayToWinNote } from '../NoWayToWinNote';
 
-vi.mock('@/lib/gameParts/addGoal', () => ({ addGoal: vi.fn() }));
+vi.mock('@/lib/gameParts/gamePartActions', () => ({ addWayToWin: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ showError: vi.fn(), showSuccess: vi.fn() }));
 
 const NONE = 'You can play, but there is no way to win yet.';
@@ -25,8 +26,21 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('NoWayToWinNote', () => {
+  it.each([
+    ['Win by collecting all coins', ['player', 'coin']],
+    ['Add a player', ['coin']],
+  ] as const)('offers "%s" when that is all it takes', (offer, parts) => {
+    const node = (entityId: string) => ({ entityId, name: entityId, parentId: null, children: [], components: [], visible: true });
+    useEditorStore.setState({
+      sceneGraph: { nodes: Object.fromEntries(parts.map((part) => [part, node(part)])), rootIds: [...parts] },
+      allGameComponents: Object.fromEntries(parts.map((part) => [part, componentsFor(part, part, [0, 0, 0])])),
+    });
+    render(<NoWayToWinNote onDismiss={vi.fn()} />);
+    expect(screen.getByRole('button', { name: offer })).toBeInTheDocument();
+  });
+
   it('adds a goal with one click, says so and goes away', async () => {
-    vi.mocked(addGoal).mockResolvedValue({ ok: true, message: 'Added a goal.' });
+    vi.mocked(addWayToWin).mockResolvedValue({ ok: true, entityId: 'goal', message: 'Added a goal.' });
     render(<NoWayToWinNote onDismiss={vi.fn()} />);
     expect(screen.getByRole('status')).toHaveTextContent(NONE);
     fireEvent.click(screen.getByRole('button', { name: 'Add a goal' }));
@@ -35,7 +49,7 @@ describe('NoWayToWinNote', () => {
   });
 
   it('stays, and can be used again, when that fails', async () => {
-    vi.mocked(addGoal).mockResolvedValue({ ok: false, error: 'The game did not stop.' });
+    vi.mocked(addWayToWin).mockResolvedValue({ ok: false, error: 'The game did not stop.' });
     render(<NoWayToWinNote onDismiss={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Add a goal' }));
     await waitFor(() => expect(showError).toHaveBeenCalledWith('The game did not stop.'));

@@ -8,9 +8,9 @@
 export const MILESTONE_STORAGE_KEY = 'spawnforge-celebrated-milestones';
 
 export type MilestoneId =
-  | 'FIRST_ENTITY'
   | 'FIRST_SCENE'
   | 'FIRST_PLAY'
+  | 'FIRST_WIN'
   | 'FIRST_PUBLISH'
   | 'FIRST_AI_GENERATION'
   | 'ENTITY_COUNT_50'
@@ -21,18 +21,13 @@ export interface CelebrationData {
   message: string;
 }
 
-const MILESTONE_DATA: Record<MilestoneId, CelebrationData> = {
-  FIRST_ENTITY: {
-    title: 'First entity created!',
-    message: "You've placed your first object in the scene. Your game world is taking shape.",
-  },
+/** Recorded for the Getting Started list, but not shown: a card would cover the running game. */
+export type QuietMilestoneId = 'FIRST_PLAY' | 'FIRST_WIN';
+
+const MILESTONE_DATA: Record<Exclude<MilestoneId, QuietMilestoneId>, CelebrationData> = {
   FIRST_SCENE: {
     title: 'First scene saved!',
     message: "Your scene is saved and ready. You're building something real.",
-  },
-  FIRST_PLAY: {
-    title: 'First playtest!',
-    message: "You pressed Play — and your game ran. That feeling never gets old.",
   },
   FIRST_PUBLISH: {
     title: 'Game published!',
@@ -69,9 +64,9 @@ export function getCelebratedMilestones(): Set<MilestoneId> {
 }
 
 /**
- * Marks a milestone as having been celebrated so it never fires again.
+ * Records that a milestone was reached, so that it never fires again.
  */
-function markCelebrated(milestone: MilestoneId): void {
+export function recordMilestone(milestone: MilestoneId): void {
   try {
     const existing = getCelebratedMilestones();
     existing.add(milestone);
@@ -94,9 +89,9 @@ export function hasCelebrated(milestone: MilestoneId): boolean {
  * If this is the first time the milestone is reached, marks it as celebrated
  * and returns the associated CelebrationData. Returns null if already shown.
  */
-export function checkMilestone(milestone: MilestoneId): CelebrationData | null {
+export function checkMilestone(milestone: Exclude<MilestoneId, QuietMilestoneId>): CelebrationData | null {
   if (hasCelebrated(milestone)) return null;
-  markCelebrated(milestone);
+  recordMilestone(milestone);
   return MILESTONE_DATA[milestone];
 }
 

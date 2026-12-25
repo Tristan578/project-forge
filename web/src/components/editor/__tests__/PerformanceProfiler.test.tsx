@@ -37,6 +37,7 @@ vi.mock('@spawnforge/ui', async (importOriginal) =>
 vi.mock('lucide-react', () => ({
   ChevronDown: (props: Record<string, unknown>) => <span data-testid="chevron-down" {...props} />,
   ChevronUp: (props: Record<string, unknown>) => <span data-testid="chevron-up" {...props} />,
+  X: (props: Record<string, unknown>) => <span data-testid="x" {...props} />,
   AlertTriangle: (props: Record<string, unknown>) => <span data-testid="alert-triangle" {...props} />,
 }));
 
@@ -84,7 +85,10 @@ describe('PerformanceProfiler', () => {
   const mockStartSystemCapture = vi.fn();
   const mockStopSystemCapture = vi.fn();
 
+  const mockSetProfilerVisible = vi.fn();
+
   function setupStore({
+    isProfilerVisible = true,
     isProfilerOpen = false,
     stats = defaultStats,
     budget = defaultBudget,
@@ -100,6 +104,8 @@ describe('PerformanceProfiler', () => {
   } = {}) {
     vi.mocked(usePerformanceStore).mockReturnValue({
       stats,
+      isProfilerVisible,
+      setProfilerVisible: mockSetProfilerVisible,
       isProfilerOpen,
       history,
       budget,
@@ -149,8 +155,23 @@ describe('PerformanceProfiler', () => {
   it('calls setProfilerOpen when toggle button is clicked', () => {
     setupStore({ isProfilerOpen: false });
     render(<PerformanceProfiler />);
-    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand performance panel' }));
     expect(mockSetProfilerOpen).toHaveBeenCalledWith(true);
+  });
+
+  it('can be closed, and stays inside the view (#10667)', () => {
+    setupStore();
+    const { container } = render(<PerformanceProfiler />);
+    expect(container.firstElementChild).toHaveClass('absolute');
+    fireEvent.click(screen.getByRole('button', { name: 'Close performance panel' }));
+    expect(mockSetProfilerVisible).toHaveBeenCalledWith(false);
+  });
+
+  it('shows nothing while closed, but goes on measuring', () => {
+    setupStore({ isProfilerVisible: false });
+    const { container } = render(<PerformanceProfiler />);
+    expect(container).toBeEmptyDOMElement();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
   });
 
   it('shows expanded stats when isProfilerOpen is true', () => {
@@ -239,7 +260,7 @@ describe('PerformanceProfiler', () => {
   it('aria-expanded is false when collapsed', () => {
     setupStore({ isProfilerOpen: false });
     render(<PerformanceProfiler />);
-    const button = screen.getByRole('button');
+    const button = screen.getByRole('button', { name: 'Expand performance panel' });
     expect(button.getAttribute('aria-expanded')).toBe('false');
   });
 
@@ -247,7 +268,7 @@ describe('PerformanceProfiler', () => {
     setupStore({ isProfilerOpen: true });
     render(<PerformanceProfiler />);
     // Target the toggle specifically — the expanded view also has a Capture button.
-    const button = screen.getByRole('button', { name: /performance panel/i });
+    const button = screen.getByRole('button', { name: 'Collapse performance panel' });
     expect(button.getAttribute('aria-expanded')).toBe('true');
   });
 
@@ -417,10 +438,10 @@ describe('PerformanceProfiler', () => {
     });
 
     it.each([
-      [false, 1],
+      [false, 2],
       // Toggle, triangle + draw-call bars, Capture systems, Capture report,
       // and the nested capture panel's 2 inputs, 2 selects and Run capture.
-      [true, 10],
+      [true, 11],
     ])('renders every control through the library, with a 44px touch target (expanded: %s)', (isProfilerOpen, count) => {
       setupStore({ isProfilerOpen, warnings: ['Low FPS'] });
       const { container } = render(<PerformanceProfiler />);

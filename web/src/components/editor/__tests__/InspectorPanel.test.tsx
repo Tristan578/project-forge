@@ -45,6 +45,9 @@ vi.mock('../AnimationInspector', () => ({ AnimationInspector: () => <div>Animati
 vi.mock('../AnimationClipInspector', () => ({ AnimationClipInspector: () => <div>AnimationClipInspector</div> }));
 vi.mock('../TerrainInspector', () => ({ TerrainInspector: () => <div>TerrainInspector</div> }));
 vi.mock('../JointInspector', () => ({ JointInspector: () => <div>JointInspector</div> }));
+vi.mock('../GamePartSection', () => ({
+  GamePartSection: ({ entityId }: { entityId: string }) => <div data-testid="game-part">{entityId}</div>,
+}));
 vi.mock('../GameComponentInspector', () => ({ GameComponentInspector: () => <div>GameComponentInspector</div> }));
 vi.mock('../GameCameraInspector', () => ({ GameCameraInspector: () => <div>GameCameraInspector</div> }));
 vi.mock('../SpriteInspector', () => ({ SpriteInspector: () => <div>SpriteInspector</div> }));
@@ -156,6 +159,20 @@ describe('InspectorPanel', () => {
     setupStore();
     render(<InspectorPanel />);
     expect(screen.getByText('Inspector').textContent).toBe('Inspector');
+  });
+
+  it('asks what an object does before anything else, but not a light, the camera or a 2D object (#10667)', () => {
+    setupStore();
+    render(<InspectorPanel />);
+    const part = screen.getByTestId('game-part');
+    expect(part).toHaveTextContent('ent-1');
+    expect(part.compareDocumentPosition(screen.getByTestId('vec3-Position'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    for (const other of [{ primaryName: 'Main Camera' }, { primaryLight: { lightType: 'point' } }, { projectType: '2d' as const }]) {
+      cleanup();
+      setupStore(other);
+      render(<InspectorPanel />);
+      expect(screen.queryByTestId('game-part')).toBeNull();
+    }
   });
 
   it('renders entity name input', () => {

@@ -100,6 +100,7 @@ export class EditorPage {
       localStorage.setItem('forge-welcomed', '1');
       localStorage.setItem('forge-mobile-dismissed', '1');
       localStorage.setItem('forge-checklist-dismissed', '1');
+      localStorage.setItem('forge-start-hint-dismissed', '1');
 
       // Undo `loadPage()`'s engine skip, so `load()` means "with engine" even
       // when a describe-level beforeEach already called `loadPage()`. Init
@@ -173,23 +174,22 @@ export class EditorPage {
 
   /** Navigate to /dev without waiting for WASM (for @ui tests in CI) */
   async loadPage() {
-    // Suppress onboarding overlays, PerformanceProfiler, and engine loading
+    // Suppress onboarding overlays and engine loading
     await this.page.addInitScript(() => {
       localStorage.setItem('forge-welcomed', '1');
       localStorage.setItem('forge-mobile-dismissed', '1');
       localStorage.setItem('forge-checklist-dismissed', '1');
+      localStorage.setItem('forge-start-hint-dismissed', '1');
 
       // Skip WASM engine loading — prevents browser tab crash when
       // engine assets don't exist (CI) or GPU is unavailable
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).__SKIP_ENGINE = true;
 
-      // Inject CSS to hide PerformanceProfiler overlay and InitOverlay
+      // Inject CSS to hide InitOverlay
       const style = document.createElement('style');
       style.setAttribute('data-e2e', 'suppress-overlays');
       style.textContent = [
-        // Hide PerformanceProfiler (fixed bottom-left z-50)
-        '.fixed.bottom-4.left-4.z-50 { display: none !important; }',
         // Hide InitOverlay (absolute full-screen z-50 with bg-zinc-950/95)
         // Using attribute selector since Tailwind's / in class names needs escaping
         '[class*="absolute"][class*="inset-0"][class*="z-50"][class*="bg-zinc-950"] { display: none !important; }',

@@ -27,7 +27,7 @@ import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 import { DEBOUNCE_TRANSFORM_AUTOSAVE_MS } from '@/lib/config/timeouts';
-import { recordEntityObservation } from '@/lib/game-creation/engineObservation';
+import { recordCameraObservation, recordEntityObservation } from '@/lib/game-creation/engineObservation';
 import { foldExportedSceneJson } from '@/lib/prefabs/prefabSceneFold';
 import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
 
@@ -174,6 +174,11 @@ export function handleTransformEvent(
      */
     case 'QUERY_ENTITY_DETAILS': {
       recordEntityObservation(data);
+      return true;
+    }
+
+    case 'QUERY_CAMERA_STATE': {
+      recordCameraObservation(data);
       return true;
     }
 

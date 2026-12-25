@@ -191,6 +191,7 @@ const TOOL_LABELS: Record<string, string> = {
   add_game_component: 'Add Game Component',
   update_game_component: 'Update Game Component',
   remove_game_component: 'Remove Game Component',
+  set_game_part: 'Set Game Part',
   get_game_components: 'Get Game Components',
   list_game_component_types: 'List Component Types',
   set_game_camera: 'Set Game Camera',

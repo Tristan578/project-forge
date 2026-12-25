@@ -8,6 +8,7 @@ import type { LoadingScreenConfig } from '@/lib/export/loadingScreen';
 import type { AccessibilityProfile } from '@/lib/ai/accessibilityGenerator';
 import { createDefaultProfile } from '@/lib/ai/accessibilityGenerator';
 import type { ExportPreset } from '@/lib/export/presets';
+import { requiresWinCondition } from '@/lib/playMode/completionMode';
 import { validateWinnability } from '@/lib/playMode/winnabilityValidator';
 import {
   toWireComponent,
@@ -55,6 +56,11 @@ export interface GameSlice {
   gameWon: boolean;
   /** Current player score for the active play session, surfaced to the HUD. */
   gameScore: number;
+  /** Things to collect when Play started, and how many of them were collected since. */
+  collectibleCount: number;
+  collectedCount: number;
+  /** An enemy touched the player and the game starts anew. A sign says so (#10667). */
+  startingAgain: boolean;
   /** The running game cannot be won. A note in Play says so and offers to change it (#10668). */
   noWayToWin: boolean;
 
@@ -83,6 +89,8 @@ export interface GameSlice {
   clearExportPreset: () => void;
   setGameWon: (won: boolean) => void;
   setGameScore: (score: number) => void;
+  countCollected: () => void;
+  setStartingAgain: (startingAgain: boolean) => void;
   setNoWayToWin: (noWayToWin: boolean) => void;
   /**
    * Enter Play, whether or not the game can be won (#10668). Returns `false` only when
@@ -136,15 +144,21 @@ function mergeCorrections(
   return [...byField.values()];
 }
 
-/** A check that fails must not cost the person their Play, so it counts as "can be won". */
-function cannotBeWon(): boolean {
-  if (!readWinnabilityState) return false;
+/** What Play shows about the game. A check that fails must not cost the person their Play. */
+function lookAtGame(): { noWayToWin: boolean; collectibleCount: number } {
   try {
-    const { sceneGraph, allGameComponents } = readWinnabilityState();
-    return !validateWinnability(sceneGraph, allGameComponents, sceneGraph.completionMode).winnable;
-  } catch {
-    return false;
-  }
+    if (readWinnabilityState) {
+      const { sceneGraph, allGameComponents } = readWinnabilityState();
+      return {
+        // Whoever chose Endless, Sandbox or Story does not want to hear about winning.
+        noWayToWin: requiresWinCondition(sceneGraph.completionMode)
+          && !validateWinnability(sceneGraph, allGameComponents, sceneGraph.completionMode).winnable,
+        collectibleCount: Object.keys(sceneGraph.nodes).filter((id) => Object.hasOwn(allGameComponents, id)
+          && allGameComponents[id].some((component) => component.type === 'collectible')).length,
+      };
+    }
+  } catch { /* shown as a game that can be won */ }
+  return { noWayToWin: false, collectibleCount: 0 };
 }
 
 export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set, get) => ({
@@ -169,6 +183,9 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set,
   exportPreset: null,
   gameWon: false,
   gameScore: 0,
+  collectibleCount: 0,
+  collectedCount: 0,
+  startingAgain: false,
   noWayToWin: false,
 
   addGameComponent: (entityId, raw, report) => {
@@ -344,13 +361,15 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set,
   clearExportPreset: () => set({ exportPreset: null }),
   setGameWon: (won) => set({ gameWon: won }),
   setGameScore: (score) => set({ gameScore: score }),
+  countCollected: () => set((state) => ({ collectedCount: state.collectedCount + 1 })),
+  setStartingAgain: (startingAgain) => set({ startingAgain }),
   setNoWayToWin: (noWayToWin) => set({ noWayToWin }),
   play: () => {
     // No engine attached: nothing can start, so count nothing. Firing
     // trackPlayModeStarted here used to record a Play that never happened (#10166).
     if (!dispatchCommand) return false;
     // Each play session starts fresh: clear any win/score carried over from a prior run.
-    set({ gameWon: false, gameScore: 0, noWayToWin: cannotBeWon() });
+    set({ gameWon: false, gameScore: 0, collectedCount: 0, ...lookAtGame() });
     dispatchCommand('play', {});
     import('@/lib/analytics/events').then(m => m.trackPlayModeStarted()).catch(() => { /* analytics non-critical */ });
     return true;

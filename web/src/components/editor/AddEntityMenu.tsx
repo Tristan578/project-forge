@@ -1,8 +1,12 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Plus, Box, Circle, Square, Cylinder, Triangle, Donut, Pill, Lightbulb, Sun, Flashlight, Mountain, RotateCcw } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
+import { GAME_PARTS, GAME_PART_INFO, type GamePart } from '@/lib/gameParts/gameParts';
+import { addGamePart } from '@/lib/gameParts/gamePartActions';
+import { showError } from '@/lib/toast';
+import { GAME_PART_ICONS } from './GamePartSection';
 
 export type EntityType = 'cube' | 'sphere' | 'plane' | 'cylinder' | 'cone' | 'torus' | 'capsule' | 'terrain' | 'point_light' | 'directional_light' | 'spot_light';
 
@@ -37,7 +41,7 @@ const lightItems: MenuItem[] = [
 ];
 
 // All actionable items in menu order (for keyboard navigation)
-const allActionItems = [
+const objectActionItems = [
   ...meshItems.map((item) => ({ id: item.type, label: item.label })),
   { id: 'extrude_circle' as const, label: 'Extrude Circle' },
   { id: 'lathe_profile' as const, label: 'Lathe Profile' },
@@ -45,7 +49,17 @@ const allActionItems = [
   ...lightItems.map((item) => ({ id: item.type, label: item.label })),
 ];
 
+const partActionItems = GAME_PARTS.map((part) => ({ id: part, label: GAME_PART_INFO[part].label }));
+
+const isPartId = (id: string): id is GamePart => (GAME_PARTS as readonly string[]).includes(id);
+
 export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
+  // Parts are for 3D games so far.
+  const showParts = useEditorStore((s) => s.projectType !== '2d');
+  const allActionItems = useMemo(
+    () => (showParts ? [...partActionItems, ...objectActionItems] : objectActionItems),
+    [showParts],
+  );
   const [open, setOpen] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -90,6 +104,12 @@ export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
     setOpen(false);
   }, [onSpawn]);
 
+  const handleAddPart = useCallback(async (part: GamePart) => {
+    setOpen(false);
+    const result = await addGamePart(part);
+    if (!result.ok) showError(result.error);
+  }, []);
+
   const handleExtrudeCircle = useCallback(() => {
     extrudeShape('circle', { radius: 0.5, length: 2.0, segments: 16 });
     setOpen(false);
@@ -107,10 +127,12 @@ export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
       handleExtrudeCircle();
     } else if (item.id === 'lathe_profile') {
       handleLatheProfile();
+    } else if (isPartId(item.id)) {
+      void handleAddPart(item.id);
     } else {
       handleSpawn(item.id as EntityType);
     }
-  }, [handleExtrudeCircle, handleLatheProfile, handleSpawn]);
+  }, [allActionItems, handleAddPart, handleExtrudeCircle, handleLatheProfile, handleSpawn]);
 
   const focusItem = useCallback((index: number) => {
     setFocusedIndex(index);
@@ -151,7 +173,7 @@ export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
           break;
       }
     },
-    [focusedIndex, focusItem, handleItemAction]
+    [allActionItems, focusedIndex, focusItem, handleItemAction]
   );
 
   // Track the running button index for ref assignment
@@ -220,8 +242,23 @@ export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
           role="menu"
           aria-label="Add entity"
           onKeyDown={handleMenuKeyDown}
-          className="absolute left-full top-0 z-50 ml-2 min-w-[160px] rounded-lg border border-zinc-700 bg-zinc-800 py-1 shadow-xl"
+          className="absolute left-full top-0 z-50 ml-2 max-h-[calc(100dvh-4rem)] min-w-[160px] overflow-y-auto rounded-lg border border-zinc-700 bg-zinc-800 py-1 shadow-xl"
         >
+          {showParts && (
+            <>
+              <div role="group" aria-label="For your game">
+                <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
+                  For your game
+                </div>
+                {GAME_PARTS.map((part) => {
+                  const Icon = GAME_PART_ICONS[part];
+                  return renderProceduralItem(part, GAME_PART_INFO[part].label, <Icon size={16} />, () => void handleAddPart(part));
+                })}
+              </div>
+              <div role="separator" className="my-1 h-px bg-zinc-700" />
+            </>
+          )}
+
           {/* Mesh primitives */}
           <div role="group" aria-label="Meshes">
             <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">

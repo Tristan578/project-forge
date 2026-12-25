@@ -20,6 +20,7 @@ import { getPresetById } from '@/lib/materialPresets';
 import { getCapabilityUnavailability } from '@/lib/config/providers';
 import { EngineDispatchThrewError } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
+import { STARTER_GROUND_HEIGHT } from '@/lib/scenes/starterScene';
 import { buildEntityIndex, findEntityByName } from '@/lib/engine/entityIndex';
 import { buildStoreComponent, buildStoreComponentWithReport } from '@/lib/engine/gameComponentWire';
 import { withCorrectionSummary, type GameComponentFieldCorrection } from '@/lib/engine/gameComponentCorrections';
@@ -616,8 +617,19 @@ export const compoundHandlers: Record<string, ToolHandler> = {
             });
           }
         } else {
-          const groundId = ctx.store.spawnEntity('plane', 'Ground');
-          if (groundId) {
+          // A new 3D scene has a solid ground already (#10674). A second one at the same height would flicker.
+          const present = Object.values(ctx.store.sceneGraph.nodes).find((node) => node.name === 'Ground' && node.parentId === null)?.entityId;
+          const groundId = present ?? ctx.store.spawnEntity('plane', 'Ground');
+          if (groundId && present) {
+            nameToId['Ground'] = groundId;
+            if (ground.width !== undefined || ground.depth !== undefined) {
+              ctx.store.updateTransform(groundId, 'scale', [width, STARTER_GROUND_HEIGHT, depth]);
+            }
+            if (ground.material) {
+              ctx.store.updateMaterial(groundId, buildMaterialFromPartial(ground.material as Record<string, unknown>));
+            }
+            results.push({ action: 'use the ground of the scene', success: true, entityId: groundId });
+          } else if (groundId) {
             nameToId['Ground'] = groundId;
             ctx.store.updateTransform(groundId, 'scale', [width / 2, 1, depth / 2]);
             if (ground.material) {
