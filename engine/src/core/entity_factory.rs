@@ -1691,18 +1691,8 @@ pub fn apply_material_updates(
         for (entity_id, mut current_mat) in query.iter_mut() {
             if entity_id.0 == update.entity_id {
                 let old_material = current_mat.clone();
-                // The incoming material replaces the whole component; only texture IDs
-                // the update leaves as None are carried over from the old one.
-                let mut new_mat = update.material_data.clone();
-                if new_mat.base_color_texture.is_none() { new_mat.base_color_texture = old_material.base_color_texture.clone(); }
-                if new_mat.normal_map_texture.is_none() { new_mat.normal_map_texture = old_material.normal_map_texture.clone(); }
-                if new_mat.metallic_roughness_texture.is_none() { new_mat.metallic_roughness_texture = old_material.metallic_roughness_texture.clone(); }
-                if new_mat.emissive_texture.is_none() { new_mat.emissive_texture = old_material.emissive_texture.clone(); }
-                if new_mat.occlusion_texture.is_none() { new_mat.occlusion_texture = old_material.occlusion_texture.clone(); }
-                if new_mat.depth_map_texture.is_none() { new_mat.depth_map_texture = old_material.depth_map_texture.clone(); }
-                if new_mat.clearcoat_texture.is_none() { new_mat.clearcoat_texture = old_material.clearcoat_texture.clone(); }
-                if new_mat.clearcoat_roughness_texture.is_none() { new_mat.clearcoat_roughness_texture = old_material.clearcoat_roughness_texture.clone(); }
-                if new_mat.clearcoat_normal_texture.is_none() { new_mat.clearcoat_normal_texture = old_material.clearcoat_normal_texture.clone(); }
+                let mut new_mat = old_material.clone();
+                update.patch.apply_to(&mut new_mat);
                 *current_mat = new_mat.clone();
 
                 // Record for undo
@@ -1727,9 +1717,8 @@ pub fn apply_light_updates(
         for (entity_id, mut current_light) in query.iter_mut() {
             if entity_id.0 == update.entity_id {
                 let old_light = current_light.clone();
-                // Preserve the light_type from the existing component
-                let mut new_light = update.light_data.clone();
-                new_light.light_type = old_light.light_type.clone();
+                let mut new_light = old_light.clone();
+                update.patch.apply_to(&mut new_light);
                 *current_light = new_light.clone();
 
                 // Record for undo
