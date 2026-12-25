@@ -127,7 +127,7 @@ impl AssetStores<'_, '_> {
         self.models.store(asset_id, bytes);
         for (entity, asset) in &self.waiting_models {
             if asset.asset_id == asset_id {
-                self.commands.entity(entity).remove::<GltfBytesMissing>();
+                self.commands.entity(entity).try_remove::<GltfBytesMissing>();
             }
         }
     }

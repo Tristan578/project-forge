@@ -112,6 +112,8 @@ export default defineConfig({
   // another in its place: one engine boot, under the default cap.
   // e2e/engine/projectAssets.spec.ts (#10565) does it for an imported model and texture,
   // and looks at the pixels: two engine boots, under the default cap.
+  // e2e/engine/saveDuringPlay.spec.ts (#10615) saves while a script changes the scene,
+  // while the game is paused, and after Stop: one engine boot, under the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,

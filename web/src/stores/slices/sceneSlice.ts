@@ -59,6 +59,7 @@ import {
   stageSceneCompletionMode,
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
+import { sceneSpriteAnimationOpened } from '@/lib/sprite/playSpriteAnimation';
 import { readSpriteAnimationFromSceneData, type SceneSpriteAnimation } from '@/lib/sprite/spriteAnimationWire';
 import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
 import { sceneAccepted } from '@/lib/scenes/deletedEntities';
@@ -775,7 +776,9 @@ type OpenedSceneSetter = (update: (state: SceneSliceDeps & SceneSlice) => Partia
 
 /** Replace the per-entity data with that of `scene`, which the engine now has instead of the last one. */
 function setOpenedScene(set: OpenedSceneSetter, scene: unknown): void {
-  set((state) => ({ ...readPlayDataFromSceneData(scene), ...readSpriteAnimationFromSceneData(scene), openedSceneCount: state.openedSceneCount + 1 }));
+  const spriteAnimation = readSpriteAnimationFromSceneData(scene);
+  sceneSpriteAnimationOpened(spriteAnimation);
+  set((state) => ({ ...readPlayDataFromSceneData(scene), ...spriteAnimation, openedSceneCount: state.openedSceneCount + 1 }));
 }
 
 /**

@@ -19,6 +19,7 @@ use bevy::sprite::Anchor;
 use crate::core::{
     asset_manager::TextureHandleMap,
     camera_2d::{Camera2dData, Camera2dEnabled, CameraBounds, Managed2dCamera},
+    engine_mode::JustRestored,
     entity_id::{EntityId, EntityName, EntityVisible},
     history::{HistoryStack, UndoableAction},
     pending_commands::PendingCommands,
@@ -221,12 +222,12 @@ pub(super) fn apply_sprite_removals(
 /// Also updates Transform.translation.z based on sorting layer/order.
 /// Preserves the existing texture_atlas if present (set by sprite sheet systems).
 pub(super) fn sync_sprite_rendering(
-    mut query: Query<(Entity, &SpriteData, Option<&SpriteSheetData>, Option<&mut Sprite>), Changed<SpriteData>>,
+    mut query: Query<(Entity, &SpriteData, Option<&SpriteSheetData>, Option<&mut Sprite>, Has<JustRestored>), Changed<SpriteData>>,
     texture_handles: Res<TextureHandleMap>,
     mut commands: Commands,
     mut transform_query: Query<&mut Transform>,
 ) {
-    for (entity, sprite_data, sheet, existing_sprite) in query.iter_mut() {
+    for (entity, sprite_data, sheet, existing_sprite, just_restored) in query.iter_mut() {
         let image_handle = shown_image(sprite_data, sheet, &texture_handles).unwrap_or_default();
 
         // Preserve existing texture_atlas if present (set by sprite sheet slicing)
@@ -261,9 +262,13 @@ pub(super) fn sync_sprite_rendering(
         };
 
         let anchor = to_bevy_anchor(&sprite_data.anchor);
-        commands.entity(entity).insert((bevy_sprite, anchor));
+        // The object can be gone when this is applied: a game changes it in the frame of Stop.
+        commands.entity(entity).try_insert((bevy_sprite, anchor));
 
         // Update Z position based on sorting layer and order
+        if just_restored {
+            continue;
+        }
         let target_z = z_from_sorting(sprite_data);
         if let Ok(mut transform) = transform_query.get_mut(entity) {
             transform.translation.z = target_z;
@@ -752,6 +757,7 @@ pub(super) fn sync_tilemap_rendering(
         // Base Z for tilemap layers. Layer 0 starts at the entity's Z, each layer adds 0.01.
         let base_z = tilemap_z;
 
+        let mut tiles = Vec::new();
         for (layer_idx, layer) in tilemap_data.layers.iter().enumerate() {
             if !layer.visible {
                 continue;
@@ -802,14 +808,19 @@ pub(super) fn sync_tilemap_rendering(
                     ..default()
                 };
 
-                commands.spawn((
+                tiles.push((
                     TileEntity,
                     tile_sprite,
                     Transform::from_xyz(x, y, layer_z),
-                    ChildOf(tilemap_entity),
                 ));
             }
         }
+        // The tilemap can be gone when this is applied. Tiles without it would stay.
+        commands.entity(tilemap_entity).queue_silenced(move |mut map: EntityWorldMut| {
+            for tile in tiles {
+                map.with_child(tile);
+            }
+        });
     }
 }
 
