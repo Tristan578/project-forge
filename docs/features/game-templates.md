@@ -37,11 +37,11 @@ Bundles load directly into the editor as a normal scene, so every element is edi
 | Template | Difficulty | Description |
 |---|---|---|
 | 2D Platformer | Beginner | Side-scrolling platformer with jumps, enemies, and collectibles. |
-| 2D Top-Down RPG | Beginner | Zelda-style adventure. Explore, talk to NPCs, collect items. Includes dialogue trees. |
-| 2D Shoot-em-up | Intermediate | Vertical scrolling shooter. Dodge bullets, defeat waves of enemies. |
+| 2D Top-Down RPG | Beginner | Explore a walled garden, talk to people and find every gem. |
+| 2D Shoot-em-up | Intermediate | Fly, dodge and shoot until the whole formation is gone. |
 | 2D Puzzle Game | Intermediate | Match-3 puzzle game. Swap tiles to create matches. |
 | 2D Fighter | Intermediate | Two-player fighting game. Attack, defend, knockout opponent. |
-| 2D Metroidvania | Intermediate | Exploration platformer. Unlock abilities, save progress, discover secrets. |
+| 2D Metroidvania | Intermediate | Find the star that teaches a second jump, then reach the door on the cliff. |
 
 ## What Is Included in Each Bundle
 
@@ -52,7 +52,7 @@ Each starter bundle provides a preconfigured set of independent systems:
 - **Movement + AI systems** — Scripts for player movement, enemy behavior, and game mechanics
 - **Input system** — Key bindings preset for the bundle's play style (side-scroll, FPS, top-down, etc.)
 - **Visual system** — Materials and lighting tuned for the visual style
-- **Challenge system** — 3D Platformer, Arena Shooter, Block Puzzle and 2D Platformer can be won. The others go on without an end, or are places to explore; **Scene Settings > Completion Mode** says which
+- **Challenge system** — 3D Platformer, Arena Shooter, Block Puzzle and the six 2D games can be won. Endless Runner goes on without an end, and Walking Simulator is a place to explore; **Scene Settings > Completion Mode** says which
 
 Every system listed above is independently editable. Swap the camera from side-scroll to top-down, replace the movement system, add new feedback systems — the bundle is a starting point, not a box.
 

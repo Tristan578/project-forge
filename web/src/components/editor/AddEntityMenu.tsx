@@ -49,8 +49,9 @@ const commonActionItems = [
   ...lightItems.map((item) => ({ id: item.type, label: item.label })),
 ];
 
-// A 2D view draws sprites only, so a 2D project offers one first (#10464).
-const actionItems2d = [{ id: 'sprite' as const, label: 'Sprite' }, ...commonActionItems];
+// A 2D view draws sprites only. A mesh, a terrain or a light added to a 2D
+// project would be in the Hierarchy and nowhere on screen (#10671).
+const actionItems2d = [{ id: 'sprite' as const, label: 'Sprite' }];
 
 export function AddEntityMenu({ onSpawn, opensUp = false }: AddEntityMenuProps) {
   const [open, setOpen] = useState(false);
@@ -240,56 +241,55 @@ export function AddEntityMenu({ onSpawn, opensUp = false }: AddEntityMenuProps) 
           onKeyDown={handleMenuKeyDown}
           className={`absolute z-50 min-w-[160px] ${opensUp ? 'bottom-full right-0 mb-2' : 'left-full top-0 ml-2'} rounded-lg border border-zinc-700 bg-zinc-800 py-1 shadow-xl`}
         >
-          {is2d && (
-            <>
-              <div role="group" aria-label="2D">
-                <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
-                  2D
-                </div>
-                {renderProceduralItem('sprite', 'Sprite', <ImageIcon size={16} />, handleSpawnSprite)}
+          {is2d ? (
+            <div role="group" aria-label="2D">
+              <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
+                2D
               </div>
-              <div role="separator" className="my-1 h-px bg-zinc-700" />
+              {renderProceduralItem('sprite', 'Sprite', <ImageIcon size={16} />, handleSpawnSprite)}
+            </div>
+          ) : (
+            <>
+            {/* Mesh primitives */}
+            <div role="group" aria-label="Meshes">
+              <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
+                Meshes
+              </div>
+              {meshItems.map((item) => renderMenuItem(item, () => handleSpawn(item.type)))}
+            </div>
+
+            <div role="separator" className="my-1 h-px bg-zinc-700" />
+
+            {/* Procedural */}
+            <div role="group" aria-label="Procedural">
+              <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
+                Procedural
+              </div>
+              {renderProceduralItem('extrude_circle', 'Extrude Circle', <Circle size={16} />, handleExtrudeCircle)}
+              {renderProceduralItem('lathe_profile', 'Lathe Profile', <RotateCcw size={16} />, handleLatheProfile)}
+            </div>
+
+            <div role="separator" className="my-1 h-px bg-zinc-700" />
+
+            {/* Environment */}
+            <div role="group" aria-label="Environment">
+              <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
+                Environment
+              </div>
+              {environmentItems.map((item) => renderMenuItem(item, () => handleSpawn(item.type)))}
+            </div>
+
+            <div role="separator" className="my-1 h-px bg-zinc-700" />
+
+            {/* Lights */}
+            <div role="group" aria-label="Lights">
+              <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
+                Lights
+              </div>
+              {lightItems.map((item) => renderMenuItem(item, () => handleSpawn(item.type)))}
+            </div>
             </>
           )}
-
-          {/* Mesh primitives */}
-          <div role="group" aria-label="Meshes">
-            <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
-              Meshes
-            </div>
-            {meshItems.map((item) => renderMenuItem(item, () => handleSpawn(item.type)))}
-          </div>
-
-          <div role="separator" className="my-1 h-px bg-zinc-700" />
-
-          {/* Procedural */}
-          <div role="group" aria-label="Procedural">
-            <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
-              Procedural
-            </div>
-            {renderProceduralItem('extrude_circle', 'Extrude Circle', <Circle size={16} />, handleExtrudeCircle)}
-            {renderProceduralItem('lathe_profile', 'Lathe Profile', <RotateCcw size={16} />, handleLatheProfile)}
-          </div>
-
-          <div role="separator" className="my-1 h-px bg-zinc-700" />
-
-          {/* Environment */}
-          <div role="group" aria-label="Environment">
-            <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
-              Environment
-            </div>
-            {environmentItems.map((item) => renderMenuItem(item, () => handleSpawn(item.type)))}
-          </div>
-
-          <div role="separator" className="my-1 h-px bg-zinc-700" />
-
-          {/* Lights */}
-          <div role="group" aria-label="Lights">
-            <div className="px-2 py-1 text-xs font-medium uppercase tracking-wide text-zinc-400">
-              Lights
-            </div>
-            {lightItems.map((item) => renderMenuItem(item, () => handleSpawn(item.type)))}
-          </div>
         </div>
       )}
     </div>

@@ -1685,9 +1685,24 @@ pub fn apply_redo_requests(
 pub fn apply_material_updates(
     mut pending: ResMut<PendingCommands>,
     mut query: Query<(&EntityId, &mut MaterialData)>,
+    mut sprites: Query<(&EntityId, &mut super::sprite::SpriteData), Without<MaterialData>>,
     mut history: ResMut<HistoryStack>,
 ) {
     for update in pending.material_updates.drain(..) {
+        // A sprite has no material: its colour is its tint. `forge.setColor` sends this
+        // command, and in a 2D game it changed nothing and reported nothing (#9815).
+        if let Some((_, mut sprite)) = sprites.iter_mut().find(|(id, _)| id.0 == update.entity_id) {
+            if let Some(color) = update.patch.base_color {
+                let old_sprite = Some(sprite.clone());
+                sprite.color_tint = color;
+                history.push(UndoableAction::SpriteChange {
+                    entity_id: update.entity_id,
+                    old_sprite,
+                    new_sprite: Some(sprite.clone()),
+                });
+            }
+            continue;
+        }
         for (entity_id, mut current_mat) in query.iter_mut() {
             if entity_id.0 == update.entity_id {
                 let old_material = current_mat.clone();

@@ -697,6 +697,28 @@ mod tests {
             .attenuation_distance
     }
 
+    /// `forge.setColor` and `forge.setEmissive` on a sprite, which has no material (#9815).
+    #[test]
+    fn the_colour_of_a_sprite_is_its_tint_and_a_glow_leaves_it_alone() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = bevy::prelude::World::new();
+        world.insert_resource(crate::core::pending::PendingCommands::default());
+        world.insert_resource(crate::core::history::HistoryStack::default());
+        let sprite = world
+            .spawn((crate::core::entity_id::EntityId("e".to_string()), crate::core::sprite::SpriteData::default()))
+            .id();
+        for command in [
+            json!({ "entityId": "e", "baseColor": [1.0, 0.0, 0.0, 0.5] }),
+            json!({ "entityId": "e", "emissive": [0.0, 1.0, 0.0, 1.0] }),
+        ] {
+            let update = MaterialUpdate { entity_id: "e".to_string(), patch: queued_material(command).unwrap() };
+            world.resource_mut::<crate::core::pending::PendingCommands>().material_updates.push(update);
+            world.run_system_once(crate::core::entity_factory::apply_material_updates).unwrap();
+            let tint = world.get::<crate::core::sprite::SpriteData>(sprite).unwrap().color_tint;
+            assert_eq!(tint, [1.0, 0.0, 0.0, 0.5]);
+        }
+    }
+
     #[test]
     fn update_material_keeps_a_finite_non_negative_attenuation_distance() {
         for value in [0.0_f32, 4.5, 10.0] {

@@ -123,7 +123,7 @@ describe('sceneSlice.loadTemplate', () => {
       // script that only rode inside the scene file would never reach
       // `allScripts` — the map the script worker runs in Play mode.
       const [entityId, source, enabled] = harness.setScript.mock.calls[0];
-      expect(entityId).toBe('player');
+      expect(entityId).toBe('game_manager');
       expect(typeof source).toBe('string');
       expect(source.length).toBeGreaterThan(0);
       expect(enabled).toBe(true);
@@ -142,9 +142,9 @@ describe('sceneSlice.loadTemplate', () => {
       // and the engine hold different numbers for the fields nobody wrote.
       const controller = applied.find(([, c]) => c.type === 'characterController')![1];
       expect(controller.characterController).toEqual({
-        speed: 5,
-        jumpHeight: 2,
-        gravityScale: 1,
+        speed: 6,
+        jumpHeight: 2.6,
+        gravityScale: 2,
         canDoubleJump: false,
       });
     });
@@ -176,14 +176,26 @@ describe('sceneSlice.loadTemplate', () => {
     it('reports the entities it had to drop and attaches nothing to them', async () => {
       setSceneDispatcher(createFakeEngineDispatcher(harness.store));
 
-      const result = await harness.store.getState().loadTemplate('2d-platformer');
-
-      // `Camera2d` has no EntityType variant; serde rejects an unknown variant
-      // for the WHOLE file, so the entity is dropped rather than sent.
-      expect(result.success && result.skippedEntityIds).toEqual(['camera']);
-      expect(harness.store.getState().sceneGraph.nodes.camera).toBeUndefined();
-      expect(harness.setScript.mock.calls.map(([id]) => id)).not.toContain('camera');
-      expect(harness.addGameComponent.mock.calls.map(([id]) => id)).not.toContain('camera');
+      // No shipped template has one, so give this one an object of a type the
+      // engine does not know. serde rejects an unknown variant for the WHOLE
+      // file, so the entity is dropped rather than sent.
+      const { PLATFORMER_2D_TEMPLATE: template } = await import('@/data/templates/2d-platformer');
+      const { entities } = template.sceneData;
+      entities.push({
+        ...entities[0], entityId: 'unknown', entityType: 'Hologram',
+        gameComponents: [{ type: 'collectible', collectible: { value: 1 } }],
+      });
+      template.scripts.unknown = { source: 'function onUpdate() {}', enabled: true };
+      try {
+        const result = await harness.store.getState().loadTemplate('2d-platformer');
+        expect(result.success && result.skippedEntityIds).toEqual(['unknown']);
+      } finally {
+        entities.pop();
+        delete template.scripts.unknown;
+      }
+      expect(harness.store.getState().sceneGraph.nodes.unknown).toBeUndefined();
+      expect(harness.setScript.mock.calls.map(([id]) => id)).not.toContain('unknown');
+      expect(harness.addGameComponent.mock.calls.map(([id]) => id)).not.toContain('unknown');
     });
 
     it('does not let an earlier scene\'s unclaimed audio follow the template in', async () => {

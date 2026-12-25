@@ -10,6 +10,7 @@ import type {
   AudioBusDef,
   LightData,
   AssetMetadata,
+  Physics2dData,
 } from '@/stores/slices/types';
 import type { CompletionMode } from '@/lib/playMode/completionMode';
 
@@ -100,6 +101,8 @@ export interface SceneFileData {
   audioBuses?: Record<string, AudioBusDef>;
   entities: EntitySnapshotData[];
   gameUi?: string | null;
+  /** 2D: pixels per unit when the scene opens. */
+  camera2d?: { zoom: number };
 }
 
 // Matches Rust EntitySnapshot (serialized via serde)
@@ -127,6 +130,12 @@ export interface EntitySnapshotData {
    */
   physics?: { data: Record<string, unknown>; enabled: boolean } | null;
   gameComponents?: Array<{ type: string; [key: string]: unknown }> | null;
+  /** 2D: what the sprite shows. Write it with `sprite()` in `sprites2d.ts`. */
+  sprite?: { textureAssetId: string | null; colorTint: [number, number, number, number]; sortingOrder: number };
+  /** 2D: the body in the 2D simulation. Present means switched on. */
+  physics2d?: Partial<Physics2dData>;
+  /** 2D: this entity is the active game camera, and the view follows `targetEntity`. */
+  gameCamera?: { targetEntity: string };
   // ... other optional snapshot fields
 }
 
@@ -208,62 +217,62 @@ export const TEMPLATE_REGISTRY: TemplateRegistryEntry[] = [
     difficulty: 'beginner',
     thumbnail: { gradient: 'linear-gradient(135deg, #3b82f6, #1d4ed8)', icon: 'Gamepad2', accentColor: '#3b82f6' },
     tags: ['2d', 'platformer', 'side-scroller', 'retro'],
-    entityCount: 28,
+    entityCount: 20,
     load: async () => (await import('./2d-platformer')).PLATFORMER_2D_TEMPLATE,
   },
   {
     id: '2d-topdown',
     name: '2D Top-Down RPG',
-    description: 'Zelda-style adventure. Explore, talk to NPCs, collect items.',
+    description: 'Explore a walled garden, talk to people and find every gem.',
     category: '2d_topdown',
     difficulty: 'beginner',
     thumbnail: { gradient: 'linear-gradient(135deg, #10b981, #059669)', icon: 'Map', accentColor: '#10b981' },
     tags: ['2d', 'rpg', 'exploration', 'dialogue'],
-    entityCount: 22,
+    entityCount: 19,
     load: async () => (await import('./2d-topdown')).TOPDOWN_2D_TEMPLATE,
   },
   {
     id: '2d-shmup',
     name: '2D Shoot-em-up',
-    description: 'Vertical scrolling shooter. Dodge bullets, defeat waves of enemies.',
+    description: 'Fly, dodge and shoot until the whole formation is gone.',
     category: '2d_shmup',
     difficulty: 'intermediate',
     thumbnail: { gradient: 'linear-gradient(135deg, #ef4444, #b91c1c)', icon: 'Target', accentColor: '#ef4444' },
     tags: ['2d', 'shooter', 'shmup', 'arcade'],
-    entityCount: 19,
+    entityCount: 23,
     load: async () => (await import('./2d-shmup')).SHMUP_2D_TEMPLATE,
   },
   {
     id: '2d-puzzle',
     name: '2D Puzzle Game',
-    description: 'Match-3 puzzle game. Swap tiles to create matches.',
+    description: 'Line up three tiles of one colour by swapping neighbours. 100 points win.',
     category: '2d_puzzle',
     difficulty: 'intermediate',
     thumbnail: { gradient: 'linear-gradient(135deg, #8b5cf6, #6d28d9)', icon: 'Grid3x3', accentColor: '#8b5cf6' },
     tags: ['2d', 'puzzle', 'match-3', 'logic'],
-    entityCount: 28,
+    entityCount: 29,
     load: async () => (await import('./2d-puzzle')).PUZZLE_2D_TEMPLATE,
   },
   {
     id: '2d-fighter',
     name: '2D Fighter',
-    description: 'Two-player fighting game. Attack, defend, knockout opponent.',
+    description: 'Two players on one keyboard. Walk up, hit, and knock the other one down.',
     category: '2d_fighter',
     difficulty: 'intermediate',
     thumbnail: { gradient: 'linear-gradient(135deg, #f59e0b, #d97706)', icon: 'Swords', accentColor: '#f59e0b' },
     tags: ['2d', 'fighting', 'pvp', 'action'],
-    entityCount: 9,
+    entityCount: 7,
     load: async () => (await import('./2d-fighter')).FIGHTER_2D_TEMPLATE,
   },
   {
     id: '2d-metroidvania',
     name: '2D Metroidvania',
-    description: 'Exploration platformer. Unlock abilities, save progress, discover secrets.',
+    description: 'Find the star that teaches a second jump, then reach the door on the cliff.',
     category: '2d_metroidvania',
     difficulty: 'intermediate',
     thumbnail: { gradient: 'linear-gradient(135deg, #06b6d4, #0891b2)', icon: 'Layers', accentColor: '#06b6d4' },
     tags: ['2d', 'metroidvania', 'exploration', 'abilities'],
-    entityCount: 31,
+    entityCount: 16,
     load: async () => (await import('./2d-metroidvania')).METROIDVANIA_2D_TEMPLATE,
   },
 ];

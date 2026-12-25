@@ -57,7 +57,7 @@ Each is useful alone.
 1. **A generated platformer can be played and won** (this one). Needs #10686.
 2. **Enemies for a side view.** Today an enemy without a behaviour walks a short stretch of floor. A chase ignores gravity and flies at the player. Needed: a chase along the ground, and stomping or avoiding as a rule of the game.
 3. **Generated pictures.** Let `asset_generate` replace a built-in picture with a generated sprite, and flip a character to face the way it walks.
-4. **2D templates.** The six 2D starter templates still carry 3D meshes and 3D physics (#9815).
+4. **2D templates** (#9815, on its own branch). The six starter games are built from the same sprites and 2D bodies, and each is played to its end in the real engine (`e2e/engine/templates2d.spec.ts`). In a 2D project Add offers sprites only (#10671).
 5. **An editor view that moves.** The 2D view cannot be panned in Edit mode, so the ends of a level wider than the screen can only be reached through the Hierarchy.
 6. **Spawners in 2D.** `system_spawner` creates meshes, which a 2D camera does not draw.
 

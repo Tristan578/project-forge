@@ -108,6 +108,8 @@ export default defineConfig({
   // here in which a stored scene waits for the engine. Two boots, for the reload.
   // e2e/engine/templates.spec.ts (#10670) opens and plays all eleven starter games in two
   // boots. Its cap is E2E_TIMEOUT_PER_TEMPLATE_MS for each game.
+  // e2e/engine/templates2d.spec.ts (#9815) plays the six 2D starter games to their end with
+  // the keys, two of them after a lost round: six boots, under a cap of its own.
   // e2e/engine/undoDelete.spec.ts (#10579) deletes an object with children and undoes
   // it through the real bridge: one engine boot, under the default cap.
   // e2e/engine/mergeKeepsChildren.spec.ts (#10607) does the same for a combine and a
