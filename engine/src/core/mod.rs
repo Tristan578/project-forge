@@ -49,6 +49,8 @@ pub mod mesh_refusals;
 pub mod slow_cut;
 pub mod mesh_simplify;
 pub mod observability;
+pub mod object_state;
+pub mod partial_change;
 pub mod particles;
 /// Shared primitives for the source-parity gates. Test-only: it is never
 /// compiled into the wasm build, and nothing outside a `#[cfg(test)]` module

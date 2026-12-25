@@ -1444,8 +1444,8 @@ describe('sceneSlice', () => {
 
   it('merges and cuts say whether the engine took them, and send a request id only when there is one', () => {
     const { csgSubtract, combineMeshes } = store.getState();
-    expect(csgSubtract('a', 'b', true, 'id-1')).toEqual({ success: true });
-    expect(mockDispatch).toHaveBeenLastCalledWith('csg_subtract', { entityIdA: 'a', entityIdB: 'b', deleteSources: true, requestId: 'id-1' });
+    expect(csgSubtract('a', 'b', true, 'Door', 'id-1')).toEqual({ success: true });
+    expect(mockDispatch).toHaveBeenLastCalledWith('csg_subtract', { entityIdA: 'a', entityIdB: 'b', deleteSources: true, name: 'Door', requestId: 'id-1' });
     combineMeshes(['a', 'b']);
     expect(mockDispatch.mock.lastCall?.[1]).not.toHaveProperty('requestId');
     mockDispatch.mockReturnValueOnce({ success: false, error: 'no' });
@@ -1459,7 +1459,7 @@ describe('sceneSlice', () => {
     expect(csgUnion('a', 'b')).toEqual(refusal);
     expect(toastModule.showError).toHaveBeenCalledExactlyOnceWith(refusal.error);
     // The assistant tells the author itself.
-    expect([csgSubtract('a', 'b', true, 'id'), csgIntersect('a', 'b', true, 'id'), combineMeshes(['a', 'b'], true, 'c', 'id')]).toEqual([refusal, refusal, refusal]);
+    expect([csgSubtract('a', 'b', true, undefined, 'id'), csgIntersect('a', 'b', true, undefined, 'id'), combineMeshes(['a', 'b'], true, 'c', 'id')]).toEqual([refusal, refusal, refusal]);
     expect(toastModule.showError).toHaveBeenCalledOnce();
     expect(mockDispatch).not.toHaveBeenCalled();
   });

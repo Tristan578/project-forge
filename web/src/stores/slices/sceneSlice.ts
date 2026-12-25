@@ -387,11 +387,11 @@ export interface SceneSlice {
   // whether the engine took the command. Whether it then did it comes on an event, which
   // echoes `requestId`: see `lib/engine/meshOperations.ts`.
   /** Dispatch a union of two mesh entities. */
-  csgUnion: (entityIdA: string, entityIdB: string, deleteSources?: boolean, requestId?: string) => MeshOperationSent;
+  csgUnion: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch subtraction of the second mesh from the first. */
-  csgSubtract: (entityIdA: string, entityIdB: string, deleteSources?: boolean, requestId?: string) => MeshOperationSent;
+  csgSubtract: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch intersection of two mesh entities. */
-  csgIntersect: (entityIdA: string, entityIdB: string, deleteSources?: boolean, requestId?: string) => MeshOperationSent;
+  csgIntersect: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch extrusion using the supplied shape parameters. */
   extrudeShape: (shape: string, params: Record<string, unknown>) => void;
   /** Dispatch a lathe mesh from the supplied profile. */
@@ -1557,15 +1557,15 @@ export const createSceneSlice: StateCreator<
   setTerrainData: (entityId, data) => {
     set(state => ({ terrainData: { ...state.terrainData, [entityId]: data } }));
   },
-  csgUnion: (entityIdA, entityIdB, deleteSources, requestId) =>
+  csgUnion: (entityIdA, entityIdB, deleteSources, name, requestId) =>
     sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
-      dispatchCommand('csg_union', { entityIdA, entityIdB, deleteSources, ...id })),
-  csgSubtract: (entityIdA, entityIdB, deleteSources, requestId) =>
+      dispatchCommand('csg_union', { entityIdA, entityIdB, deleteSources, name, ...id })),
+  csgSubtract: (entityIdA, entityIdB, deleteSources, name, requestId) =>
     sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
-      dispatchCommand('csg_subtract', { entityIdA, entityIdB, deleteSources, ...id })),
-  csgIntersect: (entityIdA, entityIdB, deleteSources, requestId) =>
+      dispatchCommand('csg_subtract', { entityIdA, entityIdB, deleteSources, name, ...id })),
+  csgIntersect: (entityIdA, entityIdB, deleteSources, name, requestId) =>
     sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
-      dispatchCommand('csg_intersect', { entityIdA, entityIdB, deleteSources, ...id })),
+      dispatchCommand('csg_intersect', { entityIdA, entityIdB, deleteSources, name, ...id })),
   extrudeShape: (shape, params) => {
     if (dispatchCommand) dispatchCommand('extrude_shape', { shape, ...params });
   },
