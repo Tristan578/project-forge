@@ -953,9 +953,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     ) {
       set({ messages: [...messages, userMessage], error: null });
       try {
-        const [{ useEditorStore }, { useWorkspaceStore }, { describeNewGameIn, dimensionForChat }] = await Promise.all([
+        const [{ useEditorStore }, { useWorkspaceStore }, { useUserStore }, { GAME_PLAN_TOKEN_COST }, { describeNewGameIn, dimensionForChat }] = await Promise.all([
           import('./editorStore'),
           import('./workspaceStore'),
+          import('./userStore'),
+          import('@/lib/tokens/pricing'),
           import('@/lib/onboarding/gameDimension'),
         ]);
         const editor = useEditorStore.getState();
@@ -963,7 +965,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
         // Which kind it is, and what it changes, stands here before the plan can be built.
         const content = [
           `Planning a ${projectType.toUpperCase()} game. Follow along in the Game Creator panel.`,
-          `If you want it in ${projectType === '2d' ? '3D' : '2D'}, discard the plan and ask for that. Planning again costs tokens again.`,
+          // On a paid plan people can have a key of their own. Whether they do is not known here.
+          `Planning costs ${GAME_PLAN_TOKEN_COST} tokens${useUserStore.getState().tier === 'starter' ? '' : ', or none with your own Anthropic key'}. Nothing is built until you agree.`,
+          `If you want it in ${projectType === '2d' ? '3D' : '2D'}, discard the plan and ask for that, which is planned and paid anew.`,
           describeNewGameIn(editor, projectType),
         ].filter(Boolean).join(' ');
         set((state) => ({

@@ -16,7 +16,7 @@ Bundles load directly into the editor as a normal scene, so every element is edi
 
 **New Project** on the dashboard asks how you want to start:
 
-- **Describe your game.** AI plans a game from your description. You choose between 2D and 3D, and the dialog shows what planning costs before anything runs. The editor then shows the plan and what building it costs, and builds nothing until you press **Build it**.
+- **Describe your game.** AI plans a game from your description. You choose between 2D and 3D, and the dialog shows what planning costs before anything runs. The choice follows your words until you make it yourself: "2D", "3D" or "first-person" say it outright, and "platformer", "side-scroller" and "top-down" mean 2D. In the editor's chat there is nothing to choose, so your words decide, and the answer says which kind is planned. The editor then shows the plan and what building it costs, and builds nothing until you press **Build it**.
 - **Start from a template.** Opens one of the templates below in your new project. It is free and uses no tokens.
 - **Empty project.** Opens the editor with nothing in it.
 

@@ -63,6 +63,7 @@ import type { ApprovalGate, OrchestratorPlan } from '@/lib/game-creation/types';
 import type { SceneProjectType } from '@/lib/scenes/sceneProjectType';
 import { useUserStore } from '@/stores/userStore';
 import { describeNewGameIn, dimensionFromDescription } from '@/lib/onboarding/gameDimension';
+import { GameKind } from './GameKind';
 import { GameLook } from './GameLook';
 import { PlanningCost } from './PlanningCost';
 import { ApprovalGateActions, ApprovalGateSummary } from '@/components/editor/ApprovalGateDialog';
@@ -363,6 +364,8 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
     // A description from the dashboard can be a little longer than the card allows.
     if (card) setPrompt((text) => text.slice(0, quickStartPromptMaxLength(card)));
     setSelectedId(id);
+    // What was chosen for another kind of game says nothing about this one.
+    setOwnLook(null);
     setIsFreeForm(false);
     setError(null);
     setPhase('describe');
@@ -843,6 +846,7 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
               including at open, when "Build it" takes focus. */}
           {planGate && (
             <ApprovalGateSummary gate={planGate}>
+              {currentPlan && <GameKind plan={currentPlan} />}
               {reviewError && (
                 <div ref={reviewErrorRef} className="mb-3">
                   <OrchestratorErrorNotice error={reviewError} className={ALERT_CLASSES} />

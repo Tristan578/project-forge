@@ -90,8 +90,6 @@ function setState(overrides: Record<string, unknown> = {}) {
     pendingGate: null,
     projectType: '3d',
     sceneGraph: { nodes: {} },
-    sceneModified: false,
-    openSceneModified: false,
     startQuickStart,
     resolveGate,
     cancelPipeline,
@@ -1656,6 +1654,22 @@ describe('QuickStartDialog', () => {
       expect(look('Flat (2D)').checked).toBe(true);
       await plan();
       await waitFor(() => expect(startQuickStart).toHaveBeenCalledExactlyOnceWith(expect.any(String), '2d'));
+    });
+
+    it('chooses anew when the person goes back and picks another kind of game', async () => {
+      render(<QuickStartDialog open onClose={vi.fn()} />);
+      await pickPlatformer();
+      await userEvent.click(look('With depth (3D)'));
+      await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+      await pickPlatformer();
+      expect(look('Flat (2D)').checked).toBe(true);
+    });
+
+    it.each([['2d', 'This will be a flat (2D) game.'], ['3d', 'This will be a game with depth (3D).']])('names the kind in the plan review: %s', (projectType, text) => {
+      const plan = { approvalGates: [], gdd: { projectType } };
+      setState({ orchestratorStatus: 'awaiting_approval', currentPlan: plan });
+      render(<QuickStartDialog open onClose={vi.fn()} />);
+      expect(screen.getByText(text)).toBeInTheDocument();
     });
 
     it('says what changes in a project of the other kind, before anything is planned', async () => {

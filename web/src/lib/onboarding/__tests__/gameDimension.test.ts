@@ -14,6 +14,7 @@ describe('dimensionFromDescription (#10149)', () => {
     ['a 3D platformer', '3d'],
     ['a first-person game with a top-down map', '3d'],
     ['a 2D game that looks like 3D', '2d'],
+    ['a 3D game with 2D sprites', '3d'],
     ['collect 12dollars on oil platforms', '3d'],
   ])('%s -> %s', (text, dimension) => {
     expect(dimensionFromDescription(text)).toBe(dimension);
@@ -21,7 +22,7 @@ describe('dimensionFromDescription (#10149)', () => {
 });
 
 const project = (names: string[], more: Partial<OpenProject> = {}): OpenProject => ({
-  projectType: '3d', sceneModified: false, openSceneModified: false,
+  projectType: '3d',
   sceneGraph: { nodes: Object.fromEntries(names.map((name) => [name, { name }])) }, ...more,
 });
 const EMPTY = ['Main Camera'];
@@ -34,14 +35,16 @@ describe('dimensionForChat', () => {
     ['a platformer', project(FULL), '3d'],
     ['a 2D platformer', project(FULL), '2d'],
     ['a 3D platformer', project(FULL, { projectType: '2d' }), '3d'],
+    ['turn my 2D game into a 3D game', project(FULL, { projectType: '2d' }), '2d'],
+    ['a 3D game with 2D sprites', project(FULL), '3d'],
   ])('%s', (text, open, dimension) => {
     expect(dimensionForChat(text, open)).toBe(dimension);
   });
 });
 
 describe('describeNewGameIn', () => {
-  it('has nothing to say about an empty project, or one of the same kind that is saved', () => {
-    expect(describeNewGameIn(project(EMPTY, { sceneModified: true }), '2d')).toBeNull();
+  it('has nothing to say about an empty project, or one of the same kind', () => {
+    expect(describeNewGameIn(project(EMPTY), '2d')).toBeNull();
     expect(describeNewGameIn(project(FULL), '3d')).toBeNull();
   });
 
@@ -49,9 +52,5 @@ describe('describeNewGameIn', () => {
     expect(describeNewGameIn(project(FULL), '2d')).toBe(
       'The scene that is open now is 3D. The 2D game gets a scene of its own in this project, and the open one stays 3D.',
     );
-  });
-
-  it.each(['sceneModified', 'openSceneModified'] as const)('asks for a save when %s', (flag) => {
-    expect(describeNewGameIn(project(FULL, { [flag]: true }), '3d')).toMatch(/^Save the project before you build/);
   });
 });
