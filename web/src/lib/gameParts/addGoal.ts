@@ -19,7 +19,7 @@ import type { EntityType, GameComponentData } from '@/stores/slices/types';
 export type AddGoalResult = { ok: true; message: string } | { ok: false; error: string };
 
 type Vec3 = [number, number, number];
-type Placed = { position: Vec3; scale: Vec3; hasPhysics: boolean };
+type Placed = { name: string; position: Vec3; scale: Vec3; hasPhysics: boolean };
 
 /** About two seconds at 60 frames per second, since each wait takes two. */
 const MAX_WAITS = 60;
@@ -63,7 +63,7 @@ async function askForPlaces(): Promise<Map<string, Placed>> {
     const found = answer(id);
     if (!found?.transform) return [];
     const { position, scale } = found.transform;
-    return [[id, { position, scale, hasPhysics: found.hasPhysics ?? false }]];
+    return [[id, { name: state().sceneGraph.nodes[id]?.name ?? '', position, scale, hasPhysics: found.hasPhysics ?? false }]];
   }));
 }
 
@@ -71,12 +71,17 @@ async function askForPlaces(): Promise<Map<string, Placed>> {
 const isFloor = ({ scale: [width, height, depth] }: Placed) =>
   Math.min(width, depth) >= 3 && height <= Math.min(width, depth) / 3;
 
+/** Height of a floor's top. A Plane is flat, whatever its height says, and the engine does not tell which object is one. */
+const topOf = ({ name, position, scale: [, height] }: Placed) =>
+  position[1] + (height === 1 && /^(plane|ground)/i.test(name) ? 0 : height / 2);
+
 /** A place on the floor with nothing around it: its middle, or on rings around that. */
 export function freePlace(floor: Pick<Placed, 'position' | 'scale'>, taken: readonly (readonly number[])[]): [x: number, z: number] {
   const [middleX, , middleZ] = floor.position;
   const reach = Math.min(floor.scale[0], floor.scale[2]) / 2 - 0.5;
   const places: [number, number][] = [[middleX, middleZ]];
-  for (const radius of [2.5, 4.5, 6.5, 8.5].filter((ring) => ring <= reach)) {
+  // On a small floor, as far out as it goes.
+  for (const radius of [Math.min(2.5, reach), 4.5, 6.5, 8.5].filter((ring) => ring <= reach)) {
     for (let step = 0; step < 8; step += 1) {
       const angle = (step / 8) * Math.PI * 2;
       places.push([middleX + Math.cos(angle) * radius, middleZ + Math.sin(angle) * radius]);
@@ -123,7 +128,7 @@ async function add(): Promise<AddGoalResult> {
   let floor = [...places.values()].filter(isFloor)
     .sort((a, b) => b.scale[0] * b.scale[2] - a.scale[0] * a.scale[2])[0];
   if (!floor) {
-    floor = { position: [0, -GROUND.scale[1] / 2, 0], scale: [...GROUND.scale], hasPhysics: true };
+    floor = { name: GROUND.name, position: [0, -GROUND.scale[1] / 2, 0], scale: [...GROUND.scale], hasPhysics: true };
     const ground = await spawn(GROUND, floor.position);
     if (!ground) return { ok: false, error: 'The ground could not be added. Try again.' };
     await givePhysics(ground, GROUND_BODY);
@@ -133,7 +138,7 @@ async function add(): Promise<AddGoalResult> {
     if (isFloor(place) && !place.hasPhysics) await givePhysics(entityId, GROUND_BODY);
   }
 
-  const top = floor.position[1] + floor.scale[1] / 2;
+  const top = topOf(floor);
   const taken = [...places.values()].filter((place) => !isFloor(place)).map(({ position }) => position);
   const added: string[] = [];
 

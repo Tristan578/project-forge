@@ -91,6 +91,15 @@ describe('addGoal', () => {
     expect(Math.abs(goal.position[0] - 30)).toBeLessThanOrEqual(6);
   });
 
+  it('puts the goal beside the player of the first scene, and on its flat ground', async () => {
+    addThing('plane', 'Ground', { scale: [5, 1, 5] });
+    addThing('hero', 'Player', { position: [0, 0.5, 0] });
+    await addGoal();
+    const [{ position: [x, y, z] }] = named('Goal');
+    expect(Math.hypot(x, z)).toBeGreaterThan(1.75);
+    expect(y).toBe(1);
+  });
+
   it('adds only a player for a goal that waited for one, and leaves a broken rule alone', async () => {
     const rule = (targetEntityId: string): GameComponentData =>
       ({ type: 'winCondition', winCondition: { conditionType: 'reachGoal', targetScore: null, targetEntityId } });
@@ -116,6 +125,7 @@ describe('addGoal', () => {
 it('freePlace keeps away from what is there and stays on the floor', () => {
   const [x, z] = freePlace({ position: [0, 0, 0], scale: [10, 1, 10] }, [[0, 0, 0]]);
   expect(Math.hypot(x, z)).toBeCloseTo(2.5);
-  // Too small for a ring: the middle, although it is taken.
-  expect(freePlace({ position: [3, 0, 3], scale: [4, 1, 4] }, [[3, 0, 3]])).toEqual([3, 3]);
+  // On a small floor, as far away as it goes.
+  const [nearX, nearZ] = freePlace({ position: [3, 0, 3], scale: [5, 1, 5] }, [[3, 0, 3]]);
+  expect(Math.hypot(nearX - 3, nearZ - 3)).toBeCloseTo(2);
 });

@@ -43,6 +43,10 @@ test.describe('A first game @engine @engine-smoke', () => {
     await page.getByRole('button', { name: 'Add a goal' }).click();
     await expect(page.getByText('Added a goal.', { exact: false })).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
 
+    // Beside the player, or the game would be won as soon as it starts.
+    const [player, goal] = [await positionOf(page, 'Player'), await positionOf(page, 'Goal')];
+    expect(Math.hypot(player[0] - goal[0], player[2] - goal[2])).toBeGreaterThan(1.7);
+
     await pressPlay(page);
     await expect(page.getByText('You can play, but there is no way to win yet.')).toHaveCount(0);
     expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().noWayToWin)).toBe(false);
