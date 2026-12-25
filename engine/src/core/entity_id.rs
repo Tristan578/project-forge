@@ -9,7 +9,7 @@ use uuid::Uuid;
 /// Stable identifier for entities, used in bridge communication.
 /// This ID persists across frames and is used to reference entities from React.
 #[derive(Component, Clone, Debug, Reflect)]
-#[component(on_add = super::root_order::on_new_object)]
+#[component(on_insert = super::root_order::on_new_object)]
 pub struct EntityId(pub String);
 
 impl Default for EntityId {

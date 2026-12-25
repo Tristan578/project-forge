@@ -64,7 +64,8 @@ impl RootOrder {
     }
 }
 
-/// Runs for every object that gets an `EntityId`, in the order in which they are made.
+/// Runs for every object that gets an `EntityId`, in the order in which they are made. On
+/// `insert` and not on `add`: a new object can get the id that the browser chose as its second.
 pub fn on_new_object(mut world: DeferredWorld, context: HookContext) {
     if world.get_resource::<EngineMode>().is_some_and(|mode| !mode.is_edit()) {
         return;
@@ -165,6 +166,16 @@ mod tests {
         world.entity_mut(a).insert(EntityType::Cube);
         object(&mut world, "c");
         assert_eq!(shown_roots(&mut world), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn an_object_whose_id_is_replaced_keeps_the_order_in_which_it_was_made() {
+        let mut world = world();
+        // The kinds differ, so that a query would list them the other way round.
+        world.spawn((EntityId("b".into()), EntityType::Cube)).insert(EntityId("chosen".into()));
+        object(&mut world, "a");
+        world.spawn((EntityId("d".into()), EntityType::Cube)).insert(EntityId("last".into()));
+        assert_eq!(shown_roots(&mut world), ["chosen", "a", "last"]);
     }
 
     #[test]
