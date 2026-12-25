@@ -653,14 +653,16 @@ assert_grep "a non-apt host says the lock-wait config was skipped" \
 CI_YML="$REPO_ROOT/.github/workflows/ci.yml"
 QG_YML="$REPO_ROOT/.github/workflows/quality-gates.yml"
 CD_YML="$REPO_ROOT/.github/workflows/cd.yml"
+# Without the comments: a step that is commented out installs nothing.
+WORKFLOWS_EXEC="$(cat "$CI_YML" "$QG_YML" "$CD_YML" | grep -v '^[[:space:]]*#')"
 assert_eq "all nine browser-install steps use the retry helper" "9" \
-  "$(( $(grep -c 'scripts/install-playwright-ci.sh browsers' "$CI_YML") + $(grep -c 'scripts/install-playwright-ci.sh browsers' "$QG_YML") + $(grep -c 'scripts/install-playwright-ci.sh browsers' "$CD_YML") ))"
+  "$(grep -c 'scripts/install-playwright-ci.sh browsers' <<<"$WORKFLOWS_EXEC")"
 # Every workflow that installs Playwright is summed here, quality-gates.yml
 # included. Leaving it out of this sum is what let the editor-boot cache-hit
 # step keep calling `npx playwright install-deps` bare while the suite reported
 # full coverage (#9570 review).
 assert_eq "all eight cache-hit dependency steps use the retry helper" "8" \
-  "$(( $(grep -c 'scripts/install-playwright-ci.sh deps' "$CI_YML") + $(grep -c 'scripts/install-playwright-ci.sh deps' "$QG_YML") + $(grep -c 'scripts/install-playwright-ci.sh deps' "$CD_YML") ))"
+  "$(grep -c 'scripts/install-playwright-ci.sh deps' <<<"$WORKFLOWS_EXEC")"
 
 # Every install step's budget must END before its own step timeout, or the
 # runner kills the step and replaces this script's diagnostic with a bare
