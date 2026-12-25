@@ -67,6 +67,22 @@ function newSceneRefusalDiagnostic(refusal: NewSceneRefusal | null): string {
  */
 const ENGINE_THREW_USER_MESSAGE = `The engine failed while creating the scene. ${ENGINE_THREW_RELOAD_GUIDANCE}`;
 
+/** How long the engine may take to leave Play. It needs a frame or two. */
+const STOP_DEADLINE_MS = 5_000;
+
+/** @returns Whether the engine is back in the editor. */
+async function stopRunningGame(ctx: ExecutorContext): Promise<boolean> {
+  const runs = () => ['play', 'paused'].includes(ctx.getStore().engineMode);
+  if (!runs()) return true;
+  ctx.getStore().stop();
+  const deadline = Date.now() + STOP_DEADLINE_MS;
+  while (runs()) {
+    if (ctx.signal.aborted || Date.now() > deadline) return false;
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+  }
+  return true;
+}
+
 export const sceneCreateExecutor: ExecutorDefinition = {
   name: 'scene_create',
   inputSchema,
@@ -109,6 +125,31 @@ export const sceneCreateExecutor: ExecutorDefinition = {
     // is why creation was conditional; it now plans a `world_build` step that
     // spawns real geometry, so every step reaching this executor is a real scene
     // creation (PF-1138).
+    //
+    // A game that runs ends first. What is made during Play is gone after Stop, the new game with it.
+    if (!await stopRunningGame(ctx)) {
+      return failResult(
+        ctx.signal.aborted
+          ? makeStepError('ABORTED', 'Executor was aborted while the running game was stopped', this.userFacingErrorMessage)
+          : makeStepError('GAME_STILL_RUNS', 'The engine did not leave Play', 'The running game could not be stopped. Press Stop, then build again.'),
+      );
+    }
+    // The scene that is open can have changes that are stored nowhere, and `newScene()` below ends it
+    // (#10746). Before the snapshot, so that a step that fails later does not take them back.
+    const notStored = await ctx.getStore().storeOpenScene();
+    if (notStored !== null) {
+      return failResult(
+        makeStepError(
+          'OPEN_SCENE_NOT_STORED',
+          `The open scene was not stored, so no scene was made in its place: ${notStored}`,
+          // With several scenes this can be the second one, so it does not say that nothing was built.
+          `The build stopped, so that your open scene is not lost. ${notStored}`,
+        ),
+      );
+    }
+    if (ctx.signal.aborted) {
+      return failResult(makeStepError('ABORTED', 'Executor was aborted while the open scene was stored', this.userFacingErrorMessage));
+    }
     const projectId = ctx.getStore().projectId;
     // What was stored and what the editor listed before this step, taken before
     // anything is written (#10380). A project with no stored registry yet loads
@@ -215,6 +256,11 @@ export const sceneCreateExecutor: ExecutorDefinition = {
         ),
       );
     }
+
+    // The engine starts in 3D, and this is what makes a 2D game 2D: its camera, and the axes that a
+    // character moves along. Not before the open scene is gone. A plan can wait for approval, and be
+    // rejected, while that scene is on screen, and a save writes the engine's type into it (#10744).
+    store.setProjectType(ctx.projectType);
 
     // The step must not return until the engine has actually applied the
     // despawn, because JS step order is not engine frame order. `new_scene` and

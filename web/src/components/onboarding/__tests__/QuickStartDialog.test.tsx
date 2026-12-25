@@ -1794,17 +1794,12 @@ describe('QuickStartDialog', () => {
       expect(startQuickStart).not.toHaveBeenCalled();
     });
 
-    it('sends nothing for an account without tokens, and looks again for ones just bought', async () => {
+    it('lets the server decide about tokens: the profile may not have loaded, or be older than a purchase', async () => {
       useUserStore.setState(account(0));
       render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: false }} />);
       await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
-      expect(await screen.findByRole('alert')).toHaveTextContent('You do not have enough tokens to plan your game. See the plans');
-      expect(field().value).toBe(TEXT);
-      expect(startQuickStart).not.toHaveBeenCalled();
-
-      useUserStore.setState({ fetchProfile: vi.fn(async () => { useUserStore.setState(account(100)); }) });
-      await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
-      await waitFor(() => expect(startQuickStart).toHaveBeenCalledTimes(1));
+      expect(startQuickStart).toHaveBeenCalledExactlyOnceWith(TEXT, '3d');
+      expect(screen.queryByText(PLANNING_NOT_PAID_MESSAGE)).toBeNull();
     });
 
     it('can still be given a game type, and is cut to what fits with it', async () => {

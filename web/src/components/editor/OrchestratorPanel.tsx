@@ -36,6 +36,7 @@ import {
 } from './OrchestratorNotices';
 import type { PlanStep, ExecutorName } from '@/lib/game-creation/types';
 import { ApprovalGateDialog } from './ApprovalGateDialog';
+import { EarlierSceneNote } from './EarlierSceneNote';
 import { TokenCostBar } from './TokenCostBar';
 import { useQuickStartOwnsGate } from './quickStartGateOwner';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
@@ -561,6 +562,9 @@ export function OrchestratorPanel() {
           <p className="mt-2 text-center text-xs text-[var(--sf-text-secondary)]">Leaving this project stops the build.</p>
         )}
 
+        {status === 'completed' && plan && (
+          <EarlierSceneNote plan={plan} className="mb-2 text-xs text-[var(--sf-text-secondary)]" />
+        )}
         {(status === 'completed' || status === 'failed' || status === 'cancelled') && (
           <button
             onClick={handleReset}

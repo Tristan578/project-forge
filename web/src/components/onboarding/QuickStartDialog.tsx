@@ -42,7 +42,6 @@ import { useEditorStore } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import {
   BUILD_LEFT_MESSAGE,
-  PLANNING_NOT_PAID_MESSAGE,
   isOrchestratorRunLive,
   type OrchestratorStatus,
 } from '@/stores/slices/orchestratorSlice';
@@ -62,9 +61,9 @@ import {
 } from '@/lib/game-creation/quickStart';
 import type { ApprovalGate, OrchestratorPlan } from '@/lib/game-creation/types';
 import { FRESH_ENGINE_PROJECT_TYPE, type SceneProjectType } from '@/lib/scenes/sceneProjectType';
-import { useUserStore } from '@/stores/userStore';
 import { PlanningCost } from './PlanningCost';
 import { ApprovalGateActions, ApprovalGateSummary } from '@/components/editor/ApprovalGateDialog';
+import { EarlierSceneNote } from '@/components/editor/EarlierSceneNote';
 import { TokenCostBar, TokenCostTotal } from '@/components/editor/TokenCostBar';
 import { claimQuickStartGate } from '@/components/editor/quickStartGateOwner';
 
@@ -364,16 +363,8 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
   /** The caller shows the running view first. */
   const runPlanning = useCallback(async (description: string, projectType?: SceneProjectType) => {
     try {
-      // The server would refuse, in words that are not for people. The tokens may have been
-      // bought in another tab since the profile was loaded, so ask again before saying so.
-      if (!useUserStore.getState().canUseAI()) {
-        await useUserStore.getState().fetchProfile();
-        if (!useUserStore.getState().canUseAI()) {
-          setPhase('describe');
-          setError(PLANNING_NOT_PAID_MESSAGE);
-          return;
-        }
-      }
+      // Whether the account can pay is for the server to say. The profile in the browser can be
+      // out of date, and reads as an account without tokens when it could not be loaded.
       // The orchestrator panel owns the later approval gates, so it has to be
       // on screen before the run starts (mirrors chatStore's game-creation path).
       useWorkspaceStore.getState().openPanel('orchestrator');
@@ -863,6 +854,9 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
               lets the outer scroll carry the inner box out of view on a short
               viewport. */}
           {pendingGate && <ApprovalGateSummary gate={pendingGate} />}
+          {status === 'completed' && currentPlan && (
+            <EarlierSceneNote plan={currentPlan} className="text-sm text-[var(--sf-text-secondary)]" />
+          )}
         </div>
       )}
 
