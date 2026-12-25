@@ -9,8 +9,10 @@
 use bevy::prelude::*;
 use bevy_rapier2d::prelude::*;
 
-use super::engine_mode::EngineMode;
+use super::component_resync::ComponentResync;
+use super::engine_mode::{ComponentResyncSet, EngineMode, ModeFollowSet, ModeRestoreSet};
 use super::entity_id::EntityId;
+use super::pending_commands::PendingCommands;
 use super::physics_2d::{BodyType2d, ColliderShape2d, JointType2d, Physics2dData, Physics2dEnabled, PhysicsJoint2d};
 
 // ---------------------------------------------------------------------------
@@ -100,7 +102,8 @@ fn manage_physics2d_lifecycle(
     engine_mode: Res<EngineMode>,
     mut commands: Commands,
     to_attach: Query<(Entity, &Physics2dData, &Transform), (With<Physics2dEnabled>, Without<RigidBody>)>,
-    to_detach: Query<Entity, (With<RigidBody>, With<Physics2dEnabled>)>,
+    // Not only those that are enabled now: a script can have disabled one.
+    to_detach: Query<Entity, With<RigidBody>>,
     mut rapier_config: Query<&mut RapierConfiguration>,
     mut prev_mode: Local<Option<EngineMode>>,
 ) {
@@ -305,7 +308,7 @@ fn manage_joint2d_lifecycle(
     engine_mode: Res<EngineMode>,
     mut commands: Commands,
     to_attach: Query<(Entity, &PhysicsJoint2d), Without<ImpulseJoint>>,
-    to_detach: Query<Entity, (With<ImpulseJoint>, With<PhysicsJoint2d>)>,
+    to_detach: Query<Entity, With<ImpulseJoint>>,
     entity_id_query: Query<(Entity, &EntityId)>,
     mut prev_mode: Local<Option<EngineMode>>,
 ) {
@@ -397,6 +400,29 @@ fn manage_joint2d_lifecycle(
     }
 }
 
+/// Tell the browser the 2D physics of the scene after Stop. A script can switch it, and
+/// the browser heard of that. The next edit in the inspector would send it as the
+/// author's. 2D joints need no report: a script has no command that changes them.
+fn report_physics2d_after_stop(
+    mode: Res<EngineMode>,
+    mut was_playing: Local<bool>,
+    bodies: Query<(&EntityId, &Physics2dData, Has<Physics2dEnabled>)>,
+    mut removed: RemovedComponents<Physics2dData>,
+    ids: Query<&EntityId, Without<Physics2dData>>,
+    mut pending: ResMut<PendingCommands>,
+) {
+    let removed: Vec<Entity> = removed.read().collect();
+    let was_playing = std::mem::replace(&mut *was_playing, !mode.is_edit());
+    if !(was_playing && mode.is_edit()) {
+        return;
+    }
+    let now = bodies.iter().map(|(id, data, enabled)| (id, Some(data.clone()), enabled));
+    let gone = removed.into_iter().filter_map(|entity| ids.get(entity).ok()).map(|id| (id, None, false));
+    for (id, data, enabled) in now.chain(gone) {
+        pending.queue_component_resync(ComponentResync::Physics2d { entity_id: id.0.clone(), data, enabled });
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Plugin
 // ---------------------------------------------------------------------------
@@ -410,11 +436,13 @@ impl Plugin for Physics2dPlugin {
             .add_plugins(RapierDebugRenderPlugin::default())
             .init_resource::<Gravity2d>()
             .init_resource::<DebugPhysics2dEnabled>()
-            .add_systems(Update, (
-                manage_physics2d_lifecycle,
-                sync_debug_physics2d,
-                sync_gravity2d,
-                manage_joint2d_lifecycle,
-            ));
+            .add_systems(Update, (sync_debug_physics2d, sync_gravity2d))
+            .add_systems(
+                Update,
+                (manage_physics2d_lifecycle, manage_joint2d_lifecycle)
+                    .chain()
+                    .in_set(ModeFollowSet),
+            )
+            .add_systems(Update, report_physics2d_after_stop.after(ModeRestoreSet).before(ComponentResyncSet));
     }
 }

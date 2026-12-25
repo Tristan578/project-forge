@@ -116,7 +116,8 @@ export function CanvasArea() {
     // Play/Paused mode: Bevy handles keyboard natively, except Escape to exit
     if (engineMode === 'play' || engineMode === 'paused') {
       if (e.key === 'Escape') {
-        getWasmModule()?.handle_command('stop', {});
+        // Not for a key that is held since it closed a dialogue.
+        if (!e.repeat) getWasmModule()?.handle_command('stop', {});
         e.preventDefault();
       }
       return;

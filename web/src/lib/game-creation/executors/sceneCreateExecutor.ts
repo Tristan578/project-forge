@@ -122,7 +122,8 @@ export const sceneCreateExecutor: ExecutorDefinition = {
     // scene is created FOR that game, so it states that type (#10227). The
     // store's mirror may still be at its 3D default this early in the
     // pipeline, which is why the plan's value is the right one here.
-    const { project: withScene, sceneId } = createScene(project, name, ctx.projectType);
+    // Empty, because the plan brings a ground and lights of its own.
+    const { project: withScene, sceneId } = createScene(project, name, ctx.projectType, { empty: true });
     // The registry as it was before this step wrote to it, so a `newScene()` that
     // throws or is refused can put it back (#10380): the engine never created the
     // scene, so the registry must not keep an entry for it.

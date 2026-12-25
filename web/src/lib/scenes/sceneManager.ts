@@ -10,6 +10,7 @@ import { isQuotaError } from '../storage/storageQuota';
 import { beforeListIsStored, listForTab, sceneListTab } from './sceneListTab';
 import { splitProjectSet, type EarlierSet, type StoredProjectSet } from './sceneSetKeys';
 import type { SceneProjectType } from './sceneProjectType';
+import { starterSceneFile } from './starterScene';
 import type { CompletionMode } from '@/lib/playMode/completionMode';
 
 /** Scene payload retained losslessly; persistence validates its full Rust SceneFile schema. */
@@ -364,7 +365,7 @@ export function createScene(
   project: ProjectScenes,
   name: string,
   projectType?: SceneProjectType,
-  data: SceneEntry['data'] = emptySceneFile(name, projectType),
+  { empty = false }: { empty?: boolean } = {},
 ): { project: ProjectScenes; sceneId: string } {
   const id = generateSceneId();
   const now = new Date().toISOString();
@@ -372,7 +373,7 @@ export function createScene(
     id,
     name: name || `Scene ${project.scenes.length + 1}`,
     isStartScene: false,
-    data,
+    data: projectType === '3d' && !empty ? starterSceneFile(name) : emptySceneFile(name, projectType),
     createdAt: now,
     updatedAt: now,
   };

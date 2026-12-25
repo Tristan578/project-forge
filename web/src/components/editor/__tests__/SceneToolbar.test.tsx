@@ -4,10 +4,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, act } from '@/test/utils/componentTestUtils';
 import { SceneToolbar } from '../SceneToolbar';
-import { loadStarterScene } from '@/lib/scenes/loadStarterScene';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 
 vi.mock('@/stores/editorStore', () => ({
+  getCommandDispatcher: () => null,
   useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})) }),
 }));
 
@@ -29,10 +29,10 @@ vi.mock('@/lib/sceneFile', () => ({
   openSceneFilePicker: vi.fn(),
 }));
 
-vi.mock('@/lib/scenes/loadStarterScene', () => ({ loadStarterScene: vi.fn(async () => true) }));
 
 vi.mock('@/lib/toast', () => ({
   showError: vi.fn(),
+  showInfo: vi.fn(),
   showPersistentError: vi.fn(),
   dismissToast: vi.fn(),
 }));
@@ -60,7 +60,7 @@ vi.mock('@/lib/projects/cloudSave', () => ({
 
 import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
-import { showError, showPersistentError } from '@/lib/toast';
+import { showError, showInfo, showPersistentError } from '@/lib/toast';
 import { EngineDispatchThrewError, ENGINE_THREW_RELOAD_GUIDANCE } from '@/lib/scenes/engineDispatchThrew';
 
 function mockEditorStore(overrides: Record<string, unknown> = {}) {
@@ -258,6 +258,19 @@ describe('SceneToolbar', () => {
       );
     });
 
+    // #10615: the engine answers with the scene from before Play, so the save itself
+    // goes on, and the person is told what is in it.
+    it.each([['edit', 0], ['play', 1], ['paused', 1]] as const)('says in %s mode what Ctrl+S saves (%i notice)', (engineMode, notices) => {
+      const saveToCloud = vi.fn();
+      mockEditorStore({ projectId: 'proj_1', engineMode, saveToCloud, setCloudSaveStatus: vi.fn(), setLastCloudSave: vi.fn() });
+      render(<SceneToolbar />);
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }));
+      });
+      expect(saveToCloud).toHaveBeenCalledOnce();
+      expect(vi.mocked(showInfo)).toHaveBeenCalledTimes(notices);
+    });
+
     it('downloads the already-folded JSON unmodified, without re-reading the live registry', () => {
       const saveScene = vi.fn();
       mockEditorStore({ saveScene });
@@ -354,12 +367,12 @@ describe('SceneToolbar', () => {
       expect(vi.mocked(showError)).not.toHaveBeenCalled();
     });
 
-    it.each([[true, 1], [false, 0]])('gives a new scene light and ground when newScene() answers %s (#10674)', async (accepted, times) => {
-      vi.mocked(loadStarterScene).mockClear();
-      mockEditorStore({ newScene: vi.fn(() => accepted), sceneModified: false });
+    it('asks for a new scene with light and ground (#10674)', async () => {
+      const newScene = vi.fn(() => true);
+      mockEditorStore({ newScene, sceneModified: false });
       render(<SceneToolbar />);
       await act(async () => { screen.getByRole('button', { name: /new scene/i }).click(); });
-      expect(loadStarterScene).toHaveBeenCalledTimes(times);
+      expect(newScene).toHaveBeenCalledExactlyOnceWith({ starter: true });
     });
 
     it('shows an error when newScene is rejected via the New Scene button', async () => {

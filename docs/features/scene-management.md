@@ -43,14 +43,14 @@ Double-click an entity name in the Hierarchy, or use the name field in the Inspe
 ```
 
 ## Scene Hierarchy
-- **Drag & drop** to reparent entities (create parent-child relationships)
+- **Drag & drop** to reparent entities (create parent-child relationships). An object cannot be put into itself or into something inside it, and the editor camera cannot be put into an object
 - **Search bar** filters entities by name
 - **Eye icon** toggles visibility
 - **Context menu** (right-click) for quick actions
 
 ### MCP Commands
 ```json
-{"command": "reparent_entity", "params": {"entityId": "entity_2", "parentId": "entity_1"}}
+{"command": "reparent_entity", "params": {"entityId": "entity_2", "newParentId": "entity_1"}}
 {"command": "set_visibility", "params": {"entityId": "entity_1", "visible": false}}
 {"command": "select_entity", "params": {"entityId": "entity_1"}}
 ```

@@ -64,6 +64,7 @@ function setupStore(overrides: {
    * it (PF-1228). Defaults to '3d', matching `spriteSlice`.
    */
   projectType?: '2d' | '3d';
+  inputBindings?: Array<{ actionName: string; player?: number }>;
   /** PF-1148: entityId -> component type -> field -> correction. */
   gameComponentAdjustments?: Record<string, unknown>;
 } = {}) {
@@ -79,6 +80,7 @@ function setupStore(overrides: {
       updateGameComponent: mockUpdateGameComponent,
       removeGameComponent: mockRemoveGameComponent,
       projectType: overrides.projectType ?? '3d',
+      inputBindings: overrides.inputBindings ?? [],
       gameComponentAdjustments: overrides.gameComponentAdjustments ?? {},
     };
     return selector(state);
@@ -334,7 +336,7 @@ describe('GameComponentInspector', () => {
 
     expect(mockAddGameComponent).toHaveBeenCalledWith('ent-1', expect.objectContaining({
       type: 'dialogueTrigger',
-      dialogueTrigger: expect.objectContaining({ triggerRadius: 3, requireInteract: true }),
+      dialogueTrigger: expect.objectContaining({ triggerRadius: 3, requireInteract: true, interactKey: 'interact' }),
     }));
   });
 
@@ -492,7 +494,7 @@ describe('GameComponentInspector', () => {
     expect(screen.getByText('Goal ID').textContent).toBe('Goal ID');
   });
 
-  it('renders DialogueTrigger section with interact key when requireInteract is true', () => {
+  it('renders DialogueTrigger section with the interact action when requireInteract is true', () => {
     setupStore({
       primaryGameComponents: [
         { type: 'dialogueTrigger', dialogueTrigger: { treeId: '', triggerRadius: 3, requireInteract: true, interactKey: 'e', oneShot: false } },
@@ -500,7 +502,45 @@ describe('GameComponentInspector', () => {
     });
     render(<GameComponentInspector />);
     expect(screen.getByText('Dialogue Trigger').textContent).toBe('Dialogue Trigger');
-    expect(screen.getByText('Key').textContent).toBe('Key');
+    expect(screen.getByText('Action').textContent).toBe('Action');
+  });
+
+  describe('the action of a Dialogue Trigger', () => {
+    const show = (interactKey: string, actions: string[]) => {
+      setupStore({
+        inputBindings: [...actions.map((actionName) => ({ actionName, player: 0 })), { actionName: 'second_player', player: 1 }],
+        primaryGameComponents: [
+          { type: 'dialogueTrigger', dialogueTrigger: { treeId: '', triggerRadius: 3, requireInteract: true, interactKey, oneShot: false } },
+        ],
+      });
+      render(<GameComponentInspector />);
+      return screen.getByLabelText<HTMLSelectElement>('Action');
+    };
+    const warning = () => screen.queryByText(/This scene has no input action named/)?.textContent;
+
+    it('is chosen from the actions of the scene', () => {
+      const field = show('interact', ['jump', 'interact']);
+      expect([...field.options].map((option) => option.value)).toEqual(['jump', 'interact']);
+      expect(field.value).toBe('interact');
+      expect(warning()).toBeUndefined();
+      fireEvent.change(field, { target: { value: 'jump' } });
+      expect(mockUpdateGameComponent).toHaveBeenCalledWith('ent-1', expect.objectContaining({
+        dialogueTrigger: { treeId: '', triggerRadius: 3, requireInteract: true, interactKey: 'jump', oneShot: false },
+      }));
+    });
+
+    it('warns about one that the scene does not have', () => {
+      const field = show('use', ['jump', 'interact']);
+      expect(field.selectedOptions[0].textContent).toBe('⚠ Missing action (use)');
+      expect(warning()).toContain('no input action named "use"');
+    });
+
+    it.each(['e', 'E'])('reads %s as the interact action, unless there is an action of that name', (key) => {
+      expect(show(key, ['jump', 'interact']).value).toBe('interact');
+      expect(warning()).toBeUndefined();
+      cleanup();
+      expect(show(key, ['interact', key]).value).toBe(key);
+    });
   });
 
   it('offers the walkable stored trees and survives an unwalkable one', () => {

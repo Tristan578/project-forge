@@ -42,7 +42,7 @@ const DEFAULT_MUSIC_TRACK_ID = 'default';
  *
  * Structural rather than `ReturnType<typeof useEditorStore.getState>` so this
  * module does not drag the whole store type — and its whole import graph — in
- * behind it. `useScriptRunner` passes `() => useEditorStore.getState()`, which
+ * behind it. `editorScriptHost.ts` passes `() => useEditorStore.getState()`, which
  * satisfies this by structure.
  */
 export interface LocalCommandStore {

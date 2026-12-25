@@ -24,6 +24,7 @@ const object = (entityType: string, name: string, transform: { position: number[
   physicsEnabled: false,
 });
 
+/** @param name Not "Untitled", which the engine gives to a scene without a name. */
 export function starterSceneFile(name: string) {
   return {
     ...emptySceneFile(name, '3d'),

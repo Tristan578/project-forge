@@ -9,8 +9,12 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 
 ### Editor UI
 - **Ctrl+S** (**Cmd+S** on a Mac) or click **Save** in the toolbar — saves the whole project to the cloud (see [Cloud Storage](#cloud-storage)). In the workspace without a project it downloads a `.forge` file
+- Saving also takes the value that you are still typing, and code in the script and shader editors that you have not saved. During Play, script code is not saved: press Stop first
+- Switching to another scene saves script code that you have not saved into the scene you leave. Opening a file or making a new scene drops it
 - **Download as a file** in the toolbar — downloads the open scene as a `.forge` file. The project still counts as not saved
 - Auto-save to browser storage happens on its own (see [Auto-Save](#auto-save))
+- While a game runs or is paused, every save, publish and export stores the scene as it was before you pressed Play. Changes made during Play are not saved: not what the game moves, makes or deletes, and not your own changes to objects or to the audio mixer. Stop undoes them. Quality, environment, ambient light, input and post-processing settings are different: a change you make to them during Play stays, and is saved
+- If you open another scene during Play, that scene is what is saved, and what Stop goes back to
 
 ### MCP Commands
 ```json
@@ -32,7 +36,7 @@ The assistant in the editor can load scene JSON, after you approve it. An agent 
 ```
 
 ## New Scene
-Start fresh. A 3D scene starts with a light and a solid ground, a 2D scene is empty. With `"empty": true` a 3D scene is empty too:
+Start fresh. A 3D scene starts with a light and a solid ground, a 2D scene is empty. With `"empty": true` a 3D scene is empty too. Each has the default audio mixer:
 ```json
 {"command": "new_scene", "params": {}}
 ```
@@ -48,6 +52,7 @@ The `.forge` file is a JSON document containing:
 - The project's dimension, 2D or 3D (see below)
 - The scene's completion mode, when one has been chosen (see below)
 - The scene's music arrangement
+- The audio mixer: the buses with their volume, mute, solo and effects
 - The project's game UI: the screens, widgets and theme made in the UI builder (see below)
 - The project's dialogue trees (see below)
 - The scene's id in the project, `sceneId`
@@ -114,7 +119,7 @@ Files can come from anyone, so the trees are checked on load. A tree that cannot
 What the game does to a tree's variables during Play, through action nodes or `forge.dialogue.setVariable`, lasts until Play stops. It is never saved. While the game runs, a dialogue keeps at most 1,000 items (`items`) and the latest 1,000 triggered events. Items past that are left out during Play only; the saved list is not changed.
 
 ## Auto-Save
-While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play.
+While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play. The last one can miss what you changed in the seconds before Play.
 
 ## Cloud Storage
 With a SpawnForge account, projects are stored in the cloud. **Save** (Ctrl+S) stores the whole project: all its scenes, with their names, their order and the start scene, and its menus and conversations. Opening the project on another computer brings all of it back.

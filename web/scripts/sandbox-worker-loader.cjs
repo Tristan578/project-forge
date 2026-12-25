@@ -43,7 +43,8 @@ const WORKER_ENTRY = path.join(WEB_ROOT, 'src', 'lib', 'scripting', 'scriptWorke
 /**
  * Bundle `scriptWorker.ts` and its imports into one IIFE.
  *
- * @param {{ minify?: boolean, plugins?: import('esbuild').Plugin[] }} [options]
+ * @param {{ minify?: boolean, sourcemap?: false | 'inline', plugins?: import('esbuild').Plugin[], entry?: string }} [options]
+ *   `entry` is for the published-game player, whose worker checks its policy first.
  *   `plugins` exists for the E2E spec, which swaps one module out to prove the
  *   frame blocks network access without `revokeNetworkGlobals()`. Production
  *   passes none.
@@ -51,10 +52,10 @@ const WORKER_ENTRY = path.join(WEB_ROOT, 'src', 'lib', 'scripting', 'scriptWorke
  *   absolute path of every file it was built from.
  */
 async function bundleScriptWorker(options = {}) {
-  const { minify = true, plugins = [] } = options;
+  const { minify = true, sourcemap = false, plugins = [], entry = WORKER_ENTRY } = options;
   const result = await esbuild.build({
     absWorkingDir: WEB_ROOT,
-    entryPoints: [WORKER_ENTRY],
+    entryPoints: [entry],
     bundle: true,
     // A classic script: the frame starts it with `new Worker(blobUrl)` and no
     // `type: 'module'`, so there is no module loader that could fetch anything.
@@ -62,6 +63,7 @@ async function bundleScriptWorker(options = {}) {
     platform: 'browser',
     target: 'es2022',
     minify,
+    sourcemap,
     legalComments: 'none',
     write: false,
     metafile: true,

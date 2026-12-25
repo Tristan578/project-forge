@@ -5,6 +5,8 @@ import { notifyCaptureWorkloadChange, observeCaptureGraph } from '@/lib/perf/cap
 
 import { useEditorStore, type SceneGraph, type TransformData, type SnapSettings, type CameraPreset, type CoordinateMode, type EngineMode } from '@/stores/editorStore';
 import { saveAutoSave } from '@/lib/sceneFile';
+import { showError } from '@/lib/toast';
+import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { isRecoverySettling, keepRecoveryCopy, recoverySceneLoaded } from '@/lib/storage/autoSave';
 import { invalidateSceneCache } from '@/lib/ai/cachedContext';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
@@ -216,6 +218,8 @@ export function handleTransformEvent(
         console.error(
           `Failed to reparent entity ${payload.entityId}: ${payload.error}`
         );
+        const name = useEditorStore.getState().sceneGraph?.nodes[payload.entityId]?.name;
+        showError(`Couldn't move ${name ? `"${boundDisplayName(name)}"` : 'the object'} in the hierarchy. ${payload.error ?? 'The engine gave no reason'}.`, { id: 'reparent-refused' });
       }
       return true;
     }
@@ -224,6 +228,9 @@ export function handleTransformEvent(
       const payload = castPayload<{ mode: EngineMode }>(data);
       const { engineMode, sceneGraph } = useEditorStore.getState();
       if (engineMode === 'edit' && payload.mode !== 'edit') rememberEntitiesBeforePlay(sceneGraph);
+      // Here, and not where the scripts start: a trigger the player stands on fires in
+      // the first frame, which can be earlier. Resuming from a pause keeps the dialogue.
+      if (payload.mode === 'play' && engineMode === 'edit') useDialogueStore.getState().resetRuntime();
       useEditorStore.setState({ engineMode: payload.mode });
       return true;
     }
