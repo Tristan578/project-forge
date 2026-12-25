@@ -17,9 +17,25 @@ export interface ApprovalPin {
   visualScript?: string | null;
   /** The entity a call without an `entityId` acts on, or `null` when none was selected. */
   entityId?: string | null;
+  /** The project a `publish_game` call would save and publish, and its start scene if it has several. `null` when none was open. */
+  game?: { projectId: string; projectName: string | null; startScene: { id: string; name: string } | null } | null;
 }
 
-export function pinForApproval(name: string, input: Record<string, unknown>, selectedId: string | null | undefined): ApprovalPin | undefined {
+/** What the editor has open when the question is made. */
+export interface OpenProject {
+  projectId: string | null;
+  projectName: string | null;
+  scenes: ReadonlyArray<{ id: string; name: string; isStartScene: boolean }>;
+}
+
+const startSceneOf = ({ scenes }: OpenProject) => (scenes.length > 1 ? scenes.find(({ isStartScene }) => isStartScene) : undefined);
+
+export function pinForApproval(name: string, input: Record<string, unknown>, selectedId: string | null | undefined, open?: OpenProject): ApprovalPin | undefined {
+  if (name === 'publish_game') {
+    if (!open || open.projectId === null) return { game: null };
+    const start = startSceneOf(open);
+    return { game: { projectId: open.projectId, projectName: open.projectName, startScene: start ? { id: start.id, name: start.name } : null } };
+  }
   if (name === 'attach_script_to_entity') {
     const script = typeof input.scriptId === 'string' ? getScriptById(input.scriptId) : undefined;
     return { libraryScript: script ? { name: script.name, source: script.source } : null };
@@ -45,7 +61,19 @@ export function applyPin(
   name: string,
   input: Record<string, unknown>,
   pin: ApprovalPin | undefined,
+  open?: OpenProject,
 ): { input: Record<string, unknown> } | { error: string } {
+  if (name === 'publish_game') {
+    if (!pin?.game) return { error: 'Nothing was published. No project was open when you were asked.' };
+    const { projectId, startScene } = pin.game;
+    if (open?.projectId !== projectId) return { error: 'Nothing was published. Another project is open now than when you were asked.' };
+    if ((startSceneOf(open)?.id ?? null) !== (startScene?.id ?? null)) {
+      return { error: 'Nothing was published. The game starts with another scene now than when you were asked. Ask for it again.' };
+    }
+    // The handler goes on only with this project and this scene, whatever is opened while it works.
+    const { projectId: _project, sceneId: _scene, ...asked } = input;
+    return { input: { ...asked, projectId, ...(startScene ? { sceneId: startScene.id } : {}) } };
+  }
   if (name === 'attach_script_to_entity') {
     const script = typeof input.scriptId === 'string' ? getScriptById(input.scriptId) : undefined;
     if (!pin?.libraryScript) return { error: 'This script was not in the library when you were asked, so nothing was added.' };

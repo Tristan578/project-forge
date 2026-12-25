@@ -139,6 +139,8 @@ export interface SceneSlice {
   sceneName: string;
   /** The name that the author gave the open scene since it was loaded. The engine does not know it. */
   newSceneName: string | null;
+  /** The name of the open project, or `null` without one. */
+  projectName: string | null;
   /** Whether the active viewport has unsaved edits. */
   sceneModified: boolean;
   /**
@@ -362,6 +364,8 @@ export interface SceneSlice {
   isEngineAttached: () => boolean;
   /** Update the displayed scene name. */
   setSceneName: (name: string) => void;
+  /** The project has its own name, which no scene changes (#10669). */
+  setProjectName: (name: string | null) => void;
   /** The author renames the open scene: here, in the list of scenes, and in the next export. @returns Whether the list could be stored. */
   renameOpenScene: (name: string) => boolean;
   /** Update the active scene dirty flag. */
@@ -450,8 +454,8 @@ export interface SceneSlice {
   deleteScene: (sceneId: string) => void;
   /** Persist the live scene first, so duplicating the ACTIVE scene copies its current contents. */
   duplicateScene: (sceneId: string) => Promise<void>;
-  /** Choose the scene that the game starts with. */
-  setStartScene: (sceneId: string) => void;
+  /** Choose the scene that the game starts with. @returns False when the list of scenes could not be stored. The author has been told. */
+  setStartScene: (sceneId: string) => boolean;
   /**
    * Capture a named recovery checkpoint of the whole project (scene.FR-3.OP-02).
    * Reads the live scene back out of the engine first — same guard as switch /
@@ -1193,6 +1197,7 @@ export const createSceneSlice: StateCreator<
 > = (set, get, api) => ({
   sceneName: 'Untitled',
   newSceneName: null,
+  projectName: null,
   sceneModified: false,
   sceneOperationRevision: 0,
   sceneLoadCount: 0,
@@ -1507,6 +1512,7 @@ export const createSceneSlice: StateCreator<
   sceneSetOutcome: () => lastSetOutcome,
   isEngineAttached: () => dispatchCommand !== null,
   setSceneName: (name) => set({ sceneName: name }),
+  setProjectName: (name) => set({ projectName: name }),
   renameOpenScene: (name) => {
     const { projectId, activeSceneId } = get();
     if (activeSceneId !== null) {
@@ -1600,7 +1606,7 @@ export const createSceneSlice: StateCreator<
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;
-    set({ projectId: id, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
+    set({ projectId: id, projectName: null, projectRevision: get().projectRevision + 1, scenes: [], activeSceneId: null, checkpointError: null, cloudModified: false, openSceneModified: false });
   },
   saveToCloud: (requestId) => {
     // Same refusal as `saveScene`, and the one that matters most: this path
@@ -1928,11 +1934,12 @@ export const createSceneSlice: StateCreator<
   },
   setStartScene: (sceneId) => {
     const list = openSceneList(get().projectId);
-    if (!list) return;
+    if (!list) return false;
     const project = setStartSceneIn(list, sceneId);
-    if (!project.scenes.some(({ id }) => id === sceneId)) return;
-    if (!changeSceneList(() => saveProjectScenes(project, get().projectId))) return;
+    if (!project.scenes.some(({ id }) => id === sceneId)) return false;
+    if (!changeSceneList(() => saveProjectScenes(project, get().projectId))) return false;
     get().setScenes(toSceneList(project), project.activeSceneId);
+    return true;
   },
   duplicateScene: async (sceneId) => {
     if (!dispatchCommand) return;

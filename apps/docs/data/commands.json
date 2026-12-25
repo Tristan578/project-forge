@@ -9538,7 +9538,7 @@
     },
     {
       "name": "publish_game",
-      "description": "Publish the current project to a shareable URL. The game is the start scene, as last saved to the cloud, not the scene that is open",
+      "description": "Save the current project to the cloud and publish it to a shareable URL. The game is the start scene, also when another scene is open",
       "category": "publishing",
       "parameters": {
         "type": "object",

@@ -145,7 +145,7 @@ If an old tab says that the project could not be saved, reload it: it can be fro
 
 **When the browser is full.** The project still opens. If this browser holds another version of a scene and there is no room to keep both, the editor says so and replaces neither. You cannot go to another scene until there is room, and saves leave that version out. In the Scene Browser you can **Download** it, delete old checkpoints to free up space, and **Try again**.
 
-**Publishing.** A published game is one scene: the start scene, as you last saved it to the cloud. The publish dialog names it, and you can choose another there, which becomes the start scene when you publish. The others are not part of the game. In a project from before, the scene that is published now becomes the start scene.
+**Publishing.** A published game is one scene: the start scene. Publishing saves the project first. The publish dialog names the scene, and you can choose another there, which becomes the start scene when you publish. The others are not part of the game. In a project from before, the scene that is published now becomes the start scene.
 
 ## Tips
 - `.forge` files are human-readable JSON — you can inspect or edit them in a text editor

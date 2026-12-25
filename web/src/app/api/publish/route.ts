@@ -18,6 +18,7 @@ import { isPublishToR2Enabled } from '@/lib/config/assetStorage';
 import {
   writePublishedGameBundle, deletePublishedGameBundle, isPublishedSceneData,
 } from '@/lib/storage/publishedGameStorage';
+import { isReservedLink, isValidLink } from '@/lib/publishing/gameLink';
 import { commitPublication } from '@/lib/publishing/commitPublication';
 
 const publishSchema = z.object({
@@ -33,6 +34,8 @@ const publishSchema = z.object({
   tags: z.unknown().optional(),
   // The scene that the game consists of. Without it, the project's start scene (#10600).
   sceneId: z.string().max(64).optional(),
+  // The save that the author wants to publish. Without it, the last one.
+  saveRevision: z.number().int().nonnegative().optional(),
 });
 
 // projects.id and published_games.project_id are uuid columns, but publishSchema
@@ -99,23 +102,11 @@ async function POST_impl(request: NextRequest) {
     }
   }
 
-  // Validate slug format
-  if (!/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(slug)) {
-    return NextResponse.json({ error: 'Invalid slug format' }, { status: 400 });
+  if (!isValidLink(slug)) {
+    return NextResponse.json({ error: 'Invalid link. Use lowercase letters, numbers and hyphens, with a letter or number at both ends.' }, { status: 400 });
   }
-
-  // Block reserved words that could collide with platform routes
-  const RESERVED_SLUGS = [
-    'admin', 'api', 'auth', 'webhook', 'webhooks',
-    'play', 'dev', 'login', 'logout', 'signup', 'sign-up', 'sign-in',
-    'settings', 'account', 'billing', 'dashboard', 'help', 'support',
-    'status', 'health', 'internal', 'system', 'static', 'assets', 'public',
-  ];
-  if (RESERVED_SLUGS.includes(slug)) {
-    return NextResponse.json(
-      { error: `Slug "${slug}" is reserved and cannot be used` },
-      { status: 400 },
-    );
+  if (isReservedLink(slug)) {
+    return NextResponse.json({ error: `The link "${slug}" is reserved and cannot be used. Choose another one.` }, { status: 400 });
   }
 
   // Trademark / copyrighted IP check — reject titles and slugs that reference
@@ -133,7 +124,7 @@ async function POST_impl(request: NextRequest) {
   if (slugTm.matched) {
     reqLogAuth.warn('Publish blocked: trademarked IP in slug', { slug, matches: slugTm.matches });
     return NextResponse.json(
-      { error: `Game URL slug appears to reference a protected trademark/IP (${slugTm.matches.join(', ')}). Please choose an original slug.` },
+      { error: `The link has a protected name or trademark in it (${slugTm.matches.join(', ')}). Choose another link.` },
       { status: 422 },
     );
   }
@@ -168,7 +159,7 @@ async function POST_impl(request: NextRequest) {
 
   if (existingPublished.length >= maxPublished) {
     reqLogAuth.warn('Publish limit reached', { tier: user.tier, maxPublished });
-    return NextResponse.json({ error: `Publish limit reached (${maxPublished} for ${user.tier} tier)` }, { status: 403 });
+    return NextResponse.json({ error: `Your plan has room for ${maxPublished} published ${maxPublished === 1 ? 'game' : 'games'}, and you have that many. Take one down, or change your plan.` }, { status: 403 });
   }
 
   // Slug availability for this user AND the moderation hold, in one query.
@@ -190,6 +181,8 @@ async function POST_impl(request: NextRequest) {
   const existingRows = await queryWithResilience(() => getDb().select({
       id: publishedGames.id,
       slug: publishedGames.slug,
+      projectId: publishedGames.projectId,
+      status: publishedGames.status,
       version: publishedGames.version,
       cdnBundleKey: publishedGames.cdnBundleKey,
       flaggedAt: publishedGames.flaggedAt,
@@ -232,8 +225,8 @@ async function POST_impl(request: NextRequest) {
     return NextResponse.json(
       {
         error:
-          'This game is under moderation review and cannot be republished. ' +
-          'You can appeal the decision at /api/moderation/appeal.',
+          'This game is being reviewed after a report, so it cannot be published again until that is decided. ' +
+          'Write to support if you think that it was reported by mistake.',
         code: 'MODERATION_HOLD',
       },
       { status: 403 },
@@ -245,6 +238,18 @@ async function POST_impl(request: NextRequest) {
     .where(and(eq(projects.id, projectId), eq(projects.userId, user.id)))
     .limit(1));
   if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
+
+  if (body.saveRevision !== undefined && body.saveRevision !== project.saveRevision) {
+    return NextResponse.json({
+      error: 'The project was saved in another tab or on another computer in the meantime. Publish again: the editor then asks which version to keep.',
+      code: 'PROJECT_CHANGED',
+    }, { status: 409 });
+  }
+  // Publishing here would replace a game that people have the link of.
+  const other = existingSlug[0];
+  if (other && other.projectId !== projectId && other.status !== 'unpublished') {
+    return NextResponse.json({ error: 'You have another game with this link. Choose another one.', code: 'LINK_TAKEN' }, { status: 409 });
+  }
 
   const gameUrl = `/play/${clerkId}/${slug}`;
 

@@ -2573,6 +2573,14 @@ jobs:
       # connects to Postgres through its own PG_CONNECTION_STRING.
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/spawnforge_journeys
       E2E_NEON_HTTP_ENDPOINT: http://localhost:4444/sql
+      # Signing in, for publish-and-play.spec.ts (#10653). These keys belong to no Clerk
+      # account, and are not secrets: the app needs them to be there to check a session at
+      # all. CLERK_API_URL is a server that Playwright starts for this run
+      # (web/e2e/lib/clerkStandIn.mjs). It signs the sessions, and the app checks them
+      # as in production.
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_live_Y2xlcmsuam91cm5leXMudGVzdCQ=
+      CLERK_SECRET_KEY: sk_test_engine_journeys
+      CLERK_API_URL: http://localhost:4010
     services:
       # Postgres 17 with pgvector: migration 0010
       # (web/drizzle/0010_graph_retrieval_nodes_edges.sql) runs CREATE EXTENSION
@@ -2736,15 +2744,15 @@ jobs:
         working-directory: web
         run: bash ../scripts/install-playwright-ci.sh deps
 
-      # Same key as the smoke gate: both build with NEXT_PUBLIC_E2E_HOOKS=true,
-      # so the two jobs share one build cache rather than each warming its own.
+      # Not the smoke gate's cache: Next.js writes NEXT_PUBLIC_* values into what it builds,
+      # and only this job has a Clerk key. So the key is a part of the cache's name, too.
       - name: Cache Next.js build cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: web/.next/cache
-          key: nextjs-${{ runner.os }}-hooks${{ env.NEXT_PUBLIC_E2E_HOOKS }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('web/src/**/*.ts', 'web/src/**/*.tsx', 'web/src/**/*.css', 'web/next.config.ts') }}
+          key: nextjs-${{ runner.os }}-hooks${{ env.NEXT_PUBLIC_E2E_HOOKS }}-clerk${{ env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('web/src/**/*.ts', 'web/src/**/*.tsx', 'web/src/**/*.css', 'web/next.config.ts') }}
           restore-keys: |
-            nextjs-${{ runner.os }}-hooks${{ env.NEXT_PUBLIC_E2E_HOOKS }}-${{ hashFiles('package-lock.json') }}-
+            nextjs-${{ runner.os }}-hooks${{ env.NEXT_PUBLIC_E2E_HOOKS }}-clerk${{ env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}-${{ hashFiles('package-lock.json') }}-
 
       - name: Build for engine-journeys E2E
         working-directory: web

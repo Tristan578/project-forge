@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import { missingWhenPublished, type PublishedGamesToday } from '../missingWhenPublished';
+
+const NOTHING = { scriptsOn: false, drawsGameUi: false };
+const SCRIPTS = { scriptsOn: true, drawsGameUi: false };
+const ALL = { scriptsOn: true, drawsGameUi: true };
+const parts = (scene: unknown, today: PublishedGamesToday) => missingWhenPublished(scene, today).map(({ part }) => part);
+const script = (source: string, enabled = true) => ({ scriptData: { source, enabled } });
+const ui = (...screens: object[]) => JSON.stringify({ version: 1, screens });
+const DIALOGUE = JSON.stringify({ version: 1, trees: { a: {} } });
+
+describe('missingWhenPublished', () => {
+  it('says nothing about a game that will be complete', () => {
+    expect(missingWhenPublished({ entities: [{ name: 'Cube', materialData: { base_color: [1, 1, 1, 1], base_color_texture: null } }], gameUi: null }, ALL)).toEqual([]);
+  });
+
+  it('counts each imported file once', () => {
+    const model = (assetId: string) => ({ assetRef: { assetId, assetName: '', assetType: 'gltf_model' } });
+    const scene = {
+      entities: [
+        model('m1'), model('m1'), model('m2'),
+        { materialData: { base_color_texture: 't1', normal_map_texture: 't2' } }, { materialData: { baseColorTexture: 't1' } },
+        { spriteData: { texture_asset_id: 't3' } }, { skeleton2dData: { skins: { default: { attachments: { arm: { texture_id: 't4' } } } } } },
+      ],
+      tilesets: { t5: { tiles: [] } },
+      environment: { skyboxPreset: null, skyboxAssetId: 't6' },
+    };
+    expect(missingWhenPublished(scene, ALL)).toEqual([
+      { part: 'models', text: '2 imported models will be missing. Imported files are not published yet.' },
+      { part: 'textures', text: '6 images on objects, sprites or tiles, or as the sky, will be missing. Imported files are not published yet.' },
+    ]);
+    expect(parts({ entities: [], environment: { skyboxPreset: 'studio', skyboxAssetId: null } }, ALL)).toEqual([]);
+    expect(missingWhenPublished({ entities: [model('m')] }, ALL)[0].text).toMatch(/^1 imported model will/);
+  });
+
+  it('names what the switch keeps off, and not what follows from it', () => {
+    const scene = { entities: [script('forge.input.isPressed("jump"); forge.scene.load("Two");')], gameUi: ui({ widgets: [{ type: 'minimap' }] }), dialogue: DIALOGUE };
+    expect(parts(scene, NOTHING)).toEqual(['scripts', 'menus', 'conversations']);
+    expect(parts(scene, SCRIPTS)).toEqual(['menus', 'conversations', 'keyboard', 'otherScenes']);
+    expect(parts(scene, ALL)).toEqual(['keyboard', 'otherScenes', 'minimap', 'readable']);
+  });
+
+  it('counts only scripts that are on', () => {
+    expect(parts({ entities: [script('forge.input.isPressed("a")', false)] }, ALL)).toEqual([]);
+  });
+
+  it('knows that a character needs a keyboard also without a script', () => {
+    expect(parts({ entities: [{ gameComponents: { components: [{ type: 'characterController', speed: 5 }] } }] }, NOTHING)).toEqual(['keyboard']);
+  });
+
+  it.each([
+    ['an object with a sound', { entities: [{ audioData: { assetId: 'a' } }] }],
+    ['music', { entities: [], musicArrangement: { tracks: [] } }],
+    ['a script that plays one', { entities: [script('forge.audio.play("x")')] }],
+  ])('says that %s is not heard', (_what, scene) => {
+    expect(parts(scene, ALL)).toEqual(['sound']);
+  });
+
+  it('counts only screens that show in this scene', () => {
+    const scene = (sceneIds: string[] | null) => ({ sceneId: 'one', entities: [], gameUi: ui({ sceneIds, showOnKey: 'Escape' }) });
+    expect(parts(scene(['two']), NOTHING)).toEqual([]);
+    expect(parts(scene(['one']), NOTHING)).toEqual(['menus']);
+    expect(parts(scene(null), ALL)).toEqual(['keyScreens']);
+  });
+
+  it.each([null, 7, [], {}, { entities: 'x', tilesets: 3, gameUi: '{', dialogue: '[]' }, { entities: [null, { assetRef: 1, scriptData: [], gameComponents: null }] }])(
+    'does not fail on %j', (scene) => {
+      expect(missingWhenPublished(scene, NOTHING)).toEqual([]);
+    },
+  );
+});

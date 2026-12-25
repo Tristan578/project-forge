@@ -1149,6 +1149,9 @@ fn an_export_together_with_a_mode_change_takes_the_authored_scene() {
     let body = bridge_system_body("scene_io.rs", "apply_scene_export");
     // A resource that was just added counts as changed. No game has run then.
     assert!(body.contains("letmode_changed=mode.is_changed()&&!mode.is_added();"), "apply_scene_export does not see a mode change");
+    // A component that is carried over to the next frame is waited for, but not into a game.
+    let wait = body.find("ifmode.is_edit()&&!mode_changed&&pending.has_carried_edits(){return;}").expect("a save does not wait for carried edits");
+    assert!(wait < body.find("std::mem::take(&mutpending.scene_export_requests)").unwrap(), "the requests are gone before the wait");
     let code: String = bridge_code_without_comments().split_whitespace().collect();
     assert!(code.contains("scene_io::apply_scene_load.before(audio::apply_audio_bus_changes).before(ModeRestoreSet)"));
     assert!(code.contains("scene_io::apply_new_scene.before(audio::apply_audio_bus_changes).before(ModeRestoreSet)"));

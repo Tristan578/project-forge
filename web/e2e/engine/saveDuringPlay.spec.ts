@@ -29,10 +29,27 @@ const act = (page: Page, name: 'stop' | 'pause') => page.evaluate((action) => {
   (window.__EDITOR_STORE as Store).getState()[action]();
 }, name);
 
+const logged = (page: Page, text: string) => page.evaluate((wanted) =>
+  (window.__EDITOR_STORE as Store).getState().scriptLogs.some(({ message }) => message === wanted), text);
+
 async function play(page: Page) {
   expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().play()), 'Play was refused').toBe(true);
   await expect.poll(() => mode(page), soon).toBe('play');
 }
+
+/** The next save sends this first, in the same frame: a new place for an object, if one is given, and then Play or Stop. */
+const beforeNextSave = (page: Page, action: 'play' | 'stop', moved?: { id: string; to: [number, number, number] }) => page.evaluate(([name, move]) => {
+  const store = window.__EDITOR_STORE as Store;
+  const { saveScene, updateTransform, [name]: act } = store.getState();
+  store.setState({
+    saveScene: (requestId) => {
+      store.setState({ saveScene });
+      if (move) updateTransform(move.id, 'position', move.to);
+      act();
+      saveScene(requestId);
+    },
+  });
+}, [action, moved] as const);
 
 // #10615. The export is in the bridge, which no native test compiles. A wrong answer here
 // replaces the creator's project with what a game did to it.
@@ -65,6 +82,7 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
         if (!told && forge.getTransform('${table}')?.position[0] > 40) { told = true; forge.log('Table moved'); }
         if (done) return;
         done = true;
+        forge.log('Vandal runs');
         forge.destroy('${lamp}');
         forge.setPosition('${table}', 50, 0, 0);
         forge.audio.setBusVolume('music', 0.05);
@@ -83,7 +101,13 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
   ];
   expect(before?.audioBuses.buses.map(({ name, volume, effects }) => ({ name, volume, effects: effects.map(({ effectType }) => effectType) }))).toEqual(mixer);
 
-  await play(page);
+  // An edit, Play and the save reach the engine in the same frame.
+  before!.entities.find(({ entityId }) => entityId === ids[2])!.transform.position = [9, 2, 3];
+  await beforeNextSave(page, 'play', { id: ids[2], to: [9, 2, 3] });
+  expect(await stored(page)).toEqual(before);
+  await expect.poll(() => mode(page), soon).toBe('play');
+  // First whether the script runs at all, and then what the engine tells of it.
+  await expect.poll(() => logged(page, 'Vandal runs'), soon).toBe(true);
   // The game has deleted one object and made another.
   await expect.poll(async () => {
     const now = await names(page);
@@ -91,8 +115,7 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
   }, soon).toEqual([false, true]);
   await expect.poll(() => page.evaluate(() =>
     (window.__EDITOR_STORE as Store).getState().audioBuses.find(({ name }) => name === 'music')?.volume), soon).toBeCloseTo(0.05, 3);
-  await expect.poll(() => page.evaluate(() =>
-    (window.__EDITOR_STORE as Store).getState().scriptLogs.some(({ message }) => message === 'Table moved')), soon).toBe(true);
+  await expect.poll(() => logged(page, 'Table moved'), soon).toBe(true);
   expect(await stored(page)).toEqual(before);
 
   await act(page, 'pause');
@@ -100,17 +123,7 @@ test('a save during Play and Pause stores the scene from before Play @engine-smo
   expect(await stored(page)).toEqual(before);
 
   // Stop and the save reach the engine in the same frame.
-  await page.evaluate(() => {
-    const store = window.__EDITOR_STORE as Store;
-    const { saveScene, stop } = store.getState();
-    store.setState({
-      saveScene: (requestId) => {
-        store.setState({ saveScene });
-        stop();
-        saveScene(requestId);
-      },
-    });
-  });
+  await beforeNextSave(page, 'stop');
   expect(await stored(page)).toEqual(before);
   await expect.poll(() => mode(page), soon).toBe('edit');
   await expect.poll(async () => (await names(page)).includes('Bullet'), soon).toBe(false);
