@@ -94,7 +94,7 @@ Merge multiple mesh entities into a single entity:
 ### Lathe
 | Parameter | Description |
 |-----------|-------------|
-| points | Array of [radius, height] profile points |
+| profile | Array of [radius, height] points |
 | segments | Revolution subdivisions |
 
 ### Array
@@ -108,7 +108,7 @@ Merge multiple mesh entities into a single entity:
 
 ## Tips
 - Array creates independent copies — modify the original and re-array for changes
-- Lathe profiles should start from the bottom (Y=0) and go up
+- A Lathe profile can go up or down. A flat one gives a disc: it looks down when its points go away from the axis, and up when they come to it
 - Combine deletes the original entities, unless you pass `deleteSources: false`. Their children move under the combined entity and keep their place in the world. If an original has a different scale on each axis, a rotated child of it can change shape slightly
 - Lights, imported models and other entities without a shape of their own are left out of a combine. They stay in the scene, and the editor names them. With fewer than two shapes, Combine does nothing and says why
 - The combined entity is always at the top level of the hierarchy, also when an original was inside another object

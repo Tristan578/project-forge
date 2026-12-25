@@ -208,7 +208,9 @@ fn compute_perimeter(cross_section: &[[f32; 2]]) -> f32 {
 /// Generate a lathed mesh by revolving a 2D profile around the Y-axis.
 /// `profile` is a Vec of [radius, height] pairs defining the silhouette.
 /// `segments` controls the number of subdivisions around the Y-axis (8-64).
-/// The points can go up or down: the outside is the same.
+/// The points can go up or down: the outside is the same. A flat profile has no outside,
+/// and is a disc that looks down when its points go away from the axis, and else up.
+/// A radius below 0 counts by its size, because the turn puts it on the other side.
 pub fn generate_lathe_mesh(profile: &[[f32; 2]], segments: u32) -> Mesh {
     let profile_len = profile.len();
     if profile_len < 2 {
@@ -218,6 +220,8 @@ pub fn generate_lathe_mesh(profile: &[[f32; 2]], segments: u32) -> Mesh {
             bevy::asset::RenderAssetUsages::default(),
         );
     }
+
+    let profile: Vec<[f32; 2]> = profile.iter().map(|&[r, y]| [r.abs(), y]).collect();
 
     // What the profile encloses with the axis, times 3/pi. It is less than 0 when the
     // points go down on the outside, and the faces would then look to the axis.
@@ -479,6 +483,19 @@ mod outside_tests {
             assert!(out.x * a.x + out.z * a.z > 0.0, "{profile:?} is inside out");
             profile.pop(); // Without the tip, and from top to bottom.
             profile.reverse();
+        }
+    }
+
+    #[test]
+    fn a_flat_lathe_and_a_radius_below_zero_are_lit_on_the_side_that_is_drawn() {
+        let below = generate_lathe_mesh(&[[0.0, 0.0], [-1.0, 0.0], [-1.0, 1.0], [0.0, 1.0]], 64);
+        let shape = mesh_geometry(&below).unwrap();
+        check_light("radius below 0", &shape);
+        assert!((volume(&shape) - 3.1365).abs() < 0.03);
+        for (profile, up) in [([[0.0, 0.0], [1.0, 0.0]], false), ([[1.0, 0.0], [0.0, 0.0]], true)] {
+            let shape = mesh_geometry(&generate_lathe_mesh(&profile, 16)).unwrap();
+            check_light("disc", &shape);
+            assert_eq!(shape.1[0][1] > 0.0, up, "{profile:?}");
         }
     }
 
