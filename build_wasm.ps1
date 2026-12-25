@@ -145,6 +145,7 @@ foreach ($variant in @("engine-pkg-webgl2", "engine-pkg-webgpu", "engine-pkg-web
             wasmFile = "forge_engine_bg.wasm"
             jsFile   = "forge_engine.js"
             hash     = $shortHash
+            wasmBytes = (Get-Item $wasmPath).Length
         } | ConvertTo-Json -Compress
         $manifest | Set-Content -Path (Join-Path $destDir "wasm-manifest.json") -Encoding UTF8
         Write-Host "  $variant hash: $shortHash" -ForegroundColor DarkGray
