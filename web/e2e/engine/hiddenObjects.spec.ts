@@ -9,10 +9,13 @@ type Store = typeof useEditorStore;
 async function redPixels(page: Page): Promise<number> {
   const picture = (await page.locator('#game-canvas').screenshot()).toString('base64');
   return page.evaluate(async (png) => {
-    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
-    context.drawImage(bitmap, 0, 0);
-    const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    // The page's security policy lets an image read a data address, and `fetch` not.
+    const image = new Image();
+    image.src = `data:image/png;base64,${png}`;
+    await image.decode();
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
     let red = 0;
     for (let i = 0; i < data.length; i += 4) if (data[i] > 100 && data[i] > 2 * data[i + 1] && data[i] > 2 * data[i + 2]) red++;
     return red;
@@ -26,8 +29,9 @@ test('a script hides and shows an object on the screen, and Stop puts back what 
   const [box, switcher] = await page.evaluate(() => {
     const { spawnEntity, setCompletionMode } = (window.__EDITOR_STORE as Store).getState();
     if (!setCompletionMode('sandbox').ok) throw new Error('The scene did not become a sandbox');
+    // The box above what a new scene has in it, the other one out of sight.
     return (['Red Box', 'Switch'] as const).map((name, i) => {
-      const id = spawnEntity('cube', name, [0, i * -50, 0]);
+      const id = spawnEntity('cube', name, [0, 2 - 50 * i, 0]);
       if (!id) throw new Error(`The engine did not spawn ${name}`);
       return id;
     });

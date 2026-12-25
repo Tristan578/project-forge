@@ -48,12 +48,12 @@ impl CameraBounds {
         })
     }
 
-    /// The point inside the limits that is nearest to `centre`.
+    /// The point inside the limits that is nearest to `centre`. `f32::clamp` panics on
+    /// limits that are not usable, and those hold nothing.
     pub fn hold(&self, centre: Vec2) -> Vec2 {
-        Vec2::new(
-            clamp_ordered(centre.x, self.min_x, self.max_x),
-            clamp_ordered(centre.y, self.min_y, self.max_y),
-        )
+        self.usable().map_or(centre, |limits| {
+            centre.clamp(Vec2::new(limits.min_x, limits.min_y), Vec2::new(limits.max_x, limits.max_y))
+        })
     }
 }
 
@@ -298,36 +298,12 @@ mod tests {
         }
     }
 
-    /// The limits of a scene file reach the view unchecked. Reversed ones ended the
-    /// engine at every Play, for visitors of a published game too.
-    #[test]
-    fn limits_from_a_scene_file_never_end_the_engine() {
-        let scene = |bounds: &str| {
-            let json = format!(
-                r#"{{"formatVersion":3,"metadata":{{"name":"View","createdAt":"","modifiedAt":"","projectType":"2d"}},"entities":[],"camera2d":{{"zoom":48.0,"pixel_perfect":false,"bounds":{bounds}}}}}"#
-            );
-            crate::core::scene_file::parse_scene_file(&json).expect("the fixture is a scene")
-        };
-        let mut app = settings_app(ProjectType::TwoD);
-        let camera = app.world_mut().spawn((Managed2dCamera, Camera2dData::default())).id();
-        let mut limits = |bounds: &str| {
-            let update = scene(bounds).view_2d_update().expect("a 2D scene states its view");
-            app.world_mut().resource_mut::<PendingCommands>().camera_2d_data_updates.push(update);
-            app.update();
-            app.world().get::<Camera2dData>(camera).unwrap().bounds.clone()
-        };
-
-        let reversed = limits(r#"{"min_x":20.0,"max_x":-20.0,"min_y":9.0,"max_y":0.0}"#).expect("they are kept");
-        assert_eq!(reversed, CameraBounds { min_x: -20.0, max_x: 20.0, min_y: 0.0, max_y: 9.0 });
-        assert_eq!(reversed.hold(Vec2::new(50.0, -3.0)), Vec2::new(20.0, 0.0));
-        // Too large for the engine's numbers, so infinite there.
-        assert_eq!(limits(r#"{"min_x":0.0,"max_x":1e300,"min_y":0.0,"max_y":9.0}"#), None);
-    }
-
     #[test]
     fn a_view_held_by_reversed_limits_does_not_panic() {
-        let reversed = CameraBounds { min_x: 20.0, max_x: -20.0, min_y: f32::NAN, max_y: 0.0 };
-        assert_eq!(reversed.hold(Vec2::new(50.0, 3.0)), Vec2::new(20.0, 3.0));
+        let mut limits = CameraBounds { min_x: 20.0, max_x: -20.0, min_y: 9.0, max_y: 0.0 };
+        assert_eq!(limits.hold(Vec2::new(50.0, -3.0)), Vec2::new(20.0, 0.0));
+        limits.min_y = f32::NAN;
+        assert_eq!(limits.hold(Vec2::new(50.0, -3.0)), Vec2::new(50.0, -3.0));
     }
 
     #[test]

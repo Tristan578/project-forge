@@ -663,6 +663,7 @@ const SCENE_FILE_PARTS: &[(&str, DuringPlay)] = &[
     ("entities", DuringPlay::Snapshot),
     // The engine always writes `None`: the editor adds the UI to the file.
     ("game_ui", DuringPlay::Live(&[])),
+    ("camera_2d", DuringPlay::Live(&["update_camera_2d"])),
     ("custom_wgsl_source", DuringPlay::Live(&["set_custom_wgsl_source"])),
 ];
 

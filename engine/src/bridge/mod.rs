@@ -88,7 +88,7 @@ use crate::core::{
 // NOT editor-only: `apply_reverb_zone_commands` is registered in the
 // always-active block, so this import cannot ride the `runtime`-gated group
 // below. The set carries ordering only, never a run condition.
-use crate::core::engine_mode::{AnimationStepSet, ComponentResyncSet, ModeRestoreSet, Physics2dWriteSet, PlayCommandSet, ResyncDrainSet, in_play_mode};
+use crate::core::engine_mode::{AnimationStepSet, ComponentResyncSet, ModeFollowSet, ModeRestoreSet, Physics2dWriteSet, PlayCommandSet, ResyncDrainSet, in_play_mode};
 
 // Editor-only imports
 #[cfg(not(feature = "runtime"))]
@@ -731,7 +731,7 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, sprite::clamp_camera_2d_bounds
                 .after(core::camera_2d::follow_with_2d_camera)
                 .in_set(PlaySystemSet))
-            .add_systems(Update, core::camera_2d::restore_2d_camera_after_play)
+            .add_systems(Update, core::camera_2d::restore_2d_camera_after_play.in_set(ModeFollowSet))
             .add_systems(Update, sprite::apply_pixel_perfect_snapping.in_set(PlaySystemSet))
             .add_systems(PostUpdate, (
                 scene_graph::detect_entity_added,
@@ -994,9 +994,9 @@ impl Plugin for SelectionPlugin {
                 // (#10615). Before it, the mode still says that a game is running.
                 .add_systems(Update, scene_io::apply_scene_export
                     .after(sprite::apply_project_type_changes)
-                    .after(core::camera_2d::apply_camera_2d_updates)
                     .after(PlayCommandSet)
-                    .before(ModeRestoreSet))
+                    .before(ModeRestoreSet)
+                    .after(core::camera_2d::apply_camera_2d_updates))
                 .add_systems(Update, scene_io::apply_new_scene
                     .before(audio::apply_audio_bus_changes)
                     .before(ModeRestoreSet))
