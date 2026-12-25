@@ -53,6 +53,8 @@ const NOT_READ: Record<string, readonly string[]> = {
 const NOT_PUBLISHED: Record<string, readonly string[]> = {
   // The first spelling of `jsonData`, still accepted.
   import_skeleton_json: ['json'],
+  // What the person agreed to. `applyPin` sets them, and drops what the model says.
+  publish_game: ['projectId', 'sceneId'],
   // Accepted with a warning that the engine has no such option yet (PF-1186).
   auto_weight_skeleton2d: ['method', 'iterations'],
 };

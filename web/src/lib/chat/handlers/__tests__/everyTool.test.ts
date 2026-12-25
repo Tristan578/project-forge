@@ -67,7 +67,7 @@ const EXPECTED_REFUSAL = new RegExp([
   'has no physics', 'no audio bus named', 'already a bus named',
   'The template is taking longer', // the engine here opens no scene
   'not available yet', 'not yet implemented',
-  'AudioContext is not defined', 'window is not defined', 'Failed to parse URL', '(Unp|P)ublish failed', // no browser and no server
+  'AudioContext is not defined', 'window is not defined', 'Failed to parse URL', '(Unp|P)ublish failed', 'not a project in the cloud', // no browser and no server
   'Unknown (palette|device profile)', '[Uu]nsupported (source )?locale', 'not valid JSON', 'malformed', 'Failed to import', // 'text' is no such value
   'runtime-only', 'exactly one of trace', 'neither PNG nor JPEG', 'prefab data is invalid', 'file could not be read', 'failed validation', 'could not be captured', 'restore failed', 'waiting for the engine',
 ].join('|'));
