@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
+import { E2E_TIMEOUT_WASM_MS } from '../constants';
 
 type Store = typeof useEditorStore;
 const WALKER = 'walker';
@@ -29,7 +30,8 @@ test('Add Script, take away the two slashes, press Play: the object moves @engin
 
   await page.getByRole('button', { name: 'Add Script', exact: true }).first().click();
   const code = page.locator('.monaco-editor .view-lines');
-  await expect(code).toContainText('// forge.translate(');
+  // Its files compete with the software renderer for the processor.
+  await expect(code).toContainText('// forge.translate(', { timeout: E2E_TIMEOUT_WASM_MS });
   await expect(page.locator('.monaco-editor').first()).toHaveClass(/focused/);
   // The line stands above the closing brace and the empty last line.
   await page.keyboard.press('Control+End');
