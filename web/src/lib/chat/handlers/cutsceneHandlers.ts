@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { ToolHandler } from './types';
 import { parseArgs } from './types';
 import type { CutscenePlayer } from '@/lib/cutscene/player';
+import { GAME_BEING_BUILT, isGameBeingBuilt } from '@/lib/playMode/gameBeingBuilt';
 import { lookupOwn, hasOwnKey } from '@/lib/utils/ownLookup';
 
 // Module-level reference to the active player so stop_cutscene can reach it.
@@ -88,6 +89,8 @@ export const cutsceneHandlers: Record<string, ToolHandler> = {
     if (!cutscene) {
       return { success: false, error: `Cutscene "${p.data.cutsceneId}" not found` };
     }
+
+    if (isGameBeingBuilt(ctx.store)) return { success: false, error: GAME_BEING_BUILT };
 
     // Enter play mode before starting the cutscene
     ctx.dispatchCommand('play', {});

@@ -669,6 +669,12 @@ describe('get_camera_state', () => {
 // ===========================================================================
 
 describe('play', () => {
+  it.each([['executing', null], ['awaiting_approval', { id: 'gate_assets' }]])('waits for a game that is being built (%s, #10830)', async (orchestratorStatus, pendingGate) => {
+    const { result, store } = await invokeHandler(entityHandlers, 'play', {}, { engineMode: 'edit', orchestratorStatus, pendingGate } as never);
+    expect(result).toEqual({ success: false, error: 'Your game is being built. You can play it when it is ready.' });
+    expect(store.play).not.toHaveBeenCalled();
+  });
+
   // A minimal winnable scene: a player (character controller) plus a
   // reachGoal win condition whose target entity exists in the graph.
   const winnableStore = {

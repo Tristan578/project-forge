@@ -1,3 +1,4 @@
+import { showInfo } from '@/lib/toast';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createSliceStore, createMockDispatch } from './sliceTestTemplate';
 import { createGameSlice, setGameDispatcher, setWinnabilityStateReader, type GameSlice } from '../gameSlice';
@@ -24,6 +25,7 @@ vi.mock('@/lib/analytics/events', () => ({
   trackPlayModeStarted,
   trackEditorPanelOpened: vi.fn(),
 }));
+vi.mock('@/lib/toast', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/toast')>()), showInfo: vi.fn() }));
 
 describe('gameSlice', () => {
   let store: ReturnType<typeof createSliceStore<GameSlice>>;
@@ -784,6 +786,13 @@ describe('gameSlice', () => {
 
       expect(mockDispatch).not.toHaveBeenCalledWith('play', {});
       await vi.waitFor(() => expect(chatSetState).toHaveBeenCalled());
+    });
+
+    it('does not start while a game is being built, and says so (#10830)', () => {
+      setWinnabilityStateReader(() => ({ sceneGraph: { nodes: {}, rootIds: [] } as SceneGraph, allGameComponents: {}, isGameBeingBuilt: true }));
+      expect(store.getState().play()).toBe(false);
+      expect(mockDispatch).not.toHaveBeenCalledWith('play', {});
+      expect(showInfo).toHaveBeenCalledExactlyOnceWith('Your game is being built. You can play it when it is ready.');
     });
 
     it('blocks play and surfaces a chat message when the scene has no win condition', async () => {

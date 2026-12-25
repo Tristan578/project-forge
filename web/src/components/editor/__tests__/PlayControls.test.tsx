@@ -43,6 +43,25 @@ describe('PlayControls', () => {
     expect(screen.getByRole('button', { name: /stop/i })).toBeInTheDocument();
   });
 
+  it.each([
+    ['a build runs', { orchestratorStatus: 'executing', pendingGate: null }],
+    ['a build waits for an answer', { orchestratorStatus: 'awaiting_approval', pendingGate: { id: 'gate_assets' } }],
+  ])('says why it cannot play while %s (#10830)', (_when, build) => {
+    mockEditorStore(build);
+    render(<PlayControls />);
+    const play = screen.getByRole('button', { name: 'Play' });
+    expect(play).toHaveAttribute('aria-disabled', 'true');
+    expect(play).toHaveAttribute('title', 'Your game is being built');
+    // It can still be reached, and pressing it says why.
+    expect(play).toBeEnabled();
+  });
+
+  it('plays while a plan only waits to be agreed to', () => {
+    mockEditorStore({ orchestratorStatus: 'awaiting_approval', pendingGate: null });
+    render(<PlayControls />);
+    expect(screen.getByRole('button', { name: 'Play' })).not.toHaveAttribute('aria-disabled');
+  });
+
   // The capabilities tour (#10171) highlights `[data-testid="play-controls-play"]`,
   // a hook of its own: `aria-label="Play"` is also on the Adaptive Music
   // inspector's preview button, and paused PlayControls shows Resume instead.

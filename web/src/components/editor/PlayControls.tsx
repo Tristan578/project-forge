@@ -1,6 +1,7 @@
 'use client';
 
 import { useEditorStore } from '@/stores/editorStore';
+import { isGameBeingBuilt } from '@/lib/playMode/gameBeingBuilt';
 import { playWithPendingEdits } from '@/lib/workspace/commitPendingEdits';
 import { Play, Pause, Square } from 'lucide-react';
 
@@ -9,6 +10,8 @@ export function PlayControls() {
   const stop = useEditorStore((s) => s.stop);
   const pause = useEditorStore((s) => s.pause);
   const resume = useEditorStore((s) => s.resume);
+
+  const isBuilding = useEditorStore(isGameBeingBuilt);
 
   const isEdit = engineMode === 'edit';
   const isPlaying = engineMode === 'play';
@@ -31,8 +34,10 @@ export function PlayControls() {
         <button
           onClick={playWithPendingEdits}
           disabled={!isEdit}
-          className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-zinc-700 hover:text-green-400 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-zinc-400"
-          title="Play (Ctrl+P)"
+          // Not `disabled`, so that pressing it says why it does nothing.
+          aria-disabled={isBuilding || undefined}
+          className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-zinc-700 hover:text-green-400 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-zinc-400 aria-disabled:cursor-not-allowed aria-disabled:opacity-30 aria-disabled:hover:bg-transparent aria-disabled:hover:text-zinc-400"
+          title={isBuilding ? 'Your game is being built' : 'Play (Ctrl+P)'}
           aria-label="Play"
           data-testid="play-controls-play"
         >

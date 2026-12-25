@@ -1,3 +1,4 @@
+import { isGameBeingBuilt } from '@/lib/playMode/gameBeingBuilt';
 import { notifyCaptureWorkloadChange, observeCaptureCommand } from '@/lib/perf/captureStability';
 /**
  * Zustand store for editor state management.
@@ -479,7 +480,7 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
   // gameSlice but the validator needs the scene graph from another slice.
   setWinnabilityStateReader(() => {
     const state = useEditorStore.getState();
-    return { sceneGraph: state.sceneGraph, allGameComponents: state.allGameComponents };
+    return { sceneGraph: state.sceneGraph, allGameComponents: state.allGameComponents, isGameBeingBuilt: isGameBeingBuilt(state) };
   });
   setSpriteDispatcher(tracked);
   setHistoryDispatcher(tracked);

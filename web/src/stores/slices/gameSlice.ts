@@ -8,7 +8,9 @@ import type { LoadingScreenConfig } from '@/lib/export/loadingScreen';
 import type { AccessibilityProfile } from '@/lib/ai/accessibilityGenerator';
 import { createDefaultProfile } from '@/lib/ai/accessibilityGenerator';
 import type { ExportPreset } from '@/lib/export/presets';
+import { GAME_BEING_BUILT } from '@/lib/playMode/gameBeingBuilt';
 import { validateWinnability, formatWinnabilityMessage } from '@/lib/playMode/winnabilityValidator';
+import { showInfo } from '@/lib/toast';
 import {
   toWireComponent,
   toEngineComponentType,
@@ -107,7 +109,11 @@ export function setGameDispatcher(dispatcher: (command: string, payload: unknown
  * unset (e.g. before the engine mounts, or in slice-only unit tests) the gate
  * is skipped and `play()` behaves exactly as before.
  */
-type WinnabilityState = { sceneGraph: SceneGraph; allGameComponents: Record<string, GameComponentData[]> };
+type WinnabilityState = {
+  sceneGraph: SceneGraph;
+  allGameComponents: Record<string, GameComponentData[]>;
+  isGameBeingBuilt?: boolean;
+};
 let readWinnabilityState: (() => WinnabilityState) | null = null;
 
 export function setWinnabilityStateReader(reader: (() => WinnabilityState) | null): void {
@@ -384,7 +390,11 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set,
     // user out of Play.
     if (readWinnabilityState) {
       try {
-        const { sceneGraph, allGameComponents } = readWinnabilityState();
+        const { sceneGraph, allGameComponents, isGameBeingBuilt } = readWinnabilityState();
+        if (isGameBeingBuilt) {
+          showInfo(GAME_BEING_BUILT);
+          return false;
+        }
         // Respect the scene's authored completion mode: a sandbox/endless/
         // narrative scene is not blocked for lacking a win condition. Absent
         // (legacy) => 'win' via the validator default.

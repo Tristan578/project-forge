@@ -7,6 +7,7 @@
  */
 
 import { ownEntry, type ToolHandler, type ExecutionResult } from './types';
+import { GAME_BEING_BUILT, isGameBeingBuilt } from '@/lib/playMode/gameBeingBuilt';
 import { validateWinnability, formatWinnabilityMessage } from '@/lib/playMode/winnabilityValidator';
 
 export const entityHandlers: Record<string, ToolHandler> = {
@@ -53,6 +54,7 @@ export const entityHandlers: Record<string, ToolHandler> = {
 
   play: async (_args, ctx): Promise<ExecutionResult> => {
     if (ctx.store.engineMode !== 'edit') return { success: false, error: 'Already in play mode' };
+    if (isGameBeingBuilt(ctx.store)) return { success: false, error: GAME_BEING_BUILT };
     // AI path: validate here so an unwinnable scene comes back as a tool RESULT
     // (the AI's actionable channel) instead of silently entering Play. We do NOT
     // surface it to chat on this path — that would duplicate the message into the

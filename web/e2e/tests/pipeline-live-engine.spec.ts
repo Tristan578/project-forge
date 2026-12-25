@@ -201,7 +201,9 @@ async function stubPipelineRoutes(
  * first gate and the test dies at its own timeout with no diagnosis.
  */
 async function runPipelineApprovingGates(
-  page: import('@playwright/test').Page
+  page: import('@playwright/test').Page,
+  /** While the build waits for an answer after it has begun, so after its first gate. */
+  whileItWaits?: () => Promise<void>
 ): Promise<string> {
   await page.evaluate(() => {
     const store = (window as unknown as StoreHandle).__EDITOR_STORE;
@@ -229,6 +231,7 @@ async function runPipelineApprovingGates(
     const outcome = await handle.jsonValue();
     if (!outcome) throw new Error('waitForFunction settled on a falsy value');
     if (outcome.done) return outcome.done;
+    if (i === 1) await whileItWaits?.();
 
     await page.evaluate(() => {
       (window as unknown as StoreHandle).__EDITOR_STORE
@@ -348,7 +351,18 @@ test.describe('Pipeline through the live engine @engine @engine-smoke', () => {
     expect(afterPlanning.orchestratorStatus).toBe('awaiting_approval');
     expect(afterPlanning.steps.length).toBeGreaterThan(0);
 
-    const terminalStatus = await runPipelineApprovingGates(page);
+    let didWait = false;
+    const terminalStatus = await runPipelineApprovingGates(page, async () => {
+      // What is built in a running game is gone after Stop, so Play waits (#10830).
+      const play = page.locator('button[aria-label="Play"]');
+      await expect(play).toHaveAttribute('aria-disabled', 'true');
+      await play.click({ force: true });
+      await expect(page.getByText('Your game is being built. You can play it when it is ready.').first()).toBeVisible();
+      await page.keyboard.press('Control+p');
+      expect(await mode()).toBe('edit');
+      didWait = true;
+    });
+    expect(didWait, 'the build waited, so that Play could be tried').toBe(true);
     const outcome = await readOutcome(page);
     expect(
       terminalStatus,

@@ -1,3 +1,4 @@
+import { showInfo } from '@/lib/toast';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createSliceStore } from './sliceTestTemplate';
 import {
@@ -61,7 +62,10 @@ vi.mock('@/lib/monitoring/sentry-client', () => ({
  */
 const mockEditorState = {
   setProjectType: vi.fn(),
+  engineMode: 'edit',
 };
+
+vi.mock('@/lib/toast', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/lib/toast')>()), showInfo: vi.fn() }));
 
 vi.mock('@/stores/editorStore', () => ({
   getCommandDispatcher: vi.fn().mockReturnValue(vi.fn()),
@@ -518,6 +522,19 @@ describe('orchestratorSlice', () => {
 
       expect(store.getState().orchestratorStatus).toBe('failed');
       expect(store.getState().orchestratorError).toBe('No plan to execute');
+    });
+
+    it.each([['edit', 0], ['play', 1], ['paused', 1]] as const)('says why a running game ends (%s: %i notice, #10830)', async (engineMode, notices) => {
+      vi.mocked(showInfo).mockClear();
+      mockEditorState.engineMode = engineMode;
+      try {
+        store.getState().setPlan(makeMockPlan());
+        await store.getState().runPipelineFromPlan();
+        expect(runPipeline).toHaveBeenCalledOnce();
+        expect(showInfo).toHaveBeenCalledTimes(notices);
+      } finally {
+        mockEditorState.engineMode = 'edit';
+      }
     });
 
     // Nothing ran and nothing was reserved, so the plan goes back to waiting

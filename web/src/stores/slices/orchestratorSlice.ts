@@ -25,6 +25,7 @@ import { EXECUTOR_REGISTRY } from '@/lib/game-creation/executors';
 import { collectStepWarnings } from '@/lib/game-creation/stepWarnings';
 import { QUICK_START_AUTO_GATES } from '@/lib/game-creation/quickStart';
 import { captureException } from '@/lib/monitoring/sentry-client';
+import { showInfo } from '@/lib/toast';
 import {
   clearEntityObservations,
   readEntityObservation,
@@ -729,6 +730,8 @@ export const createOrchestratorSlice: StateCreator<
 
       // Get fresh editorStore state
       const { useEditorStore } = await import('@/stores/editorStore');
+      // The first step stops it. Play is refused from here on, so no other can start (#10830).
+      if (['play', 'paused'].includes(useEditorStore.getState().engineMode)) showInfo('A new game is being built, so the one that is running will end.');
 
       // A fresh run must not read a spawn/transform observation left in the cache
       // by an earlier run (or an earlier cancelled operation on the same id) —

@@ -160,6 +160,15 @@ describe('play_cutscene', () => {
     expect(dispatchCommand).toHaveBeenCalledWith('play', {});
   });
 
+  it('waits for a game that is being built (#10830)', async () => {
+    useCutsceneStore.getState().addCutscene(makeCutscene('cs1'));
+    const dispatchCommand = vi.fn();
+    const store = { sceneGraph: {}, orchestratorStatus: 'executing', pendingGate: null } as unknown as import('../types').ToolCallContext['store'];
+    const result = await cutsceneHandlers['play_cutscene']({ cutsceneId: 'cs1' }, { store, dispatchCommand });
+    expect(result).toEqual({ success: false, error: 'Your game is being built. You can play it when it is ready.' });
+    expect(dispatchCommand).not.toHaveBeenCalled();
+  });
+
   it('sets activeCutsceneId in the store', async () => {
     useCutsceneStore.getState().addCutscene(makeCutscene('cs1'));
     const dispatchCommand = vi.fn();
