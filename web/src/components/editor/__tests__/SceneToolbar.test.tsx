@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, act } from '@/test/utils/componentTestUtils';
 import { SceneToolbar } from '../SceneToolbar';
+import { requestProjectSave, SAVE_PROJECT_EVENT } from '@/lib/projects/requestSave';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 
 vi.mock('@/stores/editorStore', () => ({
@@ -255,6 +256,37 @@ describe('SceneToolbar', () => {
       expect(mockStagePrefabInstancesForExport.mock.invocationCallOrder[0]).toBeLessThan(
         saveToCloud.mock.invocationCallOrder[0]
       );
+    });
+
+    it('saves the project to the cloud when something else asks for it (#10150)', async () => {
+      const saveToCloud = vi.fn();
+      mockEditorStore({ projectId: 'proj_1', saveToCloud, setCloudSaveStatus: vi.fn(), setLastCloudSave: vi.fn() });
+      const { unmount } = render(<SceneToolbar />);
+      requestProjectSave();
+      await vi.waitFor(() => expect(saveToCloud).toHaveBeenCalledTimes(1));
+      const requestId = saveToCloud.mock.calls[0][0] as string;
+      emitExport({ json: JSON.stringify(FOLDED_SCENE), name: 'S', requestId });
+      expect(mockSaveSceneToCloud).toHaveBeenCalledTimes(1);
+
+      unmount();
+      window.dispatchEvent(new Event(SAVE_PROJECT_EVENT));
+      expect(saveToCloud).toHaveBeenCalledTimes(1);
+    });
+
+    it('finishes a save that was asked for just before the project was left (#10663)', () => {
+      const saveToCloud = vi.fn();
+      mockEditorStore({ projectId: 'proj_1', saveToCloud, setCloudSaveStatus: vi.fn(), setLastCloudSave: vi.fn() });
+      const { unmount } = render(<SceneToolbar />);
+      window.dispatchEvent(new Event(SAVE_PROJECT_EVENT));
+      const requestId = saveToCloud.mock.calls[0][0] as string;
+      unmount();
+      emitExport({ json: '{}', name: 'Other', requestId: 'someone-else' });
+      window.dispatchEvent(new CustomEvent(SCENE_EXPORTED_EVENT, { detail: { json: '{}', name: 'Other project' } }));
+      expect(mockSaveSceneToCloud).not.toHaveBeenCalled();
+      emitExport({ json: JSON.stringify(FOLDED_SCENE), name: 'S', requestId });
+      emitExport({ json: JSON.stringify(FOLDED_SCENE), name: 'S', requestId });
+      expect(mockSaveSceneToCloud).toHaveBeenCalledTimes(1);
+      expect(mockSaveSceneToCloud.mock.calls[0][0]).toBe('proj_1');
     });
 
     // #10615: the engine answers with the scene from before Play, so the save itself

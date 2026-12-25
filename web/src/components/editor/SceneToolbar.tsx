@@ -4,6 +4,7 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
 import { downloadSceneFile, openSceneFilePicker } from '@/lib/sceneFile';
 import { replaceNewerSave, saveSceneToCloud } from '@/lib/projects/cloudSave';
+import { SAVE_PROJECT_EVENT } from '@/lib/projects/requestSave';
 import { keepSetForLater, planFileSet, rememberAddedSets, type SetChoice } from '@/lib/scenes/projectSet';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
@@ -101,6 +102,7 @@ export function SceneToolbar() {
 
   // Listen for SCENE_EXPORTED to trigger file download or cloud save
   useEffect(() => {
+    let isGone = false;
     const handleExported = (e: CustomEvent<SceneExportedDetail>) => {
       const downloadId = pendingDownloadRef.current;
       if (downloadId !== null && isSceneExportResponseFor(downloadId, e.detail)) {
@@ -110,8 +112,11 @@ export function SceneToolbar() {
       }
 
       const cloudSaveId = pendingCloudSaveRef.current;
-      if (cloudSaveId !== null && isSceneExportResponseFor(cloudSaveId, e.detail) && projectId) {
+      // After the project was left, an export without an id can be of another project.
+      const isAnswer = cloudSaveId !== null && (isGone ? e.detail.requestId === cloudSaveId : isSceneExportResponseFor(cloudSaveId, e.detail));
+      if (isAnswer && projectId) {
         pendingCloudSaveRef.current = null;
+        if (isGone) window.removeEventListener(SCENE_EXPORTED_EVENT, handleExported as EventListener);
         const { json, name } = e.detail;
         // Persist the music arrangement alongside the scene (#9854) so it
         // survives save → reopen through the same project payload.
@@ -142,7 +147,11 @@ export function SceneToolbar() {
       }
     };
     window.addEventListener(SCENE_EXPORTED_EVENT, handleExported as EventListener);
-    return () => window.removeEventListener(SCENE_EXPORTED_EVENT, handleExported as EventListener);
+    return () => {
+      isGone = true;
+      // A save that was asked for before the project was left is still that project's (#10663).
+      if (pendingCloudSaveRef.current === null) window.removeEventListener(SCENE_EXPORTED_EVENT, handleExported as EventListener);
+    };
   }, [projectId, setCloudSaveStatus, setLastCloudSave, setCloudModified, setOpenSceneModified]);
 
   const handleSave = useCallback(() => {
@@ -177,6 +186,12 @@ export function SceneToolbar() {
     stagePrefabInstancesForExport(requestId, loadPrefabInstances());
     saveToCloud(requestId);
   }, [projectId, saveToCloud, sceneLoadError]);
+
+  // A project that was started from a template is saved as soon as it is open (#10150).
+  useEffect(() => {
+    window.addEventListener(SAVE_PROJECT_EVENT, handleCloudSave);
+    return () => window.removeEventListener(SAVE_PROJECT_EVENT, handleCloudSave);
+  }, [handleCloudSave]);
 
   const handleReplaceNewer = () => {
     if (!conflict) return;
@@ -372,7 +387,7 @@ export function SceneToolbar() {
             setEditValue(sceneName);
             setEditing(true);
           }}
-          className="max-w-[160px] truncate rounded px-1 py-0.5 text-xs text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200"
+          className="ph-no-capture max-w-[160px] truncate rounded px-1 py-0.5 text-xs text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200"
           title="Click to rename scene"
         >
           {sceneName}

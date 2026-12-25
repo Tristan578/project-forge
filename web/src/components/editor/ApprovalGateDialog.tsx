@@ -119,11 +119,11 @@ function GateContent({
         {/* Scene summaries */}
         {displayData.sceneSummaries && displayData.sceneSummaries.length > 0 && (
           <div className="mb-3 space-y-1">
-            <h4 className="text-xs font-medium text-[var(--sf-text)]">Scenes</h4>
+            <h4 className="text-xs font-medium text-[var(--sf-text)]">Levels and screens</h4>
             {displayData.sceneSummaries.map((scene) => (
               <div key={scene.name} className={ROW}>
                 <span className="text-[var(--sf-text)]">{scene.name}</span>
-                <span className="ml-2">({scene.entityCount} entities)</span>
+                <span className="ml-2">({scene.entityCount} {scene.entityCount === 1 ? 'object' : 'objects'})</span>
               </div>
             ))}
           </div>
@@ -132,7 +132,7 @@ function GateContent({
         {/* Asset list */}
         {displayData.assetList && displayData.assetList.length > 0 && (
           <div className="mb-3 space-y-1">
-            <h4 className="text-xs font-medium text-[var(--sf-text)]">Assets to generate</h4>
+            <h4 className="text-xs font-medium text-[var(--sf-text)]">Pictures, models and sounds that AI makes</h4>
             {displayData.assetList.map((asset, i) => (
               <div key={i} className={cn('flex items-center justify-between', ROW)}>
                 <span>{asset.description}</span>
@@ -145,9 +145,9 @@ function GateContent({
         {/* Completion summary */}
         {displayData.completionSummary && (
           <div className={ROW}>
-            <span>{displayData.completionSummary.totalEntities} entities, </span>
-            <span>{displayData.completionSummary.totalScenes} scenes, </span>
-            <span>{displayData.completionSummary.totalScripts} scripts</span>
+            <span>{displayData.completionSummary.totalEntities} objects, </span>
+            <span>{displayData.completionSummary.totalScenes} levels or screens, </span>
+            <span>{displayData.completionSummary.totalScripts} custom behaviors</span>
             {displayData.completionSummary.warnings.length > 0 && (
               // Same AA-text pairing as the gate heading above: `--sf-warning`
               // stays on the border/accent role, text pairs with `--sf-text`.

@@ -13,7 +13,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
+import { act, render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
+import { toast } from 'sonner';
 import { EditorLayout } from '../EditorLayout';
 import { useChatStore } from '@/stores/chatStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -22,6 +23,8 @@ import { useGenerationStore } from '@/stores/generationStore';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useOnboardingAttemptStore } from '@/stores/onboardingAttemptStore';
+import { useUserStore } from '@/stores/userStore';
+import { _forgetProjectStartsInMemory, stashProjectStart } from '@/lib/onboarding/projectStart';
 
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
@@ -54,6 +57,7 @@ vi.mock('@/hooks/useCelebrations', () => ({
 }));
 vi.mock('@/lib/storage/autoSave', () => ({
   startAutoSave: vi.fn(() => ({ stop: vi.fn() })),
+  loadAutoSaveEntry: vi.fn(async () => null),
   keepRecoveryCopy: vi.fn(),
 }));
 vi.mock('@clerk/nextjs', () => ({ UserButton: () => <div data-testid="user-button">User</div> }));
@@ -80,6 +84,7 @@ vi.mock('../DrawerPanel', () => ({
     open ? <div data-testid="drawer-panel">{children}</div> : null,
 }));
 vi.mock('../WelcomeModal', () => ({ WelcomeModal: () => null }));
+vi.mock('../AutoSaveRecovery', () => ({ AutoSaveRecovery: () => null }));
 vi.mock('../KeyboardShortcutsPanel', () => ({ KeyboardShortcutsPanel: () => null }));
 vi.mock('../ShortcutCheatSheet', () => ({ ShortcutCheatSheet: () => null }));
 vi.mock('../FeedbackDialog', () => ({ FeedbackDialog: () => null }));
@@ -88,6 +93,7 @@ vi.mock('../SceneTransitionOverlay', () => ({ SceneTransitionOverlay: () => null
 vi.mock('../../game/DialogueOverlay', () => ({ DialogueOverlay: () => null }));
 vi.mock('../TutorialOverlay', () => ({ TutorialOverlay: () => null }));
 vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => null }));
+vi.mock('../../onboarding/FirstChanges', () => ({ FirstChanges: () => null }));
 vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => null }));
 vi.mock('../../ui/Celebration', () => ({ Celebration: () => null }));
 vi.mock('../GenerationStatus', () => ({ GenerationStatus: () => null }));
@@ -107,10 +113,11 @@ vi.mock('../../onboarding/OnboardingWizard', () => ({
 // Stubbed so this file pins the WIRING (trigger -> open prop). The dialog's own
 // behaviour is covered by QuickStartDialog.test.tsx.
 vi.mock('../../onboarding/QuickStartDialog', () => ({
-  QuickStartDialog: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
+  QuickStartDialog: ({ open, onClose, idea }: { open: boolean; onClose: () => void; idea?: { text: string; agreed: boolean } | null }) =>
     open ? (
       <div data-testid="quick-start-dialog">
         Quick start
+        {idea && <p>{idea.agreed ? 'planning' : 'waiting'}: {idea.text}</p>}
         <button type="button" onClick={onClose}>
           Close quick start
         </button>
@@ -118,7 +125,7 @@ vi.mock('../../onboarding/QuickStartDialog', () => ({
     ) : null,
 }));
 
-function setupStores(mode: 'desktop' | 'compact') {
+function setupStores(mode: 'desktop' | 'compact', projectId: string | null = null, plan: { orchestratorStatus: string; planReturned?: boolean } = { orchestratorStatus: 'idle' }) {
   vi.mocked(useResponsiveLayout).mockReturnValue({
     mode,
     isMobile: mode === 'compact',
@@ -140,9 +147,10 @@ function setupStores(mode: 'desktop' | 'compact') {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) =>
     selector({
+      projectId,
       sceneName: 'My Game',
       // Read by the real OnboardingGate.
-      orchestratorStatus: 'idle',
+      ...plan,
       // Read by the real MobileToolbar.
       gizmoMode: 'translate',
       setGizmoMode: vi.fn(),
@@ -256,4 +264,57 @@ describe('EditorLayout wires the quick-start dialog into the onboarding gate (#6
       expect(useOnboardingStore.getState().onboardingCompleted).toBe(false);
     },
   );
+});
+
+/** #10149: the description from the dashboard reaches the dialog in both layouts, with no wizard over it. */
+describe('EditorLayout opens a project that was started from a description (#10149)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    _forgetProjectStartsInMemory();
+    useOnboardingStore.setState({ isNewUser: true, onboardingCompleted: false });
+    useOnboardingAttemptStore.getState().endAttempt();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(useEditorStore.getState).mockReturnValue({ orchestratorStatus: 'idle', setSavesWhenBuilt: vi.fn() } as any);
+    useUserStore.setState({
+      tier: 'starter', spendableTokens: 50, activeFeatures: null, profileLoaded: false, createdAt: null,
+      fetchBalance: vi.fn(async () => {}),
+      fetchProfile: vi.fn(async () => { useUserStore.setState({ profileLoaded: true, createdAt: '2026-12-01T00:00:00Z' }); }),
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+    useUserStore.setState({ profileLoaded: false, createdAt: null, spendableTokens: 0 });
+  });
+
+  it.each([['desktop'], ['compact']] as const)('on %s', async (mode) => {
+    setupStores(mode, 'p1');
+    stashProjectStart('p1', { kind: 'description', text: 'a cat cafe' });
+    render(<EditorLayout />);
+    expect(await screen.findByText('planning: a cat cafe')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Welcome wizard' })).toBeNull();
+  });
+});
+
+/** #10663: the plan that waited is offered by the layout, and the offer opens the dialog. */
+describe('EditorLayout offers a plan that waited for the person (#10663)', () => {
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+  it.each([['desktop'], ['compact']] as const)('on %s', async (mode) => {
+    localStorage.clear();
+    sessionStorage.clear();
+    _forgetProjectStartsInMemory();
+    const info = vi.spyOn(toast, 'info');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(useEditorStore.getState).mockReturnValue({ forgetPlanReturned: vi.fn() } as any);
+    setupStores(mode, 'p1', { orchestratorStatus: 'awaiting_approval', planReturned: true });
+    render(<EditorLayout />);
+    expect(info).toHaveBeenCalledWith('The plan for your game is ready.', expect.anything());
+    const { onClick } = info.mock.calls[0][1]?.action as unknown as { onClick: () => void };
+    act(() => onClick());
+    expect(await screen.findByTestId('quick-start-dialog')).toBeInTheDocument();
+  });
 });

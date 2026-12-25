@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createSliceStore } from './sliceTestTemplate';
 import {
+  _forgetProjectPlans,
+  BUILD_LEFT_MESSAGE,
   createOrchestratorSlice,
   INSUFFICIENT_TOKENS_MESSAGE,
   RESERVATION_UNCONFIRMED_MESSAGE,
@@ -60,6 +62,8 @@ vi.mock('@/lib/monitoring/sentry-client', () => ({
  * object is a module-level singleton rather than a fresh literal per call.
  */
 const mockEditorState = {
+  projectId: 'a',
+  activeSceneId: 'mine',
   setProjectType: vi.fn(),
 };
 
@@ -68,6 +72,9 @@ vi.mock('@/stores/editorStore', () => ({
   getCommandBatchDispatcher: vi.fn().mockReturnValue(null),
   useEditorStore: { getState: vi.fn(() => mockEditorState) },
 }));
+
+const forgetBuiltScenes = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/projects/leftBuild', () => ({ forgetBuiltScenes }));
 
 vi.mock('@/stores/userStore', () => ({
   useUserStore: {
@@ -1114,6 +1121,177 @@ describe('orchestratorSlice', () => {
    * handles internally — this is coverage for that tolerance, not a
    * regression driver (PF-1229 finding #6c).
    */
+  // The slice is one for the whole tab, and a plan is for one project.
+  describe('a plan stays with its project (#10663)', () => {
+    const state = () => store.getState();
+    beforeEach(() => {
+      _forgetProjectPlans();
+      state().openOrchestratorProject('a');
+    });
+    afterEach(() => { _forgetProjectPlans(); });
+
+    it('keeps a waiting plan out of another project, and has it again in its own', async () => {
+      await state().startQuickStart('cats', '3d');
+      const { currentPlan, tokenEstimate } = state();
+      expect(currentPlan).not.toBeNull();
+
+      state().openOrchestratorProject('b');
+      expect(state()).toMatchObject({ orchestratorStatus: 'idle', currentPlan: null, tokenEstimate: null });
+      await state().runPipelineFromPlan();
+      expect(runPipeline).not.toHaveBeenCalled();
+
+      state().openOrchestratorProject('a');
+      expect(state()).toMatchObject({ orchestratorStatus: 'awaiting_approval', autoApproveGateIds: ['gate_plan'] });
+      expect(state().currentPlan).toBe(currentPlan);
+      expect(state().tokenEstimate).toBe(tokenEstimate);
+      expect(mockFetch.mock.calls.filter(([url]) => url === '/api/game/decompose')).toHaveLength(1);
+    });
+
+    it.each(['while it is away', 'after it is back'] as const)('gives a design to its own project when it is ready %s', async (when) => {
+      let answer!: (value: unknown) => void;
+      mockFetch.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      const design = state().startDecomposition('cats', '3d');
+      state().openOrchestratorProject('b');
+      expect(state().orchestratorStatus).toBe('idle');
+      if (when === 'after it is back') {
+        state().openOrchestratorProject('a');
+        expect(state().orchestratorStatus).toBe('decomposing');
+      }
+      answer({ ok: true, json: async () => ({ gdd: makeMockGdd() }) });
+      await design;
+      if (when === 'while it is away') {
+        expect(state()).toMatchObject({ orchestratorStatus: 'idle', currentPlan: null });
+        state().openOrchestratorProject('a');
+      }
+      expect(state().orchestratorStatus).toBe('awaiting_approval');
+      expect(state().currentPlan).not.toBeNull();
+    });
+
+    it('designs in two projects at once without mixing them up', async () => {
+      const { buildPlan } = await import('@/lib/game-creation/planBuilder');
+      vi.mocked(buildPlan).mockReturnValueOnce(makeMockPlan()).mockReturnValueOnce(makeMockPlan());
+      let answer!: (value: unknown) => void;
+      mockFetch.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      const first = state().startDecomposition('cats', '3d');
+      state().openOrchestratorProject('b');
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ gdd: makeMockGdd() }) });
+      await state().startDecomposition('dogs', '3d');
+      const planB = state().currentPlan;
+      expect(planB).not.toBeNull();
+      answer({ ok: true, json: async () => ({ gdd: makeMockGdd() }) });
+      await first;
+      expect(state().currentPlan).toBe(planB);
+      state().openOrchestratorProject('a');
+      const planA = state().currentPlan;
+      expect(planA).not.toBeNull();
+      expect(planA).not.toBe(planB);
+      state().openOrchestratorProject('b');
+      expect(state().currentPlan).toBe(planB);
+    });
+
+    // Opening the same project again loads its stored scene over what was built so far.
+    it.each(['b', 'a'])('stops a running build when project %s is opened, lets nothing more of it through, and keeps its plan', async (next) => {
+      const { getCommandDispatcher } = await import('@/stores/editorStore');
+      const dispatcher = vi.fn();
+      vi.mocked(getCommandDispatcher).mockReturnValueOnce(dispatcher);
+      forgetBuiltScenes.mockClear();
+      mockFetch.mockImplementation(async () => ({ ok: true, json: async () => ({ reservationId: 'r1' }) }));
+      const plan = makeMockPlan();
+      state().setPlan(plan);
+      let finish!: () => void;
+      let late: unknown[] = [];
+      vi.mocked(runPipeline).mockImplementationOnce(async (running, _executors, ctx) => {
+        running.steps[0].status = 'completed';
+        const kept = ctx.getStore();
+        ctx.sceneAdded?.('half');
+        ctx.dispatchCommand('spawn_entity', {});
+        await new Promise<void>((resolve) => { finish = resolve; });
+        // What a step that waited for a picture does when it is there.
+        late = [
+          () => ctx.dispatchCommand('spawn_entity', {}),
+          () => ctx.getStore(),
+          () => (kept as unknown as { setProjectType: (type: string) => void }).setProjectType('2d'),
+        ].map((call) => { try { call(); return 'went through'; } catch { return 'stopped'; } });
+        return running;
+      });
+      const build = state().runPipelineFromPlan();
+      await vi.waitFor(() => expect(runPipeline).toHaveBeenCalled());
+
+      state().openOrchestratorProject(next);
+      finish();
+      await build;
+      expect(late).toEqual(['stopped', 'stopped', 'stopped']);
+      expect(dispatcher).toHaveBeenCalledTimes(1);
+      // Everything that was held is given back, before anything else can be.
+      expect(budgetCalls().filter(({ action }) => action === 'reserve')).toHaveLength(1);
+      expect(budgetCalls().filter(({ action }) => action === 'release')).toEqual([expect.objectContaining({ reservationId: 'r1', actualUsed: 0 })]);
+      expect(forgetBuiltScenes).toHaveBeenCalledExactlyOnceWith('a', ['half'], 'mine');
+
+      if (next === 'b') {
+        expect(state()).toMatchObject({ orchestratorStatus: 'idle', currentPlan: null, orchestratorError: null });
+        state().openOrchestratorProject('a');
+      }
+      expect(state()).toMatchObject({ orchestratorStatus: 'awaiting_approval', orchestratorError: BUILD_LEFT_MESSAGE });
+      // As it was designed, not as far as it had come.
+      expect(state().currentPlan?.steps.map(({ status }) => status)).toEqual(['pending', 'pending', 'pending']);
+      await state().runPipelineFromPlan();
+      expect(runPipeline).toHaveBeenCalledTimes(2);
+    });
+
+    it('reserves nothing when the project is left right after "Build it"', async () => {
+      state().setPlan(makeMockPlan());
+      const build = state().runPipelineFromPlan();
+      state().openOrchestratorProject('b');
+      await build;
+      expect(budgetCalls().filter(({ action }) => action === 'reserve')).toEqual([]);
+      expect(state().orchestratorStatus).toBe('idle');
+    });
+
+    it('does not touch the project that is open now when it was left right after the reservation', async () => {
+      const { useUserStore } = await import('@/stores/userStore');
+      mockEditorState.setProjectType.mockClear();
+      mockFetch.mockImplementation(async () => ({ ok: true, json: async () => ({ reservationId: 'r1' }) }));
+      // The last thing the build waits for before its first step.
+      const read = vi.mocked(useUserStore.getState).getMockImplementation();
+      vi.mocked(useUserStore.getState).mockImplementation(() => {
+        state().openOrchestratorProject('b');
+        return read!();
+      });
+      state().setPlan(makeMockPlan());
+      await state().runPipelineFromPlan();
+      vi.mocked(useUserStore.getState).mockImplementation(read!);
+      expect(mockEditorState.setProjectType).not.toHaveBeenCalled();
+      expect(runPipeline).not.toHaveBeenCalled();
+      expect(budgetCalls().find(({ action }) => action === 'release')).toMatchObject({ reservationId: 'r1', actualUsed: 0 });
+    });
+
+    it('tells a planning that failed while the person was away', async () => {
+      let answer!: (value: unknown) => void;
+      mockFetch.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      const design = state().startDecomposition('cats', '3d');
+      state().openOrchestratorProject(null);
+      answer({ ok: false, status: 500, json: async () => ({ message: 'No answer.' }) });
+      await design;
+      expect(state()).toMatchObject({ orchestratorStatus: 'idle', orchestratorError: null, planReturned: false });
+      state().openOrchestratorProject('a');
+      expect(state()).toMatchObject({ orchestratorStatus: 'failed', orchestratorError: 'No answer.', planReturned: true });
+    });
+
+    it.each(['cancelPipeline', 'resetOrchestrator'] as const)('saves no later game unasked after %s', (end) => {
+      state().setSavesWhenBuilt(true);
+      state()[end]();
+      expect(state().savesWhenBuilt).toBe(false);
+    });
+
+    it('does not carry a finished or failed game along', () => {
+      state().setPlan(makeMockPlan());
+      state().setOrchestratorStatus('completed');
+      state().openOrchestratorProject('b');
+      state().openOrchestratorProject('a');
+      expect(state()).toMatchObject({ orchestratorStatus: 'idle', currentPlan: null });
+    });
+  });
+
   describe('setPlan with a sparse steps array', () => {
     it('derives stepStatuses only for the real slots, tolerating an array hole', () => {
       const plan = makeMockPlan();

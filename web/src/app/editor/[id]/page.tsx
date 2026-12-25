@@ -16,6 +16,8 @@ import { readCompletionModeFromSceneData } from '@/lib/scenes/sceneCompletionMod
 import { loadCloudScenes, openCloudScenes, type CloudProject } from '@/lib/projects/cloudScenes';
 import { sceneForProjectOpen } from '@/lib/scenes/sceneProjectType';
 import { recoveryProjectOpening } from '@/lib/storage/autoSave';
+import { keepStartOnlyIfUnused } from '@/lib/onboarding/projectStart';
+import { startRequestedSave } from '@/lib/projects/requestSave';
 import { trackProjectOpen } from '@/lib/workspace/recentProjects';
 import { EditorErrorBoundary } from '@/components/editor/EditorErrorBoundary';
 import { WasmErrorBoundary } from '@/components/editor/WasmErrorBoundary';
@@ -44,6 +46,13 @@ function EditorPageContent() {
     injectWasmPreloadHint();
   }, []);
 
+  // Whoever leaves for the dashboard or the settings leaves the project, too. A build that went on
+  // would end without the editor that saves it, and its tokens would be spent for nothing (#10663).
+  useEffect(() => () => {
+    startRequestedSave();
+    useEditorStore.getState().openOrchestratorProject(null);
+  }, []);
+
   useEffect(() => {
     // Set by the cleanup: a fetch that settles after this mount is gone (or
     // after the project changed) must not touch the store, and above all must
@@ -59,6 +68,8 @@ function EditorPageContent() {
         // did not exist (#10600).
         const scenes = await loadCloudScenes(projectId, project);
         if (cancelled) return;
+        keepStartOnlyIfUnused(projectId, project.sceneData);
+        useEditorStore.getState().openOrchestratorProject(projectId);
         recoveryProjectOpening();
         setProjectId(projectId);
         setSceneName(project.name);

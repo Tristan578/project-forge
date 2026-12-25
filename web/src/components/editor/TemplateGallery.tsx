@@ -13,6 +13,10 @@ import type { TemplateRegistryEntry } from '@/data/templates';
 interface TemplateGalleryProps {
   isOpen: boolean;
   onClose: () => void;
+  /** A template is open now. Called before `onClose`. */
+  onApplied?: () => void;
+  /** Why the person is here. Shown until they choose something. */
+  initialError?: string;
 }
 
 const ICON_MAP = {
@@ -23,10 +27,12 @@ const ICON_MAP = {
   Compass,
 };
 
-export function TemplateGallery({ isOpen, onClose }: TemplateGalleryProps) {
+export function TemplateGallery({ isOpen, onClose, onApplied, initialError }: TemplateGalleryProps) {
   const [templates, setTemplates] = useState<TemplateRegistryEntry[]>([]);
   const [pendingTemplateId, setPendingTemplateId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [ownError, setError] = useState<string | null>(null);
+  const [hasChosen, setHasChosen] = useState(false);
+  const error = ownError ?? (hasChosen ? null : initialError ?? null);
   const loadTemplate = useEditorStore((s) => s.loadTemplate);
   const newScene = useEditorStore((s) => s.newScene);
   const newSceneRefusal = useEditorStore((s) => s.newSceneRefusal);
@@ -88,6 +94,7 @@ export function TemplateGallery({ isOpen, onClose }: TemplateGalleryProps) {
   }, [isOpen]);
 
   const handleSelectTemplate = async (templateId: string | null) => {
+    setHasChosen(true);
     if (templateId === null) {
       // Blank project. Firing GAME_CREATED and closing no matter what
       // `newScene()` returned reported a blank project the engine never
@@ -149,6 +156,7 @@ export function TemplateGallery({ isOpen, onClose }: TemplateGalleryProps) {
     // Offer to make the starter theirs via a pre-filled chat draft (#10172).
     // Only on success: the error branch above returned before this line.
     offerCustomizeWithAi(templates.find((t) => t.id === templateId)?.name ?? templateId);
+    onApplied?.();
     onClose();
   };
 
@@ -194,7 +202,7 @@ export function TemplateGallery({ isOpen, onClose }: TemplateGalleryProps) {
           <TemplateCard
             id={null}
             name="Blank Project"
-            description="Start from scratch with an empty scene"
+            description="Start with nothing in it, and build everything yourself"
             gradient="linear-gradient(135deg, #404040, #262626)"
             icon="Compass"
             accentColor="#606060"
@@ -292,7 +300,7 @@ function TemplateCard({
 
         <div className="flex items-center gap-2 text-xs text-zinc-400">
           <span className="rounded bg-zinc-700 px-2 py-0.5 capitalize">{difficulty}</span>
-          <span>{entityCount} entities</span>
+          <span>{entityCount} {entityCount === 1 ? 'object' : 'objects'}</span>
         </div>
 
         {/* Tags */}

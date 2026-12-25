@@ -98,7 +98,7 @@ test.describe('Template Gallery @ui @dev', () => {
     }
   });
 
-  test('template cards show difficulty badge and entity count', async ({ page }) => {
+  test('template cards show difficulty badge and how many objects they have', async ({ page }) => {
     await page.addInitScript(() => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).__SKIP_ENGINE = true;
@@ -127,10 +127,8 @@ test.describe('Template Gallery @ui @dev', () => {
     const firstBadge = await difficultyBadges.first().textContent();
     expect(['beginner', 'intermediate', 'advanced']).toContain(firstBadge?.toLowerCase().trim());
 
-    // "entities" text appears on non-blank cards
-    const entityLabels = galleryDialog.getByText(/\d+ entities/i);
-    const labelCount = await entityLabels.count();
-    expect(labelCount).toBeGreaterThan(0);
+    // How much is in each: "objects", the word for people who do not program (#10150).
+    await expect(galleryDialog.getByText(/^\d+ objects?$/)).toHaveCount(await difficultyBadges.count());
   });
 
   test('template gallery can be closed with the X button', async ({ page }) => {

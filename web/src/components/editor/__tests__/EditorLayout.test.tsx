@@ -114,6 +114,7 @@ vi.mock('@/lib/storage/autoSave', () => ({
   startAutoSave: vi.fn(() => ({ stop: vi.fn() })),
   keepRecoveryCopy: vi.fn(),
 }));
+vi.mock('../../onboarding/FirstChanges', () => ({ FirstChanges: () => null }));
 vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => null }));
 vi.mock('@/hooks/useCelebrations', () => ({
   useCelebrations: () => ({ activeCelebration: null, dismissCelebration: vi.fn(), triggerMilestone: vi.fn() }),

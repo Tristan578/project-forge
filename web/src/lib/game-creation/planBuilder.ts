@@ -659,7 +659,7 @@ export function buildPlan(
     {
       id: 'gate_plan',
       label: 'Review your game plan',
-      description: 'Check the scenes, entities, and systems before building starts.',
+      description: 'Check what your game will have before building starts.',
       afterStepId: 'step_0', // [FIX: V4-1] First scene step is step_0
       status: 'pending',
       displayData: {
@@ -683,8 +683,8 @@ export function buildPlan(
     const lastEntityStepId = allEntityStepIds[allEntityStepIds.length - 1];
     approvalGates.push({
       id: 'gate_assets',
-      label: 'Confirm asset generation',
-      description: `Generating ${cappedAssets.length} assets will use tokens. Review the list and estimated costs.`,
+      label: 'Confirm what AI makes for your game',
+      description: `AI makes ${cappedAssets.length} pictures, models or sounds, which costs tokens. Check the list and the estimated cost.`,
       afterStepId: lastEntityStepId, // After all entities are created
       status: 'pending',
       displayData: {
@@ -701,7 +701,7 @@ export function buildPlan(
   approvalGates.push({
     id: 'gate_final',
     label: 'Final review',
-    description: 'Your game is built. Review before applying polish.',
+    description: 'Your game is built. Have a look before the finishing touches.',
     afterStepId: verifyStep.id, // After verification completes
     status: 'pending',
     displayData: {
@@ -727,10 +727,10 @@ export function buildPlan(
     const cost = PLAN_COST_ESTIMATES[step.executor] ?? { base: 0, variance: 0 };
     const cat =
       step.executor === 'asset_generate'
-        ? 'Asset creation'
+        ? 'Pictures, models and sounds'
         : step.executor === 'custom_script_generate'
-          ? 'Script generation'
-          : 'Engine operations';
+          ? 'Custom behaviors'
+          : 'Building the game';
     if (!costByCategory[cat]) {
       costByCategory[cat] = { tokens: 0, varianceSumSq: 0 };
     }

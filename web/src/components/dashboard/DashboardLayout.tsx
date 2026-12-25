@@ -6,9 +6,14 @@ import { UserButton } from '@clerk/nextjs';
 import { BarChart3, Settings, Plus } from 'lucide-react';
 import { Button } from '@spawnforge/ui';
 import { ProjectCard } from './ProjectCard';
-import { NewProjectDialog } from './NewProjectDialog';
+import { NewProjectDialog, type StartKind } from './NewProjectDialog';
+import { hasValidClerkKey } from '@/lib/auth/clerkKey';
 import { emptySceneFile } from '@/lib/scenes/sceneValidation';
 import { FRESH_ENGINE_PROJECT_TYPE } from '@/lib/scenes/sceneProjectType';
+import { stashProjectStart, type ProjectStart } from '@/lib/onboarding/projectStart';
+
+// Without a valid key there is no Clerk provider, and its components throw (CI E2E).
+const hasClerk = hasValidClerkKey();
 
 export interface Project {
   id: string;
@@ -29,6 +34,11 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
   const [loading, setLoading] = useState(initialProjects === undefined);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [showNewDialog, setShowNewDialog] = useState(false);
+  const [startKind, setStartKind] = useState<StartKind>('description');
+  const openNewDialog = (kind: StartKind) => {
+    setStartKind(kind);
+    setShowNewDialog(true);
+  };
   // Settings page is at /settings (full page, not modal)
 
   const fetchProjects = useCallback(async () => {
@@ -62,7 +72,7 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
     })();
   }, [fetchProjects, initialProjects]);
 
-  const handleCreate = async (name: string): Promise<string | null> => {
+  const handleCreate = async (name: string, start: ProjectStart): Promise<string | null> => {
     try {
       const res = await fetch('/api/projects', {
         method: 'POST',
@@ -74,6 +84,8 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
       });
       if (res.ok) {
         const { id } = await res.json();
+        // Not in the address: page views go to analytics with theirs (#10149).
+        stashProjectStart(id, start);
         router.push(`/editor/${id}`);
         return null;
       }
@@ -149,7 +161,7 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
             >
               <Settings size={20} />
             </button>
-            <UserButton />
+            {hasClerk && <UserButton />}
           </div>
         </header>
 
@@ -161,7 +173,7 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
               My Projects
             </h2>
             <button
-              onClick={() => setShowNewDialog(true)}
+              onClick={() => openNewDialog('description')}
               className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:opacity-90"
             >
               <Plus size={16} />
@@ -197,12 +209,22 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
               <p className="mb-4 text-lg text-zinc-400">
                 No projects yet. Create your first game!
               </p>
-              <button
-                onClick={() => setShowNewDialog(true)}
-                className="rounded-lg bg-blue-600 px-6 py-3 text-base font-medium text-white hover:opacity-90"
-              >
-                Create Project
-              </button>
+              <div className="flex flex-wrap justify-center gap-3">
+                <button
+                  data-testid="empty-state-ai-cta"
+                  onClick={() => openNewDialog('description')}
+                  className="rounded-lg bg-blue-600 px-6 py-3 text-base font-medium text-white hover:opacity-90"
+                >
+                  Describe your game
+                </button>
+                <button
+                  data-testid="empty-state-other-cta"
+                  onClick={() => openNewDialog('template')}
+                  className="rounded-lg bg-zinc-800 px-6 py-3 text-base font-medium text-white hover:bg-zinc-700"
+                >
+                  Other ways to start
+                </button>
+              </div>
             </div>
           )}
 
@@ -224,13 +246,12 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
       </div>
 
       {/* Dialogs */}
-      {showNewDialog && (
-        <NewProjectDialog
-          isOpen={showNewDialog}
-          onClose={() => setShowNewDialog(false)}
-          onCreate={handleCreate}
-        />
-      )}
+      <NewProjectDialog
+        isOpen={showNewDialog}
+        initialKind={startKind}
+        onClose={() => setShowNewDialog(false)}
+        onCreate={handleCreate}
+      />
     </>
   );
 }

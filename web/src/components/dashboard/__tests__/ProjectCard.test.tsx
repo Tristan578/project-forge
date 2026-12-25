@@ -37,7 +37,7 @@ describe('ProjectCard', () => {
       />
     );
     expect(screen.getByText('My Game')).toBeDefined();
-    expect(screen.getByText('12 entities')).toBeDefined();
+    expect(screen.getByText('12 objects')).toBeDefined();
   });
 
   it('shows relative time', () => {

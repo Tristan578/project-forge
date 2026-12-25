@@ -15,7 +15,7 @@ import { PanelsMenu } from './PanelsMenu';
 import { TokenBalance } from '../settings/TokenBalance';
 import { DrawerPanel } from './DrawerPanel';
 import { MobileToolbar } from './MobileToolbar';
-import { Button, useDialogLayer } from '@spawnforge/ui';
+import { Button, cn, useDialogLayer } from '@spawnforge/ui';
 
 // ThemeAmbient: SSR must be disabled — reads data-sf-theme from DOM at runtime
 const ThemeAmbient = dynamic(
@@ -38,6 +38,8 @@ const FeedbackDialog = lazyPart('The feedback form', () => import('./FeedbackDia
 const McpBridgeIndicator = lazyPart('The connection to your assistant', () => import('./McpBridgeIndicator').then(m => ({ default: m.McpBridgeIndicator })), 'dialog');
 const BehaviorTreePanel = lazyPart('Behavior Tree', () => import('./BehaviorTreePanel').then(m => ({ default: m.BehaviorTreePanel })));
 const QuickStartDialog = lazyPart('Make me a game', () => import('../onboarding/QuickStartDialog').then(m => ({ default: m.QuickStartDialog })), 'dialog');
+const FirstChanges = lazyPart('First ideas for your game', () => import('../onboarding/FirstChanges').then(m => ({ default: m.FirstChanges })), 'dialog');
+const TemplateStart = lazyPart('The template gallery', () => import('../onboarding/TemplateStart').then(m => ({ default: m.TemplateStart })), 'dialog');
 
 import { WorkspaceProvider } from './WorkspaceProvider';
 import { SceneTransitionOverlay } from './SceneTransitionOverlay';
@@ -69,14 +71,17 @@ import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { useGenerationPolling } from '@/hooks/useGenerationPolling';
+import { useProjectStart } from '@/hooks/useProjectStart';
+import { useWaitingPlan } from '@/hooks/useWaitingPlan';
 import { createReplaySessionRegistry } from '@/lib/playtest/replaySessionRegistry';
+import { requestProjectSave } from '@/lib/projects/requestSave';
+import { hasValidClerkKey } from '@/lib/auth/clerkKey';
 import { startAutoSave } from '@/lib/storage/autoSave';
 import { safeGetItem, safeSetItem } from '@/lib/storage/safeLocalStorage';
 import { UserButton } from '@clerk/nextjs';
 
-// Clerk validates key format — skip rendering Clerk components without a valid key (CI E2E)
-const clerkKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '';
-const hasClerk = clerkKey.startsWith('pk_test_') || clerkKey.startsWith('pk_live_');
+// Without a valid key there is no Clerk provider, and its components throw (CI E2E).
+const hasClerk = hasValidClerkKey();
 
 const MOBILE_DISMISSED_KEY = 'forge-mobile-dismissed';
 
@@ -93,7 +98,8 @@ const TAB_ORDER: RightPanelTab[] = ['inspector', 'chat', 'modify', 'script', 'ui
 function SceneNameDisplay({ sceneName, className }: { sceneName: string; className?: string }) {
   return (
     <span
-      className={className ?? 'max-w-[200px] truncate text-xs text-zinc-400'}
+      // It can come from what the person wrote about their game, which is not for recordings.
+      className={cn('ph-no-capture', className ?? 'max-w-[200px] truncate text-xs text-zinc-400')}
       title={sceneName !== 'Untitled' ? sceneName : undefined}
     >
       {sceneName}
@@ -400,7 +406,24 @@ export function EditorLayout() {
   // capability had no control anywhere in the editor.
   const [quickStartOpen, setQuickStartOpen] = useState(false);
   const openQuickStart = useCallback(() => setQuickStartOpen(true), []);
-  const closeQuickStart = useCallback(() => setQuickStartOpen(false), []);
+  // What the person chose on the dashboard for this project (#10149).
+  const { holdsWelcome, idea, forgetIdea, isOpeningTemplate, skipTemplate, templateFailure, dismissTemplateFailure } = useProjectStart(openQuickStart);
+  useWaitingPlan(openQuickStart, quickStartOpen);
+  const closeQuickStart = useCallback(() => {
+    setQuickStartOpen(false);
+    forgetIdea();
+  }, [forgetIdea]);
+
+  const templateStart = (
+    <TemplateStart
+      open={isOpeningTemplate || templateFailure !== null}
+      isOpening={isOpeningTemplate}
+      onSkip={skipTemplate}
+      failure={templateFailure}
+      onApplied={requestProjectSave}
+      onClose={dismissTemplateFailure}
+    />
+  );
 
   // Close drawers when switching away from compact mode (prev-value pattern)
   const [prevMode, setPrevMode] = useState(layout.mode);
@@ -728,8 +751,11 @@ export function EditorLayout() {
         <OnboardingChecklist />
         <TokenDepletedModal />
         <Suspense fallback={null}>
-          <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} />
-          <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} />
+          <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} isHeld={holdsWelcome} />
+          <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} idea={idea} />
+          {templateStart}
+          {/* Nobody asks for it, so nobody is told when it cannot be loaded. */}
+          <FirstChanges open={false} />
           <ShaderEditorOverlay />
           <KeyboardShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
           <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
@@ -797,8 +823,11 @@ export function EditorLayout() {
       <OnboardingChecklist />
       <TokenDepletedModal />
       <Suspense fallback={null}>
-        <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} />
-        <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} />
+        <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} isHeld={holdsWelcome} />
+        <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} idea={idea} />
+        {templateStart}
+        {/* Nobody asks for it, so nobody is told when it cannot be loaded. */}
+        <FirstChanges open={false} />
         <ShaderEditorOverlay />
         <KeyboardShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />

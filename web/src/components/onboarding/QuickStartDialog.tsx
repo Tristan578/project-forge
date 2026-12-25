@@ -37,10 +37,11 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Compass, Crosshair, Gamepad2, Loader2, Puzzle, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button, Dialog, Label, Textarea, cn } from '@spawnforge/ui';
+import { Button, Dialog, InlineAlert, Label, Textarea, cn } from '@spawnforge/ui';
 import { useEditorStore } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import {
+  BUILD_LEFT_MESSAGE,
   isOrchestratorRunLive,
   type OrchestratorStatus,
 } from '@/stores/slices/orchestratorSlice';
@@ -52,12 +53,15 @@ import {
 import { useDiscardConfirm } from '@/hooks/useDiscardConfirm';
 import {
   QUICK_START_GAME_TYPES,
+  QUICK_START_PROMPT_MAX,
   buildQuickStartPrompt,
   findQuickStartGameType,
   quickStartPromptMaxLength,
   type QuickStartGameType,
 } from '@/lib/game-creation/quickStart';
 import type { ApprovalGate, OrchestratorPlan } from '@/lib/game-creation/types';
+import { FRESH_ENGINE_PROJECT_TYPE, type SceneProjectType } from '@/lib/scenes/sceneProjectType';
+import { PlanningCost } from './PlanningCost';
 import { ApprovalGateActions, ApprovalGateSummary } from '@/components/editor/ApprovalGateDialog';
 import { EarlierSceneNote } from '@/components/editor/EarlierSceneNote';
 import { TokenCostBar, TokenCostTotal } from '@/components/editor/TokenCostBar';
@@ -91,11 +95,17 @@ const GENERIC_FAILURE = 'Could not start building your game. Please try again.';
 /** Status line while the designed plan waits for the user's "Build it". */
 const PLAN_READY = 'Your game plan is ready. Review it, then build.';
 
+/** Status line for a run that failed before there was a plan. */
+const NOT_PLANNED = 'Your game could not be planned.';
+
 /** Status line between "Build it" and the run reporting 'executing'. */
 const STARTING_BUILD = 'Starting the build…';
 
 /** Status line for a plan whose build was refused before any step ran. */
 const BUILD_NOT_STARTED = 'The build did not start.';
+
+/** Status line for a build that was stopped because its project was closed. */
+const BUILD_STOPPED = 'The build was stopped.';
 
 /** The dialog's error surface, shared by the review's refusal and a failed run. */
 const ALERT_CLASSES =
@@ -131,24 +141,49 @@ function focusIsWithin(...regions: (HTMLElement | null)[]): boolean {
   return regions.some((region) => region?.contains(active) ?? false);
 }
 
+/**
+ * A description from the dashboard (#10149). It is sent as it was written, without a game type.
+ * An idea that is `agreed` is planned as soon as the dialog opens, once for each object.
+ */
+export interface QuickStartIdea {
+  text: string;
+  /** The person has seen the price and pressed the button on the dashboard. */
+  agreed: boolean;
+  /** Why it is not being planned by itself. */
+  note?: string;
+}
+
+/** Module-level, because each of the editor's two layouts mounts a dialog of its own. */
+const plannedIdeas = new WeakSet<QuickStartIdea>();
+
+const isToBePlanned = (idea: QuickStartIdea | null): idea is QuickStartIdea =>
+  idea !== null && idea.agreed && !plannedIdeas.has(idea);
+
+const NO_DESCRIPTION = 'Describe your game first.';
+
 export interface QuickStartDialogProps {
   open: boolean;
   onClose: () => void;
+  /** Opens the dialog on this description instead of the choice of game types. */
+  idea?: QuickStartIdea | null;
 }
 
-export function QuickStartDialog({ open, onClose }: QuickStartDialogProps) {
+export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialogProps) {
   // Lazily initialised rather than a bare 'pick': the dialog can mount already
   // open while a run from a previous mount is still live, and 'pick' would put
   // "Plan my game" in front of a user whose second run the slice refuses.
-  const [phase, setPhase] = useState<Phase>(() =>
-    open && isOrchestratorRunLive(useEditorStore.getState().orchestratorStatus)
-      ? 'running'
-      : 'pick',
-  );
+  const firstPhase = (): Phase => {
+    if (isOrchestratorRunLive(useEditorStore.getState().orchestratorStatus)) return 'running';
+    if (isToBePlanned(idea)) return 'running';
+    return idea ? 'describe' : 'pick';
+  };
+  const [phase, setPhase] = useState<Phase>(() => (open ? firstPhase() : 'pick'));
   const [selectedId, setSelectedId] = useState<QuickStartGameType | null>(null);
-  const [prompt, setPrompt] = useState('');
+  const [prompt, setPrompt] = useState(idea?.text ?? '');
+  // The describe step without a game type. Going back to the types leaves it.
+  const [isFreeForm, setIsFreeForm] = useState(idea !== null);
   const [error, setError] = useState<string | null>(null);
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useState(() => open && isToBePlanned(idea));
   // The plan whose "Build it" was pressed, from the press until that run
   // settles: it disables the button for the whole run. The slice refuses a
   // second start of the same plan on its own (`_inFlightPlan`, keyed on the
@@ -241,14 +276,15 @@ export function QuickStartDialog({ open, onClose }: QuickStartDialogProps) {
   if (prevOpen !== open) {
     setPrevOpen(open);
     if (open) {
+      const next = firstPhase();
       setError(null);
-      setStarting(false);
-      if (isOrchestratorRunLive(useEditorStore.getState().orchestratorStatus)) {
-        setPhase('running');
-      } else {
-        setPhase('pick');
+      setStarting(isToBePlanned(idea));
+      setPhase(next);
+      // With an idea they are set for a live run, too: "Try again" goes back to its text.
+      if (idea !== null || next !== 'running') {
         setSelectedId(null);
-        setPrompt('');
+        setPrompt(idea?.text ?? '');
+        setIsFreeForm(idea !== null);
       }
     }
   }
@@ -312,34 +348,30 @@ export function QuickStartDialog({ open, onClose }: QuickStartDialogProps) {
   }, [phase, status]);
 
   const selected = findQuickStartGameType(selectedId);
-  const promptMax = selected ? quickStartPromptMaxLength(selected) : 0;
+  const promptMax = selected ? quickStartPromptMaxLength(selected) : QUICK_START_PROMPT_MAX;
 
   const handlePick = useCallback((id: QuickStartGameType) => {
+    const card = findQuickStartGameType(id);
+    // A description from the dashboard can be a little longer than the card allows.
+    if (card) setPrompt((text) => text.slice(0, quickStartPromptMaxLength(card)));
     setSelectedId(id);
+    setIsFreeForm(false);
     setError(null);
     setPhase('describe');
   }, []);
 
-  const handleSubmit = useCallback(async () => {
-    const card = findQuickStartGameType(selectedId);
-    if (!card) {
-      setError('Pick a game type first.');
-      setPhase('pick');
-      return;
-    }
-
-    setError(null);
-    setStarting(true);
-    setPhase('running');
-
+  /** The caller shows the running view first. */
+  const runPlanning = useCallback(async (description: string, projectType?: SceneProjectType) => {
     try {
+      // Whether the account can pay is for the server to say. The profile in the browser can be
+      // out of date, and reads as an account without tokens when it could not be loaded.
       // The orchestrator panel owns the later approval gates, so it has to be
       // on screen before the run starts (mirrors chatStore's game-creation path).
       useWorkspaceStore.getState().openPanel('orchestrator');
       const editor = useEditorStore.getState();
       const started = await editor.startQuickStart(
-        buildQuickStartPrompt(card, prompt),
-        editor.projectType
+        description,
+        projectType ?? editor.projectType
       );
 
       // Refused: a run was already live and starting a second one would have
@@ -377,7 +409,45 @@ export function QuickStartDialog({ open, onClose }: QuickStartDialogProps) {
     } finally {
       setStarting(false);
     }
-  }, [prompt, selectedId]);
+  }, []);
+
+  const planGame = useCallback(async (description: string) => {
+    setError(null);
+    setStarting(true);
+    setPhase('running');
+    await runPlanning(description);
+  }, [runPlanning]);
+
+  const handleSubmit = useCallback(async () => {
+    if (isFreeForm) {
+      if (prompt.trim() === '') {
+        setError(NO_DESCRIPTION);
+        promptRef.current?.focus();
+        return;
+      }
+      await planGame(prompt.trim());
+      return;
+    }
+    const card = findQuickStartGameType(selectedId);
+    if (!card) {
+      setError('Pick a game type first.');
+      setPhase('pick');
+      return;
+    }
+    await planGame(buildQuickStartPrompt(card, prompt));
+  }, [planGame, prompt, selectedId, isFreeForm]);
+
+  // The person agreed to the price on the dashboard. The running view is already there: opening
+  // with such an idea shows it. The project type is the one that a dashboard
+  // project is created with: the store can still have the type of the project before, because the
+  // engine reports this one's only when it has started.
+  useEffect(() => {
+    if (!open || !isToBePlanned(idea)) return;
+    plannedIdeas.add(idea);
+    void (async () => {
+      await runPlanning(idea.text, FRESH_ENGINE_PROJECT_TYPE);
+    })();
+  }, [open, idea, runPlanning]);
 
   // Same two-step Discard as OrchestratorPanel: the plan cost tokens to design.
   //
@@ -493,6 +563,8 @@ export function QuickStartDialog({ open, onClose }: QuickStartDialogProps) {
   // so keeping the dialog open would stack two. `engineMode` only moves when
   // the engine emits ENGINE_MODE_CHANGED, so it is never set from here.
   const handlePlayNow = useCallback(() => {
+    // Planning opened the build's panel in front of the view, and the game would play unseen.
+    useWorkspaceStore.getState().openPanel('scene-viewport');
     play();
     onClose();
   }, [play, onClose]);
@@ -635,18 +707,22 @@ export function QuickStartDialog({ open, onClose }: QuickStartDialogProps) {
       title="Make me a game"
       description={
         phase === 'pick'
-          ? 'Pick a kind of game. We build a playable scene from there.'
+          ? 'Pick a kind of game. We plan it, and build it when you agree.'
           : phase === 'describe'
-            ? 'Describe it in your own words, or leave it blank for our take.'
+            ? isFreeForm
+              ? 'Describe it in your own words.'
+              : 'Describe it in your own words, or leave it blank for our take.'
             : planGate && !startingBuild
-              ? reviewError
-                ? 'No build tokens were taken. Close keeps this plan for later.'
-                : 'The build starts, and its tokens are taken, only when you press Build it. Close keeps this plan for later.'
+              ? reviewError && reviewError !== BUILD_LEFT_MESSAGE
+                ? 'No build tokens were taken. Close keeps this plan until you reload or close this tab.'
+                : 'The build starts, and its tokens are taken, only when you press Build it. Close keeps this plan until you reload or close this tab.'
               : status === 'completed'
                 ? 'Your game is built.'
                 : status === 'failed' || status === 'cancelled'
                   ? 'Nothing is running now.'
-                  : 'Building. You can keep working while this runs.'
+                  : starting || status === 'decomposing' || status === 'planning'
+                    ? 'Planning. You can keep working while this runs.'
+                    : 'Building. You can keep working in this project. Leaving it stops the build.'
       }
       className="max-w-lg"
       actions={actions}
@@ -685,10 +761,11 @@ export function QuickStartDialog({ open, onClose }: QuickStartDialogProps) {
         </div>
       )}
 
-      {phase === 'describe' && selected && (
+      {phase === 'describe' && (selected !== null || isFreeForm) && (
         <div className="space-y-2">
+          {isFreeForm && idea?.note && <InlineAlert variant="info">{idea.note}</InlineAlert>}
           <Label htmlFor="quick-start-prompt">
-            What happens in your {selected.label.toLowerCase()}?
+            {selected ? `What happens in your ${selected.label.toLowerCase()}?` : 'What is your game about?'}
           </Label>
           <Textarea
             ref={promptRef}
@@ -696,8 +773,8 @@ export function QuickStartDialog({ open, onClose }: QuickStartDialogProps) {
             rows={4}
             value={prompt}
             maxLength={promptMax}
-            aria-describedby="quick-start-prompt-count"
-            placeholder={selected.placeholder}
+            aria-describedby="quick-start-prompt-count quick-start-cost"
+            placeholder={selected?.placeholder}
             onChange={(e) => setPrompt(e.target.value)}
           />
           {/* /api/game/decompose rejects a COMPOSED prompt over 1000 chars, and
@@ -710,6 +787,7 @@ export function QuickStartDialog({ open, onClose }: QuickStartDialogProps) {
           >
             {prompt.length} / {promptMax}
           </p>
+          <PlanningCost id="quick-start-cost" />
         </div>
       )}
 
@@ -730,9 +808,11 @@ export function QuickStartDialog({ open, onClose }: QuickStartDialogProps) {
                 ? STARTING_BUILD
                 : planGate
                   ? reviewError
-                    ? BUILD_NOT_STARTED
+                    ? reviewError === BUILD_LEFT_MESSAGE ? BUILD_STOPPED : BUILD_NOT_STARTED
                     : PLAN_READY
-                  : STATUS_MESSAGES[status]}
+                  : status === 'failed' && !currentPlan
+                    ? NOT_PLANNED
+                    : STATUS_MESSAGES[status]}
             </span>
           </div>
 

@@ -114,6 +114,20 @@ describe('sceneSlice.loadTemplate', () => {
       expect('inputBindings' in scene).toBe(false);
     });
 
+    // The engine reports the name of the scene back, and a cloud save renames the project to it.
+    it.each([
+      ['keeps the name of the project that it is loaded into (#10150)', 'p1', 'Star Run'],
+      ['brings its own name when no project is open', null, '3D Platformer'],
+    ])('%s', async (_what, projectId, name) => {
+      const { store } = createSceneTestStore();
+      const dispatch = createFakeEngineDispatcher(store);
+      setSceneDispatcher(dispatch);
+      store.setState({ projectId, sceneName: 'Star Run' });
+      await store.getState().loadTemplate('platformer');
+      const load = dispatch.mock.calls.find(([command]) => command === 'load_scene');
+      expect(JSON.parse((load?.[1] as { json: string }).json)).toMatchObject({ metadata: { name } });
+    });
+
     it('attaches the templates scripts through the script slice', async () => {
       setSceneDispatcher(createFakeEngineDispatcher(harness.store));
 

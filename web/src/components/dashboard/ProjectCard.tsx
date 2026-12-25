@@ -85,14 +85,14 @@ export function ProjectCard({ project, onOpen, onDelete, onRename }: ProjectCard
             className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-sm text-zinc-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
           />
         ) : (
-          <h3 className="truncate text-sm font-semibold text-zinc-200">
+          <h3 className="ph-no-capture truncate text-sm font-semibold text-zinc-200">
             {project.name}
           </h3>
         )}
 
         {/* Metadata */}
         <div className="mt-2 flex items-center justify-between text-xs text-zinc-400">
-          <span>{project.entityCount} entities</span>
+          <span>{project.entityCount} {project.entityCount === 1 ? 'object' : 'objects'}</span>
           <span>{relativeTime}</span>
         </div>
       </div>

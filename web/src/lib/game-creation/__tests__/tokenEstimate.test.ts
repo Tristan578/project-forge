@@ -113,13 +113,13 @@ describe('Token Estimation (U5)', () => {
       expect(plan.tokenEstimate.totalEstimated).toBe(assetTokens + 5);
     });
 
-    it('breakdown contains an "Asset creation" entry with estimatedTokens = 75', () => {
+    it('breakdown contains an "Pictures, models and sounds" entry with estimatedTokens = 75', () => {
       const assets = Array.from({ length: 5 }, (_, i) => makeAssetNeed(i));
       const gdd = makeMinimalGdd({ assetManifest: assets });
       const plan = buildPlan(gdd, 'proj-1', 'creator', 10_000);
 
       const assetBreakdown = plan.tokenEstimate.breakdown.find(
-        b => b.category === 'Asset creation',
+        b => b.category === 'Pictures, models and sounds',
       );
       expect(assetBreakdown).toBeDefined();
       expect(assetBreakdown!.estimatedTokens).toBe(assetTokens);
@@ -166,7 +166,7 @@ describe('Token Estimation (U5)', () => {
       const plan = buildPlan(gdd, 'proj-1', 'creator', 10_000);
 
       const assetBreakdown = plan.tokenEstimate.breakdown.find(
-        b => b.category === 'Asset creation',
+        b => b.category === 'Pictures, models and sounds',
       );
       expect(assetBreakdown).toBeDefined();
       // variance is combinedAbsVariance / totalTokens — must be > 0 and < 1

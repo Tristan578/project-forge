@@ -1289,7 +1289,7 @@ describe('buildPlan — physics enablement step (PF-1213)', () => {
       ],
     });
     const plan = buildPlan(gdd, 'proj-1', 'creator', 10000);
-    const engineOps = plan.tokenEstimate.breakdown.find(b => b.category === 'Engine operations');
+    const engineOps = plan.tokenEstimate.breakdown.find(b => b.category === 'Building the game');
 
     expect(physicsEnableStep(plan)).toBeDefined();
     // Exactly the priced steps this plan contains — two `entity_setup`s and the
