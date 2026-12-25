@@ -164,10 +164,14 @@ test('a one-shot Dialogue Trigger opens its dialogue once, also after a pause @e
   }, { ...ids, tree: treeId });
   await frames(page, 5);
 
-  const close = page.getByRole('button', { name: 'Esc — Close' });
+  // A conversation is where the game is, and the editor's panel is in front of it.
+  await page.locator('.dv-tab', { hasText: 'Scene' }).first().click();
+  const close = page.getByRole('dialog', { name: 'Conversation' }).getByRole('button', { name: 'Close' });
   await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().play());
   await waitForMode(page, 'play');
   await expect(close).toBeVisible();
+  // It reacts a moment after it opens.
+  await page.waitForTimeout(400);
   await close.click();
   await expect(close).toHaveCount(0);
 

@@ -56,21 +56,3 @@ export const PLAYER_PATHS = [
   'web/src/lib/tilemap/',
   'web/src/lib/ui/',
   'web/src/lib/utils/',
-  'web/src/lib/wasm/',
-  'web/src/player/',
-  'web/src/proxy.ts',
-  'web/src/stores/slices/types.ts',
-  'web/src/stores/uiBuilderPresets.ts',
-  'web/src/stores/uiBuilderTypes.ts',
-  'web/tsconfig.json',
-];
-
-/** @param {string} file A path from the root of the repository. */
-export const isPlayerPath = (file) =>
-  PLAYER_PATHS.some((path) => (path.endsWith('/') ? file.startsWith(path) : file === path));
-
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const files = readFileSync(0, 'utf8').split('\n').map((line) => line.trim()).filter(Boolean);
-  // No list is not "nothing changed", so the tests run then.
-  console.log(files.length === 0 || files.some(isPlayerPath));
-}

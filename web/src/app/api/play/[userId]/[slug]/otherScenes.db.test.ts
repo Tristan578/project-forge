@@ -87,7 +87,7 @@ describe('the other scenes of a published project', () => {
 });
 
 describe('conversations of a published game that nothing in it starts', () => {
-  const talk = (id: string, text: string) => ({ id, name: text, startNodeId: 'n', nodes: [{ id: 'n', type: 'text', speaker: 'Guard', text, next: null }] });
+  const talk = (id: string, text: string) => ({ id, name: text, startNodeId: 'n', nodes: [{ id: 'n', type: 'text', speaker: 'Guard', text, next: null, position: { x: 7, y: 7 } }] });
   const dialogue = JSON.stringify({ version: 1, trees: { gate: talk('gate', 'Halt!'), draft: talk('draft', SECRET) } });
   const entities = [{ entityId: 's', scriptData: { source: 'forge.dialogue.start("gate")', enabled: true } }];
   const publishIt = async () => {
@@ -95,7 +95,7 @@ describe('conversations of a published game that nothing in it starts', () => {
     const [{ id: projectId }] = await sql()`SELECT id FROM projects WHERE user_id = ${author.id}`;
     const { visitor } = state;
     state.visitor = { id: author.id, clerkId: author.clerkId, tier: 'pro' };
-    const response = await PUBLISH(new NextRequest('http://localhost/x', { method: 'POST', body: JSON.stringify({ projectId, title: 'Game', slug: 'game', linesArePublic: true }) }));
+    const response = await PUBLISH(new NextRequest('http://localhost/x', { method: 'POST', body: JSON.stringify({ projectId, title: 'Game', slug: 'game', publicConversations: ['gate'] }) }));
     state.visitor = visitor;
     expect(response.status).toBe(200);
   };
@@ -111,5 +111,6 @@ describe('conversations of a published game that nothing in it starts', () => {
       const [copy] = await sql()`SELECT scene_data::text AS scene FROM projects WHERE user_id = ${state.visitor.id}`;
       expect(copy.scene).toContain('Halt!');
       expect(copy.scene).not.toContain(SECRET);
+      expect(copy.scene).not.toContain('position');
     });
 });

@@ -723,7 +723,7 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities: [], sceneId: 'a', dialogue })}::jsonb,
       scenes = ${JSON.stringify({ saveId: 's', openId: 'a', savedAt: 0, items })}::jsonb WHERE id = ${projectId}::uuid`;
     await harness().neonSql`INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${projectId}::uuid, ${version}, ${JSON.stringify({ entities: [talks, half] })}::jsonb, 2300100)`;
-    expect(await publish(owner, validBody({ projectId, linesArePublic: true }))).toMatchObject({ status: 413, json: { code: 'GAME_TOO_BIG', error: expect.stringMatching(/4\.4 MB.*or shorten its menus and conversations/) } });
+    expect(await publish(owner, validBody({ projectId, publicConversations: ['talk'] }))).toMatchObject({ status: 413, json: { code: 'GAME_TOO_BIG', error: expect.stringMatching(/4\.4 MB.*or shorten its menus and conversations/) } });
     expect(await stored(owner.id)).toEqual([]);
     expect((await publish(owner, validBody({ projectId, sceneId: 'a' }))).status).toBe(200);
   });
@@ -734,11 +734,11 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     const dialogue = JSON.stringify({ version: 1, trees: { talk: { id: 'talk', startNodeId: 'n', nodes: [{ id: 'n', type: 'text', speaker: 'Guard', text: 'Halt!', next: null }] } } });
     const entities = [{ entityId: 's', scriptData: { source: 'forge.dialogue.start("talk")', enabled: true } }];
     await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities, dialogue })}::jsonb WHERE id = ${projectId}::uuid`;
-    for (const extra of [{}, { linesArePublic: false }]) {
-      expect(await publish(owner, validBody({ projectId, ...extra }))).toMatchObject({ status: 409, json: { code: 'LINES_NOT_CONFIRMED', error: expect.stringContaining('every line') } });
+    for (const extra of [{}, { publicConversations: [] }, { publicConversations: ['other'] }]) {
+      expect(await publish(owner, validBody({ projectId, ...extra }))).toMatchObject({ status: 409, json: { code: 'LINES_NOT_CONFIRMED', error: expect.stringMatching(/every line.*"Untitled"/) } });
     }
     expect(await stored(owner.id)).toEqual([]);
-    expect((await publish(owner, validBody({ projectId, linesArePublic: true }))).status).toBe(200);
+    expect((await publish(owner, validBody({ projectId, publicConversations: ['talk'] }))).status).toBe(200);
     expect((await stored(owner.id))[0].published_scene_data).toMatchObject({ playerUi: { keys: { dialogue: expect.stringContaining('Halt!') } } });
     // One that nothing starts is not stored, and neither is one that nobody can read, so there is nothing to agree to.
     await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities: [], dialogue })}::jsonb WHERE id = ${projectId}::uuid`;

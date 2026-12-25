@@ -18,7 +18,7 @@ export interface PublishRequest {
   tags?: string[] | undefined;
   /** The scene that becomes the game, and the start scene of the project. Without it, the start scene. */
   sceneId?: string | undefined;
-  /** The ids of the conversations that the person was told others can read. Nothing is published with another one. */
+  /** The ids of the conversations that the person was told others can read. The server refuses a game with another one. */
   conversations?: string[] | undefined;
 }
 
@@ -56,7 +56,7 @@ export async function publishProject(request: PublishRequest, onStep: OnStep = (
   }
 }
 
-async function saveAndPublish({ projectId, title, slug, description, tags, sceneId, conversations = [] }: PublishRequest, onStep: OnStep): Promise<PublishOutcome> {
+async function saveAndPublish({ projectId, title, slug, description, tags, sceneId, conversations }: PublishRequest, onStep: OnStep): Promise<PublishOutcome> {
   const { projectId: openId, activeSceneId, engineMode, scenes, setStartScene } = useEditorStore.getState();
   const stop = (reason: string): PublishOutcome => ({ status: 'stopped', message: `${NOTHING} ${reason}` });
   if (openId !== projectId) return stop(OTHER_PROJECT);
@@ -90,16 +90,11 @@ async function saveAndPublish({ projectId, title, slug, description, tags, scene
   }
   if (useEditorStore.getState().projectId !== projectId) return stop(OTHER_PROJECT);
 
-  // The assistant can have changed the game since the person was asked.
-  const { conversationsInGame } = await import('./gameContents');
-  const untold = (await conversationsInGame(scene?.id)).find(({ id }) => !conversations.includes(id));
-  if (untold) return stop(`The conversation "${untold.name.slice(0, 40)}" would be published too, and others could read it. Look at the list again, and publish when you agree.`);
-
   onStep('publishing');
   const publication = await usePublishStore.getState().publishGame(projectId, title, slug, description, tags, scene?.id, {
     ...(thumbnail === null ? {} : { thumbnail, thumbnailSceneId: activeSceneId ?? undefined }),
     saveRevision: revision,
-    linesArePublic: conversations.length > 0 || undefined,
+    publicConversations: conversations,
   });
   // The new start scene is saved by now, so it stays.
   if (!publication) return stop(usePublishStore.getState().publishError ?? 'The server could not do it. Try again.');
