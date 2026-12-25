@@ -99,7 +99,7 @@ describe('another scene of the project as a level', () => {
     ...emptySceneFile('Cave', '3d'),
     entities: [
       { entityId: 'hero', name: 'Diver', scriptData: { source: 'dive()', enabled: true }, gameCameraData: null },
-      { entityId: 'pearl', name: 'Pearl', gameComponents: [{ type: 'collectible', value: 20, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 0 }] },
+      { entityId: 'pearl', name: 'Pearl', gameComponents: { components: [{ type: 'collectible', value: 20, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 0 }] } },
     ],
   };
   const withLevels = () => {

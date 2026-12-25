@@ -2,4 +2,4 @@
 "web": patch
 ---
 
-Groundwork for games with several levels: the engine can play another scene of the project instead of the open one. A save during the game still stores the open scene, and Stop brings it back.
+Levels work in the editor's Play: `forge.scene.load("Level 2")` plays another scene of the project, and the score and `forge.state` go on to it. A save during the game still stores the scene you have open, and Stop brings it back.

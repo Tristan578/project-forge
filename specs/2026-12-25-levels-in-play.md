@@ -43,7 +43,10 @@ It is the shortest way, and it puts the author's work at risk. While Level 2 is 
 2. Session and editor, with an engine test that plays two levels, saves during the second, and compares the author's scene after Stop to the last digit. Until 3, a published game goes on saying that it has one scene.
 3. Published and exported games, with the same tests.
 
+## Decided
+
+- `forge.state` (#10593) is kept across a load, because without it a script cannot pass lives or items on. The worker sends it with `scene_load`, the session treats it as untrusted, with a limit on its size, and gives it to the next worker.
+
 ## To decide
 
-- `forge.state` (#10593). Without it a script cannot pass lives or items on. Proposed: kept across a load. The worker sends it with `scene_load`, the session treats it as untrusted, with a limit on its size, and gives it to the next worker.
-- Who publishes the other scenes, and whether a creator chooses them.
+- Which of the other scenes are published, and whether a creator chooses them.

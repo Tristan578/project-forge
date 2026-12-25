@@ -23,6 +23,8 @@ import type { GameUIData } from '@/stores/uiBuilderTypes';
 
 /** How long the engine may take to stop, and to play again. */
 export const RESTART_TIMEOUT_MS = 5000;
+/** The same for another scene, which the engine has to make first. A thousand objects take seconds on a slow device. */
+export const LEVEL_TIMEOUT_MS = 30_000;
 /** A restart that a script asks for this soon after the start is one of a row, and this many in a row end the game. */
 export const QUICK_RESTART_MS = 1000;
 /** By then the engine has reported the health of the player, if they have any. */
@@ -309,7 +311,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
   });
   const wait = () => {
     clearTimeout(timer);
-    timer = setTimeout(failToStart, RESTART_TIMEOUT_MS);
+    timer = setTimeout(failToStart, level ? LEVEL_TIMEOUT_MS : RESTART_TIMEOUT_MS);
   };
 
   /** Returns `false` when the game was already won, by a script or by the engine. */

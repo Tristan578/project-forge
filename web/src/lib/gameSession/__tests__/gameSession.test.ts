@@ -5,7 +5,7 @@ import type { UIScreen } from '@/stores/uiBuilderTypes';
 import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
 import { WATCHDOG_TIMEOUT_MS } from '@/lib/scripting/scriptRunner';
 import { setPlayerHealth } from '../playerHealth';
-import { createGameSession, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, SHOW_WIN_AFTER_MS, HEALTH_DUE_MS, FRAMES_WITHOUT_HEALTH, type GameLevel, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
+import { createGameSession, LEVEL_TIMEOUT_MS, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, SHOW_WIN_AFTER_MS, HEALTH_DUE_MS, FRAMES_WITHOUT_HEALTH, type GameLevel, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
 
 type Posted = Record<string, unknown> & { type: string };
 
@@ -193,7 +193,9 @@ describe('another scene as a level', () => {
     worker().say(toLevel('Two'));
     await vi.advanceTimersByTimeAsync(0);
     await engineDoes('edit');
-    await vi.advanceTimersByTimeAsync(RESTART_TIMEOUT_MS);
+    await vi.advanceTimersByTimeAsync(LEVEL_TIMEOUT_MS - 1);
+    expect(host.failed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     expect(host.failed).toHaveBeenCalledWith(expect.objectContaining({ reason: 'start', notice: expect.stringContaining('"Two"') }));
   });
 });

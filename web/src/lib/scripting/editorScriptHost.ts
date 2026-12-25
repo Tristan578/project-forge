@@ -345,7 +345,7 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
         const { duration, ...rest } = { ...DEFAULT_TRANSITION, ...useEditorStore.getState().defaultTransition, ...change };
         if (rest.type === 'instant') return;
         const whole = Math.min(duration, MAX_TRANSITION_MS);
-        useEditorStore.getState().startSceneTransition(name, { ...rest, duration: whole });
+        void useEditorStore.getState().startSceneTransition(name, { ...rest, duration: whole });
         // It covers the game completely in the middle.
         await new Promise((resolve) => { setTimeout(resolve, whole / 2); });
       },
