@@ -117,7 +117,8 @@ beforeEach(async () => {
   useEditorStore.setState({ engineMode: 'edit', gameWon: false });
   useEditorStore.getState().clearScriptLogs();
   useDialogueStore.getState().loadTrees({ gate: GATE, other: tree('other', [text('o', 'Other')]) });
-  setScripts();
+  // Without a script there is no worker.
+  setScripts('');
   renderHook(() => useScriptRunner({ wasmModule: { handle_command: engine } }));
 });
 afterEach(() => {
@@ -724,12 +725,12 @@ describe('limits on scripts', () => {
 
   it('do not add up the loops of separate callbacks', () => {
     RealWorker.limits = { loopIterationLimit: 1000 };
-    setScripts('function onStart() { forge.game.onWin(function () { for (var i = 0; i < 600; i++) {} forge.log("won"); }); }');
+    setScripts('function onStart() { forge.physics.onCollisionEnter("door", function () { for (var i = 0; i < 600; i++) {} forge.log("hit"); }); }');
     mode('play');
-    win();
-    win();
-    win();
-    expect(logs()).toEqual(['won', 'won', 'won']);
+    collide('door');
+    collide('door');
+    collide('door');
+    expect(logs()).toEqual(['hit', 'hit', 'hit']);
   });
 });
 

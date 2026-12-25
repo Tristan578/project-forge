@@ -22,6 +22,7 @@ use crate::bridge::{log, Selection, SelectionChangedEvent};
 use crate::core::character_controller::{
     CharacterControllerDiagnostics, CharacterMotionState, DiagnosticsMirror, GroundedMirror,
 };
+use crate::core::player_health::{player_health, PlayerHealthMirror};
 use std::collections::HashMap;
 
 // ---- Game Component Apply Systems ----
@@ -293,6 +294,19 @@ pub(super) fn emit_character_grounded_system(
 
     for (entity_id, grounded) in mirror.observe(runtime.is_some(), current) {
         events::emit_character_grounded(&entity_id, grounded);
+    }
+}
+
+/// Tell the health bar of the player's health. The rules are in `core::player_health`, where they
+/// can be tested. Not gated by the `runtime` feature: published games have health bars too.
+pub(super) fn emit_player_health_system(
+    runtime: Option<Res<GameComponentRuntime>>,
+    entities: Query<(&EntityId, &GameComponents)>,
+    mut mirror: Local<PlayerHealthMirror>,
+) {
+    let health = runtime.is_some().then(|| player_health(entities.iter())).flatten();
+    if let Some(changed) = mirror.observe(runtime.is_some(), health) {
+        events::emit_player_health(changed);
     }
 }
 

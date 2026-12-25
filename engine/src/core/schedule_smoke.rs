@@ -1231,7 +1231,7 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
         "only sends events",
         &[
             "render_errors::emit_render_error_reports", "render_errors::emit_command_error_reports", "scripts::emit_play_tick_system", "game::emit_game_events_system",
-            "game::emit_character_grounded_system", "game::emit_character_controller_diagnostics_system",
+            "game::emit_character_grounded_system", "game::emit_player_health_system", "game::emit_character_controller_diagnostics_system",
             "query::emit_quality_on_change", "skeleton2d::emit_skeletal_animation2d_changes", "audio::apply_audio_playback",
             "performance::collect_performance_metrics", "edit_mode::emit_edit_mode_selection",
             "core_systems::emit_scene_graph_updates", "core_systems::emit_history_updates",

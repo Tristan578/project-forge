@@ -6,6 +6,8 @@ import { SpriteAnimationInspector } from '@/components/editor/SpriteAnimationIns
 import { TilesetPanel } from '@/components/editor/TilesetPanel';
 import { handleSpriteEvent } from '@/hooks/events/spriteEvents';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
+import type { GameSession } from '@/lib/gameSession/gameSession';
+import { setRunningSession } from '@/lib/gameSession/runningSession';
 import { createCheckpoint, saveProjectScenes } from '@/lib/scenes/sceneManager';
 import { handleLocalScriptCommand } from '@/lib/scripting/localScriptCommands';
 import wire from '@/lib/sprite/__tests__/spriteAnimationWire.fixture.json';
@@ -126,6 +128,25 @@ describe('Play', () => {
     render(<SpriteAnimationInspector />);
     fireEvent.change(screen.getByRole('slider'), { target: { value: '2' } });
     expect(dispatch).toHaveBeenCalledWith('set_sprite_animator', expect.objectContaining({ currentClip: 'run', speed: 2 }));
+  });
+
+  // The engine goes through Edit then, and the editor does not (#10649).
+  it('gives a game that starts again the authored values, and still has them on Stop', () => {
+    load(animatedScene('hero'));
+    const isRestarting = vi.fn(() => false);
+    setRunningSession({ isRestarting, engineMode: vi.fn(() => true) } as unknown as GameSession);
+    report('ENGINE_MODE_CHANGED', { mode: 'play' });
+    script('set_sprite_anim_speed', { speed: 9 });
+    isRestarting.mockReturnValue(true);
+    report('ENGINE_MODE_CHANGED', { mode: 'edit' });
+    expect(store()).toMatchObject({ engineMode: 'play', spriteAnimators: { hero: { speed: 1.5 } } });
+    report('ENGINE_MODE_CHANGED', { mode: 'play' });
+    isRestarting.mockReturnValue(false);
+    script('set_sprite_anim_speed', { speed: 7 });
+    expect(store().spriteAnimators.hero.speed).toBe(7);
+    setRunningSession(null);
+    report('ENGINE_MODE_CHANGED', { mode: 'edit' });
+    expect(store()).toMatchObject({ engineMode: 'edit', spriteAnimators: { hero: { speed: 1.5 } } });
   });
 
   // The engine goes back to that scene, too (#10615).

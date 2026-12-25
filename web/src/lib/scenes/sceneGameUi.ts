@@ -15,8 +15,8 @@
  * from anyone, and the renderers assume that every field has its declared type.
  */
 
-import { DEFAULT_WIDGET_STYLE, getWidgetDefaults } from '@/components/editor/ui-builder/widgetDefaults';
-import { normalizeConstraints } from '@/components/editor/ui-builder/widgetRenderer';
+import { DEFAULT_WIDGET_STYLE, getWidgetDefaults } from '@/lib/gameUi/widgetDefaults';
+import { normalizeConstraints } from '@/lib/gameUi/widgetRenderer';
 import { nestsDeeperThan } from '@/lib/utils/nesting';
 import type {
   GameUIData, UIScreen, UITheme, UIWidget, UIWidgetBase, WidgetType,
@@ -163,6 +163,7 @@ function readScreen(value: unknown): UIScreen | null {
     // Without the key, and before there was one, a screen shows in every scene.
     sceneIds: Array.isArray(value.sceneIds) ? strings(value.sceneIds) : null,
     showOnKey: stringOrNull(value.showOnKey),
+    ...('pausesGame' in value ? { pausesGame: value.pausesGame === true } : {}),
     ...('standsFor' in value ? { standsFor: readStandsFor(value.standsFor) } : {}),
     widgets: readList(Array.isArray(value.widgets) ? value.widgets : [], readWidget),
   };

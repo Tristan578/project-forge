@@ -12,6 +12,8 @@ import type { AsyncRequest } from '@/lib/scripting/asyncTypes';
 import { audioManager } from '@/lib/audio/audioManager';
 import { DeltaSerializer, type SceneSnapshot } from '@/lib/engine/deltaSerializer';
 import type { LocaleBundle } from '@/lib/i18n/gameLocalization';
+import { readStateValue, sizeOfValue, type StateValue } from '@/lib/gameUi/values';
+import type { KnownScreen } from '@/lib/gameUi/widgetValues';
 import { checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
 import { getGroundedStates, clearGroundedStates } from '@/lib/scripting/groundedRegistry';
 import { resetRaycast2dQueue } from '@/lib/scripting/raycast2dRegistry';
@@ -24,7 +26,7 @@ import type {
 import type { DialogueConnection, DialogueMessage } from './dialogueBridge';
 import {
   createFrameAllowance, MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME,
-  MANY_MESSAGES, MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME, MAX_WAITING_TICKS_OF_WORK,
+  MANY_MESSAGES, MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME, MAX_STATE_SIZE_PER_FRAME, MAX_WAITING_TICKS_OF_WORK,
 } from './scriptLimits';
 import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
 
@@ -56,7 +58,6 @@ export const WATCHDOG_TIMEOUT_MS = 5000;
 
 /** The length of a frame whose real length is not known. */
 const FRAME_SECONDS = 1 / 60;
-const OCCLUSION_RAYCAST_INTERVAL_MS = 250; // Check occlusion 4x per second
 
 /** Two entities that began or stopped touching. */
 export interface ScriptCollisionEvent {
@@ -105,6 +106,8 @@ export interface ScriptRunnerOutput {
   hud: (elements: HudElement[]) => void;
   uiScreen: (message: Message<'ui_screen'>) => void | Promise<void>;
   uiWidget: (message: Message<'ui_widget'>) => void | Promise<void>;
+  /** Values of `forge.state` that the screens use. */
+  uiState: (message: Message<'ui_state'>) => void;
   /** Change the camera that the game uses. */
   camera: (change: Partial<GameCameraData>) => void;
   cameraShake: (intensity: number, duration: number) => void;
@@ -130,6 +133,14 @@ export interface ScriptDialogue {
   workPerFrame: number;
 }
 
+/** The screens of the game, as the scripts know them. */
+export interface ScriptUi {
+  /** Goes to the scripts with the start. */
+  init: () => { keys: string[]; screens: KnownScreen[]; sceneId: string | null; visible: Record<string, boolean>; provided: Record<string, StateValue> };
+  /** What to tell the scripts before a frame, if anything. */
+  beforeTick: () => object | null;
+}
+
 export interface ScriptRunnerHost {
   engine: { handle_command?: Dispatch };
   /** Start the worker. Call `fail` when it turns out that it cannot run. */
@@ -139,6 +150,7 @@ export interface ScriptRunnerHost {
   game: ScriptGameState;
   output: ScriptRunnerOutput;
   dialogue?: ScriptDialogue;
+  ui?: ScriptUi;
   /**
    * What to say to the author when the scripts do not answer. Left out where the host has
    * words of its own for the failure, as the player has for a visitor.
@@ -167,6 +179,8 @@ export interface ScriptRunner {
   /** End the scripts and forget what the session armed. A second call does nothing. */
   stop: () => void;
   isStopped: () => boolean;
+  /** Send the scripts a message of the screens. */
+  post: (message: object) => void;
 }
 
 /** Forget what the engine has reported for scripts, which belongs to one session. */
@@ -186,7 +200,7 @@ const tilemapStates = (tilemaps: Record<string, TilemapData>) => Object.fromEntr
 );
 
 /** Start the scripts of a game. One runner is one session: from Play to Stop. */
-export function startScriptRunner({ engine, createWorker, channels, game, output, dialogue, timeoutMessage, hasEnded }: ScriptRunnerHost): ScriptRunner {
+export function startScriptRunner({ engine, createWorker, channels, game, output, dialogue, ui, timeoutMessage, hasEnded }: ScriptRunnerHost): ScriptRunner {
   // What was already reported this session. `dispatchCommand` runs inside the
   // per-frame command drain, so a bad call in `onUpdate` would otherwise log at
   // 60Hz and bury every other line in the script console.
@@ -195,7 +209,6 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
   let watchdog: ReturnType<typeof setTimeout> | null = null;
   let connection: DialogueConnection | null = null;
   let elapsed = 0;
-  let lastOcclusionCheck = 0;
 
   /**
    * Surface an engine refusal instead of swallowing it.
@@ -314,6 +327,7 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
   const allowances = {
     commands: createFrameAllowance(MAX_COMMANDS_PER_FRAME),
     dialogue: createFrameAllowance(MAX_DIALOGUE_MESSAGES_PER_FRAME),
+    state: createFrameAllowance(MAX_STATE_SIZE_PER_FRAME),
     dialogueStarts: createFrameAllowance(MAX_DIALOGUE_STARTS_PER_FRAME),
     /** What scripts make dialogue do. All their calls in a frame share one walk's worth. */
     dialogueWork: createFrameAllowance(Math.min(dialogue?.workPerFrame ?? 0, MAX_DIALOGUE_WORK), MAX_WAITING_TICKS_OF_WORK),
@@ -464,6 +478,20 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
       case 'ui_widget':
         await output.uiWidget(msg);
         break;
+      case 'ui_state': {
+        let whole = true;
+        const changed = msg.changed.filter((pair) => {
+          if (!Array.isArray(pair)) return false;
+          const value = readStateValue(pair[1]);
+          const size = (typeof pair[0] === 'string' ? pair[0].length : 0) + (value === undefined ? 1 : sizeOfValue(value));
+          const fits = allowances.state.left() >= size && allowances.state.take(size) === size;
+          whole &&= fits;
+          return fits;
+        });
+        if (!whole) reportLimit('state', 'Scripts changed too much of forge.state in one frame. Menus and HUDs do not show all of it.');
+        output.uiState({ ...msg, changed });
+        break;
+      }
       case 'camera_set_mode':
         output.camera({ mode: msg.mode });
         break;
@@ -574,6 +602,7 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     // worker. previewLocale mirrors the editor's own text-preview locale.
     ...game.localization(),
     dialogueVariables: dialogue?.variables() ?? {},
+    ...(ui ? { ui: ui.init() } : {}),
   });
 
   try {
@@ -668,6 +697,8 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     dialogue?.takeWork();
     connection?.sendVariables();
     if (dialogue) allowances.dialogueWork.take(dialogue.takeWork());
+    const screens = ui?.beforeTick();
+    if (screens) post(screens);
     post({
       type: 'tick',
       dt,
@@ -689,36 +720,6 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
       groundedStates: getGroundedStates(),
       asyncResponses,
     });
-
-    // Dispatch audio occlusion raycasts (throttled)
-    const tickNow = performance.now();
-    if (tickNow - lastOcclusionCheck >= OCCLUSION_RAYCAST_INTERVAL_MS) {
-      lastOcclusionCheck = tickNow;
-      const occludables = audioManager.getOccludableEntities();
-      const listenerPos = audioManager.getListenerPosition();
-      if (listenerPos && occludables.length > 0 && engine.handle_command) {
-        for (const eid of occludables) {
-          const srcPos = audioManager.getSourcePosition(eid);
-          if (!srcPos) continue;
-          // Raycast from listener toward source
-          const dx = srcPos[0] - listenerPos[0];
-          const dy = srcPos[1] - listenerPos[1];
-          const dz = srcPos[2] - listenerPos[2];
-          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-          if (dist < 0.01) continue; // Too close, skip
-          try {
-            engine.handle_command('raycast_query', {
-              requestId: `audio_occlusion:${eid}:${dist}`,
-              origin: listenerPos,
-              direction: [dx / dist, dy / dist, dz / dist],
-              maxDistance: dist,
-            });
-          } catch {
-            // Ignore raycast dispatch errors
-          }
-        }
-      }
-    }
   };
 
   return {
@@ -728,5 +729,6 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     pause: () => { lastTick = null; },
     stop,
     isStopped,
+    post,
   };
 }

@@ -12,8 +12,9 @@ const GOOD = [
   { type: 'error', entityId: 'e', line: 3, message: 'bad' },
   { type: 'script_timeout', entityId: 'e', hookName: 'onUpdate', message: 'loop' },
   { type: 'ui', elements: [{ id: 'a', text: 'Score', x: 5, y: 10, fontSize: 12, color: 'red', visible: true }] },
-  { type: 'ui_screen', action: 'show', target: 'HUD' },
-  { type: 'ui_widget', action: 'set_style', screen: 'HUD', widget: 'w', text: 'a', visible: false, style: { color: 'red', opacity: 0.5, padding: [1, 2, 3, 4] } },
+  { type: 'ui_screen', action: 'show', target: 'HUD', count: 1 },
+  { type: 'ui_widget', action: 'set_style', screen: 'HUD', widget: 'w', text: 'a', visible: false, style: { color: 'red', opacity: 0.5, padding: [1, 2, 3, 4] }, count: 2 },
+  { type: 'ui_state', changed: [['score', 3]], seen: 4 },
   { type: 'camera_set_mode', mode: 'topDown' },
   { type: 'camera_set_target', entityId: 'e' },
   { type: 'camera_shake', intensity: 1, duration: 2 },
@@ -49,8 +50,8 @@ describe('readWorkerMessage', () => {
         const read = readWorkerMessage({ ...message, [field]: junk });
         if (read === null) continue;
         expect(read.type).toBe(type);
-        // These two are lists of unknown things, which their own readers check.
-        if (field === 'commands' || field === 'args' || (type === 'dialogue_set_variable' && field === 'value')) continue;
+        // These are lists of unknown things, which their own readers check.
+        if (field === 'commands' || field === 'args' || field === 'changed' || (type === 'dialogue_set_variable' && field === 'value')) continue;
         const value = (read as unknown as Record<string, unknown>)[field];
         const parts = typeof value === 'object' && value !== null ? Object.values(value) : [value ?? null];
         expect(parts.every(isPlain), `${field} from ${typeof junk}`).toBe(true);

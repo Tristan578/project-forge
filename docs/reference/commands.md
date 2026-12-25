@@ -6133,17 +6133,18 @@ Scope: `scene:read` | Token cost: 0
 
 ### `create_ui_screen`
 
-Create a new UI screen (menu or HUD) for the game. Screens belong to the project: one screen shows in every scene, so never make a copy for another scene. Limit it with "scenes".
+Create a new UI screen (menu or HUD) for the game. Screens belong to the project: one screen shows in every scene, so never make a copy for another scene. Limit it with "scenes". The presets work as they are: main_menu and hud show on start, and the buttons of a menu close it or start the game again.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `scenes` | undefined | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
+| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 | `name` | string | Yes | Screen name (e.g., 'HUD', 'Pause Menu') |
 | `preset` | `"blank"` \| `"hud"` \| `"main_menu"` \| `"pause_menu"` \| `"game_over"` \| `"inventory"` \| `"dialog"` | No | Optional screen preset with pre-built widgets |
 | `showOnStart` | boolean | No | Auto-show when Play mode starts |
 | `showOnKey` | string | No | Key to toggle visibility (e.g., 'Escape', 'Tab') |
 | `backgroundColor` | string | No | Screen backdrop color (CSS color string) |
-| `blockInput` | boolean | No | Block 3D input when screen is visible |
+| `blockInput` | boolean | No | Make it a menu: it has the keys and clicks while it is open. Leave it off for a HUD. |
+| `pausesGame` | boolean | No | The game stands still while the screen is open, as in a pause menu. |
 
 **Example:**
 ```json
@@ -6225,13 +6226,14 @@ Update screen properties (name, transition, visibility settings, and the scenes 
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `scenes` | undefined | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
+| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 | `screenId` | string | Yes | Screen ID or name |
 | `name` | string | No |  |
 | `showOnStart` | boolean | No |  |
 | `showOnKey` | string | No |  |
 | `backgroundColor` | string | No |  |
-| `blockInput` | boolean | No |  |
+| `blockInput` | boolean | No | Make it a menu: it has the keys and clicks while it is open. Leave it off for a HUD. |
+| `pausesGame` | boolean | No | The game stands still while the screen is open, as in a pause menu. |
 | `transition` | object | No |  |
 | `zIndex` | number | No |  |
 
@@ -6265,7 +6267,7 @@ Add a widget to a UI screen
 | `anchor` | `"top_left"` \| `"top_center"` \| `"top_right"` \| `"center_left"` \| `"center"` \| `"center_right"` \| `"bottom_left"` \| `"bottom_center"` \| `"bottom_right"` | No |  |
 | `constraints` | object | No | Responsive layout constraints (ui.FR-1.OP-01). Pixel offsets from the anchor plus optional min/max pixel size bounds. Omitted sub-fields are preserved when updating an existing widget; bounds keep core actions tappable (e.g. 44px) from mobile to desktop. |
 | `parentWidgetId` | string | No | Parent widget ID for nesting |
-| `config` | object | No | Type-specific configuration |
+| `config` | object | No | Settings of the widget's type. Texts can name values of forge.state as {{score}}. text: content. button: label, action, one of {type:'show_screen'\|'hide_screen'\|'toggle_screen', screenId}, {type:'set_state', key, value}, {type:'call_function', functionName} (a script answers with forge.ui.onButton(functionName, callback)), {type:'scene_reset'} (starts the game again), {type:'none'}. progress_bar: min, max, direction, fillColor, trackColor, showLabel, labelFormat such as '{value}/{max}'. slider: min, max, step, orientation. toggle: onLabel, offLabel. grid: columns, rows, cellWidth, cellHeight, gap, cellTemplate (a widget; its texts name the fields of an entry). image: src (a data: address), fit, alt. To let a widget follow a value, use set_ui_binding. |
 | `style` | object | No | Style overrides |
 
 **Example:**
@@ -6299,7 +6301,7 @@ Update a widget's properties, config, or style
 | `anchor` | string | No |  |
 | `visible` | boolean | No |  |
 | `constraints` | object,null | No | Responsive layout constraints (ui.FR-1.OP-01). Pixel offsets from the anchor plus optional min/max pixel size bounds; omitted sub-fields are merged onto the widget's existing constraints. Pass null to clear all constraints (back to pure anchor/percentage layout). |
-| `config` | object | No | Type-specific config updates (merged) |
+| `config` | object | No | Settings of the widget's type to change, as in add_ui_widget. The others stay. |
 | `style` | object | No | Style updates (merged) |
 
 **Example:**
@@ -6343,16 +6345,16 @@ Scope: `ui:write` | Token cost: 0
 
 ### `set_ui_binding`
 
-Bind a widget property to a forge.state variable
+Let a widget follow a value of forge.state, which scripts set with forge.state.set(key, value). 'score' and 'health' are there without a script: what the player collects, and the Health component of the object with a character controller. Any other value stays empty until a script sets it.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `screenId` | string | Yes |  |
-| `widgetId` | string | Yes |  |
-| `property` | string | Yes | Widget property to bind (e.g., 'content', 'value') |
+| `screenId` | string | Yes | Screen ID or name |
+| `widgetId` | string | Yes | Widget ID or name |
+| `property` | string | Yes | 'value' for a progress_bar, slider, toggle or text, 'items' for a grid (a list), 'label' for a button |
 | `stateKey` | string | Yes | forge.state key to bind to |
-| `direction` | `"read"` \| `"write"` \| `"read_write"` | No |  |
-| `transform` | object | No | Optional transform (format, map, clamp, multiply, round) |
+| `direction` | `"read"` \| `"write"` \| `"read_write"` | No | read: the widget shows the value. read_write: it changes it too, the default for a slider or toggle. |
+| `transform` | object | No | Optional: {type:'format', template:'HP: {value}'}, {type:'map', entries:[{from,to}]}, {type:'clamp', min, max}, {type:'multiply', factor} or {type:'round', decimals} |
 
 **Example:**
 ```json
@@ -6377,9 +6379,9 @@ Remove a data binding from a widget property
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `screenId` | string | Yes |  |
-| `widgetId` | string | Yes |  |
-| `property` | string | Yes |  |
+| `screenId` | string | Yes | Screen ID or name |
+| `widgetId` | string | Yes | Widget ID or name |
+| `property` | string | Yes | As in set_ui_binding |
 
 **Example:**
 ```json

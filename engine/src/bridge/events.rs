@@ -818,6 +818,18 @@ pub fn emit_character_grounded(entity_id: &str, grounded: bool) {
     emit_event("CHARACTER_GROUNDED_CHANGED", &GroundedPayload { entity_id, grounded });
 }
 
+/// Emit the current and highest health of the player, or `null` for both when the game ends.
+pub fn emit_player_health(health: Option<(f32, f32)>) {
+    #[derive(Serialize)]
+    struct HealthPayload {
+        current: Option<f32>,
+        max: Option<f32>,
+    }
+
+    let (current, max) = health.unzip();
+    emit_event("PLAYER_HEALTH_CHANGED", &HealthPayload { current, max });
+}
+
 /// Emit the list of characters the controller could not drive.
 ///
 /// `manage_character_controller_lifecycle` skips a character that has no

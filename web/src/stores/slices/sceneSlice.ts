@@ -815,8 +815,6 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
   return saveCurrentSceneData(project, capture.data);
 }
 
-let lastSetOutcome: SetOutcome = UNCHANGED;
-
 type OpenedSceneSetter = (update: (state: SceneSliceDeps & SceneSlice) => Partial<SceneSliceDeps & SceneSlice>) => void;
 
 /** Replace the per-entity data with that of `scene`, which the engine now has instead of the last one. */
@@ -825,6 +823,8 @@ function setOpenedScene(set: OpenedSceneSetter, scene: unknown): void {
   sceneSpriteAnimationOpened(spriteAnimation);
   set((state) => ({ ...readPlayDataFromSceneData(scene), ...spriteAnimation, openedSceneCount: state.openedSceneCount + 1 }));
 }
+
+let lastSetOutcome: SetOutcome = UNCHANGED;
 
 /**
  * Restore the music arrangement carried by a just-loaded scene, or clear it when the

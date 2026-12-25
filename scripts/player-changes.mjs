@@ -39,6 +39,8 @@ export const PLAYER_PATHS = [
   'web/src/lib/engine/',
   'web/src/lib/flags/',
   'web/src/lib/game/',
+  'web/src/lib/gameSession/',
+  'web/src/lib/gameUi/',
   'web/src/lib/physics/',
   'web/src/lib/play/',
   'web/src/lib/playMode/',
@@ -49,9 +51,12 @@ export const PLAYER_PATHS = [
   'web/src/lib/skeleton2d/',
   'web/src/lib/sprite/',
   'web/src/lib/tilemap/',
+  'web/src/lib/ui/',
   'web/src/player/',
   'web/src/proxy.ts',
   'web/src/stores/slices/types.ts',
+  'web/src/stores/uiBuilderPresets.ts',
+  'web/src/stores/uiBuilderTypes.ts',
   'web/tsconfig.json',
 ];
 

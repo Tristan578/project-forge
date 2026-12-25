@@ -27,7 +27,7 @@ function setUp(changes: Partial<ScriptRunnerHost> = {}) {
     terminate: vi.fn(),
   };
   const output = {
-    log: vi.fn(), localCommand: vi.fn(() => false), hud: vi.fn(), uiScreen: vi.fn(), uiWidget: vi.fn(), camera: vi.fn(),
+    log: vi.fn(), localCommand: vi.fn(() => false), hud: vi.fn(), uiScreen: vi.fn(), uiWidget: vi.fn(), uiState: vi.fn(), camera: vi.fn(),
     cameraShake: vi.fn(), loadScene: vi.fn(), restartScene: vi.fn(), win: vi.fn(() => true), score: vi.fn(), frame: vi.fn(), failed: vi.fn(),
   } satisfies ScriptRunnerOutput;
   const engine = { handle_command: vi.fn((): unknown => ({ success: true })) };
@@ -118,7 +118,7 @@ describe('startScriptRunner', () => {
     const { say, output } = setUp();
     await say({ type: 'log', entityId: 'a', level: 'info', message: 'hello' });
     await say({ type: 'ui', elements: [] });
-    await say({ type: 'ui_screen', action: 'show', target: 'Menu' });
+    await say({ type: 'ui_screen', action: 'show', target: 'Menu', count: 1 });
     await say({ type: 'ui_widget', action: 'text', screen: 'Menu', widget: 'Title', text: 'Hi' });
     await say({ type: 'camera_set_mode', mode: 'topDown' });
     await say({ type: 'camera_set_target', entityId: 'a' });
@@ -129,7 +129,7 @@ describe('startScriptRunner', () => {
     await say({ type: 'game_set_score', score: 7 });
     expect(output.log).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'a', message: 'hello' }));
     expect(output.hud).toHaveBeenCalledWith([]);
-    expect(output.uiScreen).toHaveBeenCalledWith({ type: 'ui_screen', action: 'show', target: 'Menu' });
+    expect(output.uiScreen).toHaveBeenCalledWith({ type: 'ui_screen', action: 'show', target: 'Menu', count: 1 });
     expect(output.uiWidget).toHaveBeenCalledWith(expect.objectContaining({ widget: 'Title', text: 'Hi' }));
     expect(output.camera.mock.calls).toEqual([[{ mode: 'topDown' }], [{ targetEntity: 'a' }], [{ followDistance: 4 }]]);
     expect(output.cameraShake).toHaveBeenCalledWith(1, 2);

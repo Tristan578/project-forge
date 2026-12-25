@@ -104,6 +104,8 @@ export default defineConfig({
   // HUD, a dialogue tree, a HUD that two scenes share, a scripted game that it then plays, and
   // a sprite animation with a tileset, in a test each, reloads the page and opens it again: two engine boots for each, under the
   // default cap. One more plays a Dialogue Trigger: one boot.
+  // e2e/engine/gameUiInPlay.spec.ts (#10649, #10656) plays scenes with a menu, a score and a
+  // health bar: one boot for each, under the default cap.
   // e2e/engine/openProject.spec.ts (#10659) opens the project page, not /dev: the only spec
   // here in which a stored scene waits for the engine. Two boots, for the reload.
   // e2e/engine/templates.spec.ts (#10670) opens and plays all eleven starter games in two

@@ -21,12 +21,11 @@ describe('uiBuilderStore', () => {
     // Reset store to initial state
     useUIBuilderStore.setState({
       screens: [],
-      runtimeScreens: null,
       activeScreenId: null,
       selectedWidgetId: null,
       hoveredWidgetId: null,
       copiedWidget: null,
-      isUIEditorActive: false,
+      isPanelShown: false,
       previewMode: false,
       zoom: 1,
       showGrid: false,
@@ -100,6 +99,28 @@ describe('uiBuilderStore', () => {
       const state = useUIBuilderStore.getState();
       expect(state.screens).toHaveLength(1);
       expect(state.screens[0].widgets.length).toBeGreaterThan(0);
+    });
+
+    it('starts menus and HUDs as such, and their buttons close their own screen, also in a copy', () => {
+      const { createScreen, duplicateScreen } = useUIBuilderStore.getState();
+      const id = createScreen('Main', 'main_menu');
+      const copyId = duplicateScreen(id);
+      const { screens } = useUIBuilderStore.getState();
+      expect(screens[0]).toMatchObject({ showOnStart: true, blockInput: true });
+      const target = (index: number) => screens[index].widgets.flatMap((w) => (w.type === 'button' && w.config.action.type === 'hide_screen' ? [w.config.action.screenId] : []));
+      expect([target(0), target(1)]).toEqual([[id], [copyId]]);
+    });
+
+    it('keeps the widgets of a copy in the panels of the copy', () => {
+      const { createScreen, addWidget, reparentWidget, duplicateScreen } = useUIBuilderStore.getState();
+      const id = createScreen('S');
+      const [panel, text] = [addWidget(id, 'panel'), addWidget(id, 'text')];
+      reparentWidget(id, text, panel);
+      duplicateScreen(id);
+      const [first, second] = useUIBuilderStore.getState().screens[1].widgets;
+      expect(second.parentWidgetId).toBe(first.id);
+      expect(first.children).toEqual([second.id]);
+      expect(first.id).not.toBe(panel);
     });
 
     it('should delete screen', () => {
@@ -852,113 +873,6 @@ describe('uiBuilderStore', () => {
 
       const state = useUIBuilderStore.getState();
       expect(state.undoStack.length).toBeLessThanOrEqual(50);
-    });
-  });
-
-  describe('Runtime Actions', () => {
-    it('should show screen by ID', () => {
-      const { createScreen, handleRuntimeScreenAction } = useUIBuilderStore.getState();
-      const screenId = createScreen('Test');
-
-      handleRuntimeScreenAction('show', screenId);
-
-      const state = useUIBuilderStore.getState();
-      expect(state.runtimeScreens![0].visible).toBe(true);
-    });
-
-    it('should hide screen by name', () => {
-      const { createScreen, updateScreen, handleRuntimeScreenAction } = useUIBuilderStore.getState();
-      const screenId = createScreen('MainMenu');
-      updateScreen(screenId, { visible: true });
-
-      handleRuntimeScreenAction('hide', 'MainMenu');
-
-      const state = useUIBuilderStore.getState();
-      expect(state.runtimeScreens![0].visible).toBe(false);
-    });
-
-    it('should toggle screen visibility', () => {
-      const { createScreen, handleRuntimeScreenAction } = useUIBuilderStore.getState();
-      const screenId = createScreen('Test');
-
-      handleRuntimeScreenAction('toggle', screenId);
-      expect(useUIBuilderStore.getState().runtimeScreens![0].visible).toBe(true);
-
-      handleRuntimeScreenAction('toggle', screenId);
-      expect(useUIBuilderStore.getState().runtimeScreens![0].visible).toBe(false);
-    });
-
-    it('should hide all screens', () => {
-      const { createScreen, handleRuntimeScreenAction } = useUIBuilderStore.getState();
-      const screen1 = createScreen('Screen 1');
-      createScreen('Screen 2');
-
-      // First show both screens
-      handleRuntimeScreenAction('show', screen1);
-      handleRuntimeScreenAction('show', 'Screen 2');
-
-      // Verify they are visible
-      let state = useUIBuilderStore.getState();
-      expect(state.runtimeScreens![0].visible).toBe(true);
-      expect(state.runtimeScreens![1].visible).toBe(true);
-
-      // As a script sends it: it names no screen.
-      handleRuntimeScreenAction('hide_all', '');
-
-      state = useUIBuilderStore.getState();
-      expect(state.runtimeScreens![0].visible).toBe(false);
-      expect(state.runtimeScreens![1].visible).toBe(false);
-    });
-
-    it('should set widget text', () => {
-      const { createScreen, addWidget, handleRuntimeWidgetAction } = useUIBuilderStore.getState();
-      const screenId = createScreen('Test');
-      const widgetId = addWidget(screenId, 'text');
-
-      handleRuntimeWidgetAction({
-        action: 'set_text',
-        screen: screenId,
-        widget: widgetId,
-        text: 'Hello World',
-      });
-
-      const state = useUIBuilderStore.getState();
-      const widget = state.runtimeScreens![0].widgets[0] as UIWidget & { config: { content?: string } };
-      expect(widget.config.content).toBe('Hello World');
-    });
-
-    it('should set widget visibility', () => {
-      const { createScreen, addWidget, handleRuntimeWidgetAction } = useUIBuilderStore.getState();
-      const screenId = createScreen('Test');
-      const widgetId = addWidget(screenId, 'button');
-
-      handleRuntimeWidgetAction({
-        action: 'set_visible',
-        screen: screenId,
-        widget: widgetId,
-        visible: false,
-      });
-
-      const state = useUIBuilderStore.getState();
-      expect(state.runtimeScreens![0].widgets[0].visible).toBe(false);
-    });
-
-    it('should set widget style', () => {
-      const { createScreen, addWidget, handleRuntimeWidgetAction } = useUIBuilderStore.getState();
-      const screenId = createScreen('Test');
-      const widgetId = addWidget(screenId, 'text');
-
-      handleRuntimeWidgetAction({
-        action: 'set_style',
-        screen: screenId,
-        widget: widgetId,
-        style: { color: '#ff0000', fontSize: 32 },
-      });
-
-      const state = useUIBuilderStore.getState();
-      const widget = state.runtimeScreens![0].widgets[0];
-      expect(widget.style.color).toBe('#ff0000');
-      expect(widget.style.fontSize).toBe(32);
     });
   });
 });

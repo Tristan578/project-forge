@@ -70,7 +70,7 @@ Published games run the same scripts, on a web domain of their own, once that is
 | `forge.scene.getEntitiesInRadius(position, radius)` | `string[]` | IDs within `radius` of a world position |
 | `forge.scene.reset()` | `void` | Stop play mode (return to edit) |
 | `forge.scene.load(sceneName, transition?)` | `void` | Load another scene (play mode only) |
-| `forge.scene.restart()` | `void` | Restart the current scene |
+| `forge.scene.restart()` | `void` | Start the game again from the beginning |
 | `forge.scene.getCurrent()` | `string` | Current scene name |
 | `forge.scene.getAll()` | `string[]` | All scene names |
 
@@ -306,7 +306,22 @@ function onUpdate() {
 | `forge.ui.setWidgetText(screen, widget, text)` | `void` | Update a widget's text at runtime |
 | `forge.ui.setWidgetVisible(screen, widget, visible)` | `void` | Update a widget's visibility |
 | `forge.ui.setWidgetStyle(screen, widget, style)` | `void` | Update a widget's style property |
-| `forge.ui.getWidgetValue(screen, widget)` | `unknown` | Get a widget's current bound value |
+| `forge.ui.getWidgetValue(screen, widget)` | `unknown` | What a widget shows now: the number of a bar or slider, `true` or `false` of a switch, the text of a text or button; `null` for others |
+| `forge.ui.onButton(functionName, callback)` | `void` | Run `callback` when a button whose action is "Run a script function" with this name is pressed |
+
+A second `onButton` for the same name in one script replaces the first. When several scripts use a name, all of them run, in the order of the scene:
+
+```ts
+function onStart() {
+  forge.state.set('coins', 10);
+  forge.ui.onButton('buyShield', () => {
+    const coins = forge.state.get('coins');
+    if (coins >= 5) forge.state.set('coins', coins - 5);
+  });
+}
+```
+
+Text that you set with `setWidgetText` is shown as it is. For text that follows a value, write `{{name}}` in the UI Builder and set the value with `forge.state`.
 
 ## forge.time
 
@@ -321,6 +336,10 @@ function onUpdate() {
 |----------|---------|-------------|
 | `forge.state.get(key)` | `any` | Get shared state value |
 | `forge.state.set(key, value)` | `void` | Set shared state value |
+
+All scripts of a game share these values, and so do the screens of the UI Builder: `{{score}}` in a text, and the binding of a bar, slider, switch or grid, name one of them. A slider or switch that the player moves changes the value for the scripts too.
+
+A screen can show text of up to 1,000 characters, a number, `true` or `false`, or a list of up to 200 entries. An entry is one of these, or a record of up to 20 of them, as in `[{ name: 'Sword', count: 2 }]`. Anything else counts as not set, and the script console says so once.
 
 ## forge.screen
 

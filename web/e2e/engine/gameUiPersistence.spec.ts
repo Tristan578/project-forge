@@ -35,7 +35,7 @@ test('a HUD made in the UI builder is still there after save, reload and open @e
   await expect(page.getByRole('button', { name: 'My HUD', exact: true })).toBeVisible();
   const saved = await save(page);
   const savedUi = JSON.parse(JSON.parse(saved).gameUi);
-  expect(savedUi.screens).toMatchObject([{ name: 'My HUD', widgets: [{ name: 'score_text' }, { name: 'health_bar' }, { name: 'ammo_text' }] }]);
+  expect(savedUi.screens).toMatchObject([{ name: 'My HUD', widgets: [{ name: 'score_text' }, { name: 'health_bar' }] }]);
 
   // A reload drops everything the page holds in memory.
   await editor.load();
@@ -43,7 +43,7 @@ test('a HUD made in the UI builder is still there after save, reload and open @e
   await page.getByRole('button', { name: 'No screen selected' }).click();
   await expect(page.getByText('No screens', { exact: true })).toBeVisible();
   await load(page, saved);
-  await expect(page.getByRole('button', { name: 'My HUD 3 widgets' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'My HUD 2 widgets' })).toBeVisible();
   // Exported again by the engine after the load, not echoed from the first save.
   expect(JSON.parse(JSON.parse(await save(page)).gameUi)).toEqual(savedUi);
 });
@@ -273,7 +273,7 @@ test('a HUD made in one scene is in the others, and still one after save, reload
 
   await switchTo('Level 2');
   await page.getByRole('button', { name: /^(My HUD|No screen selected)$/ }).click();
-  await page.getByRole('button', { name: /^My HUD 3 widgets/ }).click();
+  await page.getByRole('button', { name: /^My HUD 2 widgets/ }).click();
   await page.getByLabel('Screen Name').fill('Shared HUD');
   await switchTo('Main');
   await expect(page.getByRole('button', { name: 'Shared HUD', exact: true })).toBeVisible();
@@ -288,6 +288,6 @@ test('a HUD made in one scene is in the others, and still one after save, reload
   await load(page, saved);
   await openUiBuilder(page);
   await page.getByRole('button', { name: 'No screen selected' }).click();
-  await expect(page.getByRole('button', { name: /3 widgets/ })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /2 widgets/ })).toHaveCount(1);
   expect(names(await save(page))).toEqual(['Shared HUD']);
 });

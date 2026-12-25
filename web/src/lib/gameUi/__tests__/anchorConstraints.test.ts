@@ -12,7 +12,6 @@ import {
   resolveWidgetRect,
   clampSize,
   normalizeConstraints,
-  widgetPositionCSS,
   DEFAULT_WIDGET_CONSTRAINTS,
   type WidgetPosition,
 } from '../widgetRenderer';
@@ -165,42 +164,6 @@ describe('resolveWidgetRect — constraints', () => {
       900
     );
     expect(r.width).toBe(320);
-  });
-});
-
-describe('widgetPositionCSS', () => {
-  it('emits pure percentages when there are no constraints', () => {
-    const css = widgetPositionCSS({ x: 10, y: 20, width: 30, height: 40, anchor: 'top_left' });
-    expect(css.left).toBe('10%');
-    expect(css.top).toBe('20%');
-    expect(css.width).toBe('30%');
-    expect(css.height).toBe('40%');
-    expect(css.transform).toBeUndefined();
-  });
-
-  it('folds pixel offsets into calc() and emits min/max size bounds', () => {
-    const css = widgetPositionCSS({
-      x: 10,
-      y: 20,
-      width: 30,
-      height: 40,
-      anchor: 'top_left',
-      constraints: withConstraints({ offsetX: 16, offsetY: -8, minWidth: 44, maxHeight: 200 }),
-    });
-    expect(css.left).toBe('calc(10% + 16px)');
-    expect(css.top).toBe('calc(20% - 8px)');
-    expect(css.minWidth).toBe('44px');
-    expect(css.maxHeight).toBe('200px');
-  });
-
-  it('uses right/bottom + centering transforms for far anchors', () => {
-    const css = widgetPositionCSS({ x: 100, y: 100, width: 20, height: 10, anchor: 'bottom_right' });
-    expect(css.right).toBe('0%');
-    expect(css.bottom).toBe('0%');
-    const centered = widgetPositionCSS({ x: 50, y: 50, width: 20, height: 10, anchor: 'center' });
-    expect(centered.transform).toContain('translateX(-50%)');
-    expect(centered.transform).toContain('translateY(-50%)');
-    expect(centered.layoutTransform).toBe(centered.transform);
   });
 });
 
