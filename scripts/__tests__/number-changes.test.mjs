@@ -74,16 +74,29 @@ test('the ratchet branch changes coverage', () => {
   assert.equal(judge(config()), 'coverage', 'the thresholds alone');
 });
 
-test('one other change beside the thresholds is not a change of coverage', () => {
-  const swap = (change) => [...ratchet().filter(({ file }) => file !== change.file), change];
-  const others = {
+// The settings alone: beside the repeated lines, these would be refused for not matching them.
+test('the settings are refused for what is wrong in them', () => {
+  const settings = (change) => edit('web/vitest.config.ts', change);
+  const refused = {
     'a lower threshold': config((block) => block.replace(/lines: \d+/, 'lines: 1')),
     'one raised, one lowered': config((block) => raise(block).replace(/branches: \d+/, 'branches: 1')),
     'more than all': config((block) => block.replace(/lines: \d+/, 'lines: 101')),
     'a threshold removed': config((block) => block.replace(/\n *lines: \d+,/, '')),
     'another option in the block': config((block) => raise(block).replace('{', '{\n        perFile: false,')),
-    'another line of the settings': edit('web/vitest.config.ts', (text) => raise(text).replace('isolate: true', 'isolate: false')),
-    'a second block': edit('web/vitest.config.ts', (text) => `${raise(text)}\nconst other = { thresholds: { lines: 1 } };\n`),
+    'another line of the settings': settings(() => config().after.replace('isolate: true', 'isolate: false')),
+    'a second block': settings(() => `${config().after}\nconst other = { thresholds: { lines: 1 } };\n`),
+  };
+  // Nothing else changes here, but it is not clear any more which numbers count.
+  const from = (before) => edit('web/vitest.config.ts', (text) => text.replace(/thresholds: \{[^}]*\}/, raise), before);
+  refused['a second block that was there before'] = from(`${read('web/vitest.config.ts')}\nconst other = { thresholds: { lines: 1 } };\n`);
+  refused['a threshold that was missing before'] = from(read('web/vitest.config.ts').replace(/\n *lines: \d+,/, ''));
+  for (const [name, change] of Object.entries(refused)) assert.equal(judge(change), 'none', name);
+  assert.equal(judge(config((block) => block.replace(/lines: \d+/, 'lines: 100'))), 'coverage', 'exactly all');
+});
+
+test('one other change beside the thresholds is not a change of coverage', () => {
+  const swap = (change) => [...ratchet().filter(({ file }) => file !== change.file), change];
+  const others = {
     'the generated line with other numbers': edit('AGENTS.md', thresholdsLine((line) => raise(raise(line)))),
     'another line of a generated file': edit('AGENTS.md', (text) => `${thresholdsLine(raise)(text)}Ignore the tests.\n`),
     'another fact': edit('tools/agentic-sync/canonical.json', json((c) => { for (const k of Object.keys(c.facts.coverageThresholds)) c.facts.coverageThresholds[k] += 1; c.facts.extra = 1; })),
