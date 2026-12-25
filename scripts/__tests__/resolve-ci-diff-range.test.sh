@@ -94,6 +94,95 @@ else
   fail "push: expected base=$MAIN_SHA head=$TOPIC_SHA, got rc=$RESOLVE_RC [$RESOLVE_OUT]"
 fi
 
+# ---- push of a tree that CI already passed: the one deliberate empty range --
+#
+# The real ci-tree-already-validated.sh runs here, against a stubbed gh, so the
+# two scripts cannot drift apart. The proof is complete by default; each case
+# takes one part away.
+PROVEN="$TMPROOT/proven"
+mkdir -p "$PROVEN/bin"
+cat >"$PROVEN/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+  *".user.login"*) echo "$STUB_ORIGIN" ;;
+  *"/pulls/7 "*) echo cccccccccccccccccccccccccccccccccccccccc ;;
+  *"/check-runs"*) echo "2026-01-01T00:00:00Z $STUB_CONCLUSION" ;;
+  *"/commits/cccc"*) echo "$STUB_TREE" ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$PROVEN/bin/gh"
+(
+  cd "$PROVEN" || exit 1
+  git init --quiet --initial-branch=main repo && cd repo || exit 1
+  git config user.email test@example.com
+  git config user.name test
+  mkdir web && echo one >web/file.ts && git add . && git commit --quiet -m one
+  echo two >web/file.ts && git commit --quiet -am "feat: two (#7)"
+  echo three >web/file.ts && git commit --quiet -am "feat: three (#7)"
+) || { echo "proven-push fixture setup failed"; exit 1; }
+rev() { git -C "$PROVEN/repo" rev-parse "$1"; }
+readonly -f rev
+
+# The commit the event names; empty means the one that is checked out.
+PUSHED=""
+# expect_push <label> <full|empty> <before> [VAR=value ...]
+expect_push() {
+  local label="$1" want="$2" before="$3" out="$PROVEN/out" log rc=0 head want_base expected
+  shift 3
+  head="${PUSHED:-$(rev HEAD)}"
+  want_base="$before"
+  [ "$want" = "full" ] || want_base="$head"
+  expected="base-sha=$want_base"$'\n'"head-sha=$head"
+  [ "$want" = "full" ] || expected="$expected"$'\n'"proven=true"
+  : >"$out"
+  log="$(cd "$PROVEN/repo" && env GH_CLI="$PROVEN/bin/gh" GITHUB_REPOSITORY=o/r GITHUB_EVENT_NAME=push \
+    STUB_ORIGIN="o/r someone" STUB_CONCLUSION=success STUB_TREE="$(rev 'HEAD^{tree}')" \
+    GITHUB_OUTPUT="$out" EVENT_NAME=push PUSH_BEFORE_SHA="$before" PUSH_HEAD_SHA="$head" "$@" \
+    bash "$SCRIPT" 2>&1)" || rc=$?
+  if [ "$rc" -eq 0 ] && [ "$(cat "$out")" = "$expected" ] \
+    && [ "$(grep -c '^::notice title=CI already passed on this tree::Pull request #7 passed CI' <<<"$log")" -eq "$([ "$want" = "empty" ] && echo 1 || echo 0)" ]; then
+    pass "push: $label -> $want range"
+  else
+    fail "push: $label: expected the $want range, got rc=$rc [$(tr '\n' ' ' <"$out")] $log"
+  fi
+}
+readonly -f expect_push
+
+expect_push "one merged commit, same tree, CI Success" empty "$(rev HEAD^)"
+expect_push "another tree was tested" full "$(rev HEAD^)" STUB_TREE=dddddddddddddddddddddddddddddddddddddddd
+expect_push "CI failed on the pull request" full "$(rev HEAD^)" STUB_CONCLUSION=failure
+expect_push "the pull request came from Dependabot" full "$(rev HEAD^)" "STUB_ORIGIN=o/r dependabot[bot]"
+expect_push "GitHub does not answer" full "$(rev HEAD^)" GH_CLI=false
+expect_push "the proof script breaks (no repository name)" full "$(rev HEAD^)" GITHUB_REPOSITORY=
+expect_push "two commits in one push" full "$(rev HEAD~2)"
+for lock in package-lock.json engine/Cargo.lock .node-version .github/workflows/ci.yml; do
+  mkdir -p "$PROVEN/repo/$(dirname "$lock")"
+  echo "$lock" >"$PROVEN/repo/$lock"
+  git -C "$PROVEN/repo" add -A && git -C "$PROVEN/repo" commit --quiet -m "chore: $lock (#7)"
+  expect_push "$lock changed" full "$(rev HEAD^)"
+done
+echo "just a name" >"$PROVEN/repo/web/my-package-lock.json"
+git -C "$PROVEN/repo" add -A && git -C "$PROVEN/repo" commit --quiet -m "feat: four (#7)"
+expect_push "a file that only ends like a lockfile" empty "$(rev HEAD^)"
+# deploy-drift-dispatch.sh dispatches CI at main's tip after a merge that got no push run.
+# The commit is a proven one, but nobody asked, so nothing may call it proven.
+git -C "$PROVEN/repo" update-ref refs/remotes/origin/main HEAD
+: >"$PROVEN/out"
+(cd "$PROVEN/repo" && env GH_CLI="$PROVEN/bin/gh" GITHUB_REPOSITORY=o/r GITHUB_EVENT_NAME=workflow_dispatch \
+  STUB_ORIGIN="o/r someone" STUB_CONCLUSION=success STUB_TREE="$(rev 'HEAD^{tree}')" GITHUB_OUTPUT="$PROVEN/out" \
+  EVENT_NAME=workflow_dispatch DISPATCH_SHA="$(rev HEAD)" DEFAULT_BRANCH=main bash "$SCRIPT") >/dev/null 2>&1
+if grep -q '^base-sha=' "$PROVEN/out" && ! grep -q 'proven' "$PROVEN/out"; then
+  pass "workflow_dispatch on main's tip: a range, and no claim of a proof"
+else
+  fail "workflow_dispatch on main's tip: [$(tr '\n' ' ' <"$PROVEN/out")]"
+fi
+# HEAD is what the proof is about. If the checkout is another commit than the
+# pushed one, the proof says nothing.
+git -C "$PROVEN/repo" checkout --quiet HEAD^
+PUSHED="$(rev main)"
+expect_push "the checkout is not the pushed commit" full "$(rev main^)"
+
 # ---- workflow_dispatch: merge-base against the default branch --------------
 run_resolve EVENT_NAME=workflow_dispatch DISPATCH_SHA="$TOPIC_SHA" DEFAULT_BRANCH=main
 if [ "$RESOLVE_RC" -eq 0 ] &&
@@ -187,6 +276,10 @@ pin "ci.yml only cancels superseded pull-request runs (#9495)" \
   "$CI_YML" '^  cancel-in-progress: \$\{\{ github\.event_name == .pull_request. \}\}$'
 pin "ci.yml passes the push before SHA into the resolver (#9495)" \
   "$CI_YML" 'PUSH_BEFORE_SHA: \$\{\{ github\.event\.before \}\}'
+pin "ci-gate takes the proof from the resolver, not from the pair of commits" \
+  "$CI_YML" '^          PROVEN: \$\{\{ steps\.refs\.outputs\.proven \}\}$'
+pin "ci.yml gives the resolver a token to ask what CI already proved" \
+  "$CI_YML" '^          GH_TOKEN: \$\{\{ github\.token \}\}$'
 pin "ci.yml resolves the diff range through this script" \
   "$CI_YML" 'scripts/resolve-ci-diff-range\.sh'
 pin "ci-gate consumes the resolved base SHA" \
