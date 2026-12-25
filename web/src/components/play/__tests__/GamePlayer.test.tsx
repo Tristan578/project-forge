@@ -377,7 +377,7 @@ describe('GamePlayer', () => {
       expect(screen.getByText('Try again')).toBeDefined();
     });
 
-    it('waits for a large scene over a slow line, and not for one that stands still', async () => {
+    it('waits for a large scene over a slow line', async () => {
       const scene = new TextEncoder().encode(JSON.stringify({ game: { id: 'g', title: 'Big game', slug: 'my-awesome-game', sceneData: {} } }));
       const stream = (pieces: number) => new Response(new ReadableStream<Uint8Array>({
         async pull(controller) {
@@ -396,6 +396,22 @@ describe('GamePlayer', () => {
       await advance(4 * PLAY_GAME_FETCH_TIMEOUT_MS);
       expect(screen.getByText('Click to play')).toBeDefined();
       expect(screen.getByText('Big game')).toBeDefined();
+    });
+
+    it('gives up on a scene whose answer began and then stands still', async () => {
+      const silent = new Response(new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new TextEncoder().encode('{"game":')) }));
+      global.fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const reader = silent.body!.getReader();
+        return new Response(new ReadableStream<Uint8Array>({
+          start(controller) { init?.signal?.addEventListener('abort', () => controller.error(init.signal!.reason)); },
+          async pull(controller) { controller.enqueue((await reader.read()).value!); },
+        }));
+      }) as unknown as typeof global.fetch;
+      render(<GamePlayer userId="user-1" slug="my-awesome-game" />);
+      await advance(PLAY_GAME_FETCH_TIMEOUT_MS - 1000);
+      expect(screen.queryByText(/stopped for/)).toBeNull();
+      await advance(2000);
+      expect(screen.getByText(/Loading this game stopped for 15 seconds/)).toBeDefined();
     });
 
     it('reports a skipped engine origin and tags the one that served', async () => {
