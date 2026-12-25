@@ -218,6 +218,10 @@ fn the_geometry_of_a_nested_source_is_placed_where_the_object_is_in_the_world() 
 #[test]
 fn a_source_under_another_source_is_recorded_as_deleted_and_not_as_moved() {
     let mut app = app();
+    // A hidden part has no place, for the children that move either.
+    let table = find(&mut app, "table");
+    let hidden = app.world_mut().spawn(Transform::default()).id();
+    app.world_mut().entity_mut(table).insert_children(0, &[hidden]);
     merge(&mut app, &["table", "leg"], true, false);
     let action = app.world_mut().resource_mut::<HistoryStack>().pop_undo();
     let Some(UndoableAction::CombineMeshes { replaced, .. }) = action else { panic!("no merge was recorded") };
