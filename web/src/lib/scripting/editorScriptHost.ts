@@ -31,6 +31,7 @@ import {
 } from '@/lib/scripting/sandboxOrigin';
 import type { GameCameraData, ScriptLogEntry } from '@/stores/slices/types';
 import { connectDialogue, dialogueVariables } from './dialogueBridge';
+import { scriptTimeoutMessage } from './scriptTimeoutMessage';
 import type { Dispatch, ScriptDialogue, ScriptGameState, ScriptRunnerHost } from './scriptRunner';
 
 type Log = (entry: ScriptLogEntry) => void;
@@ -270,7 +271,8 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
   const say = (level: ScriptLogEntry['level'], message: string) => log({ entityId: '*', level, message, timestamp: Date.now() });
   const send: Dispatch = (command, payload) => engine.handle_command?.(command, payload);
   const checkOcclusion = createOcclusionChecks(send);
-  const leave = () => useEditorStore.getState().setEngineMode('edit');
+  // What the engine reported during a restart, which the editor did not follow then.
+  const leave = () => useEditorStore.setState({ engineMode: 'edit' });
   return {
     send,
     ui: () => ({ ui: useUIBuilderStore.getState().serialize(), sceneId: useEditorStore.getState().activeSceneId }),
@@ -278,6 +280,10 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
       if (!game.scripts().some(({ enabled }) => enabled)) return null;
       return {
         engine, createWorker: (fail) => createEditorWorker(log, fail), channels: editorChannels, game, dialogue, output: { ...output, log },
+        timeoutMessage: () => {
+          const { allScripts, sceneGraph } = useEditorStore.getState();
+          return scriptTimeoutMessage(allScripts, sceneGraph.nodes);
+        },
         hasEnded: () => useEditorStore.getState().engineMode === 'edit',
       };
     },

@@ -236,11 +236,12 @@ export function createGameSession(host: GameSessionHost): GameSession {
     setTimeout(() => {
       if (phase !== 'idle' || inEdit) return;
       try {
-        if (refusalOf(host.send('stop', {})) === null) return;
+        // Its answer sets the mode. An editor that shows Edit while the engine plays loses work (#10615).
+        const refusal = refusalOf(host.send('stop', {}));
+        if (refusal !== null) console.error('[GameSession] The engine refused to stop:', refusal);
       } catch (error) {
         console.error('[GameSession] The engine could not stop:', error);
       }
-      host.leave();
     });
   };
   const fail = (failure: SessionFailure) => {
