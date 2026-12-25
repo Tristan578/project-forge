@@ -18,6 +18,7 @@ const AUTO_DISMISS_MS = 5000;
  * - Auto-dismisses after 5 seconds.
  * - Dismissable via button or keyboard (Escape).
  * - Respects `prefers-reduced-motion`: shows a static badge instead of animation.
+ * - Not modal: the editor stays usable, and its shortcuts work.
  * - Does not block pointer events outside the centered card (confetti is pointer-events-none).
  */
 export function Celebration({ title, message, onDismiss }: CelebrationProps) {
@@ -54,7 +55,6 @@ export function Celebration({ title, message, onDismiss }: CelebrationProps) {
   return (
     <div
       role="dialog"
-      aria-modal="true"
       aria-label={title}
       className="celebration-overlay pointer-events-none fixed inset-0 z-[9999] flex items-center justify-center"
     >

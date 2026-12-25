@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use serde::Serialize;
 
 use super::asset_manager::AssetRef;
-use super::audio::{AudioData, AudioEnabled};
+use super::audio::{AudioBusConfig, AudioData, AudioEnabled};
 use super::csg::CsgMeshData;
 use super::entity_factory::Undeletable;
 use super::entity_id::{EntityId, EntityName, EntityVisible};
@@ -67,6 +67,54 @@ pub struct SceneSnapshot {
     /// Selection state at snapshot time.
     pub selected_ids: Vec<String>,
     pub primary_id: Option<String>,
+    /// The audio mixer. A script can change it, and it is saved with the scene.
+    pub audio_buses: AudioBusConfig,
+}
+
+impl SceneSnapshot {
+    /// The scene as its author made it, while a game runs or is paused. In Edit
+    /// mode this is `None`: the live scene is the author's (#10615).
+    ///
+    /// It holds the parts of a saved scene that a game can change: the objects and
+    /// the audio buses. The others (environment, quality, input bindings, assets
+    /// and so on) are only changed by the author and stay changed after Stop, so a
+    /// save reads them live.
+    ///
+    /// `editing` says that the editor shows Edit mode. The two can only disagree
+    /// through a bug. The author then changes the live scene, so the snapshot would
+    /// drop that work without a word: the live scene is the answer.
+    pub fn authored(&self, mode: EngineMode, editing: bool) -> Option<&Self> {
+        if editing && !mode.is_edit() {
+            tracing::error!("The editor shows Edit mode, but the engine is in {:?}; saving the live scene", mode);
+        }
+        (!mode.is_edit() && !editing).then_some(self)
+    }
+
+    /// For a scene that is opened while a game runs: from then on that is the
+    /// scene that Stop goes back to and that a save stores.
+    ///
+    /// Only the author opens a scene. `forge.scene.load` plays a transition and
+    /// loads nothing. If it ever does, it must not come here, or a save during Play
+    /// would store the scene of the game over the one that is open.
+    pub fn of_opened_scene(entities: &[EntitySnapshot], audio_buses: &AudioBusConfig) -> Self {
+        let mut children: Vec<(String, Vec<String>)> = Vec::new();
+        let mut index_of: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+        for entity in entities {
+            let Some(parent_id) = entity.parent_id.as_deref() else { continue };
+            let index = *index_of.entry(parent_id).or_insert_with(|| {
+                children.push((parent_id.to_string(), Vec::new()));
+                children.len() - 1
+            });
+            children[index].1.push(entity.entity_id.clone());
+        }
+        Self {
+            entities: entities.to_vec(),
+            children,
+            selected_ids: Vec::new(),
+            primary_id: None,
+            audio_buses: audio_buses.clone(),
+        }
+    }
 }
 
 /// Marker component for entities spawned during Play mode.
@@ -119,15 +167,10 @@ pub struct ModeRestoreSet;
 
 /// Systems that write `Physics2dData` / `Physics2dEnabled` from queued commands.
 ///
-/// Ordered AFTER [`ModeRestoreSet`]. The restore establishes the baseline, and a
-/// user edit that arrived in the same frame then applies on top of it. The other
-/// precedence — restore last — silently obliterates a change the user just made,
-/// with no feedback, which is the worse of the two failures.
-///
-/// Membership also buys a sync point. Bevy inserts an `ApplyDeferred` at every
-/// explicit ordering edge (`auto_insert_apply_deferred` is at its default here),
-/// so the restore's deferred inserts are FLUSHED before these systems run: they
-/// see the restored component and patch it, instead of racing a pending insert.
+/// Part of [`PlayCommandSet`], so BEFORE [`ModeRestoreSet`]: the snapshot of Play
+/// holds an edit that was sent with it, and Stop reverts what a script sent last.
+/// An edit that the author sends in the very frame of Stop is reverted too. The
+/// engine cannot tell the two apart (#10616; #9274 had chosen the other order).
 ///
 /// Ordering only, no run condition — these systems are always-active and
 /// metadata-only, and gating them to Edit mode would drop commands during Play.
@@ -142,14 +185,67 @@ pub struct Physics2dWriteSet;
 /// become an undo step (#10579). Applied before it, the restore reverts them.
 /// The edge also flushes deferred spawns, so that the restore can see them.
 ///
-/// Not here: `Physics2dWriteSet`, which is after the restore by an earlier
-/// decision (#9274). Ordering only, no run condition.
+/// Ordering only, no run condition.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PlayCommandSet;
 
 /// Systems that should only run during Play (not Paused, not Edit).
+///
+/// Ordered BEFORE [`ModeRestoreSet`], so that in the frame of Stop nothing of the
+/// game changes the scene after the restore, and the restore sees every object
+/// that the game made (#10641).
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PlaySystemSet;
+
+/// Systems that advance an animation. They also run in Edit mode, for a preview.
+///
+/// Ordered BEFORE [`ModeRestoreSet`]: they write authored components, and after the
+/// restore they would move the scene once more.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AnimationStepSet;
+
+/// Systems that set up or tear down the state of a running game when the mode
+/// changes: bodies, joints, controllers, runtime resources.
+///
+/// Ordered AFTER [`ModeRestoreSet`], so that they see the new mode in the frame of
+/// the change. One frame later, Rapier would step the restored scene once with the
+/// velocities of the game and move it for good (#10641).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ModeFollowSet;
+
+/// The drain of `component_resyncs`: after [`ModeRestoreSet`], which fills it too.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ComponentResyncSet;
+
+/// Every object that Stop has just put back. The restore writes all components, which
+/// counts as a change. A system that derives the `Transform` from a changed component
+/// (the pose of a clip, the depth of a sprite) must leave the restored one alone.
+///
+/// Kept for two frames, because such a system can run before the restore and see the
+/// change in the next one.
+#[derive(Component, Default)]
+pub struct JustRestored(bool);
+
+fn forget_restored(mut commands: Commands, mut restored: Query<(Entity, &mut JustRestored)>) {
+    for (entity, mut restored) in &mut restored {
+        if std::mem::replace(&mut restored.0, true) {
+            commands.entity(entity).remove::<JustRestored>();
+        }
+    }
+}
+
+/// The place of each group of systems around the change of mode. Which system belongs
+/// where is pinned by `every_bridge_system_has_a_place_around_the_mode_change`.
+pub struct ModeOrderPlugin;
+
+impl Plugin for ModeOrderPlugin {
+    fn build(&self, app: &mut App) {
+        app.configure_sets(Update, (PlayCommandSet, PlaySystemSet, AnimationStepSet).before(ModeRestoreSet))
+            .configure_sets(Update, (ModeFollowSet, ComponentResyncSet).after(ModeRestoreSet))
+            .add_systems(Update, super::skeletal_animation2d::stop_players_after_play.in_set(ModeFollowSet))
+            .add_systems(Last, forget_restored);
+    }
+}
 
 /// Run condition: true when in Edit mode.
 pub fn in_edit_mode(mode: Res<EngineMode>) -> bool {
@@ -201,6 +297,7 @@ pub fn snapshot_scene(
     // entity deleted during Play comes back stripped on Stop.
     tilemap_skeleton2d_query: &Query<(&EntityId, Option<&TilemapData>, Option<&TilemapEnabled>, Option<&super::skeleton2d::SkeletonData2d>, Option<&super::skeleton2d::SkeletonEnabled2d>, Option<&super::skeletal_animation2d::SkeletalAnimation2d>, Option<&LodData>, Option<&super::terrain::TerrainData>, Option<&super::terrain::TerrainMeshData>, Option<&super::animation_clip::AnimationClipData>)>,
     selection: &Selection,
+    audio_buses: &AudioBusConfig,
 ) -> SceneSnapshot {
     use std::collections::HashMap;
 
@@ -328,6 +425,7 @@ pub fn snapshot_scene(
         children,
         selected_ids: selection.selected_ids(),
         primary_id: selection.primary_id.clone(),
+        audio_buses: audio_buses.clone(),
     }
 }
 
@@ -350,6 +448,10 @@ pub fn restore_scene(
     meshes: &mut ResMut<Assets<Mesh>>,
     materials: &mut ResMut<Assets<StandardMaterial>>,
 ) {
+    // The state of the game ends here. A Stop and a Play can come in one update, and then
+    // no later system sees Edit.
+    commands.remove_resource::<super::game_components::GameComponentRuntime>();
+
     // 1. Collect existing entity IDs
     let existing_ids: Vec<String> = entity_query.iter().map(|(_, eid, ..)| eid.0.clone()).collect();
 
@@ -361,6 +463,7 @@ pub fn restore_scene(
 
     for (entity, eid, mut transform, mut name, mut visible, mat_data, light_data, phys_data) in entity_query.iter_mut() {
         if let Some(snap) = snapshot_map.get(eid.0.as_str()) {
+            commands.entity(entity).insert(JustRestored::default());
             // Restore transform
             *transform = snap.transform.to_transform();
             // Restore name
@@ -601,6 +704,22 @@ pub fn restore_scene(
             } else {
                 commands.entity(entity).remove::<PhysicsEnabled>();
             }
+            // A script can switch the 2D physics (#10616).
+            if let Some(ref p2d) = snap.physics2d_data {
+                commands.entity(entity).insert(p2d.clone());
+            } else {
+                commands.entity(entity).remove::<Physics2dData>();
+            }
+            if snap.physics2d_enabled {
+                commands.entity(entity).insert(Physics2dEnabled);
+            } else {
+                commands.entity(entity).remove::<Physics2dEnabled>();
+            }
+            if let Some(ref j2d) = snap.joint2d_data {
+                commands.entity(entity).insert(j2d.clone());
+            } else {
+                commands.entity(entity).remove::<PhysicsJoint2d>();
+            }
         }
     }
 
@@ -613,13 +732,14 @@ pub fn restore_scene(
             // bounded by what the running game deleted, and the per-frame drain
             // budget in `PendingCommands::take_component_resyncs` bounds the
             // cost of a game that deleted a great many.
-            super::entity_factory::spawn_from_snapshot(
+            let entity = super::entity_factory::spawn_from_snapshot(
                 commands,
                 meshes,
                 materials,
                 snap,
                 crate::core::component_resync::ResyncReport::Each,
             );
+            commands.entity(entity).insert(JustRestored::default());
         }
     }
 
@@ -756,6 +876,7 @@ mod scene_round_trip_tests {
             &procedural_joint_gc_camera_query,
             &tilemap_skeleton2d_query,
             &selection,
+            &AudioBusConfig::default(),
         );
     }
 

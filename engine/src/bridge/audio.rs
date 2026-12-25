@@ -115,73 +115,22 @@ pub(super) fn apply_audio_playback(
     }
 }
 
-/// System that applies pending audio bus updates (always-active for runtime audio mixing).
-pub(super) fn apply_audio_bus_updates(
+/// System that applies pending changes of the audio mixer, in their order
+/// (always-active: scripts can change it too).
+///
+/// The answer goes out also when a change did nothing. The editor shows a change
+/// before the engine has applied it, and this is what corrects it.
+pub(super) fn apply_audio_bus_changes(
     mut pending: ResMut<PendingCommands>,
     mut bus_config: ResMut<AudioBusConfig>,
 ) {
-    for update in pending.audio_bus_updates.drain(..) {
-        if let Some(bus) = bus_config.buses.iter_mut().find(|b| b.name == update.bus_name) {
-            if let Some(v) = update.volume {
-                bus.volume = v.clamp(0.0, 1.0);
-            }
-            if let Some(v) = update.muted {
-                bus.muted = v;
-            }
-            if let Some(v) = update.soloed {
-                bus.soloed = v;
-            }
-            events::emit_audio_buses_changed(&bus_config);
-        }
+    if pending.audio_bus_changes.is_empty() {
+        return;
     }
-}
-
-/// System that applies pending audio bus creation requests (always-active).
-pub(super) fn apply_audio_bus_creates(
-    mut pending: ResMut<PendingCommands>,
-    mut bus_config: ResMut<AudioBusConfig>,
-) {
-    for create in pending.audio_bus_creates.drain(..) {
-        // Prevent duplicates
-        if bus_config.buses.iter().any(|b| b.name == create.name) {
-            continue;
-        }
-        bus_config.buses.push(crate::core::audio::AudioBusDef {
-            name: create.name,
-            volume: create.volume.clamp(0.0, 1.0),
-            muted: create.muted,
-            soloed: create.soloed,
-            effects: vec![],
-        });
-        events::emit_audio_buses_changed(&bus_config);
+    for change in pending.audio_bus_changes.drain(..) {
+        bus_config.apply(change);
     }
-}
-
-/// System that applies pending audio bus deletion requests (always-active).
-pub(super) fn apply_audio_bus_deletes(
-    mut pending: ResMut<PendingCommands>,
-    mut bus_config: ResMut<AudioBusConfig>,
-) {
-    for delete in pending.audio_bus_deletes.drain(..) {
-        if delete.bus_name == "master" {
-            continue; // Cannot delete master
-        }
-        bus_config.buses.retain(|b| b.name != delete.bus_name);
-        events::emit_audio_buses_changed(&bus_config);
-    }
-}
-
-/// System that applies pending audio bus effects updates (always-active, Phase A-2).
-pub(super) fn apply_audio_bus_effects_updates(
-    mut pending: ResMut<PendingCommands>,
-    mut bus_config: ResMut<AudioBusConfig>,
-) {
-    for update in pending.audio_bus_effects_updates.drain(..) {
-        if let Some(bus) = bus_config.buses.iter_mut().find(|b| b.name == update.bus_name) {
-            bus.effects = update.effects;
-            events::emit_audio_buses_changed(&bus_config);
-        }
-    }
+    events::emit_audio_buses_changed(&bus_config);
 }
 
 /// Emit audio changed events on selection changes and audio data changes.
