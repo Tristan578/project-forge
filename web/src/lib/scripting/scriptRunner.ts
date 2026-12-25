@@ -24,7 +24,7 @@ import type {
 import type { DialogueConnection, DialogueMessage } from './dialogueBridge';
 import {
   createFrameAllowance, MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME,
-  MAX_WAITING_TICKS_OF_WORK,
+  MANY_MESSAGES, MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME, MAX_WAITING_TICKS_OF_WORK,
 } from './scriptLimits';
 import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
 
@@ -88,10 +88,19 @@ export interface ScriptGameState {
 
 type Message<T extends WorkerMessage['type']> = Extract<WorkerMessage, { type: T }>;
 
+export interface ScriptRunnerFailure {
+  /** `timeout`: no answer to a frame. `flood`: messages without end. `worker`: it cannot run. */
+  reason: 'timeout' | 'flood' | 'worker';
+  /** For the person. */
+  notice: string;
+  /** For the script console. */
+  log: string;
+}
+
 /** What to do with each kind of message. One that throws is reported, and the rest go on. */
 export interface ScriptRunnerOutput {
   log: (entry: ScriptLogEntry) => void;
-  /** Answer a command that the engine does not have. Returns whether it was one. */
+  /** Answer an allowed command that the engine does not have. Returns whether it was one. */
   localCommand: (command: string, payload: Record<string, unknown>) => boolean;
   hud: (elements: HudElement[]) => void;
   uiScreen: (message: Message<'ui_screen'>) => void | Promise<void>;
@@ -106,8 +115,8 @@ export interface ScriptRunnerOutput {
   score: (score: number) => void;
   /** Each full frame, as the engine sent it, and the time in the game. */
   frame: (frame: PlayFrame, elapsedMs: number) => void;
-  /** The scripts cannot go on, and have been stopped. `notice` is for the person, `log` for the script console. */
-  failed: (failure: { notice: string; log: string }) => void;
+  /** The scripts cannot go on, and have been stopped. Called once at most. */
+  failed: (failure: ScriptRunnerFailure) => void;
 }
 
 /** The dialogue of the game. Left out where there is none: its messages are then ignored. */
@@ -130,10 +139,16 @@ export interface ScriptRunnerHost {
   game: ScriptGameState;
   output: ScriptRunnerOutput;
   dialogue?: ScriptDialogue;
-  /** What to say when the scripts do not answer, if there is more to say than that. */
+  /**
+   * What to say to the author when the scripts do not answer. Left out where the host has
+   * words of its own for the failure, as the player has for a visitor.
+   */
   timeoutMessage?: () => string;
-  /** Whether the game is over although `stop` has not been called yet. Left out where the two are one. */
-  hasEnded?: () => boolean;
+  /**
+   * Whether the game is over although `stop` has not been called yet. Then what the scripts
+   * still ask for is ignored. `() => false` where the host calls `stop` as the game ends.
+   */
+  hasEnded: () => boolean;
 }
 
 export interface PlayFrame {
@@ -246,6 +261,14 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     return undefined;
   };
 
+  let worker: ScriptWorkerLike | null = null;
+  /** When each frame was sent that the worker has not answered. */
+  const unanswered: number[] = [];
+  let started = false;
+  /** Messages since the last answer, and how many were too many. */
+  let messages = 0;
+  let dropped = 0;
+
   const isStopped = () => stopped;
   const clearWatchdog = () => {
     if (watchdog) clearTimeout(watchdog);
@@ -263,11 +286,16 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     resetScriptRegistries();
     connection?.stop();
     connection = null;
+    // None yet when it fails while it is being made.
+    if (!worker) return;
+    worker.onmessage = null;
     worker.postMessage({ type: 'stop' });
     worker.terminate();
   };
   /** Stop now, not when the host gets to it: a dead worker must not look like one that runs. */
-  const fail = (failure: { notice: string; log: string }) => {
+  const fail = (failure: ScriptRunnerFailure) => {
+    // A failure that comes late belongs to a session that is over.
+    if (stopped) return;
     stop();
     output.failed(failure);
   };
@@ -283,14 +311,12 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     router.register(channel as AsyncRequest['channel'], handler);
   }
 
-  const worker = createWorker((message) => fail({ notice: message, log: message }));
-
   const allowances = {
     commands: createFrameAllowance(MAX_COMMANDS_PER_FRAME),
     dialogue: createFrameAllowance(MAX_DIALOGUE_MESSAGES_PER_FRAME),
     dialogueStarts: createFrameAllowance(MAX_DIALOGUE_STARTS_PER_FRAME),
     /** What scripts make dialogue do. All their calls in a frame share one walk's worth. */
-    dialogueWork: createFrameAllowance(dialogue?.workPerFrame ?? 0, MAX_WAITING_TICKS_OF_WORK),
+    dialogueWork: createFrameAllowance(Math.min(dialogue?.workPerFrame ?? 0, MAX_DIALOGUE_WORK), MAX_WAITING_TICKS_OF_WORK),
   };
   /** Whether one more message about dialogue is allowed. A refusal is reported once per session. */
   const allowDialogue = (type: string): boolean => {
@@ -302,20 +328,52 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     return false;
   };
 
-  worker.onmessage = async (e) => {
+  /**
+   * Whether this answers something the runner sent: the start, or a frame. Only that shows
+   * that the scripts are not stuck, and only that is free. An escaped script can post the
+   * same words, but then it counts like any other message.
+   */
+  const isAnswer = (data: unknown): boolean => {
+    if (!isRecord(data)) return false;
+    if (data.type === 'init_done' && !started) {
+      started = true;
+      return true;
+    }
+    if (data.type !== 'tick_done') return false;
+    const sentAt = unanswered.shift();
+    if (sentAt === undefined) return false;
+    if (messages > MANY_MESSAGES && performance.now() - sentAt > WATCHDOG_TIMEOUT_MS) endFlood();
+    messages = 0;
+    dropped = Math.max(dropped - MAX_MESSAGES_PER_FRAME, 0);
+    return true;
+  };
+  const endFlood = () => fail({
+    reason: 'flood',
+    notice: 'A script sent messages without end. Play mode stopped.',
+    log: 'A script sent messages without end. Play mode stopped.',
+  });
+
+  const onMessage = async (e: MessageEvent) => {
     // Sent before Stop, arrived after it.
     if (stopped) return;
-    // Clear watchdog on any response — worker is alive
-    clearWatchdog();
+    if (isAnswer(e.data)) {
+      if (isStopped()) return;
+      clearWatchdog();
+    } else if (++messages > MAX_MESSAGES_PER_FRAME) {
+      reportLimit('messages', 'Scripts sent too many messages in one frame. The others were ignored.');
+      dropped += 1;
+      if (dropped > MAX_DROPPED_MESSAGES) endFlood();
+      return;
+    }
     const msg = readWorkerMessage(e.data);
     if (msg === null) {
       const type = isRecord(e.data) && typeof e.data.type === 'string' ? ` ("${e.data.type.slice(0, 40)}")` : '';
-      reportLimit('message', `A script sent something the editor could not read${type}. It was ignored.`);
+      reportLimit('message', `A script sent something that could not be read${type}. It was ignored.`);
       return;
     }
     // The game has ended, but a message sent before that can still arrive. Its
     // commands would change the authored scene (#10579). Logs still count.
-    if (hasEnded?.() && msg.type !== 'log' && msg.type !== 'error') return;
+    if (hasEnded() && msg.type !== 'log' && msg.type !== 'error') return;
     // What was done before was not asked for by this script message.
     dialogue?.takeWork();
     try {
@@ -339,13 +397,6 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
         for (const cmd of msg.commands.slice(0, allowed)) {
           if (!isRecord(cmd) || typeof cmd.cmd !== 'string') continue;
           const { cmd: cmdName, ...payload } = cmd;
-          try {
-            if (output.localCommand(cmdName, payload)) continue;
-          } catch (error) {
-            // One bad command must not take the rest of the frame with it.
-            reportDispatchFailure(cmdName, { success: false, error: error instanceof Error ? error.message : 'it failed' });
-            continue;
-          }
           if (!isScriptAllowedCommand(cmdName)) {
             // THE AUTHOR HAS TO SEE THIS. A `console.warn` alone puts the
             // only signal in the browser devtools rather than the in-editor
@@ -366,6 +417,13 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
               message: `Blocked command "${cmdName}" — not in the script allowlist. If a forge.* method sent this, that method has no engine implementation.`,
               timestamp: Date.now(),
             });
+            continue;
+          }
+          try {
+            if (output.localCommand(cmdName, payload)) continue;
+          } catch (error) {
+            // One bad command must not take the rest of the frame with it.
+            reportDispatchFailure(cmdName, { success: false, error: error instanceof Error ? error.message : 'it failed' });
             continue;
           }
           dispatchCommand(cmdName, payload);
@@ -455,20 +513,20 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
       case 'init_done':
         // The worker finished `init`. It exists for the sandboxed frame,
         // which reads the worker's first message as "the scripts started"
-        // (see scriptWorker.ts). Nothing to do here beyond the watchdog
-        // clear above: it is not a command, a log, or an error.
+        // (see scriptWorker.ts). Nothing to do here beyond `isAnswer`
+        // above: it is not a command, a log, or an error.
         break;
       case 'tick_done':
-        // The worker finished a tick. It is needed for the watchdog clear
-        // above, because a script that never calls forge.* posts nothing else
-        // and Play stopped after 5 s (#10286), and for the limits.
+        // The worker finished a tick. `isAnswer` above clears the watchdog with
+        // it, because a script that never calls forge.* posts nothing else
+        // and Play stopped after 5 s (#10286). It is needed for the limits too.
         for (const allowance of Object.values(allowances)) allowance.tickDone();
         break;
     }
   };
 
   const post = (message: object) => {
-    if (!stopped) worker.postMessage(message);
+    if (!stopped) worker?.postMessage(message);
   };
   const gameEvent = ({ eventName, sourceEntityId, targetEntityId }: ScriptGameEvent) =>
     post({ type: 'GAME_EVENT', eventName, sourceEntityId, targetEntityId });
@@ -495,7 +553,7 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     activeSkin,
   }]));
 
-  worker.postMessage({
+  const init = () => post({
     type: 'init',
     scripts: game.scripts(),
     entities: {},
@@ -517,10 +575,25 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     ...game.localization(),
     dialogueVariables: dialogue?.variables() ?? {},
   });
-  connection = dialogue?.connect(post) ?? null;
 
-  const scenes = game.scenes();
-  worker.postMessage({ type: 'scene_info', currentScene: scenes.current, allSceneNames: scenes.all });
+  try {
+    // It can fail before it is even returned, and `fail` has then stopped the session.
+    const made = createWorker((message) => fail({ reason: 'worker', notice: message, log: message }));
+    if (stopped) made.terminate();
+    else {
+      worker = made;
+      worker.onmessage = onMessage;
+      init();
+    }
+    // Each step can end the session too, and nothing would then end what the next one starts.
+    if (!stopped) connection = dialogue?.connect(post) ?? null;
+    const scenes = game.scenes();
+    post({ type: 'scene_info', currentScene: scenes.current, allSceneNames: scenes.all });
+  } catch (error) {
+    // The host gets no runner to stop, so nothing may be left running.
+    stop();
+    throw error;
+  }
 
   /** When the last tick came, or `null` when the game has been paused since. */
   let lastTick: number | null = performance.now();
@@ -536,11 +609,12 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     // Whoever reads the frame may end the game.
     if (isStopped()) return;
 
-    // Start watchdog — if Worker doesn't respond in 5s, terminate it
+    // Start watchdog — if Worker doesn't answer a frame in 5s, terminate it
     watchdog ??= setTimeout(() => {
       console.error('[ScriptRunner] Worker timeout — possible infinite loop. Terminating.');
       const message = timeoutMessage?.();
       fail({
+        reason: 'timeout',
         notice: message ?? 'Script timed out — possible infinite loop detected. Play mode stopped.',
         log: message ?? 'Script execution timed out (possible infinite loop). Play mode stopped.',
       });
@@ -588,12 +662,13 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     const entitiesDelta = entityDelta.computeDelta(entitiesSnapshot);
     const entityInfosDelta = entityInfoDelta.computeDelta(entityInfosSnapshot);
 
+    unanswered.push(now);
     for (const allowance of Object.values(allowances)) allowance.tick();
     // Paid for out of what the scripts may cause in this frame.
     dialogue?.takeWork();
     connection?.sendVariables();
     if (dialogue) allowances.dialogueWork.take(dialogue.takeWork());
-    worker.postMessage({
+    post({
       type: 'tick',
       dt,
       elapsed,

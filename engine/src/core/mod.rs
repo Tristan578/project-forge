@@ -20,6 +20,7 @@ pub mod camera_presets;
 pub mod character_controller;
 #[cfg(test)]
 mod character_ground_tests;
+pub mod command_errors;
 pub mod commands;
 pub mod component_carry;
 pub mod component_resync;

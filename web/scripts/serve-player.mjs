@@ -33,8 +33,8 @@ const bucketOf = (directories) => ({
 
 /**
  * @param {{ directories: string[], siteOrigins: string, engineOrigin?: string, port?: number,
- *   alter?: (pathname: string, headers: Headers) => void }} options `alter` changes the headers of
- *   an answer, so that a test can show what happens without one of them.
+ *   alter?: (pathname: string, headers: Headers) => void | Promise<void> }} options `alter` changes the
+ *   headers of an answer, or holds it back, so that a test can show what happens then.
  * @returns {Promise<{ base: string, close(): Promise<void> }>}
  */
 export async function servePlayer({ directories, siteOrigins, engineOrigin = '', port = 0, alter }) {
@@ -43,7 +43,7 @@ export async function servePlayer({ directories, siteOrigins, engineOrigin = '',
     try {
       const answer = await worker.fetch(new Request(`http://${request.headers.host}${request.url}`, { method: request.method }), env);
       const headers = new Headers(answer.headers);
-      alter?.(request.url, headers);
+      await alter?.(request.url, headers);
       response.writeHead(answer.status, Object.fromEntries(headers));
       response.end(Buffer.from(await answer.arrayBuffer()));
     } catch (error) {
