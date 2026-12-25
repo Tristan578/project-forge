@@ -42,5 +42,5 @@ it('can be read in the browser when it is built for work on this machine, and is
     expect(deployed[index].length).toBeLessThan(code.length / 2);
   });
   // Before the engine, on a phone. See section 8 of specs/2026-12-23-published-game-ui.md.
-  expect(gzipSync(deployed[0]).length).toBeLessThan(50 * 1024);
+  expect(gzipSync(deployed[0]).length).toBeLessThan(55 * 1024);
 }, 30_000);

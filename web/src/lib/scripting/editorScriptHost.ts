@@ -32,7 +32,7 @@ import {
 } from '@/lib/scripting/sandboxOrigin';
 import { dismissToast, showError, showLoading, showPersistentError, showPersistentWarning } from '@/lib/toast';
 import type { GameCameraData, ScriptLogEntry } from '@/stores/slices/types';
-import { DEFAULT_TRANSITION } from '@/stores/slices/types';
+import { DEFAULT_TRANSITION, MAX_TRANSITION_MS } from '@/lib/scenes/sceneTransition';
 import { findEditorLevel, openEditorLevel } from './editorLevel';
 import { scriptTimeoutMessage } from './scriptTimeoutMessage';
 import type { Dispatch, ScriptGameState, ScriptRunnerHost } from './scriptRunner';
@@ -218,8 +218,6 @@ function putCamerasBack(): void {
   useEditorStore.setState({ allGameCameras: cameras });
 }
 
-/** A script can ask for any length. */
-const MAX_TRANSITION_MS = 5000;
 
 const LOADING_LEVEL = 'loading-level';
 /** A wait that is shorter than this is not worth a word. */

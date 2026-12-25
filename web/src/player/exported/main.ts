@@ -42,7 +42,7 @@ export interface ExportedGame {
 }
 
 /** The parts of the published player's page that lie over the game. */
-const PARTS = ['ui', 'hud', 'won', 'notice', 'busy', 'stopped', 'status'];
+const PARTS = ['ui', 'hud', 'won', 'cover', 'notice', 'busy', 'stopped', 'status'];
 
 /** Put the canvas in a box of the same size, with everything that is drawn over it. */
 function addScreen(canvas: HTMLCanvasElement): void {

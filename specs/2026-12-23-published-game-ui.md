@@ -244,7 +244,7 @@ Beyond the limits the game goes on without the part, and it is reported once. Th
 | `sonner`, with the React parts it needs | about 9 KB | No |
 | `lucide-react` | Not measured | No, the icons are drawn in CSS |
 
-`player.js` is 28 KB compressed. With 4a it is 43 KB, not the 36 KB that was expected: the session and the renderer are larger than the readers and layout rules that were measured. With 4b it is 47 KB. **Limit: 50 KB**, which was 45 KB before 4b. `bundle.test.ts` fails above it, and for any other package, store, component or monitoring code. Both readers import `sceneMessages`, which shows toasts; they get a function to report with instead.
+`player.js` is 28 KB compressed. With 4a it is 43 KB, not the 36 KB that was expected: the session and the renderer are larger than the readers and layout rules that were measured. With 4b it is 47 KB. Conversations and other scenes (#10819) bring it to 51 KB. **Limit: 55 KB**, which was 45 KB before 4b and 50 KB before #10819. `bundle.test.ts` fails above it, and for any other package, store, component or monitoring code. Both readers import `sceneMessages`, which shows toasts; they get a function to report with instead.
 
 ## 9. Order
 
@@ -304,7 +304,7 @@ Beyond the limits the game goes on without the part, and it is reported once. Th
 - Given a screen reader, then each line is read once and whole, with its speaker.
 - Given a tree that loops or is far too large, then it ends with a report and the game goes on.
 
-**The bundle** has no package but `zustand/vanilla` and is at most 50 KB compressed.
+**The bundle** has no package but `zustand/vanilla` and is at most 55 KB compressed.
 
 ## 11. Not in this spec
 

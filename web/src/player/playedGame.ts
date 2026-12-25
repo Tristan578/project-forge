@@ -2,8 +2,7 @@
  * A published game while it runs: gives the session the engine's events, the scene as the
  * state of the game, its screens, and the player's own (`gameSession.ts`).
  *
- * Calls that need a service of ours, or another scene, fail with a reason. There is no
- * sound yet.
+ * Calls that need a service of ours fail with a reason. There is no sound yet.
  */
 import { setPlayerHealth } from '@/lib/gameSession/playerHealth';
 import { valueOfCollectible } from '@/lib/gameSession/collectibles';
@@ -25,9 +24,10 @@ import { createUiRenderer, type Insets } from '@/lib/gameUi/uiRenderer';
 import { readSceneScripts } from '@/lib/scripting/sceneScripts';
 import type { PlayFrame } from '@/lib/scripting/scriptRunner';
 import type { ScriptWorkerLike } from '@/lib/scripting/sandboxOrigin';
-import { createGameSession, type SessionScripts } from '@/lib/gameSession/gameSession';
+import { createGameSession, type GameLevel, type SessionScripts } from '@/lib/gameSession/gameSession';
 import type { ScriptFailure } from '@/lib/play/playerMessages';
-import type { GameCameraData } from '@/stores/slices/types';
+import type { GameCameraData, SceneTransitionConfig } from '@/stores/slices/types';
+import { findLevel, type PlayedLevels } from './levels';
 import { loadLockedWorker, WorkerRefused, type LoadingWorker } from './lockedWorker';
 import { LOADING, STARTED, type Screen } from './screen';
 
@@ -58,11 +58,26 @@ export interface PlayedGameHost {
   /** Where the game is, as in "Sound is not available in a published game". */
   place: string;
   loadWorker: () => LoadingWorker;
+  /** The scenes of the game. Left out for one that has only the first. */
+  levels?: PlayedLevels | undefined;
   /** Add to a frame what the engine does not know. */
   frame?: (frame: PlayFrame) => PlayFrame;
 }
 
 const PUBLISHED: PlayedGameHost = { place: 'a published game', loadWorker: () => loadLockedWorker('script-worker.js') };
+
+/** What the game needs of one scene. */
+function openScene(scene: unknown) {
+  const { scripts, tooLarge } = readSceneScripts(scene);
+  return {
+    scene,
+    scripts,
+    tooLarge,
+    hasScripts: scripts.length > 0,
+    sceneId: readSceneId(scene),
+    ui: readGameUi(isRecord(scene) ? scene[GAME_UI_SCENE_KEY] : null, (message) => console.warn(`[Game] ${message}`)),
+  };
+}
 
 export interface PlayedGame {
   /** The parts of the game's area that a notch covers. */
@@ -89,19 +104,22 @@ export interface PlayedGame {
  */
 export function createPlayedGame(
   scene: unknown, game: HTMLElement, getEngine: () => Pick<PlayEngineRuntime, 'handle_command'> | null, screen: Screen, failed: (reason: ScriptFailure) => void,
-  { place, loadWorker, frame = (same) => same }: PlayedGameHost = PUBLISHED,
+  { place, loadWorker, levels, frame = (same) => same }: PlayedGameHost = PUBLISHED,
 ): PlayedGame {
   const send = (command: string, payload: unknown) => getEngine()?.handle_command(command, payload);
   const frames = createPlayTickFrames();
   /** The visitor asked for the next start, and hears of it. A script that starts the game again says nothing. */
   let asked = false;
   let ended = false;
+  let waits = 0;
   /** The worker of the next session, and the same one once it may be used. */
   let loading: LoadingWorker | null = null;
   let locked: ScriptWorkerLike | null = null;
 
-  const { scripts, tooLarge } = readSceneScripts(scene);
-  const hasScripts = scripts.length > 0;
+  const first = openScene(scene);
+  /** The scene that plays. */
+  let current = { ...first, name: levels?.list[0]?.name ?? 'Main' };
+  const names = levels?.list.map(({ name }) => name) ?? [current.name];
   const load = () => (loading ??= loadWorker());
   const dropWorker = () => {
     loading?.cancel();
@@ -109,9 +127,21 @@ export function createPlayedGame(
     locked = null;
   };
 
+  /** @returns A function for the end of the wait. */
+  const showSlow = () => {
+    waits += 1;
+    const slow = setTimeout(() => { if (!ended) screen.loading(true); }, SHOW_LOADING_AFTER_MS);
+    return () => {
+      clearTimeout(slow);
+      waits -= 1;
+      // A restart can wait for its scripts while a scene that nobody needs any more is still coming.
+      if (waits === 0) screen.loading(false);
+    };
+  };
+
   const ready = async (): Promise<boolean> => {
     if (ended) return false;
-    if (!hasScripts) return true;
+    if (!current.hasScripts) return true;
     const mine = load();
     try {
       const worker = await withTimeout(mine.ready, PLAYER_SCRIPTS_LOAD_TIMEOUT_MS, 'Script worker');
@@ -131,6 +161,7 @@ export function createPlayedGame(
     screen.won(false);
     screen.scriptsStopped([]);
     screen.say('');
+    screen.uncover(true);
     screen.stopped(WORDS[reason]);
     failed(reason);
   }
@@ -143,8 +174,9 @@ export function createPlayedGame(
   }
 
   const scriptsOf = (worker: ScriptWorkerLike): SessionScripts => {
+    const { scene: played, scripts, tooLarge, name: sceneName } = current;
     // Read again for each session, because scripts change the cameras.
-    const data = readPlayDataFromSceneData(scene);
+    const data = readPlayDataFromSceneData(played);
     const cameras: Record<string, GameCameraData> = data.allGameCameras;
     const cameraId = data.activeGameCameraId;
     let lines = 0;
@@ -176,9 +208,9 @@ export function createPlayedGame(
       game: {
         scripts: () => scripts.map((script) => ({ ...script, enabled: true })),
         // The engine reports each type with its first frame.
-        entities: () => entitiesOf(scene).flatMap(({ entityId, name }) =>
+        entities: () => entitiesOf(played).flatMap(({ entityId, name }) =>
           (typeof entityId === 'string' ? [{ entityId, name: typeof name === 'string' ? name : '', type: 'unknown' }] : [])),
-        scenes: () => ({ current: 'Main', all: ['Main'] }),
+        scenes: () => ({ current: sceneName, all: names }),
         localization: () => ({ locales: {}, sourceLocale: 'en', previewLocale: null }),
         skeletons2d: () => data.skeletons2d,
         tilemaps: () => data.tilemaps,
@@ -215,14 +247,13 @@ export function createPlayedGame(
     };
   };
 
-  const ui = readGameUi(isRecord(scene) ? scene[GAME_UI_SCENE_KEY] : null, (message) => console.warn(`[Game] ${message}`));
   const dialogue = createGameDialogue(isRecord(scene) ? scene[DIALOGUE_SCENE_KEY] : null, (message) => console.warn(`[Game] ${message}`));
   const session = createGameSession({
     send,
     dialogue,
-    ui: () => ({ ui, sceneId: readSceneId(scene) }),
+    ui: () => current,
     scripts: () => {
-      if (!hasScripts) return null;
+      if (!current.hasScripts) return null;
       if (!locked) throw new Error('its scripts are not loaded');
       const worker = locked;
       // One worker is one session.
@@ -230,24 +261,37 @@ export function createPlayedGame(
       locked = null;
       return scriptsOf(worker);
     },
-    restarting: () => { if (hasScripts) load(); },
+    ...(levels && {
+      levels: {
+        find: (name: string) => {
+          const found = findLevel(levels, name);
+          if (!(found instanceof Promise)) return found;
+          const done = showSlow();
+          return found.finally(done);
+        },
+        enter: (next: GameLevel | null) => { current = next ? { ...openScene(next.scene), name: next.name } : { ...first, name: names[0] }; },
+        refused: screen.notice,
+        cover: (_name: string, transition: Partial<SceneTransitionConfig>) => screen.cover(transition),
+      },
+    }),
+    restarting: () => { if (current.hasScripts) load(); },
     ready: async () => {
       screen.stopped(null);
       if (asked) screen.say(LOADING);
-      const slow = setTimeout(() => screen.loading(true), SHOW_LOADING_AFTER_MS);
+      const done = showSlow();
       const mayPlay = await ready();
-      clearTimeout(slow);
-      screen.loading(false);
+      done();
       return mayPlay;
     },
     valueOfCollectible: (entityId) => {
-      const { allGameComponents } = readPlayDataFromSceneData(scene);
+      const { allGameComponents } = readPlayDataFromSceneData(current.scene);
       return valueOfCollectible(Object.hasOwn(allGameComponents, entityId) ? allGameComponents[entityId] : []);
     },
     begin: () => {
       screen.scriptsStopped([]);
       screen.hud([]);
       screen.won(false);
+      screen.uncover();
       if (asked) screen.say(STARTED);
       asked = false;
     },
@@ -261,7 +305,7 @@ export function createPlayedGame(
 
   const endWins = session.onChange(() => screen.won(session.showsWin()));
 
-  if (hasScripts) load();
+  if (current.hasScripts) load();
   const renderer = createUiRenderer({
     root: document.getElementById('ui')!, game, session,
     // Only the browser's own full screen listens to Escape in a menu.
@@ -298,6 +342,7 @@ export function createPlayedGame(
         // `forge.scene.reset()`, which goes back to the editor there.
         if (!session.engineMode(mode) && mode === 'edit' && wasPlaying) {
           screen.scriptsStopped([]);
+          screen.uncover(true);
           screen.stopped('The game has ended.');
         }
         return;

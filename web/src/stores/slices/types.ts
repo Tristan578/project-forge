@@ -82,12 +82,7 @@ export interface SceneTransitionConfig {
   easing: 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
 }
 
-export const DEFAULT_TRANSITION: SceneTransitionConfig = {
-  type: 'fade',
-  duration: 500,
-  color: '#000000',
-  easing: 'ease-in-out',
-};
+export { DEFAULT_TRANSITION } from '@/lib/scenes/sceneTransition';
 
 // Quality preset type
 export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra' | 'custom';

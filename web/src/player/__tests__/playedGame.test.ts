@@ -8,6 +8,8 @@ import { WATCHDOG_TIMEOUT_MS } from '@/lib/scripting/scriptRunner';
 import { SHOW_WIN_AFTER_MS } from '@/lib/gameSession/gameSession';
 import { MENU_WAIT_MS } from '@/lib/gameUi/menuInput';
 import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
+import type { PlayedLevels } from '../levels';
+import { loadLockedWorker } from '../lockedWorker';
 import { createPlayedGame } from '../playedGame';
 import { createScreen } from '../screen';
 
@@ -40,17 +42,19 @@ const sent = (command: string) => engine.handle_command.mock.calls.filter(([name
 const failed = vi.fn();
 const text = (id: string) => document.getElementById(id)!.textContent;
 
-function setUp(scene: unknown = SCENE) {
+function setUp(scene: unknown = SCENE, levels?: PlayedLevels) {
   let restart = () => {};
-  const scripts = createPlayedGame(scene, document.querySelector('canvas')!, () => engine, createScreen(() => restart()), failed);
+  const scripts = createPlayedGame(scene, document.querySelector('canvas')!, () => engine, createScreen(() => restart()), failed, {
+    place: 'a published game', loadWorker: () => loadLockedWorker('script-worker.js'), levels,
+  });
   restart = scripts.restart;
   const mode = (value: string) => scripts.onEvent('ENGINE_MODE_CHANGED', { mode: value });
   const tick = (changedEntities = {}) => scripts.onEvent('PLAY_TICK_DELTA', { inputState, changedEntities });
   return { scripts, mode, tick };
 }
 /** Up to the first frame, as `startPublishedGame` does it. */
-async function playing() {
-  const game = setUp();
+async function playing(levels?: PlayedLevels) {
+  const game = setUp(SCENE, levels);
   const mayPlay = game.scripts.ready();
   ready();
   expect(await mayPlay).toBe(true);
@@ -72,6 +76,7 @@ beforeEach(() => {
   FakeWorker.made = [];
   vi.stubGlobal('Worker', FakeWorker);
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
   vi.stubGlobal('CSS', { supports: () => true });
   for (const method of ['error', 'warn', 'info'] as const) vi.spyOn(console, method).mockImplementation(() => {});
   const html = readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -598,5 +603,84 @@ describe('conversations', () => {
     await passed(20);
     expect(box()).toBeNull();
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('could not be read'));
+  });
+});
+
+describe('another scene of the game', () => {
+  const CAVE = {
+    sceneId: 'b',
+    entities: [{ entityId: 'bat', name: 'Bat', scriptData: { source: 'fly()', enabled: true } }],
+    gameUi: JSON.stringify({ screens: [{ id: 'depth', name: 'Depth', showOnStart: true, widgets: [], sceneIds: ['b'] }] }),
+  };
+  const list = [{ id: 'a', name: 'Meadow' }, { id: 'b', name: 'Cave' }];
+  const loads = (sceneName: string, transition = {}) => worker().say({ type: 'scene_load', sceneName, transition, state: '{"lives":2}' });
+  const isHidden = (id: string) => document.getElementById(id)!.hidden;
+  const commands = () => engine.handle_command.mock.calls.map(([name]) => name);
+
+  it('plays with its own objects, scripts and screens, covered until then, and the first one comes back', async () => {
+    const load = vi.fn(() => Promise.resolve({ scene: CAVE }));
+    const { mode } = await playing({ list, load });
+    expect(worker().posted[0]).toMatchObject({ scenes: { current: 'Meadow', all: ['Meadow', 'Cave'] } });
+    loads('Cave', { duration: 400, color: 'red' });
+    await passed();
+    expect(load).toHaveBeenCalledWith('b');
+    expect([isHidden('cover'), document.getElementById('cover')!.style.backgroundColor]).toEqual([false, 'red']);
+    expect(commands()).not.toContain('stop');
+    await passed(200);
+    expect(commands()).toContain('stop');
+    mode('edit');
+    ready();
+    await passed();
+    expect(sent('play').at(-1)).toEqual({ level: JSON.stringify(CAVE) });
+    expect(isHidden('cover')).toBe(false);
+    mode('play');
+    expect(worker().posted[0]).toMatchObject({ scripts: [{ entityId: 'bat' }], state: '{"lives":2}', scenes: { current: 'Cave' } });
+    expect(document.querySelectorAll('#ui [role], #ui > *')).not.toHaveLength(0);
+    await passed(200);
+    expect(isHidden('cover')).toBe(true);
+
+    loads('Meadow', { type: 'instant' });
+    await passed();
+    mode('edit');
+    ready();
+    await passed();
+    expect(sent('play').at(-1)).toEqual({});
+    mode('play');
+    expect(isHidden('cover')).toBe(true);
+    expect(worker().posted[0]).toMatchObject({ scripts: [{ entityId: 'hero' }], scenes: { current: 'Meadow' } });
+  });
+
+  it('that does not come lets the game go on, with a message, and one that takes long says so', async () => {
+    let fail = () => {};
+    const { mode } = await playing({ list, load: () => new Promise((_, reject) => { fail = () => reject(new Error('offline')); }) });
+    loads('Cave');
+    mode('paused');
+    await passed(299);
+    expect(isHidden('busy')).toBe(true);
+    await passed(1);
+    expect(isHidden('busy')).toBe(false);
+    fail();
+    await passed();
+    expect([isHidden('busy'), isHidden('cover'), isHidden('notice')]).toEqual([true, true, false]);
+    expect(text('notice-text')).toBe('The scene "Cave" could not be loaded.');
+    expect(commands().slice(-2)).toEqual(['pause', 'resume']);
+  });
+
+  it('that the game does not have, or not any more, is said', async () => {
+    const { mode } = await playing({ list, load: () => Promise.resolve('This game has been updated.') });
+    loads('Sky');
+    expect(text('notice-text')).toBe('This game has no scene "Sky".');
+    loads('Cave');
+    mode('paused');
+    await passed();
+    expect(text('notice-text')).toBe('This game has been updated.');
+  });
+
+  it('shows no more loading after the game was stopped', async () => {
+    const { scripts } = await playing({ list, load: () => new Promise(() => {}) });
+    loads('Cave');
+    scripts.stop();
+    await passed(1000);
+    expect(isHidden('busy')).toBe(true);
   });
 });
