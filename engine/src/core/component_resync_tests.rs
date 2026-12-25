@@ -602,12 +602,13 @@ const FACTORY_SRC: &str = include_str!("entity_factory.rs");
 /// `ComponentResync::Joint {` carries the brace deliberately: without it the
 /// needle also matches `ComponentResync::Joint2d {`, and the 3D arm would pass
 /// on its 2D neighbour's push.
-const ARM_MARKERS: [(&str, &str); 19] = [
+const ARM_MARKERS: [(&str, &str); 20] = [
     ("TransformChange", "ComponentResync::Transform {"),
     ("MultiTransformChange", "ComponentResync::Transform {"),
     ("MaterialChange", "ComponentResync::Material {"),
     ("LightChange", "ComponentResync::Light {"),
     ("PhysicsChange", "ComponentResync::Physics {"),
+    ("PhysicsToggle", "ComponentResync::Physics {"),
     ("ScriptChange", "ComponentResync::Script {"),
     ("AudioChange", "ComponentResync::Audio {"),
     ("ParticleChange", "ComponentResync::Particle {"),
@@ -644,7 +645,8 @@ const OWN_QUEUE_ARMS: [(&str, &str); 2] = [
 ///   `spawn_from_snapshot` moves the whole entity, and the scene-graph event
 ///   plus `resyncs_for_snapshot` cover it — the latter pinned by
 ///   [`spawn_from_snapshot_queues_re_reports`] below.
-const EXEMPT_ARMS: [(&str, &str); 12] = [
+const EXEMPT_ARMS: [(&str, &str); 13] = [
+    ("Group", "never reaches execute_undo/execute_redo: `single_steps` takes it apart, and each part reports itself"),
     (
         "QualityChange",
         "apply_undo_requests/apply_redo_requests write the global QualitySettings resource; bridge::query::emit_quality_on_change uses resource change detection without a selection gate",

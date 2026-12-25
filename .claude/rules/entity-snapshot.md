@@ -32,7 +32,7 @@ paths:
 - Struct fields: `SelectionChangedEvent { selected_ids, primary_id, primary_name }` — NOT a unit struct. New systems must construct it properly
 
 ## History System
-- `UndoableAction` enum: TransformChange, MultiTransformChange, Rename, Spawn, Delete, Duplicate, VisibilityChange, MaterialChange, LightChange, PhysicsChange, ScriptChange, AudioChange, ReverbZoneChange, ParticleChange, ShaderChange, CsgOperation, TerrainChange, ExtrudeShape, LatheShape, ArrayEntity, CombineMeshes, JointChange, GameComponentChange, AnimationClipChange, SpriteChange, Physics2dChange, Physics2dToggle, Joint2dChange, TilemapChange, SkeletonChange, GameCameraChange, ActiveGameCameraChange, QualityChange
+- `UndoableAction` enum: TransformChange, MultiTransformChange, Rename, Spawn, Delete, Duplicate, VisibilityChange, MaterialChange, LightChange, PhysicsChange, ScriptChange, AudioChange, ReverbZoneChange, ParticleChange, ShaderChange, CsgOperation, TerrainChange, ExtrudeShape, LatheShape, ArrayEntity, CombineMeshes, JointChange, GameComponentChange, AnimationClipChange, SpriteChange, Physics2dChange, Physics2dToggle, Joint2dChange, TilemapChange, SkeletonChange, GameCameraChange, ActiveGameCameraChange, QualityChange, PhysicsToggle, Group
 - **Despawning a parent despawns its children (#10579).** `Delete` records the whole tree, each object with its parent and its place (`core/entity_tree.rs`), as one step per delete request. A history arm that removes an entity calls `despawn_recorded(ids)`, never `despawn()`: reparenting is not in the history, so an object that no step holds can sit under it, and that object moves to the top level instead
 - While a game runs, `HistoryStack::push` keeps nothing but `QualityChange` (#10608), because Stop reverts the scene. `history::follow_engine_mode` sets that in `First`
 - A stream of camera commands (a slider, a cutscene preview) folds into one step per camera
@@ -75,6 +75,12 @@ ungated `Changed<T>` system already reports the write (Rename,
 VisibilityChange, TerrainChange), or the whole entity despawns/respawns. That
 gate iterates the arms parsed out of the source, so a new arm fails the build
 until it is queued or exempted.
+
+## Several commands, one step of Undo (#10680)
+- Wrap the change in `asOneUndoStep(label, change)` of the store. It sends `begin_undo_group` and `end_undo_group`; the engine folds what is recorded in between into `UndoableAction::Group`, and undo takes the parts back in reverse order. Assistant tools with many commands are named in `ONE_UNDO_STEP` (`web/src/lib/chat/executor.ts`).
+- Wait inside `change` until the engine has done the last part. What it records after the end is a step of its own.
+- Do not wrap a change that waits for a provider or a person: what the creator does meanwhile becomes a part of the step. Both sides end a group after ten seconds (`UNDO_STEP_LIMIT_MS`, `GROUP_TIME_LIMIT`).
+- `open_history_group` runs in `First` and `close_history_group` in `Last`, so an apply system anywhere in a frame records into the group.
 
 ## Merging Queries
 - When a new query pushes a system to 17 params, merge related queries (e.g. combine `csg_export_query` + `procedural_mesh_export_query` into one `Query<(&EntityId, Option<&CsgMeshData>, Option<&ProceduralMeshData>)>`)

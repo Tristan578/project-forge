@@ -118,6 +118,8 @@ export default defineConfig({
   // while the game is paused, and after Stop: one engine boot, under the default cap.
   // e2e/engine/playerStands.spec.ts (#10666) presses Play six times on the first game of
   // a beginner: one engine boot, under the default cap. PLAY_PRESSES=50 is the full proof.
+  // e2e/engine/undoGroups.spec.ts (#10680) makes an object in several commands and undoes
+  // and redoes it as one step: one engine boot, under the default cap.
   // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:
   // one engine boot, under the default cap.
   testMatch: '**/*.spec.ts',

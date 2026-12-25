@@ -106,6 +106,7 @@ pub mod tileset;
 /// Undoing a delete restores the whole tree (#10579). Carries its own
 /// `#![cfg(test)]`, like the modules above.
 mod undo_delete_tests;
+mod history_group_tests;
 mod undo_merge_tests;
 pub mod viewport;
 pub mod visibility;

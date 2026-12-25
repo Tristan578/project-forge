@@ -22,7 +22,7 @@ use crate::core::{
         queue_clear_selection_from_bridge,
         GizmoModeRequest, queue_gizmo_mode_from_bridge,
     },
-    history::{queue_undo_from_bridge, queue_redo_from_bridge},
+    history::{queue_group_request_from_bridge, queue_redo_from_bridge, queue_undo_from_bridge, GroupRequest},
     viewport::{self, ResizePayload},
 };
 
@@ -52,6 +52,8 @@ pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<CommandRes
         "duplicate_entity" => handle_duplicate_entity(payload.clone()),
         "undo" => handle_undo(payload.clone()),
         "redo" => handle_redo(payload.clone()),
+        "begin_undo_group" => handle_begin_undo_group(payload.clone()),
+        "end_undo_group" => handle_end_undo_group(),
         "set_snap_settings" => handle_set_snap_settings(payload.clone()),
         "toggle_grid" => handle_toggle_grid(payload.clone()),
         "set_camera_preset" => handle_set_camera_preset(payload.clone()),
@@ -522,6 +524,26 @@ fn handle_undo(_payload: serde_json::Value) -> CommandResult {
     } else {
         Err("History system not initialized".to_string())
     }
+}
+
+/// Longest name of an undo group, in characters. It is shown in a tooltip.
+const MAX_GROUP_LABEL: usize = 80;
+
+/// Everything until `end_undo_group` becomes one step for undo and redo.
+fn handle_begin_undo_group(payload: serde_json::Value) -> CommandResult {
+    let label: String = payload
+        .get("label")
+        .and_then(|label| label.as_str())
+        .map(|label| label.trim().chars().take(MAX_GROUP_LABEL).collect())
+        .filter(|label: &String| !label.is_empty())
+        .ok_or("begin_undo_group needs a label")?;
+    queue_group_request_from_bridge(GroupRequest::Begin(label));
+    Ok(())
+}
+
+fn handle_end_undo_group() -> CommandResult {
+    queue_group_request_from_bridge(GroupRequest::End);
+    Ok(())
 }
 
 /// Handle redo command.
