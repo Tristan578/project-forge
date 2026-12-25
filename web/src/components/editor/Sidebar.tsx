@@ -251,17 +251,17 @@ export function Sidebar() {
           <ToolButton
             icon={<Plus size={20} />}
             onClick={() => csgUnion(selectedArray[0], selectedArray[1])}
-            title="CSG Union"
+            title="CSG Union (replaces the originals)"
           />
           <ToolButton
             icon={<Minus size={20} />}
             onClick={() => csgSubtract(selectedArray[0], selectedArray[1])}
-            title="CSG Subtract (A - B)"
+            title="CSG Subtract (A - B, replaces the originals)"
           />
           <ToolButton
             icon={<CircleDot size={20} />}
             onClick={() => csgIntersect(selectedArray[0], selectedArray[1])}
-            title="CSG Intersect"
+            title="CSG Intersect (replaces the originals)"
           />
         </>
       )}
@@ -273,7 +273,7 @@ export function Sidebar() {
           <ToolButton
             icon={<Merge size={20} />}
             onClick={() => combineMeshes(selectedArray)}
-            title="Combine Meshes"
+            title="Combine Meshes (replaces the originals)"
           />
         </>
       )}

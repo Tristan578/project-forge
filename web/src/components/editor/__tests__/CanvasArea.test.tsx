@@ -50,7 +50,7 @@ vi.mock('../InitOverlay', () => ({
 }));
 
 vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => <p>getting started</p> }));
-vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => null }));
+vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => <p>performance</p> }));
 
 vi.mock('../ViewPresetButtons', () => ({
   ViewPresetButtons: () => null,
@@ -120,11 +120,19 @@ describe('CanvasArea', () => {
   // stopped viewport is back to freezing with no explanation.
   it('shows the Getting Started list while editing, and gives the view to the game in Play (#10805)', () => {
     mockEditorStore();
-    const { queryByText, rerender } = render(<CanvasArea />);
-    expect(queryByText('getting started')).toBeInTheDocument();
+    const { getByText, rerender } = render(<CanvasArea />);
+    const list = getByText('getting started');
+    expect(list).toBeVisible();
     mockEditorStore({ engineMode: 'play' });
     rerender(<CanvasArea />);
-    expect(queryByText('getting started')).toBeNull();
+    expect(list).not.toBeVisible();
+    // The Performance box measures the running game, too.
+    expect(getByText('performance')).toBeVisible();
+    // The same list comes back, open or closed as it was, with what is done.
+    mockEditorStore();
+    rerender(<CanvasArea />);
+    expect(getByText('getting started')).toBe(list);
+    expect(list).toBeVisible();
   });
 
   it('shows the render-error notice over the viewport when the engine reports one', () => {

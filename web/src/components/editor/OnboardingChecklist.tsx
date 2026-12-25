@@ -148,6 +148,9 @@ const ADVANCED_GATE_EXEMPT = new Set(['build-with-ai']);
 
 const STORAGE_KEY = 'forge-checklist-dismissed';
 
+const finishedTasks = (state: ReturnType<typeof useEditorStore.getState>): Set<string> =>
+  new Set(CHECKLIST_TASKS.filter((task) => task.checkCompletion(state)).map((task) => task.id));
+
 export function OnboardingChecklist() {
   const [dismissed, setDismissed] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -155,7 +158,7 @@ export function OnboardingChecklist() {
   });
   // Closed at first: open, it covers a good part of a small view.
   const [collapsed, setCollapsed] = useState(true);
-  const [completedTasks, setCompletedTasks] = useState<Set<string>>(new Set());
+  const [completedTasks, setCompletedTasks] = useState(() => finishedTasks(useEditorStore.getState()));
 
   const tutorialCompleted = useOnboardingStore((s) => s.tutorialCompleted);
   // Only a hands-on tutorial counts. Any completed tutorial used to dismiss
@@ -176,21 +179,7 @@ export function OnboardingChecklist() {
   }
 
   // Check task completion on editor state changes
-  useEffect(() => {
-    const unsubscribe = useEditorStore.subscribe((state) => {
-      const newCompleted = new Set<string>();
-
-      CHECKLIST_TASKS.forEach((task) => {
-        if (task.checkCompletion(state)) {
-          newCompleted.add(task.id);
-        }
-      });
-
-      setCompletedTasks(newCompleted);
-    });
-
-    return unsubscribe;
-  }, []);
+  useEffect(() => useEditorStore.subscribe((state) => setCompletedTasks(finishedTasks(state))), []);
 
   const handleDismiss = useCallback(() => {
     setDismissed(true);

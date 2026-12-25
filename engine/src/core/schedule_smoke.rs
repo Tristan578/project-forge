@@ -399,6 +399,22 @@ fn full_schedule_has_no_b0002_conflicts() {
     app.update();
 }
 
+/// The live test (`e2e/engine/selectAndDelete.spec.ts`) reads the browser's selection, which a
+/// delete empties by itself. This is the engine's, in the real app (#10735). A published game has no
+/// selection.
+#[cfg(not(feature = "runtime"))]
+#[test]
+fn the_app_forgets_a_selected_object_that_is_deleted() {
+    use super::{entity_id::EntityId, selection::Selection};
+
+    let mut app = build_full_app();
+    let object = app.world_mut().spawn(EntityId("gone".into())).id();
+    app.world_mut().resource_mut::<Selection>().add(object, "gone".into());
+    app.world_mut().despawn(object);
+    app.update();
+    assert!(app.world().resource::<Selection>().entities.is_empty());
+}
+
 /// Every bridge system that drains a `*_resyncs` queue must be ordered after
 /// the undo/redo arms that fill it.
 ///
@@ -1051,7 +1067,7 @@ fn script_commands_are_applied_before_the_mode_restore() {
         "audio::apply_audio_updates",
         "audio::apply_audio_bus_changes",
         "particles::apply_particle_toggles",
-        "particles::apply_particle_preset_requests",
+        "particles::apply_particle_updates",
         "sprite::apply_paint_tile_requests",
         "sprite::apply_erase_tile_requests",
         "sprite::apply_fill_tiles_requests",
@@ -1091,6 +1107,16 @@ fn deletes_are_applied_before_undo() {
     let code: String = bridge_code_without_comments().split_whitespace().collect();
     assert!(code.contains(
         "entity_factory::apply_delete_requests.in_set(PlayCommandSet).before(entity_factory::apply_undo_requests)"
+    ));
+}
+
+/// Physics that is switched on and changed in one frame keeps the change: the toggle adds
+/// the data that the update writes to (#10666).
+#[test]
+fn physics_is_switched_on_before_it_is_changed() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(
+        "physics::apply_physics_toggles,physics::apply_physics_updates,).chain().in_set(PlayCommandSet)"
     ));
 }
 

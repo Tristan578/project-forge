@@ -10,13 +10,27 @@ import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useEditorStore as _useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 
+const NOTHING_DONE = vi.hoisted(() => ({
+  nodeCount: 1,
+  primaryMaterial: null,
+  physicsEnabled: false,
+  allScripts: {},
+  cloudSaveStatus: 'idle',
+  particleEnabled: false,
+  entityAudio: {},
+  hudElements: [],
+  primaryAnimationClip: null,
+  projectId: null,
+  orchestratorStatus: 'idle',
+}));
+
 vi.mock('@/stores/onboardingStore', () => ({
   useOnboardingStore: vi.fn(() => ({})),
 }));
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: Object.assign(vi.fn(() => ({})), {
-    getState: vi.fn(() => ({})),
+    getState: vi.fn(() => NOTHING_DONE),
     subscribe: vi.fn(() => vi.fn()), // returns unsubscribe function
   }),
 }));
@@ -59,7 +73,7 @@ describe('OnboardingChecklist', () => {
     // clearAllMocks keeps implementations, so restore the defaults a test may
     // have replaced.
     vi.mocked(useChatStore.getState).mockImplementation(() => ({ messages: [] }) as never);
-    vi.mocked(_useEditorStore.getState).mockImplementation(() => ({}) as never);
+    vi.mocked(_useEditorStore.getState).mockImplementation(() => NOTHING_DONE as never);
   });
 
   afterEach(() => {
@@ -204,20 +218,7 @@ describe('OnboardingChecklist', () => {
       expect(listener).toBeDefined();
 
       act(() => {
-        listener({
-          nodeCount: 1,
-          primaryMaterial: null,
-          physicsEnabled: false,
-          allScripts: {},
-          cloudSaveStatus: 'idle',
-          particleEnabled: false,
-          entityAudio: {},
-          hudElements: [],
-          primaryAnimationClip: null,
-          projectId: null,
-          orchestratorStatus: 'idle',
-          ...over,
-        });
+        listener({ ...NOTHING_DONE, ...over });
       });
     }
 
@@ -230,6 +231,13 @@ describe('OnboardingChecklist', () => {
       emitState({ entityAudio: { 'ent-1': { assetId: 'asset-1' } } });
 
       expect(screen.getByText('1 / 13')).toBeInTheDocument();
+    });
+
+    it('knows at once what is done already, without waiting for a change (#10805)', () => {
+      setupStore();
+      vi.mocked(_useEditorStore.getState).mockImplementation(() => ({ ...NOTHING_DONE, nodeCount: 3, physicsEnabled: true }) as never);
+      renderOpen();
+      expect(screen.getByText('2 / 13')).toBeInTheDocument();
     });
 
     it('leaves the audio task incomplete when no entity carries audio', () => {

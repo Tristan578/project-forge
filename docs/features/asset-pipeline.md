@@ -22,7 +22,7 @@ The Asset Panel at the bottom of the editor manages imported files. Drag and dro
 
 ### MCP Commands
 ```json
-{"command": "import_gltf", "params": {"url": "data:...", "name": "Character"}}
+{"command": "import_gltf", "params": {"dataBase64": "...", "name": "Character"}}
 {"command": "import_texture", "params": {"url": "data:...", "name": "Wood", "slot": "base_color"}}
 {"command": "import_audio", "params": {"url": "data:...", "name": "Explosion"}}
 ```

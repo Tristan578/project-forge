@@ -81,7 +81,7 @@ It must print the addresses from `SITE_ORIGINS`. The certificate of a new domain
 
 Set the repository **variable** `PLAYER_ORIGIN` on GitHub (the same page, tab Variables) to `https://<the player domain>`, without a slash at the end.
 
-The next production deployment builds and uploads the player, and compares the host's policies with the repository before it changes the database or the site. If something is wrong it stops, the running site stays as it is, and the message says what to fix. After the deployment it checks that our pages allow the player.
+The next production deployment builds and uploads the player, and compares the host's policies with the repository before it changes the database or the site. It also compares `NEXT_PUBLIC_ENGINE_CDN_URL` of the Vercel project (production) with `ENGINE_ORIGIN` in `infra/player-host/wrangler.toml`: the page tells the player to load the engine from the first, and the player may load it only from the second. If something is wrong it stops, the running site stays as it is, and the message says what to fix. After the deployment it checks that our pages allow the player.
 
 Do not set `PLAYER_ORIGIN` or `NEXT_PUBLIC_PLAYER_BUILD` in Vercel. The deployment sets them for itself, so that a rollback also brings back the player it was made with. Staging and previews keep running games in the page, because their addresses may not frame the player.
 
@@ -141,6 +141,8 @@ The two parts are the ones in the game's own address, `/play/<creator id>/<game 
 A change of the script worker's policy in `worker.js` stops the scripts of every player that is already deployed, because the player accepts only the policy that it was built with. Games then say that their scripts could not be started safely. Deploy the site right after the host, or turn the flag off first.
 
 ## If the engine address fails
+
+**Emptying `NEXT_PUBLIC_ENGINE_CDN_URL` in Vercel does not help while the player is on.** The next deployment then stops, because no game would start. To use the engine of our own site, delete the repository variable `PLAYER_ORIGIN` as well.
 
 When the game runs in our own page and `engine.spawnforge.ai` does not answer, the page uses the copy of the engine that our site has. The player has no such copy: its host serves only the player. Games on the player domain then do not start until the engine address answers again.
 

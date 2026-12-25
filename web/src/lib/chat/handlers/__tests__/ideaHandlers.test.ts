@@ -167,6 +167,19 @@ describe('ideaHandlers.get_idea_details', () => {
     expect(prompt).toContain('Progression system');
   });
 
+  it('expands the idea that generate_game_ideas showed under that id', async () => {
+    const generated = await ideaHandlers['generate_game_ideas']({ count: 3 }, makeCtx());
+    const shown = (generated.result as { ideas: Array<{ id: string; title: string; primaryGenre: string }> }).ideas[1];
+    const result = await ideaHandlers['get_idea_details']({ ideaId: shown.id }, makeCtx());
+    expect(result.result).toMatchObject({ title: shown.title, idea: { primaryGenre: shown.primaryGenre } });
+  });
+
+  it('says so when it does not know the idea, instead of expanding another one', async () => {
+    const result = await ideaHandlers['get_idea_details']({ ideaId: 'not-an-idea' }, makeCtx());
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('not-an-idea');
+  });
+
   it('returns idea sub-object with mechanics', async () => {
     const result = await ideaHandlers['get_idea_details']({}, makeCtx());
     const r = result.result as Record<string, unknown>;

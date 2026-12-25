@@ -167,6 +167,18 @@ describe('PerformanceProfiler', () => {
     expect(mockSetProfilerVisible).toHaveBeenCalledWith(false);
   });
 
+  it.each([
+    ['opens the box with all its details when it is closed', { isProfilerVisible: false, isProfilerOpen: false }, true],
+    ['shows the details of a folded box', { isProfilerVisible: true, isProfilerOpen: false }, true],
+    ['closes an open box', { isProfilerVisible: true, isProfilerOpen: true }, false],
+  ])('F12 %s (#10805)', (_what, before, shown) => {
+    setupStore(before);
+    render(<PerformanceProfiler />);
+    fireEvent.keyDown(window, { key: 'F12' });
+    expect(mockSetProfilerVisible).toHaveBeenCalledExactlyOnceWith(shown);
+    expect(mockSetProfilerOpen).toHaveBeenCalledExactlyOnceWith(shown);
+  });
+
   it('shows nothing while closed, but goes on measuring', () => {
     setupStore({ isProfilerVisible: false });
     const { container } = render(<PerformanceProfiler />);
