@@ -22,6 +22,14 @@
 # therefore an honest join key, and comparing it is what makes a skip provable
 # rather than assumed.
 #
+# WHY THE COMMIT BELOW HAS TO HAVE PASSED TOO (#10837)
+#
+# CI on a pull request runs only the checks that the pull request can affect. Its green
+# is about the whole tree only when the commit it was merged onto was tested as well:
+# two merges that do not fit together leave a broken main, and the next pull request,
+# which touches something else, is green on exactly those broken files. In 3 of 12
+# deployments that skipped their tests, that commit had not passed.
+#
 # FAIL CLOSED, ALWAYS
 #
 # Every path that is not a positive proof prints `validated=false` and exits 0,
@@ -151,7 +159,25 @@ if [ "$PR_TREE" != "$HEAD_TREE" ]; then
   not_validated "tree mismatch: deploying $HEAD_TREE, but #$PR_NUMBER was validated at $PR_TREE"
 fi
 
-echo "Proven: '${REQUIRED_CHECK}' passed on ${PR_HEAD} (#${PR_NUMBER}) for the identical tree ${HEAD_TREE}"
+# --- 6. Had CI passed on the commit it was merged onto? ----------------------
+# A green run on main covers everything up to its commit (resolve-ci-diff-range.sh starts
+# at the last one that passed), so one step back is enough. "HEAD^2" must not exist: with
+# two parents, one of them would go unasked.
+if ! PARENT="$(git rev-parse --verify --quiet 'HEAD^1^{commit}')"; then
+  not_validated "the commit below HEAD is not here (a checkout needs fetch-depth: 2)"
+fi
+if git rev-parse --verify --quiet 'HEAD^2' >/dev/null; then
+  not_validated "HEAD is a merge commit with more than one parent"
+fi
+if ! PASSED="$("$GH" api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=${DEFAULT_BRANCH:-main}&status=success&per_page=100" \
+      --jq '.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | select(.conclusion == "success") | .head_sha' 2>/dev/null)"; then
+  not_validated "could not read on which commits of main CI passed"
+fi
+if ! grep -qxF "$PARENT" <<<"$PASSED"; then
+  not_validated "CI has not passed on $PARENT, the commit below this one, so nobody tested what is broken there"
+fi
+
+echo "Proven: '${REQUIRED_CHECK}' passed on ${PR_HEAD} (#${PR_NUMBER}) for the identical tree ${HEAD_TREE}, and CI passed on ${PARENT} below it"
 echo "validated=true"
 [ -n "${GITHUB_OUTPUT:-}" ] && echo "validated=true" >> "$GITHUB_OUTPUT"
 exit 0

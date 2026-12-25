@@ -8,7 +8,7 @@ vi.mock('@/lib/engine/loadPlayEngine', () => ({ loadPlayEngine: vi.fn() }));
 let report: (event: unknown) => void;
 const handle_command = vi.fn((_command: string, _payload: unknown) => ({ success: true }));
 const start = (options: Partial<StartPublishedGameOptions> = {}) => startPublishedGame({
-  canvasId: 'c', scene: { entities: [] }, signal: new AbortController().signal, engine: {}, onRenderError: vi.fn(), onRefused: vi.fn(), ...options,
+  canvasId: 'c', scene: { entities: [] }, signal: new AbortController().signal, engine: {}, onRenderError: vi.fn(), onCommandError: vi.fn(), onRefused: vi.fn(), ...options,
 });
 const commands = () => handle_command.mock.calls.map(([command]) => command);
 
@@ -44,6 +44,18 @@ it('returns the engine without playing after no, and nothing when the page left 
   await vi.advanceTimersByTimeAsync(10_000);
   expect(await left).toBeNull();
   expect(commands()).not.toContain('play');
+});
+
+it('tells about a command that the engine skipped', async () => {
+  const onCommandError = vi.fn();
+  const onEvent = vi.fn();
+  const started = start({ onCommandError, onEvent });
+  await vi.advanceTimersByTimeAsync(10_000);
+  await started;
+  report({ type: 'COMMAND_ERROR', payload: { command: 'insert<Collider>' } });
+  report({ type: 'COMMAND_ERROR' });
+  expect(onCommandError.mock.calls).toEqual([['insert<Collider>'], ['unreadable']]);
+  expect(onEvent).not.toHaveBeenCalled();
 });
 
 it('does not hide an event that could not be handled, and goes on', async () => {
