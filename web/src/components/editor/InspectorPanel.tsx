@@ -5,11 +5,11 @@ import { useState, useRef, useCallback, memo } from 'react';
 import { Copy, ClipboardPaste, MousePointerClick, Plus } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useEditorStore } from '@/stores/editorStore';
-import { useChatStore } from '@/stores/chatStore';
 import { Vec3Input } from './Vec3Input';
 import { LightInspector } from './LightInspector';
 import { MaterialInspector } from './MaterialInspector';
 import { SceneSettings } from './SceneSettings';
+import { ScriptSection } from './ScriptSection';
 import { InputBindingsPanel } from './InputBindingsPanel';
 import { PhysicsInspector } from './PhysicsInspector';
 import { Physics2dInspector } from './Physics2dInspector';
@@ -59,9 +59,6 @@ export const InspectorPanel = memo(function InspectorPanel() {
   const primaryLight = useEditorStore((s) => s.primaryLight);
   const updateTransform = useEditorStore((s) => s.updateTransform);
   const renameEntity = useEditorStore((s) => s.renameEntity);
-  const allScripts = useEditorStore((s) => s.allScripts);
-  const setRightPanelTab = useChatStore((s) => s.setRightPanelTab);
-  const hasScript = primaryId ? !!allScripts[primaryId] : false;
   const projectType = useEditorStore((s) => s.projectType);
   const entityComponents = useEditorStore((s) =>
     primaryId ? (s.sceneGraph.nodes[primaryId]?.components ?? EMPTY_COMPONENTS) : EMPTY_COMPONENTS
@@ -529,27 +526,7 @@ export const InspectorPanel = memo(function InspectorPanel() {
       )}
 
       {/* Script section — always visible (critical workflow) */}
-      <CollapsibleSection
-        id="script"
-        title="Script"
-        headerRight={
-          <>
-            <InfoTooltip term="script" />
-            {hasScript && (
-              <span className="rounded bg-green-900/30 px-1.5 py-0.5 text-[10px] text-green-400 ml-1">
-                Active
-              </span>
-            )}
-          </>
-        }
-      >
-        <button
-          onClick={() => setRightPanelTab('script')}
-          className="w-full rounded bg-[var(--sf-bg-surface)] px-2 py-1.5 text-xs text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-300"
-        >
-          {hasScript ? 'Edit Script' : 'Add Script'}
-        </button>
-      </CollapsibleSection>
+      <ScriptSection entityId={primaryId} entityName={primaryName} />
 
       {/* Show skeleton if we have selection but no transform yet (engine still loading) */}
       {!primaryTransform && (

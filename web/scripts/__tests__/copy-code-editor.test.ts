@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { copyCodeEditor } from '../copy-code-editor';
+import { codeEditorAddresses, copyCodeEditor } from '../copy-code-editor';
 import { CODE_EDITOR_PATH, CODE_EDITOR_ROOT, CODE_EDITOR_VERSION } from '../../src/lib/scripting/codeEditorFiles';
 
 const webDir = path.resolve(__dirname, '../..');
@@ -35,5 +35,29 @@ describe('copyCodeEditor (#10687)', () => {
     writeFileSync(loader, 'kept');
     copyCodeEditor(webDir, publicDir);
     expect(readFileSync(loader, 'utf8')).toBe('kept');
+  });
+
+  it('removes a copy that was abandoned, and leaves one that another process is busy with', () => {
+    const root = path.join(publicDir, CODE_EDITOR_ROOT);
+    const [abandoned, busy] = ['.0.55.1-1', '.0.55.1-2'].map((name) => path.join(root, name));
+    for (const directory of [abandoned, busy]) mkdirSync(directory, { recursive: true });
+    const yesterday = Date.now() / 1000 - 86_400;
+    utimesSync(abandoned, yesterday, yesterday);
+    copyCodeEditor(webDir, publicDir);
+    expect([existsSync(abandoned), existsSync(busy)]).toEqual([false, true]);
+  });
+
+  it('names every address of the editor, and none that does not exist', () => {
+    const source = codeEditorAddresses(webDir);
+    // Longer patterns are refused by Next.js.
+    expect(source.length).toBeLessThan(4096);
+    const [, start, files] = /^(.*):file\((.*)\)$/.exec(source)!;
+    const known = new RegExp(`^${start}(?:${files})$`);
+    const target = path.join(copyCodeEditor(webDir, publicDir), 'vs');
+    const served = readdirSync(target, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
+      .map((entry) => `${start}${path.relative(target, path.join(entry.parentPath, entry.name)).replaceAll(path.sep, '/')}`);
+    expect(served.length).toBeGreaterThan(50);
+    expect(served.filter((address) => !known.test(address))).toEqual([]);
+    for (const missing of ['gone.js', 'loader-js', 'editor/', 'loader.js.map']) expect(known.test(start + missing), missing).toBe(false);
   });
 });

@@ -254,7 +254,7 @@ function RightPanelTabs({ activeTab, onTabChange }: { activeTab: RightPanelTab; 
 
 function RightPanelContent({ activeTab }: { activeTab: RightPanelTab }) {
   return (
-    <div role="tabpanel" id={`tabpanel-${activeTab}`} aria-labelledby={`tab-${activeTab}`} data-editor-region="right-panel" tabIndex={-1} className="outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500/50">
+    <div role="tabpanel" id={`tabpanel-${activeTab}`} aria-labelledby={`tab-${activeTab}`} data-editor-region="right-panel" tabIndex={-1} className="h-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500/50">
       {activeTab === 'inspector' && <InspectorPanel />}
       <Suspense fallback={<div className="p-4 text-zinc-400">Loading...</div>}>
         {activeTab === 'script' && <ScriptEditorPanel />}
@@ -704,9 +704,11 @@ export function EditorLayout() {
           <SceneHierarchy />
         </DrawerPanel>
         <DrawerPanel side="right" open={rightDrawerOpen} onClose={() => setRightDrawerOpen(false)} width={300}>
-          <RightPanelTabs activeTab={rightPanelTab} onTabChange={setRightPanelTab} />
-          <div className="flex-1 overflow-hidden">
-            <RightPanelContent activeTab={rightPanelTab} />
+          <div className="flex h-full flex-col">
+            <RightPanelTabs activeTab={rightPanelTab} onTabChange={setRightPanelTab} />
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <RightPanelContent activeTab={rightPanelTab} />
+            </div>
           </div>
         </DrawerPanel>
 

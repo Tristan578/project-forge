@@ -294,29 +294,10 @@ describe('InspectorPanel', () => {
 
   // ── Script section ────────────────────────────────────────────────────
 
-  it('renders Script section with Add Script button', () => {
+  it('has a Script section for the selected object', () => {
     setupStore();
     render(<InspectorPanel />);
-    expect(screen.getByText('Add Script').textContent).toBe('Add Script');
-  });
-
-  it('renders Edit Script when entity has script', () => {
-    setupStore({ allScripts: { 'ent-1': { source: 'code', enabled: true } } });
-    render(<InspectorPanel />);
-    expect(screen.getByText('Edit Script').textContent).toBe('Edit Script');
-  });
-
-  it('shows Active badge when entity has script', () => {
-    setupStore({ allScripts: { 'ent-1': { source: 'code', enabled: true } } });
-    render(<InspectorPanel />);
-    expect(screen.getByText('Active').textContent).toBe('Active');
-  });
-
-  it('switches to script tab on Edit Script click', () => {
-    setupStore({ allScripts: { 'ent-1': { source: 'code', enabled: true } } });
-    render(<InspectorPanel />);
-    fireEvent.click(screen.getByText('Edit Script'));
-    expect(mockSetRightPanelTab).toHaveBeenCalledWith('script');
+    expect(screen.getByTestId('section-Script').textContent).toContain('Add Script');
   });
 
   // ── Touch target compliance (#8229) ───────────────────────────────────

@@ -7,6 +7,8 @@ import { CodeEditor } from './CodeEditor';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useEditorStore } from '@/stores/editorStore';
 import { SCRIPT_TEMPLATES } from '@/lib/scripting/scriptTemplates';
+import { dropScriptFocus, requestScriptFocus, useScriptFocus } from '@/lib/scripting/scriptFocus';
+import { starterScript } from '@/lib/scripting/starterScript';
 import { FORGE_TYPE_DEFINITIONS } from '@/lib/scripting/forgeTypes';
 import type { VisualScriptGraph } from '@/lib/scripting/visualScriptTypes';
 import { compileGraph } from '@/lib/scripting/graphCompiler';
@@ -18,15 +20,6 @@ const VisualScriptEditor = dynamic(
   () => import('./VisualScriptEditor').then(mod => ({ default: mod.VisualScriptEditor })),
   { ssr: false, loading: () => <div className="flex h-full items-center justify-center text-zinc-400 text-xs">Loading graph editor...</div> }
 );
-
-const DEFAULT_SCRIPT = `function onStart() {
-  forge.log("Script started!");
-}
-
-function onUpdate(dt) {
-  // Write your game logic here
-}
-`;
 
 export function ScriptEditorPanel() {
   const primaryId = useEditorStore((s) => s.primaryId);
@@ -53,6 +46,10 @@ export function ScriptEditorPanel() {
   const isDirty = draft !== undefined && draft.base === storedSource;
   const source = isDirty ? draft.source : storedSource;
 
+  // Someone asked for the script of this object while the graph was open: show the code.
+  const codeWanted = useScriptFocus((s) => s.entityId !== null && s.entityId === primaryId);
+  if (codeWanted && viewMode === 'graph') setViewMode('code');
+
   // Auto-scroll console
   useEffect(() => {
     if (consoleRef.current) {
@@ -69,8 +66,9 @@ export function ScriptEditorPanel() {
   const handleAddScript = useCallback(() => {
     if (!primaryId) return;
     dropScriptDrafts([primaryId]);
-    setScript(primaryId, DEFAULT_SCRIPT, true);
-  }, [primaryId, setScript]);
+    requestScriptFocus(primaryId);
+    setScript(primaryId, starterScript(primaryName), true);
+  }, [primaryId, primaryName, setScript]);
 
   const handleRemoveScript = useCallback(() => {
     if (!primaryId) return;
@@ -134,6 +132,7 @@ export function ScriptEditorPanel() {
 
   // Monaco editor options
   const editorOptions = useMemo(() => ({
+    ariaLabel: `Script of ${primaryName ?? 'this object'}`,
     minimap: { enabled: false },
     fontSize: 12,
     lineNumbers: 'on' as const,
@@ -150,7 +149,7 @@ export function ScriptEditorPanel() {
     overviewRulerLanes: 0,
     hideCursorInOverviewRuler: true,
     scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
-  }), []);
+  }), [primaryName]);
 
   const hasScript = primaryId ? !!allScripts[primaryId] || !!primaryScript : false;
 
@@ -293,7 +292,10 @@ export function ScriptEditorPanel() {
           Code
         </button>
         <button
-          onClick={() => setViewMode('graph')}
+          onClick={() => {
+            dropScriptFocus();
+            setViewMode('graph');
+          }}
           className={`rounded px-2 py-0.5 text-xs ${viewMode === 'graph' ? 'bg-zinc-700 text-zinc-200' : 'text-zinc-400 hover:text-zinc-300'}`}
         >
           Graph
@@ -319,6 +321,7 @@ export function ScriptEditorPanel() {
           />
         ) : (
           <CodeEditor
+            entityId={primaryId}
             documentId={`${activeSceneId ?? ''}/${primaryId}`}
             value={source}
             onChange={(code) => {
