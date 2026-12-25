@@ -1067,7 +1067,7 @@ describe('useScriptRunner', () => {
     const worker = latestWorker!;
     act(() => { for (let i = 0; i < 12_000 && worker.onmessage; i += 1) worker.simulateMessage({ type: 'ui', elements: [] }); });
     expect(worker.onmessage).toBeNull();
-    expect(mockSetEngineMode).toHaveBeenCalledExactlyOnceWith('edit');
+    expect(mockStop).toHaveBeenCalledOnce();
     expect(showError).toHaveBeenCalledExactlyOnceWith('A script sent messages without end. Play mode stopped.');
   });
 
