@@ -56,7 +56,7 @@ Menus, HUDs and all of `forge.ui` work as in the editor's Play, except for minim
 
 - a script that does not answer for 5 seconds
 - scripts that send messages without end, which also ends Play in the editor
-- a script that calls `forge.scene.restart()` within a second of the start, five times in a row
+- scripts that call `forge.scene.restart()`, or `forge.scene.load()` in the editor, within a second of the start, five times in a row
 
 A script is stopped alone, here and in the editor, when for five seconds its `onUpdate` and callbacks take nearly all the time (80 %) and the game manages fewer than 4 updates a second. The message names its object, and the rest of the game goes on. One that takes more than half of the time is named in the editor, once. When only all scripts together take that much and the game manages fewer than 30 updates a second, the editor names the three slowest. One slow moment, a pause or a tab in the background never count. An endless loop stops the script at once.
 
@@ -75,8 +75,8 @@ While scripts are busy, no further update is sent. The next one has the time and
 | `forge.scene.getEntityType(entityId)` | `string \| null` | Entity type (e.g. `"cube"`, `"point_light"`) |
 | `forge.scene.getEntitiesInRadius(position, radius)` | `string[]` | IDs within `radius` of a world position |
 | `forge.scene.reset()` | `void` | Stop play mode (return to edit) |
-| `forge.scene.load(sceneName, transition?)` | `void` | Load another scene (play mode only) |
-| `forge.scene.restart()` | `void` | Start the game again from the beginning |
+| `forge.scene.load(sceneName, transition?)` | `void` | Play another scene of the project, from its beginning. The score and `forge.state` go on to it, everything else starts anew. `transition.duration` is in milliseconds |
+| `forge.scene.restart()` | `void` | Start the current scene again, with a score of 0 and an empty `forge.state` |
 | `forge.scene.getCurrent()` | `string` | Current scene name |
 | `forge.scene.getAll()` | `string[]` | All scene names |
 

@@ -4,7 +4,7 @@
 
 import { injectLoopGuards } from './loopGuards';
 import { SHADOWED_GLOBALS } from './sandboxGlobals';
-import { MAX_COMMANDS_PER_FRAME, MAX_SCRIPT_SOURCE_BYTES } from './scriptLimits';
+import { MAX_CARRIED_STATE, MAX_COMMANDS_PER_FRAME, MAX_SCRIPT_SOURCE_BYTES } from './scriptLimits';
 import { createSlowScripts } from './slowScripts';
 import { createScriptScreens } from './scriptScreens';
 import { revokeNetworkGlobalsIfWorker } from './revokeNetworkGlobals';
@@ -138,6 +138,50 @@ function slotInput(player?: number): InputSlotMaps {
 }
 const timeData = { delta: 0, elapsed: 0 };
 let sharedState: Record<string, unknown> = Object.create(null);
+
+/** What `forge.scene.load` asked for last. It goes out at the end of the frame, once, because the state goes with it. */
+let sceneToLoad: { sceneName: string; transition: Record<string, unknown> | undefined } | null = null;
+
+/** `forge.state` for the scripts of the next scene. What JSON cannot hold is left out, and named. */
+function stateToCarry(): string {
+  const entries: string[] = [];
+  const left: string[] = [];
+  let size = 2;
+  for (const key of Object.keys(sharedState)) {
+    if (sharedState[key] === undefined) continue;
+    let text: string | undefined;
+    try {
+      text = JSON.stringify(sharedState[key]);
+    } catch {
+      // It contains itself, or throws when it is read.
+    }
+    const entry = `${JSON.stringify(key)}:${text}`;
+    if (text === undefined || size + entry.length + 1 > MAX_CARRIED_STATE) {
+      left.push(key);
+      continue;
+    }
+    entries.push(entry);
+    size += entry.length + 1;
+  }
+  if (left.length > 0) {
+    (self as unknown as Worker).postMessage({
+      type: 'log', entityId: '*', level: 'warn',
+      message: `These values of forge.state do not go on to the next scene, because they are too large or no plain data: ${left.slice(0, 5).join(', ')}.`,
+    });
+  }
+  return `{${entries.join()}}`;
+}
+
+/** The state that the last scene handed on. */
+function readCarriedState(text: unknown): Record<string, unknown> {
+  const state: Record<string, unknown> = Object.create(null);
+  if (typeof text !== 'string') return state;
+  try {
+    return Object.assign(state, JSON.parse(text));
+  } catch {
+    return state;
+  }
+}
 // Touch capability is sent from the main thread in the 'init' message.
 // Workers cannot safely access navigator.maxTouchPoints (it may not exist).
 let isTouchDeviceFlag = false;
@@ -642,7 +686,7 @@ function buildForgeApi(scriptEntityId: string) {
         pendingCommands.push({ cmd: 'stop' });
       },
       load: (sceneName: string, transition?: Record<string, unknown>) => {
-        (self as unknown as Worker).postMessage({ type: 'scene_load', sceneName, transition });
+        sceneToLoad = { sceneName, transition };
       },
       restart: () => {
         (self as unknown as Worker).postMessage({ type: 'scene_restart' });
@@ -1665,6 +1709,10 @@ function flushCommands() {
     uiDirty = false;
   }
   gameScreens.flush();
+  if (sceneToLoad) {
+    (self as unknown as Worker).postMessage({ type: 'scene_load', ...sceneToLoad, state: stateToCarry() });
+    sceneToLoad = null;
+  }
 }
 
 self.onmessage = (e: MessageEvent) => {
@@ -1674,7 +1722,10 @@ self.onmessage = (e: MessageEvent) => {
     case 'init': {
       // Initialize scripts
       scripts = [];
-      sharedState = Object.create(null);
+      sharedState = readCarriedState(msg.state);
+      sceneToLoad = null;
+      (self as unknown as Record<string, unknown>).__currentScene = msg.scenes?.current;
+      (self as unknown as Record<string, unknown>).__allSceneNames = msg.scenes?.all;
       spawnCounter = 0;
       clearPendingAsyncRequests('Script re-initialized');
       entityStates = msg.entities ?? {};
@@ -2031,12 +2082,6 @@ self.onmessage = (e: MessageEvent) => {
 
     case 'DIALOGUE_VARIABLES': {
       takeDialogueVariables(msg.changed, msg.replace, msg.seen);
-      break;
-    }
-
-    case 'scene_info': {
-      (self as unknown as Record<string, unknown>).__currentScene = msg.currentScene;
-      (self as unknown as Record<string, unknown>).__allSceneNames = msg.allSceneNames;
       break;
     }
 

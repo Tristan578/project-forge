@@ -140,12 +140,6 @@ export function createPlayedGame(
       lines += 1;
       console[level](lines > MAX_LOG_LINES ? '[Game] More messages of this game are left out.' : `[Game] ${message}`);
     };
-    const said = new Set<string>();
-    const sayOnce = (message: string) => {
-      if (said.has(message)) return;
-      said.add(message);
-      log('warn', message);
-    };
     const setGameCamera = (entityId: string, camera: GameCameraData) => {
       cameras[entityId] = camera;
       send('set_game_camera', buildSetGameCameraPayload(entityId, camera));
@@ -198,7 +192,6 @@ export function createPlayedGame(
         cameraShake: (intensity, duration) => {
           if (cameraId !== null) send('camera_shake', { entityId: cameraId, intensity, duration });
         },
-        loadScene: () => sayOnce('forge.scene.load does not work in a published game yet: it has only the scene that was open when it was published.'),
         // The score is shown by the scripts themselves, as in the editor.
         score: () => {},
         scriptsStopped: screen.scriptsStopped,

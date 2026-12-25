@@ -149,6 +149,16 @@ pub(super) fn apply_scene_export(
 
     let authored = snapshot.authored(*mode, requests.iter().any(|request| request.editing));
     let audio_buses = authored.map_or(&*bus_config, |scene| &scene.audio_buses);
+    // While a level is played, the other resources are those of the level (#10786).
+    let level = authored.and_then(|scene| scene.level.as_deref());
+    let scene_name = level.map_or(&scene_name.0, |scene| &scene.name);
+    let env = level.map_or(&*env, |scene| &scene.environment);
+    let quality = level.map_or(&*quality, |scene| &scene.quality);
+    let ambient = level.map_or(&*ambient, |scene| &scene.ambient);
+    let input_map = level.map_or(&*input_map, |scene| &scene.input);
+    let asset_registry = level.map_or(&*asset_registry, |scene| &scene.assets);
+    let post_processing_settings = level.map_or(&*post_processing_settings, |scene| &scene.post_processing);
+    let custom_wgsl_source = level.map_or(&*custom_wgsl_source, |scene| &scene.custom_wgsl);
     let mut snapshots = authored.map(|scene| scene.entities.clone()).unwrap_or_default();
 
     // In Edit mode the live objects are the author's. Build their snapshots.
@@ -303,14 +313,14 @@ pub(super) fn apply_scene_export(
     };
 
     let scene_file = scene_file::build_scene_file(
-        &scene_name.0,
+        scene_name,
         *project_type,
-        &env,
-        &ambient,
-        &input_map,
+        env,
+        ambient,
+        input_map,
         asset_registry.assets.clone(),
-        &post_processing_settings,
-        &quality,
+        post_processing_settings,
+        quality,
         audio_buses,
         snapshots,
         None,
@@ -326,7 +336,7 @@ pub(super) fn apply_scene_export(
             // repeated requests are collapsed first.
             let correlation_ids = pending_commands::export_correlation_ids(&requests);
             for request_id in &correlation_ids {
-                events::emit_scene_exported(&json, &scene_name.0, *request_id);
+                events::emit_scene_exported(&json, scene_name, *request_id);
             }
             tracing::info!(
                 "Scene exported: {} entities ({} request(s), {} event(s))",

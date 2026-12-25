@@ -248,6 +248,7 @@ pub(super) fn apply_update_skybox_requests(
 pub(super) fn apply_custom_skybox_requests(
     mut pending: ResMut<PendingCommands>,
     mut settings: ResMut<EnvironmentSettings>,
+    mut skybox_handles: ResMut<SkyboxHandles>,
     mut images: ResMut<Assets<Image>>,
     camera_query: Query<Entity, With<camera::EditorCamera>>,
     mut commands: Commands,
@@ -322,6 +323,8 @@ pub(super) fn apply_custom_skybox_requests(
         };
 
         let handle = images.add(cubemap_image);
+        // A level or another scene can take its place, and it has to come back after.
+        skybox_handles.handles.insert(SkyboxHandles::of_asset(&request.asset_id), handle.clone());
 
         // Update settings
         settings.skybox_preset = None;

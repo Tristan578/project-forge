@@ -548,6 +548,12 @@ impl Plugin for SelectionPlugin {
             // this set, so a snapshot restore and a same-frame edit no longer
             // resolve by topological accident (PF-1172 / #9274, #10616).
             .add_systems(Update, core_systems::apply_mode_change_requests.in_set(ModeRestoreSet))
+            // A level takes the place of the author's scene right after the snapshot of
+            // Play, and leaves it right before the restore of Stop (#10786).
+            .add_systems(Update, core::level::close_level
+                .in_set(ModeRestoreSet).before(core_systems::apply_mode_change_requests))
+            .add_systems(Update, core::level::open_level.pipe(audio::report_buses_of_level)
+                .in_set(ModeRestoreSet).after(core_systems::apply_mode_change_requests))
             .add_systems(Update, scripts::apply_input_binding_updates.in_set(PlayCommandSet))
             .add_systems(Update, physics::apply_physics_updates.in_set(PlayCommandSet))
             .add_systems(Update, physics::apply_physics_toggles.in_set(PlayCommandSet))
@@ -645,12 +651,9 @@ impl Plugin for SelectionPlugin {
         #[cfg(feature = "webgpu")]
         app.add_systems(Update, particles::sync_hanabi_effects);
 
-        // The custom-WGSL hot-swap that `apply_scene_load` queues for a scene
-        // carrying custom shader code. The editor build registers the same
-        // system inside `EditorApplySet` below; a `runtime` build has no such
-        // set, so it is registered here, once, for that build only (#10195).
-        #[cfg(feature = "runtime")]
-        app.add_systems(Update, material::apply_custom_wgsl_source_updates);
+        // The custom shader of a scene that is opened (#10195), of a level and of the author's
+        // scene after it (`core::level`). So it runs in every mode, and in every build.
+        app.add_systems(Update, material::apply_custom_wgsl_source_updates.in_set(PlayCommandSet));
 
         app
             // glTF scene spawn system (always-active): spawns loaded glTF scenes as children
@@ -915,7 +918,6 @@ impl Plugin for SelectionPlugin {
                     .in_set(EditorApplySet)
                     .after(entity_factory::apply_spawn_requests)
                     .after(entity_factory::apply_terrain_spawn_requests))
-                .add_systems(Update, material::apply_custom_wgsl_source_updates.in_set(EditorApplySet))
                 .add_systems(Update, material::apply_register_custom_shader_requests.in_set(EditorApplySet))
                 .add_systems(Update, material::apply_apply_custom_shader_requests.in_set(EditorApplySet))
                 .add_systems(Update, material::apply_remove_custom_shader_slot_requests.in_set(EditorApplySet))

@@ -66,7 +66,6 @@ const mockAddScriptLog = vi.fn();
 const mockSetHudElements = vi.fn();
 const mockSetGameCamera = vi.fn();
 const mockCameraShake = vi.fn();
-const mockStartSceneTransition = vi.fn();
 const mockSetGameWon = vi.fn();
 const mockSetGameScore = vi.fn();
 let mockPlayTickCallback: ((data: unknown) => void) | null = null;
@@ -106,7 +105,6 @@ vi.mock('@/stores/editorStore', () => ({
         setHudElements: mockSetHudElements,
         setGameCamera: mockSetGameCamera,
         cameraShake: mockCameraShake,
-        startSceneTransition: mockStartSceneTransition,
         setGameWon: mockSetGameWon,
         setGameScore: mockSetGameScore,
         primaryId: null,
@@ -321,15 +319,11 @@ describe('useScriptRunner', () => {
     expect(resp!.error).not.toContain('Unknown async channel');
   });
 
-  it('sends scene_info message after init', () => {
+  it('tells the scripts the names of the scenes', () => {
     mockEngineMode = 'play';
     renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
 
-    const sceneMsg = workerPostMessages.find(
-      (m) => (m as Record<string, unknown>).type === 'scene_info',
-    );
-    expect(sceneMsg).toBeDefined();
-    expect((sceneMsg as Record<string, unknown>).currentScene).toBe('Main');
+    expect(workerPostMessages.find((m) => (m as Record<string, unknown>).type === 'init')).toMatchObject({ scenes: { current: 'Main', all: ['Main'] } });
   });
 
   it('terminates worker when switching to edit mode', () => {
@@ -847,24 +841,6 @@ describe('useScriptRunner', () => {
   // ---------------------------------------------------------------------------
   // Scene messages
   // ---------------------------------------------------------------------------
-  it('handles scene_load message', () => {
-    mockEngineMode = 'play';
-    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
-
-    act(() => {
-      latestWorker!.simulateMessage({
-        type: 'scene_load',
-        sceneName: 'Level2',
-        transition: { type: 'fade', duration: 500 },
-      });
-    });
-
-    expect(mockStartSceneTransition).toHaveBeenCalledWith(
-      'Level2',
-      { type: 'fade', duration: 500 },
-    );
-  });
-
   it('handles scene_restart message', () => {
     mockEngineMode = 'play';
     mockWasmModule.handle_command.mockReturnValue({ success: true });

@@ -1249,4 +1249,126 @@ mod restore_scene_removal_tests {
         switch(&mut app, EngineMode::Play);
         assert!(!down(&app), "the first frame of Play has the input of the last game");
     }
+
+    // ---------------------------------------------------------------------
+    // A level: another scene, played instead of the open one (#10786)
+    // ---------------------------------------------------------------------
+
+    use crate::core::engine_mode::ModeChangeRequest;
+    use crate::core::level::{close_level, open_level};
+    use crate::core::scene_file::{build_scene_file, SceneFile, SceneName};
+    use crate::core::{environment::EnvironmentSettings, input::InputMap, quality::QualitySettings};
+
+    /// The village, open in the editor under the name "Level 1", with a red sky.
+    fn open_village() -> World {
+        let mut world = village();
+        world.insert_resource(EngineMode::Edit);
+        world.insert_resource(PendingCommands::default());
+        world.insert_resource(SceneName("Level 1".into()));
+        world.insert_resource(EnvironmentSettings { clear_color: [1.0, 0.0, 0.0], ..Default::default() });
+        world.insert_resource(GlobalAmbientLight::default());
+        world.insert_resource(crate::core::post_processing::PostProcessingSettings::default());
+        world.insert_resource(QualitySettings::default());
+        world.insert_resource(InputMap::default());
+        world.insert_resource(crate::core::asset_manager::AssetRegistry::default());
+        world.insert_resource(crate::core::tileset::TilesetRegistry::default());
+        world.insert_resource(crate::core::custom_wgsl::CustomWgslSource::default());
+        world
+    }
+
+    /// Another scene, in which one object has the id of an object of the village.
+    fn level(name: &str, x: f32) -> SceneFile {
+        let mut world = test_world();
+        let house = named(&mut world, "house", x, None);
+        named(&mut world, "chest", x + 1.0, Some(house));
+        press_play(&mut world);
+        let mut buses = AudioBusConfig::default();
+        buses.buses[0].volume = 0.25;
+        build_scene_file(
+            name,
+            Default::default(),
+            &EnvironmentSettings { clear_color: [0.0, 0.0, 1.0], ..Default::default() },
+            &GlobalAmbientLight { brightness: 7.0, ..Default::default() },
+            &InputMap::default(),
+            Default::default(),
+            &Default::default(),
+            &QualitySettings::default(),
+            &buses,
+            world.resource::<SceneSnapshot>().entities.clone(),
+            None,
+            None,
+        )
+    }
+
+    fn run_once<Out: 'static, M>(world: &mut World, system: impl IntoSystem<(), Out, M>) {
+        let mut system = IntoSystem::into_system(system);
+        system.initialize(world);
+        let _ = system.run((), world);
+        world.flush();
+    }
+
+    /// What `apply_mode_change_requests` does with a Play, between the two systems.
+    fn play_level(world: &mut World, level: SceneFile) {
+        run_once(world, close_level);
+        press_play(world);
+        world.resource_mut::<SceneSnapshot>().game_starts = true;
+        *world.resource_mut::<EngineMode>() = EngineMode::Play;
+        world.resource_mut::<PendingCommands>().play_level = Some(Box::new(level));
+        run_once(world, open_level);
+    }
+
+    fn stop_level(world: &mut World) {
+        world.resource_mut::<PendingCommands>().mode_change_requests.push(ModeChangeRequest::Stop);
+        run_once(world, close_level);
+        world.resource_mut::<PendingCommands>().mode_change_requests.clear();
+        press_stop(world);
+        *world.resource_mut::<EngineMode>() = EngineMode::Edit;
+    }
+
+    #[test]
+    fn a_level_takes_the_place_of_the_scene_and_stop_brings_the_scene_back() {
+        let mut world = open_village();
+        let before: Vec<_> = tree(&mut world).into_iter().filter(|line| !line.contains("part")).collect();
+
+        for (name, x) in [("Level 2", 50.0), ("Level 3", 60.0)] {
+            play_level(&mut world, level(name, x));
+            assert_eq!(tree(&mut world), [format!("house {x}"), format!("  chest {}", x + 1.0)]);
+            assert_eq!(world.resource::<SceneName>().0, name);
+            assert_eq!(world.resource::<EnvironmentSettings>().clear_color, [0.0, 0.0, 1.0]);
+            assert_eq!(world.resource::<GlobalAmbientLight>().brightness, 7.0);
+            assert_eq!(world.resource::<AudioBusConfig>().buses[0].volume, 0.25);
+
+            // What a save takes while the level runs.
+            let snapshot = world.resource::<SceneSnapshot>();
+            assert_eq!(stored(snapshot, EngineMode::Play).len(), 7, "the objects of the village");
+            let kept = snapshot.level.as_ref().expect("a level runs");
+            assert!(snapshot.authored(EngineMode::Play, true).is_some(), "also when the editor shows Edit mode by mistake");
+            assert_eq!((kept.name.as_str(), kept.environment.clear_color), ("Level 1", [1.0, 0.0, 0.0]));
+
+            // One object has the id of the author's, and must not become the author's.
+            let house = entity(&mut world, "house");
+            world.entity_mut(house).insert(crate::core::physics::PhysicsEnabled);
+            stop_level(&mut world);
+            assert!(world.get_entity(house).is_err(), "the objects of the level are gone");
+            let house = entity(&mut world, "house");
+            assert!(!world.entity(house).contains::<crate::core::physics::PhysicsEnabled>());
+            assert_eq!(tree(&mut world), before);
+            assert_eq!(world.resource::<SceneName>().0, "Level 1");
+            assert_eq!(world.resource::<EnvironmentSettings>().clear_color, [1.0, 0.0, 0.0]);
+            assert!(world.resource::<SceneSnapshot>().level.is_none());
+        }
+    }
+
+    #[test]
+    fn a_level_opens_only_with_a_game_that_starts() {
+        let mut world = open_village();
+        press_play(&mut world);
+        *world.resource_mut::<EngineMode>() = EngineMode::Play;
+        run_once(&mut world, open_level);
+        world.resource_mut::<PendingCommands>().play_level = Some(Box::new(level("Level 2", 50.0)));
+        run_once(&mut world, open_level);
+        assert_eq!(world.resource::<SceneName>().0, "Level 1", "the game was running already");
+        assert!(world.resource::<PendingCommands>().play_level.is_none(), "and the next Play must not open it");
+        assert!(world.resource::<SceneSnapshot>().level.is_none());
+    }
 }

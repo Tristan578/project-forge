@@ -3,7 +3,7 @@
  */
 
 import { useEditorStore, type ScriptData, type AudioData, type AudioBusDef, type ReverbZoneData, type ReverbShape, type InputBinding, type InputPreset, type AssetMetadata } from '@/stores/editorStore';
-import { forgetImportedAudioAsset, ingestImportedAudioAsset, syncEntityAudioInstance } from '@/lib/audio/entityAudioGraph';
+import { authoredSound, forgetImportedAudioAsset, ingestImportedAudioAsset, syncEntityAudioInstance } from '@/lib/audio/entityAudioGraph';
 import { castPayload, type SetFn, type GetFn } from './types';
 
 export function handleAudioEvent(
@@ -147,7 +147,7 @@ export function handleAudioEvent(
         if (payload.action === 'play') {
           // Reset omitted values from the authored component so a previous
           // cutscene override cannot leak into a later ordinary play.
-          const authored = useEditorStore.getState().entityAudio[payload.entityId];
+          const authored = authoredSound(payload.entityId, useEditorStore.getState().entityAudio);
           const volume = payload.volume ?? authored?.volume;
           const pitch = payload.pitch ?? authored?.pitch;
           if (volume !== undefined) audioManager.setVolume(payload.entityId, volume);

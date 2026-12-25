@@ -30,6 +30,7 @@ vi.mock('@/lib/audio/entityAudioGraph', () => ({
   syncEntityAudioInstance: vi.fn(),
   ingestImportedAudioAsset: vi.fn(),
   forgetImportedAudioAsset: vi.fn(),
+  authoredSound: (entityId: string, open: Record<string, unknown>) => open[entityId],
 }));
 
 import { useEditorStore } from '@/stores/editorStore';

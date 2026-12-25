@@ -142,6 +142,15 @@ pub fn queue_scene_export_from_bridge(request: SceneExportRequest) -> bool {
     super::with_pending(|pc| pc.queue_scene_export(request)).is_some()
 }
 
+/// Play `level` instead of the scene that is open. See `core::level`.
+pub fn queue_play_level_from_bridge(level: crate::core::scene_file::SceneFile) -> bool {
+    super::with_pending(|pc| {
+        pc.play_level = Some(Box::new(level));
+        pc.queue_mode_change(crate::core::engine_mode::ModeChangeRequest::Play);
+    })
+    .is_some()
+}
+
 pub fn queue_scene_load_from_bridge(request: SceneLoadRequest) -> bool {
     super::with_pending(|pc| pc.queue_scene_load(request)).is_some()
 }
