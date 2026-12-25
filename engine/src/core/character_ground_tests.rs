@@ -420,3 +420,99 @@ fn a_small_fast_ball_does_not_pass_through_a_plane() {
         .collect();
     assert!(through.is_empty(), "went through: {through:?}");
 }
+
+/// Where an object is that is moved to `to` during Play, a second later.
+fn moved(scene: &mut Scene, object: Entity, to: Vec3) -> Vec3 {
+    scene.play(&[]);
+    scene.app.world_mut().get_mut::<Transform>(object).unwrap().translation = to;
+    for _ in 0..60 {
+        scene.frame(1.0 / 60.0);
+    }
+    scene.app.world().get::<Transform>(object).unwrap().translation
+}
+
+#[test]
+fn a_script_can_move_the_player_past_a_wall_and_below_a_floor() {
+    // `forge.setPosition` and a respawn write the Transform, as `moved` does.
+    let mut scene = plane(1.0);
+    scene.wall(Vec3::new(4.0, 2.0, 0.0), Vec3::new(1.0, 4.0, 8.0));
+    let player = scene.player;
+    let at = moved(&mut scene, player, Vec3::new(8.0, 1.0, 0.0));
+    assert!((at - Vec3::new(8.0, 0.5 + GAP, 0.0)).length() < 0.01, "{at}");
+
+    let mut scene = plane(1.0);
+    scene.wall(Vec3::new(0.0, -10.0, 0.0), Vec3::new(4.0, 1.0, 4.0));
+    let player = scene.player;
+    let at = moved(&mut scene, player, Vec3::new(0.0, -8.0, 0.0));
+    assert!((at - Vec3::new(0.0, -9.0 + GAP, 0.0)).length() < 0.01, "{at}");
+}
+
+#[test]
+fn a_script_can_move_a_loose_crate_through_a_wall() {
+    let mut scene = plane(1.0);
+    scene.wall(Vec3::new(4.0, 2.0, 0.0), Vec3::new(1.0, 4.0, 8.0));
+    let crate_ = scene
+        .app
+        .world_mut()
+        .spawn((EntityType::Cube, Transform::from_xyz(2.0, 0.6, 3.0), PhysicsData::default(), PhysicsEnabled))
+        .id();
+    let at = moved(&mut scene, crate_, Vec3::new(8.0, 0.6, 3.0));
+    assert!((at - Vec3::new(8.0, 0.5, 3.0)).length() < 0.05, "{at}");
+}
+
+#[test]
+fn a_teleporter_takes_the_player_past_a_wall() {
+    use super::game_components::{system_teleporter, TeleporterData};
+    let mut scene = plane(1.0);
+    scene.wall(Vec3::new(4.0, 2.0, 0.0), Vec3::new(1.0, 4.0, 8.0));
+    scene.app.add_systems(Update, system_teleporter);
+    scene.app.world_mut().spawn((
+        EntityId("gate".into()),
+        Transform::from_xyz(0.0, 0.5, 3.0),
+        GameComponents {
+            components: vec![GameComponentData::Teleporter(TeleporterData {
+                target_position: [8.0, 1.0, 0.0],
+                cooldown_secs: 1.0,
+            })],
+        },
+    ));
+    scene.play(&[]);
+    let touch = ("gate".to_string(), "player".to_string());
+    scene.app.world_mut().resource_mut::<GameComponentRuntime>().active_collisions.insert(touch);
+    scene.frame(1.0 / 60.0);
+    scene.app.world_mut().resource_mut::<GameComponentRuntime>().active_collisions.clear();
+    for _ in 0..60 {
+        scene.frame(1.0 / 60.0);
+    }
+    let at = scene.app.world().get::<Transform>(scene.player).unwrap().translation;
+    assert!((at - Vec3::new(8.0, 0.5 + GAP, 0.0)).length() < 0.01, "{at}");
+}
+
+/// `cargo test --release -- --ignored --nocapture cost_of`. A measurement, not a check.
+#[test]
+#[ignore = "measures time"]
+fn cost_of_continuous_collision_detection() {
+    for (label, on) in [("off", false), ("on", true), ("off", false), ("on", true)] {
+        let mut scene = scene(EntityType::Plane, Vec3::new(40.0, 1.0, 40.0), 0.0, 1.0);
+        let boxes: Vec<Entity> = (0..200)
+            .map(|i| {
+                let at = Vec3::new((i % 10) as f32 * 1.5 - 7.0, 12.0 + (i / 10) as f32 * 1.5, (i % 7) as f32 - 3.0);
+                scene
+                    .app
+                    .world_mut()
+                    .spawn((EntityType::Cube, Transform::from_translation(at), PhysicsData::default(), PhysicsEnabled))
+                    .id()
+            })
+            .collect();
+        scene.app.insert_resource(EngineMode::Play);
+        scene.frame(1.0 / 60.0);
+        for entity in boxes {
+            scene.app.world_mut().entity_mut(entity).insert(Ccd { enabled: on });
+        }
+        let start = std::time::Instant::now();
+        for _ in 0..300 {
+            scene.frame(1.0 / 60.0);
+        }
+        println!("COST {label}: {:.3} ms a frame", start.elapsed().as_secs_f64() * 1000.0 / 300.0);
+    }
+}
