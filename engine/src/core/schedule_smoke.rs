@@ -400,7 +400,9 @@ fn full_schedule_has_no_b0002_conflicts() {
 }
 
 /// The live test (`e2e/engine/selectAndDelete.spec.ts`) reads the browser's selection, which a
-/// delete empties by itself. This is the engine's, in the real app (#10735).
+/// delete empties by itself. This is the engine's, in the real app (#10735). A published game has no
+/// selection.
+#[cfg(not(feature = "runtime"))]
 #[test]
 fn the_app_forgets_a_selected_object_that_is_deleted() {
     use super::{entity_id::EntityId, selection::Selection};
