@@ -12,6 +12,7 @@ import {
   createScene as createSceneIn,
   deleteScene as deleteSceneIn,
   duplicateScene as duplicateSceneIn,
+  renameScene,
   setStartScene as setStartSceneIn,
   switchScene as switchSceneIn,
   saveCurrentSceneData,
@@ -71,7 +72,7 @@ import { withDialogue } from '@/lib/scenes/sceneDialogue';
 import { withGameUi } from '@/lib/scenes/sceneGameUi';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
-import { recoverySceneReplaced } from '@/lib/storage/autoSave';
+import { recoverySceneReplaced, recoverySceneSwitched } from '@/lib/storage/autoSave';
 import { SceneListError } from '@/lib/scenes/sceneListTab';
 import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import {
@@ -137,11 +138,13 @@ function isEngineLoadThrewLockout(error: SceneLoadError | null): boolean {
 export interface SceneSlice {
   /** Name displayed for the active viewport. */
   sceneName: string;
+  /** The name that the author gave the open scene since it was loaded. The engine does not know it. */
+  newSceneName: string | null;
   /** Whether the active viewport has unsaved edits. */
   sceneModified: boolean;
   /**
-   * The project has changes that the cloud lacks (#10600). `sceneModified` cannot say that: every
-   * automatic export for the recovery copy clears it.
+   * The project has changes that the cloud lacks (#10600) or, without a project, that no downloaded
+   * file has. `sceneModified` cannot say that: every automatic export for the recovery copy clears it.
    */
   cloudModified: boolean;
   /** The open scene has changes that the author has not saved: to the cloud or, without a project, as a file. */
@@ -306,11 +309,12 @@ export interface SceneSlice {
    *   that clears the outgoing scene's mode, so writing it any earlier would be
    *   wiped. `scene_create` passes the brief's mode here; omitted, the new
    *   scene is legacy `win`.
+   * @param opts.isSwitch It is a scene of the project that has no content yet.
    * @returns Whether the engine accepted a new scene.
    * @throws {EngineDispatchThrewError} The engine call threw; prefab rollback
    *   may remain partial.
    */
-  newScene: (opts?: { completionMode?: CompletionMode | undefined }) => boolean;
+  newScene: (opts?: { completionMode?: CompletionMode | undefined; isSwitch?: boolean | undefined }) => boolean;
   /**
    * Why the most recent {@link newScene} call answered `false`, or `null` if
    * it answered `true`, threw, or has not been called.
@@ -359,6 +363,8 @@ export interface SceneSlice {
   isEngineAttached: () => boolean;
   /** Update the displayed scene name. */
   setSceneName: (name: string) => void;
+  /** The author renames the open scene: here, in the list of scenes, and in the next export. @returns Whether the list could be stored. */
+  renameOpenScene: (name: string) => boolean;
   /** Update the active scene dirty flag. */
   setSceneModified: (modified: boolean) => void;
   setCloudModified: (modified: boolean) => void;
@@ -635,6 +641,8 @@ export interface LoadSceneOptions {
   projectSet?: SetChoice | 'ignore' | 'own';
   /** The file is this project's recovery copy, so it can be another of its scenes. */
   isRecoveryCopy?: boolean;
+  /** Another scene of the project, as it is stored: not a change of the project. */
+  isSwitch?: boolean;
 }
 
 /**
@@ -813,6 +821,17 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
 }
 
 let lastSetOutcome: SetOutcome = UNCHANGED;
+
+/** The engine accepted another scene in place of the open one. Unless it is the project's own, the project in the cloud lacks it. */
+function noteReplaced(get: () => SceneSlice, set: (partial: Partial<SceneSlice>) => void, isSwitch = false): void {
+  if (isSwitch) {
+    recoverySceneSwitched();
+    return;
+  }
+  recoverySceneReplaced();
+  // Without a project the author still has the file it came from.
+  set({ cloudModified: get().projectId !== null });
+}
 
 type OpenedSceneSetter = (update: (state: SceneSliceDeps & SceneSlice) => Partial<SceneSliceDeps & SceneSlice>) => void;
 
@@ -1197,6 +1216,7 @@ export const createSceneSlice: StateCreator<
   SceneSlice
 > = (set, get, api) => ({
   sceneName: 'Untitled',
+  newSceneName: null,
   sceneModified: false,
   sceneOperationRevision: 0,
   sceneLoadCount: 0,
@@ -1385,7 +1405,7 @@ export const createSceneSlice: StateCreator<
       if (opts?.isRecoveryCopy) adoptOpenScene(json, get().projectId, get().setScenes);
     }
     // Only the editor page opens the project, and only it asks for a deferred load.
-    if (!opts?.deferUntilEngineAttaches) recoverySceneReplaced();
+    if (!opts?.deferUntilEngineAttaches) noteReplaced(get, set, opts?.isSwitch);
     return true;
   },
   newScene: (opts) => {
@@ -1503,7 +1523,7 @@ export const createSceneSlice: StateCreator<
     useMusicArrangementStore.getState().hydrate(null);
     sceneAccepted();
     setOpenedScene(set, null);
-    recoverySceneReplaced();
+    noteReplaced(get, set, opts?.isSwitch);
     return true;
   },
   newSceneRefusal: () => lastNewSceneRefusal,
@@ -1511,6 +1531,18 @@ export const createSceneSlice: StateCreator<
   sceneSetOutcome: () => lastSetOutcome,
   isEngineAttached: () => dispatchCommand !== null,
   setSceneName: (name) => set({ sceneName: name }),
+  renameOpenScene: (name) => {
+    const { projectId, activeSceneId } = get();
+    if (activeSceneId !== null) {
+      const list = openSceneList(projectId);
+      if (!list) return false;
+      const project = renameScene(list, activeSceneId, name);
+      if (!changeSceneList(() => saveProjectScenes(project, projectId))) return false;
+      get().setScenes(toSceneList(project), project.activeSceneId);
+    }
+    set({ sceneName: name, newSceneName: name, sceneModified: true });
+    return true;
+  },
   cloudModified: false,
   openSceneModified: false,
   setSceneModified: (modified) => set({ sceneModified: modified }),
@@ -1739,7 +1771,7 @@ export const createSceneSlice: StateCreator<
     // gives up on it, and must not land under the last scene's music (#10557).
     syncEditorDataFromLoadedScene(sceneJson, set);
     setPlan?.commit();
-    recoverySceneReplaced();
+    noteReplaced(get, set);
 
     /** Runs once the engine has the template, also when that takes longer than anyone waits (#10670). */
     const finish = () => {
@@ -1845,8 +1877,8 @@ export const createSceneSlice: StateCreator<
         // viewport rather than being folded into a no-op (#10079). `newScene()`
         // sets the same lockout on its own throw path, so both branches below
         // leave saving locked identically (#10079 follow-up, Sentry).
-        ? get().loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' })
-        : get().newScene();
+        ? get().loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore', isSwitch: true })
+        : get().newScene({ isSwitch: true });
     } catch (error) {
       // `loadScene`/`newScene` attempted audio and prefab registry rollback
       // before rethrowing; prefab storage restoration is best-effort — and
@@ -2074,7 +2106,7 @@ export const createSceneSlice: StateCreator<
         syncEditorDataFromLoadedScene(json, set);
         putBackSet = keepProjectSet();
         commitSet();
-        recoverySceneReplaced();
+        noteReplaced(get, set);
       }
       return accepted;
     };

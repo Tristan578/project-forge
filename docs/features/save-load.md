@@ -119,7 +119,7 @@ Files can come from anyone, so the trees are checked on load. A tree that cannot
 What the game does to a tree's variables during Play, through action nodes or `forge.dialogue.setVariable`, lasts until Play stops. It is never saved. While the game runs, a dialogue keeps at most 1,000 items (`items`) and the latest 1,000 triggered events. Items past that are left out during Play only; the saved list is not changed.
 
 ## Auto-Save
-While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play. The last one can miss what you changed in the seconds before Play.
+While a project has unsaved edits, the editor keeps a recovery copy in the browser: two seconds after your last edit, and at least every 30 seconds while you go on editing. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play. The last one can miss what you changed in the two seconds before Play.
 
 ## Cloud Storage
 With a SpawnForge account, projects are stored in the cloud. **Save** (Ctrl+S) stores the whole project: all its scenes, with their names, their order and the start scene, and its menus and conversations. Opening the project on another computer brings all of it back.

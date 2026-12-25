@@ -1272,8 +1272,20 @@ mod project_type_persistence_tests {
         // the type of the scene it replaced.
         let drain = registration_of("sprite::apply_project_type_changes");
         assert!(drain.contains(".after(scene_io::apply_scene_load)"), "{drain}");
-        let export = registration_of("scene_io::apply_scene_export");
-        assert!(export.contains(".after(sprite::apply_project_type_changes)"), "{export}");
+        // The export is in the next schedule, so it follows everything in `Update`. In that
+        // one it is last: the browser takes the scene as saved when the export arrives, and
+        // no event about an edit that it holds may come after it (#10628).
+        let export = BRIDGE_MOD.split(".add_systems(PostUpdate, (")
+            .find(|tuple| tuple.split(".chain()").next().is_some_and(|t| t.contains("scene_io::apply_scene_export,")))
+            .expect("the export is registered in PostUpdate");
+        let chain: Vec<&str> = export.split(").chain()").next().unwrap().lines()
+            .map(str::trim).filter(|line| !line.is_empty() && !line.starts_with("//")).collect();
+        assert_eq!(chain, [
+            "core_systems::emit_scene_graph_updates,",
+            "core_systems::emit_history_updates,",
+            "scene_io::apply_scene_export,",
+        ]);
+        assert_eq!(count_executable(BRIDGE_MOD, "scene_io::apply_scene_export"), 1);
         // The edge names a system that is really registered.
         registration_of("scene_io::apply_scene_load");
     }

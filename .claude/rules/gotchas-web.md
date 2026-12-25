@@ -53,6 +53,7 @@ paths:
 - **Same-origin WASM in production** — Requires CD pipeline to copy WASM artifacts to `web/public/` before `next build`. Already done in `cd.yml` lines 400-409.
 
 ## UI & Frontend
+- **An edit that only the browser knows must set `sceneModified` itself (#10628).** The engine sends its scene graph only when it changes, so nothing marks the scene as unsaved by the way any more. A command from the editor marks it (`noteCommand` in `web/src/lib/scenes/sceneEdits.ts`), unless its name is in `NOT_AN_EDIT` there. Menus, dialogue, music, the completion mode and prefabs send no command: their store sets `sceneModified: true`. Forget it, and "New scene" and closing the tab lose the edit without a question. What a script of the running game asks for through the editor's store is no edit: wrap it in `asGameCommand`.
 - **Dockview CSS class** — `.dv-dockview` (NOT `.dv-dockview-container`).
 - **`aria-controls` requires target in DOM** — Use `<div hidden={!show}>` instead of conditional rendering.
 - **SHADOWED_GLOBALS shared module** — `sandboxGlobals.ts` is single source of truth. Import, never duplicate.

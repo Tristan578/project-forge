@@ -12,6 +12,7 @@ import {
   createLeaderboardHandler,
 } from '@/lib/scripting/channels';
 import { handleLocalScriptCommand } from '@/lib/scripting/localScriptCommands';
+import { asGameCommand } from '@/lib/scenes/sceneEdits';
 import { entitiesGoneSincePlay } from '@/lib/scenes/deletedEntities';
 import { publishPlayTick } from '@/lib/playtest/playTickBus';
 import { getScriptIsolationMode, resolveScriptTransport } from '@/lib/scripting/sandboxConfig';
@@ -216,7 +217,8 @@ const dialogue: ScriptDialogue = {
 };
 
 const output: Omit<ScriptRunnerOutput, 'log' | 'failed'> = {
-  localCommand: (command, payload) => handleLocalScriptCommand(command, payload, () => useEditorStore.getState()),
+  // These two change the scene through the editor's store, and Stop puts it back.
+  localCommand: (command, payload) => asGameCommand(() => handleLocalScriptCommand(command, payload, () => useEditorStore.getState())),
   hud: (elements) => useEditorStore.getState().setHudElements(elements),
   uiScreen: async ({ action, target }) => {
     try {
@@ -239,7 +241,7 @@ const output: Omit<ScriptRunnerOutput, 'log' | 'failed'> = {
     const cameraId = store.activeGameCameraId ?? store.primaryId;
     if (!cameraId) return;
     const existing: GameCameraData = store.allGameCameras[cameraId] || { mode: 'thirdPersonFollow', targetEntity: null };
-    store.setGameCamera(cameraId, { ...existing, ...change });
+    asGameCommand(() => store.setGameCamera(cameraId, { ...existing, ...change }));
   },
   cameraShake: (intensity, duration) => {
     const { activeGameCameraId, cameraShake } = useEditorStore.getState();

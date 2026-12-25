@@ -116,6 +116,8 @@ export default defineConfig({
   // union: one engine boot each, under the default cap.
   // e2e/engine/stopRestores.spec.ts (#10608) lets a script delete a child and presses
   // Stop: one engine boot, under the default cap.
+  // e2e/engine/sceneChanged.spec.ts (#10628) checks that an idle scene sends no graph and that
+  // edits mark it as unsaved: two tests with one engine boot each, under the default cap.
   // e2e/engine/saveDuringPlay.spec.ts (#10615) saves while a script changes the scene,
   // while the game is paused, and after Stop: one engine boot, under the default cap.
   // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:

@@ -163,11 +163,10 @@ describe('handleTransformEvent', () => {
   });
 
   describe('SCENE_GRAPH_UPDATE', () => {
-    it('calls setFullGraph with payload and marks scene as modified', () => {
+    it('calls setFullGraph with the payload', () => {
       const sceneGraph = {
-        entities: [
-          { id: 'entity-1', name: 'Cube', entityType: 'cube', parentId: null },
-        ],
+        nodes: { a: { entityId: 'a', name: 'Cube', parentId: null, children: [], components: [], visible: true } },
+        rootIds: ['a'],
       };
 
       const result = handleTransformEvent(
@@ -179,7 +178,6 @@ describe('handleTransformEvent', () => {
 
       expect(result).toBe(true);
       expect(actions.setFullGraph).toHaveBeenCalledWith(sceneGraph);
-      expect(useEditorStore.setState).toHaveBeenCalledWith({ sceneModified: true });
     });
 
     it('calls recomputeLightState with the full graph payload', () => {
@@ -1234,9 +1232,14 @@ describe('handleTransformEvent', () => {
       expect(result).toBe(true);
       expect(useEditorStore.setState).toHaveBeenCalledWith({
         sceneName: 'LoadedScene',
+        newSceneName: null,
         sceneLoadCount: 5,
         sceneModified: false,
         openSceneModified: false,
+        canUndo: false,
+        canRedo: false,
+        undoDescription: null,
+        redoDescription: null,
         primaryMaterial: null,
         primaryLight: null,
         primaryPhysics: null,
