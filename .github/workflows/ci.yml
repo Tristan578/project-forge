@@ -107,6 +107,7 @@ jobs:
         env:
           BASE_SHA: ${{ steps.refs.outputs.base-sha }}
           HEAD_SHA: ${{ steps.refs.outputs.head-sha }}
+          PROVEN: ${{ steps.refs.outputs.proven }}
         run: |
           # Both places of a moved file, and names with accents as they are: git by default
           # leaves out the old place, and quotes such names so that no pattern matches them.
@@ -282,9 +283,9 @@ jobs:
           player=$(node scripts/player-changes.mjs <<<"$CHANGED") || player=""
           case "$player" in true|false) ;; *) echo "::error::scripts/player-changes.mjs did not say whether the published-game player changed."; exit 1 ;; esac
           # The script answers true to an empty list, because a list that could not be read
-          # is empty too. One and the same commit as base and head is certain, though: that
-          # is a push whose files already passed CI (scripts/resolve-ci-diff-range.sh).
-          if [ -n "$BASE_SHA" ] && [ "$BASE_SHA" = "$HEAD_SHA" ]; then player=false; fi
+          # is empty too. Only a push whose files already passed CI is certain, and only
+          # scripts/resolve-ci-diff-range.sh can say so.
+          if [ "$PROVEN" = "true" ]; then player=false; fi
 
           any_code=false
           if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then

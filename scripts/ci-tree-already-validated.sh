@@ -60,6 +60,8 @@ GH="${GH_CLI:-gh}"
 # only one the ruleset requires, so it is the single signal that means "CI
 # passed for this content".
 REQUIRED_CHECK="${REQUIRED_CHECK_NAME:-CI Success}"
+# GitHub Actions. The ruleset accepts this check from no other app, so neither does this.
+REQUIRED_APP_ID=15368
 
 not_validated() {
   echo "Not proven validated: $1"
@@ -117,22 +119,25 @@ if [ "${REQUIRE_RUN_WITH_SECRETS:-0}" = "1" ]; then
 fi
 
 # --- 4. Did the required check pass on it? -----------------------------------
-# `select(.conclusion == "success")` rather than a negated test: a check that is
-# missing, queued, cancelled or failed all leave the list empty, which is the
-# fail-closed answer without having to enumerate every non-success state.
+# The NEWEST run of the check decides: a success does not count beside a later
+# failure on the same commit. `= success` rather than a negated test: a check that
+# is missing, queued, cancelled or failed is no proof, without having to enumerate
+# every non-success state. (`filter=latest`, GitHub's default, is per check suite,
+# so two CI runs of one commit give two results.)
 # --paginate with per_page=100, and both matter. The endpoint defaults to 30
 # per page: measured on c4ee8fdf that commit carried 40 check-runs, so an
 # unpaginated call sees 30 of them and whether the required check is among
 # those 30 is down to ordering luck. Missing it answers validated=false, which
 # is SAFE -- the full block runs -- but silent: the optimisation would simply
 # stop paying off and nothing would look wrong. gh applies --jq per page and
-# concatenates, so a match still arrives one conclusion per line.
-if ! CONCLUSIONS="$("$GH" api --paginate "repos/${REPO}/commits/${PR_HEAD}/check-runs?per_page=100" \
-      --jq ".check_runs[] | select(.name == \"${REQUIRED_CHECK}\") | .conclusion" 2>/dev/null)"; then
+# concatenates, so a match still arrives as one line: its start, then its conclusion.
+if ! RESULTS="$("$GH" api --paginate "repos/${REPO}/commits/${PR_HEAD}/check-runs?per_page=100" \
+      --jq ".check_runs[] | select(.name == \"${REQUIRED_CHECK}\" and .app.id == ${REQUIRED_APP_ID}) | \"\\(.started_at) \\(.conclusion)\"" 2>/dev/null)"; then
   not_validated "could not read check-runs for $PR_HEAD"
 fi
-if ! grep -qx 'success' <<<"$CONCLUSIONS"; then
-  not_validated "'${REQUIRED_CHECK}' is not success on $PR_HEAD (saw: $(tr '\n' ' ' <<<"${CONCLUSIONS:-none}"))"
+NEWEST="$(LC_ALL=C sort <<<"$RESULTS" | tail -n 1)"
+if [[ ! "$NEWEST" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z\ success$ ]]; then
+  not_validated "the newest '${REQUIRED_CHECK}' of GitHub Actions is not success on $PR_HEAD (saw: $(tr '\n' ' ' <<<"${RESULTS:-none}"))"
 fi
 
 # --- 5. Is it the SAME TREE? -------------------------------------------------

@@ -40,17 +40,38 @@ TREE_A="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 TREE_B="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 HEAD_SHA="cccccccccccccccccccccccccccccccccccccccc"
 
+# check_run <app id> <day it started> <conclusion as JSON> [name]
+check_run() {
+  printf '{"name":"%s","app":{"id":%s},"started_at":"2026-01-%sT00:00:00Z","conclusion":%s}' "${4:-CI Success}" "$1" "$2" "$3"
+}
+readonly -f check_run
+
 # A stub `gh` whose three answers are supplied per-case. Any of them may be the
 # literal string ERROR, which makes the stub exit non-zero — the "API failed"
 # branch.
 make_gh() {
-  local dir="$1" pr_head="$2" conclusion="$3" tree="$4"
+  local dir="$1" pr_head="$2" conclusion="$3" tree="$4" quoted
+  # The check-runs answer is a real document and goes through the script's own jq
+  # query, because that query is what picks the app and the check.
+  if [ -n "${CHECK_RUNS:-}" ]; then
+    printf '{"check_runs":[%s]}\n' "$CHECK_RUNS" > "$dir/runs.json"
+  elif [ -z "$conclusion" ]; then
+    echo '{"check_runs":[]}' > "$dir/runs.json"
+  else
+    quoted="\"$conclusion\""
+    if [ "$conclusion" = "null" ]; then quoted=null; fi
+    printf '{"check_runs":[%s]}\n' "$(check_run 15368 01 "$quoted")" > "$dir/runs.json"
+  fi
   cat > "$dir/gh" <<STUB
 #!/usr/bin/env bash
 case "\$*" in
   *".user.login"*)    out='${PR_ORIGIN_ANSWER:-}' ;;
   *"/pulls/"*)        out='${pr_head}' ;;
-  *"/check-runs"*)    out='${conclusion}' ;;
+  *"/check-runs"*)
+    if [ '${conclusion}' = "ERROR" ]; then exit 1; fi
+    while [ "\$1" != "--jq" ]; do shift; done
+    jq -r "\$2" '${dir}/runs.json' | tr -d '\r'
+    exit ;;
   *"/commits/"*)      out='${tree}' ;;
   *)                  out='' ;;
 esac
@@ -155,6 +176,19 @@ assert_verdict "the PR head sha is malformed" false "$OUT"
 # An explicit dispatch is a request to run the pipeline, whatever the tree says.
 OUT="$(run_case dispatch "feat: a change (#123)" "$HEAD_SHA" success "$TREE_A" workflow_dispatch)"
 assert_verdict "workflow_dispatch" false "$OUT"
+
+echo ""
+echo "--- only the newest CI Success of GitHub Actions counts ---"
+runs_case() { CHECK_RUNS="$1" run_case runs "feat: a change (#123)" "$HEAD_SHA" success "$TREE_A"; }
+readonly -f runs_case
+ok='"success"'; bad='"failure"'
+assert_verdict "a failure, then a success" true "$(runs_case "$(check_run 15368 01 "$bad"),$(check_run 15368 02 "$ok")")"
+assert_verdict "a success, then a failure" false "$(runs_case "$(check_run 15368 01 "$ok"),$(check_run 15368 02 "$bad")")"
+assert_verdict "the same two, listed newest first" false "$(runs_case "$(check_run 15368 02 "$bad"),$(check_run 15368 01 "$ok")")"
+assert_verdict "a success, then one still running" false "$(runs_case "$(check_run 15368 01 "$ok"),$(check_run 15368 02 null)")"
+assert_verdict "a success of another app" false "$(runs_case "$(check_run 99 01 "$ok")")"
+assert_verdict "a newer failure of another app does not matter" true "$(runs_case "$(check_run 15368 01 "$ok"),$(check_run 99 02 "$bad")")"
+assert_verdict "a success of another check" false "$(runs_case "$(check_run 15368 01 "$ok" "CI Successor")")"
 
 echo ""
 echo "--- REQUIRE_RUN_WITH_SECRETS: what ci.yml asks for in addition ---"

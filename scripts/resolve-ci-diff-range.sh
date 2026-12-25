@@ -32,7 +32,10 @@
 #   DEFAULT_BRANCH  the repo default branch, e.g. `main`
 #   GITHUB_OUTPUT   step-output file
 #   GH_TOKEN        github.token, to ask what CI already proved   (push only)
-# Writes: `base-sha=` and `head-sha=` to $GITHUB_OUTPUT.
+# Writes: `base-sha=` and `head-sha=` to $GITHUB_OUTPUT, and `proven=true` for a push
+# that CI has already proved (see THE ONE DELIBERATE EMPTY RANGE). Read `proven`, never
+# base = head: a workflow_dispatch on main's tip gives the same pair without any proof,
+# and deploy-drift-dispatch.sh starts exactly that for merges that got no push run.
 #
 # FAILURE POSTURE — the important part. Every ci-gate output is a grep over the
 # resolved diff. An EMPTY diff is not a safe default: it sets all fourteen
@@ -53,8 +56,9 @@
 # pushes run in full even with proof:
 #   - more than one commit: the proof is about the last one's pull request, and
 #     its path filters never saw the files of the others;
-#   - a changed lockfile or .node-version: pull requests can read only caches
-#     that main has saved, and most keys contain one of these files;
+#   - a changed lockfile, .node-version or workflow: pull requests can read only
+#     caches that main has saved, the first two are part of most keys, and a
+#     workflow can bring new keys;
 #   - a fork or Dependabot: see REQUIRE_RUN_WITH_SECRETS in that script.
 set -uo pipefail
 
@@ -79,22 +83,26 @@ die() {
 # Succeeds only when CI has provably passed on exactly this pushed tree.
 push_is_proven() {
   local before="$1" head="$2" changed verdict
+  PROVEN_BY=""
   if [ "$(git rev-parse --verify --quiet HEAD)" != "$head" ] \
     || [ "$(git rev-parse --verify --quiet "${head}^")" != "$before" ]; then
     echo "Full run: the push is not exactly one commit on top of $before"
     return 1
   fi
   changed="$(git -c core.quotePath=false diff --no-renames --name-only "$before" "$head")" || return 1
-  if grep -qE '(^|/)(package-lock\.json|Cargo\.lock)$|^\.node-version$' <<<"$changed"; then
-    echo "Full run: a lockfile or .node-version changed, so main has to save new caches"
+  if grep -qE '(^|/)(package-lock\.json|Cargo\.lock)$|^\.node-version$|^\.github/workflows/' <<<"$changed"; then
+    echo "Full run: a lockfile, .node-version or a workflow changed, so main has to save new caches"
     return 1
   fi
   # Without GITHUB_OUTPUT: its verdict is read here, not published as an output.
   verdict="$(GITHUB_OUTPUT='' REQUIRE_RUN_WITH_SECRETS=1 bash "$SCRIPT_DIR/ci-tree-already-validated.sh")" || return 1
   printf '%s\n' "$verdict"
-  [ "$(tail -n 1 <<<"$verdict")" = "validated=true" ]
+  [ "$(tail -n 1 <<<"$verdict")" = "validated=true" ] || return 1
+  PROVEN_BY="$(sed -nE 's/^Merged from pull request (#[0-9]+)$/\1/p' <<<"$verdict")"
+  [ -n "$PROVEN_BY" ]
 }
 
+proven=false
 case "$EVENT_NAME" in
   pull_request)
     [ -n "$PR_BASE_SHA" ] || die "pull_request event with an empty base SHA"
@@ -110,8 +118,9 @@ case "$EVENT_NAME" in
     base_sha="$PUSH_BEFORE_SHA"
     head_sha="$PUSH_HEAD_SHA"
     if push_is_proven "$base_sha" "$head_sha"; then
-      echo "::notice title=CI already passed on this tree::The pull request passed CI on exactly these files, so the path-gated jobs are not repeated on main."
+      echo "::notice title=CI already passed on this tree::Pull request $PROVEN_BY passed CI on exactly these files, so the path-gated jobs are not repeated on main."
       base_sha="$head_sha"
+      proven=true
     fi
     ;;
   workflow_dispatch)
@@ -142,6 +151,7 @@ esac
 {
   echo "base-sha=${base_sha}"
   echo "head-sha=${head_sha}"
+  if [ "$proven" = "true" ]; then echo "proven=true"; fi
 } >> "$GITHUB_OUTPUT"
 
 echo "Diff range for ${EVENT_NAME}: ${base_sha}..${head_sha}"

@@ -106,7 +106,7 @@ cat >"$PROVEN/bin/gh" <<'STUB'
 case "$*" in
   *".user.login"*) echo "$STUB_ORIGIN" ;;
   *"/pulls/7 "*) echo cccccccccccccccccccccccccccccccccccccccc ;;
-  *"/check-runs"*) echo "$STUB_CONCLUSION" ;;
+  *"/check-runs"*) echo "2026-01-01T00:00:00Z $STUB_CONCLUSION" ;;
   *"/commits/cccc"*) echo "$STUB_TREE" ;;
   *) exit 1 ;;
 esac
@@ -128,18 +128,20 @@ readonly -f rev
 PUSHED=""
 # expect_push <label> <full|empty> <before> [VAR=value ...]
 expect_push() {
-  local label="$1" want="$2" before="$3" out="$PROVEN/out" log rc=0 head want_base
+  local label="$1" want="$2" before="$3" out="$PROVEN/out" log rc=0 head want_base expected
   shift 3
   head="${PUSHED:-$(rev HEAD)}"
   want_base="$before"
   [ "$want" = "full" ] || want_base="$head"
+  expected="base-sha=$want_base"$'\n'"head-sha=$head"
+  [ "$want" = "full" ] || expected="$expected"$'\n'"proven=true"
   : >"$out"
   log="$(cd "$PROVEN/repo" && env GH_CLI="$PROVEN/bin/gh" GITHUB_REPOSITORY=o/r GITHUB_EVENT_NAME=push \
     STUB_ORIGIN="o/r someone" STUB_CONCLUSION=success STUB_TREE="$(rev 'HEAD^{tree}')" \
     GITHUB_OUTPUT="$out" EVENT_NAME=push PUSH_BEFORE_SHA="$before" PUSH_HEAD_SHA="$head" "$@" \
     bash "$SCRIPT" 2>&1)" || rc=$?
-  if [ "$rc" -eq 0 ] && [ "$(cat "$out")" = "base-sha=$want_base"$'\n'"head-sha=$head" ] \
-    && [ "$(grep -c '^::notice title=CI already passed' <<<"$log")" -eq "$([ "$want" = "empty" ] && echo 1 || echo 0)" ]; then
+  if [ "$rc" -eq 0 ] && [ "$(cat "$out")" = "$expected" ] \
+    && [ "$(grep -c '^::notice title=CI already passed on this tree::Pull request #7 passed CI' <<<"$log")" -eq "$([ "$want" = "empty" ] && echo 1 || echo 0)" ]; then
     pass "push: $label -> $want range"
   else
     fail "push: $label: expected the $want range, got rc=$rc [$(tr '\n' ' ' <"$out")] $log"
@@ -154,7 +156,7 @@ expect_push "the pull request came from Dependabot" full "$(rev HEAD^)" "STUB_OR
 expect_push "GitHub does not answer" full "$(rev HEAD^)" GH_CLI=false
 expect_push "the proof script breaks (no repository name)" full "$(rev HEAD^)" GITHUB_REPOSITORY=
 expect_push "two commits in one push" full "$(rev HEAD~2)"
-for lock in package-lock.json engine/Cargo.lock .node-version; do
+for lock in package-lock.json engine/Cargo.lock .node-version .github/workflows/ci.yml; do
   mkdir -p "$PROVEN/repo/$(dirname "$lock")"
   echo "$lock" >"$PROVEN/repo/$lock"
   git -C "$PROVEN/repo" add -A && git -C "$PROVEN/repo" commit --quiet -m "chore: $lock (#7)"
@@ -163,6 +165,18 @@ done
 echo "just a name" >"$PROVEN/repo/web/my-package-lock.json"
 git -C "$PROVEN/repo" add -A && git -C "$PROVEN/repo" commit --quiet -m "feat: four (#7)"
 expect_push "a file that only ends like a lockfile" empty "$(rev HEAD^)"
+# deploy-drift-dispatch.sh dispatches CI at main's tip after a merge that got no push run.
+# The commit is a proven one, but nobody asked, so nothing may call it proven.
+git -C "$PROVEN/repo" update-ref refs/remotes/origin/main HEAD
+: >"$PROVEN/out"
+(cd "$PROVEN/repo" && env GH_CLI="$PROVEN/bin/gh" GITHUB_REPOSITORY=o/r GITHUB_EVENT_NAME=workflow_dispatch \
+  STUB_ORIGIN="o/r someone" STUB_CONCLUSION=success STUB_TREE="$(rev 'HEAD^{tree}')" GITHUB_OUTPUT="$PROVEN/out" \
+  EVENT_NAME=workflow_dispatch DISPATCH_SHA="$(rev HEAD)" DEFAULT_BRANCH=main bash "$SCRIPT") >/dev/null 2>&1
+if grep -q '^base-sha=' "$PROVEN/out" && ! grep -q 'proven' "$PROVEN/out"; then
+  pass "workflow_dispatch on main's tip: a range, and no claim of a proof"
+else
+  fail "workflow_dispatch on main's tip: [$(tr '\n' ' ' <"$PROVEN/out")]"
+fi
 # HEAD is what the proof is about. If the checkout is another commit than the
 # pushed one, the proof says nothing.
 git -C "$PROVEN/repo" checkout --quiet HEAD^
@@ -262,6 +276,8 @@ pin "ci.yml only cancels superseded pull-request runs (#9495)" \
   "$CI_YML" '^  cancel-in-progress: \$\{\{ github\.event_name == .pull_request. \}\}$'
 pin "ci.yml passes the push before SHA into the resolver (#9495)" \
   "$CI_YML" 'PUSH_BEFORE_SHA: \$\{\{ github\.event\.before \}\}'
+pin "ci-gate takes the proof from the resolver, not from the pair of commits" \
+  "$CI_YML" '^          PROVEN: \$\{\{ steps\.refs\.outputs\.proven \}\}$'
 pin "ci.yml gives the resolver a token to ask what CI already proved" \
   "$CI_YML" '^          GH_TOKEN: \$\{\{ github\.token \}\}$'
 pin "ci.yml resolves the diff range through this script" \
