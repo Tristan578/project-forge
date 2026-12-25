@@ -56,7 +56,10 @@ vi.mock('dockview-react/dist/styles/dockview.css', () => ({}));
 
 // Core + supplemental eager panels
 vi.mock('@/components/editor/CanvasArea', () => ({ CanvasArea: () => null }));
-vi.mock('@/components/editor/SceneHierarchy', () => ({ SceneHierarchy: () => null }));
+const broken = vi.hoisted(() => ({ hierarchy: false }));
+vi.mock('@/components/editor/SceneHierarchy', () => ({
+  SceneHierarchy: () => { if (broken.hierarchy) throw new Error('broken'); return null; },
+}));
 vi.mock('@/components/editor/InspectorPanel', () => ({ InspectorPanel: () => null }));
 vi.mock('@/components/editor/ScriptEditorPanel', () => ({ ScriptEditorPanel: () => null }));
 vi.mock('@/components/editor/ScriptExplorerPanel', () => ({ ScriptExplorerPanel: () => null }));
@@ -234,6 +237,20 @@ describe('WorkspaceProvider', () => {
    * theme `--sf-text` IS `#18181b`, the same value `bg-zinc-900` paints, so a
    * panel caught mid-load rendered black-on-black at 1.00:1.
    */
+  it('lets a panel fail alone, whether or not it takes care of that itself (#10789)', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    broken.hierarchy = true;
+    try {
+      render(<WorkspaceProvider />);
+      const Hierarchy = capturedComponents!['scene-hierarchy'];
+      render(<><p>The scene</p><Hierarchy {...({} as IDockviewPanelProps)} /></>);
+      expect(screen.getByText('The scene')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('could not be shown');
+    } finally {
+      broken.hierarchy = false;
+    }
+  });
+
   describe('panel chrome theming', () => {
     function renderPanel(panelId: string) {
       render(<WorkspaceProvider />);

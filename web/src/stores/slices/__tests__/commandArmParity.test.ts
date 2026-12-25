@@ -61,17 +61,16 @@ const UNDISPATCHED_AT_BASELINE = [
   'list_game_component_types', 'mouse_delta', 'get_game_camera', 'get_shader',
   'get_mode', 'get_scene_graph', 'get_selection',
   'get_entity_details', 'get_camera_state', 'get_particle', 'get_physics',
-  'apply_force', 'list_joints', 'set_physics2d', 'update_physics2d',
+  'list_joints', 'set_physics2d', 'update_physics2d',
   'toggle_physics2d', 'remove_physics2d', 'set_2d_collider_shape',
   'set_2d_body_type', 'create_2d_joint', 'update_2d_joint', 'remove_2d_joint',
   // 'raycast2d' left this list in #9271: the physics channel dispatches it
   // now, correlating the answer through raycast2dRegistry. The gate noticing
   // that is the gate working — a waiver outlives the gap it waived.
-  'apply_force2d', 'apply_impulse2d', 'get_physics2d',
+  'get_physics2d',
   // Armed by #9763. Dispatched from the SCRIPT WORKER, which pushes a command
   // name into a queue rather than calling dispatchCommand with a literal, so
-  // this scanner cannot see the caller — exactly as for apply_force2d and
-  // apply_impulse2d beside them.
+  // this scanner cannot see the caller.
   'set_linear_velocity_2d', 'set_angular_velocity_2d',
   'enable_physics_debug', 'disable_physics_debug', 'apply_impulse', 'raycast',
   'get_joint', 'set_physics_2d_enabled', 'get_physics_2d', 'get_joint_2d',

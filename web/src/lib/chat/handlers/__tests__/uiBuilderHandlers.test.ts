@@ -258,6 +258,17 @@ describe('update_ui_screen', () => {
     const [, updates] = mockUpdateScreen.mock.calls[0] as [string, Record<string, unknown>];
     expect(Object.keys(updates)).toEqual(['showOnStart']);
   });
+
+  it('takes a transition as a name or in parts, and refuses a part that it does not know', async () => {
+    const update = (transition: unknown) => invokeHandler(uiBuilderHandlers, 'update_ui_screen', { screenId: 's1', transition });
+    for (const transition of ['fade', { type: 'fade' }]) {
+      expect((await update(transition)).result.success).toBe(true);
+      expect(mockUpdateScreen).toHaveBeenLastCalledWith('s1', { transition: { type: 'fade', durationMs: 300, easing: 'ease_out' } });
+    }
+    mockUpdateScreen.mockClear();
+    expect((await update({ type: 'fade', duration: 500 })).result.success).toBe(false);
+    expect(mockUpdateScreen).not.toHaveBeenCalled();
+  });
 });
 
 // ===========================================================================
