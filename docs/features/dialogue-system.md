@@ -97,7 +97,15 @@ forge.dialogue.onChoice((choiceId, choiceText) => {
 
 ## Keys
 
-While a dialogue is open, **Space** or **Enter** goes on, a number chooses, **H** shows the history and **Escape** closes the dialogue. The game does not get these keys, so Space does not make the character jump and Escape does not stop Play. It still gets all the others, so the player can keep walking. A second **Escape** within a second is for the game, even if a script has started the dialogue again, and stops Play in the editor.
+A line appears letter by letter. A tap anywhere, **Space**, **Enter** or the **Continue** button completes it, and the next one goes on. Choices can be tapped, or taken with their number or **Tab** and **Enter**. They react a moment after they appear, once every key and finger is lifted, so that nobody takes one by accident. **H** or the **History** button shows what was said before, and **Escape** or **Close** ends the dialogue.
+
+While a dialogue is open it has the keys, also above an open menu, and the game does not hear them: the character stops walking. At the end the menu or the game gets them back. A second **Escape** within a second is for the game, even if a script has started the dialogue again, and stops Play in the editor.
+
+## In a published game
+
+Dialogues work as in Play, once scripts in published games are switched on. Only those are published that a **Dialogue Trigger** in the scene names, or a script that is on, as in `forge.dialogue.start("tree_id_here")`. When a script uses `forge.dialogue` in another way, for example with an id that it puts together, all dialogues of the project are published, because it can start any of them.
+
+Visitors can read every line of a published dialogue, also those that no path reaches, and so can everyone who makes a copy of the game. You are asked to agree to that when you publish.
 
 ## Limits
 
