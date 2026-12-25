@@ -19,7 +19,6 @@ import {
   type EngineConsole,
 } from '../helpers/engine-console';
 import { SCENE_EXPORTED_EVENT } from '../../src/lib/engine/sceneExportWire';
-import { formatWinnabilityMessage } from '../../src/lib/playMode/winnabilityValidator';
 import type { useEditorStore } from '@/stores/editorStore';
 
 /**
@@ -114,12 +113,6 @@ interface EngineGameState {
   win: ReferenceGameExpectedState['win'] | string;
   lose: ReferenceGameExpectedState['lose'] | string;
 }
-
-/**
- * The first line of the pre-play gate's refusal, derived from the formatter
- * `gameSlice.play()` uses so the two cannot drift apart.
- */
-const WINNABILITY_REFUSAL = formatWinnabilityMessage({ winnable: false, issues: [] }).split('\n')[0];
 
 let exportSeq = 0;
 
@@ -554,24 +547,8 @@ test.describe('Reference games through the live engine @engine @engine-smoke', (
       await expect(playBtn).toBeEnabled({ timeout: E2E_TIMEOUT_ELEMENT_MS });
       await playBtn.click();
 
-      // Wait for EITHER outcome, so a gate refusal reads as the refusal text
-      // rather than as a timeout on engineMode.
-      const outcome = await page.waitForFunction(
-        (needle) => {
-          if ((window.__EDITOR_STORE as Store).getState().engineMode === 'play') return { mode: 'play' };
-          const chat = window.__CHAT_STORE as
-            | { getState: () => { messages: Array<{ role: string; content: string }> } }
-            | undefined;
-          const refusal = (chat?.getState().messages ?? []).find(
-            (m) => m.role === 'system' && m.content.includes(needle),
-          );
-          return refusal ? { refusal: refusal.content } : null;
-        },
-        WINNABILITY_REFUSAL,
-        { timeout: E2E_TIMEOUT_INTERACTION_MS },
-      );
-      expect(await outcome.jsonValue(), 'Play did not enter play mode').toEqual({ mode: 'play' });
       await expect(playStatus).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
+      expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().noWayToWin), 'the game can be won').toBe(false);
 
       expectNoEngineRejections(engineConsole);
     });

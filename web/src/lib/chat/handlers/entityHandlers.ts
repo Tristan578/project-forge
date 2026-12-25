@@ -53,23 +53,22 @@ export const entityHandlers: Record<string, ToolHandler> = {
 
   play: async (_args, ctx): Promise<ExecutionResult> => {
     if (ctx.store.engineMode !== 'edit') return { success: false, error: 'Already in play mode' };
-    // AI path: validate here so an unwinnable scene comes back as a tool RESULT
-    // (the AI's actionable channel) instead of silently entering Play. We do NOT
-    // surface it to chat on this path — that would duplicate the message into the
-    // model. store.play() re-runs the same pure check for the human Play-button
-    // path; both call the same function on the same snapshot, so they can't diverge.
-    // Pass the scene's completionMode (absent => 'win') so this AI path and the
-    // human Play button gate identically for sandbox/endless/narrative games (#9901).
+    // Play always starts, as with the button (#10668). A game that cannot be won says so in
+    // the result, so that the assistant can offer to change that. Checked before `play()`,
+    // because a running game removes what is collected.
     const report = validateWinnability(
       ctx.store.sceneGraph,
       ctx.store.allGameComponents,
       ctx.store.sceneGraph.completionMode,
     );
-    if (!report.winnable) {
-      return { success: false, error: formatWinnabilityMessage(report) };
-    }
-    ctx.store.play();
-    return { success: true, result: { message: 'Entered play mode' } };
+    if (ctx.store.play() === false) return { success: false, error: 'The game engine is still loading. Try again in a moment.' };
+    return {
+      success: true,
+      result: {
+        message: ['Entered play mode', formatWinnabilityMessage(report)].filter(Boolean).join('. '),
+        winnable: report.winnable,
+      },
+    };
   },
 
   stop: async (_args, ctx): Promise<ExecutionResult> => {

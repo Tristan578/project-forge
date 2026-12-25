@@ -244,11 +244,16 @@ describe('reopening a project and pressing Play', () => {
     const engine = attachEngine();
     state().loadScene(scene('No goal', [entity('player', has(PLAYER))]));
     await engine.tick();
-    expect(state().play()).toBe(false);
+    // Play starts it all the same, and a note says what is missing (#10668).
+    expect(state().play()).toBe(true);
+    expect(state().noWayToWin).toBe(true);
+    state().stop();
+    await engine.tick();
 
     state().loadScene(GAME);
     await engine.tick();
     expect(state().play()).toBe(true);
+    expect(state().noWayToWin).toBe(false);
     expect(state().allGameComponents.player).toEqual([{
       type: 'characterController',
       characterController: { speed: 7, jumpHeight: 8, gravityScale: 1, canDoubleJump: false },
@@ -630,12 +635,16 @@ describe('deleting an object (#10574)', () => {
     engine.remove('goal');
     await engine.tick();
     expect(holds()).toMatchObject({ scripts: ['player'], components: ['player'] });
-    expect(state().play()).toBe(false);
+    state().play();
+    expect(state().noWayToWin).toBe(true);
+    state().stop();
+    await engine.tick();
 
     engine.bringBack(GAME, 'coin');
     engine.bringBack(GAME, 'goal');
     await engine.tick();
     expect(state().play()).toBe(true);
+    expect(state().noWayToWin).toBe(false);
     await engine.tick();
     expect((init()?.scripts as { entityId: string }[]).map(({ entityId }) => entityId)).toEqual(['player', 'coin']);
   });

@@ -359,9 +359,7 @@ export function buildPlan(
         // `pipelineRunner` reacts to a non-optional failure by marking the plan
         // `failed` and skipping EVERY remaining step. So one behaviour that
         // could not be attached used to take the win condition down with it,
-        // and the pre-play winnability gate then refused to let the user press
-        // Play at all: a scene they could look at and never run, over a
-        // decoration.
+        // and nobody could win the game any more, over a decoration.
         //
         // A behaviour is what an object DOES; a win condition is whether the
         // thing is a game. Losing the first must never cost the second. The
@@ -537,11 +535,11 @@ export function buildPlan(
   // is a second rule the player was never told about.
   //
   // It also defers to the brief's completion mode (#9998). The guarantee exists
-  // because a `win` game with no goal cannot start; an endless, sandbox or
-  // narrative brief chose "no goal" on purpose, and the Play gate and verify
-  // both accept it. Inventing a goal there would silently override the mode the
-  // brief states. `requiresWinCondition` is the predicate the gate itself uses,
-  // so what is planned here and what Play accepts cannot drift apart. A goal
+  // because nobody can win a `win` game with no goal; an endless, sandbox or
+  // narrative brief chose "no goal" on purpose, and the check in Play and
+  // verify both accept it. Inventing a goal there would silently override the mode the
+  // brief states. `requiresWinCondition` is the predicate that check uses,
+  // so what is planned here and what Play reports cannot drift apart. A goal
   // the brief DOES declare (a progression system) is still planned above and
   // still validated in every mode: the builder honours a declaration rather
   // than second-guessing it. In a sandbox or endless brief that pairing is a

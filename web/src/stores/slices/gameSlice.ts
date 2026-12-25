@@ -8,7 +8,7 @@ import type { LoadingScreenConfig } from '@/lib/export/loadingScreen';
 import type { AccessibilityProfile } from '@/lib/ai/accessibilityGenerator';
 import { createDefaultProfile } from '@/lib/ai/accessibilityGenerator';
 import type { ExportPreset } from '@/lib/export/presets';
-import { validateWinnability, formatWinnabilityMessage } from '@/lib/playMode/winnabilityValidator';
+import { validateWinnability } from '@/lib/playMode/winnabilityValidator';
 import {
   toWireComponent,
   toEngineComponentType,
@@ -55,6 +55,8 @@ export interface GameSlice {
   gameWon: boolean;
   /** Current player score for the active play session, surfaced to the HUD. */
   gameScore: number;
+  /** The running game cannot be won. A note in Play says so and offers to change it (#10668). */
+  noWayToWin: boolean;
 
   /**
    * `report` is what building `component` did to the caller's request — pass
@@ -81,12 +83,11 @@ export interface GameSlice {
   clearExportPreset: () => void;
   setGameWon: (won: boolean) => void;
   setGameScore: (score: number) => void;
+  setNoWayToWin: (noWayToWin: boolean) => void;
   /**
-   * Enter Play. Returns `true` only when the `play` command was dispatched;
-   * `false` when the winnability gate refused (its explanation is in the chat
-   * overlay) or no engine dispatcher is attached. `() => boolean` is
-   * assignable where `() => void` is expected, so existing callers are
-   * unaffected (#10166).
+   * Enter Play, whether or not the game can be won (#10668). Returns `false` only when
+   * no engine dispatcher is attached. `() => boolean` is assignable where `() => void`
+   * is expected (#10166).
    */
   play: () => boolean;
   stop: () => void;
@@ -101,11 +102,11 @@ export function setGameDispatcher(dispatcher: (command: string, payload: unknown
 }
 
 /**
- * Cross-slice reader for the pre-play winnability gate. `play()` lives in this
+ * Cross-slice reader for the check whether a game can be won. `play()` lives in this
  * slice but the validator needs the scene graph (a different slice), so the
  * composition root wires a reader that returns the full state it needs. When
- * unset (e.g. before the engine mounts, or in slice-only unit tests) the gate
- * is skipped and `play()` behaves exactly as before.
+ * unset (e.g. before the engine mounts, or in slice-only unit tests) the check
+ * is skipped.
  */
 type WinnabilityState = { sceneGraph: SceneGraph; allGameComponents: Record<string, GameComponentData[]> };
 let readWinnabilityState: (() => WinnabilityState) | null = null;
@@ -135,49 +136,15 @@ function mergeCorrections(
   return [...byField.values()];
 }
 
-/** Best-effort unique id; `crypto.randomUUID` is unavailable in non-secure contexts. */
-function messageId(): string {
+/** A check that fails must not cost the person their Play, so it counts as "can be won". */
+function cannotBeWon(): boolean {
+  if (!readWinnabilityState) return false;
   try {
-    return crypto.randomUUID();
+    const { sceneGraph, allGameComponents } = readWinnabilityState();
+    return !validateWinnability(sceneGraph, allGameComponents, sceneGraph.completionMode).winnable;
   } catch {
-    return `wnbl-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    return false;
   }
-}
-
-/**
- * Surface an actionable message into the chat panel without coupling slices.
- * Posted as `role: 'system'` so it renders as a notice to the user (ChatMessage)
- * but is filtered out of the AI request payload (chatStore.buildApiMessages) —
- * the gate's feedback never re-enters the model's context as if the AI said it.
- */
-function surfaceWinnabilityMessage(message: string): void {
-  // Compute the impure id/timestamp once, outside the updater, so the message
-  // is identical no matter how many times the store runs the updater.
-  const entry = { id: messageId(), role: 'system' as const, content: message, timestamp: Date.now() };
-  // Both imports are dynamic: chatStore and revealChat reach back into the
-  // editor store, so a static import here would be a cycle.
-  Promise.all([import('@/stores/chatStore'), import('@/lib/chat/revealChat')])
-    .then(([{ useChatStore }, { revealChat }]) => {
-      // Updater form: read-modify-write atomically so a concurrent chat write
-      // (e.g. a streaming token) can't be clobbered between get and set.
-      useChatStore.setState((state) => ({
-        messages: [...state.messages, entry],
-        rightPanelTab: 'chat',
-        // The tab switch here plus revealChat() below put the message on
-        // screen on both layouts, so there is nothing "unread". Setting it
-        // true would badge the very tab the user is now viewing, and
-        // contradicts chatStore's invariant (tab === 'chat' ⟹ unread false;
-        // see chatStore setRightPanelTab + the rightPanelTab !== 'chat'
-        // append rule).
-        hasUnreadMessages: false,
-      }));
-      // The tab alone is not enough: on desktop nothing renders from
-      // rightPanelTab (the dockview has no chat panel), so a refused Play used
-      // to post its explanation where nobody could see it and read as a
-      // broken editor (#10166). revealChat() opens the overlay as well.
-      revealChat();
-    })
-    .catch(() => { /* chat surface is best-effort */ });
 }
 
 export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set, get) => ({
@@ -202,6 +169,7 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set,
   exportPreset: null,
   gameWon: false,
   gameScore: 0,
+  noWayToWin: false,
 
   addGameComponent: (entityId, raw, report) => {
     // Normalize BEFORE the store write so the store and the engine hold the same
@@ -376,34 +344,13 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set,
   clearExportPreset: () => set({ exportPreset: null }),
   setGameWon: (won) => set({ gameWon: won }),
   setGameScore: (score) => set({ gameScore: score }),
+  setNoWayToWin: (noWayToWin) => set({ noWayToWin }),
   play: () => {
-    // Pre-play winnability gate: block entry and explain why if the scene
-    // can never be won, so the user isn't dropped into an unwinnable game.
-    // This is a UX safety net, not a security control — if the check itself
-    // throws, fail OPEN (fall through to dispatch) rather than trapping the
-    // user out of Play.
-    if (readWinnabilityState) {
-      try {
-        const { sceneGraph, allGameComponents } = readWinnabilityState();
-        // Respect the scene's authored completion mode: a sandbox/endless/
-        // narrative scene is not blocked for lacking a win condition. Absent
-        // (legacy) => 'win' via the validator default.
-        const report = validateWinnability(sceneGraph, allGameComponents, sceneGraph.completionMode);
-        if (!report.winnable) {
-          surfaceWinnabilityMessage(formatWinnabilityMessage(report));
-          return false;
-        }
-      } catch {
-        /* gate failure must never block Play — proceed as if winnable */
-      }
-    }
-    // No engine attached: nothing can start, so report it as a refusal and
-    // count nothing. Firing trackPlayModeStarted here used to record a Play
-    // that never happened (#10166).
+    // No engine attached: nothing can start, so count nothing. Firing
+    // trackPlayModeStarted here used to record a Play that never happened (#10166).
     if (!dispatchCommand) return false;
     // Each play session starts fresh: clear any win/score carried over from a prior run.
-    // Runs only after the winnability gate passes — a blocked Play leaves state untouched.
-    set({ gameWon: false, gameScore: 0 });
+    set({ gameWon: false, gameScore: 0, noWayToWin: cannotBeWon() });
     dispatchCommand('play', {});
     import('@/lib/analytics/events').then(m => m.trackPlayModeStarted()).catch(() => { /* analytics non-critical */ });
     return true;

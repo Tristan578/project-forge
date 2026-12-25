@@ -49,6 +49,9 @@ vi.mock('../InitOverlay', () => ({
   InitOverlay: () => null,
 }));
 
+vi.mock('../NoWayToWinNote', () => ({
+  NoWayToWinNote: () => <p>no way to win</p>,
+}));
 vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => <p>getting started</p> }));
 vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => <p>performance</p> }));
 
@@ -380,5 +383,45 @@ describe('CanvasArea', () => {
     const { container } = render(<CanvasArea />);
     expect(container.querySelector('[role="status"]')).not.toBeNull();
     expect(container.textContent).toContain('You Win!');
+  });
+
+  it('shows the note about winning only while such a game runs', () => {
+    for (const [engineMode, noWayToWin, shown] of [['play', true, 1], ['play', false, 0], ['edit', true, 0]] as const) {
+      mockEditorStore({ engineMode, noWayToWin });
+      const { queryAllByText, unmount } = render(<CanvasArea />);
+      expect(queryAllByText('no way to win')).toHaveLength(shown);
+      unmount();
+    }
+  });
+
+  describe('keys in Play (#10668)', () => {
+    const play = (before: HTMLElement, engineMode = 'play') => {
+      document.body.append(before);
+      mockEditorStore();
+      const { container, rerender } = render(<CanvasArea />);
+      const canvas = container.querySelector('canvas')!;
+      canvas.tabIndex = 0;
+      before.focus();
+      mockEditorStore({ engineMode });
+      rerender(<CanvasArea />);
+      const focused = document.activeElement;
+      before.remove();
+      return { canvas, focused };
+    };
+
+    it('work at once: the view takes the focus from the Play button', () => {
+      const { canvas, focused } = play(document.createElement('button'));
+      expect(focused).toBe(canvas);
+    });
+
+    it('do not interrupt someone who is typing', () => {
+      const chat = document.createElement('textarea');
+      expect(play(chat).focused).toBe(chat);
+    });
+
+    it('leave the focus alone when the game is paused', () => {
+      const button = document.createElement('button');
+      expect(play(button, 'paused').focused).toBe(button);
+    });
   });
 });

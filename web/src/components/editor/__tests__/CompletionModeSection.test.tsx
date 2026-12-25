@@ -3,7 +3,7 @@
  *
  * Drives the REAL editor store: the point of this control is that it writes
  * through the same `setCompletionMode` action the AI's `set_completion_mode`
- * tool calls, and that the Play gate then reads what it wrote. A mocked store
+ * tool calls, and that the check in Play then reads what it wrote. A mocked store
  * could only prove the component called something.
  *
  * @vitest-environment jsdom
@@ -35,12 +35,12 @@ describe('CompletionModeSection', () => {
     const radios = within(group).getAllByRole('radio');
     expect(radios.map((r) => (r as HTMLInputElement).value)).toEqual(['win', 'endless', 'sandbox', 'narrative']);
     // Each option carries its consequence as an accessible description, so a
-    // screen-reader user hears what Play will do before choosing.
+    // screen-reader user hears what it means before choosing.
     expect(screen.getByRole('radio', { name: 'Sandbox' })).toHaveAccessibleDescription(
-      'A toy or creative space with no goal. Play does not require a win condition.',
+      'A place to play around in, with no goal.',
     );
     expect(screen.getByRole('radio', { name: 'Win' })).toHaveAccessibleDescription(
-      'Goal-driven. Play requires at least one win condition the player can complete.',
+      'The player can win. If there is no way to win yet, Play tells you.',
     );
   });
 
@@ -109,7 +109,7 @@ describe('CompletionModeSection', () => {
     expect(useEditorStore.getState().completionModeHistory.past).toEqual([undefined]);
   });
 
-  it('lets a sandbox scene with no win condition pass the Play gate once chosen by hand', () => {
+  it('lets a sandbox scene with no win condition pass the check in Play once chosen by hand', () => {
     render(<CompletionModeSection />);
     const before = useEditorStore.getState();
     expect(validateWinnability(before.sceneGraph, before.allGameComponents, before.sceneGraph.completionMode).winnable).toBe(false);

@@ -70,9 +70,12 @@ function setupStore(overrides: {
 } = {}) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => {
+    const primaryId = 'primaryId' in overrides ? overrides.primaryId : 'ent-1';
     const state = {
-      primaryId: 'primaryId' in overrides ? overrides.primaryId : 'ent-1',
-      primaryGameComponents: overrides.primaryGameComponents ?? [],
+      primaryId,
+      // What the engine reported last for another object. It must never be shown (#10668).
+      primaryGameComponents: [{ type: 'checkpoint', checkpoint: { autoSave: true } }],
+      allGameComponents: primaryId ? { [primaryId]: overrides.primaryGameComponents ?? [] } : {},
       addGameComponent: mockAddGameComponent,
       updateGameComponent: mockUpdateGameComponent,
       removeGameComponent: mockRemoveGameComponent,

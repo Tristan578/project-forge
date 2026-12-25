@@ -146,8 +146,8 @@ describe('buildSceneContext', () => {
     it.each(['win', 'endless', 'sandbox', 'narrative'] as const)('states a %s mode and what it means for Play', (mode) => {
       const ctx = buildSceneContext(baseState({ sceneGraph: { nodes: {}, rootIds: [], completionMode: mode } }));
       expect(ctx).toContain(`Completion mode: ${mode}`);
-      if (mode === 'win') expect(ctx).toMatch(/Completion mode: win — Play requires/);
-      else expect(ctx).toMatch(new RegExp(`Completion mode: ${mode} — Play does not require a win condition`));
+      if (mode === 'win') expect(ctx).toMatch(/Completion mode: win — needs a win condition/);
+      else expect(ctx).toMatch(new RegExp(`Completion mode: ${mode} — needs no win condition`));
     });
 
     it('states a legacy scene as win by default, not as an unknown', () => {
@@ -164,7 +164,7 @@ describe('buildSceneContext', () => {
       }));
       expect(ctx).not.toContain('New instructions');
       // Read the way the Play gate reads it: fail-closed to win.
-      expect(ctx).toContain('Completion mode: win (default, not set) — Play requires');
+      expect(ctx).toContain('Completion mode: win (default, not set) — needs a win condition');
     });
   });
 
