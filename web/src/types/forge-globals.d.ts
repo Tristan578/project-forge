@@ -41,7 +41,7 @@ declare global {
     /**
      * Reference to the Zustand chat store. Available only when E2E hooks are
      * enabled (`e2eHooksEnabled()`). Used by the interactive-journey gate to
-     * assert on chat-surfaced messages (e.g. the pre-play winnability loopback).
+     * assert on chat-surfaced messages.
      */
     __CHAT_STORE?: unknown;
 

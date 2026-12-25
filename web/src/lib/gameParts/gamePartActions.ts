@@ -31,24 +31,47 @@ const ENEMY_DISTANCE = 5;
 /** Under everything, when there is no ground at all yet. Its top is at height 0. */
 const FIRST_GROUND = { scale: [20, 0.5, 20] as [number, number, number], height: -0.25 };
 
+const CHANGED = 'Another scene was opened, or the game was started or stopped, so nothing more was changed.';
 const NOT_READY = 'The game engine is still loading. Try again in a moment.';
 const NOT_WHILE_PLAYING = 'Stop the game first, then change it.';
 const ONLY_3D = 'This works in 3D games only.';
 
 const state = () => useEditorStore.getState();
 
+/** What a change works on. Every wait checks that it is still the same scene, in the same mode. */
+class SceneChanged extends Error {}
+const now = () => {
+  const { projectId, openedSceneCount, engineMode } = state();
+  return { projectId, openedSceneCount, engineMode };
+};
+let target: ReturnType<typeof now> = { projectId: null, openedSceneCount: 0, engineMode: 'edit' };
+
+async function nextFrame() {
+  await waitForEngineFrame();
+  const { projectId, openedSceneCount, engineMode } = now();
+  if (projectId !== target.projectId || openedSceneCount !== target.openedSceneCount || engineMode !== target.engineMode) {
+    throw new SceneChanged();
+  }
+}
+
 async function waitUntil(isDone: () => boolean): Promise<boolean> {
   for (let waits = 0; waits < MAX_WAITS; waits += 1) {
     if (isDone()) return true;
-    await waitForEngineFrame();
+    await nextFrame();
   }
   return isDone();
 }
 
 // One change at a time, so that three quick clicks on Coin find three free places.
 let queue: Promise<unknown> = Promise.resolve();
-function inTurn<T>(work: () => Promise<T>): Promise<T> {
-  const result = queue.then(work);
+function inTurn(work: () => Promise<GamePartResult>): Promise<GamePartResult> {
+  const result = queue.then(() => {
+    target = now();
+    return work();
+  }).catch((error: unknown): GamePartResult => {
+    if (error instanceof SceneChanged) return { ok: false, error: CHANGED };
+    throw error;
+  });
   queue = result.catch(() => { /* reported to its own caller */ });
   return result;
 }
@@ -60,7 +83,7 @@ function whyNot(): string | null {
   return null;
 }
 
-type Found = Placed & { hasPhysics: boolean };
+type Found = Placed & { hasPhysics: boolean; physicsEnabled: boolean };
 
 /** Ask the engine where objects are. One that does not answer is left out. */
 async function placesOf(entityIds: readonly string[]): Promise<Map<string, Found>> {
@@ -76,7 +99,7 @@ async function placesOf(entityIds: readonly string[]): Promise<Map<string, Found
     if (answer?.transform) {
       const { position, rotation, scale } = answer.transform;
       const name = ownEntry(state().sceneGraph.nodes, id)?.name ?? '';
-      places.set(id, { name, position, rotation, scale, hasPhysics: answer.hasPhysics ?? false });
+      places.set(id, { name, position, rotation, scale, hasPhysics: answer.hasPhysics ?? false, physicsEnabled: answer.physicsEnabled ?? false });
     }
   }
   return places;
@@ -132,13 +155,26 @@ function applyLinks(links: readonly GameLink[]): void {
 async function givePhysics(entityId: string, part: GamePart) {
   const { bodyType, isSensor, upright = false } = GAME_PART_INFO[part].physics;
   state().togglePhysics(entityId, true);
-  await waitForEngineFrame();
+  await nextFrame();
   // Not the store's `updatePhysics`: it writes the values into the Inspector of
   // whatever is selected. The engine reports them for the right object. Only what the
   // part is about, so that a friction or bounce that someone chose stays.
   getCommandDispatcher()?.('update_physics', {
     entityId, bodyType, isSensor, lockRotationX: upright, lockRotationY: upright, lockRotationZ: upright,
   });
+}
+
+/**
+ * Give objects that were made in the Inspector the physics without which nothing notices a
+ * touch. What was set by hand stays, and so does a floor that someone made the goal.
+ */
+async function makeTouchable(entityIds: readonly string[], part: GamePart) {
+  const places = await placesOf(entityIds);
+  for (const [entityId, place] of places) {
+    if (place.physicsEnabled || isFloor(place)) continue;
+    if (place.hasPhysics) state().togglePhysics(entityId, true);
+    else await givePhysics(entityId, part);
+  }
 }
 
 /** A player falls through a floor without physics. One that was given physics by hand stays as it is. */
@@ -190,7 +226,7 @@ async function givePart(entityId: string, part: GamePart | null, position: [numb
     state().togglePhysics(entityId, false);
   }
   applyLinks(missingLinks(state(), last === 'player' && part !== 'player' ? entityId : undefined));
-  await waitForEngineFrame();
+  await nextFrame();
   return remembered && last ? ` Your settings come back if you choose ${GAME_PART_INFO[last].label} again.` : '';
 }
 
@@ -298,18 +334,28 @@ function namedPlayer(): string | undefined {
     && partOf(node.entityId, ownEntry(state().allGameComponents, node.entityId) ?? [], null) === null)?.entityId;
 }
 
+const componentsInScene = () => Object.keys(state().sceneGraph.nodes)
+  .flatMap((id) => (ownEntry(state().allGameComponents, id) ?? []).map((component) => ({ id, component })));
+const objectsWith = (is: (component: GameComponentData) => boolean) =>
+  componentsInScene().filter(({ component }) => is(component)).map(({ id }) => id);
+const goalTargets = () => componentsInScene().flatMap(({ component }) => (
+  component.type === 'winCondition' && component.winCondition.conditionType === 'reachGoal' && component.winCondition.targetEntityId !== null
+    ? [component.winCondition.targetEntityId] : []))
+  .filter((id) => Object.hasOwn(state().sceneGraph.nodes, id));
+
 /**
  * Do what is missing so that the game can be won: a player, and coins or a goal.
  * A running game is stopped first, because Stop would undo changes made while it runs.
  */
 export function addWayToWin(): Promise<GamePartResult> {
   return inTurn(async () => {
-    if (state().engineMode !== 'edit') {
+    const wasRunning = state().engineMode !== 'edit';
+    if (wasRunning) {
       state().stop();
-      if (!await waitUntil(() => state().engineMode === 'edit')) {
-        return { ok: false, error: 'The game did not stop. Press Stop and try again.' };
-      }
-      await waitForEngineFrame();
+      for (let waits = 0; waits < MAX_WAITS && state().engineMode !== 'edit'; waits += 1) await waitForEngineFrame();
+      if (state().engineMode !== 'edit') return { ok: false, error: 'The game did not stop. Press Stop and try again.' };
+      target = { ...target, engineMode: 'edit' };
+      await nextFrame();
     }
     const error = whyNot();
     if (error) return { ok: false, error };
@@ -317,6 +363,10 @@ export function addWayToWin(): Promise<GamePartResult> {
     if (!missing) return { ok: true, entityId: null, message: 'This game can be won already.' };
 
     for (const entityId of missing.brokenRules) state().removeGameComponent(entityId, 'winCondition');
+    if (![...(await placesOfObjects()).values()].some(isFloor)) {
+      const ground = await addNow('ground');
+      if (!ground.ok) return ground;
+    }
     let entityId: string | null = null;
     const added: string[] = [];
     if (missing.needsPlayer) {
@@ -325,6 +375,9 @@ export function addWayToWin(): Promise<GamePartResult> {
       if (!result.ok) return result;
       ({ entityId } = result);
       if (!candidate) added.push('a player');
+    } else {
+      await makeTouchable(objectsWith((component) => component.type === 'characterController'), 'player');
+      await makeFloorsSolid();
     }
     if (missing.needsGoal) {
       const result = await addNow('goal');
@@ -333,10 +386,13 @@ export function addWayToWin(): Promise<GamePartResult> {
       added.push('a goal');
     }
     applyLinks(missingLinks(state()));
+    await makeTouchable(objectsWith((component) => component.type === 'collectible'), 'coin');
+    await makeTouchable(goalTargets(), 'goal');
+    await nextFrame();
     const how = missing.needsGoal ? 'Reach the goal to win.' : 'Collect all coins to win.';
     return {
       ok: true, entityId,
-      message: `${added.length > 0 ? `Added ${added.join(' and ')}. ` : ''}${how} Press Play to try it.`,
+      message: `${wasRunning ? 'The game was stopped. ' : ''}${added.length > 0 ? `Added ${added.join(' and ')}. ` : ''}${how} Press Play to try it.`,
     };
   });
 }

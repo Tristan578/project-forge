@@ -1,17 +1,18 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@spawnforge/ui';
 import { useEditorStore } from '@/stores/editorStore';
 import { missingWayToWin } from '@/lib/gameParts/gameParts';
 import { addWayToWin } from '@/lib/gameParts/gamePartActions';
+import { plainReason, validateWinnability } from '@/lib/playMode/winnabilityValidator';
 import { safeGetItem, safeSetItem } from '@/lib/storage/safeLocalStorage';
 import { showError, showSuccess } from '@/lib/toast';
 
-/** Something is missing, or a goal is there and out of reach: each is said once per project. */
-const seenKey = (projectId: string | null, hasGoal: boolean) =>
-  `forge-no-way-to-win-seen:${projectId ?? 'local'}:${hasGoal ? 'unreachable' : 'none'}`;
+/** Answered once is answered for this project: that no goal is there, and that one is out of reach. */
+const answeredKey = (projectId: string | null, hasGoal: boolean) =>
+  `forge-no-way-to-win-answered:${projectId ?? 'local'}:${hasGoal ? 'unreachable' : 'none'}`;
 
 /** Shown in Play when the player cannot reach an end of the game. It never blocks Play (#10668). */
 export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
@@ -24,13 +25,16 @@ export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
   const [hasGoal] = useState(() => Object.values(useEditorStore.getState().allGameComponents)
     .some((components) => components.some(({ type }) => type === 'winCondition')));
   const [missing] = useState(() => missingWayToWin(useEditorStore.getState()));
-  const [key] = useState(() => seenKey(projectId, hasGoal));
-  const [wasSeen] = useState(() => safeGetItem(key) !== null);
+  const [reason] = useState(() => {
+    const { sceneGraph, allGameComponents } = useEditorStore.getState();
+    return plainReason(validateWinnability(sceneGraph, allGameComponents, sceneGraph.completionMode));
+  });
+  const [key] = useState(() => answeredKey(projectId, hasGoal));
+  const [wasAnswered] = useState(() => safeGetItem(key) !== null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { safeSetItem(key, '1'); }, [key]);
-
   const dismiss = () => {
+    safeSetItem(key, '1');
     setNoWayToWin(false);
     onDismiss();
   };
@@ -39,6 +43,7 @@ export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
     setBusy(true);
     const result = await addWayToWin();
     if (result.ok) {
+      safeSetItem(key, '1');
       setNoWayToWin(false);
       showSuccess(result.message);
     } else {
@@ -49,10 +54,11 @@ export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
 
   const handleNoGoal = () => {
     setCompletionMode('sandbox');
+    showSuccess('This game needs no goal now. To change that, open Scene Settings, Completion mode.');
     dismiss();
   };
 
-  if (wasSeen) return null;
+  if (wasAnswered) return null;
 
   let offer = 'Add a goal';
   if (missing && !missing.needsGoal) offer = missing.needsPlayer ? 'Add a player' : 'Win by collecting all coins';
@@ -62,7 +68,7 @@ export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
       role="status"
       className="absolute left-1/2 top-12 z-10 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[var(--sf-border)] bg-[var(--sf-bg-surface)] px-3 py-2 text-sm text-[var(--sf-text)] shadow-lg"
     >
-      <span>{hasGoal ? 'You can play, but the goal cannot be reached yet.' : 'You can play, but there is no way to win yet.'}</span>
+      <span>{hasGoal ? `You can play, but you cannot win yet: ${reason}.` : 'You can play, but there is no way to win yet.'}</span>
       {canAdd && (
         <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={handleAdd} disabled={busy}>{offer}</Button>
       )}

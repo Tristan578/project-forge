@@ -13,7 +13,7 @@ import { validateWinnability } from '@/lib/playMode/winnabilityValidator';
 import { partOf } from '../gameParts';
 import { addGamePart, addMissingPhysics, addObject, addWayToWin, setGamePart } from '../gamePartActions';
 
-type Thing = { position: number[]; scale: number[]; physics?: Record<string, unknown> };
+type Thing = { position: number[]; scale: number[]; physics?: Record<string, unknown>; physicsEnabled?: boolean };
 let things: Record<string, Thing>;
 let selected: string | null;
 
@@ -48,7 +48,7 @@ const dispatch = vi.fn((command: string, payload: unknown) => {
       later(() => addThing(rest.id as string, (rest.name as string | undefined) ?? 'Object', { ...(rest.position ? { position: rest.position as number[] } : {}) }));
       break;
     case 'get_entity_details':
-      if (known) later(() => recordEntityObservation({ entityId, rotation: [0, 0, 0], physics: null, ...known }));
+      if (known) later(() => recordEntityObservation({ entityId, rotation: [0, 0, 0], physics: null, physicsEnabled: false, ...known }));
       break;
     case 'get_camera_state':
       later(() => recordCameraObservation({ yaw: 0.785, pitch: 0.615, radius: 8.66, focus: [0, 0, 0] }));
@@ -57,7 +57,7 @@ const dispatch = vi.fn((command: string, payload: unknown) => {
       if (known) Object.assign(known, rest);
       break;
     case 'toggle_physics':
-      if (known) later(() => { if (rest.enabled) known.physics ??= {}; else delete known.physics; });
+      if (known) later(() => { known.physicsEnabled = rest.enabled as boolean; if (rest.enabled) known.physics ??= {}; else delete known.physics; });
       break;
     case 'update_physics':
       if (known?.physics) Object.assign(known.physics, rest);
@@ -77,6 +77,7 @@ beforeEach(() => {
   setCommandDispatcher(dispatch);
   useEditorStore.setState({
     sceneGraph: { nodes: {}, rootIds: [] }, allGameComponents: {}, engineMode: 'edit', projectType: '3d', noWayToWin: false,
+    projectId: null, openedSceneCount: 0,
   });
 });
 afterEach(() => { dispatch.mockClear(); });
@@ -237,7 +238,7 @@ describe('addWayToWin', () => {
     state().play();
     expect(state().noWayToWin).toBe(true);
     const result = await addWayToWin();
-    expect(result).toEqual({ ok: true, entityId: expect.any(String), message: 'Added a player and a goal. Reach the goal to win. Press Play to try it.' });
+    expect(result).toEqual({ ok: true, entityId: expect.any(String), message: 'The game was stopped. Added a player and a goal. Reach the goal to win. Press Play to try it.' });
     expect(state().engineMode).toBe('edit');
     expect(canBeWon()).toBe(true);
   });
@@ -246,6 +247,42 @@ describe('addWayToWin', () => {
     addThing('hero', 'Player');
     expect(await addWayToWin()).toMatchObject({ ok: true, message: 'Added a goal. Reach the goal to win. Press Play to try it.' });
     expect(partOf('hero', componentsOf('hero'), null)).toBe('player');
+  });
+
+  const CONTROLLER = {
+    type: 'characterController' as const, characterController: { speed: 5, jumpHeight: 2, gravityScale: 1, canDoubleJump: false },
+  };
+
+  it('gives a player and coins made in the Inspector the physics that they lack (#10668)', async () => {
+    addThing('hero', 'Hero');
+    addThing('gem', 'Gem');
+    addThing('ruby', 'Ruby', { physics: { bodyType: 'fixed', friction: 0.9 }, physicsEnabled: false });
+    const collectible = { type: 'collectible' as const, collectible: { value: 1, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 90 } };
+    useEditorStore.setState({ allGameComponents: { hero: [CONTROLLER], gem: [collectible], ruby: [collectible] } });
+    expect(await addWayToWin()).toMatchObject({ ok: true, message: expect.stringContaining('Collect all coins') });
+    expect(canBeWon()).toBe(true);
+    expect(things.hero).toMatchObject({ physicsEnabled: true, physics: { bodyType: 'dynamic', isSensor: false } });
+    expect(things.gem).toMatchObject({ physicsEnabled: true, physics: { bodyType: 'fixed', isSensor: true } });
+    expect(things.ruby).toEqual(expect.objectContaining({ physicsEnabled: true, physics: { bodyType: 'fixed', friction: 0.9 } }));
+  });
+
+  it('gives an empty scene ground to stand on', async () => {
+    await addWayToWin();
+    expect(Object.values(things)).toContainEqual(expect.objectContaining({ scale: [20, 0.5, 20], physics: expect.objectContaining({ bodyType: 'fixed' }) }));
+  });
+
+  it.each([
+    ['another project is opened', { projectId: 'other' }],
+    ['another scene is opened', { openedSceneCount: 99 }],
+    ['Play is pressed', { engineMode: 'play' as const }],
+  ])('adds nothing more when %s meanwhile', async (_when, change) => {
+    addThing('box', 'Box');
+    const adding = addWayToWin();
+    await Promise.resolve();
+    await Promise.resolve();
+    useEditorStore.setState(change);
+    expect(await adding).toMatchObject({ ok: false, error: expect.stringContaining('nothing more was changed') });
+    expect(dispatch.mock.calls.filter(([command]) => command === 'spawn_entity')).toEqual([]);
   });
 
   it('replaces a goal that was deleted', async () => {

@@ -10,4 +10,4 @@ Settings that you changed by hand are kept, and come back if you choose a part a
 
 A hint in the view leads from an empty project to the first Play. New objects are selected and stand on a free place on the ground, where you can see them. An enemy starts away from the player. In Play, the number of things collected is shown until you make a score display of your own.
 
-The Performance box is closed until you open it from Panels. It and the Getting Started list are now inside the view, so that they no longer cover the tools or the Inspector. The list asks only for things that can be seen. The cards "First entity created!" and "First playtest!" no longer cover the game. Completion mode moved to the end of the scene settings.
+The Getting Started list asks only for things that can be seen.

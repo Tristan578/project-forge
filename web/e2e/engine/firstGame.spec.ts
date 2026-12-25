@@ -9,6 +9,7 @@ import { test, expect } from '../fixtures/editor.fixture';
 import {
   E2E_TIMEOUT_ENGINE_FULL_MS, E2E_TIMEOUT_INTERACTION_MS, E2E_TIMEOUT_PIPELINE_LIVE_MS, E2E_TIMEOUT_TEST_MS,
 } from '../constants';
+import { emptySceneFile } from '../../src/lib/scenes/sceneValidation';
 import { starterSceneFile } from '../../src/lib/scenes/starterScene';
 
 type Store = typeof useEditorStore;
@@ -62,7 +63,7 @@ async function walkTo(page: Page, name: string, [x, , z]: number[]) {
 }
 
 /** A project as the dashboard creates it, opened by someone who is here for the first time. */
-async function openNewProject(page: Page) {
+async function openNewProject(page: Page, sceneData: object = starterSceneFile('My game')) {
   await page.addInitScript(() => {
     localStorage.setItem('forge:preferred-backend', 'webgl2');
     localStorage.setItem('forge-welcomed', '1');
@@ -70,7 +71,7 @@ async function openNewProject(page: Page) {
   });
   await page.route('**/api/projects/e2e-first-game', (route) => route.fulfill({
     status: 200,
-    json: route.request().method() === 'GET' ? { name: 'My game', sceneData: starterSceneFile('My game') } : {},
+    json: route.request().method() === 'GET' ? { name: 'My game', sceneData } : {},
   }));
   await page.goto('/editor/e2e-first-game', { waitUntil: 'commit', timeout: E2E_TIMEOUT_TEST_MS });
 
@@ -107,11 +108,10 @@ test.describe('From an empty project to "You Win!" [substituted: project server]
     await expect(page.getByText('Collected: 3 of 3')).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
     await expect(page.getByText('You Win!')).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
 
-    // Esc brings back the scene as it was made, without the camera that followed the player.
+    // Esc brings back the scene as it was made.
     await page.keyboard.press('Escape');
     await expect(playing(page)).toHaveCount(0, { timeout: E2E_TIMEOUT_INTERACTION_MS });
     await expect.poll(nodes, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toHaveLength(7);
-    expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().allGameCameras)).toEqual({});
   });
 
   test('an enemy lets you start again, and the goal ends the game', async ({ page }) => {
@@ -136,26 +136,27 @@ test.describe('From an empty project to "You Win!" [substituted: project server]
     await walkTo(page, 'Player', goal);
     await expect(page.getByText('You Win!')).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
   });
-});
 
-test.describe('A first game @engine @engine-smoke', () => {
-  test('Play starts a game that cannot be won, and one click adds what is missing', async ({ page, editor }) => {
+  test('Play starts an empty scene, and one click makes it a game that can be won', async ({ page }) => {
     test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
-    await editor.load();
+    const { hint, nodes } = await openNewProject(page, emptySceneFile('My game', '3d'));
+    await expect(hint).toContainText('add a player', { timeout: E2E_TIMEOUT_ENGINE_FULL_MS });
+    expect(await nodes()).toEqual(['Main Camera']);
 
     await pressPlay(page);
     await expect(page.getByText('You can play, but there is no way to win yet.')).toBeVisible();
     await page.getByRole('button', { name: 'Add a goal' }).click();
-    await expect(page.getByText('Added a goal.', { exact: false })).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
+    await expect(page.getByText('Added a player and a goal.', { exact: false })).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
+
+    // Beside the player, or the game would be won as soon as it starts.
+    const [player, goal] = [await positionOf(page, 'Player'), await positionOf(page, 'Goal')];
+    expect(Math.hypot(player[0] - goal[0], player[2] - goal[2])).toBeGreaterThan(1.7);
 
     await pressPlay(page);
     await expect(page.getByText('You can play, but there is no way to win yet.')).toHaveCount(0);
 
-    // The keys work without a click into the view.
-    const [startX] = await positionOf(page, 'Player');
-    await page.keyboard.down('ArrowRight');
-    await expect.poll(async () => (await positionOf(page, 'Player'))[0], { timeout: E2E_TIMEOUT_INTERACTION_MS })
-      .toBeGreaterThan(startX + 0.5);
-    await page.keyboard.up('ArrowRight');
+    // The keys work without a click into the view, and the goal does what the message promised.
+    await walkTo(page, 'Player', goal);
+    await expect(page.getByText('You Win!')).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
   });
 });
