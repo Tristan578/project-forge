@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
+import { useIsDialogOpen } from '@spawnforge/ui';
 import { useEditorStore } from '@/stores/editorStore';
 import { checkMilestone, recordMilestone, type MilestoneId, type QuietMilestoneId } from '@/lib/celebrations/milestones';
 
@@ -40,9 +41,10 @@ function makeCelebrationId(): string {
  */
 export function useCelebrations(): UseCelebrationsReturn {
   const [queue, setQueue] = useState<ActiveCelebration[]>([]);
-  // Never over a running game. What is due then shows after Stop.
+  // Never over a running game or behind a dialog. What is due then waits, with all its time.
   const isEditing = useEditorStore((s) => s.engineMode === 'edit');
-  const activeCelebration = isEditing && queue.length > 0 ? queue[0] : null;
+  const isDialogOpen = useIsDialogOpen();
+  const activeCelebration = isEditing && !isDialogOpen && queue.length > 0 ? queue[0] : null;
 
   const enqueueData = useCallback((title: string, message: string) => {
     setQueue((prev) => [
@@ -69,10 +71,16 @@ export function useCelebrations(): UseCelebrationsReturn {
   useEffect(() => {
     let prevCount = useEditorStore.getState().nodeCount;
 
-    const unsub = useEditorStore.subscribe((state) => {
-      // What a script makes is the game's, and gone after Stop.
+    // What a script makes is the game's, and gone after Stop. The engine says that it is back in
+    // Edit before it sends the graph without the game's objects, so their number is still there then.
+    let gameCount: number | null = null;
+
+    const unsub = useEditorStore.subscribe((state, previous) => {
       if (state.engineMode !== 'edit') return;
       const count = state.nodeCount;
+      if (previous.engineMode !== 'edit') gameCount = previous.nodeCount;
+      if (count === gameCount) return;
+      gameCount = null;
       if (count === prevCount) return;
 
       if (prevCount < 50 && count >= 50) {

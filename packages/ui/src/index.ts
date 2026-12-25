@@ -37,7 +37,7 @@ export { Popover, type PopoverProps } from './primitives/Popover';
 export { ScrollArea, type ScrollAreaProps } from './primitives/ScrollArea';
 export { Tabs, type TabsProps, type TabItem } from './primitives/Tabs';
 export { useDialogA11y, type UseDialogA11yOptions, type UseDialogA11yReturn } from './hooks/useDialogA11y';
-export { openDialogLayer, useDialogLayer, type DialogLayer } from './hooks/useDialogLayer';
+export { openDialogLayer, useDialogLayer, useIsDialogOpen, type DialogLayer } from './hooks/useDialogLayer';
 export { useScrollLock } from './hooks/useScrollLock';
 export { Accordion, type AccordionProps, type AccordionItem } from './primitives/Accordion';
 export { Avatar, type AvatarProps } from './primitives/Avatar';

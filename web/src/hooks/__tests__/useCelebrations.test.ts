@@ -4,6 +4,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, act, cleanup } from '@testing-library/react';
+import { openDialogLayer } from '@spawnforge/ui';
 import { useEditorStore } from '@/stores/editorStore';
 
 // Mock checkMilestone
@@ -168,10 +169,40 @@ describe('useCelebrations', () => {
 
     it('does not count what a script makes', () => {
       renderHook(() => useCelebrations());
-      act(() => { useEditorStore.setState({ engineMode: 'play', nodeCount: 60 }); });
-      act(() => { useEditorStore.setState({ engineMode: 'edit', nodeCount: 10 }); });
+      // One after the other, as the engine reports them.
+      act(() => { useEditorStore.setState({ nodeCount: 10 }); });
+      act(() => { useEditorStore.setState({ engineMode: 'play' }); });
+      act(() => { useEditorStore.setState({ nodeCount: 60 }); });
+      act(() => { useEditorStore.setState({ engineMode: 'edit' }); });
+      act(() => { useEditorStore.setState({ sceneModified: true }); });
+      act(() => { useEditorStore.setState({ nodeCount: 10 }); });
       expect(mockCheckMilestone).not.toHaveBeenCalled();
+
+      act(() => { useEditorStore.setState({ nodeCount: 50 }); });
+      expect(mockCheckMilestone).toHaveBeenCalledExactlyOnceWith('ENTITY_COUNT_50');
     });
+
+    it('counts on after a game that made nothing', () => {
+      renderHook(() => useCelebrations());
+      act(() => { useEditorStore.setState({ nodeCount: 49 }); });
+      act(() => { useEditorStore.setState({ engineMode: 'play' }); });
+      act(() => { useEditorStore.setState({ engineMode: 'edit' }); });
+      act(() => { useEditorStore.setState({ nodeCount: 50 }); });
+      expect(mockCheckMilestone).toHaveBeenCalledExactlyOnceWith('ENTITY_COUNT_50');
+    });
+  });
+
+  it('waits behind an open dialog, and is shown when that closes (#10811)', () => {
+    mockCheckMilestone.mockReturnValue({ title: '50 objects!', message: 'Keep building.' });
+    const { result } = renderHook(() => useCelebrations());
+    let dialog = openDialogLayer();
+    act(() => { useEditorStore.setState({ nodeCount: 50 }); });
+    expect(result.current.activeCelebration).toBeNull();
+    act(() => { dialog.close(); });
+    expect(result.current.activeCelebration?.title).toBe('50 objects!');
+    act(() => { dialog = openDialogLayer(); });
+    expect(result.current.activeCelebration).toBeNull();
+    act(() => { dialog.close(); });
   });
 
   describe('no spurious re-renders from bare store reads (PF-872 regression)', () => {
