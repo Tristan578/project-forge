@@ -18,6 +18,9 @@ vi.mock('lucide-react', () => ({
   Ban: (props: Record<string, unknown>) => <span data-testid="ban-icon" {...props} />,
 }));
 
+const missingFromGame = vi.hoisted(() => vi.fn(async (_sceneId?: string): Promise<Array<{ part: string; text: string }> | null> => []));
+vi.mock('@/lib/publishing/gameContents', () => ({ missingFromGame, MISSING_IN_ANY_GAME: 'Some things are missing.' }));
+
 const sceneNodes: Record<string, { entityId: string; name: string }> = {
   'e-1': { entityId: 'e-1', name: 'Player' },
 };
@@ -470,6 +473,22 @@ describe('the question whether to publish', () => {
     );
     fireEvent.click(approve());
     expect(onApproveGated).toHaveBeenCalledExactlyOnceWith('tc-p');
+  });
+
+  it.each([
+    [[{ part: 'sound', text: 'Sound does not play.' }], 'Sound does not play.'],
+    [null, 'Some things are missing.'],
+  ])('says what the game will lack, and cannot be approved before that is known', async (parts, text) => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ publications: live })));
+    let answer: (missing: typeof parts) => void = () => {};
+    missingFromGame.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    render(<ToolCallCard toolCall={{ ...toolCall, approvalPin: { game: { ...toolCall.approvalPin.game, startScene: { id: 's1', name: 'One' } } } }} />);
+    await vi.waitFor(() => expect(screen.getByTestId('approval-action').textContent).toContain('This replaces the version'));
+    expect(missingFromGame).toHaveBeenLastCalledWith('s1');
+    expect(approve()).toHaveProperty('disabled', true);
+    answer(parts);
+    expect((await screen.findByTestId('approval-missing')).textContent).toContain(text);
+    expect(approve()).toHaveProperty('disabled', false);
   });
 
   it('is about the project that was open when it was asked', async () => {
