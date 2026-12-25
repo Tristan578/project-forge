@@ -22,8 +22,9 @@ test.describe('Menus in a window that is 600 pixels high @ui', () => {
     await expect(last).not.toBeInViewport();
 
     await button.focus();
-    const count = await menu.getByRole('button').count();
-    for (let i = 0; i < count; i += 1) await page.keyboard.press('Tab');
+    // Not by counting: a box that scrolls is a Tab stop of its own in Firefox.
+    const isLast = () => last.evaluate((entry) => entry === document.activeElement);
+    for (let i = await menu.getByRole('button').count() + 2; i > 0 && !await isLast(); i -= 1) await page.keyboard.press('Tab');
     await expect(last).toBeFocused();
     await expect(last).toBeInViewport({ ratio: 1 });
 
