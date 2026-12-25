@@ -4,7 +4,7 @@ import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { ARRANGEMENT_SCENE_DATA_KEY } from '@/lib/music/arrangementTypes';
 import { bundleScripts } from './scriptBundler';
 import { generateGameHTML, type GameTemplateOptions, type EmbeddedWasmData } from './gameTemplate';
-import { useEditorStore } from '@/stores/editorStore';
+import { useEditorStore, type ScriptData } from '@/stores/editorStore';
 import {
   SCENE_EXPORTED_EVENT,
   isSceneExportResponseFor,
@@ -46,7 +46,9 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
 
   // 2. Bundle scripts
   throwIfAborted(signal);
-  const scripts = bundleScripts(store.allScripts);
+  // Those of the exported scene. During Play the store can hold newer ones (#10615).
+  const sceneScripts = scriptsOf(sceneData);
+  const scripts = bundleScripts(sceneScripts);
 
   throwIfAborted(signal);
 
@@ -80,7 +82,7 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
       signal,
     };
 
-    return await exportAsZip(sceneData, store.allScripts, zipOptions);
+    return await exportAsZip(sceneData, sceneScripts, zipOptions);
   }
 
   // Default: Single HTML export
@@ -111,6 +113,16 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
   });
 
   return new Blob([html], { type: 'text/html' });
+}
+
+function scriptsOf(sceneData: unknown): Record<string, ScriptData> {
+  const { scripts, entities } = sceneData as {
+    /** Only in the scene that `buildSceneFromStore` makes. */
+    scripts?: Record<string, ScriptData>;
+    entities?: { entityId: string; scriptData?: ScriptData | null }[];
+  };
+  if (scripts) return scripts;
+  return Object.fromEntries((entities ?? []).flatMap(({ entityId, scriptData }) => (scriptData ? [[entityId, scriptData]] : [])));
 }
 
 async function getSceneData(signal?: AbortSignal): Promise<unknown> {
@@ -163,6 +175,13 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
         resolve(uiData);
       } catch (err) {
         console.error('[Export] Failed to parse scene data:', err);
+        // The store follows the running game. Only the engine still knows the scene
+        // from before Play, so there is nothing to fall back to (#10615).
+        const { engineMode } = useEditorStore.getState();
+        if (engineMode === 'play' || engineMode === 'paused') {
+          reject(new Error('The scene could not be read while the game is running. Press Stop, then export again.'));
+          return;
+        }
         resolve(buildSceneFromStore());
       }
     };
