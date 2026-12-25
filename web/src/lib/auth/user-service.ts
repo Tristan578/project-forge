@@ -13,7 +13,7 @@ import {
   withStatusSidecars,
   MAX_R2_SWEEP_KEYS,
 } from '../storage/r2';
-import { emptyUploadObjects, markBlobsOfProjects, releaseAssetBlobs } from '../projectAssets/store';
+import { deleteWithFiles, emptyUploadObjects, markBlobsOfProjects, releaseAssetBlobs } from '../projectAssets/store';
 import { resolveOwnedPublishedGameKey } from '../storage/publishedGameStorage';
 import { captureException, captureMessage } from '../monitoring/sentry-server';
 
@@ -333,6 +333,7 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   statements.push(neonSql`
     SELECT blob_id FROM project_assets WHERE project_id IN (SELECT id FROM projects WHERE user_id = ${userId})`);
   statements.push(neonSql`SELECT id FROM asset_uploads WHERE user_id = ${userId}`);
+  const fileStatements = [blobs.lock, blobs.mark, ...statements.slice(assetBlobsStatement)];
 
   // 8. Projects (after generation_jobs)
   if (projectIds.length > 0) {
@@ -359,7 +360,7 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   statements.push(neonSql`DELETE FROM users WHERE id = ${userId}`);
 
   // Execute all statements atomically
-  const results = await queryWithResilience(() => neonSql.transaction(statements));
+  const results = await deleteWithFiles(neonSql, statements, fileStatements);
   const gameKeys: string[] = [];
   for (const row of results?.[deletedGamesStatement] ?? []) {
     const key = resolveOwnedPublishedGameKey(row.cdn_bundle_key, row.clerk_id, row.slug);
