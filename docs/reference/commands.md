@@ -211,7 +211,7 @@ Move an entity to a new parent in the hierarchy
   "command": "reparent_entity",
   "params": {
     "entityId": "entity_1",
-    "newParentId": "entity_1"
+    "newParentId": "entity_2"
   }
 }
 ```

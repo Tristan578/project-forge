@@ -68,7 +68,10 @@ function exampleValue(param: Parameter, key: string): unknown {
   if (param.anyOf) return exampleValue(param.anyOf[0], key);
   if (param.enum) return param.enum[0];
   switch ([param.type].flat()[0]) {
-    case 'string': return /(entity|parent)Id$/i.test(key) ? 'entity_1' : `my_${key}`;
+    case 'string':
+      // Not the same object twice: nothing can be put into itself.
+      if (/parentId$/i.test(key)) return 'entity_2';
+      return /entityId$/i.test(key) ? 'entity_1' : `my_${key}`;
     case 'number':
     case 'integer': return Math.min(Math.max(1, param.minimum ?? 1), param.maximum ?? Infinity);
     case 'boolean': return true;
