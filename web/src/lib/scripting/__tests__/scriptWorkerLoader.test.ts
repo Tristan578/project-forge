@@ -33,6 +33,25 @@ describe('loadScriptWorker', () => {
     expect(load()).toBeNull();
   });
 
+  it('starts a new download instead of waiting for one that hangs', async () => {
+    vi.useFakeTimers();
+    const dead = load();
+    dead?.catch(() => {});
+    vi.advanceTimersByTime(29_000);
+    expect(load()).toBe(dead);
+    vi.advanceTimersByTime(1000);
+    const fresh = load();
+    expect(SlowWorker.made).toHaveLength(2);
+    await expect(dead).rejects.toThrow('did not load');
+    expect(SlowWorker.made[0].terminate).toHaveBeenCalled();
+    // The end of the old one does not end the new one.
+    expect(load()).toBe(fresh);
+    SlowWorker.made[1].onmessage?.();
+    await fresh;
+    expect(load()).toBeNull();
+    vi.useRealTimers();
+  });
+
   it('tries again after a load that failed', async () => {
     const failed = load();
     SlowWorker.made[0].onerror?.();

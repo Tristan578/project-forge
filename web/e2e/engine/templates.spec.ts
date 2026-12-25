@@ -73,6 +73,21 @@ for (const dimension of ['2d', '3d']) test(`every ${dimension} template opens wi
           else requestAnimationFrame(next);
         });
       }));
+      // A script that goes past its goal in a long frame throws its object away, and the engine
+      // refuses it only much later (#10781). Nothing here gets far in ten frames.
+      const start = Object.fromEntries(template.sceneData.entities.map(({ entityId, transform }) => [entityId, transform.translation as number[]]));
+      const { seen, lost } = await page.evaluate(async (objects) => {
+        for (const entityId of Object.keys(objects)) window.__FORGE_DISPATCH?.('get_entity_details', { entityId });
+        // The engine answers in its next frame.
+        for (let i = 0; i < 3; i += 1) await new Promise((resolve) => { requestAnimationFrame(resolve); });
+        const found = Object.entries(objects).flatMap(([entityId, from]) => {
+          const position = window.__FORGE_READ_ENTITY_OBSERVATION?.(entityId)?.transform?.position;
+          return position ? [{ entityId, position, near: position.every((value, axis) => Math.abs(value - from[axis]) < 500) }] : [];
+        });
+        return { seen: found.length, lost: found.filter(({ near }) => !near).map(({ entityId, position }) => `${entityId}: ${position.join(', ')}`) };
+      }, start);
+      expect(seen, `${entry.name}: the engine reports its objects`).toBeGreaterThan(0);
+      expect(lost, `${entry.name}: objects far from where they began`).toEqual([]);
       const errors = await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().scriptLogs
         .filter(({ level }) => level === 'error').map(({ message }) => message));
       // A script that took too long says more about a busy machine with software rendering than about
