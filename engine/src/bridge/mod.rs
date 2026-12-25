@@ -80,7 +80,7 @@ use crate::core::{
     scene,
     scene_file::SceneName,
     scene_graph::{self, SceneGraphCache},
-    selection::{Selection, SelectionChangedEvent},
+    selection::{Selection, SelectionChangedEvent, SelectionReported},
     shader_effects::ShaderEffectsPlugin,
     custom_wgsl::CustomWgslPlugin,
 };
@@ -390,7 +390,8 @@ impl Plugin for SelectionPlugin {
             .init_resource::<core::sprite::SortingLayerConfig>()
             .init_resource::<core::terrain::TerrainChangeEvents>()
             .init_resource::<scripts::PlayTickCache>()
-            .add_message::<SelectionChangedEvent>();
+            .add_message::<SelectionChangedEvent>()
+            .add_message::<SelectionReported>();
 
         #[cfg(not(feature = "runtime"))]
         app.init_resource::<PickBuffer>();
