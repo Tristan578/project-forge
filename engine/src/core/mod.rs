@@ -96,6 +96,7 @@ pub mod snap;
 mod snapshot_producer_parity_tests;
 pub mod sprite;
 pub mod system_timing;
+pub mod teleport;
 pub mod terrain;
 pub mod tilemap;
 pub mod tileset;

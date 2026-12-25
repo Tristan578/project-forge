@@ -488,6 +488,85 @@ fn a_teleporter_takes_the_player_past_a_wall() {
     assert!((at - Vec3::new(8.0, 0.5 + GAP, 0.0)).length() < 0.01, "{at}");
 }
 
+/// A crate that slides and turns on the ground.
+fn sliding_crate(scene: &mut Scene) -> Entity {
+    let crate_ = scene
+        .app
+        .world_mut()
+        .spawn((
+            EntityType::Cube,
+            Transform::from_xyz(3.0, 0.5, 3.0),
+            PhysicsData { friction: 0.0, ..default() },
+            PhysicsEnabled,
+        ))
+        .id();
+    scene.play(&[]);
+    scene.app.world_mut().entity_mut(crate_).insert(ExternalImpulse {
+        impulse: Vec3::new(-3.0, 0.0, 0.0),
+        torque_impulse: Vec3::new(0.0, 0.3, 0.0),
+    });
+    for _ in 0..5 {
+        scene.frame(1.0 / 60.0);
+    }
+    crate_
+}
+
+fn place(scene: &Scene, object: Entity) -> Transform {
+    *scene.app.world().get::<Transform>(object).unwrap()
+}
+
+#[test]
+fn an_object_that_is_put_back_stays_there() {
+    let mut scene = plane(1.0);
+    let crate_ = sliding_crate(&mut scene);
+    assert!(place(&scene, crate_).translation.x < 2.9, "it slides");
+
+    let back = Transform::from_xyz(-4.0, 0.5, 3.0);
+    *scene.app.world_mut().get_mut::<Transform>(crate_).unwrap() = back;
+    for _ in 0..60 {
+        scene.frame(1.0 / 60.0);
+    }
+    let now = place(&scene, crate_);
+    assert!((now.translation - back.translation).length() < 0.02, "{}", now.translation);
+    assert!(now.rotation.angle_between(back.rotation) < 0.02, "it does not turn either");
+}
+
+#[test]
+fn an_object_that_is_put_back_and_pushed_in_the_same_frame_moves() {
+    let mut scene = plane(1.0);
+    let crate_ = sliding_crate(&mut scene);
+    scene.app.world_mut().entity_mut(crate_).insert((
+        Transform::from_xyz(-4.0, 0.5, 3.0),
+        ExternalImpulse { impulse: Vec3::new(0.0, 0.0, -2.0), torque_impulse: Vec3::ZERO },
+    ));
+    for _ in 0..30 {
+        scene.frame(1.0 / 60.0);
+    }
+    let at = place(&scene, crate_).translation;
+    assert!((at.x + 4.0).abs() < 0.02 && at.z < 2.5, "only the new push counts: {at}");
+}
+
+#[test]
+fn an_object_that_a_script_moves_in_every_frame_still_falls() {
+    // Slow, and faster than the jump that counts as a teleport.
+    for step in [0.05, 0.8] {
+        let mut scene = plane(1.0);
+        let crate_ = scene
+            .app
+            .world_mut()
+            .spawn((EntityType::Cube, Transform::from_xyz(100.0, 50.0, 0.0), PhysicsData::default(), PhysicsEnabled))
+            .id();
+        scene.app.insert_resource(EngineMode::Play);
+        for _ in 0..61 {
+            scene.app.world_mut().get_mut::<Transform>(crate_).unwrap().translation.x += step;
+            scene.frame(1.0 / 60.0);
+        }
+        // Half of 9.81 in one second, less the first frame.
+        let fallen = 50.0 - place(&scene, crate_).translation.y;
+        assert!((4.5..5.3).contains(&fallen), "step {step}: fell {fallen}");
+    }
+}
+
 /// `cargo test --release -- --ignored --nocapture cost_of`. A measurement, not a check.
 #[test]
 #[ignore = "measures time"]

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::engine_mode::EngineMode;
 use super::pending_commands::EntityType;
+use super::teleport::TeleportWatch;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -460,6 +461,40 @@ pub(crate) fn manage_physics_lifecycle(
                 .remove::<ActiveEvents>();
         }
         tracing::info!("Physics detached");
+    }
+}
+
+/// Stop a body that something other than Rapier has put somewhere else: see
+/// [`TeleportWatch`]. Runs before Rapier takes over the new place.
+pub(crate) fn stop_teleported_bodies(
+    time: Res<Time>,
+    mut watch: Local<TeleportWatch>,
+    mut contexts: Query<&mut RapierRigidBodySet>,
+    mut bodies: Query<(
+        Entity,
+        &RapierContextEntityLink,
+        &RapierRigidBodyHandle,
+        Option<&mut Velocity>,
+    )>,
+    transforms: TransformHelper,
+) {
+    let now = time.elapsed_secs();
+    for (entity, context, body, velocity) in &mut bodies {
+        let Ok(mut raw_bodies) = contexts.get_mut(context.0) else { continue };
+        let Some(raw) = raw_bodies.bodies.get_mut(body.0).filter(|raw| raw.is_dynamic()) else { continue };
+        let Ok(there) = transforms.compute_global_transform(entity) else { continue };
+        let there = there.translation();
+        if !watch.is_teleport(entity, raw.translation().distance(there), now) {
+            continue;
+        }
+        // A velocity that differs from the body's own was set by a script for the new place.
+        match velocity {
+            Some(velocity) if velocity.linear != raw.linvel() || velocity.angular != raw.angvel() => {}
+            Some(mut velocity) => *velocity = Velocity::zero(),
+            None => {}
+        }
+        raw.set_linvel(Vec3::ZERO, true);
+        raw.set_angvel(Vec3::ZERO, true);
     }
 }
 
