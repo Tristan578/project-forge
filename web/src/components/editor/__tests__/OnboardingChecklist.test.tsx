@@ -36,6 +36,14 @@ vi.mock('lucide-react', () => ({
   Trophy: (props: Record<string, unknown>) => <span data-testid="trophy-icon" {...props} />,
 }));
 
+/** The list is closed at first. */
+function renderOpen() {
+  const view = render(<OnboardingChecklist />);
+  const expand = screen.queryByTitle('Expand');
+  if (expand) fireEvent.click(expand);
+  return view;
+}
+
 describe('OnboardingChecklist', () => {
   /** Render it opened, as after a click on its arrow. */
   function renderOpen() {
@@ -69,13 +77,13 @@ describe('OnboardingChecklist', () => {
   it('returns null when dismissed (localStorage)', () => {
     localStorage.setItem('forge-checklist-dismissed', '1');
     setupStore();
-    const { container } = render(<OnboardingChecklist />);
+    const { container } = renderOpen();
     expect(container.firstChild).toBeNull();
   });
 
   it('renders "Getting Started" heading when not dismissed', () => {
     setupStore();
-    render(<OnboardingChecklist />);
+    renderOpen();
     expect(screen.getByText('Getting Started')).toBeInTheDocument();
   });
 
@@ -106,7 +114,7 @@ describe('OnboardingChecklist', () => {
   describe('auto-dismiss when a tutorial completes', () => {
     it('stays visible and writes nothing when the capabilities tour completes', () => {
       setupStore({});
-      const { rerender } = render(<OnboardingChecklist />);
+      const { rerender } = renderOpen();
 
       setupStore({ capabilities: true });
       rerender(<OnboardingChecklist />);
@@ -117,7 +125,7 @@ describe('OnboardingChecklist', () => {
 
     it('still dismisses itself for good when first-scene completes', () => {
       setupStore({});
-      const { rerender, container } = render(<OnboardingChecklist />);
+      const { rerender, container } = renderOpen();
 
       setupStore({ 'first-scene': true });
       rerender(<OnboardingChecklist />);
@@ -128,7 +136,7 @@ describe('OnboardingChecklist', () => {
 
     it('dismisses when a hands-on tutorial completes after the tour already did', () => {
       setupStore({ capabilities: true });
-      const { rerender, container } = render(<OnboardingChecklist />);
+      const { rerender, container } = renderOpen();
       expect(screen.getByText('Getting Started')).toBeInTheDocument();
 
       setupStore({ capabilities: true, 'physics-playground': true });
@@ -140,19 +148,19 @@ describe('OnboardingChecklist', () => {
 
   it('dismisses checklist when X button is clicked', () => {
     setupStore();
-    render(<OnboardingChecklist />);
+    renderOpen();
     fireEvent.click(screen.getByTestId('x-icon').closest('button')!);
     expect(screen.queryByText('Getting Started')).toBeNull();
   });
 
   it('stores dismiss in localStorage', () => {
     setupStore();
-    render(<OnboardingChecklist />);
+    renderOpen();
     fireEvent.click(screen.getByTestId('x-icon').closest('button')!);
     expect(localStorage.getItem('forge-checklist-dismissed')).toBe('1');
   });
 
-  it('collapses content when collapse button is clicked', () => {
+  it('is closed at first, so that it covers little of the view (#10805)', () => {
     setupStore();
     renderOpen();
     fireEvent.click(screen.getByTitle('Collapse'));

@@ -115,7 +115,7 @@ export function SceneSettings() {
   return (
     <div className="space-y-4" data-testid="scene-settings">
       {/* Scene Statistics */}
-      <div className="border-t border-zinc-800 pt-4">
+      <div>
         <SceneStatistics />
       </div>
 
