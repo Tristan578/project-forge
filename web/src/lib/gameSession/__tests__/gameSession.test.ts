@@ -5,7 +5,7 @@ import type { UIScreen } from '@/stores/uiBuilderTypes';
 import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
 import { WATCHDOG_TIMEOUT_MS } from '@/lib/scripting/scriptRunner';
 import { setPlayerHealth } from '../playerHealth';
-import { createGameSession, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, SHOW_WIN_AFTER_MS, HEALTH_DUE_MS, FRAMES_WITHOUT_HEALTH, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
+import { createGameSession, LEVEL_TIMEOUT_MS, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, SHOW_WIN_AFTER_MS, HEALTH_DUE_MS, FRAMES_WITHOUT_HEALTH, type GameLevel, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
 
 type Posted = Record<string, unknown> & { type: string };
 
@@ -16,6 +16,8 @@ const screen = (id: string, extra: Partial<UIScreen> = {}): UIScreen => ({
 });
 const HUD = screen('HUD', { showOnStart: true, widgets: [createWidget('text', { id: 'score', config: { content: '{{score}}' } })] });
 const MENU = screen('Menu');
+const LEVEL_2: GameLevel = { name: 'Two', scene: { entities: [] } };
+const toLevel = (sceneName: string, state = '{}') => ({ type: 'scene_load', sceneName, transition: {}, state });
 const BUY = { type: 'call_function', functionName: 'buy' };
 const frame = { entities: {}, entityInfos: {}, inputState: {} };
 
@@ -39,11 +41,17 @@ function setUp({ scripts = true, ...changes }: Partial<Omit<GameSessionHost, 'sc
       localization: () => ({ locales: {}, sourceLocale: 'en', previewLocale: null }),
       skeletons2d: () => ({}), tilemaps: () => ({}), physics2d: () => ({}),
     },
-    output: { log: vi.fn(), localCommand: () => false, hud: vi.fn(), camera: vi.fn(), cameraShake: vi.fn(), loadScene: vi.fn(), score: vi.fn(), scriptsStopped: vi.fn() },
+    output: { log: vi.fn(), localCommand: () => false, hud: vi.fn(), camera: vi.fn(), cameraShake: vi.fn(), score: vi.fn(), scriptsStopped: vi.fn() },
   };
   const host = {
     send: vi.fn((_command: string, _payload: unknown): unknown => ({ success: true })),
     ui: () => ({ ui: { screens: [HUD, MENU] }, sceneId: 'main' }),
+    levels: {
+      find: (name: string) => (name === 'Two' ? { level: LEVEL_2 } : name === 'main' ? { level: null } : `There is no scene "${name}".`),
+      enter: vi.fn(),
+      refused: vi.fn(),
+      cover: vi.fn(() => Promise.resolve()),
+    },
     begin: vi.fn(), valueOfCollectible: (id: string) => (id === 'gem' ? 5 : 1), won: vi.fn(), frame: vi.fn(), report: vi.fn(), failed: vi.fn(), leave: vi.fn(),
     ...changes,
     scripts: () => (scripts ? game : null),
@@ -69,6 +77,129 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe('another scene as a level', () => {
+  const levelsPlayed = (host: GameSessionHost) =>
+    vi.mocked(host.send).mock.calls.filter(([command]) => command === 'play').map(([, payload]) => (payload as { level?: string }).level ?? null);
+
+  it('starts with the score and forge.state of the last one, and restarts as itself', async () => {
+    const { session, host, engineDoes, worker, posted, workers } = setUp();
+    session.engineMode('play');
+    worker().say({ type: 'game_set_score', score: 7 });
+    vi.advanceTimersByTime(2000);
+    worker().say(toLevel('Two', '{"lives":2}'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.isRestarting()).toBe(true);
+    await engineDoes('edit');
+    expect(host.levels!.enter).toHaveBeenLastCalledWith(LEVEL_2);
+    await engineDoes('play');
+    expect(levelsPlayed(host)).toEqual([JSON.stringify(LEVEL_2.scene)]);
+    expect(host.begin).toHaveBeenLastCalledWith(true, 7);
+    expect(session.ui()!.state.get('score')).toBe(7);
+    expect([workers.length, posted('init')[0].state]).toEqual([2, '{"lives":2}']);
+
+    vi.advanceTimersByTime(2000);
+    worker().say({ type: 'scene_restart' });
+    await engineDoes('edit');
+    await engineDoes('play');
+    expect(levelsPlayed(host)).toHaveLength(2);
+    expect(levelsPlayed(host)[1]).toBe(levelsPlayed(host)[0]);
+    expect(host.begin).toHaveBeenLastCalledWith(true, 0);
+    expect(posted('init')[0].state).toBeUndefined();
+  });
+
+  it.each(['the person', 'a script that names the first scene'])('gives way to the first scene for %s', async (who) => {
+    const { session, host, engineDoes, worker } = setUp();
+    session.engineMode('play');
+    worker().say(toLevel('Two'));
+    await vi.advanceTimersByTimeAsync(0);
+    await engineDoes('edit');
+    await engineDoes('play');
+    if (who === 'the person') session.restart();
+    else worker().say(toLevel('main'));
+    await vi.advanceTimersByTimeAsync(0);
+    await engineDoes('edit');
+    await engineDoes('play');
+    expect(levelsPlayed(host)).toEqual([expect.any(String), null]);
+    expect(host.levels!.enter).toHaveBeenLastCalledWith(null);
+  });
+
+  it('is forgotten at Stop', async () => {
+    const { session, host, engineDoes, worker } = setUp();
+    session.engineMode('play');
+    worker().say(toLevel('Two', '{"lives":2}'));
+    await vi.advanceTimersByTimeAsync(0);
+    await engineDoes('edit');
+    await engineDoes('play');
+    session.engineMode('edit');
+    expect(host.levels!.enter).toHaveBeenLastCalledWith(null);
+    session.engineMode('play');
+    expect(host.begin).toHaveBeenLastCalledWith(false, 0);
+  });
+
+  it('that does not exist, or that the engine refuses, is named once, and the game goes on', () => {
+    const { session, host, commands, worker } = setUp({
+      send: vi.fn((command: string): unknown => (command === 'validate_scene' ? { success: false, error: 'No entities' } : { success: true })),
+    });
+    session.engineMode('play');
+    for (let i = 0; i < 3; i += 1) {
+      worker().say(toLevel('Tow'));
+      worker().say(toLevel('Two'));
+    }
+    expect(vi.mocked(host.report).mock.calls).toEqual([['There is no scene "Tow".'], ['The scene "Two" cannot be played: No entities']]);
+    expect(vi.mocked(host.levels!.refused).mock.calls).toEqual(vi.mocked(host.report).mock.calls);
+    expect(commands()).toEqual(['validate_scene']);
+    expect(session.isRestarting()).toBe(false);
+  });
+
+  it('comes when the game is covered, once, and not after Stop', async () => {
+    let covered = () => {};
+    const { session, host, commands, worker } = setUp();
+    const cover = vi.spyOn(host.levels!, 'cover').mockImplementation(() => new Promise<void>((resolve) => { covered = resolve; }));
+    session.engineMode('play');
+    worker().say(toLevel('Two'));
+    worker().say(toLevel('Two'));
+    worker().say({ type: 'scene_restart' });
+    expect([cover.mock.calls.length, commands()]).toEqual([1, ['validate_scene']]);
+    covered();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(commands()).toEqual(['validate_scene', 'stop']);
+    session.engineMode('edit');
+    session.stop();
+
+    session.engineMode('play');
+    worker().say(toLevel('Two'));
+    session.engineMode('edit');
+    covered();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(commands().filter((command) => command === 'stop')).toHaveLength(1);
+  });
+
+  it('ends the game when two of them load each other without end', async () => {
+    const { session, host, engineDoes, worker } = setUp();
+    session.engineMode('play');
+    for (let i = 1; i < MAX_QUICK_RESTARTS; i += 1) {
+      worker().say(toLevel(i % 2 ? 'Two' : 'main'));
+      await vi.advanceTimersByTimeAsync(0);
+      await engineDoes('edit');
+      await engineDoes('play');
+    }
+    worker().say(toLevel('Two'));
+    expect(host.failed).toHaveBeenCalledWith(expect.objectContaining({ reason: 'restarts' }));
+  });
+
+  it('is named when the engine does not start it', async () => {
+    const { session, host, engineDoes, worker } = setUp();
+    session.engineMode('play');
+    worker().say(toLevel('Two'));
+    await vi.advanceTimersByTimeAsync(0);
+    await engineDoes('edit');
+    await vi.advanceTimersByTimeAsync(LEVEL_TIMEOUT_MS - 1);
+    expect(host.failed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(host.failed).toHaveBeenCalledWith(expect.objectContaining({ reason: 'start', notice: expect.stringContaining('"Two"') }));
+  });
 });
 
 describe('a game', () => {
@@ -524,7 +655,7 @@ describe('starting again', () => {
     expect(commands()).toEqual(['stop', 'play']);
     expect(await engineDoes('play')).toBe(true);
     expect(session.isRestarting()).toBe(false);
-    expect(vi.mocked(host.begin).mock.calls).toEqual([[false], [true]]);
+    expect(vi.mocked(host.begin).mock.calls).toEqual([[false, 0], [true, 0]]);
     expect(open()).toEqual(['HUD']);
     expect(session.ui()!.state.get('score')).toBe(0);
     expect(workers).toHaveLength(2);

@@ -27,6 +27,8 @@ export const MAX_DROPPED_MESSAGES = 10_000;
  * more for the next frame, so only a script that escaped it goes over.
  */
 export const MAX_STATE_SIZE_PER_FRAME = 50_000;
+/** Characters of `forge.state` that go on to the next level, as JSON. */
+export const MAX_CARRIED_STATE = 500_000;
 /** Dialogues that scripts may start. Each can run thousands of actions. */
 export const MAX_DIALOGUE_STARTS_PER_FRAME = 10;
 /** All `forge.dialogue` messages, those included. */

@@ -28,8 +28,10 @@ import {
   SCRIPT_SANDBOX_UNSUPPORTED_MESSAGE,
   type ScriptWorkerLike,
 } from '@/lib/scripting/sandboxOrigin';
-import { dismissToast, showError, showPersistentError, showPersistentWarning } from '@/lib/toast';
+import { dismissToast, showError, showLoading, showPersistentError, showPersistentWarning } from '@/lib/toast';
 import type { GameCameraData, ScriptLogEntry } from '@/stores/slices/types';
+import { DEFAULT_TRANSITION } from '@/stores/slices/types';
+import { findEditorLevel, openEditorLevel } from './editorLevel';
 import { connectDialogue, dialogueVariables } from './dialogueBridge';
 import { scriptTimeoutMessage } from './scriptTimeoutMessage';
 import type { Dispatch, ScriptDialogue, ScriptGameState, ScriptRunnerHost } from './scriptRunner';
@@ -160,16 +162,15 @@ const editorChannels = (dispatchCommand: Dispatch): ReturnType<ScriptRunnerHost[
   leaderboard: createLeaderboardHandler({ fetchJson, userId: null, slug: null }),
 });
 
+/** The scene that the author has open. */
 const game: ScriptGameState = {
   soundsPlaying: () => audioManager.getPlayingStates(),
   scripts: () => {
-    const { primaryId, primaryScript, allScripts, sceneGraph } = useEditorStore.getState();
-    // Deleted in the frame that started Play. The graph without them is already here.
-    const gone = new Set(entitiesGoneSincePlay(sceneGraph));
-    const scripts = primaryScript && primaryId && !gone.has(primaryId)
+    const { primaryId, primaryScript, allScripts } = useEditorStore.getState();
+    const scripts = primaryScript && primaryId
       ? [{ entityId: primaryId, source: primaryScript.source, enabled: primaryScript.enabled }] : [];
     for (const [entityId, { source, enabled }] of Object.entries(allScripts)) {
-      if (!gone.has(entityId) && !scripts.some((script) => script.entityId === entityId)) scripts.push({ entityId, source, enabled });
+      if (!scripts.some((script) => script.entityId === entityId)) scripts.push({ entityId, source, enabled });
     }
     return scripts;
   },
@@ -245,6 +246,13 @@ function putCamerasBack(): void {
   useEditorStore.setState({ allGameCameras: cameras });
 }
 
+/** A script can ask for any length. */
+const MAX_TRANSITION_MS = 5000;
+
+const LOADING_LEVEL = 'loading-level';
+/** A wait that is shorter than this is not worth a word. */
+const SAY_LOADING_AFTER_MS = 500;
+
 const STOPPED_SCRIPTS = 'stopped-scripts';
 /** The messages about slow scripts since the last Play. */
 const slowMessages = new Set<string>();
@@ -269,7 +277,6 @@ const output: Omit<SessionScripts['output'], 'log'> = {
     const { activeGameCameraId, cameraShake } = useEditorStore.getState();
     if (activeGameCameraId) cameraShake(activeGameCameraId, intensity, duration);
   },
-  loadScene: (name, transition) => { void useEditorStore.getState().startSceneTransition(name, transition); },
   score: (score) => useEditorStore.getState().setGameScore(score),
   // The script console shows it as well, but only while the object is selected.
   scriptsStopped: (names) => showPersistentError(
@@ -296,36 +303,82 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
   const checkOcclusion = createOcclusionChecks(send);
   // What the engine reported during a restart, which the editor did not follow then.
   const leave = () => useEditorStore.setState({ engineMode: 'edit' });
+  let level: ReturnType<typeof openEditorLevel> | null = null;
+  let loading: ReturnType<typeof setTimeout> | undefined;
+  const endLoading = () => {
+    if (loading === undefined) return;
+    clearTimeout(loading);
+    loading = undefined;
+    dismissToast(LOADING_LEVEL);
+  };
+  // The hierarchy shows the scene that plays. That of the open scene is not back yet when a
+  // level gives way to it, so what the scripts are told of it is from the first Play.
+  let openScene: Pick<ScriptGameState, 'scripts' | 'entities'> = game;
+  /** Objects of levels. One that the person selects gets into the stores. */
+  const levelObjects = new Set<string>();
+  const rememberOpenScene = () => {
+    const entities = game.entities();
+    // Deleted in the frame that started Play. The graph without them is already here.
+    const gone = new Set(entitiesGoneSincePlay(useEditorStore.getState().sceneGraph));
+    const own = new Set(entities.map(({ entityId }) => entityId));
+    openScene = {
+      entities: () => entities,
+      scripts: () => game.scripts().filter(({ entityId }) => !gone.has(entityId) && (own.has(entityId) || !levelObjects.has(entityId))),
+    };
+  };
+  const playing = (): ScriptGameState => ({ ...game, ...openScene, ...level?.game });
   return {
     send,
-    ui: () => ({ ui: useUIBuilderStore.getState().serialize(), sceneId: useEditorStore.getState().activeSceneId }),
+    ui: () => ({ ui: useUIBuilderStore.getState().serialize(), sceneId: level ? level.sceneId : useEditorStore.getState().activeSceneId }),
     scripts: () => {
-      if (!game.scripts().some(({ enabled }) => enabled)) return null;
+      for (const id of level?.tooLarge ?? []) say('error', `The script of "${id}" is too large to run.`);
+      if (!playing().scripts().some(({ enabled }) => enabled)) return null;
       return {
-        engine, createWorker: (fail) => createEditorWorker(log, fail), channels: editorChannels, game, dialogue, output: { ...output, log },
+        engine, createWorker: (fail) => createEditorWorker(log, fail), channels: editorChannels, game: playing(), dialogue, output: { ...output, ...level?.output, log },
         timeoutMessage: () => {
           const { allScripts, sceneGraph } = useEditorStore.getState();
-          return scriptTimeoutMessage(allScripts, sceneGraph.nodes);
+          return scriptTimeoutMessage(level?.allScripts ?? allScripts, sceneGraph.nodes);
         },
         hasEnded: () => useEditorStore.getState().engineMode === 'edit',
       };
     },
     valueOfCollectible: (entityId) => {
-      const { allGameComponents } = useEditorStore.getState();
+      const allGameComponents = level?.components ?? useEditorStore.getState().allGameComponents;
       return valueOfCollectible(Object.hasOwn(allGameComponents, entityId) ? allGameComponents[entityId] : []);
     },
+    levels: {
+      find: findEditorLevel,
+      enter: (next) => {
+        level = next && openEditorLevel(next, send);
+        level?.objectIds.forEach((id) => levelObjects.add(id));
+        useEditorStore.setState({ playedLevel: next?.name ?? null });
+        endLoading();
+        if (next) loading = setTimeout(() => showLoading(`Loading ${next.name.slice(0, 60)}…`, { id: LOADING_LEVEL }), SAY_LOADING_AFTER_MS);
+      },
+      refused: (message) => showError(message),
+      cover: async (name, change) => {
+        const { duration, ...rest } = { ...DEFAULT_TRANSITION, ...useEditorStore.getState().defaultTransition, ...change };
+        if (rest.type === 'instant') return;
+        const whole = Math.min(duration, MAX_TRANSITION_MS);
+        void useEditorStore.getState().startSceneTransition(name, { ...rest, duration: whole });
+        // It covers the game completely in the middle.
+        await new Promise((resolve) => { setTimeout(resolve, whole / 2); });
+      },
+    },
     restarting: announceRestart,
-    begin: (again) => {
+    begin: (again, score) => {
+      level?.begin();
+      endLoading();
       dismissToast(STOPPED_SCRIPTS);
       slowMessages.forEach(dismissToast);
       slowMessages.clear();
       // Play does this itself for the first start (`gameSlice.ts`, `transformEvents.ts`).
-      if (!again) return;
+      if (!again) return rememberOpenScene();
       putCamerasBack();
       resetPlayTickBus();
       useEditorStore.getState().setHudElements([]);
       useEditorStore.getState().setGameWon(false);
-      useEditorStore.getState().setGameScore(0);
+      useEditorStore.getState().setGameScore(score);
       useDialogueStore.getState().resetRuntime();
     },
     won: () => useEditorStore.getState().setGameWon(true),

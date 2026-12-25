@@ -35,6 +35,12 @@ describe('PlayControls', () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => cleanup());
 
+  it('names the scene that plays instead of the open one', () => {
+    mockEditorStore({ engineMode: 'play', playedLevel: 'Cave' });
+    render(<PlayControls />);
+    expect(screen.getByRole('status').textContent).toBe('PlayingCave');
+  });
+
   it('renders play, pause, and stop buttons in edit mode', () => {
     mockEditorStore();
     render(<PlayControls />);

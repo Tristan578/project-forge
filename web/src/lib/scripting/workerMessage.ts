@@ -8,6 +8,7 @@
  * arguments of an async request.
  */
 
+import { MAX_CARRIED_STATE } from './scriptLimits';
 import { NAMED_TOGETHER } from './slowScripts';
 import type {
   GameCameraMode, HudElement, SceneTransitionConfig, ScriptLogEntry,
@@ -32,7 +33,7 @@ export type WorkerMessage =
   | { type: 'camera_set_target'; entityId: string | null }
   | { type: 'camera_shake'; intensity: number; duration: number }
   | { type: 'camera_set_property'; property: string; value: number }
-  | { type: 'scene_load'; sceneName: string; transition: Partial<SceneTransitionConfig> }
+  | { type: 'scene_load'; sceneName: string; transition: Partial<SceneTransitionConfig>; /** `forge.state` as JSON, for the scripts of the next scene. */ state: string }
   | { type: 'dialogue_start'; treeId: string }
   | { type: 'dialogue_set_variable'; treeId: string; key: string; value: unknown; count: number }
   | { type: 'game_set_score'; score: number }
@@ -157,7 +158,10 @@ export function readWorkerMessage(data: unknown): WorkerMessage | null {
       return isString(data.property) && !CAMERA_NOT_NUMBERS.has(data.property) && isNumber(data.value)
         ? { type: data.type, property: data.property, value: data.value } : null;
     case 'scene_load':
-      return isString(data.sceneName) ? { type: data.type, sceneName: data.sceneName, transition: readTransition(data.transition) } : null;
+      return isString(data.sceneName) ? {
+        type: data.type, sceneName: data.sceneName.slice(0, MAX_TEXT), transition: readTransition(data.transition),
+        state: isString(data.state) && data.state.length <= MAX_CARRIED_STATE ? data.state : '{}',
+      } : null;
     case 'dialogue_start':
       return isString(data.treeId) ? { type: data.type, treeId: data.treeId } : null;
     case 'dialogue_set_variable':

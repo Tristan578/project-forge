@@ -280,6 +280,8 @@ pub struct PendingCommands {
     // scene domain
     pub scene_export_requests: Vec<SceneExportRequest>,
     pub scene_load_requests: Vec<SceneLoadRequest>,
+    /// The scene that the next Play plays, if it is not the open one. See `core::level`.
+    pub play_level: Option<Box<crate::core::scene_file::SceneFile>>,
     pub new_scene_requests: Vec<NewSceneRequest>,
     pub gltf_import_requests: Vec<GltfImportRequest>,
     pub texture_load_requests: Vec<TextureLoadRequest>,

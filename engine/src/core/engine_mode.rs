@@ -69,6 +69,10 @@ pub struct SceneSnapshot {
     pub primary_id: Option<String>,
     /// The audio mixer. A script can change it, and it is saved with the scene.
     pub audio_buses: AudioBusConfig,
+    /// The rest of the author's scene while a level runs instead of it. See `core::level`.
+    pub level: Option<Box<super::level::SceneSettings>>,
+    /// A game started in this frame.
+    pub game_starts: bool,
 }
 
 impl SceneSnapshot {
@@ -78,24 +82,24 @@ impl SceneSnapshot {
     /// It holds the parts of a saved scene that a game can change: the objects and
     /// the audio buses. The others (environment, quality, input bindings, assets
     /// and so on) are only changed by the author and stay changed after Stop, so a
-    /// save reads them live.
+    /// save reads them live, or from `level` while another scene is played.
     ///
     /// `editing` says that the editor shows Edit mode. The two can only disagree
     /// through a bug. The author then changes the live scene, so the snapshot would
-    /// drop that work without a word: the live scene is the answer.
+    /// drop that work without a word: the live scene is the answer. Not while a level
+    /// runs: the live scene is then another one, and would be saved over the author's.
     pub fn authored(&self, mode: EngineMode, editing: bool) -> Option<&Self> {
-        if editing && !mode.is_edit() {
+        if editing && !mode.is_edit() && self.level.is_none() {
             tracing::error!("The editor shows Edit mode, but the engine is in {:?}; saving the live scene", mode);
         }
-        (!mode.is_edit() && !editing).then_some(self)
+        (!mode.is_edit() && (!editing || self.level.is_some())).then_some(self)
     }
 
     /// For a scene that is opened while a game runs: from then on that is the
     /// scene that Stop goes back to and that a save stores.
     ///
-    /// Only the author opens a scene. `forge.scene.load` plays a transition and
-    /// loads nothing. If it ever does, it must not come here, or a save during Play
-    /// would store the scene of the game over the one that is open.
+    /// Only the author opens a scene. A level that a script opens must not come here
+    /// (`core::level`), or a save during Play would store it over the scene that is open.
     pub fn of_opened_scene(entities: &[EntitySnapshot], audio_buses: &AudioBusConfig) -> Self {
         let mut children: Vec<(String, Vec<String>)> = Vec::new();
         let mut index_of: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
@@ -113,6 +117,7 @@ impl SceneSnapshot {
             selected_ids: Vec::new(),
             primary_id: None,
             audio_buses: audio_buses.clone(),
+            ..Default::default()
         }
     }
 }
@@ -426,6 +431,7 @@ pub fn snapshot_scene(
         selected_ids: selection.selected_ids(),
         primary_id: selection.primary_id.clone(),
         audio_buses: audio_buses.clone(),
+        ..Default::default()
     }
 }
 

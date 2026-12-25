@@ -99,7 +99,7 @@ describe('scripts of a published game', () => {
     expect(worker().posted).toEqual([]);
     mode('play');
     tick({ hero: at(1) });
-    expect(worker().posted.map(({ type }) => type)).toEqual(['init', 'scene_info', 'tick']);
+    expect(worker().posted.map(({ type }) => type)).toEqual(['init', 'tick']);
     expect(worker().posted[0]).toMatchObject({ scripts: [{ entityId: 'hero', source: 'run()', enabled: true }], entityInfos: { hero: { name: 'Hero' } } });
     expect(FakeWorker.made).toHaveLength(1);
   });
@@ -442,7 +442,7 @@ describe('scripts of a published game', () => {
     for (let i = 0; i < 3; i += 1) worker().say({ type: 'scene_load', sceneName: 'Two', transition: {} });
     expect(console.warn).toHaveBeenCalledTimes(1);
     for (let i = 0; i < 1000; i += 1) worker().say({ type: 'log', entityId: 'hero', level: 'info', message: 'again' });
-    expect(vi.mocked(console.info).mock.calls.length).toBe(200);
+    expect(vi.mocked(console.info).mock.calls.length).toBe(201);
   });
 });
 
