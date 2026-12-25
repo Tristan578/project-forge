@@ -165,6 +165,15 @@ describe('TokenDepletedModal', () => {
     }
   });
 
+  it('lets the user stay in the editor, and no button has the focus when it opens', () => {
+    mockChatState.showTokenDepletedModal = true;
+    render(<TokenDepletedModal />);
+    expect(screen.getByTestId('token-depleted-modal')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(mockChatState.setShowTokenDepletedModal.mock.calls).toEqual([[false], [false]]);
+  });
+
   it('cannot be dismissed by clicking the backdrop', () => {
     mockChatState.showTokenDepletedModal = true;
     const { container } = render(<TokenDepletedModal />);
