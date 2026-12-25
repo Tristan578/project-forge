@@ -1,3 +1,4 @@
+import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
 import {
   E2E_TIMEOUT_ELEMENT_MS,
@@ -105,6 +106,11 @@ test.describe('AI → Entity Round-trip: Store Pipeline @ui @dev', () => {
       }
     `);
 
+    // The Inspector's values belong to the selected object, so it has to be selected.
+    await injectStore(page, '__EDITOR_STORE', `
+      window.__EDITOR_STORE?.getState?.()?.selectEntity('${entityId}', 'replace');
+    `);
+
     // Now inject a material update (mirrors what the AI chat handler does)
     const injected = await injectStore(page, '__EDITOR_STORE', `
       const store = window.__EDITOR_STORE;
@@ -126,7 +132,6 @@ test.describe('AI → Entity Round-trip: Store Pipeline @ui @dev', () => {
 
     if (!injected) { test.skip(true, 'Store not available'); return; }
 
-    // primaryMaterial is the last-written material (single slot in the slice)
     const primaryMaterial = await readStore<{ baseColor: number[]; roughness: number; metallic: number } | null>(
       page,
       '__EDITOR_STORE',
@@ -140,6 +145,20 @@ test.describe('AI → Entity Round-trip: Store Pipeline @ui @dev', () => {
       expect(primaryMaterial.roughness).toBeCloseTo(0.3);
       expect(primaryMaterial.metallic).toBeCloseTo(0.7);
     }
+  });
+
+  test('calling updateMaterial for an object that is not selected leaves primaryMaterial alone', async ({ page, editor }) => {
+    await editor.waitForEditorStore();
+    const material = await page.evaluate(() => {
+      const { addNode, selectEntity, updateMaterial } = (window.__EDITOR_STORE as typeof useEditorStore).getState();
+      for (const [entityId, name] of [['mat-selected', 'Selected'], ['mat-other', 'Other']]) {
+        addNode({ entityId, name, parentId: null, visible: true, children: [], components: ['Mesh3d', 'MeshMaterial3d'] });
+      }
+      selectEntity('mat-selected', 'replace');
+      updateMaterial('mat-other', { baseColor: [0.2, 0.6, 1, 1] } as Parameters<typeof updateMaterial>[1]);
+      return (window.__EDITOR_STORE as typeof useEditorStore).getState().primaryMaterial;
+    });
+    expect(material).toBeNull();
   });
 
   // -------------------------------------------------------------------------
