@@ -34,9 +34,14 @@ beforeEach(() => {
 });
 afterEach(() => useEditorStore.setState(before, true));
 
-const run = (...steps: Array<Partial<ModificationStep>>) => executeModificationPlan(
+type Steps = Array<Partial<ModificationStep>>;
+const inScene = (id: string) => ['rock', 'tree'].includes(id);
+const run = (...steps: Steps) => runOn(undefined, steps);
+const runOn = (onlyIds: string[] | undefined, steps: Steps) => executeModificationPlan(
   { steps: steps.map((step) => ({ action: 'update', component: 'x', command: '', changes: {}, ...step })), affectedEntities: [], summary: '', confidence: 1 },
   (tool, args) => executeToolCall(tool, args, useEditorStore.getState()),
+  inScene,
+  onlyIds,
 );
 
 describe('a plan with a new object', () => {
@@ -85,5 +90,29 @@ describe('a plan with a new object', () => {
     const [result] = await run({ command, entityId: 'gone', changes });
     expect(result).toMatchObject({ success: false, error: expect.stringContaining('no object with id gone') });
     expect(sent).toEqual([]);
+  });
+});
+
+describe('a plan whose new object is not made', () => {
+  const paint = (entityId: string) => ({ command: 'update_material', entityId, changes: { metallic: 1 } });
+  const spawn = (id: string, entityType = 'cube') => ({ command: 'spawn_entity', changes: { entityType, id } });
+  beforeEach(() => { made = new Set(['rock', 'tree']); });
+
+  it.each([
+    ['its id is that of another object', 'tree', 'cube', 'id that is taken'],
+    ['it fails', 'new', 'no such type', 'entityType'],
+  ])('changes nothing else when %s', async (_why, id, entityType, reason) => {
+    for (const onlyIds of [['rock'], ['rock', 'tree'], undefined]) {
+      sent = [];
+      const results = await runOn(onlyIds, [spawn(id, entityType), paint(id), { command: 'delete_entities', changes: { entityIds: ['rock', id] } }, paint('rock')]);
+      expect(results.map(({ success }) => success)).toEqual([false, false, false, true]);
+      expect(results[0].error).toContain(reason);
+      expect(sent).toEqual([['update_material', { entityId: 'rock', metallic: 1 }]]);
+    }
+  });
+
+  it('keeps to the selected objects and the ones that it made', async () => {
+    const results = await runOn(['rock'], [paint('new'), spawn('new'), paint('new'), paint('tree'), paint('rock'), spawn('new')]);
+    expect(results.map(({ success }) => success)).toEqual([false, true, true, false, true, false]);
   });
 });

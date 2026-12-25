@@ -64,7 +64,7 @@ function example(schema: Schema, key: string, form = 0): unknown {
 const EXPECTED_REFUSAL = new RegExp([
   'not found', 'No library script has', 'No .+ (for|on) entity', 'has no .+ component', 'is not a terrain', 'No idea with id', // B has only what `start` gives it
   'No (2D camera|world data|performance|cutscene)', 'Already in edit mode', 'Not (in play mode|paused)', 'Start Play first', 'in Play', "can't be won yet",
-  'has no physics', 'no audio bus named', 'already a bus named',
+  'has no physics', 'The template is taking longer', 'no audio bus named', 'already a bus named',
   'not available yet', 'not yet implemented',
   'AudioContext is not defined', 'window is not defined', 'Failed to parse URL', '(Unp|P)ublish failed', // no browser and no server
   'Unknown (palette|device profile)', '[Uu]nsupported (source )?locale', 'not valid JSON', 'malformed', 'Failed to import', // 'text' is no such value
@@ -304,6 +304,35 @@ describe('partial changes', () => {
     const call = (entityId: string) => executeToolCall('update_material', { entityId, metallic: 1 }, useEditorStore.getState());
     expect((await call('b')).error).toBe('Lamp has no material, so nothing changed.');
     expect((await call('gone')).error).toContain('no object with id gone');
+  });
+
+  // The engine takes the change of a frame before the switch (`apply_physics_updates`), and
+  // answers at the end of the frame.
+  it('changes physics that were turned on just before', async () => {
+    start();
+    let frame: Array<[string, Record<string, unknown>]> = [];
+    let physics: Record<string, unknown> | null = null;
+    const endFrame = () => {
+      const commands = frame;
+      frame = [];
+      for (const [command, { entityId: _, ...fields }] of commands) if (command === 'update_physics' && physics) Object.assign(physics, fields);
+      if (commands.some(([command]) => command === 'toggle_physics')) physics ??= { friction: 1 };
+      for (const [command, payload] of commands) if (command === 'get_object_state') offerEngineAnswer('OBJECT_STATE', { ...payload, found: true, name: 'B', physics });
+    };
+    setCommandDispatcher((command, payload) => {
+      frame.push([command, payload as Record<string, unknown>]);
+      return { success: true };
+    });
+    await executeToolCall('toggle_physics', { entityId: 'b', enabled: true }, useEditorStore.getState());
+    let answer: { success: boolean } | undefined;
+    void executeToolCall('update_physics', { entityId: 'b', friction: 0.2 }, useEditorStore.getState()).then((result) => { answer = result; });
+    // Both are in the first frame.
+    await vi.waitFor(() => expect(frame.length).toBeGreaterThan(1));
+    await vi.waitFor(() => {
+      endFrame();
+      expect(answer).toEqual({ success: true });
+    });
+    expect(physics).toEqual({ friction: 0.2 });
   });
 
   // The engine drops the patch with a warning in the console.

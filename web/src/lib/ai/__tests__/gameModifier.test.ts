@@ -190,7 +190,7 @@ describe('executeModificationPlan', () => {
       { command: 'update_environment', entityId: 'e1', changes: { fogEnabled: true } },
       { command: 'delete_entities', entityId: 'e2' },
       { command: 'delete_entities', changes: { entityIds: ['e2', 'e3'] } },
-    ), run);
+    ), run, () => false);
     expect(run.mock.calls).toEqual([
       ['update_transform', { entityId: 'e1', position: [0, 5, 0] }],
       ['update_environment', { fogEnabled: true }],
@@ -201,7 +201,7 @@ describe('executeModificationPlan', () => {
   });
 
   it.each(['set_environment', 'set_script', 'constructor', ''])('does not run %j, and says which change was not made', async (command) => {
-    const results = await executeModificationPlan(planOf({ command, component: 'weather' }, {}), run);
+    const results = await executeModificationPlan(planOf({ command, component: 'weather' }, {}), run, () => false);
     expect(results[0]).toMatchObject({ success: false, error: expect.stringContaining('this change was not made'), step: { component: 'weather' } });
     expect(results[1].success).toBe(true);
     expect(run).toHaveBeenCalledOnce();
@@ -209,7 +209,7 @@ describe('executeModificationPlan', () => {
 
   it('gives the reason of a tool that fails, and goes on', async () => {
     run.mockResolvedValueOnce({ success: false, error: 'Lamp has no material' }).mockRejectedValueOnce(new Error('Engine error'));
-    const results = await executeModificationPlan(planOf({}, {}, {}), run);
+    const results = await executeModificationPlan(planOf({}, {}, {}), run, () => false);
     expect(results.map(({ success, error }) => [success, error])).toEqual([
       [false, 'Lamp has no material'], [false, 'Engine error'], [true, undefined],
     ]);
@@ -221,7 +221,7 @@ describe('executeModificationPlan', () => {
       { command: 'spawn_entity', changes: { id: 'new', entityType: 'cube' } },
       { entityId: 'new' }, { entityId: 'e1' }, { entityId: 'e2' },
       { command: 'delete_entities', changes: { entityIds: ['e1', 'e2'] } }, { command: 'set_skybox', entityId: 'e1' },
-    ), run, ['e1']);
+    ), run, () => false, ['e1']);
     expect(results.map(({ success }) => success)).toEqual([true, true, true, false, false, false]);
     expect(results[3].error).toContain('beyond the selected objects');
     expect(run).toHaveBeenCalledTimes(3);
@@ -231,7 +231,7 @@ describe('executeModificationPlan', () => {
     run.mockResolvedValueOnce({ success: true, result: { ignoredParameters: { names: ['roughness'] } } })
       .mockResolvedValueOnce({ success: true, result: { note: 'It shows later.' } })
       .mockResolvedValueOnce({ success: true, result: { warning: 'The preset sets every value.' } });
-    const [ignored, later, warned] = await executeModificationPlan(planOf({}, {}, {}), run);
+    const [ignored, later, warned] = await executeModificationPlan(planOf({}, {}, {}), run, () => false);
     expect(warned.note).toBe('The preset sets every value.');
     expect(ignored.note).toContain('roughness');
     expect(later.note).toBe('It shows later.');

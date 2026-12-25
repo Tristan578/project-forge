@@ -299,21 +299,26 @@ function plannedId(step: ModificationStep): string | undefined {
   return typeof id === 'string' ? id : undefined;
 }
 
+/** Whether a step changes something else than the objects that `isAllowed`. */
+function goesBeyond(step: ModificationStep, isAllowed: (id: string) => boolean): boolean {
+  if (step.command === 'spawn_entity') return false;
+  const ids = objectsOf(step);
+  return ids.length === 0 || !ids.every(isAllowed);
+}
+
 /**
- * The steps that change something else than `onlyIds` and the objects that the plan makes.
- * The model is told about the scope "selected", and does not always listen.
+ * The steps that change something else than `onlyIds` and the objects that the plan makes, to
+ * name them before Apply. The model is told about the scope "selected", and does not always
+ * listen. `executeModificationPlan` checks again, because a new object may not get made.
+ * @param exists Whether the scene has an object with this id.
  */
-export function stepsBeyond(plan: ModificationPlan, onlyIds: readonly string[] | undefined): ModificationStep[] {
+export function stepsBeyond(plan: ModificationPlan, onlyIds: readonly string[] | undefined, exists: (id: string) => boolean): ModificationStep[] {
   if (!onlyIds) return [];
-  const own = new Set<string | undefined>(onlyIds);
+  const own = new Set(onlyIds);
   return plan.steps.filter((step) => {
-    if (step.command === 'spawn_entity') {
-      own.add(plannedId(step));
-      return false;
-    }
-    if (!isKnownStep(step)) return false;
-    const ids = objectsOf(step);
-    return ids.length === 0 || ids.some((id) => !own.has(id));
+    const planned = plannedId(step);
+    if (planned !== undefined && !exists(planned)) own.add(planned);
+    return isKnownStep(step) && goesBeyond(step, (id) => own.has(id));
   });
 }
 
@@ -351,34 +356,57 @@ function noteOf(result: unknown): string | undefined {
 /**
  * Run the steps of a plan one after the other.
  * @param run Runs a tool of the assistant. A step that fails does not stop the others.
- * @param onlyIds With the scope "selected", the objects that may change. See `stepsBeyond`.
+ * @param exists Whether the scene has an object with this id. The id that the model plans for a
+ *   new object must be free, or the steps for one of them would change the other.
+ * @param onlyIds With the scope "selected", the objects that may change, beside those that
+ *   this run has made.
  */
 export async function executeModificationPlan(
   plan: ModificationPlan,
   run: (tool: string, args: Record<string, unknown>) => Promise<ExecutionResult>,
+  exists: (id: string) => boolean,
   onlyIds?: readonly string[],
 ): Promise<StepExecutionResult[]> {
   const results: StepExecutionResult[] = [];
   const realIds = new Map<string, string>();
-  const beyond = new Set(stepsBeyond(plan, onlyIds));
+  const notMade = new Set<string>();
   for (const step of plan.steps) {
+    const planned = plannedId(step);
+    const refuse = (error: string) => {
+      if (planned !== undefined) notMade.add(planned);
+      results.push({ step, success: false, error });
+    };
     if (!isKnownStep(step)) {
-      results.push({ step, success: false, error: `There is no command "${step.command}", so this change was not made.` });
+      refuse(`There is no command "${step.command}", so this change was not made.`);
       continue;
     }
-    if (beyond.has(step)) {
-      results.push({ step, success: false, error: 'This goes beyond the selected objects, so it was not made.' });
+    if (planned !== undefined && (exists(planned) || realIds.has(planned))) {
+      refuse('The plan gives the new object an id that is taken, so it was not made.');
+      continue;
+    }
+    if (objectsOf(step).some((id) => notMade.has(id))) {
+      refuse('The new object for this was not made.');
+      continue;
+    }
+    if (onlyIds && goesBeyond(step, (id) => onlyIds.includes(id) || realIds.has(id))) {
+      refuse('This goes beyond the selected objects, so it was not made.');
       continue;
     }
     try {
       const { success, error, result } = await run(step.command, argumentsOf(step, realIds));
-      const planned = plannedId(step);
+      if (!success) {
+        refuse(error ?? 'The change was not made.');
+        continue;
+      }
       const real = (result as { entityId?: unknown } | undefined)?.entityId;
-      if (planned !== undefined && typeof real === 'string') realIds.set(planned, real);
+      if (planned !== undefined) {
+        if (typeof real === 'string') realIds.set(planned, real);
+        else notMade.add(planned);
+      }
       const note = noteOf(result);
-      results.push(success ? { step, success, ...(note && { note }) } : { step, success, error: error ?? 'The change was not made.' });
+      results.push({ step, success, ...(note && { note }) });
     } catch (err) {
-      results.push({ step, success: false, error: err instanceof Error ? err.message : 'The change was not made.' });
+      refuse(err instanceof Error ? err.message : 'The change was not made.');
     }
   }
   return results;

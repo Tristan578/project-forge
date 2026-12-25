@@ -22,6 +22,8 @@ import {
 /** How many objects the engine is asked about for one plan. */
 const MAX_OBJECTS_READ = 300;
 
+const inScene = (id: string) => Object.hasOwn(useEditorStore.getState().sceneGraph.nodes, id);
+
 type PanelState = 'idle' | 'planning' | 'planned' | 'executing' | 'done' | 'error';
 
 export function ModifyPanel() {
@@ -89,7 +91,7 @@ export function ModifyPanel() {
     setPanelState('executing');
     try {
       const { executeToolCall } = await import('@/lib/chat/executor');
-      setResults(await executeModificationPlan(plan, (tool, args) => executeToolCall(tool, args, useEditorStore.getState()), planIds));
+      setResults(await executeModificationPlan(plan, (tool, args) => executeToolCall(tool, args, useEditorStore.getState()), inScene, planIds));
       setPanelState('done');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The changes could not be made. Try again.');
@@ -118,7 +120,7 @@ export function ModifyPanel() {
   const failCount = results.filter((r) => !r.success).length;
   const nameOf = (id: string) => (Object.hasOwn(sceneGraph.nodes, id) ? sceneGraph.nodes[id].name : undefined);
   const describe = (step: ModificationStep) => describeStep(step, nameOf, plan ?? undefined);
-  const beyond = plan ? stepsBeyond(plan, planIds) : [];
+  const beyond = plan ? stepsBeyond(plan, planIds, inScene) : [];
   const deleted = plan?.steps.filter((step) => !beyond.includes(step)).flatMap(deletedBy) ?? [];
   const deletesMore = deleted.some((id) => Object.hasOwn(sceneGraph.nodes, id) && sceneGraph.nodes[id].children.length > 0);
   const taken = plan?.steps.filter((step) => step.command === 'remove_game_component' && !beyond.includes(step)) ?? [];
