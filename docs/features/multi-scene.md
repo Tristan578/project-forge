@@ -68,7 +68,9 @@ See the [Scene Transitions](./scene-transitions.md) guide for the full list of t
 
 So a script passes lives or items on with `forge.state.set("lives", 2)`. Values that are plain data go on, up to 500,000 characters together.
 
-The other scenes play as you last left them in the editor. Your open scene is safe: a save during Play stores it, and Stop brings it back. Both scenes have to be 2D, or both 3D. If a scene does not exist or cannot be played, the script console says why, and the game goes on.
+The other scenes play as you last left them in the editor. Your open scene is safe: a save during Play stores it, and Stop brings it back. Both scenes have to be 2D, or both 3D. If a scene does not exist or cannot be played, the editor says why, and the game goes on. While another scene plays, its name is next to **Playing** in the toolbar.
+
+When a script calls `forge.scene.load()` more than once in a frame, the last call counts. Five changes in a row, each within a second, end the game.
 
 Published and exported games have only one scene for now, so `forge.scene.load` does nothing there.
 

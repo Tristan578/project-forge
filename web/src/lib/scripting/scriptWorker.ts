@@ -139,6 +139,9 @@ function slotInput(player?: number): InputSlotMaps {
 const timeData = { delta: 0, elapsed: 0 };
 let sharedState: Record<string, unknown> = Object.create(null);
 
+/** What `forge.scene.load` asked for last. It goes out at the end of the frame, once, because the state goes with it. */
+let sceneToLoad: { sceneName: string; transition: Record<string, unknown> | undefined } | null = null;
+
 /** `forge.state` for the scripts of the next scene. What JSON cannot hold is left out, and named. */
 function stateToCarry(): string {
   const entries: string[] = [];
@@ -683,7 +686,7 @@ function buildForgeApi(scriptEntityId: string) {
         pendingCommands.push({ cmd: 'stop' });
       },
       load: (sceneName: string, transition?: Record<string, unknown>) => {
-        (self as unknown as Worker).postMessage({ type: 'scene_load', sceneName, transition, state: stateToCarry() });
+        sceneToLoad = { sceneName, transition };
       },
       restart: () => {
         (self as unknown as Worker).postMessage({ type: 'scene_restart' });
@@ -1706,6 +1709,10 @@ function flushCommands() {
     uiDirty = false;
   }
   gameScreens.flush();
+  if (sceneToLoad) {
+    (self as unknown as Worker).postMessage({ type: 'scene_load', ...sceneToLoad, state: stateToCarry() });
+    sceneToLoad = null;
+  }
 }
 
 self.onmessage = (e: MessageEvent) => {
@@ -1716,6 +1723,7 @@ self.onmessage = (e: MessageEvent) => {
       // Initialize scripts
       scripts = [];
       sharedState = readCarriedState(msg.state);
+      sceneToLoad = null;
       (self as unknown as Record<string, unknown>).__currentScene = msg.scenes?.current;
       (self as unknown as Record<string, unknown>).__allSceneNames = msg.scenes?.all;
       spawnCounter = 0;

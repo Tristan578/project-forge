@@ -28,7 +28,7 @@ import {
   SCRIPT_SANDBOX_UNSUPPORTED_MESSAGE,
   type ScriptWorkerLike,
 } from '@/lib/scripting/sandboxOrigin';
-import { dismissToast, showError, showPersistentError, showPersistentWarning } from '@/lib/toast';
+import { dismissToast, showError, showLoading, showPersistentError, showPersistentWarning } from '@/lib/toast';
 import type { GameCameraData, ScriptLogEntry } from '@/stores/slices/types';
 import { DEFAULT_TRANSITION } from '@/stores/slices/types';
 import { findEditorLevel, openEditorLevel } from './editorLevel';
@@ -219,6 +219,10 @@ function putCamerasBack(): void {
 /** A script can ask for any length. */
 const MAX_TRANSITION_MS = 5000;
 
+const LOADING_LEVEL = 'loading-level';
+/** A wait that is shorter than this is not worth a word. */
+const SAY_LOADING_AFTER_MS = 500;
+
 const STOPPED_SCRIPTS = 'stopped-scripts';
 /** The messages about slow scripts since the last Play. */
 const slowMessages = new Set<string>();
@@ -270,6 +274,13 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
   // What the engine reported during a restart, which the editor did not follow then.
   const leave = () => useEditorStore.setState({ engineMode: 'edit' });
   let level: ReturnType<typeof openEditorLevel> | null = null;
+  let loading: ReturnType<typeof setTimeout> | undefined;
+  const endLoading = () => {
+    if (loading === undefined) return;
+    clearTimeout(loading);
+    loading = undefined;
+    dismissToast(LOADING_LEVEL);
+  };
   // The hierarchy shows the scene that plays. That of the open scene is not back yet when a
   // level gives way to it, so what the scripts are told of it is from the first Play.
   let openScene: Pick<ScriptGameState, 'scripts' | 'entities'> = game;
@@ -311,7 +322,11 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
       enter: (next) => {
         level = next && openEditorLevel(next, send);
         level?.objectIds.forEach((id) => levelObjects.add(id));
+        useEditorStore.setState({ playedLevel: next?.name ?? null });
+        endLoading();
+        if (next) loading = setTimeout(() => showLoading(`Loading ${next.name.slice(0, 60)}…`, { id: LOADING_LEVEL }), SAY_LOADING_AFTER_MS);
       },
+      refused: (message) => showError(message),
       cover: async (name, change) => {
         const { duration, ...rest } = { ...DEFAULT_TRANSITION, ...useEditorStore.getState().defaultTransition, ...change };
         if (rest.type === 'instant') return;
@@ -324,6 +339,7 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
     restarting: announceRestart,
     begin: (again, score) => {
       level?.begin();
+      endLoading();
       dismissToast(STOPPED_SCRIPTS);
       slowMessages.forEach(dismissToast);
       slowMessages.clear();

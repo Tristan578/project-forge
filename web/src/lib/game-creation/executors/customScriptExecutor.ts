@@ -86,7 +86,7 @@ command first, and only then may a script use that name.
 - forge.physics.onCollisionEnter(entityId, callback)
 - forge.scene.findByName(name) -> entityId[]
 - forge.scene.getEntityName(entityId) -> string | null
-- forge.scene.load(sceneName)
+- forge.scene.load(sceneName) -- only in the editor's Play so far. It does nothing in a published or exported game, so do not make winning depend on it
 - forge.audio.play(entityId)
 - forge.audio.stop(entityId)
 - forge.time.delta -> number (seconds)
