@@ -19,7 +19,7 @@ const GAME_LABEL = /^g[0-9a-f]{40}$/;
 /** The files of one build. The build id has the same rule as in web/src/lib/play/playerOrigin.ts and
  * web/scripts/build-player.cjs. Nothing else in the bucket is reachable, except a local engine. */
 const BUILD_FILE = /^[A-Za-z0-9._-]{1,64}\/(index\.html|player\.js|player\.css|script-worker\.js)$/;
-const ENGINE_FILE = /^engine-pkg-(webgpu|webgl2)\/[A-Za-z0-9._-]+\.(js|wasm)$/;
+const ENGINE_FILE = /^engine-pkg-(webgpu|webgl2)\/([A-Za-z0-9._-]+\.(js|wasm)|wasm-manifest\.json)$/;
 const COMMIT = /^[0-9a-f]{40}\//;
 
 const CONTENT_TYPES = {

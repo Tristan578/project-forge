@@ -1,5 +1,7 @@
 'use client';
 
+import { DownloadBar } from '@/components/engine/DownloadBar';
+import { clearDownloadProgress, setDownloadProgress, setDownloadState } from '@/lib/wasm/downloadProgress';
 import { useEffect, useState, useRef, useCallback, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Maximize, Minimize, Loader2, RotateCw } from 'lucide-react';
@@ -67,6 +69,20 @@ interface GamePlayerProps {
   player?: GamePlayerAddress | null;
 }
 
+/** Read an answer, and say with each piece of it that it goes on. */
+async function readJson(response: Response, goOn: () => void): Promise<unknown> {
+  if (!response.body) return response.json();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return JSON.parse(text + decoder.decode());
+    goOn();
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 export function GamePlayer({ userId, slug, isAuthenticated = false, player = null }: GamePlayerProps) {
   const [gameData, setGameData] = useState<GameData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -132,10 +148,16 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
     // forever. Aborting on unmount also stops the setState-after-unmount path.
     const controller = new AbortController();
     let timedOut = false;
-    const deadline = setTimeout(() => {
-      timedOut = true;
-      controller.abort(new Error('timeout'));
-    }, PLAY_GAME_FETCH_TIMEOUT_MS);
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    /** The limit is for standing still. A large scene over a slow line takes longer than it (#10712). */
+    const goOn = () => {
+      clearTimeout(deadline);
+      deadline = setTimeout(() => {
+        timedOut = true;
+        controller.abort(new Error('timeout'));
+      }, PLAY_GAME_FETCH_TIMEOUT_MS);
+    };
+    goOn();
 
     async function fetchGame() {
       try {
@@ -150,7 +172,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
           setLoading(false);
           return;
         }
-        const data = await res.json();
+        const data = await readJson(res, goOn) as { game: GameData };
         setGameData(data.game);
         setLoading(false);
         setClickToStart(true);
@@ -161,7 +183,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
         if (controller.signal.aborted && !timedOut) return;
         if (timedOut) {
           const timeoutErr = new Error(
-            `Loading this game took longer than ${PLAY_GAME_FETCH_TIMEOUT_MS / 1000}s`,
+            `Loading this game stopped for ${PLAY_GAME_FETCH_TIMEOUT_MS / 1000} seconds. Check your connection and try again.`,
           );
           captureException(timeoutErr, { surface: 'play', phase: 'fetch', userId, slug });
           setError(timeoutErr.message);
@@ -245,6 +267,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
     initStartedRef.current = true;
     setClickToStart(false);
     setEngineState('loading');
+    clearDownloadProgress();
     const abort = new AbortController();
     initAbortRef.current = abort;
 
@@ -259,6 +282,8 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
             setTag('wasm.source', isCdnOrigin(basePath) ? 'cdn' : 'same-origin');
             engineBackendRef.current = backendOf(basePath);
           },
+          onProgress: setDownloadProgress,
+          onState: setDownloadState,
         },
         onCanvasTaken: () => {
           engineOwnsCanvasRef.current = true;
@@ -532,6 +557,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950">
             <Loader2 aria-hidden="true" size={32} className="mb-3 animate-spin text-zinc-400" />
             <p className="text-sm text-zinc-400">Starting engine...</p>
+            <div className="w-64"><DownloadBar /></div>
           </div>
         )}
 

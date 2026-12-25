@@ -145,6 +145,28 @@ it.each([
   }
 });
 
+it('shows how far the download is, and says each quarter to a screen reader', async () => {
+  vi.mocked(startPublishedGame).mockReturnValueOnce(new Promise(() => {}));
+  say(START);
+  button().click();
+  await vi.waitFor(() => expect(startPublishedGame).toHaveBeenCalled());
+  const { onProgress, onState } = vi.mocked(startPublishedGame).mock.lastCall![0].engine;
+  const bar = document.getElementById('download') as HTMLProgressElement;
+  const size = () => document.getElementById('download-size')!.textContent;
+  onProgress!(3_000_000, null);
+  expect([bar.hasAttribute('value'), size(), said()]).toEqual([false, '3 MB', 'Loading game...']);
+  onProgress!(4_000_000, 14_000_000);
+  expect([bar.value, size(), said()]).toEqual([28, '28%', 'Loading game, 25%']);
+  onState!('retrying');
+  expect([size(), said()]).toEqual(['Connection lost, starting again', 'Connection lost, starting again']);
+  onProgress!(1_000_000, 14_000_000);
+  expect([bar.value, size()]).toEqual([7, '7%']);
+  onState!('done');
+  // Compiling takes a while, and nobody knows how long.
+  expect([bar.hasAttribute('value'), size(), said()]).toEqual([false, 'Preparing the engine', 'Preparing the engine']);
+  say({ type: 'stop' });
+});
+
 it('takes the note about missing parts away once the visitor has had time to read it', async () => {
   const note = document.getElementById('no-scripts')!;
   say({ ...START, scripts: true, missing: true, scene: { entities: [] } });

@@ -5,10 +5,11 @@ import { emitStatusEvent } from './useEngineStatus';
 import { addBreadcrumb, captureException, setTag } from '@/lib/monitoring/sentry-client';
 import { showError } from '@/lib/toast';
 import { fetchWasmWithMetrics } from '@/lib/monitoring/cdnAnalytics';
-import { GPU_INIT_TIMEOUT_MS, WASM_FETCH_TIMEOUT_MS } from '@/lib/config/timeouts';
+import { GPU_INIT_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { withTimeout } from '@/lib/async/withTimeout';
 import { clearDownloadProgress, setDownloadProgress, setDownloadState } from '@/lib/wasm/downloadProgress';
-import { DownloadChangedError, DownloadFailedError } from '@/lib/wasm/steadyDownload';
+import { compileEngine, withFreshStarts } from '@/lib/wasm/engineDownload';
+import { DownloadFailedError } from '@/lib/wasm/steadyDownload';
 import { checkCommandBatch, checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
 import { resetPlayTickSnapshot } from '@/hooks/events/playTickSnapshot';
 
@@ -374,32 +375,16 @@ export async function fetchWasmManifest(basePath: string, signal?: AbortSignal):
   }
 }
 
-/**
- * The size to measure the download against. The browser unpacks the file on the way, so the
- * `Content-Length` of a packed answer is far too small; a manifest states the unpacked size.
- */
-function unpackedSize(manifest: WasmManifest | null, response: Response): number | null {
-  if (manifest?.wasmBytes) return manifest.wasmBytes;
-  const length = Number(response.headers.get('content-length') ?? '0');
-  return length > 0 && !response.headers.has('content-encoding') ? length : null;
-}
+/** Load the engine from one folder, and again when another build has taken its place meanwhile. */
+const loadWasmFromPath = (basePath: string, jsFile: string, wasmFile: string, signal?: AbortSignal, onProgress?: (pct: number) => void) =>
+  withFreshStarts(() => loadWasmOnce(basePath, jsFile, wasmFile, signal, onProgress), setDownloadState);
 
-/**
- * A path that names the commit its engine was built from. What is there never changes. The engine
- * server shows the page neither ETag nor Last-Modified, so without this every break would start over.
- */
-const IMMUTABLE_PATH = /\/[0-9a-f]{40}\//;
-
-/** The most an engine file may have when no manifest states its size. It has about 100 MB unpacked. */
-const MAX_ENGINE_BYTES = 200_000_000;
-
-async function loadWasmFromPath(
+async function loadWasmOnce(
   basePath: string,
   jsFile: string,
   wasmFile: string,
   signal?: AbortSignal,
   onProgress?: (pct: number) => void,
-  freshStarts = 2,
 ): Promise<WasmModule> {
   const manifest = await fetchWasmManifest(basePath, signal);
   const buildId = manifest?.buildId;
@@ -412,40 +397,17 @@ async function loadWasmFromPath(
 
   const backend: 'webgpu' | 'webgl2' = basePath.includes('webgpu') ? 'webgpu' : 'webgl2';
 
-  // The download has no limit of its own, only one for standing still (#10688). The compiler
-  // reads along, and gets its limit once the last byte is there.
-  let total: number | null = null;
-  let failure: unknown;
-  let finish: () => void = () => undefined;
-  const downloaded = new Promise<void>((resolve) => { finish = resolve; });
-  const response = await fetchWasmWithMetrics(wasmUrl, backend, performance.now(), {
-    signal,
-    maxBytes: manifest?.wasmBytes ?? MAX_ENGINE_BYTES,
-    immutable: IMMUTABLE_PATH.test(basePath),
-    onRetry: () => setDownloadState('retrying'),
-    onProgress: (received) => {
+  const initOutput = await compileEngine({
+    basePath,
+    statedBytes: manifest?.wasmBytes,
+    download: (options) => fetchWasmWithMetrics(wasmUrl, backend, performance.now(), { signal, ...options }),
+    compile: (response) => wasm.default(response) as Promise<{ memory?: { buffer?: { byteLength?: unknown } } } | undefined>,
+    onProgress: (received, total) => {
       setDownloadProgress(received, total);
       onProgress?.(total ? Math.min(Math.round((received / total) * 100), 99) : 0);
     },
-    onDone: () => { setDownloadState('done'); finish(); },
-    onFailed: (error) => { failure = error; finish(); },
+    onState: setDownloadState,
   });
-  total = unpackedSize(manifest, response);
-
-  const compiled = Promise.resolve(wasm.default(response));
-  let initOutput: { memory?: { buffer?: { byteLength?: unknown } } } | undefined;
-  try {
-    await Promise.race([downloaded, compiled]);
-    initOutput = (await withTimeout(compiled, WASM_FETCH_TIMEOUT_MS, 'WASM compile')) as typeof initOutput;
-  } catch (error) {
-    if (failure instanceof DownloadChangedError && freshStarts > 0) {
-      // Another build is there now: take its manifest, its script and its engine, all three.
-      setDownloadState('retrying');
-      return loadWasmFromPath(basePath, jsFile, wasmFile, signal, onProgress, freshStarts - 1);
-    }
-    // The compiler reports a broken download as an error of its own.
-    throw failure ?? error;
-  }
   const memory = initOutput?.memory;
   engineWasmMemory =
     memory && memory.buffer && typeof memory.buffer.byteLength === 'number'

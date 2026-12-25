@@ -10,6 +10,7 @@ import { SceneLoadCancelled } from '@/lib/engine/playSceneLoad';
 import { envelope, PROTOCOL_VERSION, readPageMessage, type FrameMessage, type PageMessage, type PlayerFailure } from '@/lib/play/playerMessages';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
 import { readSceneScripts } from '@/lib/scripting/sceneScripts';
+import { describeDownload, type DownloadProgress } from '@/lib/wasm/progressNumbers';
 import { createPlayedGame, type PlayedGame } from './playedGame';
 import type { Insets } from '@/lib/gameUi/uiRenderer';
 import { createScreen, LOADING, STARTED } from './screen';
@@ -46,6 +47,26 @@ export function runPlayer(siteOrigins: readonly string[]): void {
     if (page !== null) window.parent.postMessage(envelope(message), page);
   };
 
+  const bar = document.getElementById('download') as HTMLProgressElement;
+  const size = document.getElementById('download-size') as HTMLElement;
+  let progress: DownloadProgress | null = null;
+  let saidQuarter = 0;
+  /** What is seen moves all the time. A screen reader hears each quarter, when the connection was lost, and when the download is over. */
+  const showProgress = (next: DownloadProgress | null) => {
+    const before = describeDownload(progress).label;
+    progress = next;
+    const { label, amount, percent, isDone } = describeDownload(next);
+    /** Compiling and a lost connection have words. In between the numbers say it. */
+    const hasWords = isDone || next?.state === 'retrying';
+    if (percent === null || isDone) bar.removeAttribute('value');
+    else bar.value = percent;
+    size.textContent = next === null ? '' : hasWords ? label : amount;
+    if (hasWords && label !== before) screen.say(label);
+    const quarter = Math.floor((percent ?? 0) / 25);
+    if (!hasWords && quarter > saidQuarter && quarter < 4) screen.say(`${LOADING.replace('...', '')}, ${quarter * 25}%`);
+    saidQuarter = quarter;
+  };
+
   const hasScripts = (scene: unknown) => readSceneScripts(scene).scripts.length > 0;
 
   async function play({ scene, engineRoot, scripts: mayRun }: Game): Promise<void> {
@@ -57,6 +78,7 @@ export function runPlayer(siteOrigins: readonly string[]): void {
     status.focus();
     start.hidden = true;
     busy.hidden = false;
+    showProgress(null);
     post({ type: 'status', state: 'loading' });
     // While published games may not run scripts, the engine plays alone.
     let playing = true;
@@ -72,6 +94,8 @@ export function runPlayer(siteOrigins: readonly string[]): void {
         engine: {
           cdnRoot: engineRoot,
           onOriginSkipped: () => post({ type: 'origin-skipped' }),
+          onProgress: (receivedBytes, totalBytes) => showProgress({ receivedBytes, totalBytes, state: 'running' }),
+          onState: (state) => showProgress({ receivedBytes: 0, totalBytes: null, ...progress, state }),
           onOriginUsed: (path) => post({ type: 'engine', backend: backendOf(path), fromCdn: isCdnOrigin(path) }),
         },
         onEvent: (type, payload) => played?.onEvent(type, payload),

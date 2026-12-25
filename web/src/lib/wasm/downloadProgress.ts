@@ -1,13 +1,7 @@
 import { useSyncExternalStore } from 'react';
+import type { DownloadProgress } from './progressNumbers';
 
-/** How far the engine's download is, for the page to show (#10688). */
-export interface DownloadProgress {
-  receivedBytes: number;
-  /** Null when the size is not known, or was wrong. */
-  totalBytes: number | null;
-  /** `retrying` from a broken connection to the next byte, `done` after the last one. */
-  state: 'running' | 'retrying' | 'done';
-}
+export type { DownloadProgress } from './progressNumbers';
 
 /** The page draws again only after this much more, or after this long. */
 const STEP_BYTES = 512 * 1024;

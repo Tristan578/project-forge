@@ -84,25 +84,21 @@ export const GPU_INIT_TIMEOUT_MS = 30_000;
 /** How long the engine may go on compiling after the last byte of its download */
 export const WASM_FETCH_TIMEOUT_MS = 60_000;
 
-/** Everything after the download, up to the first frame. On `/play` it still includes the download. */
+/** Everything after the download, up to the first frame. */
 export const ENGINE_GLOBAL_TIMEOUT_MS = 30_000;
 
 /**
  * Per-origin deadline for the `/play` engine loader's GLUE import (#7580).
  *
  * `/play` tries the engine CDN and then same-origin. Each origin's glue import
- * (a few KB) gets this budget so a CDN that stalls rather than fails still
- * leaves time for the same-origin fallback: two of these fit under
- * ENGINE_GLOBAL_TIMEOUT_MS. The ~23 MiB binary is NOT bounded per origin — it
- * runs under the global budget alone, as it did before the CDN was tried
- * first, so a slow-but-working link keeps the time it always had.
- *
- * The "two fit" arithmetic assumes the WebGPU adapter probe, which runs inside
- * the same global budget with its own GPU_INIT_TIMEOUT_MS cap, answers
- * promptly (it does on every browser measured); a probe that takes seconds
- * eats the slack.
+ * (a few KB) gets this budget, so that a CDN that stalls rather than fails does not
+ * keep the player from the fallback. The binary has no limit of its own but
+ * DOWNLOAD_STALL_TIMEOUT_MS, because a slow line needs minutes for it (#10712).
  */
 export const PLAY_ENGINE_ORIGIN_TIMEOUT_MS = 12_000;
+
+/** How long `/play` waits for the engine's manifest. The engine starts without it, so not long. */
+export const PLAY_ENGINE_MANIFEST_TIMEOUT_MS = 5_000;
 
 /**
  * Deadline for the published-game metadata fetch on `/play`.
