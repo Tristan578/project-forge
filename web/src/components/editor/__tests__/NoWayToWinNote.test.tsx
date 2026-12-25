@@ -40,7 +40,7 @@ describe('NoWayToWinNote', () => {
   });
 
   it('adds a goal with one click, says so and goes away', async () => {
-    vi.mocked(addWayToWin).mockResolvedValue({ ok: true, message: 'Added a goal.' });
+    vi.mocked(addWayToWin).mockResolvedValue({ ok: true, entityId: 'goal', message: 'Added a goal.' });
     render(<NoWayToWinNote onDismiss={vi.fn()} />);
     expect(screen.getByRole('status')).toHaveTextContent(NONE);
     fireEvent.click(screen.getByRole('button', { name: 'Add a goal' }));
