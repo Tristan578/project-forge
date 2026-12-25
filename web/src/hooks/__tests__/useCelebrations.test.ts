@@ -10,6 +10,7 @@ import { useEditorStore } from '@/stores/editorStore';
 const mockCheckMilestone = vi.fn();
 vi.mock('@/lib/celebrations/milestones', () => ({
   checkMilestone: (id: string) => mockCheckMilestone(id),
+  recordMilestone: vi.fn(),
 }));
 
 // Must import AFTER mocking
@@ -150,6 +151,26 @@ describe('useCelebrations', () => {
       act(() => { useEditorStore.setState({ engineMode: 'play' }); });
 
       expect(result.current.activeCelebration).toBeNull();
+    });
+  });
+
+  describe('while a game runs (#10811)', () => {
+    beforeEach(() => { mockCheckMilestone.mockReturnValue({ title: '50 objects!', message: 'Keep building.' }); });
+
+    it('shows nothing, and shows what was due after Stop', () => {
+      const { result } = renderHook(() => useCelebrations());
+      act(() => { useEditorStore.setState({ nodeCount: 50 }); });
+      act(() => { useEditorStore.setState({ engineMode: 'play' }); });
+      expect(result.current.activeCelebration).toBeNull();
+      act(() => { useEditorStore.setState({ engineMode: 'edit' }); });
+      expect(result.current.activeCelebration?.title).toBe('50 objects!');
+    });
+
+    it('does not count what a script makes', () => {
+      renderHook(() => useCelebrations());
+      act(() => { useEditorStore.setState({ engineMode: 'play', nodeCount: 60 }); });
+      act(() => { useEditorStore.setState({ engineMode: 'edit', nodeCount: 10 }); });
+      expect(mockCheckMilestone).not.toHaveBeenCalled();
     });
   });
 

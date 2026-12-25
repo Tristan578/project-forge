@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
-import { checkMilestone, type MilestoneId } from '@/lib/celebrations/milestones';
+import { checkMilestone, recordMilestone, type MilestoneId, type QuietMilestoneId } from '@/lib/celebrations/milestones';
 
 export interface ActiveCelebration {
   id: string;
@@ -16,7 +16,7 @@ export interface UseCelebrationsReturn {
   /** Dismiss the current celebration and advance the queue. */
   dismissCelebration: () => void;
   /** Manually trigger a milestone check (for external event sources). */
-  triggerMilestone: (milestone: MilestoneId) => void;
+  triggerMilestone: (milestone: Exclude<MilestoneId, QuietMilestoneId>) => void;
 }
 
 let _celebrationCounter = 0;
@@ -40,7 +40,9 @@ function makeCelebrationId(): string {
  */
 export function useCelebrations(): UseCelebrationsReturn {
   const [queue, setQueue] = useState<ActiveCelebration[]>([]);
-  const activeCelebration = queue.length > 0 ? queue[0] : null;
+  // Never over a running game. What is due then shows after Stop.
+  const isEditing = useEditorStore((s) => s.engineMode === 'edit');
+  const activeCelebration = isEditing && queue.length > 0 ? queue[0] : null;
 
   const enqueueData = useCallback((title: string, message: string) => {
     setQueue((prev) => [
@@ -50,7 +52,7 @@ export function useCelebrations(): UseCelebrationsReturn {
   }, []);
 
   const triggerMilestone = useCallback(
-    (milestone: MilestoneId) => {
+    (milestone: Exclude<MilestoneId, QuietMilestoneId>) => {
       const data = checkMilestone(milestone);
       if (data) enqueueData(data.title, data.message);
     },
@@ -68,6 +70,8 @@ export function useCelebrations(): UseCelebrationsReturn {
     let prevCount = useEditorStore.getState().nodeCount;
 
     const unsub = useEditorStore.subscribe((state) => {
+      // What a script makes is the game's, and gone after Stop.
+      if (state.engineMode !== 'edit') return;
       const count = state.nodeCount;
       if (count === prevCount) return;
 
@@ -89,29 +93,13 @@ export function useCelebrations(): UseCelebrationsReturn {
   // Nothing for the first object or the first Play (#10805): a card would cover the view, and take
   // the Esc that stops the game.
 
-  // Subscribe to pipeline status for FIRST_AI_GENERATION (#10170). Only a run
-  // that actually finishes counts: 'executing' -> 'completed' is the one
-  // transition `runPipelineFromPlan` makes on success, so a run that fails or
-  // is cancelled never reaches it. `checkMilestone` records the milestone, so
-  // it fires once per user, and that record is what keeps the checklist's
-  // "Build a Game with AI" task ticked after the next run starts.
-  useEffect(() => {
-    let prevStatus = useEditorStore.getState().orchestratorStatus;
-
-    const unsub = useEditorStore.subscribe((state) => {
-      const status = state.orchestratorStatus;
-      if (status === prevStatus) return;
-      const from = prevStatus;
-      prevStatus = status;
-
-      if (from === 'executing' && status === 'completed') {
-        const d = checkMilestone('FIRST_AI_GENERATION');
-        if (d) enqueueData(d.title, d.message);
-      }
-    });
-
-    return unsub;
-  }, [enqueueData]);
+  // The first game that AI built (#10170). Only a run that finishes counts: 'executing' ->
+  // 'completed' is the one transition `runPipelineFromPlan` makes on success. Recorded only: the
+  // dialog says that the game is ready, and a card lay over its "Play now" (#10811). The record
+  // keeps "Build a Game with AI" ticked in the Getting Started list when the next run starts.
+  useEffect(() => useEditorStore.subscribe((state, previous) => {
+    if (previous.orchestratorStatus === 'executing' && state.orchestratorStatus === 'completed') recordMilestone('FIRST_AI_GENERATION');
+  }), []);
 
   return { activeCelebration, dismissCelebration, triggerMilestone };
 }
