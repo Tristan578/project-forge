@@ -18,6 +18,7 @@ import {
   generateCustomProfile,
 } from '@/lib/ai/physicsFeel';
 import type { PhysicsProfile, PhysicsAnalysis, PhysicsSceneContext } from '@/lib/ai/physicsFeel';
+import { useShallow } from 'zustand/react/shallow';
 import { useEditorStore } from '@/stores/editorStore';
 import { getCommandDispatcher } from '@/stores/editorStore';
 
@@ -53,9 +54,10 @@ export function PhysicsFeelPanel() {
   const sceneGraph = useEditorStore((s) => s.sceneGraph);
   const primaryPhysics = useEditorStore((s) => s.primaryPhysics);
   const physicsEnabled = useEditorStore((s) => s.physicsEnabled);
-  const physics2dEntityIds = useEditorStore((s) =>
+  // Compared by content: a new list on every read made the panel fail to open.
+  const physics2dEntityIds = useEditorStore(useShallow((s) =>
     Object.keys(s.physics2d).filter(id => s.physics2dEnabled[id])
-  );
+  ));
   // `applyPhysicsProfile` merges the profile onto each entity's existing character
   // controller rather than replacing it, so it needs the live component map.
   const allGameComponents = useEditorStore((s) => s.allGameComponents);

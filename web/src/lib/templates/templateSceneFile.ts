@@ -41,6 +41,7 @@ import {
   buildPhysicsFromPartial,
 } from '@/lib/chat/handlers/helpers';
 import { buildStoreComponent } from '@/lib/engine/gameComponentWire';
+import { COMPLETION_MODE_SCENE_KEY } from '@/lib/scenes/sceneCompletionMode';
 import { SCENE_PROJECT_TYPE_KEY } from '@/lib/scenes/sceneProjectType';
 import type { GameComponentData } from '@/stores/slices/types';
 
@@ -249,6 +250,7 @@ export function buildTemplateSceneFile(template: GameTemplate): TemplateSceneFil
     // an empty `actions` here would hand the engine a scene where no key does
     // anything, which is what a new project used to get.
     inputBindings: buildInputBindings(source.inputBindings),
+    [COMPLETION_MODE_SCENE_KEY]: template.completionMode,
     assets: source.assets ?? {},
     entities,
   };
