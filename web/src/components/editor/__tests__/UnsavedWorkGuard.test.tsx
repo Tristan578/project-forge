@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { downloadOpenScene } from '@/lib/projects/downloadOpenScene';
+import { rememberEntitiesBeforePlay, sceneOpened } from '@/lib/scenes/deletedEntities';
 import { saveOpenProject } from '@/lib/projects/saveOpenProject';
 import { askBeforeLosingWork } from '@/lib/projects/unsavedWork';
 import { useEditorStore } from '@/stores/editorStore';
@@ -83,16 +84,45 @@ describe('the question', () => {
     expect(await outcome).toBe(true);
   });
 
-  it.each([['edit', true], ['play', false]] as const)('counts script code that is not saved, and in %s mode goes on after a save: %s', async (engineMode, goesOn) => {
-    useEditorStore.setState({ engineMode });
-    keepScriptDraft('crate', { source: 'new', base: '' });
-    // A save during Play leaves the draft, and so does one after its object was deleted.
-    vi.mocked(saveOpenProject).mockResolvedValue({ status: 'saved', result: { ok: true } });
-    const outcome = askBeforeLosingWork('scene');
-    await screen.findByRole('dialog');
-    answer('Save first');
-    expect(await outcome).toBe(goesOn);
-    dropScriptDrafts(['crate']);
+  describe('with script code that is not saved', () => {
+    const withObjects = (...ids: string[]) => { useEditorStore.setState({ sceneGraph: { nodes: Object.fromEntries(ids.map((id) => [id, { entityId: id }])), rootIds: ids } as never }); };
+    beforeEach(() => {
+      withObjects('crate');
+      keepScriptDraft('crate', { source: 'new', base: '' });
+      vi.mocked(saveOpenProject).mockResolvedValue({ status: 'saved', result: { ok: true } });
+      vi.mocked(downloadOpenScene).mockResolvedValue(true);
+    });
+    afterEach(() => {
+      dropScriptDrafts(['crate']);
+      sceneOpened();
+      withObjects();
+    });
+
+    // Saving is replaced here, so the draft is still there after it, as it is after a save during Play.
+    it.each([
+      ['edit', 'p', 'Save first', true], ['play', 'p', 'Save first', false],
+      ['edit', null, 'Download first', true], ['play', null, 'Download first', false],
+    ] as const)('in %s mode of project %s goes on after "%s": %s', async (engineMode, projectId, button, goesOn) => {
+      useEditorStore.setState({ engineMode, projectId });
+      const outcome = askBeforeLosingWork('scene');
+      expect((await screen.findByRole('dialog')).textContent!.includes('only be saved after Stop')).toBe(!goesOn);
+      answer(button);
+      expect(await outcome).toBe(goesOn);
+    });
+
+    it('leaves out the code of a deleted object, which no save can take', () => {
+      withObjects('other');
+      expect(unload()).toBe(false);
+      useEditorStore.setState({ engineMode: 'play' });
+      expect(unload()).toBe(false);
+    });
+
+    it('counts it when the game has deleted the object, which Stop brings back', () => {
+      rememberEntitiesBeforePlay(useEditorStore.getState().sceneGraph);
+      useEditorStore.setState({ engineMode: 'play' });
+      withObjects('other');
+      expect(unload()).toBe(true);
+    });
   });
 
   it('lets the assistant wait for the answer before, and says who asks', async () => {

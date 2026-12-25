@@ -967,6 +967,12 @@ describe('publishing', () => {
     typing('typed 1');
     await save();
     expect(await cloudMarks()).toMatchObject({ Main: 'typed 1' });
+    // A file, too.
+    vi.mocked(downloadSceneFile).mockClear();
+    typing('typed for the file');
+    fireEvent.click(screen.getByRole('button', { name: 'Download a copy' }));
+    await waitFor(() => expect(downloadSceneFile).toHaveBeenCalledOnce());
+    expect(markOf(JSON.parse(vi.mocked(downloadSceneFile).mock.calls[0][0]))).toBe('typed for the file');
     typing('typed 2');
     expect(await publish()).toMatchObject({ status: 'published' });
     expect(await played()).toBe('typed 2');

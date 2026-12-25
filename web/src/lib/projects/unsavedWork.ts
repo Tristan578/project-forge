@@ -7,8 +7,8 @@
 import { isOpenSceneOnlyHere } from '@/lib/projects/cloudScenes';
 import { downloadOpenScene } from '@/lib/projects/downloadOpenScene';
 import { saveOpenProject } from '@/lib/projects/saveOpenProject';
+import { hasDraftsToLose } from '@/lib/scripting/scriptDrafts';
 import { useEditorStore, type EditorState } from '@/stores/editorStore';
-import { hasScriptDrafts } from '@/stores/scriptDraftStore';
 import { useUnsavedWorkStore, type UnsavedAsker, type UnsavedScope } from '@/stores/unsavedWorkStore';
 
 type Marks = Pick<EditorState, 'sceneModified' | 'openSceneModified' | 'cloudModified' | 'cloudSaveStatus'>;
@@ -16,7 +16,7 @@ type Marks = Pick<EditorState, 'sceneModified' | 'openSceneModified' | 'cloudMod
 /** What is known at once. Script code that is not saved goes with its scene (#10643). A save that is under way can still fail, and then the work is in no other place. */
 export function hasUnsavedMark(scope: UnsavedScope, marks: Marks = useEditorStore.getState()): boolean {
   const { sceneModified, openSceneModified, cloudModified, cloudSaveStatus } = marks;
-  return sceneModified || openSceneModified || hasScriptDrafts() || cloudSaveStatus === 'saving' || (scope === 'project' && cloudModified);
+  return sceneModified || openSceneModified || hasDraftsToLose() || cloudSaveStatus === 'saving' || (scope === 'project' && cloudModified);
 }
 
 /**
@@ -57,7 +57,7 @@ async function askNow(scope: UnsavedScope, asker: UnsavedAsker, projectId: strin
 }
 
 /** While the game runs, a save leaves script drafts where they are, and tells the author. */
-const areDraftsHeldBack = () => useEditorStore.getState().engineMode !== 'edit' && hasScriptDrafts();
+const areDraftsHeldBack = () => useEditorStore.getState().engineMode !== 'edit' && hasDraftsToLose();
 
 /** Save the project, or download the scene when it is in none. @returns Whether all that would be lost is saved. */
 export async function saveWork(scope: UnsavedScope): Promise<boolean> {

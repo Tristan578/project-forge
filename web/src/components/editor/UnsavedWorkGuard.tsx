@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { Button, Dialog } from '@spawnforge/ui';
 import { hearHistoryStepsFirst } from '@/lib/navigation/historySteps';
 import { isLeavingOnPurpose, leaveOnPurpose } from '@/lib/navigation/leaveOnPurpose';
+import { hasDraftsToLose } from '@/lib/scripting/scriptDrafts';
 import { askBeforeLosingWork, hasUnsavedMark } from '@/lib/projects/unsavedWork';
 import { useEditorStore } from '@/stores/editorStore';
 import { useUnsavedWorkStore } from '@/stores/unsavedWorkStore';
@@ -118,6 +119,7 @@ export function UnsavedWorkGuard() {
             : `This project has changes that are not saved${isAssistant ? ', and the assistant wants to replace them' : ''}.`}
           {' '}Without saving they are lost.
           {!isEditing && ' The scene is saved as it was before Play.'}
+          {!isEditing && hasDraftsToLose() && ' Script code can only be saved after Stop, so cancel and stop the game first to keep it.'}
           {!hasProject && ' This scene is not in a project, so it is saved as a file.'}
         </p>
       </Dialog>
