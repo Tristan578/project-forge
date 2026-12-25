@@ -107,6 +107,8 @@ interface FlagCache {
 
 let cache: FlagCache | null = null;
 let refreshInFlight: Promise<void> | null = null;
+/** When a read last failed. */
+let lastFailureAt = -Infinity;
 const warnedUnsupportedKeys = new Set<string>();
 
 /**
@@ -153,19 +155,24 @@ export async function primeFlagsCache(): Promise<void> {
     }
     cache = { flagsByKey, fetchedAt: Date.now() };
   } catch (err) {
+    lastFailureAt = Date.now();
     captureException(err, { route: 'posthog_flags', phase: 'poll' });
     // Deliberately do NOT clear `cache` — keep the last-known-good values.
   }
 }
 
-function scheduleBackgroundRefreshIfStale(): void {
-  if (!isFlagEvaluationEnabled() || refreshInFlight) return;
-  const isStale = !cache || Date.now() - cache.fetchedAt > POLL_TTL_MS;
-  if (!isStale) return;
-
-  refreshInFlight = primeFlagsCache().finally(() => {
+function refresh(): Promise<void> {
+  refreshInFlight ??= primeFlagsCache().finally(() => {
     refreshInFlight = null;
   });
+  return refreshInFlight;
+}
+
+const cacheAge = (): number => (cache ? Date.now() - cache.fetchedAt : Infinity);
+
+function scheduleBackgroundRefreshIfStale(): void {
+  if (!isFlagEvaluationEnabled() || refreshInFlight) return;
+  if (cacheAge() > POLL_TTL_MS) void refresh();
 }
 
 function warnUnsupported(key: string): void {
@@ -215,7 +222,11 @@ export function getBooleanFlag(key: string, fallback: boolean, context?: FlagCon
   if (!isFlagEvaluationEnabled()) return fallback;
 
   scheduleBackgroundRefreshIfStale();
+  return evaluateCached(key, fallback, context);
+}
 
+/** The decision that the cache holds now, whatever its age. */
+function evaluateCached(key: string, fallback: boolean, context?: FlagContext): boolean {
   const flag = cache?.flagsByKey.get(key);
   if (!flag) return fallback;
   if (flag.active === false) return false;
@@ -232,6 +243,21 @@ export function getBooleanFlag(key: string, fallback: boolean, context?: FlagCon
     return fallback;
   }
   return result;
+}
+
+/**
+ * The same decision, for a flag that has to follow PostHog closely, and whose last known
+ * value must not live on when PostHog cannot be read.
+ *
+ * Flags older than `POLL_TTL_MS` are read again before it answers, which takes at most
+ * `POLL_TIMEOUT_MS`. Requests that come meanwhile wait for the same read. When it fails, the
+ * last known value counts until it is `maxAgeMs` old, and `fallback` after that. Nobody waits
+ * again for `POLL_TTL_MS`, so an outage does not slow every request down.
+ */
+export async function getFreshBooleanFlag(key: string, fallback: boolean, maxAgeMs: number, context?: FlagContext): Promise<boolean> {
+  if (!isFlagEvaluationEnabled()) return fallback;
+  if (cacheAge() > POLL_TTL_MS && Date.now() - lastFailureAt > POLL_TTL_MS) await refresh();
+  return cacheAge() > maxAgeMs ? fallback : evaluateCached(key, fallback, context);
 }
 
 /** Flag-key prefix for per-provider kill switches. */

@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-use super::engine_mode::{PlaySystemSet, in_play_mode};
+use super::engine_mode::{EngineMode, ModeFollowSet, ModeRestoreSet, PlaySystemSet, in_play_mode};
 
 // ---------------------------------------------------------------------------
 // Types
@@ -573,7 +573,11 @@ fn mouse_button_from_str(name: &str) -> Option<MouseButton> {
     }
 }
 
-/// Check if an `InputSource` is currently pressed.
+/// Check if an `InputSource` is pressed, or was during this frame.
+///
+/// A frame can take longer than a tap: on a slow phone, or while the game starts. The key is
+/// up again when the frame looks, and only `just_pressed` still knows of it. Without that,
+/// `forge.input.isPressed`, every axis and the built-in character movement ignored the tap.
 fn is_source_pressed(
     source: &InputSource,
     keys: &ButtonInput<KeyCode>,
@@ -581,10 +585,10 @@ fn is_source_pressed(
 ) -> bool {
     match source {
         InputSource::Key(code) => {
-            keycode_from_str(code).map_or(false, |kc| keys.pressed(kc))
+            keycode_from_str(code).map_or(false, |kc| keys.pressed(kc) || keys.just_pressed(kc))
         }
         InputSource::MouseButton(name) => {
-            mouse_button_from_str(name).map_or(false, |mb| mouse.pressed(mb))
+            mouse_button_from_str(name).map_or(false, |mb| mouse.pressed(mb) || mouse.just_pressed(mb))
         }
     }
 }
@@ -694,6 +698,14 @@ pub fn capture_input(
     }
 }
 
+/// Without this, the first script tick of the next Play would report the keys that were
+/// down when the last game stopped (#10641).
+fn release_input_after_play(mode: Res<EngineMode>, mut input: ResMut<InputState>) {
+    if mode.is_edit() && !(input.actions.is_empty() && input.players.is_empty()) {
+        *input = InputState::default();
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Plugin
 // ---------------------------------------------------------------------------
@@ -705,8 +717,9 @@ impl Plugin for InputPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InputMap>()
             .init_resource::<InputState>()
-            .configure_sets(Update, PlaySystemSet.run_if(in_play_mode))
-            .add_systems(Update, capture_input.in_set(PlaySystemSet));
+            .configure_sets(Update, PlaySystemSet.run_if(in_play_mode).before(ModeRestoreSet))
+            .add_systems(Update, capture_input.in_set(PlaySystemSet))
+            .add_systems(Update, release_input_after_play.in_set(ModeFollowSet));
     }
 }
 
@@ -1035,6 +1048,47 @@ mod tests {
 
         assert_eq!(state.get_axis_for(0, "move"), 1.0, "player 1 steers right");
         assert_eq!(state.get_axis_for(1, "move"), -1.0, "player 2 steers left");
+    }
+
+    /// A TAP BETWEEN TWO FRAMES COUNTS ONCE.
+    ///
+    /// On a slow device a frame can take longer than a tap, so the key is up again
+    /// when the frame looks. Bevy keeps `just_pressed` for it, but `pressed` was
+    /// false and an axis 0, so a game that moves while a key is held ignored the tap.
+    #[test]
+    fn a_tap_shorter_than_a_frame_counts_for_one_frame() {
+        use bevy::input::{ButtonState, InputPlugin as BevyInputPlugin, keyboard::{Key, KeyboardInput}};
+
+        let mut app = App::new();
+        app.add_plugins(BevyInputPlugin)
+            .insert_resource(InputMap::default())
+            .init_resource::<InputState>()
+            .add_systems(Update, capture_input);
+        app.update();
+        for (key_code, logical_key) in [(KeyCode::Space, Key::Space), (KeyCode::KeyA, Key::Character("a".into()))] {
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                app.world_mut().write_message(KeyboardInput {
+                    key_code,
+                    logical_key: logical_key.clone(),
+                    state,
+                    text: None,
+                    repeat: false,
+                    window: Entity::PLACEHOLDER,
+                });
+            }
+        }
+        app.update();
+        let input = app.world().resource::<InputState>();
+        assert!(input.is_action_just_pressed("jump"));
+        assert!(input.actions["jump"].just_released);
+        assert!(input.is_action_active("jump"), "a tap must not be lost for a script that asks whether the key is down");
+        assert!(input.is_action_active("move_left"));
+        assert_eq!(input.get_axis("move_horizontal"), -1.0);
+
+        app.update();
+        let input = app.world().resource::<InputState>();
+        assert!(!input.is_action_active("jump") && !input.is_action_just_pressed("jump"));
+        assert_eq!(input.get_axis("move_horizontal"), 0.0, "and it counts once");
     }
 
     /// A PRESET APPLIED TO PLAYER 2 STAYS ON PLAYER 2.
