@@ -15,7 +15,9 @@
  */
 
 import { z } from 'zod';
+
 import type { CommandResponse } from '@/hooks/useEngine';
+import { engineRefusal } from './engineRefusal';
 import type { ExecutionResult, ToolHandler } from './types';
 import { parseArgs, zEntityId } from './types';
 import { safeParseInputTrace } from '@/lib/playtest/inputTrace';
@@ -133,7 +135,7 @@ export const playtestHandlers: Record<string, ToolHandler> = {
     const hz = p.data.hz ?? 60;
     const refusal = engineRefusal(
       'pin_frame_rate',
-      ctx.dispatchCommand('pin_frame_rate', { hz }) as CommandResponse | void,
+      ctx.dispatchCommand('pin_frame_rate', { hz }),
     );
     if (refusal) return { success: false, error: refusal };
     return {
@@ -153,7 +155,7 @@ export const playtestHandlers: Record<string, ToolHandler> = {
     if (busy) return { success: false, error: busy };
     const refusal = engineRefusal(
       'unpin_frame_rate',
-      ctx.dispatchCommand('unpin_frame_rate', {}) as CommandResponse | void,
+      ctx.dispatchCommand('unpin_frame_rate', {}),
     );
     if (refusal) return { success: false, error: refusal };
     return {
@@ -178,20 +180,4 @@ function replayGuardRefusal(tool: string): string | null {
     `${tool} refused: a replay is already running (started by the ${active.source} controls) ` +
     'and owns the engine clock. Wait for it to finish or cancel it first.'
   );
-}
-
-/**
- * The engine's answer to a clock command, as a tool error when it is not an
- * explicit acceptance. The context's dispatcher is typed `=> void` because
- * most handlers ignore the answer; these two cannot — reporting "pinned" for
- * a pin the engine refused (or that no engine confirmed) is exactly the kind
- * of claim an agent then builds a deterministic session on.
- * @param command The clock command that was dispatched.
- * @param response What the dispatcher answered, if anything.
- * @returns The error text to return, or null when the engine accepted.
- */
-function engineRefusal(command: string, response: CommandResponse | void): string | null {
-  if (response?.success === true) return null;
-  const reason = response?.error ?? 'no engine confirmed the command';
-  return `${command} was not applied: ${reason}`;
 }

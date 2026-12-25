@@ -28,6 +28,7 @@ pub mod component_resync;
 mod component_resync_tests;
 pub mod csg;
 pub mod custom_wgsl;
+pub mod wgsl_limits;
 pub mod edit_mode;
 pub mod engine_mode;
 pub mod entity_factory;

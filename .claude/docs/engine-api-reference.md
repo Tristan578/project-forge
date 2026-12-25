@@ -72,7 +72,7 @@ Commands that are **not** undoable: scene export/load, play/stop/pause/resume, q
 | `set_custom_shader` | Apply a built-in shader effect (dissolve, hologram, force_field, lava_flow, toon, fresnel_glow, none). | Yes |
 | `remove_custom_shader` | Revert entity to standard PBR. | Yes |
 | `list_shaders` | List all built-in shader types. | No |
-| `set_custom_wgsl_source` | Set scene-global WGSL shader code. WebGPU only; WebGL2 falls back to PBR. | No |
+| `set_custom_wgsl_source` | Set scene-global WGSL shader code. Checked first; a refusal names the line. | No |
 | `validate_wgsl` | Heuristic validation of WGSL source without applying. Returns success or error string. | No |
 | `list_material_presets` | List all 56 built-in presets with metadata. | No |
 | `save_material_to_library` | Save current entity material as a named custom preset. | No |

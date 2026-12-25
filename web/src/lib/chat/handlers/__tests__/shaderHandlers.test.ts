@@ -64,7 +64,7 @@ async function invoke(
   storeOverrides: Record<string, unknown> = {},
 ): Promise<{ result: ExecutionResult; store: ToolCallContext['store']; dispatchCommand: ReturnType<typeof vi.fn> }> {
   const store = createMockStore(storeOverrides);
-  const dispatchCommand = vi.fn();
+  const dispatchCommand = vi.fn((): unknown => ({ success: true }));
   const result = await handlers[name](args, { store, dispatchCommand });
   return { result, store, dispatchCommand };
 }
@@ -338,9 +338,22 @@ describe('shaderHandlers', () => {
     });
   });
 
+  it.each([
+    ['set_custom_wgsl_source', { userCode: 'return nonsense;' }],
+    ['validate_wgsl', { code: 'return nonsense;' }],
+    ['register_custom_shader', { slot: 0, name: 'Bad', wgslCode: 'return nonsense;' }],
+    ['apply_custom_shader', { entityId: 'e1', slot: 1 }],
+  ])('%s says why the engine refused, and does nothing after it', async (tool, args) => {
+    const dispatchCommand = vi.fn((): unknown => ({ success: false, error: 'Line 1: no definition in scope for identifier: `nonsense`' }));
+    const result = await handlers[tool](args, { store: {}, dispatchCommand } as never);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('Line 1');
+    expect(dispatchCommand).toHaveBeenCalledOnce();
+  });
+
   describe('register_custom_shader', () => {
     it('dispatches register command with valid slot and code', async () => {
-      const dispatchCommand = vi.fn();
+      const dispatchCommand = vi.fn((): unknown => ({ success: true }));
       const store = createMockStore({});
       const result = await handlers['register_custom_shader'](
         { slot: 0, name: 'MyFx', wgslCode: 'return color;' },
@@ -356,7 +369,7 @@ describe('shaderHandlers', () => {
     });
 
     it('accepts slot 7 (max valid)', async () => {
-      const dispatchCommand = vi.fn();
+      const dispatchCommand = vi.fn((): unknown => ({ success: true }));
       const store = createMockStore({});
       const result = await handlers['register_custom_shader'](
         { slot: 7, name: 'Last', wgslCode: 'return color;' },
@@ -366,7 +379,7 @@ describe('shaderHandlers', () => {
     });
 
     it('accepts optional paramNames array', async () => {
-      const dispatchCommand = vi.fn();
+      const dispatchCommand = vi.fn((): unknown => ({ success: true }));
       const store = createMockStore({});
       const result = await handlers['register_custom_shader'](
         { slot: 2, name: 'Glow', wgslCode: 'return color;', paramNames: ['intensity', 'radius'] },
@@ -417,7 +430,7 @@ describe('shaderHandlers', () => {
 
   describe('apply_custom_shader', () => {
     it('dispatches apply command with valid slot', async () => {
-      const dispatchCommand = vi.fn();
+      const dispatchCommand = vi.fn((): unknown => ({ success: true }));
       const store = createMockStore({});
       const result = await handlers['apply_custom_shader'](
         { entityId: 'e1', slot: 1 },
@@ -432,7 +445,7 @@ describe('shaderHandlers', () => {
     });
 
     it('accepts slot 8 (max valid)', async () => {
-      const dispatchCommand = vi.fn();
+      const dispatchCommand = vi.fn((): unknown => ({ success: true }));
       const store = createMockStore({});
       const result = await handlers['apply_custom_shader'](
         { entityId: 'e1', slot: 8 },
@@ -442,7 +455,7 @@ describe('shaderHandlers', () => {
     });
 
     it('forwards optional params map', async () => {
-      const dispatchCommand = vi.fn();
+      const dispatchCommand = vi.fn((): unknown => ({ success: true }));
       const store = createMockStore({});
       const result = await handlers['apply_custom_shader'](
         { entityId: 'e1', slot: 3, params: { intensity: 0.5, radius: 2.0 } },
@@ -484,7 +497,7 @@ describe('shaderHandlers', () => {
 
   describe('remove_custom_shader_slot', () => {
     it('dispatches remove command for valid slot', async () => {
-      const dispatchCommand = vi.fn();
+      const dispatchCommand = vi.fn((): unknown => ({ success: true }));
       const store = createMockStore({});
       const result = await handlers['remove_custom_shader_slot'](
         { slot: 3 },
@@ -495,7 +508,7 @@ describe('shaderHandlers', () => {
     });
 
     it('accepts slot 0 (first)', async () => {
-      const dispatchCommand = vi.fn();
+      const dispatchCommand = vi.fn((): unknown => ({ success: true }));
       const store = createMockStore({});
       const result = await handlers['remove_custom_shader_slot'](
         { slot: 0 },
@@ -505,7 +518,7 @@ describe('shaderHandlers', () => {
     });
 
     it('accepts slot 7 (last)', async () => {
-      const dispatchCommand = vi.fn();
+      const dispatchCommand = vi.fn((): unknown => ({ success: true }));
       const store = createMockStore({});
       const result = await handlers['remove_custom_shader_slot'](
         { slot: 7 },
@@ -546,7 +559,7 @@ describe('shaderHandlers', () => {
     it('falls back to mega-shader when WGSL does not match built-in', async () => {
       mockCompileToWgsl.mockReturnValueOnce({ code: '// custom fx with no known keywords', error: null });
       mockCompileToMegaShaderSlot.mockReturnValueOnce({ functionBody: '  return color * 0.5;', error: undefined });
-      const dispatchCommand = vi.fn();
+      const dispatchCommand = vi.fn((): unknown => ({ success: true }));
       const store = createMockStore({});
       const result = await handlers['apply_shader_to_entity'](
         { entityId: 'e1', graphId: 'graph-1' },

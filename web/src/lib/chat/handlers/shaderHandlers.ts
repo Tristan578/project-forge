@@ -8,6 +8,7 @@ import type { ToolHandler } from './types';
 import { ownEntry, zEntityId, parseArgs } from './types';
 import { useShaderEditorStore } from '@/stores/shaderEditorStore';
 import { SHADER_NODE_DEFINITIONS } from '@/lib/shaders/shaderNodeTypes';
+import { engineRefusal } from './engineRefusal';
 import { compileToWgsl, compileToMegaShaderSlot } from '@/lib/shaders/wgslCompiler';
 
 const VALID_SHADER_TYPES = ['none', 'dissolve', 'hologram', 'force_field', 'lava_flow', 'toon', 'fresnel_glow'] as const;
@@ -208,20 +209,21 @@ export const shaderHandlers: Record<string, ToolHandler> = {
     if (slot === null) {
       return { success: false, error: 'All 8 custom shader slots are occupied. Remove an existing custom shader first.' };
     }
-    slotOccupants.set(slot, graph.name);
-
-    ctx.dispatchCommand('register_custom_shader', {
+    const refusal = engineRefusal('register_custom_shader', ctx.dispatchCommand('register_custom_shader', {
       slot,
       name: graph.name,
       wgslCode: slotResult.functionBody,
       paramNames: [],
-    });
-
-    ctx.dispatchCommand('apply_custom_shader', {
+    })) ?? engineRefusal('apply_custom_shader', ctx.dispatchCommand('apply_custom_shader', {
       entityId: p.data.entityId,
       slot: slot + 1, // 1-indexed for WGSL dispatch
       params: {},
-    });
+    }));
+    if (refusal) {
+      store.setCompilationError(refusal);
+      return { success: false, error: refusal };
+    }
+    slotOccupants.set(slot, graph.name);
 
     store.setCompilationError(null);
     return {
@@ -251,12 +253,13 @@ export const shaderHandlers: Record<string, ToolHandler> = {
     );
     if (p.error) return p.error;
 
-    ctx.dispatchCommand('register_custom_shader', {
+    const refusal = engineRefusal('register_custom_shader', ctx.dispatchCommand('register_custom_shader', {
       slot: p.data.slot,
       name: p.data.name,
       wgslCode: p.data.wgslCode,
       paramNames: p.data.paramNames ?? [],
-    });
+    }));
+    if (refusal) return { success: false, error: refusal };
 
     return {
       success: true,
@@ -284,11 +287,12 @@ export const shaderHandlers: Record<string, ToolHandler> = {
       };
     }
 
-    ctx.dispatchCommand('apply_custom_shader', {
+    const refusal = engineRefusal('apply_custom_shader', ctx.dispatchCommand('apply_custom_shader', {
       entityId: p.data.entityId,
       slot: p.data.slot,
       params,
-    });
+    }));
+    if (refusal) return { success: false, error: refusal };
 
     return {
       success: true,
@@ -338,10 +342,13 @@ export const shaderHandlers: Record<string, ToolHandler> = {
       name: z.string().optional(),
     }), args);
     if (p.error) return p.error;
-    ctx.dispatchCommand('set_custom_wgsl_source', {
+    // `set_custom_wgsl_source` takes any code and reports a refusal later, to the editor.
+    const refusal = engineRefusal('validate_wgsl', ctx.dispatchCommand('validate_wgsl', { code: p.data.userCode }))
+      ?? engineRefusal('set_custom_wgsl_source', ctx.dispatchCommand('set_custom_wgsl_source', {
       userCode: p.data.userCode,
       name: p.data.name ?? 'Custom WGSL',
-    });
+    }));
+    if (refusal) return { success: false, error: refusal };
     return { success: true, result: { message: 'Custom WGSL shader applied' } };
   },
 
@@ -350,8 +357,9 @@ export const shaderHandlers: Record<string, ToolHandler> = {
       code: z.string().min(1, 'WGSL code is required'),
     }), args);
     if (p.error) return p.error;
-    ctx.dispatchCommand('validate_wgsl', { code: p.data.code });
-    return { success: true, result: { message: 'WGSL validation dispatched. Check engine events for result.' } };
+    const refusal = engineRefusal('validate_wgsl', ctx.dispatchCommand('validate_wgsl', { code: p.data.code }));
+    if (refusal) return { success: false, error: refusal };
+    return { success: true, result: { message: 'The code is valid.' } };
   },
 };
 

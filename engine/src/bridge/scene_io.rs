@@ -550,6 +550,8 @@ pub(super) fn apply_scene_load(
     // 9.7. The custom shader of the scene, or none. The queue also swaps the shader itself,
     // which otherwise stayed that of the scene before.
     *custom_wgsl_source = scene_file.custom_wgsl_source.unwrap_or_default();
+    // The plain one first: the code of the scene can be refused, and then nothing swaps it.
+    pending.custom_wgsl_source_updates.push(swap_to(&CustomWgslSource::default()));
     pending.custom_wgsl_source_updates.push(swap_to(&custom_wgsl_source));
 
     // 10. Emit events

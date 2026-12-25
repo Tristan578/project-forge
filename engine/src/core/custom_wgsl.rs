@@ -396,6 +396,9 @@ fn validate_body(function: &str, code: &str) -> WgslValidation {
     if code.contains('#') {
         return WgslValidation { valid: false, error: Some("Custom code must not contain #".to_string()) };
     }
+    if let Some(reason) = super::wgsl_limits::too_much(code) {
+        return WgslValidation { valid: false, error: Some(reason) };
+    }
     // The code begins on the second line.
     let shader = format!("{function}\n{code}\n}}");
     let refusal = match naga::front::wgsl::parse_str(&shader) {

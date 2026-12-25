@@ -218,7 +218,7 @@ export function CustomWgslEditor({ className = '' }: CustomWgslEditorProps) {
 
       {/* Error message */}
       {status === 'error' && compileError && (
-        <div className="flex items-start gap-1.5 p-2 bg-red-950 border border-red-700 rounded text-xs text-red-300">
+        <div role="alert" className="flex items-start gap-1.5 p-2 bg-red-950 border border-red-700 rounded text-xs text-red-300">
           <AlertCircle size={11} className="flex-shrink-0 mt-0.5" />
           <span className="font-mono break-all">{compileError}</span>
         </div>
