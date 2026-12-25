@@ -49,6 +49,9 @@ vi.mock('../InitOverlay', () => ({
   InitOverlay: () => null,
 }));
 
+vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => <p>getting started</p> }));
+vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => null }));
+
 vi.mock('../ViewPresetButtons', () => ({
   ViewPresetButtons: () => null,
 }));
@@ -115,6 +118,15 @@ describe('CanvasArea', () => {
 
   // #8887: the render-error notice must be mounted over the viewport, or a
   // stopped viewport is back to freezing with no explanation.
+  it('shows the Getting Started list while editing, and gives the view to the game in Play (#10805)', () => {
+    mockEditorStore();
+    const { queryByText, rerender } = render(<CanvasArea />);
+    expect(queryByText('getting started')).toBeInTheDocument();
+    mockEditorStore({ engineMode: 'play' });
+    rerender(<CanvasArea />);
+    expect(queryByText('getting started')).toBeNull();
+  });
+
   it('shows the render-error notice over the viewport when the engine reports one', () => {
     mockEditorStore();
     useRenderErrorStore.getState().reset();
