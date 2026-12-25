@@ -4,12 +4,14 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderHook, act, cleanup } from '@testing-library/react';
+import { openDialogLayer } from '@spawnforge/ui';
 import { useEditorStore } from '@/stores/editorStore';
 
 // Mock checkMilestone
 const mockCheckMilestone = vi.fn();
 vi.mock('@/lib/celebrations/milestones', () => ({
   checkMilestone: (id: string) => mockCheckMilestone(id),
+  recordMilestone: vi.fn(),
 }));
 
 // Must import AFTER mocking
@@ -151,6 +153,56 @@ describe('useCelebrations', () => {
 
       expect(result.current.activeCelebration).toBeNull();
     });
+  });
+
+  describe('while a game runs (#10811)', () => {
+    beforeEach(() => { mockCheckMilestone.mockReturnValue({ title: '50 objects!', message: 'Keep building.' }); });
+
+    it('shows nothing, and shows what was due after Stop', () => {
+      const { result } = renderHook(() => useCelebrations());
+      act(() => { useEditorStore.setState({ nodeCount: 50 }); });
+      act(() => { useEditorStore.setState({ engineMode: 'play' }); });
+      expect(result.current.activeCelebration).toBeNull();
+      act(() => { useEditorStore.setState({ engineMode: 'edit' }); });
+      expect(result.current.activeCelebration?.title).toBe('50 objects!');
+    });
+
+    it('does not count what a script makes', () => {
+      renderHook(() => useCelebrations());
+      // One after the other, as the engine reports them.
+      act(() => { useEditorStore.setState({ nodeCount: 10 }); });
+      act(() => { useEditorStore.setState({ engineMode: 'play' }); });
+      act(() => { useEditorStore.setState({ nodeCount: 60 }); });
+      act(() => { useEditorStore.setState({ engineMode: 'edit' }); });
+      act(() => { useEditorStore.setState({ sceneModified: true }); });
+      act(() => { useEditorStore.setState({ nodeCount: 10 }); });
+      expect(mockCheckMilestone).not.toHaveBeenCalled();
+
+      act(() => { useEditorStore.setState({ nodeCount: 50 }); });
+      expect(mockCheckMilestone).toHaveBeenCalledExactlyOnceWith('ENTITY_COUNT_50');
+    });
+
+    it('counts on after a game that made nothing', () => {
+      renderHook(() => useCelebrations());
+      act(() => { useEditorStore.setState({ nodeCount: 49 }); });
+      act(() => { useEditorStore.setState({ engineMode: 'play' }); });
+      act(() => { useEditorStore.setState({ engineMode: 'edit' }); });
+      act(() => { useEditorStore.setState({ nodeCount: 50 }); });
+      expect(mockCheckMilestone).toHaveBeenCalledExactlyOnceWith('ENTITY_COUNT_50');
+    });
+  });
+
+  it('waits behind an open dialog, and is shown when that closes (#10811)', () => {
+    mockCheckMilestone.mockReturnValue({ title: '50 objects!', message: 'Keep building.' });
+    const { result } = renderHook(() => useCelebrations());
+    let dialog = openDialogLayer();
+    act(() => { useEditorStore.setState({ nodeCount: 50 }); });
+    expect(result.current.activeCelebration).toBeNull();
+    act(() => { dialog.close(); });
+    expect(result.current.activeCelebration?.title).toBe('50 objects!');
+    act(() => { dialog = openDialogLayer(); });
+    expect(result.current.activeCelebration).toBeNull();
+    act(() => { dialog.close(); });
   });
 
   describe('no spurious re-renders from bare store reads (PF-872 regression)', () => {

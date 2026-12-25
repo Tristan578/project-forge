@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 /** Open dialogs, the last one on top. They all listen on the document, so each hears every key. */
 const layers: object[] = [];
+/** Who wants to know when a dialog opens or closes. */
+const listeners = new Set<() => void>();
+const tellListeners = () => { for (const listener of listeners) listener(); };
 /** Which dialog took a key. A dialog that closes on it leaves the one below on top for the same event. */
 const takenBy = new WeakMap<Event, object>();
 
@@ -15,6 +18,7 @@ export interface DialogLayer {
 export function openDialogLayer(): DialogLayer {
   const layer = {};
   layers.push(layer);
+  tellListeners();
   return {
     takesKey: (event) => {
       const taker = takenBy.get(event);
@@ -24,7 +28,9 @@ export function openDialogLayer(): DialogLayer {
     },
     close: () => {
       const index = layers.indexOf(layer);
-      if (index >= 0) layers.splice(index, 1);
+      if (index < 0) return;
+      layers.splice(index, 1);
+      tellListeners();
     },
   };
 }
@@ -46,4 +52,14 @@ export function useDialogLayer(isOpen: boolean): (event: Event) => boolean {
     };
   }, [isOpen]);
   return useCallback((event: Event) => layerRef.current?.takesKey(event) ?? false, []);
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/** Whether any dialog is open. For what must not be shown behind one. */
+export function useIsDialogOpen(): boolean {
+  return useSyncExternalStore(subscribe, () => layers.length > 0, () => false);
 }

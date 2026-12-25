@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { Dialog } from '../../primitives/Dialog';
-import { openDialogLayer, useDialogLayer } from '../useDialogLayer';
+import { openDialogLayer, useDialogLayer, useIsDialogOpen } from '../useDialogLayer';
 
 const escape = () => fireEvent.keyDown(document, { key: 'Escape' });
 
@@ -54,4 +54,32 @@ describe('open dialogs', () => {
     expect(behind).toHaveBeenCalledTimes(1);
     view.unmount();
   });
+});
+
+it('says whether any dialog is open, until the last one closes', () => {
+  const Status = () => <p>{useIsDialogOpen() ? 'covered' : 'free'}</p>;
+  const page = (first: boolean, second: boolean) => (
+    <>
+      <Status />
+      <Dialog open={first} onClose={() => {}} title="First">1</Dialog>
+      <Dialog open={second} onClose={() => {}} title="Second">2</Dialog>
+    </>
+  );
+  const view = render(page(false, false));
+  expect(screen.getByText('free')).toBeInTheDocument();
+  view.rerender(page(true, true));
+  expect(screen.getByText('covered')).toBeInTheDocument();
+  view.rerender(page(false, true));
+  expect(screen.getByText('covered')).toBeInTheDocument();
+  view.rerender(page(false, false));
+  expect(screen.getByText('free')).toBeInTheDocument();
+});
+
+it('forgets a dialog that goes while it is open', () => {
+  const Status = () => <p>{useIsDialogOpen() ? 'covered' : 'free'}</p>;
+  const page = (isThere: boolean) => <><Status />{isThere && <Dialog open onClose={() => {}} title="Open">1</Dialog>}</>;
+  const view = render(page(true));
+  expect(screen.getByText('covered')).toBeInTheDocument();
+  view.rerender(page(false));
+  expect(screen.getByText('free')).toBeInTheDocument();
 });
