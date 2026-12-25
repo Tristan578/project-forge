@@ -76,7 +76,8 @@ test('an idle scene sends no graph, and a saved scene stays saved @engine-smoke'
   await page.locator('#game-canvas').focus();
   await page.keyboard.press('Delete');
   await expect.poll(() => page.evaluate((entity) => (window.__EDITOR_STORE as Store).getState().sceneGraph.nodes[entity] === undefined, id)).toBe(true);
-  expect(await isModified(page)).toBe(true);
+  // The history of the engine says so, in an event of its own.
+  await expect.poll(() => isModified(page)).toBe(true);
   await frames(page, 5);
   await saveScene();
 

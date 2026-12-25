@@ -13,7 +13,9 @@ import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
 import { isOpenSceneOnlyHere } from '@/lib/projects/cloudScenes';
 import { isPublishing } from '@/lib/publishing/publishProject';
-import { showError } from '@/lib/toast';
+import { showError, showInfo } from '@/lib/toast';
+import { commitPendingEdits } from '@/lib/workspace/commitPendingEdits';
+import { hasScriptDrafts } from '@/stores/scriptDraftStore';
 import { Save, FolderOpen, FilePlus, FileDown, Download, Undo2, Redo2, Layers } from 'lucide-react';
 import { ExportDialog } from './ExportDialog';
 import { SaveConflictHost } from './SaveConflictHost';
@@ -214,11 +216,18 @@ export function SceneToolbar() {
   const handleNew = useCallback(async () => {
     // Other scenes, menus and conversations stay, so only the open scene counts.
     // A save that is under way can still fail, and then the scene is in no other place.
-    if (sceneModified || openSceneModified || cloudSaveStatus === 'saving' || (projectId !== null && await isOpenSceneOnlyHere(projectId))) {
+    if (sceneModified || openSceneModified || hasScriptDrafts() || cloudSaveStatus === 'saving' || (projectId !== null && await isOpenSceneOnlyHere(projectId))) {
       if (!await confirm('Replace the open scene with a new one? Its unsaved changes will be lost.')) return;
     }
     runNewScene();
   }, [runNewScene, sceneModified, openSceneModified, cloudSaveStatus, projectId, confirm]);
+
+  // The download may run a moment after the key press or the click, and must see the state of then.
+  const downloadRef = useRef(handleSave);
+  useEffect(() => { downloadRef.current = handleSave; }, [handleSave]);
+  const handleDownload = useCallback(() => commitPendingEdits(() => downloadRef.current()), []);
+  // Saving the project commits by itself, for whoever asks for it.
+  const handleSaveOrDownload = projectId ? handleCloudSave : handleDownload;
 
   // Ctrl+S shortcut
   useEffect(() => {
@@ -229,11 +238,12 @@ export function SceneToolbar() {
         // of handleSave's body, which is one more place the request-id wiring
         // could be forgotten.
         // The project was saved a moment ago for this, and the author waits in the dialog.
-        if (isPublishing()) return;
-        if (projectId) {
-          handleCloudSave();
-        } else {
-          handleSave();
+        if (e.repeat || isPublishing()) return;
+        handleSaveOrDownload();
+        // The engine answers with the scene from before Play (#10615). A refusal has
+        // its own message.
+        if (engineMode !== 'edit' && !sceneLoadError) {
+          showInfo('Saving your scene as it was before Play. Changes made during Play are not saved.');
         }
       }
       if (e.ctrlKey && e.shiftKey && e.key === 'N') {
@@ -244,7 +254,7 @@ export function SceneToolbar() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [handleSave, handleNew, engineMode, projectId, handleCloudSave]);
+  }, [handleNew, handleSaveOrDownload, engineMode, sceneLoadError]);
 
   const handleExport = useCallback(() => {
     setShowExportDialog(true);
@@ -318,10 +328,11 @@ export function SceneToolbar() {
 
       {/* Save button */}
       <button
-        onClick={projectId ? handleCloudSave : handleSave}
+        onClick={handleSaveOrDownload}
         disabled={!isEdit}
         className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
-        title={projectId ? 'Save the project (Ctrl+S)' : 'Save this scene as a file (Ctrl+S)'}
+        title={!isEdit ? 'Press Stop to save here. Ctrl+S, or Cmd+S on a Mac, saves the scene as it was before Play.'
+          : projectId ? 'Save the project (Ctrl+S, or Cmd+S on a Mac)' : 'Save this scene as a file (Ctrl+S, or Cmd+S on a Mac)'}
         aria-label="Save"
       >
         <Save size={13} />
@@ -330,7 +341,7 @@ export function SceneToolbar() {
       {/* Without a project, Save does this. */}
       {projectId && (
         <button
-          onClick={handleSave}
+          onClick={handleDownload}
           disabled={!isEdit}
           className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
           title="Download a copy of this scene as a .forge file"

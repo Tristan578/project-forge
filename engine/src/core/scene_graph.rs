@@ -241,6 +241,8 @@ pub fn build_scene_graph(
     }
 }
 
+/// The order of the roots in the hierarchy. This is the only place that decides it (#10709).
+///
 /// Keep the roots in the order they had, with new ones at the end.
 ///
 /// They have no order of their own: Bevy lists them by archetype, so adding a component to

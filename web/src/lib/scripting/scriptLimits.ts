@@ -4,12 +4,44 @@
  * can post any message it likes.
  */
 
+/** The source of one script. */
+export const MAX_SCRIPT_SOURCE_BYTES = 512 * 1024;
 /** Engine commands, for all scripts together. */
 export const MAX_COMMANDS_PER_FRAME = 100;
+/**
+ * Messages of every kind from the worker. Counted from one answer to the next, in the order
+ * the worker sent them, so it does not matter how fast a browser hands them over: WebKit
+ * takes a second for what Chromium does in ten milliseconds. Far more than a script needs: each call of
+ * `forge.log` is one, and commands come together in one.
+ */
+export const MAX_MESSAGES_PER_FRAME = 1000;
+/**
+ * Messages over that limit before the scripts are ended. Dropping them is not enough: a
+ * script that posts without end fills the memory and leaves the page no time for anything
+ * else. Each answered frame forgives as many as it allows, so one frame that went too far, or a
+ * script that is always a little over, goes on.
+ */
+export const MAX_DROPPED_MESSAGES = 10_000;
+/**
+ * Fewer than the limit can still be more than the browser hands over, and what waits then
+ * fills the memory. Scripts that send more than this for a frame may not be late with it.
+ */
+export const MANY_MESSAGES = 100;
 /** Dialogues that scripts may start. Each can run thousands of actions. */
 export const MAX_DIALOGUE_STARTS_PER_FRAME = 10;
 /** All `forge.dialogue` messages, those included. */
 export const MAX_DIALOGUE_MESSAGES_PER_FRAME = 100;
+
+/**
+ * How much work one `processCurrentNode` walk (`dialogueStore.ts`) may do, on top of the hop cap, which lets
+ * each hop be as large as the tree makes it.
+ *
+ * Every action, every condition (nested ones too), every item looked at or copied, and
+ * every 100 characters of text that is compared or used as a name is one step. All of them take
+ * well under a microsecond, so a walk ends in a fraction of a second. **Anything new that a walk can
+ * repeat has to be paid for with `spend`, or take the same time for every tree.**
+ */
+export const MAX_DIALOGUE_WORK = 1_000_000;
 
 /** A worker this many ticks behind gets no further credit for them. */
 const MAX_WAITING_TICKS = 30;

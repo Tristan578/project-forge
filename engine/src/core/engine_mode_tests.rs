@@ -33,9 +33,9 @@ mod restore_scene_removal_tests {
 
     use crate::core::animation_clip::{AnimationClipData, PlayMode};
     use crate::core::asset_manager::AssetRef;
-    use crate::core::audio::{AudioData, AudioEnabled};
+    use crate::core::audio::{AudioBusConfig, AudioData, AudioEnabled};
     use crate::core::csg::CsgMeshData;
-    use crate::core::engine_mode::{restore_scene, snapshot_scene, RuntimeEntity, SceneSnapshot};
+    use crate::core::engine_mode::{restore_scene, snapshot_scene, EngineMode, RuntimeEntity, SceneSnapshot};
     use crate::core::entity_factory::Undeletable;
     use crate::core::entity_id::{EntityId, EntityName, EntityVisible};
     use crate::core::game_camera::{ActiveGameCamera, GameCameraData};
@@ -44,7 +44,8 @@ mod restore_scene_removal_tests {
     use crate::core::lod::LodData;
     use crate::core::material::MaterialData;
     use crate::core::particles::{ParticleData, ParticleEnabled};
-    use crate::core::pending_commands::EntityType;
+    use crate::core::component_resync::ComponentResync;
+    use crate::core::pending_commands::{EntityType, PendingCommands};
     use crate::core::physics::{JointData, JointType, PhysicsData, PhysicsEnabled};
     use crate::core::physics_2d::{Physics2dData, Physics2dEnabled, PhysicsJoint2d};
     use crate::core::procedural_mesh::ProceduralMeshData;
@@ -129,6 +130,7 @@ mod restore_scene_removal_tests {
             Option<&crate::core::animation_clip::AnimationClipData>,
         )>,
         selection: Res<Selection>,
+        buses: Res<AudioBusConfig>,
         mut out: ResMut<SceneSnapshot>,
     ) {
         *out = snapshot_scene(
@@ -139,6 +141,7 @@ mod restore_scene_removal_tests {
             &procedural_joint_gc_camera_query,
             &tilemap_skeleton2d_query,
             &selection,
+            &buses,
         );
     }
 
@@ -181,6 +184,7 @@ mod restore_scene_removal_tests {
         world.insert_resource(Assets::<StandardMaterial>::default());
         world.insert_resource(Selection::default());
         world.insert_resource(SceneSnapshot::default());
+        world.insert_resource(AudioBusConfig::default());
         world
     }
 
@@ -720,6 +724,8 @@ mod restore_scene_removal_tests {
                 EntityName(id.into()),
                 EntityVisible(true),
                 Transform::from_xyz(x, 0.0, 0.0),
+                // Every cube has one, and a restored cube gets one.
+                MaterialData::default(),
             ))
             .id();
         if let Some(parent) = parent {
@@ -891,5 +897,400 @@ mod restore_scene_removal_tests {
         press_play(&mut world);
         press_stop(&mut world);
         assert_eq!(tree(&mut world), before);
+    }
+
+    // ---------------------------------------------------------------------
+    // Saving during Play (#10615)
+    // ---------------------------------------------------------------------
+
+    /// What a save stores of the objects, sorted by id.
+    fn stored(snapshot: &SceneSnapshot, mode: EngineMode) -> Vec<serde_json::Value> {
+        let authored = snapshot.authored(mode, false, false).expect("a running game has an authored scene");
+        let mut entities = authored.entities.clone();
+        entities.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
+        entities.iter().map(|e| serde_json::to_value(e).unwrap()).collect()
+    }
+
+    #[test]
+    fn what_a_save_stores_is_not_changed_by_the_game() {
+        let mut world = village();
+        let window = entity(&mut world, "window");
+        world.entity_mut(window).insert((authored_script(), authored_material(), authored_game_camera()));
+        press_play(&mut world);
+        let before = stored(world.resource::<SceneSnapshot>(), EngineMode::Play);
+        assert_eq!(before.len(), 7);
+        assert_eq!((&before[6]["entityId"], &before[6]["parentId"]), (&"window".into(), &"wall".into()));
+        assert_eq!(before[6]["scriptData"]["source"], authored_script().source);
+
+        // The game moves, changes, deletes and makes objects.
+        world.entity_mut(window).insert((Transform::from_xyz(99.0, 0.0, 0.0), MaterialData::default()));
+        let (door, tree_) = (entity(&mut world, "door"), entity(&mut world, "tree"));
+        world.entity_mut(door).despawn();
+        named(&mut world, "bullet", 8.0, Some(tree_));
+
+        for mode in [EngineMode::Play, EngineMode::Paused] {
+            assert_eq!(stored(world.resource::<SceneSnapshot>(), mode), before);
+        }
+        // After Stop the live scene is stored, and it is the same.
+        press_stop(&mut world);
+        assert!(world.resource::<SceneSnapshot>().authored(EngineMode::Edit, false, false).is_none());
+        press_play(&mut world);
+        assert_eq!(stored(world.resource::<SceneSnapshot>(), EngineMode::Play), before);
+    }
+
+    #[test]
+    fn a_scene_opened_during_play_is_what_stop_goes_back_to_and_what_a_save_stores() {
+        let mut world = village();
+        press_play(&mut world);
+        let opened = world.resource::<SceneSnapshot>().entities.clone();
+        let mut buses = AudioBusConfig::default();
+        buses.buses[0].volume = 0.25;
+
+        // Another scene is open when Play starts, and `opened` is loaded over it.
+        let mut world = test_world();
+        named(&mut world, "old", 1.0, None);
+        press_play(&mut world);
+        let old = entity(&mut world, "old");
+        world.entity_mut(old).despawn();
+        world.insert_resource(SceneSnapshot::of_opened_scene(&opened, &buses));
+
+        let snapshot = world.resource::<SceneSnapshot>();
+        assert_eq!(snapshot.authored(EngineMode::Play, false, false).unwrap().audio_buses.buses[0].volume, 0.25);
+        assert_eq!(stored(snapshot, EngineMode::Play).len(), opened.len());
+        // Children are attached in the order of the file, so that is their order.
+        for (parent, children) in &snapshot.children {
+            let in_file: Vec<_> =
+                opened.iter().filter(|e| e.parent_id.as_ref() == Some(parent)).map(|e| e.entity_id.clone()).collect();
+            assert_eq!(children, &in_file);
+        }
+        assert_eq!(snapshot.children.len(), 2, "house and wall have children");
+        press_stop(&mut world);
+        let mut expected = tree(&mut village());
+        expected.retain(|line| !line.contains("part"));
+        expected.sort();
+        // A scene file does not hold the order of siblings, only their parent.
+        let mut found = tree(&mut world);
+        found.sort();
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn a_save_from_an_editor_in_edit_mode_never_stores_the_scene_from_before_play() {
+        let snapshot = SceneSnapshot::default();
+        for mode in [EngineMode::Edit, EngineMode::Play, EngineMode::Paused] {
+            assert!(snapshot.authored(mode, false, true).is_none(), "{mode:?}");
+            assert_eq!(snapshot.authored(mode, false, false).is_some(), !mode.is_edit(), "{mode:?}");
+        }
+    }
+
+    /// Exports run at the end of the frame, after the mode change (#10628).
+    #[test]
+    fn a_save_together_with_play_or_stop_stores_the_scene_of_the_author() {
+        #[derive(Resource, Default)]
+        struct Saved(Vec<Option<Vec<serde_json::Value>>>);
+        fn save(mode: Res<EngineMode>, snapshot: Res<SceneSnapshot>, mut saved: ResMut<Saved>) {
+            let mode_changed = mode.is_changed() && !mode.is_added();
+            // As the editor sends it with Play, whose answer it has not seen yet.
+            let authored = snapshot.authored(*mode, mode_changed, mode.is_playing());
+            saved.0.push(authored.map(|scene| {
+                let mut entities = scene.entities.clone();
+                entities.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
+                entities.iter().map(|e| serde_json::to_value(e).unwrap()).collect()
+            }));
+        }
+        let mut world = village();
+        world.init_resource::<Saved>();
+        world.insert_resource(EngineMode::Edit);
+        let mut frame_end = Schedule::default();
+        frame_end.add_systems(save);
+
+        // The mode is there since the start, and nothing has run: the live scene.
+        frame_end.run(&mut world);
+        // An edit just before Play is in the save.
+        let window = entity(&mut world, "window");
+        world.entity_mut(window).insert(authored_material());
+        press_play(&mut world);
+        *world.resource_mut::<EngineMode>() = EngineMode::Play;
+        world.entity_mut(window).insert(Transform::from_xyz(99.0, 0.0, 0.0));
+        frame_end.run(&mut world);
+        press_stop(&mut world);
+        *world.resource_mut::<EngineMode>() = EngineMode::Edit;
+        frame_end.run(&mut world);
+        // A frame later the live scene is the author's again.
+        frame_end.run(&mut world);
+
+        let saved = &world.resource::<Saved>().0;
+        assert_eq!(saved.iter().map(Option::is_some).collect::<Vec<_>>(), [false, true, true, false]);
+        assert_eq!(saved[1], saved[2]);
+        let window = saved[1].as_ref().unwrap().iter().find(|e| e["entityId"] == "window").unwrap();
+        assert_eq!(window["materialData"], serde_json::to_value(authored_material()).unwrap());
+        assert_ne!(window["transform"]["position"][0], 99.0);
+    }
+
+    #[test]
+    fn the_mixer_of_the_author_is_in_the_snapshot() {
+        let mut world = village();
+        world.resource_mut::<AudioBusConfig>().buses[2].volume = 0.6;
+        press_play(&mut world);
+        world.resource_mut::<AudioBusConfig>().buses[2].volume = 0.05;
+        let authored = world.resource::<SceneSnapshot>().authored(EngineMode::Play, false, false).unwrap();
+        assert_eq!(authored.audio_buses.buses[2].volume, 0.6);
+    }
+
+    // ---------------------------------------------------------------------
+    // Nothing moves the scene after Stop (#10641)
+    // ---------------------------------------------------------------------
+
+    #[derive(Resource, Default)]
+    struct Wanted(Option<EngineMode>);
+
+    /// Stop and Play come in one update: the restore runs, and no system sees Edit.
+    #[derive(Resource)]
+    struct Restart;
+
+    fn wants(mode: EngineMode) -> impl Fn(Res<Wanted>) -> bool + Clone {
+        move |wanted| wanted.0 == Some(mode)
+    }
+
+    fn change_mode(mut wanted: ResMut<Wanted>, mut mode: ResMut<EngineMode>) {
+        if let Some(wanted) = wanted.0.take() {
+            *mode = wanted;
+        }
+    }
+
+    /// The real plugins, with physics, and the mode change where the bridge has it.
+    fn running_app() -> App {
+        use crate::core::engine_mode::ModeRestoreSet;
+        let mut app = crate::core::schedule_smoke::build_full_app();
+        app.init_resource::<Wanted>()
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(16)))
+            .add_systems(
+                Update,
+                (
+                    snapshot_system.run_if(wants(EngineMode::Play).and(not(resource_exists::<Restart>))),
+                    restore_system.run_if(wants(EngineMode::Edit).or(resource_exists::<Restart>)),
+                    change_mode,
+                )
+                    .chain()
+                    .in_set(ModeRestoreSet),
+            );
+        app
+    }
+
+    fn switch(app: &mut App, mode: EngineMode) {
+        app.world_mut().resource_mut::<Wanted>().0 = Some(mode);
+        app.update();
+        assert_eq!(*app.world().resource::<EngineMode>(), mode);
+    }
+
+    /// Every Transform by id, as its bits: a step of a millionth must show.
+    fn poses(app: &mut App) -> Vec<(String, [u32; 10])> {
+        let world = app.world_mut();
+        let mut poses: Vec<_> = world
+            .query::<(&EntityId, &Transform)>()
+            .iter(world)
+            .map(|(id, t)| {
+                let (p, r, s) = (t.translation, t.rotation, t.scale);
+                (id.0.clone(), [p.x, p.y, p.z, r.x, r.y, r.z, r.w, s.x, s.y, s.z].map(f32::to_bits))
+            })
+            .collect();
+        poses.sort();
+        poses
+    }
+
+    fn falling_scene(app: &mut App) {
+        let world = app.world_mut();
+        let turned = Transform::from_xyz(0.1, 30.7, 0.3).with_rotation(Quat::from_rotation_z(0.7));
+        let crate_ = named(world, "crate", 0.0, None);
+        world.entity_mut(crate_).insert((turned, PhysicsData::default(), PhysicsEnabled));
+        let weight = named(world, "weight", 0.0, None);
+        world.entity_mut(weight).insert((Transform::from_xyz(2.1, 30.7, 0.3), PhysicsData::default(), PhysicsEnabled));
+        let ball = named(world, "ball", 0.0, None);
+        world.entity_mut(ball).insert((Transform::from_xyz(-4.3, 20.9, 0.0), Physics2dData::default(), Physics2dEnabled));
+        // The author moved it away from the pose of its clip.
+        let mut clip = AnimationClipData { autoplay: true, ..Default::default() };
+        for (time, x) in [(0.0, 0.0), (1.0, 8.0)] {
+            clip.add_keyframe(crate::core::animation_clip::PropertyTarget::PositionX, time, x, Default::default()).unwrap();
+        }
+        let door = named(world, "door", 5.0, None);
+        world.entity_mut(door).insert(clip);
+    }
+
+    #[test]
+    fn no_step_of_a_game_moves_the_scene_after_stop() {
+        let mut app = running_app();
+        falling_scene(&mut app);
+        // The pose of a new clip is shown once in Edit mode. The author moves it after.
+        app.update();
+        app.update();
+        let door = entity(app.world_mut(), "door");
+        app.world_mut().get_mut::<Transform>(door).unwrap().translation.x = 5.0;
+        let before = poses(&mut app);
+        for frames in 1..=40 {
+            switch(&mut app, EngineMode::Play);
+            for _ in 0..frames {
+                app.update();
+            }
+            if frames > 3 {
+                let moved = poses(&mut app);
+                let still: Vec<_> = before.iter().filter(|pose| moved.contains(pose)).map(|(id, _)| id).collect();
+                assert!(still.is_empty(), "inert fixture: {still:?} did not move in {frames} frames");
+            }
+            switch(&mut app, EngineMode::Edit);
+            for later in 0..4 {
+                assert_eq!(poses(&mut app), before, "{frames} frames of Play, {later} frames after Stop");
+                app.update();
+            }
+        }
+    }
+
+    /// The mode changes after the play systems, so a game takes its first step one frame
+    /// after Play. A replay counts on that (`inputReplay.spec.ts`).
+    #[test]
+    fn a_game_takes_its_first_step_one_frame_after_play() {
+        use crate::core::engine_mode::PlaySystemSet;
+        #[derive(Resource, Default)]
+        struct Steps(u32);
+        let mut app = running_app();
+        app.init_resource::<Steps>().add_systems(Update, (|mut steps: ResMut<Steps>| steps.0 += 1).in_set(PlaySystemSet));
+        let steps = |app: &App| app.world().resource::<Steps>().0;
+        app.update();
+        switch(&mut app, EngineMode::Play);
+        assert_eq!(steps(&app), 0);
+        app.update();
+        assert_eq!(steps(&app), 1);
+        switch(&mut app, EngineMode::Edit);
+        assert_eq!(steps(&app), 2, "the game still steps in the frame of Stop, before the restore");
+        app.update();
+        assert_eq!(steps(&app), 2);
+    }
+
+    #[test]
+    fn a_body_that_a_script_switched_off_does_not_fall_in_the_editor() {
+        let mut app = running_app();
+        falling_scene(&mut app);
+        app.update();
+        switch(&mut app, EngineMode::Play);
+        app.update();
+        let ball = entity(app.world_mut(), "ball");
+        app.world_mut().entity_mut(ball).remove::<Physics2dEnabled>();
+        // And one that the script switched on, which the author's scene has not.
+        let door = entity(app.world_mut(), "door");
+        app.world_mut().entity_mut(door).insert((Physics2dData::default(), Physics2dEnabled));
+        app.world_mut().resource_mut::<PendingCommands>().component_resyncs.clear();
+        switch(&mut app, EngineMode::Edit);
+        assert!(!has::<Physics2dData>(app.world(), door) && !has::<Physics2dEnabled>(app.world(), door));
+        let mut heard: Vec<(String, bool, bool)> = app
+            .world()
+            .resource::<PendingCommands>()
+            .component_resyncs
+            .iter()
+            .filter_map(|resync| match resync {
+                ComponentResync::Physics2d { entity_id, data, enabled } => Some((entity_id.clone(), data.is_some(), *enabled)),
+                _ => None,
+            })
+            .collect();
+        heard.sort();
+        assert_eq!(heard, [("ball".into(), true, true), ("door".into(), false, false)], "what the inspector shows");
+        app.update();
+        assert!(app.world().get::<bevy_rapier2d::prelude::RigidBody>(ball).is_none());
+        assert!(has::<Physics2dEnabled>(app.world(), ball));
+    }
+
+    /// #10658: joints were in the set that runs only during Play, so they never saw Stop.
+    #[test]
+    fn a_joint_works_in_every_play_whenever_it_was_added() {
+        use bevy_rapier3d::prelude::ImpulseJoint;
+        let mut app = running_app();
+        falling_scene(&mut app);
+        let joint = |to: &str| JointData { connected_entity_id: to.into(), ..authored_joint() };
+        let (crate_, weight) = (entity(app.world_mut(), "crate"), entity(app.world_mut(), "weight"));
+        let jointed = |app: &mut App| {
+            switch(app, EngineMode::Play);
+            app.update();
+            let found = [crate_, weight].map(|e| app.world().get::<ImpulseJoint>(e).map(|joint| joint.parent));
+            switch(app, EngineMode::Edit);
+            assert!([crate_, weight].iter().all(|e| app.world().get::<ImpulseJoint>(*e).is_none()), "a joint is left after Stop");
+            found
+        };
+        assert_eq!(jointed(&mut app), [None, None]);
+        app.world_mut().entity_mut(crate_).insert(joint("weight"));
+        assert_eq!(jointed(&mut app), [Some(weight), None], "added after the first Play");
+        app.world_mut().entity_mut(crate_).remove::<JointData>();
+        app.world_mut().entity_mut(weight).insert(joint("crate"));
+        assert_eq!(jointed(&mut app), [None, Some(crate_)], "moved to the other object");
+        app.world_mut().entity_mut(weight).remove::<JointData>();
+        assert_eq!(jointed(&mut app), [None, None], "removed");
+    }
+
+    #[test]
+    fn a_skeleton_stops_with_the_game() {
+        use crate::core::skeletal_animation2d::SkeletalAnimPlayer2d;
+        let mut app = running_app();
+        let bone = named(app.world_mut(), "bone", 1.0, None);
+        app.update();
+        app.world_mut().entity_mut(bone).insert(SkeletalAnimPlayer2d::default());
+        app.update();
+        assert!(has::<SkeletalAnimPlayer2d>(app.world(), bone), "a preview goes on in Edit mode");
+        switch(&mut app, EngineMode::Play);
+        assert!(has::<SkeletalAnimPlayer2d>(app.world(), bone));
+        switch(&mut app, EngineMode::Edit);
+        assert!(!has::<SkeletalAnimPlayer2d>(app.world(), bone));
+    }
+
+    #[test]
+    fn pause_keeps_the_state_of_the_game_and_stop_does_not() {
+        use crate::core::game_components::GameComponentRuntime;
+        let mut app = running_app();
+        app.update();
+        let score = |app: &App| app.world().get_resource::<GameComponentRuntime>().map(|runtime| runtime.score);
+        assert_eq!(score(&app), None);
+        switch(&mut app, EngineMode::Play);
+        assert_eq!(score(&app), Some(0));
+        app.world_mut().resource_mut::<GameComponentRuntime>().score = 7;
+        for mode in [EngineMode::Paused, EngineMode::Play, EngineMode::Paused] {
+            switch(&mut app, mode);
+            app.update();
+            assert_eq!(score(&app), Some(7), "after a change to {mode:?}");
+        }
+        switch(&mut app, EngineMode::Edit);
+        assert_eq!(score(&app), None);
+        switch(&mut app, EngineMode::Play);
+        assert_eq!(score(&app), Some(0));
+    }
+
+    #[test]
+    fn a_game_that_is_restarted_in_one_update_starts_from_zero() {
+        use crate::core::game_components::GameComponentRuntime;
+        for from in [EngineMode::Play, EngineMode::Paused] {
+            let mut app = running_app();
+            app.update();
+            switch(&mut app, EngineMode::Play);
+            app.world_mut().resource_mut::<GameComponentRuntime>().score = 7;
+            if from == EngineMode::Paused {
+                switch(&mut app, from);
+            }
+            app.insert_resource(Restart);
+            switch(&mut app, EngineMode::Play);
+            assert_eq!(app.world().resource::<GameComponentRuntime>().score, 0, "from {from:?}");
+        }
+    }
+
+    /// The first tick of the next Play must not hold the keys of the last game.
+    #[test]
+    fn stop_releases_the_input_and_the_game_reads_it_first() {
+        use crate::core::input::{ActionValue, InputState};
+        let mut app = running_app();
+        app.update();
+        switch(&mut app, EngineMode::Play);
+        app.update();
+        app.world_mut().resource_mut::<bevy::input::ButtonInput<KeyCode>>().press(KeyCode::Space);
+        app.update();
+        let down = |app: &App| app.world().resource::<InputState>().actions.values().any(|ActionValue { pressed, .. }| *pressed);
+        assert!(down(&app), "inert fixture: no key of the default map is down");
+        switch(&mut app, EngineMode::Edit);
+        assert!(app.world().resource::<InputState>().actions.is_empty());
+        switch(&mut app, EngineMode::Play);
+        assert!(!down(&app), "the first frame of Play has the input of the last game");
     }
 }

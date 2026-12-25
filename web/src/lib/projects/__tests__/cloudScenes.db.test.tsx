@@ -57,6 +57,9 @@ import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast'
 import { publishProject } from '@/lib/publishing/publishProject';
 import { useEditorStore } from '@/stores/editorStore';
 import { useSaveConflictStore } from '@/stores/saveConflictStore';
+import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
+import { COMMIT_EDITS_EVENT } from '@/lib/workspace/pendingEdits';
+import { setCommandDispatcher } from '@/stores/editorStore';
 import { useScenesOnlyHereStore } from '@/stores/scenesOnlyHereStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
@@ -902,6 +905,42 @@ describe('after a server from before has saved', () => {
 describe('publishing', () => {
   const publish = (sceneId?: string) => act(() => publishProject({ projectId: id, title: 'Game', slug: 'my-game', sceneId }));
   const played = async () => markOf((await sql()`SELECT published_scene_data FROM published_games`)[0]?.published_scene_data);
+
+  /** Something is still being typed. The engine has it a frame after it was asked to take it. */
+  function typing(mark: string, onFrame: () => void = () => {}) {
+    const commit = (event: Event) => {
+      window.removeEventListener(COMMIT_EDITS_EVENT, commit);
+      event.preventDefault();
+    };
+    window.addEventListener(COMMIT_EDITS_EVENT, commit);
+    setCommandDispatcher((command) => {
+      if (command === 'get_post_processing') {
+        queueMicrotask(() => {
+          edit(mark);
+          onFrame();
+          offerEngineAnswer('QUERY_POST_PROCESSING', {});
+        });
+      }
+      return { success: true };
+    });
+    attachEngine();
+  }
+
+  it('takes along what is still being typed, as a save does (#10643)', async () => {
+    await saveTwoLevels();
+    typing('typed 1');
+    await save();
+    expect(await cloudMarks()).toMatchObject({ Main: 'typed 1' });
+    typing('typed 2');
+    expect(await publish()).toMatchObject({ status: 'published' });
+    expect(await played()).toBe('typed 2');
+    // Another project is opened in that moment.
+    typing('typed 3', () => { useEditorStore.setState({ projectId: randomUUID() }); });
+    requests = [];
+    expect(await publish()).toMatchObject({ status: 'stopped', message: expect.stringContaining('Another project was opened') });
+    expect(requests).toEqual([]);
+    expect(await cloudMarks()).toMatchObject({ Main: 'typed 2' });
+  });
 
   it('publishes what is on the screen, without a save before', async () => {
     await saveTwoLevels();

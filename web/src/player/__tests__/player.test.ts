@@ -9,7 +9,7 @@ import { runPlayer } from '../player';
 vi.mock('@/lib/play/startPublishedGame', () => ({ startPublishedGame: vi.fn() }));
 
 const SITE = 'https://site.example';
-const START: PageMessage = { type: 'start', title: 'My game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1' };
+const START = { type: 'start', title: 'My game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1', scripts: false } satisfies PageMessage;
 const handle_command = vi.fn();
 let posted: { message: Record<string, unknown>; to: unknown }[];
 let listeners: AbortController;
@@ -54,7 +54,7 @@ it('says it is ready, waits for a click, and plays what the page sent', async ()
   button().click();
   // The button is gone, so the focus is on the text that says what happens.
   expect(document.activeElement?.id).toBe('status');
-  expect(said()).toBe('Starting engine...');
+  expect(said()).toBe('Loading game...');
   button().click();
   await settle();
   expect(said()).toBe('The game has started.');
@@ -114,4 +114,41 @@ it('stops the engine, or a start that is still going', async () => {
   expect(vi.mocked(startPublishedGame).mock.calls[0][0].signal.aborted).toBe(true);
   expect(states().at(-1)).toBe('ended');
   expect(said()).toBe('The game has stopped.');
+});
+
+it.each([
+  [true, 'run()', 1, false], [false, 'run()', 0, true], [true, '', 0, false], [false, '', 0, false],
+])('with scripts allowed: %s, and the script %j, starts %i worker, and says that they are missing: %s', async (scripts, source, count, missing) => {
+  const Worker = vi.fn(function (this: object) { Object.assign(this, { postMessage: vi.fn(), terminate: vi.fn() }); });
+  vi.stubGlobal('Worker', Worker);
+  try {
+    say({ ...START, scripts, scene: { entities: source ? [{ entityId: 'a', scriptData: { source, enabled: true } }] : [] } });
+    expect(document.getElementById('no-scripts')!.hidden).toBe(!missing);
+    button().click();
+    await settle();
+    expect(Worker).toHaveBeenCalledTimes(count);
+    say({ type: 'stop' });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('does not say that the game has started when its scripts could not be loaded', async () => {
+  vi.stubGlobal('Worker', class { constructor() { throw new Error('refused'); } });
+  try {
+    vi.mocked(startPublishedGame).mockImplementation(async ({ beforePlay }) => {
+      expect(await beforePlay?.()).toBe(false);
+      return { handle_command } as never;
+    });
+    say({ ...START, scripts: true, scene: { entities: [{ entityId: 'a', scriptData: { source: 'run()', enabled: true } }] } });
+    button().click();
+    await vi.waitFor(() => expect(posted.at(-1)?.message).toMatchObject({ type: 'scripts-stopped', reason: 'worker' }));
+    await vi.waitFor(() => expect(document.getElementById('busy')!.hidden).toBe(true));
+    expect(states()).toEqual(['waiting', 'loading']);
+    expect(said()).toBe('');
+    expect(document.activeElement?.id).toBe('again');
+    say({ type: 'stop' });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

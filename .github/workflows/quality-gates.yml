@@ -179,7 +179,9 @@ jobs:
     name: Web Tests
     if: inputs.web-changed || inputs.ci-changed
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Room for two bounded runs of 600 s: a run that Node itself crashed is
+    # repeated once (#10664). A normal run takes about 7 minutes.
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
@@ -236,6 +238,8 @@ jobs:
         # that brief tail window is still swallowed — strongest in-band evidence
         # available; defense-in-depth, not airtight (see
         # scripts/check-vitest-exit.sh header for the full guarantee).
+        # When Node ITSELF crashed and no test had failed, the gate runs the same
+        # command once more, with a notice (#10664).
         run: |
           set +e
           timeout 600 npx vitest run --coverage 2>&1 | tee /tmp/vitest-output.txt
@@ -254,7 +258,17 @@ jobs:
           # adjudication finished — see the gate script header for the exact
           # guarantee and accepted residual window. Invoked by repo-root path
           # because this step runs with working-directory: web.
-          bash "$GITHUB_WORKSPACE/scripts/check-vitest-exit.sh" "$EXIT_CODE" /tmp/vitest-output.txt --coverage
+          bash "$GITHUB_WORKSPACE/scripts/check-vitest-exit.sh" "$EXIT_CODE" /tmp/vitest-output.txt --coverage \
+            --repeat-after-node-crash timeout 600 npx vitest run --coverage
+
+      - name: Keep the output of a crash of Node
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vitest-node-crash
+          path: /tmp/vitest-output.txt.node-crash
+          if-no-files-found: ignore
+          retention-days: 30
 
       - name: Record coverage artifact identity
         run: |
