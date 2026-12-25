@@ -27,6 +27,8 @@ vi.mock('@/lib/initLog', () => {
 
 import { useEngineStatus, emitStatusEvent } from '../useEngineStatus';
 import { clearInitEvents, type InitEvent } from '@/lib/initLog';
+import { clearDownloadProgress, setDownloadProgress } from '@/lib/wasm/downloadProgress';
+import { DOWNLOAD_STALL_TIMEOUT_MS } from '@/lib/wasm/steadyDownload';
 
 describe('useEngineStatus', () => {
   let originalLocationDescriptor: PropertyDescriptor | undefined;
@@ -34,6 +36,7 @@ describe('useEngineStatus', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     clearInitEvents();
+    clearDownloadProgress();
     vi.clearAllMocks();
     originalLocationDescriptor = Object.getOwnPropertyDescriptor(window, 'location');
   });
@@ -187,13 +190,39 @@ describe('useEngineStatus', () => {
       result.current.logEvent('wasm_loading');
     });
 
-    // Advance past the WASM loading timeout (10 seconds)
     act(() => {
-      vi.advanceTimersByTime(10_001);
+      vi.advanceTimersByTime(DOWNLOAD_STALL_TIMEOUT_MS + 1);
     });
 
     expect(result.current.isTimedOut).toBe(true);
     expect(result.current.timeoutPhase).toBe('wasm_loading');
+  });
+
+  it('does not time out while the download goes on, however long it takes (#10688)', () => {
+    const { result } = renderHook(() => useEngineStatus());
+    act(() => { result.current.logEvent('wasm_loading'); });
+    for (let part = 1; part <= 10; part += 1) {
+      act(() => {
+        vi.advanceTimersByTime(DOWNLOAD_STALL_TIMEOUT_MS - 1000);
+        setDownloadProgress(part * 1_000_000, 10_000_000);
+      });
+      expect(result.current.isTimedOut).toBe(false);
+    }
+    expect(result.current.phases[0].status).toBe('active');
+  });
+
+  it('takes the warning back when the download goes on again, and still times out later phases', () => {
+    const { result } = renderHook(() => useEngineStatus());
+    act(() => { result.current.logEvent('wasm_loading'); });
+    act(() => { vi.advanceTimersByTime(DOWNLOAD_STALL_TIMEOUT_MS + 1); });
+    expect(result.current.isTimedOut).toBe(true);
+    expect(result.current.error).toBeNull();
+    act(() => { setDownloadProgress(2_000_000, null); });
+    expect(result.current.isTimedOut).toBe(false);
+    act(() => { result.current.logEvent('renderer_init'); });
+    act(() => { vi.advanceTimersByTime(15_001); });
+    expect(result.current.timeoutPhase).toBe('renderer_init');
+    expect(result.current.isTimedOut).toBe(true);
   });
 
   it('does not timeout if phase completes in time', () => {
@@ -336,8 +365,9 @@ describe('useEngineStatus', () => {
     const { result, unmount } = renderHook(() => useEngineStatus());
 
     act(() => {
-      result.current.logEvent('wasm_loading');
+      result.current.logEvent('renderer_init');
     });
+    // One for the phase, one for the whole start.
     expect(vi.getTimerCount()).toBe(2);
 
     unmount();
