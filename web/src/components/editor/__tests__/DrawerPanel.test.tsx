@@ -46,6 +46,16 @@ describe('DrawerPanel', () => {
     expect(screen.getByTestId('drawer-content')).toBeInTheDocument();
   });
 
+  it('has a button that closes it, and is out of reach of Tab when closed (#10729)', () => {
+    const { rerender } = render(<DrawerPanel {...defaultProps} />);
+    expect(screen.getByRole('dialog').hasAttribute('inert')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+    expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
+    rerender(<DrawerPanel {...defaultProps} open={false} />);
+    expect(screen.queryByRole('button', { name: 'Close panel' })).toBeNull();
+    expect(screen.getByRole('dialog', { hidden: true }).hasAttribute('inert')).toBe(true);
+  });
+
   it('hides backdrop and translates off-screen when closed', () => {
     const { container } = render(<DrawerPanel {...defaultProps} open={false} />);
     

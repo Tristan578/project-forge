@@ -73,10 +73,12 @@ export interface TutorialFlow {
 
 // Controls that several steps point at. A name in "quotes" in a description is the name of a
 // control as the editor shows it; `e2e/engine/tutorials.spec.ts` follows them word for word.
+/** On a small window only: the X of an open drawer, which covers what the step needs. */
+const CLOSE_PANEL = '[data-testid="drawer-close"]';
 /** The open menu, so that the card stands beside it and not on it; else its button. */
-const ADD_ENTITY = ['[role="menu"][aria-label="Add entity"]', 'button[aria-label="Add Entity"]'];
+const ADD_ENTITY = [CLOSE_PANEL, '[role="menu"][aria-label="Add entity"]', 'button[aria-label="Add Entity"]'];
 const VIEWPORT = '#game-canvas';
-const PLAY = '[data-testid="play-controls-play"]';
+const PLAY = [CLOSE_PANEL, '[data-testid="play-controls-play"]'];
 const STOP = '[data-testid="play-controls-stop"]';
 /** On a small window only: opens the drawer with the Inspector. */
 const OPEN_INSPECTOR = 'button[aria-label="Inspector"]';
@@ -148,7 +150,7 @@ export const TUTORIAL_FIRST_SCENE: TutorialFlow = {
       id: 'add-light',
       title: 'Let There Be Light',
       description: 'Press "Add Entity" again and choose "Directional Light". It shines on the whole scene, like the sun.',
-      compactDescription: 'Close the panel by tapping beside it. Then press "Add Entity" again and choose "Directional Light".',
+      compactDescription: 'Press "Close panel" (the X beside it). Then press "Add Entity" again and choose "Directional Light".',
       target: ADD_ENTITY,
       targetPosition: 'right',
       actionRequired: { type: 'entity-created', value: 'Directional Light' },
@@ -221,7 +223,7 @@ export const TUTORIAL_MAKE_IT_MOVE: TutorialFlow = {
       id: 'press-play',
       title: 'Watch It Turn',
       description: 'Press "Play" and watch your cube turn!',
-      compactDescription: 'Close the panel by tapping beside it. Then press "Play" and watch your cube turn!',
+      compactDescription: 'Press "Close panel" (the X beside it). Then press "Play" and watch your cube turn!',
       target: PLAY,
       targetPosition: 'bottom',
       actionRequired: { type: 'play-mode' },
@@ -282,7 +284,7 @@ export const TUTORIAL_AI_CHAT: TutorialFlow = {
       id: 'press-play',
       title: 'See It in Action',
       description: 'Press Ctrl+K again to close the chat. Then press "Play".',
-      compactDescription: 'Close the panel by tapping beside it. Then press "Play".',
+      compactDescription: 'Press "Close panel" (the X beside it). Then press "Play".',
       target: PLAY,
       targetPosition: 'bottom',
       actionRequired: { type: 'play-mode' },
@@ -346,7 +348,7 @@ export const TUTORIAL_PHYSICS: TutorialFlow = {
       id: 'add-sphere',
       title: 'Add a Ball',
       description: 'Press "Add Entity" and choose "Sphere".',
-      compactDescription: 'Close the panel by tapping beside it. Then press "Add Entity" and choose "Sphere".',
+      compactDescription: 'Press "Close panel" (the X beside it). Then press "Add Entity" and choose "Sphere".',
       target: ADD_ENTITY,
       targetPosition: 'right',
       actionRequired: { type: 'entity-created', value: 'Sphere' },
@@ -383,7 +385,7 @@ export const TUTORIAL_PHYSICS: TutorialFlow = {
       id: 'press-play',
       title: 'Watch Gravity',
       description: 'Press "Play" and watch the ball fall onto the ground!',
-      compactDescription: 'Close the panel by tapping beside it. Then press "Play" and watch the ball fall onto the ground!',
+      compactDescription: 'Press "Close panel" (the X beside it). Then press "Play" and watch the ball fall onto the ground!',
       target: PLAY,
       targetPosition: 'bottom',
       actionRequired: { type: 'play-mode' },

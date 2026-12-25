@@ -154,7 +154,7 @@ describe('EditorLayout compact: "Customize with AI" draft (#10172)', () => {
 
     // Both composers are mounted: the hidden drawer's (tab switched to chat)
     // and the overlay's. Without two, this test would prove nothing.
-    const drawer = screen.getByRole('dialog', { name: 'Inspector panel' });
+    const drawer = screen.getByRole('dialog', { name: 'Inspector panel', hidden: true });
     const drawerComposers = await vi.waitFor(() => {
       const found = composersIn(drawer);
       if (found.length !== 1) throw new Error(`drawer composers: ${found.length}`);

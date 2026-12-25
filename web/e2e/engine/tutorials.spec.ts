@@ -82,15 +82,18 @@ for (const { name, compact, viewport } of layouts) {
         return !Object.values(sceneGraph.nodes).some(({ name }) => /cube|player/i.test(name)) && setCompletionMode('sandbox').ok;
       })).toBe(true);
     };
-    const openInspector = async () => { if (compact) await reader.button('Inspector').click(); };
-    const closeDrawer = async () => { if (compact) await page.mouse.click(20, 200); };
+    const openInspector = async () => {
+      if (!compact) return;
+      await reader.button('Inspector').click();
+    };
+    const closeDrawer = async () => { if (compact) await reader.button('Close panel').click(); };
     const add = async (what: string) => {
       await reader.button('Add Entity').click();
       await reader.choice(what).click();
     };
-    const playAndStop = async (title: string) => {
+    const playAndStop = async (title: string, drawerOpen = true) => {
       await reader.read(title, async () => {
-        await closeDrawer();
+        if (drawerOpen) await closeDrawer();
         await reader.button('Play').click();
       });
       await reader.read('Back to Editing', () => reader.button('Stop').click());
@@ -117,7 +120,7 @@ for (const { name, compact, viewport } of layouts) {
       await closeDrawer();
       await add('Directional Light');
     });
-    await playAndStop('See Your Creation');
+    await playAndStop('See Your Creation', false);
     await reader.read('You Did It!', () => reader.next('Next: Make It Move'), { points: false });
 
     await reader.read("Let's Add Movement", () => reader.next(), { points: false });
@@ -146,6 +149,8 @@ for (const { name, compact, viewport } of layouts) {
     await reader.read('Select the Ground', () => reader.clickScene(0, 10));
     await reader.read('Make It Solid', async () => {
       await openInspector();
+      // The drawer still shows the script of the tutorial before.
+      if (compact) await page.getByRole('tab').first().click();
       await expect(reader.section('Physics')).toBeVisible();
       await reader.field('Enabled').check();
       reader.named('Fixed', () => page.locator('body'));

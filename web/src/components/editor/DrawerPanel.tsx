@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useCallback, useRef } from 'react';
+import { X } from 'lucide-react';
 import { useDialogLayer } from '@spawnforge/ui';
 import { trackPanelOpened, trackPanelClosed } from '@/lib/analytics/panelTracking';
 
@@ -96,6 +97,19 @@ export function DrawerPanel({ side, open, onClose, width = 280, children }: Draw
           className="fixed inset-0 z-40 bg-black/50 transition-opacity"
           onClick={onClose}
         />
+      )}
+      {/* Beside the drawer, whose own first row is full. Without it only a tap on the dark strip closes it. */}
+      {open && (
+        <button
+          type="button"
+          data-testid="drawer-close"
+          aria-label="Close panel"
+          onClick={onClose}
+          className="fixed top-1 z-50 flex h-11 w-11 items-center justify-center rounded text-zinc-200 hover:bg-zinc-700"
+          style={{ [side === 'left' ? 'left' : 'right']: `min(${width}px, 85vw)` }}
+        >
+          <X size={20} aria-hidden="true" />
+        </button>
       )}
       {/* Drawer */}
       <div
