@@ -7,6 +7,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
 import { SpriteInspector } from '../SpriteInspector';
 import { useEditorStore } from '@/stores/editorStore';
+import { builtinPictureUrl } from '@/lib/sprite/builtinSpritePictures';
+import { keepSentPicture, nameSentPicture } from '@/lib/sprite/uploadedPictures';
 import type { SpriteData } from '@/stores/slices/types';
 import { expectEveryLabelForResolves } from './formControlA11y';
 
@@ -18,11 +20,6 @@ vi.mock('../PixelArtEditor', () => ({
   PixelArtEditor: () => null,
 }));
 
-vi.mock('lucide-react', () => ({
-  X: (props: Record<string, unknown>) => <span data-testid="x-icon" {...props} />,
-  Image: (props: Record<string, unknown>) => <span data-testid="image-icon" {...props} />,
-  Pencil: (props: Record<string, unknown>) => <span data-testid="pencil-icon" {...props} />,
-}));
 
 const defaultSortingLayers = [
   { name: 'Background', order: 0, visible: true },
@@ -95,72 +92,50 @@ describe('SpriteInspector', () => {
     expect(screen.getByText('Sprite').textContent).toBe('Sprite');
   });
 
-  it('renders Texture label', () => {
-    setupStore();
-    render(<SpriteInspector />);
-    expect(screen.getByText('Texture').textContent).toBe('Texture');
-  });
-
-  it('shows Upload Texture button when no assets available', () => {
-    setupStore();
-    render(<SpriteInspector />);
-    expect(screen.getByText('Upload Texture').textContent).toBe('Upload Texture');
-  });
-
-  it('shows texture select dropdown when assets available', () => {
-    setupStore({
-      assetRegistry: {
-        'asset-1': { id: 'asset-1', name: 'player.png', kind: 'texture' },
-      },
-    });
-    render(<SpriteInspector />);
-    const selects = screen.getAllByRole('combobox');
-    expect(selects.length).toBeGreaterThan(0);
-    expect(screen.getByText('player.png').textContent).toBe('player.png');
-  });
-
-  // HTML requires a label's `for` to name a labelable element in the tree.
-  // With no texture asset the select is replaced by the Upload button, so a
-  // `for` left pointing at the select would name nothing (#9677).
-  it('does not point the Texture label at the absent select when no assets exist', () => {
-    setupStore();
-    const { container } = render(<SpriteInspector />);
-    const label = screen.getByText('Texture').closest('label');
-    expect(label).not.toBeNull();
-    expect(label).not.toHaveAttribute('for');
-    expect(screen.queryAllByRole('combobox', { name: 'Texture' })).toEqual([]);
-    expect(screen.getByRole('button', { name: 'Upload Texture' })).toBeInTheDocument();
-    expectEveryLabelForResolves(container);
-  });
-
-  it('names the texture select through the Texture label when assets exist', () => {
-    setupStore({
-      assetRegistry: {
-        'asset-1': { id: 'asset-1', name: 'player.png', kind: 'texture' },
-      },
-    });
-    const { container } = render(<SpriteInspector />);
-    const select = screen.getByRole('combobox', { name: 'Texture' });
-    expect(select).toHaveValue('__none__');
-    expect(screen.getByText('Texture').closest('label')).toHaveAttribute('for', select.id);
-    expectEveryLabelForResolves(container);
-  });
-
-  it('changes the sprite to a built-in picture and back to none', () => {
+  it('shows the picture of the sprite with its name, and all others to choose from', () => {
     setupStore({ spriteData: { ...baseSpriteData, textureAssetId: 'builtin:fox' } });
-    render(<SpriteInspector />);
-    const select = screen.getByRole('combobox', { name: 'Built-in picture' });
-    expect(select).toHaveValue('builtin:fox');
-    fireEvent.change(select, { target: { value: 'builtin:berry' } });
+    const { container } = render(<SpriteInspector />);
+    const chosen = screen.getByTestId('chosen-picture');
+    expect(chosen.textContent).toBe('Fox');
+    expect(chosen.querySelector('img')!.src).toBe(builtinPictureUrl('fox'));
+    expect(screen.getByRole('radio', { name: 'Fox' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Berry' }));
     expect(mockSetSpriteData).toHaveBeenLastCalledWith('entity-1', expect.objectContaining({ textureAssetId: 'builtin:berry' }));
-    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'None (plain square)' }));
     expect(mockSetSpriteData).toHaveBeenLastCalledWith('entity-1', expect.objectContaining({ textureAssetId: null }));
+    expectEveryLabelForResolves(container);
   });
 
-  it('renders Draw Pixel Art button', () => {
+  it('shows a picture of the author, and says when it only knows the name', () => {
+    keepSentPicture('player.png', 'data:image/png;base64,AAAA');
+    nameSentPicture('player.png', 'asset-1');
+    setupStore({
+      spriteData: { ...baseSpriteData, textureAssetId: 'asset-1' },
+      assetRegistry: {
+        'asset-1': { id: 'asset-1', name: 'player.png', kind: 'texture' },
+        'asset-2': { id: 'asset-2', name: 'from-before.png', kind: 'texture' },
+        'asset-3': { id: 'asset-3', name: 'jump.wav', kind: 'audio' },
+      },
+    });
+    render(<SpriteInspector />);
+    expect(screen.getByTestId('chosen-picture').querySelector('img')!.src).toBe('data:image/png;base64,AAAA');
+    expect(screen.getByRole('radio', { name: 'from-before.png' })).not.toBeChecked();
+    expect(screen.queryByRole('radio', { name: 'jump.wav' })).toBeNull();
+  });
+
+  it('says that a picture is not there, instead of showing another', () => {
+    setupStore({ spriteData: { ...baseSpriteData, textureAssetId: 'gone' } });
+    render(<SpriteInspector />);
+    expect(screen.getByTestId('chosen-picture').textContent).toContain('not in this scene');
+    expect(screen.getAllByRole('radio').some((radio) => (radio as HTMLInputElement).checked)).toBe(false);
+  });
+
+  it('offers to upload and to draw one', () => {
     setupStore();
     render(<SpriteInspector />);
-    expect(screen.getByText('Draw Pixel Art').textContent).toBe('Draw Pixel Art');
+    expect(screen.getByTestId('chosen-picture').textContent).toBe('None (plain square)');
+    expect(screen.getByRole('button', { name: 'Upload picture' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Draw pixel art' })).toBeInTheDocument();
   });
 
   it('renders Appearance section', () => {

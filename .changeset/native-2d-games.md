@@ -8,3 +8,5 @@ A game that is built from a description in a 2D project is now a real 2D game th
 - Add Entity offers Sprite in a 2D project. The assistant now makes sprites there; it used to make shapes that a 2D view does not draw.
 - In Play the 2D view follows what the game camera follows. Its zoom, limits and pixel snapping are in the Inspector when nothing is selected, and are saved with the scene. Limits that are the wrong way round no longer stop the game.
 - The Physics Feel panel also changes 2D bodies.
+
+The Sprite section shows the picture of a sprite, and all pictures to choose from: the built-in ones, yours, and buttons to upload or draw one.

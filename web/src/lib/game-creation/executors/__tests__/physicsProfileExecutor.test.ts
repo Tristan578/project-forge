@@ -312,8 +312,8 @@ describe('physicsProfileExecutor', () => {
    * SEPARATE copy off its own Zod-validated input instead. Both are authored
    * from `gdd.projectType` by `planBuilder`, so they agree in the normal
    * orchestrator flow — but `ctx.projectType` is the one the orchestrator
-   * actually dispatches to the engine via `setProjectType` before the run
-   * (`orchestratorSlice.runPipelineFromPlan`), and this executor is also
+   * actually dispatches to the engine via `setProjectType` with the new scene
+   * (`sceneCreateExecutor`), and this executor is also
    * invoked directly against an already-built scene (see the "read the store
    * LIVE" comment above `collectTargetIds`'s call site), where a caller could
    * pass a stale or mismatched `input.projectType`. Aligning on `ctx`

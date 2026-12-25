@@ -5,7 +5,8 @@
 
 import { z } from 'zod';
 import type { ToolHandler } from './types';
-import { ownEntry, zEntityId, zVec3, parseArgs } from './types';
+import { askAbout } from './objectTools';
+import { ownEntry, zEntityId, zF32, zVec2, zVec3, parseArgs } from './types';
 import type { GameCameraData, EntityType } from '@/stores/editorStore';
 import { MATERIAL_PRESETS, getPresetsByCategory, saveCustomMaterial, deleteCustomMaterial, loadCustomMaterials } from '@/lib/materialPresets';
 import {
@@ -16,7 +17,13 @@ import {
   ENGINE_COMPONENT_CATALOG,
 } from '@/lib/engine/gameComponentWire';
 import { withCorrectionSummary, type GameComponentFieldCorrection } from '@/lib/engine/gameComponentCorrections';
-import { NUMERIC_CAMERA_FIELDS } from '@/lib/game/gameCameraPayload';
+import {
+  buildSetGameCameraPayload,
+  ENGINE_CAMERA_DEFAULTS,
+  NUMERIC_CAMERA_FIELDS,
+  parseGameCameraWire,
+} from '@/lib/game/gameCameraPayload';
+import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import { LINKED_PREFAB_UNAVAILABLE_REASON } from '@/lib/prefabs/prefabAvailability';
 
 // Derived, not hand-listed: the hand-written list had silently fallen one type
@@ -27,6 +34,9 @@ const VALID_COMPONENT_TYPES = ENGINE_COMPONENT_TYPES.join(', ');
 // Zod schema for the properties bag passed to game components — any shape is
 // accepted here; individual fields are coerced inside `buildStoreComponent`.
 const zPropertiesBag = z.record(z.string(), z.unknown()).optional();
+
+/** `[min, max]`; the engine refuses a camera whose range is the wrong way round. */
+const zRange = zVec2.refine(([min, max]) => min <= max, { message: 'the first number must not be greater than the second' });
 
 // Game camera mode enum
 const zGameCameraMode = z.enum(['thirdPersonFollow', 'firstPerson', 'sideScroller', 'topDown', 'fixed', 'orbital']);
@@ -127,14 +137,11 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
     return { success: true, result: { types: ENGINE_COMPONENT_CATALOG } };
   },
 
-  // The schema below IS the vocabulary the AI is taught, so a parameter it can
-  // name but the engine cannot receive is worse than no parameter at all — the
-  // model keeps emitting it and every call silently loses that intent. It listed
-  // three such phantoms: `followLookAhead` (`ThirdPersonFollow` is
-  // offset/damping/min_distance/max_distance/look_at_target/collision_avoidance
-  // and nothing else), `sideScrollerHeight` (`SideScroller` is
-  // z_offset/follow_y/y_bounds/damping — vertical framing comes from follow_y),
-  // and `topDownAngle` (`TopDown` is height/damping/follow_rotation, no angle).
+  // The parameters carry the engine's own names, because those are what the
+  // manifest teaches the assistant. This handler used to read the inspector's names
+  // (`followDistance`, `topDownHeight`), so every documented camera value was
+  // dropped while the call reported success (#10647). `parseGameCameraWire` turns
+  // the engine's names into the inspector's, so there is still one translation.
   set_game_camera: async (args, ctx) => {
     const p = parseArgs(z.object({
       entityId: zEntityId,
@@ -144,80 +151,74 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
       // truthy-but-unresolvable to every consumer, so it must not be storable
       // on the way out either.
       targetEntity: zEntityId.optional(),
-      followDistance: z.number().optional(),
-      followHeight: z.number().optional(),
+      offset: zVec3.optional(),
       // `.nonnegative()`, so the model gets a validation error naming the field
       // instead of a silently dropped rate: the engine HARD-REJECTS a negative
       // follow rate, and `set_game_camera` is full-replace, so one bad value
       // takes mode, targetEntity and offset down with it (PF-1166).
-      followSmoothing: z.number().nonnegative().optional(),
-      firstPersonHeight: z.number().optional(),
-      firstPersonMouseSensitivity: z.number().optional(),
-      sideScrollerDistance: z.number().optional(),
-      topDownHeight: z.number().optional(),
-      orbitalDistance: z.number().optional(),
-      orbitalAutoRotateSpeed: z.number().optional(),
+      damping: zF32.pipe(z.number().nonnegative()).optional(),
+      minDistance: zF32.optional(),
+      maxDistance: zF32.optional(),
+      lookAtTarget: z.boolean().optional(),
+      collisionAvoidance: z.boolean().optional(),
+      eyeHeight: zF32.optional(),
+      mouseSensitivity: zF32.optional(),
+      fov: zF32.optional(),
+      pitchClamp: zRange.optional(),
+      zOffset: zF32.optional(),
+      followY: z.boolean().optional(),
+      yBounds: zRange.optional(),
+      height: zF32.optional(),
+      followRotation: z.boolean().optional(),
+      lookAt: zVec3.optional(),
+      radius: zF32.optional(),
+      autoRotate: z.boolean().optional(),
+      autoRotateSpeed: zF32.optional(),
     }), args);
     if (p.error) return p.error;
 
-    // Built key-by-key, never `{ ...rest }`: TypeScript's excess-property check
-    // does not apply to properties introduced by a spread, so a spread would
-    // type-check happily while carrying any key the schema happened to declare
-    // straight into the store. `setGameCamera` then translates this authoring
-    // shape into the engine's wire form via `buildSetGameCameraPayload`.
-    const d = p.data;
-    const cameraData: GameCameraData = { mode: d.mode, targetEntity: d.targetEntity ?? null };
+    const { entityId, mode, targetEntity, ...params } = p.data;
 
-    // Carry the EXISTING camera forward before applying this call's arguments.
-    // This is an UPDATE verb but it replaces the whole `GameCameraData`, so every
-    // field the caller left out came back as the engine's default: the LLM says
-    // "raise the camera" and the follow smoothing the user tuned a turn ago is
-    // gone. Same destructive-full-replace shape as PF-1123, and it reaches
-    // `followOffsetX` — the one field with no control at all, whose entire job is
-    // to survive — so a shoulder offset set here was lost on the next call.
+    // Carry the EXISTING camera forward before applying this call's arguments. This
+    // is an UPDATE verb, but it replaces the whole `GameCameraData`, so every field
+    // the caller left out would come back as the engine's default: "raise the
+    // camera" would lose the smoothing the user tuned a turn ago, and even the
+    // target, which leaves a motionless camera.
     //
-    // `NUMERIC_CAMERA_FIELDS` rather than a spread: the store's copy can come from
-    // a loaded scene file, and the translator owns which of its fields hold a
-    // number. `Object.hasOwn` on the map because `entityId` is LLM-chosen.
-    if (Object.hasOwn(ctx.store.allGameCameras, d.entityId)) {
-      const existing = ownEntry(ctx.store.allGameCameras, d.entityId);
-      if (existing) {
-        // The follow target is the field that decides whether the camera moves
-        // AT ALL — `cameraModeNeedsTarget` lists five of the six modes as inert
-        // without one, and the engine skips the whole update arm when
-        // `target_entity` is `None`. So it is the most consequential field to
-        // carry forward, not the least: without this, "raise the camera" detaches
-        // it from the player and the game shows a motionless camera. The
-        // inspector already does this deliberately (`handleModeChange` in
-        // GameCameraInspector.tsx keeps `primaryGameCamera?.targetEntity`).
-        if (d.targetEntity === undefined && existing.targetEntity) {
-          cameraData.targetEntity = existing.targetEntity;
-        }
-        for (const key of NUMERIC_CAMERA_FIELDS) {
-          const value = existing[key];
-          if (typeof value === 'number' && Number.isFinite(value)) cameraData[key] = value;
-        }
-        // Engine-owned params the schema above cannot name (the schema covers 7 of
-        // the engine's 19 wire params): an MCP client sets `fov: 100`, the user
-        // then says "raise the camera to eye level 1.8", and without this the fov
-        // is silently back to 75 — persisted, because `GameCameraData` is written
-        // into `EntitySnapshot` and scene export.
-        if (existing.engineParams) cameraData.engineParams = existing.engineParams;
+    // `NUMERIC_CAMERA_FIELDS` rather than a spread: the store's copy can come from a
+    // loaded scene file, and the translator owns which of its fields hold a number.
+    const carried: Partial<GameCameraData> = {};
+    const existing = ownEntry(ctx.store.allGameCameras, entityId);
+    if (existing) {
+      for (const key of NUMERIC_CAMERA_FIELDS) {
+        const value = existing[key];
+        if (typeof value === 'number' && Number.isFinite(value)) carried[key] = value;
       }
+      if (existing.targetEntity) carried.targetEntity = existing.targetEntity;
+      if (existing.engineParams) carried.engineParams = existing.engineParams;
     }
 
-    if (d.followDistance !== undefined) cameraData.followDistance = d.followDistance;
-    if (d.followHeight !== undefined) cameraData.followHeight = d.followHeight;
-    if (d.followSmoothing !== undefined) cameraData.followSmoothing = d.followSmoothing;
-    if (d.firstPersonHeight !== undefined) cameraData.firstPersonHeight = d.firstPersonHeight;
-    if (d.firstPersonMouseSensitivity !== undefined) cameraData.firstPersonMouseSensitivity = d.firstPersonMouseSensitivity;
-    if (d.sideScrollerDistance !== undefined) cameraData.sideScrollerDistance = d.sideScrollerDistance;
-    if (d.topDownHeight !== undefined) cameraData.topDownHeight = d.topDownHeight;
-    if (d.orbitalDistance !== undefined) cameraData.orbitalDistance = d.orbitalDistance;
-    if (d.orbitalAutoRotateSpeed !== undefined) cameraData.orbitalAutoRotateSpeed = d.orbitalAutoRotateSpeed;
+    const wire = {
+      ...buildSetGameCameraPayload(entityId, { ...carried, mode }),
+      ...omitUndefinedValues(params),
+      ...(targetEntity !== undefined && { targetEntity }),
+    };
+    // The store has no on/off field for the orbit: speed 0 is off. Turning a stopped
+    // camera on again therefore needs a speed.
+    if (params.autoRotate && !wire.autoRotateSpeed) {
+      wire.autoRotateSpeed = ENGINE_CAMERA_DEFAULTS.orbitalAutoRotateSpeed;
+    }
+    if (mode === 'thirdPersonFollow') {
+      const min = wire.minDistance ?? 2;
+      const max = wire.maxDistance ?? 10;
+      // The engine refuses the whole command for this, without telling anyone.
+      if (min > max) return { success: false, error: `minDistance (${min}) must not be greater than maxDistance (${max}).` };
+    }
 
-    ctx.store.setGameCamera(d.entityId, cameraData);
-    return { success: true, result: { message: `Game camera set to ${d.mode} on entity ${d.entityId}` } };
+    const parsed = parseGameCameraWire(wire);
+    if (!parsed) return { success: false, error: `Unknown camera mode: ${mode}` };
+    ctx.store.setGameCamera(entityId, { ...carried, ...parsed });
+    return { success: true, result: { message: `Game camera set to ${mode} on entity ${entityId}` } };
   },
 
   set_active_game_camera: async (args, ctx) => {
@@ -231,8 +232,8 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
   camera_shake: async (args, ctx) => {
     const p = parseArgs(z.object({
       entityId: zEntityId,
-      intensity: z.number().finite(),
-      duration: z.number().finite().nonnegative(),
+      intensity: zF32,
+      duration: zF32.pipe(z.number().nonnegative()),
     }), args);
     if (p.error) return p.error;
     ctx.store.cameraShake(p.data.entityId, p.data.intensity, p.data.duration);
@@ -263,7 +264,9 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
     if (p.error) return p.error;
 
     const { entityId, name, category = 'uncategorized', description = '' } = p.data;
-    const transforms = ctx.store.primaryTransform;
+    const { object, error } = await askAbout(ctx, entityId);
+    if (error) return error;
+    const transforms = object.transform;
     const snapshot = {
       entityType: 'cube',
       name: name,
@@ -272,22 +275,22 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
         rotation: transforms.rotation,
         scale: transforms.scale,
       } : { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number], scale: [1, 1, 1] as [number, number, number] },
-      material: ctx.store.primaryMaterial ?? undefined,
-      light: ctx.store.primaryLight ?? undefined,
-      physics: ctx.store.primaryPhysics ?? undefined,
-      script: ctx.store.primaryScript ?? undefined,
+      material: object.material ?? undefined,
+      light: object.light ?? undefined,
+      physics: object.physics ?? undefined,
+      script: object.script ?? undefined,
       // `Object.hasOwn` for the same reason as `get_audio`: `entityId` reaches
       // here from a tool call, and a bare index on a name like `"constructor"`
       // would put an inherited function into the snapshot.
       audio: ownEntry(ctx.store.entityAudio, entityId),
-      particle: ctx.store.primaryParticle ?? undefined,
+      particle: object.particle ?? undefined,
     };
 
     const node = ownEntry(ctx.store.sceneGraph.nodes, entityId);
     if (node) {
       const components = node.components || [];
       if (components.includes('PointLight') || components.includes('DirectionalLight') || components.includes('SpotLight')) {
-        snapshot.entityType = ctx.store.primaryLight?.lightType === 'point' ? 'point_light' : ctx.store.primaryLight?.lightType === 'directional' ? 'directional_light' : 'spot_light';
+        snapshot.entityType = object.light?.lightType === 'point' ? 'point_light' : object.light?.lightType === 'directional' ? 'directional_light' : 'spot_light';
       }
     }
 
@@ -465,13 +468,12 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
   save_material_to_library: async (args, ctx) => {
     const p = parseArgs(z.object({
       name: z.string().min(1),
-      entityId: z.string().optional(),
     }), args);
     if (p.error) return p.error;
-    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- entityId is a model-supplied tool argument (z.string().optional(), no min(1)); a blank one means "not given" and falls back to the selected entity
-    const entityId = p.data.entityId || ctx.store.primaryId;
-    if (!entityId) return { success: false, error: 'No entity selected' };
-    const mat = ctx.store.primaryMaterial;
+    if (!ctx.store.primaryId) return { success: false, error: 'No entity selected' };
+    const { object, error } = await askAbout(ctx, undefined);
+    if (error) return error;
+    const mat = object.material;
     if (!mat) return { success: false, error: 'Selected entity has no material' };
     const saved = saveCustomMaterial(p.data.name, mat);
     return { success: true, result: { id: saved.id, name: saved.name } };

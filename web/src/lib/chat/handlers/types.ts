@@ -4,11 +4,13 @@
 
 import { z } from 'zod';
 import type { EditorState } from '@/stores/editorStore';
+import type { CommandResponse } from '@/hooks/useEngine';
 import { type EngineDispatchThrewError, engineThrewMessage } from '@/lib/scenes/engineDispatchThrew';
 
 export interface ToolCallContext {
   store: EditorState;
-  dispatchCommand: (command: string, payload: unknown) => void;
+  /** Answers with the engine's refusal, if it has one. A test double may answer nothing. */
+  dispatchCommand: (command: string, payload: unknown) => CommandResponse | void;
   dispatchCommandBatch?: ((commands: Array<{ command: string; payload?: unknown }>) => import('@/hooks/useEngine').BatchResult) | undefined;
 }
 
@@ -54,8 +56,9 @@ export const zF32 = z.number().finite().transform((v) => Math.min(F32_SAFE_MAX, 
 /** 3-component numeric vector as array (color RGB, etc.). */
 export const zVec3 = z.tuple([zF32, zF32, zF32]);
 
-/** 3-component numeric vector as { x, y, z } object (transform position/rotation/scale). */
-export const zXYZ = z.object({ x: zF32, y: zF32, z: zF32 });
+/** Tools take a rotation in degrees; the store and the engine have radians. */
+export const toRadians = ([x, y, z]: readonly [number, number, number]): [number, number, number] =>
+  [(x * Math.PI) / 180, (y * Math.PI) / 180, (z * Math.PI) / 180];
 
 /** 4-component numeric vector (color RGBA). */
 export const zVec4 = z.tuple([zF32, zF32, zF32, zF32]);

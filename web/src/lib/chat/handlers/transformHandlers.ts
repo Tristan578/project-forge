@@ -4,9 +4,10 @@
 
 import { z } from 'zod';
 import type { ToolHandler } from './types';
-import { ownEntry, zEntityId, zXYZ, zSelectionMode, zGizmoMode, zCameraPreset, parseArgs } from './types';
+import { ownEntry, toRadians, zEntityId, zVec3, zSelectionMode, zGizmoMode, zCameraPreset, parseArgs } from './types';
 import { parseHandlerArgs } from '@/lib/validation/parseArgs';
 import { entityId, enumValue, boundedString, vec3 } from '@/lib/validation/validators';
+import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import { SPAWNABLE_ENTITY_TYPES } from '@/stores/slices/sceneGraphSlice';
 
 // The accepted entity types for `spawn_entity` are derived from the single source of
@@ -50,21 +51,21 @@ export const transformHandlers: Record<string, ToolHandler> = {
     return { success: true, result: { message: `Spawned ${p.data.entityType}`, entityId: newId } };
   },
 
+  // One name for each of the two delete tools, the documented one. The approval
+  // card names what is deleted from that parameter, so a second accepted spelling
+  // could delete objects that the card did not show.
   despawn_entity: async (args, { store }) => {
-    const p = parseArgs(z.object({ entityIds: z.array(zEntityId).optional(), entityId: zEntityId.optional() }), args);
+    const p = parseArgs(z.object({ entityId: zEntityId }), args);
     if (p.error) return p.error;
-    const ids = p.data.entityIds ?? (p.data.entityId ? [p.data.entityId] : []);
-    if (ids.length > 0) {
-      store.setSelection(ids, ids[0], null);
-      store.deleteSelectedEntities();
-    }
-    return { success: true, result: { deleted: ids.length } };
+    store.setSelection([p.data.entityId], p.data.entityId, null);
+    store.deleteSelectedEntities();
+    return { success: true, result: { deleted: 1 } };
   },
 
   delete_entities: async (args, { store }) => {
-    const p = parseArgs(z.object({ entityIds: z.array(zEntityId).optional(), entityId: zEntityId.optional() }), args);
+    const p = parseArgs(z.object({ entityIds: z.array(zEntityId) }), args);
     if (p.error) return p.error;
-    const ids = p.data.entityIds ?? (p.data.entityId ? [p.data.entityId] : []);
+    const ids = p.data.entityIds;
     if (ids.length > 0) {
       store.setSelection(ids, ids[0], null);
       store.deleteSelectedEntities();
@@ -80,12 +81,18 @@ export const transformHandlers: Record<string, ToolHandler> = {
     return { success: true, result: { message: `Duplicated entity` } };
   },
 
+  // The shapes and units of the manifest: `[x, y, z]`, and degrees. This handler used to ask
+  // for `{ x, y, z }`, so every documented call was refused, and handed the angles on as
+  // the radians that the store and the engine use.
   update_transform: async (args, { store }) => {
-    const p = parseArgs(z.object({ entityId: zEntityId, position: zXYZ.optional(), rotation: zXYZ.optional(), scale: zXYZ.optional() }), args);
+    const p = parseArgs(z.object({ entityId: zEntityId, position: zVec3.optional(), rotation: zVec3.optional(), scale: zVec3.optional() }), args);
     if (p.error) return p.error;
-    if (p.data.position) store.updateTransform(p.data.entityId, 'position', p.data.position);
-    if (p.data.rotation) store.updateTransform(p.data.entityId, 'rotation', p.data.rotation);
-    if (p.data.scale) store.updateTransform(p.data.entityId, 'scale', p.data.scale);
+    const { entityId, position, rotation, scale } = p.data;
+    if (position) store.updateTransform(entityId, 'position', position);
+    if (rotation) {
+      store.updateTransform(entityId, 'rotation', toRadians(rotation));
+    }
+    if (scale) store.updateTransform(entityId, 'scale', scale);
     return { success: true };
   },
 
@@ -127,10 +134,17 @@ export const transformHandlers: Record<string, ToolHandler> = {
     return { success: true };
   },
 
-  select_entities: async (args, { store }) => {
-    const p = parseArgs(z.object({ entityIds: z.array(zEntityId).min(1) }), args);
+  select_entities: async (args, ctx) => {
+    const { store } = ctx;
+    const p = parseArgs(z.object({ entityIds: z.array(zEntityId).min(1), mode: z.enum(['replace', 'add']).optional() }), args);
     if (p.error) return p.error;
-    store.setSelection(p.data.entityIds, p.data.entityIds[0], null);
+    const { entityIds, mode } = p.data;
+    // Adding keeps the primary object, so the inspector stays where it was.
+    const kept = mode === 'add' ? [...store.selectedIds] : [];
+    const primary = kept.length > 0 && store.primaryId ? store.primaryId : entityIds[0];
+    store.setSelection([...new Set([...kept, ...entityIds])], primary, null);
+    // The store action tells nobody; without this the viewport shows the old selection.
+    ctx.dispatchCommand('select_entities', { entityIds, mode: mode ?? 'replace' });
     return { success: true };
   },
 
@@ -159,7 +173,16 @@ export const transformHandlers: Record<string, ToolHandler> = {
   },
 
   set_snap_settings: async (args, { store }) => {
-    store.setSnapSettings(args);
+    const p = parseArgs(z.object({
+      translationSnap: z.number().optional(),
+      rotationSnapDegrees: z.number().optional(),
+      scaleSnap: z.number().optional(),
+      gridVisible: z.boolean().optional(),
+      gridSize: z.number().optional(),
+      gridExtent: z.number().int().nonnegative().optional(),
+    }), args);
+    if (p.error) return p.error;
+    store.setSnapSettings(omitUndefinedValues(p.data));
     return { success: true };
   },
 
