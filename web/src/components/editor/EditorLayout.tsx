@@ -58,6 +58,7 @@ import { useChatStore, type RightPanelTab } from '@/stores/chatStore';
 import { e2eHooksEnabled } from '@/lib/e2e/testHooks';
 import { useMcpBridgeRequested } from '@/lib/mcp/bridgeOptIn';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { useShaderEditorStore } from '@/stores/shaderEditorStore';
 import { useEditorStore, getCommandDispatcher, setCommandDispatcher } from '@/stores/editorStore';
 import type { CommandResponse } from '@/hooks/useEngine';
 import { recordEntityObservation, readEntityObservation } from '@/lib/game-creation/engineObservation';
@@ -347,6 +348,13 @@ function ChatOverlay() {
       </div>
     </>
   );
+}
+
+/** It is opened from the material inspector, through its own store. */
+function ShaderEditorOverlay() {
+  const isOpen = useShaderEditorStore((s) => s.isOpen);
+  const close = useShaderEditorStore((s) => s.closeShaderEditor);
+  return <ShaderEditorPanel open={isOpen} onClose={close} />;
 }
 
 // ---- Main EditorLayout ----
@@ -722,7 +730,7 @@ export function EditorLayout() {
         <Suspense fallback={null}>
           <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} />
           <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} />
-          <ShaderEditorPanel />
+          <ShaderEditorOverlay />
           <KeyboardShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
           <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
           <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
@@ -791,7 +799,7 @@ export function EditorLayout() {
       <Suspense fallback={null}>
         <OnboardingGate onRequestQuickStart={openQuickStart} quickStartOpen={quickStartOpen} />
         <QuickStartDialog open={quickStartOpen} onClose={closeQuickStart} />
-        <ShaderEditorPanel />
+        <ShaderEditorOverlay />
         <KeyboardShortcutsPanel open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         <ShortcutCheatSheet open={cheatSheetOpen} onClose={() => setCheatSheetOpen(false)} />
         <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />

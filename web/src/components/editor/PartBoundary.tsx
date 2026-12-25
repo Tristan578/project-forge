@@ -14,6 +14,8 @@ interface PartBoundaryProps {
   kind?: PartKind;
   /** The person has not asked for it: a dialog that is closed. It fails in silence until they do. */
   isIdle?: boolean;
+  /** Closes the dialog where it was opened, so that it can be opened again. Without it, "Close" only puts the note away. */
+  onClose?: () => void;
   /** Before the part is drawn again. */
   onRetry?: () => void;
   children: ReactNode;
@@ -46,7 +48,7 @@ export class PartBoundary extends Component<PartBoundaryProps, { hasFailed: bool
   };
 
   render() {
-    const { name, kind = 'panel', children } = this.props;
+    const { name, kind = 'panel', onClose, children } = this.props;
     if (!this.state.hasFailed) return children;
     if (this.state.isHidden || this.props.isIdle) return null;
     const note = (
@@ -57,7 +59,7 @@ export class PartBoundary extends Component<PartBoundaryProps, { hasFailed: bool
         </p>
         <p className="mt-2 text-xs text-[var(--sf-text-secondary)]">
           The rest of the editor still works, and your project is still open. Check your connection and try again.
-          If that does not help, save your project and reload the page.
+          If that does not help, there may be a newer version of SpawnForge. Save your project and reload the page to get it.
         </p>
         <div className="mt-3 flex gap-2">
           <Button size="sm" onClick={this.retry}>
@@ -65,7 +67,7 @@ export class PartBoundary extends Component<PartBoundaryProps, { hasFailed: bool
             Try again
           </Button>
           {kind === 'dialog' && (
-            <Button size="sm" variant="ghost" onClick={() => this.setState({ isHidden: true })}>Close</Button>
+            <Button size="sm" variant="ghost" onClick={onClose ?? (() => this.setState({ isHidden: true }))}>Close</Button>
           )}
         </div>
       </div>
@@ -74,6 +76,12 @@ export class PartBoundary extends Component<PartBoundaryProps, { hasFailed: bool
       ? <div className="flex h-full w-full items-center justify-center overflow-auto bg-[var(--sf-bg-surface)] p-3">{note}</div>
       : <div className="fixed bottom-16 left-4 z-50">{note}</div>;
   }
+}
+
+/** A dialog that is always drawn gives these two, even if it does not use them itself. */
+interface Opening {
+  open?: boolean;
+  onClose?: () => void;
 }
 
 /** What a function component takes. One without parameters takes nothing. */
@@ -89,8 +97,8 @@ export function lazyPart<Part extends (props: never) => ReactNode>(
   name: string,
   load: () => Promise<{ default: Part }>,
   kind: PartKind = 'panel',
-): ComponentType<PropsOf<Part>> {
-  type Props = PropsOf<Part>;
+): ComponentType<PropsOf<Part> & Opening> {
+  type Props = PropsOf<Part> & Opening;
   // The props that come in are the ones that `Part` takes, which TypeScript cannot see through `lazy`.
   const loadPart = load as unknown as () => Promise<{ default: ComponentType<Props> }>;
   let Latest = lazy(loadPart);
@@ -100,7 +108,8 @@ export function lazyPart<Part extends (props: never) => ReactNode>(
       <PartBoundary
         name={name}
         kind={kind}
-        isIdle={(props as { open?: boolean }).open === false}
+        isIdle={props.open === false}
+        {...(props.onClose && { onClose: props.onClose })}
         onRetry={() => {
           Latest = lazy(loadPart);
           setLoaded(() => Latest);

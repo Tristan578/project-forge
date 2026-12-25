@@ -59,12 +59,13 @@ describe('lazyPart', () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
-  it('says nothing about a dialog until the person opens it, and can be put away', async () => {
-    const load = vi.fn((): Promise<{ default: (props: { open: boolean }) => null }> => Promise.reject(new Error('offline')));
+  it('says nothing about a dialog until it is opened, and after "Close" it can be opened again', async () => {
+    const Welcome = ({ open }: { open: boolean; onClose: () => void }) => (open ? <p>The dialog</p> : null);
+    const load = vi.fn(async () => ({ default: Welcome })).mockRejectedValueOnce(new Error('offline'));
     const Dialog = lazyPart('Make me a game', load, 'dialog');
     function Page() {
       const [open, setOpen] = useState(false);
-      return <><button type="button" onClick={() => setOpen(true)}>Open</button><Suspense fallback={null}><Dialog open={open} /></Suspense></>;
+      return <><button type="button" onClick={() => setOpen(true)}>Open</button><Suspense fallback={null}><Dialog open={open} onClose={() => setOpen(false)} /></Suspense></>;
     }
     render(<Page />);
     await waitFor(() => expect(captureException).toHaveBeenCalled());
@@ -72,6 +73,17 @@ describe('lazyPart', () => {
     fireEvent.click(screen.getByText('Open'));
     expect(screen.getByRole('alert')).toHaveTextContent('Make me a game could not be shown');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByText('Open'));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    tryAgain();
+    expect(await screen.findByText('The dialog')).toBeInTheDocument();
+  });
+
+  it('puts the note of a dialog away that nobody can close elsewhere', async () => {
+    const Dialog = lazyPart('The welcome', (): Promise<{ default: () => null }> => Promise.reject(new Error('offline')), 'dialog');
+    render(<Suspense fallback={null}><Dialog /></Suspense>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });

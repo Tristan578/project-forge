@@ -134,7 +134,7 @@ const OrchestratorPanel = lazyPart('Game Creator', () =>
 
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useUserStore } from '@/stores/userStore';
-import { UNCLOSABLE_PANELS } from '@/lib/workspace/panelRegistry';
+import { PANEL_DEFINITIONS, UNCLOSABLE_PANELS } from '@/lib/workspace/panelRegistry';
 import { LAYOUT_PRESETS } from '@/lib/workspace/presets';
 import { canAccessPanel, canAccessPanelBeforeProfileLoad, effectiveTier } from '@/lib/ai/tierAccess';
 import { LockedPanelOverlay } from './LockedPanelOverlay';
@@ -237,9 +237,7 @@ function SceneViewportPanel(_props: IDockviewPanelProps) {
 function SceneHierarchyPanel(_props: IDockviewPanelProps) {
   return (
     <div className="h-full w-full overflow-hidden bg-[var(--sf-bg-surface)]">
-      <PartBoundary name="Hierarchy">
-        <SceneHierarchy />
-      </PartBoundary>
+      <SceneHierarchy />
     </div>
   );
 }
@@ -247,9 +245,7 @@ function SceneHierarchyPanel(_props: IDockviewPanelProps) {
 function InspectorPanelWrapper(_props: IDockviewPanelProps) {
   return (
     <div className="h-full w-full overflow-hidden bg-[var(--sf-bg-surface)]">
-      <PartBoundary name="Inspector">
-        <InspectorPanel />
-      </PartBoundary>
+      <InspectorPanel />
     </div>
   );
 }
@@ -257,9 +253,7 @@ function InspectorPanelWrapper(_props: IDockviewPanelProps) {
 function ScriptEditorPanelWrapper(_props: IDockviewPanelProps) {
   return (
     <div className="h-full w-full overflow-hidden bg-[var(--sf-bg-surface)]">
-      <PartBoundary name="Script Editor">
-        <ScriptEditorPanel />
-      </PartBoundary>
+      <ScriptEditorPanel />
     </div>
   );
 }
@@ -267,9 +261,7 @@ function ScriptEditorPanelWrapper(_props: IDockviewPanelProps) {
 function ScriptExplorerPanelWrapper(_props: IDockviewPanelProps) {
   return (
     <div className="h-full w-full overflow-hidden bg-[var(--sf-bg-surface)]">
-      <PartBoundary name="Scripts">
-        <ScriptExplorerPanel />
-      </PartBoundary>
+      <ScriptExplorerPanel />
     </div>
   );
 }
@@ -277,9 +269,7 @@ function ScriptExplorerPanelWrapper(_props: IDockviewPanelProps) {
 function SceneSettingsPanel(_props: IDockviewPanelProps) {
   return (
     <div className="h-full w-full overflow-hidden bg-[var(--sf-bg-surface)]">
-      <PartBoundary name="Scene Settings">
-        <SceneSettings />
-      </PartBoundary>
+      <SceneSettings />
     </div>
   );
 }
@@ -287,9 +277,7 @@ function SceneSettingsPanel(_props: IDockviewPanelProps) {
 function AssetPanelWrapper(_props: IDockviewPanelProps) {
   return (
     <div className="h-full w-full overflow-hidden bg-[var(--sf-bg-surface)]">
-      <PartBoundary name="Assets">
-        <AssetPanel />
-      </PartBoundary>
+      <AssetPanel />
     </div>
   );
 }
@@ -297,9 +285,7 @@ function AssetPanelWrapper(_props: IDockviewPanelProps) {
 function DocsPanelWrapper(_props: IDockviewPanelProps) {
   return (
     <div className="h-full w-full overflow-hidden bg-[var(--sf-bg-surface)]">
-      <PartBoundary name="Documentation">
-        <DocsPanel />
-      </PartBoundary>
+      <DocsPanel />
     </div>
   );
 }
@@ -363,6 +349,17 @@ const PANEL_COMPONENTS: Record<string, React.FunctionComponent<IDockviewPanelPro
   playtest: withTierGate('playtest', PlaytestPanel),
   'auto-rigging': withTierGate('auto-rigging', AutoRiggingPanel),
 };
+
+/**
+ * Every panel fails alone, also one that is added later without `lazyPart` (#10789). Not the
+ * viewport: `WasmErrorBoundary` is for what happens to the engine.
+ */
+const PANELS_ALONE = Object.fromEntries(Object.entries(PANEL_COMPONENTS).map(([id, Panel]) => [
+  id,
+  id === 'scene-viewport' ? Panel : function PanelAlone(props: IDockviewPanelProps) {
+    return <PartBoundary name={PANEL_DEFINITIONS[id]?.title ?? 'This panel'}><Panel {...props} /></PartBoundary>;
+  },
+]));
 
 // ---- Custom tab that hides close button for unclosable panels ----
 function DefaultTab(props: IDockviewPanelHeaderProps) {
@@ -441,7 +438,7 @@ export function WorkspaceProvider() {
   return (
     <div className="h-full w-full dockview-theme-forge">
       <DockviewReact
-        components={PANEL_COMPONENTS}
+        components={PANELS_ALONE}
         defaultTabComponent={DefaultTab}
         onReady={handleReady}
         className="h-full w-full"
