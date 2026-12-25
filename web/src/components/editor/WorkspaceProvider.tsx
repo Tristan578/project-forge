@@ -119,9 +119,6 @@ const QuestGeneratorPanel = lazyPart('Quest Generator', () =>
 const GDDPanel = lazyPart('GDD Generator', () =>
   import('./GDDPanel').then((m) => ({ default: m.GDDPanel }))
 );
-const ModifyPanel = lazyPart('Modify Game', () =>
-  import('./ModifyPanel').then((m) => ({ default: m.ModifyPanel }))
-);
 const PacingAnalyzerPanel = lazyPart('Pacing Analyzer', () =>
   import('./PacingAnalyzerPanel').then((m) => ({ default: m.PacingAnalyzerPanel }))
 );
@@ -336,7 +333,6 @@ const PANEL_COMPONENTS: Record<string, React.FunctionComponent<IDockviewPanelPro
   'texture-painter': withTierGate('texture-painter', TexturePainterPanel),
   'quest-generator': withTierGate('quest-generator', QuestGeneratorPanel),
   'gdd-generator': withTierGate('gdd-generator', GDDPanel),
-  'modify-game': withTierGate('modify-game', ModifyPanel),
   'pacing-analyzer': withTierGate('pacing-analyzer', PacingAnalyzerPanel),
   'procedural-anim': withTierGate('procedural-anim', ProceduralAnimPanel),
   // Dialogue/voice tools — no tier restriction

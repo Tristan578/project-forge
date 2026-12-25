@@ -26,9 +26,10 @@ Audio in SpawnForge works via the Web Audio API. Each entity can have an audio s
   "assetId": "audio_001",
   "volume": 0.8,
   "pitch": 1.0,
-  "loopAudio": true,
+  "loop": true,
   "spatial": true,
-  "autoplay": false
+  "autoplay": false,
+  "bus": "sfx"
 }}
 ```
 

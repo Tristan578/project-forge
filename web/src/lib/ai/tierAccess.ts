@@ -97,7 +97,6 @@ export const PANEL_TIER_REQUIREMENTS: Partial<Record<string, Tier>> = {
   'idea-generator': 'hobbyist',
   accessibility: 'hobbyist',
   'gdd-generator': 'hobbyist',
-  'modify-game': 'hobbyist',
   'ai-chat': 'hobbyist',
   'generate-texture': 'hobbyist',
   'generate-sound': 'hobbyist',

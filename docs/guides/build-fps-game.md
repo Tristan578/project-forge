@@ -43,7 +43,7 @@ Or via MCP:
 2. Add Physics: Body Type = **Dynamic**, Collider = **Capsule**
 3. Lock rotation axes (prevent tumbling):
 ```json
-{"command": "update_physics", "params": {
+{"command": "set_physics", "params": {
   "entityId": "player_entity",
   "bodyType": "dynamic",
   "colliderShape": "capsule",
@@ -107,7 +107,7 @@ function onUpdate(dt: number) {
 1. Adjust the directional light for dramatic shadows
 2. Add a few point lights near corridors:
 ```json
-{"command": "update_environment", "params": {"clearColor": [0.05, 0.05, 0.1], "fogEnabled": true, "fogColor": [0.1, 0.1, 0.15], "fogStart": 10, "fogEnd": 50}}
+{"command": "set_environment", "params": {"clearColor": [0.05, 0.05, 0.1, 1.0], "fogEnabled": true, "fogColor": [0.1, 0.1, 0.15, 1.0], "fogStart": 10, "fogEnd": 50}}
 ```
 3. Enable Bloom in post-processing for glowing collectibles
 

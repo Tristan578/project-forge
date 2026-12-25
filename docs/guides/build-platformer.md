@@ -9,7 +9,7 @@ A side-scrolling game where a character jumps between platforms, avoids obstacle
 
 Position the camera for a side view:
 ```json
-{"command": "set_camera_preset", "params": {"preset": "front"}}
+{"command": "set_camera", "params": {"yaw": 0, "pitch": 0, "radius": 20}}
 ```
 
 ## Step 2: Create Platforms
@@ -40,7 +40,7 @@ This gives you: move_left, move_right, jump, attack, dash, interact.
 4. Lock Z-axis translation (keep in 2D plane) and all rotations
 
 ```json
-{"command": "update_physics", "params": {
+{"command": "set_physics", "params": {
   "entityId": "player",
   "bodyType": "dynamic",
   "colliderShape": "capsule",

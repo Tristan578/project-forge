@@ -17,12 +17,12 @@ The Export system packages your scene, scripts, assets, and a lightweight runtim
 1. Click **Export** in the toolbar
 2. The Export Dialog opens with options:
    - **Title** — game title shown in the browser tab
-   - **Resolution** — responsive, 1920 x 1080 or 1280 x 720
+   - **Width / Height** — canvas resolution
 3. Click **Export** — a standalone `.html` file downloads
 
 ### MCP Commands
 ```json
-{"command": "export_game", "params": {"title": "My Game", "resolution": "1280x720"}}
+{"command": "export_game", "params": {"title": "My Game", "width": 1280, "height": 720}}
 {"command": "get_export_status", "params": {}}
 ```
 

@@ -31,7 +31,7 @@ export async function askAbout(ctx: ToolCallContext, entityId: string | undefine
 }
 
 /** `entityId`, `entityIds`, `entityIdA`, `targetEntityId`, `targetEntity` and the like. */
-export const NAMES_OBJECTS = /^(entityId[AB]?|entityIds|\w+EntityIds?|targetEntity)$/;
+const NAMES_OBJECTS = /^(entityId[AB]?|entityIds|\w+EntityIds?|targetEntity)$/;
 
 /**
  * The objects that a call names and the scene does not have.

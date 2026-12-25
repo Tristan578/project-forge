@@ -202,7 +202,7 @@ Move an entity to a new parent in the hierarchy
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Entity to move |
-| `newParentId` | string or null | Yes | New parent entity ID (null for the top level) |
+| `newParentId` | string,null | Yes | New parent entity ID (null for the top level) |
 | `insertIndex` | integer | No | Position among the new parent's children, counted from 0. Left out: after the last one |
 
 **Example:**
@@ -210,8 +210,7 @@ Move an entity to a new parent in the hierarchy
 {
   "command": "reparent_entity",
   "params": {
-    "entityId": "entity_1",
-    "newParentId": "entity_2"
+    "entityId": "entity_1"
   }
 }
 ```
@@ -519,7 +518,7 @@ Create a physics joint between two entities. Requires physics enabled on both. J
   "command": "create_joint",
   "params": {
     "entityId": "entity_1",
-    "connectedEntityId": "entity_1"
+    "connectedEntityId": "my_connectedEntityId"
   }
 }
 ```
@@ -540,8 +539,8 @@ Update joint properties on an entity. Applied in both the editor and exported (r
 | `anchorSelf` | number[3] | No | Update self anchor [x, y, z] |
 | `anchorOther` | number[3] | No | Update other anchor [x, y, z] |
 | `axis` | number[3] | No | Update joint axis [x, y, z] |
-| `limits` | object or null | No | Set or remove limits (null to remove) |
-| `motor` | object or null | No | Set or remove motor (null to remove) |
+| `limits` | object,null | No | Set or remove limits (null to remove) |
+| `motor` | object,null | No | Set or remove motor (null to remove) |
 
 **Example:**
 ```json
@@ -786,7 +785,7 @@ Update PBR material properties on an entity. Supports core PBR, UV transform, pa
 | `diffuseTransmission` | number | No |  |
 | `ior` | number | No | Index of refraction (1.0=air, 1.33=water, 1.5=glass, 2.42=diamond) |
 | `thickness` | number | No | Optical depth for transmission |
-| `attenuationDistance` | number or null | No | Distance light travels before being attenuated: a finite number >= 0. Send null for infinity (no attenuation), which is the default. |
+| `attenuationDistance` | number,null | No | Distance light travels before being attenuated: a finite number >= 0. Send null for infinity (no attenuation), which is the default. |
 | `attenuationColor` | number[3] | No | [r, g, b] 0-1 attenuation tint |
 
 **Example:**
@@ -1205,9 +1204,9 @@ Update post-processing visual effects (bloom, chromatic aberration, color gradin
 | `chromaticAberration` | object | No | Chromatic aberration (color fringe) settings |
 | `colorGrading` | object | No | Color grading settings (exposure, temperature, saturation, etc.) |
 | `sharpening` | object | No | Contrast adaptive sharpening settings |
-| `ssao` | object or null | No | Screen-space ambient occlusion (WebGPU only). Send null to disable. |
-| `depthOfField` | object or null | No | Depth of field (camera focus blur). Send null to disable. |
-| `motionBlur` | object or null | No | Motion blur (velocity-based blur). Send null to disable. |
+| `ssao` | object,null | No | Screen-space ambient occlusion (WebGPU only). Send null to disable. |
+| `depthOfField` | object,null | No | Depth of field (camera focus blur). Send null to disable. |
+| `motionBlur` | object,null | No | Motion blur (velocity-based blur). Send null to disable. |
 
 **Example:**
 ```json
@@ -1476,7 +1475,7 @@ Configure 2D camera settings (zoom, pixel-perfect rendering, bounds)
 |-----------|------|----------|-------------|
 | `zoom` | number | No | Camera zoom level (1.0 = default) |
 | `pixelPerfect` | boolean | No | Enable pixel-perfect rendering |
-| `bounds` | object or null | No | Where the camera may go, in world units; null for everywhere |
+| `bounds` | object,null | No | Where the camera may go, in world units; null for everywhere |
 
 **Example:**
 ```json
@@ -1950,7 +1949,7 @@ Replay a bounded input trace through the RUNNING engine and report what it obser
 {
   "command": "replay_input_trace",
   "params": {
-    "playerEntityId": "entity_1"
+    "playerEntityId": "my_playerEntityId"
   }
 }
 ```
@@ -2187,14 +2186,14 @@ Cast a ray from origin in direction and return the first entity hit. Results arr
   "command": "raycast_query",
   "params": {
     "origin": [
-      1,
-      1,
-      1
+      0,
+      0,
+      0
     ],
     "direction": [
-      1,
-      1,
-      1
+      0,
+      0,
+      0
     ]
   }
 }
@@ -2582,8 +2581,7 @@ Set the visual script graph for an entity
 {
   "command": "set_visual_script",
   "params": {
-    "entityId": "entity_1",
-    "graph": {}
+    "entityId": "entity_1"
   }
 }
 ```
@@ -2954,13 +2952,7 @@ Set the effects chain for an audio bus
   "command": "set_bus_effects",
   "params": {
     "busName": "my_busName",
-    "effects": [
-      {
-        "effectType": "reverb",
-        "params": {},
-        "enabled": true
-      }
-    ]
+    "effects": []
   }
 }
 ```
@@ -2984,8 +2976,8 @@ Crossfade audio between two entities over a duration
 {
   "command": "audio_crossfade",
   "params": {
-    "fromEntityId": "entity_1",
-    "toEntityId": "entity_1",
+    "fromEntityId": "my_fromEntityId",
+    "toEntityId": "my_toEntityId",
     "durationMs": 1
   }
 }
@@ -3241,12 +3233,7 @@ Configure adaptive music stems (pad, bass, melody, drums) for dynamic layering
 {
   "command": "set_music_stems",
   "params": {
-    "stems": [
-      {
-        "name": "my_name",
-        "assetId": "my_assetId"
-      }
-    ]
+    "stems": []
   }
 }
 ```
@@ -3271,12 +3258,7 @@ Configure adaptive music track with stems (pad, bass, melody, drums) for dynamic
 {
   "command": "set_adaptive_music",
   "params": {
-    "stems": [
-      {
-        "name": "my_name",
-        "assetId": "my_assetId"
-      }
-    ]
+    "stems": []
   }
 }
 ```
@@ -4406,7 +4388,7 @@ Create a 3D mesh by revolving a 2D profile around the Y-axis
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `profile` | number[2][] | Yes | Array of [radius, height] points defining the 2D profile |
+| `profile` | array[] | Yes | Array of [radius, height] points defining the 2D profile |
 | `segments` | integer | No | Number of rotational segments (8-64). Default: 32 |
 | `name` | string | No | Name for the result entity |
 | `position` | number[3] | No | World position [x, y, z] |
@@ -4416,16 +4398,7 @@ Create a 3D mesh by revolving a 2D profile around the Y-axis
 {
   "command": "lathe_shape",
   "params": {
-    "profile": [
-      [
-        1,
-        1
-      ],
-      [
-        1,
-        1
-      ]
-    ]
+    "profile": []
   }
 }
 ```
@@ -4482,8 +4455,7 @@ Merge multiple mesh entities into a single entity. The originals are deleted unl
   "command": "combine_meshes",
   "params": {
     "entityIds": [
-      "entity_1",
-      "entity_2"
+      "entity_1"
     ]
   }
 }
@@ -4658,10 +4630,7 @@ Modify terrain heightmap at a specific position with a brush
   "command": "sculpt_terrain",
   "params": {
     "entityId": "entity_1",
-    "position": [
-      1,
-      1
-    ],
+    "position": [],
     "radius": 1,
     "strength": 1
   }
@@ -4704,7 +4673,7 @@ Export the current scene as a standalone HTML game file
 |-----------|------|----------|-------------|
 | `title` | string | No | Game title (defaults to scene name) |
 | `mode` | `"single-html"` \| `"zip"` | No | Export mode (default: single-html) |
-| `resolution` | `"responsive"` \| `"1920x1080"` \| `"1280x720"` | No | Canvas size (default: responsive, which fills the window) |
+| `resolution` | string | No | Canvas resolution: 'responsive', '1920x1080', '1280x720' (default: responsive) |
 
 **Example:**
 ```json
@@ -5369,8 +5338,7 @@ Update properties of an existing game component. Only the named properties chang
   "command": "update_game_component",
   "params": {
     "entityId": "entity_1",
-    "componentType": "character_controller",
-    "properties": {}
+    "componentType": "character_controller"
   }
 }
 ```
@@ -5493,15 +5461,13 @@ Set which entity is the active game camera for play mode
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityId` | string or null | Yes | Entity ID to make active camera (or null to clear) |
+| `entityId` | string,null | Yes | Entity ID to make active camera (or null to clear) |
 
 **Example:**
 ```json
 {
   "command": "set_active_game_camera",
-  "params": {
-    "entityId": "entity_1"
-  }
+  "params": {}
 }
 ```
 
@@ -5651,7 +5617,7 @@ Generate specific PBR texture maps for an entity
 | `prompt` | string | Yes | Description of the surface |
 | `entityId` | string | No | Entity to apply maps to |
 | `targetEntityId` | string | No | Canonical alias for entityId; takes precedence when both are set |
-| `maps` | `"albedo"` \| `"normal"` \| `"metallic_roughness"` \| `"emissive"` \| `"ao"`[] | No | Which PBR maps to generate |
+| `maps` | string[] | No | Which PBR maps to generate |
 
 **Example:**
 ```json
@@ -5826,7 +5792,7 @@ Generate character with multiple poses
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `prompt` | string | Yes | Character description |
-| `poses` | `"idle"` \| `"walk"` \| `"run"` \| `"jump"` \| `"attack"`[] | Yes | Poses to generate |
+| `poses` | string[] | Yes | Poses to generate |
 | `style` | `"pixel-art"` \| `"hand-drawn"` \| `"vector"` \| `"realistic"` | No | Art style preset |
 | `size` | string | No | Sprite size, e.g. 128x128 (default 128x128) |
 
@@ -5837,7 +5803,7 @@ Generate character with multiple poses
   "params": {
     "prompt": "my_prompt",
     "poses": [
-      "idle"
+      "entity_1"
     ]
   }
 }
@@ -6171,7 +6137,7 @@ Create a new UI screen (menu or HUD) for the game. Screens belong to the project
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
+| `scenes` | undefined | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 | `name` | string | Yes | Screen name (e.g., 'HUD', 'Pause Menu') |
 | `preset` | `"blank"` \| `"hud"` \| `"main_menu"` \| `"pause_menu"` \| `"game_over"` \| `"inventory"` \| `"dialog"` | No | Optional screen preset with pre-built widgets |
 | `showOnStart` | boolean | No | Auto-show when Play mode starts |
@@ -6259,7 +6225,7 @@ Update screen properties (name, transition, visibility settings, and the scenes 
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
+| `scenes` | undefined | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 | `screenId` | string | Yes | Screen ID or name |
 | `name` | string | No |  |
 | `showOnStart` | boolean | No |  |
@@ -6332,7 +6298,7 @@ Update a widget's properties, config, or style
 | `height` | number | No |  |
 | `anchor` | string | No |  |
 | `visible` | boolean | No |  |
-| `constraints` | object or null | No | Responsive layout constraints (ui.FR-1.OP-01). Pixel offsets from the anchor plus optional min/max pixel size bounds; omitted sub-fields are merged onto the widget's existing constraints. Pass null to clear all constraints (back to pure anchor/percentage layout). |
+| `constraints` | object,null | No | Responsive layout constraints (ui.FR-1.OP-01). Pixel offsets from the anchor plus optional min/max pixel size bounds; omitted sub-fields are merged onto the widget's existing constraints. Pass null to clear all constraints (back to pure anchor/percentage layout). |
 | `config` | object | No | Type-specific config updates (merged) |
 | `style` | object | No | Style updates (merged) |
 
@@ -6571,12 +6537,7 @@ Create a complete scene with multiple entities, materials, lights, and positioni
 {
   "command": "create_scene_from_description",
   "params": {
-    "entities": [
-      {
-        "type": "cube",
-        "name": "my_name"
-      }
-    ]
+    "entities": []
   }
 }
 ```
@@ -6703,7 +6664,7 @@ Arrange existing entities in spatial patterns. Provide entity IDs and a pattern 
 | `direction` | number[3] | No | Direction vector for line pattern (default: [1, 0, 0]) |
 | `scatterRadius` | number | No | Radius for scatter pattern (default: 10.0) |
 | `scatterSeed` | integer | No | Random seed for scatter (for determinism) |
-| `pathPoints` | number[3][] | No | Waypoints for path pattern -- entities are distributed evenly along the path |
+| `pathPoints` | array[] | No | Waypoints for path pattern -- entities are distributed evenly along the path |
 | `faceCenter` | boolean | No | Rotate entities to face the center point (default: false, only for circle) |
 | `yOffset` | number | No | Y-axis offset applied to all positions (default: 0) |
 
@@ -7415,12 +7376,7 @@ Configure 2D sprite sorting layers and their render order
 {
   "command": "set_sorting_layers",
   "params": {
-    "layers": [
-      {
-        "name": "my_name",
-        "order": 1
-      }
-    ]
+    "layers": []
   }
 }
 ```
@@ -7476,9 +7432,7 @@ Create a named animation clip from sprite sheet frames
   "params": {
     "entityId": "entity_1",
     "clipName": "my_clipName",
-    "frames": [
-      1
-    ]
+    "frames": []
   }
 }
 ```
@@ -7556,19 +7510,8 @@ Configure animation state machine for a sprite
   "command": "set_anim_state_machine",
   "params": {
     "entityId": "entity_1",
-    "states": {},
-    "transitions": [
-      {
-        "fromState": "my_fromState",
-        "toState": "my_toState",
-        "condition": {
-          "type": "always"
-        },
-        "duration": 1
-      }
-    ],
-    "currentState": "my_currentState",
-    "parameters": {}
+    "transitions": [],
+    "currentState": "my_currentState"
   }
 }
 ```
@@ -7585,7 +7528,7 @@ Set animation state machine parameter
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Entity with an existing animation state machine |
 | `paramName` | string | Yes | Parameter name |
-| `value` | any | Yes | Parameter value (boolean or number) |
+| `value` | undefined | Yes | Parameter value (boolean or number) |
 
 **Example:**
 ```json
@@ -7593,8 +7536,7 @@ Set animation state machine parameter
   "command": "set_anim_param",
   "params": {
     "entityId": "entity_1",
-    "paramName": "my_paramName",
-    "value": true
+    "paramName": "my_paramName"
   }
 }
 ```
@@ -7624,7 +7566,7 @@ Configure 2D physics on an entity
 | `lockRotation` | boolean | No | Prevent rotation |
 | `continuousDetection` | boolean | No | CCD for fast objects |
 | `oneWayPlatform` | boolean | No | Only collide from above (static only) |
-| `vertices` | number[2][] | No | Polygon vertices [[x, y], ...] for the convex_polygon collider shape |
+| `vertices` | array[] | No | Polygon vertices [[x, y], ...] for the convex_polygon collider shape |
 | `surfaceVelocity` | number[2] | No | Constant surface velocity [x, y] for conveyor-belt-style one-way platforms |
 
 **Example:**
@@ -7743,10 +7685,7 @@ Push a 2D physics body while the game plays. The force goes on until Play stops:
   "command": "apply_force2d",
   "params": {
     "entityId": "entity_1",
-    "force": [
-      1,
-      1
-    ]
+    "force": []
   }
 }
 ```
@@ -7770,10 +7709,7 @@ Give a 2D physics body a single push while the game plays
   "command": "apply_impulse2d",
   "params": {
     "entityId": "entity_1",
-    "impulse": [
-      1,
-      1
-    ]
+    "impulse": []
   }
 }
 ```
@@ -7896,14 +7832,8 @@ Register a tileset atlas so tilemaps can reference it by asset ID
   "command": "import_tileset",
   "params": {
     "assetId": "my_assetId",
-    "tileSize": [
-      1,
-      1
-    ],
-    "gridSize": [
-      1,
-      1
-    ]
+    "tileSize": [],
+    "gridSize": []
   }
 }
 ```
@@ -7922,7 +7852,7 @@ Set a single tile on one tilemap layer
 | `layerIndex` | integer | Yes | Layer index |
 | `x` | integer | Yes | Tile X coordinate |
 | `y` | integer | Yes | Tile Y coordinate |
-| `tileIndex` | integer or null | Yes | Tile index from the tileset, or null to erase the cell |
+| `tileIndex` | integer,null | Yes | Tile index from the tileset, or null to erase the cell |
 
 **Example:**
 ```json
@@ -7932,8 +7862,7 @@ Set a single tile on one tilemap layer
     "entityId": "entity_1",
     "layerIndex": 1,
     "x": 1,
-    "y": 1,
-    "tileIndex": 1
+    "y": 1
   }
 }
 ```
@@ -7984,7 +7913,7 @@ Fill an inclusive rectangular range of one tilemap layer with a single tile
 | `fromY` | integer | Yes | First tile row (inclusive) |
 | `toX` | integer | Yes | Last tile column (inclusive) |
 | `toY` | integer | Yes | Last tile row (inclusive) |
-| `tileIndex` | integer or null | Yes | Tile index from the tileset, or null to erase the range |
+| `tileIndex` | integer,null | Yes | Tile index from the tileset, or null to erase the range |
 
 **Example:**
 ```json
@@ -7996,8 +7925,7 @@ Fill an inclusive rectangular range of one tilemap layer with a single tile
     "fromX": 1,
     "fromY": 1,
     "toX": 1,
-    "toY": 1,
-    "tileIndex": 1
+    "toY": 1
   }
 }
 ```
@@ -8475,8 +8403,8 @@ Add a mesh attachment with vertex weights to a skeleton skin for vertex skinning
 | `entityId` | string | Yes | Target skeleton entity |
 | `skinName` | string | Yes | Name of the skin to add attachment to |
 | `attachmentName` | string | Yes | Name for the new attachment |
-| `vertices` | number[2][] | Yes | Array of [x, y] vertex positions |
-| `uvs` | number[2][] | Yes | Array of [u, v] texture coordinates |
+| `vertices` | array[] | Yes | Array of [x, y] vertex positions |
+| `uvs` | array[] | Yes | Array of [u, v] texture coordinates |
 | `triangles` | number[] | Yes | Triangle index array |
 | `weights` | object[] | Yes | Array of { bones: string[], weights: number[] } per vertex |
 
@@ -8488,31 +8416,10 @@ Add a mesh attachment with vertex weights to a skeleton skin for vertex skinning
     "entityId": "entity_1",
     "skinName": "my_skinName",
     "attachmentName": "my_attachmentName",
-    "vertices": [
-      [
-        1,
-        1
-      ]
-    ],
-    "uvs": [
-      [
-        1,
-        1
-      ]
-    ],
-    "triangles": [
-      1
-    ],
-    "weights": [
-      {
-        "bones": [
-          "my_bones"
-        ],
-        "weights": [
-          1
-        ]
-      }
-    ]
+    "vertices": [],
+    "uvs": [],
+    "triangles": [],
+    "weights": []
   }
 }
 ```
@@ -8598,9 +8505,7 @@ Extrude selected faces along normal
 {
   "command": "mesh_extrude",
   "params": {
-    "indices": [
-      1
-    ]
+    "indices": []
   }
 }
 ```
@@ -8802,9 +8707,9 @@ Set global LOD distance thresholds
   "command": "set_lod_distances",
   "params": {
     "distances": [
-      1,
-      1,
-      1
+      0,
+      0,
+      0
     ]
   }
 }
@@ -8988,7 +8893,7 @@ Batch-translate all extractable strings in the current scene into one or more ta
   "command": "translate_scene",
   "params": {
     "targetLocales": [
-      "my_targetLocales"
+      "entity_1"
     ]
   }
 }
@@ -9004,15 +8909,13 @@ Switch the editor preview to display strings in a translated locale so you can r
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `locale` | string or null | Yes | BCP-47 locale code to preview (e.g. "ja"), or null to return to source text. |
+| `locale` | string,null | Yes | BCP-47 locale code to preview (e.g. "ja"), or null to return to source text. |
 
 **Example:**
 ```json
 {
   "command": "set_preview_locale",
-  "params": {
-    "locale": "my_locale"
-  }
+  "params": {}
 }
 ```
 

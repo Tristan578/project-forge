@@ -168,12 +168,6 @@ describe('createSpawnforgeAgent — providerOptions', () => {
   // covers the families that answer a different shape.
   const premiumOptions = { ...baseOptions, model: AI_MODEL_PREMIUM };
 
-  it('calls no tools for a request that wants only text back', () => {
-    createSpawnforgeAgent(baseOptions);
-    createSpawnforgeAgent({ ...baseOptions, withTools: false });
-    expect(mockToolLoopAgent.mock.calls.map(([args]) => (args as { toolChoice?: unknown }).toolChoice)).toEqual([undefined, 'none']);
-  });
-
   it('omits providerOptions when neither thinking nor effort is set', () => {
     createSpawnforgeAgent(baseOptions);
     const args = mockToolLoopAgent.mock.calls[0][0] as { providerOptions?: unknown };

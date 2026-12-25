@@ -7,57 +7,70 @@ The Custom Shader Library provides 6 ready-made shader effects that extend the s
 
 ## Available Shaders
 
-Every shader has **customColor** (RGBA), the tint or glow color, and **emissionStrength** (0–10), the glow intensity.
-
 ### Dissolve
 Gradually dissolves the mesh surface using noise, revealing transparency.
-- **dissolveThreshold** (0–1): How dissolved the surface is
-- **dissolveEdgeWidth** (0–0.2): Width of the glowing edge
-- **noiseScale** (0.5–20): Scale of the noise pattern
+- **progress** (0–1): How dissolved the surface is
+- **edgeColor** (RGB): Color of the dissolve edge
+- **edgeWidth** (0–0.5): Width of the glowing edge
+- **noiseScale** (0.1–20): Scale of the noise pattern
 
 ### Hologram
 Projects a holographic scan-line effect.
-- **scanLineFrequency** (10–200): Number of scan lines
-- **scanLineSpeed** (0.5–10): Scan line scroll speed
+- **color** (RGB): Hologram tint color
+- **lineSpeed** (0–10): Scan line scroll speed
+- **lineSpacing** (0.1–5): Distance between scan lines
+- **alpha** (0–1): Overall transparency
+- **flickerSpeed** (0–20): Flicker rate
 
 ### Force Field
 Transparent energy shield effect.
-- **fresnelPower** (1–10): Edge glow falloff
-- **noiseScale** (0.5–20): Scale of the noise pattern
+- **color** (RGB): Shield color
+- **fresnelPower** (0.5–5): Edge glow falloff
+- **pulseSpeed** (0–10): Pulse animation speed
+- **gridScale** (1–50): Hexagonal grid density
+- **hitPoint** (XYZ): Impact point for hit effect
+- **hitIntensity** (0–5): Impact ripple strength
 
 ### Lava / Flow
 Animated flowing surface (lava, water, energy).
-- **scrollSpeed** (X and Y, -2–2): Flow direction and speed
-- **distortionStrength** (0–1): Flow distortion amount
-- **noiseScale** (0.5–20): Scale of the noise pattern
+- **color1** / **color2** (RGB): Blended flow colors
+- **flowSpeed** (0–5): Animation speed
+- **noiseScale** (0.1–10): Noise pattern scale
+- **distortion** (0–2): Flow distortion amount
+- **emissiveStrength** (0–10): Glow intensity
 
 ### Toon
 Cel-shading effect with discrete light bands.
-- **toonBands** (2–8): Number of shading steps
+- **bands** (2–8): Number of shading steps
+- **edgeThreshold** (0–1): Outline edge detection
+- **edgeColor** (RGB): Outline color
 
 ### Fresnel Glow
 Glowing edges based on view angle.
-- **fresnelPower** (1–10): Falloff curve
+- **glowColor** (RGB): Edge glow color
+- **fresnelPower** (0.5–5): Falloff curve
+- **intensity** (0–10): Glow brightness
 
 ## MCP Commands
 ```json
-{"command": "set_custom_shader", "params": {
+{"command": "set_shader_effect", "params": {
   "entityId": "entity_1",
-  "shaderType": "dissolve",
-  "dissolveThreshold": 0.3,
-  "customColor": [1.0, 0.5, 0.0, 1.0],
-  "dissolveEdgeWidth": 0.05,
+  "effect": "dissolve",
+  "progress": 0.3,
+  "edgeColor": [1.0, 0.5, 0.0],
+  "edgeWidth": 0.05,
   "noiseScale": 5.0
 }}
 
-{"command": "set_custom_shader", "params": {
+{"command": "set_shader_effect", "params": {
   "entityId": "entity_1",
-  "shaderType": "hologram",
-  "customColor": [0.0, 1.0, 0.8, 1.0],
-  "scanLineSpeed": 2.0
+  "effect": "hologram",
+  "color": [0.0, 1.0, 0.8],
+  "lineSpeed": 2.0,
+  "alpha": 0.7
 }}
 
-{"command": "remove_custom_shader", "params": {"entityId": "entity_1"}}
+{"command": "remove_shader_effect", "params": {"entityId": "entity_1"}}
 ```
 
 ## Editor UI
@@ -68,7 +81,7 @@ Glowing edges based on view angle.
 
 ## Tips
 - Shader effects **replace** the standard PBR material look — the base color still influences the result
-- Dissolve is great for spawn/despawn animations (animate `dissolveThreshold` from 0→1)
+- Dissolve is great for spawn/despawn animations (animate `progress` from 0→1)
 - Hologram + Force Field work best on simple geometry
 - Toon shader pairs well with dark outlines for a cartoon look
 - Custom shaders support **undo/redo**

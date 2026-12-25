@@ -19,7 +19,8 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 
 ### MCP Commands
 ```json
-{"command": "export_scene", "params": {}}
+{"command": "save_scene", "params": {"name": "My Level"}}
+{"command": "export_scene_data", "params": {}}
 ```
 
 ## Loading Scenes

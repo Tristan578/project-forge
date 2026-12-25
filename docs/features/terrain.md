@@ -20,8 +20,9 @@ Click **+** in the sidebar → **Terrain** to spawn a terrain entity.
   "seed": 42,
   "octaves": 4,
   "frequency": 0.03,
-  "amplitude": 0.5,
-  "heightScale": 8.0
+  "amplitude": 8.0,
+  "persistence": 0.5,
+  "lacunarity": 2.0
 }}
 ```
 
@@ -43,25 +44,35 @@ Click **+** in the sidebar → **Terrain** to spawn a terrain entity.
 | Seed | integer | Random seed (same seed = same terrain) |
 | Octaves | 1–8 | Layers of detail (more = more complex) |
 | Frequency | > 0 | Feature density (higher = more hills) |
-| Amplitude | 0–1 | How much each further octave contributes |
-| Height Scale | > 0 | Maximum height |
+| Amplitude | > 0 | Maximum height |
+| Persistence | 0–1 | How much each octave contributes |
+| Lacunarity | > 0 | Frequency multiplier between octaves |
 
 ## Terrain Inspector
 
 The Terrain Inspector in the right panel shows:
 - Noise parameter sliders (real-time preview)
 - Resolution selector
+- Sculpt tools
 
 ## Sculpting
 
-Ask the assistant to raise or lower the terrain at a place. The editor has no brush for it yet.
-A positive `strength` raises the terrain, a negative one lowers it. `position` is [x, z] in the world.
+Shape terrain by hand with sculpt tools:
+
+| Tool | Description |
+|------|-------------|
+| Raise | Push terrain up under the brush |
+| Lower | Push terrain down |
+| Flatten | Level terrain to a target height |
+| Smooth | Blur height differences |
 
 ### MCP Commands
 ```json
 {"command": "sculpt_terrain", "params": {
   "entityId": "entity_1",
-  "position": [10.0, 5.0],
+  "tool": "raise",
+  "x": 25.0,
+  "z": 25.0,
   "radius": 5.0,
   "strength": 2.0
 }}
@@ -72,15 +83,16 @@ A positive `strength` raises the terrain, a negative one lowers it. `position` i
 {"command": "update_terrain", "params": {
   "entityId": "entity_1",
   "frequency": 0.05,
-  "heightScale": 12.0,
+  "amplitude": 12.0,
   "octaves": 6
 }}
 ```
 
 ## Tips
 - Higher **resolution** means more vertices — 128+ can impact performance
-- Low **frequency** + high **height scale** = large rolling hills; high frequency + low height scale = rough surface
-- A lower **amplitude** gives a smoother surface
+- Low **frequency** + high **amplitude** = large rolling hills; high frequency + low amplitude = rough surface
+- Use **Flatten** tool to create level areas for buildings or paths
+- **Smooth** tool removes harsh edges from sculpting
 - Terrain supports **undo/redo** for both parameter changes and sculpting
 - Terrain data is saved in `.forge` files (including sculpt modifications)
 
