@@ -563,6 +563,7 @@ describe('scriptWorker', () => {
     await handler(initMsg([{ entityId: 'e1', enabled: true, source: `function onStart() {
       const loop = {}; loop.self = loop;
       forge.state.set('lives', 2); forge.state.set('bag', ['key']); forge.state.set('loop', loop); forge.state.set('__proto__', 1);
+      forge.state.set('huge', 'x'.repeat(500000));
       forge.scene.load('Level1');
       forge.scene.load('Level2');
       forge.state.set('late', true);
@@ -572,7 +573,8 @@ describe('scriptWorker', () => {
     expect(loads.map(({ sceneName }) => sceneName)).toEqual(['Level2']);
     const [load] = loads;
     expect(JSON.parse(load.state)).toMatchObject({ lives: 2, bag: ['key'], late: true });
-    expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'log', level: 'warn', message: expect.stringContaining('loop') }));
+    expect(Object.keys(JSON.parse(load.state))).not.toContain('huge');
+    expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'log', level: 'warn', message: expect.stringContaining('loop, huge') }));
 
     await handler({ data: { ...initMsg([{ entityId: 'e1', enabled: true, source: 'function onStart() { forge.log(String(forge.state.get("lives")) + forge.state.get("bag")[0] + forge.state.get("toString")); }' }]).data, state: load.state } } as MessageEvent);
     expect(mockPostMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'log', message: '2keyundefined' }));

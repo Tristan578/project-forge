@@ -5,6 +5,7 @@ import { useEditorStore } from '@/stores/editorStore';
 import { MAX_DIALOGUE_WORK, takeDialogueWork, useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { audioManager } from '@/lib/audio/audioManager';
+import { playSoundsOfLevel } from '@/lib/audio/entityAudioGraph';
 import { createOcclusionChecks } from '@/lib/audio/occlusionChecks';
 import type { GameSessionHost, SessionScripts } from '@/lib/gameSession/gameSession';
 import { extractWaveform } from '@/lib/audio/waveformExtractor';
@@ -351,6 +352,7 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
       enter: (next) => {
         level = next && openEditorLevel(next, send);
         level?.objectIds.forEach((id) => levelObjects.add(id));
+        playSoundsOfLevel(level?.sounds ?? null, useEditorStore.getState().entityAudio);
         useEditorStore.setState({ playedLevel: next?.name ?? null });
         endLoading();
         if (next) loading = setTimeout(() => showLoading(`Loading ${next.name.slice(0, 60)}…`, { id: LOADING_LEVEL }), SAY_LOADING_AFTER_MS);

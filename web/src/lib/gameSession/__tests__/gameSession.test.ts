@@ -173,7 +173,9 @@ describe('another scene as a level', () => {
     session.engineMode('edit');
     covered();
     await vi.advanceTimersByTimeAsync(0);
-    expect(commands().filter((command) => command === 'stop')).toHaveLength(1);
+    const sent = commands();
+    expect(sent.slice(sent.lastIndexOf('validate_scene') + 1), 'nothing after Stop').toEqual([]);
+    expect(session.isRestarting()).toBe(false);
   });
 
   it('ends the game when two of them load each other without end', async () => {

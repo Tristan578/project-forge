@@ -215,6 +215,40 @@ export function syncEntityAudioInstance(
   audioManager.createInstance(entityId, assetId, audio);
 }
 
+/** The sounds of the level that plays instead of the open scene, by entity. */
+let levelAudio: Record<string, AudioData> | null = null;
+
+const syncAll = (entityAudio: Record<string, AudioData>) => {
+  for (const [entityId, audio] of Object.entries(entityAudio)) {
+    // One whose sound is not decoded yet follows when it is (`ingestImportedAudioAsset`).
+    if (audio.assetId !== null && audioManager.getBuffer(resolveAudioAssetId(audio.assetId))) syncEntityAudioInstance(entityId, audio);
+  }
+};
+
+/** Another scene is open. The engine reports the sound of an entity only when it is selected. */
+export function syncOpenedScene(entityAudio: Record<string, AudioData>): void {
+  syncAll(entityAudio);
+}
+
+/**
+ * Give the graph to the sounds of a level (#10786), or back to those of the open scene. What
+ * the last scene played ends. Its entities can have the same ids, so all are made again.
+ * @param level `null` when the open scene plays again, or no game does.
+ * @param open What the store has for the open scene. A level is never written there.
+ */
+export function playSoundsOfLevel(level: Record<string, AudioData> | null, open: Record<string, AudioData>): void {
+  if (level === null && levelAudio === null) return;
+  Object.keys({ ...open, ...levelAudio }).forEach(releaseEntityAudio);
+  levelAudio = level;
+  syncAll(level ?? open);
+}
+
+/** The sound of an entity as its author set it, in the scene that plays. */
+export function authoredSound(entityId: string, open: Record<string, AudioData>): AudioData | undefined {
+  const sounds = levelAudio ?? open;
+  return Object.hasOwn(sounds, entityId) ? sounds[entityId] : undefined;
+}
+
 /**
  * Re-create instances for every entity pointing at `assetId`.
  *
@@ -276,6 +310,7 @@ export function resetEntityAudioGraph(): void {
   pendingImports.length = 0;
   assetIdByImportName.clear();
   appliedSignatures.clear();
+  levelAudio = null;
 }
 
 /**
@@ -297,4 +332,5 @@ export function resetEntityAudioGraphForScene(): void {
   audioManager.destroyAll();
   pendingImports.length = 0;
   appliedSignatures.clear();
+  levelAudio = null;
 }
