@@ -164,16 +164,25 @@ describe('GameComponentInspector', () => {
     );
   });
 
-  it('adds health that ends the game once the project has a screen for that, and says what happens at 0', () => {
+  it('adds health that ends the game to the player, once the project has a screen for that, and says what happens at 0', () => {
+    const controller = { type: 'characterController' as const, characterController: { speed: 5, jumpHeight: 2, gravityScale: 1, canDoubleJump: false } };
     useUIBuilderStore.setState({ screens: [{ name: 'Lost', showOnNoHealth: true } as UIScreen] });
+    // An enemy.
     setupStore({ primaryGameComponents: [] });
+    render(<GameComponentInspector />);
+    fireEvent.click(screen.getByText('Add'));
+    fireEvent.click(screen.getByText('Health'));
+    expect(mockAddGameComponent.mock.calls[0][1]).toMatchObject({ health: { respawnOnDeath: true } });
+    mockAddGameComponent.mockClear();
+    cleanup();
+    setupStore({ primaryGameComponents: [controller] });
     render(<GameComponentInspector />);
     fireEvent.click(screen.getByText('Add'));
     fireEvent.click(screen.getByText('Health'));
     const [, health] = mockAddGameComponent.mock.calls[0];
     expect(health).toMatchObject({ type: 'health', health: { respawnOnDeath: false } });
     cleanup();
-    setupStore({ primaryGameComponents: [health, { type: 'characterController', characterController: { speed: 5, jumpHeight: 2, gravityScale: 1, canDoubleJump: false } }] });
+    setupStore({ primaryGameComponents: [health, controller] });
     render(<GameComponentInspector />);
     expect(screen.getByText('At 0 the player has lost, and your screen "Lost" opens.')).toBeInTheDocument();
     useUIBuilderStore.setState({ screens: [] });
