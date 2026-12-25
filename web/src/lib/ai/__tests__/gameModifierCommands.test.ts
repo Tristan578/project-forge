@@ -31,7 +31,7 @@ describe('the commands of the game modifier', () => {
     const required = Object.keys(params).filter((param) => param.endsWith('*')).map((param) => param.slice(0, -1));
     expect(required.sort()).toEqual([...schema?.required ?? []].sort());
     for (const [param, hint] of Object.entries(params)) {
-      const published = schema?.properties?.[param.replace('*', '')];
+      const published = schema?.properties?.[param.replace(/\*$/, '')];
       expect(published, `${name}.${param}`).toBeDefined();
       if (published?.enum) expect(hint.split(' | ')).toEqual(published.enum);
       if (hint.startsWith('{')) for (const inner of namesIn(hint)) expect(at(published, inner), `${name}.${param}.${inner}`).toBeDefined();
