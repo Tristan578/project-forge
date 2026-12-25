@@ -1,0 +1,41 @@
+{
+  "id": "gdd-fox-berries",
+  "title": "Fox and Berries",
+  "description": "a platformer where a fox collects berries",
+  "projectType": "2d",
+  "estimatedScope": "small",
+  "styleDirective": "bright storybook forest",
+  "feelDirective": {
+    "mood": "cheerful",
+    "pacing": "medium",
+    "weight": "medium",
+    "referenceGames": [],
+    "oneLiner": "A nimble fox after every berry in the wood"
+  },
+  "constraints": [],
+  "systems": [
+    { "category": "movement", "type": "walk+jump", "config": {}, "priority": "core", "dependsOn": [] },
+    { "category": "world", "type": "platformer", "config": { "width": 40, "platforms": 3 }, "priority": "core", "dependsOn": [] },
+    { "category": "camera", "type": "side-scroll", "config": {}, "priority": "core", "dependsOn": ["movement"] },
+    { "category": "progression", "type": "collect-all", "config": {}, "priority": "core", "dependsOn": ["movement"] }
+  ],
+  "scenes": [
+    {
+      "name": "Forest",
+      "purpose": "The only level.",
+      "systems": ["movement", "world", "camera", "progression"],
+      "entities": [
+        { "name": "Fox", "role": "player", "systems": ["movement"], "appearance": "primitive:capsule" },
+        { "name": "Berry 1", "role": "interactable", "systems": [], "appearance": "primitive:sphere" },
+        { "name": "Berry 2", "role": "interactable", "systems": [], "appearance": "primitive:sphere" },
+        { "name": "Berry 3", "role": "interactable", "systems": [], "appearance": "primitive:sphere" },
+        { "name": "Berry 4", "role": "interactable", "systems": [], "appearance": "primitive:sphere" },
+        { "name": "Pine Tree", "role": "decoration", "systems": [], "appearance": "primitive:cone" },
+        { "name": "Main Camera", "role": "decoration", "systems": ["camera"], "appearance": "primitive:cube" },
+        { "name": "Sun Light", "role": "decoration", "systems": [], "appearance": "primitive:cube" }
+      ],
+      "transitions": []
+    }
+  ],
+  "assetManifest": []
+}

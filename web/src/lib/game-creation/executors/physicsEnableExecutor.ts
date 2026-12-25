@@ -6,6 +6,8 @@ import { makeStepError, successResult, failResult } from './shared';
 import { engineEntityId, waitForEngineFrame, sendCommands, type EngineCommand } from './engineDispatch';
 import { ENABLEABLE_ROLES, physicsProfileForRole } from '../physicsRoles';
 import { COLLIDER_FOR_SHAPE, SPAWNABLE_SHAPES } from '../entityShape';
+import type { PhysicsRole } from '../physicsRoles';
+import { physics2dForRole, togglePhysics2dCommand, updatePhysics2dCommand } from './sprite2d';
 
 /**
  * Turn spawned entities into physical bodies (PF-1213).
@@ -57,6 +59,7 @@ const physicsEntity = z.object({
 
 const inputSchema = z.object({
   entities: z.array(physicsEntity).min(1).max(512),
+  view2d: z.enum(['side', 'top']).optional(),
 });
 
 export const physicsEnableExecutor: ExecutorDefinition = {
@@ -111,7 +114,7 @@ export const physicsEnableExecutor: ExecutorDefinition = {
       );
     }
 
-    const { entities } = parsed.data;
+    const { entities, view2d = 'side' } = parsed.data;
 
     const toggleCommands: EngineCommand[] = [];
     const patchCommands: EngineCommand[] = [];
@@ -130,6 +133,15 @@ export const physicsEnableExecutor: ExecutorDefinition = {
         // filed as `decoration` and must not drop an invisible wall at the
         // origin), so it is recorded rather than warned about.
         skipped.push(entity.name ?? entity.entityId);
+        continue;
+      }
+
+      if (ctx.projectType === '2d') {
+        // `physicsProfileForRole` just answered, so the role is one of the table's.
+        const patch = physics2dForRole(entity.role as PhysicsRole, view2d);
+        toggleCommands.push(togglePhysics2dCommand(entity.entityId));
+        patchCommands.push(updatePhysics2dCommand(entity.entityId, patch));
+        enabledIds.push(entity.entityId);
         continue;
       }
 
@@ -222,7 +234,7 @@ export const physicsEnableExecutor: ExecutorDefinition = {
       return failResult(
         makeStepError(
           'COMMAND_FAILED',
-          'Engine rejected a toggle_physics command',
+          `Engine rejected a ${ctx.projectType === '2d' ? 'toggle_physics2d' : 'toggle_physics'} command`,
           this.userFacingErrorMessage,
         ),
       );
@@ -242,7 +254,7 @@ export const physicsEnableExecutor: ExecutorDefinition = {
       return failResult(
         makeStepError(
           'COMMAND_FAILED',
-          'Engine rejected an update_physics command',
+          `Engine rejected an ${ctx.projectType === '2d' ? 'update_physics2d' : 'update_physics'} command`,
           this.userFacingErrorMessage,
         ),
       );

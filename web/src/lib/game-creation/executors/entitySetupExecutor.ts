@@ -10,6 +10,7 @@ import {
   SPAWN_TRANSFORM_OPERATION,
 } from './engineDispatch';
 import { resolveEntityShape } from '../entityShape';
+import { spawnSpriteCommand, spritePlacementSchema } from './sprite2d';
 
 const entityBlueprintSchema = z.object({
   name: z.string().min(1).max(200),
@@ -27,6 +28,8 @@ const inputSchema = z.object({
   entityId: engineEntityId.optional(),
   scene: z.string().min(1),
   projectType: z.enum(['2d', '3d']),
+  /** 2D only: where the entity stands and which picture it shows (#10464). */
+  sprite: spritePlacementSchema.optional(),
 });
 
 export const entitySetupExecutor: ExecutorDefinition = {
@@ -65,13 +68,16 @@ export const entitySetupExecutor: ExecutorDefinition = {
 
     // `scene` stays a required input (a plan step that names no scene is malformed)
     // but is not dispatched — see the note on `commands` below.
-    const { entity, entityId, projectType } = parsed.data;
+    const { entity, entityId, projectType, sprite } = parsed.data;
     // Manifest: spawn_entity entityType is lowercase enum. Resolved by the
     // shared `entityShape` module rather than a local table, because
     // `physics_enable` has to derive the entity's COLLIDER from the same answer
     // — a second copy here would drift and leave a capsule player floating
     // inside a cuboid collider.
-    const entityType = resolveEntityShape(entity.role, entity.appearance, projectType);
+    // A 2D camera draws sprites only, so a 2D entity is one, never a mesh.
+    const entityType = projectType === '2d'
+      ? 'sprite'
+      : resolveEntityShape(entity.role, entity.appearance, projectType);
     const operationId = SPAWN_TRANSFORM_OPERATION;
 
     // Reuse an entity already confirmed in this run. A cache miss does not
@@ -93,10 +99,18 @@ export const entitySetupExecutor: ExecutorDefinition = {
       // entity without waiting for the async SELECTION_CHANGED round-trip. Every later
       // step in the plan binds to this id.
       const commands = [
-        {
-          command: 'spawn_entity',
-          payload: { entityType, name: entity.name, ...(entityId ? { id: entityId } : {}) },
-        },
+        projectType === '2d'
+          ? spawnSpriteCommand({
+              entityId,
+              name: entity.name,
+              position: sprite?.position ?? [0, 0],
+              textureAssetId: sprite?.textureAssetId,
+              sortingOrder: sprite?.sortingOrder ?? 0,
+            })
+          : {
+              command: 'spawn_entity',
+              payload: { entityType, name: entity.name, ...(entityId ? { id: entityId } : {}) },
+            },
       ];
 
       if (!sendCommands(ctx, commands)) {
@@ -111,6 +125,23 @@ export const entitySetupExecutor: ExecutorDefinition = {
             false,
             { effect: rejected },
           ),
+        );
+      }
+    }
+
+    // The view's carrier is in the scene so its settings are saved with it, and
+    // hidden because it is no part of the game. Sent after a frame: visibility
+    // is matched against entities that already exist.
+    if (sprite?.visible === false && entityId) {
+      await waitForEngineFrame();
+      if (ctx.signal.aborted) {
+        return failResult(
+          makeStepError('ABORTED', 'Executor was aborted mid-spawn', this.userFacingErrorMessage),
+        );
+      }
+      if (!sendCommands(ctx, [{ command: 'set_visibility', payload: { entityId, visible: false } }])) {
+        return failResult(
+          makeStepError('COMMAND_FAILED', 'Engine rejected hiding the camera', this.userFacingErrorMessage),
         );
       }
     }

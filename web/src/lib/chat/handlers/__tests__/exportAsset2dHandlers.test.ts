@@ -714,62 +714,7 @@ describe('handlers2d sprite commands', () => {
   // -------------------------------------------------------------------------
   // create_sprite
   // -------------------------------------------------------------------------
-  describe('create_sprite', () => {
-    it('spawns a plane entity and sets default sprite data', async () => {
-      const { result, store } = await invoke2d('create_sprite', {}, {
-        spawnEntity: vi.fn(() => 'new-ent-1'),
-        setSpriteData: vi.fn(),
-        updateTransform: vi.fn(),
-      });
-      expect(result.success).toBe(true);
-      // Fresh-scene path: primaryId is null; the handler targets spawnEntity's returned id.
-      expect(store.primaryId).toBeNull();
-      expect(store.spawnEntity).toHaveBeenCalledWith('plane', undefined);
-      expect(store.setSpriteData).toHaveBeenCalledWith('new-ent-1', expect.objectContaining({
-        sortingLayer: 'Default',
-        sortingOrder: 0,
-      }));
-      expect(result.result).toMatchObject({ entityId: 'new-ent-1' });
-    });
-
-    it('uses provided entityType, name, sortingLayer, sortingOrder', async () => {
-      const { result, store } = await invoke2d(
-        'create_sprite',
-        { entityType: 'cube', name: 'Hero', sortingLayer: 'Foreground', sortingOrder: 5 },
-        { spawnEntity: vi.fn(() => 'ent-hero'), setSpriteData: vi.fn(), updateTransform: vi.fn() },
-      );
-      expect(result.success).toBe(true);
-      expect(store.spawnEntity).toHaveBeenCalledWith('cube', 'Hero');
-      expect(store.setSpriteData).toHaveBeenCalledWith('ent-hero', expect.objectContaining({
-        sortingLayer: 'Foreground',
-        sortingOrder: 5,
-      }));
-    });
-
-    it('updates transform when position is provided', async () => {
-      const { store } = await invoke2d(
-        'create_sprite',
-        { position: [1, 2, 3] },
-        { spawnEntity: vi.fn(() => 'ent-pos'), setSpriteData: vi.fn(), updateTransform: vi.fn() },
-      );
-      expect(store.updateTransform).toHaveBeenCalledWith('ent-pos', 'position', { x: 1, y: 2, z: 3 });
-    });
-
-    it('returns error when spawnEntity returns no id (engine spawn failed)', async () => {
-      const { result } = await invoke2d('create_sprite', {}, {
-        spawnEntity: vi.fn(() => null),
-        setSpriteData: vi.fn(),
-        updateTransform: vi.fn(),
-      });
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('entity ID');
-    });
-
-    it('rejects invalid entityType', async () => {
-      const { result } = await invoke2d('create_sprite', { entityType: 'terrain' });
-      expect(result.success).toBe(false);
-    });
-  });
+  // `create_sprite` itself is covered in handlers2d.test.ts.
 
   // -------------------------------------------------------------------------
   // set_sprite_texture

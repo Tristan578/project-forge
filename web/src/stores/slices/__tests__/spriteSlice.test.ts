@@ -252,61 +252,48 @@ describe('spriteSlice', () => {
   });
 
   describe('spawnSprite', () => {
-    it('should dispatch spawn_sprite with all options', () => {
-      store.getState().spawnSprite({
+    it('sends every option under the id it answers with, so the next command can use it', () => {
+      const id = store.getState().spawnSprite({
         name: 'Hero',
-        textureAssetId: 'hero.png',
+        textureAssetId: 'builtin:hero',
         position: [1, 2, 3],
+        sortingLayer: 'Foreground',
+        sortingOrder: 5,
+        size: [2, 3],
+      });
+      expect(id).toEqual(expect.any(String));
+      expect(mockDispatch).toHaveBeenCalledWith('spawn_sprite', {
+        id,
+        name: 'Hero',
+        textureAssetId: 'builtin:hero',
+        position: [1, 2, 3],
+        customSize: [2, 3],
         sortingLayer: 'Foreground',
         sortingOrder: 5,
       });
-
-      expect(mockDispatch).toHaveBeenCalledWith('spawn_sprite', {
-        name: 'Hero',
-        textureAssetId: 'hero.png',
-        position: [1, 2, 3],
-        sortingLayer: 'Foreground',
-        sortingOrder: 5,
+      // An edit straight after must keep the picture and the size.
+      expect(store.getState().sprites[id as string]).toMatchObject({
+        textureAssetId: 'builtin:hero', customSize: [2, 3], sortingLayer: 'Foreground', sortingOrder: 5,
       });
     });
 
-    it('should dispatch spawn_sprite with no options', () => {
+    it('sizes a sprite without a size to the zoom it is seen at', () => {
       store.getState().spawnSprite();
-
-      expect(mockDispatch).toHaveBeenCalledWith('spawn_sprite', {
-        name: undefined,
-        textureAssetId: undefined,
-        position: undefined,
-        sortingLayer: undefined,
-        sortingOrder: undefined,
-      });
+      expect(mockDispatch).toHaveBeenLastCalledWith('spawn_sprite', expect.objectContaining({ customSize: [64, 64] }));
+      store.getState().applyCamera2dFromEngine({ zoom: 48, pixelPerfect: false, bounds: null });
+      store.getState().spawnSprite();
+      expect(mockDispatch).toHaveBeenLastCalledWith('spawn_sprite', expect.objectContaining({ customSize: [1, 1] }));
     });
 
-    it('should dispatch spawn_sprite with partial options', () => {
-      store.getState().spawnSprite({ name: 'BG' });
-
-      expect(mockDispatch).toHaveBeenCalledWith('spawn_sprite', {
-        name: 'BG',
-        textureAssetId: undefined,
-        position: undefined,
-        sortingLayer: undefined,
-        sortingOrder: undefined,
-      });
+    it('gives a 2D position a depth', () => {
+      store.getState().spawnSprite({ position: [10, 20] });
+      expect(mockDispatch).toHaveBeenCalledWith('spawn_sprite', expect.objectContaining({ position: [10, 20, 0] }));
     });
 
-    it('should normalize 2D position [x, y] to [x, y, 0]', () => {
-      store.getState().spawnSprite({
-        name: 'Sprite2D',
-        position: [10, 20],
-      });
-
-      expect(mockDispatch).toHaveBeenCalledWith('spawn_sprite', {
-        name: 'Sprite2D',
-        textureAssetId: undefined,
-        position: [10, 20, 0],
-        sortingLayer: undefined,
-        sortingOrder: undefined,
-      });
+    it('answers nothing for a sprite the engine refused', () => {
+      mockDispatch.mockReturnValueOnce({ success: false, error: 'no' });
+      expect(store.getState().spawnSprite({ name: 'Hero' })).toBeUndefined();
+      expect(store.getState().sprites).toEqual({});
     });
 
     it('should not dispatch when no dispatcher is set', () => {

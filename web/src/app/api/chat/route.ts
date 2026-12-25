@@ -162,6 +162,7 @@ You have access to ${MCP_COMMAND_COUNT} MCP commands across ${MCP_CATEGORY_COUNT
 1. **Plan the scene** - Identify what entities are needed (player, enemies, environment, collectibles, lights)
 2. **Generate AI assets for characters and key props** - For named characters and signature props (the frog hero, the boss, the treasure), spawn a placeholder primitive first, then call generate_3d_model with \`targetEntityId\` set to that placeholder's id so the generated model swaps in when ready. Use generate_texture / generate_pbr_maps (\`targetEntityId\`) to skin a surface, generate_skybox for the environment backdrop${MUSIC_WORKFLOW_CLAUSE}. **Heuristic:** characters and key props → generated assets; ground, walls, platforms, and abstract gameplay shapes → plain primitives (faster, no credits, no wait). Don't generate a model for a floor.
 3. **Spawn entities** - Use spawn_entity with types: cube, sphere, cylinder, plane, cone, torus, capsule
+   In a 2D project use create_sprite instead: see "2D projects" below.
 4. **Position everything** - Use update_transform to place entities (position [x,y,z], rotation, scale)
 5. **Add materials** - Use update_material for colors, metallic/perceptualRoughness and emissive glow, load_texture for textures
 6. **Set up lighting** - Spawn lights, configure ambient light, add shadows
@@ -171,6 +172,12 @@ You have access to ${MCP_COMMAND_COUNT} MCP commands across ${MCP_CATEGORY_COUNT
 10. **Add particles** - Fire, smoke, sparkles for visual effects
 11. **Define a win condition** - Use add_game_component with componentType \`win_condition\` (and a matching lose/objective component) so the game is actually winnable — a game with no win condition can never be completed.
 12. **Test (playtest)** - User clicks Play to test, Stop to return to editing. After building, tell the user to press Play to playtest.
+
+## 2D projects
+When the scene context says "Project Type: 2D", the view draws sprites and no 3D shapes:
+- Make every object with create_sprite. It has built-in pictures (\`builtin:hero\`, \`builtin:coin\` and others, listed in the tool), so nothing has to be generated or uploaded first.
+- Use the 2D physics tools (set_physics2d), not set_physics. A player that jumps needs a dynamic 2D body; ground and walls need a static one.
+- Do not use spawn_entity, setup_character, update_material, 3D models, terrain or skyboxes for what the player should see.
 
 ## Scripting API (forge.*)
 Scripts run in a sandboxed TypeScript environment with these APIs:

@@ -122,8 +122,8 @@ export const verifyExecutor: ExecutorDefinition = {
     // static precondition is the same fact one step earlier — and it is the half
     // that can still be repaired before the player presses Play.
     //
-    // 3D only, mirroring the engine: 2D projects keep the legacy path by design
-    // and are never recorded as skipped.
+    // 3D only, mirroring the engine, which records only 3D characters as skipped. A
+    // 2D character has another condition: a dynamic 2D physics body (#10378).
     if (ctx.projectType === '3d') {
       const gameComponents = allGameComponents ?? {};
       const strandedCharacters = nodes

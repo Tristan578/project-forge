@@ -3,7 +3,7 @@
   "commands": [
     {
       "name": "spawn_entity",
-      "description": "Create a new entity in the scene (mesh primitive or light)",
+      "description": "Create a new entity in the scene (mesh primitive or light). In a 2D project use create_sprite: its view draws no 3D shapes",
       "category": "scene",
       "parameters": {
         "type": "object",
@@ -9726,17 +9726,6 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "entityType": {
-            "type": "string",
-            "enum": [
-              "plane",
-              "cube",
-              "sphere",
-              "cylinder",
-              "capsule"
-            ],
-            "description": "Carrier mesh spawned to hold the sprite (default plane)"
-          },
           "name": {
             "type": "string",
             "description": "Entity name"
@@ -9752,7 +9741,16 @@
           },
           "textureAssetId": {
             "type": "string",
-            "description": "Asset ID for sprite texture"
+            "description": "Asset ID of an uploaded texture, or a built-in picture: builtin:hero, builtin:fox, builtin:person, builtin:slime, builtin:berry, builtin:coin, builtin:gem, builtin:star, builtin:flag, builtin:door, builtin:spikes, builtin:crate, builtin:tree"
+          },
+          "size": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "[width, height] in world units (default: about one object at the current 2D zoom)"
           },
           "sortingLayer": {
             "type": "string",
@@ -9789,7 +9787,7 @@
           },
           "textureAssetId": {
             "type": "string",
-            "description": "Asset ID for texture"
+            "description": "Asset ID of an uploaded texture, or a built-in picture: builtin:hero, builtin:fox, builtin:person, builtin:slime, builtin:berry, builtin:coin, builtin:gem, builtin:star, builtin:flag, builtin:door, builtin:spikes, builtin:crate, builtin:tree"
           }
         },
         "required": [
@@ -10426,7 +10424,7 @@
           },
           "gravityScale": {
             "type": "number",
-            "description": "Gravity multiplier"
+            "description": "Gravity multiplier. Use 0 for a game seen from above: a character then moves in all four directions and does not jump"
           },
           "isSensor": {
             "type": "boolean",

@@ -51,6 +51,7 @@ The `.forge` file is a JSON document containing:
 - Environment settings
 - Post-processing settings
 - The project's dimension, 2D or 3D (see below)
+- The 2D view of a 2D scene: zoom, bounds and pixel snapping (see below)
 - The scene's completion mode, when one has been chosen (see below)
 - The scene's music arrangement
 - The audio mixer: the buses with their volume, mute, solo and effects
@@ -64,6 +65,9 @@ Whether the project is 2D or 3D. In 2D mode the engine renders through an orthog
 It is stored as `metadata.projectType`, `"2d"` or `"3d"`, inside the `.forge` file. The engine writes it on every save from its own project-type state, and on every load applies the type the file states, so it travels with the scene everywhere the scene goes: the `.forge` download, auto-save, cloud save, scene switching, checkpoints, the publication snapshot a `/play` link serves, remixes, forks and the HTML/ZIP exports. A scene created inside a project (Scene Browser, the AI's `create_scene`, a generated game's first scene) states the project's current type from the start. After every load the engine reports the type now in force to the editor, so a reopened 2D project comes back with its 2D tools available without an AI turn (#10227).
 
 **Rule for files without the key.** A file with no `metadata.projectType` — every scene saved before the key existed, at any `formatVersion`, and any scene written without one — does not change the project's type when it is loaded: the engine keeps whatever type the session is in, and reports that type. So switching to such a scene inside a 2D project keeps the project 2D, as does restoring an auto-save, restoring a checkpoint or importing an older `.forge` file mid-session. Opened cold — a fresh editor or `/play` session — the engine starts in 3D, so such a file comes up 3D, exactly as before the key existed; it gains the key on its next save. Opening a project in the editor always counts as a cold open, even when the tab's engine is still running from the previous project (the engine survives a client-side hop between projects): a project scene with no key is opened as 3D, never as the type the previous project left behind (#10374). A project created from the dashboard states `"3d"` from the start. (A 2D game published before the key existed therefore still plays in 3D until it is republished; tracked in #10368.) An explicit `null` counts as no key. A value that is not `"2d"` or `"3d"` is refused by the engine as an invalid scene file, in the same way as any other unknown value in the format; the type is never guessed from the entities. No `formatVersion` change: the key is optional, and a bump would be refused by every engine already deployed.
+
+### 2D view
+A 2D scene saves its view as an optional top-level `camera2d` key: `zoom`, `pixel_perfect` and `bounds`. Loading the scene applies it, in the editor, on `/play` and in an export. A 2D scene without the key opens at zoom 1, one screen pixel to a unit, as every 2D scene did before the key existed. A 3D scene never carries it. No `formatVersion` change: the key is optional (#10464).
 
 ### Completion mode
 How the game counts as complete: `win`, `endless`, `sandbox` or `narrative`. It is set from **Scene Settings → Completion mode** or by the AI (`set_completion_mode`, or a generated game's brief), and it decides whether **Play** and orchestrator verification require a win condition. Only `win` requires one; a win condition the scene does have is validated in every mode.

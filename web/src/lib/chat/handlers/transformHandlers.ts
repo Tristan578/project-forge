@@ -34,6 +34,13 @@ export const transformHandlers: Record<string, ToolHandler> = {
       position: { validate: vec3(), optional: true },
     });
     if (p.error) return p.error;
+    // The view of a 2D project draws no 3D shapes, so the object would never be seen.
+    if (store.projectType === '2d' && !p.data.entityType.endsWith('_light')) {
+      return {
+        success: false,
+        error: `This is a 2D project, whose view does not draw a ${p.data.entityType}. Use create_sprite instead.`,
+      };
+    }
     const newId = store.spawnEntity(p.data.entityType, p.data.name, p.data.position);
     if (!newId) {
       // The schema already rejects non-spawnable types, so a falsy id here means the
