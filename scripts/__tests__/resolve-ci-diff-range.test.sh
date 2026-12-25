@@ -448,6 +448,7 @@ pin "ci.yml passes the push before SHA into the resolver (#9495)" \
   "$CI_YML" 'PUSH_BEFORE_SHA: \$\{\{ github\.event\.before \}\}'
 pin "ci-gate takes the proof from the resolver, not from the pair of commits" \
   "$CI_YML" '^          PROVEN: \$\{\{ steps\.refs\.outputs\.proven \}\}$'
+# shellcheck disable=SC2016  # the pattern is about the text of the workflow
 pin "codeql.yml compares with where the branch left main too (#10834)" \
   "$REPO_ROOT/.github/workflows/codeql.yml" '^ +CHANGED=\$\(git diff --name-only "\$BASE_SHA\.\.\.\$HEAD_SHA"\)$'
 pin "ci-gate may read the runs that the resolver asks for" \
