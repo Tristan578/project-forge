@@ -23,8 +23,7 @@ The Asset Panel at the bottom of the editor manages imported files. Drag and dro
 ### MCP Commands
 ```json
 {"command": "import_gltf", "params": {"dataBase64": "...", "name": "Character"}}
-{"command": "import_texture", "params": {"url": "data:...", "name": "Wood", "slot": "base_color"}}
-{"command": "import_audio", "params": {"url": "data:...", "name": "Explosion"}}
+{"command": "import_audio", "params": {"dataBase64": "...", "name": "Explosion"}}
 ```
 
 ## Applying Assets
@@ -37,8 +36,10 @@ Imported glTF models spawn as entities with their meshes, materials, and animati
 2. In the Material Inspector, click a texture slot
 3. Choose the imported texture
 
+The assistant imports a texture straight into a slot of an object:
+
 ```json
-{"command": "set_material_texture", "params": {"entityId": "entity_1", "slot": "base_color", "assetId": "asset_001"}}
+{"command": "load_texture", "params": {"dataBase64": "data:image/png;base64,...", "name": "Wood", "entityId": "entity_1", "slot": "base_color"}}
 ```
 
 ### Audio

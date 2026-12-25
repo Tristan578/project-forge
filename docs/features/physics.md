@@ -1,6 +1,6 @@
 ---
 lastVerified: 2026-03-15
-relatedCommands: [set_physics, set_debug_physics, set_gravity, apply_force, apply_impulse, set_velocity, add_joint, remove_joint, set_physics_2d, add_joint_2d]
+relatedCommands: [update_physics, toggle_physics, toggle_debug_physics, apply_force, create_joint, remove_joint, set_physics2d, get_joint_2d]
 relatedFiles: [web/src/stores/slices/physicsSlice.ts, engine/src/core/commands/physics.rs, engine/src/bridge/physics.rs, engine/src/core/physics.rs]
 ---
 
@@ -20,7 +20,7 @@ SpawnForge uses the Rapier physics engine for real-time 3D physics. Physics runs
 
 ### MCP Commands
 ```json
-{"command": "set_physics", "params": {
+{"command": "update_physics", "params": {
   "entityId": "entity_1",
   "bodyType": "dynamic",
   "colliderShape": "cuboid",
@@ -69,15 +69,15 @@ forge.physics.applyImpulse(entityId, 0, 5, 0);
 ```
 
 ## Debug Visualization
-Enable physics debug wireframes to see collider shapes:
+Debug wireframes show the collider shapes. This command switches them on, and off again:
 ```json
-{"command": "set_debug_physics", "params": {"enabled": true}}
+{"command": "toggle_debug_physics", "params": {}}
 ```
 
 ## Gravity
-Set global gravity (default: [0, -9.81, 0]):
+Gravity pulls down with 9.81. How strongly it pulls is set for each object:
 ```json
-{"command": "set_gravity", "params": {"gravity": [0, -15.0, 0]}}
+{"command": "update_physics", "params": {"entityId": "entity_1", "gravityScale": 1.5}}
 ```
 
 ## Tips

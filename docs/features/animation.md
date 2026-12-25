@@ -20,6 +20,8 @@ When you select an entity with animations, the Inspector shows the **Animation**
 - **Blend Weights** — per-clip weight sliders for blending multiple animations
 
 ## MCP Commands
+`play_animation` fades from the clip that is playing into the new one.
+
 ```json
 {"command": "play_animation", "params": {"entityId": "entity_1", "clipName": "Walk", "crossfadeSecs": 0.3}}
 {"command": "pause_animation", "params": {"entityId": "entity_1"}}
@@ -28,7 +30,6 @@ When you select an entity with animations, the Inspector shows the **Animation**
 {"command": "set_animation_loop", "params": {"entityId": "entity_1", "looping": true}}
 {"command": "set_animation_blend_weight", "params": {"entityId": "entity_1", "clipName": "Walk", "weight": 0.7}}
 {"command": "set_clip_speed", "params": {"entityId": "entity_1", "clipName": "Run", "speed": 1.2}}
-{"command": "crossfade_animation", "params": {"entityId": "entity_1", "fromClip": "Walk", "toClip": "Run", "durationSecs": 0.5}}
 ```
 
 ## Script API
