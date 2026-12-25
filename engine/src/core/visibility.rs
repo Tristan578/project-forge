@@ -42,12 +42,14 @@ pub fn handle_set_visibility(
 mod tests {
     use super::*;
     use bevy::camera::visibility::{VisibilityPlugin, VisibilitySystems};
+    use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 
     /// Registered as in `bridge/mod.rs`, with Bevy's own systems that decide what is drawn.
     fn app() -> App {
         let mut app = App::new();
         app.add_plugins((bevy::asset::AssetPlugin::default(), VisibilityPlugin))
             .init_asset::<Mesh>()
+            .init_asset::<SkinnedMeshInverseBindposes>()
             .add_systems(PostUpdate, sync_visibility.before(VisibilitySystems::VisibilityPropagate));
         app
     }
