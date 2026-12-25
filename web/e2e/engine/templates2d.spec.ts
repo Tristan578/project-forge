@@ -180,7 +180,16 @@ function playThrough(page: Page, game: Game): Promise<string[]> {
         }
         hold([]);
         const { standing } = move;
-        if (standing !== undefined) await until(`landing at ${standing}`, () => Math.abs((at()?.y ?? 0) - standing) < 0.1);
+        if (standing !== undefined) {
+          // At rest there, and not on the way up past it.
+          let [last, still] = [Infinity, 0];
+          await until(`landing at ${standing}`, () => {
+            const height = at()?.y ?? 0;
+            still = Math.abs(height - last) < 0.005 && Math.abs(height - standing) < 0.1 ? still + 1 : 0;
+            last = height;
+            return still >= 3;
+          });
+        }
       }
       log.push(`${JSON.stringify(move)} -> ${JSON.stringify(at())}`);
     }
