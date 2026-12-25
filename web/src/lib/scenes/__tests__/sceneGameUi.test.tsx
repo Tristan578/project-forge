@@ -37,7 +37,7 @@ const THEME: UITheme = {
   primaryColor: '#111111', secondaryColor: '#222222', backgroundColor: '#333333', textColor: '#444444',
   fontFamily: 'Georgia', fontSize: 21, borderRadius: 7,
 };
-const PRESETS: ScreenPreset[] = ['blank', 'hud', 'main_menu', 'pause_menu', 'game_over', 'inventory', 'dialog'];
+const PRESETS: ScreenPreset[] = ['blank', 'hud', 'main_menu', 'pause_menu', 'victory', 'game_over', 'inventory', 'dialog'];
 const WIDGETS: WidgetType[] = [
   'text', 'image', 'button', 'progress_bar', 'panel', 'grid', 'scroll_view', 'slider', 'toggle', 'minimap',
 ];

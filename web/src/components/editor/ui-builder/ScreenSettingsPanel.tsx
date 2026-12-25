@@ -89,6 +89,31 @@ export function ScreenSettingsPanel() {
           />
           <span className="text-zinc-400">Pause the game while it is open</span>
         </label>
+
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={activeScreen.showOnWin === true}
+            onChange={(e) => handleChange('showOnWin', e.target.checked)}
+            className="rounded border-zinc-700 bg-zinc-800 text-blue-600"
+          />
+          <span className="text-zinc-400">Show when the game is won</span>
+        </label>
+
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={activeScreen.showOnNoHealth === true}
+            onChange={(e) => handleChange('showOnNoHealth', e.target.checked)}
+            className="rounded border-zinc-700 bg-zinc-800 text-blue-600"
+          />
+          <span className="text-zinc-400">Show when the player has no health left</span>
+        </label>
+        {activeScreen.showOnNoHealth && (
+          <p className="text-[10px] text-zinc-400">
+            The player is the object with a Character Controller. It needs a Health component with <b>Respawn</b> off. Otherwise the player comes back, and this screen does not open.
+          </p>
+        )}
       </div>
 
       {/* Background */}

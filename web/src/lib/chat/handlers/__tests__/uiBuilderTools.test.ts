@@ -1,9 +1,10 @@
 /** What the assistant builds with its tools, in the real store, read the way that Play reads it. */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { widgetValue } from '@/lib/gameUi/widgetValues';
 import type { StateValue } from '@/lib/gameUi/values';
 import type { ToolCallContext } from '../types';
+import { gameplayHandlers } from '../gameplayHandlers';
 import { uiBuilderHandlers } from '../uiBuilderHandlers';
 
 const ctx = { store: { scenes: [] } } as unknown as ToolCallContext;
@@ -48,6 +49,26 @@ describe('set_ui_binding', () => {
 });
 
 describe('the other tools', () => {
+  it('let new health of the player end the game once there is a screen for that, and that of an enemy come back', async () => {
+    const addGameComponent = vi.fn();
+    const store = { addGameComponent, allGameComponents: { hero: [{ type: 'characterController' }] }, activeSceneId: 'one' };
+    const add = (properties?: object, entityId = 'hero') => gameplayHandlers.add_game_component({ entityId, componentType: 'health', properties }, { store } as unknown as ToolCallContext);
+    await add();
+    await call('create_ui_screen', { name: 'Lost', preset: 'game_over' });
+    await add({ maxHp: 5 });
+    await add({ respawnOnDeath: true });
+    await add({}, 'enemy');
+    expect(addGameComponent.mock.calls.map(([, { health }]) => health.respawnOnDeath)).toEqual([true, false, true, true]);
+  });
+
+  it('make end screens that open on their own', async () => {
+    await call('create_ui_screen', { name: 'Won', preset: 'victory' });
+    await call('create_ui_screen', { name: 'Lost', preset: 'game_over' });
+    await call('create_ui_screen', { name: 'Own', showOnWin: true });
+    await call('update_ui_screen', { screenId: 'Lost', showOnNoHealth: false });
+    expect(useUIBuilderStore.getState().screens.slice(1)).toMatchObject([{ showOnWin: true, blockInput: true }, { showOnNoHealth: false }, { showOnWin: true }]);
+  });
+
   it('find screens and widgets by name, and keep the settings that are not named', async () => {
     await call('add_ui_widget', { screenId: 'HUD', type: 'button', name: 'buy', config: { label: 'Buy' } });
     expect(widget().config).toMatchObject({ label: 'Buy', action: { type: 'none' }, hoverStyle: { opacity: 0.8 } });

@@ -88,6 +88,8 @@ The renderer uses plain DOM calls. Layout rules stay in `widgetRenderer.ts`, whi
 
 A bar bound to `health` follows the Health component of the player, which the engine reports with `PLAYER_HEALTH_CHANGED` (#10656). `score` counts what the player collects. A script that sets either with `forge.state.set` has the last word.
 
+A screen can open on its own when the game is won (`showOnWin`) or when the player has no health left (`showOnNoHealth`, #10701). The session decides it from the same health that a bar shows, after three frames without any, because the engine takes one to put back a player who respawns.
+
 ### State, and which copy counts
 
 Bindings and `{{...}}` name keys of `forge.state`.

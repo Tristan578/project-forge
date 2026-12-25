@@ -219,6 +219,10 @@ export interface UIScreen {
   blockInput: boolean;
   /** The game stands still while it is open. */
   pausesGame?: boolean;
+  /** It opens when the game is won, in place of the built-in message. */
+  showOnWin?: boolean;
+  /** It opens when the player has no health left. */
+  showOnNoHealth?: boolean;
   /** The scenes it shows in, by id; `null` for every scene (`lib/ui/screenScenes.ts`). */
   sceneIds: string[] | null;
   /**
@@ -244,7 +248,7 @@ export interface GameUIData {
   globalTheme: UITheme | null;
 }
 
-export type ScreenPreset = 'blank' | 'hud' | 'main_menu' | 'pause_menu' | 'game_over' | 'inventory' | 'dialog';
+export type ScreenPreset = 'blank' | 'hud' | 'main_menu' | 'pause_menu' | 'victory' | 'game_over' | 'inventory' | 'dialog';
 
 export type UIUndoAction =
   | { type: 'add_screen'; screen: UIScreen }

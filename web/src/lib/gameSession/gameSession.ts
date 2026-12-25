@@ -5,6 +5,7 @@
  * A plain module, used by the editor's Play and by the player of published games. What is
  * different between the two comes in as a {@link GameSessionHost}.
  */
+import { showsInScene } from '@/lib/ui/screenScenes';
 import { refusalOf } from '@/lib/engine/playSceneLoad';
 import { createGameScreens, type GameScreens } from '@/lib/gameUi/gameScreens';
 import { createGameState, type GameState } from '@/lib/gameUi/gameState';
@@ -26,6 +27,8 @@ export const QUICK_RESTART_MS = 1000;
 /** By then the engine has reported the health of the player, if they have any. */
 export const HEALTH_DUE_MS = 1000;
 const NO_HEALTH = 'A health bar is hidden, because the player has no health. Add a Health component to the object with the Character Controller, or set "health" with forge.state in a script.';
+/** So many frames without health are the end of a player. */
+export const FRAMES_WITHOUT_HEALTH = 3;
 /** How long scripts have to show an end screen of their own after a win. */
 export const SHOW_WIN_AFTER_MS = 300;
 export const MAX_QUICK_RESTARTS = 5;
@@ -143,6 +146,15 @@ export function createGameSession(host: GameSessionHost): GameSession {
   /** The game has shown an end screen of its own. */
   let hasEndScreen = false;
   let healthTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The player has had health in this game. */
+  let wasAlive = false;
+  let hasLost = false;
+  /** The author's own Game Over screen has opened. A later win does not change that. */
+  let lostScreenShown = false;
+  /** Frames since then in which they had none. */
+  let framesWithout = 0;
+  /** Opens the screens that the author has chosen for a moment, and returns whether there are any. */
+  let openFor: ((moment: 'showOnWin' | 'showOnNoHealth') => boolean) | null = null;
   let pauseTimer: ReturnType<typeof setTimeout> | undefined;
   let startedAt = 0;
   let quickRestarts = 0;
@@ -214,7 +226,9 @@ export function createGameSession(host: GameSessionHost): GameSession {
     menuIsHandled = false;
     clearTimeout(healthTimer);
     menusAtWin = null;
-    winShown = winMayShow = hasEndScreen = false;
+    winShown = winMayShow = hasEndScreen = wasAlive = hasLost = lostScreenShown = false;
+    framesWithout = 0;
+    openFor = null;
     endHealth();
     runner?.stop();
     runner = null;
@@ -266,11 +280,30 @@ export function createGameSession(host: GameSessionHost): GameSession {
     host.won();
     // Its scripts hear of the win and may open a screen for it.
     menusAtWin = new Set(openMenus());
+    if (lostScreenShown || openFor?.('showOnWin')) hasEndScreen = true;
     winTimer = setTimeout(() => {
       winMayShow = true;
       changed();
     }, SHOW_WIN_AFTER_MS);
     return true;
+  };
+
+  /**
+   * Whether the player has just lost the last of their health. The engine takes a frame to put
+   * back a player who respawns, so one frame without health is not the end.
+   */
+  const followHealth = () => {
+    const health = ui?.state.get('health');
+    if (hasLost || typeof health !== 'number') return;
+    if (health > 0) {
+      wasAlive = true;
+      framesWithout = 0;
+      return;
+    }
+    framesWithout += 1;
+    if (!wasAlive || framesWithout < FRAMES_WITHOUT_HEALTH) return;
+    hasLost = true;
+    if (!won) lostScreenShown = openFor?.('showOnNoHealth') ?? false;
   };
 
   const reported = new Set<string>();
@@ -297,6 +330,11 @@ export function createGameSession(host: GameSessionHost): GameSession {
     const { screens: all, whole } = withinLimits(authored?.screens ?? []);
     if (!whole) reportOnce(`A game can have ${MAX_SCREENS} screens with ${MAX_WIDGETS.toLocaleString('en')} widgets. The others are left out.`);
     const screens = createGameScreens(all, sceneId, changed);
+    openFor = (moment) => {
+      const chosen = all.filter((screen) => screen[moment] && showsInScene(screen, sceneId));
+      for (const { id } of chosen) screens.act('show', id);
+      return chosen.length > 0;
+    };
     const keys = keysOfScreens(all);
     const values = createGameState(keys, scripts && ((write) => post?.({ type: 'UI_WRITE', ...write })), changed);
     state = values;
@@ -485,6 +523,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     },
     tick: (frame) => {
       if (!isPlaying()) return;
+      followHealth();
       if (runner) return runner.tick(frame);
       // Without scripts nobody else keeps the time. The first frame after a pause has no length.
       const now = performance.now();

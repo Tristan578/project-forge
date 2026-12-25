@@ -17,6 +17,7 @@ import type {
   ExecutorContext,
   UserTier,
 } from '@/lib/game-creation/types';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import type { ProjectType } from './types';
 import { buildPlan } from '@/lib/game-creation/planBuilder';
 import { runPipeline } from '@/lib/game-creation/pipelineRunner';
@@ -750,6 +751,7 @@ export const createOrchestratorSlice: StateCreator<
         dispatchCommand: dispatcher,
         dispatchCommandBatch: getCommandBatchDispatcher() ?? undefined,
         getStore: () => useEditorStore.getState(),
+        getScreens: () => useUIBuilderStore.getState().screens,
         projectType: currentPlan.gdd.projectType,
         userTier: tier as UserTier,
         signal,
