@@ -39,12 +39,12 @@ test.describe('A first game @engine @engine-smoke', () => {
     await editor.load();
 
     await pressPlay(page);
-    await expect(page.getByText('there is no way to win yet')).toBeVisible();
+    await expect(page.getByText('You can play, but there is no way to win yet.')).toBeVisible();
     await page.getByRole('button', { name: 'Add a goal' }).click();
     await expect(page.getByText('Added a goal.', { exact: false })).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
 
     await pressPlay(page);
-    await expect(page.getByText('there is no way to win yet')).toHaveCount(0);
+    await expect(page.getByText('You can play, but there is no way to win yet.')).toHaveCount(0);
     expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().noWayToWin)).toBe(false);
 
     // The keys work without a click into the view.

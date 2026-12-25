@@ -439,7 +439,7 @@ test.describe('Pipeline through the live engine @engine @engine-smoke', () => {
     await expect(playBtn).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
     await playBtn.click();
     await expect(page.getByRole('status').filter({ hasText: 'Playing' })).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
-    await expect(page.getByText('there is no way to win yet')).toBeVisible();
+    await expect(page.getByText('You can play, but there is no way to win yet.')).toBeVisible();
     await page.getByRole('button', { name: 'Stop', exact: true }).click();
     await page.waitForFunction(() => (window as unknown as StoreHandle).__EDITOR_STORE.getState().engineMode === 'edit');
 
