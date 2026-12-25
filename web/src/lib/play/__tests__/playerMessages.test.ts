@@ -38,6 +38,8 @@ describe('player messages', () => {
   it('cuts the engine\'s own words about a render error', () => {
     const read = (payload: unknown) => readFrameMessage(envelope({ type: 'render-error', payload } as never));
     expect(read({ outcome: 'stopped', detail: 'x'.repeat(5000) })).toEqual({ type: 'render-error', payload: { outcome: 'stopped', detail: 'x'.repeat(2000) } });
+    expect(read({ errorClass: 'internal', outcome: 'stopped', detail: 'x', occurrence: 2, html: '<b>', later: {} }))
+      .toEqual({ type: 'render-error', payload: { errorClass: 'internal', outcome: 'stopped', detail: 'x', occurrence: 2 } });
     expect(read('text')).toBeNull();
     expect(read(null)).toBeNull();
   });

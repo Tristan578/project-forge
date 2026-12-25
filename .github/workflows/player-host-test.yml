@@ -2,14 +2,13 @@ name: Player Host Test
 
 # The published-game player on its own domain (specs/2026-12-22-published-game-runtime.md):
 # the host's handler, its way to production, and what a game can reach in three browser
-# engines. It runs and reports on every pull request, so that it can be a required check,
-# and skips its work when nothing of the player changed (scripts/player-changes.mjs).
+# engines. ci.yml calls it when the player can be affected (scripts/player-changes.mjs), and
+# `CI Success` needs it. Every step runs: a condition here could turn that check green
+# without a test. scripts/__tests__/check-ci-success.test.sh pins that.
 on:
-  pull_request:
-
-concurrency:
-  group: player-host-test-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
+  # By hand, on any branch. CI Success does not look at such a run.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,36 +19,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      # The merge of the pull request, and its first parent: what the base branch has.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
 
-      - name: See whether the player can be affected
-        id: changes
-        run: |
-          set -euo pipefail
-          git diff --name-only HEAD^1 HEAD | node scripts/player-changes.mjs
-
       - name: Install dependencies
-        if: steps.changes.outputs.changed != 'false'
         run: npm ci
 
       - name: Test the host
-        if: steps.changes.outputs.changed != 'false'
         working-directory: infra/player-host
         run: npm test
 
       - name: Test the way to production
-        if: steps.changes.outputs.changed != 'false'
         run: node --test scripts/__tests__/player-deploy.test.mjs
 
       - name: Install Playwright browsers (chromium, firefox, webkit)
-        if: steps.changes.outputs.changed != 'false'
         timeout-minutes: 18
         working-directory: web
         env:
@@ -57,6 +43,5 @@ jobs:
         run: bash ../scripts/install-playwright-ci.sh browsers chromium firefox webkit
 
       - name: Test the player in three engines
-        if: steps.changes.outputs.changed != 'false'
         working-directory: web
         run: npx playwright test --config playwright.player.config.ts

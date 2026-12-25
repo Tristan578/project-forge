@@ -155,7 +155,7 @@ The module is `lib/scripting/scriptRunner.ts`. It gets everything through a `Scr
 
 ### PR 3: Run scripts, HUD and win message in published games
 
-**Before it merges,** the job in `player-host-test.yml` must be part of what `CI Success` needs, because `main` requires only that check. The job already runs and reports on every pull request.
+`main` requires only the check `CI Success`, so the player's tests are part of it (`player-tests` in `ci.yml`, [#10605](https://github.com/Tristan578/project-forge/issues/10605)). They run when a change can affect the player.
 
 Uses PR 1 and PR 2. Passes on ticks, input, collisions, game events, ground contact and raycast answers, and handles camera calls. Behind a switch that turns scripts off for all published games without a deployment: a boolean in the PostHog flag evaluator that already serves the provider kill switches (`lib/flags/posthogFlags.ts`), read by `/api/play` and sent with the game. Call it `published-game-scripts`. The evaluator needs `POSTHOG_PERSONAL_API_KEY` and `NEXT_PUBLIC_POSTHOG_KEY`, and answers with the caller's default when they are missing, the flag is unknown or nothing is cached, so the default must be **off**. A change takes effect in about 30 seconds on a busy server. The first request after a quiet period can still see the old value, and games that are already open keep running.
 
