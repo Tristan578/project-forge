@@ -5,6 +5,7 @@ import { notifyCaptureWorkloadChange, observeCaptureGraph } from '@/lib/perf/cap
 
 import { useEditorStore, type SceneGraph, type TransformData, type SnapSettings, type CameraPreset, type CoordinateMode, type EngineMode } from '@/stores/editorStore';
 import { saveAutoSave } from '@/lib/sceneFile';
+import { settleReparent } from '@/lib/engine/reparentResults';
 import { showError } from '@/lib/toast';
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { keepRecoveryCopy, recoverySceneLoaded } from '@/lib/storage/autoSave';
@@ -190,8 +191,9 @@ export function handleTransformEvent(
     }
 
     case 'REPARENT_RESULT': {
-      const payload = castPayload<{ success: boolean; entityId: string; error?: string }>(data);
-      if (!payload.success) {
+      const payload = castPayload<{ success: boolean; entityId: string; requestId?: string | null; error?: string }>(data);
+      const isReported = settleReparent(payload.requestId, payload.success, payload.error);
+      if (!payload.success && !isReported) {
         console.error(
           `Failed to reparent entity ${payload.entityId}: ${payload.error}`
         );
