@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLAYER_SCRIPTS_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { MAX_DROPPED_MESSAGES } from '@/lib/scripting/scriptLimits';
+import spriteWire from '@/lib/sprite/__tests__/spriteAnimationWire.fixture.json';
 import { WATCHDOG_TIMEOUT_MS } from '@/lib/scripting/scriptRunner';
 import { createGameScripts } from '../gameScripts';
 import { createScreen } from '../screen';
@@ -25,7 +26,7 @@ const ready = () => worker().say({ type: 'policy', locked: true });
 
 const SCENE = {
   entities: [
-    { entityId: 'hero', name: 'Hero', scriptData: { source: 'run()', enabled: true } },
+    { entityId: 'hero', name: 'Hero', scriptData: { source: 'run()', enabled: true }, spriteAnimatorData: spriteWire.animator, animationStateMachineData: spriteWire.stateMachine },
     { entityId: 'quiet', name: 'Quiet', scriptData: { source: 'never()', enabled: false } },
     { entityId: 'cam', name: 'Camera', activeGameCamera: true, gameCameraData: { mode: { ThirdPersonFollow: { offset: [0, 2, -5], damping: 5 } }, target_entity: 'hero' } },
   ],
@@ -192,6 +193,20 @@ describe('scripts of a published game', () => {
     for (const win of first === 'the engine' ? [engineWins, scriptWins] : [scriptWins, engineWins]) win();
     expect(text('win')).toBe('You Win!');
     expect(worker().posted.filter(({ eventName }) => eventName === 'game_win')).toHaveLength(1);
+  });
+
+  // #10559. The scene holds the animation, so the player has to answer these as the editor does.
+  it('play a clip, change its speed and set a parameter of a saved sprite animation', async () => {
+    await playing();
+    worker().say({ type: 'commands', commands: [
+      { cmd: 'play_sprite_animation', entityId: 'hero', clipName: 'idle' },
+      { cmd: 'set_sprite_anim_speed', entityId: 'hero', speed: 3 },
+      { cmd: 'set_sprite_anim_param', entityId: 'hero', paramName: 'speed', value: 2 },
+      { cmd: 'play_sprite_animation', entityId: 'quiet', clipName: 'idle' },
+    ] });
+    const idle = { entityId: 'hero', spriteSheetId: 'hero', currentClip: 'idle', frameIndex: 0, playing: true };
+    expect(sent('set_sprite_animator')).toEqual([{ ...idle, speed: 1.5 }, { ...idle, speed: 3 }]);
+    expect(sent('set_animation_param')).toEqual([{ entityId: 'hero', name: 'speed', param: { type: 'float', value: 2 } }]);
   });
 
   it('can be played again after a win', async () => {
