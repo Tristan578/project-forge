@@ -200,7 +200,7 @@ export const physicsProfileExecutor: ExecutorDefinition = {
       // this project's screen — "Bounciness" for 2D, "Restitution" for 3D —
       // instead of both. Read off `ctx`, not a copy on this step's own input:
       // `ctx.projectType` is what the orchestrator dispatches to the engine
-      // via `setProjectType` before the run (`orchestratorSlice`), so it is
+      // via `setProjectType` with the new scene (`scene_create`), so it is
       // the value provably in sync with the live scene. This executor is also
       // invoked directly against an already-built scene (see the "read the
       // store LIVE" comment above), where a caller could otherwise pass a

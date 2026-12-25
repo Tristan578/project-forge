@@ -69,7 +69,7 @@ describe('physicsEnableExecutor', () => {
     expect(physicsEnableExecutor.name).toBe('physics_enable');
     // The exact sentence, not `length > 0` — this is the only thing a user sees
     // when the step fails, and the wording is load-bearing three times over: the
-    // engine's `PhysicsData::default()` is DYNAMIC (engine/src/core/physics.rs),
+    // engine's `PhysicsData::for_object()` is DYNAMIC (engine/src/core/physics.rs),
     // so guidance that stops at "turn Physics on" turns the floor into a falling
     // body; every noun has to be a label that is actually on screen; and there is
     // no "please try again", because a new build despawns the scene the user
@@ -90,7 +90,7 @@ describe('physicsEnableExecutor', () => {
   /**
    * The toggle/patch split is an ENGINE constraint, not a style choice.
    *
-   * `apply_physics_toggles` inserts `PhysicsEnabled` + `PhysicsData::default()`
+   * `apply_physics_toggles` inserts `PhysicsEnabled` + `PhysicsData::for_object()`
    * through deferred `Commands`, while `apply_physics_updates` merges its patch
    * onto an EXISTING `PhysicsData` and drops it with a `tracing::warn!` when
    * there is none. The 3D pair is registered updates-first with no `.chain()`
@@ -357,7 +357,7 @@ describe('physicsEnableExecutor', () => {
    *
    * A run that gets its toggles through and then loses the patch is the worst
    * outcome this executor can produce and the hardest to see: every entity is
-   * physical, but with `PhysicsData::default()` — a DYNAMIC cuboid. The player
+   * physical, but with `PhysicsData::for_object()` — a DYNAMIC cuboid. The player
    * becomes a box that tips over, and every collectible becomes a solid dynamic
    * body that gets punted across the level on contact instead of being picked
    * up. That is a playable-looking game that cannot be won, so the step must
