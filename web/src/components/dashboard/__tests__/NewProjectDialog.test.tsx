@@ -53,7 +53,7 @@ describe('NewProjectDialog', () => {
       await userEvent.type(ideaField(), ' and cats');
       expect(nameField().value).toBe('Star Run');
       await userEvent.click(planButton());
-      expect(onCreate).toHaveBeenCalledExactlyOnceWith('Star Run', { kind: 'description', text: 'a space platformer with lasers and cats' });
+      expect(onCreate).toHaveBeenCalledExactlyOnceWith('Star Run', { kind: 'description', text: 'a space platformer with lasers and cats', projectType: '2d' });
     });
 
     it('says what planning costs, what the person has, and that nothing is built without asking', () => {
@@ -78,7 +78,7 @@ describe('NewProjectDialog', () => {
       await userEvent.type(ideaField(), 'cats{Enter}and dogs');
       expect(onCreate).not.toHaveBeenCalled();
       await userEvent.keyboard('{Control>}{Enter}{/Control}');
-      expect(onCreate).toHaveBeenCalledExactlyOnceWith('Cats', { kind: 'description', text: 'cats\nand dogs' });
+      expect(onCreate).toHaveBeenCalledExactlyOnceWith('Cats', { kind: 'description', text: 'cats\nand dogs', projectType: '3d' });
     });
 
     it('is not offered to an account without tokens, which is told so before anything is created', async () => {
@@ -122,6 +122,18 @@ describe('NewProjectDialog', () => {
       expect(notice).toHaveTextContent('If you have added your own Anthropic key, planning takes none of them, and you can go on. If not, buy tokens');
       expect(screen.getByRole('link', { name: /buy tokens/ })).toHaveAttribute('href', '/settings?tab=tokens');
       expect(screen.getByRole('button', { name: `Create and plan (up to ${GAME_PLAN_TOKEN_COST} tokens)` })).toBeEnabled();
+    });
+
+    it('chooses 2D or 3D from the description, until the person chooses', async () => {
+      const { onCreate } = open();
+      expect(way('With depth (3D)').checked).toBe(true);
+      await userEvent.type(ideaField(), 'a top-down game');
+      expect(way('Flat (2D)').checked).toBe(true);
+      await userEvent.click(way('With depth (3D)'));
+      await userEvent.type(ideaField(), ' in 2D');
+      expect(way('With depth (3D)').checked).toBe(true);
+      await userEvent.click(planButton());
+      expect(onCreate).toHaveBeenCalledExactlyOnceWith('Top-down game in 2D', { kind: 'description', text: 'a top-down game in 2D', projectType: '3d' });
     });
 
     it('names both prices to a paying account with enough tokens', () => {

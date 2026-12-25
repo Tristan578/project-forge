@@ -146,6 +146,8 @@ The New Project dialog asks how to start. A description is handed to the editor 
 - The entry is removed when the build starts or the dialog is closed.
 - An account without tokens keeps the description and sees where to get tokens. Nothing is sent.
 - The wizard stays away while this goes on. Onboarding is completed by `OnboardingGate` when the build is, as for the wizard's own AI path.
+- The person chooses between a flat game (2D) and one with depth (3D). Until they do, the description decides (`web/src/lib/onboarding/gameDimension.ts`), and without a hint it is 3D on the dashboard and the open project's kind in the editor. The editor's own "Make me a game" dialog has the same choice. The chat has none on screen, so it says which kind it plans, and in a project with objects it changes the kind only when the words say it outright. The plan review names the kind once more.
+- A game that is built in a project with objects gets a scene of its own. Before anything is planned, the person hears that the open scene keeps its kind. The build stores that scene first, and changes the engine's kind only after it is gone (#10746).
 
 A template goes the same way, as its id. The project is created empty, because a template's scripts and components are attached through the stores and are not in its scene.
 

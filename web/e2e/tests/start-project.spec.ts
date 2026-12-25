@@ -123,6 +123,7 @@ test.describe('Start a project from the dashboard [substituted: project server] 
     await expect(dialog.getByText('costs 15. You have 42.')).toBeVisible();
     await page.keyboard.type(IDEA);
     await expect(dialog.getByRole('textbox', { name: 'Project name' })).toHaveValue('Space platformer with lasers');
+    await expect(dialog.getByRole('radio', { name: 'Flat (2D)' })).toBeChecked();
     await page.keyboard.press('Control+Enter');
 
     const review = page.getByRole('dialog', { name: 'Make me a game' });
@@ -130,9 +131,9 @@ test.describe('Start a project from the dashboard [substituted: project server] 
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(`/editor/${PROJECT_ID}`);
     // A person who has never been here is not asked how they would like to start as well.
     await expect(page.getByRole('dialog', { name: 'Welcome to SpawnForge' })).toHaveCount(0);
-    expect(server.plans).toEqual([{ prompt: IDEA, projectType: '3d' }]);
+    expect(server.plans).toEqual([{ prompt: IDEA, projectType: '2d' }]);
     expect(server.builds).toBe(0);
-    expect(server.created.map(({ name }) => name)).toEqual(['Space platformer with lasers']);
+    expect(server.created).toMatchObject([{ name: 'Space platformer with lasers', sceneData: { metadata: { projectType: '2d' } } }]);
     expect(server.addresses.filter((address) => address.includes('lasers'))).toEqual([]);
 
     // The plan is gone with the page. The description is not, and is not paid for again.

@@ -26,15 +26,9 @@ import {
  * So this spec runs the REAL pipeline against the REAL WASM engine under
  * ANGLE/SwiftShader software WebGL2, and then clicks the REAL Play button. The
  * pass condition is a genuine round trip: nothing on the Play-button path writes
- * `engineMode`. `gameSlice.play()` only dispatches, so the two writers that
- * exist are `hooks/events/transformEvents.ts`, reacting to the engine's own
- * `ENGINE_MODE_CHANGED` event, and `gameSlice.setEngineMode` — whose two live
- * callers cannot forge a `'play'`. `useScriptRunner.ts` IS mounted by this flow
- * (`CanvasArea.tsx` calls it, `EditorLayout` renders `CanvasArea`), but the one
- * write it makes is `setEngineMode('edit')` from its infinite-loop watchdog
- * (`useScriptRunner.ts:493`). `QuickStartFlow.tsx` does write `'play'`, but only
- * from its own completion handler, and it is rendered on no route this flow
- * visits. Observing `engineMode === 'play'` therefore proves the engine accepted
+ * `engineMode`. `gameSlice.play()` only dispatches, and the one writer that
+ * exists is `hooks/events/transformEvents.ts`, reacting to the engine's own
+ * `ENGINE_MODE_CHANGED` event. Observing `engineMode === 'play'` therefore proves the engine accepted
  * the scene the pipeline built and entered play mode.
  *
  * The GDD is loaded from the SAME fixture the integration suite imports
@@ -99,6 +93,8 @@ type PipelineState = {
     }>;
   } | null;
   engineMode: string;
+  scenes: Array<{ id: string }>;
+  switchScene: (id: string) => Promise<void>;
   sceneGraph: { nodes: Record<string, { name?: string }> };
   startDecomposition: (prompt: string, projectType: string) => Promise<void>;
   runPipelineFromPlan: () => Promise<void>;
@@ -317,6 +313,25 @@ test.describe('Pipeline through the live engine @engine @engine-smoke', () => {
       timeout: E2E_TIMEOUT_ELEMENT_MS,
     });
 
+    // Work of the creator's own that is saved nowhere. The build must not lose it (#10746).
+    const hasOwnRock = () =>
+      page.evaluate(() =>
+        Object.hasOwn((window as unknown as StoreHandle).__EDITOR_STORE.getState().sceneGraph.nodes, 'own-rock')
+      );
+    await page.evaluate(() =>
+      window.__FORGE_DISPATCH?.('spawn_entity', { id: 'own-rock', entityType: 'cube', name: 'Own Rock' })
+    );
+    await expect.poll(hasOwnRock).toBe(true);
+    // And the build begins while a game runs, which must neither be stored as the creator's scene,
+    // nor take the new game with it when it stops (#10746).
+    const mode = () =>
+      page.evaluate(() => (window as unknown as StoreHandle).__EDITOR_STORE.getState().engineMode);
+    await page.evaluate(() => window.__FORGE_DISPATCH?.('play', {}));
+    await expect.poll(mode).toBe('play');
+    await page.evaluate(() =>
+      window.__FORGE_DISPATCH?.('spawn_entity', { id: 'made-in-play', entityType: 'cube', name: 'Made in Play' })
+    );
+
     // Decompose resolves at `awaiting_approval`, so it CAN be awaited — unlike
     // runPipelineFromPlan below.
     await page.evaluate(async () => {
@@ -410,6 +425,21 @@ test.describe('Pipeline through the live engine @engine @engine-smoke', () => {
     await expect(playStatus).toBeVisible({
       timeout: E2E_TIMEOUT_INTERACTION_MS,
     });
+
+    // Back in the scene that was open, the creator's own work is still there (#10746).
+    await page.locator('button[aria-label="Stop"]').click();
+    await expect(playStatus).toHaveCount(0);
+    expect(await hasOwnRock()).toBe(false);
+    await page.evaluate(async () => {
+      const { scenes, switchScene } = (window as unknown as StoreHandle).__EDITOR_STORE.getState();
+      await switchScene(scenes[0].id);
+    });
+    await expect.poll(hasOwnRock, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(true);
+    expect(
+      await page.evaluate(() =>
+        Object.hasOwn((window as unknown as StoreHandle).__EDITOR_STORE.getState().sceneGraph.nodes, 'made-in-play')
+      )
+    ).toBe(false);
 
     // Every step above reported `completed`, which on its own only means no
     // executor threw. This is the assertion that makes it mean the engine

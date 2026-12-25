@@ -36,6 +36,8 @@ import {
 } from './OrchestratorNotices';
 import type { PlanStep, ExecutorName } from '@/lib/game-creation/types';
 import { ApprovalGateDialog } from './ApprovalGateDialog';
+import { GameKind } from '@/components/onboarding/GameKind';
+import { EarlierSceneNote } from './EarlierSceneNote';
 import { TokenCostBar } from './TokenCostBar';
 import { useQuickStartOwnsGate } from './quickStartGateOwner';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
@@ -480,6 +482,7 @@ export function OrchestratorPanel() {
         )}
 
         {/* Token estimate */}
+        {plan && status === 'awaiting_approval' && <GameKind plan={plan} />}
         {tokenEstimate && (
           // A short-balance refusal above already carries its own Buy tokens
           // link, and the bar's "this MAY cost more" row would contradict it.
@@ -558,6 +561,9 @@ export function OrchestratorPanel() {
           </button>
         )}
 
+        {status === 'completed' && plan && (
+          <EarlierSceneNote plan={plan} className="mb-2 text-xs text-[var(--sf-text-secondary)]" />
+        )}
         {(status === 'completed' || status === 'failed' || status === 'cancelled') && (
           <button
             onClick={handleReset}

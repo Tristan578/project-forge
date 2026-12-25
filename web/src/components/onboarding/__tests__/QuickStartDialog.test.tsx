@@ -89,6 +89,7 @@ function setState(overrides: Record<string, unknown> = {}) {
     orchestratorError: null,
     pendingGate: null,
     projectType: '3d',
+    sceneGraph: { nodes: {} },
     startQuickStart,
     resolveGate,
     cancelPipeline,
@@ -244,7 +245,7 @@ describe('QuickStartDialog', () => {
     }
   });
 
-  it('starts a quick-start run with the typed prompt and the current project type', async () => {
+  it('starts a quick-start run with the typed prompt, as the kind of game the card is', async () => {
     render(<QuickStartDialog open onClose={vi.fn()} />);
     await pickPlatformer();
 
@@ -257,7 +258,7 @@ describe('QuickStartDialog', () => {
     expect(hoisted.openPanel).toHaveBeenCalledWith('orchestrator');
     expect(startQuickStart).toHaveBeenCalledWith(
       'Platformer: lava caves with three gems',
-      '3d',
+      '2d',
     );
   });
 
@@ -269,7 +270,7 @@ describe('QuickStartDialog', () => {
     const card = QUICK_START_GAME_TYPES[0];
     expect(startQuickStart).toHaveBeenCalledWith(
       `${card.label}: ${card.placeholder}`,
-      '3d',
+      '2d',
     );
   });
 
@@ -443,6 +444,8 @@ describe('QuickStartDialog', () => {
     // focused element, and a programmatic focus leaves that record stale, so
     // the first `tab()` is spent resyncing instead of moving focus.
     await userEvent.click(screen.getByLabelText(/what happens in your platformer/i));
+    // Past the choice between 2D and 3D, and Back.
+    await userEvent.tab();
     await userEvent.tab();
     await userEvent.tab();
 
@@ -1636,6 +1639,50 @@ describe('QuickStartDialog', () => {
     expect(screen.queryByText(/Building\. You can keep working/)).toBeNull();
   });
 
+  describe('2D or 3D (#10149)', () => {
+    const look = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name });
+    const plan = () => userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
+
+    it('chooses from the card and the words, until the person does', async () => {
+      render(<QuickStartDialog open onClose={vi.fn()} />);
+      await pickPlatformer();
+      expect(look('Flat (2D)').checked).toBe(true);
+      await userEvent.type(screen.getByRole('textbox'), 'in 3D');
+      expect(look('With depth (3D)').checked).toBe(true);
+      await userEvent.click(look('Flat (2D)'));
+      await userEvent.type(screen.getByRole('textbox'), ' again');
+      expect(look('Flat (2D)').checked).toBe(true);
+      await plan();
+      await waitFor(() => expect(startQuickStart).toHaveBeenCalledExactlyOnceWith(expect.any(String), '2d'));
+    });
+
+    it('chooses anew when the person goes back and picks another kind of game', async () => {
+      render(<QuickStartDialog open onClose={vi.fn()} />);
+      await pickPlatformer();
+      await userEvent.click(look('With depth (3D)'));
+      await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+      await pickPlatformer();
+      expect(look('Flat (2D)').checked).toBe(true);
+    });
+
+    it.each([['2d', 'This will be a flat (2D) game.'], ['3d', 'This will be a game with depth (3D).']])('names the kind in the plan review: %s', (projectType, text) => {
+      const plan = { approvalGates: [], gdd: { projectType } };
+      setState({ orchestratorStatus: 'awaiting_approval', currentPlan: plan });
+      render(<QuickStartDialog open onClose={vi.fn()} />);
+      expect(screen.getByText(text)).toBeInTheDocument();
+    });
+
+    it('says what changes in a project of the other kind, before anything is planned', async () => {
+      setState({ sceneGraph: { nodes: { a: { name: 'Rock' } } } });
+      render(<QuickStartDialog open onClose={vi.fn()} />);
+      await pickPlatformer();
+      expect(screen.getByText(/The scene that is open now is 3D/)).toBeInTheDocument();
+      await userEvent.click(look('With depth (3D)'));
+      expect(screen.queryByText(/The scene that is open now/)).toBeNull();
+      expect(startQuickStart).not.toHaveBeenCalled();
+    });
+  });
+
   describe('Play now (#10166)', () => {
     /** Builds through to the running view with the orchestrator in `status`. */
     async function buildToStatus(status: string, onClose = vi.fn()) {
@@ -1736,7 +1783,7 @@ describe('QuickStartDialog', () => {
     it('is planned as it was written, once, when the person has agreed', async () => {
       // The project that was open before in this tab was a 2D one.
       setState({ projectType: '2d' });
-      const idea = { text: TEXT, agreed: true };
+      const idea = { text: TEXT, projectType: '3d' as const, agreed: true };
       const { unmount } = render(<StrictMode><QuickStartDialog open onClose={vi.fn()} idea={idea} /></StrictMode>);
       await waitFor(() => expect(startQuickStart).toHaveBeenCalled());
       // The editor's other layout mounts a dialog of its own with the same idea.
@@ -1750,13 +1797,14 @@ describe('QuickStartDialog', () => {
     it('is planned when the closed dialog opens with it, too', async () => {
       const onClose = vi.fn();
       const { rerender } = render(<QuickStartDialog open={false} onClose={onClose} />);
-      rerender(<QuickStartDialog open onClose={onClose} idea={{ text: TEXT, agreed: true }} />);
+      rerender(<QuickStartDialog open onClose={onClose} idea={{ text: TEXT, projectType: '3d', agreed: true }} />);
       await waitFor(() => expect(startQuickStart).toHaveBeenCalledExactlyOnceWith(TEXT, '3d'));
       expect(screen.queryByRole('button', { name: /platformer/i })).toBeNull();
     });
 
     it('waits for the person, with the reason and the price, when they have not agreed', async () => {
-      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: false, note: 'The page was reloaded.' }} />);
+      setState({ projectType: '2d' });
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, projectType: '3d', agreed: false, note: 'The page was reloaded.' }} />);
       expect(field().value).toBe(TEXT);
       expect(screen.getByText('The page was reloaded.')).toBeInTheDocument();
       expect(field()).toHaveAccessibleDescription(expect.stringContaining('costs 15. You have 50.'));
@@ -1770,7 +1818,7 @@ describe('QuickStartDialog', () => {
         setState({ orchestratorStatus: 'failed', orchestratorError: PLANNING_NOT_PAID_MESSAGE });
         return true;
       });
-      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: true }} />);
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, projectType: '3d', agreed: true }} />);
       expect(await screen.findByRole('alert')).toHaveTextContent(PLANNING_NOT_PAID_MESSAGE);
       expect(screen.getByRole('link', { name: 'See the plans' })).toHaveAttribute('href', '/pricing');
       expect(screen.getByText('Your game could not be planned.')).toBeInTheDocument();
@@ -1779,7 +1827,7 @@ describe('QuickStartDialog', () => {
 
     it('still has the text after a failure', async () => {
       startQuickStart.mockRejectedValue(new Error('The planner is busy.'));
-      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: true }} />);
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, projectType: '3d', agreed: true }} />);
       expect(await screen.findByRole('alert')).toHaveTextContent('The planner is busy.');
       await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
       expect(field().value).toBe(TEXT);
@@ -1787,7 +1835,7 @@ describe('QuickStartDialog', () => {
     });
 
     it('asks for a description when there is none, and sends nothing', async () => {
-      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: false }} />);
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, projectType: '3d', agreed: false }} />);
       await userEvent.clear(field());
       await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
       expect(screen.getByRole('alert')).toHaveTextContent('Describe your game first.');
@@ -1796,7 +1844,7 @@ describe('QuickStartDialog', () => {
 
     it('sends nothing for an account without tokens, and looks again for ones just bought', async () => {
       useUserStore.setState(account(0));
-      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, agreed: false }} />);
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: TEXT, projectType: '3d', agreed: false }} />);
       await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
       expect(await screen.findByRole('alert')).toHaveTextContent('You do not have enough tokens to plan your game. See the plans');
       expect(field().value).toBe(TEXT);
@@ -1808,7 +1856,7 @@ describe('QuickStartDialog', () => {
     });
 
     it('can still be given a game type, and is cut to what fits with it', async () => {
-      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: 'x'.repeat(1000), agreed: false }} />);
+      render(<QuickStartDialog open onClose={vi.fn()} idea={{ text: 'x'.repeat(1000), projectType: '3d', agreed: false }} />);
       await userEvent.click(screen.getByRole('button', { name: 'Back' }));
       await userEvent.click(screen.getByRole('button', { name: /platformer/i }));
       await userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));

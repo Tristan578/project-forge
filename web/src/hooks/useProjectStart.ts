@@ -67,7 +67,7 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
 
   useEffect(() => {
     if (!projectId || waiting?.start.kind !== 'description' || !profileLoaded) return undefined;
-    const { start: { text }, tries } = waiting;
+    const { start: { text, projectType }, tries } = waiting;
     let cancelled = false;
     const begin = async () => {
       // React runs an effect twice in development. This one must begin once.
@@ -86,7 +86,7 @@ export function useProjectStart(openQuickStart: () => void): ProjectStartState {
       countProjectStartTry(projectId);
       useOnboardingStore.getState().selectPath('ai');
       useOnboardingAttemptStore.getState().startAttempt();
-      setIdea({ text, agreed, ...(tries > 0 ? { note: RELOADED } : {}) });
+      setIdea({ text, projectType, agreed, ...(tries > 0 ? { note: RELOADED } : {}) });
       setWaiting(null);
       openQuickStart();
     };

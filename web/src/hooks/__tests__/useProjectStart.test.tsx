@@ -41,7 +41,7 @@ afterEach(cleanup);
 
 describe('useProjectStart with a description (#10149)', () => {
   it('waits for the profile, holds back the welcome dialog meanwhile, and opens once', async () => {
-    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    stashProjectStart('p1', { kind: 'description', text: TEXT, projectType: '2d' });
     const { result } = start();
     expect(result.current).toMatchObject({ holdsWelcome: true, idea: null });
     expect(openQuickStart).not.toHaveBeenCalled();
@@ -49,7 +49,7 @@ describe('useProjectStart with a description (#10149)', () => {
     act(() => profile(50));
     await waitFor(() => expect(openQuickStart).toHaveBeenCalled());
     expect(openQuickStart).toHaveBeenCalledTimes(1);
-    expect(result.current).toMatchObject({ holdsWelcome: true, idea: { text: TEXT, agreed: true } });
+    expect(result.current).toMatchObject({ holdsWelcome: true, idea: { text: TEXT, projectType: '2d', agreed: true } });
     // The plan compares its cost with this.
     expect(fetchBalance).toHaveBeenCalled();
     expect(useOnboardingStore.getState().onboardingPath).toBe('ai');
@@ -57,7 +57,7 @@ describe('useProjectStart with a description (#10149)', () => {
   });
 
   it('opens once when everything is known from the start', async () => {
-    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    stashProjectStart('p1', { kind: 'description', text: TEXT, projectType: '2d' });
     profile(50);
     useUserStore.setState({ tokenBalance: { monthlyRemaining: 50, monthlyTotal: 50, addon: 0, total: 50, nextRefillDate: null } });
     start();
@@ -67,33 +67,33 @@ describe('useProjectStart with a description (#10149)', () => {
   });
 
   it('gives the text back after a reload, and does not plan again by itself', async () => {
-    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    stashProjectStart('p1', { kind: 'description', text: TEXT, projectType: '2d' });
     profile(50);
     start();
     await waitFor(() => expect(openQuickStart).toHaveBeenCalledTimes(1));
     reload();
     const { result } = start();
     await waitFor(() => expect(openQuickStart).toHaveBeenCalledTimes(2));
-    expect(result.current.idea).toMatchObject({ text: TEXT, agreed: false, note: expect.stringContaining('reloaded') });
+    expect(result.current.idea).toMatchObject({ text: TEXT, projectType: '2d', agreed: false, note: expect.stringContaining('reloaded') });
   });
 
   it('does not plan for an account whose tokens are gone, and keeps the text', async () => {
-    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    stashProjectStart('p1', { kind: 'description', text: TEXT, projectType: '2d' });
     profile(0);
     const { result } = start();
     await waitFor(() => expect(openQuickStart).toHaveBeenCalledTimes(1));
-    expect(result.current.idea).toEqual({ text: TEXT, agreed: false });
+    expect(result.current.idea).toEqual({ text: TEXT, projectType: '2d', agreed: false });
   });
 
   it('leaves it to the server when the profile could not be loaded', async () => {
-    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    stashProjectStart('p1', { kind: 'description', text: TEXT, projectType: '2d' });
     useUserStore.setState({ profileLoaded: true });
     const { result } = start();
-    await waitFor(() => expect(result.current.idea).toEqual({ text: TEXT, agreed: true }));
+    await waitFor(() => expect(result.current.idea).toEqual({ text: TEXT, projectType: '2d', agreed: true }));
   });
 
   it('is over when the dialog is closed', async () => {
-    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    stashProjectStart('p1', { kind: 'description', text: TEXT, projectType: '2d' });
     profile(50);
     const { result } = start();
     await waitFor(() => expect(result.current.idea).not.toBeNull());
@@ -104,7 +104,7 @@ describe('useProjectStart with a description (#10149)', () => {
   });
 
   it('is over for a reload when the game is being built', async () => {
-    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    stashProjectStart('p1', { kind: 'description', text: TEXT, projectType: '2d' });
     profile(50);
     const { result } = start();
     await waitFor(() => expect(result.current.idea).not.toBeNull());
@@ -117,7 +117,7 @@ describe('useProjectStart with a description (#10149)', () => {
   it('saves the built game once, also when the dialog was closed meanwhile', async () => {
     const onSave = vi.fn();
     window.addEventListener(SAVE_PROJECT_EVENT, onSave);
-    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    stashProjectStart('p1', { kind: 'description', text: TEXT, projectType: '2d' });
     profile(50);
     const { result } = start();
     await waitFor(() => expect(result.current.idea).not.toBeNull());
@@ -143,7 +143,7 @@ describe('useProjectStart with a description (#10149)', () => {
   });
 
   it('stops what still runs for the project that was open before', async () => {
-    stashProjectStart('p1', { kind: 'description', text: TEXT });
+    stashProjectStart('p1', { kind: 'description', text: TEXT, projectType: '2d' });
     profile(50);
     useEditorStore.setState({ orchestratorStatus: 'awaiting_approval' });
     start();
@@ -152,7 +152,7 @@ describe('useProjectStart with a description (#10149)', () => {
   });
 
   it('does nothing for a project that has none, or for another project', () => {
-    stashProjectStart('p2', { kind: 'description', text: TEXT });
+    stashProjectStart('p2', { kind: 'description', text: TEXT, projectType: '2d' });
     profile(50);
     expect(start().result.current).toMatchObject({ holdsWelcome: false, idea: null });
     expect(openQuickStart).not.toHaveBeenCalled();
