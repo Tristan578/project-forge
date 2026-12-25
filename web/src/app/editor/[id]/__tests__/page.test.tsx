@@ -106,7 +106,7 @@ describe('EditorPage cold open (#10192, deferred scene load ownership)', () => {
     // `SCENE_A` states no project type, so the project open states the
     // fresh-engine type for it (#10374); everything else is exactly that scene.
     expect(loads).toEqual([
-      ['load_scene', { json: JSON.stringify({ ...SCENE_A, metadata: { name: 'A', projectType: '3d' } }) }],
+      ['load_scene', { json: JSON.stringify({ ...SCENE_A, metadata: { name: 'A', projectType: '3d' } }), forgetFiles: true }],
     ]);
   });
 
@@ -372,6 +372,6 @@ describe('EditorPage project open states a project type (#10374)', () => {
     await waitFor(() => expect(useEditorStore.getState().projectId).toBe('project-2d'));
 
     const loads = engine.dispatch.mock.calls.filter(([command]) => command === 'load_scene');
-    expect(loads).toEqual([['load_scene', { json: JSON.stringify(SCENE_2D) }]]);
+    expect(loads).toEqual([['load_scene', { json: JSON.stringify(SCENE_2D), forgetFiles: true }]]);
   });
 });

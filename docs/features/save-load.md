@@ -46,6 +46,7 @@ The `.forge` file is a JSON document containing:
 - Scene name and metadata
 - All entities with their components (transforms, materials, lights, physics, audio, scripts, particles, etc.)
 - Asset references
+- Tilesets
 - Input bindings
 - Environment settings
 - Post-processing settings
@@ -106,6 +107,27 @@ A screen shows in every scene, unless **Show in** in its settings names some. It
 Files can come from anyone, so the UI is checked on load. A widget without an id or a type, or a screen without an id, is left out and the editor says so. A value that could not be drawn becomes its default. Everything else is kept as it was, including fields this version does not know.
 
 What scripts do to the UI during Play (`forge.ui`) is kept apart from what was authored. It is never saved, and it is dropped when Play stops. Once a script has changed the UI, edits made in the UI builder during that Play session are kept but appear in the game only after Stop.
+
+### Sprite animation and tilesets
+A sprite's sheet, its animator and its animation state machine are saved with the entity, as `spriteSheetData`, `spriteAnimatorData` and `animationStateMachineData`. They are also kept when a delete is undone and when the entity is duplicated, arrayed or made from a prefab. Tilesets are saved in the top-level `tilesets` key by asset id, and opening a scene replaces the tilesets of the scene that was open before.
+
+The file holds what you set up, not the moment you saved. The frame on screen and the state that a state machine has reached are not saved, so a reopened scene starts each animation from its first settings, as it does when you press Stop. What a script, the AI or the panel changes during Play is dropped on Stop.
+
+The keys are optional and need no `formatVersion` change. A file saved before they existed opens as before, without sheets, animators, state machines or tilesets. The images are not in the file: a sheet or a tileset names its image by asset id. When the image is missing, the sprite or the tilemap is blank, and the tileset panel says that the image is not available. Its settings are kept.
+
+A number too large for the engine is replaced by a usable one when a scene is loaded, and refused when it is set.
+
+## Models and Textures
+The scene names its models and textures by id. The files themselves are stored with the project when you import them, and loaded again when you open it. The Assets panel shows what is being stored or loaded, and what failed, with a button to try again.
+
+- This covers models (`.glb`, or `.gltf` with everything inside it) and textures (PNG, JPEG) imported in the Assets panel, the material inspector or the sprite inspector.
+- Sounds, custom skyboxes, generated files, sprite sheets and tileset images are not stored yet. They are gone after a reload.
+- Published games, remixes and downloaded `.forge` files do not carry the files yet.
+- A file can be up to 50 MB, and an image up to 8192 pixels on each side. All your files together can take 500 MB on Starter, 5 GB on Hobbyist, 25 GB on Creator and 100 GB on Pro.
+- A file that was imported before files were stored is listed in the Assets panel. Import it again there, and it comes back everywhere it was used.
+- Deleting a project deletes its files, and any game published from it. The dashboard asks first when people can play such a game. A project cannot be deleted while a game made from it is under review after reports.
+
+Where the server is not set up to store files, the editor says that they will not survive a reload.
 
 ### Dialogue
 The dialogue trees are stored in the top-level `dialogue` key, as a JSON string: `{"version":1,"trees":{…}}`, by tree id. The engine ignores the key, so the editor adds the trees to every save and reads them back on every load: the `.forge` download, auto-save, cloud save and checkpoints. A file with no `dialogue` key has none.

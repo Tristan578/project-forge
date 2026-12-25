@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef, useCallback, useSyncExternalStore } from 'react';
-import Link from 'next/link';
+import { LeavePlayLink } from './LeavePlay';
 import { ArrowLeft, Maximize, Minimize, Loader2, RotateCw } from 'lucide-react';
 import { ShareButtons } from './ShareButtons';
 import { RemixButton } from './RemixButton';
@@ -407,13 +407,13 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
                 Reload the page
               </button>
             )}
-            <Link
+            <LeavePlayLink
               href="/"
               className="inline-flex items-center gap-2 rounded bg-zinc-800 px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-700"
             >
               <ArrowLeft size={14} />
               Back to SpawnForge
-            </Link>
+            </LeavePlayLink>
           </div>
         </div>
       </div>
@@ -446,13 +446,13 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
       {/* Header bar -- minimal chrome */}
       <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2">
         <div className="flex items-center gap-3">
-          <Link
+          <LeavePlayLink
             href="/"
             className="rounded p-1 text-zinc-400 transition-colors hover:text-zinc-300"
             title="Back to SpawnForge"
           >
             <ArrowLeft size={18} />
-          </Link>
+          </LeavePlayLink>
           <div>
             <h1 className="text-sm font-medium text-zinc-200">
               {gameData?.title}

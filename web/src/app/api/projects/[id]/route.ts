@@ -152,7 +152,9 @@ async function PUT_impl(req: NextRequest, { params }: { params: Promise<{ id: st
 
 /**
  * DELETE /api/projects/[id]
- * Delete a project.
+ * Delete a project, its files and every game published from it. A project with a public
+ * game answers 409 `PROJECT_PUBLISHED` unless the query has `deletePublished=true`. One with
+ * a game held by moderation always answers 403 `MODERATION_HOLD`.
  */
 async function DELETE_impl(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const mid = await withApiMiddleware(req, {
@@ -165,10 +167,21 @@ async function DELETE_impl(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
 
   try {
-    const deleted = await deleteProject(mid.userId!, id);
+    const deletePublished = new URL(req.url).searchParams.get('deletePublished') === 'true';
+    const result = await deleteProject(mid.userId!, id, { deletePublished });
 
-    if (!deleted) {
+    if (result === 'not_found') {
       return notFound('Project not found');
+    }
+    if (result === 'held') {
+      return apiError(
+        403,
+        'A game made from this project was reported and is under review. The project cannot be deleted until the review is over, because the reports would be lost. To appeal, write to support@spawnforge.ai.',
+        'MODERATION_HOLD',
+      );
+    }
+    if (result === 'published') {
+      return apiError(409, 'This project has a published game. Deleting the project also deletes the game.', 'PROJECT_PUBLISHED');
     }
 
     return new NextResponse(null, { status: 204 });

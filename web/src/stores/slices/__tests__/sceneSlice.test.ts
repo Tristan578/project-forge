@@ -85,6 +85,32 @@ describe('sceneSlice', () => {
       expect(mockDispatch).toHaveBeenCalledWith('load_scene', { json: '{"entities":[]}' });
     });
 
+    // #10565. A remix has the file ids of its original, so the engine must not find those.
+    it('has the engine forget its files for a scene of another project, once it takes one', () => {
+      const [json, first, next] = ['{"entities":[]}', crypto.randomUUID(), crypto.randomUUID()];
+      const load = (project: string, success = true) => {
+        const dispatch = vi.fn((_command: string, _payload: unknown) => ({ success }));
+        setSceneDispatcher(dispatch);
+        store.getState().setProjectId(project);
+        store.getState().loadScene(json);
+        return dispatch.mock.calls.find(([command]) => command === 'load_scene')?.[1];
+      };
+      expect(load(first)).toEqual({ json, forgetFiles: true });
+      expect(load(first)).toEqual({ json });
+      expect(load(next, false)).toEqual({ json, forgetFiles: true });
+      expect(load(next)).toEqual({ json, forgetFiles: true });
+      expect(load(next)).toEqual({ json });
+      // Files are imported into a new scene, too.
+      expect(load(first, false)).toEqual({ json, forgetFiles: true });
+      const dispatch = vi.fn((_command: string, _payload: unknown) => ({ success: true }));
+      setSceneDispatcher(dispatch);
+      expect(store.getState().newScene()).toBe(true);
+      expect(store.getState().newScene()).toBe(true);
+      expect(dispatch.mock.calls).toEqual([['new_scene', { forgetFiles: true }], ['new_scene', {}]]);
+      expect(load(first)).toEqual({ json });
+      load(null as unknown as string);
+    });
+
     it('should dispatch new_scene', () => {
       store.getState().newScene();
       expect(mockDispatch).toHaveBeenCalledWith('new_scene', {});

@@ -93,6 +93,14 @@ pub struct AnimationStateMachineRemoval {
     pub entity_id: String,
 }
 
+/// One parameter of a state machine, set without restarting it.
+#[derive(Debug, Clone)]
+pub struct AnimationParamUpdate {
+    pub entity_id: String,
+    pub name: String,
+    pub value: crate::core::sprite::AnimParam,
+}
+
 // === Spawn Sprite Request ===
 
 #[derive(Debug, Clone)]
@@ -256,6 +264,10 @@ impl PendingCommands {
         self.animation_state_machine_removals.push(removal);
     }
 
+    pub fn queue_animation_param_update(&mut self, update: AnimationParamUpdate) {
+        self.animation_param_updates.push(update);
+    }
+
     pub fn queue_spawn_sprite(&mut self, request: SpawnSpriteRequest) {
         self.spawn_sprite_requests.push(request);
     }
@@ -339,6 +351,10 @@ pub fn queue_sprite_animator_removal_from_bridge(removal: SpriteAnimatorRemoval)
 
 pub fn queue_animation_state_machine_update_from_bridge(update: AnimationStateMachineUpdate) -> bool {
     super::with_pending(|pc| pc.queue_animation_state_machine_update(update)).is_some()
+}
+
+pub fn queue_animation_param_update_from_bridge(update: AnimationParamUpdate) -> bool {
+    super::with_pending(|pc| pc.queue_animation_param_update(update)).is_some()
 }
 
 pub fn queue_animation_state_machine_removal_from_bridge(removal: AnimationStateMachineRemoval) -> bool {

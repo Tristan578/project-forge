@@ -753,6 +753,7 @@ Source of truth: `web/src/lib/config/validateEnv.ts` (`OPTIONAL_VARS`). App degr
 | `ASSET_R2_SECRET_ACCESS_KEY` | R2 auth | (empty) |
 | `PLAYER_R2_ACCESS_KEY_ID`, `PLAYER_R2_SECRET_ACCESS_KEY` | R2 key for the bucket `spawnforge-player` only. GitHub Actions secrets, not Vercel variables: only the production deployment uses them. See `docs/operations/player-host.md` | (empty; needed once the repository variable `PLAYER_ORIGIN` is set) |
 | `ASSET_BUCKET_NAME` | R2 bucket | (empty) |
+| `PROJECT_ASSETS_ENABLED` | Files stored with projects | (empty, off — see `docs/operations/project-assets.md`) |
 
 ---
 

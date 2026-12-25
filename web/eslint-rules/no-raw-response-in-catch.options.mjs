@@ -30,13 +30,15 @@
  *    reviewer following the citation to check the assertion arrived at the
  *    wrong file) — COMPOSES its message from two static nouns (the generation
  *    type and the artifact), so no provider text can reach a client through it.
+ *  - AssetRefusedError (lib/projectAssets/refused.ts) — why an uploaded file was
+ *    refused: fixed sentences, with at most the image's own width and height.
  *
  * Only the properties in `clientSafeProperties` (message, code, status,
  * statusCode, reason, name) are exempt, and only inside the narrowed branch.
  * Passing the narrowed error WHOLE is still reported: the justification is that
  * the MESSAGE is ours, and it does not extend to `err.cause.body`.
  */
-export const CLIENT_SAFE_ERRORS = ['ApiKeyError', 'PromptRejectedError', 'EmptyArtifactError'];
+export const CLIENT_SAFE_ERRORS = ['ApiKeyError', 'PromptRejectedError', 'EmptyArtifactError', 'AssetRefusedError'];
 
 /**
  * The response constructors that redact (`web/src/lib/api/errors.ts`). Any

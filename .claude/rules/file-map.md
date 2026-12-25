@@ -88,7 +88,14 @@ paths:
 | `scripting.rs` | `ScriptData` (metadata — execution is JS-side Web Worker) |
 | `post_processing.rs` | `PostProcessingSettings` (Bloom, ChromAb, ColorGrade, Sharpen) |
 | `particles.rs` | `ParticleData`/`ParticleEnabled`, 9 presets |
-| `asset_manager.rs` | `AssetRef`, `AssetRegistry`, `TextureHandleMap` |
+| `sprite_animation.rs` | Sprite sheet slicing, frame playback, animation state machines. Playback is kept apart from the authored components |
+| `finite.rs` | Replaces numbers too large for `f32` when a scene loads, so that the next save does not write `null` |
+| `asset_manager.rs` | `AssetRef`, `AssetRegistry`, `TextureHandleMap`, `GltfMemoryDir` (the bytes of models), and `load_model`, the only place that loads a model |
+| `asset_import_guard.rs` | What a texture or model payload must be before it is queued: formats, then `gltf_inspect` |
+| `gltf_inspect.rs` | Refuses models that would stop Bevy's glTF loader or what runs after it, by a panic, the 4 GB of memory or the 1 MB stack of the web build. Reasons, limits and broken models are in `gltf_cases.json` |
+| `gltf_file.rs` | What happens to a model file before that: the size of its JSON, and `image/jpg` corrected to `image/jpeg` |
+| `image_inspect.rs` | The size of an image, read from its header before it is decoded |
+| `asset_restore.rs` | `restore_asset`: puts the bytes of a stored file back under its id. `decode_texture`, the only place that decodes an image which is not in a model |
 | `scene_file.rs` | `SceneName`, `.forge` format serialization |
 
 ## Web Structure (`web/src/`)
@@ -147,7 +154,9 @@ One file per panel/inspector — `ls web/src/components/editor/` for the current
 - `scripting/` — Web Worker sandbox, forge.* API types, templates. `groundedRegistry.ts` mirrors kinematic ground contact from `CHARACTER_GROUNDED_CHANGED` (a `Map`, because the entity id comes off the engine wire) and backs the synchronous `forge.physics.isGrounded`; `useScriptRunner` ships the snapshot on `init` and every `tick`. NB `forgeTypes.ts` is ONE template literal — a backtick in a doc comment terminates it (PF-1214)
 - `audio/` — Web Audio API manager (spatial, per-entity nodes)
 - `export/` — Export pipeline (scriptBundler, assetPackager, gameTemplate)
-- `projects/` — Cloud project CRUD, tier-based limits
+- `projects/` — Cloud project CRUD, tier-based limits. `deleteProject` also deletes the project's files and published games
+- `projectAssets/` — Server side of the files stored with a project (#10565): `store.ts` (upload, list, release; the rules that keep rows and objects in step) and `inspect.ts` (checks on the bytes). Limits: `config/projectAssets.ts`; on/off switch: `config/projectAssetStorage.ts`
+- `assets/projectAssets.ts` — Editor side: `importProjectFile` makes the asset id, imports, and stores the file; also restores files on open and says what is not stored. `ProjectFilesStatus.tsx` shows it
 - `auth/` — Clerk helpers, user DB sync
 - `tokens/` — Token balance/deduction
 - `keys/` — BYOK key resolution, AES-256-GCM encryption

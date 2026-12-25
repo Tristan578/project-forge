@@ -120,6 +120,13 @@
       "when": 1798016930350,
       "tag": "0016_project_scenes",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798158312605,
+      "tag": "0017_project_assets",
+      "breakpoints": true
     }
   ]
 }

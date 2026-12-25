@@ -19,6 +19,8 @@ pub struct GltfImportRequest {
 
 #[derive(Debug, Clone)]
 pub struct TextureLoadRequest {
+    /// Chosen by the caller, so that it can store the file under the same id.
+    pub asset_id: Option<String>,
     pub data_base64: String,
     pub name: String,
     pub entity_id: String,
@@ -59,10 +61,15 @@ pub struct SceneExportRequest {
 #[derive(Debug, Clone)]
 pub struct SceneLoadRequest {
     pub json: String,
+    /// Drop the models and textures that the engine holds: they are another project's.
+    pub forget_files: bool,
 }
 
 #[derive(Debug, Clone)]
-pub struct NewSceneRequest;
+pub struct NewSceneRequest {
+    /// As in `SceneLoadRequest`.
+    pub forget_files: bool,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstantiatePrefabRequest {
@@ -98,13 +105,17 @@ impl PendingCommands {
     }
 
     /// See [`Self::queue_scene_load`] for the mixer.
-    pub fn queue_new_scene(&mut self) {
+    pub fn queue_new_scene(&mut self, request: NewSceneRequest) {
         self.audio_bus_changes.clear();
-        self.new_scene_requests.push(NewSceneRequest);
+        self.new_scene_requests.push(request);
     }
 
     pub fn queue_gltf_import(&mut self, request: GltfImportRequest) {
         self.gltf_import_requests.push(request);
+    }
+
+    pub fn queue_asset_restore(&mut self, request: crate::core::asset_restore::RestoreAssetRequest) {
+        self.asset_restore_requests.push(request);
     }
 
     pub fn queue_texture_load(&mut self, request: TextureLoadRequest) {
@@ -146,12 +157,16 @@ pub fn queue_scene_load_from_bridge(request: SceneLoadRequest) -> bool {
     super::with_pending(|pc| pc.queue_scene_load(request)).is_some()
 }
 
-pub fn queue_new_scene_from_bridge() -> bool {
-    super::with_pending(|pc| pc.queue_new_scene()).is_some()
+pub fn queue_new_scene_from_bridge(request: NewSceneRequest) -> bool {
+    super::with_pending(|pc| pc.queue_new_scene(request)).is_some()
 }
 
 pub fn queue_gltf_import_from_bridge(request: GltfImportRequest) -> bool {
     super::with_pending(|pc| pc.queue_gltf_import(request)).is_some()
+}
+
+pub fn queue_asset_restore_from_bridge(request: crate::core::asset_restore::RestoreAssetRequest) -> bool {
+    super::with_pending(|pc| pc.queue_asset_restore(request)).is_some()
 }
 
 pub fn queue_texture_load_from_bridge(request: TextureLoadRequest) -> bool {

@@ -1011,6 +1011,24 @@ describe('handlers2d sprite animation edge cases', () => {
     });
   });
 
+  describe('when the engine refuses the data', () => {
+    const sheet = { assetId: 'a', sliceMode: { type: 'manual', regions: [] }, frames: [], clips: {} };
+    const animator = { spriteSheetId: 's', currentClip: null, frameIndex: 0, playing: false, speed: 1 };
+    it.each([
+      ['slice_sprite_sheet', 'setSpriteSheet', { entityId: 'e1', assetId: 'a' }],
+      ['create_sprite_anim_clip', 'setSpriteSheet', { entityId: 'e1', clipName: 'run', frames: [0] }],
+      ['set_sprite_animator', 'setSpriteAnimator', { entityId: 'e1', spriteSheetId: 's', speed: 1e39 }],
+      ['play_sprite_animation', 'setSpriteAnimator', { entityId: 'e1', clipName: 'run' }],
+      ['set_anim_state_machine', 'setAnimationStateMachine', { entityId: 'e1', states: {}, transitions: [], currentState: 'x', parameters: {} }],
+    ])('%s says so', async (tool, action, args) => {
+      const { result } = await invoke(tool, args, {
+        spriteSheets: { e1: sheet }, spriteAnimators: { e1: animator }, [action]: vi.fn(() => false),
+      } as never);
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('The engine refused');
+    });
+  });
+
   describe('set_sprite_animator', () => {
     it('sets animator with spriteSheetId', async () => {
       const { result, store } = await invoke('set_sprite_animator', {

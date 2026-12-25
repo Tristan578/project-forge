@@ -76,7 +76,7 @@ const UNDISPATCHED_AT_BASELINE = [
   'enable_physics_debug', 'disable_physics_debug', 'apply_impulse', 'raycast',
   'get_joint', 'set_physics_2d_enabled', 'get_physics_2d', 'get_joint_2d',
   'list_joints_2d', 'apply_force_2d', 'apply_impulse_2d', 'get_terrain',
-  'instantiate_prefab', 'get_quality_settings', 'list_assets', 'get_script',
+  'instantiate_prefab', 'get_quality_settings', 'get_script',
   'list_script_templates', 'apply_script_template', 'query_play_state',
   'export_scene_json', 'import_scene_json', 'list_scene_assets', 'get_sprite',
   'get_camera_2d', 'add_bone2d', 'remove_bone2d', 'update_bone2d',
@@ -89,12 +89,14 @@ const UNDISPATCHED_AT_BASELINE = [
   'despawn_entity', 'orbit_camera', 'get_input_bindings', 'get_input_state',
 ] as const;
 
-const ALLOWED_UNDISPATCHED: Record<string, string> = Object.fromEntries(
-  UNDISPATCHED_AT_BASELINE.map((name) => [
-    name,
-    'PF-1189 — implemented and routed, but no literal production browser dispatch at baseline',
-  ]),
-);
+const ALLOWED_UNDISPATCHED: Record<string, string> = {
+  ...Object.fromEntries(
+    UNDISPATCHED_AT_BASELINE.map((name) => [
+      name,
+      'PF-1189 — implemented and routed, but no literal production browser dispatch at baseline',
+    ]),
+  ),
+};
 
 interface StoreDispatches {
   /** Command name -> the slice file that dispatches it. */

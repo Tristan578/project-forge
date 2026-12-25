@@ -614,10 +614,130 @@
         "tags": ["Projects"],
         "summary": "Delete project",
         "security": [{ "ClerkSession": [] }],
+        "parameters": [
+          {
+            "name": "deletePublished",
+            "in": "query",
+            "description": "`true` to go ahead when people can play a game made from this project",
+            "schema": { "type": "boolean" }
+          }
+        ],
         "responses": {
-          "204": { "description": "Deleted successfully" },
+          "204": { "description": "Deleted, with its files and every game published from it" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "404": { "$ref": "#/components/responses/NotFound" }
+          "403": { "description": "`MODERATION_HOLD`: a game made from this project is under review" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": { "description": "`PROJECT_PUBLISHED`: people can play a game made from this project. Repeat with `deletePublished=true` to delete both" }
+        }
+      }
+    },
+    "/api/projects/{id}/assets": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": { "type": "string", "format": "uuid" }
+        }
+      ],
+      "get": {
+        "tags": ["Projects"],
+        "summary": "List the files stored with a project",
+        "security": [{ "ClerkSession": [] }],
+        "responses": {
+          "200": {
+            "description": "The files. Each `url` lasts 15 minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "assets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "assetId": { "type": "string", "format": "uuid" },
+                          "kind": { "type": "string", "enum": ["model", "texture", "data_texture"] },
+                          "name": { "type": "string" },
+                          "byteSize": { "type": "integer" },
+                          "url": { "type": "string" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "503": { "description": "`ASSET_STORAGE_UNAVAILABLE`: this server does not store files" }
+        }
+      },
+      "post": {
+        "tags": ["Projects"],
+        "summary": "Start to upload a file",
+        "description": "Reserves room for the file. Send its bytes with `PUT` to `upload.url`, with exactly `upload.headers`, within 5 minutes. Then complete the upload.",
+        "security": [{ "ClerkSession": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["assetId", "kind", "name", "contentType", "byteSize", "sha256"],
+                "properties": {
+                  "assetId": { "type": "string", "format": "uuid", "description": "The id that the scene uses" },
+                  "kind": { "type": "string", "enum": ["model", "texture", "data_texture"] },
+                  "name": { "type": "string", "maxLength": 255 },
+                  "contentType": { "type": "string" },
+                  "byteSize": { "type": "integer", "minimum": 1, "maximum": 52428800 },
+                  "sha256": { "type": "string", "description": "64 lower-case hex digits" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "`{ status: 'upload', uploadId, upload: { url, headers } }`, or `{ status: 'stored' }` when you store the same file already" },
+          "400": { "description": "The body is not valid JSON" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "description": "`STORAGE_LIMIT` or `TOO_MANY_FILES`" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "422": { "description": "A field is missing or not allowed" },
+          "429": { "description": "Too many requests" },
+          "503": { "description": "`ASSET_STORAGE_UNAVAILABLE`: this server does not store files" }
+        }
+      }
+    },
+    "/api/projects/{id}/assets/uploads/{uploadId}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": { "type": "string", "format": "uuid" }
+        },
+        {
+          "name": "uploadId",
+          "in": "path",
+          "required": true,
+          "schema": { "type": "string", "format": "uuid" }
+        }
+      ],
+      "post": {
+        "tags": ["Projects"],
+        "summary": "Complete an upload",
+        "description": "Checks the uploaded bytes and adds the file to the project.",
+        "security": [{ "ClerkSession": [] }],
+        "responses": {
+          "200": { "description": "The file is stored" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "description": "No such upload, or its bytes have not arrived" },
+          "422": { "description": "`ASSET_REFUSED`: the file may not be stored. `error` says why" },
+          "429": { "description": "`UPLOAD_BUSY`: this file, or two others of yours, are being checked. Try again after `Retry-After` seconds. Also when there are too many requests" },
+          "503": { "description": "`ASSET_STORAGE_UNAVAILABLE`: this server does not store files" }
         }
       }
     },

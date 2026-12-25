@@ -123,7 +123,9 @@ jobs:
           # a cell to `proven`, typing a sixth status — never ran the check
           # that exists to catch exactly that (#9720, lesson #1). The copy the
           # docs site ships is guarded by the docs gate below.
-          echo "$CHANGED" | grep -qE '^web/|^docs/capability-matrix\.md$' && web=true
+          # gltf_cases.json is the same kind of file: the server's checks of a model must
+          # follow the engine's, and only a web test compares them (#10565).
+          echo "$CHANGED" | grep -qE '^web/|^docs/capability-matrix\.md$|^engine/src/core/gltf_cases\.json$' && web=true
           # Every source/configuration input that can alter the web production build,
           # plus the files of the Lighthouse delta gate. That job is the only
           # reader of this output, and without them a change to the gate merged
@@ -2683,8 +2685,8 @@ jobs:
         run: npm run db:drift
 
       # The unit tests run on PGlite, which has one connection, so they pass without the
-      # locks that keep stored scenes and their rows in step. This is the only job with a
-      # Postgres that has more (#10600). Runs every *.locks.db.test.ts.
+      # locks that keep stored scenes and files in step with their rows. This is the only job with a
+      # Postgres that has more (#10600, #10565). Runs every *.locks.db.test.ts.
       - name: Test the locks of stored files with several connections
         working-directory: web
         env:

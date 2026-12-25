@@ -13,7 +13,7 @@ export function SpriteAnimationInspector() {
   const spriteAnimators = useEditorStore((s) => s.spriteAnimators);
   const animationStateMachines = useEditorStore((s) => s.animationStateMachines);
   const setSpriteAnimator = useEditorStore((s) => s.setSpriteAnimator);
-  const setAnimationStateMachine = useEditorStore((s) => s.setAnimationStateMachine);
+  const setAnimationParam = useEditorStore((s) => s.setAnimationParam);
 
   const spriteSheet = primaryId ? spriteSheets[primaryId] : undefined;
   const animator = primaryId ? spriteAnimators[primaryId] : undefined;
@@ -39,11 +39,8 @@ export function SpriteAnimationInspector() {
     if (!primaryId || !stateMachine) return;
     const param = stateMachine.parameters[paramName];
     if (!param) return;
-    setAnimationStateMachine(primaryId, {
-      ...stateMachine,
-      parameters: { ...stateMachine.parameters, [paramName]: { ...param, value: value as never } },
-    });
-  }, [primaryId, stateMachine, setAnimationStateMachine]);
+    setAnimationParam(primaryId, paramName, { ...param, value: value as never });
+  }, [primaryId, stateMachine, setAnimationParam]);
 
   if (!primaryId || (!spriteSheet && !animator && !stateMachine)) return null;
 
@@ -163,7 +160,7 @@ export function SpriteAnimationInspector() {
           <h3 className="text-sm font-semibold text-white">State Machine</h3>
           <div className="space-y-2">
             <div className="text-xs text-gray-300">
-              Current State: <span className="font-medium text-white">{stateMachine.currentState}</span>
+              Start State: <span className="font-medium text-white">{stateMachine.currentState}</span>
             </div>
 
             {/* States */}

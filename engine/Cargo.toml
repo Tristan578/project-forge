@@ -17,6 +17,16 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tracing = "0.1"
 base64 = "0.23"
+# The parser that bevy_gltf uses, so that a model is checked as it will be read. Keep the
+# version that bevy_gltf asks for.
+gltf = { version = "1.4", default-features = false, features = ["extras", "extensions", "names"] }
+# The decoder that bevy_image uses, to read the size of an image before it is decoded.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# What the PNG decoder unpacks colour profiles with, to know their size.
+fdeflate = "0.3"
+# Bevy makes tangents with this. By default it sorts by calling itself, and a crafted model
+# can make that so deep that it overflows the 1 MB stack of the web build.
+bevy_mikktspace = { version = "1", features = ["corrected-edge-sorting", "corrected-vertex-welding"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.127"

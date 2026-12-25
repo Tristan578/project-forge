@@ -41,6 +41,9 @@ const mockDb = {
   delete: vi.fn(() => chain()),
 };
 
+vi.mock('server-only', () => ({}));
+
+// deleteProject is tested against real SQL in deleteProject.db.test.ts.
 vi.mock('@/lib/db/client', () => ({
   getDb: vi.fn(() => mockDb),
   queryWithResilience: vi.fn((fn: () => Promise<unknown>) => fn()),
@@ -443,44 +446,6 @@ describe('updateProject', () => {
     const result = await updateProject('user-1', 'p1', { thumbnail: null });
 
     expect(result?.thumbnail).toBeNull();
-  });
-});
-
-describe('deleteProject', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    resultQueue.length = 0;
-  });
-
-  it('returns true when project deleted successfully', async () => {
-    const { deleteProject } = await import('../service');
-
-    queueResult([{ id: 'p1' }]);
-
-    const result = await deleteProject('user-1', 'p1');
-
-    expect(result).toBe(true);
-    expect(mockDb.delete).toHaveBeenCalled();
-  });
-
-  it('returns false when project not found', async () => {
-    const { deleteProject } = await import('../service');
-
-    queueResult([]);
-
-    const result = await deleteProject('user-1', 'nonexistent');
-
-    expect(result).toBe(false);
-  });
-
-  it('returns false when user does not own the project', async () => {
-    const { deleteProject } = await import('../service');
-
-    queueResult([]);
-
-    const result = await deleteProject('wrong-user', 'p1');
-
-    expect(result).toBe(false);
   });
 });
 

@@ -6,10 +6,12 @@
  */
 
 import {
+  boolean,
   pgTable,
   uuid,
   text,
   integer,
+  bigint,
   timestamp,
   jsonb,
   primaryKey,
@@ -680,6 +682,69 @@ export const providerJobOwners = pgTable(
     // table.
     uniqueIndex('uq_provider_job_owners_provider_job').on(table.provider, table.providerJobId),
   ]
+);
+
+// --- Files stored with a project (#10565) ---
+// Spec: specs/2026-12-22-project-assets.md. All writes are in lib/projectAssets/store.ts.
+
+/** One row for each distinct content. Projects that hold the same file share it. */
+export const assetBlobs = pgTable(
+  'asset_blobs',
+  {
+    id: uuid('id').primaryKey(),
+    sha256: text('sha256').notNull(),
+    byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
+    contentType: text('content_type').notNull(),
+    objectKey: text('object_key').notNull(),
+    // Set while the object is being written or deleted. Such a row is never used, and
+    // whatever is left of it can be deleted.
+    deletingAt: timestamp('deleting_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('uq_asset_blobs_live_sha256').on(table.sha256).where(sql`deleting_at IS NULL`),
+    index('idx_asset_blobs_deleting').on(table.deletingAt).where(sql`deleting_at IS NOT NULL`),
+  ]
+);
+
+/** The files of a project, under the ids that its scene uses. */
+export const projectAssets = pgTable(
+  'project_assets',
+  {
+    projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+    assetId: uuid('asset_id').notNull(),
+    blobId: uuid('blob_id').notNull().references(() => assetBlobs.id),
+    kind: text('kind').notNull(),
+    name: text('name').notNull(),
+    // 'upload' | 'remix'. Remixed files do not count towards a quota.
+    origin: text('origin').notNull().default('upload'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.assetId] }),
+    index('idx_project_assets_blob').on(table.blobId),
+  ]
+);
+
+/** Uploads in progress. They count towards the quota until their objects are gone. */
+export const assetUploads = pgTable(
+  'asset_uploads',
+  {
+    id: uuid('id').primaryKey(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+    assetId: uuid('asset_id').notNull(),
+    kind: text('kind').notNull(),
+    name: text('name').notNull(),
+    sha256: text('sha256').notNull(),
+    byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    // Set while the server reads and checks the file.
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    // It is over, but its object could not be emptied yet.
+    closed: boolean('closed').notNull().default(false),
+  },
+  (table) => [index('idx_asset_uploads_user').on(table.userId)]
 );
 
 // --- Webhook Idempotency ---

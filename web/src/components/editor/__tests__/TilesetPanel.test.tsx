@@ -17,7 +17,7 @@ vi.mock('lucide-react', () => ({
 }));
 
 const fakeTileset = {
-  assetId: 'data:image/png;base64,abc',
+  assetId: 'ts-1',
   name: 'dungeon',
   tileSize: [32, 32] as [number, number],
   gridSize: [4, 4] as [number, number],
@@ -33,12 +33,15 @@ describe('TilesetPanel', () => {
   function setupStore({
     tilesets = {} as Record<string, typeof fakeTileset>,
     activeTilesetId = null as string | null,
+    tilesetImages = {} as Record<string, string>,
   } = {}) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(useEditorStore).mockImplementation((selector: any) => {
       const state = {
         tilesets,
         activeTilesetId,
+        tilesetImages,
+        setTilesetImage: vi.fn(),
         setActiveTileset: mockSetActiveTileset,
         setTileset: mockSetTileset,
       };
@@ -104,6 +107,38 @@ describe('TilesetPanel', () => {
     // 4x4 grid = 16 tiles, each with title "Tile N"
     expect(screen.getByTitle('Tile 0')).toBeInTheDocument();
     expect(screen.getByTitle('Tile 15')).toBeInTheDocument();
+  });
+
+  it('shows the imported image', () => {
+    setupStore({ tilesets: { a: fakeTileset }, activeTilesetId: 'a', tilesetImages: { a: 'data:image/png;base64,iVBORw0=' } });
+    render(<TilesetPanel />);
+    expect(screen.getByTitle('Tile 0').style.backgroundImage).toContain('data:image/png;base64,iVBORw0=');
+    expect(screen.queryByText('The image for this tileset is not available. Import it again to see the tiles.')).toBeNull();
+  });
+
+  it.each([
+    undefined,
+    'https://example.com/a.png',
+    'data:image/png;base64,AAAA), url(https://example.com/a.png',
+    'data:image/png;base64,AAAA"), url("https://example.com/a.png',
+    'data:image/svg+xml;base64,AAAA',
+    'data:image/png,AAAA',
+  ])('requests nothing for %s, and says that there is no image', (image) => {
+    setupStore({
+      tilesets: { a: { ...fakeTileset, assetId: 'https://example.com/a.png' } },
+      activeTilesetId: 'a',
+      tilesetImages: image === undefined ? {} : { a: image },
+    });
+    render(<TilesetPanel />);
+    expect(screen.getByTitle('Tile 0').style.backgroundImage).toBe('none');
+    expect(screen.getByText('The image for this tileset is not available. Import it again to see the tiles.')).toBeInTheDocument();
+  });
+
+  it('draws a limited number of tiles when a scene file claims a huge grid', () => {
+    setupStore({ tilesets: { a: { ...fakeTileset, gridSize: [4_000_000_000, 4_000_000_000] } }, activeTilesetId: 'a' });
+    const { container } = render(<TilesetPanel />);
+    expect(container.querySelectorAll('[title^="Tile "]')).toHaveLength(10_000);
+    expect(screen.getByText(/Showing the first 10,000 of/)).toBeInTheDocument();
   });
 
   it('does not render tile grid when no active tileset', () => {

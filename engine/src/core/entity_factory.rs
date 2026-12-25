@@ -673,7 +673,8 @@ pub fn apply_duplicate_requests(
 
     let empty_aux = AuxComponentData::default();
 
-    for request in pending.duplicate_requests.drain(..) {
+    let requests = std::mem::take(&mut pending.duplicate_requests);
+    for request in requests {
         // O(1) lookup instead of O(n) linear scan
         if let Some(&(
             // `_visible`: a duplicate is always spawned visible (see the
@@ -781,6 +782,10 @@ pub fn apply_duplicate_requests(
             };
             // Don't duplicate active game camera state
             snapshot.active_game_camera = false;
+
+            if let Some(resync) = super::component_resync::sprite_animation_resync(&snapshot) {
+                pending.queue_component_resync(resync);
+            }
 
             history.push(UndoableAction::Duplicate {
                 source_entity_id: source_eid.0.clone(),
@@ -1508,6 +1513,15 @@ pub fn spawn_from_snapshot(
     if let Some(sd) = &snapshot.sprite_data {
         commands.entity(entity).insert(sd.clone());
         commands.entity(entity).insert(super::sprite::SpriteEnabled);
+    }
+    if let Some(sheet) = &snapshot.sprite_sheet_data {
+        commands.entity(entity).insert(sheet.clone());
+    }
+    if let Some(animator) = &snapshot.sprite_animator_data {
+        commands.entity(entity).insert(animator.clone());
+    }
+    if let Some(machine) = &snapshot.animation_state_machine_data {
+        commands.entity(entity).insert(machine.clone());
     }
 
     // Restore 2D physics data if present

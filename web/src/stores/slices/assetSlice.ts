@@ -6,6 +6,7 @@ import { StateCreator } from 'zustand';
 import { decodeBase64ToArrayBuffer, queueAudioImport } from '@/lib/audio/entityAudioGraph';
 import { checkTexturePayload } from '@/lib/engine/textureFormatGuard';
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
+import type { ProjectAssetKind } from '@/lib/config/projectAssets';
 import { showPersistentError } from '@/lib/toast';
 import type { AssetMetadata } from './types';
 
@@ -34,9 +35,14 @@ export interface AssetSlice {
   assetRegistry: Record<string, AssetMetadata>;
 
   importGltf: (dataBase64: string, name: string, targetEntityId?: string, assetId?: string) => AssetCommandResult;
-  loadTexture: (dataBase64: string, name: string, entityId: string, slot: string) => AssetCommandResult;
+  /** @param assetId A UUID to register the texture under; the engine makes one if absent. */
+  loadTexture: (dataBase64: string, name: string, entityId: string, slot: string, assetId?: string) => AssetCommandResult;
   removeTexture: (entityId: string, slot: string) => void;
   importAudio: (dataBase64: string, name: string, assetId?: string) => void;
+  /** Give the engine the bytes of a file that the scene already names. Answers `ASSET_RESTORED`. */
+  restoreAsset: (assetId: string, kind: ProjectAssetKind, dataBase64: string) => AssetCommandResult;
+  /** Ask the engine for the files of the open scene. It answers with `ASSET_LIST`. */
+  requestAssetList: () => void;
   placeAsset: (assetId: string) => void;
   deleteAsset: (assetId: string) => void;
   setAssetRegistry: (assets: Record<string, AssetMetadata>) => void;
@@ -128,7 +134,7 @@ export const createAssetSlice: StateCreator<AssetSlice, [], [], AssetSlice> = (s
     // Universal texture, or an unreadable file, is refused by name - #10396).
     return surfaceRefusal('import_gltf', response, name);
   },
-  loadTexture: (dataBase64, name, entityId, slot) => {
+  loadTexture: (dataBase64, name, entityId, slot, assetId) => {
     // The same allowlist the engine applies, run before the command is built
     // so a picker or the generation poller sees the refusal and the accepted
     // formats without a round trip (#10396). The engine's gate is the real one.
@@ -138,7 +144,9 @@ export const createAssetSlice: StateCreator<AssetSlice, [], [], AssetSlice> = (s
       return { success: false, error: check.error };
     }
     if (!dispatchCommand) return { success: false, error: ENGINE_NOT_ATTACHED };
-    const response = dispatchCommand('load_texture', { dataBase64, name, entityId, slot });
+    const response = dispatchCommand('load_texture', {
+      dataBase64, name, entityId, slot, ...(assetId ? { id: assetId } : {}),
+    });
     return surfaceRefusal('load_texture', response, name);
   },
   removeTexture: (entityId, slot) => {
@@ -158,6 +166,15 @@ export const createAssetSlice: StateCreator<AssetSlice, [], [], AssetSlice> = (s
     const bytes = decodeBase64ToArrayBuffer(dataBase64);
     if (bytes) queueAudioImport(name, bytes);
     dispatchCommand('import_audio', { dataBase64, name, ...(assetId ? { id: assetId } : {}) });
+  },
+  restoreAsset: (assetId, kind, dataBase64) => {
+    if (!dispatchCommand) return { success: false, error: ENGINE_NOT_ATTACHED };
+    const response = dispatchCommand('restore_asset', { assetId, kind, dataBase64 });
+    if (!response || response.success !== false) return { success: true };
+    return { success: false, error: truncateReason(response.error ?? 'The engine rejected the file.') };
+  },
+  requestAssetList: () => {
+    if (dispatchCommand) dispatchCommand('list_assets', {});
   },
   placeAsset: (assetId) => {
     if (dispatchCommand) dispatchCommand('place_asset', { assetId });

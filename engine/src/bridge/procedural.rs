@@ -24,7 +24,7 @@ use crate::core::{
     shader_effects::ShaderEffectData,
     skeletal_animation2d::SkeletalAnimation2d,
     skeleton2d::{SkeletonData2d, SkeletonEnabled2d},
-    sprite::SpriteData,
+    sprite::{AnimationStateMachineData, SpriteAnimatorData, SpriteData, SpriteSheetData},
     terrain::{TerrainData, TerrainMeshData},
     tilemap::{TilemapData, TilemapEnabled},
     asset_manager::AssetRef,
@@ -95,6 +95,9 @@ pub(super) fn apply_csg_requests(
         Option<&SkeletonData2d>,
         Option<&SkeletonEnabled2d>,
         Option<&SkeletalAnimation2d>,
+        Option<&SpriteSheetData>,
+        Option<&SpriteAnimatorData>,
+        Option<&AnimationStateMachineData>,
     )>,
     csg_data_query: Query<(&EntityId, Option<&core::csg::CsgMeshData>)>,
     mut history: ResMut<HistoryStack>,
@@ -269,9 +272,12 @@ pub(super) fn apply_csg_requests(
                 skeleton2d_data,
                 skeleton2d_enabled,
                 skeletal_animations,
+                sprite_sheet_data,
+                sprite_animator_data,
+                animation_state_machine_data,
             ) = shader_query.iter()
                 .find(|(sid, ..)| sid.0 == eid.0)
-                .map(|(_, sed, spd, p2d, p2e, j2d, tmd, tme, skd, ske, sa)| (
+                .map(|(_, sed, spd, p2d, p2e, j2d, tmd, tme, skd, ske, sa, sheet, animator, machine)| (
                     sed.cloned(),
                     spd.cloned(),
                     p2d.cloned(),
@@ -284,8 +290,11 @@ pub(super) fn apply_csg_requests(
                     // One clip per entity, widened to the snapshot's Vec field —
                     // same shape as `core::engine_mode::snapshot_scene`.
                     sa.cloned().map(|a| vec![a]),
+                    sheet.cloned(),
+                    animator.cloned(),
+                    machine.cloned(),
                 ))
-                .unwrap_or((None, None, None, false, None, None, false, None, false, None));
+                .unwrap_or((None, None, None, false, None, None, false, None, false, None, None, None, None));
 
             let csg_mesh_data = csg_data_query.iter()
                 .find(|(cid, _)| cid.0 == eid.0)
@@ -323,6 +332,9 @@ pub(super) fn apply_csg_requests(
             snap.game_camera_data = game_camera_data;
             snap.active_game_camera = active_game_camera;
             snap.sprite_data = sprite_data;
+            snap.sprite_sheet_data = sprite_sheet_data;
+            snap.sprite_animator_data = sprite_animator_data;
+            snap.animation_state_machine_data = animation_state_machine_data;
             snap.physics2d_data = physics2d_data;
             snap.physics2d_enabled = physics2d_enabled;
             snap.joint2d_data = joint2d_data;

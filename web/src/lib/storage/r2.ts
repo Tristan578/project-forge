@@ -1,12 +1,14 @@
 import {
   S3Client,
   PutObjectCommand,
+  CopyObjectCommand,
   DeleteObjectsCommand,
   HeadObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { ASSET_STORAGE_ENV } from '@/lib/config/assetStorage';
+import { localAssetEndpoint } from '@/lib/config/projectAssetStorage';
 
 let client: S3Client | null = null;
 
@@ -23,9 +25,11 @@ function getR2Client(): S3Client {
     );
   }
 
+  const local = localAssetEndpoint();
   client = new S3Client({
     region: 'auto',
-    endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+    endpoint: local ?? `https://${accountId}.r2.cloudflarestorage.com`,
+    forcePathStyle: local !== null,
     credentials: { accessKeyId, secretAccessKey },
   });
 
@@ -141,6 +145,89 @@ export async function putPrivateObjectToR2(
     }),
     { abortSignal },
   ));
+}
+
+/** Reading, checking and copying a file of up to 50 MB takes longer than the default. */
+const FILE_TIMEOUT_MS = 30_000;
+
+/** What a presigned upload must send. */
+export interface PresignedUpload {
+  url: string;
+  headers: Record<string, string>;
+}
+
+/**
+ * Sign an upload of exactly one file, straight from a browser.
+ *
+ * Every header is part of the signature, so the URL cannot be used for another type or
+ * size, or twice. The SDK leaves `content-type` unsigned and moves the checksum into the
+ * URL unless told otherwise.
+ *
+ * @param key Destination, chosen by the server.
+ * @param file What the browser says it will send. Check the object again after the upload.
+ * @param file.sha256 Lower-case hex.
+ */
+export async function presignUpload(
+  key: string,
+  file: { contentType: string; byteSize: number; sha256: string },
+): Promise<PresignedUpload> {
+  const checksum = Buffer.from(file.sha256, 'hex').toString('base64');
+  const url = await getSignedUrl(
+    getR2Client(),
+    new PutObjectCommand({
+      Bucket: getBucket(), Key: key, ContentType: file.contentType, ContentLength: file.byteSize,
+      IfNoneMatch: '*', ChecksumSHA256: checksum,
+    }),
+    {
+      expiresIn: 300,
+      signableHeaders: new Set(['host', 'content-type', 'content-length', 'if-none-match', 'x-amz-checksum-sha256']),
+      unhoistableHeaders: new Set(['x-amz-checksum-sha256']),
+    },
+  );
+  return {
+    url,
+    headers: { 'content-type': file.contentType, 'if-none-match': '*', 'x-amz-checksum-sha256': checksum },
+  };
+}
+
+/** Replace an object with an empty one, or write an empty one where there is none. */
+export async function emptyInR2(key: string): Promise<void> {
+  await withR2Deadline((abortSignal) => getR2Client().send(
+    new PutObjectCommand({ Bucket: getBucket(), Key: key, Body: '', ContentType: 'application/octet-stream' }),
+    { abortSignal },
+  ));
+}
+
+/**
+ * Read a whole object of at most `maxBytes`.
+ * @returns Its bytes, and the ETag to name in {@link copyInR2}; null when there is no such object.
+ * @throws When it is larger, or on a storage failure.
+ */
+export async function readFileFromR2(
+  key: string, maxBytes: number,
+): Promise<{ bytes: Uint8Array; etag: string } | null> {
+  return withR2Deadline(async (abortSignal) => {
+    try {
+      const object = await getR2Client().send(new GetObjectCommand({ Bucket: getBucket(), Key: key }), { abortSignal });
+      if (!object.Body || !object.ETag) throw new Error('R2 object returned no readable body');
+      if ((object.ContentLength ?? Infinity) > maxBytes) throw new Error('R2 object is larger than allowed');
+      return { bytes: await object.Body.transformToByteArray(), etag: object.ETag };
+    } catch (error) {
+      if (error instanceof Error && error.name === 'NoSuchKey') return null;
+      throw error;
+    }
+  }, FILE_TIMEOUT_MS);
+}
+
+/** Copy an object, unless it has changed since `etag` was read. */
+export async function copyInR2(from: string, to: string, etag: string, contentType: string): Promise<void> {
+  await withR2Deadline((abortSignal) => getR2Client().send(
+    new CopyObjectCommand({
+      Bucket: getBucket(), Key: to, CopySource: `${getBucket()}/${from}`, CopySourceIfMatch: etag,
+      ContentType: contentType, MetadataDirective: 'REPLACE',
+    }),
+    { abortSignal },
+  ), FILE_TIMEOUT_MS);
 }
 
 /** Read a small JSON object through authenticated S3 access within three seconds.
