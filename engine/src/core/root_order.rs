@@ -57,6 +57,13 @@ impl RootOrder {
         self.ids.insert(place.min(self.ids.len()), id.to_string());
     }
 
+    /// How many of `roots` stand before `id`.
+    pub fn row_among<'a>(&self, id: &str, roots: impl Iterator<Item = &'a str>) -> usize {
+        let Some(at) = self.place_of(id) else { return 0 };
+        let before: HashSet<&str> = self.ids[..at].iter().map(String::as_str).collect();
+        roots.filter(|root| before.contains(root)).count()
+    }
+
     /// Sorts top-level objects. Those that it does not know come last, as they were.
     pub fn sort(&self, ids: &mut [String]) {
         let place: HashMap<&str, usize> = self.ids.iter().enumerate().map(|(at, id)| (id.as_str(), at)).collect();
@@ -76,15 +83,15 @@ pub fn on_new_object(mut world: DeferredWorld, context: HookContext) {
     }
 }
 
-/// Another scene: the editor camera, then `roots`. Call it after the old objects are despawned
-/// and before the new ones are spawned.
-pub fn start_over(commands: &mut Commands, roots: Vec<String>) {
+/// Another scene: `roots` with the editor camera behind the first `camera_row` of them, or
+/// before all. Call it after the old objects are despawned and before the new ones are spawned.
+pub fn start_over(commands: &mut Commands, roots: Vec<String>, camera_row: Option<usize>) {
     commands.queue(move |world: &mut World| {
         let mut order = RootOrder::default();
-        for id in world.query_filtered::<&EntityId, With<Undeletable>>().iter(world) {
-            order.add(&id.0);
-        }
         roots.iter().for_each(|id| order.add(id));
+        for id in world.query_filtered::<&EntityId, With<Undeletable>>().iter(world) {
+            order.put(&id.0, camera_row.unwrap_or(0));
+        }
         world.insert_resource(order);
     });
 }
@@ -221,12 +228,18 @@ mod tests {
         old.into_iter().for_each(|entity| { world.despawn(entity); });
         // The ids are the same when a scene is opened again. In a running game too.
         world.insert_resource(EngineMode::Play);
-        start_over(&mut world.commands(), vec!["a".into(), "b".into()]);
+        start_over(&mut world.commands(), vec!["a".into(), "b".into()], None);
         world.flush();
         for id in ["b", "a"] {
             object(&mut world, id);
         }
         assert_eq!(shown_roots(&mut world), ["camera", "a", "b"]);
+
+        // The camera is not in the file, only its row.
+        start_over(&mut world.commands(), vec!["a".into(), "b".into()], Some(1));
+        world.flush();
+        assert_eq!(shown_roots(&mut world), ["a", "camera", "b"]);
+        assert_eq!(world.resource::<RootOrder>().row_among("camera", ["b", "a"].into_iter()), 1);
     }
 
     #[test]

@@ -201,16 +201,18 @@
             "description": "Entity to move"
           },
           "newParentId": {
-            "type": "string",
-            "description": "New parent entity ID (null for root)"
+            "type": ["string", "null"],
+            "description": "New parent entity ID (null for the top level)"
           },
-          "index": {
+          "insertIndex": {
             "type": "integer",
-            "description": "Position among siblings (optional)"
+            "minimum": 0,
+            "description": "Position among the objects there, counted from 0, in a parent and at the top level. Left out: after the last one"
           }
         },
         "required": [
-          "entityId"
+          "entityId",
+          "newParentId"
         ]
       },
       "tokenCost": 0,

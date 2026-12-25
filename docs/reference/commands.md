@@ -202,8 +202,8 @@ Move an entity to a new parent in the hierarchy
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Entity to move |
-| `newParentId` | string | No | New parent entity ID (null for root) |
-| `index` | integer | No | Position among siblings (optional) |
+| `newParentId` | string,null | Yes | New parent entity ID (null for the top level) |
+| `insertIndex` | integer | No | Position among the objects there, counted from 0, in a parent and at the top level. Left out: after the last one |
 
 **Example:**
 ```json

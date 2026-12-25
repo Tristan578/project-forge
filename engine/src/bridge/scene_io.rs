@@ -138,7 +138,7 @@ pub(super) fn apply_scene_export(
     // Terrain rides on this existing tuple rather than a new query param: this
     // system is already at the 16-param ECS limit, and the tuple limit is 15.
     csg_procedural_joint_query: Query<(&EntityId, Option<&CsgMeshData>, Option<&ProceduralMeshData>, Option<&JointData>, Option<&GameComponents>, Option<&GameCameraData>, Option<&ActiveGameCamera>, Option<&TerrainData>, Option<&TerrainMeshData>)>,
-    child_eid_query: Query<(Option<&ChildOf>, &EntityId, Option<&Children>)>,
+    child_eid_query: Query<(Option<&ChildOf>, &EntityId, Option<&Children>, Has<entity_factory::Undeletable>)>,
 ) {
     if pending.scene_export_requests.is_empty() {
         return;
@@ -172,7 +172,7 @@ pub(super) fn apply_scene_export(
         // Resolve parent_id via ChildOf
         let parent_id = child_eid_query.get(entity).ok().and_then(|(child_of_opt, ..)| {
             child_of_opt.and_then(|child_of| {
-                child_eid_query.get(child_of.parent()).ok().map(|(_, parent_eid, _)| parent_eid.0.clone())
+                child_eid_query.get(child_of.parent()).ok().map(|(_, parent_eid, ..)| parent_eid.0.clone())
             })
         });
 
@@ -302,7 +302,7 @@ pub(super) fn apply_scene_export(
         // A running game can have moved the live objects.
         Some(scene) => scene.children.iter().cloned().collect(),
         None => child_eid_query.iter()
-            .filter_map(|(_, eid, children)| {
+            .filter_map(|(_, eid, children, _)| {
                 let ids = children?.iter().filter_map(|child| Some(child_eid_query.get(child).ok()?.1.0.clone()));
                 Some((eid.0.clone(), ids.collect()))
             })
@@ -317,7 +317,10 @@ pub(super) fn apply_scene_export(
         None
     };
 
-    let scene_file = scene_file::build_scene_file(
+    let editor_camera_row = child_eid_query.iter().find(|(.., is_editor_camera)| *is_editor_camera).map(|(_, eid, ..)| {
+        root_order.row_among(&eid.0, snapshots.iter().filter(|s| s.parent_id.is_none()).map(|s| s.entity_id.as_str()))
+    });
+    let mut scene_file = scene_file::build_scene_file(
         &scene_name.0,
         *project_type,
         &env,
@@ -331,6 +334,7 @@ pub(super) fn apply_scene_export(
         None,
         wgsl_source,
     );
+    scene_file.metadata.editor_camera_row = editor_camera_row;
 
     match serde_json::to_string(&scene_file) {
         Ok(json) => {
@@ -474,7 +478,8 @@ pub(super) fn apply_scene_load(
             children.push(snap);
         }
     }
-    root_order::start_over(&mut commands, roots.iter().map(|snap| snap.entity_id.clone()).collect());
+    let root_ids = roots.iter().map(|snap| snap.entity_id.clone()).collect();
+    root_order::start_over(&mut commands, root_ids, scene_file.metadata.editor_camera_row);
 
     // Spawn all entities and build a mapping from entity_id string -> Bevy Entity
     let mut id_to_entity: std::collections::HashMap<String, Entity> = std::collections::HashMap::new();
@@ -615,7 +620,7 @@ pub(super) fn apply_new_scene(
     for entity in existing_entities.iter() {
         commands.entity(entity).despawn();
     }
-    root_order::start_over(&mut commands, Vec::new());
+    root_order::start_over(&mut commands, Vec::new(), None);
 
     // 2. Clear history
     history.clear();

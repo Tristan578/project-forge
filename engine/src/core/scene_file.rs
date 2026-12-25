@@ -100,6 +100,12 @@ pub struct SceneMetadata {
     /// explicit `null` (which reads back as `None` too).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_type: Option<ProjectType>,
+    /// How many top-level objects stand above the editor camera in the hierarchy (#10709).
+    ///
+    /// The camera is a row that can be moved, but it is not one of `entities`: it stays when a
+    /// scene is opened. `None`, as in files from before, puts it first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor_camera_row: Option<usize>,
 }
 
 /// Serializable representation of Bevy's AmbientLight.
@@ -165,6 +171,7 @@ pub fn build_scene_file(
             created_at: String::new(),
             modified_at: String::new(),
             project_type: Some(project_type),
+            editor_camera_row: None,
         },
         environment: env.clone(),
         ambient_light: AmbientLightData {
