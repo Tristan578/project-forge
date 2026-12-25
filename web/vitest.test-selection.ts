@@ -49,6 +49,7 @@ export const JSDOM_TEST_INCLUDE = [
   'src/components/**/*.test.tsx',
   'src/hooks/**/*.test.ts',
   'src/hooks/**/*.test.tsx',
+  'src/player/**/*.test.ts',
   'src/app/**/*.test.ts',
   'src/app/**/*.test.tsx',
   'src/lib/storage/__tests__/safeLocalStorage.test.ts',

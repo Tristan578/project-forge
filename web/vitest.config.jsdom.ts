@@ -3,12 +3,15 @@ import { defineConfig } from 'vitest/config';
 import path from 'path';
 import { VITEST_TEST_TIMEOUT_MS, VITEST_HOOK_TIMEOUT_MS } from './src/lib/config/timeouts';
 import { JSDOM_TEST_EXCLUDE, JSDOM_TEST_INCLUDE } from './vitest.test-selection';
+import { NO_WASM_CODE_GC } from './vitest.wasm-code-gc';
 
 export default defineConfig({
   test: {
     name: 'jsdom-tests',
     environment: 'jsdom',
     pool: 'forks',
+    // Without this, Node 24 can abort a worker while every test is green (#10664).
+    execArgv: [NO_WASM_CODE_GC],
     testTimeout: VITEST_TEST_TIMEOUT_MS,
     hookTimeout: VITEST_HOOK_TIMEOUT_MS,
     teardownTimeout: 5000,

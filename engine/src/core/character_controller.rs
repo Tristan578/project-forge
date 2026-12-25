@@ -501,6 +501,10 @@ pub fn manage_character_controller_lifecycle(
                 .try_insert(CharacterMotionState::default())
                 .try_insert(RigidBody::KinematicPositionBased)
                 .try_insert(LockedAxes::ROTATION_LOCKED)
+                // The body data can say Dynamic, for which `manage_physics_lifecycle` turns it on.
+                // A character is swept by its controller. With it on, a teleport is swept too,
+                // and ends at the first wall on the way.
+                .try_insert(Ccd::disabled())
                 // Rapier's narrow phase only generates contacts for the body
                 // pairs named here, and the DEFAULT set is dynamic-vs-anything
                 // only. A `KinematicPositionBased` character therefore produces

@@ -542,6 +542,35 @@ fn scene_graph_emit_is_ordered_after_the_build() {
     );
 }
 
+/// A move must run after every system that makes objects under a chosen id (#10629). Without
+/// the edge Bevy may run it first, and it is refused: the object is not there yet.
+#[test]
+fn moves_in_the_hierarchy_follow_the_systems_that_make_objects() {
+    let code = bridge_code_without_comments();
+    let at = code.find("core::reparent::apply_reparent_requests").expect("registered");
+    let registration = code[at..].split(".add_systems(").next().unwrap();
+    // Each system that asks `is_valid_override_id` takes an id from its caller.
+    let mut makers = 0;
+    for (module, source) in [
+        ("entity_factory", include_str!("entity_factory.rs")),
+        ("sprite", include_str!("../bridge/sprite.rs")),
+        ("procedural", include_str!("../bridge/procedural.rs")),
+        ("mesh_ops", include_str!("../bridge/mesh_ops.rs")),
+        ("scene_io", include_str!("../bridge/scene_io.rs")),
+    ] {
+        let production = source.split("#[cfg(test)]").next().unwrap();
+        for function in production.split("\npub").skip(1) {
+            let Some(name) = function.split("fn apply_").nth(1).and_then(|rest| rest.split('(').next()) else { continue };
+            if function.contains("is_valid_override_id(id) =>") {
+                makers += 1;
+                let edge = format!(".after({module}::apply_{name})");
+                assert!(registration.contains(&edge), "missing {edge} in:\n{registration}");
+            }
+        }
+    }
+    assert!(makers >= 2, "found only {makers} systems that take an id");
+}
+
 /// The 2D physics command systems must run before the mode change.
 ///
 /// `apply_physics2d_toggles` and `apply_physics2d_updates` are `.chain()`ed so
@@ -1379,7 +1408,15 @@ fn a_system_without_a_place_expects_that_its_object_is_gone() {
         };
         let source = [read("bridge"), read("core")].join("\n").replace("\r\n", "\n");
         let start = source.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("no source for {system}"));
-        let body = source[start..].split("\n}\n").next().unwrap();
+        // `switch_cameras_for` works on the cameras of the editor, which nothing removes.
+        let body = source[start..].split("\n}\n").next().unwrap().replace("switch_cameras_for(resolved, &mut commands,", "");
+        for (at, _) in body.match_indices("commands") {
+            let before = body[..at].trim_end();
+            assert!(
+                !before.ends_with('=') && !before.ends_with("&mut"),
+                "{system} keeps the commands of an object, or passes them on. Use them at once: this test reads one statement at a time",
+            );
+        }
         for part in body.split("commands").skip(1) {
             let part = part.split(';').next().unwrap();
             if !part.trim_start().starts_with(".entity(") {

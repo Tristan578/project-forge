@@ -743,6 +743,7 @@ Source of truth: `web/src/lib/config/validateEnv.ts` (`OPTIONAL_VARS`). App degr
 | `ANTHROPIC_API_KEY` | Anthropic AI | (empty — AI Gateway OIDC preferred) |
 | `NEXT_PUBLIC_APP_URL` | App URL | `http://localhost:3000` |
 | `NEXT_PUBLIC_ENGINE_CDN_URL` | WASM CDN | (empty, uses local `/public/`) |
+| `PLAYER_ORIGIN`, `NEXT_PUBLIC_PLAYER_BUILD` | Published-game player | (empty, `/play` runs games in our own page). The production deployment sets both for itself. Nobody adds them in Vercel: see `docs/operations/player-host.md` |
 | `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` | Sentry | (empty, errors untracked) |
 | `NEXT_PUBLIC_POSTHOG_KEY` | PostHog analytics | (empty) |
 | `ASSET_R2_ACCOUNT_ID` | R2 asset storage | (empty) |
@@ -750,6 +751,7 @@ Source of truth: `web/src/lib/config/validateEnv.ts` (`OPTIONAL_VARS`). App degr
 | `PLATFORM_ELEVENLABS_KEY` † | ElevenLabs audio — SFX, voice AND music (#9522) | (empty — see `docs/guides/platform-keys.md`) |
 | `ASSET_R2_ACCESS_KEY_ID` | R2 auth | (empty) |
 | `ASSET_R2_SECRET_ACCESS_KEY` | R2 auth | (empty) |
+| `PLAYER_R2_ACCESS_KEY_ID`, `PLAYER_R2_SECRET_ACCESS_KEY` | R2 key for the bucket `spawnforge-player` only. GitHub Actions secrets, not Vercel variables: only the production deployment uses them. See `docs/operations/player-host.md` | (empty; needed once the repository variable `PLAYER_ORIGIN` is set) |
 | `ASSET_BUCKET_NAME` | R2 bucket | (empty) |
 
 ---
