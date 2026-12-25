@@ -9,9 +9,13 @@ When adding a **new ECS component**, update these domain-scoped files:
 
 ## Rust Engine (4 required files)
 1. `engine/src/core/<component>.rs` — Component struct + marker (add `pub mod` in `core/mod.rs`)
-2. `engine/src/core/pending/<domain>.rs` — Request structs + queue methods + bridge fns
-3. `engine/src/core/commands/<domain>.rs` — Dispatch entry + handler function
-4. `engine/src/bridge/<domain>.rs` — Apply system + selection emit (register in `bridge/mod.rs` SelectionPlugin::build())
+2. `engine/src/core/object_changes/<component>.rs` — the change to it (set, switch, remove in ONE type) with
+   `ApplyToObject`, its undo step, its report and its test samples, plus one line in the `object_changes!` table.
+   Never a queue and an apply system per command: they have no order (`rules/gotchas-engine.md`, #10832).
+   What belongs to no object (sky, key bindings, tilesets) keeps a queue in `core/pending/<domain>.rs`: one for all
+   its commands, so that the last one counts
+3. `engine/src/core/commands/<domain>.rs` — Dispatch entry + handler function, which calls `change_object(id, change)`
+4. `engine/src/bridge/<domain>.rs` — Selection emit (register in `bridge/mod.rs` SelectionPlugin::build())
 
 ## Rust Engine (supporting, if needed)
 5. `engine/src/core/history.rs` — `UndoableAction` variant + `EntitySnapshot` field

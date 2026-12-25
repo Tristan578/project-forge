@@ -23,18 +23,17 @@ Every engine capability is a JSON command through `handle_command()`. This docum
          → call handle_my_command(payload)
        |
        v
-6. Rust: core/pending/<domain>.rs
+6. Rust: core/object_changes/ (a change to a component of an object)
+         → change_object(entity_id, MyChange::Set(...)): ONE queue, in the order sent
+      or core/pending/<domain>.rs (everything else)
          → queue_my_command_from_bridge(Request { ... })
-         → push to thread-local Vec
        |
        v
 7. [NEXT BEVY FRAME — up to 16ms latency]
        |
        v
-8. Rust: engine/src/bridge/<domain>.rs
-         → apply_my_command_updates() Bevy system runs
-         → drain_my_command_queue()
-         → update ECS components via Commands
+8. Rust: apply_object_changes() writes each change into the world, one after the other
+      or a system in engine/src/bridge/<domain>.rs drains its own queue
        |
        v
 9. Rust: engine/src/bridge/events.rs
@@ -72,14 +71,8 @@ fn handle_my_new_command(payload: serde_json::Value) -> super::CommandResult {
         .and_then(|v| v.as_f64())
         .unwrap_or(1.0) as f32;
 
-    // Enqueue — returns false if engine not initialized
-    if crate::core::pending::my_domain::queue_my_new_command(
-        MyNewCommandRequest { entity_id, intensity }
-    ) {
-        Ok(())
-    } else {
-        Err("Engine not initialized — PendingCommands resource unavailable".to_string())
-    }
+    // A change to a component of an object. Never a queue of its own: `ecs-patterns.md`, step 2.
+    change_object(entity_id, MyChange::Set { intensity })
 }
 ```
 

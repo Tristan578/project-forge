@@ -2,7 +2,7 @@
 //!
 //! In a file without tests: `pending::runtime_drains` reads a source up to its first test.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use bevy::prelude::*;
 
@@ -67,13 +67,15 @@ pub fn apply_object_changes(world: &mut World) {
     }
 
     let mut waiting = Vec::new();
+    let mut dropped = BTreeSet::new();
     for mut queued in changes {
         let Some(&entity) = objects.get(&queued.entity_id) else {
             if queued.waited < WAIT_FRAMES {
                 queued.waited += 1;
                 waiting.push(queued);
             } else {
-                tracing::warn!("There is no object '{}' for {:?}", queued.entity_id, queued.change);
+                // Not the change itself, which can hold a whole script.
+                dropped.insert((queued.entity_id, queued.change.component()));
             }
             continue;
         };
@@ -83,6 +85,9 @@ pub fn apply_object_changes(world: &mut World) {
             world.resource_mut::<HistoryStack>().push(step);
         }
         world.resource_mut::<PendingCommands>().queue_component_resync(report);
+    }
+    for (entity_id, component) in dropped {
+        tracing::warn!("{component} of '{entity_id}' did not change: there is no such object");
     }
     if !waiting.is_empty() {
         // Before anything that is sent from now on.

@@ -8,7 +8,8 @@ SpawnForge uses Bevy 0.19 ECS running as WASM in the browser. All engine state i
 engine/src/
 ├── core/          # Pure Rust — NO web_sys/js_sys/wasm_bindgen
 │   ├── commands/  # JSON command dispatch → pending queue
-│   ├── pending/   # Thread-local request queues (one per domain)
+│   ├── object_changes/ # Changes to components of objects: one ordered queue, one system
+│   ├── pending/   # Request queues for everything else
 │   └── *.rs       # ECS components, resources, system logic
 └── bridge/        # ONLY module allowed web_sys/js_sys/wasm_bindgen
     └── *.rs       # Apply systems (drain pending), emit events to JS
@@ -38,100 +39,58 @@ impl Default for MyComponent {
 
 Then add `pub mod my_component;` in `engine/src/core/mod.rs`.
 
-### Step 2: `engine/src/core/pending/<domain>.rs`
+### Step 2: `engine/src/core/object_changes/<component>.rs`
+
+All commands that set, switch or remove a component share ONE queue, and one system applies them in
+the order sent. A queue and a system per command have no order (`rules/gotchas-engine.md`, #10832).
 
 ```rust
-use std::cell::RefCell;
-
-/// Request struct — what JS sends
-#[derive(Clone, Debug)]
-pub struct MyComponentRequest {
-    pub entity_id: String,
-    pub value: f32,
-    pub enabled: bool,
+/// Every way in which commands change it.
+#[derive(Debug, Clone)]
+pub enum MyComponentChange {
+    Set(MyComponent),
+    Remove,
 }
 
-thread_local! {
-    static MY_COMPONENT_QUEUE: RefCell<Vec<MyComponentRequest>> = RefCell::new(Vec::new());
-}
+impl ApplyToObject for MyComponentChange {
+    fn apply_to(self, entity_id: &str, object: &mut EntityWorldMut) -> Option<Applied> {
+        // `object` is as all earlier changes left it, also those of this frame.
+        let old = object.take::<MyComponent>();
+        let new = match self {
+            Self::Set(data) => { object.insert(data.clone()); Some(data) }
+            Self::Remove => None,
+        };
+        let undo = (old.is_some() || new.is_some()).then(|| UndoableAction::MyComponentChange {
+            entity_id: entity_id.into(), old, new: new.clone(),
+        });
+        Some(Applied { undo, report: ComponentResync::MyComponent { entity_id: entity_id.into(), data: new } })
+    }
 
-/// Called by the command handler (core/) — no browser deps
-pub fn queue_my_component_update(req: MyComponentRequest) -> bool {
-    MY_COMPONENT_QUEUE.with(|q| {
-        q.borrow_mut().push(req);
-        true
-    })
-}
-
-/// Called by the bridge apply system
-pub fn drain_my_component_queue() -> Vec<MyComponentRequest> {
-    MY_COMPONENT_QUEUE.with(|q| q.borrow_mut().drain(..).collect())
+    #[cfg(test)]
+    fn samples() -> super::tests::Samples { /* two ways to set it, one to remove it */ }
 }
 ```
+
+Then one line in the table in `object_changes/mod.rs`: `MyComponent(MyComponentChange),`. The tests in
+`object_changes/tests.rs` run the samples in every order, with undo and redo. Write component data
+only: materials and meshes follow in a `Changed<T>` system.
 
 ### Step 3: `engine/src/core/commands/<domain>.rs`
 
 ```rust
-/// Dispatch match arm in the domain dispatch() function
 "set_my_component" => handle_set_my_component(payload),
 
 fn handle_set_my_component(payload: serde_json::Value) -> super::CommandResult {
-    let entity_id = payload.get("entityId")
-        .and_then(|v| v.as_str())
-        .ok_or("Missing entityId")?
-        .to_string();
-    let value = payload.get("value")
-        .and_then(|v| v.as_f64())
-        .unwrap_or(1.0) as f32;
-    let enabled = payload.get("enabled")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
-
-    if crate::core::pending::my_domain::queue_my_component_update(
-        MyComponentRequest { entity_id, value, enabled }
-    ) {
-        Ok(())
-    } else {
-        Err("PendingCommands not initialized".to_string())
-    }
+    let data: SetMyComponentPayload = serde_json::from_value(payload)
+        .map_err(|e| format!("Invalid set_my_component payload: {}", e))?;
+    change_object(data.entity_id, MyComponentChange::Set(MyComponent { value: data.value, enabled: data.enabled }))
 }
 ```
 
-### Step 4: `engine/src/bridge/<domain>.rs`
+### Step 4: `engine/src/bridge/component_resync.rs`
 
-```rust
-use bevy::prelude::*;
-use crate::core::entity_id::EntityId;
-use crate::core::my_component::MyComponent;
-use crate::core::pending::my_domain::{drain_my_component_queue, MyComponentRequest};
-
-/// Apply system — drains the pending queue and updates ECS components
-pub fn apply_my_component_updates(
-    mut commands: Commands,
-    entity_query: Query<(Entity, &EntityId, Option<&MyComponent>)>,
-) {
-    let requests = drain_my_component_queue();
-    if requests.is_empty() { return; }
-
-    for req in requests {
-        if let Some((entity, _, _)) = entity_query.iter()
-            .find(|(_, id, _)| id.0 == req.entity_id)
-        {
-            commands.entity(entity).insert(MyComponent {
-                value: req.value,
-                enabled: req.enabled,
-            });
-            // Emit event back to JS so the store updates
-            crate::bridge::events::emit_my_component_changed(&req.entity_id, req.value, req.enabled);
-        }
-    }
-}
-```
-
-Register in `bridge/mod.rs` `SelectionPlugin::build()`:
-```rust
-.add_systems(Update, apply_my_component_updates.in_set(EditorSystemSet))
-```
+Map the new `ComponentResync::MyComponent` to its event, and write the emit function in `events.rs`.
+`bridge/<domain>.rs` needs a system only to report the selected object.
 
 ## Adding a New Component — 4-File Web Checklist
 

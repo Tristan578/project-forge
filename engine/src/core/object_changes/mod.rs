@@ -69,6 +69,12 @@ macro_rules! object_changes {
         })+
 
         impl ObjectChange {
+            fn component(&self) -> &'static str {
+                match self {
+                    $(Self::$component(_) => stringify!($component),)+
+                }
+            }
+
             fn apply_to(self, entity_id: &str, object: &mut EntityWorldMut) -> Option<Applied> {
                 match self {
                     $(Self::$component(change) => {
@@ -82,15 +88,22 @@ macro_rules! object_changes {
             }
         }
 
+        /// Of every component that can change in this build.
         #[cfg(test)]
         fn all_samples() -> Vec<(&'static str, tests::Samples)> {
-            vec![$((stringify!($component), <$change as ApplyToObject>::samples()),)+]
+            [$((stringify!($component), <$change as ApplyToObject>::EDITOR_ONLY, <$change as ApplyToObject>::samples()),)+]
+                .into_iter()
+                .filter(|(_, editor_only, _)| !(cfg!(feature = "runtime") && editor_only.is_some()))
+                .map(|(component, _, samples)| (component, samples))
+                .collect()
         }
 
         #[cfg(test)]
-        fn editor_only() -> Vec<&'static str> {
-            [$((stringify!($component), <$change as ApplyToObject>::EDITOR_ONLY),)+]
-                .into_iter().filter_map(|(component, reason)| reason.map(|_| component)).collect()
+        fn editor_only() -> Vec<(&'static str, tests::Samples)> {
+            [$((stringify!($component), <$change as ApplyToObject>::EDITOR_ONLY, <$change as ApplyToObject>::samples()),)+]
+                .into_iter()
+                .filter_map(|(component, reason, samples)| reason.map(|_| (component, samples)))
+                .collect()
         }
     };
 }

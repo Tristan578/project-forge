@@ -145,7 +145,7 @@ fn changes_in_one_frame_do_what_they_do_one_by_one() {
 #[test]
 fn the_samples_of_every_component_do_something() {
     let all = all_samples();
-    assert!(all.len() >= 4, "the list of components is not read");
+    assert!(all.len() >= 3, "the list of components is not read");
     for (component, samples) in all {
         let after = |order: &[&Sample]| {
             let mut scene = Scene::new();
@@ -178,14 +178,16 @@ fn a_change_waits_a_moment_for_its_object_and_keeps_its_place() {
                 scene.frame();
             }
             scene.make("box");
-            scene.send(&samples.remove);
-            scene.send(&samples.set[0]);
-            scene.frame();
-            assert!(scene.state(&samples).is_some());
-            let expected = if frames > WAIT_FRAMES { 1 } else { 3 };
-            // A removal where nothing is can be no change at all, so it is not counted then.
-            let reports = scene.reports().len();
-            assert!(reports == expected || (expected == 1 && reports == 2), "{component}, {frames} frames: {reports}");
+            if frames <= WAIT_FRAMES {
+                // The one that waited is first: the other way round it would still be there.
+                scene.send(&samples.remove);
+                scene.frame();
+                assert_eq!(scene.reports().len(), 2, "{component}, {frames} frames: both were applied");
+            } else {
+                scene.frame();
+                assert!(scene.reports().is_empty(), "{component}: it waited too long");
+            }
+            assert_eq!(scene.state(&samples), None, "{component}, {frames} frames");
             assert!(scene.0.world().resource::<PendingCommands>().object_changes.is_empty());
         }
     }
@@ -234,10 +236,20 @@ fn undo_forgets_a_change_that_waits() {
     }
 }
 
-/// What a published game cannot change, by name, so that it does not grow unseen.
+/// By name, so that the list does not grow unseen.
 #[test]
-fn published_games_can_change_everything_but_game_components() {
-    assert_eq!(editor_only(), ["GameComponents"]);
+fn published_games_ignore_changes_to_game_components_and_to_nothing_else() {
+    let ignored = editor_only();
+    assert_eq!(ignored.iter().map(|(component, _)| *component).collect::<Vec<_>>(), ["GameComponents"]);
+    for (component, samples) in ignored {
+        let mut scene = Scene::new();
+        scene.send(&samples.set[0]);
+        scene.frame();
+        let is_published = cfg!(feature = "runtime");
+        assert_eq!(scene.state(&samples).is_none(), is_published, "{component}");
+        assert_eq!(scene.reports().is_empty(), is_published, "{component}");
+        assert!(scene.0.world().resource::<PendingCommands>().object_changes.is_empty(), "{component}: nothing piles up");
+    }
 }
 
 /// A queue of its own for removing or switching brings the fault back that this module repairs.
