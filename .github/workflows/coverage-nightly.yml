@@ -54,10 +54,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NOTIFY_KEY: coverage-nightly
-          NOTIFY_TITLE: 'The nightly web tests on main fail'
+          NOTIFY_TITLE: 'The nightly checks on main fail'
           NOTIFY_LABELS: bug
           NOTIFY_BODY: |
-            The nightly run of the web tests on `main` failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+            The nightly checks on `main` failed (lint, types, web tests and what else Quality Gates runs for `web/`): ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
             Until it passes, the coverage thresholds rise only after pushes that run all of CI on `main`.
         run: bash scripts/notify-workflow-failure.sh
