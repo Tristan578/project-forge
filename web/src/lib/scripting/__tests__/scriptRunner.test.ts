@@ -92,13 +92,12 @@ describe('startScriptRunner', () => {
   it('starts the scripts with what the host says about the game', () => {
     setCharacterGrounded('a', true);
     const { posted } = setUp();
-    expect(posted.map(({ type }) => type)).toEqual(['init', 'scene_info']);
+    expect(posted.map(({ type }) => type)).toEqual(['init']);
     expect(posted[0]).toMatchObject({
       scripts: [{ entityId: 'a', source: 'a()', enabled: true }],
       entityInfos: { a: { name: 'Hero', type: 'Cube', colliderRadius: 0.5, collider2dHalfHeight: 0 } },
-      groundedStates: { a: true }, sourceLocale: 'en', dialogueVariables: {},
+      groundedStates: { a: true }, sourceLocale: 'en', dialogueVariables: {}, scenes: { current: 'Main', all: ['Main'] },
     });
-    expect(posted[1]).toEqual({ type: 'scene_info', currentScene: 'Main', allSceneNames: ['Main'] });
   });
 
   it('sends the engine\'s frames, merged from its deltas, and the time in the game without its pauses', async () => {
@@ -139,7 +138,7 @@ describe('startScriptRunner', () => {
     expect(output.uiWidget).toHaveBeenCalledWith(expect.objectContaining({ widget: 'Title', text: 'Hi' }));
     expect(output.camera.mock.calls).toEqual([[{ mode: 'topDown' }], [{ targetEntity: 'a' }], [{ followDistance: 4 }]]);
     expect(output.cameraShake).toHaveBeenCalledWith(1, 2);
-    expect(output.loadScene).toHaveBeenCalledWith('Two', { type: 'fade' });
+    expect(output.loadScene).toHaveBeenCalledWith('Two', { type: 'fade' }, '{}');
     expect(output.restartScene).toHaveBeenCalledTimes(1);
     expect(output.score).toHaveBeenCalledWith(7);
   });

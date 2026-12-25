@@ -20,10 +20,13 @@ import {
   type Dispatch, type PlayFrame, type ScriptCollisionEvent, type ScriptGameEvent, type ScriptRunner,
   type ScriptRunnerFailure, type ScriptRunnerHost, type ScriptRunnerOutput,
 } from '@/lib/scripting/scriptRunner';
+import type { SceneTransitionConfig } from '@/stores/slices/types';
 import type { GameUIData } from '@/stores/uiBuilderTypes';
 
 /** How long the engine may take to stop, and to play again. */
 export const RESTART_TIMEOUT_MS = 5000;
+/** The same for another scene, which the engine has to make first. A thousand objects take seconds on a slow device. */
+export const LEVEL_TIMEOUT_MS = 30_000;
 /** A restart that a script asks for this soon after the start is one of a row, and this many in a row end the game. */
 export const QUICK_RESTART_MS = 1000;
 /** By then the engine has reported the health of the player, if they have any. */
@@ -34,7 +37,10 @@ export const FRAMES_WITHOUT_HEALTH = 3;
 /** How long scripts have to show an end screen of their own after a win. */
 export const SHOW_WIN_AFTER_MS = 300;
 export const MAX_QUICK_RESTARTS = 5;
+/** A script can make up names of scenes. After so many the author hears of no more. */
+const MAX_REFUSED_LEVELS = 20;
 
+const NO_LEVELS = 'forge.scene.load does not work in a published game yet: it has only the scene that was open when it was published.';
 const NO_SCREENS = 'This game has no menus or HUDs here.';
 
 /** Why a game ended by itself. `restarts`: it kept starting again. `start`: the engine did not play. */
@@ -48,8 +54,15 @@ export interface SessionFailure {
 
 /** The scripts of a game. The session answers the rest of the output itself. */
 export type SessionScripts = Omit<ScriptRunnerHost, 'output' | 'ui' | 'dialogue'> & {
-  output: Omit<ScriptRunnerOutput, 'uiScreen' | 'uiWidget' | 'uiState' | 'restartScene' | 'win' | 'frame' | 'failed'>;
+  output: Omit<ScriptRunnerOutput, 'uiScreen' | 'uiWidget' | 'uiState' | 'loadScene' | 'restartScene' | 'win' | 'frame' | 'failed'>;
 };
+
+/** Another scene than the one that Play started with. */
+export interface GameLevel {
+  name: string;
+  /** What is in its file. */
+  scene: unknown;
+}
 
 export interface GameSessionHost {
   /** Send a command to the engine. */
@@ -66,7 +79,19 @@ export interface GameSessionHost {
   /** Wait for what the next start needs. Returns `false` when it cannot start: the host has said why. */
   ready?: () => Promise<boolean>;
   /** A game starts. Forget what the last one left, which `again` says there was. */
-  begin: (again: boolean) => void;
+  begin: (again: boolean, score: number) => void;
+  /** The other scenes of the game. Left out where there are none. */
+  levels?: {
+    /**
+     * The scene with this name, for `forge.scene.load`. `level` is `null` for the one that Play
+     * started with. A text says why it cannot be played.
+     */
+    find: (name: string) => { level: GameLevel | null } | string;
+    /** From now on `ui`, `scripts` and `valueOfCollectible` are about this level, or about the scene that Play started with. */
+    enter: (level: GameLevel | null) => void;
+    /** Cover the game for the change to another scene. Resolves when it is covered. */
+    cover: (name: string, transition: Partial<SceneTransitionConfig>) => Promise<void>;
+  };
   /** The game starts again, and the engine goes through Edit. What follows the last game has to end. */
   restarting?: () => void;
   /** The game was won. */
@@ -103,7 +128,7 @@ export interface GameSession {
   tick: (frame: PlayFrame) => void;
   collision: (event: ScriptCollisionEvent) => void;
   gameEvent: (event: ScriptGameEvent) => void;
-  /** Play from the beginning, because the visitor asked for it. */
+  /** Play from the beginning, in the first scene, because the visitor asked for it. */
   restart: () => void;
   /** End a restart that is under way, and anything else that runs. The session can start again. */
   stop: () => void;
@@ -168,6 +193,14 @@ export function createGameSession(host: GameSessionHost): GameSession {
   let pauseTimer: ReturnType<typeof setTimeout> | undefined;
   let startedAt = 0;
   let quickRestarts = 0;
+  /** The scene that runs, or `null` for the one that Play started with. */
+  let level: GameLevel | null = null;
+  /** What the last scene hands on to the next. */
+  let handedOn: { score: number; state: string } | null = null;
+  /** Another scene comes as soon as the game is covered. */
+  let isLeaving = false;
+  /** Scenes that cannot be played. A script can ask again in every frame. */
+  const refusedLevels = new Set<string>();
   let elapsed = 0;
   let lastFrame: number | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -230,10 +263,10 @@ export function createGameSession(host: GameSessionHost): GameSession {
   /** Draw again, for what does not change the screens of the game itself. */
   const redraw = () => { for (const listener of listeners) listener(); };
   const endRun = () => {
-    // The next game has the variables of its author again.
-    host.dialogue?.resetRuntime();
+    host.dialogue?.resetRuntime(handedOn !== null);
     endDialogue();
     attempt += 1;
+    isLeaving = false;
     clearTimeout(timer);
     clearTimeout(pauseTimer);
     clearTimeout(winTimer);
@@ -251,11 +284,18 @@ export function createGameSession(host: GameSessionHost): GameSession {
     screenNews = null;
     state = null;
   };
+  const enter = (next: GameLevel | null) => {
+    if (next === level) return;
+    level = next;
+    host.levels?.enter(next);
+  };
   const clear = () => {
     endRun();
     phase = 'idle';
     paused = false;
     ui = null;
+    handedOn = null;
+    enter(null);
     changed();
   };
 
@@ -280,12 +320,12 @@ export function createGameSession(host: GameSessionHost): GameSession {
   };
   const failToStart = () => fail({
     reason: 'start',
-    notice: 'The game could not be started again. Press Play to try again.',
-    log: 'The engine did not start the game again. Play mode stopped.',
+    notice: `${level ? `The scene "${level.name}"` : 'The game'} could not be started${level ? '' : ' again'}. Press Play to try again.`,
+    log: `The engine did not start ${level ? `the scene "${level.name}"` : 'the game again'}. Play mode stopped.`,
   });
   const wait = () => {
     clearTimeout(timer);
-    timer = setTimeout(failToStart, RESTART_TIMEOUT_MS);
+    timer = setTimeout(failToStart, level ? LEVEL_TIMEOUT_MS : RESTART_TIMEOUT_MS);
   };
 
   /** Returns `false` when the game was already won, by a script or by the engine. */
@@ -333,12 +373,17 @@ export function createGameSession(host: GameSessionHost): GameSession {
     phase = 'playing';
     paused = false;
     won = false;
-    score = 0;
+    // What the last scene reported after its end. The variables go on to the next level, as `forge.state` does.
+    if (again) host.dialogue?.resetRuntime(handedOn !== null);
+    const { score: before, state: carriedState } = handedOn ?? { score: 0, state: undefined };
+    handedOn = null;
+    score = before;
     startedAt = performance.now();
     elapsed = 0;
     lastFrame = startedAt;
     reported.clear();
-    host.begin(again);
+    refusedLevels.clear();
+    host.begin(again, score);
 
     const scripts = host.scripts();
     const { ui: authored, sceneId } = host.ui();
@@ -390,6 +435,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     const started = startScriptRunner({
       ...rest,
       ...(host.dialogue ? { dialogue: scriptDialogue(host.dialogue) } : {}),
+      ...(carriedState === undefined ? {} : { state: carriedState }),
       ui: {
         init: () => {
           const given = provided();
@@ -423,17 +469,9 @@ export function createGameSession(host: GameSessionHost): GameSession {
           else if (!screens.change(change)) reportOnce(`There is no "${change.widget.slice(0, 60)}" in a screen "${change.screen.slice(0, 60)}". Check the names in forge.ui.`);
         },
         uiState: ({ changed: list, seen: takenWrites }) => values.fromWorker(list, takenWrites),
-        restartScene: () => {
-          // Not when the person has paused the game since the script asked.
-          if (!takesInput()) return;
-          quickRestarts = performance.now() - startedAt < QUICK_RESTART_MS ? quickRestarts + 1 : 0;
-          if (quickRestarts < MAX_QUICK_RESTARTS) return startAgain();
-          fail({
-            reason: 'restarts',
-            notice: 'The game kept starting again. Play mode stopped.',
-            log: 'Scripts started the game again and again, each time within a second. Play mode stopped.',
-          });
-        },
+        // Not when the person has paused the game since the script asked.
+        restartScene: () => { if (takesInput() && !isLeaving && mayStartAgain()) startAgain(); },
+        loadScene,
         win,
         frame: host.frame,
         failed: fail,
@@ -453,7 +491,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     if (!mayPlay) return clear();
     wait();
     try {
-      const refusal = refusalOf(host.send('play', {}));
+      const refusal = refusalOf(host.send('play', level ? { level: JSON.stringify(level.scene) } : {}));
       if (refusal === null) return;
       console.error('[GameSession] The engine refused to play again:', refusal);
     } catch (error) {
@@ -461,9 +499,22 @@ export function createGameSession(host: GameSessionHost): GameSession {
     }
     failToStart();
   };
-  const startAgain = () => {
+  /** Scripts that start the game again and again, or two levels that load each other, end it. */
+  const mayStartAgain = (): boolean => {
+    quickRestarts = performance.now() - startedAt < QUICK_RESTART_MS ? quickRestarts + 1 : 0;
+    if (quickRestarts < MAX_QUICK_RESTARTS) return true;
+    fail({
+      reason: 'restarts',
+      notice: 'The game kept starting again. Play mode stopped.',
+      log: 'Scripts started the game again and again, each time within a second. Play mode stopped.',
+    });
+    return false;
+  };
+  /** Play a scene from its beginning: the one that runs, or `next`. */
+  const startAgain = (next: GameLevel | null = level) => {
     const wasPlaying = isPlaying();
     endRun();
+    enter(next);
     phase = wasPlaying ? 'stopping' : 'starting';
     host.restarting?.();
     if (!wasPlaying) return void playAgain();
@@ -474,6 +525,38 @@ export function createGameSession(host: GameSessionHost): GameSession {
       console.error('[GameSession] The engine could not stop:', error);
     }
     failToStart();
+  };
+
+  /** Why this scene cannot be played. Asked before the game that runs is given up. */
+  const refusalOfLevel = (found: ReturnType<NonNullable<GameSessionHost['levels']>['find']>): string | null => {
+    if (typeof found === 'string') return found;
+    if (!found.level) return null;
+    try {
+      const refusal = refusalOf(host.send('validate_scene', { json: JSON.stringify(found.level.scene) }));
+      return refusal === null ? null : `The scene "${found.level.name}" cannot be played: ${refusal}`;
+    } catch (error) {
+      console.error('[GameSession] The engine could not check a scene:', error);
+      return `The scene "${found.level.name}" cannot be played.`;
+    }
+  };
+  /** `forge.scene.load`. The score and `forge.state` go on, everything else begins anew. */
+  const loadScene = (name: string, transition: Partial<SceneTransitionConfig>, state: string) => {
+    if (!takesInput() || isLeaving || refusedLevels.has(name)) return;
+    const found = host.levels?.find(name) ?? NO_LEVELS;
+    const refusal = refusalOfLevel(found);
+    if (typeof found === 'string' || refusal !== null) {
+      if (refusedLevels.size < MAX_REFUSED_LEVELS) reportOnce(refusal ?? '');
+      refusedLevels.add(name);
+      return;
+    }
+    if (!mayStartAgain()) return;
+    const go = () => {
+      handedOn = { score, state };
+      startAgain(found.level);
+    };
+    isLeaving = true;
+    const mine = attempt;
+    void Promise.resolve(host.levels?.cover(name, transition)).then(() => { if (mine === attempt && isPlaying()) go(); });
   };
 
   const callFunction = (name: string): boolean => {
@@ -492,7 +575,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
   const restart = () => {
     if (phase === 'stopping' || phase === 'starting') return;
     quickRestarts = 0;
-    startAgain();
+    startAgain(null);
   };
   /** Screens open and close at once, and the scripts hear of it with the next frame. */
   const SCREEN_ACTIONS: Record<string, string> = { show_screen: 'show', hide_screen: 'hide', toggle_screen: 'toggle' };

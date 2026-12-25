@@ -112,7 +112,8 @@ export interface ScriptRunnerOutput {
   /** Change the camera that the game uses. */
   camera: (change: Partial<GameCameraData>) => void;
   cameraShake: (intensity: number, duration: number) => void;
-  loadScene: (name: string, transition: Partial<SceneTransitionConfig>) => void;
+  /** `state` is `forge.state` as JSON. Only the worker of the next scene reads it. */
+  loadScene: (name: string, transition: Partial<SceneTransitionConfig>, state: string) => void;
   restartScene: () => void;
   /** Returns `false` when the game was already won. */
   win: () => boolean;
@@ -156,6 +157,8 @@ export interface ScriptRunnerHost {
   output: ScriptRunnerOutput;
   dialogue?: ScriptDialogue;
   ui?: ScriptUi;
+  /** The `forge.state` that the last scene handed on, as JSON. */
+  state?: string;
   /**
    * What to say to the author when the scripts do not answer. Left out where the host has
    * words of its own for the failure, as the player has for a visitor.
@@ -223,7 +226,7 @@ function mergeInput(missed: InputFrame | null, next: unknown): InputFrame {
 }
 
 /** Start the scripts of a game. One runner is one session: from Play to Stop. */
-export function startScriptRunner({ engine, createWorker, channels, game, output, dialogue, ui, timeoutMessage, hasEnded }: ScriptRunnerHost): ScriptRunner {
+export function startScriptRunner({ engine, createWorker, channels, game, output, dialogue, ui, state, timeoutMessage, hasEnded }: ScriptRunnerHost): ScriptRunner {
   // What was already reported this session. `dispatchCommand` runs inside the
   // per-frame command drain, so a bad call in `onUpdate` would otherwise log at
   // 60Hz and bury every other line in the script console.
@@ -548,7 +551,7 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
         output.cameraShake(msg.intensity, msg.duration);
         break;
       case 'scene_load':
-        output.loadScene(msg.sceneName, msg.transition);
+        output.loadScene(msg.sceneName, msg.transition, msg.state);
         break;
       case 'scene_restart':
         output.restartScene();
@@ -646,7 +649,10 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     // worker. previewLocale mirrors the editor's own text-preview locale.
     ...game.localization(),
     dialogueVariables: dialogue?.variables() ?? {},
+    // Here, because a script can ask for the name of its scene in `onStart`.
+    scenes: game.scenes(),
     ...(ui ? { ui: ui.init() } : {}),
+    ...(state === undefined ? {} : { state }),
   });
 
   try {
@@ -660,8 +666,6 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     }
     // Each step can end the session too, and nothing would then end what the next one starts.
     if (!stopped) connection = dialogue?.connect(post) ?? null;
-    const scenes = game.scenes();
-    post({ type: 'scene_info', currentScene: scenes.current, allSceneNames: scenes.all });
   } catch (error) {
     // The host gets no runner to stop, so nothing may be left running.
     stop();

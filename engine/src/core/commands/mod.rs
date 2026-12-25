@@ -274,7 +274,19 @@ pub fn dispatch(command: &str, payload: serde_json::Value) -> CommandResult {
         11 => edit_mode::dispatch(command, &payload)
                 .unwrap_or_else(|| Err(format!("Unknown edit_mode command: {}", command))),
         12 => match command {
-            "play" => handle_mode_change(ModeChangeRequest::Play),
+            "play" => match payload.get("level") {
+                None | Some(serde_json::Value::Null) => handle_mode_change(ModeChangeRequest::Play),
+                // Checked here, so that the browser hears why a level cannot be played.
+                Some(level) => {
+                    let level = level.as_str().ok_or("'level' must be the JSON text of a scene")?;
+                    let level = crate::core::scene_file::parse_scene_file(level)?;
+                    if crate::core::pending::scene::queue_play_level_from_bridge(level) {
+                        Ok(())
+                    } else {
+                        Err("PendingCommands resource not initialized".to_string())
+                    }
+                }
+            },
             "stop" => handle_mode_change(ModeChangeRequest::Stop),
             "pause" => handle_mode_change(ModeChangeRequest::Pause),
             "resume" => handle_mode_change(ModeChangeRequest::Resume),
@@ -1166,6 +1178,15 @@ mod tests {
             "Expected missing json field error, got: {}",
             err
         );
+    }
+
+    /// The browser hears why, before anything of the running game has ended (#10786).
+    #[test]
+    fn play_refuses_a_level_that_is_no_scene() {
+        for (level, reason) in [(json!(7), "JSON text"), (json!("{}"), "Invalid scene file")] {
+            let error = dispatch("play", json!({ "level": level })).unwrap_err();
+            assert!(error.contains(reason), "{error}");
+        }
     }
 
     #[test]

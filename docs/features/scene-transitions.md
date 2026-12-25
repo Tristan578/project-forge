@@ -25,20 +25,20 @@ Transitions are controlled entirely through the script API — there is no separ
 ## Script API
 
 ```typescript
-// Load a scene with a fade transition (default black, 0.5s)
+// Load a scene with a fade transition (default black, 500 ms)
 forge.scene.load("Level 2");
 
 // Fade to white over 1 second
 forge.scene.load("Level 2", {
   type: "fade",
-  duration: 1.0,
+  duration: 1000,
   color: "#ffffff",
 });
 
 // Wipe from the left
 forge.scene.load("Boss Room", {
   type: "wipe",
-  duration: 0.4,
+  duration: 400,
   direction: "left",
   color: "#000000",
   easing: "ease-in-out",
@@ -65,7 +65,7 @@ forge.log("Available scenes: " + scenes.join(", "));
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `type` | `'fade' \| 'wipe' \| 'instant'` | `'fade'` | Animation style |
-| `duration` | `number` | `0.5` | Total transition time in seconds |
+| `duration` | `number` | `500` | Total transition time in milliseconds, at most 5000. The scene changes in the middle |
 | `color` | `string` | `'#000000'` | CSS color for the overlay |
 | `direction` | `'left' \| 'right' \| 'up' \| 'down'` | `'left'` | Wipe direction (wipe type only) |
 | `easing` | `'linear' \| 'ease-in' \| 'ease-out' \| 'ease-in-out'` | `'ease-in-out'` | CSS easing for the animation |

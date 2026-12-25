@@ -457,8 +457,8 @@ export interface DialogueRuntime {
    * not plain data, which could not be sent to the scripts, or when it is too large.
    */
   setRuntimeVariable: (treeId: string, key: string, value: unknown) => boolean;
-  /** End the dialogue and drop what the game changed, when Play starts or stops. */
-  resetRuntime: () => void;
+  /** End the dialogue and drop what the game changed, when Play starts or stops. `keepsVariables` for the next level of a game. */
+  resetRuntime: (keepsVariables?: boolean) => void;
   processCurrentNode: () => void;
   /** Hear about each dialogue that starts or ends, and each choice. Returns a function that stops it. */
   onEvent: (listener: (event: DialogueEvent) => void) => () => void;
@@ -875,9 +875,9 @@ export function createDialogueRuntime({ get, set: write, stopped, note }: Dialog
     return true;
   };
 
-  const resetRuntime = (): void => {
+  const resetRuntime = (keepsVariables = false): void => {
     endDialogue();
-    set({ waitingTreeIds: [], runtimeVariables: {} });
+    set({ waitingTreeIds: [], ...(keepsVariables ? {} : { runtimeVariables: {} }) });
     triggerStarted = false;
     told.clear();
   };

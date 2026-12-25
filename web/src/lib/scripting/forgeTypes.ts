@@ -55,7 +55,7 @@ declare namespace forge {
     function getEntitiesInRadius(position: [number, number, number], radius: number): string[];
     /** Stop play mode (return to edit) */
     function reset(): void;
-    /** Load a different scene with optional transition effect (play mode only) */
+    /** Play another scene of the project. The score and forge.state go on to it. duration is in milliseconds. Not in published or exported games yet */
     function load(sceneName: string, transition?: Partial<{
       type: 'fade' | 'wipe' | 'instant';
       duration: number;
@@ -63,7 +63,7 @@ declare namespace forge {
       direction: 'left' | 'right' | 'up' | 'down';
       easing: 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out';
     }>): void;
-    /** Restart the current scene */
+    /** Start the current scene again, with a score of 0 and an empty forge.state */
     function restart(): void;
     /** Get current scene name */
     function getCurrent(): string;

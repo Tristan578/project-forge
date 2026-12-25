@@ -75,8 +75,8 @@ While scripts are busy, no further update is sent. The next one has the time and
 | `forge.scene.getEntityType(entityId)` | `string \| null` | Entity type (e.g. `"cube"`, `"point_light"`) |
 | `forge.scene.getEntitiesInRadius(position, radius)` | `string[]` | IDs within `radius` of a world position |
 | `forge.scene.reset()` | `void` | Stop play mode (return to edit) |
-| `forge.scene.load(sceneName, transition?)` | `void` | Load another scene (play mode only) |
-| `forge.scene.restart()` | `void` | Start the game again from the beginning |
+| `forge.scene.load(sceneName, transition?)` | `void` | Play another scene of the project, from its beginning. The score and `forge.state` go on to it, everything else starts anew. `transition.duration` is in milliseconds |
+| `forge.scene.restart()` | `void` | Start the current scene again, with a score of 0 and an empty `forge.state` |
 | `forge.scene.getCurrent()` | `string` | Current scene name |
 | `forge.scene.getAll()` | `string[]` | All scene names |
 

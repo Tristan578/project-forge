@@ -280,11 +280,11 @@ describe('MessagePort relay', () => {
       onError: unexpectedReport,
     });
     hosts.push(host);
-    // Posted synchronously, exactly as useScriptRunner posts init + scene_info.
+    // Posted synchronously, as the runner posts init and the first tick.
     const init = { type: 'init', scripts: [{ entityId: 'e1', source: 'x', enabled: true }], entities: {} };
-    const sceneInfo = { type: 'scene_info', currentScene: 'Main', allSceneNames: ['Main'] };
+    const first = { type: 'tick', dt: 0.016 };
     host.postMessage(init);
-    host.postMessage(sceneInfo);
+    host.postMessage(first);
     release('SRC');
     await vi.waitFor(() => expect(host.frame).not.toBeNull());
     host.frame?.dispatchEvent(new Event('load'));
@@ -293,7 +293,7 @@ describe('MessagePort relay', () => {
     const tick = { type: 'tick', dt: 0.016, elapsed: 1, asyncResponses: [{ id: 'a', ok: true }] };
     host.postMessage(tick);
     await vi.waitFor(() => expect(worker.posted).toHaveLength(3));
-    expect(worker.posted).toEqual([init, sceneInfo, tick]);
+    expect(worker.posted).toEqual([init, first, tick]);
   });
 
   it('forwards worker -> main verbatim through onmessage', async () => {

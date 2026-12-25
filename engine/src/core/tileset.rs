@@ -17,7 +17,7 @@ pub struct TilesetData {
 }
 
 /// Asset-keyed tileset metadata shared by every tilemap that references the atlas.
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Clone)]
 pub struct TilesetRegistry(pub HashMap<String, TilesetData>);
 
 impl TilesetRegistry {

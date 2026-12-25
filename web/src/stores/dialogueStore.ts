@@ -356,7 +356,7 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
   setRuntimeVariable: (...args) => editorDialogue.setRuntimeVariable(...args),
 
 
-  resetRuntime: () => editorDialogue.resetRuntime(),
+  resetRuntime: (...args) => editorDialogue.resetRuntime(...args),
 
 
   // Editor
