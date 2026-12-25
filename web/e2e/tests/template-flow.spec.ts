@@ -313,7 +313,8 @@ test.describe('Template application @engine', () => {
       return Object.keys(state.sceneGraph.nodes).length;
     });
     expect(nodeCount).toBeGreaterThan(1);
-    expect(nodeCount).toBe((result as { entityCount: number }).entityCount);
+    // And the engine's own camera, which cannot be deleted.
+    expect(nodeCount).toBe((result as { entityCount: number }).entityCount + 1);
   });
 
   test('an unknown template id fails without touching the scene', async ({ page, editor }) => {
