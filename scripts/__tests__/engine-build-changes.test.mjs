@@ -38,12 +38,21 @@ test('the list knows every script and workflow that the job runs or reads', () =
   assert.deepEqual([...found].filter((file) => !isEngineBuildPath(file)), []);
 });
 
+/** The paths in a Rust source that lead out of its own directory, without the way up. */
+const pathsUpward = (source) => [...source.matchAll(/"\/?(?:\.\.\/)+([\w.@-]+\/[^"\n]*)"/g)].map(([, name]) => name);
+
+test('every way to write a path out of the engine is seen', () => {
+  assert.deepEqual(pathsUpward('Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/src/a.ts")'), ['web/src/a.ts']);
+  assert.deepEqual(pathsUpward('include_str!("../../../web/src/b.json")'), ['web/src/b.json']);
+  assert.deepEqual(pathsUpward('include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../web/src/c.json"))'), ['web/src/c.json']);
+  assert.deepEqual(pathsUpward('let own = "/src/core/commands"; let up = "..";'), []);
+});
+
 test('the list knows every file outside the engine that the Rust code reads', () => {
   const outside = new Set();
   const all = tracked().filter((file) => !file.startsWith('engine/'));
   for (const source of tracked('engine/*.rs', '.transform-gizmo-fork/*.rs')) {
-    // "../web/..." from CARGO_MANIFEST_DIR, or "../../../web/..." from the file, as include_str! has it.
-    for (const [, name] of read(source).matchAll(/"(?:\.\.\/)+([\w.@-]+\/[^"\n]*)"/g)) {
+    for (const name of pathsUpward(read(source))) {
       for (const file of all) if (file === name || file.startsWith(name.endsWith('/') ? name : `${name}/`)) outside.add(file);
     }
   }

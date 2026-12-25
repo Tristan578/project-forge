@@ -411,7 +411,10 @@ assert_output "a generated agent does NOT fire hooks" ".codex/agents/security-re
 # ---- Empty diff -------------------------------------------------------------
 echo "--- empty diff ---"
 assert_output "empty diff leaves docs false" "" docs false
-assert_output "empty diff leaves any-code false" "" any-code false
+# A merge and its revert. The engine is built for a list without files, by a job of Quality
+# Gates, so Quality Gates has to run: CI Success would fail for the missing build.
+assert_output "an empty diff runs Quality Gates, because it builds the engine" "" any-code true
+assert_output "so does a file outside the code that the engine build is made of" "scripts/engine-wasm-cache-key.sh" any-code true
 assert_output "empty diff leaves deps false" "" deps false
 assert_output "empty diff leaves agentic false" "" agentic false
 assert_output "empty diff leaves hooks false" "" hooks false

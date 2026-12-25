@@ -298,8 +298,11 @@ jobs:
           case "$engine_build" in true|false) ;; *) echo "::error::scripts/engine-build-changes.mjs did not say whether the engine has to be built."; exit 1 ;; esac
           if [ "$PROVEN" = "true" ]; then engine_build=false; fi
 
+          # engine_build too: WASM Build is a job of Quality Gates, which runs only for
+          # any_code. A merge and its revert give an empty list, for which the engine is
+          # built, and CI Success would miss that build if Quality Gates were left out.
           any_code=false
-          if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
+          if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$engine_build" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
             any_code=true
           fi
 

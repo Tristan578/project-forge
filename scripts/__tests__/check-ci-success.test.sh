@@ -1075,6 +1075,7 @@ res="$(run_verify "$(engine_case true success)")"
 if [ "${res%%|*}" = "0" ]; then pass "an engine build that passed is accepted"; else fail "a passed engine build was rejected: $res"; fi
 res="$(run_verify "$(engine_case false skipped)")"
 if [ "${res%%|*}" = "0" ]; then pass "a skipped engine build is accepted when ci-gate says that none of its files changed"; else fail "a skipped engine build was rejected without a reason: $res"; fi
+if grep -q 'WASM Build was left out, and that is right' <<<"$res"; then pass "the log says why the engine build is missing"; else fail "the log does not explain the skipped engine build: $res"; fi
 res="$(run_verify "$(engine_case true success | jq -c 'del(."quality-gates".outputs)')")"
 if [ "${res%%|*}" = "1" ] && grep -q 'WASM Build' <<<"$res"; then pass "a missing result of the engine build is not a success"; else fail "a missing result of the engine build was accepted: $res"; fi
 for answer in "" maybe; do

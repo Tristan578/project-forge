@@ -179,7 +179,11 @@ check_triggered "quality-gates"             "needs-any-code"
 engine_build="$(jq -r '(."ci-gate".outputs // {})["needs-engine-build"] // "missing"' "$needs_file")"
 engine_build_result="$(jq -r '(."quality-gates".outputs // {})["build-wasm-result"] // "absent"' "$needs_file")"
 case "$engine_build" in
-  false) ;;
+  false)
+    if [ "$engine_build_result" = "skipped" ]; then
+      echo "WASM Build was left out, and that is right: nothing changed that it is made of (scripts/engine-build-changes.mjs has the list)."
+    fi
+    ;;
   true)
     if [ "$engine_build_result" != "success" ]; then
       tamper="$tamper"$'\n'"  - quality-gates / WASM Build (trigger needs-engine-build=true but result=$engine_build_result)"
