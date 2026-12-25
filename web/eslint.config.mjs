@@ -158,7 +158,7 @@ const noEmptyTestAssertion = {
  * with it.
  *
  * Each entry, and why:
- *  - `dialogueStore.ts` implements `getTree`, which cannot be written in terms
+ *  - `lib/dialogue/trees.ts` implements `getTree`, which cannot be written in terms
  *    of itself. Exempt so writing the accessor never trips the rule the
  *    accessor exists to enforce. (The scan exempts the same file, by path.)
  *  - Test directories and `*.{test,spec}.*` build and index tree maps as
@@ -172,7 +172,7 @@ const noEmptyTestAssertion = {
  * can trip.
  */
 const DIALOGUE_TREE_INDEX_EXEMPT = [
-  'src/stores/dialogueStore.ts',
+  'src/lib/dialogue/trees.ts',
   'src/**/__tests__/**',
   'src/**/test/**',
   'src/**/*.{test,spec}.{ts,tsx}',

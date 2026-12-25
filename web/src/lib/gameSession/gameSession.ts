@@ -5,6 +5,8 @@
  * A plain module, used by the editor's Play and by the player of published games. What is
  * different between the two comes in as a {@link GameSessionHost}.
  */
+import type { DialogueRuntime } from '@/lib/dialogue/runtime';
+import { scriptDialogue } from '@/lib/scripting/dialogueBridge';
 import { showsInScene } from '@/lib/ui/screenScenes';
 import { refusalOf } from '@/lib/engine/playSceneLoad';
 import { createGameScreens, type GameScreens } from '@/lib/gameUi/gameScreens';
@@ -45,7 +47,7 @@ export interface SessionFailure {
 }
 
 /** The scripts of a game. The session answers the rest of the output itself. */
-export type SessionScripts = Omit<ScriptRunnerHost, 'output' | 'ui'> & {
+export type SessionScripts = Omit<ScriptRunnerHost, 'output' | 'ui' | 'dialogue'> & {
   output: Omit<ScriptRunnerOutput, 'uiScreen' | 'uiWidget' | 'uiState' | 'restartScene' | 'win' | 'frame' | 'failed'>;
 };
 
@@ -56,6 +58,8 @@ export interface GameSessionHost {
   ui: () => { ui: Pick<GameUIData, 'screens'> | null; sceneId: string | null };
   /** `null` for a game without scripts, which then needs no worker. Read for each start. */
   scripts: () => SessionScripts | null;
+  /** The conversations of the game. The host lets them start for triggers, and gives them each frame. */
+  dialogue?: DialogueRuntime;
   /** Wait for what the next start needs. Returns `false` when it cannot start: the host has said why. */
   ready?: () => Promise<boolean>;
   /** A game starts. Forget what the last one left, which `again` says there was. */
@@ -373,6 +377,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
     const { output, ...rest } = scripts;
     const started = startScriptRunner({
       ...rest,
+      ...(host.dialogue ? { dialogue: scriptDialogue(host.dialogue) } : {}),
       ui: {
         init: () => {
           const given = provided();
