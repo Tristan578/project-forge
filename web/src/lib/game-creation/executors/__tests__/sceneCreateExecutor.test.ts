@@ -65,6 +65,14 @@ describe('sceneCreateExecutor', () => {
     expect(updated.scenes[1].data?.metadata?.name).toBe('New B scene');
   });
 
+  // #10674: a scene that a person makes starts with light and ground. A built game brings its own.
+  it('stores an empty scene, so that a built game has one sun and one ground', async () => {
+    const ctx = makeCtx({ projectType: '3d' });
+    expect((await sceneCreateExecutor.execute({ name: 'Built' }, ctx)).success).toBe(true);
+    const stored = loadProjectScenes(ctx.getStore().projectId).scenes.find((scene) => scene.name === 'Built');
+    expect(stored?.data?.entities).toEqual([]);
+  });
+
   it('has correct name', () => {
     expect(sceneCreateExecutor.name).toBe('scene_create');
   });
