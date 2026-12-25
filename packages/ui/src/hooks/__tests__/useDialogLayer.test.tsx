@@ -74,3 +74,12 @@ it('says whether any dialog is open, until the last one closes', () => {
   view.rerender(page(false, false));
   expect(screen.getByText('free')).toBeInTheDocument();
 });
+
+it('forgets a dialog that goes while it is open', () => {
+  const Status = () => <p>{useIsDialogOpen() ? 'covered' : 'free'}</p>;
+  const page = (isThere: boolean) => <><Status />{isThere && <Dialog open onClose={() => {}} title="Open">1</Dialog>}</>;
+  const view = render(page(true));
+  expect(screen.getByText('covered')).toBeInTheDocument();
+  view.rerender(page(false));
+  expect(screen.getByText('free')).toBeInTheDocument();
+});
