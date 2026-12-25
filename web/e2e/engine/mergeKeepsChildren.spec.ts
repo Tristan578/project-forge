@@ -220,7 +220,7 @@ test('a merge or a cut without two shapes changes nothing and says why @engine-s
   await page.evaluate(() => {
     const { sceneGraph, csgUnion } = (window.__EDITOR_STORE as Store).getState();
     const id = (wanted: string) => Object.values(sceneGraph.nodes).find(({ name }) => name === wanted)!.entityId;
-    csgUnion(id('Box'), id('Lamp'), false, 'live-request-1');
+    csgUnion(id('Box'), id('Lamp'), false, undefined, 'live-request-1');
   });
   expect((await answered).text()).toContain('CSG refused: "Lamp" has no shape of its own.');
   // An object cannot be cut with itself, and Combine counts it once.
