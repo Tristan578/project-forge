@@ -415,7 +415,7 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
     const p = parseArgs(z.object({
       title: z.string().optional(),
       mode: z.enum(['single-html', 'zip']).optional(),
-      resolution: z.string().optional(),
+      resolution: z.enum(['responsive', '1920x1080', '1280x720']).optional(),
     }), args);
     if (p.error) return p.error;
 

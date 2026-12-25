@@ -329,6 +329,25 @@ describe('the store follows the scene', () => {
     for (const id of [...holds().scripts, ...holds().components]) expect(state().sceneGraph.nodes).toHaveProperty(id);
   });
 
+  it('has none of the goals and components of the template before (#10795)', async () => {
+    const engine = attachEngine();
+    let loads = 0;
+    const open = async (id: string) => {
+      const loading = state().loadTemplate(id);
+      loads += 1;
+      await vi.waitFor(() => expect(engine.sent.filter((command) => command === 'load_scene')).toHaveLength(loads));
+      await engine.tick();
+      expect(await loading).toMatchObject({ success: true });
+      return state().allGameComponents;
+    };
+    const alone = await open('runner');
+    expect(Object.values(await open('platformer')).flat().map(({ type }) => type)).toContain('winCondition');
+    // Both have an object with this id, so it does not go with the last scene's objects.
+    expect(alone).toHaveProperty('player');
+    state().addGameComponent('player', { type: 'winCondition', winCondition: { conditionType: 'score', targetScore: 5, targetEntityId: null } });
+    expect(await open('runner')).toEqual(alone);
+  });
+
   it.each(['load_scene', 'new_scene'])('is unchanged when the engine refuses %s', async (command) => {
     const engine = attachEngine();
     state().loadScene(GAME);

@@ -21,7 +21,7 @@ Extrudes a 2D profile shape along an axis to create a 3D mesh.
   "name": "Pillar",
   "shape": "circle",
   "radius": 0.5,
-  "height": 3.0,
+  "length": 3.0,
   "segments": 16,
   "position": [0, 1.5, 0]
 }}
@@ -35,13 +35,13 @@ Revolves a 2D profile around the Y-axis to create a surface of revolution (vases
 ```json
 {"command": "lathe_shape", "params": {
   "name": "Vase",
-  "points": [[0.5, 0], [0.7, 0.5], [0.4, 1.5], [0.3, 2.0], [0.35, 2.5]],
+  "profile": [[0.5, 0], [0.7, 0.5], [0.4, 1.5], [0.3, 2.0], [0.35, 2.5]],
   "segments": 24,
   "position": [0, 0, 0]
 }}
 ```
 
-The `points` array defines the 2D profile as [radius, height] pairs. The profile is revolved around the Y-axis.
+The `profile` array defines the 2D profile as [radius, height] pairs. The profile is revolved around the Y-axis.
 
 ## Array
 
@@ -66,8 +66,8 @@ Create patterns of entities in grid or circular arrangements.
 {"command": "array_entity", "params": {
   "entityId": "entity_1",
   "pattern": "circle",
-  "count": 8,
-  "radius": 5.0
+  "circleCount": 8,
+  "circleRadius": 5.0
 }}
 ```
 

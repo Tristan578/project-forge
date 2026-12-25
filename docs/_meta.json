@@ -19,7 +19,7 @@
       "title": "Scene Management",
       "tags": ["entity", "spawn", "delete", "duplicate", "rename", "hierarchy", "reparent", "visibility", "select", "search"],
       "related": ["features/transforms", "features/materials", "features/save-load"],
-      "commands": ["spawn_entity", "despawn_entity", "delete_entities", "duplicate_entity", "rename_entity", "reparent_entity", "set_visibility", "select_entity", "get_scene_graph", "get_entity_info", "get_selection"]
+      "commands": ["spawn_entity", "despawn_entity", "delete_entities", "duplicate_entity", "rename_entity", "reparent_entity", "set_visibility", "select_entity", "get_scene_graph", "get_entity_details", "get_selection"]
     },
     "features/transforms": {
       "title": "Transforms",
@@ -31,19 +31,19 @@
       "title": "Materials",
       "tags": ["material", "pbr", "color", "metallic", "roughness", "emissive", "texture", "alpha", "uv", "clearcoat", "transmission", "ior", "preset", "parallax"],
       "related": ["features/custom-shaders", "features/post-processing", "features/asset-pipeline", "features/lighting"],
-      "commands": ["update_material", "set_material_preset", "update_material_extended", "set_material_texture"]
+      "commands": ["update_material", "apply_material_preset", "load_texture"]
     },
     "features/lighting": {
       "title": "Lighting",
       "tags": ["light", "point light", "directional light", "spot light", "ambient", "shadow", "fog", "environment", "sun", "illumination"],
       "related": ["features/materials", "features/post-processing", "features/scene-management"],
-      "commands": ["update_light", "set_ambient_light", "set_environment"]
+      "commands": ["update_light", "update_ambient_light", "update_environment"]
     },
     "features/physics": {
       "title": "Physics",
       "tags": ["physics", "rigid body", "collider", "rapier", "gravity", "force", "impulse", "velocity", "friction", "restitution", "bounce", "dynamic", "static", "kinematic", "sensor", "collision"],
       "related": ["features/scripting", "features/input-system", "guides/build-platformer"],
-      "commands": ["set_physics", "remove_physics", "set_physics_force", "get_physics", "set_gravity", "set_debug_physics"]
+      "commands": ["update_physics", "toggle_physics", "apply_force", "get_physics", "toggle_debug_physics"]
     },
     "features/audio": {
       "title": "Audio",
@@ -55,25 +55,25 @@
       "title": "Scripting",
       "tags": ["script", "typescript", "code", "logic", "game logic", "forge api", "web worker", "template", "onUpdate", "onStart"],
       "related": ["features/input-system", "features/physics", "features/audio", "features/particles", "reference/script-api"],
-      "commands": ["set_script", "remove_script", "get_script", "set_script_enabled", "set_script_template"]
+      "commands": ["set_script", "remove_script", "get_script", "apply_script_template"]
     },
     "features/particles": {
       "title": "Particles",
       "tags": ["particle", "effect", "fire", "smoke", "sparks", "rain", "snow", "explosion", "magic", "dust", "trail", "gpu", "emission", "burst"],
       "related": ["features/custom-shaders", "features/post-processing", "features/scripting"],
-      "commands": ["set_particle_preset", "set_particle_enabled", "update_particle", "particle_play", "particle_stop", "particle_burst", "get_particle", "remove_particle"]
+      "commands": ["set_particle_preset", "toggle_particle", "set_particle", "play_particle", "stop_particle", "burst_particle", "get_particle", "remove_particle"]
     },
     "features/animation": {
       "title": "Animation",
       "tags": ["animation", "skeletal", "gltf", "clip", "crossfade", "blend", "weight", "speed", "loop", "play", "pause", "stop"],
       "related": ["features/asset-pipeline", "features/scripting"],
-      "commands": ["play_animation", "pause_animation", "stop_animation", "set_animation_speed", "set_animation_loop", "set_animation_blend_weight", "set_clip_speed", "crossfade_animation"]
+      "commands": ["play_animation", "pause_animation", "stop_animation", "set_animation_speed", "set_animation_loop", "set_animation_blend_weight", "set_clip_speed"]
     },
     "features/terrain": {
       "title": "Procedural Terrain",
       "tags": ["terrain", "heightmap", "noise", "perlin", "simplex", "sculpt", "landscape", "procedural", "vertex color"],
       "related": ["features/materials", "features/physics", "features/scene-management"],
-      "commands": ["spawn_terrain", "update_terrain", "sculpt_terrain", "get_terrain_data"]
+      "commands": ["spawn_terrain", "update_terrain", "sculpt_terrain", "get_terrain"]
     },
     "features/procedural-mesh": {
       "title": "Procedural Mesh Generation",
@@ -91,31 +91,31 @@
       "title": "Custom Shaders",
       "tags": ["shader", "dissolve", "hologram", "force field", "lava", "toon", "fresnel", "glow", "effect", "visual"],
       "related": ["features/materials", "features/post-processing", "features/particles"],
-      "commands": ["set_shader_effect", "remove_shader_effect", "get_shader_effect"]
+      "commands": ["set_custom_shader", "remove_custom_shader", "list_shaders"]
     },
     "features/post-processing": {
       "title": "Post-Processing",
       "tags": ["post-processing", "bloom", "chromatic aberration", "color grading", "sharpening", "screen effect", "exposure", "saturation"],
       "related": ["features/lighting", "features/materials", "features/custom-shaders"],
-      "commands": ["set_post_processing", "get_post_processing"]
+      "commands": ["update_post_processing", "get_post_processing"]
     },
     "features/input-system": {
       "title": "Input System",
       "tags": ["input", "keyboard", "key binding", "action", "preset", "fps", "platformer", "top-down", "racing", "rebind"],
       "related": ["features/scripting", "features/physics"],
-      "commands": ["set_input_preset", "set_input_binding", "add_input_action", "remove_input_action", "get_input_bindings"]
+      "commands": ["set_input_preset", "set_input_binding", "remove_input_binding", "get_input_bindings"]
     },
     "features/asset-pipeline": {
       "title": "Asset Pipeline",
       "tags": ["asset", "import", "gltf", "glb", "texture", "image", "audio", "drag and drop", "model", "3d model"],
       "related": ["features/materials", "features/animation", "features/audio", "features/export"],
-      "commands": ["import_gltf", "import_texture", "import_audio", "list_assets", "delete_asset"]
+      "commands": ["import_gltf", "load_texture", "import_audio", "list_assets", "delete_asset"]
     },
     "features/save-load": {
       "title": "Save & Load",
       "tags": ["save", "load", "file", "forge format", "json", "auto-save", "cloud", "localstorage", "new scene"],
       "related": ["features/export", "features/scene-management"],
-      "commands": ["save_scene", "load_scene", "new_scene", "export_scene_data"]
+      "commands": ["export_scene", "load_scene", "new_scene"]
     },
     "features/export": {
       "title": "Export",

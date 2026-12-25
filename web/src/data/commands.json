@@ -4072,7 +4072,12 @@
           },
           "resolution": {
             "type": "string",
-            "description": "Canvas resolution: 'responsive', '1920x1080', '1280x720' (default: responsive)"
+            "enum": [
+              "responsive",
+              "1920x1080",
+              "1280x720"
+            ],
+            "description": "Canvas size (default: responsive, which fills the window)"
           }
         },
         "required": []
@@ -8248,7 +8253,26 @@
                   "type": "array",
                   "items": {
                     "type": "string"
-                  }
+                  },
+                  "description": "Keys and buttons of a digital action"
+                },
+                "positiveKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Keys that push an axis towards 1"
+                },
+                "negativeKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Keys that push an axis towards -1"
+                },
+                "deadZone": {
+                  "type": "number",
+                  "description": "Gamepad stick movement below this counts as none (0-1)"
                 }
               },
               "required": [
