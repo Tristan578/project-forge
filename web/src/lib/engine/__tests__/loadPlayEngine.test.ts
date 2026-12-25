@@ -17,6 +17,20 @@ async function freshLoader() {
   return mod.loadPlayEngine;
 }
 
+/** Each file that is fetched, but for the manifest. */
+let fetched: string[] = [];
+let answerFor: (url: string) => Response | Promise<Response>;
+beforeEach(() => {
+  fetched = [];
+  answerFor = () => new Response(new Uint8Array(10));
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.endsWith('wasm-manifest.json')) return new Response(JSON.stringify({ wasmBytes: 10 }));
+    fetched.push(url);
+    return answerFor(url);
+  });
+});
+
 describe('loadPlayEngine', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -185,8 +199,9 @@ describe('instantiateFromPaths', () => {
 
   function glue(calls: string[]) {
     return {
-      default: vi.fn(async (wasmUrl: string) => {
-        calls.push(`wasm:${wasmUrl}`);
+      default: vi.fn(async (wasm: Response) => {
+        await wasm.arrayBuffer();
+        calls.push(`wasm:${fetched.at(-1)}`);
       }),
       init_engine: vi.fn(),
       handle_command: vi.fn(),
@@ -280,34 +295,60 @@ describe('instantiateFromPaths', () => {
     expect(calls.at(-1)).toBe(`wasm:${SAME}forge_engine_bg.wasm`);
   });
 
-  it('does not cut a slow binary download with the glue deadline', async () => {
+  /** A file of ten bytes, one each `everyMs`, that can break off. */
+  const slowly = (everyMs: number, breaksAfter = Infinity) => new Response(new ReadableStream<Uint8Array>({
+    async start(controller) {
+      for (let sent = 0; sent < 10; sent += 1) {
+        // eslint-disable-next-line no-restricted-syntax -- the clock is fake; the server is the one that waits
+        await new Promise((resolve) => setTimeout(resolve, everyMs));
+        if (sent === breaksAfter) return controller.error(new TypeError('network error'));
+        controller.enqueue(new Uint8Array(1));
+      }
+      controller.close();
+    },
+  }));
+
+  it('waits for a slow download as long as bytes arrive, and says how far it is', async () => {
     vi.useFakeTimers();
     const { instantiateFromPaths } = await import('../loadPlayEngine');
     const calls: string[] = [];
-    // The glue arrives at once; the ~23 MiB binary takes five times the
-    // per-origin budget. That is a slow link, not a stalled origin, and it
-    // must still succeed on the origin it started on.
-    const slowGlue = glue(calls);
-    let finishBinary: (() => void) | undefined;
-    slowGlue.default = vi.fn(
-      (wasmUrl: string) => new Promise<void>((resolve) => {
-        finishBinary = () => { calls.push(`wasm:${wasmUrl}`); resolve(); };
-      }),
-    );
-    const load = vi.fn(async () => slowGlue);
+    answerFor = () => slowly(20_000);
     const onOriginSkipped = vi.fn();
-
-    const pending = instantiateFromPaths([CDN, SAME], { load, originTimeoutMs: 1_000, onOriginSkipped });
-    // Five glue budgets pass while the binary is still downloading...
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(onOriginSkipped).not.toHaveBeenCalled();
-    // ...and when it lands, the origin it started on is the one that serves.
-    finishBinary!();
-
+    const onProgress = vi.fn();
+    const pending = instantiateFromPaths([CDN, SAME], { load: vi.fn(async () => glue(calls)), onOriginSkipped, onProgress });
+    await vi.advanceTimersByTimeAsync(200_000);
     await expect(pending).resolves.toBeDefined();
     expect(onOriginSkipped).not.toHaveBeenCalled();
-    expect(load).toHaveBeenCalledTimes(1);
     expect(calls).toEqual([`wasm:${CDN}forge_engine_bg.wasm`]);
+    expect(onProgress.mock.calls.map(([{ receivedBytes }]) => receivedBytes)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(onProgress).toHaveBeenLastCalledWith({ receivedBytes: 10, totalBytes: 10 });
+  });
+
+  it('starts again after a break, and gives the compiler the whole file once', async () => {
+    vi.useFakeTimers();
+    const { instantiateFromPaths } = await import('../loadPlayEngine');
+    let attempts = 0;
+    answerFor = () => slowly(10, (attempts += 1) === 1 ? 4 : Infinity);
+    let size = 0;
+    const engine = { ...glue([]), default: vi.fn(async (wasm: Response) => { size = (await wasm.arrayBuffer()).byteLength; }) };
+    const pending = instantiateFromPaths([CDN, SAME], { load: vi.fn(async () => engine) });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await pending;
+    expect([attempts, size]).toEqual([2, 10]);
+    expect(engine.default).toHaveBeenCalledOnce();
+  });
+
+  it('gives up after three attempts, and one at the next address, and names the broken line as the cause', async () => {
+    vi.useFakeTimers();
+    const { instantiateFromPaths, PLAY_ENGINE_LOAD_FAILED_MESSAGE } = await import('../loadPlayEngine');
+    // No byte ever arrives.
+    answerFor = () => slowly(10_000_000);
+    const outcome = rejectionOf(instantiateFromPaths([CDN, SAME], { load: vi.fn(async () => glue([])) }));
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    const failure = await outcome;
+    expect(failure.message).toBe(PLAY_ENGINE_LOAD_FAILED_MESSAGE);
+    expect((failure.cause as Error).name).toBe('DownloadFailedError');
+    expect(fetched).toEqual([CDN, CDN, CDN, SAME].map((base) => `${base}forge_engine_bg.wasm`));
   });
 
   it('labels a deadline by host, never by the versioned path', async () => {
