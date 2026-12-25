@@ -195,7 +195,7 @@ test.describe('Engine Smoke Journey @engine @engine-smoke', () => {
     ).toBe('edit');
 
     const playBtn = page
-      .locator('button[title*="Play"], button[title*="play"]')
+      .getByRole('button', { name: 'Play', exact: true })
       .first();
     await expect(playBtn).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
     // Everything the page warns from here until the return to edit mode is the
@@ -313,7 +313,7 @@ test.describe('Engine Smoke Journey @engine @engine-smoke', () => {
     // Step 4: stop — the engine restores the edit snapshot and PlayControls drops
     // the indicator span (back to edit mode). Editor stays live.
     const stopBtn = page
-      .locator('button[title*="Stop"], button[title*="stop"]')
+      .getByRole('button', { name: 'Stop', exact: true })
       .first();
     await expect(stopBtn).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
     await stopBtn.click();

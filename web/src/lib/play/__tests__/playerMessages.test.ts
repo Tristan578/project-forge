@@ -3,8 +3,8 @@ import { envelope, PROTOCOL_VERSION, readFrameMessage, readPageMessage, type Fra
 
 describe('player messages', () => {
   it.each<PageMessage>([
-    { type: 'start', title: 'Game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1' },
-    { type: 'start', title: 'Game', scene: {}, engineRoot: null },
+    { type: 'start', title: 'Game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1', scripts: true },
+    { type: 'start', title: 'Game', scene: {}, engineRoot: null, scripts: false },
     { type: 'stop' },
   ])('the frame reads $type', (message) => {
     expect(readPageMessage(envelope(message))).toEqual(message);
@@ -19,6 +19,7 @@ describe('player messages', () => {
     { type: 'engine', backend: 'webgl2', fromCdn: true },
     { type: 'origin-skipped' },
     { type: 'refused', command: 'set_quality' },
+    { type: 'scripts-stopped', reason: 'timeout' },
   ])('the page reads $type', (message) => {
     expect(readFrameMessage(envelope(message))).toEqual(message);
     expect(readPageMessage(envelope(message))).toBeNull();
@@ -38,8 +39,16 @@ describe('player messages', () => {
   it('cuts the engine\'s own words about a render error', () => {
     const read = (payload: unknown) => readFrameMessage(envelope({ type: 'render-error', payload } as never));
     expect(read({ outcome: 'stopped', detail: 'x'.repeat(5000) })).toEqual({ type: 'render-error', payload: { outcome: 'stopped', detail: 'x'.repeat(2000) } });
+    expect(read({ errorClass: 'internal', outcome: 'stopped', detail: 'x', occurrence: 2, html: '<b>', later: {} }))
+      .toEqual({ type: 'render-error', payload: { errorClass: 'internal', outcome: 'stopped', detail: 'x', occurrence: 2 } });
     expect(read('text')).toBeNull();
     expect(read(null)).toBeNull();
+  });
+
+  it('runs no scripts for a page that does not say so', () => {
+    for (const scripts of [undefined, 'true', 1]) {
+      expect(readPageMessage(envelope({ type: 'start', title: '', scene: {}, engineRoot: null, scripts } as never))).toMatchObject({ scripts: false });
+    }
   });
 
   it('passes on no field that it does not know', () => {
