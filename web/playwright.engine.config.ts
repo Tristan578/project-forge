@@ -116,6 +116,8 @@ export default defineConfig({
   // while the game is paused, and after Stop: one engine boot, under the default cap.
   // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:
   // one engine boot, under the default cap.
+  // e2e/engine/exportedGame.spec.ts (#10756) exports a 3D and a 2D game and wins each in the
+  // exported file: two engine boots for each, so it raises its cap like pipeline-live-engine.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,
