@@ -125,8 +125,8 @@ interface DialogueNode {
   id: string;
   type: string;
   text?: string;
-  choices?: Array<{ id: string; label: string }>;
-  speakerName?: string;
+  speaker?: string;
+  choices?: Array<{ id: string; text: string }>;
 }
 
 interface UiWidget {
@@ -139,7 +139,8 @@ interface UiWidget {
 
 export interface SceneForExtraction {
   nodes?: Record<string, SceneNode> | undefined;
-  dialogueTrees?: Record<string, { nodes?: Record<string, DialogueNode> }> | undefined;
+  /** As `dialogueStore` has them: each tree holds a list of nodes. */
+  dialogueTrees?: Record<string, { nodes: DialogueNode[] }> | undefined;
   uiWidgets?: Record<string, UiWidget> | undefined;
 }
 
@@ -174,23 +175,23 @@ export function extractTranslatableStrings(scene: SceneForExtraction): Translata
   // 2. Dialogue tree content
   if (scene.dialogueTrees) {
     for (const [treeId, tree] of Object.entries(scene.dialogueTrees)) {
-      if (!tree.nodes) continue;
-      for (const [nodeId, node] of Object.entries(tree.nodes)) {
+      for (const node of tree.nodes) {
+        const nodeId = node.id;
         // Main text
         if (node.text && node.text.trim().length > 0) {
           strings.push({
             id: `dialogue.${treeId}.${nodeId}.text`,
             text: node.text.trim(),
-            context: node.speakerName
-              ? `Dialogue spoken by "${node.speakerName}"`
+            context: node.speaker
+              ? `Dialogue spoken by "${node.speaker}"`
               : 'Dialogue text displayed to player',
           });
         }
         // Speaker name
-        if (node.speakerName && node.speakerName.trim().length > 1) {
+        if (node.speaker && node.speaker.trim().length > 1) {
           strings.push({
             id: `dialogue.${treeId}.${nodeId}.speaker`,
-            text: node.speakerName.trim(),
+            text: node.speaker.trim(),
             context: 'Name of the character speaking this dialogue',
           });
         }
@@ -199,10 +200,10 @@ export function extractTranslatableStrings(scene: SceneForExtraction): Translata
         // throws on `for…of`, taking the whole string extraction down with it.
         if (Array.isArray(node.choices)) {
           for (const choice of node.choices) {
-            if (choice.label && choice.label.trim().length > 0) {
+            if (choice.text && choice.text.trim().length > 0) {
               strings.push({
                 id: `dialogue.${treeId}.${nodeId}.choice.${choice.id}`,
-                text: choice.label.trim(),
+                text: choice.text.trim(),
                 context: 'Player dialogue choice option',
               });
             }

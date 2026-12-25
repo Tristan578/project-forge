@@ -9,6 +9,7 @@ import { keepSetForLater, planFileSet, rememberAddedSets, type SetChoice } from 
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
 import { loadPrefabInstances, stagePrefabInstancesForExport } from '@/lib/prefabs/prefabStore';
+import { noticeFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
@@ -16,6 +17,8 @@ import { isOpenSceneOnlyHere, type NewestSave } from '@/lib/projects/cloudScenes
 import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
 import type { SceneEntry } from '@/lib/scenes/sceneManager';
 import { dismissToast, showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
+import { commitPendingEdits } from '@/lib/workspace/commitPendingEdits';
+import { hasScriptDrafts } from '@/stores/scriptDraftStore';
 import { Save, FolderOpen, FilePlus, FileDown, Download, Cloud, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
 import { ExportDialog } from './ExportDialog';
 import { SaveConflictDialog } from './SaveConflictDialog';
@@ -207,12 +210,20 @@ export function SceneToolbar() {
   const handleLoad = useCallback(async () => {
     const json = await openSceneFilePicker();
     if (!json) return;
+    // First, because the question below and `loadScene` have to see the same file.
+    let file: ReturnType<typeof turnOffFileScripts>;
+    try {
+      file = turnOffFileScripts(json);
+    } catch {
+      // It is nested too deeply, which `loadScene` refuses in the same words.
+      const refusal = { kind: 'unreadable' } as const;
+      showSceneLoadRefusal(`The scene was not loaded. ${describeSceneLoadRefusal(refusal)} The current scene is unchanged.`, refusal);
+      return;
+    }
     // Its menus, HUDs and dialogue would join the project's (#10571). Ask before anything is loaded.
     let projectSet: SetChoice = 'both';
     // For a file that cannot be read this is `null`, and `loadScene` refuses it below.
-    // When #10573 turns the scripts of a file off, do it before this call: this and
-    // `loadScene` have to see the same file.
-    const plan = planFileSet(json, 'both', { scenes, activeSceneId });
+    const plan = planFileSet(file.json, 'both', { scenes, activeSceneId });
     if (plan?.differs) {
       const choice = await useProjectSetChoiceStore.getState().ask({ source: 'file', ...plan });
       if (choice === null) return;
@@ -223,7 +234,7 @@ export function SceneToolbar() {
     // and saving of the current scene stays enabled (#10056).
     let accepted: boolean;
     try {
-      accepted = loadScene(json, { rejectionStrandsEditor: false, projectSet });
+      accepted = loadScene(file.json, { rejectionStrandsEditor: false, projectSet });
     } catch (error) {
       // A THROWN dispatch is re-raised after `loadScene` has locked saving
       // (#10079, #10202): the import may have half-applied over the current
@@ -240,7 +251,9 @@ export function SceneToolbar() {
       // `sceneLoadRefusal()` says which of those it was.
       const refusal = sceneLoadRefusal();
       showSceneLoadRefusal(`The scene was not loaded. ${describeSceneLoadRefusal(refusal)} The current scene is unchanged.`, refusal);
+      return;
     }
+    noticeFileScripts(file.turnedOff, { offer: true });
   }, [loadScene, sceneLoadRefusal, scenes, activeSceneId]);
 
   /**
@@ -282,11 +295,19 @@ export function SceneToolbar() {
 
   const handleNew = useCallback(async () => {
     // Other scenes, menus and conversations stay, so only the open scene counts.
-    if (sceneModified || openSceneModified || (projectId !== null && await isOpenSceneOnlyHere(projectId))) {
+    if (sceneModified || openSceneModified || hasScriptDrafts() || (projectId !== null && await isOpenSceneOnlyHere(projectId))) {
       if (!await confirm('Replace the open scene with a new one? Its unsaved changes will be lost.')) return;
     }
     runNewScene();
   }, [runNewScene, sceneModified, openSceneModified, projectId, confirm]);
+
+  // The save may run a moment after the key press or the click, and must see the state of then.
+  const saveRef = useRef(handleSave);
+  const downloadRef = useRef(handleSave);
+  useEffect(() => {
+    saveRef.current = projectId ? handleCloudSave : handleSave;
+    downloadRef.current = handleSave;
+  }, [projectId, handleCloudSave, handleSave]);
 
   // Ctrl+S shortcut
   useEffect(() => {
@@ -296,11 +317,7 @@ export function SceneToolbar() {
         // Delegate rather than re-inline the download path: it used to be a copy
         // of handleSave's body, which is one more place the request-id wiring
         // could be forgotten.
-        if (projectId) {
-          handleCloudSave();
-        } else {
-          handleSave();
-        }
+        if (!e.repeat) commitPendingEdits(() => saveRef.current());
       }
       if (e.ctrlKey && e.shiftKey && e.key === 'N') {
         e.preventDefault();
@@ -310,7 +327,7 @@ export function SceneToolbar() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [handleSave, handleNew, engineMode, projectId, handleCloudSave]);
+  }, [handleNew, engineMode]);
 
   const handleExport = useCallback(() => {
     setShowExportDialog(true);
@@ -390,10 +407,10 @@ export function SceneToolbar() {
 
       {/* Save button */}
       <button
-        onClick={projectId ? handleCloudSave : handleSave}
+        onClick={() => commitPendingEdits(() => saveRef.current())}
         disabled={!isEdit}
         className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
-        title={projectId ? 'Save the project to the cloud (Ctrl+S)' : 'Save (Ctrl+S)'}
+        title={projectId ? 'Save the project to the cloud (Ctrl+S, or Cmd+S on a Mac)' : 'Save (Ctrl+S, or Cmd+S on a Mac)'}
         aria-label="Save"
       >
         <Save size={13} />
@@ -402,7 +419,7 @@ export function SceneToolbar() {
       {/* Without a project, Save does this. */}
       {projectId && (
         <button
-          onClick={handleSave}
+          onClick={() => commitPendingEdits(() => downloadRef.current())}
           disabled={!isEdit}
           className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
           title="Download this scene as a .forge file"

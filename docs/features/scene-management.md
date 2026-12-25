@@ -43,14 +43,14 @@ Double-click an entity name in the Hierarchy, or use the name field in the Inspe
 ```
 
 ## Scene Hierarchy
-- **Drag & drop** to reparent entities (create parent-child relationships)
+- **Drag & drop** to reparent entities (create parent-child relationships). An object cannot be put into itself or into something inside it, and the editor camera cannot be put into an object
 - **Search bar** filters entities by name
 - **Eye icon** toggles visibility
 - **Context menu** (right-click) for quick actions
 
 ### MCP Commands
 ```json
-{"command": "reparent_entity", "params": {"entityId": "entity_2", "parentId": "entity_1"}}
+{"command": "reparent_entity", "params": {"entityId": "entity_2", "newParentId": "entity_1"}}
 {"command": "set_visibility", "params": {"entityId": "entity_1", "visible": false}}
 {"command": "select_entity", "params": {"entityId": "entity_1"}}
 ```
@@ -64,6 +64,9 @@ Double-click an entity name in the Hierarchy, or use the name field in the Inspe
 
 ## Tips
 - All spawn/delete/rename operations support **undo/redo** (Ctrl+Z / Ctrl+Y)
+- Undoing a delete brings back everything that was deleted at once, children included, in its place in the hierarchy. An imported 3D model comes back without its mesh. Undo does not select what it brings back
+- If you moved an object into the restored group, redo keeps it and puts it at the top level
+- Setting, removing and activating a game camera can be undone too. Moving an object to another parent cannot
 - Entity IDs are stable — they survive undo/redo and save/load
 - The hierarchy supports multi-select (Ctrl+click)
 

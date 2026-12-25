@@ -1,0 +1,117 @@
+/** @vitest-environment jsdom */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { startPublishedGame } from '@/lib/play/startPublishedGame';
+import { envelope, PROTOCOL_VERSION, type PageMessage } from '@/lib/play/playerMessages';
+import { runPlayer } from '../player';
+
+vi.mock('@/lib/play/startPublishedGame', () => ({ startPublishedGame: vi.fn() }));
+
+const SITE = 'https://site.example';
+const START: PageMessage = { type: 'start', title: 'My game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1' };
+const handle_command = vi.fn();
+let posted: { message: Record<string, unknown>; to: unknown }[];
+let listeners: AbortController;
+
+// In jsdom a window is its own parent, so it stands in for the page here.
+const say = (message: PageMessage, origin = SITE, source: Window | null = window) =>
+  window.dispatchEvent(new MessageEvent('message', { data: envelope(message), origin, source }));
+const states = () => posted.filter(({ message }) => message.type === 'status').map(({ message }) => message.state);
+const button = () => document.getElementById('start') as HTMLButtonElement;
+const settle = () => vi.waitFor(() => expect(states()).not.toHaveLength(2));
+
+beforeEach(() => {
+  const html = readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'));
+  posted = [];
+  listeners = new AbortController();
+  const add = window.addEventListener.bind(window);
+  vi.spyOn(window, 'addEventListener').mockImplementation((type: string, listener: unknown) =>
+    add(type, listener as EventListener, { signal: listeners.signal }));
+  vi.spyOn(window, 'postMessage').mockImplementation(((message: Record<string, unknown>, to: unknown) => {
+    posted.push({ message, to });
+  }) as never);
+  vi.mocked(startPublishedGame).mockReset().mockResolvedValue({ handle_command } as never);
+  handle_command.mockReset();
+  runPlayer([SITE]);
+});
+afterEach(() => {
+  listeners.abort();
+  vi.restoreAllMocks();
+});
+
+const said = () => document.getElementById('status')!.textContent;
+
+it('says it is ready, waits for a click, and plays what the page sent', async () => {
+  expect(posted.map(({ message }) => message)).toEqual([envelope({ type: 'ready', version: PROTOCOL_VERSION })]);
+  expect(button().hidden).toBe(true);
+  say(START);
+  expect(button().hidden).toBe(false);
+  expect(said()).toBe('Click to play');
+  expect(document.querySelector('canvas')).toHaveAttribute('aria-label', 'My game, game');
+  expect(startPublishedGame).not.toHaveBeenCalled();
+  button().click();
+  // The button is gone, so the focus is on the text that says what happens.
+  expect(document.activeElement?.id).toBe('status');
+  expect(said()).toBe('Starting engine...');
+  button().click();
+  await settle();
+  expect(said()).toBe('The game has started.');
+  expect(document.activeElement?.id).toBe('play-canvas');
+  expect(startPublishedGame).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(startPublishedGame).mock.calls[0][0]).toMatchObject({
+    canvasId: 'play-canvas', scene: { entities: [] }, engine: { cdnRoot: 'https://cdn.example/1' },
+  });
+  expect(states()).toEqual(['waiting', 'loading', 'playing']);
+  // Everything after `ready` goes to the page that sent the game, and to nobody else.
+  expect(new Set(posted.slice(1).map(({ to }) => to))).toEqual(new Set([SITE]));
+});
+
+it('ignores another origin, another window and a second game', () => {
+  say(START, 'https://other.example');
+  say(START, SITE, null);
+  expect(button().hidden).toBe(true);
+  say(START);
+  say({ ...START, title: 'Another' });
+  expect(document.title).toBe('My game');
+  expect(states()).toEqual(['waiting']);
+});
+
+it.each([['engine', []], ['scene', ['scene']], ['start', ['scene', 'start']]] as const)(
+  'sends a code when the %s fails, and what went wrong on the way, but no text', async (reason, stages) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(startPublishedGame).mockImplementation(async ({ engine, onRenderError, onRefused, onStage }) => {
+      engine.onOriginSkipped?.('https://cdn.example/1/engine-pkg-webgl2/', new Error('secret'));
+      engine.onOriginUsed?.('/engine-pkg-webgl2/');
+      onRenderError({ outcome: 'stopped' });
+      onRefused('set_quality', new Error('secret'));
+      stages.forEach((stage) => onStage?.(stage));
+      throw new Error('secret');
+    });
+    say(START);
+    button().click();
+    await vi.waitFor(() => expect(posted.at(-1)?.message).toMatchObject({ type: 'failed' }));
+    const messages = posted.map(({ message: { channel: _channel, ...message } }) => message);
+    expect(messages).toEqual(expect.arrayContaining([
+      { type: 'origin-skipped' },
+      { type: 'engine', backend: 'webgl2', fromCdn: false },
+      { type: 'render-error', payload: { outcome: 'stopped' } },
+      { type: 'refused', command: 'set_quality' },
+    ]));
+    expect(messages.at(-1)).toEqual({ type: 'failed', reason });
+    expect(JSON.stringify(messages)).not.toContain('secret');
+    expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ message: 'secret' }));
+  },
+);
+
+it('stops the engine, or a start that is still going', async () => {
+  say(START);
+  button().click();
+  await settle();
+  say({ type: 'stop' });
+  expect(handle_command).toHaveBeenCalledWith('stop', {});
+  expect(vi.mocked(startPublishedGame).mock.calls[0][0].signal.aborted).toBe(true);
+  expect(states().at(-1)).toBe('ended');
+  expect(said()).toBe('The game has stopped.');
+});

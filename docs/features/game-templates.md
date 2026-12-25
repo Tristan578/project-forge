@@ -63,7 +63,7 @@ Each starter bundle provides a preconfigured set of independent systems:
 - **Movement + AI systems** — Scripts for player movement, enemy behavior, and game mechanics
 - **Input system** — Key bindings preset for the bundle's play style (side-scroll, FPS, top-down, etc.)
 - **Visual system** — Materials and lighting tuned for the visual style
-- **Challenge system** — A win/lose condition wired up and ready to test
+- **Challenge system** — 3D Platformer, Arena Shooter, Block Puzzle and 2D Platformer can be won. The others go on without an end, or are places to explore; **Scene Settings > Completion Mode** says which
 
 Every system listed above is independently editable. Swap the camera from side-scroll to top-down, replace the movement system, add new feedback systems — the bundle is a starting point, not a box.
 
