@@ -28,13 +28,20 @@ interface GameWindow {
  * - `to`: hold the arrow keys until `who` is there. With `jump`, press Space first.
  * - `press`: press a key `times` times.
  * - `sweep`: keep a key down until the round is over, going from side to side.
- * - `strike`: stay next to `at`, pressing a key again and again until the round is over.
+ * - `strike`: stay next to `at`, pressing a key again and again until the round is over,
+ *   or until the screen says `until`. `by` is who strikes, if it is not `who`.
+ * - `crash`: fly up into everything until the screen says this.
+ * - `hurt`: walk right until something sends the player back to this x.
+ * - `reads`: wait until the screen says this.
  */
 type Move =
   | { to: [number, number?]; jump?: boolean; secondJump?: boolean; standing?: number }
   | { press: string; times?: number }
   | { sweep: string }
-  | { strike: string; at: string };
+  | { strike: string; at: string; by?: string; until?: string }
+  | { crash: string }
+  | { hurt: number }
+  | { reads: string };
 
 interface Game { id: string; moves: Move[]; who?: string; won: { game: true } | { hud: string } }
 
@@ -42,8 +49,10 @@ const GAMES: Game[] = [
   {
     id: '2d-platformer',
     won: { game: true },
-    // Over the slimes by way of the platforms.
+    // Past the first coin into a slime, which costs the way so far and not the coin.
+    // Then over the slimes by way of the platforms.
     moves: [
+      { hurt: -15 }, { reads: 'Coins: 1 / 6' },
       { to: [-10] },
       { to: [-7], jump: true, standing: 2.5 },
       { to: [-4.3] },
@@ -56,7 +65,7 @@ const GAMES: Game[] = [
   {
     id: '2d-topdown',
     won: { game: true },
-    // Along the walls: right side, top, left side, and down to the last corner.
+    // Along the walls, to all five gems: right side, top, left side, and down to the last corner.
     moves: [
       { to: [3, 0] }, { to: [3, -6.2] }, { to: [8, -6.2] }, { to: [8, -5] }, { to: [9, -5] }, { to: [9, 6] },
       { to: [0, 6] }, { to: [-9, 6] }, { to: [-10.5, 6] }, { to: [-10.5, -6] }, { to: [-9, -6] },
@@ -82,15 +91,30 @@ const GAMES: Game[] = [
       { to: [18.6] },
     ],
   },
-  // One swap makes three in a column.
-  { id: '2d-puzzle', who: 'cursor', won: { game: true }, moves: [{ press: 'ArrowDown', times: 2 }, { press: 'KeyJ' }, { press: 'ArrowRight' }, { press: 'KeyJ' }] },
-  { id: '2d-shmup', won: { game: true }, moves: [{ sweep: 'KeyJ' }] },
+  {
+    id: '2d-puzzle',
+    who: 'cursor',
+    won: { game: true },
+    // Three swaps. The first makes three in a column, and each of the others six tiles.
+    moves: [
+      { press: 'ArrowDown', times: 2 }, { press: 'KeyJ' }, { press: 'ArrowRight' }, { press: 'KeyJ' }, { reads: 'Score: 30 / 100' },
+      { press: 'ArrowUp' }, { press: 'KeyJ' }, { press: 'ArrowUp' }, { press: 'KeyJ' }, { reads: 'Score: 90 / 100' },
+      { press: 'KeyJ' }, { press: 'ArrowLeft' }, { press: 'KeyJ' },
+    ],
+  },
+  // Lost first, by flying into three slimes. The next round starts by itself.
+  { id: '2d-shmup', won: { game: true }, moves: [{ crash: 'GAME OVER' }, { reads: 'Lives: 3' }, { sweep: 'KeyJ' }] },
   {
     id: '2d-fighter',
     who: 'player1',
     won: { hud: 'PLAYER 1 WINS!' },
-    // Walk up and strike until the other one, pushed back with each hit, is down.
-    moves: [{ strike: 'KeyJ', at: 'player2' }],
+    // Walk up and strike until the other one, pushed back with each hit, is down. The
+    // second player wins the first round, with keys of their own.
+    moves: [
+      { strike: 'Enter', by: 'player2', at: 'player1', until: 'PLAYER 2 WINS!' },
+      { reads: 'P1 HP: 100' },
+      { strike: 'KeyJ', at: 'player2' },
+    ],
   },
 ];
 
@@ -110,10 +134,8 @@ function playThrough(page: Page, game: Game): Promise<string[]> {
     const frames = async (count: number) => {
       for (let i = 0; i < count; i += 1) await new Promise<void>(resolve => { requestAnimationFrame(() => resolve()); });
     };
-    const over = () => {
-      const state = game.__EDITOR_STORE.getState();
-      return 'hud' in won ? state.hudElements.some(({ text }) => text === won.hud) : state.gameWon;
-    };
+    const reads = (line: string) => game.__EDITOR_STORE.getState().hudElements.some(({ text }) => text === line);
+    const over = () => ('hud' in won ? reads(won.hud) : game.__EDITOR_STORE.getState().gameWon);
     const at = (id = who) => {
       game.__FORGE_DISPATCH('get_entity_details', { entityId: id });
       const position = game.__FORGE_READ_ENTITY_OBSERVATION?.(id)?.transform?.position;
@@ -145,16 +167,38 @@ function playThrough(page: Page, game: Game): Promise<string[]> {
         }
       } else if ('strike' in move) {
         const end = performance.now() + 100_000;
-        while (!over() && performance.now() < end) {
-          const distance = (at(move.at)?.x ?? 0) - (at()?.x ?? 0);
+        const steps = move.by ? { left: 'ArrowLeft', right: 'ArrowRight' } : keys;
+        while (!over() && !(move.until && reads(move.until)) && performance.now() < end) {
+          const distance = (at(move.at)?.x ?? 0) - (at(move.by)?.x ?? 0);
           if (Math.abs(distance) > 2) {
             // A short step: what the engine reports is a few frames old.
-            hold([distance > 0 ? keys.right : keys.left]); await frames(1);
+            hold([distance > 0 ? steps.right : steps.left]); await frames(1);
           } else {
             hold([move.strike]); await frames(3);
           }
           hold([]); await frames(6);
         }
+        if (move.until) await until(move.until, () => reads(move.until ?? ''));
+      } else if ('crash' in move) {
+        let side = 1;
+        await until(move.crash, () => {
+          if ((at()?.x ?? 0) * side > 6.5) side = -side;
+          hold(['ArrowUp', side > 0 ? 'ArrowRight' : 'ArrowLeft']);
+          return reads(move.crash);
+        });
+        hold([]);
+      } else if ('hurt' in move) {
+        const from = move.hurt;
+        let farthest = -Infinity;
+        hold([keys.right]);
+        await until('being sent back', () => {
+          const x = at()?.x ?? 0;
+          farthest = Math.max(farthest, x);
+          return farthest > from + 5 && x < from + 1;
+        });
+        hold([]);
+      } else if ('reads' in move) {
+        await until(`the words ${move.reads}`, () => reads(move.reads));
       } else {
         const [x, y] = move.to;
         const start = at() ?? { x: 0, y: 0 };

@@ -59,6 +59,8 @@ const FALL_SPEED = 0.25;
 const PARKED = -40;
 
 let ship = null;
+let home = null;
+let formation = [];
 let slimes = [];
 let shots = [];
 let direction = 1;
@@ -91,14 +93,33 @@ function onStart() {
 
 function begin() {
   ship = load('Player');
-  for (let i = 1; i <= 8; i++) { const slime = load('Enemy_' + i); if (slime) slimes.push(slime); }
+  for (let i = 1; i <= 8; i++) { const slime = load('Enemy_' + i); if (slime) formation.push(slime); }
   for (let i = 1; i <= 6; i++) { const shot = load('Shot_' + i); if (shot) shots.push(shot); }
+  home = { x: ship.x, y: ship.y };
+  slimes = formation.map(function (slime) { return Object.assign({}, slime); });
+}
+
+// After a defeat: everything back to where it began.
+function again() {
+  over = false;
+  score = 0;
+  lives = 3;
+  direction = 1;
+  ship.x = home.x;
+  ship.y = home.y;
+  slimes = formation.map(function (slime) { return Object.assign({}, slime); });
+  for (const slime of slimes) { place(slime); forge.setVisibility(slime.id, true); }
+  for (const shot of shots) { shot.y = PARKED; place(shot); }
+  forge.game.setScore(0);
+  forge.ui.updateText('score', 'Score: 0');
+  forge.ui.updateText('lives', 'Lives: 3');
+  forge.ui.removeText('gameover');
 }
 
 function onUpdate(dt) {
   if (restartTimer > 0) {
     restartTimer -= dt;
-    if (restartTimer <= 0) forge.scene.restart();
+    if (restartTimer <= 0) again();
   }
   if (over) return;
   // Positions are known from the first frame on.

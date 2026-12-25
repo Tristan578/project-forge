@@ -245,7 +245,7 @@ export const TEMPLATE_REGISTRY: TemplateRegistryEntry[] = [
   {
     id: '2d-puzzle',
     name: '2D Puzzle Game',
-    description: 'Match-3 puzzle game. Swap tiles to create matches.',
+    description: 'Line up three tiles of one colour by swapping neighbours. 100 points win.',
     category: '2d_puzzle',
     difficulty: 'intermediate',
     thumbnail: { gradient: 'linear-gradient(135deg, #8b5cf6, #6d28d9)', icon: 'Grid3x3', accentColor: '#8b5cf6' },
@@ -256,7 +256,7 @@ export const TEMPLATE_REGISTRY: TemplateRegistryEntry[] = [
   {
     id: '2d-fighter',
     name: '2D Fighter',
-    description: 'Two-player fighting game. Attack, defend, knockout opponent.',
+    description: 'Two players on one keyboard. Walk up, hit, and knock the other one down.',
     category: '2d_fighter',
     difficulty: 'intermediate',
     thumbnail: { gradient: 'linear-gradient(135deg, #f59e0b, #d97706)', icon: 'Swords', accentColor: '#f59e0b' },

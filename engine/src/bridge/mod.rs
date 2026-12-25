@@ -521,7 +521,11 @@ impl Plugin for SelectionPlugin {
             .add_systems(
                 Update,
                 game::emit_character_grounded_system
-                    .after(crate::core::game_components::system_character_controller),
+                    .after(crate::core::game_components::system_character_controller)
+                    // So a script reads the ground contact of the frame whose keys it
+                    // reads. The other way round, or by chance, the press that starts a
+                    // jump is sometimes seen in the air and sometimes not (#9815).
+                    .before(scripts::emit_play_tick_system),
             )
             // Tell the creator when a character could not be driven at all
             // (PF-1214). `.after(...)` is load-bearing for the same reason as

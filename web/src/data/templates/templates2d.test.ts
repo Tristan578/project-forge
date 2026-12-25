@@ -64,6 +64,15 @@ describe.each(ENTRIES.map(entry => [entry.id, entry] as const))('%s', (_id, entr
   });
 });
 
+// The editor's `forge.scene.restart()` plays a transition and restores nothing, so a round
+// that ended with it never began again.
+it('starts a new round in its own script', async () => {
+  for (const entry of ENTRIES) {
+    const { scripts } = await entry.load();
+    expect(JSON.stringify(scripts), entry.id).not.toContain('scene.restart(');
+  }
+});
+
 describe('the way through', () => {
   const GRAVITY_SCALE = 2;
   const surface = (entity: EntitySnapshotData): Surface => {

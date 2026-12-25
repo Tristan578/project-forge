@@ -22,7 +22,7 @@ const COLORS: Array<[number, number, number, number]> = [
 export const PUZZLE_2D_TEMPLATE: GameTemplate = {
   id: '2d-puzzle',
   name: '2D Puzzle Game',
-  description: 'Match-3 puzzle game. Swap tiles to create matches.',
+  description: 'Line up three tiles of one colour by swapping neighbours. 100 points win.',
   category: '2d_puzzle',
   difficulty: 'intermediate',
   // Its script ends it with forge.game.win(), which the check before Play cannot see.
@@ -72,7 +72,7 @@ export const PUZZLE_2D_TEMPLATE: GameTemplate = {
 // onUpdate functions the worker picks up by name.
 
 const SIZE = 5;
-const WIN_SCORE = 30;
+const WIN_SCORE = 100;
 const COLORS = [
   [1.0, 0.2, 0.2],
   [0.2, 1.0, 0.2],
@@ -81,10 +81,10 @@ const COLORS = [
   [1.0, 0.2, 1.0],
 ];
 
-// A seeded board with NO starting match and a guaranteed one-swap match:
-// swapping (2,0) with (2,1) makes column 0 rows 0-2 all colour 0, a vertical
-// three, which clears three cells for 3 * 10 = WIN_SCORE. The win is therefore
-// reachable from the initial layout with a single legal move.
+// A seeded board with no match to begin with. Swapping (2,0) with (2,1) makes
+// column 0 rows 0-2 all colour 0, which clears three cells for 30 points. Any two
+// neighbours may be swapped, so there is always a way on. The shortest way to
+// WIN_SCORE is three swaps.
 const board = [
   [0, 1, 2, 3, 4],
   [0, 2, 3, 4, 1],
@@ -159,7 +159,7 @@ function checkMatches() {
     paintCell(cell.r, cell.c);
   }
   score += matched.length * 10;
-  forge.ui.updateText('score', 'Score: ' + score);
+  forge.ui.updateText('score', 'Score: ' + score + ' / ' + WIN_SCORE);
   forge.game.setScore(score);
 
   if (score >= WIN_SCORE && !won) {
@@ -173,9 +173,9 @@ function onStart() {
     for (let c = 0; c < SIZE; c++) paintCell(r, c);
   }
   forge.game.setScore(0);
-  forge.ui.showText('score', 'Score: 0', 5, 5, { fontSize: 20, color: '#ffcc00' });
+  forge.ui.showText('score', 'Score: 0 / ' + WIN_SCORE, 5, 5, { fontSize: 20, color: '#ffcc00' });
   forge.ui.showText('moves', 'Moves: 0', 5, 10, { fontSize: 18, color: '#cccccc' });
-  forge.ui.showText('hint', 'Arrows/WASD move cursor, J to select and swap', 5, 92, {
+  forge.ui.showText('hint', 'Line up three of one colour. Arrows/WASD move the cursor, J picks a tile and swaps it with a neighbour', 5, 92, {
     fontSize: 14, color: '#aaa'
   });
   highlight();

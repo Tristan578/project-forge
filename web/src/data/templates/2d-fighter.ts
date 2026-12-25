@@ -22,7 +22,7 @@ const key = (name: string, value: string) => ({
 export const FIGHTER_2D_TEMPLATE: GameTemplate = {
   id: '2d-fighter',
   name: '2D Fighter',
-  description: 'Two-player fighting game. Attack, defend, knockout opponent.',
+  description: 'Two players on one keyboard. Walk up, hit, and knock the other one down.',
   category: '2d_fighter',
   difficulty: 'intermediate',
   // A knockout starts the next fight.
@@ -101,10 +101,21 @@ function attack(i) {
   forge.ui.showText('winner', 'PLAYER ' + (i + 1) + ' WINS!', 32, 40, { fontSize: 36, color: me.color });
 }
 
+// The next round: both back to their corners with full strength.
+function nextRound() {
+  over = false;
+  forge.ui.removeText('winner');
+  for (let i = 0; i < 2; i++) {
+    fighters[i].hp = 100;
+    fighters[i].x = i === 0 ? -4 : 4;
+    forge.ui.updateText(fighters[i].keys + '_hp', hpText(i));
+  }
+}
+
 function onUpdate(dt) {
   if (restartTimer > 0) {
     restartTimer -= dt;
-    if (restartTimer <= 0) forge.scene.restart();
+    if (restartTimer <= 0) nextRound();
   }
 
   const left = [forge.input.isPressed('p1_left'), forge.input.isPressed('p2_left')];

@@ -73,10 +73,17 @@ export const METROIDVANIA_2D_TEMPLATE: GameTemplate = {
       source: `// The engine walks and jumps. This adds the second jump once the star is found.
 const SECOND_JUMP_SPEED = 12;
 let usedSecondJump = false;
+let inTheAir = false;
 
 function onUpdate(dt) {
   if (forge.physics.isGrounded(entityId)) {
     usedSecondJump = false;
+    inTheAir = false;
+    return;
+  }
+  // The press that left the ground can still count as new here. It is the first jump.
+  if (!inTheAir) {
+    inTheAir = true;
     return;
   }
   if (!forge.state.get('hasDoubleJump') || usedSecondJump) return;

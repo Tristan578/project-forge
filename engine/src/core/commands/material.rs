@@ -785,6 +785,11 @@ mod tests {
     /// is a silent no-op and the handler answers "not initialized", so a test
     /// could not tell a queued update from a refused one.
     fn queued_material(payload: serde_json::Value) -> Result<MaterialData, String> {
+        queued_update(payload).map(|update| update.material_data)
+    }
+
+    /// As above, with the whole update.
+    fn queued_update(payload: serde_json::Value) -> Result<MaterialUpdate, String> {
         struct PendingGuard;
         impl Drop for PendingGuard {
             fn drop(&mut self) {
@@ -803,7 +808,7 @@ mod tests {
             1,
             "an accepted update_material must queue exactly one update"
         );
-        Ok(pending.material_updates.remove(0).material_data)
+        Ok(pending.material_updates.remove(0))
     }
 
     /// Queue `payload`, then run the real `apply_material_updates` against an
@@ -850,14 +855,15 @@ mod tests {
         let sprite = world
             .spawn((crate::core::entity_id::EntityId("e".to_string()), crate::core::sprite::SpriteData::default()))
             .id();
-        for (base_color, tint) in [(Some([1.0, 0.0, 0.0, 0.5]), [1.0, 0.0, 0.0, 0.5]), (None, [1.0, 0.0, 0.0, 0.5])] {
-            world.resource_mut::<crate::core::pending::PendingCommands>().material_updates.push(MaterialUpdate {
-                entity_id: "e".to_string(),
-                material_data: MaterialData::default(),
-                base_color,
-            });
+        for command in [
+            json!({ "entityId": "e", "baseColor": [1.0, 0.0, 0.0, 0.5] }),
+            json!({ "entityId": "e", "emissive": [0.0, 1.0, 0.0, 1.0] }),
+        ] {
+            let update = queued_update(command).unwrap();
+            world.resource_mut::<crate::core::pending::PendingCommands>().material_updates.push(update);
             world.run_system_once(crate::core::entity_factory::apply_material_updates).unwrap();
-            assert_eq!(world.get::<crate::core::sprite::SpriteData>(sprite).unwrap().color_tint, tint);
+            let tint = world.get::<crate::core::sprite::SpriteData>(sprite).unwrap().color_tint;
+            assert_eq!(tint, [1.0, 0.0, 0.0, 0.5]);
         }
     }
 
