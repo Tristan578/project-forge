@@ -10426,7 +10426,7 @@
           },
           "gravityScale": {
             "type": "number",
-            "description": "Gravity multiplier"
+            "description": "Gravity multiplier. Use 0 for a game seen from above: a character then moves in all four directions and does not jump"
           },
           "isSensor": {
             "type": "boolean",

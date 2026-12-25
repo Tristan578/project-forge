@@ -128,7 +128,7 @@ whenever it is non-zero — that is, for **both** of its directions — so
 | Function | Returns | Description |
 |----------|---------|-------------|
 | `forge.physics2d.applyForce(entityId, forceX, forceY)` | `void` | Apply continuous force (2D) |
-| `forge.physics2d.applyImpulse(entityId, impulseX, impulseY)` | `void` | Apply instant impulse (2D) |
+| `forge.physics2d.applyImpulse(entityId, impulseX, impulseY)` | `void` | Apply instant impulse (2D). On a character with a Character Controller, the sideways part lasts one step, because the controller sets the sideways speed in every frame |
 | `forge.physics2d.getVelocity(entityId)` | `{x, y} \| null` | Current velocity (2D) |
 | `forge.physics2d.getAngularVelocity(entityId)` | `number \| null` | Current angular velocity (rad/s) |
 | `forge.physics2d.raycast(ox, oy, dx, dy, maxDistance?)` | `Promise<hit \| null>` | First hit `{entityId, point, normal, distance}` |

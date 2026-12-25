@@ -126,7 +126,7 @@ declare namespace forge {
   namespace physics2d {
     /** Apply a continuous force (2D) */
     function applyForce(entityId: string, forceX: number, forceY: number): void;
-    /** Apply an instant impulse (2D) */
+    /** Apply an instant impulse (2D). On a character, the sideways part lasts one step: its controller sets that speed in every frame */
     function applyImpulse(entityId: string, impulseX: number, impulseY: number): void;
     /** Get current velocity (2D) */
     function getVelocity(entityId: string): { x: number; y: number } | null;
