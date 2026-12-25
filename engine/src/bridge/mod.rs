@@ -548,6 +548,12 @@ impl Plugin for SelectionPlugin {
             // this set, so a snapshot restore and a same-frame edit no longer
             // resolve by topological accident (PF-1172 / #9274, #10616).
             .add_systems(Update, core_systems::apply_mode_change_requests.in_set(ModeRestoreSet))
+            // A level takes the place of the author's scene right after the snapshot of
+            // Play, and leaves it right before the restore of Stop (#10786).
+            .add_systems(Update, core::level::close_level
+                .in_set(ModeRestoreSet).before(core_systems::apply_mode_change_requests))
+            .add_systems(Update, core::level::open_level
+                .in_set(ModeRestoreSet).after(core_systems::apply_mode_change_requests))
             .add_systems(Update, scripts::apply_input_binding_updates.in_set(PlayCommandSet))
             .add_systems(Update, physics::apply_physics_updates.in_set(PlayCommandSet))
             .add_systems(Update, physics::apply_physics_toggles.in_set(PlayCommandSet))
