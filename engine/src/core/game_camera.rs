@@ -1149,7 +1149,9 @@ fn update_top_down(
     if follow_rotation {
         camera_transform.rotation = target_transform.rotation * Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
     } else {
-        camera_transform.look_at(target_transform.translation, Vec3::Y);
+        // Away from the viewer is up in the picture. The world's up is the way it looks, so
+        // with that the picture was turned by any angle, and by another one later.
+        camera_transform.look_at(target_transform.translation, Vec3::NEG_Z);
     }
 }
 
@@ -2465,6 +2467,9 @@ mod player_view_tests {
                 assert!(there.forward().dot(way) > 0.99, "{mode} looks at the player");
             }
             assert_eq!(view(&app, holder).translation, Vec3::new(-3.0, 1.5, -3.0), "{mode} leaves its object alone");
+            if mode != "fixed" && mode != "orbital" {
+                assert!(there.right().dot(Vec3::X) > 0.99, "{mode}: the right key goes right");
+            }
         }
     }
 
