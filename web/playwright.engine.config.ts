@@ -114,6 +114,8 @@ export default defineConfig({
   // Stop: one engine boot, under the default cap.
   // e2e/engine/saveDuringPlay.spec.ts (#10615) saves while a script changes the scene,
   // while the game is paused, and after Stop: one engine boot, under the default cap.
+  // e2e/engine/blockPuzzle.spec.ts (#10666) solves that starter game with the keyboard. One boot; it
+  // raises its cap to twice E2E_TIMEOUT_PIPELINE_LIVE_MS.
   // e2e/engine/playerStands.spec.ts (#10666) presses Play six times on the first game of
   // a beginner: one engine boot, under the default cap. PLAY_PRESSES=50 is the full proof.
   // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:
