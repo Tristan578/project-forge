@@ -23,11 +23,13 @@ describe('missingWhenPublished', () => {
         { spriteData: { texture_asset_id: 't3' } }, { skeleton2dData: { skins: { default: { attachments: { arm: { texture_id: 't4' } } } } } },
       ],
       tilesets: { t5: { tiles: [] } },
+      environment: { skyboxPreset: null, skyboxAssetId: 't6' },
     };
     expect(missingWhenPublished(scene, ALL)).toEqual([
       { part: 'models', text: '2 imported models will be missing. Imported files are not published yet.' },
-      { part: 'textures', text: '5 images on objects, sprites or tiles will be missing. Imported files are not published yet.' },
+      { part: 'textures', text: '6 images on objects, sprites or tiles, or as the sky, will be missing. Imported files are not published yet.' },
     ]);
+    expect(parts({ entities: [], environment: { skyboxPreset: 'studio', skyboxAssetId: null } }, ALL)).toEqual([]);
     expect(missingWhenPublished({ entities: [model('m')] }, ALL)[0].text).toMatch(/^1 imported model will/);
   });
 

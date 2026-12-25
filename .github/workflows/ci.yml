@@ -2695,15 +2695,15 @@ jobs:
         working-directory: web
         run: bash ../scripts/install-playwright-ci.sh deps
 
-      # Same key as the smoke gate: both build with NEXT_PUBLIC_E2E_HOOKS=true,
-      # so the two jobs share one build cache rather than each warming its own.
+      # Not the smoke gate's cache: Next.js writes NEXT_PUBLIC_* values into what it builds,
+      # and only this job has a Clerk key. So the key is a part of the cache's name, too.
       - name: Cache Next.js build cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: web/.next/cache
-          key: nextjs-${{ runner.os }}-hooks${{ env.NEXT_PUBLIC_E2E_HOOKS }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('web/src/**/*.ts', 'web/src/**/*.tsx', 'web/src/**/*.css', 'web/next.config.ts') }}
+          key: nextjs-${{ runner.os }}-hooks${{ env.NEXT_PUBLIC_E2E_HOOKS }}-clerk${{ env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('web/src/**/*.ts', 'web/src/**/*.tsx', 'web/src/**/*.css', 'web/next.config.ts') }}
           restore-keys: |
-            nextjs-${{ runner.os }}-hooks${{ env.NEXT_PUBLIC_E2E_HOOKS }}-${{ hashFiles('package-lock.json') }}-
+            nextjs-${{ runner.os }}-hooks${{ env.NEXT_PUBLIC_E2E_HOOKS }}-clerk${{ env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}-${{ hashFiles('package-lock.json') }}-
 
       - name: Build for engine-journeys E2E
         working-directory: web
