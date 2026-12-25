@@ -148,7 +148,7 @@ test('refuses a site that would send the player to no engine, or to another one'
     await assert.rejects(done, (error) => {
       assert.match(error.message, /NEXT_PUBLIC_ENGINE_CDN_URL of the Vercel project/);
       assert.ok(error.message.includes(siteEngine ? `"${siteEngine}"` : 'empty, missing or marked Sensitive'));
-      assert.ok(error.message.includes('https://engine.test') && error.message.includes('delete that variable'));
+      assert.match(error.message, /may load the engine only from https:\/\/engine\.test \(ENGINE_ORIGIN in .*delete that variable/);
       return true;
     });
     assert.deepEqual(asked, []);
