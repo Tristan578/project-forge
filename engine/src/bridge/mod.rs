@@ -96,7 +96,6 @@ use crate::core::{
     engine_mode::{EditorSystemSet, EditorApplySet, EditorEmitSet, in_edit_mode},
     gizmo::ForgeGizmoPlugin,
     snap::SnapPlugin,
-    visibility,
 };
 
 #[cfg(not(feature = "runtime"))]
@@ -756,6 +755,12 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, performance::update_lod_levels)
             .add_systems(Update, performance::regenerate_missing_lod_meshes)
             .add_systems(Update, performance::collect_performance_metrics)
+            // In every build and every mode: a game hides and shows objects too, and a
+            // scene can hold hidden ones (#10700). After all of `Update`, where a
+            // command, a scene load or Stop changes `EntityVisible`, and before Bevy
+            // decides what to draw, so no frame shows an object that is hidden.
+            .add_systems(PostUpdate, core::visibility::sync_visibility
+                .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate))
             // Script-facing command drains must stay active in exported games.
             .add_systems(Update, (
                 core_systems::apply_pending_transforms,
@@ -939,7 +944,6 @@ impl Plugin for SelectionPlugin {
                     skeleton2d::emit_skeleton2d_on_selection,
                     sprite::emit_sprite_on_selection,
                     sprite::emit_tilemap_on_selection,
-                    visibility::sync_visibility,
                 ).chain().in_set(EditorEmitSet))
                 // Not in the selection-emit tuple above: that tuple is one entry
                 // short of Bevy's limit, and this emitter is not selection-scoped.
