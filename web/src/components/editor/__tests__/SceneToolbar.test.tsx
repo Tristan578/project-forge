@@ -96,6 +96,8 @@ function mockEditorStore(overrides: Record<string, unknown> = {}) {
     openSceneModified: false,
     setOpenSceneModified: vi.fn(),
     sceneLoadError: null,
+    // A finished cloud save looks for files that are not stored.
+    assetRegistry: {},
     ...overrides,
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
