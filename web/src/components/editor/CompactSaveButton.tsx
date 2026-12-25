@@ -1,11 +1,20 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { CloudCheck, CloudOff, Loader2, Save } from 'lucide-react';
-import { Button } from '@spawnforge/ui';
+import { Button, cn } from '@spawnforge/ui';
 import { saveOpenProject } from '@/lib/projects/saveOpenProject';
+import { isPublishing } from '@/lib/publishing/publishProject';
 import { useEditorStore } from '@/stores/editorStore';
-import { SaveStatus } from './SaveStatus';
+import { SaveStatus, useSaveState } from './SaveStatus';
+import { TOUCH_AREA } from './touchArea';
+
+const LOOK = {
+  saving: [Loader2, 'Saving…'],
+  failed: [CloudOff, 'Save again'],
+  saved: [CloudCheck, 'Saved'],
+  unsaved: [Save, 'Save'],
+} as const;
 
 /**
  * Save for the small top bar, where there is no toolbar (#10662). One control says both what it does and
@@ -14,36 +23,41 @@ import { SaveStatus } from './SaveStatus';
  */
 export function CompactSaveButton() {
   const isShown = useEditorStore((s) => s.projectId !== null && s.engineMode === 'edit');
-  const status = useEditorStore((s) => s.cloudSaveStatus);
-  const isSaved = useEditorStore((s) => !s.sceneModified && !s.cloudModified && s.lastCloudSave !== null);
+  const state = useSaveState();
+  // From the press on: `saving` is only there once the engine has answered.
+  const isAsked = useRef(false);
+
+  const save = useCallback(() => {
+    // Publishing has just saved the project itself.
+    if (!isShown || isAsked.current || state === 'saving' || isPublishing()) return;
+    isAsked.current = true;
+    void saveOpenProject().finally(() => { isAsked.current = false; });
+  }, [isShown, state]);
 
   // A tablet can have a keyboard. The toolbar has this shortcut on wide screens.
   useEffect(() => {
-    if (!isShown) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== 's') return;
+      // Also when there is nothing to save now: the browser would offer to save the page.
       event.preventDefault();
-      void saveOpenProject();
+      if (!event.repeat) save();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isShown]);
+  }, [save]);
 
   if (!isShown) return null;
-  const [Icon, text] = status === 'saving' ? [Loader2, 'Saving…'] as const
-    : status === 'error' ? [CloudOff, 'Save again'] as const
-      : isSaved ? [CloudCheck, 'Saved'] as const : [Save, 'Save'] as const;
+  const [Icon, text] = LOOK[state];
   return (
     <>
       <Button
-        variant={status !== 'saving' && !isSaved ? 'outline' : 'ghost'}
+        variant={state === 'unsaved' || state === 'failed' ? 'outline' : 'ghost'}
         size="sm"
-        // As high as a finger needs, like `PublishButton` beside it.
-        className="relative h-7 min-h-0 shrink-0 gap-1 px-1.5 text-xs after:absolute after:inset-x-0 after:-inset-y-2 sm:after:hidden"
-        aria-disabled={status === 'saving'}
-        onClick={() => { if (status !== 'saving') void saveOpenProject(); }}
+        className={cn(TOUCH_AREA, 'gap-1 px-1.5 text-xs')}
+        aria-disabled={state === 'saving'}
+        onClick={save}
       >
-        <Icon size={13} className={status === 'saving' ? 'animate-spin' : ''} aria-hidden="true" />
+        <Icon size={13} className={state === 'saving' ? 'animate-spin' : ''} aria-hidden="true" />
         {text}
       </Button>
       <span className="sr-only"><SaveStatus /></span>

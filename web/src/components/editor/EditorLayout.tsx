@@ -678,7 +678,7 @@ export function EditorLayout() {
     return (
       <div className="relative h-dvh w-screen bg-zinc-950">
         {/* Top bar - simplified */}
-        <div className="flex h-8 items-center justify-between border-b border-zinc-800 bg-zinc-900 px-2">
+        <div className="flex h-8 items-center justify-between gap-1.5 border-b border-zinc-800 bg-zinc-900 px-2">
           <div className="flex items-center gap-1.5 min-w-0">
             {/* On a phone there is room for one of the two, and the name says more. */}
             <span className={cn('shrink-0 text-xs font-semibold text-zinc-400', sceneName !== 'Untitled' && 'hidden sm:inline')}>SpawnForge</span>

@@ -5,6 +5,8 @@ import { saveOpenProject } from '@/lib/projects/saveOpenProject';
 import { useEditorStore } from '@/stores/editorStore';
 import { CompactSaveButton } from '../CompactSaveButton';
 
+const publishing = vi.hoisted(() => ({ now: false }));
+vi.mock('@/lib/publishing/publishProject', () => ({ isPublishing: () => publishing.now }));
 vi.mock('@/lib/projects/saveOpenProject', () => ({ saveOpenProject: vi.fn(async () => ({ status: 'cancelled' })) }));
 
 const AT = '2026-12-25T10:00:00Z';
@@ -35,19 +37,39 @@ describe('Save on a phone (#10662)', () => {
   it('does not save twice at once', () => {
     show({ cloudSaveStatus: 'saving' });
     fireEvent.click(screen.getByRole('button', { name: 'Saving…' }));
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
     expect(saveOpenProject).not.toHaveBeenCalled();
   });
 
-  it('saves with Ctrl+S on a keyboard, too', () => {
+  /** Whether the browser is left to offer its own "save page". */
+  const pressCtrlS = (more = {}) => fireEvent.keyDown(window, { key: 's', ctrlKey: true, ...more });
+
+  it('saves with Ctrl+S on a keyboard, too, and once however long it is held', async () => {
+    let finish!: () => void;
+    vi.mocked(saveOpenProject).mockReturnValueOnce(new Promise((resolve) => { finish = () => resolve({ status: 'cancelled' }); }));
     show();
-    expect(fireEvent.keyDown(window, { key: 's', ctrlKey: true })).toBe(false);
+    expect(pressCtrlS()).toBe(false);
+    expect(pressCtrlS({ repeat: true })).toBe(false);
+    // Pressed again before the engine has answered.
+    expect(pressCtrlS()).toBe(false);
     expect(saveOpenProject).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.waitFor(() => { pressCtrlS(); expect(saveOpenProject).toHaveBeenCalledTimes(2); });
+  });
+
+  it('leaves the save to publishing while that runs', () => {
+    publishing.now = true;
+    show({ cloudModified: true });
+    expect(pressCtrlS()).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    publishing.now = false;
+    expect(saveOpenProject).not.toHaveBeenCalled();
   });
 
   it.each([[{ projectId: null }], [{ engineMode: 'play' as const }]])('is not there for %j', (state) => {
     show(state);
     expect(screen.queryByRole('button')).toBeNull();
-    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    expect(pressCtrlS()).toBe(false);
     expect(saveOpenProject).not.toHaveBeenCalled();
   });
 });

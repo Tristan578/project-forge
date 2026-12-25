@@ -6,6 +6,7 @@ import { E2E_TIMEOUT_ENGINE_FULL_MS, E2E_TIMEOUT_TEST_MS } from '../constants';
  * saving are the real ones.
  */
 const PROJECT_ID = 'e2e-phone';
+const LONG_NAME = 'The Endless Maze of the Seven Sleeping Robots';
 
 interface Scene { formatVersion: number; metadata: { name: string }; entities: Array<{ entityId: string; name: string }> }
 
@@ -42,16 +43,19 @@ test.describe('Save on a phone [substituted: engine] [substituted: server] @ui',
       await page.setViewportSize({ width, height: 700 });
       await page.addInitScript(() => {
         localStorage.setItem('forge-mobile-dismissed', '1');
+        localStorage.setItem('forge-onboarding-v2', JSON.stringify({ state: { isNewUser: false, onboardingCompleted: true }, version: 0 }));
         localStorage.setItem('forge-checklist-dismissed', '1');
         localStorage.setItem('forge-cookie-consent', 'false');
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (window as any).__SKIP_ENGINE = true;
       });
       let project: { name: string; sceneData: Scene } = {
-        name: 'Maze Run', sceneData: { formatVersion: 3, metadata: { name: 'Maze Run' }, entities: [] },
+        name: LONG_NAME, sceneData: { formatVersion: 3, metadata: { name: LONG_NAME }, entities: [] },
       };
+      let isAway = false;
       await page.route(`**/api/projects/${PROJECT_ID}`, (route) => {
         if (route.request().method() !== 'PUT') return route.fulfill({ json: project });
+        if (isAway) return route.fulfill({ status: 503, json: {} });
         project = route.request().postDataJSON() as typeof project;
         return route.fulfill({ json: { success: true } });
       });
@@ -60,8 +64,30 @@ test.describe('Save on a phone [substituted: engine] [substituted: server] @ui',
       expect((await startEngine(page)).entities).toEqual([]);
       const save = page.getByRole('button', { name: 'Save', exact: true });
       await expect(save).toBeInViewport({ ratio: 1 });
-      for (const name of ['Play', 'Publish']) await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+      const bar = ['Play', 'Stop', 'Save', 'Publish', 'Help menu'].map((name) => page.getByRole('button', { name, exact: true }));
+      let end = 0;
+      for (const button of bar) {
+        await expect(button).toBeInViewport({ ratio: 1 });
+        const box = (await button.boundingBox())!;
+        // Nothing touches, although the project has a long name.
+        expect(box.x).toBeGreaterThan(end);
+        end = box.x + box.width;
+      }
+      // A finger hits it from the edge of the screen down to 44 px, once the engine's start screen is gone.
+      for (const name of ['Save', 'Publish']) {
+        const box = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+        for (const y of [1, 43]) {
+          expect(await page.evaluate(([x, at]) => document.elementsFromPoint(x, at).map((element) => element.closest('button')?.textContent), [box.x + box.width / 2, y])).toContain(name);
+        }
+      }
+
+      // The server is away for a moment.
+      isAway = true;
       await save.click();
+      await expect(page.getByRole('button', { name: 'Save again', exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(bar.at(-1)!).toBeInViewport({ ratio: 1 });
+      isAway = false;
+      await page.getByRole('button', { name: 'Save again', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeInViewport({ ratio: 1 });
 
       await page.reload({ waitUntil: 'commit', timeout: E2E_TIMEOUT_TEST_MS });
