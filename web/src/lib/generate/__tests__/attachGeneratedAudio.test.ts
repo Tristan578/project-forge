@@ -16,10 +16,10 @@ import {
  * signature instead.
  */
 function sink(): {
-  importAudio: Mock<GeneratedAudioSink['importAudio']>;
+  importSound: Mock<GeneratedAudioSink['importSound']>;
   setAudio: Mock<GeneratedAudioSink['setAudio']>;
 } {
-  return { importAudio: vi.fn(), setAudio: vi.fn() };
+  return { importSound: vi.fn(() => ({ assetId: 'clip-id', success: true })), setAudio: vi.fn() };
 }
 
 describe('generatedAudioAssetName', () => {
@@ -29,7 +29,7 @@ describe('generatedAudioAssetName', () => {
     );
   });
 
-  it('is what the entity ends up pointing at, so the two must agree', () => {
+  it('is only for people: the entity points at the id of the clip', () => {
     const s = sink();
     const name = attachGeneratedAudio({
       kind: 'voice',
@@ -40,8 +40,8 @@ describe('generatedAudioAssetName', () => {
     });
 
     expect(name).toBe(generatedAudioAssetName('voice', 'Welcome, adventurer'));
-    expect(s.importAudio).toHaveBeenCalledWith('AAA', name);
-    expect(s.setAudio.mock.calls[0][1].assetId).toBe(name);
+    expect(s.importSound).toHaveBeenCalledWith('AAA', name);
+    expect(s.setAudio.mock.calls[0][1].assetId).toBe('clip-id');
   });
 });
 
@@ -50,7 +50,7 @@ describe('attachGeneratedAudio', () => {
     const s = sink();
     attachGeneratedAudio({ kind: 'sfx', prompt: 'explosion', audioBase64: 'AAA', sink: s });
 
-    expect(s.importAudio).toHaveBeenCalledTimes(1);
+    expect(s.importSound).toHaveBeenCalledTimes(1);
     expect(s.setAudio).not.toHaveBeenCalled();
   });
 
@@ -97,7 +97,7 @@ describe('attachGeneratedAudio', () => {
     });
 
     expect(s.setAudio.mock.calls[0][1]).toEqual({
-      assetId: 'music-tense dungeon theme',
+      assetId: 'clip-id',
       volume: 0.7,
       pitch: 1.0,
       loopAudio: true,

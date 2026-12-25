@@ -327,6 +327,13 @@ describe('assetSlice', () => {
       expect(mockDispatch).toHaveBeenCalledWith('import_audio', expect.anything());
     });
 
+    it('keeps no bytes of a sound that the engine refuses', () => {
+      // The next file of the same name would play them.
+      mockDispatch.mockImplementationOnce(() => ({ success: false, error: 'no engine' }));
+      expect(store.getState().importAudio(REAL_BASE64, 'jump.wav')).toEqual({ success: false, error: 'no engine' });
+      expect(vi.mocked(queueAudioImport)).not.toHaveBeenCalled();
+    });
+
     it('queues nothing when there is no dispatcher', () => {
       // The queue is drained by ASSET_IMPORTED, which only ever arrives in
       // answer to this command. Queueing without dispatching leaves an entry

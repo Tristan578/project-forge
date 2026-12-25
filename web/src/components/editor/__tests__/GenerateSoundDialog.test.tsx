@@ -219,10 +219,11 @@ describe('GenerateSoundDialog', () => {
       await generateSfx('entity-1');
 
       await waitFor(() => expect(importAudio).toHaveBeenCalledTimes(1));
-      expect(importAudio).toHaveBeenCalledWith('AAAA', 'sfx-Explosion with rever');
+      expect(importAudio).toHaveBeenCalledWith('AAAA', 'sfx-Explosion with rever', expect.any(String));
       expect(setAudio).toHaveBeenCalledWith(
         'entity-1',
-        expect.objectContaining({ assetId: 'sfx-Explosion with rever', bus: 'sfx' })
+        // The clip's id, so that it is found again after a reload.
+        expect.objectContaining({ assetId: importAudio.mock.lastCall![2], bus: 'sfx' })
       );
       expect(toast.success).toHaveBeenCalledWith(
         'Sound generated and attached as "sfx-Explosion with rever".'

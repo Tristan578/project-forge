@@ -3,6 +3,7 @@
  */
 
 import { z } from 'zod';
+import { importSound } from '@/lib/assets/importFiles';
 import { checkTexturePayload } from '@/lib/engine/textureFormatGuard';
 import type { ToolHandler } from './types';
 import { zEntityId, parseArgs } from './types';
@@ -87,7 +88,8 @@ export const assetHandlers: Record<string, ToolHandler> = {
   import_audio: async (args, { store }) => {
     const p = parseArgs(z.object({ dataBase64: z.string().min(1), name: z.string().min(1) }), args);
     if (p.error) return p.error;
-    store.importAudio(p.data.dataBase64, p.data.name);
+    const refusal = refusedBy(importSound(store, { name: p.data.name, data: p.data.dataBase64 }));
+    if (refusal !== null) return { success: false, error: refusal };
     return { success: true, result: { message: `Importing audio: ${p.data.name}` } };
   },
 };

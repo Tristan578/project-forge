@@ -24,8 +24,7 @@ import {
   textureNeedsTargetMessage,
 } from '@/lib/engine/textureFormatGuard';
 import { defaultTextureSlot } from '@/lib/engine/textureSlot';
-import { importProjectFile } from '@/lib/assets/projectAssets';
-import { textureKindForSlot } from '@/lib/assets/textureKinds';
+import { importModel, importSound, importTexture } from '@/lib/assets/importFiles';
 import { STILL_STORED_NOTICE, useProjectAssets } from '@/lib/assets/projectAssets';
 import { showInfo } from '@/lib/toast';
 import { ProjectFilesStatus } from './ProjectFilesStatus';
@@ -151,9 +150,6 @@ export const AssetPanel = memo(function AssetPanel() {
   } as const;
 
   const assetRegistry = useEditorStore((s) => s.assetRegistry);
-  const importGltf = useEditorStore((s) => s.importGltf);
-  const loadTexture = useEditorStore((s) => s.loadTexture);
-  const importAudio = useEditorStore((s) => s.importAudio);
   const primaryId = useEditorStore((s) => s.primaryId);
   // Where an imported texture goes on the selected entity: a 2D sprite's own
   // slot, or the material's base colour. `base_color` on a sprite found no
@@ -166,18 +162,6 @@ export const AssetPanel = memo(function AssetPanel() {
   const aiDropdownRef = useRef<HTMLDivElement>(null);
 
   const assets = Object.values(assetRegistry);
-
-  const importModel = useCallback((file: File, base64: string) => {
-    importProjectFile(file, 'model', (assetId) => assetId
-      ? importGltf(base64, file.name, undefined, assetId)
-      : importGltf(base64, file.name));
-  }, [importGltf]);
-
-  const importTexture = useCallback((file: File, dataUrl: string, entityId: string) => {
-    importProjectFile(file, textureKindForSlot(textureSlot), (assetId) => assetId
-      ? loadTexture(dataUrl, file.name, entityId, textureSlot, assetId)
-      : loadTexture(dataUrl, file.name, entityId, textureSlot));
-  }, [loadTexture, textureSlot]);
 
   const handleGltfImport = useCallback(async (files: FileList | null) => {
     if (!files) return;
@@ -193,7 +177,7 @@ export const AssetPanel = memo(function AssetPanel() {
         // A throw from the store action is an import failure, not an
         // unreadable file; caught so the rest of the batch still imports.
         try {
-          importModel(file, base64);
+          importModel(useEditorStore.getState(), { name: file.name, data: base64 });
         } catch (error) {
           failures.report(assetImportFailureMessage(file.name, error));
         }
@@ -201,7 +185,7 @@ export const AssetPanel = memo(function AssetPanel() {
     } finally {
       failures.finish();
     }
-  }, [importModel]);
+  }, []);
 
   const handleTextureImport = useCallback(async (files: FileList | null) => {
     if (!files) return;
@@ -226,7 +210,7 @@ export const AssetPanel = memo(function AssetPanel() {
         // file; caught so the rest of the batch still loads, and reported
         // through the batch's reporter so it counts against the toast cap.
         try {
-          importTexture(file, dataUrl, primaryId);
+          importTexture(useEditorStore.getState(), { name: file.name, data: dataUrl }, primaryId, textureSlot);
         } catch (error) {
           failures.report(textureLoadFailureMessage(file.name, error));
         }
@@ -234,7 +218,7 @@ export const AssetPanel = memo(function AssetPanel() {
     } finally {
       failures.finish();
     }
-  }, [importTexture, primaryId]);
+  }, [primaryId, textureSlot]);
 
   const handleAudioImport = useCallback(async (files: FileList | null) => {
     if (!files) return;
@@ -249,7 +233,8 @@ export const AssetPanel = memo(function AssetPanel() {
         // As for a model: a throw from the store action is reported as an
         // import failure and the next file still imports.
         try {
-          importAudio(base64, file.name);
+          const { success, error } = importSound(useEditorStore.getState(), { name: file.name, data: base64 });
+          if (!success) failures.report(assetImportFailureMessage(file.name, new Error(error)));
         } catch (error) {
           failures.report(assetImportFailureMessage(file.name, error));
         }
@@ -257,7 +242,7 @@ export const AssetPanel = memo(function AssetPanel() {
     } finally {
       failures.finish();
     }
-  }, [importAudio]);
+  }, []);
 
   const handleDrop = useCallback(async (e: React.DragEvent) => {
     e.preventDefault();
@@ -305,7 +290,7 @@ export const AssetPanel = memo(function AssetPanel() {
           // Outside the read: a throw from the store action is an import
           // failure, not an unreadable file, and is reported as itself.
           try {
-            importModel(file, base64);
+            importModel(useEditorStore.getState(), { name: file.name, data: base64 });
           } catch (error) {
             failures.report(assetImportFailureMessage(file.name, error));
           }
@@ -317,7 +302,7 @@ export const AssetPanel = memo(function AssetPanel() {
           const dataUrl = await readOrReport(file, readTextureFile, failures);
           if (dataUrl === null) continue;
           try {
-            importTexture(file, dataUrl, primaryId);
+            importTexture(useEditorStore.getState(), { name: file.name, data: dataUrl }, primaryId, textureSlot);
           } catch (error) {
             failures.report(textureLoadFailureMessage(file.name, error));
           }
@@ -325,7 +310,8 @@ export const AssetPanel = memo(function AssetPanel() {
           const base64 = await readOrReport(file, fileToBase64, failures);
           if (base64 === null) continue;
           try {
-            importAudio(base64, file.name);
+            const { success, error } = importSound(useEditorStore.getState(), { name: file.name, data: base64 });
+            if (!success) failures.report(assetImportFailureMessage(file.name, new Error(error)));
           } catch (error) {
             failures.report(assetImportFailureMessage(file.name, error));
           }
@@ -336,7 +322,7 @@ export const AssetPanel = memo(function AssetPanel() {
       setImportProgress(null);
       failures.finish();
     }
-  }, [importModel, importTexture, importAudio, primaryId]);
+  }, [primaryId, textureSlot]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();

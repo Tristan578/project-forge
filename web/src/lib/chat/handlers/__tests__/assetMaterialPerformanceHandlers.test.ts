@@ -237,7 +237,7 @@ describe('assetHandlers — import_audio', () => {
       name: 'bgm.mp3',
     });
     expect(result.success).toBe(true);
-    expect(vi.mocked(store.importAudio)).toHaveBeenCalledWith('audiodata', 'bgm.mp3');
+    expect(vi.mocked(store.importAudio)).toHaveBeenCalledWith('audiodata', 'bgm.mp3', expect.any(String));
   });
 });
 

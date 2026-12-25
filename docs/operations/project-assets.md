@@ -1,6 +1,6 @@
 # Files stored with a project
 
-Models and textures imported in the editor are stored in the private assets bucket, and put back when the project is opened. Design: `specs/2026-12-22-project-assets.md`. Limits: `web/src/lib/config/projectAssets.ts`.
+Models and textures imported in the editor, and all sounds, are stored in the private assets bucket, and put back when the project is opened. Design: `specs/2026-12-22-project-assets.md`. Limits: `web/src/lib/config/projectAssets.ts`.
 
 **It is off until the steps below are done.** While it is off, imports work as before and the editor says: "Files you import here will not survive a reload." Nothing else depends on it.
 

@@ -20,6 +20,7 @@
 
 import { useEffect, useRef } from 'react';
 import { useGenerationStore } from '@/stores/generationStore';
+import { importSound } from '@/lib/assets/importFiles';
 import { useEditorStore } from '@/stores/editorStore';
 import { useUserStore } from '@/stores/userStore';
 import { useMusicArrangementStore } from '@/lib/music/arrangementStore';
@@ -618,7 +619,9 @@ export function useGenerationPolling() {
 
         const assetName = (ppResult.metadata.assetName as string) ?? `Music_${job.prompt.slice(0, 20)}`;
         const store = useEditorStore.getState();
-        store.importAudio(base64, assetName);
+        const sound = importSound(store, { name: assetName, data: base64 });
+        // The job fails below, and its tokens are given back.
+        if (!sound.success) throw new Error(sound.error ?? 'The engine rejected the sound');
 
         // Async/jobId path parity with the sync branch (#9854): a track that
         // arrives via job polling (the durable QStash path, or any non-instant
@@ -644,7 +647,7 @@ export function useGenerationPolling() {
         const entityId = job.targetEntityId ?? job.entityId;
         if (entityId && job.autoPlace !== false) {
           store.setAudio(entityId, {
-            assetId: assetName,
+            assetId: sound.assetId,
             volume: 0.7,
             pitch: 1.0,
             loopAudio: true,

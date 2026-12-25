@@ -639,7 +639,7 @@ describe('assetHandlers', () => {
         { importAudio: vi.fn() },
       );
       expect(result.success).toBe(true);
-      expect(store.importAudio).toHaveBeenCalledWith('UklGR', 'explosion.wav');
+      expect(store.importAudio).toHaveBeenCalledWith('UklGR', 'explosion.wav', expect.any(String));
       expect(result.result).toMatchObject({ message: expect.stringContaining('explosion.wav') });
     });
 

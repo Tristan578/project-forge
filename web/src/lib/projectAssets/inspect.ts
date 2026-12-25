@@ -43,7 +43,20 @@ export function withinTime<T>(check: () => T, milliseconds: number): T {
 function inspect(kind: ProjectAssetKind, bytes: Uint8Array): string {
   if (bytes.length > PROJECT_ASSET_LIMITS.fileBytes) refuse('too_large', 'the file is larger than 50 MB');
   if (kind === 'model') return inspectModel(bytes);
+  if (kind === 'audio') return inspectAudio(bytes);
   const type = sniffImageMimeType(bytes) ?? refuse('image_type', 'the image is not a PNG or JPEG file');
   inspectImage(bytes, type);
   return type;
+}
+
+/** Browsers decode sounds by their content, so only the kind of file is checked. */
+function inspectAudio(bytes: Uint8Array): string {
+  const text = Buffer.from(bytes.subarray(0, 12)).toString('latin1');
+  if (text.startsWith('ID3')) return 'audio/mpeg';
+  if (text.startsWith('RIFF') && text.endsWith('WAVE')) return 'audio/wav';
+  if (text.startsWith('OggS')) return 'audio/ogg';
+  if (text.startsWith('fLaC')) return 'audio/flac';
+  // An MP3 without a title starts with a frame: 11 set bits, then a layer that is not 0.
+  if (bytes.length > 2 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0 && (bytes[1] & 0x06) !== 0) return 'audio/mpeg';
+  return refuse('sound_type', 'the sound is not an MP3, WAV, OGG or FLAC file');
 }

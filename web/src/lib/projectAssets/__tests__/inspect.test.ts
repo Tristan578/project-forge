@@ -228,6 +228,20 @@ describe('the size of a JPEG', () => {
   });
 });
 
+describe('sounds', () => {
+  const sound = (...start: (string | number)[]) => new Uint8Array([
+    ...start.flatMap((part) => (typeof part === 'string' ? [...Buffer.from(part, 'latin1')] : [part])), 0, 0, 0, 0,
+  ]);
+  it.each([
+    ['audio/mpeg', sound('ID3')], ['audio/mpeg', sound(0xff, 0xfb, 0x90)], ['audio/wav', sound('RIFF', 1, 2, 3, 4, 'WAVE')],
+    ['audio/ogg', sound('OggS')], ['audio/flac', sound('fLaC')],
+  ])('takes %s from the bytes', (type, bytes) => expect(inspectAsset('audio', bytes)).toBe(type));
+
+  it.each([[png(4, 4)], [jpeg(4, 4)], [sound('RIFF', 1, 2, 3, 4, 'WEBP')], [new Uint8Array(0)]])('refuses anything else', (bytes) => {
+    expect(() => inspectAsset('audio', bytes)).toThrow('not an MP3, WAV, OGG or FLAC');
+  });
+});
+
 describe('models', () => {
   // The engine's tests read the same file (`gltf_inspect_tests.rs`).
   interface Case {

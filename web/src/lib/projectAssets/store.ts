@@ -69,6 +69,11 @@ export type BeginUpload =
 /** `busy`: two other files of this person are being checked, or this one is. */
 export type CompleteUpload = 'stored' | 'not_found' | 'busy';
 
+/** What a stored file may be used as again. */
+const CONTENT_TYPES: Record<ProjectAssetKind, string> = {
+  model: 'model/%', texture: 'image/%', data_texture: 'image/%', audio: 'audio/%',
+};
+
 const uploadKey = (uploadId: string) => `uploads/${uploadId}`;
 
 type Sql = ReturnType<typeof getNeonSql>;
@@ -155,7 +160,7 @@ export async function beginAssetUpload(
       WHERE p.id = ${projectId}::uuid AND p.user_id = ${user.id}::uuid
         AND b.sha256 = ${asset.sha256} AND b.deleting_at IS NULL
         -- An image is not a model, whatever the request says.
-        AND (b.content_type LIKE 'model/%') = (${asset.kind} = 'model')
+        AND b.content_type LIKE ${CONTENT_TYPES[asset.kind]}
         AND EXISTS (
           SELECT 1 FROM project_assets mine JOIN projects q ON q.id = mine.project_id
           WHERE mine.blob_id = b.id AND q.user_id = ${user.id}::uuid AND mine.origin <> 'remix'

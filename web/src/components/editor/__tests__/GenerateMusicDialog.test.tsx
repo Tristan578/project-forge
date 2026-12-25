@@ -209,7 +209,7 @@ describe('GenerateMusicDialog', () => {
       generate('entity-1');
 
       await waitFor(() => expect(importAudio).toHaveBeenCalledTimes(1));
-      expect(importAudio).toHaveBeenCalledWith('AAAA', 'music-tense dungeon theme');
+      expect(importAudio).toHaveBeenCalledWith('AAAA', 'music-tense dungeon theme', expect.any(String));
       expect(setAudio).toHaveBeenCalledWith(
         'entity-1',
         expect.objectContaining({ bus: 'music', loopAudio: true, autoplay: true })

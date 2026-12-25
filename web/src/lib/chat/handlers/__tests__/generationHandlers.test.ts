@@ -411,10 +411,24 @@ describe('generationHandlers', () => {
         entityId: 'ent-1',
       });
       expect(result.success).toBe(true);
-      expect(store.importAudio).toHaveBeenCalledWith('base64audio', expect.stringContaining('sfx-'));
+      expect(store.importAudio).toHaveBeenCalledWith('base64audio', expect.stringContaining('sfx-'), expect.any(String));
       expect(store.setAudio).toHaveBeenCalledWith('ent-1', expect.objectContaining({
         bus: 'sfx',
       }));
+    });
+
+    it('says when the editor refuses the sound, and leaves the object as it is', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ audioBase64: 'base64audio' }),
+      });
+      const importAudio = vi.fn(() => ({ success: false, error: 'too long' }));
+      const { result, store } = await invoke('generate_sfx', { prompt: 'explosion', entityId: 'ent-1' }, { importAudio });
+      expect(result).toEqual({
+        success: false,
+        error: 'The sound was generated, but could not be imported: too long. You can download it in the Assets panel.',
+      });
+      expect(store.setAudio).not.toHaveBeenCalled();
     });
 
     it('generates SFX without entity attachment', async () => {
@@ -511,7 +525,7 @@ describe('generationHandlers', () => {
         voiceStyle: 'gruff',
       });
       expect(result.success).toBe(true);
-      expect(store.importAudio).toHaveBeenCalledWith('base64voice', expect.stringContaining('voice-'));
+      expect(store.importAudio).toHaveBeenCalledWith('base64voice', expect.stringContaining('voice-'), expect.any(String));
       expect(store.setAudio).toHaveBeenCalledWith('ent-1', expect.objectContaining({
         bus: 'voice',
       }));
@@ -604,7 +618,7 @@ describe('generationHandlers', () => {
         entityId: 'ent-1',
       });
       expect(result.success).toBe(true);
-      expect(store.importAudio).toHaveBeenCalledWith('base64music', expect.stringContaining('music-'));
+      expect(store.importAudio).toHaveBeenCalledWith('base64music', expect.stringContaining('music-'), expect.any(String));
       expect(store.setAudio).toHaveBeenCalledWith('ent-1', expect.objectContaining({
         bus: 'music',
         loopAudio: true,
@@ -740,7 +754,7 @@ describe('generationHandlers', () => {
       });
       expect(result.success).toBe(true);
       expect(mockFetch).toHaveBeenCalledWith('/api/generate/music', expect.anything());
-      expect(store.importAudio).toHaveBeenCalledWith('base64music', expect.stringContaining('music-'));
+      expect(store.importAudio).toHaveBeenCalledWith('base64music', expect.stringContaining('music-'), expect.any(String));
     });
 
     it('still rejects malformed arguments with the validation message', async () => {
