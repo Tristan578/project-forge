@@ -35,13 +35,13 @@ Revolves a 2D profile around the Y-axis to create a surface of revolution (vases
 ```json
 {"command": "lathe_shape", "params": {
   "name": "Vase",
-  "points": [[0.5, 0], [0.7, 0.5], [0.4, 1.5], [0.3, 2.0], [0.35, 2.5]],
+  "profile": [[0.5, 0], [0.7, 0.5], [0.4, 1.5], [0.3, 2.0], [0.35, 2.5]],
   "segments": 24,
   "position": [0, 0, 0]
 }}
 ```
 
-The `points` array defines the 2D profile as [radius, height] pairs. The profile is revolved around the Y-axis.
+The `profile` array holds [radius, height] pairs, from bottom to top or from top to bottom. It is revolved around the Y-axis.
 
 ## Array
 

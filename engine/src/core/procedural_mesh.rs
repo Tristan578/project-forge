@@ -208,6 +208,7 @@ fn compute_perimeter(cross_section: &[[f32; 2]]) -> f32 {
 /// Generate a lathed mesh by revolving a 2D profile around the Y-axis.
 /// `profile` is a Vec of [radius, height] pairs defining the silhouette.
 /// `segments` controls the number of subdivisions around the Y-axis (8-64).
+/// The points can go up or down: the outside is the same.
 pub fn generate_lathe_mesh(profile: &[[f32; 2]], segments: u32) -> Mesh {
     let profile_len = profile.len();
     if profile_len < 2 {
@@ -217,6 +218,18 @@ pub fn generate_lathe_mesh(profile: &[[f32; 2]], segments: u32) -> Mesh {
             bevy::asset::RenderAssetUsages::default(),
         );
     }
+
+    // What the profile encloses with the axis, times 3/pi. It is less than 0 when the
+    // points go down on the outside, and the faces would then look to the axis.
+    let enclosed: f32 = profile
+        .windows(2)
+        .map(|pair| {
+            let ([r0, y0], [r1, y1]) = (pair[0], pair[1]);
+            (r0 * r0 + r0 * r1 + r1 * r1) * (y1 - y0)
+        })
+        .sum();
+    let downwards = enclosed < 0.0;
+    let outside = if downwards { -1.0 } else { 1.0 };
 
     let vert_count = profile_len * segments as usize;
     let mut positions: Vec<[f32; 3]> = Vec::with_capacity(vert_count);
@@ -256,10 +269,11 @@ pub fn generate_lathe_mesh(profile: &[[f32; 2]], segments: u32) -> Mesh {
             };
 
             // Tangent in profile space is (dx_profile, dy_profile)
-            // Normal is perpendicular: (-dy_profile, dx_profile) rotated to 3D
-            let nx = -dy_profile * cos_a;
-            let ny = dx_profile;
-            let nz = -dy_profile * sin_a;
+            // Normal is perpendicular, on the side that the faces below look to:
+            // (dy_profile, -dx_profile) rotated to 3D
+            let nx = outside * dy_profile * cos_a;
+            let ny = outside * -dx_profile;
+            let nz = outside * dy_profile * sin_a;
             let len = (nx * nx + ny * ny + nz * nz).sqrt();
             let (nx, ny, nz) = if len > 0.0 {
                 (nx / len, ny / len, nz / len)
@@ -285,15 +299,11 @@ pub fn generate_lathe_mesh(profile: &[[f32; 2]], segments: u32) -> Mesh {
             let bl = (seg * profile_len + i + 1) as u32;
             let br = (next_seg * profile_len + i + 1) as u32;
 
-            // First triangle
-            indices.push(tl);
-            indices.push(bl);
-            indices.push(tr);
-
-            // Second triangle
-            indices.push(tr);
-            indices.push(bl);
-            indices.push(br);
+            if downwards {
+                indices.extend([tl, tr, bl, tr, br, bl]);
+            } else {
+                indices.extend([tl, bl, tr, tr, bl, br]);
+            }
         }
     }
 
@@ -350,9 +360,14 @@ pub fn combine_meshes_data(
             combined_normals.push([wn.x, wn.y, wn.z]);
         }
 
-        // Offset indices by the base index
-        for idx in indices {
-            combined_indices.push(base_idx + idx);
+        // Offset indices by the base index. A mirror turns every face over, so the order
+        // of its corners is turned back.
+        let mirrored = world_matrix.determinant() < 0.0;
+        for triangle in indices.chunks(3) {
+            match *triangle {
+                [a, b, c] if mirrored => combined_indices.extend([a, c, b].map(|i| base_idx + i)),
+                _ => combined_indices.extend(triangle.iter().map(|i| base_idx + i)),
+            }
         }
     }
 
@@ -395,5 +410,107 @@ mod mesh_geometry_tests {
 
         let triangle = empty().with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
         assert_eq!(mesh_geometry(&triangle).unwrap().2, [0, 1, 2]);
+    }
+}
+
+/// The side of a face follows from the order of its corners. Only that side is drawn, and a
+/// cut takes it as the outside. The normals say how it is lit, so they must agree with it.
+#[cfg(test)]
+mod outside_tests {
+    use super::*;
+    use crate::core::csg::{bevy_mesh_to_csg, csg_to_bevy_mesh, perform_csg, CsgOperation};
+
+    type Shape = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u32>);
+
+    /// What the faces enclose: less than 0 when they are inside out.
+    fn volume((positions, _, indices): &Shape) -> f32 {
+        let at = |i: u32| Vec3::from(positions[i as usize]);
+        indices.chunks_exact(3).map(|t| at(t[0]).dot(at(t[1]).cross(at(t[2]))) / 6.0).sum()
+    }
+
+    fn check_light(name: &str, (positions, normals, indices): &Shape) {
+        assert_eq!(positions.len(), normals.len());
+        for t in indices.chunks_exact(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(positions[i as usize]));
+            let face = (b - a).cross(c - a);
+            if face.length() < 1e-6 {
+                continue; // A quad that ends in a tip has one triangle without a size.
+            }
+            let light: Vec3 = t.iter().map(|&i| Vec3::from(normals[i as usize])).sum();
+            assert!(face.dot(light) > 0.0, "{name}: the face at {a} is lit from behind");
+        }
+    }
+
+    #[test]
+    fn a_lathe_is_right_side_out_in_both_orders_of_its_profile() {
+        let profiles: [(&str, &[[f32; 2]], f32); 4] = [
+            // Closed from tip to tip: r = 1, height 1, and flat ends. A polygon of 64 sides.
+            ("drum", &[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], 3.1365),
+            ("two cones", &[[0.0, 0.0], [1.0, 1.0], [0.0, 2.0]], 2.0 * 3.1365 / 3.0),
+            // A ring with a square section from 1 to 2.
+            ("ring", &[[1.0, 0.0], [2.0, 0.0], [2.0, 1.0], [1.0, 1.0], [1.0, 0.0]], 3.0 * 3.1365),
+            // Below the ground, where heights are negative.
+            ("low drum", &[[0.0, -3.0], [1.0, -3.0], [1.0, -2.0], [0.0, -2.0]], 3.1365),
+        ];
+        for (name, profile, wanted) in profiles {
+            for turned in [false, true] {
+                let mut profile = profile.to_vec();
+                if turned {
+                    profile.reverse();
+                }
+                let shape = mesh_geometry(&generate_lathe_mesh(&profile, 64)).unwrap();
+                let got = volume(&shape);
+                assert!((got - wanted).abs() < 0.01 * wanted, "{name}, turned: {turned}: {got}, not {wanted}");
+                check_light(&format!("{name}, turned: {turned}"), &shape);
+            }
+        }
+    }
+
+    /// The profile of the Add menu is open at the bottom.
+    #[test]
+    fn an_open_lathe_is_lit_on_the_side_that_is_drawn() {
+        let mut profile = vec![[0.5, 0.0], [0.3, 0.5], [0.4, 1.0], [0.0, 1.2]];
+        for _ in 0..2 {
+            let shape = mesh_geometry(&generate_lathe_mesh(&profile, 32)).unwrap();
+            check_light(&format!("{profile:?}"), &shape);
+            // The first face of the wall looks away from the axis.
+            let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(shape.0[shape.2[i] as usize]));
+            let out = (b - a).cross(c - a);
+            assert!(out.x * a.x + out.z * a.z > 0.0, "{profile:?} is inside out");
+            profile.pop(); // Without the tip, and from top to bottom.
+            profile.reverse();
+        }
+    }
+
+    #[test]
+    fn a_merge_turns_the_faces_of_mirrored_sources_back() {
+        let source = |scale: Vec3, x: f32| {
+            let (positions, normals, indices) = mesh_geometry(&Mesh::from(Cuboid::from_length(1.0))).unwrap();
+            (positions, normals, indices, Transform::from_xyz(x, 0.0, 0.0).with_scale(scale))
+        };
+        for mirrored in [Vec3::new(-1.0, 1.0, 1.0), Vec3::new(1.0, -2.0, 1.0), Vec3::splat(-1.0)] {
+            let merged = combine_meshes_data(vec![source(Vec3::ONE, 0.0), source(mirrored, 5.0)]);
+            let wanted = 1.0 + mirrored.x.abs() * mirrored.y.abs() * mirrored.z.abs();
+            assert!((volume(&merged) - wanted).abs() < 1e-3, "{mirrored}: {}, not {wanted}", volume(&merged));
+            check_light(&format!("{mirrored}"), &merged);
+        }
+        // Mirrored twice is not mirrored.
+        let merged = combine_meshes_data(vec![source(Vec3::new(-1.0, -1.0, 1.0), 0.0)]);
+        assert!((volume(&merged) - 1.0).abs() < 1e-3);
+    }
+
+    /// The author merges, and cuts the result later.
+    #[test]
+    fn a_merge_with_a_mirrored_source_can_be_cut() {
+        let (positions, normals, indices) = mesh_geometry(&Mesh::from(Cuboid::from_length(1.0))).unwrap();
+        let mirror = Transform::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+        let (positions, normals, indices) = combine_meshes_data(vec![(positions, normals, indices, mirror)]);
+        let uvs = vec![[0.0; 2]; positions.len()];
+        let merged = rebuild_procedural_mesh(&ProceduralMeshData { positions, normals, uvs, indices, operation: ProceduralOp::Combine });
+        let merged = bevy_mesh_to_csg(&merged, &Transform::IDENTITY).unwrap();
+        let knife = bevy_mesh_to_csg(&Mesh::from(Cuboid::from_length(1.0)), &Transform::from_xyz(0.5, 0.0, 0.0)).unwrap();
+        let (_, left) = csg_to_bevy_mesh(&perform_csg(&merged, &knife, CsgOperation::Subtract).unwrap()).unwrap();
+        let left = volume(&(left.positions, left.normals, left.indices));
+        assert!((left - 0.5).abs() < 1e-3, "{left} is left of half a cube");
     }
 }
