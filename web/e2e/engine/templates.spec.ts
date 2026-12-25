@@ -9,6 +9,7 @@ import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
 import { E2E_TIMEOUT_PER_TEMPLATE_MS } from '../constants';
 import { TEMPLATE_REGISTRY } from '../../src/data/templates';
+import { buildTemplateGameComponents } from '../../src/lib/templates/templateSceneFile';
 import { SCENE_EXPORTED_EVENT } from '../../src/lib/engine/sceneExportWire';
 
 type Store = typeof useEditorStore;
@@ -42,9 +43,6 @@ for (const dimension of ['2d', '3d']) test(`every ${dimension} template opens wi
   for (const entry of entries) {
     await test.step(entry.name, async () => {
       const template = await entry.load();
-      // As if it were the first in this tab. What the last one left in the editor's stores (#10563)
-      // can make a game playable that is not.
-      await page.evaluate(() => { (window.__EDITOR_STORE as Store).setState({ allScripts: {}, allGameComponents: {} }); });
       const result = await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().loadTemplate(id), entry.id);
       if (!result.success) throw new Error(`${entry.name}: ${result.error}`);
       const skipped = new Set(result.skippedEntityIds);
@@ -58,6 +56,13 @@ for (const dimension of ['2d', '3d']) test(`every ${dimension} template opens wi
       }).toEqual(scripts);
       expect((await savedObjects(page)).map(({ entityId }) => entityId).sort()).toEqual(ids.sort());
       expect(await page.evaluate(() => Object.keys((window.__EDITOR_STORE as Store).getState().allScripts).sort())).toEqual(Object.keys(scripts).sort());
+      // And nothing of the template before (#10795), whose goal Play would look for in this one.
+      const components = Object.fromEntries(template.sceneData.entities
+        .filter(({ entityId }) => !skipped.has(entityId))
+        .map((entity) => [entity.entityId, buildTemplateGameComponents(entity).map(({ type }) => type)] as const)
+        .filter(([, types]) => types.length > 0));
+      expect(await page.evaluate(() => Object.fromEntries(Object.entries((window.__EDITOR_STORE as Store).getState().allGameComponents)
+        .map(([id, list]) => [id, list.map(({ type }) => type)])))).toEqual(components);
 
       await page.evaluate(() => { (window.__EDITOR_STORE as Store).setState({ scriptLogs: [] }); });
       await page.getByRole('button', { name: 'Play', exact: true }).click();
