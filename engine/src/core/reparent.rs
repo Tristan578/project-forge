@@ -11,6 +11,7 @@ use super::entity_factory::Undeletable;
 use super::entity_id::{EntityId, EntityName};
 use super::history::{HierarchyMove, HierarchyPlace, HistoryStack, UndoableAction};
 use super::pending_commands::{PendingCommands, ReparentRequest};
+use super::root_order::{shown_roots, RootOrder};
 #[cfg(target_arch = "wasm32")]
 use crate::bridge::events::emit_event;
 
@@ -31,12 +32,14 @@ pub fn apply_reparent_requests(world: &mut World) {
     if requests.is_empty() {
         return;
     }
+    // Before any place is recorded: this also corrects the order of the top level.
+    shown_roots(world);
     // A move changes no id, so one map serves all of them.
     let ids = entities_by_id(world);
     let mut moves = Vec::new();
     for request in requests {
         let from = ids.get(&request.entity_id).and_then(|entity| place_of(world, *entity));
-        let error = process_reparent(world, &ids, &request).err();
+        let error = process_reparent(world, &ids, &request, Place::Shown(request.insert_index)).err();
         let to = ids.get(&request.entity_id).and_then(|entity| place_of(world, *entity));
         if let (Some(from), Some(to)) = (from, to) {
             if from != to {
@@ -66,7 +69,8 @@ fn entities_by_id(world: &mut World) -> HashMap<String, Entity> {
 /// Where an object is now. `None` when its parent has no id, so that no history step could name it.
 fn place_of(world: &World, entity: Entity) -> Option<HierarchyPlace> {
     let Some(parent) = world.get::<ChildOf>(entity).map(ChildOf::parent) else {
-        return Some(HierarchyPlace { parent_id: None, index: 0 });
+        let index = world.get_resource::<RootOrder>()?.place_of(&world.get::<EntityId>(entity)?.0)?;
+        return Some(HierarchyPlace { parent_id: None, index });
     };
     let parent_id = Some(world.get::<EntityId>(parent)?.0.clone());
     let index = world.get::<Children>(parent)?.iter()
@@ -90,12 +94,12 @@ impl Command for PutBack {
         let ids = entities_by_id(world);
         for (entity_id, place) in self.0 {
             let request = ReparentRequest {
-                insert_index: place.parent_id.as_ref().map(|_| place.index),
+                insert_index: Some(place.index),
                 entity_id,
                 new_parent_id: place.parent_id,
                 request_id: None,
             };
-            if let Err(error) = process_reparent(world, &ids, &request) {
+            if let Err(error) = process_reparent(world, &ids, &request, Place::Recorded(place.index)) {
                 tracing::warn!("undo or redo of a move: '{}': {error}", request.entity_id);
                 emit_reparent_result(&request.entity_id, None, Some(error));
             }
@@ -103,8 +107,21 @@ impl Command for PutBack {
     }
 }
 
+/// How a place at the top level is counted. In a parent both count alike.
+enum Place {
+    /// Among the rows that the hierarchy shows, without the object itself. `None`: after them.
+    Shown(Option<usize>),
+    /// As in [`HierarchyPlace`].
+    Recorded(usize),
+}
+
 /// Process a single reparent request. The error is shown to the person.
-fn process_reparent(world: &mut World, ids: &HashMap<String, Entity>, request: &ReparentRequest) -> Result<(), String> {
+fn process_reparent(
+    world: &mut World,
+    ids: &HashMap<String, Entity>,
+    request: &ReparentRequest,
+    place: Place,
+) -> Result<(), String> {
     let find = |id: &str| ids.get(id).copied();
     let entity = find(&request.entity_id).ok_or("It is no longer in the scene")?;
     let new_parent = match &request.new_parent_id {
@@ -124,12 +141,36 @@ fn process_reparent(world: &mut World, ids: &HashMap<String, Entity>, request: &
     }
 
     // Also when the parent stays: the place counts the other children.
-    world.entity_mut(entity).remove::<ChildOf>();
+    let was_inside = world.entity_mut(entity).take::<ChildOf>().is_some();
     if let Some(parent) = new_parent {
         let index = place_in(world, parent, request.insert_index);
         world.entity_mut(parent).insert_children(index, &[entity]);
+        world.get_resource_or_init::<RootOrder>().remove(&request.entity_id);
+        return Ok(());
+    }
+    let index = match place {
+        Place::Recorded(index) => Some(index),
+        Place::Shown(wanted) => place_at_top(world, &request.entity_id, was_inside, wanted),
+    };
+    if let Some(index) = index {
+        world.get_resource_or_init::<RootOrder>().put(&request.entity_id, index);
     }
     Ok(())
+}
+
+/// The place in [`RootOrder`], without `id`, that puts it at `wanted` among the rows shown.
+/// `None` when it is there already: with a deleted object next to it, another place could
+/// look the same, and make a step in the history that changes nothing.
+fn place_at_top(world: &mut World, id: &str, was_inside: bool, wanted: Option<usize>) -> Option<usize> {
+    let mut rows = shown_roots(world);
+    let now = rows.iter().position(|row| row == id)?;
+    rows.remove(now);
+    let wanted = wanted.unwrap_or(rows.len()).min(rows.len());
+    if wanted == now && !was_inside {
+        return None;
+    }
+    let next = rows.get(wanted).map(String::as_str);
+    Some(world.resource::<RootOrder>().place_before(id, next))
 }
 
 /// Where in the `Children` of `parent` the place `wanted` is. A place counts only what the
@@ -181,6 +222,7 @@ mod tests {
     fn world(ids: &[&str]) -> (World, Vec<Entity>) {
         let mut world = World::new();
         world.insert_resource(PendingCommands::default());
+        world.init_resource::<RootOrder>();
         let entities = ids.iter().map(|id| world.spawn(EntityId(id.to_string())).id()).collect();
         (world, entities)
     }
@@ -269,6 +311,49 @@ mod tests {
         assert_eq!(parent(&world, e[3]), None);
         step(&mut world, true);
         assert_eq!(children(&world, e[0]), before);
+    }
+
+    #[test]
+    fn objects_at_the_top_level_go_to_their_place_and_back() {
+        let (mut world, e) = world(&["a", "b", "c", "d"]);
+        world.insert_resource(HistoryStack::default());
+        let mut seen = vec![shown_roots(&mut world)];
+        let mut act = |world: &mut World, moves: &[(&str, Option<&str>, Option<usize>)], after: &[&str]| {
+            ask(world, moves);
+            assert_eq!(shown_roots(world), after);
+            seen.push(shown_roots(world));
+        };
+        act(&mut world, &[("c", None, Some(0))], &["c", "a", "b", "d"]);
+        // Two together, down behind the last one.
+        act(&mut world, &[("c", None, Some(3)), ("a", None, Some(3))], &["b", "d", "c", "a"]);
+        act(&mut world, &[("d", Some("b"), None)], &["b", "c", "a"]);
+        act(&mut world, &[("d", None, Some(1))], &["b", "d", "c", "a"]);
+        act(&mut world, &[("b", None, None)], &["d", "c", "a", "b"]);
+        for before in seen.iter().rev().skip(1) {
+            step(&mut world, true);
+            assert_eq!(&shown_roots(&mut world), before);
+        }
+        for after in &seen[1..] {
+            step(&mut world, false);
+            assert_eq!(&shown_roots(&mut world), after);
+        }
+        assert_eq!(parent(&world, e[3]), None);
+    }
+
+    /// A deleted object keeps its place, which must not show in the places that people name.
+    #[test]
+    fn a_deleted_object_does_not_count_at_the_top_level() {
+        let (mut world, e) = world(&["a", "gone", "b", "c", "late"]);
+        world.despawn(e[1]);
+        world.despawn(e[4]);
+        world.insert_resource(HistoryStack::default());
+        ask(&mut world, &[("b", None, Some(1)), ("c", None, Some(2)), ("c", None, None)]);
+        assert!(!world.resource::<HistoryStack>().can_undo());
+        ask(&mut world, &[("a", None, Some(1))]);
+        assert_eq!(shown_roots(&mut world), ["b", "a", "c"]);
+        step(&mut world, true);
+        world.spawn(EntityId("gone".into()));
+        assert_eq!(shown_roots(&mut world), ["a", "gone", "b", "c"]);
     }
 
     #[test]
@@ -362,7 +447,7 @@ mod tests {
             let request = ReparentRequest {
                 entity_id: entity.into(), new_parent_id: Some(parent.into()), insert_index: None, request_id: None,
             };
-            process_reparent(&mut world, &ids, &request).unwrap_err()
+            process_reparent(&mut world, &ids, &request, Place::Shown(None)).unwrap_err()
         };
         assert!(refusal("a", "a").contains("into itself"));
         assert!(refusal("x", "a").contains("no longer in the scene"));
@@ -406,7 +491,7 @@ mod tests {
         world.entity_mut(e[1]).insert(Undeletable);
         let request = ReparentRequest { entity_id: "camera".into(), new_parent_id: Some("a".into()), insert_index: None, request_id: None };
         let ids = HashMap::from([("a".to_string(), e[0]), ("camera".to_string(), e[1])]);
-        let reason = process_reparent(&mut world, &ids, &request).unwrap_err();
+        let reason = process_reparent(&mut world, &ids, &request, Place::Shown(None)).unwrap_err();
         assert_eq!(reason, "The editor camera cannot be put into an object");
         assert_eq!(parent(&world, e[1]), None);
 

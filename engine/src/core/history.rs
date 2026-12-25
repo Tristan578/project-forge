@@ -238,10 +238,12 @@ impl EntitySnapshot {
 /// Where an object is in the hierarchy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HierarchyPlace {
-    /// `None` is the top level, which has no order.
+    /// `None` is the top level.
     pub parent_id: Option<String>,
     /// The place among the children that the hierarchy shows, which have an `EntityId`. The
     /// hidden children of a tilemap or an effect are made anew, so counting them would mislead.
+    /// At the top level it counts in [`RootOrder`](super::root_order::RootOrder), which also has
+    /// the deleted objects.
     pub index: usize,
 }
 

@@ -30,6 +30,7 @@ use crate::core::{
     pending_commands::{EntityType, PendingCommands, SetProjectTypeRequest},
     post_processing::PostProcessingSettings,
     quality::QualitySettings,
+    root_order,
     scene_file::{self, SceneName},
     selection::{Selection, SelectionChangedEvent},
     tileset::TilesetRegistry,
@@ -58,6 +59,7 @@ use crate::core::{
     procedural_mesh::ProceduralMeshData,
     project_type::ProjectType,
     reverb_zone::{ReverbZoneData, ReverbZoneEnabled},
+    root_order::RootOrder,
     scripting::ScriptData,
     shader_effects::ShaderEffectData,
     skeletal_animation2d::SkeletalAnimation2d,
@@ -85,7 +87,7 @@ pub(super) fn apply_scene_export(
     // Bundled: this system is at Bevy's 16-parameter cap. The project type is
     // the live resource, written into `metadata.projectType` so the dimension a
     // scene was authored in travels with it (#10227).
-    (custom_wgsl_source, project_type): (Res<CustomWgslSource>, Res<ProjectType>),
+    (custom_wgsl_source, project_type, root_order): (Res<CustomWgslSource>, Res<ProjectType>, Res<RootOrder>),
     entity_query: Query<(
         Entity,
         &EntityId,
@@ -131,7 +133,7 @@ pub(super) fn apply_scene_export(
     // Terrain rides on this existing tuple rather than a new query param: this
     // system is already at the 16-param ECS limit, and the tuple limit is 15.
     csg_procedural_joint_query: Query<(&EntityId, Option<&CsgMeshData>, Option<&ProceduralMeshData>, Option<&JointData>, Option<&GameComponents>, Option<&GameCameraData>, Option<&ActiveGameCamera>, Option<&TerrainData>, Option<&TerrainMeshData>)>,
-    child_eid_query: Query<(Option<&ChildOf>, &EntityId)>,
+    child_eid_query: Query<(Option<&ChildOf>, &EntityId, Option<&Children>)>,
 ) {
     if pending.scene_export_requests.is_empty() {
         return;
@@ -159,9 +161,9 @@ pub(super) fn apply_scene_export(
         });
 
         // Resolve parent_id via ChildOf
-        let parent_id = child_eid_query.get(entity).ok().and_then(|(child_of_opt, _)| {
+        let parent_id = child_eid_query.get(entity).ok().and_then(|(child_of_opt, ..)| {
             child_of_opt.and_then(|child_of| {
-                child_eid_query.get(child_of.parent()).ok().map(|(_, parent_eid)| parent_eid.0.clone())
+                child_eid_query.get(child_of.parent()).ok().map(|(_, parent_eid, _)| parent_eid.0.clone())
             })
         });
 
@@ -285,6 +287,15 @@ pub(super) fn apply_scene_export(
 
         snapshots.push(snap);
     }
+
+    // Opening the scene gives siblings the order of the file (#10626).
+    let children = child_eid_query.iter()
+        .filter_map(|(_, eid, children)| {
+            let ids = children?.iter().filter_map(|child| Some(child_eid_query.get(child).ok()?.1.0.clone()));
+            Some((eid.0.clone(), ids.collect()))
+        })
+        .collect();
+    let snapshots = root_order::in_hierarchy_order(snapshots, &root_order, &children);
 
     // Only include custom WGSL if user has set non-default code.
     let wgsl_source = if custom_wgsl_source.user_code != "return base_color;" {
@@ -450,6 +461,7 @@ pub(super) fn apply_scene_load(
             children.push(snap);
         }
     }
+    root_order::start_over(&mut commands, roots.iter().map(|snap| snap.entity_id.clone()).collect());
 
     // Spawn all entities and build a mapping from entity_id string -> Bevy Entity
     let mut id_to_entity: std::collections::HashMap<String, Entity> = std::collections::HashMap::new();
@@ -584,6 +596,7 @@ pub(super) fn apply_new_scene(
     for entity in existing_entities.iter() {
         commands.entity(entity).despawn();
     }
+    root_order::start_over(&mut commands, Vec::new());
 
     // 2. Clear history
     history.clear();

@@ -328,6 +328,7 @@ fn build_full_app() -> App {
     // that only bridge-only systems (excluded above) ever touch.
     app.init_resource::<Selection>()
         .init_resource::<SceneGraphCache>()
+        .init_resource::<super::root_order::RootOrder>()
         .init_resource::<PendingCommands>()
         .init_resource::<HistoryStack>()
         .init_resource::<EngineMode>()

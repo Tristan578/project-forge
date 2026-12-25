@@ -366,6 +366,7 @@ impl Plugin for SelectionPlugin {
 
         app.init_resource::<Selection>()
             .init_resource::<SceneGraphCache>()
+            .init_resource::<core::root_order::RootOrder>()
             .init_resource::<PendingCommands>()
             .init_resource::<HistoryStack>()
             .init_resource::<EngineMode>()
