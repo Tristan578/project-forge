@@ -16,6 +16,7 @@ describe('player messages', () => {
     { type: 'status', state: 'playing' },
     { type: 'failed', reason: 'scene' },
     { type: 'render-error', payload: { outcome: 'stopped' } },
+    { type: 'command-error', command: 'insert<Collider>' },
     { type: 'engine', backend: 'webgl2', fromCdn: true },
     { type: 'origin-skipped' },
     { type: 'refused', command: 'set_quality' },
@@ -43,6 +44,12 @@ describe('player messages', () => {
       .toEqual({ type: 'render-error', payload: { errorClass: 'internal', outcome: 'stopped', detail: 'x', occurrence: 2 } });
     expect(read('text')).toBeNull();
     expect(read(null)).toBeNull();
+  });
+
+  it('cuts the name of a skipped command, and passes nothing on without one', () => {
+    const read = (command: unknown) => readFrameMessage(envelope({ type: 'command-error', command } as never));
+    expect(read('x'.repeat(500))).toEqual({ type: 'command-error', command: 'x'.repeat(200) });
+    expect(read({})).toBeNull();
   });
 
   it('runs no scripts for a page that does not say so', () => {

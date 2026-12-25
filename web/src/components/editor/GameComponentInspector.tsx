@@ -8,6 +8,7 @@ import { useDialogueStore, listTrees } from '@/stores/dialogueStore';
 import { ChevronDown, ChevronRight, Trash2, Plus } from 'lucide-react';
 import { Vec3Input } from './Vec3Input';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
+import { fitInWindow } from '@/lib/dom/fitInWindow';
 import {
   defaultCharacterController,
   jumpHeightSliderMax,
@@ -908,7 +909,7 @@ export function GameComponentInspector() {
             Add
           </button>
           {addMenuOpen && availableTypes.length > 0 && (
-            <div className="absolute right-0 top-full z-10 mt-1 w-48 rounded border border-zinc-700 bg-zinc-900 shadow-lg">
+            <div ref={fitInWindow} className="absolute right-0 top-full z-10 mt-1 w-48 rounded border border-zinc-700 bg-zinc-900 shadow-lg">
               {availableTypes.map((t) => (
                 <button
                   key={t}

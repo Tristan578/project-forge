@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { invokeHandler } from './handlerTestUtils';
+import { REPARENT_ANSWER_TIMEOUT_MS, settleReparent } from '@/lib/engine/reparentResults';
 import { transformHandlers } from '../transformHandlers';
 import { create } from 'zustand';
 import { createSceneGraphSlice, type SceneGraphSlice } from '@/stores/slices/sceneGraphSlice';
@@ -93,16 +94,7 @@ describe('transformHandlers', () => {
     expect((result.result as { entityId?: string } | undefined)?.entityId).toBeUndefined();
   });
 
-  it('despawn_entity calls setSelection and deleteSelectedEntities with entityIds array', async () => {
-    const { result, store } = await invokeHandler(transformHandlers, 'despawn_entity', {
-      entityIds: ['1', '2', '3'],
-    });
-    expect(result.success).toBe(true);
-    expect(store.setSelection).toHaveBeenCalledWith(['1', '2', '3'], '1', null);
-    expect(store.deleteSelectedEntities).toHaveBeenCalled();
-  });
-
-  it('despawn_entity calls setSelection and deleteSelectedEntities with single entityId fallback', async () => {
+  it('despawn_entity calls setSelection and deleteSelectedEntities with entityId', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'despawn_entity', {
       entityId: 'solo',
     });
@@ -120,15 +112,6 @@ describe('transformHandlers', () => {
     expect(store.deleteSelectedEntities).toHaveBeenCalled();
   });
 
-  it('delete_entities calls setSelection and deleteSelectedEntities with single entityId fallback', async () => {
-    const { result, store } = await invokeHandler(transformHandlers, 'delete_entities', {
-      entityId: 'single',
-    });
-    expect(result.success).toBe(true);
-    expect(store.setSelection).toHaveBeenCalledWith(['single'], 'single', null);
-    expect(store.deleteSelectedEntities).toHaveBeenCalled();
-  });
-
   it('duplicate_entity calls selectEntity and duplicateSelectedEntity', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'duplicate_entity', {
       entityId: 'ent1',
@@ -141,34 +124,34 @@ describe('transformHandlers', () => {
   it('update_transform calls updateTransform with position only', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
       entityId: 'ent2',
-      position: { x: 1, y: 2, z: 3 },
+      position: [1, 2, 3],
     });
     expect(result.success).toBe(true);
-    expect(store.updateTransform).toHaveBeenCalledWith('ent2', 'position', { x: 1, y: 2, z: 3 });
+    expect(store.updateTransform).toHaveBeenCalledWith('ent2', 'position', [1, 2, 3]);
     expect(store.updateTransform).toHaveBeenCalledTimes(1);
   });
 
   it('update_transform calls updateTransform with rotation only', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
       entityId: 'ent3',
-      rotation: { x: 0, y: 90, z: 0 },
+      rotation: [0, 90, 0],
     });
     expect(result.success).toBe(true);
-    expect(store.updateTransform).toHaveBeenCalledWith('ent3', 'rotation', { x: 0, y: 90, z: 0 });
+    expect(store.updateTransform).toHaveBeenCalledWith('ent3', 'rotation', [0, Math.PI / 2, 0]);
     expect(store.updateTransform).toHaveBeenCalledTimes(1);
   });
 
   it('update_transform calls updateTransform with all three axes', async () => {
     const { result, store } = await invokeHandler(transformHandlers, 'update_transform', {
       entityId: 'ent4',
-      position: { x: 1, y: 2, z: 3 },
-      rotation: { x: 0, y: 90, z: 0 },
-      scale: { x: 2, y: 2, z: 2 },
+      position: [1, 2, 3],
+      rotation: [0, 90, 0],
+      scale: [2, 2, 2],
     });
     expect(result.success).toBe(true);
-    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'position', { x: 1, y: 2, z: 3 });
-    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'rotation', { x: 0, y: 90, z: 0 });
-    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'scale', { x: 2, y: 2, z: 2 });
+    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'position', [1, 2, 3]);
+    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'rotation', [0, Math.PI / 2, 0]);
+    expect(store.updateTransform).toHaveBeenCalledWith('ent4', 'scale', [2, 2, 2]);
     expect(store.updateTransform).toHaveBeenCalledTimes(3);
   });
 
@@ -188,7 +171,7 @@ describe('transformHandlers', () => {
       insertIndex: 2,
     });
     expect(result.success).toBe(true);
-    expect(store.reparentEntity).toHaveBeenCalledWith('child', 'parent', 2);
+    expect(store.reparentEntity).toHaveBeenCalledWith('child', 'parent', 2, expect.any(String));
   });
 
   it('reparent_entity calls reparentEntity without insertIndex', async () => {
@@ -197,7 +180,36 @@ describe('transformHandlers', () => {
       newParentId: 'parent2',
     });
     expect(result.success).toBe(true);
-    expect(store.reparentEntity).toHaveBeenCalledWith('child2', 'parent2', undefined);
+    expect(store.reparentEntity).toHaveBeenCalledWith('child2', 'parent2', undefined, expect.any(String));
+  });
+
+  it('reparent_entity gives the reason when the engine refuses the move', async () => {
+    const { result } = await invokeHandler(transformHandlers, 'reparent_entity', { entityId: 'a', newParentId: 'b' }, {
+      reparentEntity: (_id: string, _parent: string, _index: number | undefined, requestId: string) =>
+        settleReparent(requestId, false, 'An object cannot be put into itself, or into an object that it contains'),
+    });
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('cannot be put into itself');
+  });
+
+  it('reparent_entity does not claim a move that the engine has not confirmed', async () => {
+    vi.useFakeTimers();
+    const call = invokeHandler(transformHandlers, 'reparent_entity', { entityId: 'a', newParentId: 'b' }, { reparentEntity: vi.fn() });
+    await vi.advanceTimersByTimeAsync(REPARENT_ANSWER_TIMEOUT_MS);
+    const { result } = await call;
+    vi.useRealTimers();
+    expect(result.success).toBe(true);
+    expect(JSON.stringify(result.result)).toContain('not confirmed');
+  });
+
+  it('reparent_entity does not wait for an engine that is not there, or for the end of a game', async () => {
+    const reparentEntity = vi.fn(() => false);
+    const move = { entityId: 'a', newParentId: 'b' };
+    const absent = await invokeHandler(transformHandlers, 'reparent_entity', move, { reparentEntity });
+    expect(absent.result.error).toContain('not ready yet');
+    const playing = await invokeHandler(transformHandlers, 'reparent_entity', move, { reparentEntity: vi.fn(() => true), engineMode: 'play' });
+    expect(playing.result.success).toBe(true);
+    expect(JSON.stringify(playing.result.result)).toContain('when it stops');
   });
 
   it('set_visibility calls toggleVisibility when state differs', async () => {
@@ -313,10 +325,18 @@ describe('transformHandlers', () => {
   });
 
   it('set_snap_settings calls setSnapSettings', async () => {
-    const args = { positionSnap: 0.5, rotationSnap: 15, scaleSnap: 0.1 };
+    const args = { translationSnap: 0.5, rotationSnapDegrees: 15, scaleSnap: 0.1 };
     const { result, store } = await invokeHandler(transformHandlers, 'set_snap_settings', args);
     expect(result.success).toBe(true);
     expect(store.setSnapSettings).toHaveBeenCalledWith(args);
+  });
+
+  it('select_entities replaces the selection, or adds to it and keeps the primary object', async () => {
+    const before = { selectedIds: new Set(['a', 'b']), primaryId: 'b' };
+    const replaced = await invokeHandler(transformHandlers, 'select_entities', { entityIds: ['c'] }, before);
+    expect(replaced.store.setSelection).toHaveBeenCalledWith(['c'], 'c', null);
+    const added = await invokeHandler(transformHandlers, 'select_entities', { entityIds: ['b', 'c'], mode: 'add' }, before);
+    expect(added.store.setSelection).toHaveBeenCalledWith(['a', 'b', 'c'], 'b', null);
   });
 
   it('set_camera_preset calls setCameraPreset', async () => {
