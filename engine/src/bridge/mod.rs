@@ -403,7 +403,8 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, query::process_play_state_queries)
             // Render-error reports (#8887). Always-active: a published game can
             // hit a GPU error as easily as the editor can.
-            .add_systems(Update, (render_errors::emit_render_error_reports, render_errors::emit_command_error_reports));
+            .add_systems(Update, render_errors::emit_render_error_reports)
+            .add_systems(Update, render_errors::emit_command_error_reports);
 
         // Joint reads and the joint / gravity / debug-toggle drains run in BOTH
         // builds (#9550). `core::commands::physics::dispatch` accepts and queues
