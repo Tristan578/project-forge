@@ -13,6 +13,7 @@ use std::cell::RefCell;
 
 use bevy::ecs::error::{match_severity, BevyError, ErrorContext};
 use bevy::ecs::entity::{EntityNotSpawnedError, InvalidEntityError};
+use bevy::ecs::system::entity_command::EntityCommandError;
 use bevy::ecs::world::error::{EntityDespawnError, EntityMutableFetchError};
 use bevy::prelude::*;
 
@@ -34,27 +35,35 @@ thread_local! {
     static KINDS: RefCell<Kinds> = RefCell::default();
 }
 
-/// Is this the error of a command for an entity that is gone?
-fn is_for_deleted_entity(error: &BevyError, context: &ErrorContext) -> bool {
-    matches!(context, ErrorContext::Command { .. })
-        && (matches!(error.downcast_ref(), Some(EntityMutableFetchError::NotSpawned(_)))
-            || error.is::<EntityNotSpawnedError>()
-            || error.is::<InvalidEntityError>()
-            || error.is::<EntityDespawnError>())
+/// Does this error say that an entity is gone?
+fn is_for_deleted_entity(error: &BevyError) -> bool {
+    // A command that returns a `Result` has its error wrapped, with the type of that error in
+    // the name. `Result` alone is Bevy's, and the one that commands here return.
+    if let Some(wrapped) = error.downcast_ref::<EntityCommandError<BevyError>>() {
+        return match wrapped {
+            EntityCommandError::EntityFetchError(error) => matches!(error, EntityMutableFetchError::NotSpawned(_)),
+            EntityCommandError::CommandFailed(error) => is_for_deleted_entity(error),
+        };
+    }
+    matches!(error.downcast_ref(), Some(EntityMutableFetchError::NotSpawned(_)))
+        || error.is::<EntityNotSpawnedError>()
+        || error.is::<InvalidEntityError>()
+        || error.is::<EntityDespawnError>()
 }
 
 /// Bevy's error handler for the web build: see the module.
 pub fn keep_running_without_the_object(error: BevyError, context: ErrorContext) {
-    if !is_for_deleted_entity(&error, &context) {
+    if !matches!(context, ErrorContext::Command { .. }) || !is_for_deleted_entity(&error) {
         match_severity(error, context);
         return;
     }
-    tracing::warn!("Skipped a command for an object that was deleted: {context}");
     // The name of the command says which system to repair. The error itself is left out: it
     // holds nothing more than the number of the entity.
     let kind: String = context.name().to_string().chars().take(MAX_KIND_CHARS).collect();
     KINDS.with_borrow_mut(|kinds| {
         if kinds.seen.len() < MAX_KINDS && !kinds.seen.contains(&kind) {
+            // Only here: a script can cause the same thing many times in every frame.
+            tracing::warn!("Skipped a command for an object that was deleted: {kind}");
             kinds.seen.push(kind.clone());
             kinds.unreported.push(kind);
         }
@@ -109,6 +118,41 @@ mod tests {
         assert!(take_new_kinds().is_empty());
         app.update();
         assert!(take_new_kinds().is_empty(), "not again in the same session");
+    }
+
+    /// Runs `command` in an app that has the handler, for an object that is already deleted.
+    fn run_for_deleted(command: fn(EntityWorldMut) -> Result) {
+        let mut app = App::new();
+        app.set_error_handler(keep_running_without_the_object);
+        app.add_systems(Update, move |mut commands: Commands| {
+            let object = commands.spawn_empty().id();
+            commands.entity(object).despawn();
+            commands.entity(object).queue(command);
+            let other = commands.spawn_empty().id();
+            commands.entity(other).queue(command);
+        });
+        app.update();
+    }
+
+    #[test]
+    fn a_command_that_returns_a_result_is_skipped_too() {
+        run_for_deleted(|_| Ok(()));
+        // And one that itself looks for an object that is gone.
+        run_for_deleted(|mut object| {
+            object.world_scope(|world| {
+                let gone = world.spawn_empty().id();
+                world.despawn(gone);
+                world.get_entity_mut(gone)?;
+                Ok(())
+            })
+        });
+        assert_eq!(take_new_kinds().len(), 1, "both have the same type");
+    }
+
+    #[test]
+    #[should_panic(expected = "something else")]
+    fn another_error_in_a_result_still_ends_it() {
+        run_for_deleted(|_| Err("something else".into()));
     }
 
     #[test]
