@@ -596,7 +596,7 @@ export function ToolCallCard({
             )}
             {/* Always there, so that a screen reader hears what is put into it. */}
             {toolCall.name === 'publish_game' && (
-              <p role="status" className="mb-1.5 text-[11px] text-zinc-300 empty:hidden">{publishing.isLookingUp ? 'Checking what the published game will lack…' : ''}</p>
+              <p role="status" className="mb-1.5 text-[11px] text-zinc-300 empty:mb-0">{publishing.isLookingUp ? 'Checking what the published game will lack…' : ''}</p>
             )}
             {publishing.missing.length > 0 && (
               <div data-testid="approval-missing" className="mb-1.5 text-[11px] text-zinc-300">
