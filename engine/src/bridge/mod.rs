@@ -88,7 +88,9 @@ use crate::core::{
 // NOT editor-only: `apply_reverb_zone_commands` is registered in the
 // always-active block, so this import cannot ride the `runtime`-gated group
 // below. The set carries ordering only, never a run condition.
-use crate::core::engine_mode::{AnimationStepSet, ComponentResyncSet, ModeFollowSet, ModeRestoreSet, Physics2dWriteSet, PlayCommandSet, ResyncDrainSet, in_play_mode};
+use crate::core::engine_mode::{AnimationStepSet, ComponentResyncSet, ModeRestoreSet, Physics2dWriteSet, PlayCommandSet, ResyncDrainSet, in_play_mode};
+#[cfg(not(feature = "runtime"))]
+use crate::core::engine_mode::ModeFollowSet;
 
 // Editor-only imports
 #[cfg(not(feature = "runtime"))]
