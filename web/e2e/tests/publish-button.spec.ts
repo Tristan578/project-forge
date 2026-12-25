@@ -27,15 +27,15 @@ async function standInServer(page: Page): Promise<Requests> {
   return requests;
 }
 
-/** An open project, and an engine that hands over one scene. */
-async function openProject(page: Page): Promise<void> {
+/** An open project, and one scene as the editor hands it over: the engine's own, with the project's conversations. */
+async function openProject(page: Page, scene: object = { entities: [{ name: 'edited' }] }): Promise<void> {
   await page.waitForFunction(() => typeof window.__FORGE_SET_DISPATCH === 'function');
-  await page.evaluate(() => {
+  await page.evaluate((parts) => {
     window.__FORGE_SET_DISPATCH!((command: string, payload: unknown) => {
       if (command === 'export_scene') {
         const { requestId } = payload as { requestId?: string };
         queueMicrotask(() => window.dispatchEvent(new CustomEvent('forge:scene-exported', {
-          detail: { json: JSON.stringify({ formatVersion: 3, metadata: { name: 'Maze Run' }, entities: [{ name: 'edited' }] }), name: 'Maze Run', requestId },
+          detail: { json: JSON.stringify({ formatVersion: 3, metadata: { name: 'Maze Run' }, ...parts }), name: 'Maze Run', requestId },
         })));
       }
       return { success: true };
@@ -43,7 +43,7 @@ async function openProject(page: Page): Promise<void> {
     const store = window.__EDITOR_STORE as Store;
     store.getState().setProjectId('p1');
     store.setState({ projectName: 'Maze Run', sceneName: 'Level 1', engineMode: 'edit' });
-  });
+  }, scene);
 }
 
 // #10653: nothing in the editor opened the dialog, and only its unit tests knew that it existed.
@@ -76,6 +76,27 @@ test.describe('Publish button [substituted: engine] [substituted: server] @ui', 
       expect(requests[1].body).toMatchObject({ projectId: 'p1', title: 'Maze Run', slug: 'maze-run-2' });
     });
   }
+
+  // #10650: whoever publishes has to know which conversations others can read.
+  test('names the conversations that go out, and only those', async ({ page, editor }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const requests = await standInServer(page);
+    await editor.loadPage();
+    const tree = (id: string, name: string) => ({ id, name, startNodeId: 'n', variables: {}, nodes: [{ id: 'n', type: 'text', speaker: 'Guard', text: 'Halt!', next: null }] });
+    await openProject(page, {
+      entities: [{ entityId: 's', name: 'Guard', scriptData: { source: 'forge.dialogue.start("gate")', enabled: true } }],
+      dialogue: JSON.stringify({ version: 1, trees: { gate: tree('gate', 'At the gate'), draft: tree('draft', 'Secret ending') } }),
+    });
+    await page.getByRole('button', { name: 'Publish', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Publish your game' });
+    await expect(dialog.getByRole('listitem').filter({ hasText: 'At the gate' })).toBeVisible();
+    await expect(dialog).toContainText('can read every line');
+    await expect(dialog).toContainText('With “Publish” you agree to that.');
+    await expect(dialog).not.toContainText('Secret ending');
+    await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Your game is published' })).toBeVisible();
+    expect(requests.at(-1)).toMatchObject({ call: 'publish', body: { linesArePublic: true } });
+  });
 
   test('publishes nothing when the project cannot be saved', async ({ page, editor }) => {
     const requests = await standInServer(page);

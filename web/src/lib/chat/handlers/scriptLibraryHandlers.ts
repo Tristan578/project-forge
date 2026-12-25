@@ -226,7 +226,7 @@ export const scriptLibraryHandlers: Record<string, ToolHandler> = {
       // What the person agreed to (`applyPin`), and not arguments of the tool.
       projectId: z.string().optional(),
       sceneId: z.string().optional(),
-      linesArePublic: z.boolean().optional(),
+      conversations: z.array(z.string()).optional(),
     }), args);
     if (p.error) return p.error;
     const slug = requestedLink(p.data.slug);
@@ -255,7 +255,7 @@ export const scriptLibraryHandlers: Record<string, ToolHandler> = {
       slug,
       description: p.data.description ?? before?.description ?? undefined,
       ...(before?.tags ? { tags: before.tags } : {}),
-      linesArePublic: p.data.linesArePublic,
+      conversations: p.data.conversations,
     });
     if (outcome.status === 'stopped') return { success: false, error: outcome.message };
     const { url, sceneName, note } = outcome;

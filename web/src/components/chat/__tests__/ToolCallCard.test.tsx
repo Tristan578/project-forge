@@ -19,7 +19,8 @@ vi.mock('lucide-react', () => ({
 }));
 
 const missingFromGame = vi.hoisted(() => vi.fn(async (_sceneId?: string): Promise<Array<{ part: string; text: string }> | null> => []));
-vi.mock('@/lib/publishing/gameContents', () => ({ missingFromGame, MISSING_IN_ANY_GAME: 'Some things are missing.' }));
+const conversationsInGame = vi.hoisted(() => vi.fn(async (_sceneId?: string): Promise<Array<{ id: string; name: string }>> => []));
+vi.mock('@/lib/publishing/gameContents', () => ({ missingFromGame, conversationsInGame, MISSING_IN_ANY_GAME: 'Some things are missing.' }));
 
 const sceneNodes: Record<string, { entityId: string; name: string }> = {
   'e-1': { entityId: 'e-1', name: 'Player' },
@@ -493,12 +494,15 @@ describe('the question whether to publish', () => {
     expect(approve()).toHaveProperty('disabled', false);
   });
 
-  it('says that visitors can read every line, when the project has conversations', () => {
+  it('lists the conversations that others can read, and passes on which it has listed', async () => {
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ publications: [] })));
-    const { rerender } = render(<ToolCallCard toolCall={toolCall} />);
-    expect(screen.queryByTestId('approval-lines')).toBeNull();
-    rerender(<ToolCallCard toolCall={{ ...toolCall, approvalPin: { game: { ...toolCall.approvalPin.game, linesArePublic: true } } }} />);
-    expect(screen.getByTestId('approval-lines').textContent).toContain('every line of your conversations');
+    conversationsInGame.mockResolvedValueOnce([{ id: 'gate', name: 'At the gate' }]);
+    const onApproveGated = vi.fn();
+    render(<ToolCallCard toolCall={toolCall} onApproveGated={onApproveGated} />);
+    await vi.waitFor(() => expect(approve()).toHaveProperty('disabled', false));
+    expect(screen.getByTestId('approval-lines').textContent).toMatch(/read every line.*At the gate.*you agree/);
+    fireEvent.click(approve());
+    expect(onApproveGated).toHaveBeenCalledExactlyOnceWith('tc-p', ['gate']);
   });
 
   it('is about the project that was open when it was asked', async () => {

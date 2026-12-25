@@ -4,16 +4,16 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button, Dialog, InlineAlert, Input, Textarea } from '@spawnforge/ui';
 import { X } from 'lucide-react';
 import { cleanLink, isValidLink, linkFromTitle, MAX_LINK_LENGTH } from '@/lib/publishing/gameLink';
-import { missingFromGame, MISSING_IN_ANY_GAME } from '@/lib/publishing/gameContents';
-import { LINES_ARE_PUBLIC } from '@/lib/publishing/linesArePublic';
+import { conversationsInGame, missingFromGame, MISSING_IN_ANY_GAME } from '@/lib/publishing/gameContents';
+import type { PublicConversation } from '@/lib/publishing/linesArePublic';
 import { publishProject, type PublishOutcome } from '@/lib/publishing/publishProject';
 import { PUBLISH_LIMITS } from '@/lib/projects/limits';
 import { copyText } from '@/lib/publishing/copyText';
-import { useDialogueStore } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { usePublishStore, type LinkCheck } from '@/stores/publishStore';
 import { useSaveConflictStore } from '@/stores/saveConflictStore';
 import { useUserStore } from '@/stores/userStore';
+import { PublicLinesNotice } from './PublicLinesNotice';
 
 const MAX_TAGS = 5;
 /** How long to wait after the last key before the server is asked about a link. */
@@ -121,16 +121,16 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
   const isOtherOpen = start !== undefined && start.id !== activeSceneId;
 
   /** What this game has and its link leaves out. `null` while it is looked up. */
-  const [missing, setMissing] = useState<{ sceneId: string | undefined; texts: string[] } | null>(null);
+  const [missing, setMissing] = useState<{ sceneId: string | undefined; texts: string[]; conversations: PublicConversation[] } | null>(null);
   const startSceneId = start?.id;
   useEffect(() => {
     let isGone = false;
-    void missingFromGame(startSceneId).then((parts) => {
-      if (!isGone) setMissing({ sceneId: startSceneId, texts: parts === null ? [MISSING_IN_ANY_GAME] : parts.map(({ text }) => text) });
+    void Promise.all([missingFromGame(startSceneId), conversationsInGame(startSceneId)]).then(([parts, conversations]) => {
+      if (!isGone) setMissing({ sceneId: startSceneId, conversations, texts: parts === null ? [MISSING_IN_ANY_GAME] : parts.map(({ text }) => text) });
     });
     return () => { isGone = true; };
-  }, [startSceneId]);
-  const linesArePublic = useDialogueStore((s) => Object.keys(s.dialogueTrees).length > 0);
+    // Again after an attempt that failed, because the game can be another one by then.
+  }, [startSceneId, attempt]);
   const isLookedUp = missing !== null && missing.sceneId === startSceneId;
 
   const limit = PUBLISH_LIMITS[useUserStore((s) => s.tier)];
@@ -154,7 +154,7 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
     event.preventDefault();
     if (!canPublish) return;
     setOutcome(null);
-    const next = await publishProject({ projectId, title: title.trim(), slug: link, description, tags, sceneId: start?.id, linesArePublic: linesArePublic || undefined }, setStep);
+    const next = await publishProject({ projectId, title: title.trim(), slug: link, description, tags, sceneId: start?.id, conversations: missing?.conversations.map(({ id }) => id) }, setStep);
     setStep(null);
     setOutcome(next);
     // Someone else can have taken the link, or the author can have signed out.
@@ -217,7 +217,9 @@ function PublishForm({ projectId, onClose }: { projectId: string; onClose: () =>
             <ul className="mt-1 list-disc space-y-1 pl-4">{missing.texts.map((text) => <li key={text}>{text}</li>)}</ul>
           </InlineAlert>
         )}
-        {linesArePublic && <InlineAlert variant="info">{LINES_ARE_PUBLIC}</InlineAlert>}
+        {isLookedUp && missing.conversations.length > 0 && (
+          <InlineAlert variant="info"><PublicLinesNotice conversations={missing.conversations} button="Publish" /></InlineAlert>
+        )}
         {games === 'failed' && (
           <InlineAlert variant="error">
             Your published games could not be loaded, so it is not known whether this one is among them.{' '}

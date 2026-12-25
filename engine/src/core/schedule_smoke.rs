@@ -1293,7 +1293,7 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
         "changes a setting of the project or of the view, which Stop keeps",
         &[
             "physics::apply_debug_physics_toggle", "physics::apply_debug_physics2d_toggle",
-            "query::apply_quality_presets", "material::apply_custom_wgsl_source_updates", "sprite::apply_set_grid_2d_requests",
+            "query::apply_quality_presets", "sprite::apply_set_grid_2d_requests",
             "sprite::apply_project_type_changes", "sprite::apply_camera_2d_updates",
         ],
     ),
@@ -1347,6 +1347,20 @@ fn modifiers_around(code: &[u8], mut at: usize) -> String {
             return found;
         }
     }
+}
+
+/// Both were missed at first: the shader of a level waited for Edit mode, and nobody told the
+/// browser of its mixer. The bridge is only compiled for the web, so this reads its source.
+#[test]
+fn a_level_brings_its_shader_and_its_mixer() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    for registration in [
+        "material::apply_custom_wgsl_source_updates.in_set(PlayCommandSet)",
+        "core::level::open_level.pipe(audio::report_buses_of_level)",
+    ] {
+        assert_eq!(code.matches(registration).count(), 1, "{registration}");
+    }
+    assert_eq!(code.matches("apply_custom_wgsl_source_updates").count(), 1, "registered once, for every mode");
 }
 
 /// A system that writes the scene, and has no order against the change of mode, runs

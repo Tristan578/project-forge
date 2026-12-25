@@ -54,6 +54,8 @@ export interface GameSlice {
   exportPreset: { presetKey: string; config: ExportPreset } | null;
   /** True once the active play session has been won (engine win condition met or `forge.game.win()`). */
   gameWon: boolean;
+  /** The scene that plays when a script has loaded another than the open one. */
+  playedLevel: string | null;
   /** Current player score for the active play session, surfaced to the HUD. */
   gameScore: number;
 
@@ -202,6 +204,7 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set,
   accessibilityProfile: null,
   exportPreset: null,
   gameWon: false,
+  playedLevel: null,
   gameScore: 0,
 
   addGameComponent: (entityId, raw, report) => {

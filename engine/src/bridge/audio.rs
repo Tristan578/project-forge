@@ -133,6 +133,13 @@ pub(super) fn apply_audio_bus_changes(
     events::emit_audio_buses_changed(&bus_config);
 }
 
+/// The browser plays the sound, so it has to hear of the mixer of a level that has opened.
+pub(super) fn report_buses_of_level(In(opened): In<bool>, bus_config: Res<AudioBusConfig>) {
+    if opened {
+        events::emit_audio_buses_changed(&bus_config);
+    }
+}
+
 /// Emit audio changed events on selection changes and audio data changes.
 ///
 /// This covers ONLY the selected-entity path, and deliberately still does. The

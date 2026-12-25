@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CloudSaveResult } from '@/lib/projects/cloudSave';
 import { saveOpenProject } from '@/lib/projects/saveOpenProject';
 import { captureCanvasThumbnail } from '@/lib/thumbnail/captureCanvas';
+import { useDialogueStore } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { usePublishStore } from '@/stores/publishStore';
 import { isPublishing, publishProject } from '../publishProject';
@@ -45,6 +46,18 @@ describe('publishing', () => {
     expect(steps).toEqual(['saving', 'publishing']);
     expect(isPublishing()).toBe(false);
     expect(publishGame).toHaveBeenCalledExactlyOnceWith('p', 'Game', 'game', undefined, ['x'], 'title', { thumbnail: 'data:image/png;base64,x', thumbnailSceneId: 'title', saveRevision: 7 });
+  });
+
+  it('publishes no conversation that the person was not told about', async () => {
+    useDialogueStore.getState().loadTrees({});
+    const known = useDialogueStore.getState().addTree('Known', 'Halt!');
+    expect(await publishProject({ ...GAME, conversations: [known] })).toMatchObject({ status: 'published' });
+    expect(publishGame.mock.lastCall![6]).toMatchObject({ linesArePublic: true });
+    publishGame.mockClear();
+    useDialogueStore.getState().addTree('Secret', 'Nobody knows');
+    expect(await publishProject({ ...GAME, conversations: [known] })).toEqual({ status: 'stopped', message: expect.stringContaining('"Secret" would be published too') });
+    expect(publishGame).not.toHaveBeenCalled();
+    useDialogueStore.getState().loadTrees({});
   });
 
   it('makes the chosen scene the start scene in the same save, and takes no picture of another one', async () => {

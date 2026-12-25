@@ -17,6 +17,8 @@ const names = (page: Page) => page.evaluate(() =>
   Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).map(({ name }) => name).sort());
 const logs = (page: Page) => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().scriptLogs.map(({ message }) => message));
 const mode = (page: Page) => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().engineMode);
+const music = (page: Page) => page.evaluate(() =>
+  (window.__EDITOR_STORE as Store).getState().audioBuses.find(({ name }) => name === 'music')?.volume);
 async function spawn(page: Page, name: string, script?: string) {
   const id = await page.evaluate((label) => (window.__EDITOR_STORE as Store).getState().spawnEntity('cube', label, [1, 2, 3]), name);
   if (!id) throw new Error(`The engine did not spawn ${name}`);
@@ -28,22 +30,26 @@ async function spawn(page: Page, name: string, script?: string) {
 
 // #10786. Only the engine can tell whether the scene of the author comes through a game of
 // several scenes unchanged, because the level takes its place there.
-test('a game goes to another scene and back, and the open scene stays as it was @engine-smoke', async ({ page, editor }) => {
+for (const type of ['3d', '2d'] as const) test(`a ${type} game goes to another scene and back, and the open scene stays as it was @engine-smoke`, async ({ page, editor }) => {
   await editor.load();
+  if (type === '2d') {
+    await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().setProjectType('2d'));
+    await expect.poll(async () => (JSON.parse(await save(page)) as { metadata: { projectType: string } }).metadata.projectType, soon).toBe('2d');
+  }
   const main = await page.evaluate(() => {
     const store = (window.__EDITOR_STORE as Store).getState();
     if (!store.setCompletionMode('sandbox').ok) throw new Error('The scene did not become a sandbox');
     store.createNewScene('Cave');
     return (window.__EDITOR_STORE as Store).getState().activeSceneId!;
   });
-  await spawn(page, 'Crate', `let left = false;
+  await spawn(page, 'Crate', `let asked = false, left = false;
     function onStart() { forge.log('Start in ' + forge.scene.getCurrent() + ' with ' + forge.state.get('lives')); }
     function onUpdate() {
       if (left || forge.state.get('lives') !== undefined) return;
+      if (!asked) { asked = true; forge.scene.load('Nowhere'); return; }
       left = true;
       forge.setPosition(entityId, 50, 0, 0);
       forge.state.set('lives', 2);
-      forge.scene.load('Nowhere');
       forge.scene.load('Cave', { duration: 200 });
     }`);
   const switchTo = (id: string) => page.evaluate((scene) => (window.__EDITOR_STORE as Store).getState().switchScene(scene), id);
@@ -74,6 +80,9 @@ test('a game goes to another scene and back, and the open scene stays as it was 
   expect((await logs(page)).filter((message) => message.includes('"Nowhere"'))).toHaveLength(1);
   await expect.poll(async () => (await names(page)).filter((name) => name === 'Crate' || name === 'Pearl'), soon).toEqual(['Pearl']);
   expect(await mode(page)).toBe('play');
+  await expect(page.getByRole('status').filter({ hasText: 'Playing' })).toContainText('Cave');
+  // What the browser plays the sound with.
+  await expect.poll(() => music(page), soon).toBeCloseTo(0.2, 3);
   expect(await stored(page), 'a save in the other scene').toEqual(before);
 
   await spawn(page, 'Go');
@@ -92,4 +101,5 @@ test('a game goes to another scene and back, and the open scene stays as it was 
   await expect.poll(() => mode(page), soon).toBe('edit');
   await expect.poll(async () => (await names(page)).filter((name) => name === 'Crate' || name === 'Pearl'), soon).toEqual(['Crate']);
   expect(await stored(page), 'a save after Stop').toEqual(before);
+  expect(await music(page)).not.toBeCloseTo(0.2, 3);
 });

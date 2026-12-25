@@ -2,10 +2,8 @@
 /** The Publish button and its dialog (#10653), with the real stores. `publishProject` has tests of its own. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { missingFromGame } from '@/lib/publishing/gameContents';
+import { conversationsInGame, missingFromGame } from '@/lib/publishing/gameContents';
 import { publishProject, type PublishOutcome } from '@/lib/publishing/publishProject';
-import { LINES_ARE_PUBLIC } from '@/lib/publishing/linesArePublic';
-import { useDialogueStore } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { usePublishStore } from '@/stores/publishStore';
 import { useSaveConflictStore } from '@/stores/saveConflictStore';
@@ -13,7 +11,7 @@ import { useUserStore } from '@/stores/userStore';
 import { PublishButton } from '../PublishButton';
 
 vi.mock('@/lib/publishing/publishProject', () => ({ publishProject: vi.fn() }));
-vi.mock('@/lib/publishing/gameContents', () => ({ missingFromGame: vi.fn(), MISSING_IN_ANY_GAME: 'Some things are missing.' }));
+vi.mock('@/lib/publishing/gameContents', () => ({ missingFromGame: vi.fn(), conversationsInGame: vi.fn(), MISSING_IN_ANY_GAME: 'Some things are missing.' }));
 
 let games: object[] | null;
 let links: Record<string, object | number>;
@@ -34,6 +32,7 @@ beforeEach(() => {
   links = {};
   asked.length = 0;
   vi.mocked(missingFromGame).mockReset().mockResolvedValue([]);
+  vi.mocked(conversationsInGame).mockReset().mockResolvedValue([]);
   useUserStore.setState({ tier: 'starter', profileLoaded: true });
   vi.mocked(publishProject).mockReset().mockResolvedValue(PUBLISHED);
   vi.stubGlobal('fetch', async (url: string) => {
@@ -122,7 +121,7 @@ describe('the link', () => {
     await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
     fireEvent.click(submit());
     await waitFor(() => expect(publishProject).toHaveBeenCalled());
-    expect(vi.mocked(publishProject).mock.calls[0][0]).toEqual({ projectId: 'p', title: 'Old', slug: 'old', description: 'Fun', tags: ['maze'], sceneId: undefined });
+    expect(vi.mocked(publishProject).mock.calls[0][0]).toEqual({ projectId: 'p', title: 'Old', slug: 'old', description: 'Fun', tags: ['maze'], sceneId: undefined, conversations: [] });
   });
 });
 
@@ -148,17 +147,24 @@ describe('before anything is published', () => {
     expect(submit()).toHaveProperty('disabled', false);
   });
 
-  it('says that visitors can read every line of the conversations, and passes on that it has', async () => {
-    useDialogueStore.getState().addTree('Talk', 'Halt!');
+  it('names the conversations that others can read, and passes on which it has named', async () => {
+    vi.mocked(conversationsInGame).mockResolvedValue(Array.from({ length: 22 }, (_, index) => ({ id: `t${index}`, name: `Talk ${index}` })));
     await open();
-    expect(screen.getByText(LINES_ARE_PUBLIC)).toBeTruthy();
+    const notice = screen.getByText(/can read every line/).closest('[role]')!;
+    expect(notice.textContent).toContain('Talk 19and 2 more');
+    expect(notice.textContent).toContain('With “Publish” you agree to that.');
     await waitFor(() => expect(submit()).toHaveProperty('disabled', false));
+    vi.mocked(publishProject).mockResolvedValue({ status: 'stopped', message: 'The conversation "New" would be published too.' });
+    vi.mocked(conversationsInGame).mockResolvedValue([{ id: 'new', name: 'New' }]);
     fireEvent.click(submit());
-    await waitFor(() => expect(publishProject).toHaveBeenCalledWith(expect.objectContaining({ linesArePublic: true }), expect.anything()));
-    cleanup();
-    useDialogueStore.getState().loadTrees({});
+    await waitFor(() => expect(publishProject).toHaveBeenCalledWith(expect.objectContaining({ conversations: Array.from({ length: 22 }, (_, index) => `t${index}`) }), expect.anything()));
+    // The list is made again, so that the author can agree to the new one.
+    expect((await screen.findByText('New')).tagName).toBe('LI');
+  });
+
+  it('says nothing about conversations in a game that starts none', async () => {
     await open();
-    expect(screen.queryByText(LINES_ARE_PUBLIC)).toBeNull();
+    expect(screen.queryByText(/every line/)).toBeNull();
   });
 
   it('waits for the list of published games, and offers another try', async () => {

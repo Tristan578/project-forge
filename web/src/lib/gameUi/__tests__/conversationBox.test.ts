@@ -318,6 +318,10 @@ it('shows the history when it is asked for', () => {
   wait();
   press('h');
   expect(button('History').getAttribute('aria-expanded')).toBe('true');
+  const read = [...box()!.querySelectorAll('p')].find(({ textContent }) => textContent === 'Guard: Halt!')!;
+  // The line is complete, so a tap beside it would go on.
+  tap(read);
+  expect(at()).toBe('a');
   tap(box()!);
   next();
   expect(box()!.textContent).toContain('Guard: Halt!Guard: Who goes there?');

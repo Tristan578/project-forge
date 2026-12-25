@@ -8,7 +8,6 @@
  * makes sure that this is what runs.
  */
 import { compileGraph } from '@/lib/scripting/graphCompiler';
-import { useDialogueStore } from '@/stores/dialogueStore';
 import { getScriptById } from '@/stores/scriptLibraryStore';
 
 export interface ApprovalPin {
@@ -23,8 +22,8 @@ export interface ApprovalPin {
     projectId: string;
     projectName: string | null;
     startScene: { id: string; name: string } | null;
-    /** The project had conversations, so the question says that visitors can read every line. */
-    linesArePublic?: boolean;
+    /** The ids of the conversations that the question listed as readable by others. The card finds them while it asks. */
+    conversations?: string[];
   } | null;
 }
 
@@ -41,8 +40,7 @@ export function pinForApproval(name: string, input: Record<string, unknown>, sel
   if (name === 'publish_game') {
     if (!open || open.projectId === null) return { game: null };
     const start = startSceneOf(open);
-    return { game: { projectId: open.projectId, projectName: open.projectName, startScene: start ? { id: start.id, name: start.name } : null,
-      ...(Object.keys(useDialogueStore.getState().dialogueTrees).length > 0 ? { linesArePublic: true } : {}) } };
+    return { game: { projectId: open.projectId, projectName: open.projectName, startScene: start ? { id: start.id, name: start.name } : null } };
   }
   if (name === 'attach_script_to_entity') {
     const script = typeof input.scriptId === 'string' ? getScriptById(input.scriptId) : undefined;
@@ -64,6 +62,10 @@ function compiled(graph: unknown): string | null {
   }
 }
 
+/** The pin with what the question found out while it was asked. */
+export const withConversations = (pin: ApprovalPin | undefined, conversations: string[] | undefined): ApprovalPin | undefined =>
+  (pin?.game && conversations ? { ...pin, game: { ...pin.game, conversations } } : pin);
+
 /** The arguments to run an approved call with, or why it must not run. */
 export function applyPin(
   name: string,
@@ -73,14 +75,14 @@ export function applyPin(
 ): { input: Record<string, unknown> } | { error: string } {
   if (name === 'publish_game') {
     if (!pin?.game) return { error: 'Nothing was published. No project was open when you were asked.' };
-    const { projectId, startScene, linesArePublic } = pin.game;
+    const { projectId, startScene, conversations } = pin.game;
     if (open?.projectId !== projectId) return { error: 'Nothing was published. Another project is open now than when you were asked.' };
     if ((startSceneOf(open)?.id ?? null) !== (startScene?.id ?? null)) {
       return { error: 'Nothing was published. The game starts with another scene now than when you were asked. Ask for it again.' };
     }
     // The handler goes on only with this project and this scene, whatever is opened while it works.
-    const { projectId: _project, sceneId: _scene, linesArePublic: _agreed, ...asked } = input;
-    return { input: { ...asked, projectId, ...(linesArePublic ? { linesArePublic } : {}), ...(startScene ? { sceneId: startScene.id } : {}) } };
+    const { projectId: _project, sceneId: _scene, conversations: _agreed, ...asked } = input;
+    return { input: { ...asked, projectId, ...(conversations?.length ? { conversations } : {}), ...(startScene ? { sceneId: startScene.id } : {}) } };
   }
   if (name === 'attach_script_to_entity') {
     const script = typeof input.scriptId === 'string' ? getScriptById(input.scriptId) : undefined;

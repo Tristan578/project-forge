@@ -775,8 +775,8 @@ describe('publish_game', () => {
     const ctx = { projectId: 'p' };
     mockFetchPublications.mockImplementationOnce(async () => { ctx.projectId = 'other'; return true; });
     mockPublishProject.mockResolvedValue({ status: 'stopped', message: 'Another project was opened.' });
-    await invokeHandler(scriptLibraryHandlers, 'publish_game', { title: 'My Game', slug: ' my-game ', projectId: 'approved', sceneId: 's', linesArePublic: true }, ctx);
-    expect(mockPublishProject).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: 'approved', sceneId: 's', slug: 'my-game', linesArePublic: true }));
+    await invokeHandler(scriptLibraryHandlers, 'publish_game', { title: 'My Game', slug: ' my-game ', projectId: 'approved', sceneId: 's', conversations: ['t'] }, ctx);
+    expect(mockPublishProject).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: 'approved', sceneId: 's', slug: 'my-game', conversations: ['t'] }));
     expect(missingFromGame).toHaveBeenLastCalledWith('s');
   });
 

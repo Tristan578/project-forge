@@ -6,6 +6,7 @@ import { Play, Pause, Square } from 'lucide-react';
 
 export function PlayControls() {
   const engineMode = useEditorStore((s) => s.engineMode);
+  const playedLevel = useEditorStore((s) => s.playedLevel);
   const stop = useEditorStore((s) => s.stop);
   const pause = useEditorStore((s) => s.pause);
   const resume = useEditorStore((s) => s.resume);
@@ -72,6 +73,8 @@ export function PlayControls() {
           }`}
         >
           {isPlaying ? 'Playing' : 'Paused'}
+          {/* The name at the top is that of the open scene, which a save stores. */}
+          {playedLevel && <span className="ml-1 inline-block max-w-32 truncate align-bottom normal-case" title={playedLevel}>{playedLevel}</span>}
         </span>
       )}
     </div>

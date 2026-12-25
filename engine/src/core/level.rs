@@ -40,7 +40,7 @@ pub struct SceneSettings {
     pub quality: QualitySettings,
     pub input: InputMap,
     pub assets: AssetRegistry,
-    /// Not part of a scene file. The browser sends those of a level after it.
+    /// Not part of a scene file, so a level has none, like any scene that is opened.
     pub tilesets: TilesetRegistry,
     pub custom_wgsl: CustomWgslSource,
 }
@@ -141,6 +141,7 @@ pub fn close_level(
 }
 
 /// After the change of mode, and before anything follows it: what starts now is the level.
+/// Returns whether one was opened, for the browser, which plays the sound.
 #[allow(clippy::too_many_arguments)]
 pub fn open_level(
     mut pending: ResMut<PendingCommands>,
@@ -152,16 +153,16 @@ pub fn open_level(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-) {
+) -> bool {
     // Looked at first, so that writing it does not count as a change in every frame.
     let starts = snapshot.game_starts;
     if starts {
         snapshot.game_starts = false;
     }
-    let Some(level) = pending.play_level.take() else { return };
+    let Some(level) = pending.play_level.take() else { return false };
     if !starts || !mode.is_playing() {
         tracing::warn!("A level was not opened, because no game started with it");
-        return;
+        return false;
     }
 
     snapshot.level = Some(Box::new(settings.read()));
@@ -180,4 +181,5 @@ pub fn open_level(
         commands.entity(made[object.entity_id.as_str()]).insert(ChildOf(*parent));
     }
     tracing::info!("Level '{}' opened with {} objects", level.metadata.name, level.entities.len());
+    true
 }

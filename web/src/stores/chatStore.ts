@@ -3,7 +3,7 @@ import { estimateMessageTokens } from '../lib/chat/tokenCounter';
 import { showError } from '@/lib/toast';
 import { AI_MODEL_PRIMARY, AI_MODEL_FAST, AI_MODEL_PREMIUM } from '@/lib/ai/models';
 import { detectGameCreationIntent } from '@/lib/chat/intentDetector';
-import { applyPin, pinForApproval, type ApprovalPin } from '@/lib/chat/approvalPin';
+import { applyPin, pinForApproval, withConversations, type ApprovalPin } from '@/lib/chat/approvalPin';
 import { isDestructiveCommand } from '@/lib/chat/destructiveCommands';
 import { formatToolResultOutput } from '@/lib/chat/toolResultOutput';
 
@@ -117,6 +117,8 @@ export interface ApprovalDecision {
   toolCallId: string;
   approved: boolean;
   reason?: string;
+  /** The ids of the conversations that the question listed as readable by others. */
+  conversations?: string[] | undefined;
 }
 
 /**
@@ -1308,7 +1310,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           continue;
         }
         // `tc.input` itself stays as it was signed, because the resume sends it back.
-        const run = applyPin(tc.name, tc.input, tc.approvalPin, useEditorStore.getState());
+        const run = applyPin(tc.name, tc.input, withConversations(tc.approvalPin, decision.conversations), useEditorStore.getState());
         const result: Awaited<ReturnType<typeof executeToolCall>> = 'error' in run
           ? { success: false, error: run.error }
           : await executeToolCall(tc.name, run.input, useEditorStore.getState());

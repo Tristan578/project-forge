@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { useDialogueStore } from '@/stores/dialogueStore';
 import { deleteScript, saveScript, updateScript } from '@/stores/scriptLibraryStore';
 import { compileGraph } from '@/lib/scripting/graphCompiler';
-import { applyPin, pinForApproval, scriptsOf } from '../approvalPin';
+import { applyPin, pinForApproval, scriptsOf, withConversations } from '../approvalPin';
 
 describe('approval pins', () => {
   beforeEach(() => localStorage.clear());
@@ -89,12 +88,12 @@ describe('the pin of publish_game', () => {
     expect(applyPin('publish_game', input, pin, open)).toEqual({ input: { title: 'Maze', slug: 'maze', projectId: 'p', sceneId: 'a' } });
   });
 
-  it('says that the person knows about the conversations only when the question said so', () => {
-    const claimed = { ...input, linesArePublic: true };
-    expect(applyPin('publish_game', claimed, pinForApproval('publish_game', claimed, null, open), open)).not.toHaveProperty('input.linesArePublic');
-    useDialogueStore.getState().addTree('Talk', 'Halt!');
-    expect(applyPin('publish_game', input, pinForApproval('publish_game', input, null, open), open)).toHaveProperty('input.linesArePublic', true);
-    useDialogueStore.getState().loadTrees({});
+  it('names the conversations of the question, and none that the model claims', () => {
+    const claimed = { ...input, conversations: ['a'] };
+    const pin = pinForApproval('publish_game', claimed, null, open);
+    expect(applyPin('publish_game', claimed, pin, open)).not.toHaveProperty('input.conversations');
+    expect(applyPin('publish_game', claimed, withConversations(pin, ['b']), open)).toHaveProperty('input.conversations', ['b']);
+    expect(withConversations(undefined, ['b'])).toBeUndefined();
   });
 
   it('refuses when something else is open by then', () => {

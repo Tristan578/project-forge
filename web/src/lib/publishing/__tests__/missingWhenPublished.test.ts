@@ -34,7 +34,7 @@ describe('missingWhenPublished', () => {
 
   it('names what the switch keeps off, and not what follows from it', () => {
     const scene = { entities: [script('forge.input.isPressed("jump"); forge.scene.load("Two");')], gameUi: ui({ widgets: [{ type: 'minimap' }] }), dialogue: DIALOGUE };
-    expect(parts(scene, NOTHING)).toEqual(['scripts', 'menus', 'conversations']);
+    expect(parts(scene, NOTHING)).toEqual(['scripts', 'menus']);
     expect(parts(scene, ALL)).toEqual(['keyboard', 'otherScenes', 'minimap']);
   });
 
