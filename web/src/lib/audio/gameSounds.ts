@@ -4,17 +4,39 @@
  * `audioManager` waits for one and the sounds that were started begin then.
  */
 import { useEditorStore } from '@/stores/editorStore';
+import type { AudioData } from '@/stores/slices/types';
 import { audioManager } from './audioManager';
 
 let running = false;
 /** The music that its author set up. What a script sets up goes with the game. */
 let ownTracks: ReadonlySet<string> = new Set();
 
-/** The objects that have a sound now. */
-const soundsInScene = () => {
+type Sounds = Readonly<Record<string, AudioData>>;
+
+/** Those of the open scene, without what is left of deleted objects. */
+function soundsOfOpenScene(): Sounds {
   const { entityAudio, sceneGraph } = useEditorStore.getState();
-  return Object.entries(entityAudio).filter(([entityId, audio]) => audio.assetId && Object.hasOwn(sceneGraph.nodes, entityId));
-};
+  return Object.fromEntries(Object.entries(entityAudio).filter(([entityId]) => Object.hasOwn(sceneGraph.nodes, entityId)));
+}
+
+function begin(sounds: Sounds): void {
+  for (const trackId of ownTracks) audioManager.playAdaptiveMusic(trackId);
+  for (const [entityId, audio] of Object.entries(sounds)) {
+    if (audio.autoplay && audio.assetId) audioManager.play(entityId);
+  }
+}
+
+function end(sounds: Sounds): void {
+  audioManager.stopAll();
+  for (const trackId of audioManager.getAdaptiveTracks()) {
+    if (!ownTracks.has(trackId)) audioManager.stopAdaptiveMusic(trackId);
+  }
+  // A script can have faded a sound out, or changed its speed.
+  for (const [entityId, audio] of Object.entries(sounds)) {
+    audioManager.setVolume(entityId, audio.volume);
+    audioManager.setPitch(entityId, audio.pitch);
+  }
+}
 
 /** Play has started, or goes on after a pause. */
 export function startGameSounds(): void {
@@ -24,10 +46,17 @@ export function startGameSounds(): void {
   }
   running = true;
   ownTracks = new Set(audioManager.getAdaptiveTracks());
-  for (const trackId of ownTracks) audioManager.playAdaptiveMusic(trackId);
-  for (const [entityId, audio] of soundsInScene()) {
-    if (audio.autoplay) audioManager.play(entityId);
-  }
+  begin(soundsOfOpenScene());
+}
+
+/**
+ * The running game begins again, or goes to another level: end what plays, and start what has Autoplay.
+ * @param sounds Those of the level, when it is not the open scene. They must be ready to play.
+ */
+export function restartGameSounds(sounds: Sounds = soundsOfOpenScene()): void {
+  if (!running) return;
+  end(sounds);
+  begin(sounds);
 }
 
 export function pauseGameSounds(): void {
@@ -38,13 +67,5 @@ export function stopGameSounds(): void {
   // Without this, opening the editor would end the preview of a sound.
   if (!running) return;
   running = false;
-  audioManager.stopAll();
-  for (const trackId of audioManager.getAdaptiveTracks()) {
-    if (!ownTracks.has(trackId)) audioManager.stopAdaptiveMusic(trackId);
-  }
-  // A script can have faded a sound out, or changed its speed.
-  for (const [entityId, audio] of soundsInScene()) {
-    audioManager.setVolume(entityId, audio.volume);
-    audioManager.setPitch(entityId, audio.pitch);
-  }
+  end(soundsOfOpenScene());
 }

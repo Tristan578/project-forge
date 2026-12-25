@@ -8,8 +8,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vite
 import { useEditorStore } from '@/stores/editorStore';
 import type { AudioData } from '@/stores/slices/types';
 import { audioManager } from '../audioManager';
-import { resetEntityAudioGraph, syncOpenedScene } from '../entityAudioGraph';
-import { pauseGameSounds, startGameSounds, stopGameSounds } from '../gameSounds';
+import { resetEntityAudioGraph, resetEntityAudioGraphForScene } from '../entityAudioGraph';
+import { pauseGameSounds, restartGameSounds, startGameSounds, stopGameSounds } from '../gameSounds';
 
 interface Sound { clip: string; gain: () => number }
 let sounding: Set<Sound>;
@@ -73,7 +73,7 @@ beforeEach(() => {
     sceneGraph: { nodes: { music: node('music'), door: node('door'), quiet: node('quiet') }, rootIds: ['music', 'door', 'quiet'] },
     entityAudio: { music: audio('song', true), door: audio('creak', false), quiet: audio(null, true), deleted: audio('song', true) },
   });
-  syncOpenedScene(useEditorStore.getState().entityAudio);
+  resetEntityAudioGraphForScene(useEditorStore.getState().entityAudio);
 });
 afterEach(() => {
   stopGameSounds();
@@ -143,6 +143,31 @@ it('holds every sound with Pause, and goes on without starting any anew', () => 
   stopGameSounds();
   // Or no preview in the editor could be heard.
   expect(contextState).toBe('running');
+});
+
+it('begins anew when the game starts again, also out of a pause', () => {
+  startGameSounds();
+  audioManager.play('door');
+  audioManager.setAdaptiveMusic('main', [{ name: 'pad', assetId: 'pad' }]);
+  audioManager.setVolume('music', 0.1);
+  pauseGameSounds();
+
+  restartGameSounds();
+  expect([...sounding].map(({ clip, gain }) => [clip, gain()])).toEqual([['song', 0.8]]);
+  expect(contextState).toBe('running');
+});
+
+it('plays the sounds of a level that the store does not have (#10786)', () => {
+  startGameSounds();
+  const level = { bell: audio('bang', true), step: audio('creak', false) };
+  resetEntityAudioGraphForScene(level);
+  restartGameSounds(level);
+  expect(audible()).toEqual(['bang']);
+});
+
+it('does not start a game that does not run', () => {
+  restartGameSounds();
+  expect(audible()).toEqual([]);
 });
 
 it('leaves a preview alone while no game runs', () => {

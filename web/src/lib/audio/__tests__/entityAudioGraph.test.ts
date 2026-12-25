@@ -6,7 +6,7 @@ const createInstance = vi.fn();
 const destroyInstance = vi.fn();
 const destroyAll = vi.fn();
 const releaseBuffer = vi.fn();
-const getBuffer = vi.fn<(assetId: string) => unknown>();
+const getBuffer = vi.fn((assetId: string): unknown => (assetId === 'not-there' ? undefined : {}));
 
 vi.mock('../audioManager', () => ({
   audioManager: {
@@ -31,7 +31,6 @@ const {
   resolveAudioAssetId,
   syncEntitiesUsingAudioAsset,
   syncEntityAudioInstance,
-  syncOpenedScene,
   takeAudioImport,
 } = await import('../entityAudioGraph');
 
@@ -239,6 +238,13 @@ describe('releaseEntityAudio', () => {
 });
 
 describe('resetEntityAudioGraphForScene', () => {
+  // A sound was silent after a change of scene, until its entity was selected.
+  it('makes the sounds of the scene that is open now, as far as they are loaded', () => {
+    resetEntityAudioGraphForScene({ bell: audio({ assetId: 'ding' }), whale: audio({ assetId: 'not-there' }) });
+    expect(destroyAll).toHaveBeenCalledOnce();
+    expect(createInstance.mock.calls.map(([entityId]) => entityId)).toEqual(['bell']);
+  });
+
   it('tears down every instance as well as the module state', () => {
     // Instances outlive a scene load otherwise — they are keyed by an entity id
     // the incoming scene will reuse for something else entirely.
@@ -290,16 +296,6 @@ describe('resetEntityAudioGraphForScene', () => {
     resetEntityAudioGraphForScene();
 
     expect(resolveAudioAssetId('sfx-laser')).toBe('uuid-1');
-  });
-});
-
-describe('syncOpenedScene', () => {
-  it('makes every sound ready whose file is here, without a selection (#10673)', () => {
-    getBuffer.mockImplementation((id) => (id === 'uuid-1' ? {} : undefined));
-    registerImportedAudioAsset('uuid-1', 'sfx-laser');
-    const laser = audio({ assetId: 'sfx-laser' });
-    syncOpenedScene({ gun: laser, radio: audio({ assetId: 'not-here' }), lamp: audio({ assetId: null }) });
-    expect(createInstance.mock.calls).toEqual([['gun', 'uuid-1', laser]]);
   });
 });
 

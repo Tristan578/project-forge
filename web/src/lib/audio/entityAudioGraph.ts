@@ -215,13 +215,12 @@ export function syncEntityAudioInstance(
   audioManager.createInstance(entityId, assetId, audio);
 }
 
-/** Another scene is open. The engine reports the sound of an entity only when it is selected. */
-export function syncOpenedScene(entityAudio: Record<string, AudioData>): void {
+const syncAll = (entityAudio: Record<string, AudioData>) => {
   for (const [entityId, audio] of Object.entries(entityAudio)) {
     // One whose sound is not decoded yet follows when it is (`ingestImportedAudioAsset`).
     if (audio.assetId !== null && audioManager.getBuffer(resolveAudioAssetId(audio.assetId))) syncEntityAudioInstance(entityId, audio);
   }
-}
+};
 
 /**
  * Re-create instances for every entity pointing at `assetId`.
@@ -288,7 +287,7 @@ export function resetEntityAudioGraph(): void {
 
 /**
  * Scene load: drop everything keyed by an entity, keep everything keyed by an
- * asset.
+ * asset. Then make the sounds of the scene that is open now.
  *
  * The alias map is deliberately NOT cleared here. It is asset-lifetime state,
  * not scene-lifetime state, and it is already torn down at the right moment —
@@ -301,8 +300,10 @@ export function resetEntityAudioGraph(): void {
  * handlers attach — see problem 2 at the top of this file) then resolves to a
  * name `createInstance` has no buffer for, and is permanently silent.
  */
-export function resetEntityAudioGraphForScene(): void {
+export function resetEntityAudioGraphForScene(entityAudio: Record<string, AudioData> = {}): void {
   audioManager.destroyAll();
   pendingImports.length = 0;
   appliedSignatures.clear();
+  // The engine reports the sound of an entity only when it is selected.
+  syncAll(entityAudio);
 }

@@ -40,7 +40,7 @@ import { renderHook } from '@testing-library/react';
 // nodes this suite has no use for.
 vi.mock('@/lib/audio/entityAudioGraph', () => ({
   releaseEntityAudio: vi.fn(),
-  resetEntityAudioGraphForScene: vi.fn(), syncOpenedScene: vi.fn(),
+  resetEntityAudioGraphForScene: vi.fn(),
 }));
 
 // `gameEvents` forwards game events to the script worker through this module,
