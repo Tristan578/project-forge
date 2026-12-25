@@ -1316,35 +1316,46 @@ pub(crate) fn system_character_controller(
                         let side_view = body_gravity_y.abs() > 1e-4;
                         let up = if body_gravity_y > 0.0 { Vec2::NEG_Y } else { Vec2::Y };
 
-                        let contact_grounded = side_view
-                            && rapier_2d.as_ref().is_some_and(|ctx| {
-                                ctx.contact_pairs_with(entity).any(|pair| {
-                                    if !pair.has_any_active_contact() {
-                                        return false;
-                                    }
-                                    // Rapier's manifold normal points from
-                                    // collider1 to collider2; flip it so it
-                                    // always points at the character.
-                                    let sign: f32 = if pair.collider1() == Some(entity) { -1.0 } else { 1.0 };
-                                    pair.manifolds().any(|m| {
-                                        m.num_points() > 0
-                                            && super::character_controller::is_ground_normal_2d(
-                                                m.normal() * sign,
-                                                up,
-                                            )
-                                    })
-                                })
-                            });
+                        // Every floor under the character, as its normal and how far
+                        // it moved in this frame. The first part of the normal is
+                        // not needed: `select_carry_delta` reads how far it points up.
+                        let mut floors: Vec<(Vec3, Vec3)> = Vec::new();
+                        if let Some(ctx) = rapier_2d.as_ref().filter(|_| side_view) {
+                            for pair in ctx.contact_pairs_with(entity) {
+                                if !pair.has_any_active_contact() {
+                                    continue;
+                                }
+                                // Rapier's manifold normal points from collider1
+                                // to collider2; flip it so it always points at
+                                // the character.
+                                let (sign, other) = if pair.collider1() == Some(entity) {
+                                    (-1.0_f32, pair.collider2())
+                                } else {
+                                    (1.0, pair.collider1())
+                                };
+                                let moved = other
+                                    .and_then(|other| runtime.platform_deltas.get(&other))
+                                    .copied()
+                                    .unwrap_or(Vec3::ZERO);
+                                floors.extend(
+                                    pair.manifolds()
+                                        .filter(|m| m.num_points() > 0)
+                                        .map(|m| m.normal() * sign)
+                                        .filter(|normal| super::character_controller::is_ground_normal_2d(*normal, up))
+                                        .map(|normal| (Vec3::new(0.0, normal.dot(up), 0.0), moved)),
+                                );
+                            }
+                        }
 
                         let launch = super::character_controller::step_character_2d(
                             state,
                             super::character_controller::CharacterStep2dInput {
                                 dt,
-                                contact_grounded,
+                                contact_grounded: !floors.is_empty(),
                                 vertical_speed: velocity.linear.dot(up),
                                 jump_just_pressed: jump_just_pressed && side_view,
                                 jump_speed: super::character_controller::jump_speed_for_apex_2d(
-                                    data.jump_height,
+                                    super::character_controller::usable_2d(data.jump_height),
                                     body_gravity_y.abs(),
                                 ),
                                 can_double_jump: data.can_double_jump,
@@ -1372,23 +1383,31 @@ pub(crate) fn system_character_controller(
                             }
                         }
 
+                        let speed = super::character_controller::usable_2d(data.speed);
                         if side_view {
+                            // The speed of the platform under the character is added
+                            // to its own. Without it, the speed written here would
+                            // hold the character in place while the platform slides
+                            // away from under it (#10378).
+                            let carry = if dt > 0.0 && state.grounded {
+                                super::character_controller::select_carry_delta(&floors).x / dt
+                            } else {
+                                0.0
+                            };
+                            let carry = if carry.is_finite() { carry } else { 0.0 };
                             // Horizontal speed is the controller's; vertical is
                             // the simulation's, except on the frame a jump
                             // launches. Full speed for any input, as on the
                             // kinematic path (which normalizes its direction).
-                            velocity.linear.x = if movement.x.abs() > 0.0 {
-                                movement.x.signum() * data.speed
-                            } else {
-                                0.0
-                            };
-                            if let Some(speed) = launch {
-                                velocity.linear = velocity.linear - up * velocity.linear.dot(up) + up * speed;
+                            velocity.linear.x = carry
+                                + if movement.x.abs() > 0.0 { movement.x.signum() * speed } else { 0.0 };
+                            if let Some(launch) = launch {
+                                velocity.linear = velocity.linear - up * velocity.linear.dot(up) + up * launch;
                             }
                         } else {
                             let dir = Vec2::new(movement.x, movement.y);
                             velocity.linear = if dir.length_squared() > 0.0 {
-                                dir.normalize() * data.speed
+                                dir.normalize() * speed
                             } else {
                                 Vec2::ZERO
                             };
@@ -1899,7 +1918,7 @@ fn system_teleporter(
 }
 
 /// Moving platform system: interpolate between waypoints
-fn system_moving_platform(
+pub(crate) fn system_moving_platform(
     time: Res<Time>,
     runtime: Option<ResMut<GameComponentRuntime>>,
     mut entities: Query<(Entity, &EntityId, &GameComponents, &mut Transform)>,

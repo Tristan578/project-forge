@@ -7568,7 +7568,7 @@ Configure 2D physics on an entity
 | `mass` | number | No | Mass (dynamic bodies only) |
 | `friction` | number | No | Surface friction (0-2) |
 | `restitution` | number | No | Bounciness (0-1) |
-| `gravityScale` | number | No | Gravity multiplier |
+| `gravityScale` | number | No | Gravity multiplier. Use 0 for a game seen from above: a character then moves in all four directions and does not jump |
 | `isSensor` | boolean | No | Trigger volume (no collision response) |
 | `lockRotation` | boolean | No | Prevent rotation |
 | `continuousDetection` | boolean | No | CCD for fast objects |

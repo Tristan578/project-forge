@@ -197,17 +197,20 @@ pub struct CharacterMotionState {
     /// twice — with `canDoubleJump` a single press would otherwise be re-tried
     /// on the next frame and consume the air jump too.
     pub jump_buffer_timer: f32,
-    /// 2D dynamic-body path only ([`step_character_2d`]): a jump launched by
-    /// this controller is still rising.
+    /// 2D dynamic-body path only ([`step_character_2d`]): a jump was launched
+    /// by this controller a moment ago.
     ///
     /// The 2D path cannot use `vertical_velocity <= 0.0` the way
     /// [`step_character`] does to tell a landing from the frame after a jump,
     /// because a dynamic body walking up a slope also rises while standing on
-    /// it. So the 2D path remembers its own launch instead: while this is set,
+    /// it. So the 2D path remembers its own launch instead: while this runs,
     /// a contact below the character is the floor it just left and does not
-    /// refill the jump budget. Cleared once the body stops rising. Never set on
-    /// the kinematic path.
-    pub rising_from_jump: bool,
+    /// refill the jump budget. It holds the seconds in which that contact can
+    /// still be reported ([`LAUNCH_CONTACT_SECONDS`]), and ends early once the body
+    /// stops rising. Not until then only: on a lift that goes up, or uphill, a
+    /// character stands and rises at the same time, and could never jump again.
+    /// Never set on the kinematic path.
+    pub launch_timer: f32,
 }
 
 impl Default for CharacterMotionState {
@@ -226,7 +229,7 @@ impl Default for CharacterMotionState {
             // ground jump.
             coyote_timer: 0.0,
             jump_buffer_timer: 0.0,
-            rising_from_jump: false,
+            launch_timer: 0.0,
         }
     }
 }
@@ -425,6 +428,23 @@ pub fn is_ground_normal_2d(normal_toward_character: Vec2, up: Vec2) -> bool {
     n.dot(up) >= GROUND_NORMAL_MIN_Y
 }
 
+/// How long after a launch a ground contact of the 2D simulation is taken for the
+/// floor that the jump just left, in seconds.
+///
+/// The contact is one step old, so one step would do at a steady frame rate. The
+/// rest is for slow jumps, which need a few steps to get clear of the floor.
+pub const LAUNCH_CONTACT_SECONDS: f32 = 0.1;
+
+/// The highest speed and jump height a 2D character takes, as in the properties of the
+/// component. A scene file is not checked on its way in, and a body that is not at a
+/// finite place ends the simulation for every other one.
+pub const MAX_CHARACTER_VALUE_2D: f32 = 1000.0;
+
+/// `value` as a 2D character can use it: 0 if it is no number.
+pub fn usable_2d(value: f32) -> f32 {
+    if value.is_finite() { value.clamp(0.0, MAX_CHARACTER_VALUE_2D) } else { 0.0 }
+}
+
 /// Everything one frame of the 2D jump decision depends on.
 #[derive(Debug, Clone, Copy)]
 pub struct CharacterStep2dInput {
@@ -454,14 +474,11 @@ pub fn step_character_2d(state: &mut CharacterMotionState, input: CharacterStep2
     let dt = if input.dt.is_finite() && input.dt > 0.0 { input.dt } else { 0.0 };
     let vertical_speed = if input.vertical_speed.is_finite() { input.vertical_speed } else { 0.0 };
 
-    // A launch stays "rising" until the body stops moving up. While it is, a
-    // contact below is the floor the jump just left — the contact report is a
-    // step old — and must not refill the budget, or every jump would be
-    // followed by a free second ground jump.
-    if state.rising_from_jump && vertical_speed <= 0.0 {
-        state.rising_from_jump = false;
-    }
-    let grounded = input.contact_grounded && !state.rising_from_jump;
+    // Right after a launch, a contact below is the floor the jump just left —
+    // the contact report is a step old — and must not refill the budget, or
+    // every jump would be followed by a free second ground jump.
+    state.launch_timer = if vertical_speed <= 0.0 { 0.0 } else { (state.launch_timer - dt).max(0.0) };
+    let grounded = input.contact_grounded && state.launch_timer <= 0.0;
 
     state.grounded = grounded;
     state.vertical_velocity = vertical_speed;
@@ -498,7 +515,7 @@ pub fn step_character_2d(state: &mut CharacterMotionState, input: CharacterStep2
     state.jumps_used += 1;
     state.vertical_velocity = launch;
     state.grounded = false;
-    state.rising_from_jump = true;
+    state.launch_timer = LAUNCH_CONTACT_SECONDS;
     state.jump_buffer_timer = 0.0;
     state.coyote_timer = 0.0;
     Some(launch)
@@ -2106,7 +2123,7 @@ mod tests {
         );
         assert_eq!(launch, Some(6.0));
         assert!(!state.grounded, "a launched character is airborne at once");
-        assert!(state.rising_from_jump);
+        assert!(state.launch_timer > 0.0);
         assert_eq!(state.jumps_used, 1);
     }
 
@@ -2145,6 +2162,33 @@ mod tests {
         assert!(!state.grounded);
     }
 
+    /// On a lift, or uphill, a character rises while it stands. The jump before must not
+    /// keep it from the next one (#10378).
+    #[test]
+    fn a_character_that_lands_on_something_that_rises_can_jump_again() {
+        let mut state = CharacterMotionState::default();
+        let mut step = |jump_just_pressed: bool| {
+            step_character_2d(
+                &mut state,
+                CharacterStep2dInput { contact_grounded: true, vertical_speed: 3.0, jump_just_pressed, ..input_2d() },
+            )
+        };
+        assert_eq!(step(true), Some(6.0));
+        for _ in 0..12 {
+            assert_eq!(step(false), None);
+        }
+        assert_eq!(step(true), Some(6.0));
+    }
+
+    #[test]
+    fn a_speed_or_height_that_is_no_number_or_far_too_large_is_made_usable() {
+        assert_eq!(usable_2d(f32::NAN), 0.0);
+        assert_eq!(usable_2d(f32::INFINITY), 0.0);
+        assert_eq!(usable_2d(-3.0), 0.0);
+        assert_eq!(usable_2d(1e30), MAX_CHARACTER_VALUE_2D);
+        assert_eq!(usable_2d(5.0), 5.0);
+    }
+
     /// Walking UP a slope rises while standing on it, which is why the 2D path
     /// cannot gate on `vertical_speed <= 0` the way the kinematic path does.
     #[test]
@@ -2171,7 +2215,7 @@ mod tests {
         );
         // Falling, then touching down.
         step_character_2d(&mut state, CharacterStep2dInput { vertical_speed: -4.0, ..input_2d() });
-        assert!(!state.rising_from_jump, "past the apex the launch is over");
+        assert_eq!(state.launch_timer, 0.0, "past the apex the launch is over");
         let launch = step_character_2d(
             &mut state,
             CharacterStep2dInput { contact_grounded: true, jump_just_pressed: true, ..input_2d() },
