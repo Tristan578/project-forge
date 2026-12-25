@@ -486,8 +486,10 @@ describe('the question whether to publish', () => {
     await vi.waitFor(() => expect(screen.getByTestId('approval-action').textContent).toContain('This replaces the version'));
     expect(missingFromGame).toHaveBeenLastCalledWith('s1');
     expect(approve()).toHaveProperty('disabled', true);
+    expect(screen.getByRole('status').textContent).toBe('Checking what the published game will lack…');
     answer(parts);
     expect((await screen.findByTestId('approval-missing')).textContent).toContain(text);
+    expect(screen.getByRole('status').textContent).toBe('');
     expect(approve()).toHaveProperty('disabled', false);
   });
 

@@ -380,7 +380,7 @@ function summarizeInput(name: string, input: Record<string, unknown>): string {
 }
 
 /** For the question whether to publish: what was open when it was asked, and whether people play an earlier version now. */
-function useGameToPublish({ name, status, approvalPin }: ToolCallStatus): { game: GameToPublish | undefined; isHeld: boolean; retry: (() => void) | null; missing: string[] } {
+function useGameToPublish({ name, status, approvalPin }: ToolCallStatus): { game: GameToPublish | undefined; isHeld: boolean; retry: (() => void) | null; missing: string[]; isLookingUp: boolean } {
   const publications = usePublishStore((s) => s.publications);
   const fetchPublications = usePublishStore((s) => s.fetchPublications);
   const [missing, setMissing] = useState<string[] | null>(null);
@@ -404,7 +404,8 @@ function useGameToPublish({ name, status, approvalPin }: ToolCallStatus): { game
     });
     return () => { isGone = true; };
   }, [isChecked, startSceneId]);
-  if (name !== 'publish_game') return { game: undefined, missing: [], isHeld: false, retry: null };
+  const isLookingUp = isChecked && missing === null;
+  if (name !== 'publish_game') return { game: undefined, missing: [], isLookingUp: false, isHeld: false, retry: null };
   return {
     game: {
       projectName: pinned?.projectName,
@@ -415,7 +416,8 @@ function useGameToPublish({ name, status, approvalPin }: ToolCallStatus): { game
     },
     // Whoever agrees should know first what people will not see.
     missing: missing ?? [],
-    isHeld: isAsked && (list !== 'known' || (isChecked && missing === null)),
+    isLookingUp,
+    isHeld: isLookingUp || (isAsked && list !== 'known'),
     retry: isAsked && list === 'failed' ? () => { setList('loading'); setAttempt((n) => n + 1); } : null,
   };
 }
@@ -591,6 +593,10 @@ export function ToolCallCard({
               <p data-testid="approval-action" className="mb-1.5 text-[12px] font-medium text-rose-100">
                 {action}
               </p>
+            )}
+            {/* Always there, so that a screen reader hears what is put into it. */}
+            {toolCall.name === 'publish_game' && (
+              <p role="status" className="mb-1.5 text-[11px] text-zinc-300 empty:hidden">{publishing.isLookingUp ? 'Checking what the published game will lack…' : ''}</p>
             )}
             {publishing.missing.length > 0 && (
               <div data-testid="approval-missing" className="mb-1.5 text-[11px] text-zinc-300">
