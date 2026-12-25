@@ -5,12 +5,14 @@
 import { useEditorStore, type MaterialData, type EnvironmentData, type PostProcessingData } from '@/stores/editorStore';
 import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
-import { dismissToast, showPersistentError, showPersistentWarning } from '@/lib/toast';
+import { dismissToast, showPersistentError, showPersistentWarning, showWorking } from '@/lib/toast';
 import { answerMeshOperation, nameLeftOut } from '@/lib/engine/meshOperations';
 import { textureApplyFailureMessage } from '@/lib/engine/textureFormatGuard';
 
 /** One toast for the last refusal. It stays, because it says what to do. */
 const MESH_REFUSAL_TOAST = 'mesh-operation-refused';
+/** Up while a cut blocks the tab (#10760). */
+const MESH_WORK_TOAST = 'mesh-operation-works';
 
 export function handleMaterialEvent(
   type: string,
@@ -70,11 +72,22 @@ export function handleMaterialEvent(
       return true;
     }
 
+    // The engine waits a moment after this, so that the message is on the screen before a cut
+    // that blocks the tab.
+    case 'CSG_STARTED': {
+      const payload = castPayload<{ message: string }>(data);
+      console.log(`CSG started: ${payload.message}`);
+      dismissToast(MESH_REFUSAL_TOAST);
+      showWorking(payload.message, { id: MESH_WORK_TOAST });
+      return true;
+    }
+
     case 'CSG_COMPLETED': {
       const payload = castPayload<{ entityId: string; name: string; operation: string; requestId?: string | null }>(data);
       console.log(`CSG ${payload.operation} completed: ${payload.name} (${payload.entityId})`);
       answerMeshOperation(payload.requestId, { status: 'done', name: payload.name, entityId: payload.entityId, leftOut: '', gone: 0 });
       dismissToast(MESH_REFUSAL_TOAST);
+      dismissToast(MESH_WORK_TOAST);
       return true;
     }
 
@@ -92,6 +105,7 @@ export function handleMaterialEvent(
     case 'CSG_ERROR': {
       const payload = castPayload<{ message: string; requestId?: string | null }>(data);
       console.warn(`CSG refused: ${payload.message}`, payload.requestId ?? '');
+      dismissToast(MESH_WORK_TOAST);
       // The author pressed a button and nothing changed, so say why (#10635).
       showPersistentError(payload.message, { id: MESH_REFUSAL_TOAST });
       answerMeshOperation(payload.requestId, { status: 'refused', reason: payload.message });

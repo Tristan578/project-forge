@@ -45,6 +45,14 @@ export function showPersistentWarning(
   toast.warning(message, { duration: Infinity, closeButton: true, ...options });
 }
 
+/**
+ * Says what the editor does now. Stays until {@link dismissToast} closes it. It is there at
+ * once, without sonner's fade, because the work can block the tab right after it.
+ */
+export function showWorking(message: string, options: { id: string }): void {
+  toast.loading(message, { ...options, style: { opacity: 1, transition: 'none' } });
+}
+
 /** Close the toast raised with `id`, if it is still up. A no-op otherwise. */
 export function dismissToast(id: string): void {
   toast.dismiss(id);

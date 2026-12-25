@@ -4,9 +4,9 @@ import { createMockSetGet } from './eventTestUtils';
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: { getState: vi.fn(), setState: vi.fn(), subscribe: vi.fn() },
 }));
-vi.mock('@/lib/toast', () => ({ dismissToast: vi.fn(), showPersistentError: vi.fn(), showPersistentWarning: vi.fn() }));
+vi.mock('@/lib/toast', () => ({ dismissToast: vi.fn(), showPersistentError: vi.fn(), showPersistentWarning: vi.fn(), showWorking: vi.fn() }));
 
-import { dismissToast, showPersistentError, showPersistentWarning } from '@/lib/toast';
+import { dismissToast, showPersistentError, showPersistentWarning, showWorking } from '@/lib/toast';
 import { runMeshOperation } from '@/lib/engine/meshOperations';
 import { handleMaterialEvent } from '../materialEvents';
 
@@ -66,7 +66,19 @@ describe('a merge or a cut that is refused or done', () => {
 
   it.each([['CSG_COMPLETED', 'union'], ['PROCEDURAL_MESH_CREATED', 'combine']])('%s takes away the last refusal', (type, operation) => {
     event(type, { entityId: 'r', name: 'Cut', operation });
-    expect(dismissToast).toHaveBeenCalledExactlyOnceWith('mesh-operation-refused');
+    expect(dismissToast).toHaveBeenCalledWith('mesh-operation-refused');
+  });
+
+  // #10760: the tab does not answer during a detailed cut.
+  it.each([
+    ['CSG_COMPLETED', { entityId: 'r', name: 'Cut', operation: 'union' }],
+    ['CSG_ERROR', { message }],
+  ])('says that a slow cut works, until %s', (type, payload) => {
+    event('CSG_STARTED', { message: 'Uniting "A" and "B".', requestId: 'x' });
+    expect(showWorking).toHaveBeenCalledExactlyOnceWith('Uniting "A" and "B".', { id: 'mesh-operation-works' });
+    expect(dismissToast).not.toHaveBeenCalledWith('mesh-operation-works');
+    event(type, payload);
+    expect(dismissToast).toHaveBeenCalledWith('mesh-operation-works');
   });
 
   it('keeps the errors of other mesh commands, which name ids, in the console', () => {

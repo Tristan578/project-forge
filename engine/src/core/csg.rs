@@ -183,22 +183,13 @@ pub fn csg_to_bevy_mesh(csg_mesh: &CsgMesh<()>) -> Result<(Mesh, CsgMeshData), S
         return Err("CSG operation produced empty mesh".into());
     }
 
-    // Build Bevy Mesh
-    let mut mesh = Mesh::new(
-        PrimitiveTopology::TriangleList,
-        bevy::asset::RenderAssetUsages::default(),
-    );
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions.clone());
-    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals.clone());
-    mesh.insert_indices(Indices::U32(indices.clone()));
-
     let mesh_data = CsgMeshData {
         positions,
         normals,
         indices,
     };
 
-    Ok((mesh, mesh_data))
+    Ok((rebuild_mesh_from_data(&mesh_data), mesh_data))
 }
 
 /// Rebuild a Bevy Mesh from stored CsgMeshData (for undo/redo snapshot restore).
@@ -209,6 +200,10 @@ pub fn rebuild_mesh_from_data(data: &CsgMeshData) -> Mesh {
     );
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, data.positions.clone());
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, data.normals.clone());
+    // A cut has no texture coordinates of its own. Every other mesh has some, and one without
+    // needs a shader of its own: Chrome on Windows took 8 to 11 seconds to make it, at the
+    // first cut of each session, in which the tab did not answer (#10760).
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0_f32; 2]; data.positions.len()]);
     mesh.insert_indices(Indices::U32(data.indices.clone()));
     mesh
 }
@@ -299,6 +294,23 @@ fn too_detailed(near_a: &[CsgPolygon<()>], near_b: &[CsgPolygon<()>]) -> Option<
         }
     }
     None
+}
+
+/// From here on a cut can take a second or more in the browser, and the author is told
+/// first (`core::slow_cut`). Measured with the real engine in Chrome: two balls of the Add
+/// menu, 1,608 faces, block the tab for 0.6 to 0.9 s, and for 1.6 to 4.3 s at five times the
+/// size. Two rings, 2,900 faces, take 0.1 to 0.6 s.
+const FACES_WORTH_A_MESSAGE: usize = 1_000;
+
+/// Whether [`perform_csg`] would keep the author waiting. Linear in the faces.
+pub fn takes_long(mesh_a: &CsgMesh<()>, mesh_b: &CsgMesh<()>, operation: CsgOperation) -> bool {
+    let only_copies = operation != CsgOperation::Union
+        && (place(mesh_a, mesh_b) != Place::Near || place(mesh_b, mesh_a) != Place::Near);
+    if only_copies {
+        return false;
+    }
+    let (near_a, near_b) = (faces_near(mesh_a, mesh_b), faces_near(mesh_b, mesh_a));
+    near_a.len() + near_b.len() >= FACES_WORTH_A_MESSAGE && too_detailed(&near_a, &near_b).is_none()
 }
 
 /// Perform a CSG boolean operation on two meshes.
@@ -430,6 +442,27 @@ mod tests {
         }
     }
 
+    /// What is quick, or refused, needs no message that it can take long.
+    #[test]
+    fn only_a_cut_with_many_faces_takes_long() {
+        use CsgOperation::{Intersect, Subtract, Union};
+        let ball = |x: f32, size: f32, sectors| {
+            bevy_mesh_to_csg(&Sphere::new(size).mesh().uv(sectors, sectors / 2), &Transform::from_xyz(x, 0.0, 0.0)).unwrap()
+        };
+        for (name, a, b, slow) in [
+            ("few faces", ball(0.0, 1.0, 8), ball(0.5, 1.0, 8), false),
+            ("many faces", ball(0.0, 1.0, 32), ball(0.1, 1.0, 32), true),
+            ("too many faces", ball(0.0, 1.0, 80), ball(0.1, 1.0, 80), false),
+            ("apart", ball(0.0, 1.0, 40), ball(9.0, 1.0, 40), false),
+        ] {
+            for operation in [Union, Subtract, Intersect] {
+                assert_eq!(takes_long(&a, &b, operation), slow, "{name}, {operation:?}");
+            }
+        }
+        let (small, large) = (ball(0.0, 1.0, 40), ball(0.0, 5.0, 40));
+        assert!(!takes_long(&small, &large, Subtract) && !takes_long(&large, &small, Subtract), "one inside the other");
+    }
+
     #[test]
     fn no_two_shapes_of_the_menu_are_too_detailed() {
         for (name_a, a) in &shapes() {
@@ -439,6 +472,16 @@ mod tests {
                 assert_eq!(too_detailed(&a.polygons, &b.polygons), None, "{name_a} and {name_b}");
             }
         }
+    }
+
+    #[test]
+    fn a_cut_has_the_same_attributes_as_every_other_mesh() {
+        let [(_, cube), (_, ball), ..] = shapes();
+        let data = cut(&cube, &ball, Vec3::new(0.3, 0.2, 0.1), CsgOperation::Subtract);
+        let mesh = rebuild_mesh_from_data(&data);
+        let attributes = |mesh: &Mesh| mesh.attributes().map(|(attribute, _)| attribute.id).collect::<Vec<_>>();
+        assert_eq!(attributes(&mesh), attributes(&cube));
+        assert!(mesh.attributes().all(|(_, values)| values.len() == data.positions.len()));
     }
 
     /// Pieces are flat, so they are lit like a flat face; whole triangles keep their round look.

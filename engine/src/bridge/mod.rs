@@ -89,6 +89,8 @@ use crate::core::{
 // always-active block, so this import cannot ride the `runtime`-gated group
 // below. The set carries ordering only, never a run condition.
 use crate::core::engine_mode::{AnimationStepSet, ComponentResyncSet, ModeRestoreSet, Physics2dWriteSet, PlayCommandSet, ResyncDrainSet, in_play_mode};
+#[cfg(not(feature = "runtime"))]
+use crate::core::engine_mode::ModeFollowSet;
 
 // Editor-only imports
 #[cfg(not(feature = "runtime"))]
@@ -946,6 +948,7 @@ impl Plugin for SelectionPlugin {
                 .add_systems(Update, skeleton2d::emit_skeletal_animation2d_changes)
                 .add_systems(Update, animation::poll_animation_state.in_set(EditorSystemSet))
                 .add_systems(Update, procedural::apply_csg_requests.in_set(EditorSystemSet).in_set(PlayCommandSet))
+                .add_systems(Update, procedural::refuse_cuts_of_a_running_game.in_set(ModeFollowSet))
                 .add_systems(Update, (
                     procedural::apply_extrude_requests,
                     procedural::apply_lathe_requests,

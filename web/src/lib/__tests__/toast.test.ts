@@ -3,13 +3,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mocks = vi.hoisted(() => {
   const error = vi.fn();
   const success = vi.fn();
-  const base = Object.assign(vi.fn(), { error, success });
-  return { error, success, base };
+  const loading = vi.fn();
+  const base = Object.assign(vi.fn(), { error, success, loading });
+  return { error, success, loading, base };
 });
 
 vi.mock('sonner', () => ({ toast: mocks.base }));
 
-import { showError, showPersistentError, showSuccess, showInfo } from '../toast';
+import { showError, showPersistentError, showSuccess, showInfo, showWorking } from '../toast';
 
 /**
  * The only difference between {@link showError} and {@link showPersistentError}
@@ -22,6 +23,11 @@ import { showError, showPersistentError, showSuccess, showInfo } from '../toast'
 describe('toast', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('showWorking stays until it is dismissed by its id', () => {
+    showWorking('Uniting', { id: 'work' });
+    expect(mocks.loading).toHaveBeenCalledExactlyOnceWith('Uniting', { id: 'work', style: { opacity: 1, transition: 'none' } });
   });
 
   it('showError takes sonner default duration', () => {

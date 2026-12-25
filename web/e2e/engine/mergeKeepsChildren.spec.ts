@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
-import { E2E_TIMEOUT_INTERACTION_MS } from '../constants';
+import { E2E_TIMEOUT_INTERACTION_MS, E2E_TIMEOUT_WASM_MS } from '../constants';
 import { save } from '../lib/saveScene';
 
 type Store = typeof useEditorStore;
@@ -295,4 +295,79 @@ test('turned and mirrored shapes are as bright from outside as a cylinder @engin
   await send('update_transform', { entityId: parts[0], scale: [-1, 1, 1] });
   await page.evaluate((ids) => { (window.__EDITOR_STORE as Store).getState().combineMeshes(ids as string[], true, 'Merged'); }, parts);
   expect(await bright('Merged') / cylinder, 'merged with a mirrored part').toBeGreaterThan(0.85);
+});
+
+// #10760. The cut runs on the thread that draws, so what is not on the screen before it
+// starts is not seen until it is over. Only the real engine takes that long.
+test('a detailed union says so on the screen before it starts @engine-smoke', async ({ page, editor }, testInfo) => {
+  await editor.load();
+  await page.evaluate(() => {
+    const { spawnEntity } = (window.__EDITOR_STORE as Store).getState();
+    for (const [name, x] of [['Moon', 0], ['Sun', 0.5]] as const) {
+      const entityId = spawnEntity('sphere', name, [x, x / 2, x / 4]);
+      if (!entityId) throw new Error(`The engine did not spawn ${name}`);
+    }
+  });
+  await expect.poll(() => parents(page), soon).toMatchObject({ Moon: null, Sun: null });
+  // Large, because a cut of large balls takes longest.
+  await page.evaluate(() => {
+    for (const { name, entityId } of Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes)) {
+      if (['Moon', 'Sun'].includes(name)) window.__FORGE_DISPATCH!('update_transform', { entityId, scale: [5, 5, 5] });
+    }
+  });
+  await expect.poll(async () => (await saved(page)).Sun.transform, soon).toMatchObject({ scale: [5, 5, 5] });
+
+  // Play before the work starts: the cut is refused, and its message goes.
+  await page.evaluate(() => {
+    const { sceneGraph, csgUnion, setCompletionMode } = (window.__EDITOR_STORE as Store).getState();
+    setCompletionMode('sandbox');
+    const id = (wanted: string) => Object.values(sceneGraph.nodes).find(({ name }) => name === wanted)!.entityId;
+    csgUnion(id('Moon'), id('Sun'));
+    const log = console.log;
+    console.log = (...line: unknown[]) => {
+      log(...line);
+      if (!String(line[0]).startsWith('CSG started')) return;
+      console.log = log;
+      // Not from inside the engine's own report.
+      setTimeout(() => { (window.__EDITOR_STORE as Store).getState().play(); });
+    };
+  });
+  await expect(page.getByText('The game started first, so nothing was changed.', { exact: false })).toBeVisible(soon);
+  await expect(page.getByText('Uniting "Moon" and "Sun"', { exact: false })).toHaveCount(0, soon);
+  await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().stop(); });
+  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().engineMode), soon).toBe('edit');
+  await expect.poll(() => parents(page), soon).toMatchObject({ Moon: null, Sun: null });
+  expect(await parents(page)).not.toHaveProperty('Union Result');
+
+  // Each frame notes whether the message can be read, and the end of the work is noted too.
+  const seen = await page.evaluateHandle(() => {
+    const notes = { frames: [] as { at: number; readable: boolean }[], done: 0 };
+    const frame = () => {
+      const toast = [...document.querySelectorAll('[data-sonner-toast]')].find((one) => one.textContent?.includes('Uniting "Moon" and "Sun"'));
+      notes.frames.push({ at: performance.now(), readable: toast !== undefined && Number(getComputedStyle(toast).opacity) > 0.5 });
+      if (!notes.done) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    const log = console.log;
+    console.log = (...line: unknown[]) => {
+      if (String(line[0]).startsWith('CSG union completed')) notes.done = performance.now();
+      log(...line);
+    };
+    return notes;
+  });
+  await page.evaluate(() => {
+    const { sceneGraph, csgUnion } = (window.__EDITOR_STORE as Store).getState();
+    const id = (wanted: string) => Object.values(sceneGraph.nodes).find(({ name }) => name === wanted)!.entityId;
+    csgUnion(id('Moon'), id('Sun'));
+  });
+  await expect.poll(() => seen.evaluate(({ done }) => done), { timeout: E2E_TIMEOUT_WASM_MS }).toBeGreaterThan(0);
+
+  const { frames, done } = await seen.jsonValue();
+  const last = frames.filter(({ at }) => at < done).at(-1)!;
+  const seconds = ((done - last.at) / 1000).toFixed(1);
+  testInfo.annotations.push({ type: 'blocked', description: `The tab did not answer for ${seconds} s` });
+  console.log(`The union of two large balls kept the tab from answering for ${seconds} s`);
+  expect(last.readable, 'the last frame before the work did not show the message').toBe(true);
+  await expect(page.getByText('Uniting "Moon" and "Sun"', { exact: false })).toHaveCount(0, soon);
+  await expect.poll(() => parents(page), soon).toMatchObject({ 'Union Result': null });
 });

@@ -39,10 +39,20 @@ extern "C" {
     fn log(s: &str);
 }
 
+/// Refuse the cuts that did not start before the game did. The refusal also takes the
+/// message about their work away (#10760).
+#[cfg(not(feature = "runtime"))]
+pub(super) fn refuse_cuts_of_a_running_game(mut pending: ResMut<PendingCommands>, mode: Res<core::engine_mode::EngineMode>) {
+    for request in pending.take_cuts_of_a_running_game(*mode) {
+        events::emit_csg_error(core::mesh_refusals::GAME_STARTED, request.request_id.as_deref());
+    }
+}
+
 /// System that processes pending CSG boolean operation requests (editor-only).
 #[cfg(not(feature = "runtime"))]
 pub(super) fn apply_csg_requests(
-    mut pending: ResMut<PendingCommands>,
+    // One parameter, because this system has the sixteen that Bevy allows.
+    (mut pending, time): (ResMut<PendingCommands>, Res<Time<Real>>),
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -102,7 +112,14 @@ pub(super) fn apply_csg_requests(
     mut selection: ResMut<Selection>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
 ) {
-    for request in pending.csg_requests.drain(..) {
+    let now = time.elapsed_secs_f64();
+    let mut requests = std::collections::VecDeque::from(std::mem::take(&mut pending.csg_requests));
+    while let Some(mut request) = requests.pop_front() {
+        // The ones behind it wait too, so that all happen in the order the author chose.
+        if request.announcement.must_wait(now) {
+            requests.push_front(request);
+            break;
+        }
         let operation_name = request.operation;
 
         // 1. Find both entities
@@ -160,7 +177,13 @@ pub(super) fn apply_csg_requests(
             }
         };
 
-        // 4. Perform CSG operation
+        // 4. Perform CSG operation. A slow one starts when the author can read that it does.
+        if request.announcement.is_needed(now, || core::csg::takes_long(&csg_a, &csg_b, operation_name)) {
+            let message = core::mesh_refusals::working(operation_name, &a_name.0, &b_name.0);
+            events::emit_csg_started(&message, request.request_id.as_deref());
+            requests.push_front(request);
+            break;
+        }
         let result_csg = match core::csg::perform_csg(&csg_a, &csg_b, operation_name) {
             Ok(result) => result,
             Err(reason) => {
@@ -380,6 +403,7 @@ pub(super) fn apply_csg_requests(
 
         tracing::info!("CSG operation completed: {}", result_name);
     }
+    pending.csg_requests = requests.into();
 }
 
 /// System that processes pending extrude requests.

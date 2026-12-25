@@ -111,7 +111,9 @@ export default defineConfig({
   // e2e/engine/undoDelete.spec.ts (#10579) deletes an object with children and undoes
   // it through the real bridge: one engine boot, under the default cap.
   // e2e/engine/mergeKeepsChildren.spec.ts (#10607) does the same for a combine and a
-  // union: one engine boot each, under the default cap.
+  // union. Three more cases look at refusals (#10635), at the picture of turned and mirrored
+  // shapes (#10717), and at a union that blocks the tab (#10760): one engine boot for each of
+  // the five, under the default cap.
   // e2e/engine/stopRestores.spec.ts (#10608) lets a script delete a child and presses
   // Stop: one engine boot, under the default cap.
   // e2e/engine/saveDuringPlay.spec.ts (#10615) saves while a script changes the scene,
