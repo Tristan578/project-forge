@@ -126,18 +126,13 @@ describe('TOOLTIP_DICTIONARY', () => {
   });
 
   /**
-   * The first draft of this tooltip said a blank Target ID makes the camera
-   * "follow whichever object is selected". Nothing does that: the engine
-   * resolves a missing target to none and skips every follow arm
-   * (`game_camera.rs`), `cameraModeNeedsTarget` lists five of six modes as
-   * inert without one, and `cameraSetupExecutor` already warns "it will not
-   * move". The inspector placeholder and the docs say the same thing now, and
-   * this pins the tooltip's half (review-board round 4 on #10295).
+   * The first draft of this tooltip said that a blank Target ID follows the object that is
+   * selected. A blank target is the player (#10824).
    */
   it('does not promise that a blank camera target follows the selection', () => {
     const tooltip = TOOLTIP_DICTIONARY['gameCameraTarget']!;
     expect(tooltip).not.toMatch(/selected|selection/i);
-    expect(tooltip).toMatch(/will not move/);
+    expect(tooltip).toMatch(/blank for the player/);
   });
 
   /**
