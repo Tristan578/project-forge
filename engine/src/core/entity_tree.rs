@@ -89,7 +89,11 @@ pub fn attach_restored(
     commands.queue(move |world: &mut World| {
         for (parent, child, wanted) in links {
             let index = place_in(world, parent, Some(wanted));
-            world.entity_mut(parent).insert_children(index, &[child]);
+            // Something else in this frame can have removed the parent. A panic in a queued
+            // closure would end the engine.
+            if let Ok(mut parent) = world.get_entity_mut(parent) {
+                parent.insert_children(index, &[child]);
+            }
         }
     });
 }

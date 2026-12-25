@@ -452,3 +452,22 @@ fn an_object_moved_out_of_a_model_comes_back_to_its_place_after_the_model_was_de
     undo(&mut world);
     assert_eq!(order(&mut world), [vec![None], named(&["a", "b", "c"])].concat());
 }
+
+#[test]
+fn undo_survives_a_parent_that_is_removed_before_the_children_are_attached() {
+    use crate::core::entity_tree::attach_restored;
+    use crate::core::history::DeletedEntity;
+    let mut world = base_world();
+    let parent = spawn(&mut world, "parent", 0.0, None);
+    let child = spawn(&mut world, "child", 0.0, None);
+    let mut snapshot = EntitySnapshot::new(
+        "child".into(), EntityType::Cube, "child".into(), TransformSnapshot::from(&Transform::default()),
+    );
+    snapshot.parent_id = Some("parent".into());
+    let deleted = [DeletedEntity { snapshot, sibling_index: Some(0), world_transform: None }];
+    world.commands().entity(parent).despawn();
+    attach_restored(&mut world.commands(), &deleted, &[("child", child)].into(), |_| Some(parent));
+    world.flush();
+    assert_eq!(ids(&mut world), ["child"]);
+    assert_eq!(parent_of(&mut world, "child"), None);
+}
