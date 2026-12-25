@@ -113,6 +113,8 @@ export default defineConfig({
   // it through the real bridge: one engine boot, under the default cap.
   // e2e/engine/stopRestores.spec.ts (#10608) lets a script delete a child and presses
   // Stop: one engine boot, under the default cap.
+  // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:
+  // one engine boot, under the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,

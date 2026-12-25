@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { MAX_DIALOGUE_WORK } from '@/lib/scripting/scriptLimits';
 import { showError } from '@/lib/toast';
 
 import { nestsDeeperThan } from '@/lib/utils/nesting';
@@ -226,16 +227,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
  */
 export const MAX_DIALOGUE_HOPS = 1000;
 
-/**
- * How much work one `processCurrentNode` walk may do, on top of the hop cap, which lets
- * each hop be as large as the tree makes it.
- *
- * Every action, every condition (nested ones too), every item looked at or copied, and
- * every 100 characters of text that is compared or used as a name is one step. All of them take well under a
- * microsecond, so a walk ends in a fraction of a second. **Anything new that a walk can
- * repeat has to be paid for with `spend`, or take the same time for every tree.**
- */
-export const MAX_DIALOGUE_WORK = 1_000_000;
+export { MAX_DIALOGUE_WORK };
 
 /** A line in the developer console is far slower than the other steps. */
 const LOG_COST = 1000;

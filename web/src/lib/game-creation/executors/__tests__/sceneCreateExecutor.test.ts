@@ -20,9 +20,10 @@ function makeCtx(overrides: CtxOverrides = {}): ExecutorContext {
     store = { setScenes: vi.fn(), newScene: vi.fn(), sceneGraph: { nodes: {} } } as never,
     ...rest
   } = overrides;
+  const editor = { storeOpenScene: vi.fn(async () => null), setProjectType: vi.fn(), ...(store as object) } as unknown;
   return {
     dispatchCommand: vi.fn(),
-    getStore: () => store as ReturnType<ExecutorContext['getStore']>,
+    getStore: () => editor as ReturnType<ExecutorContext['getStore']>,
     projectType: '3d',
     userTier: 'creator',
     signal: new AbortController().signal,
@@ -63,6 +64,51 @@ describe('sceneCreateExecutor', () => {
     expect(updated.scenes.map((scene) => scene.name)).toEqual(['Keep project B', 'New B scene']);
     expect(updated.activeSceneId).toBe(updated.scenes[1].id);
     expect(updated.scenes[1].data?.metadata?.name).toBe('New B scene');
+  });
+
+  describe('the scene that is open (#10746, #10744)', () => {
+    /** What happens to it, in order. */
+    function track(overrides: Record<string, unknown> = {}) {
+      const order: string[] = [];
+      const store = {
+        projectId: 'p', sceneGraph: { nodes: {} }, setScenes: vi.fn(), newSceneRefusal: vi.fn(() => 'engine_refused'),
+        storeOpenScene: vi.fn(async () => { order.push('stored'); return null; }),
+        newScene: vi.fn(() => { order.push('replaced'); }),
+        setProjectType: vi.fn((type: string) => { order.push(type); }),
+        ...overrides,
+      };
+      return { order, store };
+    }
+
+    it('is stored, then replaced, and only then the kind changes', async () => {
+      const { order, store } = track();
+      const result = await sceneCreateExecutor.execute({ name: 'Cave' }, makeCtx({ projectType: '2d', store }));
+      expect(result.success).toBe(true);
+      expect(order).toEqual(['stored', 'replaced', '2d']);
+    });
+
+    it('stays, with its kind, when it cannot be stored', async () => {
+      const { order, store } = track({ storeOpenScene: vi.fn(async () => 'The open scene could not be stored.') });
+      const before = localStorage.length;
+      const result = await sceneCreateExecutor.execute({ name: 'Cave' }, makeCtx({ projectType: '2d', store }));
+      expect(result.error).toMatchObject({ code: 'OPEN_SCENE_NOT_STORED', userFacingMessage: expect.stringContaining('Nothing was built') });
+      expect(order).toEqual([]);
+      expect(localStorage.length).toBe(before);
+    });
+
+    it('keeps its kind when the engine refuses a new one', async () => {
+      const { order, store } = track({ newScene: vi.fn(() => false) });
+      await sceneCreateExecutor.execute({ name: 'Cave' }, makeCtx({ projectType: '2d', store }));
+      expect(order).toEqual(['stored']);
+    });
+
+    it('stays when the build is stopped while it is being stored', async () => {
+      const controller = new AbortController();
+      const { order, store } = track({ storeOpenScene: vi.fn(async () => { controller.abort(); return null; }) });
+      const result = await sceneCreateExecutor.execute({ name: 'Cave' }, makeCtx({ projectType: '2d', store, signal: controller.signal }));
+      expect(result.error?.code).toBe('ABORTED');
+      expect(order).toEqual([]);
+    });
   });
 
   it('has correct name', () => {
@@ -223,7 +269,7 @@ describe('sceneCreateExecutor', () => {
 
     // The clear is dispatched before the wait, so the engine has the request in
     // hand while we hold the frame — otherwise waiting would guarantee nothing.
-    await Promise.resolve();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
     expect(ctx.getStore().newScene).toHaveBeenCalled();
     expect(settled).toBe(false);
 

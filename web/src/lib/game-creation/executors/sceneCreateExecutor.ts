@@ -109,6 +109,22 @@ export const sceneCreateExecutor: ExecutorDefinition = {
     // is why creation was conditional; it now plans a `world_build` step that
     // spawns real geometry, so every step reaching this executor is a real scene
     // creation (PF-1138).
+    //
+    // The scene that is open can have changes that are stored nowhere, and `newScene()` below ends it
+    // (#10746). Before the snapshot, so that a step that fails later does not take them back.
+    const notStored = await ctx.getStore().storeOpenScene();
+    if (notStored !== null) {
+      return failResult(
+        makeStepError(
+          'OPEN_SCENE_NOT_STORED',
+          `The open scene was not stored, so no scene was made in its place: ${notStored}`,
+          `${notStored} Nothing was built, so that your changes to it are not lost. Save the project, then try again.`,
+        ),
+      );
+    }
+    if (ctx.signal.aborted) {
+      return failResult(makeStepError('ABORTED', 'Executor was aborted while the open scene was stored', this.userFacingErrorMessage));
+    }
     const projectId = ctx.getStore().projectId;
     // What was stored and what the editor listed before this step, taken before
     // anything is written (#10380). A project with no stored registry yet loads
@@ -214,6 +230,11 @@ export const sceneCreateExecutor: ExecutorDefinition = {
         ),
       );
     }
+
+    // The engine starts in 3D, and this is what makes a 2D game 2D: its camera, and the axes that a
+    // character moves along. Not before the open scene is gone. A plan can wait for approval, and be
+    // rejected, while that scene is on screen, and a save writes the engine's type into it (#10744).
+    store.setProjectType(ctx.projectType);
 
     // The step must not return until the engine has actually applied the
     // despawn, because JS step order is not engine frame order. `new_scene` and

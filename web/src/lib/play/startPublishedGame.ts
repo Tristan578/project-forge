@@ -21,10 +21,14 @@ export interface StartPublishedGameOptions {
   engine: Pick<PlayEngineLoadOptions, 'cdnRoot' | 'onOriginSkipped' | 'onOriginUsed'>;
   /** From here the engine owns the canvas, and a second start on the same page is not safe. */
   onCanvasTaken?: () => void;
+  /** Every other event of the engine. It takes no command while it reports one. */
+  onEvent?: (type: string, payload: unknown) => void;
   /** The payload of the engine's `RENDER_ERROR`. */
   onRenderError: (payload: unknown) => void;
   /** The engine refused a command that the game can do without. */
   onRefused: (command: OptionalCommand, error: Error) => void;
+  /** Asked before Play. After `false` the engine is returned with the scene in it, and does not play. */
+  beforePlay?: () => Promise<boolean>;
   /** What is being done from here on, and so what failed if this throws. The engine comes first. */
   onStage?: (stage: PlayerFailure) => void;
 }
@@ -35,7 +39,7 @@ export interface StartPublishedGameOptions {
  * @throws {SceneLoadCancelled} When `signal` ends the start during the scene load.
  */
 export async function startPublishedGame({
-  canvasId, scene, signal, engine, onCanvasTaken, onRenderError, onRefused, onStage,
+  canvasId, scene, signal, engine, onCanvasTaken, onEvent, onRenderError, onRefused, beforePlay, onStage,
 }: StartPublishedGameOptions): Promise<PlayEngineRuntime | null> {
   // ONE deadline across the whole sequence. Bounding each await separately
   // would let a slow-but-not-hung load spend the full budget twice over and
@@ -45,15 +49,24 @@ export async function startPublishedGame({
 
   // Engine events: input state for scripts, and render errors (#8887).
   runtime.set_event_callback((eventPayload: unknown) => {
+    let payload;
     try {
-      const payload = typeof eventPayload === 'string' ? JSON.parse(eventPayload) : eventPayload;
+      payload = typeof eventPayload === 'string' ? JSON.parse(eventPayload) : eventPayload;
+    } catch {
+      // ignore parse errors
+      return;
+    }
+    try {
       if (payload?.type === 'INPUT_STATE_CHANGED') {
         (window as unknown as Record<string, unknown>).__forgeInputState = payload.data ?? payload;
       } else if (payload?.type === RENDER_ERROR_EVENT) {
         onRenderError(payload.payload);
+      } else if (typeof payload?.type === 'string') {
+        onEvent?.(payload.type, payload.payload);
       }
-    } catch {
-      // ignore parse errors
+    } catch (error) {
+      // The engine is in the middle of a frame and cannot do anything with it.
+      console.error('[SpawnForge Play] An event of the engine could not be handled:', error);
     }
   });
 
@@ -101,6 +114,11 @@ export async function startPublishedGame({
   // unmount aborts the delay so this function finishes instead of hanging.
   await settleDelay(PLAY_ENGINE_SETTLE_MS, signal);
   if (signal.aborted) return null;
+  if (beforePlay) {
+    const mayPlay = await beforePlay();
+    if (signal.aborted) return null;
+    if (!mayPlay) return runtime;
+  }
 
   // `play` is the game starting, not a tune-up like `set_quality`: the
   // engine can refuse it (no camera, mode queue not ready), and a refusal

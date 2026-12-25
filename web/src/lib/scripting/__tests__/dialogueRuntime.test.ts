@@ -584,7 +584,7 @@ describe('limits on scripts', () => {
       }
     });
     for (let frame = 0; frame < 5; frame += 1) {
-      flood(4000);
+      flood(2500);
       post.mockClear();
       tick();
       expect(sent()).toHaveLength(1);
@@ -750,7 +750,7 @@ describe('messages from a worker that a script has taken over', () => {
       post({ type: 'commands', commands });
       post({ type: 'commands', commands: flood(500) });
       expect(sent()).toBe(MAX_COMMANDS_PER_FRAME);
-      expect(logs().filter((line) => line.includes('could not read'))).toHaveLength(1);
+      expect(logs().filter((line) => line.includes('could not be read'))).toHaveLength(1);
     },
   );
 
@@ -782,7 +782,7 @@ describe('messages from a worker that a script has taken over', () => {
 
   it('names the kind of message it could not read', () => {
     post({ type: 'dialogue_start', treeId: 7 });
-    expect(logs()).toContain('A script sent something the editor could not read ("dialogue_start"). It was ignored.');
+    expect(logs()).toContain('A script sent something that could not be read ("dialogue_start"). It was ignored.');
   });
 
   it('reports a handler that throws, once, and goes on', async () => {
