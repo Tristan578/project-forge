@@ -38,7 +38,7 @@ or paging service — see `docs/decisions/2026-09-24-no-paging-or-on-call.md`.
    - Redeploy the Worker: `cd infra/engine-cdn && npx wrangler deploy`
 5. If R2 is down:
    - Temporarily serve WASM from Vercel public directory (already present as fallback)
-   - Set `NEXT_PUBLIC_ENGINE_CDN_URL` to empty string to use local assets
+   - Set `NEXT_PUBLIC_ENGINE_CDN_URL` to empty string to use local assets. If the repository variable `PLAYER_ORIGIN` is set, delete it too, or the deployment stops (see [player-host.md](player-host.md))
 6. Re-upload if files are corrupted: run `/deploy-engine` skill
 
 ### Stripe Webhook Failure
