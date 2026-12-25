@@ -42,6 +42,7 @@ mod gltf_reflection_tests;
 pub mod history;
 pub mod input;
 pub mod json_guard;
+pub mod level;
 pub mod lighting;
 pub mod lod;
 pub mod material;

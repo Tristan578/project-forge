@@ -6,11 +6,12 @@ import { publishedGames, projects } from '@/lib/db/schema';
 import { eq, ne, and, or, isNotNull, inArray, sql } from 'drizzle-orm';
 import { moderateContent } from '@/lib/moderation/contentFilter';
 import { checkTrademark } from '@/lib/moderation/trademarkFilter';
+import { withOwnPartsOnly } from '@/lib/play/gameConversations';
 import { MAX_PLAYER_UI_BYTES, makePlayerUi } from '@/lib/play/playerGameUi';
 import { getSceneToPublish, isTooBigToSend } from '@/lib/projects/scenes';
 import { LINES_ARE_PUBLIC, LINES_ARE_PUBLIC_CODE } from '@/lib/publishing/linesArePublic';
 import { PUBLISH_LIMITS, SCENE_LIMITS } from '@/lib/projects/limits';
-import { PLAYER_UI_KEY, readSceneId, SCENE_ID_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
+import { DIALOGUE_SCENE_KEY, PLAYER_UI_KEY, readSceneId, SCENE_ID_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { toPlayerScene } from '@/lib/security/sceneForOthers';
 import { logger } from '@/lib/logging/logger';
 import { extractRequestId } from '@/lib/logging/requestContext';
@@ -271,11 +272,12 @@ async function POST_impl(request: NextRequest) {
   if (!isPublishedSceneData(startScene)) {
     return NextResponse.json({ error: 'Project has invalid scene data' }, { status: 422 });
   }
-  // The other scenes, and the screens that show only there, are not part of this game.
+  // The other scenes, the screens that show only there, and conversations that nothing here
+  // starts are not part of this game.
   // What a player or a remixer may not see is left out when the game is read (`sceneForOthers.ts`),
   // because a remix needs more of this copy than a player does.
-  const ownScene = withOwnScreensOnly(startScene);
-  const playerUi = makePlayerUi(ownScene);
+  const ownScene = withOwnPartsOnly(startScene);
+  const playerUi = makePlayerUi(withOwnScreensOnly(startScene));
   if (!playerUi) {
     return NextResponse.json(
       {
@@ -285,7 +287,8 @@ async function POST_impl(request: NextRequest) {
       { status: 413 },
     );
   }
-  if (playerUi.keys.dialogue !== undefined && body.linesArePublic !== true) {
+  // Whoever plays, remixes or forks the game can read all that is stored.
+  if (DIALOGUE_SCENE_KEY in ownScene && body.linesArePublic !== true) {
     return NextResponse.json({ error: `Nothing was published. ${LINES_ARE_PUBLIC} Publish again and agree to that.`, code: LINES_ARE_PUBLIC_CODE }, { status: 409 });
   }
   // What a remix gets, and what a player gets. Each has to fit in one answer.

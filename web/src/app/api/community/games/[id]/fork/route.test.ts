@@ -192,7 +192,8 @@ describe('POST /api/community/games/[id]/fork', () => {
     expect(values.mock.calls[0][0]).toEqual({
       userId: 'user_1', name: 'Published Game (Fork)', entityCount: 2, formatVersion: 2,
       sceneData: {
-        ...source,
+        // The empty set of conversations does not come along.
+        formatVersion: 2,
         entities: source.entities.map((entity) => ({
           ...entity, scriptData: { ...entity.scriptData, enabled: false },
         })),

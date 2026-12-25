@@ -3,11 +3,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { onGameRestart } from '@/lib/gameSession/runningSession';
 import { getLatestPlayTick, publishPlayTick, resetPlayTickBus } from '@/lib/playtest/playTickBus';
-import { useDialogueStore } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
 import type { GameCameraData } from '@/stores/slices/types';
 import * as toasts from '@/lib/toast';
+import { createInitialProject, createScene, type ProjectScenes } from '@/lib/scenes/sceneManager';
+import { emptySceneFile } from '@/lib/scenes/sceneValidation';
 import { createEditorSessionHost, resetEditorSession } from '../editorScriptHost';
+
+const stored = vi.hoisted((): { list: unknown } => ({ list: null }));
+vi.mock('@/lib/scenes/sceneManager', async (original) => ({
+  ...await original<typeof import('@/lib/scenes/sceneManager')>(),
+  loadProjectScenes: () => stored.list as ProjectScenes,
+}));
 
 const store = () => useEditorStore.getState();
 const authored: GameCameraData = { mode: 'thirdPersonFollow', targetEntity: 'hero', followDistance: 5 };
@@ -26,29 +33,28 @@ beforeEach(() => {
 
 describe('the editor as a place to play in', () => {
   const play = () => {
-    host.begin(false);
+    host.begin(false, 0);
     const { output } = host.scripts()!;
     output.camera({ followDistance: 9 });
     output.score(3);
     output.hud([element]);
     host.won();
-    useDialogueStore.setState({ runtime: { ...useDialogueStore.getState().runtime, isActive: true } });
     publishPlayTick({ entities: {}, inputState: { pressed: {}, axes: {} }, elapsedMs: 1 });
   };
 
   it('takes the messages about slow scripts away with the next Play', () => {
     const warning = vi.spyOn(toasts, 'showPersistentWarning').mockImplementation(() => {});
     const dismiss = vi.spyOn(toasts, 'dismissToast').mockImplementation(() => {});
-    host.begin(false);
+    host.begin(false, 0);
     dismiss.mockClear();
     host.scripts()!.output.scriptsSlow!(['Hero']);
     host.scripts()!.output.scriptsSlow!(['Hero', 'Door']);
     expect(warning.mock.calls.map(([message]) => message)).toEqual([expect.stringContaining('The script of "Hero" is slow'), expect.stringContaining('Those of "Hero" and "Door" take the most time')]);
     const ids = warning.mock.calls.map(([, { id }]) => id);
-    host.begin(false);
+    host.begin(false, 0);
     expect(dismiss.mock.calls.map(([id]) => id)).toEqual(expect.arrayContaining(ids));
     dismiss.mockClear();
-    host.begin(false);
+    host.begin(false, 0);
     expect(dismiss.mock.calls.map(([id]) => id)).toEqual(['stopped-scripts']);
     warning.mockRestore();
     dismiss.mockRestore();
@@ -57,9 +63,8 @@ describe('the editor as a place to play in', () => {
   it('starts again with nothing of the last game', () => {
     play();
     expect(store().allGameCameras.cam).toMatchObject({ followDistance: 9 });
-    host.begin(true);
+    host.begin(true, 0);
     expect(store()).toMatchObject({ allGameCameras: { cam: authored, other: authored }, hudElements: [], gameWon: false, gameScore: 0 });
-    expect(useDialogueStore.getState().runtime.isActive).toBe(false);
     expect(getLatestPlayTick()).toBeNull();
   });
 
@@ -82,5 +87,70 @@ describe('the editor as a place to play in', () => {
     end();
     host.restarting!();
     expect(told).toHaveBeenCalledOnce();
+  });
+});
+
+describe('another scene of the project as a level', () => {
+  const send = vi.fn(() => ({ success: true }));
+  const cave = {
+    ...emptySceneFile('Cave', '3d'),
+    entities: [
+      { entityId: 'hero', name: 'Diver', scriptData: { source: 'dive()', enabled: true }, gameCameraData: null },
+      { entityId: 'pearl', name: 'Pearl', gameComponents: { components: [{ type: 'collectible', value: 20, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 0 }] } },
+    ],
+  };
+  const withLevels = () => {
+    let project = createInitialProject();
+    const open = project.activeSceneId;
+    const made = [['Cave', cave], ['Map', emptySceneFile('Map', '2d')], ['New', null]] as const;
+    for (const [name, data] of made) {
+      const added = createScene(project, name, '3d');
+      project = { ...added.project, scenes: added.project.scenes.map((scene) => (scene.id === added.sceneId ? { ...scene, data: data as typeof scene.data } : scene)) };
+    }
+    stored.list = project;
+    useEditorStore.setState({
+      projectId: null, projectType: '3d', scenes: project.scenes.map(({ id, name, isStartScene }) => ({ id, name, isStartScene })), activeSceneId: open,
+      sceneGraph: { rootIds: ['hero'], nodes: { hero: { entityId: 'hero', name: 'Hero', parentId: null, children: [], components: [], visible: true } } },
+    });
+    host = createEditorSessionHost({ handle_command: send } as never, vi.fn(), vi.fn());
+    return project.scenes;
+  };
+
+  it('is found by its name, and one that cannot be played says why', () => {
+    const [open, second] = withLevels();
+    const { find } = host.levels!;
+    expect(find(open.name)).toEqual({ level: null });
+    expect(find('Cave')).toEqual({ level: { name: 'Cave', scene: { ...cave, sceneId: second.id } } });
+    expect(find('New')).toMatchObject({ level: { scene: { entities: [], metadata: { projectType: '3d' } } } });
+    expect(find('Map')).toContain('is 2D, and this game is 3D');
+    expect(find('Cav')).toContain('"Cave"');
+  });
+
+  it('plays with what is in its file, writes nothing to the open scene, and gives way to it whole', () => {
+    const [, second] = withLevels();
+    host.begin(false, 0);
+    const first = host.scripts()!.game;
+    const { level } = host.levels!.find('Cave') as { level: NonNullable<Parameters<NonNullable<typeof host.levels>['enter']>[0]> };
+    host.levels!.enter(level);
+    host.begin(true, 7);
+    expect(store().gameScore).toBe(7);
+    const { game, output } = host.scripts()!;
+    expect(game.scripts()).toEqual([{ entityId: 'hero', source: 'dive()', enabled: true }]);
+    expect(game.entities().map(({ name }) => name)).toEqual(['Diver', 'Pearl']);
+    expect(game.scenes().current).toBe('Cave');
+    expect([host.ui().sceneId, host.valueOfCollectible('pearl'), host.valueOfCollectible('gem')]).toEqual([second.id, 20, 0]);
+    output.camera({ followDistance: 99 });
+    expect(store().allGameCameras).toEqual({ cam: authored, other: authored });
+
+    // The hierarchy still shows the level, and the person has selected something in it.
+    useEditorStore.setState({
+      sceneGraph: { rootIds: [], nodes: {} },
+      allScripts: { ...store().allScripts, pearl: { source: 'shine()', enabled: true } },
+    });
+    host.levels!.enter(null);
+    host.begin(true, 0);
+    const again = host.scripts()!.game;
+    expect(again.scripts()).toEqual(first.scripts());
+    expect(again.entities()).toEqual([{ entityId: 'hero', name: 'Hero', type: 'unknown' }]);
   });
 });

@@ -130,6 +130,7 @@ pub(super) fn apply_mode_change_requests(
                     let snapshot_query = queries.p0();
                     *snapshot = crate::core::engine_mode::snapshot_scene(&snapshot_query, &script_audio_query, &reverb_particle_shader_query, &csg_sprite_physics2d_query, &procedural_joint_game_query, &tilemap_skeleton2d_query, &selection, &bus_config);
                 }
+                snapshot.game_starts = true;
                 // Clear selection for play mode
                 selection.clear();
                 selection_events.write(SelectionChangedEvent {

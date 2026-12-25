@@ -40,11 +40,11 @@ forge.scene.load("Level 2");
 // Load with a transition effect
 forge.scene.load("Boss Arena", {
   type: "fade",
-  duration: 0.5,
+  duration: 500,
   color: "#000000",
 });
 
-// Restart the current scene (e.g. for a "Try Again" button)
+// Start the current scene again (e.g. for a "Try Again" button)
 forge.scene.restart();
 
 // Get the name of the currently active scene
@@ -56,6 +56,21 @@ forge.log("All scenes: " + allScenes.join(", "));
 ```
 
 See the [Scene Transitions](./scene-transitions.md) guide for the full list of transition options.
+
+### What goes on to the next scene
+
+| | `forge.scene.load` | `forge.scene.restart` | "Restart game" and "Play again" buttons |
+|---|---|---|---|
+| Scene | The named one | The one that plays | The one that was open at Play |
+| Score | Kept | 0 | 0 |
+| `forge.state` | Kept | Empty | Empty |
+| Objects, menus, HUDs, health | As at the start | As at the start | As at the start |
+
+So a script passes lives or items on with `forge.state.set("lives", 2)`. Values that are plain data go on, up to 500,000 characters together.
+
+The other scenes play as you last left them in the editor. Your open scene is safe: a save during Play stores it, and Stop brings it back. Both scenes have to be 2D, or both 3D. If a scene does not exist or cannot be played, the script console says why, and the game goes on.
+
+Published and exported games have only one scene for now, so `forge.scene.load` does nothing there.
 
 ## Organizing Multiple Scenes
 
@@ -71,7 +86,7 @@ These belong to the project, not to a scene. Build a HUD once in the UI Builder 
 
 For a screen that belongs in some scenes only, such as a main menu, select it in the UI Builder and set **Show in** to **Chosen scenes**. A copy of a scene shows the same screens as the original.
 
-During Play, what scripts wrote on a screen, such as a score, stays when the scene changes.
+During Play, the values of `forge.state` stay on the screens when the scene changes. A text that a script set directly on a widget does not.
 
 ## Tips
 

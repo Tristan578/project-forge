@@ -44,7 +44,10 @@ describe('the conversations of a published game', () => {
     ['nothing starts one', [], []],
     ['a Dialogue Trigger names one', [trigger('two')], ['two']],
     ['a Dialogue Trigger names one that is gone', [trigger('three')], []],
-    ['a script that is on uses them', [script('forge.dialogue.start("o" + "ne")')], ['one', 'two']],
+    ['a script that is on names one', [script('forge.dialogue.onEnd(next); if (!forge.dialogue.isActive()) forge.dialogue.start("two"); forge.dialogue.setVariable("two", "x", 1)')], ['two']],
+    ['a script puts the id together', [script('forge.dialogue.start("o" + "ne")')], ['one', 'two']],
+    ['a script fills the id in', [script('forge.dialogue.start(`${name}`)')], ['one', 'two']],
+    ['a script gives the calls another name', [script('const { start } = forge.dialogue; start("one")')], ['one', 'two']],
     ['a script that is off uses them', [script('forge.dialogue.start("one")', false)], []],
     ['a script does something else', [script('forge.log("one")')], []],
   ])('are those that the scene can start, when %s', (_when, entities, ids) => {
