@@ -3,10 +3,11 @@
  * the menus (`playerGameUi.ts`). Every line of what is sent can be read in the page, so only the
  * conversations that this scene can start are, and nothing that only the editor uses.
  */
-import { readDialogueTrees, type ActionNode, type ChoiceNode, type Condition, type ConditionNode, type DialogueAction, type DialogueChoice, type DialogueNode, type DialogueTree, type EndNode, type TextNode } from '@/lib/dialogue/trees';
-import { readPlayDataFromSceneData } from '@/lib/scenes/scenePlayData';
+import type {
+  ActionNode, ChoiceNode, Condition, ConditionNode, DialogueAction, DialogueChoice, DialogueNode, DialogueTree, EndNode, TextNode,
+} from '@/lib/dialogue/trees';
 import { DIALOGUE_SCENE_KEY } from '@/lib/scenes/sceneSetKeys';
-import { readSceneScripts } from '@/lib/scripting/sceneScripts';
+import { conversationsOfGame } from './gameConversations';
 import { fields, isRecord, list, type KeysOfUnion, type Rule, type Rules } from './sentFields';
 
 const same: Rule = (value) => value;
@@ -38,9 +39,6 @@ const tree = fields({
   name: null,
 } satisfies Rules<DialogueTree>);
 
-/** A script can put the id of a conversation together, so one that uses them can start any. */
-const USES_DIALOGUE = /dialogue/i;
-
 export interface PlayerDialogue {
   /** What to store and send under `DIALOGUE_SCENE_KEY`. Absent when this scene starts no conversation. */
   dialogue?: string;
@@ -48,22 +46,10 @@ export interface PlayerDialogue {
   isMissing: boolean;
 }
 
-/** @param scene The scene to publish. It can hold anything. */
+/** @param scene The scene to publish, from before anything was taken out of it. It can hold anything. */
 export function makePlayerDialogue(scene: Record<string, unknown>): PlayerDialogue {
-  const raw = scene[DIALOGUE_SCENE_KEY];
-  if (typeof raw !== 'string') return { isMissing: false };
-  let read: ReturnType<typeof readDialogueTrees>;
-  try {
-    const data: unknown = JSON.parse(raw);
-    read = readDialogueTrees(isRecord(data) ? data.trees : null);
-  } catch {
-    return { isMissing: true };
-  }
-  const isMissing = read.dropped.length > 0;
-  const startsAny = readSceneScripts(scene).scripts.some(({ source }) => USES_DIALOGUE.test(source));
-  const named = new Set(Object.values(readPlayDataFromSceneData(scene).allGameComponents).flat()
-    .flatMap((component) => (component.type === 'dialogueTrigger' ? [component.dialogueTrigger.treeId] : [])));
-  const sent = Object.entries(read.trees).filter(([id]) => startsAny || named.has(id));
+  const { trees, hasUnreadable: isMissing } = conversationsOfGame(scene[DIALOGUE_SCENE_KEY], [scene]);
+  const sent = Object.entries(trees);
   if (sent.length === 0) return { isMissing };
   return { dialogue: JSON.stringify({ version: 1, trees: Object.fromEntries(sent.map(([id, value]) => [id, tree(value)])) }), isMissing };
 }
