@@ -2,6 +2,7 @@
 
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, ArrowLeft } from 'lucide-react';
+import { RescueWork } from './RescueWork';
 import { captureException } from '@/lib/monitoring/sentry-client';
 
 interface Props { children: ReactNode; }
@@ -61,6 +62,7 @@ export class EditorErrorBoundary extends Component<Props, State> {
                 <h1 className="text-xl font-bold text-white">Something went wrong</h1>
               </div>
               <p className="mb-4 text-sm text-zinc-300">The editor encountered an unexpected error. You can try reloading the page or return to the dashboard.</p>
+              <RescueWork />
               {process.env.NODE_ENV === 'development' && this.state.error && (
                 <details className="mb-4 rounded border border-zinc-700 bg-zinc-950 p-3">
                   <summary className="cursor-pointer text-xs font-semibold text-zinc-400">Technical Details</summary>
