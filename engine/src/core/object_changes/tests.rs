@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use serde_json::{json, Value};
 
-use super::{all_samples, apply_object_changes, WAIT_FRAMES};
+use super::{all_samples, apply_object_changes, editor_only, has_object_changes, WAIT_FRAMES};
 use crate::core::commands;
 use crate::core::component_resync::ComponentResync;
 use crate::core::entity_factory::{apply_redo_requests, apply_undo_requests};
@@ -42,7 +42,7 @@ impl Scene {
             .insert_resource(Assets::<Mesh>::default())
             .insert_resource(Assets::<StandardMaterial>::default())
             .init_resource::<PendingCommands>()
-            .add_systems(Update, (apply_object_changes, apply_undo_requests, apply_redo_requests).chain());
+            .add_systems(Update, (apply_object_changes.run_if(has_object_changes), apply_undo_requests, apply_redo_requests).chain());
         register_pending_commands(&mut *app.world_mut().resource_mut::<PendingCommands>() as *mut _);
         let mut scene = Self(app);
         scene.make("box");
@@ -56,9 +56,13 @@ impl Scene {
     }
 
     /// Through the same door as the browser.
-    fn send(&mut self, (command, fields): &Sample) {
+    fn send(&mut self, sample: &Sample) {
+        self.send_to("box", sample);
+    }
+
+    fn send_to(&mut self, id: &str, (command, fields): &Sample) {
         let mut payload = fields.clone();
-        payload["entityId"] = json!("box");
+        payload["entityId"] = json!(id);
         let answer = commands::dispatch(command, payload);
         assert!(answer.is_ok(), "{command} was refused: {answer:?}");
     }
@@ -68,8 +72,12 @@ impl Scene {
     }
 
     fn state(&mut self, samples: &Samples) -> Option<String> {
+        self.state_of("box", samples)
+    }
+
+    fn state_of(&mut self, id: &str, samples: &Samples) -> Option<String> {
         let world = self.0.world_mut();
-        let entity = world.query::<(Entity, &EntityId)>().iter(world).find(|(_, id)| id.0 == "box").expect("the box").0;
+        let entity = world.query::<(Entity, &EntityId)>().iter(world).find(|(_, found)| found.0 == id).expect("the object").0;
         (samples.state)(world.entity(entity))
     }
 
@@ -181,6 +189,55 @@ fn a_change_waits_a_moment_for_its_object_and_keeps_its_place() {
             assert!(scene.0.world().resource::<PendingCommands>().object_changes.is_empty());
         }
     }
+}
+
+#[test]
+fn two_objects_in_one_frame_keep_what_is_theirs() {
+    for (component, samples) in all_samples() {
+        let mut scene = Scene::new();
+        scene.make("other");
+        scene.send(&samples.set[0]);
+        scene.send_to("other", &samples.set[0]);
+        scene.send(&samples.remove);
+        scene.frame();
+        assert_eq!(scene.state(&samples), None, "{component}");
+        assert!(scene.state_of("other", &samples).is_some(), "{component}");
+    }
+}
+
+/// They were for the scene that closes. What is sent after the command is for the new one.
+#[test]
+fn opening_a_scene_forgets_the_changes_before_it_and_keeps_those_after_it() {
+    for (component, samples) in all_samples() {
+        for open in [("new_scene", json!({})), ("load_scene", json!({ "json": crate::core::scene_file::test_scene_json() }))] {
+            let mut scene = Scene::new();
+            scene.send(&samples.set[0]);
+            scene.send(&samples.remove);
+            assert!(commands::dispatch(open.0, open.1.clone()).is_ok(), "{} was refused", open.0);
+            scene.send(&samples.set[0]);
+            assert_eq!(scene.0.world().resource::<PendingCommands>().object_changes.len(), 1, "{component}, {}", open.0);
+        }
+    }
+}
+
+/// It waits because its object is deleted, and undo can bring that back.
+#[test]
+fn undo_forgets_a_change_that_waits() {
+    for (component, samples) in all_samples() {
+        let mut scene = Scene::new();
+        scene.send(&samples.set[0]);
+        scene.frame();
+        scene.send_to("deleted", &samples.set[0]);
+        queue_undo_from_bridge();
+        scene.frame();
+        assert!(scene.0.world().resource::<PendingCommands>().object_changes.is_empty(), "{component}");
+    }
+}
+
+/// What a published game cannot change, by name, so that it does not grow unseen.
+#[test]
+fn published_games_can_change_everything_but_game_components() {
+    assert_eq!(editor_only(), ["GameComponents"]);
 }
 
 /// A queue of its own for removing or switching brings the fault back that this module repairs.

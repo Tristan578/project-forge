@@ -6,6 +6,7 @@ use crate::core::reverb_zone::{ReverbZoneCommand, ReverbZoneResync};
 
 // === Request Structs ===
 
+/// One queue for setting and removing, so that the last one sent counts (#10748).
 #[derive(Debug, Clone)]
 pub struct AudioPlayback {
     pub entity_id: String,

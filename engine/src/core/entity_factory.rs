@@ -1635,6 +1635,7 @@ pub fn apply_undo_requests(
     }
 
     if let Some(action) = history.pop_undo() {
+        super::object_changes::forget_waiting_changes();
         if let UndoableAction::QualityChange { old_settings, .. } = &action {
             *quality = old_settings.clone();
         } else {
@@ -1671,6 +1672,7 @@ pub fn apply_redo_requests(
     }
 
     if let Some(action) = history.pop_redo() {
+        super::object_changes::forget_waiting_changes();
         if let UndoableAction::QualityChange { new_settings, .. } = &action {
             *quality = new_settings.clone();
         } else {

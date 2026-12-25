@@ -88,6 +88,7 @@ use crate::core::{
 // NOT editor-only: `apply_reverb_zone_commands` is registered in the
 // always-active block, so this import cannot ride the `runtime`-gated group
 // below. The set carries ordering only, never a run condition.
+use crate::core::object_changes::ObjectChangeSet;
 use crate::core::engine_mode::{AnimationStepSet, ComponentResyncSet, ModeRestoreSet, Physics2dWriteSet, PlayCommandSet, ResyncDrainSet, in_play_mode};
 
 // Editor-only imports
@@ -549,10 +550,23 @@ impl Plugin for SelectionPlugin {
                 physics::apply_physics_updates,
             ).chain().in_set(PlayCommandSet))
             .add_systems(Update, physics::apply_force_applications.in_set(PlayCommandSet))
-            // After the systems that make objects, so that one can be made and changed in one frame.
-            .add_systems(Update, core::object_changes::apply_object_changes.in_set(PlayCommandSet)
+            // An object can be made and changed, or changed and used or deleted, in one frame.
+            // The systems that only the editor has are further down.
+            .add_systems(Update, core::object_changes::apply_object_changes.in_set(PlayCommandSet).in_set(ObjectChangeSet)
+                .run_if(core::object_changes::has_object_changes))
+            .configure_sets(Update, ObjectChangeSet
+                .after(scene_io::apply_scene_load)
                 .after(entity_factory::apply_spawn_requests)
-                .after(sprite::apply_spawn_sprite_requests))
+                .after(sprite::apply_spawn_sprite_requests)
+                .before(physics::apply_force_applications)
+                .before(physics::apply_force_applications2d)
+                .before(physics::apply_impulse_applications2d)
+                .before(physics::apply_linear_velocity2d_sets)
+                .before(physics::apply_angular_velocity2d_sets)
+                .before(audio::apply_audio_playback)
+                .before(particles::apply_particle_playback)
+                .before(entity_factory::apply_delete_requests)
+                .before(component_resync::apply_component_resyncs))
             // 2D Physics systems (always-active, metadata-only).
             //
             // The toggle/update pair is `.chain()`ed, and the order is load-bearing:
@@ -866,6 +880,20 @@ impl Plugin for SelectionPlugin {
                 // because `EditorApplySet` has no members in a `runtime` build —
                 // the drains themselves stay unconditional.
                 .configure_sets(Update, ResyncDrainSet.after(EditorApplySet))
+                .configure_sets(Update, ObjectChangeSet
+                    .after(scene_io::apply_new_scene)
+                    .after(scene_io::apply_gltf_import)
+                    .after(scene_io::apply_place_asset)
+                    .after(mesh_ops::apply_instantiate_prefab)
+                    .after(mesh_ops::apply_array_requests)
+                    .after(mesh_ops::apply_combine_requests)
+                    .after(procedural::apply_csg_requests)
+                    .after(procedural::apply_extrude_requests)
+                    .after(procedural::apply_lathe_requests)
+                    .after(entity_factory::apply_duplicate_requests)
+                    .after(entity_factory::apply_terrain_spawn_requests)
+                    .before(entity_factory::apply_undo_requests)
+                    .before(entity_factory::apply_redo_requests))
                 .add_systems(Update, (
                     core_systems::apply_pending_renames,
                     core_systems::apply_pending_snap_settings,

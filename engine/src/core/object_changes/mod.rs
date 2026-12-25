@@ -28,7 +28,9 @@ mod tests;
 pub use audio::{AudioChange, AudioPatch};
 pub use game_components::GameComponentChange;
 pub use particles::ParticleEffectChange;
-pub use queue::{apply_object_changes, change_object, QueuedObjectChange, WAIT_FRAMES};
+pub use queue::{
+    apply_object_changes, change_object, forget_waiting_changes, has_object_changes, ObjectChangeSet, QueuedObjectChange, WAIT_FRAMES,
+};
 pub use script::ScriptChange;
 
 /// What a change did. A change that did nothing gives `None` instead.
@@ -41,6 +43,9 @@ pub struct Applied {
 
 /// One change to one component.
 pub trait ApplyToObject {
+    /// Why published games ignore this change. Most components can change there.
+    const EDITOR_ONLY: Option<&'static str> = None;
+
     /// `object` is as all earlier changes left it, also those of this frame.
     fn apply_to(self, entity_id: &str, object: &mut EntityWorldMut) -> Option<Applied>;
 
@@ -66,7 +71,13 @@ macro_rules! object_changes {
         impl ObjectChange {
             fn apply_to(self, entity_id: &str, object: &mut EntityWorldMut) -> Option<Applied> {
                 match self {
-                    $(Self::$component(change) => change.apply_to(entity_id, object),)+
+                    $(Self::$component(change) => {
+                        if let (true, Some(reason)) = (cfg!(feature = "runtime"), <$change as ApplyToObject>::EDITOR_ONLY) {
+                            tracing::debug!("{} of '{entity_id}' did not change: {reason}", stringify!($component));
+                            return None;
+                        }
+                        change.apply_to(entity_id, object)
+                    })+
                 }
             }
         }
@@ -74,6 +85,12 @@ macro_rules! object_changes {
         #[cfg(test)]
         fn all_samples() -> Vec<(&'static str, tests::Samples)> {
             vec![$((stringify!($component), <$change as ApplyToObject>::samples()),)+]
+        }
+
+        #[cfg(test)]
+        fn editor_only() -> Vec<&'static str> {
+            [$((stringify!($component), <$change as ApplyToObject>::EDITOR_ONLY),)+]
+                .into_iter().filter_map(|(component, reason)| reason.map(|_| component)).collect()
         }
     };
 }

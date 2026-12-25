@@ -15,11 +15,9 @@ pub enum GameComponentChange {
 }
 
 impl ApplyToObject for GameComponentChange {
+    const EDITOR_ONLY: Option<&'static str> = Some("a published game brings its components with the scene");
+
     fn apply_to(self, entity_id: &str, object: &mut EntityWorldMut) -> Option<Applied> {
-        // Published games bring their components with the scene, and cannot change them.
-        if cfg!(feature = "runtime") {
-            return None;
-        }
         let old_components = object.get::<GameComponents>().cloned();
         let mut components = match (&old_components, &self) {
             (Some(components), _) => components.clone(),

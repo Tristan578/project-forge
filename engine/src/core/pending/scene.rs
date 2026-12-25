@@ -94,12 +94,14 @@ impl PendingCommands {
     /// that is sent after it is for the new scene, and is applied after the load.
     pub fn queue_scene_load(&mut self, request: SceneLoadRequest) {
         self.audio_bus_changes.clear();
+        self.object_changes.clear();
         self.scene_load_requests.push(request);
     }
 
     /// See [`Self::queue_scene_load`] for the mixer.
     pub fn queue_new_scene(&mut self) {
         self.audio_bus_changes.clear();
+        self.object_changes.clear();
         self.new_scene_requests.push(NewSceneRequest);
     }
 

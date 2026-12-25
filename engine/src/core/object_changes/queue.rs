@@ -36,12 +36,26 @@ pub fn change_object(entity_id: String, change: impl Into<ObjectChange>) -> Resu
         .ok_or_else(|| "PendingCommands resource not initialized".to_string())
 }
 
+/// The place of [`apply_object_changes`]. `bridge/mod.rs` puts it after everything that makes
+/// objects and opens scenes, and before what uses, deletes or undoes. `schedule_smoke` pins that.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ObjectChangeSet;
+
+/// The run condition: the system needs the whole world for itself, which a frame without changes
+/// should not pay for.
+pub fn has_object_changes(pending: Option<Res<PendingCommands>>) -> bool {
+    pending.is_some_and(|pending| !pending.object_changes.is_empty())
+}
+
+/// Undo can bring an object back that a change waits for. It was sent after the object had been
+/// deleted, so it is not for the one that comes back.
+pub fn forget_waiting_changes() {
+    super::super::pending::with_pending(|pending| pending.object_changes.clear());
+}
+
 /// Apply all queued changes, one after the other, directly to the world.
 pub fn apply_object_changes(world: &mut World) {
-    let Some(mut pending) = world.get_resource_mut::<PendingCommands>() else { return };
-    if pending.object_changes.is_empty() {
-        return;
-    }
+    let mut pending = world.resource_mut::<PendingCommands>();
     let changes: Vec<QueuedObjectChange> = pending.object_changes.drain(..).collect();
 
     let wanted: HashSet<&str> = changes.iter().map(|queued| queued.entity_id.as_str()).collect();

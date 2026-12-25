@@ -1108,6 +1108,49 @@ fn deletes_are_applied_before_undo() {
     ));
 }
 
+/// Changes to objects have one system and one place, so its order against all others is here.
+#[test]
+fn changes_to_objects_come_after_what_makes_them_and_before_what_uses_them() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    let places: String = code
+        .split(".configure_sets(Update,ObjectChangeSet")
+        .skip(1)
+        .map(|rest| rest.split_once("))").map_or(rest, |(place, _)| place).to_string() + ")")
+        .collect();
+    // Whatever makes an object under a known id, and whatever opens a scene.
+    let mut makers = vec!["scene_io::apply_scene_load".to_string(), "scene_io::apply_new_scene".to_string()];
+    for (module, source) in [
+        ("entity_factory", include_str!("entity_factory.rs")),
+        ("sprite", include_str!("../bridge/sprite.rs")),
+        ("procedural", include_str!("../bridge/procedural.rs")),
+        ("mesh_ops", include_str!("../bridge/mesh_ops.rs")),
+        ("scene_io", include_str!("../bridge/scene_io.rs")),
+    ] {
+        for function in source.split("#[cfg(test)]").next().unwrap().split("\npub").skip(1) {
+            let Some(name) = function.split("fn apply_").nth(1).and_then(|rest| rest.split('(').next()) else { continue };
+            let system = format!("{module}::apply_{name}");
+            // Undo, deletes and the glTF children have an order of their own. The project type makes
+            // a camera of the editor, which no command names.
+            let own = ["undo_requests", "redo_requests", "delete_requests", "gltf_scene_spawn", "project_type_changes"].contains(&name);
+            if !own && (function.contains(".spawn(") || function.contains("spawn_from_snapshot(")) && code.contains(&system) {
+                makers.push(system);
+            }
+        }
+    }
+    assert!(makers.len() >= 10, "the systems that make objects are not found: {makers:?}");
+    for maker in makers {
+        assert!(places.contains(&format!(".after({maker})")), "no `.after({maker})` for ObjectChangeSet");
+    }
+    for user in [
+        "physics::apply_force_applications", "physics::apply_force_applications2d", "physics::apply_impulse_applications2d",
+        "physics::apply_linear_velocity2d_sets", "physics::apply_angular_velocity2d_sets", "audio::apply_audio_playback",
+        "particles::apply_particle_playback", "entity_factory::apply_delete_requests", "entity_factory::apply_undo_requests",
+        "entity_factory::apply_redo_requests", "component_resync::apply_component_resyncs",
+    ] {
+        assert!(places.contains(&format!(".before({user})")), "no `.before({user})` for ObjectChangeSet");
+    }
+}
+
 /// Physics that is switched on and changed in one frame keeps the change: the toggle adds
 /// the data that the update writes to (#10666).
 #[test]
