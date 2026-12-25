@@ -146,7 +146,7 @@ One file per panel/inspector — `ls web/src/components/editor/` for the current
 - `engine/commandPayloadGuard.ts` — Depth + container-count bounds enforced at all three dispatch chokepoints (`editorStore`'s dispatcher wrappers, `useEngine.sendCommand`/`sendCommandBatch`, and `useScriptRunner.dispatchCommand`, the one that carries user-script payloads), the last points where a payload is still a JS object. The engine's own guard cannot cover the wasm path: `serde_wasm_bindgen` builds the `Value` recursively before any Rust runs. Numbers are pinned against `engine/src/core/json_guard.rs` by its test, and `__tests__/dispatchChokepoints.test.ts` fails if a fourth path into `handle_command` appears unaccounted for (PF-1149). Must stay free of `@/stores` / `@/hooks` value-imports
 - `scripting/` — Web Worker sandbox, forge.* API types, templates. `groundedRegistry.ts` mirrors kinematic ground contact from `CHARACTER_GROUNDED_CHANGED` (a `Map`, because the entity id comes off the engine wire) and backs the synchronous `forge.physics.isGrounded`; `useScriptRunner` ships the snapshot on `init` and every `tick`. NB `forgeTypes.ts` is ONE template literal — a backtick in a doc comment terminates it (PF-1214)
 - `audio/` — Web Audio API manager (spatial, per-entity nodes)
-- `export/` — Export pipeline (scriptBundler, assetPackager, gameTemplate)
+- `export/` — Export pipeline (assetPackager, gameTemplate, zipExporter). The game in the file runs `src/player/exported/main.ts`, bundled as text by `scripts/exported-player-loader.cjs`
 - `projects/` — Cloud project CRUD, tier-based limits
 - `auth/` — Clerk helpers, user DB sync
 - `tokens/` — Token balance/deduction

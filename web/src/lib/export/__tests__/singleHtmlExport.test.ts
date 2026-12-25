@@ -15,7 +15,7 @@ function makeBaseOptions(overrides: Partial<Parameters<typeof generateGameHTML>[
     bgColor: '#000000',
     resolution: 'responsive' as const,
     sceneData: '{"entities":[]}',
-    scriptBundle: '',
+    player: '/* player */',
     includeDebug: false,
     ...overrides,
   };
@@ -76,9 +76,9 @@ describe('single-HTML export with embedded WASM', () => {
       expect(html).toContain('charCodeAt');
     });
 
-    it('should pass decoded WASM binary to init_wasm', () => {
+    it('should pass the decoded WASM binary to the module', () => {
       const html = generateGameHTML(makeBaseOptions({ embeddedWasm: mockWasm }));
-      expect(html).toContain('init_wasm(wasmBytes.buffer)');
+      expect(html).toContain('wasm_module.default(wasmBytes.buffer)');
     });
 
     it('should include webgpu fallback to webgl2', () => {
@@ -106,10 +106,10 @@ describe('single-HTML export with embedded WASM', () => {
       expect(html).not.toContain('forge-wasm-webgpu-wasm');
     });
 
-    it('should call init_wasm() without arguments for external loading', () => {
+    it('should call the module without arguments for external loading', () => {
       const html = generateGameHTML(makeBaseOptions());
-      expect(html).toContain('init_wasm()');
-      expect(html).not.toContain('init_wasm(wasmBytes');
+      expect(html).toContain('wasm_module.default()');
+      expect(html).not.toContain('wasm_module.default(wasmBytes');
     });
   });
 

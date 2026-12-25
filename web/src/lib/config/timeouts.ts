@@ -150,13 +150,10 @@ export const PLAY_SCENE_LOAD_RETRY_MS = 50;
  *
  * The engine's command queue only exists after the Bevy app's first update
  * (about 1.3 s after `init_engine` on the #10013 reference machine), so the
- * exported loader retries the "not initialized" refusal until this deadline
- * (`lib/export/sceneLoadFragment.ts`).
+ * player retries the "not initialized" refusal until this deadline. Longer than on `/play`:
+ * a file can be opened on any machine, and nobody hears of a failure there.
  */
 export const EXPORTED_SCENE_LOAD_TIMEOUT_MS = 30_000;
-
-/** Poll interval of that wait. */
-export const EXPORTED_SCENE_LOAD_RETRY_MS = 50;
 
 // ---------------------------------------------------------------------------
 // API / Server timeouts

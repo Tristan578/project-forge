@@ -16,7 +16,7 @@ vi.mock('@/stores/editorStore', () => ({
   useEditorStore: { getState: vi.fn(), setState: vi.fn(), subscribe: vi.fn() },
 }));
 vi.mock('@/lib/storage/autoSave', () => ({ keepRecoveryCopy: vi.fn(), recoverySceneLoaded: vi.fn(), recoverySceneReplaced: vi.fn(), isRecoverySettling: vi.fn(() => false) }));
-vi.mock('@/lib/export/scriptBundler', () => ({ bundleScripts: vi.fn(() => ({ code: '' })) }));
+vi.mock('@/lib/export/exportedPlayer.bundle', () => ({ default: '/* player */' }));
 vi.mock('@/lib/export/zipExporter', () => ({ exportAsZip: vi.fn(async () => new Blob(['game'])) }));
 
 function editorWithProjectType(projectType: '2d' | '3d') {
@@ -47,18 +47,17 @@ describe('exportGame passes the project dimension to the exporter', () => {
     editorWithProjectType(projectType);
     await exportGame({ title: 'Game', mode: 'zip', resolution: 'responsive', bgColor: '#000000', includeDebug: false });
     expect(exportAsZip).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(exportAsZip).mock.calls[0][2]).toMatchObject({ projectType });
+    expect(vi.mocked(exportAsZip).mock.calls[0][1]).toMatchObject({ projectType });
   });
 });
 
 /**
  * The single-HTML path does not go through `exportAsZip`: `exportGame` hands
- * `store.projectType` to the real `generateGameHTML`, which emits the switch
- * into the page. Asserted on the page itself, not on a spy, so a dropped
+ * `store.projectType` to the real `generateGameHTML`, which gives it to the player. Asserted on the page itself, not on a spy, so a dropped
  * forward and a template that stops honouring it both go red.
  */
 describe('exportGame carries the project dimension into a single-HTML game', () => {
-  const SWITCH_TO_2D = "handle_command('set_project_type', { projectType: '2d' });";
+  const SWITCH_TO_2D = "projectType: '2d',";
 
   beforeEach(() => {
     // fetchWasmForInlining refuses to build the page without at least one
@@ -94,16 +93,12 @@ describe('exportGame carries the project dimension into a single-HTML game', () 
     editorWithProjectType('2d');
     const html = await singleHtml();
     expect(html.split(SWITCH_TO_2D)).toHaveLength(2);
-    expect(html.indexOf(SWITCH_TO_2D)).toBeGreaterThan(html.indexOf('await __forgeLoadScene(handle_command'));
   });
 
   it('a 3D project exports the same boot sequence with no project-type switch', async () => {
     editorWithProjectType('3d');
     const html = await singleHtml();
-    // The page is the real template, not an empty string: it initialises the
-    // engine and loads the scene, and only the 2D switch is absent.
-    expect(html).toContain("init_engine('game-canvas');");
-    expect(html).toContain('await __forgeLoadScene(handle_command');
-    expect(html).not.toContain('set_project_type');
+    expect(html).toContain('await SpawnForgeGame.play({');
+    expect(html).not.toContain(SWITCH_TO_2D);
   });
 });

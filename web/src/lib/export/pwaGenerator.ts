@@ -69,7 +69,7 @@ const urlsToCache = [
   '.',
   './index.html',
   './game.json',
-  './scripts.js',
+  './player.js',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',

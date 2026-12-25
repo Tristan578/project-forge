@@ -25,6 +25,9 @@ const LOADER_PATH = join(WEB, 'scripts', 'sandbox-worker-loader.cjs');
 const PLACEHOLDER = join(WEB, 'src', 'lib', 'scripting', 'scriptWorkerSource.bundle.ts');
 const WORKER = join(WEB, 'src', 'lib', 'scripting', 'scriptWorker.ts');
 const loader = createRequire(__filename)(LOADER_PATH) as SandboxWorkerLoader;
+/** The player inside exported games (#10756) has a loader of its own. */
+const EXPORT_LOADER_PATH = join(WEB, 'scripts', 'exported-player-loader.cjs');
+const EXPORT_PLACEHOLDER = join(WEB, 'src', 'lib', 'export', 'exportedPlayer.bundle.ts');
 
 type Node = { type: string; [key: string]: unknown };
 function* walk(node: unknown): Generator<Node> {
@@ -91,7 +94,7 @@ describe('sandbox worker loader', () => {
     expect(dependencies).toContain(WORKER);
   });
 
-  it('next.config.ts registers the loader for the placeholder under BOTH bundlers, after every wrapper', () => {
+  it('next.config.ts registers each loader for its placeholder under BOTH bundlers, after every wrapper', () => {
     // Load the REAL config the way Next does, in a child process (it has side
     // effects and wrappers — Sentry, BotId, next-intl, the analyzer — any of
     // which could drop a rule), then run its final webpack() on a minimal config.
@@ -130,19 +133,21 @@ describe('sandbox worker loader', () => {
     >;
     expect(Object.keys(phases)).toHaveLength(2);
     for (const [phase, { turbopack, webpack }] of Object.entries(phases)) {
-      // Turbopack matches rule keys against the file NAME.
-      const turbo = turbopack[basename(PLACEHOLDER)];
-      expect(turbo, `${phase}: turbopack rule`).toBeDefined();
-      expect(turbo.loaders?.map((l) => resolve(l)), phase).toEqual([LOADER_PATH]);
-      expect(turbo.as, phase).toBe('*.js');
+      for (const [placeholder, loaderPath] of [[PLACEHOLDER, LOADER_PATH], [EXPORT_PLACEHOLDER, EXPORT_LOADER_PATH]]) {
+        // Turbopack matches rule keys against the file NAME.
+        const turbo = turbopack[basename(placeholder)];
+        expect(turbo, `${phase}: turbopack rule`).toBeDefined();
+        expect(turbo.loaders?.map((l) => resolve(l)), phase).toEqual([loaderPath]);
+        expect(turbo.as, phase).toBe('*.js');
 
-      const matching = webpack.filter((r) => new RegExp(r.source, r.flags).test(PLACEHOLDER));
-      expect(matching, `${phase}: webpack rule`).toHaveLength(1);
-      expect(matching[0].enforce, phase).toBe('pre');
-      expect(matching[0].use?.map((u) => resolve(u.loader)), phase).toEqual([LOADER_PATH]);
-      // It must not swallow the real worker module, which the revoke transport
-      // still bundles as a normal module Worker.
-      expect(new RegExp(matching[0].source, matching[0].flags).test(WORKER), phase).toBe(false);
+        const matching = webpack.filter((r) => new RegExp(r.source, r.flags).test(placeholder));
+        expect(matching, `${phase}: webpack rule`).toHaveLength(1);
+        expect(matching[0].enforce, phase).toBe('pre');
+        expect(matching[0].use?.map((u) => resolve(u.loader)), phase).toEqual([loaderPath]);
+        // It must not swallow the real worker module, which the revoke transport
+        // still bundles as a normal module Worker.
+        expect(new RegExp(matching[0].source, matching[0].flags).test(WORKER), phase).toBe(false);
+      }
     }
   });
 });

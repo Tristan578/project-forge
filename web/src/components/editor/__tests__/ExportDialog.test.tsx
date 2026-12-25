@@ -45,6 +45,7 @@ const mockSetExporting = vi.fn();
 function setupStore(overrides: {
   sceneName?: string;
   isExporting?: boolean;
+  allScripts?: Record<string, { source: string; enabled: boolean }>;
 } = {}) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => {
@@ -52,6 +53,7 @@ function setupStore(overrides: {
       sceneName: overrides.sceneName ?? 'My Game',
       isExporting: overrides.isExporting ?? false,
       setExporting: mockSetExporting,
+      allScripts: overrides.allScripts,
     };
     return selector(state);
   });
@@ -65,6 +67,17 @@ describe('ExportDialog', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it('says what of this game will be missing in the file', () => {
+    setupStore({ allScripts: { hero: { source: 'forge.leaderboard.getTop("x")', enabled: true } } });
+    render(<ExportDialog isOpen onClose={vi.fn()} />);
+    expect(screen.getByRole('note')).toHaveTextContent('Leaderboards do not work');
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/Leaderboards do not work/);
+    cleanup();
+    setupStore();
+    render(<ExportDialog isOpen onClose={vi.fn()} />);
+    expect(screen.queryByRole('note')).toBeNull();
   });
 
   // ── Not open ──────────────────────────────────────────────────────────

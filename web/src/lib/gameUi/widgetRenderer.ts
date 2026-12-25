@@ -3,8 +3,7 @@ import type { WidgetConstraints } from '@/stores/uiBuilderTypes';
 /**
  * Minimal shape needed to resolve a widget's on-screen box: percentage
  * position/size, a 9-point anchor, and optional pixel constraints. The UI
- * builder, Play and the export (which has its own copy of the rules in
- * `web/src/lib/export/uiRuntime.ts`) place a widget in the same way.
+ * builder, Play, published and exported games place a widget in the same way.
  */
 export interface WidgetPosition {
   x: number;

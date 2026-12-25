@@ -10,6 +10,7 @@ import { generateResponsiveEmbedSnippet, generateEmbedSnippet } from '@/lib/expo
 import type { LoadingScreenConfig } from '@/lib/export/loadingScreen';
 import { COMPRESSION_PRESETS, estimateCompression, type CompressionConfig, type CompressionFormat } from '@/lib/export/textureCompression';
 import { showError } from '@/lib/toast';
+import { ExportLimits } from './ExportLimits';
 
 function parseResolution(res: string): [number, number] {
   const parts = res.split('x');
@@ -259,7 +260,7 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
 
   return (
     <div data-testid="export-dialog" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={(e) => { if (e.target === e.currentTarget && !isExporting) onClose(); }}>
-      <div ref={dialogRef} role="dialog" aria-labelledby="export-dialog-title" aria-modal="true" tabIndex={-1} className="w-full max-w-md rounded-lg bg-zinc-900 shadow-xl focus:outline-none">
+      <div ref={dialogRef} role="dialog" aria-labelledby="export-dialog-title" aria-describedby={fieldId('limits')} aria-modal="true" tabIndex={-1} className="w-full max-w-md rounded-lg bg-zinc-900 shadow-xl focus:outline-none">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-700 px-4 py-3">
           <h2 id="export-dialog-title" className="text-base font-semibold text-zinc-100">Export Game</h2>
@@ -275,6 +276,8 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
 
         {/* Body */}
         <div className="max-h-[70vh] space-y-4 overflow-y-auto p-4">
+          <ExportLimits id={fieldId('limits')} />
+
           {/* Export Presets */}
           <div>
             <label className="mb-2 block text-xs font-medium text-zinc-300">Quick Presets</label>
@@ -333,7 +336,7 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
                   className="text-blue-500"
                 />
                 <span className="text-sm text-zinc-300">ZIP Bundle</span>
-                <span className="text-xs text-zinc-400">(Assets separated)</span>
+                <span className="text-xs text-zinc-400">(Separate files, needs a web server)</span>
               </label>
               <label className="flex items-center gap-2">
                 <input
@@ -344,7 +347,7 @@ export function ExportDialog({ isOpen, onClose }: ExportDialogProps) {
                   className="text-blue-500"
                 />
                 <span className="text-sm text-zinc-300">PWA (Progressive Web App)</span>
-                <span className="text-xs text-zinc-400">(Installable)</span>
+                <span className="text-xs text-zinc-400">(Installable, needs a web server)</span>
               </label>
               <label className="flex items-center gap-2">
                 <input

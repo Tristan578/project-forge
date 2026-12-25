@@ -1503,7 +1503,7 @@ function buildForgeApi(scriptEntityId: string) {
   };
 }
 
-// SHADOWED_GLOBALS imported from './sandboxGlobals' — shared with scriptBundler and tests.
+// SHADOWED_GLOBALS imported from './sandboxGlobals' — shared with tests.
 
 // ─── Resource Limits ────────────────────────────────────────────
 // These constants cap per-frame execution time and heap growth.

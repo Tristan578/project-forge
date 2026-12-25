@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { exportGame } from '../exportEngine';
 
 // Mock dependencies
+vi.mock('@/lib/export/exportedPlayer.bundle', () => ({ default: '/* player */' }));
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: {
     getState: vi.fn(() => ({
@@ -23,9 +24,6 @@ vi.mock('@/stores/editorStore', () => ({
   },
 }));
 
-vi.mock('../scriptBundler', () => ({
-  bundleScripts: vi.fn(() => ({ code: '', sourceMap: '' })),
-}));
 
 vi.mock('../zipExporter', () => ({
   exportAsZip: vi.fn().mockResolvedValue(new Blob(['zip'])),

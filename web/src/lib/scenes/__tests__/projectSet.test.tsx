@@ -34,6 +34,7 @@ import {
 } from '../sceneManager';
 import { sceneFixture } from './sceneFixture';
 
+vi.mock('@/lib/export/exportedPlayer.bundle', () => ({ default: '/* player */' }));
 const idb = vi.hoisted(() => new Map<string, string>());
 vi.mock('@/lib/storage/indexedDBFallback', () => ({
   saveToIndexedDB: vi.fn(async (key: string, value: string) => { idb.set(key, value); return true; }),
@@ -1168,9 +1169,11 @@ describe('the places that open and save', () => {
     const blob = await exportGame({ title: 'Game', mode: 'single-html', resolution: 'responsive', bgColor: '#000000', includeDebug: false });
     vi.unstubAllGlobals();
     const html = await blob.text();
-    const drawn = html.slice(html.indexOf('window.__forgeUIData = '));
+    const drawn = html.slice(html.indexOf('window.__forgeSceneData = '));
     expect(drawn).toContain('Here');
     expect(drawn).not.toContain('Elsewhere');
+    // "Show in" refers to it.
+    expect(drawn).toContain(`"sceneId":"${useEditorStore.getState().activeSceneId}"`);
   });
 });
 

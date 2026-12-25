@@ -94,8 +94,8 @@ it.each([['engine', []], ['scene', ['scene']], ['start', ['scene', 'start']]] as
   'sends a code when the %s fails, and what went wrong on the way, but no text', async (reason, stages) => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(startPublishedGame).mockImplementation(async ({ engine, onRenderError, onRefused, onStage }) => {
-      engine.onOriginSkipped?.('https://cdn.example/1/engine-pkg-webgl2/', new Error('secret'));
-      engine.onOriginUsed?.('/engine-pkg-webgl2/');
+      engine!.onOriginSkipped?.('https://cdn.example/1/engine-pkg-webgl2/', new Error('secret'));
+      engine!.onOriginUsed?.('/engine-pkg-webgl2/');
       onRenderError({ outcome: 'stopped' });
       onRefused('set_quality', new Error('secret'));
       stages.forEach((stage) => onStage?.(stage));
@@ -150,7 +150,7 @@ it('shows how far the download is, and says each quarter to a screen reader', as
   say(START);
   button().click();
   await vi.waitFor(() => expect(startPublishedGame).toHaveBeenCalled());
-  const { onProgress, onState } = vi.mocked(startPublishedGame).mock.lastCall![0].engine;
+  const { onProgress, onState } = vi.mocked(startPublishedGame).mock.lastCall![0].engine!;
   const bar = document.getElementById('download') as HTMLProgressElement;
   const size = () => document.getElementById('download-size')!.textContent;
   onProgress!(3_000_000, null);

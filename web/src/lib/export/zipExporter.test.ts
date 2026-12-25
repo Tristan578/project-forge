@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { exportAsZip, supportsCompression } from './zipExporter';
-import type { ScriptData } from '@/stores/editorStore';
 
 // Mock dependencies
+vi.mock('@/lib/export/exportedPlayer.bundle', () => ({ default: '/* player */' }));
 vi.mock('./assetExtractor', () => ({
   extractAssets: vi.fn(async (sceneData) => ({
     modifiedScene: { ...sceneData, assetsExtracted: true },
@@ -14,11 +14,6 @@ vi.mock('./assetExtractor', () => ({
   })),
 }));
 
-vi.mock('./scriptBundler', () => ({
-  bundleScripts: vi.fn(() => ({
-    code: '// Bundled scripts\nfunction onStart() { console.log("start"); }',
-  })),
-}));
 
 vi.mock('./loadingScreen', () => ({
   generateLoadingHtml: vi.fn(() => '<div id="loading-screen"><p class="progress-text">Loading...</p></div>'),
@@ -34,13 +29,6 @@ describe('zipExporter', () => {
       { id: 1, name: 'Cube', type: 'cube' },
       { id: 2, name: 'Light', type: 'directional_light' },
     ],
-  };
-
-  const mockScripts: Record<string, ScriptData> = {
-    script1: {
-      source: 'function onUpdate(dt) { forge.translate(entityId, 1, 0, 0); }',
-      enabled: true,
-    },
   };
 
   const defaultOptions = {
@@ -66,13 +54,13 @@ describe('zipExporter', () => {
     });
 
     it('creates a valid ZIP blob', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       expect(blob).toBeInstanceOf(Blob);
       expect(blob.type).toBe('application/zip');
     });
 
     it('creates a ZIP with valid signature bytes', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const view = new DataView(buffer);
       // First 4 bytes should be PK\x03\x04 (local file header signature)
@@ -80,23 +68,23 @@ describe('zipExporter', () => {
     });
 
     it('includes game.json in the archive', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
       expect(text).toContain('game.json');
     });
 
-    it('includes scripts.js in the archive', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+    it('includes player.js in the archive', async () => {
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
-      expect(text).toContain('scripts.js');
+      expect(text).toContain('player.js');
     });
 
     it('includes index.html in the archive', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -104,7 +92,7 @@ describe('zipExporter', () => {
     });
 
     it('includes README.txt in the archive', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -112,7 +100,7 @@ describe('zipExporter', () => {
     });
 
     it('includes extracted assets', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -121,7 +109,7 @@ describe('zipExporter', () => {
     });
 
     it('generates HTML with correct title', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, {
+      const blob = await exportAsZip(mockSceneData, {
         ...defaultOptions,
         title: 'My Awesome Game',
       });
@@ -132,7 +120,7 @@ describe('zipExporter', () => {
     });
 
     it('includes debug script when includeDebug is true', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, {
+      const blob = await exportAsZip(mockSceneData, {
         ...defaultOptions,
         includeDebug: true,
       });
@@ -144,7 +132,7 @@ describe('zipExporter', () => {
     });
 
     it('excludes debug script when includeDebug is false', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, {
+      const blob = await exportAsZip(mockSceneData, {
         ...defaultOptions,
         includeDebug: false,
       });
@@ -155,7 +143,7 @@ describe('zipExporter', () => {
     });
 
     it('applies responsive canvas style', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, {
+      const blob = await exportAsZip(mockSceneData, {
         ...defaultOptions,
         resolution: 'responsive',
       });
@@ -166,7 +154,7 @@ describe('zipExporter', () => {
     });
 
     it('applies 1920x1080 canvas style', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, {
+      const blob = await exportAsZip(mockSceneData, {
         ...defaultOptions,
         resolution: '1920x1080',
       });
@@ -177,7 +165,7 @@ describe('zipExporter', () => {
     });
 
     it('applies 1280x720 canvas style', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, {
+      const blob = await exportAsZip(mockSceneData, {
         ...defaultOptions,
         resolution: '1280x720',
       });
@@ -195,7 +183,7 @@ describe('zipExporter', () => {
         title: 'Loading Custom',
       };
 
-      const blob = await exportAsZip(mockSceneData, mockScripts, {
+      const blob = await exportAsZip(mockSceneData, {
         ...defaultOptions,
         customLoadingScreen: customLoading,
       });
@@ -204,7 +192,7 @@ describe('zipExporter', () => {
     });
 
     it('generates README with game title', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, {
+      const blob = await exportAsZip(mockSceneData, {
         ...defaultOptions,
         title: 'Epic Adventure',
       });
@@ -216,7 +204,7 @@ describe('zipExporter', () => {
     });
 
     it('includes browser requirements in README', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -225,7 +213,7 @@ describe('zipExporter', () => {
     });
 
     it('includes local server instructions in README', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -235,7 +223,7 @@ describe('zipExporter', () => {
     });
 
     it('escapes HTML in title', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, {
+      const blob = await exportAsZip(mockSceneData, {
         ...defaultOptions,
         title: '<script>alert("xss")</script>',
       });
@@ -247,7 +235,7 @@ describe('zipExporter', () => {
     });
 
     it('includes meta tags for mobile support', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -257,7 +245,7 @@ describe('zipExporter', () => {
     });
 
     it('includes canvas element', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -266,19 +254,19 @@ describe('zipExporter', () => {
     });
 
     it('includes real WASM loading code', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
       expect(text).toContain('engine-pkg-');
       expect(text).toContain('forge_engine.js');
       expect(text).toContain('forge_engine_bg.wasm');
-      expect(text).toContain('init_engine');
-      expect(text).toContain('handle_command');
+      expect(text).toContain('<script src="player.js"></script>');
+      expect(text).toContain('await SpawnForgeGame.play({');
     });
 
     it('includes scene loading via game.json fetch', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -286,57 +274,8 @@ describe('zipExporter', () => {
       expect(text).toContain('__forgeSceneData');
     });
 
-    it('includes script bundle execution', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
-      const buffer = await blob.arrayBuffer();
-      const bytes = new Uint8Array(buffer);
-      const text = new TextDecoder().decode(bytes);
-      expect(text).toContain("fetch('scripts.js')");
-      expect(text).toContain('__forgeScriptStart');
-      expect(text).toContain('__forgeScriptUpdate');
-    });
-
-    it('includes game loop with command flush wired to the wasm.handle_command sink', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
-      const buffer = await blob.arrayBuffer();
-      const bytes = new Uint8Array(buffer);
-      const text = new TextDecoder().decode(bytes);
-      // Structure + ordering invariant live in gameLoopFragment.test.ts; here we
-      // assert the ZIP path CONSUMES the shared fragment with the module-local
-      // wasm.handle_command sink (the ZIP build holds the engine in a `wasm` var).
-      expect(text).toContain('gameLoop');
-      expect(text).toContain('__forgeFlushCommands');
-      expect(text).toContain('requestAnimationFrame');
-      expect(text).toContain('wasm.handle_command(cmdName, cmdPayload)');
-      // ...and NOT the bare global sink (the single-HTML build's). The leading
-      // space disambiguates a bare `handle_command(` from `wasm.handle_command(`,
-      // which is preceded by a dot — symmetric to gameTemplate.test.ts's guard.
-      expect(text).not.toContain(' handle_command(cmdName');
-    });
-
-    it('wires the event callback to the engine single-arg PLAY_TICK input contract (#8752)', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
-      const buffer = await blob.arrayBuffer();
-      const bytes = new Uint8Array(buffer);
-      const text = new TextDecoder().decode(bytes);
-      // Single { type, payload } arg — not two args, not a JSON string. The old
-      // 2-arg signature dropped every event (eventPayload was always undefined).
-      expect(text).toContain('set_event_callback(function(event)');
-      expect(text).not.toContain('function(eventType, eventPayload)');
-      expect(text).not.toContain('JSON.parse(eventPayload)');
-      // Input arrives via PLAY_TICK.inputState, never the un-emitted
-      // INPUT_STATE_CHANGED event.
-      expect(text).toContain("type === 'PLAY_TICK'");
-      // The delta-tick variant carries input too, so the branch must accept it.
-      expect(text).toContain("type === 'PLAY_TICK_DELTA'");
-      expect(text).toContain('window.__forgeInputState = payload.inputState');
-      expect(text).not.toContain('INPUT_STATE_CHANGED');
-      expect(text).toContain('TRANSFORM_CHANGED');
-      expect(text).toContain('__forgeTransforms');
-    });
-
     it('includes click-to-start for audio autoplay policy', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -345,7 +284,7 @@ describe('zipExporter', () => {
     });
 
     it('fetches WASM engine files during export', async () => {
-      await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      await exportAsZip(mockSceneData, defaultOptions);
       // Should attempt runtime variants first, then fall back to editor variants
       expect(mockFetch).toHaveBeenCalledWith('/engine-pkg-webgl2-runtime/forge_engine.js', { signal: undefined });
       expect(mockFetch).toHaveBeenCalledWith('/engine-pkg-webgl2-runtime/forge_engine_bg.wasm', { signal: undefined });
@@ -363,7 +302,7 @@ describe('zipExporter', () => {
         return { ok: false };
       });
 
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -376,7 +315,7 @@ describe('zipExporter', () => {
     });
 
     it('produces a ZIP with valid end-of-central-directory record', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
 
@@ -399,16 +338,15 @@ describe('zipExporter', () => {
       });
 
       await expect(
-        exportAsZip(mockSceneData, mockScripts, { ...defaultOptions, signal: controller.signal }),
+        exportAsZip(mockSceneData, { ...defaultOptions, signal: controller.signal }),
       ).rejects.toThrow('The operation was aborted');
     });
 
-    it('includes UI root and touch overlay elements', async () => {
-      const blob = await exportAsZip(mockSceneData, mockScripts, defaultOptions);
+    it('includes the touch overlay element', async () => {
+      const blob = await exportAsZip(mockSceneData, defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
-      expect(text).toContain('forge-ui-root');
       expect(text).toContain('forge-touch-overlay');
     });
   });
