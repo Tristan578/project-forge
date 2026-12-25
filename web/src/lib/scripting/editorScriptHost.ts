@@ -31,6 +31,7 @@ import {
 import { dismissToast, showError, showPersistentError, showPersistentWarning } from '@/lib/toast';
 import type { GameCameraData, ScriptLogEntry } from '@/stores/slices/types';
 import { connectDialogue, dialogueVariables } from './dialogueBridge';
+import { scriptTimeoutMessage } from './scriptTimeoutMessage';
 import type { Dispatch, ScriptDialogue, ScriptGameState, ScriptRunnerHost } from './scriptRunner';
 
 type Log = (entry: ScriptLogEntry) => void;
@@ -245,6 +246,8 @@ function putCamerasBack(): void {
 }
 
 const STOPPED_SCRIPTS = 'stopped-scripts';
+/** The messages about slow scripts since the last Play. */
+const slowMessages = new Set<string>();
 /** Names for a message, and how many more there are. */
 const listed = (names: readonly string[]) => {
   const shown = names.slice(0, 5).map((name) => `"${name}"`);
@@ -273,7 +276,13 @@ const output: Omit<SessionScripts['output'], 'log'> = {
     `${names.length === 1 ? 'The script of' : 'The scripts of'} ${listed(names)} ${names.length === 1 ? 'was' : 'were'} too slow or never ended, and ${names.length === 1 ? 'was' : 'were'} stopped. The rest of the game goes on. Select the object and open its script to see why.`,
     { id: STOPPED_SCRIPTS },
   ),
-  scriptSlow: (name) => showPersistentWarning(`The script of "${name}" is slow, and the game stutters. Select the object and open its script to see how slow.`, { id: `slow-script:${name}` }),
+  scriptsSlow: (names) => {
+    const id = `slow-script:${names.join()}`;
+    slowMessages.add(id);
+    showPersistentWarning(names.length === 1
+      ? `The script of "${names[0]}" is slow, and the game stutters. Select the object and open its script to see how slow.`
+      : `Your scripts are slow together, and the game stutters. Those of ${listed(names)} take the most time.`, { id });
+  },
 };
 
 /**
@@ -285,7 +294,8 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
   const say = (level: ScriptLogEntry['level'], message: string) => log({ entityId: '*', level, message, timestamp: Date.now() });
   const send: Dispatch = (command, payload) => engine.handle_command?.(command, payload);
   const checkOcclusion = createOcclusionChecks(send);
-  const leave = () => useEditorStore.getState().setEngineMode('edit');
+  // What the engine reported during a restart, which the editor did not follow then.
+  const leave = () => useEditorStore.setState({ engineMode: 'edit' });
   return {
     send,
     ui: () => ({ ui: useUIBuilderStore.getState().serialize(), sceneId: useEditorStore.getState().activeSceneId }),
@@ -293,6 +303,10 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
       if (!game.scripts().some(({ enabled }) => enabled)) return null;
       return {
         engine, createWorker: (fail) => createEditorWorker(log, fail), channels: editorChannels, game, dialogue, output: { ...output, log },
+        timeoutMessage: () => {
+          const { allScripts, sceneGraph } = useEditorStore.getState();
+          return scriptTimeoutMessage(allScripts, sceneGraph.nodes);
+        },
         hasEnded: () => useEditorStore.getState().engineMode === 'edit',
       };
     },
@@ -303,6 +317,8 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
     restarting: announceRestart,
     begin: (again) => {
       dismissToast(STOPPED_SCRIPTS);
+      slowMessages.forEach(dismissToast);
+      slowMessages.clear();
       // Play does this itself for the first start (`gameSlice.ts`, `transformEvents.ts`).
       if (!again) return;
       putCamerasBack();

@@ -2775,7 +2775,7 @@
     },
     {
       "name": "delete_audio_bus",
-      "description": "Delete a custom audio bus (cannot delete master/default buses)",
+      "description": "Delete an audio bus. The master and sfx buses cannot be deleted. Sounds of a deleted bus play on sfx.",
       "category": "audio",
       "parameters": {
         "type": "object",
@@ -8285,7 +8285,7 @@
               },
               "respawnOnDeath": {
                 "type": "boolean",
-                "description": "Whether it comes back at the respawn point with full health when it has none left. Off from the start in a project with a Game Over screen of its own (showOnNoHealth), which would otherwise never open."
+                "description": "Whether it comes back at the respawn point with full health when it has none left. Off from the start for the player (the object with a character controller) in a scene with a Game Over screen of the project's own (showOnNoHealth), which would otherwise never open. Set it to false if the health is added before the character controller or the screen."
               },
               "invincibilitySecs": {
                 "type": "number"

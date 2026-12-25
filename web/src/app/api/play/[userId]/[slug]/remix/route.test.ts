@@ -312,7 +312,7 @@ describe('POST /api/play/[userId]/[slug]/remix', () => {
 
   it('is refused for a game without a copy of its own, and reads nothing of the draft (#10633)', async () => {
     const { response, db } = await remixFixture({ publishedSceneData: null });
-    expect([response.status, (await response.json()).error]).toEqual([404, 'Game not found']);
+    expect([response.status, (await response.json()).error]).toEqual([404, 'This game has to be published again before it can be copied.']);
     expect(db.limit).toHaveBeenCalledTimes(3);
     expect(db.insert).not.toHaveBeenCalled();
   });

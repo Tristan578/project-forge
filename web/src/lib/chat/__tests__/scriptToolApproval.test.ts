@@ -33,6 +33,7 @@ const OUTSIDE_HANDLERS: Readonly<Record<string, string>> = {
   'stores/editorStore.ts': 'puts the slices together',
   'lib/game-creation/executors/behaviorScriptExecutor.ts': 'a step of the pipeline, which the person starts from its panel; no tool runs it (checked below)',
   'lib/game-creation/executors/customScriptExecutor.ts': 'a step of the pipeline, as above',
+  'lib/scripting/scriptDrafts.ts': 'saves the code that the person typed in the script editor, on or off as it was; a tool can bring the moment forward, not choose the code',
   'lib/scripting/editorScriptHost.ts': 'runs `forge.scene.load`, with which a running game opens a scene of the same project',
   'lib/scripting/scriptRunner.ts': 'passes that on from the script to its host',
   'lib/engine/playSceneLoad.ts': 'loads a published game on its play page, where there is no AI',

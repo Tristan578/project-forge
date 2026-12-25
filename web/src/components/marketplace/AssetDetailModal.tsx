@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { X, Star, Download, ExternalLink, Sparkles, ShoppingCart } from 'lucide-react';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useMarketplaceStore } from '@/stores/marketplaceStore';
 
 interface AssetDetailModalProps {
@@ -108,30 +109,27 @@ export function AssetDetailModal({ assetId, onClose }: AssetDetailModalProps) {
     window.open(`/api/marketplace/assets/${assetId}/download`, '_blank');
   };
 
-  if (loading) {
-    return (
-      <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
-        <div className="text-zinc-300">Loading...</div>
-      </div>
-    );
-  }
-
+  const dialogRef = useDialogA11y(onClose);
   if (!asset) {
     return (
-      <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
-        <div className="text-zinc-300">Asset not found</div>
+      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Asset" className="fixed inset-0 bg-black/80 flex flex-col items-center justify-center gap-4 z-50">
+        <div role="status" className="text-zinc-300">{loading ? 'Loading...' : 'Asset not found'}</div>
+        <button type="button" onClick={onClose} className="rounded border border-zinc-700 px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-800">
+          Close
+        </button>
       </div>
     );
   }
 
   return (
-    <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4">
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={asset.name} className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4">
       <div className="bg-zinc-900 rounded-lg border border-zinc-700 w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-zinc-800">
           <h2 className="text-xl font-bold text-zinc-200">{asset.name}</h2>
           <button
             onClick={onClose}
+            aria-label="Close"
             className="p-2 hover:bg-zinc-800 rounded transition-colors"
           >
             <X className="w-5 h-5 text-zinc-400" />

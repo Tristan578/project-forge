@@ -1670,6 +1670,13 @@ describe('Script Sandbox Security: Frame Time Limit Detection', () => {
     expect(said('slow')).toBe(200);
   });
 
+  it('names scripts that are a burden only together, and lets them go on', () => {
+    sendToWorker({ type: 'init', scripts: ['a', 'b', 'c'].map((entityId, index) => ({ entityId, enabled: true, source: `function onUpdate() { spend(${30 + index}); }` })), entities: {}, entityInfos: {} });
+    update(200);
+    expect(getMessages('script_timeout')).toEqual([]);
+    expect(getMessages('script_slow')).toEqual([expect.objectContaining({ entityId: 'c', others: ['b', 'a'], message: expect.stringContaining('All scripts together') })]);
+  });
+
   it('lets a script go on after one long moment, and begins anew with each game', () => {
     start('var n = 0; function onUpdate() { n += 1; if (n === 3) spend(4900); }');
     update(500);

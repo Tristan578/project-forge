@@ -1,8 +1,12 @@
 'use client';
 
-import { useState, useCallback, type KeyboardEvent } from 'react';
+import { useState, useCallback, useEffect, type KeyboardEvent } from 'react';
 import { Code2, Play, AlertCircle, CheckCircle, Clock, ChevronDown } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
+import { COMMIT_EDITS_EVENT } from '@/lib/workspace/pendingEdits';
+
+const EMPTY_CODE = 'return base_color;';
+const EMPTY_NAME = 'Custom WGSL';
 
 // Pre-built WGSL snippet templates for common effects.
 const WGSL_TEMPLATES: Array<{ name: string; code: string }> = [
@@ -81,10 +85,10 @@ export function CustomWgslEditor({ className = '' }: CustomWgslEditorProps) {
   const updateCustomWgslSource = useEditorStore((state) => state.updateCustomWgslSource);
 
   const [localCode, setLocalCode] = useState(
-    customWgslSource?.userCode ?? 'return base_color;'
+    customWgslSource?.userCode ?? EMPTY_CODE
   );
   const [localName, setLocalName] = useState(
-    customWgslSource?.name ?? 'Custom WGSL'
+    customWgslSource?.name ?? EMPTY_NAME
   );
   const [showTemplates, setShowTemplates] = useState(false);
 
@@ -99,6 +103,19 @@ export function CustomWgslEditor({ className = '' }: CustomWgslEditorProps) {
   const handleCompile = useCallback(() => {
     updateCustomWgslSource(localCode, localName);
   }, [updateCustomWgslSource, localCode, localName]);
+
+  // Ctrl+S and Ctrl+P take the code along. Not an editor that nobody has typed in: that
+  // would give every scene a shader.
+  const hasDraft = localCode !== (customWgslSource?.userCode ?? EMPTY_CODE) || localName !== (customWgslSource?.name ?? EMPTY_NAME);
+  useEffect(() => {
+    if (!hasDraft) return;
+    const commit = (e: Event) => {
+      e.preventDefault();
+      handleCompile();
+    };
+    window.addEventListener(COMMIT_EDITS_EVENT, commit);
+    return () => window.removeEventListener(COMMIT_EDITS_EVENT, commit);
+  }, [hasDraft, handleCompile]);
 
   const handleTemplateSelect = useCallback((template: { name: string; code: string }) => {
     setLocalCode(template.code);

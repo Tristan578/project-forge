@@ -119,8 +119,8 @@ export interface ScriptRunnerOutput {
   score: (score: number) => void;
   /** Scripts were stopped alone, and the game goes on. The names of their objects, the new one last. */
   scriptsStopped: (names: readonly string[]) => void;
-  /** The script of this object is a burden, and goes on. */
-  scriptSlow?: (name: string) => void;
+  /** The script of this object is a burden, and goes on. With several names, they are one only together. */
+  scriptsSlow?: (names: readonly string[]) => void;
   /** Each full frame, as the engine sent it, and the time in the game. */
   frame: (frame: PlayFrame, elapsedMs: number) => void;
   /** The scripts cannot go on, and have been stopped. Called once at most. */
@@ -156,6 +156,11 @@ export interface ScriptRunnerHost {
   output: ScriptRunnerOutput;
   dialogue?: ScriptDialogue;
   ui?: ScriptUi;
+  /**
+   * What to say to the author when the scripts do not answer. Left out where the host has
+   * words of its own for the failure, as the player has for a visitor.
+   */
+  timeoutMessage?: () => string;
   /**
    * Whether the game is over although `stop` has not been called yet. Then what the scripts
    * still ask for is ignored. `() => false` where the host calls `stop` as the game ends.
@@ -218,7 +223,7 @@ function mergeInput(missed: InputFrame | null, next: unknown): InputFrame {
 }
 
 /** Start the scripts of a game. One runner is one session: from Play to Stop. */
-export function startScriptRunner({ engine, createWorker, channels, game, output, dialogue, ui, hasEnded }: ScriptRunnerHost): ScriptRunner {
+export function startScriptRunner({ engine, createWorker, channels, game, output, dialogue, ui, timeoutMessage, hasEnded }: ScriptRunnerHost): ScriptRunner {
   // What was already reported this session. `dispatchCommand` runs inside the
   // per-frame command drain, so a bad call in `onUpdate` would otherwise log at
   // 60Hz and bury every other line in the script console.
@@ -494,12 +499,19 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
         });
         output.scriptsStopped([...stoppedScripts.values()]);
         break;
-      case 'script_slow':
-        if (!scriptIds.has(msg.entityId) || slowScripts.has(msg.entityId)) break;
-        slowScripts.add(msg.entityId);
-        output.log({ entityId: msg.entityId, level: 'warn', message: `The script of "${nameOf(msg.entityId)}" is slow. ${msg.message}`, timestamp: Date.now() });
-        output.scriptSlow?.(nameOf(msg.entityId));
+      case 'script_slow': {
+        if (![msg.entityId, ...msg.others].every((id) => scriptIds.has(id))) break;
+        // Scripts that are slow together are one report for the whole game.
+        if (slowScripts.has(msg.others.length > 0 ? '' : msg.entityId)) break;
+        slowScripts.add(msg.others.length > 0 ? '' : msg.entityId);
+        const names = [msg.entityId, ...msg.others].map(nameOf);
+        output.log({
+          entityId: msg.entityId, level: 'warn', timestamp: Date.now(),
+          message: `${names.length === 1 ? `The script of "${names[0]}" is slow.` : `Scripts are slow together: ${names.map((name) => `"${name}"`).join(', ')}.`} ${msg.message}`,
+        });
+        output.scriptsSlow?.(names);
         break;
+      }
       case 'ui':
         output.hud(msg.elements);
         break;
@@ -677,10 +689,11 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
     // Start watchdog — if Worker doesn't answer a frame in 5s, terminate it
     watchdog ??= setTimeout(() => {
       console.error('[ScriptRunner] Worker timeout — possible infinite loop. Terminating.');
+      const message = timeoutMessage?.();
       fail({
         reason: 'timeout',
-        notice: 'Script timed out — possible infinite loop detected. Play mode stopped.',
-        log: 'Script execution timed out (possible infinite loop). Play mode stopped.',
+        notice: message ?? 'Script timed out — possible infinite loop detected. Play mode stopped.',
+        log: message ?? 'Script execution timed out (possible infinite loop). Play mode stopped.',
       });
     }, WATCHDOG_TIMEOUT_MS);
 

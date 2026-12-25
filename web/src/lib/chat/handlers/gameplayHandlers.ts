@@ -60,7 +60,10 @@ export const gameplayHandlers: Record<string, ToolHandler> = {
     const props = { ...p.data.properties };
     if (toStoreComponentType(p.data.componentType) === 'health' && props.respawnOnDeath === undefined) {
       const { useUIBuilderStore } = await import('@/stores/uiBuilderStore');
-      props.respawnOnDeath = respawnsAtFirst(useUIBuilderStore.getState().screens);
+      const { allGameComponents, activeSceneId } = ctx.store;
+      const components = allGameComponents && Object.hasOwn(allGameComponents, p.data.entityId) ? allGameComponents[p.data.entityId] : [];
+      const isPlayer = components.some(({ type }) => type === 'characterController');
+      props.respawnOnDeath = respawnsAtFirst(isPlayer, useUIBuilderStore.getState().screens, activeSceneId ?? null);
     }
     // The report is taken HERE, at the first coercion: the store normalizes
     // again, but by then it is handed a valid component and has nothing left

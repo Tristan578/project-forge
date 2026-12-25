@@ -1239,3 +1239,9 @@ pub fn emit_custom_wgsl_source_changed(source: &crate::core::custom_wgsl::Custom
 pub fn emit_render_error(report: &crate::core::render_errors::RenderErrorReport) {
     emit_event("RENDER_ERROR", report);
 }
+
+/// Report a kind of command that met a deleted object (#10721): `{ command }`, which is
+/// made of type names of the engine and holds nothing of the scene.
+pub fn emit_command_error(command: &str) {
+    emit_event("COMMAND_ERROR", &serde_json::json!({ "command": command }));
+}

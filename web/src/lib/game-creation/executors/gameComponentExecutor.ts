@@ -7,6 +7,7 @@ import type { ExecutorDefinition, ExecutorContext, ExecutorResult } from '../typ
 import type { GameComponentData, HealthData, CollectibleData, DamageZoneData, WinConditionData, CheckpointData, FollowerData, MovingPlatformData, SpawnerData } from '@/stores/slices/types';
 import { makeStepError, successResult, failResult } from './shared';
 import { normalizeGameComponentWithReport } from '@/lib/engine/gameComponentWire';
+import { respawnsAtFirst } from '@/lib/game/healthAtZero';
 import { describeCorrection } from '@/lib/engine/gameComponentCorrections';
 
 /**
@@ -350,6 +351,10 @@ export const gameComponentExecutor: ExecutorDefinition = {
       );
     }
 
+    // Only the player is planned with a respawn, and it would keep the author's own Game Over screen shut.
+    if (data.type === 'health' && data.respawnOnDeath) {
+      data.respawnOnDeath = respawnsAtFirst(true, ctx.getScreens?.() ?? [], ctx.getStore().activeSceneId ?? null);
+    }
     const component = buildComponent(data);
     // The schema proves each number is finite, not that the engine will hold
     // it: a planned platform speed of 99999 runs at 1000. The store clamps and

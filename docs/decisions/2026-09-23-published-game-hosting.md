@@ -53,7 +53,7 @@ judged against the condition as written rather than a softened one.
 | Publish uploads the game's data to object storage | Done by #10053: `writePublishedGameBundle` on every publish when `PUBLISH_TO_R2` is on; the Postgres snapshot is written unconditionally. |
 | Objects are stored with correct content types | Done: `application/json`, validated on read against a schema-v1 manifest (owner, slug, version). |
 | Published data is reachable at a public CDN URL with CORS and long-lived caching | **Not done, by this decision.** |
-| Republishing does not leak unpublished edits (the defect behind the "urgent" priority) | Done by #10053 for every publication committed since it merged: play, remix and fork read the committed snapshot. A legacy row with no snapshot keeps serving the live project until its creator republishes once. |
+| Republishing does not leak unpublished edits (the defect behind the "urgent" priority) | Done by #10053 for every publication committed since it merged: play, remix and fork read the committed snapshot. Since #10633 a row with no snapshot answers "Game not found" until its creator publishes again. |
 
 ## Why not a public CDN read path
 

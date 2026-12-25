@@ -216,7 +216,7 @@ Scripts run in a sandboxed TypeScript environment with these APIs:
 - \`forge.ui.showText(id, text, x%, y%, { fontSize, color })\`
 - \`forge.ui.updateText(id, newText)\`
 - \`forge.ui.removeText(id)\` / \`forge.ui.clear()\`
-- For anything more than a line of text, build a screen with \`create_ui_screen\` (presets: hud, main_menu, pause_menu, victory, game_over, inventory, dialog) and \`add_ui_widget\`. Menus work without a script: buttons can open and close screens, change a value and restart the game. The victory screen opens on its own when the game is won, and game_over when the player has no health left.
+- For anything more than a line of text, build a screen with \`create_ui_screen\` (presets: hud, main_menu, pause_menu, victory, game_over, inventory, dialog) and \`add_ui_widget\`. Menus work without a script: buttons can open and close screens, change a value and restart the game. The victory screen opens on its own when the game is won, and game_over when the player has no health left, which needs a Health component with \`respawnOnDeath: false\` on the player.
 - Screens show values of \`forge.state\`: write \`{{coins}}\` in a text, or \`set_ui_binding\` for a bar, slider, toggle or grid, and set it in a script with \`forge.state.set("coins", 5)\`. \`score\` (collected items) and \`health\` (the player's Health component) are there without a script.
 - \`forge.ui.showScreen(name)\` / \`hideScreen(name)\` / \`toggleScreen(name)\` / \`isScreenVisible(name)\`
 - \`forge.ui.onButton(functionName, callback)\` — register in onStart; runs when a button with the action \`{ type: "call_function", functionName }\` is pressed
