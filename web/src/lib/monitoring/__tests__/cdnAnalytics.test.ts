@@ -4,7 +4,6 @@ import {
   readCfCacheStatus,
   reportWasmLoadMetric,
   fetchWasmWithMetrics,
-  fetchWithRetry,
   type CfCacheStatus,
   type WasmLoadMetric,
 } from '@/lib/monitoring/cdnAnalytics';
@@ -132,69 +131,6 @@ describe('reportWasmLoadMetric', () => {
 });
 
 // ---------------------------------------------------------------------------
-// fetchWithRetry (#8246)
-// ---------------------------------------------------------------------------
-
-describe('fetchWithRetry', () => {
-  // vi.restoreAllMocks() in vitest.setup.ts runs after each test — must
-  // re-create spy in beforeEach so each test has a fresh mock.
-  let fetchSpy: ReturnType<typeof vi.spyOn>;
-  beforeEach(() => {
-    vi.useFakeTimers();
-    fetchSpy = vi.spyOn(globalThis, 'fetch');
-  });
-  afterEach(() => { vi.useRealTimers(); });
-
-  it('fails fast on 404 without retrying', async () => {
-    fetchSpy.mockResolvedValueOnce(new Response(null, { status: 404, statusText: 'Not Found' }));
-    await expect(
-      fetchWithRetry('https://cdn.example.com/engine.wasm', undefined, 3),
-    ).rejects.toThrow('WASM fetch failed: 404');
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('returns response on first success', async () => {
-    fetchSpy.mockResolvedValueOnce(new Response('ok', { status: 200 }));
-    const result = await fetchWithRetry('https://cdn.example.com/engine.wasm', undefined, 1);
-    expect(result.status).toBe(200);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('retries on 502 and succeeds on second attempt', async () => {
-    fetchSpy
-      .mockResolvedValueOnce(new Response(null, { status: 502, statusText: 'Bad Gateway' }))
-      .mockResolvedValueOnce(new Response('ok', { status: 200 }));
-    const promise = fetchWithRetry('https://cdn.example.com/engine.wasm', undefined, 2);
-    await vi.advanceTimersByTimeAsync(1000); // 1s backoff after first attempt
-    const result = await promise;
-    expect(result.status).toBe(200);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
-  });
-
-  it('throws after max attempts on persistent 503', async () => {
-    fetchSpy
-      .mockResolvedValueOnce(new Response(null, { status: 503, statusText: 'Service Unavailable' }))
-      .mockResolvedValueOnce(new Response(null, { status: 503, statusText: 'Service Unavailable' }));
-    const promise = fetchWithRetry('https://cdn.example.com/engine.wasm', undefined, 2)
-      .catch((e: Error) => e); // Capture rejection to prevent unhandled promise warning
-    await vi.advanceTimersByTimeAsync(1000); // 1s backoff after first attempt
-    const result = await promise;
-    expect(result).toBeInstanceOf(Error);
-    expect((result as Error).message).toContain('WASM fetch failed: 503');
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
-  });
-
-  it('throws immediately when signal is already aborted (never calls fetch)', async () => {
-    const controller = new AbortController();
-    controller.abort();
-    await expect(
-      fetchWithRetry('https://cdn.example.com/engine.wasm', controller.signal, 3),
-    ).rejects.toThrow('aborted');
-    expect(fetchSpy).toHaveBeenCalledTimes(0);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // fetchWasmWithMetrics
 // ---------------------------------------------------------------------------
 
@@ -222,21 +158,21 @@ describe('fetchWasmWithMetrics', () => {
     expect(result.status).toBe(200);
   });
 
-  it('throws on 404 (non-retryable via fetchWithRetry)', async () => {
+  it('throws on 404, without another attempt', async () => {
     fetchSpy.mockResolvedValueOnce(new Response(null, { status: 404, statusText: 'Not Found' }));
     await expect(
       fetchWasmWithMetrics('https://cdn.example.com/engine.wasm', 'webgl2', 0),
     ).rejects.toThrow('WASM fetch failed: 404');
   });
 
-  it('forwards AbortSignal to fetchWithRetry', async () => {
+  it('can be aborted', async () => {
     const controller = new AbortController();
     fetchSpy.mockResolvedValueOnce(new Response('ok', { status: 200 }));
     await fetchWasmWithMetrics(
       'https://cdn.example.com/engine.wasm',
       'webgpu',
       0,
-      controller.signal,
+      { signal: controller.signal },
     );
     // Verify fetch was called with a signal (combined with per-attempt timeout)
     expect(fetchSpy).toHaveBeenCalledWith(

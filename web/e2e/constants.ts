@@ -35,6 +35,7 @@ export const E2E_TIMEOUT_NAV_MS = 15_000;
  * For something to be drawn in the viewport, looked at with screenshots. On the CI runner
  * the engine draws about 5 frames a second in software, and every step waits for the page:
  * one look took 7.7 s there (trace of #10610), so a shorter limit ends before the first.
+ * The first picture of a new model and texture held the page for 12 s (trace of #10614).
  */
 export const E2E_TIMEOUT_DRAWN_MS = 30_000;
 
@@ -63,6 +64,12 @@ export const E2E_TIMEOUT_ENGINE_FULL_MS = 90_000;
  * cap is sized for the worst plausible cold start rather than that median.
  */
 export const E2E_TIMEOUT_PIPELINE_LIVE_MS = 180_000;
+
+/**
+ * What `e2e/engine/templates.spec.ts` gives each starter game, which it opens, saves twice,
+ * plays and stops. Software rendering in CI can take a second for a frame.
+ */
+export const E2E_TIMEOUT_PER_TEMPLATE_MS = 60_000;
 
 /**
  * Shared NFR-C1 targets (#9773, carried by #10007) that

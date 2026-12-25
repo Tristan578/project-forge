@@ -28,7 +28,7 @@ import { COLLIDER_FOR_SHAPE, SPAWNABLE_SHAPES } from '../entityShape';
  * yet, so every toggle would be dropped in silence.
  *
  * `toggle_physics { enabled: true }` inserts `PhysicsEnabled` AND
- * `PhysicsData::default()`; `update_physics` then patches that default with the
+ * `PhysicsData::for_object()`; `update_physics` then patches that default with the
  * body type and collider this entity needs. The order is not interchangeable and
  * the gap is not optional: `apply_physics_updates` merges its patch onto an
  * EXISTING `PhysicsData` and drops it (with a `tracing::warn!` nobody sees) when
@@ -77,8 +77,8 @@ export const physicsEnableExecutor: ExecutorDefinition = {
   // runtime warning knows which project it is actually looking at and says
   // only the one that matches.
   //
-  // Naming Body Type is not padding. `PhysicsData::default()` is DYNAMIC
-  // (engine/src/core/physics.rs), so a user who follows guidance that stops at
+  // Naming Body Type is not padding. `PhysicsData::for_object()` is DYNAMIC
+  // (engine/src/core/physics.rs) for all but a wide flat ground, so a user who follows guidance that stops at
   // "tick Enabled" turns the ground, the platforms and the walls into falling
   // bodies — the advice would make the game worse than the failure did.
   //
@@ -144,7 +144,7 @@ export const physicsEnableExecutor: ExecutorDefinition = {
       });
 
       // Only the fields this step owns. Everything omitted keeps the engine's
-      // own `PhysicsData::default()` — one copy of each number instead of two
+      // own `PhysicsData::for_object()` — one copy of each number instead of two
       // that can drift — and mass/friction/restitution/gravity belong to the
       // `physics_profile` step, which runs after this one.
       //

@@ -6,7 +6,9 @@ on:
   # Re-run the same required aggregate against the commit that actually landed.
   # Two independently-green PRs can conflict semantically after merge; without
   # this push run, main can stay red until an unrelated PR happens to exercise
-  # the affected path (#9495).
+  # the affected path (#9495). When the PR was up to date with main, its CI
+  # already ran on the same files; then ci-gate leaves the path-gated jobs out
+  # (scripts/resolve-ci-diff-range.sh).
   push:
     branches: [main]
   # Token-free unblock for bot-authored PRs (#9161 / #9193 / #9381).
@@ -52,10 +54,16 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      # Read by scripts/ci-tree-already-validated.sh on a push to main.
+      pull-requests: read
+      checks: read
+      # Read by scripts/resolve-ci-diff-range.sh: on which commit of main CI last passed.
+      actions: read
     outputs:
       needs-web: ${{ steps.changes.outputs.web }}
       needs-web-build-inputs: ${{ steps.changes.outputs.web-build-inputs }}
       needs-engine: ${{ steps.changes.outputs.engine }}
+      needs-engine-build: ${{ steps.changes.outputs.engine-build }}
       needs-mcp: ${{ steps.changes.outputs.mcp }}
       needs-ci: ${{ steps.changes.outputs.ci }}
       needs-docs: ${{ steps.changes.outputs.docs }}
@@ -94,6 +102,7 @@ jobs:
           PUSH_HEAD_SHA: ${{ github.sha }}
           DISPATCH_SHA: ${{ github.sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/resolve-ci-diff-range.sh
 
       - name: Detect changed paths
@@ -101,6 +110,7 @@ jobs:
         env:
           BASE_SHA: ${{ steps.refs.outputs.base-sha }}
           HEAD_SHA: ${{ steps.refs.outputs.head-sha }}
+          PROVEN: ${{ steps.refs.outputs.proven }}
         run: |
           # Both places of a moved file, and names with accents as they are: git by default
           # leaves out the old place, and quotes such names so that no pattern matches them.
@@ -277,9 +287,24 @@ jobs:
           # does not answer with true or false must not read as "nothing changed".
           player=$(node scripts/player-changes.mjs <<<"$CHANGED") || player=""
           case "$player" in true|false) ;; *) echo "::error::scripts/player-changes.mjs did not say whether the published-game player changed."; exit 1 ;; esac
+          # The script answers true to an empty list, because a list that could not be read
+          # is empty too. Only a push whose files already passed CI is certain, and only
+          # scripts/resolve-ci-diff-range.sh can say so.
+          if [ "$PROVEN" = "true" ]; then player=false; fi
 
+          # "WASM Build" takes about 20 minutes, so it runs only for the files it is made of.
+          # The same rules as for the player: the list is in the script, whose test derives it
+          # from the job and the Rust sources, and no answer fails this step. CI Success
+          # accepts a skipped build only with this output at false.
+          engine_build=$(node scripts/engine-build-changes.mjs <<<"$CHANGED") || engine_build=""
+          case "$engine_build" in true|false) ;; *) echo "::error::scripts/engine-build-changes.mjs did not say whether the engine has to be built."; exit 1 ;; esac
+          if [ "$PROVEN" = "true" ]; then engine_build=false; fi
+
+          # engine_build too: WASM Build is a job of Quality Gates, which runs only for
+          # any_code. A merge and its revert give an empty list, for which the engine is
+          # built, and CI Success would miss that build if Quality Gates were left out.
           any_code=false
-          if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
+          if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$engine_build" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
             any_code=true
           fi
 
@@ -287,6 +312,7 @@ jobs:
             echo "web=$web"
             echo "web-build-inputs=$web_build_inputs"
             echo "engine=$engine"
+            echo "engine-build=$engine_build"
             echo "mcp=$mcp"
             echo "ci=$ci"
             echo "docs=$docs"
@@ -305,7 +331,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           echo "Changed paths detected:"
-          echo "  web=$web engine=$engine mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory player=$player any-code=$any_code"
+          echo "  web=$web engine=$engine engine-build=$engine_build mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory player=$player any-code=$any_code"
           if [ "$any_code" = "false" ] && [ "$hooks" = "false" ] && [ "$deps" = "false" ] && [ "$api" = "false" ] && [ "$skills" = "false" ] && [ "$observatory" = "false" ] && [ "$player" = "false" ]; then
             echo "No relevant changes — downstream jobs will be skipped"
           fi
@@ -319,7 +345,7 @@ jobs:
     with:
       web-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-web) }}
       web-build-inputs-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-web-build-inputs) }}
-      engine-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-engine) }}
+      engine-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-engine-build) }}
       mcp-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-mcp) }}
       ci-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-ci) }}
       design-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-design) }}
@@ -651,23 +677,25 @@ jobs:
     needs: [ci-gate]
     if: ${{ needs.ci-gate.outputs.needs-hooks == 'true' || needs.ci-gate.outputs.needs-ci == 'true' }}
     runs-on: windows-latest
-    # The job is in ci-success's needs:, so a tip-over blocks every PR rather
-    # than one. Raised from 30 to 45 after review measured 26:52 on a branch,
-    # about 3 minutes of headroom; main then took about 22 minutes.
-    # Raised from 45 to 60 (#10285): on 2026-09-24 main measured 36:54 with
-    # 66 suites, then 36:53 and 39:04 with 70, against about 22 on 2026-09-15.
-    # That growth is not runner variance. The job runs every bash suite one
-    # after another under Git Bash, where process spawns are slow. #10229
-    # added the 71st suite, check-fn-freeze, and its case count grew across
-    # that PR's heads. In a 41:22 run of the final head on 2026-09-26 (job
-    # 108460157387), check-ci-success alone took 553 s, and check-fn-freeze
-    # took 92 s at 175 cases against about 8 s on Linux. Earlier heads
-    # measured it at 44 s with 144 cases (job 108440510702) and 52 s with 151
-    # (job 108446401974, whole job 30:38), so re-measure it from this job
-    # after the suite changes. 60 is headroom while #10290 finds and cuts
-    # where the time goes; raise it again only with that issue's
-    # measurements, not in its place.
-    timeout-minutes: 60
+    # The job is in ci-success's needs:, so its slowest part decides how long
+    # every PR waits. One after another, the 79 suites took 39 to 54 minutes
+    # (2026-12-24, jobs 159217998281 and 159190177534), because Git Bash starts
+    # processes slowly, and the timeout had been raised three times (#10290).
+    # Now each part runs its own share (#10696): scripts/windows-suite-part.sh
+    # divides the suites that exist by the times in
+    # scripts/windows-suite-seconds.txt, so a new suite runs without being named
+    # here. With the slowest times measured, the longest part has 579 s of
+    # suites: check-ci-success alone. When windows-suite-runner.test.sh reports
+    # a part over its budget, add a number to the matrix; if one suite is over
+    # it alone, make that suite faster. Do not raise the timeout instead.
+    # ci-success still sees ONE result for all parts: a matrix job succeeds only
+    # when every part does.
+    timeout-minutes: 20
+    strategy:
+      # Every part reports its own failures; one must not cancel the others.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
     permissions:
       contents: read
     defaults:
@@ -682,16 +710,20 @@ jobs:
             printf '%-8s %s\n' "$tool" "$(command -v "$tool" 2>/dev/null || echo MISSING)"
           done
 
-      - name: Run every bash suite on Windows (Git Bash)
+      - name: Run this part of the bash suites on Windows (Git Bash)
+        # Index and total come from the strategy, not from the matrix values, so
+        # the shares always add up to the parts that really run.
+        env:
+          PART_INDEX: ${{ strategy.job-index }}
+          PART_TOTAL: ${{ strategy.job-total }}
         run: |
-          shopt -s nullglob
-          suites=(.claude/hooks/__tests__/*.test.sh scripts/__tests__/*.test.sh)
-          if [ ${#suites[@]} -eq 0 ]; then
-            echo "::error::No test suites found"
-            exit 1
-          fi
+          # On its own line, so that errexit stops the step if it fails.
+          part="$(bash scripts/windows-suite-part.sh "$PART_INDEX" "$PART_TOTAL")"
+          mapfile -t suites <<<"$part"
           rc=0
           unsupported=0
+          failed=()
+          times=()
           for suite in "${suites[@]}"; do
             echo "::group::$suite"
             # `shell: bash` runs `bash --noprofile --norc -eo pipefail {0}`, so
@@ -701,17 +733,26 @@ jobs:
             # failing suite instead of all of them. `|| code=$?` puts the call in a
             # compound command, which errexit does not act on.
             code=0
+            started=$SECONDS
             bash "$suite" || code=$?
             echo "::endgroup::"
+            times+=("time: $((SECONDS - started)) $suite")
             if [ "$code" -eq 3 ]; then
               unsupported=$((unsupported + 1))
               echo "::warning::$suite declared itself UNSUPPORTED on windows (exit 3)"
             elif [ "$code" -ne 0 ]; then
               rc=1
+              failed+=("$suite (exit $code)")
               echo "::error::$suite failed on windows (exit $code)"
             fi
           done
-          echo "suites: ${#suites[@]}, unsupported on windows: ${unsupported}"
+          printf '%s\n' "${times[@]}"
+          echo "part $((PART_INDEX + 1)) of $PART_TOTAL - suites: ${#suites[@]}, unsupported on windows: ${unsupported}"
+          {
+            echo "### Windows suites, part $((PART_INDEX + 1)) of $PART_TOTAL"
+            echo "${#suites[@]} suites, ${#failed[@]} failed, ${unsupported} unsupported on Windows"
+            if [ "${#failed[@]}" -gt 0 ]; then printf -- '- failed: <code>%s</code>\n' "${failed[@]}"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
   skills-lint:
@@ -1321,7 +1362,7 @@ jobs:
             scripts/check-source-encoding.sh scripts/__tests__/check-source-encoding.test.sh \
             scripts/__tests__/claude-refs-resolve.test.sh \
             scripts/__tests__/e2e-tag-routing.test.sh \
-            scripts/__tests__/windows-suite-runner.test.sh \
+            scripts/windows-suite-part.sh scripts/__tests__/windows-suite-runner.test.sh \
             scripts/__tests__/lib/platform.sh scripts/__tests__/platform-contract.test.sh \
             scripts/changeset-version.sh scripts/__tests__/changeset-version.test.sh \
             scripts/__tests__/pr-workitem-check.test.sh \
@@ -2806,6 +2847,17 @@ jobs:
       fail-fast: false
       matrix:
         project: [firefox, webkit, mobile-iphone, mobile-pixel]
+        # The one engine a project runs on, and so the only one its job
+        # installs. All three together are 140 MB of OS packages.
+        include:
+          - project: firefox
+            engine: firefox
+          - project: webkit
+            engine: webkit
+          - project: mobile-iphone
+            engine: webkit
+          - project: mobile-pixel
+            engine: chromium
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -2823,17 +2875,17 @@ jobs:
       - name: Build @spawnforge/ui
         run: cd packages/ui && npm run build
 
-      - name: Cache Playwright browsers (all engines)
+      - name: Cache the Playwright browser of this project
         id: playwright-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          # A browser-set segment in the key: the chromium-only jobs cache
+          # The engine is part of the key: the chromium-only jobs cache
           # under `playwright-<os>-<lockfile>`, and restoring THAT here would
           # report cache-hit and skip the Firefox/WebKit install (#9610).
-          key: playwright-all-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-${{ matrix.engine }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
 
-      # Three engines' apt deps make this the slowest install in CI: on
+      # WebKit's apt deps make this the slowest install in CI: on
       # 2026-10-01 a slow runner needed 445s for the deps step alone, and nine
       # job runs failed when the 660s default budget ran out while a timed-out
       # attempt's orphaned apt-get was still finishing the install. The job's
@@ -2841,13 +2893,13 @@ jobs:
       # step: scripts/__tests__/install-playwright-ci.test.sh checks that each
       # step's budget + 45s (15s kill grace + 30s step startup) fits its
       # timeout-minutes, and fails on a budget set at job or workflow level.
-      - name: Install Playwright browsers (chromium, firefox, webkit)
+      - name: Install the Playwright browser of this project
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         timeout-minutes: 18
         working-directory: web
         env:
           PLAYWRIGHT_INSTALL_BUDGET_SECONDS: '1020'
-        run: bash ../scripts/install-playwright-ci.sh browsers chromium firefox webkit
+        run: bash ../scripts/install-playwright-ci.sh browsers ${{ matrix.engine }}
 
       - name: Install Playwright OS deps (cache hit)
         if: steps.playwright-cache.outputs.cache-hit == 'true'
@@ -2855,7 +2907,7 @@ jobs:
         working-directory: web
         env:
           PLAYWRIGHT_INSTALL_BUDGET_SECONDS: '1020'
-        run: bash ../scripts/install-playwright-ci.sh deps chromium firefox webkit
+        run: bash ../scripts/install-playwright-ci.sh deps ${{ matrix.engine }}
 
       - name: Build for cross-browser E2E
         working-directory: web
