@@ -27,7 +27,7 @@ describe('toast', () => {
 
   it('showWorking stays until it is dismissed by its id', () => {
     showWorking('Uniting', { id: 'work' });
-    expect(mocks.loading).toHaveBeenCalledExactlyOnceWith('Uniting', { id: 'work' });
+    expect(mocks.loading).toHaveBeenCalledExactlyOnceWith('Uniting', { id: 'work', style: { opacity: 1, transition: 'none' } });
   });
 
   it('showError takes sonner default duration', () => {

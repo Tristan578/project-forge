@@ -302,14 +302,13 @@ test('turned and mirrored shapes are as bright from outside as a cylinder @engin
 test('a detailed union says so on the screen before it starts @engine-smoke', async ({ page, editor }, testInfo) => {
   await editor.load();
   await page.evaluate(() => {
-    // Two balls of 1,536 faces each, just below the limit for what may meet.
-    const ball = Array.from({ length: 13 }, (_, i): [number, number] => {
-      const angle = (i / 12 - 0.5) * Math.PI;
-      return [Math.max(0, Math.cos(angle)), Math.sin(angle)];
-    });
-    const { latheShape } = (window.__EDITOR_STORE as Store).getState();
-    latheShape(ball, { segments: 64, name: 'Moon', position: [0, 0, 0] });
-    latheShape(ball, { segments: 64, name: 'Sun', position: [0.2, 0.1, 0.05] });
+    const { spawnEntity } = (window.__EDITOR_STORE as Store).getState();
+    for (const [name, x] of [['Moon', 0], ['Sun', 0.5]] as const) {
+      const entityId = spawnEntity('sphere', name, [x, x / 2, x / 4]);
+      if (!entityId) throw new Error(`The engine did not spawn ${name}`);
+      // Large, because a cut of large balls takes longest.
+      window.__FORGE_DISPATCH!('update_transform', { entityId, scale: [5, 5, 5] });
+    }
   });
   await expect.poll(() => parents(page), soon).toMatchObject({ Moon: null, Sun: null });
 
@@ -340,7 +339,7 @@ test('a detailed union says so on the screen before it starts @engine-smoke', as
   const last = frames.filter(({ at }) => at < done).at(-1)!;
   const seconds = ((done - last.at) / 1000).toFixed(1);
   testInfo.annotations.push({ type: 'blocked', description: `The tab did not answer for ${seconds} s` });
-  console.log(`The union of 3,072 faces kept the tab from answering for ${seconds} s`);
+  console.log(`The union of two large balls kept the tab from answering for ${seconds} s`);
   expect(last.readable, 'the last frame before the work did not show the message').toBe(true);
   await expect(page.getByText('Uniting "Moon" and "Sun"', { exact: false })).toHaveCount(0, soon);
   await expect.poll(() => parents(page), soon).toMatchObject({ 'Union Result': null });

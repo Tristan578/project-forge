@@ -1,10 +1,10 @@
 //! A detailed cut blocks the tab for seconds (#10760). So the editor says what it does, and
 //! that message has to be on the screen before the work starts: nothing is drawn during it.
 
-/// The browser draws the message a frame or two after it hears of it, and lets it appear
-/// slowly. A machine that draws few frames needs the frames, a fast one the time.
-const FRAMES: u32 = 3;
-const SECONDS: f64 = 0.4;
+/// The browser draws the message a few frames after it hears of it. A machine that draws
+/// few frames in a second needs the frames, a fast one the time.
+const FRAMES: u32 = 6;
+const SECONDS: f64 = 0.1;
 
 /// Whether the author has been told about a cut that waits.
 #[derive(Debug, Clone, Default)]
@@ -57,9 +57,9 @@ mod tests {
 
     #[test]
     fn a_slow_cut_is_told_once_and_then_waits_for_the_screen() {
-        assert_eq!(frames_before(0.125, true), (4, 1), "0.4 s");
-        assert_eq!(frames_before(0.01, true), (40, 1), "0.4 s on a fast machine");
-        assert_eq!(frames_before(2.0, true), (3, 1), "three frames on a slow one");
+        assert_eq!(frames_before(1.0 / 64.0, true), (7, 1), "0.1 s");
+        assert_eq!(frames_before(1.0 / 256.0, true), (26, 1), "0.1 s on a fast machine");
+        assert_eq!(frames_before(2.0, true), (6, 1), "six frames on a slow one");
     }
 
     #[test]
