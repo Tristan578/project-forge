@@ -15,7 +15,7 @@ import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sce
 import { isOpenSceneOnlyHere, type NewestSave } from '@/lib/projects/cloudScenes';
 import { keepScenesHere } from '@/lib/scenes/scenesOnlyHere';
 import type { SceneEntry } from '@/lib/scenes/sceneManager';
-import { dismissToast, showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
+import { dismissToast, showError, showInfo, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { commitPendingEdits } from '@/lib/workspace/commitPendingEdits';
 import { hasScriptDrafts } from '@/stores/scriptDraftStore';
 import { Save, FolderOpen, FilePlus, FileDown, Download, Cloud, CloudOff, Loader2, Undo2, Redo2, Layers } from 'lucide-react';
@@ -310,7 +310,13 @@ export function SceneToolbar() {
         // Delegate rather than re-inline the download path: it used to be a copy
         // of handleSave's body, which is one more place the request-id wiring
         // could be forgotten.
-        if (!e.repeat) commitPendingEdits(() => saveRef.current());
+        if (e.repeat) return;
+        commitPendingEdits(() => saveRef.current());
+        // The engine answers with the scene from before Play (#10615). A refusal has
+        // its own message.
+        if (engineMode !== 'edit' && !sceneLoadError) {
+          showInfo('Saving your scene as it was before Play. Changes made during Play are not saved.');
+        }
       }
       if (e.ctrlKey && e.shiftKey && e.key === 'N') {
         e.preventDefault();
@@ -320,7 +326,7 @@ export function SceneToolbar() {
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [handleNew, engineMode]);
+  }, [handleNew, engineMode, sceneLoadError]);
 
   const handleExport = useCallback(() => {
     setShowExportDialog(true);
@@ -403,7 +409,8 @@ export function SceneToolbar() {
         onClick={() => commitPendingEdits(() => saveRef.current())}
         disabled={!isEdit}
         className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-[var(--sf-bg-elevated)] hover:text-zinc-200 disabled:opacity-30"
-        title={projectId ? 'Save the project to the cloud (Ctrl+S, or Cmd+S on a Mac)' : 'Save (Ctrl+S, or Cmd+S on a Mac)'}
+        title={!isEdit ? 'Press Stop to save here. Ctrl+S, or Cmd+S on a Mac, saves the scene as it was before Play.'
+          : projectId ? 'Save the project to the cloud (Ctrl+S, or Cmd+S on a Mac)' : 'Save (Ctrl+S, or Cmd+S on a Mac)'}
         aria-label="Save"
       >
         <Save size={13} />
