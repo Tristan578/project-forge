@@ -1,8 +1,9 @@
 //! Game camera system — provides camera modes for Play mode.
 //!
 //! Six camera modes: ThirdPersonFollow, FirstPerson, SideScroller,
-//! TopDown, Fixed, and Orbital. During Play mode, the active game camera
-//! overrides PanOrbitCamera on the same entity.
+//! TopDown, Fixed, and Orbital. Only the engine's own camera draws, so during Play it takes
+//! the place that the active game camera asks for. The object that holds the game camera
+//! stays where the game puts it (#10824).
 
 use bevy::prelude::*;
 use bevy_panorbit_camera::PanOrbitCamera;
@@ -306,6 +307,10 @@ fn flat_damping(params: &serde_json::Value, key: &str, default: f32) -> Result<f
 /// "snap", where projecting all non-finite input to `0.0` would have made an
 /// infinite rate freeze while a merely enormous one snapped.
 fn follow_lerp_factor(damping: f32, delta: f32) -> f32 {
+    // "In place at once", also in a frame that takes no time.
+    if damping == f32::INFINITY {
+        return 1.0;
+    }
     let t = damping * delta;
     if t.is_nan() {
         return 0.0;
@@ -517,7 +522,7 @@ impl Plugin for GameCameraPlugin {
             .configure_sets(Update, PlayCommandSet.before(ModeRestoreSet))
             .add_systems(Update, report_cameras_after_stop.after(ModeRestoreSet).before(ComponentResyncSet));
 
-        app.init_resource::<PlayerView>()
+        app.init_resource::<GameView>()
             .add_systems(Update, follow_player_without_camera.after(game_camera_system).in_set(PlaySystemSet))
             .add_systems(Update, give_back_editor_view.after(ModeRestoreSet));
     }
@@ -811,20 +816,26 @@ fn first_person_mouse_look(
     }
 }
 
-/// Main game camera system — runs during Play mode only.
+type EngineView<'w, 's> =
+    Query<'w, 's, (&'static mut Transform, Option<&'static mut PanOrbitCamera>), With<super::camera::EditorCamera>>;
+
+/// Show the game through its active camera. Runs during Play only.
 fn game_camera_system(
     time: Res<Time>,
-    mut camera_query: Query<(
-        &mut Transform,
-        &mut GameCameraData,
-        Option<&FirstPersonState>,
-        Option<&OrbitalState>,
-    ), With<ActiveGameCamera>>,
-    target_query: Query<(&EntityId, &Transform), Without<ActiveGameCamera>>,
+    mut cameras: Query<
+        (Entity, &mut GameCameraData, Option<&FirstPersonState>, Option<&OrbitalState>),
+        With<ActiveGameCamera>,
+    >,
+    objects: Query<(Entity, &EntityId, &GlobalTransform, Option<&super::game_components::GameComponents>)>,
+    engine_cameras: Query<(), With<super::camera::EditorCamera>>,
+    mut engine_camera: EngineView,
+    mut view: ResMut<GameView>,
 ) {
-    let Ok((mut camera_transform, mut camera_data, first_person_state, orbital_state)) = camera_query.single_mut() else {
+    let Ok((holder, mut camera_data, first_person_state, orbital_state)) = cameras.single_mut() else {
         return; // No active game camera
     };
+    let Ok((mut camera_transform, orbit)) = engine_camera.single_mut() else { return };
+    let is_first = view.show(Shown::Camera(holder), &camera_transform, orbit);
 
     let delta = time.delta_secs();
 
@@ -836,14 +847,28 @@ fn game_camera_system(
         }
     }
 
-    // Get target entity transform
-    let target_transform = if let Some(target_id) = &camera_data.target_entity {
-        target_query.iter()
-            .find(|(id, _)| id.0 == *target_id)
-            .map(|(_, t)| *t)
-    } else {
-        None
+    // Where the camera's object is. For the engine's own camera, where it was before Play.
+    let own_place = match objects.get(holder) {
+        Ok((_, _, place, _)) if !engine_cameras.contains(holder) => place.compute_transform(),
+        _ => view.before.map_or(*camera_transform, |(place, _)| place),
     };
+    let is_player = |components: Option<&_>| components.is_some_and(super::character_controller::has_character_controller);
+    let target_transform = match camera_data.target_entity.as_deref() {
+        Some(id) if !id.is_empty() => objects.iter().find(|(_, own, ..)| own.0 == id),
+        // Without a target, the player: the camera's own object, or else the first one.
+        _ => objects
+            .get(holder)
+            .ok()
+            .filter(|(.., components)| is_player(*components))
+            .or_else(|| objects.iter().find(|(.., components)| is_player(*components))),
+    }
+    .map(|(_, _, place, _)| place.compute_transform());
+
+    if is_first || matches!(camera_data.mode, GameCameraMode::Fixed { .. }) {
+        *camera_transform = own_place;
+    }
+    // In place at once. A view that flies in from somewhere else hides the start of the game.
+    let rate = |damping: f32| if is_first { f32::INFINITY } else { damping };
 
     // Clone mode to avoid borrow conflict
     let mode = camera_data.mode.clone();
@@ -856,7 +881,7 @@ fn game_camera_system(
                     &mut camera_transform,
                     &target_t,
                     *offset,
-                    *damping,
+                    rate(*damping),
                     *min_distance,
                     *look_at_target,
                     *collision_avoidance,
@@ -885,7 +910,7 @@ fn game_camera_system(
                     *z_offset,
                     *follow_y,
                     *y_bounds,
-                    *damping,
+                    rate(*damping),
                     delta,
                 );
             }
@@ -896,7 +921,7 @@ fn game_camera_system(
                     &mut camera_transform,
                     &target_t,
                     *height,
-                    *damping,
+                    rate(*damping),
                     *follow_rotation,
                     delta,
                 );
@@ -939,13 +964,34 @@ fn game_camera_system(
 /// axes, so from here the right key goes right and the up key goes away from the viewer.
 const PLAYER_VIEW_OFFSET: Vec3 = Vec3::new(0.0, 6.0, 9.0);
 
-/// The engine's own camera while it follows the player.
+/// What the engine's own camera shows during a game.
+#[derive(Clone, Copy, PartialEq)]
+enum Shown {
+    /// This object, because no game camera is active.
+    Player(Entity),
+    /// What the game camera on this object asks for.
+    Camera(Entity),
+}
+
 #[derive(Resource, Default)]
-struct PlayerView {
-    /// The object that it follows.
-    following: Option<Entity>,
+struct GameView {
+    shown: Option<Shown>,
     /// The author's view from before Play, for Stop.
     before: Option<(Transform, Option<PanOrbitCamera>)>,
+}
+
+impl GameView {
+    /// Take the engine's camera for the game. Returns whether it showed something else before.
+    fn show(&mut self, what: Shown, place: &Transform, orbit: Option<Mut<PanOrbitCamera>>) -> bool {
+        if self.before.is_none() {
+            self.before = Some((*place, orbit.as_deref().copied()));
+        }
+        if let Some(mut orbit) = orbit.filter(|orbit| orbit.enabled) {
+            // It would turn the view back whenever the mouse is dragged.
+            orbit.enabled = false;
+        }
+        self.shown.replace(what) != Some(what)
+    }
 }
 
 /// A 3D game without an active camera shows its player, in the editor's Play too (#10692).
@@ -958,53 +1004,40 @@ fn follow_player_without_camera(
     project_type: Option<Res<super::project_type::ProjectType>>,
     chosen: Query<(), With<ActiveGameCamera>>,
     players: Query<(Entity, &super::game_components::GameComponents, &GlobalTransform)>,
-    mut camera: Query<(&mut Transform, Option<&mut PanOrbitCamera>), With<super::camera::EditorCamera>>,
-    mut view: ResMut<PlayerView>,
+    mut engine_camera: EngineView,
+    mut view: ResMut<GameView>,
 ) {
     let is_2d = matches!(project_type.as_deref(), Some(super::project_type::ProjectType::TwoD));
     if is_2d || !chosen.is_empty() {
-        view.following = None;
         return;
     }
     let is_player = |components| super::character_controller::has_character_controller(components);
     // The same one as long as it is there. The order of a query can change during a game.
-    let target = view
-        .following
-        .and_then(|entity| players.get(entity).ok())
+    let followed = match view.shown {
+        Some(Shown::Player(entity)) => players.get(entity).ok(),
+        _ => None,
+    };
+    let target = followed
         .filter(|(_, components, _)| is_player(components))
         .or_else(|| players.iter().find(|(_, components, _)| is_player(components)));
-    let (Some((entity, _, player)), Ok((mut transform, orbit))) = (target, camera.single_mut()) else {
-        view.following = None;
+    let (Some((entity, _, player)), Ok((mut transform, orbit))) = (target, engine_camera.single_mut()) else {
         return;
     };
-    if view.before.is_none() {
-        view.before = Some((*transform, orbit.as_deref().copied()));
-    }
-    if let Some(mut orbit) = orbit.filter(|orbit| orbit.enabled) {
-        // It would turn the view back whenever the mouse is dragged.
-        orbit.enabled = false;
-    }
+    let is_first = view.show(Shown::Player(entity), &transform, orbit);
     let player = Transform::from_translation(player.translation());
     // In place at once. A view that flies in from somewhere else hides the start of the game.
-    let damping = if view.following == Some(entity) { 5.0 } else { f32::INFINITY };
-    if time.delta_secs() > 0.0 {
-        view.following = Some(entity);
-    }
+    let damping = if is_first { f32::INFINITY } else { 5.0 };
     update_third_person(&mut transform, &player, PLAYER_VIEW_OFFSET, damping, 2.0, true, true, time.delta_secs());
 }
 
 /// After Stop, the author looks at the scene from where they did before Play.
-fn give_back_editor_view(
-    mode: Res<EngineMode>,
-    mut view: ResMut<PlayerView>,
-    mut camera: Query<(&mut Transform, Option<&mut PanOrbitCamera>), With<super::camera::EditorCamera>>,
-) {
-    if !mode.is_edit() || (view.before.is_none() && view.following.is_none()) {
+fn give_back_editor_view(mode: Res<EngineMode>, mut view: ResMut<GameView>, mut engine_camera: EngineView) {
+    if !mode.is_edit() || view.shown.is_none() {
         return;
     }
-    // The next Play starts at its player, and does not glide there from this one.
-    view.following = None;
-    let (Some((place, controls)), Ok((mut transform, orbit))) = (view.before.take(), camera.single_mut()) else {
+    // The next Play starts at its own place, and does not glide there from this one.
+    view.shown = None;
+    let (Some((place, controls)), Ok((mut transform, orbit))) = (view.before.take(), engine_camera.single_mut()) else {
         return;
     };
     *transform = place;
@@ -2338,9 +2371,9 @@ mod player_view_tests {
     /// A game with an object, then two players, and the engine's camera.
     fn game() -> (App, Entity, Entity) {
         let mut app = App::new();
-        app.init_resource::<PlayerView>()
+        app.init_resource::<GameView>()
             .add_plugins((MinimalPlugins, TransformPlugin))
-            .add_systems(Update, follow_player_without_camera);
+            .add_systems(Update, (game_camera_system, follow_player_without_camera, update_orbital_angle).chain());
         app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(16)));
         app.world_mut().spawn((GameComponents::default(), Transform::from_xyz(50.0, 0.0, 0.0)));
         let player = app.world_mut().spawn((character(), Transform::from_xyz(3.0, 1.0, -4.0))).id();
@@ -2376,13 +2409,8 @@ mod player_view_tests {
     }
 
     #[test]
-    fn a_chosen_camera_a_2d_game_and_a_game_without_a_player_keep_their_view() {
+    fn a_2d_game_and_a_game_without_a_player_keep_their_view() {
         let start = Transform::from_xyz(5.0, 5.0, 5.0);
-
-        let (mut app, _, camera) = game();
-        app.world_mut().spawn(ActiveGameCamera);
-        run(&mut app, 5);
-        assert_eq!(view(&app, camera), start);
 
         let (mut app, _, camera) = game();
         app.insert_resource(ProjectType::TwoD);
@@ -2397,6 +2425,94 @@ mod player_view_tests {
         }
         run(&mut app, 5);
         assert_eq!(view(&app, camera), start);
+    }
+
+    /// Puts an active camera on an object of its own, or on `holder`.
+    fn add_camera(app: &mut App, holder: Option<Entity>, mode: &str, target: Option<&str>) -> Entity {
+        let world = app.world_mut();
+        let holder = holder.unwrap_or_else(|| world.spawn(Transform::from_xyz(-3.0, 1.5, -3.0)).id());
+        let camera = GameCameraData {
+            mode: GameCameraMode::from_flat(mode, &serde_json::json!({ "lookAt": [0.0, 0.0, 0.0], "autoRotate": false })).unwrap(),
+            target_entity: target.map(Into::into),
+            ..default()
+        };
+        world.entity_mut(holder).insert((
+            EntityId("holder".into()),
+            camera,
+            ActiveGameCamera,
+            FirstPersonState::default(),
+            OrbitalState::default(),
+        ));
+        holder
+    }
+
+    #[test]
+    fn the_view_is_that_of_the_active_camera_in_every_mode() {
+        for (mode, place, looks_at_player) in [
+            ("thirdPersonFollow", Vec3::new(3.0, 3.0, 1.0), true),
+            ("firstPerson", Vec3::new(3.0, 2.7, -4.0), false),
+            ("sideScroller", Vec3::new(3.0, 1.5, 10.0), false),
+            ("topDown", Vec3::new(3.0, 16.0, -4.0), true),
+            ("fixed", Vec3::new(-3.0, 1.5, -3.0), false),
+            ("orbital", Vec3::new(11.0, 5.0, -4.0), true),
+        ] {
+            let (mut app, player, camera) = game();
+            app.world_mut().entity_mut(player).insert(EntityId("player".into()));
+            let holder = add_camera(&mut app, None, mode, Some("player"));
+            run(&mut app, 3);
+            let there = view(&app, camera);
+            println!("{mode} {}", there.translation);
+            assert!((there.translation - place).length() < 0.01, "{mode}: {} is not {place}", there.translation);
+            if looks_at_player {
+                let way = (Vec3::new(3.0, 1.0, -4.0) - there.translation).normalize();
+                assert!(there.forward().dot(way) > 0.99, "{mode} looks at the player");
+            }
+            assert_eq!(view(&app, holder).translation, Vec3::new(-3.0, 1.5, -3.0), "{mode} leaves its object alone");
+        }
+    }
+
+    #[test]
+    fn a_camera_without_a_target_shows_the_player() {
+        for on_player in [false, true] {
+            for target in [None, Some("")] {
+                let (mut app, player, camera) = game();
+                add_camera(&mut app, on_player.then_some(player), "thirdPersonFollow", target);
+                run(&mut app, 3);
+                assert!((view(&app, camera).translation - Vec3::new(3.0, 3.0, 1.0)).length() < 0.01);
+                assert_eq!(view(&app, player).translation, Vec3::new(3.0, 1.0, -4.0), "the camera does not move the player");
+            }
+        }
+    }
+
+    #[test]
+    fn the_view_goes_to_another_camera_at_once_and_stays_when_the_target_is_gone() {
+        let (mut app, player, camera) = game();
+        app.world_mut().entity_mut(player).insert(EntityId("player".into()));
+        let first = add_camera(&mut app, None, "thirdPersonFollow", Some("player"));
+        run(&mut app, 3);
+        app.world_mut().entity_mut(first).remove::<ActiveGameCamera>();
+        add_camera(&mut app, None, "topDown", Some("player"));
+        run(&mut app, 2);
+        let above = view(&app, camera);
+        assert!((above.translation - Vec3::new(3.0, 16.0, -4.0)).length() < 0.01, "{}", above.translation);
+
+        app.world_mut().despawn(player);
+        run(&mut app, 3);
+        assert_eq!(view(&app, camera), above);
+    }
+
+    #[test]
+    fn a_shake_ends_where_it_began() {
+        let (mut app, _, camera) = game();
+        let holder = add_camera(&mut app, None, "fixed", None);
+        run(&mut app, 3);
+        let still = view(&app, camera);
+        let mut data = app.world_mut().get_mut::<GameCameraData>(holder).unwrap();
+        (data.shake_intensity, data.shake_duration, data.shake_timer) = (0.5, 0.3, 0.3);
+        run(&mut app, 4);
+        assert_ne!(view(&app, camera), still);
+        run(&mut app, 30);
+        assert_eq!(view(&app, camera), still);
     }
 
     #[test]
