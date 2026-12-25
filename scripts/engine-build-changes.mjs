@@ -28,6 +28,7 @@ export const ENGINE_BUILD_PATHS = [
   // The files of the editor that the engine's own tests read.
   'web/src/hooks/events/__tests__/fixtures/terrainChanged.json',
   'web/src/lib/scripting/scriptAllowlist.ts',
+  'web/src/lib/sprite/__tests__/spriteAnimationWire.fixture.json',
   // This decision and its test.
   'scripts/__tests__/engine-build-changes.test.mjs',
   'scripts/engine-build-changes.mjs',
