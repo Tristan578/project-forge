@@ -472,7 +472,8 @@ done
 # removing one lowers it, and either way the number is checked by a human.
 # 7 → 8 when test-e2e-engine-journeys (#10161) added its run over
 # playwright.journeys.config.ts.
-EXPECTED_PROD_WEBSERVER_INVOCATIONS=8
+# 8 → 9 when cd.yml got e2e-engine (#10837), over playwright.engine.config.ts.
+EXPECTED_PROD_WEBSERVER_INVOCATIONS=9
 if [ "$prod_checked" -eq "$EXPECTED_PROD_WEBSERVER_INVOCATIONS" ]; then
   pass "checked ${prod_checked} playwright invocations against a production webServer (a walk over zero would pass vacuously)"
 else
