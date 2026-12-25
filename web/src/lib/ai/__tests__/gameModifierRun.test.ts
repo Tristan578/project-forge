@@ -99,7 +99,7 @@ describe('a plan whose new object is not made', () => {
   beforeEach(() => { made = new Set(['rock', 'tree']); });
 
   it.each([
-    ['its id is that of another object', 'tree', 'cube', 'id that is taken'],
+    ['its id is that of another object', 'tree', 'cube', 'Plan the changes again'],
     ['it fails', 'new', 'no such type', 'entityType'],
   ])('changes nothing else when %s', async (_why, id, entityType, reason) => {
     for (const onlyIds of [['rock'], ['rock', 'tree'], undefined]) {

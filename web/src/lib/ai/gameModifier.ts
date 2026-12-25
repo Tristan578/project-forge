@@ -265,6 +265,17 @@ const STEP_WORDS: Record<string, string> = {
 };
 
 /**
+ * The name of an object that a step is about. After a step that makes an object, its id means
+ * that one, also when an object of the scene has the same id: the plan never meant the other.
+ */
+export function nameInPlan(id: string, step: ModificationStep, nameOf: (id: string) => string | undefined, plan?: ModificationPlan): string {
+  const maker = plan?.steps.slice(0, plan.steps.indexOf(step)).findLast((other) => plannedId(other) === id);
+  if (maker) return typeof maker.changes.name === 'string' ? `"${maker.changes.name}"` : 'the new object';
+  const name = nameOf(id);
+  return name === undefined ? 'an object' : `"${name}"`;
+}
+
+/**
  * A step in words, for the person who decides about it.
  * @param nameOf The name of an object of the scene, or undefined when it has none.
  */
@@ -274,11 +285,7 @@ export function describeStep(step: ModificationStep, nameOf: (id: string) => str
   if (step.command === 'spawn_entity') {
     return `Add ${text(step.changes.name) ? `"${text(step.changes.name)}"` : `a ${(text(step.changes.entityType) ?? 'object').replaceAll('_', ' ')}`}`;
   }
-  const plannedName = (id: string) => text(plan?.steps.find((other) => plannedId(other) === id)?.changes.name);
-  const names = objectsOf(step).map((id) => {
-    const name = nameOf(id) ?? plannedName(id);
-    return name === undefined ? 'an object' : `"${name}"`;
-  });
+  const names = objectsOf(step).map((id) => nameInPlan(id, step, nameOf, plan));
   const component = text(step.changes.componentType) ?? text(step.changes.componentName);
   const values = step.command === 'update_game_component' && typeof step.changes.properties === 'object' && step.changes.properties !== null
     ? Object.keys(step.changes.properties)
@@ -381,11 +388,11 @@ export async function executeModificationPlan(
       continue;
     }
     if (planned !== undefined && (exists(planned) || realIds.has(planned))) {
-      refuse('The plan gives the new object an id that is taken, so it was not made.');
+      refuse('The new object could not be made. Plan the changes again.');
       continue;
     }
     if (objectsOf(step).some((id) => notMade.has(id))) {
-      refuse('The new object for this was not made.');
+      refuse('The new object could not be made, so this was left out.');
       continue;
     }
     if (onlyIds && goesBeyond(step, (id) => onlyIds.includes(id) || realIds.has(id))) {

@@ -10,6 +10,7 @@ import {
   describeStep,
   idsInScope,
   isKnownStep,
+  nameInPlan,
   planModification,
   executeModificationPlan,
   stepsBeyond,
@@ -121,7 +122,9 @@ export function ModifyPanel() {
   const nameOf = (id: string) => (Object.hasOwn(sceneGraph.nodes, id) ? sceneGraph.nodes[id].name : undefined);
   const describe = (step: ModificationStep) => describeStep(step, nameOf, plan ?? undefined);
   const beyond = plan ? stepsBeyond(plan, planIds, inScene) : [];
-  const deleted = plan?.steps.filter((step) => !beyond.includes(step)).flatMap(deletedBy) ?? [];
+  const deleting = plan?.steps.filter((step) => !beyond.includes(step)) ?? [];
+  const deleted = deleting.flatMap(deletedBy);
+  const deletedNames = deleting.flatMap((step) => deletedBy(step).map((id) => nameInPlan(id, step, nameOf, plan ?? undefined)));
   const deletesMore = deleted.some((id) => Object.hasOwn(sceneGraph.nodes, id) && sceneGraph.nodes[id].children.length > 0);
   const taken = plan?.steps.filter((step) => step.command === 'remove_game_component' && !beyond.includes(step)) ?? [];
   const unknown = plan?.steps.filter((step) => !isKnownStep(step)) ?? [];
@@ -267,7 +270,7 @@ export function ModifyPanel() {
           {/* Before Apply, also with the steps closed: what cannot be seen in the summary. */}
           {panelState === 'planned' && deleted.length > 0 && (
             <p className="mt-2 text-xs text-amber-300">
-              Deletes {deleted.map((id) => (nameOf(id) === undefined ? 'an object' : `"${nameOf(id)}"`)).join(', ')}{deletesMore ? ', and everything inside' : ''}.
+              Deletes {deletedNames.join(', ')}{deletesMore ? ', and everything inside' : ''}.
             </p>
           )}
           {panelState === 'planned' && taken.length > 0 && (

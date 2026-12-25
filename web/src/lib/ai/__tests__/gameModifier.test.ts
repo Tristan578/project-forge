@@ -331,6 +331,14 @@ describe('describeStep', () => {
       'Change the sky', 'weather (cannot be changed here)',
     ]);
   });
+
+  it('names the new object, and not one of the scene that has the same id', () => {
+    const paint = { action: 'update' as const, component: 'material', command: 'update_material', entityId: 'tree', changes: {} };
+    const spawn = (name?: string) => ({ action: 'add' as const, component: 'object', command: 'spawn_entity', changes: { id: 'tree', name } });
+    const say = (...steps: ModificationPlan['steps']) => steps.map((step) => describeStep(step, () => 'Old oak', { ...plan, steps }));
+    expect(say({ ...paint }, spawn('Crate'), paint)).toEqual(['Change the look of "Old oak"', 'Add "Crate"', 'Change the look of "Crate"']);
+    expect(say(spawn(), paint)[1]).toBe('Change the look of the new object');
+  });
 });
 
 // ---------------------------------------------------------------------------
