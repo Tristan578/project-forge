@@ -13,7 +13,9 @@ import { PlayerFrame, type FrameFailure } from './PlayerFrame';
 import type { GamePlayerAddress } from '@/lib/play/gamePlayer';
 import { backendOf, describeOrigin, describeSkippedOrigin, isCdnOrigin, PLAY_ENGINE_LOAD_FAILED_MESSAGE } from '@/lib/engine/loadPlayEngine';
 import { SceneLoadCancelled } from '@/lib/engine/playSceneLoad';
-import { GAME_FAULTS, type FrameMessage } from '@/lib/play/playerMessages';
+import { fetchLevel } from '@/lib/play/fetchLevel';
+import { readJson } from '@/lib/play/readJson';
+import { GAME_FAULTS, type FrameMessage, type LevelName } from '@/lib/play/playerMessages';
 import { trackPublishedGameStopped } from '@/lib/analytics/events';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
 import { addBreadcrumb, captureException, captureMessage, setTag } from '@/lib/monitoring/sentry-client';
@@ -59,6 +61,8 @@ interface GameData {
   scripts?: boolean;
   /** The game has menus, HUDs or conversations that were not sent. */
   missing?: boolean;
+  /** All scenes of the game, the one above first. */
+  levels?: LevelName[];
 }
 
 interface GamePlayerProps {
@@ -67,20 +71,6 @@ interface GamePlayerProps {
   isAuthenticated?: boolean;
   /** The player on an origin of its own. Without it the game runs in this page. */
   player?: GamePlayerAddress | null;
-}
-
-/** Read an answer, and say with each piece of it that it goes on. */
-async function readJson(response: Response, goOn: () => void): Promise<unknown> {
-  if (!response.body) return response.json();
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let text = '';
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return JSON.parse(text + decoder.decode());
-    goOn();
-    text += decoder.decode(value, { stream: true });
-  }
 }
 
 export function GamePlayer({ userId, slug, isAuthenticated = false, player = null }: GamePlayerProps) {
@@ -356,6 +346,9 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
     }
   }, [handleRenderError, reportSkippedOrigin, reportRefused, player, userId, slug]);
 
+  const version = gameData?.version ?? 0;
+  const loadLevel = useCallback((id: string, signal: AbortSignal) => fetchLevel({ userId, slug, version }, id, signal), [userId, slug, version]);
+
   const onFrameFailed = useCallback((reason: FrameFailure) => {
     captureException(new Error(`Game player failed: ${reason}`), { surface: 'play', phase: 'player-frame', reason, userId, slug });
     setRenderError({ notice: null, skippedCount: 0 });
@@ -534,6 +527,8 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
             scene={gameData.sceneData}
             scripts={gameData.scripts === true}
             missing={gameData.missing === true}
+            levels={gameData.levels}
+            loadLevel={loadLevel}
             onMessage={onFrameMessage}
             onFailed={onFrameFailed}
           />

@@ -11,12 +11,17 @@ import { envelope, PROTOCOL_VERSION, readPageMessage, type FrameMessage, type Pa
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
 import { readSceneScripts } from '@/lib/scripting/sceneScripts';
 import { describeDownload, type DownloadProgress } from '@/lib/wasm/progressNumbers';
+import type { LoadedLevel } from './levels';
+import { loadLockedWorker } from './lockedWorker';
 import { createPlayedGame, type PlayedGame } from './playedGame';
 import type { Insets } from '@/lib/gameUi/uiRenderer';
 import { createScreen, LOADING, STARTED } from './screen';
 
 /** How long the note about missing parts stays on a game that is being played. */
 export const HIDE_NOTE_AFTER_MS = 8000;
+
+/** For a scene of a game that was published again, or taken down, while it is played. */
+const GAME_CHANGED = 'This game has been updated. Reload the page to go on.';
 
 const CANVAS_ID = 'play-canvas';
 
@@ -41,6 +46,13 @@ export function runPlayer(siteOrigins: readonly string[]): void {
   const screen = createScreen(() => {
     played?.restart();
     canvas.focus();
+  });
+
+  /** The scenes that the page was asked for and has not sent. */
+  const wanted = new Map<string, { resolve: (level: LoadedLevel) => void; reject: (error: Error) => void }>();
+  const loadLevel = (id: string) => new Promise<LoadedLevel>((resolve, reject) => {
+    wanted.set(id, { resolve, reject });
+    post({ type: 'level-wanted', id });
   });
 
   const post = (message: FrameMessage) => {
@@ -69,7 +81,7 @@ export function runPlayer(siteOrigins: readonly string[]): void {
 
   const hasScripts = (scene: unknown) => readSceneScripts(scene).scripts.length > 0;
 
-  async function play({ scene, engineRoot, scripts: mayRun }: Game): Promise<void> {
+  async function play({ scene, engineRoot, scripts: mayRun, levels }: Game): Promise<void> {
     const abort = new AbortController();
     let stage: PlayerFailure = 'engine';
     running = abort;
@@ -83,7 +95,11 @@ export function runPlayer(siteOrigins: readonly string[]): void {
     // While published games may not run scripts, the engine plays alone.
     let playing = true;
     if (mayRun) {
-      played = createPlayedGame(scene, canvas, () => engine, screen, (reason) => post({ type: 'scripts-stopped', reason }));
+      played = createPlayedGame(scene, canvas, () => engine, screen, (reason) => post({ type: 'scripts-stopped', reason }), {
+        place: 'a published game',
+        loadWorker: () => loadLockedWorker('script-worker.js'),
+        levels: levels && { list: levels, load: loadLevel },
+      });
       if (insets) played.setInsets(insets);
     }
     try {
@@ -149,6 +165,12 @@ export function runPlayer(siteOrigins: readonly string[]): void {
     } else if (message?.type === 'insets' && game !== null) {
       insets = message;
       played?.setInsets(message);
+    } else if (message?.type === 'level') {
+      const waiting = wanted.get(message.id);
+      wanted.delete(message.id);
+      if ('scene' in message) waiting?.resolve({ scene: message.scene });
+      else if (message.problem === 'changed') waiting?.resolve(GAME_CHANGED);
+      else waiting?.reject(new Error('The page could not load it'));
     } else if (message?.type === 'stop' && game !== null) {
       running?.abort();
       played?.stop();

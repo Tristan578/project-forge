@@ -27,7 +27,7 @@ const say = (message: FrameMessage, from: { origin?: string; source?: Window | n
   }));
 });
 
-async function open(game: { scripts?: boolean; missing?: boolean } = { scripts: true }) {
+async function open(game: { scripts?: boolean; missing?: boolean; version?: number; levels?: object[] } = { scripts: true }) {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
     ok: true, json: async () => ({ game: { id: '1', title: 'My game', slug: 'g', creatorName: 'Ada', sceneData: SCENE, ...game } }),
   }));
@@ -91,6 +91,26 @@ describe('a player on its own origin', () => {
     expect(screen.queryByText('Loading game...')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(PLAYER_FRAME_READY_TIMEOUT_MS); });
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('gets the scenes of its game that it asks for, one request each, and no others', async () => {
+    const levels = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
+    await open({ scripts: true, version: 3, levels });
+    const post = vi.spyOn(frame().contentWindow!, 'postMessage').mockImplementation(() => {});
+    say(READY);
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: 'start', levels }), PLAYER.origin);
+    vi.mocked(fetch).mockClear().mockImplementation(async () => Response.json({ scene: { entities: [1] } }));
+    say({ type: 'level-wanted', id: '../../other' });
+    say({ type: 'level-wanted', id: 'b' });
+    say({ type: 'level-wanted', id: 'b' });
+    expect(vi.mocked(fetch).mock.calls.map(([address]) => address)).toEqual(['/api/play/u/g/levels/b?version=3']);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(post).toHaveBeenLastCalledWith(envelope({ type: 'level', id: 'b', scene: { entities: [1] } }), PLAYER.origin);
+    // It can try again.
+    vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+    say({ type: 'level-wanted', id: 'b' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(post).toHaveBeenLastCalledWith(envelope({ type: 'level', id: 'b', problem: 'failed' }), PLAYER.origin);
   });
 
   it('is not believed from another origin or window', async () => {

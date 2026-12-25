@@ -6,6 +6,10 @@ describe('player messages', () => {
     { type: 'start', title: 'Game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1', scripts: true, missing: true },
     { type: 'insets', top: 1, right: 0, bottom: 34, left: 0 },
     { type: 'start', title: 'Game', scene: {}, engineRoot: null, scripts: false, missing: false },
+    { type: 'start', title: 'Game', scene: {}, engineRoot: null, scripts: true, missing: false, levels: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] },
+    { type: 'level', id: 'b', scene: { entities: [] } },
+    { type: 'level', id: 'b', problem: 'changed' },
+    { type: 'level', id: 'b', problem: 'failed' },
     { type: 'stop' },
   ])('the frame reads $type', (message) => {
     expect(readPageMessage(envelope(message))).toEqual(message);
@@ -16,6 +20,7 @@ describe('player messages', () => {
     { type: 'ready', version: PROTOCOL_VERSION },
     { type: 'status', state: 'playing' },
     { type: 'failed', reason: 'scene' },
+    { type: 'level-wanted', id: 'b' },
     { type: 'render-error', payload: { outcome: 'stopped' } },
     { type: 'engine', backend: 'webgl2', fromCdn: true },
     { type: 'origin-skipped' },
@@ -31,7 +36,8 @@ describe('player messages', () => {
     envelope({ type: 'navigate' } as never), envelope({ type: 'constructor' } as never),
     envelope({ type: 'status', state: 'won' } as never), envelope({ type: 'engine', backend: 'x' } as never),
     envelope({ type: 'failed', reason: 'Sign in again' } as never), envelope({ type: 'refused', command: 'x' } as never),
-    envelope({ type: 'start', title: 'No scene' } as never),
+    envelope({ type: 'start', title: 'No scene' } as never), envelope({ type: 'level', scene: {} } as never),
+    envelope({ type: 'level-wanted', id: 'x'.repeat(65) }), envelope({ type: 'level-wanted', id: 5 } as never),
   ])('ignores %j', (data) => {
     expect(readFrameMessage(data)).toBeNull();
     expect(readPageMessage(data)).toBeNull();

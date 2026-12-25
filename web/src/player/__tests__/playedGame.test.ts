@@ -8,7 +8,7 @@ import { WATCHDOG_TIMEOUT_MS } from '@/lib/scripting/scriptRunner';
 import { SHOW_WIN_AFTER_MS } from '@/lib/gameSession/gameSession';
 import { MENU_WAIT_MS } from '@/lib/gameUi/menuInput';
 import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
-import type { PlayedLevels } from '../levels';
+import { TRY_AGAIN_AFTER_MS, type PlayedLevels } from '../levels';
 import { loadLockedWorker } from '../lockedWorker';
 import { createPlayedGame } from '../playedGame';
 import { createScreen } from '../screen';
@@ -659,7 +659,10 @@ describe('another scene of the game', () => {
     expect(isHidden('busy')).toBe(true);
     await passed(1);
     expect(isHidden('busy')).toBe(false);
-    fail();
+    for (const wait of [0, ...TRY_AGAIN_AFTER_MS]) {
+      await passed(wait);
+      fail();
+    }
     await passed();
     expect([isHidden('busy'), isHidden('cover'), isHidden('notice')]).toEqual([true, true, false]);
     expect(text('notice-text')).toBe('The scene "Cave" could not be loaded.');

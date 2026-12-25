@@ -15,6 +15,13 @@ export type PlayerState = 'waiting' | 'loading' | 'playing' | 'ended';
 const FAILURES = ['engine', 'scene', 'start'] as const;
 export type PlayerFailure = (typeof FAILURES)[number];
 
+export interface LevelName {
+  id: string;
+  name: string;
+}
+/** `changed`: the game that plays is not the published one any more. `failed`: it can be tried again. */
+export type LevelAnswer = { scene: unknown } | { problem: 'changed' | 'failed' };
+
 /** From the page to the frame. */
 export type PageMessage =
   /** `scripts`: whether the scene's scripts may run. */
@@ -22,7 +29,11 @@ export type PageMessage =
     type: 'start'; title: string; scene: unknown; engineRoot: string | null; scripts: boolean;
     /** The game has parts that the scene was sent without. */
     missing: boolean;
+    /** All scenes of the game, `scene` first. Absent when there is only that one. The frame asks for the others. */
+    levels?: LevelName[];
   }
+  /** Another scene, which the frame has asked for. */
+  | { type: 'level'; id: string } & LevelAnswer
   /** The edges of the frame that a notch or a rounded corner covers, in pixels. The frame cannot measure them. */
   | { type: 'insets'; top: number; right: number; bottom: number; left: number }
   | { type: 'stop' };
@@ -32,6 +43,8 @@ export type FrameMessage =
   /** The frame listens. The page answers with `start`, once. */
   | { type: 'ready'; version: number }
   | { type: 'status'; state: PlayerState }
+  /** The game needs this scene now, or soon. The page answers each with `level`. */
+  | { type: 'level-wanted'; id: string }
   | { type: 'failed'; reason: PlayerFailure }
   /** The engine's `RENDER_ERROR` payload, which `parseRenderErrorReport` checks. */
   | { type: 'render-error'; payload: Record<string, unknown> }
@@ -68,6 +81,8 @@ const MAX_TITLE = 500;
 /** Far more than any screen covers. */
 const MAX_INSET = 200;
 const MAX_DETAIL = 2000;
+const MAX_ID = 64;
+const MAX_NAME = 200;
 
 type Fields = Record<string, unknown>;
 
@@ -82,6 +97,12 @@ const isOneOf = <T extends string>(values: readonly T[], value: unknown): value 
 /** What is posted for a message. */
 export const envelope = (message: PageMessage | FrameMessage): object => ({ ...message, channel: CHANNEL });
 
+const isId = (value: unknown): value is string => typeof value === 'string' && value !== '' && value.length <= MAX_ID;
+const readLevels = (value: unknown): LevelName[] => (Array.isArray(value) ? value : []).flatMap((level: unknown) => {
+  const { id, name } = (level ?? {}) as Fields;
+  return isId(id) && typeof name === 'string' ? [{ id, name: name.slice(0, MAX_NAME) }] : [];
+});
+
 /** @returns The message, or `null` for anything that is not one the frame may get. */
 export function readPageMessage(data: unknown): PageMessage | null {
   const fields = fieldsOf(data);
@@ -90,7 +111,13 @@ export function readPageMessage(data: unknown): PageMessage | null {
     const edge = (value: unknown) => (typeof value === 'number' && value > 0 ? Math.min(value, MAX_INSET) : 0);
     return { type: 'insets', top: edge(fields.top), right: edge(fields.right), bottom: edge(fields.bottom), left: edge(fields.left) };
   }
+  if (fields?.type === 'level') {
+    if (!isId(fields.id)) return null;
+    if (typeof fields.scene === 'object' && fields.scene !== null) return { type: 'level', id: fields.id, scene: fields.scene };
+    return { type: 'level', id: fields.id, problem: fields.problem === 'changed' ? 'changed' : 'failed' };
+  }
   if (fields?.type !== 'start' || typeof fields.scene !== 'object' || fields.scene === null) return null;
+  const levels = readLevels(fields.levels);
   return {
     type: 'start',
     title: typeof fields.title === 'string' ? fields.title.slice(0, MAX_TITLE) : '',
@@ -98,6 +125,7 @@ export function readPageMessage(data: unknown): PageMessage | null {
     engineRoot: typeof fields.engineRoot === 'string' ? fields.engineRoot : null,
     scripts: fields.scripts === true,
     missing: fields.missing === true,
+    ...(levels.length > 1 ? { levels } : {}),
   };
 }
 
@@ -109,6 +137,8 @@ export function readFrameMessage(data: unknown): FrameMessage | null {
       return { type: 'ready', version: typeof fields.version === 'number' ? fields.version : 0 };
     case 'status':
       return isOneOf(STATES, fields.state) ? { type: 'status', state: fields.state } : null;
+    case 'level-wanted':
+      return isId(fields.id) ? { type: 'level-wanted', id: fields.id } : null;
     case 'failed':
       return isOneOf(FAILURES, fields.reason) ? { type: 'failed', reason: fields.reason } : null;
     case 'render-error': {

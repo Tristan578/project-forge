@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
 import { envelope, PROTOCOL_VERSION, type PageMessage } from '@/lib/play/playerMessages';
+import { createPlayedGame } from '../playedGame';
 import { HIDE_NOTE_AFTER_MS, runPlayer } from '../player';
 
 vi.mock('@/lib/play/startPublishedGame', () => ({ startPublishedGame: vi.fn() }));
@@ -11,7 +12,7 @@ vi.mock('@/lib/play/startPublishedGame', () => ({ startPublishedGame: vi.fn() })
 const { setInsets } = vi.hoisted(() => ({ setInsets: vi.fn() }));
 vi.mock('../playedGame', async (original) => {
   const { createPlayedGame } = await original<typeof import('../playedGame')>();
-  return { createPlayedGame: (...game: Parameters<typeof createPlayedGame>) => ({ ...createPlayedGame(...game), setInsets }) };
+  return { createPlayedGame: vi.fn((...game: Parameters<typeof createPlayedGame>) => ({ ...createPlayedGame(...game), setInsets })) };
 });
 
 const SITE = 'https://site.example';
@@ -209,4 +210,27 @@ it('does not say that the game has started when its scripts could not be loaded'
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('asks the page for another scene, and gives the game what comes', async () => {
+  const played = vi.mocked(createPlayedGame);
+  played.mockClear();
+  const levels = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
+  say({ ...START, scripts: true, levels });
+  button().click();
+  const { load, list } = played.mock.calls[0][5]!.levels!;
+  expect(list).toEqual(levels);
+  const answers = [];
+  for (const answer of [{ scene: { entities: [] } }, { problem: 'changed' }] as const) {
+    const level = load('b');
+    expect(posted.at(-1)).toEqual({ message: envelope({ type: 'level-wanted', id: 'b' }), to: SITE });
+    say({ type: 'level', id: 'other', scene: {} });
+    say({ type: 'level', id: 'b', ...answer }, 'https://other.example');
+    say({ type: 'level', id: 'b', ...answer });
+    answers.push(await level);
+  }
+  expect(answers).toEqual([{ scene: { entities: [] } }, 'This game has been updated. Reload the page to go on.']);
+  const failing = load('b');
+  say({ type: 'level', id: 'b', problem: 'failed' });
+  await expect(failing).rejects.toThrow('could not load');
 });

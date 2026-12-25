@@ -11,7 +11,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { PLAYER_FRAME_READY_TIMEOUT_MS } from '@/lib/config/timeouts';
 import type { GamePlayerAddress } from '@/lib/play/gamePlayer';
-import { envelope, PROTOCOL_VERSION, readFrameMessage, type FrameMessage, type PlayerFailure } from '@/lib/play/playerMessages';
+import {
+  envelope, PROTOCOL_VERSION, readFrameMessage, type FrameMessage, type LevelAnswer, type LevelName, type PageMessage, type PlayerFailure,
+} from '@/lib/play/playerMessages';
 
 /**
  * `allow-same-origin` is safe here only because the frame's origin is not ours: it keeps
@@ -33,13 +35,17 @@ interface PlayerFrameProps {
   scripts: boolean;
   /** The game has parts that `scene` is without. The frame tells the visitor. */
   missing: boolean;
-  /** Every message but `ready` and `failed`. */
+  /** All scenes of the game, `scene` first. Without it there is only that one. */
+  levels?: LevelName[] | undefined;
+  /** Get another of them for the frame. Must not reject. */
+  loadLevel: (id: string, signal: AbortSignal) => Promise<LevelAnswer>;
+  /** Every message but `ready`, `failed` and `level-wanted`. */
   onMessage: (message: FrameMessage) => void;
   /** Called at most once. The frame is not listened to after it. */
   onFailed: (reason: FrameFailure) => void;
 }
 
-export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene, scripts, missing, onMessage, onFailed }: PlayerFrameProps) {
+export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene, scripts, missing, levels, loadLevel, onMessage, onFailed }: PlayerFrameProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
@@ -47,6 +53,9 @@ export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene,
   useEffect(() => {
     let started = false;
     let reports = 0;
+    const loads = new AbortController();
+    /** Scenes that are on their way. */
+    const asked = new Set<string>();
     const fail = (reason: FrameFailure) => {
       stop();
       onFailed(reason);
@@ -65,7 +74,17 @@ export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene,
           return;
         }
         setReady(true);
-        frame.postMessage(envelope({ type: 'start', title, scene, engineRoot, scripts, missing }), origin);
+        const start: PageMessage = { type: 'start', title, scene, engineRoot, scripts, missing, ...(levels ? { levels } : {}) };
+        frame.postMessage(envelope(start), origin);
+      } else if (message?.type === 'level-wanted') {
+        const { id } = message;
+        // The frame runs what strangers made, so it gets nothing but the scenes of this game.
+        if (asked.has(id) || !levels?.some((level) => level.id === id)) return;
+        asked.add(id);
+        void loadLevel(id, loads.signal).then((answer) => {
+          asked.delete(id);
+          if (!loads.signal.aborted) frame.postMessage(envelope({ type: 'level', id, ...answer }), origin);
+        });
       } else if (message?.type === 'failed') {
         fail(message.reason);
       } else if (message) {
@@ -77,11 +96,12 @@ export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene,
     };
     const stop = () => {
       clearTimeout(timer);
+      loads.abort();
       window.removeEventListener('message', listen);
     };
     window.addEventListener('message', listen);
     return stop;
-  }, [origin, engineRoot, title, scene, scripts, missing, onMessage, onFailed]);
+  }, [origin, engineRoot, title, scene, scripts, missing, levels, loadLevel, onMessage, onFailed]);
 
   // A notch covers part of the page, and only the page can measure it.
   useEffect(() => {

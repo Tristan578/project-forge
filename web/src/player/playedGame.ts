@@ -27,8 +27,8 @@ import type { ScriptWorkerLike } from '@/lib/scripting/sandboxOrigin';
 import { createGameSession, type GameLevel, type SessionScripts } from '@/lib/gameSession/gameSession';
 import type { ScriptFailure } from '@/lib/play/playerMessages';
 import type { GameCameraData, SceneTransitionConfig } from '@/stores/slices/types';
-import { findLevel, type PlayedLevels } from './levels';
-import { loadLockedWorker, WorkerRefused, type LoadingWorker } from './lockedWorker';
+import { createLevels, type PlayedLevels } from './levels';
+import { WorkerRefused, type LoadingWorker } from './lockedWorker';
 import { LOADING, STARTED, type Screen } from './screen';
 
 /** Lines that one session may write to the browser's console. */
@@ -63,8 +63,6 @@ export interface PlayedGameHost {
   /** Add to a frame what the engine does not know. */
   frame?: (frame: PlayFrame) => PlayFrame;
 }
-
-const PUBLISHED: PlayedGameHost = { place: 'a published game', loadWorker: () => loadLockedWorker('script-worker.js') };
 
 /** What the game needs of one scene. */
 function openScene(scene: unknown) {
@@ -104,7 +102,7 @@ export interface PlayedGame {
  */
 export function createPlayedGame(
   scene: unknown, game: HTMLElement, getEngine: () => Pick<PlayEngineRuntime, 'handle_command'> | null, screen: Screen, failed: (reason: ScriptFailure) => void,
-  { place, loadWorker, levels, frame = (same) => same }: PlayedGameHost = PUBLISHED,
+  { place, loadWorker, levels: given, frame = (same) => same }: PlayedGameHost,
 ): PlayedGame {
   const send = (command: string, payload: unknown) => getEngine()?.handle_command(command, payload);
   const frames = createPlayTickFrames();
@@ -117,9 +115,10 @@ export function createPlayedGame(
   let locked: ScriptWorkerLike | null = null;
 
   const first = openScene(scene);
+  const levels = given && createLevels(given);
+  const names = levels?.names ?? ['Main'];
   /** The scene that plays. */
-  let current = { ...first, name: levels?.list[0]?.name ?? 'Main' };
-  const names = levels?.list.map(({ name }) => name) ?? [current.name];
+  let current = { ...first, name: names[0] };
   const load = () => (loading ??= loadWorker());
   const dropWorker = () => {
     loading?.cancel();
@@ -264,7 +263,7 @@ export function createPlayedGame(
     ...(levels && {
       levels: {
         find: (name: string) => {
-          const found = findLevel(levels, name);
+          const found = levels.find(name);
           if (!(found instanceof Promise)) return found;
           const done = showSlow();
           return found.finally(done);
@@ -294,6 +293,7 @@ export function createPlayedGame(
       screen.uncover();
       if (asked) screen.say(STARTED);
       asked = false;
+      levels?.prepare(current.scripts.map(({ source }) => source));
     },
     // The announcement comes later, and only when the game has no end screen of its own.
     won: () => {},
