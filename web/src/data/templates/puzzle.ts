@@ -66,7 +66,8 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
         parentId: null,
         visible: true,
         transform: {
-          translation: [0, 1, 5],
+          // In the editor's view, which Play uses, also when the window is as high as it is wide.
+          translation: [0, 1, 3],
           rotation: [0, 0, 0, 1],
           scale: [0.5, 0.8, 0.5],
         },
@@ -114,13 +115,14 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
       {
         entityId: 'floor',
         entityName: 'Floor',
-        entityType: 'Plane',
+        entityType: 'Cube',
         parentId: null,
         visible: true,
         transform: {
-          translation: [0, 0, 0],
+          // It reaches past the door, to the exit.
+          translation: [0, -0.5, -2],
           rotation: [0, 0, 0, 1],
-          scale: [12, 1, 12],
+          scale: [14, 1, 16],
         },
         material: {
           baseColor: [0.9, 0.85, 0.7, 1.0],
@@ -154,7 +156,7 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
         },
       },
       // Blocks 1-3
-      ...([[2, 0.5, 0], [-2, 0.5, -3], [0, 0.5, -5]] as [number, number, number][]).map((pos, i) => ({
+      ...([[2, 0.5, 0], [-2, 0.5, -3], [0, 0.5, 2]] as [number, number, number][]).map((pos, i) => ({
         entityId: `block_${String(i + 1).padStart(2, '0')}`,
         entityName: `Block_${String(i + 1).padStart(2, '0')}`,
         entityType: 'Cube',
@@ -163,7 +165,7 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
         transform: {
           translation: pos,
           rotation: [0, 0, 0, 1] as [number, number, number, number],
-          scale: [0.9, 0.9, 0.9] as [number, number, number],
+          scale: [1, 1, 1] as [number, number, number],
         },
         material: {
           baseColor: [0.6, 0.4, 0.2, 1.0],
@@ -182,8 +184,8 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
             bodyType: 'dynamic',
             colliderShape: 'cuboid',
             restitution: 0.0,
-            friction: 0.8,
-            density: 1.0,
+            friction: 0.2,
+            density: 0.2,
             gravityScale: 1.0,
             lockTranslationX: false,
             lockTranslationY: true,
@@ -196,8 +198,8 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
           enabled: true,
         },
       })),
-      // Pressure Plates 1-3
-      ...([[4, 0.05, 0], [-4, 0.05, -3], [0, 0.05, -7]] as [number, number, number][]).map((pos, i) => ({
+      // Pressure Plates 1-3. Each is in line with a block, on the far side of it from the player.
+      ...([[4, 0.05, 0], [-4, 0.05, -3], [0, 0.05, -1]] as [number, number, number][]).map((pos, i) => ({
         entityId: `plate_${String(i + 1).padStart(2, '0')}`,
         entityName: `Plate_${String(i + 1).padStart(2, '0')}`,
         entityType: 'Cube',
@@ -253,7 +255,7 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
         parentId: null,
         visible: true,
         transform: {
-          translation: [0, 1.5, -10] as [number, number, number],
+          translation: [0, 1.5, -6] as [number, number, number],
           rotation: [0, 0, 0, 1] as [number, number, number, number],
           scale: [3, 3, 0.3] as [number, number, number],
         },
@@ -296,7 +298,7 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
         parentId: null,
         visible: false,
         transform: {
-          translation: [0, 0.5, -12] as [number, number, number],
+          translation: [0, 0.5, -8] as [number, number, number],
           rotation: [0, 0, 0, 1] as [number, number, number, number],
           scale: [2, 1, 2] as [number, number, number],
         },
@@ -331,8 +333,14 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
           enabled: true,
         },
       },
-      // Walls (perimeter - simplified)
-      ...([[0, 1, -6, 14, 2, 0.3], [0, 1, 6, 14, 2, 0.3], [-6, 1, 0, 0.3, 2, 12], [6, 1, 0, 0.3, 2, 12]] as number[][]).map((params, i) => ({
+      // Walls: the back, the two sides, and the front, which leaves the door free from x = -1.5 to 1.5.
+      // The front is in pieces that get wider away from the door. The engine counts the scale of a
+      // collider twice (#10666), and two long pieces would close the door for good.
+      ...([
+        [0, 1, 6, 14, 2, 0.3], [-6, 1, 0, 0.3, 2, 12], [6, 1, 0, 0.3, 2, 12],
+        [-2, 1, -6, 1, 2, 0.3], [-3.5, 1, -6, 2, 2, 0.3], [-5.5, 1, -6, 2, 2, 0.3],
+        [2, 1, -6, 1, 2, 0.3], [3.5, 1, -6, 2, 2, 0.3], [5.5, 1, -6, 2, 2, 0.3],
+      ] as number[][]).map((params, i) => ({
         entityId: `wall_${i + 1}`,
         entityName: `Wall_${i + 1}`,
         entityType: 'Cube',
@@ -398,6 +406,9 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
           doubleSided: false,
           unlit: false,
         },
+        gameComponents: [
+          { type: 'winCondition', conditionType: 'reachGoal', targetEntityId: 'exit_zone' },
+        ],
       },
       // Sun
       {
@@ -428,41 +439,44 @@ export const PUZZLE_TEMPLATE: GameTemplate = {
   },
 
   scripts: {
-    player: {
-      source: `// Top-Down Puzzle Controller
-// WASD movement, no jump. Push blocks by walking into them.
-const SPEED = 4;
+    ...Object.fromEntries(['plate_01', 'plate_02', 'plate_03'].map((plate) => [plate, {
+      source: `// Pressure Plate -- holds the first block that is pushed onto it. The door reads it.
+const BLOCKS = ["block_01", "block_02", "block_03"];
+const REACH = 0.4;
+let held = null;
 
-function onUpdate(dt) {
-  let dx = 0, dz = 0;
-  if (forge.input.isPressed("move_forward")) dz -= SPEED * dt;
-  if (forge.input.isPressed("move_backward")) dz += SPEED * dt;
-  if (forge.input.isPressed("move_left")) dx -= SPEED * dt;
-  if (forge.input.isPressed("move_right")) dx += SPEED * dt;
-  forge.translate(entityId, dx, 0, dz);
+function onUpdate(_dt) {
+  const plate = forge.getTransform(entityId);
+  if (!plate) return;
+  const [x, , z] = plate.position;
+  if (!held) {
+    held = BLOCKS.find((block) => {
+      const at = forge.getTransform(block)?.position;
+      return at && Math.abs(at[0] - x) < REACH && Math.abs(at[2] - z) < REACH;
+    }) || null;
+    if (!held) return;
+    forge.state.set("down_" + entityId, true);
+    forge.state.set("placed_" + held, true);
+    forge.setColor(entityId, 1.0, 0.85, 0.2);
+  }
+  // It stays there, so that it cannot be pushed off again by accident.
+  forge.setPosition(held, x, 0.5, z);
 }`,
       enabled: true,
-    },
+    }])),
     door: {
-      source: `// Door Controller -- opens when all 3 plates are activated
+      source: `// Door Controller -- sinks into the ground when a block is on each plate
+const PLATES = ["plate_01", "plate_02", "plate_03"];
 let isOpen = false;
 
-function onUpdate(dt) {
-  const p1 = forge.state.get("plate_Plate_01");
-  const p2 = forge.state.get("plate_Plate_02");
-  const p3 = forge.state.get("plate_Plate_03");
-  const allActive = p1 && p2 && p3;
+function onStart() {
+  for (const plate of PLATES) forge.state.set("down_" + plate, false);
+}
 
-  if (allActive && !isOpen) {
-    isOpen = true;
-    // Slide door up
-    forge.setPosition(entityId, 0, 4.5, -10);
-    forge.setColor(entityId, 0.2, 0.8, 0.2);
-  } else if (!allActive && isOpen) {
-    isOpen = false;
-    forge.setPosition(entityId, 0, 1.5, -10);
-    forge.setColor(entityId, 0.8, 0.2, 0.2);
-  }
+function onUpdate(_dt) {
+  if (isOpen || !PLATES.every((plate) => forge.state.get("down_" + plate))) return;
+  isOpen = true;
+  forge.setPosition(entityId, 0, -5, -6);
 }`,
       enabled: true,
     },
@@ -491,14 +505,61 @@ function onUpdate(_dt) {}`,
       enabled: true,
     },
     game_manager: {
-      source: `// Puzzle Manager -- hints
+      source: `// Puzzle Manager -- hint, and blocks back to where they started
+const STARTS = { block_01: [2, 0], block_02: [-2, -3], block_03: [0, 2] };
+
 function onStart() {
-  forge.ui.showText("hint", "Push blocks onto the green plates to open the door", 15, 92, {
-    fontSize: 14, color: "#aaaaaa"
+  for (const block of Object.keys(STARTS)) forge.state.set("placed_" + block, false);
+  // Two short texts, because one long one runs out of a small window. At the top, because the
+  // editor's own panels cover the bottom.
+  forge.ui.showText("hint", "WASD: push a block onto each green plate, then use the red door.", 5, 14, {
+    fontSize: 14, color: "#ffffff"
+  });
+  forge.ui.showText("hintStuck", "Stuck? E starts over with the blocks that are left.", 5, 21, {
+    fontSize: 14, color: "#ffffff"
   });
 }
 
-function onUpdate(_dt) {}`,
+let wasPressed = false;
+let step = 0;
+let from = null;
+let held = [];
+
+// A block that was sliding goes on sliding when it is put back. So each is held in its place
+// until the player is close enough to push it.
+function holdBlocks() {
+  const player = forge.getTransform("player")?.position;
+  held = held.filter((block) => {
+    const [x, z] = STARTS[block];
+    if (player && player[1] < 3 && Math.hypot(player[0] - x, player[2] - z) < 0.9) return false;
+    forge.setPosition(block, x, 0.5, z);
+    return true;
+  });
+}
+
+function onUpdate(_dt) {
+  // A block in a corner cannot be pulled out again. The ones on a plate stay there.
+  // The player goes back as well, or a block could land on them.
+  const isPressed = forge.input.isPressed("interact");
+  if (isPressed && !wasPressed && step === 0) {
+    from = forge.getTransform("player")?.position || [0, 1, 3];
+    step = 1;
+  }
+  wasPressed = isPressed;
+  if (step === 0) return holdBlocks();
+  // Up, across and down again. On the ground the player would hit every block on the way.
+  if (step <= 3) {
+    forge.setPosition("player", from[0], 4, from[2]);
+  } else if (step <= 7) {
+    forge.setPosition("player", 0, 4, 3);
+    held = Object.keys(STARTS).filter((block) => !forge.state.get("placed_" + block));
+    holdBlocks();
+  } else {
+    forge.setPosition("player", 0, 1, 3);
+    step = -1;
+  }
+  step += 1;
+}`,
       enabled: true,
     },
   },

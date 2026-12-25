@@ -12,6 +12,8 @@ export const PUZZLE_2D_TEMPLATE: GameTemplate = {
   description: 'Match-3 puzzle game. Swap tiles to create matches.',
   category: '2d_puzzle',
   difficulty: 'intermediate',
+  // Its script ends it with forge.game.win(), which the check before Play cannot see.
+  completionMode: 'endless',
   thumbnail: {
     gradient: 'linear-gradient(135deg, #8b5cf6, #6d28d9)',
     icon: 'Grid3x3',
