@@ -1353,6 +1353,40 @@ mod camera_2d_persistence_tests {
         assert_eq!(loaded.view_2d_update().unwrap().zoom, Some(48.0));
     }
 
+    /// The limits of a scene file reach the view unchecked. Reversed ones ended the
+    /// engine at every Play, for visitors of a published game too (#10464).
+    #[test]
+    fn limits_from_a_scene_file_never_end_the_engine() {
+        use crate::core::camera_2d::{apply_camera_2d_updates, Managed2dCamera};
+        use crate::core::pending_commands::PendingCommands;
+
+        let written = scene(Some(Camera2dData {
+            bounds: Some(CameraBounds { min_x: 1.5, max_x: 2.5, min_y: 3.5, max_y: 4.5 }),
+            ..Default::default()
+        }));
+        let mut app = App::new();
+        app.init_resource::<PendingCommands>().insert_resource(ProjectType::TwoD).add_systems(Update, apply_camera_2d_updates);
+        let camera = app.world_mut().spawn((Managed2dCamera, Camera2dData::default())).id();
+        let mut opened = |limits: [&str; 4]| {
+            let mut json = written.clone();
+            for (from, to) in ["1.5", "2.5", "3.5", "4.5"].into_iter().zip(limits) {
+                assert_eq!(json.matches(&format!(":{from}")).count(), 1, "inert fixture: {json}");
+                json = json.replace(&format!(":{from}"), &format!(":{to}"));
+            }
+            let update = parse_scene_file(&json).unwrap().view_2d_update().unwrap();
+            app.world_mut().resource_mut::<PendingCommands>().camera_2d_data_updates.push(update);
+            app.update();
+            app.world().get::<Camera2dData>(camera).unwrap().bounds.clone()
+        };
+
+        assert_eq!(
+            opened(["20.0", "-20.0", "9.0", "0.0"]),
+            Some(CameraBounds { min_x: -20.0, max_x: 20.0, min_y: 0.0, max_y: 9.0 })
+        );
+        // A number in JSON, and infinite in the engine.
+        assert_eq!(opened(["0.0", "1e300", "0.0", "9.0"]), None);
+    }
+
     #[test]
     fn a_3d_scene_neither_saves_a_view_nor_touches_the_2d_camera_when_opened() {
         let json = scene_of(ProjectType::ThreeD, Some(Camera2dData { zoom: 48.0, ..Default::default() }));
