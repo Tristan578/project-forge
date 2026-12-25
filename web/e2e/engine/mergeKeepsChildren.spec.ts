@@ -231,3 +231,68 @@ test('a merge or a cut without two shapes changes nothing and says why @engine-s
   expect(await parents(page)).toEqual(before);
   expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().undoDescription)).not.toMatch(/Combine|CSG/i);
 });
+
+/** How bright the middle of the picture is, from 0 to 255. */
+async function brightness(page: Page): Promise<number> {
+  const canvas = page.locator('#game-canvas');
+  const picture = (await canvas.screenshot()).toString('base64');
+  return page.evaluate(async (data) => {
+    const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const size = 12;
+    const copy = new OffscreenCanvas(size, size).getContext('2d')!;
+    copy.drawImage(image, (image.width - size) / 2, (image.height - size) / 2, size, size, 0, 0, size, size);
+    const { data: colours } = copy.getImageData(0, 0, size, size);
+    let sum = 0;
+    for (let i = 0; i < colours.length; i += 4) sum += colours[i] + colours[i + 1] + colours[i + 2];
+    return sum / (3 * size * size);
+  }, picture);
+}
+
+// #10717. A face that looks inwards is not drawn from outside, and one that is lit from
+// behind is dark. Both show only in the picture.
+test('turned and mirrored shapes are as bright from outside as a cylinder @engine-smoke', async ({ page, editor }) => {
+  await editor.load();
+  const send = (command: string, payload: Record<string, unknown>) =>
+    page.evaluate(([name, data]) => { window.__FORGE_DISPATCH!(name, data); }, [command, payload] as const);
+  const idOf = (name: string) => page.evaluate((wanted) =>
+    Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).find((node) => node.name === wanted)?.entityId, name);
+  const remove = async (name: string) => {
+    await send('delete_entities', { entityIds: [await idOf(name)] });
+    await expect.poll(() => idOf(name), soon).toBeUndefined();
+  };
+  // Each shape stands alone in the middle, in front of the starting camera.
+  await remove('Player');
+  const bright = async (name: string) => {
+    await expect.poll(() => idOf(name), soon).toBeDefined();
+    await send('clear_selection', {});
+    await page.evaluate(async () => {
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => { requestAnimationFrame(resolve); });
+    });
+    const value = await brightness(page);
+    await remove(name);
+    return value;
+  };
+
+  const empty = await brightness(page);
+  await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().spawnEntity('cylinder', 'Cylinder', [0, 0.5, 0]); });
+  const cylinder = await bright('Cylinder');
+  expect(Math.abs(cylinder - empty), 'inert fixture: the cylinder is not in the middle').toBeGreaterThan(10);
+
+  const wall: [number, number][] = [[0.5, 0], [0.5, 1], [0, 1.01]];
+  for (const [name, profile] of [['Up', wall], ['Down', wall.toReversed()]] as const) {
+    await page.evaluate(([title, points]) => {
+      (window.__EDITOR_STORE as Store).getState().latheShape(points, { segments: 32, name: title });
+    }, [name, profile] as const);
+    expect(await bright(name) / cylinder, `turned, ${name}`).toBeGreaterThan(0.85);
+  }
+
+  const parts = await page.evaluate(() => {
+    const { spawnEntity } = (window.__EDITOR_STORE as Store).getState();
+    return [spawnEntity('cylinder', 'Mirrored', [0, 0.5, 0]), spawnEntity('cube', 'Far', [30, 0, 0])];
+  });
+  await expect.poll(() => idOf('Far'), soon).toBeDefined();
+  await send('update_transform', { entityId: parts[0], scale: [-1, 1, 1] });
+  await page.evaluate((ids) => { (window.__EDITOR_STORE as Store).getState().combineMeshes(ids as string[], true, 'Merged'); }, parts);
+  expect(await bright('Merged') / cylinder, 'merged with a mirrored part').toBeGreaterThan(0.85);
+});
