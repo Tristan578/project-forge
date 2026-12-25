@@ -1389,7 +1389,13 @@ mod restore_scene_removal_tests {
             assert!(snapshot.authored(EngineMode::Play, false, true).is_some(), "also when the editor shows Edit mode by mistake");
             assert_eq!((kept.name.as_str(), kept.environment.clear_color), ("Level 1", [1.0, 0.0, 0.0]));
 
+            // One object has the id of the author's, and must not become the author's.
+            let house = entity(&mut world, "house");
+            world.entity_mut(house).insert(crate::core::physics::PhysicsEnabled);
             stop_level(&mut world);
+            assert!(world.get_entity(house).is_err(), "the objects of the level are gone");
+            let house = entity(&mut world, "house");
+            assert!(!world.entity(house).contains::<crate::core::physics::PhysicsEnabled>());
             assert_eq!(tree(&mut world), before);
             assert_eq!(world.resource::<SceneName>().0, "Level 1");
             assert_eq!(world.resource::<EnvironmentSettings>().clear_color, [1.0, 0.0, 0.0]);
