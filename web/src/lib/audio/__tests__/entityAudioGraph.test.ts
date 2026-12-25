@@ -10,6 +10,7 @@ const releaseBuffer = vi.fn();
 vi.mock('../audioManager', () => ({
   audioManager: {
     loadBuffer: (assetId: string, data: ArrayBuffer) => loadBuffer(assetId, data),
+    getBuffer: (assetId: string) => (assetId === 'not-there' ? null : {}),
     createInstance: (...args: unknown[]) => createInstance(...args),
     destroyInstance: (...args: unknown[]) => destroyInstance(...args),
     destroyAll: (...args: unknown[]) => destroyAll(...args),
@@ -18,6 +19,8 @@ vi.mock('../audioManager', () => ({
 }));
 
 const {
+  authoredSound,
+  playSoundsOfLevel,
   decodeBase64ToArrayBuffer,
   forgetImportedAudioAsset,
   ingestImportedAudioAsset,
@@ -236,6 +239,13 @@ describe('releaseEntityAudio', () => {
 });
 
 describe('resetEntityAudioGraphForScene', () => {
+  // A sound was silent after a change of scene, until its entity was selected.
+  it('makes the sounds of the scene that is open now, as far as they are loaded', () => {
+    resetEntityAudioGraphForScene({ bell: audio({ assetId: 'ding' }), whale: audio({ assetId: 'not-there' }) });
+    expect(destroyAll).toHaveBeenCalledOnce();
+    expect(createInstance.mock.calls.map(([entityId]) => entityId)).toEqual(['bell']);
+  });
+
   it('tears down every instance as well as the module state', () => {
     // Instances outlive a scene load otherwise — they are keyed by an entity id
     // the incoming scene will reuse for something else entirely.
@@ -467,5 +477,25 @@ describe('ingestImportedAudioAsset', () => {
 
     // And it does not go on to create an instance whose buffer does not exist.
     expect(createInstance).not.toHaveBeenCalled();
+  });
+});
+
+describe('playSoundsOfLevel', () => {
+  it('ends the sounds of one scene, makes those of the other, and goes back', () => {
+    const open = { hero: audio({ assetId: 'steps', volume: 0.3 }), bell: audio({ assetId: 'bell' }) };
+    const made = () => createInstance.mock.calls.map(([entityId, assetId]) => `${entityId} ${assetId}`);
+    playSoundsOfLevel(null, open);
+    expect(destroyInstance).not.toHaveBeenCalled();
+
+    // A copy of a scene has the same ids.
+    playSoundsOfLevel({ hero: audio({ assetId: 'splash', volume: 0.9 }), whale: audio({ assetId: 'not-there' }) }, open);
+    expect(destroyInstance.mock.calls.flat()).toEqual(['hero', 'bell']);
+    expect(made()).toEqual(['hero splash']);
+    expect([authoredSound('hero', open)?.volume, authoredSound('bell', open), authoredSound('constructor', open)]).toEqual([0.9, undefined, undefined]);
+
+    createInstance.mockClear();
+    playSoundsOfLevel(null, open);
+    expect(made()).toEqual(['hero steps', 'bell bell']);
+    expect(authoredSound('hero', open)?.volume).toBe(0.3);
   });
 });

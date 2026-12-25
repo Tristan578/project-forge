@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { MAX_CARRIED_STATE } from '../scriptLimits';
 import { readWorkerMessage } from '../workerMessage';
 
 /** Throws when it is turned into text or a number. A worker can post one. */
@@ -29,6 +30,13 @@ const GOOD = [
 describe('readWorkerMessage', () => {
   it.each(GOOD.map((message) => [message.type, message]))('passes a good %s on as it is', (_type, message) => {
     expect(readWorkerMessage(message)).toEqual(message);
+  });
+
+  it('hands on no more of forge.state than a level may get', () => {
+    const load = (state: unknown) => readWorkerMessage({ type: 'scene_load', sceneName: 'Two', transition: {}, state });
+    const most = 'x'.repeat(MAX_CARRIED_STATE);
+    expect(load(most)).toMatchObject({ state: most });
+    for (const state of [`${most}x`, undefined, { lives: 2 }]) expect(load(state)).toMatchObject({ sceneName: 'Two', state: '{}' });
   });
 
   it.each(['scene_restart', 'dialogue_end', 'dialogue_advance', 'dialogue_skip', 'game_win', 'init_done', 'tick_done'])(
