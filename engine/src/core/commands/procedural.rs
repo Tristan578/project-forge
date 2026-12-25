@@ -311,9 +311,9 @@ fn handle_sculpt_terrain(payload: serde_json::Value) -> super::CommandResult {
 #[serde(rename_all = "camelCase")]
 struct ExtrudeShapePayload {
     shape: String,
-    radius: f32,
-    length: f32,
-    segments: u32,
+    radius: Option<f32>,
+    length: Option<f32>,
+    segments: Option<u32>,
     inner_radius: Option<f32>,
     star_points: Option<u32>,
     size: Option<f32>,
@@ -324,15 +324,16 @@ struct ExtrudeShapePayload {
 fn handle_extrude_shape(payload: serde_json::Value) -> super::CommandResult {
     let data: ExtrudeShapePayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid extrude_shape payload: {}", e))?;
+    let radius = data.radius.unwrap_or(0.5).max(0.01);
 
     let request = ExtrudeRequest {
         shape: data.shape,
-        radius: data.radius.max(0.01),
-        length: data.length.max(0.01),
-        segments: data.segments.clamp(3, 64),
-        inner_radius: data.inner_radius.map(|r| r.max(0.01)),
-        star_points: data.star_points.map(|p| p.clamp(3, 16)),
-        size: data.size.map(|s| s.max(0.01)),
+        radius,
+        length: data.length.unwrap_or(2.0).max(0.01),
+        segments: data.segments.unwrap_or(16).clamp(3, 64),
+        inner_radius: data.inner_radius.unwrap_or(radius * 0.5).max(0.01),
+        star_points: data.star_points.unwrap_or(5).clamp(3, 20),
+        size: data.size.unwrap_or(1.0).max(0.01),
         name: data.name,
         position: data.position.map(|p| Vec3::new(p[0], p[1], p[2])),
     };
@@ -349,7 +350,7 @@ fn handle_extrude_shape(payload: serde_json::Value) -> super::CommandResult {
 #[serde(rename_all = "camelCase")]
 struct LatheShapePayload {
     profile: Vec<[f32; 2]>,
-    segments: u32,
+    segments: Option<u32>,
     name: Option<String>,
     position: Option<[f32; 3]>,
 }
@@ -364,7 +365,7 @@ fn handle_lathe_shape(payload: serde_json::Value) -> super::CommandResult {
 
     let request = LatheRequest {
         profile: data.profile,
-        segments: data.segments.clamp(8, 64),
+        segments: data.segments.unwrap_or(32).clamp(8, 64),
         name: data.name,
         position: data.position.map(|p| Vec3::new(p[0], p[1], p[2])),
     };
@@ -399,14 +400,14 @@ fn handle_array_entity(payload: serde_json::Value) -> super::CommandResult {
     let request = ArrayRequest {
         entity_id: data.entity_id,
         pattern: data.pattern,
-        count_x: data.count_x.map(|c| c.clamp(1, 20)),
-        count_y: data.count_y.map(|c| c.clamp(1, 20)),
-        count_z: data.count_z.map(|c| c.clamp(1, 20)),
-        spacing_x: data.spacing_x,
-        spacing_y: data.spacing_y,
-        spacing_z: data.spacing_z,
-        circle_count: data.circle_count.map(|c| c.clamp(2, 32)),
-        circle_radius: data.circle_radius,
+        count_x: data.count_x.unwrap_or(3).clamp(1, 20),
+        count_y: data.count_y.unwrap_or(1).clamp(1, 20),
+        count_z: data.count_z.unwrap_or(3).clamp(1, 20),
+        spacing_x: data.spacing_x.unwrap_or(2.0),
+        spacing_y: data.spacing_y.unwrap_or(2.0),
+        spacing_z: data.spacing_z.unwrap_or(2.0),
+        circle_count: data.circle_count.unwrap_or(8).clamp(2, 100),
+        circle_radius: data.circle_radius.unwrap_or(5.0),
     };
 
     if queue_array_from_bridge(request) {
@@ -837,5 +838,131 @@ mod combine_tests {
         drop(guard);
         let deletes: Vec<bool> = pending.combine_requests.iter().map(|r| r.delete_sources).collect();
         assert_eq!(deletes, [true, true, true, false]);
+    }
+}
+
+/// What the assistant is told about a command, against what the engine takes (#10762). It
+/// leaves out what the manifest does not require, and hears nothing when that is refused.
+#[cfg(test)]
+mod manifest_tests {
+    use super::dispatch;
+    use crate::core::pending::{register_pending_commands, unregister_pending_commands, PendingCommands};
+    use serde_json::{json, Map, Value};
+
+    const MANIFEST: &str = include_str!("../../../../mcp-server/manifest/commands.json");
+
+    /// Clears the thread-local pointer even if the test panics.
+    struct PendingGuard;
+
+    impl Drop for PendingGuard {
+        fn drop(&mut self) {
+            unregister_pending_commands();
+        }
+    }
+
+    /// The commands of the manifest that this module takes, with their parameters.
+    fn commands() -> Vec<(String, Value)> {
+        let manifest: Value = serde_json::from_str(MANIFEST).unwrap();
+        // The browser adds the prefab itself: `instantiate_prefab` in gameplayHandlers.ts.
+        let known = |name: &str| name != "instantiate_prefab" && dispatch(name, &json!({})).is_some();
+        manifest["commands"].as_array().unwrap().iter()
+            .map(|command| (command["name"].as_str().unwrap().to_string(), command["parameters"].clone()))
+            .filter(|(name, _)| known(name))
+            .collect()
+    }
+
+    /// A value that the schema allows.
+    fn example(schema: &Value) -> Value {
+        if let Some(first) = schema["enum"].as_array().and_then(|all| all.first()) {
+            return first.clone();
+        }
+        match schema["type"].as_str().unwrap_or_default() {
+            "number" | "integer" => json!(schema["minimum"].as_f64().unwrap_or(1.0).max(1.0) as u32),
+            "boolean" => json!(true),
+            "array" => {
+                let length = schema["minItems"].as_u64().unwrap_or(1);
+                Value::Array((0..length).map(|_| example(&schema["items"])).collect())
+            }
+            "string" => json!("a"),
+            other => panic!("no example for a parameter of type {other:?}"),
+        }
+    }
+
+    /// The parameters, and those among them that must be there.
+    fn split(parameters: &Value) -> (Map<String, Value>, Vec<String>) {
+        let required = parameters["required"].as_array().cloned().unwrap_or_default();
+        let required = required.iter().map(|name| name.as_str().unwrap().to_string()).collect();
+        (parameters["properties"].as_object().cloned().unwrap_or_default(), required)
+    }
+
+    /// Send a command, and get what it puts in the queue, or why it is refused.
+    fn send(name: &str, payload: &Value) -> Result<String, String> {
+        let mut pending = PendingCommands::default();
+        register_pending_commands(&mut pending as *mut _);
+        let guard = PendingGuard;
+        dispatch(name, payload).expect("a known command")?;
+        drop(guard);
+        Ok(format!(
+            "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+            pending.csg_requests, pending.terrain_spawn_requests, pending.terrain_updates, pending.terrain_sculpts,
+            pending.extrude_requests, pending.lathe_requests, pending.array_requests, pending.combine_requests,
+        ))
+    }
+
+    #[test]
+    fn what_the_manifest_does_not_require_can_be_left_out() {
+        let commands = commands();
+        assert!(commands.len() >= 12, "found only {}", commands.len());
+        let mut refused = Vec::new();
+        for (name, parameters) in &commands {
+            let (properties, required) = split(parameters);
+            let short: Map<String, Value> =
+                required.iter().map(|key| (key.clone(), example(&properties[key]))).collect();
+            // The browser sends `undefined` as null.
+            let mut nulls: Map<String, Value> = properties.keys().map(|key| (key.clone(), Value::Null)).collect();
+            nulls.extend(short.clone());
+            for payload in [Value::Object(short), Value::Object(nulls)] {
+                if let Err(reason) = send(name, &payload) {
+                    refused.push(format!("{name} {payload}: {reason}"));
+                }
+            }
+        }
+        assert!(refused.is_empty(), "the engine refuses:\n{}", refused.join("\n"));
+    }
+
+    /// "Default: 32" in a description is a promise. The limits are one too.
+    #[test]
+    fn the_defaults_and_limits_of_the_manifest_are_those_of_the_engine() {
+        let (mut checked, mut wrong) = (0, Vec::new());
+        for (name, parameters) in &commands() {
+            let (properties, required) = split(parameters);
+            let short: Map<String, Value> =
+                required.iter().map(|key| (key.clone(), example(&properties[key]))).collect();
+            let with = |key: &str, value: Value| {
+                let mut payload = short.clone();
+                payload.insert(key.to_string(), value);
+                send(name, &Value::Object(payload))
+            };
+            for (key, schema) in &properties {
+                let text = schema["description"].as_str().unwrap_or_default();
+                let named = text.split("Default: ").nth(1).or(text.split("default: ").nth(1));
+                let named = named.and_then(|rest| rest.split([' ', ')', ',']).next());
+                let Some(default) = named.and_then(|word| serde_json::from_str::<Value>(word.trim_end_matches('.')).ok()) else { continue };
+                checked += 1;
+                let left_out = send(name, &Value::Object(short.clone()));
+                if with(key, default.clone()) != left_out {
+                    wrong.push(format!("{name}: {key} is not {default} when it is left out"));
+                }
+                if let (Some(least), Some(most)) = (schema["minimum"].as_i64(), schema["maximum"].as_i64()) {
+                    for (end, inside) in [(least, least + 1), (most, most - 1)] {
+                        if with(key, json!(end)) == with(key, json!(inside)) {
+                            wrong.push(format!("{name}: {key} cannot be {end}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked >= 8, "found only {checked} defaults");
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

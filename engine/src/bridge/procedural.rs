@@ -403,15 +403,15 @@ pub(super) fn apply_extrude_requests(
                 segments: request.segments,
             },
             "square" => crate::core::procedural_mesh::ExtrudeShape::Square {
-                size: request.size.unwrap_or(1.0),
+                size: request.size,
             },
             "hexagon" => crate::core::procedural_mesh::ExtrudeShape::Hexagon {
                 radius: request.radius,
             },
             "star" => crate::core::procedural_mesh::ExtrudeShape::Star {
                 outer_radius: request.radius,
-                inner_radius: request.inner_radius.unwrap_or(request.radius * 0.5),
-                points: request.star_points.unwrap_or(5),
+                inner_radius: request.inner_radius,
+                points: request.star_points,
             },
             _ => {
                 emit_procedural_mesh_error(&format!("Unknown extrude shape: {}", request.shape));

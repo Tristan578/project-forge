@@ -74,12 +74,12 @@ pub(super) fn apply_array_requests(
         let mut offsets: Vec<Vec3> = Vec::new();
         match request.pattern.as_str() {
             "grid" => {
-                let count_x = request.count_x.unwrap_or(2).max(1);
-                let count_y = request.count_y.unwrap_or(1).max(1);
-                let count_z = request.count_z.unwrap_or(2).max(1);
-                let spacing_x = request.spacing_x.unwrap_or(2.0);
-                let spacing_y = request.spacing_y.unwrap_or(2.0);
-                let spacing_z = request.spacing_z.unwrap_or(2.0);
+                let count_x = request.count_x;
+                let count_y = request.count_y;
+                let count_z = request.count_z;
+                let spacing_x = request.spacing_x;
+                let spacing_y = request.spacing_y;
+                let spacing_z = request.spacing_z;
 
                 for x in 0..count_x {
                     for y in 0..count_y {
@@ -97,8 +97,8 @@ pub(super) fn apply_array_requests(
                 }
             }
             "circle" => {
-                let count = request.circle_count.unwrap_or(8).max(2);
-                let radius = request.circle_radius.unwrap_or(5.0);
+                let count = request.circle_count;
+                let radius = request.circle_radius;
                 for i in 0..count {
                     if i == 0 {
                         continue;
