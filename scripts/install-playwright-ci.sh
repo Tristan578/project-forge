@@ -123,8 +123,8 @@ APT_LOCK_TIMEOUT_SECONDS="${APT_LOCK_TIMEOUT_SECONDS:-180}"
 # NOTHING for 15 s, and this one kept trickling. (No update service is
 # involved: the image has unattended-upgrades and the apt timers removed.)
 #
-# So the download is its own step, with a short limit: of 110 measured install
-# steps, 109 were done within 41 s, download and all, and the other took 531 s.
+# So the download is its own step, with a short limit. It has saved a job already:
+# in 159834344902 the first mirror stalled and the second sent 55 MB in 12 s.
 # A download that reaches the limit is stopped, the first mirror is taken off
 # the list, and the next one continues; what has arrived stays in apt's cache.
 # Stopping apt-get HERE is safe, unlike in "options weighed and rejected"
@@ -135,7 +135,9 @@ APT_LOCK_TIMEOUT_SECONDS="${APT_LOCK_TIMEOUT_SECONDS:-180}"
 # attempts below fetch, and their result is the only one that counts.
 APT_MIRRORS_FILE="${APT_MIRRORS_FILE:-/etc/apt/apt-mirrors.txt}"
 APT_UPDATE_SECONDS=60
-APT_DOWNLOAD_SECONDS=120
+# 65 of 66 downloads on 2026-12-24 and 25 took at most 14 s; the other crawled to 115 s.
+# So 45 s is three times a healthy download, WebKit's 140 MB included.
+APT_DOWNLOAD_SECONDS=45
 
 mode="${1:-}"
 if [ $# -gt 0 ]; then shift; fi
@@ -394,5 +396,5 @@ for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
   sleep "$backoff"
 done
 
-echo "::error::Playwright ${mode} install failed after ${attempts_run} of ${MAX_ATTEMPTS} attempts" >&2
+echo "::error::Playwright ${mode} install failed after ${attempts_run} of ${MAX_ATTEMPTS} attempts. The browser is not ready, so NO TEST HAS RUN: this is a failure of the installation, not of a test" >&2
 exit "$exit_code"
