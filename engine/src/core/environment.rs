@@ -299,55 +299,71 @@ impl Plugin for EnvironmentPlugin {
     }
 }
 
-/// Watches EnvironmentSettings resource and syncs to Bevy components (ClearColor, FogSettings).
+/// The fog of a scene without fog: it has no opacity.
+///
+/// The camera always has fog. Fog is part of the shader of every material, so a camera that
+/// gets it later needs all of them again, and Chrome on Windows stood still for 25 seconds
+/// while it made them (#10849).
+pub fn no_fog() -> DistanceFog {
+    DistanceFog { color: Color::NONE, ..default() }
+}
+
+/// Watches EnvironmentSettings resource and syncs to Bevy components (ClearColor, DistanceFog).
 pub fn sync_environment_settings(
     settings: Res<EnvironmentSettings>,
     mut clear_color: ResMut<ClearColor>,
-    mut fog_query: Query<(Entity, &mut DistanceFog), With<EditorCamera>>,
-    camera_no_fog: Query<Entity, (With<EditorCamera>, Without<DistanceFog>)>,
-    mut commands: Commands,
+    mut fog_query: Query<&mut DistanceFog, With<EditorCamera>>,
 ) {
     if !settings.is_changed() {
         return;
     }
 
-    // Update clear color
-    clear_color.0 = Color::linear_rgb(
-        settings.clear_color[0],
-        settings.clear_color[1],
-        settings.clear_color[2],
-    );
+    let color = |[red, green, blue]: [f32; 3]| Color::linear_rgb(red, green, blue);
+    clear_color.0 = color(settings.clear_color);
 
-    // Handle fog
-    if settings.fog_enabled {
-        let fog_color = Color::linear_rgb(
-            settings.fog_color[0],
-            settings.fog_color[1],
-            settings.fog_color[2],
-        );
-
-        if let Ok((_entity, mut fog)) = fog_query.single_mut() {
-            // Update existing fog
-            fog.color = fog_color;
-            fog.falloff = FogFalloff::Linear {
-                start: settings.fog_start,
-                end: settings.fog_end,
-            };
-        } else if let Ok(camera_entity) = camera_no_fog.single() {
-            // Add fog to camera
-            commands.entity(camera_entity).insert(DistanceFog {
-                color: fog_color,
-                falloff: FogFalloff::Linear {
-                    start: settings.fog_start,
-                    end: settings.fog_end,
-                },
+    if let Ok(mut fog) = fog_query.single_mut() {
+        *fog = if settings.fog_enabled {
+            DistanceFog {
+                color: color(settings.fog_color),
+                falloff: FogFalloff::Linear { start: settings.fog_start, end: settings.fog_end },
                 ..default()
-            });
-        }
-    } else {
-        // Remove fog if present
-        if let Ok((entity, _)) = fog_query.single_mut() {
-            commands.entity(entity).remove::<DistanceFog>();
-        }
+            }
+        } else {
+            no_fog()
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fog(app: &mut App) -> DistanceFog {
+        app.world_mut().query_filtered::<&DistanceFog, With<EditorCamera>>().single(app.world()).unwrap().clone()
+    }
+
+    #[test]
+    fn the_camera_always_has_fog_and_it_shows_only_when_it_is_on() {
+        let mut app = App::new();
+        app.add_plugins(EnvironmentPlugin);
+        app.world_mut().spawn(EditorCamera);
+        // Also before the first update, which is what the first shaders are made for.
+        assert_eq!(fog(&mut app).color.alpha(), 0.0);
+        app.update();
+        assert_eq!(fog(&mut app).color.alpha(), 0.0);
+
+        app.world_mut().resource_mut::<EnvironmentSettings>().fog_enabled = true;
+        app.update();
+        let on = fog(&mut app);
+        assert_eq!(on.color, Color::linear_rgb(0.5, 0.5, 0.55));
+        assert!(matches!(on.falloff, FogFalloff::Linear { start: 30.0, end: 100.0 }));
+
+        app.world_mut().resource_mut::<EnvironmentSettings>().fog_enabled = false;
+        app.update();
+        let off = fog(&mut app);
+        assert_eq!(off.color.alpha(), 0.0);
+        assert_eq!(off.directional_light_color.alpha(), 0.0);
+        // The shader divides by the difference.
+        assert!(matches!(off.falloff, FogFalloff::Linear { start, end } if start < end));
     }
 }

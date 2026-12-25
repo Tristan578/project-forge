@@ -3,10 +3,12 @@
 //! Uses `bevy_panorbit_camera` for orbit, pan, and zoom functionality.
 //! Adds focus-on-selection (F key) and command integration.
 
+use bevy::pbr::DistanceFog;
 use bevy::prelude::*;
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraPlugin};
 
 use super::camera_presets::{self, CameraViewState};
+use super::environment::no_fog;
 use super::entity_id::EntityId;
 use super::pending_commands::PendingCommands;
 use super::selection::Selection;
@@ -32,6 +34,7 @@ impl Plugin for CameraControlPlugin {
 
 /// Marker component for the editor camera.
 #[derive(Component)]
+#[require(DistanceFog = no_fog())]
 pub struct EditorCamera;
 
 /// System that applies pending camera focus requests from the bridge.
