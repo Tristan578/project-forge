@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, queryWithResilience } from '@/lib/db/client';
-import { publishedGames, projects, users } from '@/lib/db/schema';
+import { publishedGames, users } from '@/lib/db/schema';
 import { eq, and, sql } from 'drizzle-orm';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
 import { captureException } from '@/lib/monitoring/sentry-server';
-import { getSceneToPublish, isTooBigToSend } from '@/lib/projects/scenes';
-import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { toPlayerScene } from '@/lib/security/sceneForOthers';
 import { extractRequestId } from '@/lib/logging/requestContext';
+import { readPlayerUi } from '@/lib/play/playerGameUi';
 import { arePublishedScriptsOn } from '@/lib/play/publishedScripts';
 import { isPublishToR2Enabled } from '@/lib/config/assetStorage';
 import { readPublishedGameBundle, isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
@@ -78,7 +77,7 @@ async function GET_impl(
     if (!game || game.status !== 'published') return gameNotFound();
 
     // The gated API reads the private immutable object. The identical Postgres
-    // snapshot is the fallback; legacy rows still use their project until republished.
+    // snapshot is the fallback.
     let sceneData: Record<string, unknown> | undefined;
 
     if (game.cdnBundleKey && isPublishToR2Enabled()) {
@@ -102,26 +101,8 @@ async function GET_impl(
       }
       sceneData = game.publishedSceneData;
     } else if (!sceneData) {
-      // Legacy publications have no snapshot until their next publish.
-      const [project] = await queryWithResilience(() => getDb()
-        .select({ id: projects.id, sceneData: projects.sceneData, scenes: projects.scenes })
-        .from(projects)
-        .where(eq(projects.id, game.projectId))
-        .limit(1));
-
-      if (!project) return gameNotFound();
-      // The scene that was open at the last save can be one that the creator has not published.
-      const found = await getSceneToPublish(project);
-      if ('problem' in found) return gameNotFound();
-      if (!isPublishedSceneData(found.sceneData)) {
-        throw new Error('Invalid project scene data');
-      }
-      // `toPlayerScene` below leaves out other things, so both are needed.
-      sceneData = withOwnScreensOnly(found.sceneData);
-      // Publishing checks this. A game from before is made from the project as it is now.
-      if (isTooBigToSend(toPlayerScene(sceneData))) {
-        return NextResponse.json({ error: 'This game is too big to load. Its creator has to make it smaller and publish it again.' }, { status: 413 });
-      }
+      // Without a copy it would be the draft, which nobody has published (#10633).
+      return gameNotFound();
     }
 
     // Increment play count (fire-and-forget)
@@ -131,6 +112,8 @@ async function GET_impl(
       .then(() => {})
       .catch(() => {});
 
+    const areScriptsOn = await arePublishedScriptsOn();
+    const { keys, isMissing } = readPlayerUi(sceneData, areScriptsOn);
     const response = NextResponse.json({
       game: {
         id: game.id,
@@ -140,9 +123,11 @@ async function GET_impl(
         version: game.version,
         // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank stored displayName is unset, same as absent; falls back to a display placeholder
         creatorName: user.displayName || 'Unknown Creator',
-        sceneData: toPlayerScene(sceneData),
+        sceneData: { ...toPlayerScene(sceneData), ...keys },
         // Only the player on an origin of its own runs them. The page itself never does.
-        scripts: await arePublishedScriptsOn(),
+        scripts: areScriptsOn,
+        // Menus, HUDs or conversations that this answer leaves out.
+        missing: isMissing,
       },
     });
     // Every load must recheck publication/moderation status before exposing data.

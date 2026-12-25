@@ -11,12 +11,15 @@ canvas { display: block; width: 100%; height: 100%; outline: none; }
 button.overlay { cursor: pointer; }
 button.overlay:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
 #busy { background: #09090b; }
+#ui { position: absolute; inset: 0; overflow: hidden; pointer-events: none; isolation: isolate; z-index: 0; }
 #hud { position: absolute; inset: 0; pointer-events: none; }
 #hud > div { position: absolute; color: #fff; font-family: monospace; font-weight: bold; text-shadow: 1px 1px 2px rgb(0 0 0 / 80%); }
 #won { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; display: flex; flex-direction: column; align-items: center; gap: 16px; }
 #won:has(#win:not(:empty)) { padding: 24px 40px; border-radius: 16px; background: rgb(24 24 27 / 85%); }
 #win { margin: 0; color: #d8b4fe; font-size: 36px; font-weight: 800; white-space: nowrap; }
 #win-again { pointer-events: auto; }
+#notice { position: absolute; left: 8px; right: 8px; bottom: 8px; margin: 0 auto; width: fit-content; padding: 8px 12px; border-radius: 6px; background: rgb(24 24 27 / 92%); color: #e4e4e7; display: flex; align-items: center; gap: 12px; pointer-events: none; }
+#notice .again { pointer-events: auto; flex-shrink: 0; }
 #no-scripts { position: absolute; left: 8px; right: 8px; bottom: 8px; margin: 0 auto; width: fit-content; padding: 4px 12px; border-radius: 6px; background: rgb(24 24 27 / 85%); color: #e4e4e7; font-size: 12px; text-align: center; pointer-events: none; }
 #stopped { background: #09090b; color: #e4e4e7; padding: 16px; box-sizing: border-box; text-align: center; }
 .again { min-height: 44px; padding: 0 16px; border: 1px solid #71717a; border-radius: 6px; background: #27272a; color: #fff; font: inherit; cursor: pointer; }

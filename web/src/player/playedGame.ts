@@ -1,9 +1,9 @@
 /**
- * Runs a published game's scripts: gives the script runner the engine's events, the scene
- * as the state of the game, and the player's screen (`scriptRunner.ts`).
+ * A published game while it runs: gives the session the engine's events, the scene as the
+ * state of the game, its screens, and the player's own (`gameSession.ts`).
  *
- * Calls that need a service of ours, or another scene, fail with a reason. There is no game
- * UI, dialogue or sound yet (PR 4 and PR 5 of the spec).
+ * Calls that need a service of ours, or another scene, fail with a reason. There is no
+ * dialogue or sound yet.
  */
 import { setPlayerHealth } from '@/lib/gameSession/playerHealth';
 import { valueOfCollectible } from '@/lib/gameSession/collectibles';
@@ -18,6 +18,9 @@ import { setCharacterGrounded } from '@/lib/scripting/groundedRegistry';
 import { handleLocalScriptCommand } from '@/lib/scripting/localScriptCommands';
 import { createPlayTickFrames, type PlayTickDeltaPayload } from '@/lib/scripting/playTickFrames';
 import { deliverRaycast2dAnswer, readRaycast2dHit } from '@/lib/scripting/raycast2dRegistry';
+import { GAME_UI_SCENE_KEY, readSceneId } from '@/lib/scenes/sceneSetKeys';
+import { readGameUi } from '@/lib/gameUi/readGameUi';
+import { createUiRenderer, type Insets } from '@/lib/gameUi/uiRenderer';
 import { readSceneScripts } from '@/lib/scripting/sceneScripts';
 import type { ScriptWorkerLike } from '@/lib/scripting/sandboxOrigin';
 import { createGameSession, type SessionScripts } from '@/lib/gameSession/gameSession';
@@ -48,11 +51,13 @@ const isRecord = (value: unknown): value is Fields => typeof value === 'object' 
 const entitiesOf = (scene: unknown): Fields[] =>
   (isRecord(scene) && Array.isArray(scene.entities) ? scene.entities.filter(isRecord) : []);
 
-export interface GameScripts {
+export interface PlayedGame {
+  /** The parts of the game's area that a notch covers. */
+  setInsets: (insets: Insets) => void;
   /** Every event of the engine but its render errors. It takes no command while it reports. */
   onEvent: (type: string, payload: unknown) => void;
   /**
-   * Wait until the scripts can start, which has to be before the engine plays. `false` when
+   * Wait until the scripts can start, which has to be before the engine plays. A game without any waits for nothing. `false` when
    * they cannot: the screen says why, and offers to play again.
    */
   ready: () => Promise<boolean>;
@@ -63,14 +68,15 @@ export interface GameScripts {
 }
 
 /**
- * Begins to load the script worker at once, while the engine is still loading.
+ * Begins to load the script worker at once, while the engine is still loading, for a game that has scripts.
  * @param scene The published scene.
+ * @param game What the engine draws on, which has the keys while no menu is open.
  * @param getEngine The engine, once it runs.
  * @param failed The scripts cannot go on. The game has been stopped and the screen says so.
  */
-export function createGameScripts(
-  scene: unknown, getEngine: () => Pick<PlayEngineRuntime, 'handle_command'> | null, screen: Screen, failed: (reason: ScriptFailure) => void,
-): GameScripts {
+export function createPlayedGame(
+  scene: unknown, game: HTMLElement, getEngine: () => Pick<PlayEngineRuntime, 'handle_command'> | null, screen: Screen, failed: (reason: ScriptFailure) => void,
+): PlayedGame {
   const send = (command: string, payload: unknown) => getEngine()?.handle_command(command, payload);
   const frames = createPlayTickFrames();
   /** The visitor asked for the next start, and hears of it. A script that starts the game again says nothing. */
@@ -80,6 +86,8 @@ export function createGameScripts(
   let loading: LoadingWorker | null = null;
   let locked: ScriptWorkerLike | null = null;
 
+  const { scripts, tooLarge } = readSceneScripts(scene);
+  const hasScripts = scripts.length > 0;
   const load = () => (loading ??= loadLockedWorker('script-worker.js'));
   const dropWorker = () => {
     loading?.cancel();
@@ -89,6 +97,7 @@ export function createGameScripts(
 
   const ready = async (): Promise<boolean> => {
     if (ended) return false;
+    if (!hasScripts) return true;
     const mine = load();
     try {
       const worker = await withTimeout(mine.ready, PLAYER_SCRIPTS_LOAD_TIMEOUT_MS, 'Script worker');
@@ -106,6 +115,7 @@ export function createGameScripts(
     dropWorker();
     screen.hud([]);
     screen.won(false);
+    screen.scriptsStopped([]);
     screen.say('');
     screen.stopped(WORDS[reason]);
     failed(reason);
@@ -141,7 +151,6 @@ export function createGameScripts(
       send('set_game_camera', buildSetGameCameraPayload(entityId, camera));
     };
 
-    const { scripts, tooLarge } = readSceneScripts(scene);
     for (const entityId of tooLarge) log('error', `The script of "${entityId}" is too large to run.`);
 
     return {
@@ -192,16 +201,19 @@ export function createGameScripts(
         loadScene: () => sayOnce('forge.scene.load does not work in a published game yet: it has only the scene that was open when it was published.'),
         // The score is shown by the scripts themselves, as in the editor.
         score: () => {},
+        scriptsStopped: screen.scriptsStopped,
       },
       // The engine's report that the game has ended stops the runner at once (`onEvent`).
       hasEnded: () => false,
     };
   };
 
+  const ui = readGameUi(isRecord(scene) ? scene[GAME_UI_SCENE_KEY] : null, (message) => console.warn(`[Game] ${message}`));
   const session = createGameSession({
     send,
-    ui: () => ({ ui: null, sceneId: null }),
+    ui: () => ({ ui, sceneId: readSceneId(scene) }),
     scripts: () => {
+      if (!hasScripts) return null;
       if (!locked) throw new Error('its scripts are not loaded');
       const worker = locked;
       // One worker is one session.
@@ -209,7 +221,7 @@ export function createGameScripts(
       locked = null;
       return scriptsOf(worker);
     },
-    restarting: () => void load(),
+    restarting: () => { if (hasScripts) load(); },
     ready: async () => {
       screen.stopped(null);
       if (asked) screen.say(LOADING);
@@ -224,20 +236,35 @@ export function createGameScripts(
       return valueOfCollectible(Object.hasOwn(allGameComponents, entityId) ? allGameComponents[entityId] : []);
     },
     begin: () => {
+      screen.scriptsStopped([]);
       screen.hud([]);
       screen.won(false);
       if (asked) screen.say(STARTED);
       asked = false;
     },
-    won: () => screen.won(true),
+    // The announcement comes later, and only when the game has no end screen of its own.
+    won: () => {},
     frame: () => {},
     report: (message) => console.warn(`[Game] ${message}`),
     failed: ({ reason }) => halted(reason),
     leave: () => {},
   });
 
-  load();
+  const endWins = session.onChange(() => screen.won(session.showsWin()));
+
+  if (hasScripts) load();
+  const renderer = createUiRenderer({
+    root: document.getElementById('ui')!, game, session,
+    // Only the browser's own full screen listens to Escape in a menu.
+    escape: (inMenu) => {
+      if (!inMenu) game.focus();
+      return !inMenu;
+    },
+    // Not from a button of ours, which the visitor may be about to press.
+    mayTakeFocusAtStart: (element) => element.id === 'status',
+  });
   return {
+    setInsets: renderer.setInsets,
     ready,
     restart: () => {
       if (ended) return;
@@ -247,6 +274,8 @@ export function createGameScripts(
     stop: () => {
       ended = true;
       session.stop();
+      endWins();
+      renderer.destroy();
       frames.reset();
       dropWorker();
     },
@@ -255,9 +284,13 @@ export function createGameScripts(
         const mode = isRecord(payload) ? payload.mode : null;
         if (ended || typeof mode !== 'string') return;
         const wasPlaying = session.ui() !== null;
-        if (mode === 'edit') frames.reset();
+        // The engine forgets its last frame then, also in a pause, and sends a full one after it.
+        if (mode !== 'play') frames.reset();
         // `forge.scene.reset()`, which goes back to the editor there.
-        if (!session.engineMode(mode) && mode === 'edit' && wasPlaying) screen.stopped('The game has ended.');
+        if (!session.engineMode(mode) && mode === 'edit' && wasPlaying) {
+          screen.scriptsStopped([]);
+          screen.stopped('The game has ended.');
+        }
         return;
       }
       if (type === 'RAYCAST2D_HIT') deliverRaycast2dAnswer(readRaycast2dHit(payload));

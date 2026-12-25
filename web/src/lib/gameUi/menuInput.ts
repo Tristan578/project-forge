@@ -23,8 +23,8 @@ export interface MenuInputHost {
 }
 
 export interface MenuInput {
-  /** Another menu is the highest one now, or none. */
-  menuChanged: () => void;
+  /** Another menu is the highest one now, or none, or a game has started. */
+  menuChanged: (isStart: boolean) => void;
   /** Whether a press counts now. */
   accepts: () => boolean;
   destroy: () => void;
@@ -35,7 +35,6 @@ export function createMenuInput({ root, game, menu, controls, escape, mayTakeFoc
   const view = page.defaultView!;
   /** Keys by their code, and fingers by their number. */
   const held = new Set<string | number>();
-  let isStart = true;
   let openedAt = 0;
   let waiting = false;
   let quietSince = 0;
@@ -62,7 +61,7 @@ export function createMenuInput({ root, game, menu, controls, escape, mayTakeFoc
   const isMeta = (code: string) => code.startsWith('Meta') || code.startsWith('OS');
 
   /** Never from a control of the page around the game. */
-  const mayMoveFocus = () => {
+  const mayMoveFocus = (isStart: boolean) => {
     const focused = page.activeElement;
     return focused === null || focused === page.body || focused === game || root.contains(focused)
       || (isStart && mayTakeFocusAtStart?.(focused) === true);
@@ -131,10 +130,9 @@ export function createMenuInput({ root, game, menu, controls, escape, mayTakeFoc
 
   return {
     accepts,
-    menuChanged: () => {
+    menuChanged: (isStart) => {
       const next = menu();
-      const move = mayMoveFocus();
-      isStart = false;
+      const move = mayMoveFocus(isStart);
       const focused = page.activeElement;
       if (current && focused instanceof view.HTMLElement && current.contains(focused)) focusIn.set(current, focused);
       current = next;

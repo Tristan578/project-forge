@@ -240,8 +240,8 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
             </div>
 
             <p className="text-xs text-zinc-400">
-              Published games cannot do everything that Play in the editor can yet. Menus, dialogue and
-              sound are missing, scripts may not run, and there are no on-screen controls for phones.
+              Published games cannot do everything that Play in the editor can yet. Dialogue and
+              sound are missing, scripts and menus may not work, and there are no on-screen controls for phones.
             </p>
 
             {publishError && (

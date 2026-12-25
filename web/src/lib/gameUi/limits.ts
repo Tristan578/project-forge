@@ -38,3 +38,30 @@ export function withinLimits(screens: readonly UIScreen[]): { screens: UIScreen[
   });
   return { screens: kept, whole };
 }
+
+const fieldsOf = (value: unknown): Record<string, unknown> => (typeof value === 'object' && value !== null ? value as Record<string, unknown> : {});
+
+/**
+ * The same limits for screens that nobody has read yet, so that no time is spent on the rest.
+ * Here the templates of grids count as widgets too, because each of them is read.
+ */
+export function cutUnread(screens: readonly unknown[]): { screens: unknown[]; whole: boolean } {
+  let left = MAX_WIDGETS;
+  let whole = screens.length <= MAX_SCREENS;
+  const kept = screens.slice(0, MAX_SCREENS).map((screen) => {
+    const { widgets } = fieldsOf(screen);
+    if (!Array.isArray(widgets)) return screen;
+    let count = 0;
+    for (; count < widgets.length && left > 0; count += 1) {
+      let needed = 0;
+      for (let widget: unknown = widgets[count]; widget && needed <= left; widget = fieldsOf(fieldsOf(widget).config).cellTemplate) needed += 1;
+      if (needed > left) break;
+      left -= Math.max(1, needed);
+    }
+    if (count === widgets.length) return screen;
+    whole = false;
+    left = 0;
+    return { ...fieldsOf(screen), widgets: widgets.slice(0, count) };
+  });
+  return { screens: kept, whole };
+}

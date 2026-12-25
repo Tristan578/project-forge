@@ -1,9 +1,10 @@
 /** What the assistant builds with its tools, in the real store, read the way that Play reads it. */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { widgetValue } from '@/lib/gameUi/widgetValues';
 import type { StateValue } from '@/lib/gameUi/values';
 import type { ToolCallContext } from '../types';
+import { gameplayHandlers } from '../gameplayHandlers';
 import { uiBuilderHandlers } from '../uiBuilderHandlers';
 
 const ctx = { store: { scenes: [] } } as unknown as ToolCallContext;
@@ -48,6 +49,45 @@ describe('set_ui_binding', () => {
 });
 
 describe('the other tools', () => {
+  it('ask for the id when several screens or widgets have the name', async () => {
+    await call('create_ui_screen', { name: 'HUD' });
+    const [first, second] = useUIBuilderStore.getState().screens;
+    for (const id of [first.id, second.id]) {
+      await call('add_ui_widget', { screenId: id, type: 'text', name: 'same' });
+      await call('add_ui_widget', { screenId: id, type: 'text', name: 'same' });
+    }
+    const before = structuredClone(useUIBuilderStore.getState().screens);
+    const place = { property: 'value', stateKey: 'x' };
+    for (const [tool, args] of [['get_ui_screen', {}], ['update_ui_screen', { name: 'New' }], ['delete_ui_screen', {}], ['duplicate_ui_screen', {}], ['add_ui_widget', { type: 'text' }]] as const) {
+      expect(await call(tool, { ...args, screenId: 'HUD' }), tool).toMatchObject({ success: false, error: expect.stringContaining(`2 screens are named "HUD". Use the id of the one you mean: ${first.id}, ${second.id}.`) });
+    }
+    for (const [tool, args] of [['get_ui_widget', {}], ['update_ui_widget', { x: 1 }], ['remove_ui_widget', {}], ['duplicate_ui_widget', {}], ['reorder_ui_widget', { direction: 'up' }], ['set_ui_binding', place], ['remove_ui_binding', place]] as const) {
+      expect(await call(tool, { ...args, screenId: second.id, widgetId: 'same' }), tool).toMatchObject({ success: false, error: expect.stringContaining('2 widgets are named "same"') });
+    }
+    expect(useUIBuilderStore.getState().screens).toEqual(before);
+    expect(await call('get_ui_screen', { screenId: second.id })).toMatchObject({ success: true, result: { id: second.id } });
+  });
+
+  it('let new health of the player end the game once there is a screen for that, and that of an enemy come back', async () => {
+    const addGameComponent = vi.fn();
+    const store = { addGameComponent, allGameComponents: { hero: [{ type: 'characterController' }] }, activeSceneId: 'one' };
+    const add = (properties?: object, entityId = 'hero') => gameplayHandlers.add_game_component({ entityId, componentType: 'health', properties }, { store } as unknown as ToolCallContext);
+    await add();
+    await call('create_ui_screen', { name: 'Lost', preset: 'game_over' });
+    await add({ maxHp: 5 });
+    await add({ respawnOnDeath: true });
+    await add({}, 'enemy');
+    expect(addGameComponent.mock.calls.map(([, { health }]) => health.respawnOnDeath)).toEqual([true, false, true, true]);
+  });
+
+  it('make end screens that open on their own', async () => {
+    await call('create_ui_screen', { name: 'Won', preset: 'victory' });
+    await call('create_ui_screen', { name: 'Lost', preset: 'game_over' });
+    await call('create_ui_screen', { name: 'Own', showOnWin: true });
+    await call('update_ui_screen', { screenId: 'Lost', showOnNoHealth: false });
+    expect(useUIBuilderStore.getState().screens.slice(1)).toMatchObject([{ showOnWin: true, blockInput: true }, { showOnNoHealth: false }, { showOnWin: true }]);
+  });
+
   it('find screens and widgets by name, and keep the settings that are not named', async () => {
     await call('add_ui_widget', { screenId: 'HUD', type: 'button', name: 'buy', config: { label: 'Buy' } });
     expect(widget().config).toMatchObject({ label: 'Buy', action: { type: 'none' }, hoverStyle: { opacity: 0.8 } });

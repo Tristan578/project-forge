@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWidget } from '@/stores/uiBuilderPresets';
 import type { UIScreen } from '@/stores/uiBuilderTypes';
 import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
+import { WATCHDOG_TIMEOUT_MS } from '@/lib/scripting/scriptRunner';
 import { setPlayerHealth } from '../playerHealth';
-import { createGameSession, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, SHOW_WIN_AFTER_MS, HEALTH_DUE_MS, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
+import { createGameSession, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, SHOW_WIN_AFTER_MS, HEALTH_DUE_MS, FRAMES_WITHOUT_HEALTH, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
 
 type Posted = Record<string, unknown> & { type: string };
 
@@ -38,7 +39,7 @@ function setUp({ scripts = true, ...changes }: Partial<Omit<GameSessionHost, 'sc
       localization: () => ({ locales: {}, sourceLocale: 'en', previewLocale: null }),
       skeletons2d: () => ({}), tilemaps: () => ({}), physics2d: () => ({}),
     },
-    output: { log: vi.fn(), localCommand: () => false, hud: vi.fn(), camera: vi.fn(), cameraShake: vi.fn(), loadScene: vi.fn(), score: vi.fn() },
+    output: { log: vi.fn(), localCommand: () => false, hud: vi.fn(), camera: vi.fn(), cameraShake: vi.fn(), loadScene: vi.fn(), score: vi.fn(), scriptsStopped: vi.fn() },
   };
   const host = {
     send: vi.fn((_command: string, _payload: unknown): unknown => ({ success: true })),
@@ -201,6 +202,98 @@ describe('a health bar', () => {
     vi.advanceTimersByTime(HEALTH_DUE_MS);
     expect(other.host.report).not.toHaveBeenCalled();
     setPlayerHealth({});
+  });
+});
+
+describe('end screens that the author has chosen', () => {
+  const won = { eventName: 'game_win', sourceEntityId: null, targetEntityId: null };
+  const screens = [HUD, screen('Victory', { showOnWin: true, blockInput: true }), screen('Lost', { showOnNoHealth: true, blockInput: true }), screen('Far', { showOnWin: true, showOnNoHealth: true, sceneIds: ['other'] })];
+  const start = (scripts = false) => {
+    const game = setUp({ scripts, ui: () => ({ ui: { screens }, sceneId: 'main' }) });
+    game.session.engineMode('play');
+    const open = () => game.session.ui()!.screens.open().map(({ name }) => name).filter((name) => name !== 'HUD');
+    const frames = (count: number) => { for (let i = 0; i < count; i += 1) game.session.tick(frame); };
+    return { ...game, open, frames };
+  };
+  afterEach(() => setPlayerHealth({}));
+
+  it('open on a win, in place of the message, also one that is no menu', () => {
+    const { session, open } = start();
+    session.gameEvent(won);
+    expect(open()).toEqual(['Victory']);
+    session.press({ type: 'hide_screen', screenId: 'Victory' });
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(session.showsWin()).toBe(false);
+    const plain = setUp({ scripts: false, ui: () => ({ ui: { screens: [screen('Banner', { showOnWin: true })] }, sceneId: 'main' }) }).session;
+    plain.engineMode('play');
+    plain.gameEvent(won);
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(plain.showsWin()).toBe(false);
+  });
+
+  it('open when the health of the player is gone, once, and again in the next game', async () => {
+    const { session, open, frames, engineDoes } = start();
+    // Without health at all nobody has lost it.
+    frames(5);
+    setPlayerHealth({ current: 5, max: 5 });
+    frames(1);
+    setPlayerHealth({ current: 0, max: 5 });
+    frames(FRAMES_WITHOUT_HEALTH - 1);
+    expect(open()).toEqual([]);
+    frames(1);
+    expect(open()).toEqual(['Lost']);
+    session.press({ type: 'hide_screen', screenId: 'Lost' });
+    frames(5);
+    expect(open()).toEqual([]);
+    session.restart();
+    await engineDoes('edit');
+    setPlayerHealth({ current: 5, max: 5 });
+    await engineDoes('play');
+    frames(1);
+    setPlayerHealth({ current: 0, max: 5 });
+    frames(FRAMES_WITHOUT_HEALTH);
+    expect(open()).toEqual(['Lost']);
+  });
+
+  it('do not open for a player who respawns, or after the game was won', () => {
+    const { session, open, frames } = start();
+    for (let death = 0; death < 5; death += 1) {
+      setPlayerHealth({ current: 5, max: 5 });
+      frames(1);
+      setPlayerHealth({ current: 0, max: 5 });
+      frames(1);
+    }
+    expect(open()).toEqual([]);
+    setPlayerHealth({ current: 5, max: 5 });
+    frames(1);
+    session.gameEvent(won);
+    setPlayerHealth({ current: 0, max: 5 });
+    frames(FRAMES_WITHOUT_HEALTH);
+    expect(open()).toEqual(['Victory']);
+  });
+
+  it.each([[true, ['Lost']], [false, ['Victory']]])('for a win after the health was gone (with a Game Over screen: %s)', (hasLostScreen, expected) => {
+    const { session } = setUp({ scripts: false, ui: () => ({ ui: { screens: screens.filter(({ name }) => hasLostScreen || name !== 'Lost') }, sceneId: 'main' }) });
+    const open = () => session.ui()!.screens.open().map(({ name }) => name).filter((name) => name !== 'HUD');
+    session.engineMode('play');
+    setPlayerHealth({ current: 5, max: 5 });
+    session.tick(frame);
+    setPlayerHealth({ current: 0, max: 5 });
+    for (let i = 0; i < FRAMES_WITHOUT_HEALTH; i += 1) session.tick(frame);
+    session.gameEvent(won);
+    expect(open()).toEqual(expected);
+    session.press({ type: 'hide_screen', screenId: expected[0] });
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(session.showsWin()).toBe(false);
+  });
+
+  it('follow the health that a script counts, although no bar shows it', () => {
+    const { worker, open, frames } = start(true);
+    worker().say({ type: 'ui_state', changed: [['health', 1]], seen: 0 });
+    frames(1);
+    worker().say({ type: 'ui_state', changed: [['health', 0]], seen: 0 });
+    frames(FRAMES_WITHOUT_HEALTH);
+    expect(open()).toEqual(['Lost']);
   });
 });
 
@@ -463,6 +556,19 @@ describe('starting again', () => {
     await engineDoes('edit');
     expect(host.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'start' }));
     expect(host.leave).toHaveBeenCalledOnce();
+  });
+
+  // An editor that shows Edit while the engine plays loses work (#10615).
+  it.each([() => ({ success: false, error: 'no' }), () => { throw new Error('no'); }])('leaves the editor in Play when a script hangs and the engine does not stop', async (answer) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { session, host, commands } = setUp({ send: vi.fn(answer) });
+    session.engineMode('play');
+    session.tick(frame);
+    await vi.advanceTimersByTimeAsync(WATCHDOG_TIMEOUT_MS + 1);
+    expect(host.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'timeout' }));
+    expect(commands()).toEqual(['stop']);
+    expect(host.leave).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 
   it('says so before the engine leaves the game', () => {

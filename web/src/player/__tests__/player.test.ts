@@ -4,12 +4,18 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
 import { envelope, PROTOCOL_VERSION, type PageMessage } from '@/lib/play/playerMessages';
-import { runPlayer } from '../player';
+import { HIDE_NOTE_AFTER_MS, runPlayer } from '../player';
 
 vi.mock('@/lib/play/startPublishedGame', () => ({ startPublishedGame: vi.fn() }));
 
+const { setInsets } = vi.hoisted(() => ({ setInsets: vi.fn() }));
+vi.mock('../playedGame', async (original) => {
+  const { createPlayedGame } = await original<typeof import('../playedGame')>();
+  return { createPlayedGame: (...game: Parameters<typeof createPlayedGame>) => ({ ...createPlayedGame(...game), setInsets }) };
+});
+
 const SITE = 'https://site.example';
-const START = { type: 'start', title: 'My game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1', scripts: false } satisfies PageMessage;
+const START = { type: 'start', title: 'My game', scene: { entities: [] }, engineRoot: 'https://cdn.example/1', scripts: false, missing: false } satisfies PageMessage;
 const handle_command = vi.fn();
 let posted: { message: Record<string, unknown>; to: unknown }[];
 let listeners: AbortController;
@@ -21,7 +27,12 @@ const states = () => posted.filter(({ message }) => message.type === 'status').m
 const button = () => document.getElementById('start') as HTMLButtonElement;
 const settle = () => vi.waitFor(() => expect(states()).not.toHaveLength(2));
 
+// Not in jsdom.
+vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+const ResizeObserver = globalThis.ResizeObserver;
+
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', ResizeObserver);
   const html = readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'));
   posted = [];
@@ -34,6 +45,7 @@ beforeEach(() => {
   }) as never);
   vi.mocked(startPublishedGame).mockReset().mockResolvedValue({ handle_command } as never);
   handle_command.mockReset();
+  setInsets.mockReset();
   runPlayer([SITE]);
 });
 afterEach(() => {
@@ -131,6 +143,30 @@ it.each([
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('takes the note about missing parts away once the visitor has had time to read it', async () => {
+  const note = document.getElementById('no-scripts')!;
+  say({ ...START, scripts: true, missing: true, scene: { entities: [] } });
+  const setTimer = vi.spyOn(window, 'setTimeout');
+  button().click();
+  await settle();
+  expect(note.hidden).toBe(false);
+  const [hide] = setTimer.mock.calls.find(([, delay]) => delay === HIDE_NOTE_AFTER_MS)!;
+  (hide as () => void)();
+  expect(note.hidden).toBe(true);
+  setTimer.mockRestore();
+});
+
+it('says that parts are missing when the page does, and passes on what a notch covers', async () => {
+  say({ ...START, scripts: true, missing: true, scene: { entities: [] } });
+  expect(document.getElementById('no-scripts')!.hidden).toBe(false);
+  say({ type: 'insets', top: 0, right: 5, bottom: 34, left: 'x' as never });
+  button().click();
+  await settle();
+  say({ type: 'insets', top: 40, right: 0, bottom: 1e9, left: -5 });
+  say({ type: 'stop' });
+  expect(setInsets.mock.calls.map(([{ top, right, bottom, left }]) => [top, right, bottom, left])).toEqual([[0, 5, 34, 0], [40, 0, 200, 0]]);
 });
 
 it('does not say that the game has started when its scripts could not be loaded', async () => {

@@ -18,7 +18,13 @@ export type PlayerFailure = (typeof FAILURES)[number];
 /** From the page to the frame. */
 export type PageMessage =
   /** `scripts`: whether the scene's scripts may run. */
-  | { type: 'start'; title: string; scene: unknown; engineRoot: string | null; scripts: boolean }
+  | {
+    type: 'start'; title: string; scene: unknown; engineRoot: string | null; scripts: boolean;
+    /** The game has parts that the scene was sent without. */
+    missing: boolean;
+  }
+  /** The edges of the frame that a notch or a rounded corner covers, in pixels. The frame cannot measure them. */
+  | { type: 'insets'; top: number; right: number; bottom: number; left: number }
   | { type: 'stop' };
 
 /** From the frame to the page. */
@@ -59,6 +65,8 @@ const SCRIPT_FAILURES = [...GAME_FAULTS, 'worker', 'unprotected', 'start'] as co
 export type ScriptFailure = (typeof SCRIPT_FAILURES)[number];
 
 const MAX_TITLE = 500;
+/** Far more than any screen covers. */
+const MAX_INSET = 200;
 const MAX_DETAIL = 2000;
 
 type Fields = Record<string, unknown>;
@@ -78,6 +86,10 @@ export const envelope = (message: PageMessage | FrameMessage): object => ({ ...m
 export function readPageMessage(data: unknown): PageMessage | null {
   const fields = fieldsOf(data);
   if (fields?.type === 'stop') return { type: 'stop' };
+  if (fields?.type === 'insets') {
+    const edge = (value: unknown) => (typeof value === 'number' && value > 0 ? Math.min(value, MAX_INSET) : 0);
+    return { type: 'insets', top: edge(fields.top), right: edge(fields.right), bottom: edge(fields.bottom), left: edge(fields.left) };
+  }
   if (fields?.type !== 'start' || typeof fields.scene !== 'object' || fields.scene === null) return null;
   return {
     type: 'start',
@@ -85,6 +97,7 @@ export function readPageMessage(data: unknown): PageMessage | null {
     scene: fields.scene,
     engineRoot: typeof fields.engineRoot === 'string' ? fields.engineRoot : null,
     scripts: fields.scripts === true,
+    missing: fields.missing === true,
   };
 }
 

@@ -975,7 +975,7 @@
           "403": { "description": "Publish limit reached for tier" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": { "description": "SCENE_NOT_READY: the scene is not in the cloud yet, or is empty" },
-          "413": { "description": "GAME_TOO_BIG: the scene, with the menus and conversations of the project, is over 4.4 MB" }
+          "413": { "description": "GAME_TOO_BIG: the scene, with the menus and conversations of the project, is over 4.4 MB. GAME_UI_TOO_LARGE: the menus and HUDs alone are over 2 MB" }
         }
       }
     },

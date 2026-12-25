@@ -469,6 +469,7 @@ export function createUiRenderer({
     return true;
   };
   let menuHasChanged = false;
+  let hasStarted = false;
 
   function draw(): void {
     frame = 0;
@@ -478,6 +479,7 @@ export function createUiRenderer({
       clear();
       allowsImage = createImageCheck();
       menuHasChanged = true;
+      hasStarted = ui !== null;
     }
     if (updateScreens()) layoutNeeded = true;
     if (layoutNeeded) {
@@ -513,7 +515,8 @@ export function createUiRenderer({
     }
     if (menuHasChanged) {
       menuHasChanged = false;
-      input?.menuChanged();
+      input?.menuChanged(hasStarted);
+      hasStarted = false;
     }
     if (left > 0) request();
   }

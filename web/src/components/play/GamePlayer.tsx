@@ -55,6 +55,8 @@ interface GameData {
   sceneData: unknown;
   /** Whether published games run their scripts now. Only the player's frame does. */
   scripts?: boolean;
+  /** The game has menus, HUDs or conversations that were not sent. */
+  missing?: boolean;
 }
 
 interface GamePlayerProps {
@@ -503,6 +505,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
             title={gameData.title}
             scene={gameData.sceneData}
             scripts={gameData.scripts === true}
+            missing={gameData.missing === true}
             onMessage={onFrameMessage}
             onFailed={onFrameFailed}
           />

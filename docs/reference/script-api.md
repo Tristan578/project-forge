@@ -47,14 +47,20 @@ Published games run the same scripts, on a web domain of their own, once that is
 |---|---|
 | `forge.ai`, `forge.asset`, `forge.leaderboard`, `forge.audio.detectLoopPoints` and `getWaveform` | The call fails with a reason |
 | `forge.scene.load` | Nothing. Only the scene that was open when you published is in the game |
-| `forge.ui.showScreen` and other game UI, `forge.dialogue`, sound, `forge.sprite` animation | Nothing |
+| `forge.dialogue`, sound, `forge.sprite` animation | Nothing |
 | `forge.i18n` | Returns the source text |
+
+Menus, HUDs and all of `forge.ui` work as in the editor's Play, except for minimaps and screens that open with a key.
 
 `forge.log` writes to the browser's console. These stop the game with a message, and the player can start it again:
 
 - a script that does not answer for 5 seconds
 - scripts that send messages without end, which also ends Play in the editor
 - a script that calls `forge.scene.restart()` within a second of the start, five times in a row
+
+A script is stopped alone, here and in the editor, when for five seconds its `onUpdate` and callbacks take nearly all the time (80 %) and the game manages fewer than 4 updates a second. The message names its object, and the rest of the game goes on. One that takes more than half of the time is named in the editor, once. When only all scripts together take that much and the game manages fewer than 30 updates a second, the editor names the three slowest. One slow moment, a pause or a tab in the background never count. An endless loop stops the script at once.
+
+While scripts are busy, no further update is sent. The next one has the time and the key presses in between, and after a freeze its `dt` is at most 0.25 seconds.
 
 `forge.scene.reset()` ends a published game, with a button to play it again.
 

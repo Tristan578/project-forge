@@ -86,7 +86,9 @@ The host gives it the engine, the data and a place to draw. In the player that i
 
 The renderer uses plain DOM calls. Layout rules stay in `widgetRenderer.ts`, which moves to `lib/gameUi/` with the defaults, so that the reader does not import from `components/editor`. The editing view uses the same rules. Exports move to this renderer in a follow-up (#10603).
 
-A bar bound to `health` shows what a **script** sets with `forge.state.set('health', ...)`. The engine's own Health component is not connected to it, as today; that is an issue of its own. The session asks one function for the value of a binding, so that another source can be added there. Until then the list of what a game lacks says "The health bar needs a script".
+A bar bound to `health` follows the Health component of the player, which the engine reports with `PLAYER_HEALTH_CHANGED` (#10656). `score` counts what the player collects. A script that sets either with `forge.state.set` has the last word.
+
+A screen can open on its own when the game is won (`showOnWin`) or when the player has no health left (`showOnNoHealth`, #10701). The session decides it from the same health that a bar shows, after three frames without any, because the engine takes one to put back a player who respawns.
 
 ### State, and which copy counts
 
@@ -149,10 +151,13 @@ A screen that blocks input is a **menu**. Any other is a **HUD**.
 
 A published game is one scene (#10602). `/api/play` sends three more keys, `gameUi`, `dialogue` and `sceneId`, under these rules:
 
+The screens for visitors are made **once, when the game is published**, and stored with the copy under `playerUi`. A request only reads what is stored, and nothing at all of it while the switch is off. Screens and widgets, the templates of grids included, are counted before they are read. All menus together may have 2 MB; a game with more is not published, and its creator is told why. A game without a copy of its own is "Game not found".
+
+
 1. **Nothing at all** when `published-game-scripts` is off or when the data cannot be read. Today `withOwnScreensOnly` returns unreadable data as it is; here it does not. The player hiding them would not be enough.
 2. **Built from lists of what to send,** field by field: for the theme, screens, widgets of each type, bindings, actions, trees, nodes, choices and conditions. The readers keep unknown fields, which is right for the editor and wrong here. So file names, notes, node positions, `voiceAsset` and anything added later stay out until someone puts it on the list.
 3. **Only this scene.** Screens that show elsewhere are left out, and so are `standsFor` entries for other scenes, because they hold names and ids.
-4. **Conversations only after the creator has read the notice.** `/api/publish` refuses a scene with conversations, with a code of its own, unless the request confirms that visitors can read every line. The publish dialog and the assistant's question before publishing show the notice and send the confirmation. So every publication that has conversations was confirmed, also one of a remixed or forked project. Nobody has published a game before this, so no older ones have to be told apart.
+4. **Conversations (4b) only after the creator has read the notice.** Until 4b none are sent, and the visitor sees that something is missing. `/api/publish` refuses a scene with conversations, with a code of its own, unless the request confirms that visitors can read every line. The publish dialog and the assistant's question before publishing show the notice and send the confirmation. So every publication that has conversations was confirmed, also one of a remixed or forked project. Nobody has published a game before this, so no older ones have to be told apart.
 5. **Images** only as `data:` addresses, within the limits of section 6. Others are left out and counted for the notice below.
 
 The list-building functions are in `lib/play/`, and the route's test compares them with the types, so that a new field makes the test fail until someone decides about it.
@@ -169,7 +174,6 @@ The list-building functions are in `lib/play/`, and the route's test compares th
 | Menus or HUDs, with the switch off | "Menus and HUDs do not show in published games yet." |
 | Conversations, with the switch off | "Conversations do not show in published games yet." |
 | Conversations, with the switch on | "Visitors can read every line of your conversations, also those that no path reaches." |
-| A bar bound to `health` in a game without scripts | "The health bar needs a script." |
 | Minimaps; Show on key | "Minimaps do not show." "Screens that open with a key do not open." |
 
 **The visitor** sees a line when a game has scripts, menus or conversations that do not work there. Today only scripts count for it. The server therefore says **that** something is missing, without sending it.
@@ -240,7 +244,7 @@ Beyond the limits the game goes on without the part, and it is reported once. Th
 | `sonner`, with the React parts it needs | about 9 KB | No |
 | `lucide-react` | Not measured | No, the icons are drawn in CSS |
 
-`player.js` is 28 KB compressed. The readers, dialogue logic and layout rules add 8 KB as measured. **Limit: 45 KB.** `bundle.test.ts` fails above it, and for any other package, store, component or monitoring code. Both readers import `sceneMessages`, which shows toasts; they get a function to report with instead.
+`player.js` is 28 KB compressed. With 4a it is 43 KB, not the 36 KB that was expected: the session and the renderer are larger than the readers and layout rules that were measured. **Limit: 45 KB.** 4b does not fit under it, so it has to make room or change the limit. `bundle.test.ts` fails above it, and for any other package, store, component or monitoring code. Both readers import `sceneMessages`, which shows toasts; they get a function to report with instead.
 
 ## 9. Order
 
@@ -286,11 +290,11 @@ Beyond the limits the game goes on without the part, and it is reported once. Th
 - Given a stranger's screens that cover everything, when the editor plays them, then toolbar, notices and the shortcut that stops Play work.
 - Given the switch off, or data that cannot be read, then `/api/play` has none of the three keys, and the visitor sees that something is missing.
 - Given a screen or `standsFor` entry of another scene, an unknown field, or a file name in the set, then `/api/play` does not send it.
-- Given a scene with conversations, when it is published without the confirmation, by the dialog's route, the assistant or anyone else, then the server refuses and stores nothing.
 - Given a template that names a long value many times, or a grid that repeats it, then the text stops at the limit and is not built beyond it.
 - Given an animated GIF, PNG or WebP, or a GIF whose frame is larger than it says, then it is not shown.
 
 **4b: in both places**
+- Given a scene with conversations, when it is published without the confirmation, by the dialog's route, the assistant or anyone else, then the server refuses and stores nothing.
 - Given a Dialogue Trigger in a game without scripts, when the player touches it, then the conversation starts.
 - Given a cutscene that starts a conversation, then it appears.
 - Given a held movement key when a conversation opens, then the character stops, with the real engine.

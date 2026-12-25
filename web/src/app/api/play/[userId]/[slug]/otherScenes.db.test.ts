@@ -55,8 +55,8 @@ const params = () => ({ params: Promise.resolve({ userId: author.clerkId, slug: 
 const request = (method: string) => new NextRequest('http://localhost/x', { method, ...(method === 'POST' ? { body: '{}' } : {}) });
 
 describe('the other scenes of a published project', () => {
-  it.each([[true], [false]])('are not in what players get (snapshot stored: %s)', async (hasSnapshot) => {
-    if (hasSnapshot) await sql()`UPDATE published_games SET published_scene_data = (SELECT scene_data FROM projects LIMIT 1)`;
+  it('are not in what players get', async () => {
+    await sql()`UPDATE published_games SET published_scene_data = (SELECT scene_data FROM projects LIMIT 1)`;
     const response = await PLAY(request('GET'), params()) as Response;
     const body = await response.text();
     expect(response.status).toBe(200);
@@ -65,20 +65,12 @@ describe('the other scenes of a published project', () => {
     expect(body).not.toContain('saveId');
   });
 
-  it.each([['play', PLAY, 'GET'], ['a remix', REMIX, 'POST'], ['a fork', FORK, 'POST']] as const)(
-    'are not in %s of a game without a snapshot either, when one of them was open at the last save', async (_what, route, method) => {
-      const shown = JSON.stringify({ formatVersion: 3, entities: [], metadata: { name: 'Shown' } });
-      const open = JSON.stringify({ formatVersion: 3, entities: [SECRET], metadata: { name: SECRET }, sceneId: 'b' });
-      await sql()`INSERT INTO project_scenes (project_id, version, data, byte_size) SELECT id, ${'a'.repeat(64)}, ${shown}::jsonb, 60 FROM projects`;
-      await sql()`UPDATE projects SET scene_data = ${open}::jsonb, scenes = scenes || '{"openId":"b"}'::jsonb`;
+  it.each([['play', PLAY, 'GET', 'Game not found'], ['a remix', REMIX, 'POST', 'published again'], ['a fork', FORK, 'POST', 'published again']] as const)(
+    'are not found by %s, nor is the draft, in a game without a snapshot (#10633)', async (_what, route, method, error) => {
       const response = await route(request(method), params() as never) as Response;
-      expect(response.status).toBeLessThan(300);
-      const copies = await sql()`SELECT scene_data::text AS scene FROM projects WHERE user_id = ${state.visitor.id}`;
-      const result = `${await response.text()} ${copies.map(({ scene: copied }) => copied as string).join()}`;
-      expect(result).toContain('Shown');
-      expect(result).not.toContain(SECRET);
-    },
-  );
+      expect([response.status, JSON.parse(await response.text())]).toEqual([404, { error: expect.stringContaining(error) }]);
+      expect(await sql()`SELECT 1 FROM projects WHERE user_id = ${state.visitor.id}`).toEqual([]);
+    });
 
   it.each([['a remix', REMIX], ['a fork', FORK]])('are not in %s', async (_what, route) => {
     await sql()`UPDATE published_games SET published_scene_data = (SELECT scene_data FROM projects LIMIT 1)`;

@@ -19,20 +19,20 @@ The presets work as they are:
 | HUD | Shows on start, with the score and a health bar |
 | Main Menu | Shows on start, and the game stands still behind it. "Play" closes it |
 | Pause Menu | The game stands still while it is open. "Resume" goes on |
-| Game Over | The game stands still while it is open. "Retry" starts it again |
+| Victory | Opens when the game is won. "Play again" starts it again |
+| Game Over | Opens when the player has no health left. "Retry" starts the game again |
 | Inventory | A grid of items, closed with "X" |
 | Dialog | Text with a name. "Continue" closes it |
 
-A menu that does not show on start needs something that opens it: a button, or a script. **Show on key** does not work in Play yet.
+A menu that does not show on start needs something that opens it: a button, a script, or a moment that you choose in its settings, **Show when the game is won** or **Show when the player has no health left**. **Show on key** does not work in Play yet.
 
-## When the game is won
-SpawnForge says "You Win!" with **Play again** and **Stop**. The message waits until a menu that is open, such as an inventory, closes. To show a screen of your own instead, open a menu when the game is won:
+## When the game is won or lost
+Add a screen with the **Victory** or **Game Over** preset. No script is needed.
 
-```typescript
-function onStart() {
-  forge.game.onWin(() => forge.ui.showScreen('Victory'));
-}
-```
+- **Victory** opens when the game is won. Without a screen of your own, SpawnForge says "You Win!" with **Play again** and **Stop**. That message waits until a menu that is open, such as an inventory, closes.
+- **Game Over** opens when the player has no health left. The player is the object with a Character Controller, and it needs a Health component. If you add the component to the player after the screen, **Respawn** is off. Turn it off in one that you had before: with it the player comes back and the screen does not open. The inspector says what happens at 0.
+
+A script can do it too: `forge.game.onWin(() => forge.ui.showScreen('Victory'))`.
 
 ## Show a value
 Write its name in a text: `Score: {{score}}`. For a bar, slider, switch or grid, choose what it shows under **Data Binding**.
@@ -76,7 +76,8 @@ function onStart() {
 - Images have to be part of the project, and animated ones are not shown.
 - Minimaps do not work in Play yet.
 - A screen draws at most 1,000 widgets and grid cells at a time.
-- In an exported game, `forge.ui` has only `onButton` for screens, a script has to set the score and the health, and a pause menu does not stop the game.
+- In a published game, menus and HUDs work as in Play, once scripts in published games are switched on. Conversations do not show there yet.
+- In an exported game, `forge.ui` has only `onButton` for screens, a script has to set the score and the health and open the end screens, and a pause menu does not stop the game.
 
 ## Related
 - [Scripting](./scripting.md)

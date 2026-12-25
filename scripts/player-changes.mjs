@@ -52,6 +52,7 @@ export const PLAYER_PATHS = [
   'web/src/lib/sprite/',
   'web/src/lib/tilemap/',
   'web/src/lib/ui/',
+  'web/src/lib/utils/nesting.ts',
   'web/src/player/',
   'web/src/proxy.ts',
   'web/src/stores/slices/types.ts',

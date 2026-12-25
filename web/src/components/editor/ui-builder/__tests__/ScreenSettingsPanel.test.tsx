@@ -121,6 +121,14 @@ describe('ScreenSettingsPanel', () => {
     expect(mockUpdateScreen).toHaveBeenCalledWith('screen1', { blockInput: true });
   });
 
+  it.each([['Pause the game while it is open', 'pausesGame'], ['Show when the game is won', 'showOnWin'], ['Show when the player has no health left', 'showOnNoHealth']])(
+    'offers "%s"', (label, field) => {
+      setupStore();
+      render(<ScreenSettingsPanel />);
+      fireEvent.click(screen.getByLabelText(label));
+      expect(mockUpdateScreen).toHaveBeenCalledWith('screen1', { [field]: true });
+    });
+
   it('calls updateScreen with showOnKey when key field changes', () => {
     setupStore();
     render(<ScreenSettingsPanel />);

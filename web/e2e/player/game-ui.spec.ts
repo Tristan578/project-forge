@@ -49,7 +49,7 @@ const state = (page: Page, key: string) => page.evaluate((name) => window.runnin
 const settle = (page: Page) => page.waitForTimeout(350);
 
 for (const [width, height] of [[360, 640], [640, 360], [1440, 900]] as const) {
-  for (const preset of ['main_menu', 'hud', 'pause_menu', 'game_over', 'inventory', 'dialog'] as const) {
+  for (const preset of ['main_menu', 'hud', 'pause_menu', 'victory', 'game_over', 'inventory', 'dialog'] as const) {
     test(`the preset ${preset} can be read and tapped at ${width} by ${height}`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       const seen = await page.evaluate(async (kind) => {

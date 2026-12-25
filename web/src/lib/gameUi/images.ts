@@ -128,7 +128,9 @@ export function createImageCheck(): (src: string) => boolean {
     if (!match || count >= MAX_IMAGES || data.length * 0.75 > MAX_IMAGE_BYTES + 3) return false;
     let bytes: Uint8Array;
     try {
-      bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+      const decoded = atob(data);
+      bytes = new Uint8Array(decoded.length);
+      for (let i = 0; i < decoded.length; i += 1) bytes[i] = decoded.charCodeAt(i);
     } catch {
       return false;
     }

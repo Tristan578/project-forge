@@ -19,30 +19,11 @@ describe('createFrameAllowance', () => {
     expect(allowance.take(1000)).toBe(0);
   });
 
-  it('keeps what a slow worker is owed, and gives an idle one nothing extra', () => {
-    const slow = createFrameAllowance(100);
-    slow.take(100);
-    for (let i = 0; i < 5; i += 1) slow.tick();
-    expect(slow.take(1000)).toBe(500);
-
-    const idle = createFrameAllowance(100);
-    for (let i = 0; i < 50; i += 1) { idle.tick(); idle.tickDone(); }
-    expect(idle.take(1000)).toBe(200);
-  });
-
-  it('can keep less for a slow worker, and says what is left', () => {
-    const slow = createFrameAllowance(100, 4);
-    for (let i = 0; i < 50; i += 1) slow.tick();
-    expect(slow.left()).toBe(500);
-    slow.take(480);
-    expect(slow.left()).toBe(20);
-  });
-
-  it('does not let a worker that never answers save up without end, or earn by answering', () => {
-    const silent = createFrameAllowance(100);
-    for (let i = 0; i < 500; i += 1) silent.tick();
-    expect(silent.take(1e6)).toBe(3100);
-    for (let i = 0; i < 500; i += 1) silent.tickDone();
-    expect(silent.take(1)).toBe(0);
+  it('keeps what is on its way for one frame, and saves up no more', () => {
+    const allowance = createFrameAllowance(100);
+    for (let i = 0; i < 50; i += 1) allowance.tick();
+    expect(allowance.left()).toBe(200);
+    expect(allowance.take(180)).toBe(180);
+    expect(allowance.left()).toBe(20);
   });
 });

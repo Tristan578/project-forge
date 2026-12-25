@@ -1,6 +1,8 @@
 vi.mock('@/lib/play/publishedScripts', () => ({ arePublishedScriptsOn: vi.fn(async () => false) }));
 vi.mock('server-only', () => ({}));
 
+import { makePlayerUi } from '@/lib/play/playerGameUi';
+import { PLAYER_UI_KEY } from '@/lib/scenes/sceneSetKeys';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -157,18 +159,40 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(await res.json()).toEqual({
       game: {
         id: 'game-1', title: 'A Game', description: 'Fun', slug: 'some-game',
-        version: 3, creatorName: 'GameMaker', sceneData: scene, scripts: false,
+        version: 3, creatorName: 'GameMaker', sceneData: scene, scripts: false, missing: false,
       },
     });
+  });
+
+  it('sends the menus only while published games show them, and never the ones of other scenes', async () => {
+    const gameUi = JSON.stringify({ screens: [{ id: 'a', name: 'Menu', sceneIds: null }, { id: 'secret', name: 'Secret', sceneIds: ['other'] }] });
+    const snapshot = { formatVersion: 3, entities: [], sceneId: 'main', gameUi };
+    // As publishing stores it.
+    const copy = { ...snapshot, [PLAYER_UI_KEY]: makePlayerUi(snapshot) };
+    const get = async () => (await (await load([[creatorRow], [{ ...publishedRow, publishedSceneData: copy }]])).res.json()).game;
+    const off = await get();
+    expect([off.sceneData, off.missing]).toEqual([{ formatVersion: 3, entities: [] }, true]);
+    vi.mocked(arePublishedScriptsOn).mockResolvedValueOnce(true);
+    const on = await get();
+    expect([on.sceneData.sceneId, on.missing]).toEqual(['main', false]);
+    expect(JSON.parse(on.sceneData.gameUi).screens.map(({ id }: { id: string }) => id)).toEqual(['a']);
+  });
+
+  it.each([true, false])('is not found without a copy of its own, and nothing of the draft is read (storage enabled: %s)', async (enabled) => {
+    isPublishToR2EnabledMock.mockReturnValue(enabled);
+    readBundleMock.mockRejectedValue(new Error('NoSuchKey'));
+    const { res, select } = await load([[creatorRow], [{ ...publishedRow, publishedSceneData: null }], [{ sceneData: { entities: [] } }]]);
+    expect([res.status, await res.json()]).toEqual([404, { error: 'Game not found' }]);
+    expect(select).toHaveBeenCalledTimes(2);
   });
 
   it('says whether published games run their scripts, from the switch', async () => {
     vi.mocked(arePublishedScriptsOn).mockResolvedValueOnce(true);
     const { res } = await load([[creatorRow], [{ ...publishedRow, publishedSceneData: { formatVersion: 3, entities: [] } }]]);
-    expect((await res.json()).game.scripts).toBe(true);
+    expect((await res.json()).game).toMatchObject({ scripts: true, missing: false });
   });
 
-  it.each(['r2', 'postgres', 'legacy project'])(
+  it.each(['r2', 'postgres'])(
     'leaves out the upload names and AI prompts that the editor recorded (%s)',
     async (source) => {
       const scene = {
@@ -192,7 +216,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
       isPublishToR2EnabledMock.mockReturnValue(source === 'r2');
       if (source === 'r2') readBundleMock.mockResolvedValue({ sceneData: scene });
       const row = { ...publishedRow, publishedSceneData: source === 'postgres' ? scene : null };
-      const { res } = await load([[creatorRow], [row], ...(source === 'legacy project' ? [[{ sceneData: scene }]] : [])]);
+      const { res } = await load([[creatorRow], [row]]);
       expect(res.status).toBe(200);
       const text = await res.text();
       expect(text).not.toContain('jane-doe');
@@ -284,48 +308,19 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(data.error).toBe('Game not found');
   });
 
-  it('returns 404 when project scene data is missing', async () => {
-    const userChain = mockDbChain([{ id: 'db-user-1', displayName: 'TestUser' }]);
-    const gameChain = mockDbChain([{
-      id: 'game-1', title: 'Test Game', description: 'Fun game',
-      slug: 'test-game', userId: 'db-user-1', status: 'published',
-      projectId: 'proj-missing', version: 1,
-    }]);
-    const projectChain = mockDbChain([]);
-
-    const mockDb = {
-      select: vi.fn()
-        .mockReturnValueOnce(userChain)
-        .mockReturnValueOnce(gameChain)
-        .mockReturnValueOnce(projectChain),
-      update: vi.fn().mockReturnValue(mockUpdateChain()),
-    };
-    vi.mocked(getDb).mockReturnValue(mockDb as never);
-
-    const { GET } = await import('./route');
-    const req = new NextRequest('http://localhost:3000/api/play/clerk_1/test-game');
-    const res = await GET(req, { params: Promise.resolve({ userId: 'clerk_1', slug: 'test-game' }) });
-    const data = await res.json();
-
-    expect(res.status).toBe(404);
-    expect(data.error).toBe('Game not found');
-  });
-
   it('returns game data with scene data on success', async () => {
     const sceneData = { entities: [], metadata: {}, sceneId: 's', gameUi: JSON.stringify({ screens: [{ id: 'a', sceneIds: null }, { id: 'secret', sceneIds: ['other'] }] }) };
     const userChain = mockDbChain([{ id: 'db-user-1', displayName: 'GameMaker' }]);
     const gameChain = mockDbChain([{
       id: 'game-1', title: 'Awesome Game', description: 'Play it!',
       slug: 'awesome-game', userId: 'db-user-1', status: 'published',
-      projectId: 'proj-1', version: 3,
+      projectId: 'proj-1', version: 3, publishedSceneData: { ...sceneData, [PLAYER_UI_KEY]: makePlayerUi(sceneData) },
     }]);
-    const projectChain = mockDbChain([{ sceneData }]);
 
     const mockDb = {
       select: vi.fn()
         .mockReturnValueOnce(userChain)
-        .mockReturnValueOnce(gameChain)
-        .mockReturnValueOnce(projectChain),
+        .mockReturnValueOnce(gameChain),
       update: vi.fn().mockReturnValue(mockUpdateChain()),
     };
     vi.mocked(getDb).mockReturnValue(mockDb as never);
@@ -341,8 +336,9 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(data.game.slug).toBe('awesome-game');
     expect(data.game.version).toBe(3);
     expect(data.game.creatorName).toBe('GameMaker');
-    // The player does not draw menus yet (#10650), so it gets none.
-    expect(data.game.sceneData).toEqual({ entities: [], metadata: {} });
+    // Published games do not run their scripts in this test, and then their menus are not sent either.
+    expect(data.game).toMatchObject({ sceneData: { entities: [], metadata: {} }, scripts: false, missing: true });
+    expect(JSON.stringify(data)).not.toContain('gameUi');
   });
 
   it('serves scene data from the R2 bundle and does NOT query projects when the read succeeds', async () => {
@@ -388,13 +384,11 @@ describe('GET /api/play/[userId]/[slug]', () => {
     const gameChain = mockDbChain([{
       id: 'game-1', title: 'CDN Game', description: 'Fallback',
       slug: 'cdn-game', userId: 'db-user-1', status: 'published',
-      projectId: 'proj-1', version: 2, cdnBundleKey: 'games/clerk_1/cdn-game/bundle.json',
+      projectId: 'proj-1', publishedSceneData: dbScene, version: 2, cdnBundleKey: 'games/clerk_1/cdn-game/bundle.json',
     }]);
-    const projectChain = mockDbChain([{ sceneData: dbScene }]);
     const select = vi.fn()
       .mockReturnValueOnce(userChain)
-      .mockReturnValueOnce(gameChain)
-      .mockReturnValueOnce(projectChain);
+      .mockReturnValueOnce(gameChain);
     const mockDb = { select, update: vi.fn().mockReturnValue(mockUpdateChain()) };
     vi.mocked(getDb).mockReturnValue(mockDb as never);
 
@@ -406,30 +400,25 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(res.status).toBe(200);
     expect(data.game.sceneData).toEqual(dbScene);
     expect(readBundleMock).toHaveBeenCalledTimes(1);
-    // Three selects: user + game + the projects fallback query.
-    expect(select).toHaveBeenCalledTimes(3);
+    expect(select).toHaveBeenCalledTimes(2);
     expect(captureExceptionMock).toHaveBeenCalledTimes(1);
     const ctx = captureExceptionMock.mock.calls[0][1] as { stage?: string; slug?: string };
     expect(ctx.stage).toBe('r2-bundle-read');
     expect(ctx.slug).toBe('cdn-game');
   });
 
-  it.each([
-    [200, 'small'], [413, 'x'.repeat(4_400_000)],
-  ])('stays on the Postgres path when the row has no bundle key even if R2 is enabled, and answers %s for its size', async (status, content) => {
+  it('stays on the Postgres path when the row has no bundle key even if R2 is enabled', async () => {
     isPublishToR2EnabledMock.mockReturnValue(true);
-    const dbScene = { entities: [content] };
+    const dbScene = { entities: [] };
     const userChain = mockDbChain([{ id: 'db-user-1', displayName: 'GameMaker' }]);
     const gameChain = mockDbChain([{
       id: 'game-1', title: 'Legacy Game', description: 'No bundle',
       slug: 'legacy', userId: 'db-user-1', status: 'published',
-      projectId: 'proj-1', version: 1, cdnBundleKey: null,
+      projectId: 'proj-1', publishedSceneData: dbScene, version: 1, cdnBundleKey: null,
     }]);
-    const projectChain = mockDbChain([{ sceneData: dbScene }]);
     const select = vi.fn()
       .mockReturnValueOnce(userChain)
-      .mockReturnValueOnce(gameChain)
-      .mockReturnValueOnce(projectChain);
+      .mockReturnValueOnce(gameChain);
     const mockDb = { select, update: vi.fn().mockReturnValue(mockUpdateChain()) };
     vi.mocked(getDb).mockReturnValue(mockDb as never);
 
@@ -438,11 +427,10 @@ describe('GET /api/play/[userId]/[slug]', () => {
     const res = await GET(req, { params: Promise.resolve({ userId: 'clerk_1', slug: 'legacy' }) });
     const data = await res.json();
 
-    expect(res.status).toBe(status);
-    if (status === 200) expect(data.game.sceneData).toEqual(dbScene);
-    else expect(data).toEqual({ error: expect.stringContaining('too big to load') });
+    expect(res.status).toBe(200);
+    expect(data.game.sceneData).toEqual(dbScene);
     expect(readBundleMock).not.toHaveBeenCalled();
-    expect(select).toHaveBeenCalledTimes(3);
+    expect(select).toHaveBeenCalledTimes(2);
   });
 
   it.each([false, true])('uses the published snapshot rather than an unpublished project when storage enabled=%s', async (enabled) => {

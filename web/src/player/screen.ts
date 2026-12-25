@@ -4,6 +4,7 @@
  *
  * Everything a creator wrote is set as text or as one style property, never as markup.
  */
+import { MENU_WAIT_MS } from '@/lib/gameUi/menuInput';
 import type { HudElement } from '@/stores/slices/types';
 
 const byId = (id: string) => document.getElementById(id) as HTMLElement;
@@ -15,6 +16,8 @@ export const STARTED = 'The game has started.';
 export interface Screen {
   hud: (elements: readonly HudElement[]) => void;
   won: (won: boolean) => void;
+  /** Name the objects whose scripts were stopped while the game goes on. */
+  scriptsStopped: (names: readonly string[]) => void;
   /** Cover the game while something loads. */
   loading: (loading: boolean) => void;
   /** Tell a screen reader what happens. Saying the same again is not heard. */
@@ -27,10 +30,17 @@ export interface Screen {
 const IGNORE_KEYS_MS = 1000;
 
 export function createScreen(onPlayAgain: () => void): Screen {
-  const [hud, win, winAgain, busy, status, stopped, reason, again] =
-    ['hud', 'win', 'win-again', 'busy', 'status', 'stopped', 'stopped-reason', 'again'].map(byId);
+  const [hud, win, winAgain, notice, noticeText, noticeAgain, noticeClose, busy, status, stopped, reason, again] =
+    ['hud', 'win', 'win-again', 'notice', 'notice-text', 'notice-again', 'notice-close', 'busy', 'status', 'stopped', 'stopped-reason', 'again'].map(byId);
   let shownAt = -Infinity;
-  winAgain.addEventListener('click', onPlayAgain);
+  let wonAt = -Infinity;
+  /** Games in which a part was stopped. */
+  let slowGames = 0;
+  noticeAgain.addEventListener('click', onPlayAgain);
+  // Until another part stops.
+  noticeClose.addEventListener('click', () => { notice.hidden = true; });
+  // Not for a press that was meant for the game.
+  winAgain.addEventListener('click', () => { if (performance.now() - wonAt >= MENU_WAIT_MS) onPlayAgain(); });
   again.addEventListener('click', (event) => {
     // A click that no pointer made comes from a key, and has no count.
     if (event.detail === 0 && performance.now() - shownAt < IGNORE_KEYS_MS) return;
@@ -52,8 +62,23 @@ export function createScreen(onPlayAgain: () => void): Screen {
       }));
     },
     won: (won) => {
+      // A screen reader would say the same text again.
+      if (winAgain.hidden === !won) return;
       win.textContent = won ? 'You Win!' : '';
       winAgain.hidden = !won;
+      if (won) wonAt = performance.now();
+    },
+    scriptsStopped: (names) => {
+      if (names.length === 0) {
+        notice.hidden = true;
+        noticeText.textContent = '';
+        return;
+      }
+      if (names.length === 1) slowGames += 1;
+      const what = names.length === 1 ? `A part of this game ("${names[0]}") was too slow and has stopped.` : `${names.length} parts of this game were too slow and have stopped.`;
+      noticeText.textContent = `${what} The game may not work as it should.${slowGames > 1 ? ' It may run better on another device.' : ''}`;
+      notice.hidden = false;
+      status.textContent = noticeText.textContent;
     },
     loading: (loading) => { busy.hidden = !loading; },
     say: (text) => { status.textContent = text; },

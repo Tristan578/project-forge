@@ -4,12 +4,13 @@
  * script worker, all real. Only the thread between the last two is replaced, by a queue
  * that copies each message as a real worker does.
  */
+import * as toasts from '@/lib/toast';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { handleGameEvent } from '@/hooks/events/gameEvents';
 import { handleTransformEvent } from '@/hooks/events/transformEvents';
 import { getScriptCollisionCallback, useScriptRunner } from '../useScriptRunner';
-import { MAX_COMMANDS_PER_FRAME, MAX_WAITING_TICKS_OF_WORK, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME } from '../scriptLimits';
+import { MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME } from '../scriptLimits';
 import { MAX_VARIABLES_SIZE, MAX_WAITING_DIALOGUES, onDialogueEvent, takeDialogueWork, useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
 import { connectDialogue, MAX_CORRECTIONS } from '../dialogueBridge';
 import { audioManager } from '@/lib/audio/audioManager';
@@ -519,7 +520,7 @@ describe('limits on scripts', () => {
       function onUpdate() { forge.log("has " + forge.dialogue.getVariable("gate", "gold")); n += 1; forge.dialogue.setVariable("gate", "gold", n); }`);
     mode('play');
     const post = vi.spyOn(RealWorker.prototype, 'postMessage');
-    // The worker is slow: three ticks wait for it, and its answers wait for the main thread.
+    // The worker is slow, and its answers wait for the main thread.
     act(() => {
       for (let i = 0; i < 3; i += 1) handleGameEvent('PLAY_TICK', TICK, vi.fn() as never, vi.fn() as never);
       queue.shift()!();
@@ -528,7 +529,7 @@ describe('limits on scripts', () => {
       deliver();
     });
     tick();
-    expect(logs()).toEqual(['has 5', 'has 1', 'has 2', 'has 3', 'has 4']);
+    expect(logs()).toEqual(['has 5', 'has 1', 'has 2']);
     expect(post.mock.calls.map(([message]) => (message as Message).type)).not.toContain('DIALOGUE_VARIABLES');
     post.mockRestore();
   });
@@ -628,47 +629,6 @@ describe('limits on scripts', () => {
     expect(logs().filter((line) => line.includes('have become too large'))).toHaveLength(1);
   });
 
-  it('give a slow worker what it is owed, until it says that the ticks are done', () => {
-    mode('play');
-    const { worker } = RealWorker;
-    const starts = () => { act(() => { for (let i = 0; i < 200; i += 1) worker!.onmessage!({ data: { type: 'dialogue_start', treeId: 'other' } }); }); };
-    let count = 0;
-    const stop = onDialogueEvent((event) => { if (event.type === 'start') count += 1; });
-    starts();
-    count = 0;
-    // These ticks never reach the worker.
-    const silentTicks = (ticks: number) => act(() => {
-      for (let i = 0; i < ticks; i += 1) handleGameEvent('PLAY_TICK', TICK, vi.fn() as never, vi.fn() as never);
-      queue = [];
-    });
-    silentTicks(3);
-    starts();
-    expect(count).toBe(3 * MAX_DIALOGUE_STARTS_PER_FRAME);
-    count = 0;
-    silentTicks(3);
-    act(() => { for (let i = 0; i < 6; i += 1) worker!.onmessage!({ data: { type: 'tick_done' } }); });
-    silentTicks(1);
-    starts();
-    // Without `tick_done` this would be all four.
-    expect(count).toBe(2 * MAX_DIALOGUE_STARTS_PER_FRAME);
-    stop();
-  });
-
-  it('allow the work of a few owed ticks', () => {
-    useDialogueStore.getState().loadTrees({ big: tree('big', [text('n', 'Hi', 'n'), ...Array.from({ length: 12_500 }, (_, i) => ({ id: `${i}`, type: 'end' }))]) });
-    mode('play');
-    dialogue(() => useDialogueStore.getState().startDialogue('big'));
-    let lines = 0;
-    const stop = useDialogueStore.subscribe((now, before) => { if (now.runtime.history !== before.runtime.history) lines += 1; });
-    act(() => {
-      for (let i = 0; i < 30; i += 1) handleGameEvent('PLAY_TICK', TICK, vi.fn() as never, vi.fn() as never);
-      queue = [];
-      for (let i = 0; i < 90; i += 1) RealWorker.worker!.onmessage!({ data: { type: 'dialogue_advance' } });
-    });
-    expect(lines).toBe(MAX_WAITING_TICKS_OF_WORK + 1);
-    stop();
-  });
-
   it('count the search that each skip makes', () => {
     useDialogueStore.getState().loadTrees({ big: tree('big', [text('n', 'Hi'), ...Array.from({ length: 25_000 }, (_, i) => ({ id: `${i}`, type: 'end' }))]) });
     mode('play');
@@ -699,10 +659,10 @@ describe('limits on scripts', () => {
   });
 
   it.each([
-    ['takes too long', 'var end = Date.now() + 700; while (Date.now() < end) {}', 'frame time limit exceeded'],
     ['never ends', 'while (true) {}', 'Infinite loop detected'],
   ])('stop a script whose callback %s, with all its callbacks', (_name, body, reason) => {
-    RealWorker.limits = { frameTimeLimitMs: 500, loopIterationLimit: reason.includes('loop') ? 1000 : 1e9 };
+    const toast = vi.spyOn(toasts, 'showPersistentError').mockReturnValue(undefined as never);
+    RealWorker.limits = { loopIterationLimit: 1000 };
     setScripts(`function onStart() {
       forge.dialogue.onStart(function () { ${body} });
       forge.dialogue.onEnd(function () { forge.log("still here"); });
@@ -719,6 +679,9 @@ describe('limits on scripts', () => {
     tick();
     expect(logs().join()).toContain(reason);
     expect(logs()).not.toContain('still here');
+    // Also outside the script console, which shows it only while the object is selected.
+    expect(toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('The script of "e0" was too slow or never ended, and was stopped.'), { id: 'stopped-scripts' });
+    toast.mockRestore();
     // The other script goes on.
     expect(logs()).toContain('end active=false visits=0');
   });
