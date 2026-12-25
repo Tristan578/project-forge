@@ -99,6 +99,8 @@ type PipelineState = {
     }>;
   } | null;
   engineMode: string;
+  scenes: Array<{ id: string }>;
+  switchScene: (id: string) => Promise<void>;
   sceneGraph: { nodes: Record<string, { name?: string }> };
   startDecomposition: (prompt: string, projectType: string) => Promise<void>;
   runPipelineFromPlan: () => Promise<void>;
@@ -317,6 +319,16 @@ test.describe('Pipeline through the live engine @engine @engine-smoke', () => {
       timeout: E2E_TIMEOUT_ELEMENT_MS,
     });
 
+    // Work of the creator's own that is saved nowhere. The build must not lose it (#10746).
+    const hasOwnRock = () =>
+      page.evaluate(() =>
+        Object.hasOwn((window as unknown as StoreHandle).__EDITOR_STORE.getState().sceneGraph.nodes, 'own-rock')
+      );
+    await page.evaluate(() =>
+      window.__FORGE_DISPATCH?.('spawn_entity', { id: 'own-rock', entityType: 'cube', name: 'Own Rock' })
+    );
+    await expect.poll(hasOwnRock).toBe(true);
+
     // Decompose resolves at `awaiting_approval`, so it CAN be awaited — unlike
     // runPipelineFromPlan below.
     await page.evaluate(async () => {
@@ -410,6 +422,16 @@ test.describe('Pipeline through the live engine @engine @engine-smoke', () => {
     await expect(playStatus).toBeVisible({
       timeout: E2E_TIMEOUT_INTERACTION_MS,
     });
+
+    // Back in the scene that was open, the creator's own work is still there (#10746).
+    await page.locator('button[aria-label="Stop"]').click();
+    await expect(playStatus).toHaveCount(0);
+    expect(await hasOwnRock()).toBe(false);
+    await page.evaluate(async () => {
+      const { scenes, switchScene } = (window as unknown as StoreHandle).__EDITOR_STORE.getState();
+      await switchScene(scenes[0].id);
+    });
+    await expect.poll(hasOwnRock, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(true);
 
     // Every step above reported `completed`, which on its own only means no
     // executor threw. This is the assertion that makes it mean the engine
