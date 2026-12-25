@@ -14,6 +14,17 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR
 /** A flat normal map of one pixel. */
 const NORMAL_MAP = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaPgPAAODAgAApfuJAAAAAElFTkSuQmCC', 'base64');
 
+/** Half a second of silence, as a WAV. */
+function wav(): Buffer {
+  const samples = 4000;
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'latin1'); header.writeUInt32LE(36 + samples, 4); header.write('WAVEfmt ', 8, 'latin1');
+  header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(8000, 24); header.writeUInt32LE(8000, 28); header.writeUInt16LE(1, 32); header.writeUInt16LE(8, 34);
+  header.write('data', 36, 'latin1'); header.writeUInt32LE(samples, 40);
+  return Buffer.concat([header, Buffer.alloc(samples, 128)]);
+}
+
 /** A triangle that shines green, whole in one file, beside the origin. */
 function triangle(): Buffer {
   const positions = Buffer.from(new Float32Array([0, 0, 0, 2, 0, 0, 0, 2, 0]).buffer);
@@ -90,11 +101,21 @@ const openProject = (page: Page) => page.evaluate((id) => {
 }, PROJECT);
 
 // #10565. The code that takes the bytes back is compiled for WASM only, so this is the
-// one place that shows a reload keeps a model and a texture.
-test('an imported model and texture are still there after a reload @engine-smoke', async ({ page, editor }) => {
+// one place that shows a reload keeps a model and a texture. A sound was silent after it (#10828).
+test('an imported model, texture and sound are still there after a reload @engine-smoke', async ({ page, editor }) => {
   // It opens the editor twice, and draws slowly in CI.
   test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
   const stored = await serveProject(page);
+  // Every start of a sound, with the length of its clip.
+  await page.addInitScript(() => {
+    const started: number[] = [];
+    (window as unknown as { __started: number[] }).__started = started;
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode, ...args) {
+      started.push(this.buffer?.duration ?? 0);
+      return start.apply(this, args);
+    };
+  });
   await editor.load();
   await openProject(page);
   await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().spawnEntity('cube', 'Crate'));
@@ -114,13 +135,22 @@ test('an imported model and texture are still there after a reload @engine-smoke
   await expect.poll(arrived).toBe(2);
   await page.locator('input[type=file][accept*=".glb"]').first().setInputFiles({ name: 'triangle.gltf', mimeType: 'model/gltf+json', buffer: triangle() });
   await expect.poll(arrived).toBe(3);
-  const [normal, texture, model] = [...stored.values()];
-  expect([normal, texture, model].map(({ kind }) => kind)).toEqual(['data_texture', 'texture', 'model']);
+  await page.locator('input[type=file][accept*=".wav"]').first().setInputFiles({ name: 'song.wav', mimeType: 'audio/wav', buffer: wav() });
+  await expect.poll(arrived).toBe(4);
+  const [normal, texture, model, sound] = [...stored.values()];
+  expect([normal, texture, model, sound].map(({ kind }) => kind)).toEqual(['data_texture', 'texture', 'model', 'audio']);
+  await page.evaluate(([entityId, assetId]) => {
+    const store = (window.__EDITOR_STORE as Store).getState();
+    store.setAudio(entityId, {
+      assetId, autoplay: true, loopAudio: true, volume: 1, pitch: 1, spatial: false, maxDistance: 50, refDistance: 1, rolloffFactor: 1, bus: 'music',
+    });
+  }, [(await entity('Crate'))!, sound.assetId] as const);
 
   // The scene names the files by the ids they are stored under.
   await expect(async () => {
     const scene = await save(page);
-    for (const { assetId } of [normal, texture, model]) expect(scene).toContain(assetId);
+    for (const { assetId } of [normal, texture, model, sound]) expect(scene).toContain(assetId);
+    expect(scene).toMatch(/"autoplay":\s*true/);
   }).toPass({ timeout: E2E_TIMEOUT_ELEMENT_MS });
   const saved = await save(page);
 
@@ -138,6 +168,12 @@ test('an imported model and texture are still there after a reload @engine-smoke
   await seen(page, { red: before.red / 2, green: before.green / 2 });
   // The engine has all three again, so a scene saved now still names them.
   const kept = await save(page);
-  for (const { assetId } of [normal, texture, model]) expect(kept).toContain(assetId);
+  for (const { assetId } of [normal, texture, model, sound]) expect(kept).toContain(assetId);
   await expect(page.getByText(/could not be loaded|Not loaded/)).toHaveCount(0);
+
+  // The preview plays the sound that was brought back, although nothing was selected since.
+  const started = () => page.evaluate(() => (window as unknown as { __started: number[] }).__started);
+  expect(await started()).toEqual([]);
+  await page.evaluate((id) => (window.__EDITOR_STORE as Store).getState().playAudio(id), (await entity('Crate'))!);
+  await expect.poll(started).toEqual([0.5]);
 });
