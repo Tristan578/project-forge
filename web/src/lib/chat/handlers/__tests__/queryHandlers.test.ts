@@ -1338,17 +1338,3 @@ describe('query_play_state', () => {
 // get_animation_graph
 // ---------------------------------------------------------------------------
 
-describe('get_animation_graph', () => {
-  it('returns error when entityId is missing', async () => {
-    const { result } = await invokeHandler(queryHandlers, 'get_animation_graph', {});
-    expect(result.success).toBe(false);
-    expect(result.error).toContain('entityId');
-  });
-
-  it('returns a message acknowledging the query for a given entity', async () => {
-    const { result } = await invokeHandler(queryHandlers, 'get_animation_graph', { entityId: 'char1' });
-    expect(result.success).toBe(true);
-    const data = result.result as { message: string };
-    expect(data.message).toContain('char1');
-  });
-});

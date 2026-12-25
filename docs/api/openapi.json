@@ -658,7 +658,7 @@
                         "type": "object",
                         "properties": {
                           "assetId": { "type": "string", "format": "uuid" },
-                          "kind": { "type": "string", "enum": ["model", "texture", "data_texture"] },
+                          "kind": { "type": "string", "enum": ["model", "texture", "data_texture", "audio"] },
                           "name": { "type": "string" },
                           "byteSize": { "type": "integer" },
                           "url": { "type": "string" }
@@ -689,7 +689,7 @@
                 "required": ["assetId", "kind", "name", "contentType", "byteSize", "sha256"],
                 "properties": {
                   "assetId": { "type": "string", "format": "uuid", "description": "The id that the scene uses" },
-                  "kind": { "type": "string", "enum": ["model", "texture", "data_texture"] },
+                  "kind": { "type": "string", "enum": ["model", "texture", "data_texture", "audio"] },
                   "name": { "type": "string", "maxLength": 255 },
                   "contentType": { "type": "string" },
                   "byteSize": { "type": "integer", "minimum": 1, "maximum": 52428800 },

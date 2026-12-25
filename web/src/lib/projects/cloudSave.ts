@@ -46,8 +46,9 @@ async function send(url: string, body: string, tooBig: string): Promise<Response
   return response;
 }
 
-const tooBig = (name: string, more = '') =>
-  `${TRY_AGAIN} The scene ${quoted(name)} is too big${more}. Split it into smaller scenes, or remove large terrains and meshes.`;
+const tooBig = (name: string, isWithProject = false) =>
+  `${TRY_AGAIN} The scene ${quoted(name)} is too big${isWithProject ? ', together with the menus and conversations of the project' : ''}. `
+  + `Split it into smaller scenes, ${isWithProject ? 'remove large terrains and meshes, or shorten its menus and conversations' : 'or remove large terrains and meshes'}.`;
 
 /** Which part of a scene holds text that the database refuses, in words for the author. */
 function describeUnstorable(scene: { entities?: unknown }): string {
@@ -151,7 +152,7 @@ async function saveAll(session: CloudSession, name: string, { sceneData, mine, l
     const response = await send(
       `/api/projects/${projectId}`,
       JSON.stringify({ name, sceneData, baseRevision: session.revision, baseUpdatedAt: session.updatedAt, saveId, openVersion, scenes }),
-      tooBig(mine.name, ', together with the menus and conversations of the project'),
+      tooBig(mine.name, true),
     );
     const answer = await response.json().catch(() => null) as {
       saveRevision?: number; updatedAt?: string; code?: string;

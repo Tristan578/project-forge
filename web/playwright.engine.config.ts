@@ -106,18 +106,28 @@ export default defineConfig({
   // default cap. One more plays a Dialogue Trigger: one boot.
   // e2e/engine/openProject.spec.ts (#10659) opens the project page, not /dev: the only spec
   // here in which a stored scene waits for the engine. Two boots, for the reload.
+  // e2e/engine/templates.spec.ts (#10670) opens and plays all eleven starter games in two
+  // boots. Its cap is E2E_TIMEOUT_PER_TEMPLATE_MS for each game.
   // e2e/engine/undoDelete.spec.ts (#10579) deletes an object with children and undoes
   // it through the real bridge: one engine boot, under the default cap.
+  // e2e/engine/mergeKeepsChildren.spec.ts (#10607) does the same for a combine and a
+  // union: one engine boot each, under the default cap.
   // e2e/engine/stopRestores.spec.ts (#10608) lets a script delete a child and presses
   // Stop: one engine boot, under the default cap.
   // e2e/engine/modelImport.spec.ts (#10597) imports a model that cannot be shown and
   // another in its place: one engine boot, under the default cap.
   // e2e/engine/projectAssets.spec.ts (#10565) does it for an imported model and texture,
   // and looks at the pixels: two engine boots, under the default cap.
+  // e2e/engine/sceneChanged.spec.ts (#10628) checks that an idle scene sends no graph and that
+  // edits mark it as unsaved: two tests with one engine boot each, under the default cap.
   // e2e/engine/saveDuringPlay.spec.ts (#10615) saves while a script changes the scene,
   // while the game is paused, and after Stop: one engine boot, under the default cap.
+  // e2e/engine/playerStands.spec.ts (#10666) presses Play six times on the first game of
+  // a beginner: one engine boot, under the default cap. PLAY_PRESSES=50 is the full proof.
   // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:
   // one engine boot, under the default cap.
+  // e2e/engine/inspectorOwnObject.spec.ts (#10665) selects one object after another and
+  // gives both physics: one engine boot, under the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,

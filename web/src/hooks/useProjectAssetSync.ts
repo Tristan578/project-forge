@@ -7,19 +7,20 @@ import {
 import { SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
 import { useEditorStore } from '@/stores/editorStore';
 
+/** Stays when the editor is left: a file that is not stored yet is only in this tab. */
+function warnBeforeClosing(event: BeforeUnloadEvent): void {
+  if (hasUnfinishedUploads()) event.preventDefault();
+}
+
 /** Puts the files of the open project back, and warns before the tab closes on an upload (#10565). */
 export function useProjectAssetSync(): void {
   const projectId = useEditorStore((s) => s.projectId);
 
   useEffect(() => {
-    const warn = (event: BeforeUnloadEvent) => {
-      if (hasUnfinishedUploads()) event.preventDefault();
-    };
     window.addEventListener(SCENE_LOADED_EVENT, projectSceneLoaded);
-    window.addEventListener('beforeunload', warn);
+    window.addEventListener('beforeunload', warnBeforeClosing);
     return () => {
       window.removeEventListener(SCENE_LOADED_EVENT, projectSceneLoaded);
-      window.removeEventListener('beforeunload', warn);
       closeProjectAssets();
     };
   }, []);

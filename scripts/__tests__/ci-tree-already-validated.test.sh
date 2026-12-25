@@ -40,16 +40,47 @@ TREE_A="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 TREE_B="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 HEAD_SHA="cccccccccccccccccccccccccccccccccccccccc"
 
+# check_run <app id> <day it started> <conclusion as JSON> [name]
+check_run() {
+  printf '{"name":"%s","app":{"id":%s},"started_at":"2026-01-%sT00:00:00Z","conclusion":%s}' "${4:-CI Success}" "$1" "$2" "$3"
+}
+readonly -f check_run
+
+# main_run <commit> <event> <conclusion>: one run of CI on main
+main_run() { printf '{"head_sha":"%s","event":"%s","conclusion":"%s"}' "$1" "$2" "$3"; }
+readonly -f main_run
+
 # A stub `gh` whose three answers are supplied per-case. Any of them may be the
 # literal string ERROR, which makes the stub exit non-zero — the "API failed"
 # branch.
 make_gh() {
-  local dir="$1" pr_head="$2" conclusion="$3" tree="$4"
+  local dir="$1" pr_head="$2" conclusion="$3" tree="$4" quoted
+  # The check-runs answer is a real document and goes through the script's own jq
+  # query, because that query is what picks the app and the check.
+  if [ -n "${CHECK_RUNS:-}" ]; then
+    printf '{"check_runs":[%s]}\n' "$CHECK_RUNS" > "$dir/runs.json"
+  elif [ -z "$conclusion" ]; then
+    echo '{"check_runs":[]}' > "$dir/runs.json"
+  else
+    quoted="\"$conclusion\""
+    if [ "$conclusion" = "null" ]; then quoted=null; fi
+    printf '{"check_runs":[%s]}\n' "$(check_run 15368 01 "$quoted")" > "$dir/runs.json"
+  fi
   cat > "$dir/gh" <<STUB
 #!/usr/bin/env bash
 case "\$*" in
+  *"/actions/workflows/ci.yml/runs"*)
+    if [ '${MAIN_RUNS:-}' = "ERROR" ]; then exit 1; fi
+    while [ "\$1" != "--jq" ]; do shift; done
+    jq -r "\$2" '${dir}/main-runs.json' | tr -d '\r'
+    exit ;;
+  *".user.login"*)    out='${PR_ORIGIN_ANSWER:-}' ;;
   *"/pulls/"*)        out='${pr_head}' ;;
-  *"/check-runs"*)    out='${conclusion}' ;;
+  *"/check-runs"*)
+    if [ '${conclusion}' = "ERROR" ]; then exit 1; fi
+    while [ "\$1" != "--jq" ]; do shift; done
+    jq -r "\$2" '${dir}/runs.json' | tr -d '\r'
+    exit ;;
   *"/commits/"*)      out='${tree}' ;;
   *)                  out='' ;;
 esac
@@ -73,10 +104,18 @@ run_case() {
     git init -q
     git config user.email t@t.t
     git config user.name t
+    # NO_PARENT: a checkout that does not go back to the commit below.
+    if [ -z "${NO_PARENT:-}" ]; then git commit -q --allow-empty -m below; fi
     printf 'x\n' > f.txt
     git add -A
     git commit -qm "$subject"
+    if [ -n "${TWO_PARENTS:-}" ]; then
+      git reset -q --soft "$(git commit-tree 'HEAD^{tree}' -p HEAD^ -p HEAD -m "$subject")"
+    fi
   )
+  # MAIN_RUNS: the runs of CI on main; @ stands for the commit below. CI passed on it by default.
+  printf '{"workflow_runs":[%s]}\n' "${MAIN_RUNS:-$(main_run @ push success)}" \
+    | sed "s/@/$(git -C "$repo" rev-parse --verify --quiet HEAD^ || echo none)/g" > "$dir/main-runs.json"
   ( cd "$repo" && GH_CLI="$dir/gh" \
       GITHUB_REPOSITORY="o/r" \
       GITHUB_EVENT_NAME="$event" \
@@ -156,6 +195,52 @@ OUT="$(run_case dispatch "feat: a change (#123)" "$HEAD_SHA" success "$TREE_A" w
 assert_verdict "workflow_dispatch" false "$OUT"
 
 echo ""
+echo "--- only the newest CI Success of GitHub Actions counts ---"
+runs_case() { CHECK_RUNS="$1" run_case runs "feat: a change (#123)" "$HEAD_SHA" success "$TREE_A"; }
+readonly -f runs_case
+ok='"success"'; bad='"failure"'
+assert_verdict "a failure, then a success" true "$(runs_case "$(check_run 15368 01 "$bad"),$(check_run 15368 02 "$ok")")"
+assert_verdict "a success, then a failure" false "$(runs_case "$(check_run 15368 01 "$ok"),$(check_run 15368 02 "$bad")")"
+assert_verdict "the same two, listed newest first" false "$(runs_case "$(check_run 15368 02 "$bad"),$(check_run 15368 01 "$ok")")"
+assert_verdict "a success, then one still running" false "$(runs_case "$(check_run 15368 01 "$ok"),$(check_run 15368 02 null)")"
+assert_verdict "a success of another app" false "$(runs_case "$(check_run 99 01 "$ok")")"
+assert_verdict "a newer failure of another app does not matter" true "$(runs_case "$(check_run 15368 01 "$ok"),$(check_run 99 02 "$bad")")"
+assert_verdict "a success of another check" false "$(runs_case "$(check_run 15368 01 "$ok" "CI Successor")")"
+
+echo ""
+echo "--- CI has to have passed on the commit below as well (#10837) ---"
+below_case() { MAIN_RUNS="$1" run_case below "feat: a change (#123)" "$HEAD_SHA" success "$TREE_A"; }
+readonly -f below_case
+assert_verdict "it passed, in a run that somebody started" true "$(below_case "$(main_run @ workflow_dispatch success)")"
+OUT="$(below_case "$(main_run "$HEAD_SHA" push success)")"
+assert_verdict "it passed only on another commit" false "$OUT"
+if grep -q "CI has not passed on [0-9a-f]\{40\}, the commit below" <<<"$OUT"; then pass "the refusal names the commit below"; else fail "the refusal does not name the commit below: $OUT"; fi
+assert_verdict "its run failed" false "$(below_case "$(main_run @ push failure)")"
+assert_verdict "its run was cancelled" false "$(below_case "$(main_run @ push cancelled)")"
+assert_verdict "it passed only as a pull request from a branch called main" false "$(below_case "$(main_run @ pull_request success)")"
+assert_verdict "GitHub does not say" false "$(below_case ERROR)"
+assert_verdict "the checkout has no commit below" false "$(NO_PARENT=1 run_case shallow "feat: a change (#123)" "$HEAD_SHA" success "$TREE_A")"
+assert_verdict "there are two commits below" false "$(TWO_PARENTS=1 run_case merge "feat: a change (#123)" "$HEAD_SHA" success "$TREE_A")"
+
+echo ""
+echo "--- REQUIRE_RUN_WITH_SECRETS: what ci.yml asks for in addition ---"
+secrets_case() {
+  REQUIRE_RUN_WITH_SECRETS=1 PR_ORIGIN_ANSWER="$1" \
+    run_case secrets "feat: a change (#123)" "$HEAD_SHA" success "$TREE_A"
+}
+readonly -f secrets_case
+export REQUIRE_RUN_WITH_SECRETS=0
+assert_verdict "a person's branch of this repository" true "$(secrets_case "o/r someone")"
+assert_verdict "Dependabot, whose CI gets no secrets" false "$(secrets_case "o/r dependabot[bot]")"
+assert_verdict "a fork, whose CI gets no secrets" false "$(secrets_case "other/r someone")"
+assert_verdict "a deleted fork" false "$(secrets_case "null someone")"
+assert_verdict "an empty answer" false "$(secrets_case "")"
+assert_verdict "the lookup of the origin fails" false "$(secrets_case ERROR)"
+OUT="$(PR_ORIGIN_ANSWER="o/r dependabot[bot]" run_case cd "feat: a change (#123)" "$HEAD_SHA" success "$TREE_A")"
+assert_verdict "without the flag (cd.yml) the origin does not matter" true "$OUT"
+unset REQUIRE_RUN_WITH_SECRETS
+
+echo ""
 echo "--- usage errors are not verdicts ---"
 # A missing GITHUB_REPOSITORY is a misconfiguration. It must NOT print
 # validated=false and exit 0, because that is indistinguishable from a real
@@ -212,7 +297,7 @@ else
   # skipped dependency cascade-skip it, and the audit is 0.8 of the 24.8 job-min
   # on offer -- not worth trading that guardrail for. It still runs on every
   # push to main, and deploy-staging keeps its original clause for it.
-  for job in lint typecheck test-web test-mcp e2e; do
+  for job in lint typecheck test-web test-mcp test-engine e2e; do
     block="$(awk -v j="  ${job}:" '$0 == j {f=1; next} f && /^  [a-z][a-z0-9-]*:$/ {exit} f' "$CD_YML")"
     if [ -z "$block" ]; then
       fail "cd.yml has no '${job}:' job to gate"
@@ -222,6 +307,23 @@ else
       fail "cd.yml '${job}' does not consult needs.check-validated.outputs.validated"
     fi
   done
+
+  # Without the commit below in the checkout every answer is "not validated": safe, but slow
+  # and silent. And the engine's tests here have to be the ones that CI runs.
+  if awk '/^  check-validated:$/ {f=1; next} f && /^  [a-z][a-z0-9-]*:$/ {exit} f' "$CD_YML" | grep -qE '^          fetch-depth: (2|0)$'; then
+    pass "check-validated checks out the commit below"
+  else
+    fail "check-validated does not check out the commit below (fetch-depth: 2)"
+  fi
+  cargo_tests() { grep -E '^        run: cargo test ' | sort; }
+  readonly -f cargo_tests
+  want_tests="$(cargo_tests <"$HERE/../../.github/workflows/quality-gates.yml")"
+  got_tests="$(awk '/^  test-engine:$/ {f=1; next} f && /^  [a-z][a-z0-9-]*:$/ {exit} f' "$CD_YML" | cargo_tests)"
+  if [ -n "$want_tests" ] && [ "$got_tests" = "$want_tests" ]; then
+    pass "cd.yml runs the same engine tests as CI"
+  else
+    fail "cd.yml runs [$got_tests], but CI runs [$want_tests]"
+  fi
 
   # --- the cascade-skip rule -------------------------------------------------
   #
@@ -239,7 +341,7 @@ else
   # pinning structurally rather than fixing one site at a time.
   echo ""
   echo "=== a skippable job's dependents must survive the skip ==="
-  for skippable in lint typecheck test-web test-mcp e2e; do
+  for skippable in lint typecheck test-web test-mcp test-engine e2e; do
     # Same flow-list element idiom check-npm-audit.test.sh uses for `security`:
     # anchored to a list delimiter so `lint` cannot match inside `lint-extra`.
     dependents="$(awk '

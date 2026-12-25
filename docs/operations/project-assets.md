@@ -1,6 +1,6 @@
 # Files stored with a project
 
-Models and textures imported in the editor are stored in the private assets bucket, and put back when the project is opened. Design: `specs/2026-12-22-project-assets.md`. Limits: `web/src/lib/config/projectAssets.ts`.
+Models and textures imported in the editor, and all sounds, are stored in the private assets bucket, and put back when the project is opened. Design: `specs/2026-12-22-project-assets.md`. Limits: `web/src/lib/config/projectAssets.ts`.
 
 **It is off until the steps below are done.** While it is off, imports work as before and the editor says: "Files you import here will not survive a reload." Nothing else depends on it.
 
@@ -8,7 +8,7 @@ Models and textures imported in the editor are stored in the private assets buck
 
 Only the owner can do these steps. None of them has been done or tested on the production bucket.
 
-1. **Database.** Migration `0017_project_assets.sql` adds three tables and changes nothing else. The production deploy applies it by itself, before the new code is live. Any other database needs `npm run db:migrate` first, even while the feature is off: the code that deletes projects and accounts reads these tables. A development or preview database that ran an earlier draft of this migration lacks two columns: drop the three tables there, remove its row from `drizzle.__drizzle_migrations`, and migrate again.
+1. **Database.** Migration `0017_project_assets.sql` adds three tables and changes nothing else. The production deploy applies it by itself, before the new code is live. No deploy migrates any other database, so run `npm run db:migrate` there before the feature is switched on. Until then projects and accounts can still be deleted, and Sentry gets `projectAssets.tablesMissing` each time. A development or preview database that ran an earlier draft of this migration lacks two columns: drop the three tables there, remove its row from `drizzle.__drizzle_migrations`, and migrate again.
 2. **Bucket CORS.** In Cloudflare, open the assets bucket, then Settings, then CORS policy. Add this rule to those already there:
 
    ```json
@@ -28,7 +28,20 @@ Only the owner can do these steps. None of them has been done or tested on the p
 5. **Token.** The existing R2 token needs Object Read & Write on this bucket. Marketplace uploads already use it to write.
 6. **Switch.** Set `PROJECT_ASSETS_ENABLED=true` beside the four `ASSET_…` variables, then deploy again. A new build is needed, because the bucket's address is written into the `Content-Security-Policy` header at build time.
 
-Then check by hand, on staging first: import a GLB and a PNG, save, open the project in a private window, and see both. Delete the project, and see that its objects under `blobs/` are gone. CI cannot check the real bucket's CORS rule or how it treats checksums.
+Then check by hand, on staging first (see below): import a GLB and a PNG, save, open the project in a private window, and see both. Delete the project, and see that its objects under `blobs/` are gone. CI cannot check the real bucket's CORS rule or how it treats checksums.
+
+## Trying it on staging first
+
+Staging is the separate Vercel project `spawnforge-staging`, at `https://spawnforge-staging.vercel.app`. Nobody has done these steps yet.
+
+1. **Its database.** In Vercel, compare the host in `DATABASE_URL` of the staging project's Production environment with that of the production project. Neon has two host names for one database, with and without `-pooler`. If it is the same database, stop: give staging one of its own first.
+2. **Migrate it.** The deploy to staging does not do this. In `web/`, with `DATABASE_URL` set to staging's for these commands only, run `npm run db:migrate`, then `npm run db:drift`.
+3. **A bucket of its own.** Create a second private bucket, with the CORS rule and the expiry rule from above. The only origin is `https://spawnforge-staging.vercel.app`.
+4. **A token of its own**, with Object Read & Write on that bucket only.
+5. **Switch.** Set the four `ASSET_…` variables and `PROJECT_ASSETS_ENABLED=true` in the staging project, and deploy it again. Marketplace uploads and publication snapshots of staging use the same variables, so they go to this bucket, too.
+6. **Check** as above, and see the files in the new bucket.
+
+To undo it, set `PROJECT_ASSETS_ENABLED=false` in the staging project and deploy again. Then the bucket and its token can go.
 
 ## What stays behind
 

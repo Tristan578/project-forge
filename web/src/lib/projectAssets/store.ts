@@ -36,6 +36,7 @@ const PARALLEL_CHECKS = 2;
 const CLAIM_SECONDS = 90;
 const PARALLEL_WRITES = 20;
 const FOREIGN_KEY_VIOLATION = '23503';
+const UNDEFINED_TABLE = '42P01';
 const DOWNLOAD_SECONDS = 15 * 60;
 /** Each blob is an object and its status file; one sweep takes at most 5,000 keys. */
 const BLOBS_PER_SWEEP = 2_000;
@@ -68,6 +69,11 @@ export type BeginUpload =
 
 /** `busy`: two other files of this person are being checked, or this one is. */
 export type CompleteUpload = 'stored' | 'not_found' | 'busy';
+
+/** What a stored file may be used as again. */
+const CONTENT_TYPES: Record<ProjectAssetKind, string> = {
+  model: 'model/%', texture: 'image/%', data_texture: 'image/%', audio: 'audio/%',
+};
 
 const uploadKey = (uploadId: string) => `uploads/${uploadId}`;
 
@@ -155,7 +161,7 @@ export async function beginAssetUpload(
       WHERE p.id = ${projectId}::uuid AND p.user_id = ${user.id}::uuid
         AND b.sha256 = ${asset.sha256} AND b.deleting_at IS NULL
         -- An image is not a model, whatever the request says.
-        AND (b.content_type LIKE 'model/%') = (${asset.kind} = 'model')
+        AND b.content_type LIKE ${CONTENT_TYPES[asset.kind]}
         AND EXISTS (
           SELECT 1 FROM project_assets mine JOIN projects q ON q.id = mine.project_id
           WHERE mine.blob_id = b.id AND q.user_id = ${user.id}::uuid AND mine.origin <> 'remix'
@@ -338,6 +344,34 @@ export function markBlobsOfProjects(sql: Sql, target: ReturnType<Sql>): { lock: 
         AND NOT EXISTS (SELECT 1 FROM project_assets other
           WHERE other.blob_id = b.id AND other.project_id NOT IN (${target}))`,
   };
+}
+
+/**
+ * Run the transaction that deletes projects or an account. A database without migration 0017
+ * has no stored files, so `fileStatements` are left out there: a missing table must not keep
+ * people from deleting their account. This does not look at whether the storage is switched on,
+ * because files that were stored before it was switched off have to be deleted, too.
+ *
+ * @param fileStatements Those of `statements` that use the tables for files.
+ * @returns The rows of each statement, and none for a statement that was left out.
+ */
+export async function deleteWithFiles(
+  sql: Sql, statements: ReturnType<Sql>[], fileStatements: readonly ReturnType<Sql>[],
+): Promise<Record<string, unknown>[][]> {
+  const run = (queries: ReturnType<Sql>[]) => queryWithResilience(() => sql.transaction(queries));
+  try {
+    return await run(statements);
+  } catch (error) {
+    const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+    if (code !== UNDEFINED_TABLE || !/"(asset_blobs|asset_uploads|project_assets)"/.test(String(message))) throw error;
+    // Postgres names the first table it misses. While `project_assets` is there, it can name
+    // files, and deleting without a look at them would leave them behind with no trace.
+    const [found] = await queryWithResilience(() => sql`SELECT to_regclass('project_assets') IS NOT NULL AS stored`);
+    if (found.stored) throw error;
+    captureException(error, { scope: 'projectAssets.tablesMissing' });
+    // Nothing of the first attempt was kept.
+    return run(statements.map((statement) => (fileStatements.includes(statement) ? sql`SELECT 1 WHERE false` : statement)));
+  }
 }
 
 /**

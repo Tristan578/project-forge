@@ -41,17 +41,28 @@ impl Selection {
     }
 
     /// Remove entity from selection (Ctrl+Click on already selected).
+    /// Call [`Selection::repick_primary`] afterwards.
     pub fn remove(&mut self, entity: Entity, id: &str) {
         self.entities.remove(&entity);
         self.entity_ids.remove(id);
-        // Update primary if we removed it
-        if self.primary == Some(entity) {
-            self.primary = self.entities.iter().next().copied();
-            self.primary_id = self.entity_ids.iter().next().cloned();
+    }
+
+    /// Choose another primary if it is no longer selected.
+    ///
+    /// The entity and its id come from ONE object. The two sets have no common order,
+    /// so taking the first of each named one object and reported the values of another
+    /// (#10665).
+    pub fn repick_primary(&mut self, id_of: impl Fn(Entity) -> Option<String>) {
+        if self.primary.is_some_and(|entity| self.entities.contains(&entity)) {
+            return;
         }
+        let next = self.entities.iter().find_map(|&entity| Some((entity, id_of(entity)?)));
+        self.primary = next.as_ref().map(|(entity, _)| *entity);
+        self.primary_id = next.map(|(_, id)| id);
     }
 
     /// Toggle entity selection (Ctrl+Click).
+    /// Call [`Selection::repick_primary`] afterwards.
     pub fn toggle(&mut self, entity: Entity, id: String) {
         if self.entities.contains(&entity) {
             self.remove(entity, &id);
@@ -66,6 +77,22 @@ impl Selection {
         self.entity_ids.clear();
         self.primary = None;
         self.primary_id = None;
+    }
+
+    /// Can the components of the selected object be read yet?
+    ///
+    /// An object that was made and selected in the same frame is spawned a little later,
+    /// and one made by combining two is at first known only by its id. Reporting then
+    /// would report nothing, and the Inspector would stay empty.
+    pub fn primary_is_ready(selection: &mut ResMut<Selection>, objects: &Query<(Entity, &EntityId)>) -> bool {
+        if let (None, Some(id)) = (selection.primary, selection.primary_id.as_ref()) {
+            let Some(entity) = objects.iter().find_map(|(e, eid)| (eid.0 == *id).then_some(e)) else {
+                return false;
+            };
+            selection.entities.insert(entity);
+            selection.primary = Some(entity);
+        }
+        selection.primary.is_none_or(|entity| objects.contains(entity))
     }
 
     /// Check if entity is selected.
@@ -100,6 +127,88 @@ pub struct SelectionChangedEvent {
     pub selected_ids: Vec<String>,
     pub primary_id: Option<String>,
     pub primary_name: Option<String>,
+}
+
+/// The browser has been told which object is selected; now report its components.
+///
+/// Written only by `emit_selection_events`. The browser forgets the last object when it
+/// hears of a new one, so a component reported BEFORE that would be lost. Systems that
+/// write [`SelectionChangedEvent`] run in no fixed order with the reporting ones, so a
+/// report that listened to that message could come first (#10665).
+#[derive(Message)]
+pub struct SelectionReported;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scene(ids: &[&str]) -> (App, Vec<Entity>) {
+        let mut app = App::new();
+        app.init_resource::<Selection>();
+        let entities = ids.iter().map(|id| app.world_mut().spawn(EntityId(id.to_string())).id()).collect();
+        (app, entities)
+    }
+
+    #[derive(Resource, Default)]
+    struct Ready(bool);
+
+    fn check_ready(mut selection: ResMut<Selection>, objects: Query<(Entity, &EntityId)>, mut ready: ResMut<Ready>) {
+        ready.0 = Selection::primary_is_ready(&mut selection, &objects);
+    }
+
+    #[test]
+    fn the_next_primary_and_its_id_are_the_same_object() {
+        let ids: Vec<String> = (0..24).map(|i| format!("object-{i}")).collect();
+        let (app, entities) = scene(&ids.iter().map(String::as_str).collect::<Vec<_>>());
+        let id_of = |e: Entity| app.world().get::<EntityId>(e).map(|id| id.0.clone());
+
+        // The sets are hashed, so every step picks from another order.
+        let mut selection = Selection::default();
+        for (entity, id) in entities.iter().zip(&ids) {
+            selection.add(*entity, id.clone());
+        }
+        while let Some(primary) = selection.primary {
+            assert_eq!(selection.primary_id, id_of(primary));
+            let id = selection.primary_id.clone().unwrap();
+            selection.toggle(primary, id);
+            selection.repick_primary(id_of);
+        }
+        assert!(selection.is_empty());
+        assert_eq!(selection.primary_id, None);
+    }
+
+    #[test]
+    fn removing_another_object_keeps_the_primary() {
+        let (app, entities) = scene(&["a", "b"]);
+        let mut selection = Selection::default();
+        selection.add(entities[0], "a".into());
+        selection.add(entities[1], "b".into());
+        selection.remove(entities[0], "a");
+        selection.repick_primary(|e| app.world().get::<EntityId>(e).map(|id| id.0.clone()));
+        assert_eq!((selection.primary, selection.primary_id.as_deref()), (Some(entities[1]), Some("b")));
+    }
+
+    #[test]
+    fn an_object_selected_by_id_before_it_exists_is_reported_once_it_does() {
+        let (mut app, _) = scene(&["a"]);
+        app.init_resource::<Ready>().add_systems(Update, check_ready);
+        app.world_mut().resource_mut::<Selection>().primary_id = Some("combined".into());
+        app.update();
+        assert!(!app.world().resource::<Ready>().0);
+
+        let combined = app.world_mut().spawn(EntityId("combined".into())).id();
+        app.update();
+        assert!(app.world().resource::<Ready>().0);
+        assert_eq!(app.world().resource::<Selection>().primary, Some(combined));
+    }
+
+    #[test]
+    fn no_selection_is_reported_at_once() {
+        let (mut app, _) = scene(&["a"]);
+        app.init_resource::<Ready>().add_systems(Update, check_ready);
+        app.update();
+        assert!(app.world().resource::<Ready>().0);
+    }
 }
 
 /// Take objects that are gone out of the selection, and tell the browser.

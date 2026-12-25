@@ -5,10 +5,10 @@ use bevy::prelude::*;
 use std::collections::HashMap;
 use crate::core::{
     entity_id::{EntityId, EntityName},
-    history::{HistoryStack, UndoableAction},
+    history::HistoryStack,
     input::{InputMap, InputState},
     pending_commands::{EntityType, PendingCommands},
-    scripting::ScriptData,
+    scripting::{self, ScriptData},
     engine_mode::EngineMode,
 };
 use crate::bridge::events;
@@ -16,7 +16,7 @@ use crate::bridge::events;
 // already carry `#[cfg(not(feature = "runtime"))]`.
 // `events` stays ungated — `emit_play_tick_system` is always-active.
 #[cfg(not(feature = "runtime"))]
-use crate::bridge::{Selection, SelectionChangedEvent};
+use crate::bridge::{Selection, SelectionReported};
 
 use crate::core::play_tick_delta::{CachedEntityState, PlayTickDeltaCache};
 
@@ -151,68 +151,16 @@ pub(super) fn emit_play_tick_system(
     events::emit_play_tick_delta(&changed, &delta.removed, &input_state);
 }
 
-/// System that applies pending script updates (always-active).
-pub(super) fn apply_script_updates(
+/// System that sets and removes scripts, in the order that was sent (always-active).
+pub(super) fn apply_script_changes(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
     query: Query<(Entity, &EntityId, Option<&ScriptData>)>,
     mut history: ResMut<HistoryStack>,
 ) {
-    for update in pending.script_updates.drain(..) {
-        for (entity, entity_id, current_script) in query.iter() {
-            if entity_id.0 == update.entity_id {
-                let old_script = current_script.cloned();
-                let new_script = ScriptData {
-                    source: update.source.clone(),
-                    enabled: update.enabled,
-                    template: update.template.clone(),
-                };
-
-                // Insert or update script component
-                commands.entity(entity).insert(new_script.clone());
-
-                // Record for undo
-                history.push(UndoableAction::ScriptChange {
-                    entity_id: update.entity_id.clone(),
-                    old_script,
-                    new_script: Some(new_script.clone()),
-                });
-
-                // Emit change event
-                events::emit_script_changed(&update.entity_id, Some(&new_script));
-                break;
-            }
-        }
-    }
-}
-
-/// System that applies pending script removals (always-active).
-pub(super) fn apply_script_removals(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&ScriptData>)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    for removal in pending.script_removals.drain(..) {
-        for (entity, entity_id, current_script) in query.iter() {
-            if entity_id.0 == removal.entity_id {
-                let old_script = current_script.cloned();
-
-                // Remove script component
-                commands.entity(entity).remove::<ScriptData>();
-
-                // Record for undo
-                history.push(UndoableAction::ScriptChange {
-                    entity_id: removal.entity_id.clone(),
-                    old_script,
-                    new_script: None,
-                });
-
-                // Emit change event
-                events::emit_script_changed(&removal.entity_id, None);
-                break;
-            }
-        }
+    let changes = std::mem::take(&mut pending.script_changes);
+    for (entity_id, script) in scripting::apply_script_changes(changes, &mut commands, &query, &mut history) {
+        events::emit_script_changed(&entity_id, script.as_ref());
     }
 }
 
@@ -314,7 +262,7 @@ pub(super) fn emit_script_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &ScriptData), Changed<ScriptData>>,
     selection_query: Query<(&EntityId, Option<&ScriptData>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {

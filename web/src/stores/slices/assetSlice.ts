@@ -38,7 +38,7 @@ export interface AssetSlice {
   /** @param assetId A UUID to register the texture under; the engine makes one if absent. */
   loadTexture: (dataBase64: string, name: string, entityId: string, slot: string, assetId?: string) => AssetCommandResult;
   removeTexture: (entityId: string, slot: string) => void;
-  importAudio: (dataBase64: string, name: string, assetId?: string) => void;
+  importAudio: (dataBase64: string, name: string, assetId?: string) => AssetCommandResult;
   /** Give the engine the bytes of a file that the scene already names. Answers `ASSET_RESTORED`. */
   restoreAsset: (assetId: string, kind: ProjectAssetKind, dataBase64: string) => AssetCommandResult;
   /** Ask the engine for the files of the open scene. It answers with `ASSET_LIST`. */
@@ -155,17 +155,20 @@ export const createAssetSlice: StateCreator<AssetSlice, [], [], AssetSlice> = (s
   importAudio: (dataBase64, name, assetId) => {
     // The engine receives `dataBase64` to validate the payload and record its
     // decoded size, while playback remains JS-side. Hold the bytes until
-    // `ASSET_IMPORTED` names the asset id the engine minted, then
-    // `ingestImportedAudioAsset` decodes them under that id.
+    // `ASSET_IMPORTED` names the asset id, then `ingestImportedAudioAsset`
+    // decodes them under that id.
     //
-    // Queued only when the dispatch actually happens: the queue is drained by
-    // `ASSET_IMPORTED`, which only ever arrives in response to this command, so
-    // queueing without dispatching leaves an entry that nothing can claim —
-    // occupying one of the FIFO's slots until it is evicted by real imports.
-    if (!dispatchCommand) return;
+    // Queued only when the engine has taken the file, which it reports in a later
+    // frame. The bytes of a refused file would stay in the queue, and the next file
+    // of the same name would play them.
+    if (!dispatchCommand) return { success: false, error: ENGINE_NOT_ATTACHED };
+    const response = dispatchCommand('import_audio', { dataBase64, name, ...(assetId ? { id: assetId } : {}) });
+    if (response?.success === false) {
+      return { success: false, error: truncateReason(response.error ?? 'The engine rejected the file.') };
+    }
     const bytes = decodeBase64ToArrayBuffer(dataBase64);
     if (bytes) queueAudioImport(name, bytes);
-    dispatchCommand('import_audio', { dataBase64, name, ...(assetId ? { id: assetId } : {}) });
+    return { success: true };
   },
   restoreAsset: (assetId, kind, dataBase64) => {
     if (!dispatchCommand) return { success: false, error: ENGINE_NOT_ATTACHED };

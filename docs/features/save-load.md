@@ -15,6 +15,7 @@ SpawnForge uses a JSON-based `.forge` file format for scene persistence. Scenes 
 - Auto-save to browser storage happens on its own (see [Auto-Save](#auto-save))
 - While a game runs or is paused, every save, publish and export stores the scene as it was before you pressed Play. Changes made during Play are not saved: not what the game moves, makes or deletes, and not your own changes to objects or to the audio mixer. Stop undoes them. Quality, environment, ambient light, input and post-processing settings are different: a change you make to them during Play stays, and is saved
 - If you open another scene during Play, that scene is what is saved, and what Stop goes back to
+- When AI builds a game, the open scene is stored in the project's scene list before the new scene takes its place. That is in this browser: save the project to have it in the cloud, too
 
 ### MCP Commands
 ```json
@@ -117,13 +118,16 @@ The keys are optional and need no `formatVersion` change. A file saved before th
 
 A number too large for the engine is replaced by a usable one when a scene is loaded, and refused when it is set.
 
-## Models and Textures
-The scene names its models and textures by id. The files themselves are stored with the project when you import them, and loaded again when you open it. The Assets panel shows what is being stored or loaded, and what failed, with a button to try again.
+## Models, Textures and Sounds
+The scene names its models, textures and sounds by id. The files themselves are stored with the project when you import them, and loaded again when you open it. The Assets panel shows what is being stored or loaded, and what failed, with a button to try again.
 
 - This covers models (`.glb`, or `.gltf` with everything inside it) and textures (PNG, JPEG) imported in the Assets panel, the material inspector or the sprite inspector.
-- Sounds, custom skyboxes, generated files, sprite sheets and tileset images are not stored yet. They are gone after a reload.
+- It covers every sound (MP3, WAV, OGG, FLAC): one that you pick or drop, one that you generate, and one that the AI assistant adds.
+- Custom skyboxes, generated models and images, sprite sheets and tileset images are not stored yet. They are gone after a reload.
 - Published games, remixes and downloaded `.forge` files do not carry the files yet.
-- A file can be up to 50 MB, and an image up to 8192 pixels on each side. All your files together can take 500 MB on Starter, 5 GB on Hobbyist, 25 GB on Creator and 100 GB on Pro.
+- A file can be up to 50 MB, and an image up to 8192 pixels on each side. All your files together can take 500 MB on Starter, 5 GB on Hobbyist, 25 GB on Creator and 100 GB on Pro. Generated sounds count too.
+- An object whose sound could not be loaded says so in the inspector.
+- A file that could not be stored stays in the tab. The Assets panel lets you store it again or download it.
 - A file that was imported before files were stored is listed in the Assets panel. Import it again there, and it comes back everywhere it was used.
 - Deleting a project deletes its files, and any game published from it. The dashboard asks first when people can play such a game. A project cannot be deleted while a game made from it is under review after reports.
 
@@ -141,7 +145,7 @@ Files can come from anyone, so the trees are checked on load. A tree that cannot
 What the game does to a tree's variables during Play, through action nodes or `forge.dialogue.setVariable`, lasts until Play stops. It is never saved. While the game runs, a dialogue keeps at most 1,000 items (`items`) and the latest 1,000 triggered events. Items past that are left out during Play only; the saved list is not changed.
 
 ## Auto-Save
-While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play. The last one can miss what you changed in the seconds before Play.
+While a project has unsaved edits, the editor keeps a recovery copy in the browser: two seconds after your last edit, and at least every 30 seconds while you go on editing. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play. The last one can miss what you changed in the two seconds before Play.
 
 ## Cloud Storage
 With a SpawnForge account, projects are stored in the cloud. **Save** (Ctrl+S) stores the whole project: all its scenes, with their names, their order and the start scene, and its menus and conversations. Opening the project on another computer brings all of it back.

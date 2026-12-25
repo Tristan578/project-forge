@@ -3,6 +3,7 @@
 //! Tracks all entities with EntityId and serializes them for the React hierarchy panel.
 //! Emits SCENE_GRAPH_UPDATE events when the graph changes.
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -11,12 +12,13 @@ use super::audio::{AudioData, AudioEnabled};
 use super::entity_id::{EntityId, EntityName, EntityVisible};
 use super::game_components::GameComponents;
 use super::particles::{ParticleData, ParticleEnabled};
+use super::pending_commands::PendingCommands;
 use super::physics::{PhysicsData, PhysicsEnabled};
 use super::scripting::ScriptData;
 use super::terrain::TerrainEnabled;
 
 /// Data for a single node in the scene graph.
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SceneNodeData {
     pub entity_id: String,
@@ -28,7 +30,7 @@ pub struct SceneNodeData {
 }
 
 /// Full scene graph data sent to React.
-#[derive(Serialize, Clone, Debug, Default)]
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SceneGraphData {
     pub nodes: HashMap<String, SceneNodeData>,
@@ -39,6 +41,7 @@ pub struct SceneGraphData {
 #[derive(Resource, Default)]
 pub struct SceneGraphCache {
     pub data: SceneGraphData,
+    /// Whether the browser still has to get `data`.
     pub dirty: bool,
 }
 
@@ -79,7 +82,97 @@ type GameplayHit<'a> = (
     Option<&'a GameComponents>,
 );
 
-/// System that builds the scene graph from entities.
+/// Everything that can change the graph. Building it costs time that grows with the scene,
+/// so an idle frame must not (#10628).
+#[derive(SystemParam)]
+pub struct SceneGraphChanges<'w, 's> {
+    entities: Query<'w, 's, (), Added<EntityId>>,
+    nodes: Query<
+        'w,
+        's,
+        (),
+        (
+            With<EntityId>,
+            Or<(
+                Or<(
+                    Changed<EntityId>,
+                    Changed<EntityName>,
+                    Changed<EntityVisible>,
+                    Changed<ChildOf>,
+                    // Also the order of siblings.
+                    Changed<Children>,
+                )>,
+                Or<(
+                    Added<Mesh3d>,
+                    Added<PointLight>,
+                    Added<DirectionalLight>,
+                    Added<SpotLight>,
+                    Added<TerrainEnabled>,
+                )>,
+                Or<(
+                    Added<PhysicsData>,
+                    Added<PhysicsEnabled>,
+                    Added<AudioData>,
+                    Added<AudioEnabled>,
+                    Added<ScriptData>,
+                    Added<ParticleData>,
+                    Added<ParticleEnabled>,
+                    Added<GameComponents>,
+                )>,
+            )>,
+        ),
+    >,
+    removed_entities: RemovedComponents<'w, 's, EntityId>,
+    removed_nodes: (
+        RemovedComponents<'w, 's, EntityName>,
+        RemovedComponents<'w, 's, EntityVisible>,
+        RemovedComponents<'w, 's, ChildOf>,
+        RemovedComponents<'w, 's, Children>,
+    ),
+    removed_visuals: (
+        RemovedComponents<'w, 's, Mesh3d>,
+        RemovedComponents<'w, 's, PointLight>,
+        RemovedComponents<'w, 's, DirectionalLight>,
+        RemovedComponents<'w, 's, SpotLight>,
+        RemovedComponents<'w, 's, TerrainEnabled>,
+    ),
+    removed_gameplay: (
+        RemovedComponents<'w, 's, PhysicsData>,
+        RemovedComponents<'w, 's, PhysicsEnabled>,
+        RemovedComponents<'w, 's, AudioData>,
+        RemovedComponents<'w, 's, AudioEnabled>,
+        RemovedComponents<'w, 's, ScriptData>,
+        RemovedComponents<'w, 's, ParticleData>,
+        RemovedComponents<'w, 's, ParticleEnabled>,
+        RemovedComponents<'w, 's, GameComponents>,
+    ),
+}
+
+/// Whether anything was removed since the last call.
+macro_rules! any_removed {
+    ($removed:expr; $($index:tt)+) => {{
+        let mut any = false;
+        // Each is read to its end: one that is left would count again in the next frame.
+        $(any |= $removed.$index.read().count() > 0;)+
+        any
+    }};
+}
+
+impl SceneGraphChanges<'_, '_> {
+    /// @returns Whether an object came or went, and whether anything else may have changed.
+    fn take(&mut self) -> (bool, bool) {
+        let replaced = self.removed_entities.read().count() > 0 || !self.entities.is_empty();
+        let removed = any_removed!(self.removed_nodes; 0 1 2 3)
+            | any_removed!(self.removed_visuals; 0 1 2 3 4)
+            | any_removed!(self.removed_gameplay; 0 1 2 3 4 5 6 7);
+        (replaced, removed || !self.nodes.is_empty())
+    }
+}
+
+/// System that builds the scene graph from entities, in the frames in which it can differ.
+///
+/// It is sent only when it does differ, or when an object came or went: a scene that is
+/// loaded again has the same graph, and the browser waits for it (`watchForSceneApplied`).
 ///
 /// The detection queries are split in two only to stay clear of Bevy's 15-wide
 /// query tuple limit; the split carries no meaning. Both are all-`Option<&T>`,
@@ -89,8 +182,14 @@ pub fn build_scene_graph(
     parent_query: Query<&EntityId>,
     visual_query: Query<VisualHit<'static>>,
     gameplay_query: Query<GameplayHit<'static>>,
+    mut changes: SceneGraphChanges,
     mut cache: ResMut<SceneGraphCache>,
 ) {
+    let (replaced, touched) = changes.take();
+    if !replaced && !touched && !cache.dirty {
+        return;
+    }
+
     let mut nodes = HashMap::new();
     let mut root_ids = Vec::new();
 
@@ -134,8 +233,32 @@ pub fn build_scene_graph(
         nodes.insert(id, node);
     }
 
-    cache.data = SceneGraphData { nodes, root_ids };
-    cache.dirty = true;
+    keep_root_order(&cache.data.root_ids, &mut root_ids);
+    let data = SceneGraphData { nodes, root_ids };
+    if replaced || data != cache.data {
+        cache.data = data;
+        cache.dirty = true;
+    }
+}
+
+/// The order of the roots in the hierarchy. This is the only place that decides it (#10709).
+///
+/// Keep the roots in the order they had, with new ones at the end.
+///
+/// They have no order of their own: Bevy lists them by archetype, so adding a component to
+/// one would move it in the hierarchy.
+fn keep_root_order(before: &[String], root_ids: &mut [String]) {
+    let place: HashMap<&str, usize> = before.iter().enumerate().map(|(at, id)| (id.as_str(), at)).collect();
+    root_ids.sort_by_key(|id| place.get(id.as_str()).copied().unwrap_or(usize::MAX));
+}
+
+/// Has the graph of the next scene sent, also when it is the same as the one before.
+///
+/// Must run before the systems that take these requests.
+pub fn send_graph_of_next_scene(pending: Res<PendingCommands>, mut cache: ResMut<SceneGraphCache>) {
+    if !pending.scene_load_requests.is_empty() || !pending.new_scene_requests.is_empty() {
+        cache.dirty = true;
+    }
 }
 
 /// Detect what notable components an entity has.
@@ -173,56 +296,6 @@ fn detect_components(visual: Option<VisualHit<'_>>, gameplay: Option<GameplayHit
     .collect()
 }
 
-/// System that detects when entities with EntityId are added.
-pub fn detect_entity_added(
-    query: Query<&EntityId, Added<EntityId>>,
-    mut cache: ResMut<SceneGraphCache>,
-) {
-    if !query.is_empty() {
-        cache.dirty = true;
-    }
-}
-
-/// System that detects when entities with EntityId are removed.
-pub fn detect_entity_removed(
-    mut removed: RemovedComponents<EntityId>,
-    mut cache: ResMut<SceneGraphCache>,
-) {
-    if removed.read().next().is_some() {
-        cache.dirty = true;
-    }
-}
-
-/// System that detects when entity names change.
-pub fn detect_name_changed(
-    query: Query<&EntityId, Changed<EntityName>>,
-    mut cache: ResMut<SceneGraphCache>,
-) {
-    if !query.is_empty() {
-        cache.dirty = true;
-    }
-}
-
-/// System that detects when visibility changes.
-pub fn detect_visibility_changed(
-    query: Query<&EntityId, Changed<EntityVisible>>,
-    mut cache: ResMut<SceneGraphCache>,
-) {
-    if !query.is_empty() {
-        cache.dirty = true;
-    }
-}
-
-/// System that detects when parent relationships change.
-pub fn detect_parent_changed(
-    query: Query<&EntityId, Changed<ChildOf>>,
-    mut cache: ResMut<SceneGraphCache>,
-) {
-    if !query.is_empty() {
-        cache.dirty = true;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,6 +331,162 @@ mod tests {
             enabled: true,
             template: None,
         }
+    }
+
+    /// A scene that lives through frames, as the editor's does.
+    struct Frames {
+        world: World,
+        schedule: Schedule,
+    }
+
+    impl Frames {
+        fn new() -> Self {
+            let mut schedule = Schedule::default();
+            schedule.add_systems(build_scene_graph);
+            Self { world: world_with_cache(), schedule }
+        }
+
+        /// Run one frame. Returns whether a graph would be sent, and takes it as sent.
+        fn sends(&mut self) -> bool {
+            self.schedule.run(&mut self.world);
+            self.world.clear_trackers();
+            std::mem::take(&mut self.world.resource_mut::<SceneGraphCache>().dirty)
+        }
+
+        fn spawn(&mut self, id: &str) -> Entity {
+            self.world
+                .spawn((EntityId(id.to_string()), EntityName(id.to_string()), EntityVisible(true), Transform::default()))
+                .id()
+        }
+
+        fn graph(&self) -> &SceneGraphData {
+            &self.world.resource::<SceneGraphCache>().data
+        }
+
+        /// `change` must reach the browser in its own frame, and only once.
+        fn expect_sent(&mut self, what: &str, change: impl FnOnce(&mut World)) {
+            assert!(!self.sends(), "sent before: {what}");
+            change(&mut self.world);
+            assert!(self.sends(), "not sent: {what}");
+            assert!(!self.sends(), "sent twice: {what}");
+        }
+    }
+
+    #[test]
+    fn an_idle_scene_sends_nothing() {
+        let mut frames = Frames::new();
+        let entity = frames.spawn("a");
+        assert!(frames.sends());
+        for step in 0..5 {
+            // Animation and physics move things in every frame.
+            frames.world.get_mut::<Transform>(entity).unwrap().translation.x = step as f32;
+            assert!(!frames.sends());
+        }
+    }
+
+    #[test]
+    fn each_change_of_a_node_is_sent_in_its_frame() {
+        let mut frames = Frames::new();
+        let (a, b, c) = (frames.spawn("a"), frames.spawn("b"), frames.spawn("c"));
+        assert!(frames.sends());
+        frames.expect_sent("rename", |world| world.get_mut::<EntityName>(a).unwrap().0 = "A".into());
+        frames.expect_sent("hide", |world| world.get_mut::<EntityVisible>(a).unwrap().0 = false);
+        frames.expect_sent("parent", |world| { world.entity_mut(a).add_children(&[b, c]); });
+        assert_eq!(frames.graph().nodes["a"].children, ["b", "c"]);
+        frames.expect_sent("order", |world| { world.entity_mut(a).insert_children(0, &[c]); });
+        assert_eq!(frames.graph().nodes["a"].children, ["c", "b"]);
+        frames.expect_sent("other parent", |world| { world.entity_mut(b).insert(ChildOf(c)); });
+        frames.expect_sent("no parent", |world| { world.entity_mut(b).remove::<ChildOf>(); });
+        assert!(frames.graph().root_ids.contains(&"b".to_string()));
+        frames.expect_sent("add", |world| { world.spawn(EntityId("d".into())); });
+        frames.expect_sent("remove", |world| { world.despawn(b); });
+        assert!(!frames.graph().nodes.contains_key("b"));
+    }
+
+    /// Writing the same value again is not a change of the scene.
+    #[test]
+    fn an_equal_graph_is_not_sent() {
+        let mut frames = Frames::new();
+        let a = frames.spawn("a");
+        assert!(frames.sends());
+        frames.world.get_mut::<EntityName>(a).unwrap().set_changed();
+        assert!(!frames.sends());
+        // A mesh inside a model, which is not a node.
+        let part = frames.world.spawn((Mesh3d(Handle::default()), ChildOf(a))).id();
+        assert!(!frames.sends());
+        frames.world.despawn(part);
+        assert!(!frames.sends());
+    }
+
+    #[test]
+    fn a_component_that_shows_is_sent_when_it_comes_and_goes() {
+        fn check<T: Component + Clone>(name: &str, component: T, checked: &mut Vec<String>) {
+            let mut frames = Frames::new();
+            let entity = frames.spawn("a");
+            assert!(frames.sends());
+            let shown = component.clone();
+            frames.expect_sent(name, move |world| { world.entity_mut(entity).insert(shown); });
+            assert!(frames.graph().nodes["a"].components.contains(&name.to_string()), "{name}");
+            frames.expect_sent(name, |world| { world.entity_mut(entity).remove::<T>(); });
+            assert!(frames.graph().nodes["a"].components.is_empty(), "{name}");
+            checked.push(name.to_string());
+        }
+        let mut checked = Vec::new();
+        check("Mesh3d", Mesh3d(Handle::default()), &mut checked);
+        check("PointLight", PointLight::default(), &mut checked);
+        check("DirectionalLight", DirectionalLight::default(), &mut checked);
+        check("SpotLight", SpotLight::default(), &mut checked);
+        check("TerrainEnabled", TerrainEnabled, &mut checked);
+        check("PhysicsData", PhysicsData::default(), &mut checked);
+        check("PhysicsEnabled", PhysicsEnabled, &mut checked);
+        check("AudioData", AudioData::default(), &mut checked);
+        check("AudioEnabled", AudioEnabled, &mut checked);
+        check("ScriptData", script(), &mut checked);
+        check("ParticleData", ParticleData::default(), &mut checked);
+        check("ParticleEnabled", ParticleEnabled, &mut checked);
+        check("GameComponents", GameComponents::default(), &mut checked);
+
+        // The names that `detect_components` can give, so that a new one is tested too.
+        let detector = include_str!("scene_graph.rs").split("\nfn detect_components(").nth(1)
+            .and_then(|rest| rest.split("\n}").next()).expect("the detector");
+        let names: Vec<&str> = detector.lines().filter(|line| line.contains(".is_some(), \""))
+            .filter_map(|line| line.split('"').nth(1)).collect();
+        assert!(names.len() >= 13);
+        assert_eq!(checked, names);
+    }
+
+    #[test]
+    fn a_scene_with_the_same_graph_is_sent_again() {
+        let mut frames = Frames::new();
+        let a = frames.spawn("a");
+        assert!(frames.sends());
+        frames.expect_sent("the same scene loaded again", |world| {
+            world.despawn(a);
+            world.spawn((EntityId("a".into()), EntityName("a".into()), EntityVisible(true)));
+        });
+
+        // Nothing comes or goes when an empty scene follows an empty one.
+        let mut world = world_with_cache();
+        world.insert_resource(PendingCommands::default());
+        world.resource_mut::<PendingCommands>().new_scene_requests.push(crate::core::pending::scene::NewSceneRequest { forget_files: false });
+        let mut schedule = Schedule::default();
+        schedule.add_systems((send_graph_of_next_scene, build_scene_graph).chain());
+        schedule.run(&mut world);
+        assert!(world.resource::<SceneGraphCache>().dirty);
+    }
+
+    #[test]
+    fn roots_keep_their_places() {
+        let mut frames = Frames::new();
+        let a = frames.spawn("a");
+        frames.spawn("b");
+        assert!(frames.sends());
+        let before = frames.graph().root_ids.clone();
+        // It moves to another archetype.
+        frames.expect_sent("script", |world| { world.entity_mut(a).insert(script()); });
+        assert_eq!(frames.graph().root_ids, before);
+        frames.expect_sent("new root", |world| { world.spawn((EntityId("c".into()), script())); });
+        assert_eq!(frames.graph().root_ids, [before, vec!["c".to_string()]].concat());
     }
 
     #[test]

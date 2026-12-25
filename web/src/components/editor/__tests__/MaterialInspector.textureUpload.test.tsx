@@ -113,8 +113,7 @@ function setupStore(
   materialOverrides: Partial<typeof material> = {},
   loadTexture: AssetSlice['loadTexture'] = slice.getState().loadTexture,
 ) {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  vi.mocked(useEditorStore).mockImplementation((selector: any) => selector({
+  const state = {
     primaryId: 'ent-1',
     primaryMaterial: { ...material, ...materialOverrides },
     updateMaterial: vi.fn(),
@@ -124,7 +123,10 @@ function setupStore(
     loadTexture,
     removeTexture: mockRemoveTexture,
     assetRegistry,
-  }));
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  vi.mocked(useEditorStore).mockImplementation((selector: any) => selector(state));
+  vi.mocked(useEditorStore).getState = vi.fn(() => state) as never;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useWorkspaceStore).mockImplementation((selector: any) => selector({ navigateDocs: vi.fn() }));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -186,6 +188,7 @@ describe('MaterialInspector texture slots (#10396)', () => {
       name: 'bricks.png',
       entityId: 'ent-1',
       slot: 'base_color',
+      id: expect.any(String),
     }));
     expect(showPersistentError).not.toHaveBeenCalled();
   });
@@ -202,6 +205,7 @@ describe('MaterialInspector texture slots (#10396)', () => {
       name: 'bump.jpg',
       entityId: 'ent-1',
       slot: 'normal_map',
+      id: expect.any(String),
     }));
   });
 
