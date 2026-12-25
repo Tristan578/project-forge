@@ -8248,7 +8248,26 @@
                   "type": "array",
                   "items": {
                     "type": "string"
-                  }
+                  },
+                  "description": "Keys and buttons of a digital action"
+                },
+                "positiveKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Keys that push an axis towards 1"
+                },
+                "negativeKeys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Keys that push an axis towards -1"
+                },
+                "deadZone": {
+                  "type": "number",
+                  "description": "Gamepad stick movement below this counts as none (0-1)"
                 }
               },
               "required": [
