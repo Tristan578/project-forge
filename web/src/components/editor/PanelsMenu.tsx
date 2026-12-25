@@ -5,6 +5,7 @@ import { PanelTopOpen, Check } from 'lucide-react';
 import { usePerformanceStore } from '@/stores/performanceStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { PANEL_DEFINITIONS } from '@/lib/workspace/panelRegistry';
+import { fitInWindow } from '@/lib/dom/fitInWindow';
 
 const PANEL_LIST = Object.values(PANEL_DEFINITIONS);
 
@@ -59,7 +60,7 @@ export function PanelsMenu() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full z-50 mt-1 max-h-[calc(100dvh-3rem)] w-48 overflow-y-auto rounded border border-zinc-700 bg-zinc-900 py-1 shadow-xl text-xs">
+        <div ref={fitInWindow} className="absolute right-0 top-full z-50 mt-1 w-48 rounded border border-zinc-700 bg-zinc-900 py-1 shadow-xl text-xs">
           <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-zinc-400">
             Toggle Panels
           </div>

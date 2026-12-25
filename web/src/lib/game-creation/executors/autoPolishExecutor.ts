@@ -211,7 +211,7 @@ export const autoPolishExecutor: ExecutorDefinition = {
     //
     // Same three-phase sequence, and the same shared profile table, as
     // `physicsEnableExecutor`: toggle inserts `PhysicsEnabled` +
-    // `PhysicsData::default()`, the patch then merges onto that default, and a
+    // `PhysicsData::for_object()`, the patch then merges onto that default, and a
     // frame separates each pair because Bevy's deferred `Commands` are flushed
     // only at an explicit ordering edge — `apply_physics_toggles` drains its
     // queue whether or not the entity exists yet, and `apply_physics_updates`

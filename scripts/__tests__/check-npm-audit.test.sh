@@ -2008,7 +2008,7 @@ on:
         type: boolean
         default: true
       engine-changed:
-        description: 'Whether engine/** or Cargo.* changed (defaults to true when unset)'
+        description: 'Whether a file changed that WASM Build is made of, see scripts/engine-build-changes.mjs (defaults to true when unset)'
         type: boolean
         default: true
       ci-changed:
@@ -2978,6 +2978,7 @@ STEPS_EOF
       needs-web: ${{ steps.changes.outputs.web }}
       needs-web-build-inputs: ${{ steps.changes.outputs.web-build-inputs }}
       needs-engine: ${{ steps.changes.outputs.engine }}
+      needs-engine-build: ${{ steps.changes.outputs.engine-build }}
       needs-mcp: ${{ steps.changes.outputs.mcp }}
       needs-ci: ${{ steps.changes.outputs.ci }}
       needs-docs: ${{ steps.changes.outputs.docs }}
@@ -3645,7 +3646,7 @@ fi
 # It is a pin whose evidence is the artifact's own text (round 30's lesson), not
 # one that consumes the audited program's output. Regenerate after editing any
 # fixture: the failure message prints the observed value, which IS the new pin.
-readonly SELF_EXEC_EXPECTED_DROP=707
+readonly SELF_EXEC_EXPECTED_DROP=712
 self_exec_total="$(awk 'END { print NR }' "$SELF")"
 self_exec_kept="$(awk 'END { print NR }' <<<"$SELF_EXEC")"
 self_exec_dropped=$(( self_exec_total - self_exec_kept ))
@@ -4247,14 +4248,18 @@ IFS= read -r -d '' expected_steps_5 <<'STEPS_EOF' || true
           player=$(node scripts/player-changes.mjs <<<"$CHANGED") || player=""
           case "$player" in true|false) ;; *) echo "::error::scripts/player-changes.mjs did not say whether the published-game player changed."; exit 1 ;; esac
           if [ "$PROVEN" = "true" ]; then player=false; fi
+          engine_build=$(node scripts/engine-build-changes.mjs <<<"$CHANGED") || engine_build=""
+          case "$engine_build" in true|false) ;; *) echo "::error::scripts/engine-build-changes.mjs did not say whether the engine has to be built."; exit 1 ;; esac
+          if [ "$PROVEN" = "true" ]; then engine_build=false; fi
           any_code=false
-          if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
+          if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$engine_build" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
             any_code=true
           fi
           {
             echo "web=$web"
             echo "web-build-inputs=$web_build_inputs"
             echo "engine=$engine"
+            echo "engine-build=$engine_build"
             echo "mcp=$mcp"
             echo "ci=$ci"
             echo "docs=$docs"
@@ -4272,7 +4277,7 @@ IFS= read -r -d '' expected_steps_5 <<'STEPS_EOF' || true
             echo "any-code=$any_code"
           } >> "$GITHUB_OUTPUT"
           echo "Changed paths detected:"
-          echo "  web=$web engine=$engine mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory player=$player any-code=$any_code"
+          echo "  web=$web engine=$engine engine-build=$engine_build mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory player=$player any-code=$any_code"
           if [ "$any_code" = "false" ] && [ "$hooks" = "false" ] && [ "$deps" = "false" ] && [ "$api" = "false" ] && [ "$skills" = "false" ] && [ "$observatory" = "false" ] && [ "$player" = "false" ]; then
             echo "No relevant changes — downstream jobs will be skipped"
           fi
