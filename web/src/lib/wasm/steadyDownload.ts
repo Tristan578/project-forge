@@ -44,6 +44,8 @@ export interface DownloadOptions {
   stallTimeoutMs?: number;
   /** A file with more unpacked bytes than this is not the one that was asked for. */
   maxBytes?: number;
+  /** The address names one version of the file for ever, so a new attempt is joined without a check. */
+  immutable?: boolean;
   /** Bytes that the running attempt has received, unpacked. Starts again at 0 with each attempt. */
   onProgress?: (receivedBytes: number) => void;
   /** An attempt broke off or got no answer, and a new one follows. */
@@ -79,7 +81,7 @@ function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
  * @throws {DownloadChangedError} As the error of the body, when the reader has to start over.
  */
 export async function downloadSteadily(url: string, options: DownloadOptions = {}): Promise<Response> {
-  const { signal, onProgress, onRetry, onDone, onFailed, stallTimeoutMs = DOWNLOAD_STALL_TIMEOUT_MS, maxBytes = Infinity } = options;
+  const { signal, onProgress, onRetry, onDone, onFailed, stallTimeoutMs = DOWNLOAD_STALL_TIMEOUT_MS, maxBytes = Infinity, immutable = false } = options;
   const maxAttempts = Math.max(1, Math.floor(options.maxAttempts ?? 3));
   let attempts = 0;
   let current: AbortController | null = null;
@@ -157,7 +159,7 @@ export async function downloadSteadily(url: string, options: DownloadOptions = {
             if (signal?.aborted || broken instanceof DownloadChangedError) throw broken;
             const next = await connect(broken);
             if (!next.body) throw new DownloadFailedError(broken);
-            if (delivered > 0 && !isSameFile(first, next)) throw new DownloadChangedError('Another file under the same address');
+            if (delivered > 0 && !immutable && !isSameFile(first, next)) throw new DownloadChangedError('Another file under the same address');
             reader = next.body.getReader();
             received = 0;
             onProgress?.(0);

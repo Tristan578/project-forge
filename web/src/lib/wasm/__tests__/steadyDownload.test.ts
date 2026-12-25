@@ -119,6 +119,13 @@ describe('downloadSteadily (#10688)', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
+  it('joins without anything to compare when the address names a version', async () => {
+    fetchSpy
+      .mockResolvedValueOnce(answer([{ send: 10 }, 'break'], { headers: {} }))
+      .mockResolvedValueOnce(answer(whole, { headers: {} }));
+    expect(await run({ immutable: true })).toEqual(FILE);
+  });
+
   it('takes any file when nothing of the first was read yet', async () => {
     fetchSpy
       .mockResolvedValueOnce(answer(['break'], { headers: { etag: '"a"' } }))

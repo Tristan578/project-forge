@@ -384,6 +384,12 @@ function unpackedSize(manifest: WasmManifest | null, response: Response): number
   return length > 0 && !response.headers.has('content-encoding') ? length : null;
 }
 
+/**
+ * A path that names the commit its engine was built from. What is there never changes. The engine
+ * server shows the page neither ETag nor Last-Modified, so without this every break would start over.
+ */
+const IMMUTABLE_PATH = /\/[0-9a-f]{40}\//;
+
 /** The most an engine file may have when no manifest states its size. It has about 100 MB unpacked. */
 const MAX_ENGINE_BYTES = 200_000_000;
 
@@ -415,6 +421,7 @@ async function loadWasmFromPath(
   const response = await fetchWasmWithMetrics(wasmUrl, backend, performance.now(), {
     signal,
     maxBytes: manifest?.wasmBytes ?? MAX_ENGINE_BYTES,
+    immutable: IMMUTABLE_PATH.test(basePath),
     onRetry: () => setDownloadState('retrying'),
     onProgress: (received) => {
       setDownloadProgress(received, total);
