@@ -18,6 +18,7 @@ import {
   generateCustomProfile,
 } from '@/lib/ai/physicsFeel';
 import type { CommandDispatcher, PhysicsProfile, PhysicsAnalysis, PhysicsSceneContext } from '@/lib/ai/physicsFeel';
+import { useShallow } from 'zustand/react/shallow';
 import { useEditorStore } from '@/stores/editorStore';
 import { getCommandDispatcher } from '@/stores/editorStore';
 
@@ -53,14 +54,19 @@ export function PhysicsFeelPanel() {
   const sceneGraph = useEditorStore((s) => s.sceneGraph);
   const primaryPhysics = useEditorStore((s) => s.primaryPhysics);
   const physicsEnabled = useEditorStore((s) => s.physicsEnabled);
-  const physics2dEntityIds = useEditorStore((s) =>
+  // Compared by content: a new list on every read made the panel fail to open.
+  const physics2dEntityIds = useEditorStore(useShallow((s) =>
     Object.keys(s.physics2d).filter(id => s.physics2dEnabled[id])
-  );
+  ));
   // `applyPhysicsProfile` merges the profile onto each entity's existing character
   // controller rather than replacing it, so it needs the live component map.
   const allGameComponents = useEditorStore((s) => s.allGameComponents);
-  // The controls say which kind of 2D game this is: a top-down one has no gravity.
-  const view2d = useEditorStore((s) => (s.inputPreset === 'topdown' ? 'top' : 'side'));
+  // A game seen from above has no gravity: its moving bodies say so. The controls are
+  // no sign of it, because a creator can choose any for any game.
+  const view2d = useEditorStore((s) => {
+    const moving = Object.keys(s.physics2d).filter((id) => s.physics2dEnabled[id] && s.physics2d[id].bodyType === 'dynamic');
+    return moving.length > 0 && moving.every((id) => s.physics2d[id].gravityScale === 0) ? 'top' : 'side';
+  });
 
   // --- Local state ---
   const [selectedPresetA, setSelectedPresetA] = useState<string>(PRESET_KEYS[0]);

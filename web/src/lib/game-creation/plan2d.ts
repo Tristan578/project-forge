@@ -115,6 +115,9 @@ export function planGame2d(
   const drawn: PlannedEntity[] = [];
   for (const entity of cast) {
     if (isCameraRig(entity)) camera ??= entity;
+    // A design with several scenes names its hero in each, and all of them become
+    // one level: two of them would answer to the same keys.
+    else if (entity.entity.role === 'player' && drawn.some(other => other.entity.role === 'player')) continue;
     else if (!isLightRig(entity)) drawn.push(entity);
   }
   // One name whatever the design calls it: the editor has a "Main Camera" of

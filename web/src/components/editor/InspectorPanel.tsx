@@ -226,6 +226,12 @@ export const InspectorPanel = memo(function InspectorPanel() {
           className="mb-4"
         />
         <h2 className="mb-4 text-sm font-semibold text-zinc-300">Scene Settings</h2>
+        {/* The 2D view belongs to the scene: the engine shows no object for it to be selected by. */}
+        {is2D && (
+          <div className="mb-4">
+            <Camera2dInspector />
+          </div>
+        )}
         <SceneSettings />
         <InputBindingsPanel />
       </div>

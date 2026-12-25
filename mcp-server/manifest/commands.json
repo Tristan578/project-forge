@@ -3,7 +3,7 @@
   "commands": [
     {
       "name": "spawn_entity",
-      "description": "Create a new entity in the scene (mesh primitive or light)",
+      "description": "Create a new entity in the scene (mesh primitive or light). In a 2D project use create_sprite: its view draws no 3D shapes",
       "category": "scene",
       "parameters": {
         "type": "object",
@@ -7296,31 +7296,19 @@
                 "description": "Pixel offset from the anchor on Y (positive = down)"
               },
               "minWidth": {
-                "type": [
-                  "number",
-                  "null"
-                ],
+                "type": ["number", "null"],
                 "description": "Minimum width in px (>= 0), or null for unconstrained"
               },
               "maxWidth": {
-                "type": [
-                  "number",
-                  "null"
-                ],
+                "type": ["number", "null"],
                 "description": "Maximum width in px (>= 0), or null for unconstrained"
               },
               "minHeight": {
-                "type": [
-                  "number",
-                  "null"
-                ],
+                "type": ["number", "null"],
                 "description": "Minimum height in px (>= 0), or null for unconstrained"
               },
               "maxHeight": {
-                "type": [
-                  "number",
-                  "null"
-                ],
+                "type": ["number", "null"],
                 "description": "Maximum height in px (>= 0), or null for unconstrained"
               }
             }
@@ -7385,10 +7373,7 @@
             "type": "boolean"
           },
           "constraints": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": ["object", "null"],
             "description": "Responsive layout constraints (ui.FR-1.OP-01). Pixel offsets from the anchor plus optional min/max pixel size bounds; omitted sub-fields are merged onto the widget's existing constraints. Pass null to clear all constraints (back to pure anchor/percentage layout).",
             "properties": {
               "offsetX": {
@@ -7400,31 +7385,19 @@
                 "description": "Pixel offset from the anchor on Y (positive = down)"
               },
               "minWidth": {
-                "type": [
-                  "number",
-                  "null"
-                ],
+                "type": ["number", "null"],
                 "description": "Minimum width in px (>= 0), or null for unconstrained"
               },
               "maxWidth": {
-                "type": [
-                  "number",
-                  "null"
-                ],
+                "type": ["number", "null"],
                 "description": "Maximum width in px (>= 0), or null for unconstrained"
               },
               "minHeight": {
-                "type": [
-                  "number",
-                  "null"
-                ],
+                "type": ["number", "null"],
                 "description": "Minimum height in px (>= 0), or null for unconstrained"
               },
               "maxHeight": {
-                "type": [
-                  "number",
-                  "null"
-                ],
+                "type": ["number", "null"],
                 "description": "Maximum height in px (>= 0), or null for unconstrained"
               }
             }

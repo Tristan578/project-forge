@@ -57,7 +57,7 @@ const WORDS: ReadonlyArray<readonly [BuiltinSpriteName, string]> = [
 ];
 
 const MATCHERS = WORDS.map(
-  ([name, words]) => [name, new RegExp(`\\b(?:${words})s?\\b`, 'i')] as const,
+  ([name, words]) => [name, new RegExp(`\\b(?:${words})s?\\b`, 'gi')] as const,
 );
 
 const ROLE_SPRITE: Readonly<Record<string, BuiltinSpriteName>> = {
@@ -70,6 +70,17 @@ const ROLE_SPRITE: Readonly<Record<string, BuiltinSpriteName>> = {
   projectile: 'star',
 };
 
+/**
+ * The pictures that the words may choose from. Without it, a player called
+ * "Treasure Hunter" was a gem, and an enemy called "Cave Bat" a door.
+ */
+const ROLE_CHOICES: Readonly<Record<string, readonly BuiltinSpriteName[]>> = {
+  player: ['fox', 'slime'],
+  enemy: ['fox', 'slime', 'spikes'],
+  npc: ['fox', 'slime'],
+  projectile: ['berry', 'coin', 'gem', 'star'],
+};
+
 /** "BerryBush_2" and "sprite:coin-spin" read as separate words. */
 function words(text: string): string {
   return text.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[^A-Za-z]+/g, ' ');
@@ -77,18 +88,26 @@ function words(text: string): string {
 
 /**
  * The picture that fits a designed entity best: its name first, then what the
- * design says it looks like, then its role.
+ * design says it looks like, then its role. The role also limits the choice. Of
+ * several words the last one counts, because it says what the thing is: a berry
+ * bush is a bush, and a treasure chest a chest.
  */
 export function builtinSpriteFor(
   role: string,
   name: string,
   appearance: string | undefined,
 ): BuiltinSpriteName {
+  const choices = Object.hasOwn(ROLE_CHOICES, role) ? ROLE_CHOICES[role] : undefined;
   for (const text of [name, appearance ?? '']) {
     const readable = words(text);
+    let last = -1;
+    let picture: BuiltinSpriteName | undefined;
     for (const [sprite, matcher] of MATCHERS) {
-      if (matcher.test(readable)) return sprite;
+      if (choices && !choices.includes(sprite)) continue;
+      const at = [...readable.matchAll(matcher)].at(-1)?.index ?? -1;
+      if (at > last) [last, picture] = [at, sprite];
     }
+    if (picture) return picture;
   }
   return Object.hasOwn(ROLE_SPRITE, role) ? (ROLE_SPRITE[role] ?? 'crate') : 'crate';
 }

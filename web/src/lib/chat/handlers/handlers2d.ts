@@ -5,7 +5,7 @@
 
 import { z } from 'zod';
 import type { ToolHandler, ExecutionResult } from './types';
-import { zEntityId, zVec2, zVec4, parseArgs, ownEntry } from './types';
+import { zEntityId, zF32, zVec2, zVec3, zVec4, parseArgs, ownEntry } from './types';
 import { resizeTilemap } from '@/lib/tilemap/resizeTilemap';
 import { defaultPhysics2dData } from '@/lib/physics/physics2dPayload';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
@@ -85,11 +85,14 @@ const zSpriteAnchor = z.enum([
   'bottom_left', 'bottom_center', 'bottom_right',
 ]);
 
+/** Larger than any level: the width of the view at the smallest zoom is about this. */
+const zSpriteSide = z.number().positive().max(100_000);
+
 const zCameraBounds = z.object({
-  minX: z.number(),
-  maxX: z.number(),
-  minY: z.number(),
-  maxY: z.number(),
+  minX: zF32,
+  maxX: zF32,
+  minY: zF32,
+  maxY: zF32,
 });
 
 const zSortingLayerData = z.object({
@@ -163,9 +166,9 @@ const spriteHandlers: Record<string, ToolHandler> = {
       const p = parseArgs(
         z.object({
           name: z.string().optional(),
-          position: z.tuple([z.number(), z.number(), z.number()]).optional(),
+          position: zVec3.optional(),
           textureAssetId: z.string().optional(),
-          size: z.tuple([z.number().positive(), z.number().positive()]).optional(),
+          size: z.tuple([zSpriteSide, zSpriteSide]).optional(),
           sortingLayer: z.string().optional(),
           sortingOrder: z.number().optional(),
         }),
@@ -311,7 +314,7 @@ const project2dHandlers: Record<string, ToolHandler> = {
     try {
       const p = parseArgs(
         z.object({
-          zoom: z.number().optional(),
+          zoom: zF32.optional(),
           pixelPerfect: z.boolean().optional(),
           bounds: zCameraBounds.nullable().optional(),
         }),

@@ -136,7 +136,11 @@ export const cameraSetupExecutor: ExecutorDefinition = {
       { command: 'set_game_camera', payload: buildSetGameCameraPayload(entityId, cameraData) },
       { command: 'set_active_game_camera', payload: { entityId } },
       ...(ctx.projectType === '2d'
-        ? [{ command: 'update_camera_2d', payload: { zoom: GAME_ZOOM_2D } }]
+        ? [{
+            // The whole view: limits of the scene before would hold the camera back.
+            command: 'update_camera_2d',
+            payload: { zoom: GAME_ZOOM_2D, pixelPerfect: false, bounds: null },
+          }]
         : []),
     ])) {
       return failResult(

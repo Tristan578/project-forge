@@ -54,7 +54,7 @@ The November version of this spec listed the first three. Checking it against th
 
 Each is useful alone.
 
-1. **A generated platformer can be played and won** (this one). Needs #10450.
+1. **A generated platformer can be played and won** (this one). Needs #10686.
 2. **Enemies for a side view.** Today an enemy without a behaviour walks a short stretch of floor. A chase ignores gravity and flies at the player. Needed: a chase along the ground, and stomping or avoiding as a rule of the game.
 3. **Generated pictures.** Let `asset_generate` replace a built-in picture with a generated sprite, and flip a character to face the way it walks.
 4. **2D templates.** The six 2D starter templates still carry 3D meshes and 3D physics (#9815).
@@ -67,6 +67,6 @@ Each is useful alone.
 - [x] Each 2D body is switched on after its spawn and configured after that.
 - [x] The feel pass sends only 2D commands in a 2D run.
 - [x] `spawn_sprite` honours a valid caller id (native test).
-- [x] Every berry is reachable by the player's own jump for every feel tested.
+- [x] Every berry is within the reach that the layout works out for the jump of each feel. One feel was also played to its win in the real engine.
 - [x] In the real engine, the generated game is drawn and won with the arrow keys and the space bar (`e2e/tests/generated-2d-game.spec.ts`).
 - [ ] Published and opened on `/play`, the same game. Covered in part: the scene states `2d` and carries its view, both tested natively.

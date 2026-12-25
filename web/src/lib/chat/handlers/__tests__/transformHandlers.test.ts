@@ -17,6 +17,17 @@ describe('transformHandlers', () => {
     expect((result.result as { entityId?: string }).entityId).toBe('cube-1');
   });
 
+  // A 2D view draws no 3D shapes, so a success would name an object nobody can see (#10464).
+  it('spawn_entity points a 2D project to create_sprite, and still adds lights', async () => {
+    const spawnEntity = vi.fn(() => 'new-1');
+    const spawn = (entityType: string) =>
+      invokeHandler(transformHandlers, 'spawn_entity', { entityType }, { spawnEntity, projectType: '2d' });
+    const cube = await spawn('cube');
+    expect(cube.result).toMatchObject({ success: false, error: expect.stringContaining('create_sprite') });
+    expect(spawnEntity).not.toHaveBeenCalled();
+    expect((await spawn('point_light')).result.success).toBe(true);
+  });
+
   it('spawn_entity passes a valid position through to the store (PF-1112)', async () => {
     // `position` has been documented on spawn_entity in the manifest all along and
     // the engine honors it, but the handler parsed only entityType/name — so the

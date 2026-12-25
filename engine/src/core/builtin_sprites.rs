@@ -5,6 +5,9 @@
 //! them never depends on an upload, on stored assets or on the network: the
 //! saved scene carries the name and nothing else.
 //!
+//! The pictures were made for SpawnForge as text in this file. They are under the
+//! licence of the project, and not taken from anywhere.
+//!
 //! Each picture is 16 by 16 pixels, written as text so it can be read and
 //! changed here. `web/src/lib/sprite/builtinSprites.ts` lists the same names for
 //! the inspector and the assistant; its test compares the two lists.

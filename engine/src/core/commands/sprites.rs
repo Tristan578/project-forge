@@ -237,6 +237,11 @@ fn handle_remove_sprite(payload: serde_json::Value) -> super::CommandResult {
 /// Handle update_camera_2d command.
 /// Payload: { zoom?, pixelPerfect?, bounds? }
 fn handle_update_camera_2d(payload: serde_json::Value) -> super::CommandResult {
+    // Also refuses what is finite as JSON and infinite in the engine's numbers.
+    let bounds = payload.get("bounds").into_iter().flat_map(|v| v.as_object()).flatten().map(|(_, limit)| limit);
+    if payload.get("zoom").into_iter().chain(bounds).filter_map(|v| v.as_f64()).any(|v| !(v as f32).is_finite()) {
+        return Err("The zoom and the limits of the 2D view must be finite numbers".to_string());
+    }
     let zoom = payload.get("zoom").and_then(|v| v.as_f64()).map(|f| f as f32);
     let pixel_perfect = payload.get("pixelPerfect").and_then(|v| v.as_bool());
 
@@ -1983,6 +1988,28 @@ mod set_tile_collision_shape_tests {
             let err = parse_set_tile_collision_shape(&payload)
                 .expect_err("an out-of-range field must be refused");
             assert_eq!(err, expected, "wrong error for {}", field);
+        }
+    }
+}
+
+#[cfg(test)]
+mod view_limits_tests {
+    use super::handle_update_camera_2d;
+    use serde_json::json;
+
+    /// 1e300 is a number in JSON and infinite in the engine. It was saved as `null`, and
+    /// the scene could not be opened again (#10464).
+    #[test]
+    fn a_view_that_would_become_infinite_is_refused() {
+        let limits = json!({ "minX": 0.0, "maxX": 1e300, "minY": 0.0, "maxY": 9.0 });
+        for payload in [json!({ "zoom": 1e300 }), json!({ "bounds": limits })] {
+            let error = handle_update_camera_2d(payload).unwrap_err();
+            assert!(error.contains("finite"), "{error}");
+        }
+        // These get as far as the queue, which a native test has not.
+        let fine = json!({ "minX": 0.0, "maxX": 20.0, "minY": 0.0, "maxY": 9.0 });
+        for payload in [json!({ "zoom": 48.0, "bounds": fine }), json!({ "bounds": null })] {
+            assert!(!handle_update_camera_2d(payload).is_err_and(|error| error.contains("finite")));
         }
     }
 }

@@ -264,7 +264,17 @@ describe('a generated 2D game', () => {
       entityId: id, mode: 'sideScroller', targetEntity: fox.id,
     });
     // At the engine's zoom of 1, a character would be one pixel tall.
-    expect(Number(recorded.find(r => r.command === 'update_camera_2d')?.payload.zoom)).toBeGreaterThan(20);
+    const view = recorded.find(r => r.command === 'update_camera_2d')?.payload;
+    expect(Number(view?.zoom)).toBeGreaterThan(20);
+    // Limits of the scene before would hold the camera back.
+    expect(view).toMatchObject({ pixelPerfect: false, bounds: null });
+  });
+
+  it('makes one player of a design that names its hero in every scene', async () => {
+    const { recorded } = await build(harness, gdd2d(g => {
+      g.scenes.push({ ...g.scenes[0], name: 'Level 2', entities: g.scenes[0].entities.map(e => ({ ...e })) });
+    }));
+    expect(recorded.filter(r => r.command === 'spawn_sprite' && r.payload.name === 'Fox')).toHaveLength(1);
   });
 
   it('puts the goal at the far end and brings a defeated player back to the start', async () => {

@@ -273,6 +273,12 @@ describe('InspectorPanel', () => {
     expect(screen.getByText('SpriteAnimationInspector').textContent).toBe('SpriteAnimationInspector');
   });
 
+  it('shows the 2D view when nothing is selected in a 2D project', () => {
+    setupStore({ projectType: '2d', primaryId: null });
+    render(<InspectorPanel />);
+    expect(screen.getByText('Camera2dInspector')).toBeTruthy();
+  });
+
   it('renders Physics2d in 2D project', () => {
     setupStore({ projectType: '2d' });
     render(<InspectorPanel />);

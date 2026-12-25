@@ -646,6 +646,8 @@ pub(super) fn apply_new_scene(
     // every other resource above — a new scene must reset it by hand.
     // `emit_quality_on_change` re-reports the reset to the editor mirror.
     *quality = QualitySettings::default();
+    // The same goes for the zoom and the limits of the 2D view (#10464).
+    pending.camera_2d_data_updates.push(crate::core::pending_commands::Camera2dDataUpdate::replacing(Camera2dData::default()));
     scene_name.0 = "Untitled".to_string();
 
     // 5. Emit events

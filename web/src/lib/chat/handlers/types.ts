@@ -49,7 +49,7 @@ export const F32_SAFE_MAX = 1e30;
  * whole vector — the engine's own `prop_vec3` treats a vector as all-or-nothing,
  * and dropping a position leaves an entity wherever it happened to spawn.
  */
-const zF32 = z.number().finite().transform((v) => Math.min(F32_SAFE_MAX, Math.max(-F32_SAFE_MAX, v)));
+export const zF32 = z.number().finite().transform((v) => Math.min(F32_SAFE_MAX, Math.max(-F32_SAFE_MAX, v)));
 
 /** 3-component numeric vector as array (color RGB, etc.). */
 export const zVec3 = z.tuple([zF32, zF32, zF32]);

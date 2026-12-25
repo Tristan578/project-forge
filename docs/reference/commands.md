@@ -55,7 +55,7 @@ Reference for all 383 registered MCP commands. Registration does not imply that 
 
 ### `spawn_entity`
 
-Create a new entity in the scene (mesh primitive or light)
+Create a new entity in the scene (mesh primitive or light). In a 2D project use create_sprite: its view draws no 3D shapes
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

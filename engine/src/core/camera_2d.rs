@@ -32,6 +32,31 @@ pub struct CameraBounds {
     pub max_y: f32,
 }
 
+impl CameraBounds {
+    /// The same limits with the smaller number first, or `None` if one is no number.
+    ///
+    /// Nothing on the way in checks them: not the inspector, and not a scene file.
+    /// Reversed limits ended the engine at every Play, and one that is no number is
+    /// saved as `null`, with which the scene does not open again (#10464).
+    pub fn usable(&self) -> Option<Self> {
+        let all = [self.min_x, self.max_x, self.min_y, self.max_y];
+        all.iter().all(|limit| limit.is_finite()).then(|| Self {
+            min_x: self.min_x.min(self.max_x),
+            max_x: self.min_x.max(self.max_x),
+            min_y: self.min_y.min(self.max_y),
+            max_y: self.min_y.max(self.max_y),
+        })
+    }
+
+    /// The point inside the limits that is nearest to `centre`.
+    pub fn hold(&self, centre: Vec2) -> Vec2 {
+        Vec2::new(
+            clamp_ordered(centre.x, self.min_x, self.max_x),
+            clamp_ordered(centre.y, self.min_y, self.max_y),
+        )
+    }
+}
+
 impl Default for Camera2dData {
     fn default() -> Self {
         Self {
@@ -88,11 +113,8 @@ pub fn apply_camera_2d_updates(
             camera.pixel_perfect = pixel_perfect;
         }
         if let Some(bounds) = update.bounds {
-            camera.bounds = bounds.map(|b| CameraBounds {
-                min_x: b.min_x,
-                max_x: b.max_x,
-                min_y: b.min_y,
-                max_y: b.max_y,
+            camera.bounds = bounds.and_then(|b| {
+                CameraBounds { min_x: b.min_x, max_x: b.max_x, min_y: b.min_y, max_y: b.max_y }.usable()
             });
         }
     }
@@ -102,7 +124,8 @@ pub fn apply_camera_2d_updates(
 /// (`None`: at once).
 ///
 /// A 2D view looks straight at the level, so a mode's distance, height or angle
-/// has no meaning here; what is left of each mode is whom it follows.
+/// has no meaning here; what is left of each mode is whom it follows. Where it follows
+/// nobody it stays on the entity that carries the camera.
 fn wanted_centre(mode: &GameCameraMode, target: Option<Vec2>, carrier: Vec2) -> (Vec2, Option<f32>) {
     let Some(target) = target else {
         return (carrier, None);
@@ -162,7 +185,14 @@ pub fn follow_with_2d_camera(
             wanted
         }
     };
-    let shake = shake_offset(camera, time.elapsed_secs()).unwrap_or(Vec3::ZERO).truncate();
+    // The entity that carries the camera is shaken already (`game_camera_system`), so a
+    // view that takes its place from there must not be shaken a second time.
+    let follows = |mode: &GameCameraMode| target.is_some() && !matches!(mode, GameCameraMode::Fixed { .. });
+    let shake = if follows(&camera.mode) {
+        shake_offset(camera, time.elapsed_secs()).unwrap_or(Vec3::ZERO).truncate()
+    } else {
+        Vec2::ZERO
+    };
     if (centre + shake).is_finite() {
         view.translation = (centre + shake).extend(view.translation.z);
     }
@@ -265,6 +295,53 @@ mod tests {
             app.update();
             let off = position(&app, view).truncate() - Vec2::new(-17.0, 0.5);
             assert!(off.length() < 0.75, "drifted {off}");
+        }
+    }
+
+    /// The limits of a scene file reach the view unchecked. Reversed ones ended the
+    /// engine at every Play, for visitors of a published game too.
+    #[test]
+    fn limits_from_a_scene_file_never_end_the_engine() {
+        let scene = |bounds: &str| {
+            let json = format!(
+                r#"{{"formatVersion":3,"metadata":{{"name":"View","createdAt":"","modifiedAt":"","projectType":"2d"}},"entities":[],"camera2d":{{"zoom":48.0,"pixel_perfect":false,"bounds":{bounds}}}}}"#
+            );
+            crate::core::scene_file::parse_scene_file(&json).expect("the fixture is a scene")
+        };
+        let mut app = settings_app(ProjectType::TwoD);
+        let camera = app.world_mut().spawn((Managed2dCamera, Camera2dData::default())).id();
+        let mut limits = |bounds: &str| {
+            let update = scene(bounds).view_2d_update().expect("a 2D scene states its view");
+            app.world_mut().resource_mut::<PendingCommands>().camera_2d_data_updates.push(update);
+            app.update();
+            app.world().get::<Camera2dData>(camera).unwrap().bounds.clone()
+        };
+
+        let reversed = limits(r#"{"min_x":20.0,"max_x":-20.0,"min_y":9.0,"max_y":0.0}"#).expect("they are kept");
+        assert_eq!(reversed, CameraBounds { min_x: -20.0, max_x: 20.0, min_y: 0.0, max_y: 9.0 });
+        assert_eq!(reversed.hold(Vec2::new(50.0, -3.0)), Vec2::new(20.0, 0.0));
+        // Too large for the engine's numbers, so infinite there.
+        assert_eq!(limits(r#"{"min_x":0.0,"max_x":1e300,"min_y":0.0,"max_y":9.0}"#), None);
+    }
+
+    #[test]
+    fn a_view_held_by_reversed_limits_does_not_panic() {
+        let reversed = CameraBounds { min_x: 20.0, max_x: -20.0, min_y: f32::NAN, max_y: 0.0 };
+        assert_eq!(reversed.hold(Vec2::new(50.0, 3.0)), Vec2::new(20.0, 3.0));
+    }
+
+    #[test]
+    fn a_view_without_anybody_to_follow_is_shaken_once() {
+        let mut camera = side_scroller(None);
+        camera.shake_intensity = 0.5;
+        camera.shake_duration = 1000.0;
+        camera.shake_timer = 1000.0;
+        // Nothing shakes the carrier here, so any movement would be the second shake.
+        let (mut app, _, view) = app(camera);
+        for _ in 0..20 {
+            app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(16));
+            app.update();
+            assert_eq!(position(&app, view), Vec3::new(3.0, 4.0, 999.9));
         }
     }
 

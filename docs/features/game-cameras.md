@@ -19,6 +19,8 @@ The Game Camera component lets you define exactly how the camera behaves when yo
 
 ## Camera Modes
 
+> **In a 2D project** the view looks straight at the level, so distance, height and angle have no effect. **Side Scroller**, **Top Down** and **3rd Person Follow** follow the target with their smoothing, **First Person** and **Orbital** stay exactly on it, and **Fixed** stays on the entity that carries the camera. Zoom and limits are under **2D Camera**, which is in the Inspector when nothing is selected. See [Sprites & 2D View](./sprites.md).
+
 ### 3rd Person Follow
 Follows the target entity from behind and above. The camera eases toward the target each frame rather than snapping to it.
 

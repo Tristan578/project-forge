@@ -41,6 +41,21 @@ describe('built-in pictures', () => {
     ['player', 'Starling', undefined, 'hero'],
     ['decoration', 'Flagstone', undefined, 'tree'],
     ['constructor', 'Thing', undefined, 'crate'],
+    // The role limits the choice before the words do.
+    ['player', 'Treasure Hunter', undefined, 'hero'],
+    ['player', 'Forest Ranger', 'a ranger with a golden star', 'hero'],
+    ['player', 'Gold Miner', undefined, 'hero'],
+    ['player', 'Captain', 'a small red fox', 'fox'],
+    ['enemy', 'Treasure Goblin', undefined, 'slime'],
+    ['enemy', 'Mushroom Monster', undefined, 'slime'],
+    ['enemy', 'Cave Bat', undefined, 'slime'],
+    ['enemy', 'Thorns', undefined, 'spikes'],
+    ['npc', 'Gate Keeper', undefined, 'person'],
+    ['projectile', 'Goblin Arrow', undefined, 'star'],
+    // Of two words, the last one says what it is.
+    ['decoration', 'Berry Bush', undefined, 'tree'],
+    ['interactable', 'Treasure Chest', undefined, 'crate'],
+    ['trigger', 'Tree House', undefined, 'door'],
   ])('draws a %s named %s (%s) as %s', (role, name, appearance, picture) => {
     expect(builtinSpriteFor(role, name, appearance)).toBe(picture);
   });

@@ -1453,8 +1453,8 @@ pub(super) fn clamp_camera_2d_bounds(
 ) {
     for (cam, mut transform) in query.iter_mut() {
         if let Some(bounds) = &cam.bounds {
-            transform.translation.x = transform.translation.x.clamp(bounds.min_x, bounds.max_x);
-            transform.translation.y = transform.translation.y.clamp(bounds.min_y, bounds.max_y);
+            let held = bounds.hold(transform.translation.truncate());
+            transform.translation = held.extend(transform.translation.z);
         }
     }
 }
