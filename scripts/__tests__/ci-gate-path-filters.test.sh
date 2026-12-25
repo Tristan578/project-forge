@@ -95,11 +95,11 @@ assert_extraction_is_real() {
   for sentinel in 'web=true' 'engine=true' 'mcp=true' 'ci=true' 'docs=true' \
                   'design=true' 'hooks=true' 'deps=true' 'agentic=true' \
                   'onboarding=true' 'codex=true' 'ghaw=true' 'api=true' \
-                  'skills=true' 'observatory=true' 'player-changes.mjs' 'any-code='; do
+                  'skills=true' 'observatory=true' 'player-changes.mjs' 'engine-build-changes.mjs' 'any-code='; do
     grep -qF "$sentinel" "$STEP_BODY" || { echo "  FAIL: extracted body has no '$sentinel'"; missing=1; }
   done
   [ "$missing" -eq 0 ] || exit 1
-  pass "step body extracted from ci.yml ($body_lines lines, all 17 outputs present)"
+  pass "step body extracted from ci.yml ($body_lines lines, all 18 outputs present)"
 }
 readonly -f assert_extraction_is_real
 
@@ -274,6 +274,15 @@ assert_output "empty diff leaves Observatory false" "" observatory false
 assert_output "workflow change triggers CI arm" ".github/workflows/ci.yml" ci true
 assert_output "root lockfile triggers dependencies arm" "package-lock.json" deps true
 
+# The engine build (#10758). The step asks scripts/engine-build-changes.mjs, which has the list.
+for path in engine/src/lib.rs engine/Cargo.lock .transform-gizmo-fork/Cargo.toml .github/workflows/quality-gates.yml .github/workflows/cd.yml scripts/install-wasm-bindgen-cli.sh web/src/lib/scripting/scriptAllowlist.ts; do
+  assert_output "a file of the engine build fires it" "$path" engine-build true
+done
+for path in package-lock.json scripts/check-npm-audit.sh .github/workflows/ci.yml web/src/app/page.tsx docs/README.md; do
+  assert_output "a change elsewhere does not build the engine" "$path" engine-build false
+done
+assert_output "a list without files builds the engine" "" engine-build true
+
 # The player's browsers (#10605). The step asks scripts/player-changes.mjs, which has the list.
 echo "--- Player filters ---"
 for path in web/src/player/main.ts web/src/app/play/page.tsx infra/player-host/worker.js web/e2e/player/player-origin.spec.ts package-lock.json .github/workflows/player-host-test.yml scripts/install-playwright-ci.sh web/e2e/tests/production-smoke.spec.ts web/tsconfig.json; do
@@ -288,7 +297,7 @@ assert_output "a list without files runs the player's tests" "" player true
 BASE_SHA=aaa HEAD_SHA=aaa assert_output "the same commit as base and head is no proof" "" player true
 PROVEN=false assert_output "only the word true is a proof" "" player true
 # What resolve-ci-diff-range.sh emits for a push that CI has already proved.
-if all="$(PROVEN=true run_gate "")" && [ "$(grep -c '=false$' <<<"$all")" -ge 17 ] && ! grep -v '=false$' <<<"$all"; then
+if all="$(PROVEN=true run_gate "")" && [ "$(grep -c '=false$' <<<"$all")" -ge 18 ] && ! grep -v '=false$' <<<"$all"; then
   pass "a proven push runs no path-gated job at all"
 else
   fail "a proven push still fires: $all"
