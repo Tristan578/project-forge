@@ -163,7 +163,7 @@ it('shows how far the download is, and says each quarter to a screen reader', as
   expect([bar.value, size()]).toEqual([7, '7%']);
   onState!('done');
   // Compiling takes a while, and nobody knows how long.
-  expect([bar.hasAttribute('value'), size()]).toEqual([false, '100%']);
+  expect([bar.hasAttribute('value'), size(), said()]).toEqual([false, 'Preparing the engine', 'Preparing the engine']);
   say({ type: 'stop' });
 });
 

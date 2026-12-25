@@ -51,18 +51,19 @@ export function runPlayer(siteOrigins: readonly string[]): void {
   const size = document.getElementById('download-size') as HTMLElement;
   let progress: DownloadProgress | null = null;
   let saidQuarter = 0;
-  /** What is seen moves all the time. A screen reader hears each quarter, and when the connection was lost. */
+  /** What is seen moves all the time. A screen reader hears each quarter, when the connection was lost, and when the download is over. */
   const showProgress = (next: DownloadProgress | null) => {
-    const wasRetrying = progress?.state === 'retrying';
+    const before = describeDownload(progress).label;
     progress = next;
     const { label, amount, percent, isDone } = describeDownload(next);
-    const isRetrying = next?.state === 'retrying';
+    /** Compiling and a lost connection have words. In between the numbers say it. */
+    const hasWords = isDone || next?.state === 'retrying';
     if (percent === null || isDone) bar.removeAttribute('value');
     else bar.value = percent;
-    size.textContent = next === null ? '' : isRetrying ? label : amount;
-    if (isRetrying && !wasRetrying) screen.say(label);
+    size.textContent = next === null ? '' : hasWords ? label : amount;
+    if (hasWords && label !== before) screen.say(label);
     const quarter = Math.floor((percent ?? 0) / 25);
-    if (!isRetrying && quarter > saidQuarter && quarter < 4) screen.say(`${LOADING.replace('...', '')}, ${quarter * 25}%`);
+    if (!hasWords && quarter > saidQuarter && quarter < 4) screen.say(`${LOADING.replace('...', '')}, ${quarter * 25}%`);
     saidQuarter = quarter;
   };
 
