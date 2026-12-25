@@ -3,6 +3,7 @@
  */
 
 import { z } from 'zod';
+import { askToMove } from '@/lib/engine/reparentResults';
 import type { ToolHandler } from './types';
 import { ownEntry, toRadians, zEntityId, zVec3, zSelectionMode, zGizmoMode, zCameraPreset, parseArgs } from './types';
 import { parseHandlerArgs } from '@/lib/validation/parseArgs';
@@ -110,8 +111,19 @@ export const transformHandlers: Record<string, ToolHandler> = {
   reparent_entity: async (args, { store }) => {
     const p = parseArgs(z.object({ entityId: zEntityId, newParentId: z.string().nullable(), insertIndex: z.number().int().nonnegative().optional() }), args);
     if (p.error) return p.error;
-    store.reparentEntity(p.data.entityId, p.data.newParentId, p.data.insertIndex);
-    return { success: true };
+    const { entityId, newParentId } = p.data;
+    if (store.engineMode !== 'edit') {
+      store.reparentEntity(entityId, newParentId, p.data.insertIndex);
+      return { success: true, result: { message: `The game is running. ${entityId} moves when it stops.` } };
+    }
+    // The engine checks the move in its next frame, so the call itself says nothing.
+    const outcome = await askToMove((requestId) => store.reparentEntity(entityId, newParentId, p.data.insertIndex, requestId));
+    if (outcome.state === 'moved') return { success: true, result: { message: `Moved ${entityId}` } };
+    if (outcome.state === 'refused') return { success: false, error: `${entityId} was not moved. ${outcome.reason}.` };
+    return {
+      success: true,
+      result: { message: `The engine took the move of ${entityId} and has not confirmed it yet. It pauses while the tab is hidden. Check get_scene_graph before you send it again.` },
+    };
   },
 
   set_visibility: async (args, { store }) => {

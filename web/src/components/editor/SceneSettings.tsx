@@ -115,9 +115,7 @@ export function SceneSettings() {
 
   return (
     <div className="space-y-4" data-testid="scene-settings">
-      {/* Completion mode (#9998) — the scene-wide rule for how the game ends. */}
       <SceneTypeSection />
-      <CompletionModeSection />
 
       {/* Scene Statistics */}
       <div className="border-t border-zinc-800 pt-4">
@@ -1292,6 +1290,11 @@ export function SceneSettings() {
             </>
           )}
         </div>
+      </div>
+
+      {/* Completion mode (#9998): how the game ends. Last, because a first game needs no choice here. */}
+      <div className="border-t border-zinc-800 pt-4">
+        <CompletionModeSection />
       </div>
 
       {/* Generation dialog */}
