@@ -114,6 +114,8 @@ export default defineConfig({
   // presses Play without saving: one engine boot, under the default cap.
   // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:
   // one engine boot, under the default cap.
+  // e2e/engine/tutorials.spec.ts (#10729) does what the tutorials say, card by card: three engine
+  // boots, and a cap of six minutes for each of the two long ones.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,

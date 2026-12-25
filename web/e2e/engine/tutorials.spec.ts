@@ -37,6 +37,11 @@ class Reader {
   field = (name: string) => this.named(name, (page) => page.getByLabel(name).first());
   section = (name: string) => this.named(name, (page) => page.getByRole('heading', { name }).first());
 
+  /** What the card asks to type, up to the end of that sentence. */
+  async wantedText(): Promise<string> {
+    const text = await this.bubble().locator('p[id]').first().innerText();
+    return /type: ([^.]+)\./i.exec(text)![1];
+  }
   next = async (name = 'Next') => this.bubble().getByRole('button', { name, exact: true }).click();
 
   /** A point of the scene, from its middle. */
@@ -66,7 +71,8 @@ const layouts = [
 
 for (const { name, compact, viewport } of layouts) {
   test(`the tutorials can be followed word for word in the ${name} layout @engine-smoke`, async ({ page, editor }) => {
-    test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
+    // About 25 cards, each with the engine in between; measured at under four minutes with software rendering.
+    test.setTimeout(2 * E2E_TIMEOUT_PIPELINE_LIVE_MS);
     const reader = new Reader(page);
     const state = <T>(read: string) => page.evaluate<T>(`window.__EDITOR_STORE.getState().${read}`);
     // The question about cookies stands in front of the toolbar of a small window until it is answered.
@@ -177,3 +183,57 @@ for (const { name, compact, viewport } of layouts) {
     await expect(page.getByTestId('tutorial-bubble')).toHaveCount(0);
   });
 }
+
+// The assistant's answers are not what the tutorial is about, and a real one costs money.
+test('the AI tutorial can be followed word for word in both layouts [substituted: AI provider] @engine-smoke', {
+  annotation: { type: 'substitution', description: 'AI provider' },
+}, async ({ page, editor }) => {
+  test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
+  const asked: string[] = [];
+  await page.route('**/api/chat', async (route) => {
+    asked.push(route.request().postData() ?? '');
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'data: {"type":"text-delta","id":"1","delta":"Done."}\n\ndata: {"type":"finish"}\n\n',
+    });
+  });
+  await page.addInitScript(() => localStorage.setItem('forge-cookie-consent', 'false'));
+  await editor.load();
+  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().setCompletionMode('sandbox').ok)).toBe(true);
+  const reader = new Reader(page);
+
+  for (const { compact, viewport } of layouts) {
+    await page.setViewportSize(viewport);
+    const before = asked.length;
+    const composer = page.locator(compact ? '#tabpanel-chat' : '[data-testid="chat-overlay"]').getByPlaceholder(/Describe what you want/);
+    const send = async () => {
+      const text = await reader.wantedText();
+      await composer.fill(text);
+      await page.keyboard.press('Enter');
+      await expect.poll(() => asked.at(-1)).toContain(text);
+      await reader.next();
+    };
+    await page.getByRole('button', { name: 'Help menu' }).click();
+    await page.getByRole('menuitem', { name: 'Tutorial: Build with AI' }).click();
+    await reader.read('AI-Powered Building', () => reader.next(), { points: false });
+    await reader.read('Open the AI Chat', async () => {
+      if (compact) {
+        await reader.button('Inspector').click();
+        await reader.named('AI Chat', () => page.locator('#tab-chat')).click();
+      } else {
+        await page.keyboard.press('Control+k');
+        await expect(reader.named('AI Chat', () => page.getByTestId('chat-overlay'))).toBeVisible();
+      }
+    }, { points: compact });
+    await reader.read('Your First Message', send);
+    await reader.read('Add Some Life', send);
+    expect(asked.length).toBe(before + 2);
+    await reader.read('See It in Action', async () => {
+      if (compact) await reader.button('Close panel').click();
+      else await page.keyboard.press('Control+k');
+      await reader.button('Play').click();
+    });
+    await reader.read('Back to Editing', () => reader.button('Stop').click());
+    await reader.read('Explore Further', () => reader.next('Complete'), { points: false });
+  }
+});
