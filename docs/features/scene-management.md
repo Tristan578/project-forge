@@ -45,8 +45,8 @@ Double-click an entity name in the Hierarchy, or use the name field in the Inspe
 ## Scene Hierarchy
 - **Drag & drop** an object onto another one to put it inside, or between two rows to put it there. A line shows where it will land. If the object is part of a selection, all selected objects move and keep their order
 - An object cannot be put into itself or into something inside it, and the editor camera cannot be put into an object
-- **Alt + arrow keys** move the focused object: Up and Down among the objects of its parent, Right into the object before it, Left out of its parent
-- Objects at the top level have no order of their own yet, so they cannot be moved up or down there
+- **Alt + arrow keys** move the focused object: Up and Down among the objects next to it, Right into the object before it, Left out of its parent
+- A new object goes to the end of the top level. The order is saved with the scene
 - **Search bar** filters entities by name
 - **Eye icon** toggles visibility
 - **Context menu** (right-click) for quick actions
@@ -54,6 +54,7 @@ Double-click an entity name in the Hierarchy, or use the name field in the Inspe
 ### MCP Commands
 ```json
 {"command": "reparent_entity", "params": {"entityId": "entity_2", "newParentId": "entity_1"}}
+{"command": "reparent_entity", "params": {"entityId": "entity_2", "newParentId": null, "insertIndex": 0}}
 {"command": "set_visibility", "params": {"entityId": "entity_1", "visible": false}}
 {"command": "select_entity", "params": {"entityId": "entity_1"}}
 ```

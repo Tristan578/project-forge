@@ -110,8 +110,13 @@ describe('keyboard save and play', () => {
     expect(log).toEqual(['script e1: new', 'save']);
   });
 
-  it.each([['Save', 'save'], ['Play', 'play']])('the %s button takes the script draft along too', async (name, action) => {
-    useEditorStore.setState({ primaryId: 'e1', allScripts: { e1: { source: 'old', enabled: true } } });
+  it.each([
+    ['Save', 'save', null],
+    ['Play', 'play', null],
+    // Shown only in a project, where Save goes to the cloud.
+    ['Download as a file', 'save', 'project-1'],
+  ])('the %s button takes the script draft along too', async (name, action, projectId) => {
+    useEditorStore.setState({ projectId, saveToCloud: () => { log.push('cloud'); }, primaryId: 'e1', allScripts: { e1: { source: 'old', enabled: true } } });
     render(<><ScriptEditorPanel /><SceneToolbar /><PlayControls /></>);
     typeInto('Code', 'new');
     fireEvent.click(screen.getByRole('button', { name }));

@@ -16,12 +16,10 @@ import { ContextMenu } from './ContextMenu';
 import { HierarchySearch } from './HierarchySearch';
 import {
   computeInvalidTargets,
-  isPlaceWithoutEffect,
   keyboardTarget,
   type HierarchyMove,
   movingTogether,
   planMoves,
-  shownDropTarget,
   type DropTarget,
   type MoveDirection,
 } from '@/lib/dndUtils';
@@ -291,11 +289,11 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
       say(problem);
       return;
     }
-    const others = newParentId === null ? [] : (sceneGraph.nodes[newParentId]?.children ?? []).filter((id) => !ids.includes(id));
+    const others = (newParentId === null ? sceneGraph.rootIds : sceneGraph.nodes[newParentId]?.children ?? []).filter((id) => !ids.includes(id));
     // Only the last place is counted with all of them there; the others are in front of it.
     const lastIndex = moves[moves.length - 1].insertIndex ?? others.length + ids.length - 1;
-    const place = newParentId === null ? '' : `, place ${lastIndex - ids.length + 2} of ${others.length + ids.length}`;
-    say(`${what} moved. Now in ${nameOf(newParentId)}${place}.`);
+    const place = `, place ${lastIndex - ids.length + 2} of ${others.length + ids.length}`;
+    say(`${what} moved. Now ${newParentId === null ? 'at' : 'in'} ${nameOf(newParentId)}${place}.`);
   }, [selectedIds, sceneGraph, sendMoves, say]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
@@ -549,12 +547,6 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
     setDropTarget(null);
   }, []);
 
-  /** Remember where a drop would land. Null: nowhere, and no line is shown. */
-  const handleDragOver = useCallback((target: DropTarget | null) => {
-    const hasEffect = target !== null && !isPlaceWithoutEffect(dragState.movingIds, target, sceneGraph);
-    setDropTarget(hasEffect ? shownDropTarget(target, sceneGraph) : null);
-  }, [dragState.movingIds, sceneGraph]);
-
   const handleDrop = useCallback(() => {
     if (dropTarget) void sendMoves(planMoves(dragState.movingIds, dropTarget, sceneGraph));
     handleDragEnd();
@@ -568,8 +560,8 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
 
   const handleRootDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
-    if (dragState.isDragging) handleDragOver({ entityId: null, zone: 'root', depth: 0 });
-  }, [dragState.isDragging, handleDragOver]);
+    if (dragState.isDragging) setDropTarget({ entityId: null, zone: 'root', depth: 0 });
+  }, [dragState.isDragging]);
 
   const isRootDrop = dragState.isDragging && dropTarget?.zone === 'root';
 
@@ -649,7 +641,7 @@ export const SceneHierarchy = memo(function SceneHierarchy() {
                 dropTarget={dropTarget}
                 onDragStart={handleDragStart}
                 onDragEnd={handleDragEnd}
-                onDragOver={handleDragOver}
+                onDragOver={setDropTarget}
                 onDrop={handleDrop}
                 filterTerm={isFiltering ? hierarchyFilter : undefined}
                 matchingIds={isFiltering ? filterResult.matchingIds : undefined}

@@ -54,13 +54,6 @@ export interface HierarchyMove {
   insertIndex: number | undefined;
 }
 
-/**
- * The engine keeps no order for the objects at the top level: `reparent_entity` reads
- * `insertIndex` only for a parent (`core/reparent.rs`). So nothing here offers a place
- * among them. Set this to false once the engine does.
- */
-const TOP_LEVEL_ORDER_IS_FIXED = true;
-
 const own = (graph: SceneGraph, id: string) => (Object.hasOwn(graph.nodes, id) ? graph.nodes[id] : undefined);
 const parentOf = (graph: SceneGraph, id: string) => own(graph, id)?.parentId ?? null;
 const childrenOf = (graph: SceneGraph, parentId: string | null) =>
@@ -82,19 +75,6 @@ export function movingTogether(entityId: string, selectedIds: ReadonlySet<string
   };
   walk(graph.rootIds);
   return result;
-}
-
-/** Whether dropping `ids` there would change nothing that the engine can keep. */
-export function isPlaceWithoutEffect(ids: readonly string[], target: DropTarget, graph: SceneGraph): boolean {
-  if (!TOP_LEVEL_ORDER_IS_FIXED || target.zone === 'on') return false;
-  const parentId = target.entityId === null ? null : parentOf(graph, target.entityId);
-  return parentId === null && ids.every((id) => parentOf(graph, id) === null);
-}
-
-/** The line at the end of the tree, for a place among top-level rows that has no order. */
-export function shownDropTarget(target: DropTarget, graph: SceneGraph): DropTarget {
-  const isTopLevelPlace = target.entityId !== null && target.zone !== 'on' && parentOf(graph, target.entityId) === null;
-  return TOP_LEVEL_ORDER_IS_FIXED && isTopLevelPlace ? { entityId: null, zone: 'root', depth: 0 } : target;
 }
 
 /**
@@ -150,7 +130,6 @@ export function keyboardTarget(ids: readonly string[], direction: MoveDirection,
   if (direction === 'in') {
     return previous === undefined ? 'There is no object before it to put it into.' : { entityId: previous, zone: 'on', depth: 0 };
   }
-  if (TOP_LEVEL_ORDER_IS_FIXED && parentId === null) return 'Objects at the top level cannot change their order yet.';
   if (direction === 'up') return previous === undefined ? 'It is the first one already.' : { entityId: previous, zone: 'before', depth: 0 };
   return next === undefined ? 'It is the last one already.' : { entityId: next, zone: 'after', depth: 0 };
 }

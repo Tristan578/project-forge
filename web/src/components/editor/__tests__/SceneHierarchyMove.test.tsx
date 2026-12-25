@@ -45,7 +45,7 @@ function engineMove(entityId: string, newParentId: string | null, insertIndex: n
   if (old === null) graph.rootIds.splice(graph.rootIds.indexOf(entityId), 1);
   else engineChildren[old].splice(engineChildren[old].indexOf(entityId), 1);
   graph.nodes[entityId].parentId = newParentId;
-  if (newParentId === null) graph.rootIds.push(entityId);
+  if (newParentId === null) graph.rootIds.splice(insertIndex ?? graph.rootIds.length, 0, entityId);
   else {
     const all = engineChildren[newParentId] ??= [];
     const next = all.filter((id) => id !== WITHOUT_ID)[insertIndex ?? Infinity];
@@ -146,32 +146,23 @@ describe('dragging in the hierarchy', () => {
     expect(sent).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the top level as one place, and none for an object that is there already', () => {
+  it.each([
+    ['above a row', 'x', 'q', 1, ['q', 'before'], ['p', 'x', 'q']],
+    ['between two rows that are there already', 'q', 'p', 1, ['p', 'before'], ['q', 'p']],
+  ])('puts an object at the top level %s', (_where, moved, target, y, shown, order) => {
     render(<SceneHierarchy />);
-    drag('dragStart', 'x');
-    drag('dragOver', 'q', 1);
-    expect(screen.getByRole('tree')).toHaveClass('ring-blue-500');
-    drag('dragOver', 'b', 1);
-    expect(screen.getByRole('tree')).not.toHaveClass('ring-blue-500');
-    expect(dragTo('x', 'q', 1)).toEqual([null, 'root']);
-    expect(sent.mock.calls).toEqual([['x', null, undefined]]);
-    sent.mockClear();
-    expect(dragTo('p', 'q', 1)).toBeNull();
-    expect(sent).not.toHaveBeenCalled();
+    expect(dragTo(moved, target, y)).toEqual(shown);
+    expect(useEditorStore.getState().sceneGraph.rootIds).toEqual(order);
   });
 
-  it('does nothing when a top-level object is dropped on the empty area', () => {
+  it('puts what is dropped on the empty area at the end of the top level', () => {
     render(<SceneHierarchy />);
     const tree = screen.getByRole('tree');
     drag('dragStart', 'p');
     fireEvent.dragOver(tree);
-    expect(line()).toBeNull();
+    expect(line()).toEqual([null, 'root']);
     fireEvent.drop(tree);
-    expect(sent).not.toHaveBeenCalled();
-    drag('dragStart', 'x');
-    fireEvent.dragOver(tree);
-    fireEvent.drop(tree);
-    expect(sent.mock.calls).toEqual([['x', null, undefined]]);
+    expect(useEditorStore.getState().sceneGraph.rootIds).toEqual(['q', 'p']);
   });
 
   it('says once when several dropped objects are refused', async () => {
@@ -212,6 +203,14 @@ describe('moving with the keyboard', () => {
     expect(childrenOf('p')).toEqual(['a', 'b', 'c', 'd']);
   });
 
+  it('moves up and down at the top level', async () => {
+    render(<SceneHierarchy />);
+    expect(await press('q', 'ArrowUp')).toBe('Name q moved. Now at the top level, place 1 of 2.');
+    expect(useEditorStore.getState().sceneGraph.rootIds).toEqual(['q', 'p']);
+    await press('q', 'ArrowDown');
+    expect(useEditorStore.getState().sceneGraph.rootIds).toEqual(['p', 'q']);
+  });
+
   it('moves into the object before it, and out again behind it, and keeps the focus', async () => {
     render(<SceneHierarchy />);
     expect(await press('b', 'ArrowRight')).toBe('Name b moved. Now in Name a, place 1 of 1.');
@@ -242,7 +241,7 @@ describe('moving with the keyboard', () => {
     ['d', 'ArrowDown', 'Name d not moved. It is the last one already.'],
     ['a', 'ArrowRight', 'Name a not moved. There is no object before it to put it into.'],
     ['p', 'ArrowLeft', 'Name p not moved. It is at the top level already.'],
-    ['q', 'ArrowUp', 'Name q not moved. Objects at the top level cannot change their order yet.'],
+    ['q', 'ArrowDown', 'Name q not moved. It is the last one already.'],
   ])('says why %s cannot move with %s', async (id, key, message) => {
     render(<SceneHierarchy />);
     expect(await press(id, key)).toBe(message);
