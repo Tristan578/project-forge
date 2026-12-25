@@ -112,7 +112,9 @@ describe('sceneCreateExecutor', () => {
         storeOpenScene: vi.fn(async () => { order.push('stored'); Object.assign(store, { engineMode: 'play' }); return null; }),
         stop: vi.fn(() => { order.push('stopped'); Object.assign(store, { engineMode: 'edit' }); }),
       });
-      const result = await sceneCreateExecutor.execute({ name: 'Cave' }, makeCtx({ projectType: '2d', store }));
+      const ctx = makeCtx({ projectType: '2d', store });
+      ctx.getStore = () => ({ ...store }) as never;
+      const result = await sceneCreateExecutor.execute({ name: 'Cave' }, ctx);
       expect(result.success).toBe(true);
       expect(order).toEqual(['stored', 'stopped', 'replaced', '2d']);
     });
