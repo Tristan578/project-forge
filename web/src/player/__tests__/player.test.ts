@@ -94,10 +94,11 @@ it('ignores another origin, another window and a second game', () => {
 it.each([['engine', []], ['scene', ['scene']], ['start', ['scene', 'start']]] as const)(
   'sends a code when the %s fails, and what went wrong on the way, but no text', async (reason, stages) => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.mocked(startPublishedGame).mockImplementation(async ({ engine, onRenderError, onRefused, onStage }) => {
+    vi.mocked(startPublishedGame).mockImplementation(async ({ engine, onRenderError, onCommandError, onRefused, onStage }) => {
       engine!.onOriginSkipped?.('https://cdn.example/1/engine-pkg-webgl2/', new Error('secret'));
       engine!.onOriginUsed?.('/engine-pkg-webgl2/');
       onRenderError({ outcome: 'stopped' });
+      onCommandError('insert<Collider>');
       onRefused('set_quality', new Error('secret'));
       stages.forEach((stage) => onStage?.(stage));
       throw new Error('secret');
@@ -110,6 +111,7 @@ it.each([['engine', []], ['scene', ['scene']], ['start', ['scene', 'start']]] as
       { type: 'origin-skipped' },
       { type: 'engine', backend: 'webgl2', fromCdn: false },
       { type: 'render-error', payload: { outcome: 'stopped' } },
+      { type: 'command-error', command: 'insert<Collider>' },
       { type: 'refused', command: 'set_quality' },
     ]));
     expect(messages.at(-1)).toEqual({ type: 'failed', reason });

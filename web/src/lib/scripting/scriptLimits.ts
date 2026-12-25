@@ -71,3 +71,10 @@ export function createFrameAllowance(perFrame: number): FrameAllowance {
     },
   };
 }
+
+/**
+ * The longest frame that a script hears of, in seconds. Scripts multiply by it, and one that
+ * eases towards a place by `distance * 10 * dt` goes past it in a longer frame, further each
+ * time, until the engine refuses the position (#10781). The time in the game stays real.
+ */
+export const MAX_SCRIPT_FRAME_SECONDS = 0.1;

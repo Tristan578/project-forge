@@ -103,7 +103,7 @@ export const useDialogueStore = create<DialogueStore>((set, get) => ({
   openedTrees: NO_TREES,
   runtime: IDLE,
   runtimeVariables: {},
-  waitingTreeIds: [],
+  waitingDialogues: [],
   selectedTreeId: null,
   selectedNodeId: null,
 

@@ -421,7 +421,7 @@ export interface DialogueData {
    */
   readonly runtimeVariables: Record<string, Record<string, unknown>>;
   /** Trees whose trigger fired while another dialogue was running, or another trigger had this frame. */
-  readonly waitingTreeIds: string[];
+  readonly waitingDialogues: { treeId: string; onlyTime: string | null }[];
 }
 type Change = Partial<Omit<DialogueData, 'dialogueTrees'>>;
 
@@ -443,8 +443,12 @@ export interface DialogueRuntime {
    *
    * At most one trigger starts a dialogue in a frame, so that a scene full of triggers
    * costs no more than one walk for each frame. `nextFrame` starts the ones that wait.
+   *
+   * A tree that is running or waiting already is left out, because its trigger can fire again.
+   * @param onlyTime The object, when its trigger fires only once in a game. Its dialogue then
+   *   waits also behind the same one of another object, which would otherwise use it up (#10732).
    */
-  triggerDialogue: (treeId: string, objectName?: string) => void;
+  triggerDialogue: (treeId: string, objectName?: string, onlyTime?: string) => void;
   /** Call this once for each frame of the running game. */
   nextFrame: () => void;
   advanceDialogue: () => void;
@@ -483,6 +487,8 @@ export function createDialogueRuntime({ get, set: write, stopped, note }: Dialog
 
   /** Whether a trigger has started a dialogue in this frame. */
   let triggerStarted = false;
+  /** The object whose only dialogue is running. */
+  let runningOnlyTime: string | null = null;
 
   const listeners = new Set<(event: DialogueEvent) => void>();
   function announce(event: DialogueEvent): void {
@@ -685,6 +691,7 @@ export function createDialogueRuntime({ get, set: write, stopped, note }: Dialog
   };
 
   const startDialogue = (treeId: string, objectName?: string): void => {
+    runningOnlyTime = null;
     const { dialogueTrees } = get();
     const tree = getTree(dialogueTrees, treeId);
     if (!tree) {
@@ -727,19 +734,21 @@ export function createDialogueRuntime({ get, set: write, stopped, note }: Dialog
     processCurrentNode();
   };
 
-  const triggerDialogue = (treeId: string, objectName?: string): void => {
-    const { runtime, waitingTreeIds, dialogueTrees } = get();
+  const triggerDialogue = (treeId: string, objectName?: string, onlyTime?: string): void => {
+    const { runtime, waitingDialogues, dialogueTrees } = get();
     // It does not wait its turn to say that it is not there.
     if (!getTree(dialogueTrees, treeId)) {
       startDialogue(treeId, objectName);
       return;
     }
-    if (runtime.activeTreeId === treeId || waitingTreeIds.includes(treeId)) return;
-    if (!runtime.isActive && !triggerStarted && waitingTreeIds.length === 0) {
+    const isRunning = runtime.activeTreeId === treeId && (onlyTime === undefined || runningOnlyTime === onlyTime);
+    if (isRunning || waitingDialogues.some((one) => one.treeId === treeId && (onlyTime === undefined || one.onlyTime === onlyTime))) return;
+    if (!runtime.isActive && !triggerStarted && waitingDialogues.length === 0) {
       triggerStarted = true;
       startDialogue(treeId);
-    } else if (waitingTreeIds.length < MAX_WAITING_DIALOGUES) {
-      set({ waitingTreeIds: [...waitingTreeIds, treeId] });
+      runningOnlyTime = onlyTime ?? null;
+    } else if (waitingDialogues.length < MAX_WAITING_DIALOGUES) {
+      set({ waitingDialogues: [...waitingDialogues, { treeId, onlyTime: onlyTime ?? null }] });
     } else {
       tellOnce('waiting', `More than ${MAX_WAITING_DIALOGUES} triggered dialogues are waiting. The others were left out.`);
     }
@@ -751,12 +760,13 @@ export function createDialogueRuntime({ get, set: write, stopped, note }: Dialog
       triggerStarted = false;
       return;
     }
-    const { runtime, waitingTreeIds } = get();
-    if (runtime.isActive || waitingTreeIds.length === 0) return;
-    const [next, ...others] = waitingTreeIds;
-    set({ waitingTreeIds: others });
+    const { runtime, waitingDialogues } = get();
+    if (runtime.isActive || waitingDialogues.length === 0) return;
+    const [next, ...others] = waitingDialogues;
+    set({ waitingDialogues: others });
     triggerStarted = true;
-    startDialogue(next);
+    startDialogue(next.treeId);
+    runningOnlyTime = next.onlyTime;
   };
 
   const advanceDialogue = (): void => {
@@ -877,7 +887,7 @@ export function createDialogueRuntime({ get, set: write, stopped, note }: Dialog
 
   const resetRuntime = (keepsVariables = false): void => {
     endDialogue();
-    set({ waitingTreeIds: [], ...(keepsVariables ? {} : { runtimeVariables: {} }) });
+    set({ waitingDialogues: [], ...(keepsVariables ? {} : { runtimeVariables: {} }) });
     triggerStarted = false;
     told.clear();
   };

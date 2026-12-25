@@ -6,4 +6,4 @@ A single slow moment no longer stops a script for good, in the editor and in pub
 
 - A pause, a tab in the background, a computer that slept or a phone that hesitates never count.
 - `onStart` can take as long as it needs, up to the five seconds after which a game that does not answer is stopped.
-- While scripts are busy, the game no longer piles up updates for them. The next update has the time and the key presses in between. After a freeze, `dt` is at most a quarter of a second.
+- While scripts are busy, the game no longer piles up updates for them. The next update has the time and the key presses in between. After a freeze, `dt` is at most 0.1 seconds.

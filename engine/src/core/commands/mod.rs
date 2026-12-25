@@ -224,7 +224,7 @@ fn route_domain(command: &str) -> u8 {
         // --- engine-mode and query commands handled inline ---
         "play" | "stop" | "pause" | "resume" | "get_mode"
         | "get_scene_graph" | "get_selection" | "get_entity_details"
-        | "get_camera_state"
+        | "get_camera_state" | "get_object_state"
         // Simulation clock (#10007): pinned for deterministic input replay.
         | "pin_frame_rate" | "unpin_frame_rate" => 12,
 
@@ -299,6 +299,13 @@ pub fn dispatch(command: &str, payload: serde_json::Value) -> CommandResult {
                     .ok_or("Missing entityId")?
                     .to_string();
                 handle_query(QueryRequest::EntityDetails { entity_id })
+            },
+            "get_object_state" => {
+                let text = |key: &str| payload.get(key).and_then(|v| v.as_str()).map(str::to_string);
+                handle_query(QueryRequest::ObjectState {
+                    entity_id: text("entityId").ok_or("Missing entityId")?,
+                    request_id: text("requestId").ok_or("Missing requestId")?,
+                })
             },
             "get_camera_state" => handle_query(QueryRequest::CameraState),
             "pin_frame_rate" => {

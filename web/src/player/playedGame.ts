@@ -115,6 +115,12 @@ export function createPlayedGame(
   let locked: ScriptWorkerLike | null = null;
 
   const first = openScene(scene);
+  /** What the creator gave to an object of the scene that plays. */
+  const componentsOf = (entityId: string) => {
+    const { allGameComponents } = readPlayDataFromSceneData(current.scene);
+    return Object.hasOwn(allGameComponents, entityId) ? allGameComponents[entityId] : [];
+  };
+
   const levels = given && createLevels(given);
   const names = levels?.names ?? ['Main'];
   /** The scene that plays. */
@@ -282,10 +288,7 @@ export function createPlayedGame(
       done();
       return mayPlay;
     },
-    valueOfCollectible: (entityId) => {
-      const { allGameComponents } = readPlayDataFromSceneData(current.scene);
-      return valueOfCollectible(Object.hasOwn(allGameComponents, entityId) ? allGameComponents[entityId] : []);
-    },
+    valueOfCollectible: (entityId) => valueOfCollectible(componentsOf(entityId)),
     begin: () => {
       screen.scriptsStopped([]);
       screen.hud([]);
@@ -362,7 +365,13 @@ export function createPlayedGame(
       }
       if (type === 'GAME_EVENT') {
         // A Dialogue Trigger names its conversation as the target.
-        if (payload.eventName === 'dialogue_trigger' && typeof payload.targetEntityId === 'string' && isPlaying) dialogue.triggerDialogue(payload.targetEntityId);
+        if (payload.eventName === 'dialogue_trigger' && typeof payload.targetEntityId === 'string' && isPlaying) {
+          const { sourceEntityId } = payload;
+          // The engine never fires such a trigger again in this game (#10732).
+          const firesOnce = typeof sourceEntityId === 'string'
+            && componentsOf(sourceEntityId).some((component) => component.type === 'dialogueTrigger' && component.dialogueTrigger.oneShot);
+          dialogue.triggerDialogue(payload.targetEntityId, undefined, firesOnce ? sourceEntityId : undefined);
+        }
         session.gameEvent({
           eventName: String(payload.eventName),
           sourceEntityId: typeof payload.sourceEntityId === 'string' ? payload.sourceEntityId : null,

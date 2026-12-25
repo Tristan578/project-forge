@@ -114,6 +114,7 @@ export async function play({ canvas, scene, scenes, loadLevel, projectType, redu
         played.onEvent(type, payload);
       },
       onRenderError: (payload) => console.error('[Game] The engine could not draw something:', payload),
+      onCommandError: (command) => console.warn('[Game] The engine could not do this:', command),
       onRefused: (_command, error) => console.warn('[Game]', error),
       onStage: (stage) => { if (stage === 'start') onSceneAccepted?.(); },
       beforePlay: async () => (mayPlay = await played.ready()),

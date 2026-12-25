@@ -3,7 +3,7 @@
  */
 
 import { StateCreator, StoreApi } from 'zustand';
-import type { CompletionMode, GameComponentData, ProjectType, SceneGraph, SceneTransitionConfig, TerrainDataState } from './types';
+import type { CompletionMode, EngineMode, GameComponentData, ProjectType, SceneGraph, SceneTransitionConfig, TerrainDataState } from './types';
 import type { LoosePartial } from '@/lib/types/looseOptional';
 import { DEFAULT_TRANSITION } from './types';
 import {
@@ -31,6 +31,7 @@ import {
 import { captureActiveScene, type SceneCapture } from '@/lib/scenes/captureScene';
 import { applyPendingEdits } from '@/lib/workspace/pendingEdits';
 import { newSceneExportRequestId } from '@/lib/engine/sceneExportWire';
+import type { MeshOperationSent } from '@/lib/engine/meshOperations';
 import { ENGINE_GAVE_NO_DETAIL, boundEngineError, describeSceneRefusal, emptySceneFile, setSceneValidator } from '@/lib/scenes/sceneValidation';
 import {
   EngineDispatchThrewError,
@@ -397,12 +398,15 @@ export interface SceneSlice {
   sculptTerrain: (entityId: string, position: [number, number], radius: number, strength: number) => void;
   /** Mirror terrain metadata received from the engine. */
   setTerrainData: (entityId: string, data: TerrainDataState) => void;
+  // `csgUnion`, `csgSubtract`, `csgIntersect` and `combineMeshes` answer
+  // whether the engine took the command. Whether it then did it comes on an event, which
+  // echoes `requestId`: see `lib/engine/meshOperations.ts`.
   /** Dispatch a union of two mesh entities. */
-  csgUnion: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgUnion: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch subtraction of the second mesh from the first. */
-  csgSubtract: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgSubtract: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch intersection of two mesh entities. */
-  csgIntersect: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgIntersect: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch extrusion using the supplied shape parameters. */
   extrudeShape: (shape: string, params: Record<string, unknown>) => void;
   /** Dispatch a lathe mesh from the supplied profile. */
@@ -410,7 +414,7 @@ export interface SceneSlice {
   /** Dispatch a procedural array of an entity. */
   arrayEntity: (entityId: string, params: Record<string, unknown>) => void;
   /** Dispatch mesh combination with optional source deletion. */
-  combineMeshes: (entityIds: string[], deleteSources?: boolean, name?: string) => void;
+  combineMeshes: (entityIds: string[], deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Update the export UI progress flag. */
   setExporting: (value: boolean) => void;
   /** Select a project and invalidate old project work. */
@@ -450,6 +454,13 @@ export interface SceneSlice {
   switchScene: (sceneId: string) => Promise<void>;
   /** Add an empty scene to the project scene list. */
   createNewScene: (name?: string) => void;
+  /**
+   * Store the open scene in the project's list as it is now, before something takes its place (#10746).
+   *
+   * @returns `null` once it is stored, or when there is no engine and so no open scene. Otherwise
+   *   why not, for the author: then nothing may replace the scene.
+   */
+  storeOpenScene: () => Promise<string | null>;
   /** Delete a stored project scene when allowed. */
   deleteScene: (sceneId: string) => void;
   /** Persist the live scene first, so duplicating the ACTIVE scene copies its current contents. */
@@ -666,6 +677,8 @@ function changeSceneList(change: () => void): boolean {
   }
 }
 
+const OPEN_SCENE_NOT_STORED = 'It could not be stored in this browser. Save the project, then try again.';
+
 /** The stored list, or `null` when this tab must not use it. The author has been told then. */
 function openSceneList(projectId: string | null): ReturnType<typeof loadProjectScenes> | null {
   let list: ReturnType<typeof loadProjectScenes> | null = null;
@@ -703,6 +716,7 @@ export type SceneSliceDeps = ScenePlayData & {
    * scene created in a 2D project is a 2D scene (#10227).
    */
   projectType: ProjectType;
+  engineMode?: EngineMode;
   setScript: (entityId: string, source: string, enabled: boolean, template?: string) => void;
   setInputPreset: (preset: 'fps' | 'platformer' | 'topdown' | 'racing') => void;
   addGameComponent: (entityId: string, component: GameComponentData) => void;
@@ -759,6 +773,25 @@ function watchForSceneApplied(
   });
 
   return { applied, abandon: () => finish(false) };
+}
+
+/** The engine keeps a merge or a cut that is sent during Play until Stop. */
+const STOP_FIRST = 'Stop the game first. Shapes can be merged and cut only while you edit.';
+
+/** Without a `requestId` a button sent it, so the author has to see why nothing happens. */
+function sendMeshOperation(
+  mode: EngineMode | undefined,
+  requestId: string | undefined,
+  send: (dispatchCommand: SceneDispatcher, id: { requestId?: string }) => DispatchResult,
+): MeshOperationSent {
+  if (mode && mode !== 'edit') {
+    if (!requestId) showError(STOP_FIRST);
+    return { success: false, error: STOP_FIRST };
+  }
+  if (!dispatchCommand) return { success: false, error: 'The engine is not ready yet.' };
+  const answer = send(dispatchCommand, requestId ? { requestId } : {});
+  if (answer?.success !== false) return { success: true };
+  return { success: false, error: answer.error === undefined ? undefined : boundEngineError(answer.error) };
 }
 
 /**
@@ -1582,15 +1615,15 @@ export const createSceneSlice: StateCreator<
   setTerrainData: (entityId, data) => {
     set(state => ({ terrainData: { ...state.terrainData, [entityId]: data } }));
   },
-  csgUnion: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_union', { entityIdA, entityIdB, deleteSources });
-  },
-  csgSubtract: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_subtract', { entityIdA, entityIdB, deleteSources });
-  },
-  csgIntersect: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_intersect', { entityIdA, entityIdB, deleteSources });
-  },
+  csgUnion: (entityIdA, entityIdB, deleteSources, name, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('csg_union', { entityIdA, entityIdB, deleteSources, name, ...id })),
+  csgSubtract: (entityIdA, entityIdB, deleteSources, name, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('csg_subtract', { entityIdA, entityIdB, deleteSources, name, ...id })),
+  csgIntersect: (entityIdA, entityIdB, deleteSources, name, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('csg_intersect', { entityIdA, entityIdB, deleteSources, name, ...id })),
   extrudeShape: (shape, params) => {
     if (dispatchCommand) dispatchCommand('extrude_shape', { shape, ...params });
   },
@@ -1600,9 +1633,9 @@ export const createSceneSlice: StateCreator<
   arrayEntity: (entityId, params) => {
     if (dispatchCommand) dispatchCommand('array_entity', { entityId, ...params });
   },
-  combineMeshes: (entityIds, deleteSources, name) => {
-    if (dispatchCommand) dispatchCommand('combine_meshes', { entityIds, deleteSources, name });
-  },
+  combineMeshes: (entityIds, deleteSources, name, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('combine_meshes', { entityIds, deleteSources, name, ...id })),
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     if (get().projectId === id) return;
@@ -1907,6 +1940,25 @@ export const createSceneSlice: StateCreator<
     }
     saveProjectScenes(result.project, get().projectId);
     get().setScenes(toSceneList(result.project), result.project.activeSceneId);
+  },
+  storeOpenScene: async () => {
+    if (!dispatchCommand) return null;
+    const { projectId, sceneLoadError } = get();
+    // The engine does not hold this project's scene then (#10056).
+    if (sceneLoadError) return `${sceneLoadError.reason} Reload the page, then try again.`;
+    const captured = await capturePrefabAwareScene();
+    if (get().projectId !== projectId) return 'Another project was opened meanwhile.';
+    // In a browser there is an engine by now, so this means that it refused. Its scene is still there to lose.
+    if (captured.status === 'unavailable' && typeof window !== 'undefined') return OPEN_SCENE_NOT_STORED;
+    try {
+      if (captured.status === 'failed') throw new Error(captured.reason);
+      const list = openSceneList(projectId);
+      const project = list && withCapturedScene(list, captured);
+      if (project && changeSceneList(() => saveProjectScenes(project, projectId))) return null;
+    } catch (error) {
+      console.error('[Scenes] The open scene could not be stored:', error);
+    }
+    return OPEN_SCENE_NOT_STORED;
   },
   createNewScene: (name) => {
     if (!dispatchCommand) return;

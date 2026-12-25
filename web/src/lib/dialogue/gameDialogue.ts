@@ -17,7 +17,7 @@ function readTrees(raw: unknown, report: (message: string) => void): Record<stri
 }
 
 export function createGameDialogue(raw: unknown, report: (message: string) => void): DialogueRuntime {
-  let data: DialogueData = { dialogueTrees: readTrees(raw, report), runtime: IDLE, runtimeVariables: {}, waitingTreeIds: [] };
+  let data: DialogueData = { dialogueTrees: readTrees(raw, report), runtime: IDLE, runtimeVariables: {}, waitingDialogues: [] };
   return createDialogueRuntime({
     get: () => data,
     set: (change) => { data = { ...data, ...(typeof change === 'function' ? change(data) : change) }; },

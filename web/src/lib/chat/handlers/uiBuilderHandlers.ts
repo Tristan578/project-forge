@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import type { ToolCallContext, ToolHandler } from './types';
 import { parseArgs } from './types';
 import type { UIScreen, WidgetConstraints } from '@/stores/uiBuilderStore';
@@ -199,7 +200,7 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
       showOnWin: z.boolean().optional(),
       showOnNoHealth: z.boolean().optional(),
       scenes: zShowIn.optional(),
-      transition: z.union([zTransition.shape.type.transform((type) => ({ type })), zTransition.partial()]).optional(),
+      transition: z.union([zTransition.shape.type.transform((type) => ({ type })), zTransition.partial().strict()]).optional(),
       zIndex: z.number().optional(),
     }), args);
     if (p.error) return p.error;
@@ -216,7 +217,9 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
       if (p.data[key] !== undefined) updates[key] = p.data[key];
     }
     if (p.data.transition) {
-      updates.transition = { ...screen.transition, ...p.data.transition };
+      // A screen from an older project may lack some of it.
+      const current: Partial<UIScreen['transition']> | undefined = screen.transition;
+      updates.transition = { type: 'none', durationMs: 300, easing: 'ease_out', ...current, ...omitUndefinedValues(p.data.transition) };
     }
     useUIBuilderStore.getState().updateScreen(screen.id, updates);
     return { success: true };

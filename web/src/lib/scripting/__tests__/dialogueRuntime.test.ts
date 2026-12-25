@@ -173,6 +173,32 @@ describe('Dialogue Trigger', () => {
     expect(runtime().isActive).toBe(false);
   });
 
+  it('of a second character that fires only once has the same conversation afterwards, once (#10732)', () => {
+    const trigger = (oneShot: boolean) => [{ type: 'dialogueTrigger' as const, dialogueTrigger: { treeId: 'gate', triggerRadius: 2, requireInteract: false, interactKey: 'interact', oneShot } }];
+    useEditorStore.setState({ allGameComponents: { first: trigger(true), second: trigger(true), often: trigger(false) } });
+    const enter = (sourceEntityId: string) => send('GAME_EVENT', { eventName: 'dialogue_trigger', sourceEntityId, targetEntityId: 'gate' });
+    mode('play');
+    let starts = 0;
+    const stop = onDialogueEvent((event) => { if (event.type === 'start') starts += 1; });
+    // Each touches several times, and the one that can fire again is not missed.
+    for (const id of ['first', 'first', 'second', 'often', 'second', 'often']) enter(id);
+    for (let i = 0; i < 4; i += 1) {
+      expect(starts).toBe(Math.min(i + 1, 2));
+      dialogue(() => useDialogueStore.getState().endDialogue());
+      tick();
+      tick();
+    }
+    // Nothing of it is left for the next game.
+    for (const id of ['first', 'second']) enter(id);
+    mode('edit');
+    mode('play');
+    tick();
+    tick();
+    expect(runtime().isActive).toBe(false);
+    stop();
+    useEditorStore.setState({ allGameComponents: {} });
+  });
+
   it('starts at most one dialogue in a frame, however many triggers fire', () => {
     const ids = Array.from({ length: 5000 }, (_, i) => `t${i}`);
     useDialogueStore.getState().loadTrees(Object.fromEntries(ids.map((id) => [id, tree(id, [{ id: 'e', type: 'end' }])])));
@@ -185,7 +211,7 @@ describe('Dialogue Trigger', () => {
       }
     });
     expect(starts).toBe(1);
-    expect(useDialogueStore.getState().waitingTreeIds).toHaveLength(MAX_WAITING_DIALOGUES);
+    expect(useDialogueStore.getState().waitingDialogues).toHaveLength(MAX_WAITING_DIALOGUES);
     expect(logs().filter((line) => line.includes('are waiting'))).toHaveLength(1);
     let most = 0;
     for (let i = 0; i < 2 * MAX_WAITING_DIALOGUES + 2; i += 1) {

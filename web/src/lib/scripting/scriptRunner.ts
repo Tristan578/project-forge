@@ -25,7 +25,7 @@ import type {
 import type { DialogueConnection, DialogueMessage } from './dialogueBridge';
 import {
   createFrameAllowance, MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_MESSAGES_PER_FRAME, MAX_DIALOGUE_STARTS_PER_FRAME,
-  MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME, MAX_STATE_SIZE_PER_FRAME,
+  MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME, MAX_SCRIPT_FRAME_SECONDS, MAX_STATE_SIZE_PER_FRAME,
 } from './scriptLimits';
 import { isRecord, readWorkerMessage, type WorkerMessage } from './workerMessage';
 
@@ -206,9 +206,6 @@ const tilemapStates = (tilemaps: Record<string, TilemapData>) => Object.fromEntr
   Object.entries(tilemaps).map(([id, { tileSize, mapSize, layers, origin }]) =>
     [id, { tileSize, mapSize, layers: layers.map(({ tiles }) => ({ tiles })), origin }]),
 );
-
-/** The longest time that an update tells the scripts has passed. */
-const LONGEST_STEP_SECONDS = 0.25;
 
 type Keys = Record<string, boolean>;
 interface InputFrame { pressed?: Keys; justPressed?: Keys; justReleased?: Keys; axes?: Record<string, number> }
@@ -708,9 +705,8 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
       missedInput = inputState;
       return;
     }
-    // A step after a freeze is no longer than this, or things would jump through walls. The
-    // engine does the same. `elapsed` is the true time.
-    const dt = Math.min(missedSeconds, LONGEST_STEP_SECONDS);
+    // `elapsed` is the true time.
+    const dt = Math.min(missedSeconds, MAX_SCRIPT_FRAME_SECONDS);
     missedSeconds = 0;
     missedInput = null;
 

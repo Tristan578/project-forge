@@ -33,6 +33,8 @@ export interface StartPublishedGameOptions {
   onEvent?: (type: string, payload: unknown) => void;
   /** The payload of the engine's `RENDER_ERROR`. */
   onRenderError: (payload: unknown) => void;
+  /** The engine skipped a command for an object that was deleted. It says so once for each kind. */
+  onCommandError: (command: string) => void;
   /** The engine refused a command that the game can do without. */
   onRefused: (command: OptionalCommand, error: Error) => void;
   /** Asked before Play. After `false` the engine is returned with the scene in it, and does not play. */
@@ -47,7 +49,7 @@ export interface StartPublishedGameOptions {
  * @throws {SceneLoadCancelled} When `signal` ends the start during the scene load.
  */
 export async function startPublishedGame({
-  canvasId, scene, projectType, sceneTimeoutMs, reduceQuality = true, signal, engine, loadEngine = () => loadPlayEngine(engine), onCanvasTaken, onEvent, onRenderError, onRefused, beforePlay, onStage,
+  canvasId, scene, projectType, sceneTimeoutMs, reduceQuality = true, signal, engine, loadEngine = () => loadPlayEngine(engine), onCanvasTaken, onEvent, onRenderError, onCommandError, onRefused, beforePlay, onStage,
 }: StartPublishedGameOptions): Promise<PlayEngineRuntime | null> {
   // No deadline for all of it: the engine is large, and a slow line needs minutes (#10712).
   // Each step inside ends by itself when nothing happens any more.
@@ -68,6 +70,9 @@ export async function startPublishedGame({
         (window as unknown as Record<string, unknown>).__forgeInputState = payload.data ?? payload;
       } else if (payload?.type === RENDER_ERROR_EVENT) {
         onRenderError(payload.payload);
+      } else if (payload?.type === 'COMMAND_ERROR') {
+        const command: unknown = payload.payload?.command;
+        onCommandError(typeof command === 'string' ? command : 'unreadable');
       } else if (typeof payload?.type === 'string') {
         onEvent?.(payload.type, payload.payload);
       }

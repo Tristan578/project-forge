@@ -249,7 +249,7 @@ describe('startScriptRunner', () => {
     expect(posted('tick')[2].inputState).toEqual(keys({}, {}, { fire: true }));
   });
 
-  it('gives a step after a freeze at most a quarter of a second, and the true time', async () => {
+  it('gives a step after a freeze at most 0.1 seconds (#10781), and the true time', async () => {
     const { tick, say, posted } = setUpInput();
     await say({ type: 'init_done' });
     tick({});
@@ -260,7 +260,7 @@ describe('startScriptRunner', () => {
     await say({ type: 'tick_done' });
     vi.advanceTimersByTime(100);
     tick({});
-    expect(posted('tick')[1]).toMatchObject({ dt: 0.25, elapsed: expect.closeTo(4.1, 0) });
+    expect(posted('tick')[1]).toMatchObject({ dt: 0.1, elapsed: expect.closeTo(4.1, 0) });
   });
 
   it('still ends the game when an update that was sent before the start was answered never ends', async () => {

@@ -116,6 +116,7 @@ export function runPlayer(siteOrigins: readonly string[]): void {
         },
         onEvent: (type, payload) => played?.onEvent(type, payload),
         onRenderError: (payload) => post({ type: 'render-error', payload: payload as Record<string, unknown> }),
+        onCommandError: (command) => post({ type: 'command-error', command }),
         onRefused: (command) => post({ type: 'refused', command }),
         beforePlay: async () => {
           if (played) playing = await played.ready();

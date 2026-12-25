@@ -240,6 +240,19 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
     });
   }, [userId, slug]);
 
+  // The engine skipped a command for an object that was deleted and goes on, so there is
+  // nothing for the visitor to do (#10721).
+  const reportCommandError = useCallback((command: string) => {
+    captureException(new Error('Engine command for a deleted object'), {
+      surface: 'play',
+      source: 'command_error_handler',
+      command,
+      engineBackend: engineBackendRef.current,
+      userId,
+      slug,
+    });
+  }, [userId, slug]);
+
   // A CDN that fails or stalls falls back to same-origin and the player
   // never notices — which is the point, and also why it must be
   // reported: a broken CDN prefix would otherwise route every player
@@ -282,6 +295,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
           engineOwnsCanvasRef.current = true;
         },
         onRenderError: handleRenderError,
+        onCommandError: reportCommandError,
         onRefused: reportRefused,
       });
       if (runtime) setEngineState('ready');
@@ -311,13 +325,16 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
         failure.message || 'Failed to initialize game engine'
       );
     }
-  }, [gameData, userId, slug, handleRenderError, reportSkippedOrigin, reportRefused]);
+  }, [gameData, userId, slug, handleRenderError, reportCommandError, reportSkippedOrigin, reportRefused]);
 
   // What the player's frame tells this page, already checked by `readFrameMessage`.
   const onFrameMessage = useCallback((message: FrameMessage) => {
     switch (message.type) {
       case 'render-error':
         handleRenderError(message.payload);
+        break;
+      case 'command-error':
+        reportCommandError(message.command);
         break;
       case 'engine':
         engineBackendRef.current = message.backend;
@@ -344,7 +361,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
       default:
         break;
     }
-  }, [handleRenderError, reportSkippedOrigin, reportRefused, player, userId, slug]);
+  }, [handleRenderError, reportCommandError, reportSkippedOrigin, reportRefused, player, userId, slug]);
 
   const version = gameData?.version ?? 0;
   const loadLevel = useCallback((id: string, signal: AbortSignal) => fetchLevel({ userId, slug, version }, id, signal), [userId, slug, version]);

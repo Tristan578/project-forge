@@ -17,7 +17,7 @@ namespace set).
 | Function | Called When | Parameter |
 |----------|-----------|-----------|
 | `onStart()` | Play mode starts | — |
-| `onUpdate(dt)` | Every frame | `dt`: seconds since last frame |
+| `onUpdate(dt)` | Every frame | `dt`: seconds since last frame, at most 0.1. On a slow device the game runs slower instead of making large steps |
 | `onDestroy()` | Play mode stops | — |
 
 ## forge (Core)
@@ -25,7 +25,7 @@ namespace set).
 | Function | Returns | Description |
 |----------|---------|-------------|
 | `forge.getTransform(entityId)` | `{position, rotation, scale} \| null` | Get entity transform |
-| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position |
+| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position. In Play, a jump of more than half a unit stops a physics object: it stays where you put it, until something moves it again. Small steps in every frame do not stop it, so it still falls. |
 | `forge.setRotation(entityId, x, y, z)` | `void` | Set absolute rotation (euler degrees) |
 | `forge.setScale(entityId, x, y, z)` | `void` | Set absolute scale |
 | `forge.translate(entityId, dx, dy, dz)` | `void` | Move relative to current position |
@@ -60,7 +60,7 @@ Menus, HUDs and all of `forge.ui` work as in the editor's Play, except for minim
 
 A script is stopped alone, here and in the editor, when for five seconds its `onUpdate` and callbacks take nearly all the time (80 %) and the game manages fewer than 4 updates a second. The message names its object, and the rest of the game goes on. One that takes more than half of the time is named in the editor, once. When only all scripts together take that much and the game manages fewer than 30 updates a second, the editor names the three slowest. One slow moment, a pause or a tab in the background never count. An endless loop stops the script at once.
 
-While scripts are busy, no further update is sent. The next one has the time and the key presses in between, and after a freeze its `dt` is at most 0.25 seconds.
+While scripts are busy, no further update is sent. The next one has the time and the key presses in between, and after a freeze its `dt` is at most 0.1 seconds.
 
 `forge.scene.reset()` ends a published game, with a button to play it again.
 
@@ -333,7 +333,7 @@ Text that you set with `setWidgetText` is shown as it is. For text that follows 
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `forge.time.delta` | `number` | Seconds since last frame |
+| `forge.time.delta` | `number` | Seconds since last frame, at most 0.1 |
 | `forge.time.elapsed` | `number` | Seconds since Play started |
 
 ## forge.state
