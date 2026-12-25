@@ -4,6 +4,7 @@
  */
 
 import type { SetOutcome } from '@/lib/scenes/projectSet';
+import { listenForScene } from '@/lib/scenes/sceneApplied';
 import { z } from 'zod';
 import type { ToolHandler, ExecutionResult, InputBinding } from './types';
 import { parseArgs, sceneDispatchThrewResult } from './types';
@@ -82,6 +83,9 @@ function describeSetOutcome({ kind, added, twice, shown, checkScripts }: SetOutc
 }
 
 /** AI tool handlers that validate arguments and delegate scene operations to the editor store. */
+/** A model can ask for any length. */
+const MAX_TRANSITION_MS = 5000;
+
 export const sceneManagementHandlers: Record<string, ToolHandler> = {
   validate_scene: async (args): Promise<ExecutionResult> => {
     const p = parseArgs(z.object({ json: z.string().min(1).max(50 * 1024 * 1024) }), args);
@@ -315,12 +319,14 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     // `sceneToLoad` is null the fallback `newScene()` throw sets the same
     // lockout itself (#10079 follow-up, Sentry), so both branches lock saving
     // identically.
+    const opening = listenForScene();
     let accepted: boolean;
     try {
       accepted = result.sceneToLoad
         ? ctx.store.loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' })
         : ctx.store.newScene();
     } catch (error) {
+      opening.cancel();
       // `loadScene`/`newScene` attempt audio and best-effort prefab registry
       // rollback before rethrowing, but not this handler's captured
       // `project` — without persisting it here, a thrown dispatch error
@@ -337,6 +343,7 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
       return sceneDispatchThrewResult('The scene could not be opened', error);
     }
     if (accepted === false) {
+      opening.cancel();
       saveProjectScenes(project, ctx.store.projectId);
       // The `newScene()` fallback refuses for reasons that are not the
       // engine's (no engine attached, a storage write refused), so its `false`
@@ -354,6 +361,8 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
       result.project.scenes.map((s) => ({ id: s.id, name: s.name, isStartScene: s.isStartScene })),
       result.project.activeSceneId
     );
+    // The next tool works on the scene that is there. Until the engine has applied this one, that is the last.
+    if (!await opening.applied) return { success: false, error: 'The engine took the scene, but it did not show it within 10 seconds. Look at the editor before you change anything.' };
     return { success: true, result: { message: `Switched to scene` } };
   },
 
@@ -523,25 +532,34 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
     const p = parseArgs(z.object({
       sceneName: z.string().min(1),
       transitionType: z.enum(['fade', 'wipe', 'instant']).optional(),
-      duration: z.number().optional(),
+      duration: z.number().nonnegative().optional(),
       color: z.string().optional(),
       direction: z.enum(['left', 'right', 'up', 'down']).optional(),
     }), args);
     if (p.error) return p.error;
-    await ctx.store.startSceneTransition(p.data.sceneName, {
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank transition type is not a member of the transition enum; treated as unset
-      type: p.data.transitionType || 'fade',
-      duration: p.data.duration ?? 500,
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank transition color is unset; falls back to the default swatch
-      color: p.data.color || '#000000',
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank direction is not a member of the direction enum; treated as unset
-      direction: p.data.direction || 'left',
-    });
-    return {
-      success: true,
-      // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank transition type is not a member of the transition enum; treated as unset
-      result: { message: `Loaded scene "${p.data.sceneName}" with ${p.data.transitionType || 'fade'} transition` },
-    };
+    const { sceneName } = p.data;
+    const { scenes, activeSceneId } = ctx.store;
+    const scene = scenes.find(({ name }) => name === sceneName) ?? scenes.find(({ id }) => id === sceneName);
+    if (!scene) {
+      return { success: false, error: `There is no scene "${sceneName}". The project has: ${scenes.map(({ name }) => `"${name}"`).join(', ')}.` };
+    }
+    if (scene.id === activeSceneId) return { success: false, error: `The scene "${scene.name}" is open already.` };
+
+    const type = p.data.transitionType ?? 'fade';
+    const duration = type === 'instant' ? 0 : Math.min(p.data.duration ?? 500, MAX_TRANSITION_MS);
+    if (duration > 0) {
+      void ctx.store.startSceneTransition(scene.name, {
+        type,
+        duration,
+        // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank transition color is unset; falls back to the default swatch
+        color: p.data.color || '#000000',
+        direction: p.data.direction ?? 'left',
+      });
+      // It covers the scene completely in the middle.
+      await new Promise((resolve) => { setTimeout(resolve, duration / 2); });
+    }
+    const switched = await sceneManagementHandlers.switch_scene({ sceneId: scene.id }, ctx);
+    return switched.success ? { success: true, result: { message: `Opened scene "${scene.name}"` } } : switched;
   },
 
   /**
