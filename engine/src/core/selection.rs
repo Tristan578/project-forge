@@ -6,6 +6,8 @@
 use bevy::prelude::*;
 use std::collections::HashSet;
 
+use super::entity_id::EntityId;
+
 /// Currently selected entities (supports multi-selection).
 #[derive(Resource, Default, Debug)]
 pub struct Selection {
@@ -98,4 +100,66 @@ pub struct SelectionChangedEvent {
     pub selected_ids: Vec<String>,
     pub primary_id: Option<String>,
     pub primary_name: Option<String>,
+}
+
+/// Take objects that are gone out of the selection, and tell the browser.
+///
+/// A delete removes its objects from the selection itself. But one that is selected later in
+/// the same frame is still there for the query that looks it up, and stayed selected for good
+/// (#10721). Runs in `PostUpdate`, when both have been applied.
+pub fn forget_deleted_objects(
+    mut selection: ResMut<Selection>,
+    ids: Query<&EntityId>,
+    mut changed: MessageWriter<SelectionChangedEvent>,
+) {
+    if selection.entities.iter().all(|&entity| ids.contains(entity)) {
+        return;
+    }
+    let left: Vec<(Entity, String)> =
+        selection.entities.iter().filter_map(|&entity| Some((entity, ids.get(entity).ok()?.0.clone()))).collect();
+    let primary = left.iter().find(|(entity, _)| Some(*entity) == selection.primary).or(left.first()).cloned();
+    selection.clear();
+    for (entity, id) in left {
+        selection.add(entity, id);
+    }
+    if let Some((entity, id)) = primary {
+        selection.add(entity, id);
+    }
+    changed.write(SelectionChangedEvent {
+        selected_ids: selection.selected_ids(),
+        primary_id: selection.primary_id.clone(),
+        primary_name: None,
+    });
+}
+
+#[cfg(test)]
+mod deleted_tests {
+    use super::*;
+
+    #[test]
+    fn a_deleted_object_does_not_stay_selected() {
+        let mut app = App::new();
+        app.init_resource::<Selection>()
+            .add_message::<SelectionChangedEvent>()
+            .add_systems(PostUpdate, forget_deleted_objects);
+        let [kept, gone] = ["kept", "gone"].map(|id| app.world_mut().spawn(EntityId(id.into())).id());
+        let mut selection = app.world_mut().resource_mut::<Selection>();
+        selection.add(kept, "kept".into());
+        selection.add(gone, "gone".into());
+        app.update();
+        assert!(app.world().resource::<Messages<SelectionChangedEvent>>().is_empty(), "nothing is told without a reason");
+
+        app.world_mut().despawn(gone);
+        app.update();
+        let selection = app.world().resource::<Selection>();
+        assert_eq!((selection.primary, selection.primary_id.as_deref()), (Some(kept), Some("kept")));
+        assert_eq!((selection.entities.len(), selection.selected_ids()), (1, vec!["kept".to_string()]));
+
+        app.world_mut().despawn(kept);
+        app.update();
+        assert!(app.world().resource::<Selection>().is_empty());
+        let mut messages = app.world_mut().resource_mut::<Messages<SelectionChangedEvent>>();
+        let last = messages.drain().last().expect("the browser is told");
+        assert_eq!((last.selected_ids, last.primary_id), (vec![], None));
+    }
 }
