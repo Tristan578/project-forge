@@ -58,4 +58,25 @@ test('an object made in five steps is undone and redone as one @engine-smoke', a
 
   await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().redo(); });
   await expect.poll(hero, soon).toEqual(whole);
+
+  // As the assistant's tools do it: everything at once, without waiting for the engine.
+  const crates = await page.evaluate(() => {
+    const { asOneUndoStep, spawnEntity, updateTransform, togglePhysics } = (window.__EDITOR_STORE as Store).getState();
+    return asOneUndoStep('Create level', () => ['Left', 'Right'].map((name, i) => {
+      const crate = spawnEntity('cube', name);
+      if (!crate) throw new Error(`The engine did not spawn ${name}`);
+      updateTransform(crate, 'position', [i * 4 - 2, 1, 0]);
+      togglePhysics(crate, true);
+      return crate;
+    }));
+  });
+  const there = () => page.evaluate((ids) => {
+    const { nodes } = (window.__EDITOR_STORE as Store).getState().sceneGraph;
+    return ids.filter((crate) => Object.hasOwn(nodes, crate)).length;
+  }, crates);
+  await expect.poll(there, soon).toBe(2);
+  await expect.poll(async () => (await history()).undoDescription, soon).toBe('Create level');
+  await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().undo(); });
+  await expect.poll(there, soon).toBe(0);
+  await expect.poll(async () => (await history()).undoDescription, soon).toBe('Add a player');
 });

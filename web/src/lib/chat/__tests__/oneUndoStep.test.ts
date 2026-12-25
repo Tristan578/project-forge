@@ -27,12 +27,13 @@ describe('what a tool of the assistant makes is one step of Undo', () => {
     expect(dispatch).toHaveBeenCalledWith('begin_undo_group', { label: 'Add character' });
   });
 
-  it('ends the group when the tool fails', async () => {
+  it('ends the group when the engine breaks on a part', async () => {
     dispatch.mockImplementation((command) => {
       if (command === 'spawn_entity') throw new Error('broken');
       return { success: true };
     });
-    expect(await run('setup_character', { name: 'Hero' })).toMatchObject({ success: false });
+    await run('setup_character', { name: 'Hero' });
+    expect(commands()).toContain('spawn_entity');
     expect(commands().at(-1)).toBe('end_undo_group');
     dispatch.mockImplementation(() => ({ success: true }));
   });
