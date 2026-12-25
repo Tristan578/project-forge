@@ -8,6 +8,8 @@ export type EntityType = 'cube' | 'sphere' | 'plane' | 'cylinder' | 'cone' | 'to
 
 interface AddEntityMenuProps {
   onSpawn: (type: EntityType) => void;
+  /** The button is at the bottom of a small window: open the menu above it, inside the window. */
+  above?: boolean;
 }
 
 interface MenuItem {
@@ -45,7 +47,7 @@ const allActionItems = [
   ...lightItems.map((item) => ({ id: item.type, label: item.label })),
 ];
 
-export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
+export function AddEntityMenu({ onSpawn, above = false }: AddEntityMenuProps) {
   const [open, setOpen] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -220,7 +222,9 @@ export function AddEntityMenu({ onSpawn }: AddEntityMenuProps) {
           role="menu"
           aria-label="Add entity"
           onKeyDown={handleMenuKeyDown}
-          className="absolute left-full top-0 z-50 ml-2 min-w-[160px] rounded-lg border border-zinc-700 bg-zinc-800 py-1 shadow-xl"
+          className={`z-50 min-w-[160px] rounded-lg border border-zinc-700 bg-zinc-800 py-1 shadow-xl ${
+            above ? 'fixed bottom-14 left-1/2 max-h-[50dvh] -translate-x-1/2 overflow-y-auto' : 'absolute left-full top-0 ml-2'
+          }`}
         >
           {/* Mesh primitives */}
           <div role="group" aria-label="Meshes">

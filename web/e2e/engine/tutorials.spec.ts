@@ -69,15 +69,18 @@ for (const { name, compact, viewport } of layouts) {
     test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
     const reader = new Reader(page);
     const state = <T>(read: string) => page.evaluate<T>(`window.__EDITOR_STORE.getState().${read}`);
-    await page.setViewportSize(layouts[0].viewport);
+    // The question about cookies stands in front of the toolbar of a small window until it is answered.
+    await page.addInitScript(() => localStorage.setItem('forge-cookie-consent', 'false'));
+    await page.setViewportSize(viewport);
     await editor.load();
+    /** An empty scene without a goal, as in a new project. */
     const empty = async () => {
-      expect(await page.evaluate(() => {
-        const store = (window.__EDITOR_STORE as Store).getState();
-        return store.newScene() && store.setCompletionMode('sandbox').ok;
+      // The engine takes no scene before its first frame.
+      await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().newScene())).toBe(true);
+      await expect.poll(() => page.evaluate(() => {
+        const { sceneGraph, setCompletionMode } = (window.__EDITOR_STORE as Store).getState();
+        return !Object.values(sceneGraph.nodes).some(({ name }) => /cube|player/i.test(name)) && setCompletionMode('sandbox').ok;
       })).toBe(true);
-      await expect.poll(() => page.evaluate(() =>
-        Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).some((node) => /cube|player/i.test(node.name)))).toBe(false);
     };
     const openInspector = async () => { if (compact) await reader.button('Inspector').click(); };
     const closeDrawer = async () => { if (compact) await page.mouse.click(20, 200); };
@@ -96,8 +99,6 @@ for (const { name, compact, viewport } of layouts) {
     await empty();
     await page.getByRole('button', { name: 'Help menu' }).click();
     await page.getByRole('menuitem', { name: 'Tutorial: Your First Scene' }).click();
-    // The Help menu is not on a small window; there the welcome screen starts the first tutorial.
-    await page.setViewportSize(viewport);
     await reader.read('Welcome to SpawnForge', () => reader.next(), { points: false });
     await reader.read('Add a Cube', () => add('Cube'));
     await reader.read('Select It', () => reader.clickScene());

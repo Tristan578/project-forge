@@ -133,6 +133,13 @@ export const useEditorStore = create<EditorState>()((...args) => ({
 
 // Scene/project transitions can begin before the engine publishes its new graph.
 // Subscribe once, synchronously, so captures need no lazy-store-import window.
+// Physics belongs to the selected object, and the engine only reports it for one that has some.
+// `physicsEvents.ts` waits for the selection, so what it reports for the new object comes after this.
+useEditorStore.subscribe((state, previous) => {
+  if (state.primaryId === previous.primaryId || state.primaryPhysics !== previous.primaryPhysics) return;
+  if (state.primaryPhysics || state.physicsEnabled) useEditorStore.setState({ primaryPhysics: null, physicsEnabled: false });
+});
+
 useEditorStore.subscribe((state, previous) => {
   if (state.projectId !== previous.projectId ||
       state.projectRevision !== previous.projectRevision ||

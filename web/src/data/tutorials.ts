@@ -73,7 +73,8 @@ export interface TutorialFlow {
 
 // Controls that several steps point at. A name in "quotes" in a description is the name of a
 // control as the editor shows it; `e2e/engine/tutorials.spec.ts` follows them word for word.
-const ADD_ENTITY = 'button[aria-label="Add Entity"]';
+/** The open menu, so that the card stands beside it and not on it; else its button. */
+const ADD_ENTITY = ['[role="menu"][aria-label="Add entity"]', 'button[aria-label="Add Entity"]'];
 const VIEWPORT = '#game-canvas';
 const PLAY = '[data-testid="play-controls-play"]';
 const STOP = '[data-testid="play-controls-stop"]';
