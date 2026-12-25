@@ -49,7 +49,7 @@ const EXCUSED = new Map<string, string>([
     + 'response this process ever constructs.',
   ],
   [
-    'src/hooks/useEngine.ts',
+    'src/lib/wasm/steadyDownload.ts',
     'Browser-side. It re-wraps a fetch RESPONSE it received in a progress-'
     + 'tracking stream; nothing is ever sent to a client from here, and there '
     + 'is no server error to leak.',

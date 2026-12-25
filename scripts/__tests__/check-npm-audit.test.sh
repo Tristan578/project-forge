@@ -2864,6 +2864,7 @@ STEPS_EOF
 
   assert_job_key_lines "$ci_exec" "ci.yml" "  ci-gate:
   quality-gates:
+  player-tests:
   observatory-tests:
   command-parity:
   build-nextjs:
@@ -2990,6 +2991,7 @@ STEPS_EOF
       needs-api: ${{ steps.changes.outputs.api }}
       needs-skills: ${{ steps.changes.outputs.skills }}
       needs-observatory: ${{ steps.changes.outputs.observatory }}
+      needs-player: ${{ steps.changes.outputs.player }}
       needs-any-code: ${{ steps.changes.outputs.any-code }}
 OUTPUTS_EOF
   readonly expected_ci_gate_outputs
@@ -3454,7 +3456,7 @@ OUTPUTS_EOF
             scripts/check-source-encoding.sh scripts/__tests__/check-source-encoding.test.sh \
             scripts/__tests__/claude-refs-resolve.test.sh \
             scripts/__tests__/e2e-tag-routing.test.sh \
-            scripts/__tests__/windows-suite-runner.test.sh \
+            scripts/windows-suite-part.sh scripts/__tests__/windows-suite-runner.test.sh \
             scripts/__tests__/lib/platform.sh scripts/__tests__/platform-contract.test.sh \
             scripts/changeset-version.sh scripts/__tests__/changeset-version.test.sh \
             scripts/__tests__/pr-workitem-check.test.sh \
@@ -3643,7 +3645,7 @@ fi
 # It is a pin whose evidence is the artifact's own text (round 30's lesson), not
 # one that consumes the audited program's output. Regenerate after editing any
 # fixture: the failure message prints the observed value, which IS the new pin.
-readonly SELF_EXEC_EXPECTED_DROP=700
+readonly SELF_EXEC_EXPECTED_DROP=707
 self_exec_total="$(awk 'END { print NR }' "$SELF")"
 self_exec_kept="$(awk 'END { print NR }' <<<"$SELF_EXEC")"
 self_exec_dropped=$(( self_exec_total - self_exec_kept ))
@@ -3993,7 +3995,7 @@ IFS= read -r -d '' expected_steps_3 <<'STEPS_EOF' || true
             scripts/check-source-encoding.sh scripts/__tests__/check-source-encoding.test.sh \
             scripts/__tests__/claude-refs-resolve.test.sh \
             scripts/__tests__/e2e-tag-routing.test.sh \
-            scripts/__tests__/windows-suite-runner.test.sh \
+            scripts/windows-suite-part.sh scripts/__tests__/windows-suite-runner.test.sh \
             scripts/__tests__/lib/platform.sh scripts/__tests__/platform-contract.test.sh \
             scripts/changeset-version.sh scripts/__tests__/changeset-version.test.sh \
             scripts/__tests__/pr-workitem-check.test.sh \
@@ -4215,15 +4217,17 @@ IFS= read -r -d '' expected_steps_5 <<'STEPS_EOF' || true
           PUSH_HEAD_SHA: ${{ github.sha }}
           DISPATCH_SHA: ${{ github.sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/resolve-ci-diff-range.sh
       - name: Detect changed paths
         id: changes
         env:
           BASE_SHA: ${{ steps.refs.outputs.base-sha }}
           HEAD_SHA: ${{ steps.refs.outputs.head-sha }}
+          PROVEN: ${{ steps.refs.outputs.proven }}
         run: |
-          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
-          web=false; web_build_inputs=false; engine=false; mcp=false; ci=false; docs=false; design=false; hooks=false; deps=false; agentic=false; onboarding=false; codex=false; ghaw=false; api=false; skills=false; observatory=false
+          CHANGED=$(git -c core.quotePath=false diff --no-renames --name-only "$BASE_SHA" "$HEAD_SHA")
+          web=false; web_build_inputs=false; engine=false; mcp=false; ci=false; docs=false; design=false; hooks=false; deps=false; agentic=false; onboarding=false; codex=false; ghaw=false; api=false; skills=false; observatory=false; player=false
           echo "$CHANGED" | grep -qE '^web/|^docs/capability-matrix\.md$' && web=true
           echo "$CHANGED" | grep -qE '^web/|^packages/ui/|(^|/)package\.json$|^package-lock\.json$|^\.node-version$|^\.github/workflows/quality-gates\.yml$|^scripts/(__tests__/)?lighthouse-delta\.|^\.lighthouserc\.js$' && web_build_inputs=true
           echo "$CHANGED" | grep -qE '^engine/|^\.transform-gizmo-fork/' && engine=true
@@ -4240,6 +4244,9 @@ IFS= read -r -d '' expected_steps_5 <<'STEPS_EOF' || true
           echo "$CHANGED" | grep -qE '^\.github/workflows/.*\.md$|^\.github/workflows/.*\.lock\.yml$|^\.github/aw/|^scripts/check-ghaw-lock-sync\.sh$|^scripts/get-ghaw-compiler-version\.sh$|^scripts/__tests__/check-ghaw-lock-sync\.test\.sh$' && ghaw=true
           echo "$CHANGED" | grep -qE '^web/src/app/api/|^docs/api/openapi\.json$|^docs/api/openapi-internal-routes\.json$|^scripts/check-openapi-route-sync\.sh$|^scripts/__tests__/check-openapi-route-sync\.test\.sh$' && api=true
           echo "$CHANGED" | grep -q '^tools/observatory/' && observatory=true
+          player=$(node scripts/player-changes.mjs <<<"$CHANGED") || player=""
+          case "$player" in true|false) ;; *) echo "::error::scripts/player-changes.mjs did not say whether the published-game player changed."; exit 1 ;; esac
+          if [ "$PROVEN" = "true" ]; then player=false; fi
           any_code=false
           if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
             any_code=true
@@ -4261,11 +4268,12 @@ IFS= read -r -d '' expected_steps_5 <<'STEPS_EOF' || true
             echo "api=$api"
             echo "skills=$skills"
             echo "observatory=$observatory"
+            echo "player=$player"
             echo "any-code=$any_code"
           } >> "$GITHUB_OUTPUT"
           echo "Changed paths detected:"
-          echo "  web=$web engine=$engine mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory any-code=$any_code"
-          if [ "$any_code" = "false" ] && [ "$hooks" = "false" ] && [ "$deps" = "false" ] && [ "$api" = "false" ] && [ "$skills" = "false" ] && [ "$observatory" = "false" ]; then
+          echo "  web=$web engine=$engine mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory player=$player any-code=$any_code"
+          if [ "$any_code" = "false" ] && [ "$hooks" = "false" ] && [ "$deps" = "false" ] && [ "$api" = "false" ] && [ "$skills" = "false" ] && [ "$observatory" = "false" ] && [ "$player" = "false" ]; then
             echo "No relevant changes — downstream jobs will be skipped"
           fi
 STEPS_EOF

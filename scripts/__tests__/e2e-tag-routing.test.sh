@@ -329,6 +329,13 @@ declared=""
 for cfg in "$WEB_DIR"/playwright*.config.ts; do
   [ -f "$cfg" ] || continue
   base="$(basename "$cfg")"
+  # playwright.perf.config.ts names no project: people run it by hand on their own GPU
+  # (docs/guides/performance-fixture-capture.md).
+  if [ "$base" != "playwright.perf.config.ts" ] && ! grep -qE "^[[:space:]]*name: '[^']+'" "$cfg"; then
+    # Written on one line, or in some other way, a project is invisible here, and
+    # nothing below would say that no workflow runs it.
+    fail "${base} declares no project that this suite can find — write each project's name: on a line of its own"
+  fi
   while IFS= read -r name; do
     [ -n "$name" ] && declared="${declared}${base}:${name}"$'\n'
   done < <(grep -oE "^[[:space:]]*name: '[^']+'" "$cfg" | sed -E "s/.*name: '([^']+)'/\1/")
@@ -340,7 +347,7 @@ unresolved=""
 # below as an expansion someone forgot to double-quote (SC2016) -- the CI
 # CI lint step runs at default severity, where an info finding is a red job.
 matrix_ref_prefix='$'"{{"
-for wf in "$CI_YML" "$CD_YML" "$(dirname "$CI_YML")/quality-gates.yml"; do
+for wf in "$CI_YML" "$CD_YML" "$(dirname "$CI_YML")/quality-gates.yml" "$(dirname "$CI_YML")/player-host-test.yml"; do
   [ -f "$wf" ] || continue
   while IFS= read -r line; do
     cfg="$(grep -oE -- '--config[= ]+[^ ]+' <<<"$line" | head -1 | sed -E 's/--config[= ]+//')"
