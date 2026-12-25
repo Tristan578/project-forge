@@ -30,7 +30,7 @@ interface GameWindow {
  * - `sweep`: keep a key down until the round is over, going from side to side.
  * - `strike`: stay next to `at`, pressing a key again and again until the round is over,
  *   or until the screen says `until`. `by` is who strikes, if it is not `who`.
- * - `crash`: fly up into everything until the screen says this.
+ * - `crash`: fly up and down through everything until the screen says this.
  * - `hurt`: walk right until something sends the player back to this x.
  * - `reads`: wait until the screen says this.
  */
@@ -180,10 +180,12 @@ function playThrough(page: Page, game: Game): Promise<string[]> {
         }
         if (move.until) await until(move.until, () => reads(move.until ?? ''));
       } else if ('crash' in move) {
-        let side = 1;
+        let [side, up] = [1, 1];
         await until(move.crash, () => {
-          if ((at()?.x ?? 0) * side > 6.5) side = -side;
-          hold(['ArrowUp', side > 0 ? 'ArrowRight' : 'ArrowLeft']);
+          const { x, y } = at() ?? { x: 0, y: 0 };
+          if (x * side > 6.5) side = -side;
+          if (y * up > 6) up = -up;
+          hold([up > 0 ? 'ArrowUp' : 'ArrowDown', side > 0 ? 'ArrowRight' : 'ArrowLeft']);
           return reads(move.crash);
         });
         hold([]);
