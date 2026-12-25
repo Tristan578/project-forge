@@ -25,7 +25,7 @@ namespace set).
 | Function | Returns | Description |
 |----------|---------|-------------|
 | `forge.getTransform(entityId)` | `{position, rotation, scale} \| null` | Get entity transform |
-| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position |
+| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position. In Play, a jump of more than half a unit stops a physics object: it stays where you put it, until something moves it again. Small steps in every frame do not stop it, so it still falls. |
 | `forge.setRotation(entityId, x, y, z)` | `void` | Set absolute rotation (euler degrees) |
 | `forge.setScale(entityId, x, y, z)` | `void` | Set absolute scale |
 | `forge.translate(entityId, dx, dy, dz)` | `void` | Move relative to current position |
@@ -313,7 +313,7 @@ function onUpdate() {
 | Property | Type | Description |
 |----------|------|-------------|
 | `forge.time.delta` | `number` | Seconds since last frame, at most 0.1 |
-| `forge.time.elapsed` | `number` | Seconds since Play started |
+| `forge.time.elapsed` | `number` | Seconds since the scripts started, in real time. Use this for a countdown: on a slow device the sum of all `dt` falls behind. Not in exported games yet |
 
 ## forge.state
 

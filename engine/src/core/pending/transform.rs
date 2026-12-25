@@ -67,6 +67,8 @@ pub struct ReparentRequest {
     pub entity_id: String,
     pub new_parent_id: Option<String>,
     pub insert_index: Option<usize>,
+    /// Echoed on the event that answers this request.
+    pub request_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
