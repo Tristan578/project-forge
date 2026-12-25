@@ -128,9 +128,9 @@ declare namespace forge {
     function applyForce(entityId: string, forceX: number, forceY: number): void;
     /** Apply an instant impulse (2D) */
     function applyImpulse(entityId: string, impulseX: number, impulseY: number): void;
-    /** Get current velocity (2D) */
+    /** Get current velocity (2D). At present this always answers null, because the engine does not send the speed yet */
     function getVelocity(entityId: string): { x: number; y: number } | null;
-    /** Get current angular velocity (radians per second) */
+    /** Get current angular velocity (radians per second). At present this always answers null, as getVelocity does */
     function getAngularVelocity(entityId: string): number | null;
     /** Set both components of the linear velocity */
     function setVelocity(entityId: string, vx: number, vy: number): void;
