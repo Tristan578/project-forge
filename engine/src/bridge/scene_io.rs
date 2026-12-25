@@ -152,7 +152,9 @@ pub(super) fn apply_scene_export(
     // strand every caller but one waiting on an id that is never emitted.
     let requests: Vec<_> = std::mem::take(&mut pending.scene_export_requests);
 
-    let authored = snapshot.authored(*mode, requests.iter().any(|request| request.editing));
+    // Since this system ran last, which is in the last frame.
+    let mode_changed = mode.is_changed() && !mode.is_added();
+    let authored = snapshot.authored(*mode, mode_changed, requests.iter().any(|request| request.editing));
     let audio_buses = authored.map_or(&*bus_config, |scene| &scene.audio_buses);
     let mut snapshots = authored.map(|scene| scene.entities.clone()).unwrap_or_default();
 

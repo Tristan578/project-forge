@@ -91,6 +91,7 @@ function setupStore(overrides: {
   projectType?: '2d' | '3d';
   sceneGraph?: { nodes: Record<string, { components: string[] }>; rootIds: string[] };
   skeletons2d?: Record<string, unknown>;
+  engineMode?: 'edit' | 'play' | 'paused';
 } = {}) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => {
@@ -109,6 +110,7 @@ function setupStore(overrides: {
       projectType: overrides.projectType ?? '3d',
       sceneGraph: overrides.sceneGraph ?? { nodes: { 'ent-1': { components: [] } }, rootIds: ['ent-1'] },
       skeletons2d: overrides.skeletons2d ?? {},
+      engineMode: overrides.engineMode ?? 'edit',
     };
     return selector(state);
   });
@@ -203,6 +205,21 @@ describe('InspectorPanel', () => {
     expect(screen.getByTestId('vec3-Position')).toBeInTheDocument();
     expect(screen.getByTestId('vec3-Rotation')).toBeInTheDocument();
     expect(screen.getByTestId('vec3-Scale')).toBeInTheDocument();
+  });
+
+  it.each(['play', 'paused'] as const)('says when the details come back, and shows no empty parts, in %s', (engineMode) => {
+    setupStore({ primaryTransform: null, engineMode });
+    render(<InspectorPanel />);
+    expect(screen.getByText('MyCube')).toBeInTheDocument();
+    expect(screen.getByText(/come back when you press Stop/)).toBeInTheDocument();
+    expect(screen.queryByText('PhysicsInspector')).toBeNull();
+    expect(screen.queryByText(/Waiting for engine/)).toBeNull();
+  });
+
+  it('shows the details that are known while a game runs', () => {
+    setupStore({ engineMode: 'play' });
+    render(<InspectorPanel />);
+    expect(screen.getByText('PhysicsInspector')).toBeInTheDocument();
   });
 
   // ── Loading skeleton ──────────────────────────────────────────────────

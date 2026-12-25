@@ -6,10 +6,13 @@ import {
   deleteAutoSaveEntry,
   startAutoSave,
   holdRecoveryCopy,
+  isRecoveryExportNeeded,
   isRecoverySettling,
   keepRecoveryCopy,
   recoveryProjectOpening,
   recoverySceneLoaded,
+  recoverySceneReplaced,
+  recoverySceneSwitched,
   AUTO_SAVE_INTERVAL_MS,
   type AutoSaveEntry,
   type AutoSaveState,
@@ -162,14 +165,16 @@ describe('autoSave', () => {
 
   describe('opening a project', () => {
     const kept = () => mockSave.mock.calls.map((call) => (JSON.parse(call[1]) as AutoSaveEntry).sceneJson);
-    const exportScene = (json: string, editorDataEdited = false) => keepRecoveryCopy(json, 'My Scene', makeState(), editorDataEdited);
+    const exportScene = (json: string, editorDataEdited = false, sceneModified = true) =>
+      keepRecoveryCopy(json, 'My Scene', makeState({ sceneModified }), editorDataEdited);
+    const exportUnedited = (json: string) => exportScene(json, false, false);
 
     it('keeps nothing until the project differs from how it was opened', () => {
       recoveryProjectOpening();
       exportScene('starter scene');
       recoverySceneLoaded();
       expect(isRecoverySettling()).toBe(true);
-      exportScene('as opened');
+      exportUnedited('as opened');
       expect(isRecoverySettling()).toBe(false);
       exportScene('as opened');
       expect(kept()).toEqual([]);
@@ -187,12 +192,28 @@ describe('autoSave', () => {
       expect(kept()).toEqual(['opened, with a new HUD']);
     });
 
-    it('counts any other load as an unsaved change', () => {
+    it('keeps edits of the scene made before the project had settled', () => {
       recoveryProjectOpening();
       recoverySceneLoaded();
-      exportScene('as opened');
+      exportScene('edited at once');
+      expect(kept()).toEqual(['edited at once']);
+    });
+
+    it('counts any other load as an unsaved change, once, and another scene of the project as none', () => {
+      recoveryProjectOpening();
       recoverySceneLoaded();
-      exportScene('imported file');
+      exportUnedited('as opened');
+      expect(isRecoveryExportNeeded()).toBe(false);
+      recoverySceneReplaced();
+      expect(isRecoveryExportNeeded()).toBe(true);
+      recoverySceneLoaded();
+      exportUnedited('imported file');
+      exportUnedited('imported file');
+      expect(isRecoveryExportNeeded()).toBe(false);
+      recoverySceneReplaced();
+      recoverySceneSwitched();
+      expect(isRecoveryExportNeeded()).toBe(false);
+      exportUnedited('level 2');
       expect(kept()).toEqual(['imported file']);
     });
 
