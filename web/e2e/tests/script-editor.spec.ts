@@ -75,7 +75,7 @@ test.describe('Code editor under the production policy @ui', () => {
       const field = page.getByRole('textbox', { name: 'Script code' });
       await expect(field).toHaveValue('let score = 1;');
       await field.fill('let score = 2;');
-      await page.getByTitle('Save (Ctrl+S)').last().click();
+      await page.getByTitle('Save (Ctrl+S, or Cmd+S on a Mac)').last().click();
       expect(await page.evaluate(() =>
         (window.__EDITOR_STORE as typeof useEditorStore).getState().allScripts['player']?.source)).toBe('let score = 2;');
     });

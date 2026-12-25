@@ -211,21 +211,8 @@ test('checks the policy of /play after the deployment', () => {
 
 // ---- player-host-test.yml
 
-test('the workflow always reports, and knows every file of the player', async () => {
-  const workflow = YAML.parse(read('.github/workflows/player-host-test.yml'));
-  assert.equal(workflow.on.pull_request?.paths, undefined);
-  assert.equal(workflow.jobs.test.if, undefined);
-  assert.equal(workflow.jobs.test['continue-on-error'], undefined);
-
+test('the list of changes knows every file of the player', async () => {
   const { buildPlayer } = createRequire(import.meta.url)(path.join(ROOT, 'web/scripts/build-player.cjs'));
-  // The work is skipped only after a clear "no". A step without an id, or one that says
-  // nothing, must not make the check green.
-  const { steps: all } = workflow.jobs.test;
-  const decide = all.findIndex(({ id }) => id === 'changes');
-  assert.match(all[decide].run, /player-changes\.mjs/);
-  assert.ok(all.length > decide + 5);
-  for (const step of all.slice(decide + 1)) assert.equal(step.if, "steps.changes.outputs.changed != 'false'", step.name);
-
   const { inputs, workerInputs } = await buildPlayer('test', path.join(work, 'built'));
   assert.ok(inputs.length > 5 && workerInputs.length > 5);
   // Packages change with package-lock.json, which is in the list.
@@ -241,14 +228,50 @@ test('the workflow always reports, and knows every file of the player', async ()
   for (const known of PLAYER_PATHS) assert.ok(tracked.some((file) => file === known || (known.endsWith('/') && file.startsWith(known))), known);
 });
 
-test('a list of changes that is empty is an error, not "nothing changed"', () => {
-  const run = (input) => {
-    const output = path.join(work, 'changes');
-    writeFileSync(output, '');
-    const { status } = spawnSync(process.execPath, [path.join(ROOT, 'scripts/player-changes.mjs')], { input, env: { ...process.env, GITHUB_OUTPUT: output } });
-    return [status, readFileSync(output, 'utf8')];
-  };
-  assert.deepEqual(run('docs/a.md\nweb/src/player/main.ts\n'), [0, 'changed=true\n']);
-  assert.deepEqual(run('docs/a.md\n'), [0, 'changed=false\n']);
-  assert.deepEqual(run(''), [1, '']);
+test('the list of changes knows every file that the browser tests are made of', async () => {
+  const require = createRequire(path.join(ROOT, 'web/package.json'));
+  const { metafile } = await require('esbuild').build({
+    absWorkingDir: path.join(ROOT, 'web'), outdir: 'unused', bundle: true, write: false, metafile: true, packages: 'external', platform: 'node', format: 'esm', logLevel: 'silent',
+    // The spec bundles the second one itself, so it does not import it.
+    entryPoints: ['e2e/player/player-origin.spec.ts', 'src/components/play/PlayerFrame.tsx', 'playwright.player.config.ts'],
+  });
+  const files = Object.keys(metafile.inputs).map((input) => `web/${input}`);
+  assert.ok(files.includes('web/src/lib/security/csp.ts'));
+  assert.deepEqual(files.filter((file) => !isPlayerPath(file)), []);
+});
+
+// Here, and not beside the other pins of the workflow (check-ci-success.test.sh): that suite
+// does not run for a pull request that changes only the config.
+test('the browser tests run in three engines, all of them, once', async () => {
+  const { default: config } = await import('../../web/playwright.player.config.ts');
+  const { devices } = createRequire(path.join(ROOT, 'web/package.json'))('@playwright/test');
+  // An option that is not named here could leave tests out, as testIgnore and grep do.
+  const allowed = ['testDir', 'forbidOnly', 'retries', 'workers', 'timeout', 'reporter', 'use', 'projects'];
+  const own = (value) => Object.keys(value).filter((key) => !key.startsWith('@') && value[key] !== undefined);
+  assert.deepEqual(own(config).filter((key) => !allowed.includes(key)), []);
+  assert.equal(config.testDir, './e2e/player');
+  assert.equal(config.retries, 0, 'an isolation check that passes only on a second attempt is a failure');
+  assert.deepEqual(Object.keys(config.use), ['trace']);
+  assert.deepEqual(config.projects, [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+  ]);
+  assert.deepEqual(config.projects.map(({ use }) => use.defaultBrowserType), ['chromium', 'firefox', 'webkit']);
+  // The tests cannot leave themselves out, or ask for a second attempt, either.
+  assert.doesNotMatch(read('web/e2e/player/player-origin.spec.ts'), /\.(only|skip|fixme|fail|configure)\(/);
+});
+
+test('a list of changes that is empty is not "nothing changed"', () => {
+  const run = (input) => execFileSync(process.execPath, [path.join(ROOT, 'scripts/player-changes.mjs')], { input, encoding: 'utf8' }).trim();
+  assert.equal(run('docs/a.md\nweb/src/player/main.ts\n'), 'true');
+  assert.equal(run('docs/a.md\n'), 'false');
+  assert.equal(run(''), 'true');
+});
+
+test('the check of the host prints nothing but its own answer', () => {
+  const [command, ...args] = steps[CHECK].run.trim().split(' ');
+  assert.equal(command, 'node');
+  const { stderr } = spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', env: { ...process.env, PLAYER_ORIGIN: '', PLAYER_BUILD: '' } });
+  assert.match(stderr, /^::error::check-player-host: [^\n]*\n$/);
 });

@@ -517,7 +517,7 @@ fn a_model_whose_pixels_are_broken_fails_to_load_and_says_so() {
     let failed = body.split("LoadState::Failed(error)").nth(1).and_then(|rest| rest.split("continue;").next()).unwrap();
     assert!(failed.contains("events::emit_model_load_failed("));
     // So that `restore_asset` can bring other bytes.
-    assert!(failed.contains("remove::<GltfSourceHandle>().insert(GltfBytesMissing)"));
+    assert!(failed.contains("try_remove::<GltfSourceHandle>().try_insert(GltfBytesMissing)"));
 }
 
 /// A camera in a model would be a second active one, and could take over the view.
