@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLAYER_SCRIPTS_LOAD_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { MAX_DROPPED_MESSAGES } from '@/lib/scripting/scriptLimits';
 import { WATCHDOG_TIMEOUT_MS } from '@/lib/scripting/scriptRunner';
-import { createGameScripts } from '../gameScripts';
+import { SHOW_WIN_AFTER_MS } from '@/lib/gameSession/gameSession';
+import { MENU_WAIT_MS } from '@/lib/gameUi/menuInput';
+import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
+import { createPlayedGame } from '../playedGame';
 import { createScreen } from '../screen';
 
 type Posted = Record<string, unknown> & { type: string };
@@ -37,9 +40,9 @@ const sent = (command: string) => engine.handle_command.mock.calls.filter(([name
 const failed = vi.fn();
 const text = (id: string) => document.getElementById(id)!.textContent;
 
-function setUp() {
+function setUp(scene: unknown = SCENE) {
   let restart = () => {};
-  const scripts = createGameScripts(SCENE, () => engine, createScreen(() => restart()), failed);
+  const scripts = createPlayedGame(scene, document.querySelector('canvas')!, () => engine, createScreen(() => restart()), failed);
   restart = scripts.restart;
   const mode = (value: string) => scripts.onEvent('ENGINE_MODE_CHANGED', { mode: value });
   const tick = (changedEntities = {}) => scripts.onEvent('PLAY_TICK_DELTA', { inputState, changedEntities });
@@ -68,6 +71,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   FakeWorker.made = [];
   vi.stubGlobal('Worker', FakeWorker);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('CSS', { supports: () => true });
   for (const method of ['error', 'warn', 'info'] as const) vi.spyOn(console, method).mockImplementation(() => {});
   const html = readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script'));
@@ -179,19 +184,27 @@ describe('scripts of a published game', () => {
     expect(text('win')).toBe('');
     worker().say({ type: 'game_win' });
     worker().say({ type: 'game_win' });
+    await passed(SHOW_WIN_AFTER_MS);
     expect(text('win')).toBe('You Win!');
     expect(worker().posted.filter(({ eventName }) => eventName === 'game_win')).toHaveLength(1);
     scripts.stop();
     expect(worker().terminate).toHaveBeenCalled();
   });
 
-  it.each([['the engine', 'a script'], ['a script', 'the engine']])('hear of a win once when %s wins and then %s', async (first) => {
-    const { scripts } = await playing();
-    const engineWins = () => scripts.onEvent('GAME_EVENT', { eventName: 'game_win', sourceEntityId: null, targetEntityId: null });
-    const scriptWins = () => worker().say({ type: 'game_win' });
-    for (const win of first === 'the engine' ? [engineWins, scriptWins] : [scriptWins, engineWins]) win();
-    expect(text('win')).toBe('You Win!');
-    expect(worker().posted.filter(({ eventName }) => eventName === 'game_win')).toHaveLength(1);
+  winsOncePerGame(async () => {
+    const { scripts, mode } = await playing();
+    return {
+      engineWins: () => scripts.onEvent('GAME_EVENT', { eventName: 'game_win', sourceEntityId: null, targetEntityId: null }),
+      scriptWins: () => worker().say({ type: 'game_win' }),
+      playAgain: async () => {
+        scripts.restart();
+        mode('edit');
+        ready();
+        await passed();
+        mode('play');
+      },
+      timesHeard: () => worker().posted.filter(({ eventName }) => eventName === 'game_win').length,
+    };
   });
 
   it('can be played again after a win', async () => {
@@ -199,7 +212,12 @@ describe('scripts of a published game', () => {
     const button = document.getElementById('win-again')!;
     expect(button.hidden).toBe(true);
     worker().say({ type: 'game_win' });
+    await passed(SHOW_WIN_AFTER_MS);
     expect(button.hidden).toBe(false);
+    // Meant for the game, just as the message came.
+    button.click();
+    expect(sent('stop')).toHaveLength(0);
+    await passed(MENU_WAIT_MS);
     // The visitor may still be playing.
     expect(document.activeElement).not.toBe(button);
     button.click();
@@ -383,5 +401,111 @@ describe('scripts of a published game', () => {
     expect(console.warn).toHaveBeenCalledTimes(1);
     for (let i = 0; i < 1000; i += 1) worker().say({ type: 'log', entityId: 'hero', level: 'info', message: 'again' });
     expect(vi.mocked(console.info).mock.calls.length).toBe(200);
+  });
+});
+
+describe('the menus of a published game', () => {
+  const BUTTON = { id: 'b', type: 'button', name: 'go', x: 0, y: 0, width: 20, height: 10, config: { label: 'Go {{n}}', action: { type: 'set_state', key: 'n', value: 1 } } };
+  const withUi = (scene: object) => ({ ...scene, sceneId: 'main', gameUi: JSON.stringify({ screens: [{ id: 'm', name: 'Main', showOnStart: true, blockInput: true, widgets: [BUTTON] }] }) });
+  const button = () => document.querySelector<HTMLButtonElement>('#ui button');
+
+  it('work without scripts, and then nothing waits for a worker', async () => {
+    const { scripts, mode, tick } = setUp(withUi({ entities: [] }));
+    expect(await scripts.ready()).toBe(true);
+    expect(FakeWorker.made).toHaveLength(0);
+    document.getElementById('status')!.focus();
+    mode('play');
+    tick();
+    await passed(400);
+    expect(document.activeElement).toBe(button());
+    button()!.click();
+    await passed(20);
+    expect(button()!.textContent).toBe('Go 1');
+    scripts.restart();
+    document.getElementById('status')!.focus();
+    mode('edit');
+    await passed();
+    mode('play');
+    await passed(20);
+    expect(button()!.textContent).toBe('Go ');
+    // Its menu has the keys in each game, not only in the first one.
+    expect(document.activeElement).toBe(button());
+    scripts.stop();
+    expect(button()).toBeNull();
+    // Nothing of it is left for a page that has ended the game.
+    mode('play');
+    await passed(20);
+    expect(button()).toBeNull();
+  });
+
+  it('show the score and the health of the player without a script', async () => {
+    const gem = { entityId: 'gem', name: 'Gem', gameComponents: { components: [{ type: 'collectible', value: 5, destroyOnCollect: true, rotateSpeed: 0 }] } };
+    const label = { ...BUTTON, config: { label: '{{score}} {{health}}', action: { type: 'none' } } };
+    const { scripts, mode } = setUp({ entities: [gem], sceneId: 'main', gameUi: JSON.stringify({ screens: [{ id: 'm', name: 'Main', showOnStart: true, widgets: [label] }] }) });
+    await scripts.ready();
+    scripts.onEvent('PLAYER_HEALTH_CHANGED', { current: 80, max: 100 });
+    mode('play');
+    scripts.onEvent('GAME_EVENT', { eventName: 'collectible_collected', sourceEntityId: 'gem', targetEntityId: null });
+    await passed(20);
+    expect(button()!.textContent).toBe('5 80');
+    scripts.stop();
+  });
+
+  it('pause the game while one that asks for it is open, and what is destroyed meanwhile is gone', async () => {
+    const ui = { screens: [{ id: 'm', name: 'Main', showOnStart: true, blockInput: true, pausesGame: true, widgets: [{ ...BUTTON, config: { label: 'Go on', action: { type: 'hide_screen', screenId: 'm' } } }] }] };
+    const { scripts, mode, tick } = setUp({ ...SCENE, sceneId: 'main', gameUi: JSON.stringify(ui) });
+    const mayPlay = scripts.ready();
+    ready();
+    await mayPlay;
+    mode('play');
+    tick({ hero: at(1), quiet: at(2) });
+    await passed(400);
+    expect(sent('pause')).toHaveLength(1);
+    mode('paused');
+    button()!.click();
+    await passed();
+    expect(sent('resume')).toHaveLength(1);
+    mode('play');
+    // The engine forgets its frame in a pause too: this one is full, and does not name what is gone.
+    tick({ hero: at(1) });
+    expect(JSON.stringify(worker().posted.findLast(({ type }) => type === 'tick')!.entitiesDelta)).toContain('"removed":["quiet"]');
+    scripts.stop();
+  });
+
+  it('take the place of the message after a win, when one opens for it', async () => {
+    const { scripts, mode } = setUp(withUi({ entities: [] }));
+    await scripts.ready();
+    mode('play');
+    await passed(400);
+    scripts.onEvent('GAME_EVENT', { eventName: 'game_win', sourceEntityId: null, targetEntityId: null });
+    await passed(SHOW_WIN_AFTER_MS);
+    expect(button()).not.toBeNull();
+    expect(text('win')).toBe('');
+    expect(document.getElementById('win-again')!.hidden).toBe(true);
+    scripts.stop();
+  });
+
+  it('know the values of the scripts, and are below the messages of ours', async () => {
+    const { scripts, mode } = setUp(withUi(SCENE));
+    const mayPlay = scripts.ready();
+    ready();
+    await mayPlay;
+    mode('play');
+    worker().say({ type: 'ui_state', changed: [['n', 5]], seen: 0 });
+    await passed(20);
+    expect(button()!.textContent).toBe('Go 5');
+    const all = [...document.body.children].map(({ id }) => id);
+    expect(all.indexOf('ui')).toBeLessThan(Math.min(...['won', 'busy', 'stopped', 'no-scripts', 'start'].map((id) => all.indexOf(id))));
+    scripts.stop();
+  });
+
+  it('do not take the focus from the button that plays again', async () => {
+    const { mode } = setUp(withUi({ entities: [] }));
+    mode('play');
+    await passed(20);
+    mode('edit');
+    expect(stoppedReason()).toBe('The game has ended.');
+    await passed(100);
+    expect(document.activeElement?.id).toBe('again');
   });
 });

@@ -73,7 +73,7 @@ const ACCOUNTED_FOR: Record<string, { calls: number; reason: string }> = {
     reason:
       "fixed object literals built in the file: { preset: 'low' } for set_quality, { projectType: '2d' } for the set_project_type a 2D game sends after the scene is accepted (#10227), and {} for the explicit play whose refusal is a failed start; the scene goes through lib/engine/playSceneLoad.ts (#10196)",
   },
-  'player/gameScripts.ts': {
+  'player/playedGame.ts': {
     calls: 1,
     reason:
       'what the script runner sends, behind its checkCommandPayload; plus fixed {} for play and stop, a camera shake of three checked values, and set_game_camera built from an allowlist (lib/game/gameCameraPayload.ts)',

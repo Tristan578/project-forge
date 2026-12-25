@@ -10,8 +10,12 @@ import { SceneLoadCancelled } from '@/lib/engine/playSceneLoad';
 import { envelope, PROTOCOL_VERSION, readPageMessage, type FrameMessage, type PageMessage, type PlayerFailure } from '@/lib/play/playerMessages';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
 import { readSceneScripts } from '@/lib/scripting/sceneScripts';
-import { createGameScripts, type GameScripts } from './gameScripts';
+import { createPlayedGame, type PlayedGame } from './playedGame';
+import type { Insets } from '@/lib/gameUi/uiRenderer';
 import { createScreen, LOADING, STARTED } from './screen';
+
+/** How long the note about missing parts stays on a game that is being played. */
+export const HIDE_NOTE_AFTER_MS = 8000;
 
 const CANVAS_ID = 'play-canvas';
 
@@ -31,9 +35,10 @@ export function runPlayer(siteOrigins: readonly string[]): void {
   let game: Game | null = null;
   let running: AbortController | null = null;
   let engine: PlayEngineRuntime | null = null;
-  let scripts: GameScripts | null = null;
+  let played: PlayedGame | null = null;
+  let insets: Insets | null = null;
   const screen = createScreen(() => {
-    scripts?.restart();
+    played?.restart();
     canvas.focus();
   });
 
@@ -53,10 +58,11 @@ export function runPlayer(siteOrigins: readonly string[]): void {
     start.hidden = true;
     busy.hidden = false;
     post({ type: 'status', state: 'loading' });
-    // Without them, or when published games may not run any, the engine plays alone.
+    // While published games may not run scripts, the engine plays alone.
     let playing = true;
-    if (mayRun && hasScripts(scene)) {
-      scripts = createGameScripts(scene, () => engine, screen, (reason) => post({ type: 'scripts-stopped', reason }));
+    if (mayRun) {
+      played = createPlayedGame(scene, canvas, () => engine, screen, (reason) => post({ type: 'scripts-stopped', reason }));
+      if (insets) played.setInsets(insets);
     }
     try {
       const started = await startPublishedGame({
@@ -68,11 +74,11 @@ export function runPlayer(siteOrigins: readonly string[]): void {
           onOriginSkipped: () => post({ type: 'origin-skipped' }),
           onOriginUsed: (path) => post({ type: 'engine', backend: backendOf(path), fromCdn: isCdnOrigin(path) }),
         },
-        onEvent: (type, payload) => scripts?.onEvent(type, payload),
+        onEvent: (type, payload) => played?.onEvent(type, payload),
         onRenderError: (payload) => post({ type: 'render-error', payload: payload as Record<string, unknown> }),
         onRefused: (command) => post({ type: 'refused', command }),
         beforePlay: async () => {
-          if (scripts) playing = await scripts.ready();
+          if (played) playing = await played.ready();
           return playing;
         },
         onStage: (next) => { stage = next; },
@@ -86,14 +92,17 @@ export function runPlayer(siteOrigins: readonly string[]): void {
         return;
       }
       screen.say(STARTED);
-      canvas.focus();
+      // It would lie on the game's own HUD.
+      setTimeout(() => { noScripts.hidden = true; }, HIDE_NOTE_AFTER_MS);
+      // Otherwise the game's own menu may have the focus, which the session gives to it.
+      if (!played) canvas.focus();
       post({ type: 'status', state: 'playing' });
     } catch (error) {
       if (abort.signal.aborted || error instanceof SceneLoadCancelled) return;
       // The page gets a code. The words are for whoever looks at the console.
       console.error('[SpawnForge player]', error);
-      scripts?.stop();
-      scripts = null;
+      played?.stop();
+      played = null;
       busy.hidden = true;
       status.textContent = '';
       post({ type: 'failed', reason: stage });
@@ -110,13 +119,16 @@ export function runPlayer(siteOrigins: readonly string[]): void {
       canvas.setAttribute('aria-label', message.title.trim() ? `${message.title}, game` : 'Game');
       start.hidden = false;
       // The visitor would otherwise see a game that does not respond, and no reason.
-      noScripts.hidden = message.scripts || !hasScripts(message.scene);
+      noScripts.hidden = !message.missing && (message.scripts || !hasScripts(message.scene));
       status.textContent = 'Click to play';
       post({ type: 'status', state: 'waiting' });
+    } else if (message?.type === 'insets' && game !== null) {
+      insets = message;
+      played?.setInsets(message);
     } else if (message?.type === 'stop' && game !== null) {
       running?.abort();
-      scripts?.stop();
-      scripts = null;
+      played?.stop();
+      played = null;
       engine?.handle_command('stop', {});
       engine = null;
       start.hidden = true;

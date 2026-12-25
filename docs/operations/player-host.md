@@ -105,13 +105,13 @@ If "The game player could not be reached" appears for every game, look at the ho
 - **For something urgent,** roll back to a deployment from before: `vercel rollback <that deployment's address> --yes --scope tnolan`. Games then run in our own page. Delete the variable as well, or the next deployment turns it on again. A rollback also stops new deployments from going live by themselves until a rolling release completes, and it does not undo a database change: see [deploy-migration-rollback.md](deploy-migration-rollback.md).
 - **Otherwise,** delete the repository variable `PLAYER_ORIGIN` and deploy again.
 
-To stop only the scripts of published games, see the next section.
+To stop only the scripts of published games, and with them their menus and HUDs, see the next section.
 
 Never delete old builds from the bucket while a site that uses them can still be rolled back to.
 
-## Scripts in published games
+## Scripts, menus and HUDs in published games
 
-Published games run their creators' scripts only when the player is on and the PostHog flag `published-game-scripts` is on. It is one switch for all games, and it needs no deployment.
+Published games run their creators' scripts only when the player is on and the PostHog flag `published-game-scripts` is on. It is one switch for all games, and it needs no deployment. **Menus and HUDs follow the same switch:** while it is off, no published game has any, also a game without scripts, and one that starts with a menu starts at once.
 
 **Before you turn it on the first time:**
 
@@ -122,7 +122,7 @@ Published games run their creators' scripts only when the player is on and the P
 
 **Turn it on:** in PostHog, open Feature flags and create `published-game-scripts`, or open it. It must be a boolean flag with one condition set: no filters, and 100% of users. The site cannot evaluate anything else, such as 10% or a filter, and then answers off. Enable it and save.
 
-**Turn it off:** disable the flag there, or set it to 0%.
+**Turn it off:** disable the flag there, or set it to 0%. Menus and HUDs go with the scripts.
 
 **What to expect:** a server reads the flag again before it answers when its last read is more than 30 seconds old. A change therefore arrives everywhere within 30 seconds. Games that are open keep running until they are closed or loaded again.
 

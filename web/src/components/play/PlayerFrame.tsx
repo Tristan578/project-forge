@@ -31,14 +31,17 @@ interface PlayerFrameProps {
   scene: unknown;
   /** Whether the game's scripts may run. */
   scripts: boolean;
+  /** The game has parts that `scene` is without. The frame tells the visitor. */
+  missing: boolean;
   /** Every message but `ready` and `failed`. */
   onMessage: (message: FrameMessage) => void;
   /** Called at most once. The frame is not listened to after it. */
   onFailed: (reason: FrameFailure) => void;
 }
 
-export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene, scripts, onMessage, onFailed }: PlayerFrameProps) {
+export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene, scripts, missing, onMessage, onFailed }: PlayerFrameProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const probeRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -62,7 +65,7 @@ export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene,
           return;
         }
         setReady(true);
-        frame.postMessage(envelope({ type: 'start', title, scene, engineRoot, scripts }), origin);
+        frame.postMessage(envelope({ type: 'start', title, scene, engineRoot, scripts, missing }), origin);
       } else if (message?.type === 'failed') {
         fail(message.reason);
       } else if (message) {
@@ -78,7 +81,33 @@ export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene,
     };
     window.addEventListener('message', listen);
     return stop;
-  }, [origin, engineRoot, title, scene, scripts, onMessage, onFailed]);
+  }, [origin, engineRoot, title, scene, scripts, missing, onMessage, onFailed]);
+
+  // A notch covers part of the page, and only the page can measure it.
+  useEffect(() => {
+    const frame = frameRef.current;
+    const probe = probeRef.current;
+    if (!ready || !frame || !probe) return;
+    const send = () => {
+      const { left, top, right, bottom } = frame.getBoundingClientRect();
+      const { paddingTop, paddingRight, paddingBottom, paddingLeft } = getComputedStyle(probe);
+      const covered = (padding: string, away: number) => Math.max(0, (parseFloat(padding) || 0) - Math.max(0, away));
+      frame.contentWindow?.postMessage(envelope({
+        type: 'insets',
+        top: covered(paddingTop, top), right: covered(paddingRight, window.innerWidth - right),
+        bottom: covered(paddingBottom, window.innerHeight - bottom), left: covered(paddingLeft, left),
+      }), origin);
+    };
+    send();
+    // Turning the phone and full screen change the size of the frame, and with it these.
+    const observer = new ResizeObserver(send);
+    observer.observe(frame);
+    window.addEventListener('resize', send);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', send);
+    };
+  }, [ready, origin]);
 
   return (
     <>
@@ -90,6 +119,11 @@ export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene,
         allow="autoplay; fullscreen; gamepad"
         referrerPolicy="no-referrer"
         className="absolute inset-0 block h-full w-full border-0"
+      />
+      <div
+        ref={probeRef}
+        aria-hidden="true"
+        className="pointer-events-none invisible absolute h-0 w-0 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]"
       />
       {!ready && (
         <div role="status" className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950">

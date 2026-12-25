@@ -148,10 +148,11 @@ const test = base.extend<object, { world: World }>({
             const frames = JSON.parse(search.get('frames'));
             const source = search.get('script');
             const scene = source === null ? ${JSON.stringify(SCENE)}
-              : { ...${JSON.stringify(SCENE)}, entities: [{ entityId: 'hero', name: 'Hero', scriptData: { source, enabled: true } }] };
+              : { ...${JSON.stringify(SCENE)}, entities: [{ entityId: 'hero', name: 'Hero', ...(source && { scriptData: { source, enabled: true } }) }],
+                ...(search.has('ui') && { gameUi: search.get('ui') }) };
             createRoot(document.getElementById('root')).render(frames.map((origin, key) => createElement(PlayerFrame, {
               key, player: { origin, url: origin + '/' + (search.get('build') ?? 'dev') + '/index.html', engineRoot: null }, title: 'My game', scene,
-              scripts: search.get('scripts') !== 'off',
+              scripts: search.get('scripts') !== 'off', missing: false,
               onMessage: (message) => window.messages.push(message), onFailed: (failed) => window.messages.push({ failed }),
             })));
           };
@@ -545,11 +546,45 @@ test('a visitor plays a game with a script: input, movement, HUD and the win mes
   await expect(frame.locator('#win')).toHaveText('You Win!');
 });
 
+test('a visitor uses a menu: with a script, and in a game without one', async ({ page, world }) => {
+  const button = (name: string, y: number, action: object) => ({ id: name, type: 'button', name, x: 10, y, width: 40, height: 15, config: { label: name, action } });
+  const ui = JSON.stringify({ version: 1, screens: [
+    { id: 'main', name: 'Main', showOnStart: true, blockInput: true, widgets: [button('Play', 20, { type: 'hide_screen', screenId: 'main' })] },
+    { id: 'hud', name: 'HUD', showOnStart: true, widgets: [
+      { id: 't', type: 'text', name: 't', x: 0, y: 0, width: 60, height: 10, config: { content: 'Coins: {{coins}}' } },
+      button('Buy', 50, { type: 'call_function', functionName: 'buy' }), button('Reset', 75, { type: 'set_state', key: 'coins', value: 0 }),
+    ] },
+  ] });
+  const more = `&ui=${encodeURIComponent(ui)}`;
+  const script = `function onStart() { forge.state.set('coins', 9); forge.ui.onButton('buy', function () { forge.state.set('coins', forge.state.get('coins') - 5); }); }`;
+  const frame = await playScript(page, world, script, more);
+  const screen = frame.locator('#ui');
+  await expect(frame.getByRole('button', { name: 'Play' })).toBeFocused();
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Enter');
+  await expect(frame.getByRole('dialog')).toHaveCount(0);
+  await expect(frame.locator('canvas')).toBeFocused();
+  await expect(screen).toContainText('Coins: 9');
+  await frame.getByRole('button', { name: 'Buy' }).click();
+  await expect(screen).toContainText('Coins: 4');
+  await frame.getByRole('button', { name: 'Reset' }).click();
+  await expect(screen).toContainText('Coins: 0');
+
+  const workers: string[] = [];
+  page.on('worker', (worker) => workers.push(worker.url()));
+  const quiet = await playScript(page, world, '', more);
+  await page.waitForTimeout(400);
+  await quiet.getByRole('button', { name: 'Play' }).click();
+  await quiet.getByRole('button', { name: 'Reset' }).click();
+  await expect(quiet.locator('#ui')).toContainText('Coins: 0');
+  expect(workers).toEqual([]);
+});
+
 test('with the switch off, the same game plays without its script', async ({ page, world }) => {
   const workers: string[] = [];
   page.on('worker', (worker) => workers.push(worker.url()));
   const frame = await playScript(page, world, JUMPER, '&scripts=off');
-  await expect(frame.getByText("This game's controls and rules may not work here yet.")).toBeVisible();
+  await expect(frame.getByText("Parts of this game do not work here yet.")).toBeVisible();
   await frame.locator('canvas').press('Space', { delay: 100 });
   await page.waitForTimeout(1000);
   await expect(frame.locator('#hud')).toBeEmpty();

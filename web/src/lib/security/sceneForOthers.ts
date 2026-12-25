@@ -34,7 +34,8 @@ const pick = (value: Fields, keys: readonly string[]): Fields =>
  * engine/src/core/scene_file.rs; the play route's test compares the two). A list of what
  * to send, not of what to remove, because the editor keeps its own data in the
  * same object: the prefab library, the music arrangement, and whatever is added
- * next. Add a key here when the player starts to use it; `gameUi` waits for that.
+ * next. Add a key here when the player starts to use it. The menus and HUDs have rules of
+ * their own, and publishing applies them (`lib/play/playerGameUi.ts`).
  * `tilesets` is here for #10566, which adds it to the scene file.
  *
  * The list covers top-level keys only. A new field INSIDE an entity or a tileset is

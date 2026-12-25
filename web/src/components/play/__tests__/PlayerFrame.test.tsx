@@ -27,7 +27,7 @@ const say = (message: FrameMessage, from: { origin?: string; source?: Window | n
   }));
 });
 
-async function open(game: { scripts?: boolean } = { scripts: true }) {
+async function open(game: { scripts?: boolean; missing?: boolean } = { scripts: true }) {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
     ok: true, json: async () => ({ game: { id: '1', title: 'My game', slug: 'g', creatorName: 'Ada', sceneData: SCENE, ...game } }),
   }));
@@ -36,6 +36,7 @@ async function open(game: { scripts?: boolean } = { scripts: true }) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.useFakeTimers();
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -59,14 +60,34 @@ describe('a player on its own origin', () => {
     expect(screen.queryByText('Click to play')).toBeNull();
   });
 
+  it('is told of parts that were not sent, and of what a notch covers of it, also after the phone is turned', async () => {
+    await open({ scripts: true, missing: true });
+    const post = vi.spyOn(frame().contentWindow!, 'postMessage').mockImplementation(() => {});
+    vi.spyOn(frame(), 'getBoundingClientRect').mockReturnValue({ left: 0, top: 40, right: 800, bottom: 600 } as DOMRect);
+    vi.stubGlobal('innerWidth', 800);
+    vi.stubGlobal('innerHeight', 610);
+    const probe = frame().nextElementSibling!;
+    const real = window.getComputedStyle.bind(window);
+    let covered = { paddingTop: '47px', paddingRight: '0px', paddingBottom: '34px', paddingLeft: '0px' };
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => (element === probe ? covered as CSSStyleDeclaration : real(element, pseudo)));
+    say(READY);
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: 'start', missing: true }), PLAYER.origin);
+    // The header of the page is under the notch already.
+    expect(post).toHaveBeenLastCalledWith(envelope({ type: 'insets', top: 7, right: 0, bottom: 24, left: 0 }), PLAYER.origin);
+    covered = { paddingTop: '0px', paddingRight: '47px', paddingBottom: '21px', paddingLeft: '47px' };
+    window.dispatchEvent(new Event('resize'));
+    expect(post).toHaveBeenLastCalledWith(envelope({ type: 'insets', top: 0, right: 47, bottom: 11, left: 47 }), PLAYER.origin);
+  });
+
   it('gets the game when it is ready, once, addressed to its origin', async () => {
     await open();
     const post = vi.spyOn(frame().contentWindow!, 'postMessage').mockImplementation(() => {});
     say(READY);
     say(READY);
-    expect(post).toHaveBeenCalledExactlyOnceWith(
-      envelope({ type: 'start', title: 'My game', scene: SCENE, engineRoot: PLAYER.engineRoot, scripts: true }), PLAYER.origin,
-    );
+    const started = post.mock.calls.filter(([message]) => (message as { type: string }).type === 'start');
+    expect(started).toEqual([[
+      envelope({ type: 'start', title: 'My game', scene: SCENE, engineRoot: PLAYER.engineRoot, scripts: true, missing: false }), PLAYER.origin,
+    ]]);
     expect(screen.queryByText('Loading game...')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(PLAYER_FRAME_READY_TIMEOUT_MS); });
     expect(screen.queryByRole('alert')).toBeNull();
@@ -102,7 +123,7 @@ describe('a player on its own origin', () => {
     await open({});
     const post = vi.spyOn(frame().contentWindow!, 'postMessage').mockImplementation(() => {});
     say(READY);
-    expect(post).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'start', scripts: false }), PLAYER.origin);
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: 'start', scripts: false }), PLAYER.origin);
   });
 
   it('counts its first failure only', async () => {

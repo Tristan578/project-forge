@@ -47,8 +47,10 @@ Published games run the same scripts, on a web domain of their own, once that is
 |---|---|
 | `forge.ai`, `forge.asset`, `forge.leaderboard`, `forge.audio.detectLoopPoints` and `getWaveform` | The call fails with a reason |
 | `forge.scene.load` | Nothing. Only the scene that was open when you published is in the game |
-| `forge.ui.showScreen` and other game UI, `forge.dialogue`, sound, `forge.sprite` animation | Nothing |
+| `forge.dialogue`, sound, `forge.sprite` animation | Nothing |
 | `forge.i18n` | Returns the source text |
+
+Menus, HUDs and all of `forge.ui` work as in the editor's Play, except for minimaps and screens that open with a key.
 
 `forge.log` writes to the browser's console. These stop the game with a message, and the player can start it again:
 

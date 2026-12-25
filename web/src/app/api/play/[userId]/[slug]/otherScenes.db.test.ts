@@ -55,8 +55,8 @@ const params = () => ({ params: Promise.resolve({ userId: author.clerkId, slug: 
 const request = (method: string) => new NextRequest('http://localhost/x', { method, ...(method === 'POST' ? { body: '{}' } : {}) });
 
 describe('the other scenes of a published project', () => {
-  it.each([[true], [false]])('are not in what players get (snapshot stored: %s)', async (hasSnapshot) => {
-    if (hasSnapshot) await sql()`UPDATE published_games SET published_scene_data = (SELECT scene_data FROM projects LIMIT 1)`;
+  it('are not in what players get', async () => {
+    await sql()`UPDATE published_games SET published_scene_data = (SELECT scene_data FROM projects LIMIT 1)`;
     const response = await PLAY(request('GET'), params()) as Response;
     const body = await response.text();
     expect(response.status).toBe(200);
@@ -65,7 +65,12 @@ describe('the other scenes of a published project', () => {
     expect(body).not.toContain('saveId');
   });
 
-  it.each([['play', PLAY, 'GET'], ['a remix', REMIX, 'POST'], ['a fork', FORK, 'POST']] as const)(
+  it('are not found, nor is the draft, in a game without a snapshot', async () => {
+    const response = await PLAY(request('GET'), params()) as Response;
+    expect([response.status, await response.text()]).toEqual([404, '{"error":"Game not found"}']);
+  });
+
+  it.each([['a remix', REMIX, 'POST'], ['a fork', FORK, 'POST']] as const)(
     'are not in %s of a game without a snapshot either, when one of them was open at the last save', async (_what, route, method) => {
       const shown = JSON.stringify({ formatVersion: 3, entities: [], metadata: { name: 'Shown' } });
       const open = JSON.stringify({ formatVersion: 3, entities: [SECRET], metadata: { name: SECRET }, sceneId: 'b' });
