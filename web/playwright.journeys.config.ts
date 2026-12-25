@@ -16,17 +16,22 @@
  * The smoke config greps `@engine-smoke|@engine-ui` and must never gain this
  * tag (a journey there would run without a database), and a journey spec must
  * not also carry `@ui` (the keyless, database-less @ui shard would try to run
- * it). scripts/__tests__/e2e-tag-routing.test.sh pins all three. Today the only
- * member is e2e/tests/engine-journeys-health.spec.ts, which asserts /api/health
- * reports the per-run database `connected`.
+ * it). scripts/__tests__/e2e-tag-routing.test.sh pins all three. The members are
+ * e2e/tests/engine-journeys-health.spec.ts, which asserts /api/health reports the
+ * per-run database `connected`, and e2e/tests/publish-and-play.spec.ts (#10653), in
+ * which a signed-in creator publishes a game and a signed-out stranger plays it.
+ *
+ * SIGNING IN. The build and the server have Clerk keys that belong to no account, and
+ * CLERK_API_URL is a server of this run that signs the tokens itself
+ * (e2e/lib/clerkStandIn.mjs). The app's own check of a session is the real one.
  *
  * VACUITY. A grep that selects zero tests fails in Playwright itself ("No tests
  * found", exit 1), so renaming the tag cannot turn this gate into a green no-op.
  *
  * NOT YET WIRED. The journey evidence reporter (e2e/lib/journeyEvidenceReporter.ts)
  * and the post-run check (scripts/check-journey-evidence.ts) are deliberately
- * absent: the check refuses --min-journeys below 1, and no journey lives here
- * until #10153, which registers the reporter and adds the upload and check steps
+ * absent: `describeJourney()` refuses signed-in tiers until #10266, and no journey with
+ * an evidence record lives here until #10153, which registers the reporter and adds the upload and check steps
  * exactly as test-e2e-engine-smoke has them.
  *
  * Requirements (the CI job handles these):
@@ -91,10 +96,21 @@ export default defineConfig({
     },
   ],
 
-  webServer: {
-    command: 'npx next start',
-    url: 'http://localhost:3000/api/health',
-    reuseExistingServer: false,
-    timeout: E2E_TIMEOUT_ENGINE_FULL_MS, // generous: WASM assets are large
-  },
+  webServer: [
+    {
+      command: 'npx next start',
+      url: 'http://localhost:3000/api/health',
+      reuseExistingServer: false,
+      timeout: E2E_TIMEOUT_ENGINE_FULL_MS, // generous: WASM assets are large
+      // A production build refuses requests and sessions from any address but its own.
+      env: { STAGING_URL: 'http://localhost:3000' },
+    },
+    {
+      // Says which sign-in tokens are genuine, in place of Clerk (e2e/lib/clerkStandIn.mjs).
+      command: 'node e2e/lib/clerkStandIn.mjs',
+      url: `${process.env.CLERK_API_URL}/v1/jwks`,
+      reuseExistingServer: false,
+      env: { CLERK_STAND_IN_PORT: new URL(process.env.CLERK_API_URL ?? 'http://localhost').port },
+    },
+  ],
 });

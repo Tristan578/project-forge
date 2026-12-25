@@ -2,11 +2,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { showError } from '@/lib/toast';
 import { X, Play, Heart, GitFork, ExternalLink, Share2, Check } from 'lucide-react';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { StarRating } from './StarRating';
 import { CommentSection } from './CommentSection';
-import { showError } from '@/lib/toast';
 import { useCommunityStore } from '@/stores/communityStore';
 import { useRouter } from 'next/navigation';
 

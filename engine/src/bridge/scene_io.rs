@@ -141,13 +141,20 @@ pub(super) fn apply_scene_export(
     if pending.scene_export_requests.is_empty() {
         return;
     }
+    // Since this system ran last, which is in the last frame.
+    let mode_changed = mode.is_changed() && !mode.is_added();
+    // A component whose object was made in the same frame is still on its way. The save was
+    // asked for after it, so it waits for a few frames at most (#10653). Never into a game.
+    if mode.is_edit() && !mode_changed && pending.has_carried_edits() {
+        return;
+    }
     // Drain rather than clear: every queued request gets its own answer below.
     // N requests coalescing into a single event was harmless while no caller
     // could tell events apart, but with correlation ids (PF-1103) it would
     // strand every caller but one waiting on an id that is never emitted.
     let requests: Vec<_> = std::mem::take(&mut pending.scene_export_requests);
 
-    let authored = snapshot.authored(*mode, requests.iter().any(|request| request.editing));
+    let authored = snapshot.authored(*mode, mode_changed, requests.iter().any(|request| request.editing));
     let audio_buses = authored.map_or(&*bus_config, |scene| &scene.audio_buses);
     let mut snapshots = authored.map(|scene| scene.entities.clone()).unwrap_or_default();
 

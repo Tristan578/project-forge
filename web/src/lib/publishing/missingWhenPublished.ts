@@ -77,8 +77,9 @@ export function missingWhenPublished(scene: unknown, { scriptsOn }: PublishedGam
     }
     for (const part of [materialData, spriteData, skeleton2dData]) addTextures(textures, part);
   }
+  if (isRecord(scene.environment) && typeof scene.environment.skyboxAssetId === 'string') textures.add(scene.environment.skyboxAssetId);
   if (models.size > 0) say('models', `${counted(models.size, 'imported model', 'imported models')} will be missing. Imported files are not published yet.`);
-  if (textures.size > 0) say('textures', `${counted(textures.size, 'image', 'images')} on objects, sprites or tiles will be missing. Imported files are not published yet.`);
+  if (textures.size > 0) say('textures', `${counted(textures.size, 'image', 'images')} on objects, sprites or tiles, or as the sky, will be missing. Imported files are not published yet.`);
 
   const scripts = entities.map(({ scriptData }) => scriptData)
     .flatMap((script) => (isRecord(script) && script.enabled === true && typeof script.source === 'string' ? [script.source] : []));

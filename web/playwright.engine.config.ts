@@ -108,10 +108,14 @@ export default defineConfig({
   // health bar: one boot for each, under the default cap.
   // e2e/engine/openProject.spec.ts (#10659) opens the project page, not /dev: the only spec
   // here in which a stored scene waits for the engine. Two boots, for the reload.
+  // e2e/engine/templates.spec.ts (#10670) opens and plays all eleven starter games in two
+  // boots. It raises its cap to E2E_TIMEOUT_PIPELINE_LIVE_MS.
   // e2e/engine/undoDelete.spec.ts (#10579) deletes an object with children and undoes
   // it through the real bridge: one engine boot, under the default cap.
   // e2e/engine/stopRestores.spec.ts (#10608) lets a script delete a child and presses
   // Stop: one engine boot, under the default cap.
+  // e2e/engine/sceneChanged.spec.ts (#10628) checks that an idle scene sends no graph and that
+  // edits mark it as unsaved: two tests with one engine boot each, under the default cap.
   // e2e/engine/saveDuringPlay.spec.ts (#10615) saves while a script changes the scene,
   // while the game is paused, and after Stop: one engine boot, under the default cap.
   // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:

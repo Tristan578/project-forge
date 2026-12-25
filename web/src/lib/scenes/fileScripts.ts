@@ -121,8 +121,14 @@ export function noticeFileScripts(turnedOff: readonly FileScript[], { offer }: {
     dismissToast(id);
   });
 
+  // As they were loaded. A conversation of the file that got a new id has it in the scripts, too (#10602).
+  const { allScripts: opened } = useEditorStore.getState();
+  const loaded = turnedOff.map((script) => ({
+    ...script, source: Object.hasOwn(opened, script.entityId) ? opened[script.entityId].source : script.source,
+  }));
+
   const turnOn = () => {
-    for (const { entityId, source, template } of turnedOff) {
+    for (const { entityId, source, template } of loaded) {
       const { allScripts, setScript } = useEditorStore.getState();
       // Not one that was edited or removed since: that is no longer the file's script.
       if (!Object.hasOwn(allScripts, entityId) || allScripts[entityId].source !== source) continue;

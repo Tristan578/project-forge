@@ -164,9 +164,11 @@ describe('handleTransformEvent', () => {
   });
 
   describe('SCENE_GRAPH_UPDATE', () => {
-    it('calls setFullGraph with payload and marks scene as modified', () => {
-      vi.mocked(useEditorStore.getState).mockReturnValue({ ...useEditorStore.getState(), engineMode: 'edit', sceneGraph: { nodes: {}, rootIds: [] } });
-      const sceneGraph = { nodes: { 'entity-1': { entityId: 'entity-1', name: 'Cube', parentId: null, children: [], components: ['cube'], visible: true } }, rootIds: ['entity-1'] };
+    it('calls setFullGraph with the payload', () => {
+      const sceneGraph = {
+        nodes: { a: { entityId: 'a', name: 'Cube', parentId: null, children: [], components: [], visible: true } },
+        rootIds: ['a'],
+      };
 
       const result = handleTransformEvent(
         'SCENE_GRAPH_UPDATE',
@@ -177,7 +179,6 @@ describe('handleTransformEvent', () => {
 
       expect(result).toBe(true);
       expect(actions.setFullGraph).toHaveBeenCalledWith(sceneGraph);
-      expect(useEditorStore.setState).toHaveBeenCalledWith({ sceneModified: true });
     });
 
     it('does not take what a running game does for an edit', () => {
@@ -1232,6 +1233,7 @@ describe('handleTransformEvent', () => {
 
     it('resets scene state via setState', () => {
       const payload = { name: 'LoadedScene' };
+      vi.mocked(useEditorStore.getState).mockReturnValue({ sceneLoadCount: 4 } as unknown as ReturnType<typeof useEditorStore.getState>);
 
       const result = handleTransformEvent(
         'SCENE_LOADED',
@@ -1243,8 +1245,14 @@ describe('handleTransformEvent', () => {
       expect(result).toBe(true);
       expect(useEditorStore.setState).toHaveBeenCalledWith({
         sceneName: 'LoadedScene',
+        newSceneName: null,
+        sceneLoadCount: 5,
         sceneModified: false,
         openSceneModified: false,
+        canUndo: false,
+        canRedo: false,
+        undoDescription: null,
+        redoDescription: null,
         primaryMaterial: null,
         primaryLight: null,
         primaryPhysics: null,

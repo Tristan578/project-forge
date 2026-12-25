@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { useDialogueStore } from '@/stores/dialogueStore';
 import { deleteScript, saveScript, updateScript } from '@/stores/scriptLibraryStore';
 import { compileGraph } from '@/lib/scripting/graphCompiler';
 import { applyPin, pinForApproval, scriptsOf } from '../approvalPin';
@@ -74,5 +75,35 @@ describe('approval pins', () => {
     }
     for (const broken of [undefined, null, 5]) expect(visual(broken)).toEqual([]);
     expect(scriptsOf('delete_entities', { source }, undefined)).toEqual([]);
+  });
+});
+
+describe('the pin of publish_game', () => {
+  const input = { title: 'Maze', slug: 'maze', projectId: 'from the model', sceneId: 'from the model' };
+  const scenes = [{ id: 'a', name: 'Title', isStartScene: true }, { id: 'b', name: 'Cave', isStartScene: false }];
+  const open = { projectId: 'p', projectName: 'My project', scenes };
+
+  it('has the call publish the project and the scene that the question showed', () => {
+    const pin = pinForApproval('publish_game', input, null, open);
+    expect(pin).toEqual({ game: { projectId: 'p', projectName: 'My project', startScene: { id: 'a', name: 'Title' } } });
+    expect(applyPin('publish_game', input, pin, open)).toEqual({ input: { title: 'Maze', slug: 'maze', projectId: 'p', sceneId: 'a' } });
+  });
+
+  it('says that the person knows about the conversations only when the question said so', () => {
+    const claimed = { ...input, linesArePublic: true };
+    expect(applyPin('publish_game', claimed, pinForApproval('publish_game', claimed, null, open), open)).not.toHaveProperty('input.linesArePublic');
+    useDialogueStore.getState().addTree('Talk', 'Halt!');
+    expect(applyPin('publish_game', input, pinForApproval('publish_game', input, null, open), open)).toHaveProperty('input.linesArePublic', true);
+    useDialogueStore.getState().loadTrees({});
+  });
+
+  it('refuses when something else is open by then', () => {
+    const pin = pinForApproval('publish_game', input, null, open);
+    expect(applyPin('publish_game', input, pin, { ...open, projectId: 'other' })).toEqual({ error: expect.stringContaining('Another project is open now') });
+    const moved = scenes.map((scene) => ({ ...scene, isStartScene: scene.id === 'b' }));
+    expect(applyPin('publish_game', input, pin, { ...open, scenes: moved })).toEqual({ error: expect.stringContaining('starts with another scene') });
+    const none = pinForApproval('publish_game', input, null, { ...open, projectId: null });
+    expect(none).toEqual({ game: null });
+    for (const without of [none, undefined]) expect(applyPin('publish_game', input, without, open)).toEqual({ error: expect.stringContaining('No project was open') });
   });
 });

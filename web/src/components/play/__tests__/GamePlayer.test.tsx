@@ -194,6 +194,20 @@ describe('GamePlayer', () => {
     });
   });
 
+  it('offers no other try for a game that is too big, because that changes nothing', async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 413, json: () => Promise.resolve({ error: 'This game is too big to load.' }) });
+    render(<GamePlayer userId="user-1" slug="big" />);
+    expect(await screen.findByText('This game is too big to load.')).toBeDefined();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByRole('alert').textContent).not.toMatch(/reload/i);
+  });
+
+  it('offers to reload the page after another answer without a game', async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 503, json: () => Promise.resolve({ error: 'Try later.' }) });
+    render(<GamePlayer userId="user-1" slug="busy" />);
+    expect(await screen.findByRole('button', { name: 'Reload the page' })).toBeDefined();
+  });
+
   it('shows Back to SpawnForge link on error', async () => {
     global.fetch = vi.fn().mockResolvedValue({
       ok: false,
