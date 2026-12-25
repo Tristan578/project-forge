@@ -127,6 +127,24 @@ describe('CanvasArea', () => {
 
   // #8887: the render-error notice must be mounted over the viewport, or a
   // stopped viewport is back to freezing with no explanation.
+  it('starts the sounds of the game with Play, and ends them with Stop (#10673)', () => {
+    mockEditorStore();
+    const { rerender } = render(<CanvasArea />);
+    expect(startGameSounds).not.toHaveBeenCalled();
+
+    mockEditorStore({ engineMode: 'play' });
+    rerender(<CanvasArea />);
+    expect(startGameSounds).toHaveBeenCalledTimes(1);
+
+    vi.mocked(stopGameSounds).mockClear();
+    mockEditorStore({ engineMode: 'paused' });
+    rerender(<CanvasArea />);
+    expect(stopGameSounds).not.toHaveBeenCalled();
+    mockEditorStore({ engineMode: 'edit' });
+    rerender(<CanvasArea />);
+    expect(stopGameSounds).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the render-error notice over the viewport when the engine reports one', () => {
     mockEditorStore();
     useRenderErrorStore.getState().reset();

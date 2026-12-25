@@ -9,6 +9,7 @@ import { getWasmModule } from '@/hooks/useEngine';
 import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
+import { startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { InitOverlay } from './InitOverlay';
 import { startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { notePlayStarted, notePlayStopped } from '@/lib/gameParts/startAgain';

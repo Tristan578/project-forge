@@ -31,11 +31,12 @@
 #   DISPATCH_SHA    github.sha                          (workflow_dispatch)
 #   DEFAULT_BRANCH  the repo default branch, e.g. `main`
 #   GITHUB_OUTPUT   step-output file
-#   GH_TOKEN        github.token, to ask what CI already proved   (push only)
+#   GH_TOKEN        github.token, to ask what CI already proved (push), and which
+#                   commit it last passed on (workflow_dispatch on the default branch)
 # Writes: `base-sha=` and `head-sha=` to $GITHUB_OUTPUT, and `proven=true` for a push
 # that CI has already proved (see THE ONE DELIBERATE EMPTY RANGE). Read `proven`, never
-# base = head: a workflow_dispatch on main's tip gives the same pair without any proof,
-# and deploy-drift-dispatch.sh starts exactly that for merges that got no push run.
+# base = head: until #10750 a workflow_dispatch on main's tip gave the same pair without
+# any proof.
 #
 # FAILURE POSTURE — the important part. Every ci-gate output is a grep over the
 # resolved diff. An EMPTY diff is not a safe default: it sets all fourteen
@@ -103,6 +104,23 @@ push_is_proven() {
 }
 
 proven=false
+# Print the newest commit below $1 on the default branch on which CI passed, or, when
+# none of the last PASSED_LOOKBACK has, the oldest of those. Fails when GitHub does not
+# answer. Only a success counts: of 100 runs on main, 35 were cancelled before they
+# started, because a newer merge took their place in the queue, and tested nothing.
+PASSED_LOOKBACK=50
+last_passed_before() {
+  local head="$1" passed commit
+  passed="$("${GH_CLI:-gh}" api "repos/${GITHUB_REPOSITORY:-}/actions/workflows/ci.yml/runs?branch=${DEFAULT_BRANCH}&status=success&per_page=100" \
+    --jq '.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | select(.conclusion == "success") | .head_sha' 2>/dev/null)" || return 1
+  while IFS= read -r commit; do
+    if grep -qxF "$commit" <<<"$passed"; then break; fi
+  done < <(git rev-list --first-parent --skip=1 --max-count="$PASSED_LOOKBACK" "$head")
+  # The loop leaves $commit empty when it runs to its end.
+  [ -n "${commit:-}" ] || commit="$(git rev-list --first-parent --skip=1 --max-count="$PASSED_LOOKBACK" "$head" | tail -n 1)"
+  [ -n "$commit" ] && printf '%s\n' "$commit"
+}
+
 case "$EVENT_NAME" in
   pull_request)
     [ -n "$PR_BASE_SHA" ] || die "pull_request event with an empty base SHA"
@@ -139,6 +157,22 @@ case "$EVENT_NAME" in
     base_sha="$(git merge-base "refs/remotes/origin/${DEFAULT_BRANCH}" "$head_sha" 2>/dev/null)"
     [ -n "$base_sha" ] \
       || die "no merge-base between origin/${DEFAULT_BRANCH} and ${head_sha} — refusing to emit an empty diff range"
+
+    # A commit of the default branch is its own merge-base. deploy-drift-dispatch.sh
+    # starts CI on exactly such a commit, for a merge by a bot that got no push run
+    # (#9640), and with an empty range that run tested almost nothing and was green
+    # (#10750). The base is the last commit on which CI passed, not the parent: two such
+    # merges can land before the next check, and the first one would never be tested.
+    if [ "$base_sha" = "$(git rev-parse --verify --quiet "${head_sha}^{commit}")" ]; then
+      parent_sha="$(git rev-parse --verify --quiet "${head_sha}^")" \
+        || die "${head_sha} is on ${DEFAULT_BRANCH} and has no parent — refusing to emit an empty diff range"
+      if base_sha="$(last_passed_before "$head_sha")"; then
+        echo "::notice title=What this run tests::Everything that changed on ${DEFAULT_BRANCH} since ${base_sha}, the last commit before ${head_sha} on which CI passed (at most ${PASSED_LOOKBACK} commits back)."
+      else
+        base_sha="$parent_sha"
+        echo "::warning title=What this run tests::Only what changed since the parent commit ${base_sha}. GitHub did not say on which commit CI last passed, so earlier merges without a CI run may stay untested."
+      fi
+    fi
     ;;
   "")
     die "EVENT_NAME is unset"
