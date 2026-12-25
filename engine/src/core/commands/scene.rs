@@ -10,7 +10,7 @@ use crate::core::pending::scene::{
     SceneExportRequest, SceneLoadRequest, GltfImportRequest, TextureLoadRequest, RemoveTextureRequest,
     PlaceAssetRequest, DeleteAssetRequest, AudioImportRequest,
 };
-use crate::core::pending::audio::{queue_script_change_from_bridge, ScriptChange};
+use crate::core::object_changes::{change_object, ScriptChange};
 use crate::core::pending_commands::QueryRequest;
 use crate::core::scripting::ScriptData;
 
@@ -375,17 +375,7 @@ fn handle_set_script(payload: serde_json::Value) -> super::CommandResult {
     let data: SetScriptPayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid set_script payload: {}", e))?;
 
-    let change = ScriptChange {
-        entity_id: data.entity_id.clone(),
-        script: Some(ScriptData { source: data.source, enabled: data.enabled, template: data.template }),
-    };
-
-    if queue_script_change_from_bridge(change) {
-        tracing::info!("Queued script update for entity: {}", data.entity_id);
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
-    }
+    change_object(data.entity_id, ScriptChange(Some(ScriptData { source: data.source, enabled: data.enabled, template: data.template })))
 }
 
 /// Handle remove_script command.
@@ -395,12 +385,7 @@ fn handle_remove_script(payload: serde_json::Value) -> super::CommandResult {
         .ok_or("Missing entityId")?
         .to_string();
 
-    if queue_script_change_from_bridge(ScriptChange { entity_id: entity_id.clone(), script: None }) {
-        tracing::info!("Queued script removal for entity: {}", entity_id);
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
-    }
+    change_object(entity_id, ScriptChange(None))
 }
 
 /// Payload for apply_script_template command.
@@ -418,17 +403,7 @@ fn handle_apply_script_template(payload: serde_json::Value) -> super::CommandRes
     let data: ApplyScriptTemplatePayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid apply_script_template payload: {}", e))?;
 
-    let change = ScriptChange {
-        entity_id: data.entity_id.clone(),
-        script: Some(ScriptData { source: data.source, enabled: true, template: Some(data.template.clone()) }),
-    };
-
-    if queue_script_change_from_bridge(change) {
-        tracing::info!("Queued script template '{}' for entity: {}", data.template, data.entity_id);
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
-    }
+    change_object(data.entity_id, ScriptChange(Some(ScriptData { source: data.source, enabled: true, template: Some(data.template.clone()) })))
 }
 
 #[cfg(test)]

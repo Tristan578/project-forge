@@ -5,10 +5,9 @@ use bevy::prelude::*;
 use std::collections::HashMap;
 use crate::core::{
     entity_id::{EntityId, EntityName},
-    history::HistoryStack,
     input::{InputMap, InputState},
     pending_commands::{EntityType, PendingCommands},
-    scripting::{self, ScriptData},
+    scripting::ScriptData,
     engine_mode::EngineMode,
 };
 use crate::bridge::events;
@@ -149,19 +148,6 @@ pub(super) fn emit_play_tick_system(
 
     // Always emit (script runtime needs input state every frame even if no entity changed)
     events::emit_play_tick_delta(&changed, &delta.removed, &input_state);
-}
-
-/// System that sets and removes scripts, in the order that was sent (always-active).
-pub(super) fn apply_script_changes(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&ScriptData>)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    let changes = std::mem::take(&mut pending.script_changes);
-    for (entity_id, script) in scripting::apply_script_changes(changes, &mut commands, &query, &mut history) {
-        events::emit_script_changed(&entity_id, script.as_ref());
-    }
 }
 
 #[cfg(test)]

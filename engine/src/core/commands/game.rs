@@ -1,14 +1,13 @@
 //! Game component and camera command handlers.
 
 use crate::core::pending_commands::{
-    queue_game_component_add_from_bridge, queue_game_component_update_from_bridge,
-    queue_game_component_removal_from_bridge, queue_set_game_camera_from_bridge,
+    queue_set_game_camera_from_bridge,
     queue_remove_game_camera_from_bridge,
     queue_set_active_game_camera_from_bridge, queue_camera_shake_from_bridge,
     queue_mouse_delta_from_bridge,
-    GameComponentAddRequest, GameComponentUpdateRequest, GameComponentRemovalRequest,
     SetGameCameraRequest, RemoveGameCameraRequest, SetActiveGameCameraRequest, CameraShakeRequest, QueryRequest,
 };
+use crate::core::object_changes::{change_object, GameComponentChange};
 
 /// Handle add_game_component command.
 /// Payload: { entityId, componentType, properties? }
@@ -29,13 +28,7 @@ fn handle_add_game_component(payload: serde_json::Value) -> super::CommandResult
 
     let properties_json = properties.to_string();
 
-    let request = GameComponentAddRequest::new(entity_id, component_type, properties_json);
-
-    if queue_game_component_add_from_bridge(request) {
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
-    }
+    change_object(entity_id, GameComponentChange::Add { component_type, properties_json })
 }
 
 /// Handle update_game_component command.
@@ -57,17 +50,7 @@ fn handle_update_game_component(payload: serde_json::Value) -> super::CommandRes
 
     let properties_json = properties.to_string();
 
-    let request = GameComponentUpdateRequest {
-        entity_id,
-        component_type,
-        properties_json,
-    };
-
-    if queue_game_component_update_from_bridge(request) {
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
-    }
+    change_object(entity_id, GameComponentChange::Update { component_type, properties_json })
 }
 
 /// Handle remove_game_component command.
@@ -83,16 +66,7 @@ fn handle_remove_game_component(payload: serde_json::Value) -> super::CommandRes
         .ok_or("Missing componentName")?
         .to_string();
 
-    let request = GameComponentRemovalRequest {
-        entity_id,
-        component_name,
-    };
-
-    if queue_game_component_removal_from_bridge(request) {
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
-    }
+    change_object(entity_id, GameComponentChange::Remove { component_name })
 }
 
 /// Handle list_game_component_types command.

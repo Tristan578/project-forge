@@ -187,9 +187,8 @@ pub struct PendingCommands {
     pub gravity2d_updates: Vec<Gravity2dUpdate>,
     pub debug_physics2d_toggles: Vec<DebugPhysics2dToggle>,
     // audio domain
-    pub script_changes: Vec<ScriptChange>,
-    pub audio_updates: Vec<AudioUpdate>,
-    pub audio_removals: Vec<AudioRemoval>,
+    /// Every change to a component of an object, in one queue: see `core::object_changes`.
+    pub object_changes: Vec<crate::core::object_changes::QueuedObjectChange>,
     pub audio_playback: Vec<AudioPlayback>,
     pub audio_bus_changes: Vec<AudioBusChange>,
     /// One ordered queue for `set` / `toggle` / `remove`, so "the later command
@@ -227,9 +226,6 @@ pub struct PendingCommands {
     /// Undo/redo skeleton re-reports; see `crate::core::skeleton2d::Skeleton2dResync`.
     pub skeleton2d_resyncs: Vec<crate::core::skeleton2d::Skeleton2dResync>,
     // particles domain
-    pub particle_updates: Vec<ParticleUpdate>,
-    pub particle_toggles: Vec<ParticleToggle>,
-    pub particle_removals: Vec<ParticleRemoval>,
     pub particle_playback: Vec<ParticlePlayback>,
     // procedural domain
     pub csg_requests: Vec<CsgRequest>,
@@ -244,9 +240,6 @@ pub struct PendingCommands {
     pub input_binding_updates: Vec<InputBindingUpdate>,
     pub input_preset_requests: Vec<InputPresetRequest>,
     pub input_binding_removals: Vec<InputBindingRemoval>,
-    pub game_component_adds: Vec<GameComponentAddRequest>,
-    pub game_component_updates: Vec<GameComponentUpdateRequest>,
-    pub game_component_removals: Vec<GameComponentRemovalRequest>,
     pub set_game_camera_requests: Vec<SetGameCameraRequest>,
     pub remove_game_camera_requests: Vec<RemoveGameCameraRequest>,
     pub set_active_game_camera_requests: Vec<SetActiveGameCameraRequest>,

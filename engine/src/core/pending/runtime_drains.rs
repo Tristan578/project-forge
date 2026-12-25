@@ -64,6 +64,7 @@ pub(super) mod scan {
         ("core/camera_presets.rs", include_str!("../camera_presets.rs")),
         ("core/entity_factory.rs", include_str!("../entity_factory.rs")),
         ("core/game_camera.rs", include_str!("../game_camera.rs")),
+        ("core/object_changes/queue.rs", include_str!("../object_changes/queue.rs")),
         ("core/reparent.rs", include_str!("../reparent.rs")),
         ("core/simulation_clock.rs", include_str!("../simulation_clock.rs")),
     ];
@@ -523,9 +524,6 @@ mod tests {
         ("lathe_requests", "editor-authoring: lathe"),
         ("array_requests", "editor-authoring: array_entity"),
         ("combine_requests", "editor-authoring: combine_meshes"),
-        ("game_component_adds", "editor-authoring: add_game_component (exported scenes carry their components in scene data)"),
-        ("game_component_updates", "editor-authoring: update_game_component"),
-        ("game_component_removals", "editor-authoring: remove_game_component"),
         ("add_mesh_attachment2d_requests", "editor-authoring: add_skeleton2d_mesh_attachment"),
         ("scene_export_requests", "editor-authoring: export_scene"),
         ("new_scene_requests", "editor-authoring: new_scene"),

@@ -3,37 +3,8 @@
 use super::PendingCommands;
 use crate::core::audio::AudioEffectDef;
 use crate::core::reverb_zone::{ReverbZoneCommand, ReverbZoneResync};
-use crate::core::scripting::ScriptData;
 
 // === Request Structs ===
-
-/// One queue for setting and removing, so that the last one sent counts (#10748).
-#[derive(Debug, Clone)]
-pub struct ScriptChange {
-    pub entity_id: String,
-    /// `None` removes the script.
-    pub script: Option<ScriptData>,
-}
-
-#[derive(Debug, Clone)]
-pub struct AudioUpdate {
-    pub entity_id: String,
-    pub asset_id: Option<String>,
-    pub volume: Option<f32>,
-    pub pitch: Option<f32>,
-    pub loop_audio: Option<bool>,
-    pub spatial: Option<bool>,
-    pub max_distance: Option<f32>,
-    pub ref_distance: Option<f32>,
-    pub rolloff_factor: Option<f32>,
-    pub autoplay: Option<bool>,
-    pub bus: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct AudioRemoval {
-    pub entity_id: String,
-}
 
 #[derive(Debug, Clone)]
 pub struct AudioPlayback {
@@ -87,18 +58,6 @@ pub enum AudioBusChange {
 // === Queue Methods ===
 
 impl PendingCommands {
-    pub fn queue_script_change(&mut self, change: ScriptChange) {
-        self.script_changes.push(change);
-    }
-
-    pub fn queue_audio_update(&mut self, update: AudioUpdate) {
-        self.audio_updates.push(update);
-    }
-
-    pub fn queue_audio_removal(&mut self, removal: AudioRemoval) {
-        self.audio_removals.push(removal);
-    }
-
     pub fn queue_audio_playback(&mut self, playback: AudioPlayback) {
         self.audio_playback.push(playback);
     }
@@ -117,18 +76,6 @@ impl PendingCommands {
 }
 
 // === Bridge Functions ===
-
-pub fn queue_script_change_from_bridge(change: ScriptChange) -> bool {
-    super::with_pending(|pc| pc.queue_script_change(change)).is_some()
-}
-
-pub fn queue_audio_update_from_bridge(update: AudioUpdate) -> bool {
-    super::with_pending(|pc| pc.queue_audio_update(update)).is_some()
-}
-
-pub fn queue_audio_removal_from_bridge(removal: AudioRemoval) -> bool {
-    super::with_pending(|pc| pc.queue_audio_removal(removal)).is_some()
-}
 
 pub fn queue_audio_playback_from_bridge(playback: AudioPlayback) -> bool {
     super::with_pending(|pc| pc.queue_audio_playback(playback)).is_some()

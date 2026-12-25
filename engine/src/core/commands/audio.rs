@@ -3,12 +3,12 @@
 use serde::Deserialize;
 
 use crate::core::pending_commands::{
-    queue_audio_update_from_bridge, queue_audio_removal_from_bridge,
     queue_audio_playback_from_bridge, queue_audio_bus_change_from_bridge,
     queue_reverb_zone_command_from_bridge,
-    AudioUpdate, AudioRemoval, AudioPlayback, AudioBusChange, AudioBusUpdate, AudioBusCreate,
+    AudioPlayback, AudioBusChange, AudioBusUpdate, AudioBusCreate,
     AudioBusDelete, AudioBusEffectsUpdate, QueryRequest,
 };
+use crate::core::object_changes::{change_object, AudioChange, AudioPatch};
 use crate::core::reverb_zone::ReverbZoneCommand;
 
 /// Dispatch audio commands.
@@ -75,8 +75,7 @@ fn handle_set_audio(payload: serde_json::Value) -> super::CommandResult {
     let data: SetAudioPayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid set_audio payload: {}", e))?;
 
-    let update = AudioUpdate {
-        entity_id: data.entity_id.clone(),
+    let patch = AudioPatch {
         asset_id: data.asset_id,
         volume: data.volume,
         pitch: data.pitch,
@@ -89,12 +88,7 @@ fn handle_set_audio(payload: serde_json::Value) -> super::CommandResult {
         bus: data.bus,
     };
 
-    if queue_audio_update_from_bridge(update) {
-        tracing::info!("Queued audio update for entity: {}", data.entity_id);
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
-    }
+    change_object(data.entity_id, AudioChange::Set(patch))
 }
 
 /// Handle remove_audio command.
@@ -104,16 +98,7 @@ fn handle_remove_audio(payload: serde_json::Value) -> super::CommandResult {
         .ok_or("Missing entityId")?
         .to_string();
 
-    let removal = AudioRemoval {
-        entity_id: entity_id.clone(),
-    };
-
-    if queue_audio_removal_from_bridge(removal) {
-        tracing::info!("Queued audio removal for entity: {}", entity_id);
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
-    }
+    change_object(entity_id, AudioChange::Remove)
 }
 
 /// Handle play_audio command.

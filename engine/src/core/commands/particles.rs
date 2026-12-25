@@ -2,13 +2,11 @@
 
 use serde::Deserialize;
 use crate::core::pending_commands::{
-    queue_particle_update_from_bridge,
-    queue_particle_removal_from_bridge,
-    queue_particle_toggle_from_bridge,
     queue_particle_playback_from_bridge,
-    ParticleUpdate, ParticleRemoval, ParticleToggle, ParticlePlayback,
+    ParticlePlayback,
     QueryRequest,
 };
+use crate::core::object_changes::{change_object, ParticleEffectChange};
 use crate::core::partial_change::PartialChange;
 use crate::core::particles::ParticleChange;
 
@@ -48,14 +46,7 @@ fn handle_set_particle(payload: serde_json::Value) -> super::CommandResult {
     let change = ParticleChange::Fields(PartialChange(fields));
     // The effect of the object is not here, but the types of the values can be checked.
     change.apply_to(None).map_err(|e| format!("Invalid set_particle payload: {}", e))?;
-    let update = ParticleUpdate { entity_id: entity_id.clone(), change };
-
-    if queue_particle_update_from_bridge(update) {
-        tracing::info!("Queued particle update for entity: {}", entity_id);
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
-    }
+    change_object(entity_id, ParticleEffectChange::Set(change))
 }
 
 /// Handle remove_particle command.
@@ -66,16 +57,7 @@ fn handle_remove_particle(payload: serde_json::Value) -> super::CommandResult {
         .ok_or("Missing entityId")?
         .to_string();
 
-    let removal = ParticleRemoval {
-        entity_id: entity_id.clone(),
-    };
-
-    if queue_particle_removal_from_bridge(removal) {
-        tracing::info!("Queued particle removal for entity: {}", entity_id);
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
-    }
+    change_object(entity_id, ParticleEffectChange::Remove)
 }
 
 /// Payload for toggle_particle command.
@@ -91,21 +73,7 @@ fn handle_toggle_particle(payload: serde_json::Value) -> super::CommandResult {
     let data: ToggleParticlePayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid toggle_particle payload: {}", e))?;
 
-    let toggle = ParticleToggle {
-        entity_id: data.entity_id.clone(),
-        enabled: data.enabled,
-    };
-
-    if queue_particle_toggle_from_bridge(toggle) {
-        tracing::info!(
-            "Queued particle toggle: {} -> {}",
-            data.entity_id,
-            data.enabled
-        );
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
-    }
+    change_object(data.entity_id, ParticleEffectChange::Switch(data.enabled))
 }
 
 /// Payload for set_particle_preset command.
@@ -130,22 +98,7 @@ fn handle_set_particle_preset(payload: serde_json::Value) -> super::CommandResul
         )
     })?;
 
-    let preset_name = data.preset.clone();
-    let update = ParticleUpdate {
-        entity_id: data.entity_id.clone(),
-        change: ParticleChange::Preset(preset),
-    };
-
-    if queue_particle_update_from_bridge(update) {
-        tracing::info!(
-            "Queued particle preset '{}' for entity: {}",
-            preset_name,
-            data.entity_id
-        );
-        Ok(())
-    } else {
-        Err("PendingCommands resource not initialized".to_string())
-    }
+    change_object(data.entity_id, ParticleEffectChange::Set(ParticleChange::Preset(preset)))
 }
 
 /// Handle play_particle command.
@@ -218,6 +171,7 @@ fn handle_burst_particle(payload: serde_json::Value) -> super::CommandResult {
 
 #[cfg(test)]
 mod tests {
+    use crate::core::object_changes::ObjectChange;
     use super::*;
     use crate::core::parity_util::assert_arm_coverage;
     use crate::core::particles::{ParticleBlendMode, ParticleOrientation, ParticlePreset, SpawnerMode};
@@ -303,6 +257,14 @@ mod tests {
         pending
     }
 
+    /// The one change that was queued, for "emitter-1".
+    fn only_change(pending: &PendingCommands) -> &ParticleEffectChange {
+        let [queued] = &pending.object_changes[..] else { panic!("{} changes", pending.object_changes.len()) };
+        assert_eq!(queued.entity_id, "emitter-1");
+        let ObjectChange::Particles(change) = &queued.change else { panic!("{:?}", queued.change) };
+        change
+    }
+
     /// Panics if the command succeeded — answering `Ok` to a payload it cannot
     /// act on is the exact failure these tests exist to catch.
     fn error_from(command: &str, payload: serde_json::Value) -> String {
@@ -323,10 +285,8 @@ mod tests {
     #[test]
     fn set_particle_queues_the_data_it_was_given() {
         let pending = queue_after("set_particle", set_particle_payload("emitter-1"));
-        assert_eq!(pending.particle_updates.len(), 1);
-        let update = &pending.particle_updates[0];
-        assert_eq!(update.entity_id, "emitter-1");
-        let data = update.change.apply_to(None).unwrap();
+        let ParticleEffectChange::Set(change) = only_change(&pending) else { panic!("nothing set") };
+        let data = change.apply_to(None).unwrap();
         assert_eq!(data.preset, ParticlePreset::Custom);
         assert_eq!(data.max_particles, 1000);
         assert_eq!(data.lifetime_max, 2.0);
@@ -346,15 +306,14 @@ mod tests {
     #[test]
     fn set_particle_keeps_the_entity_id_out_of_the_change() {
         let pending = queue_after("set_particle", set_particle_payload("emitter-1"));
-        let ParticleChange::Fields(change) = &pending.particle_updates[0].change else { panic!("no fields queued") };
+        let ParticleEffectChange::Set(ParticleChange::Fields(change)) = only_change(&pending) else { panic!("no fields queued") };
         assert!(!change.0.contains_key("entityId"));
     }
 
     #[test]
     fn remove_particle_queues_the_entity() {
         let pending = queue_after("remove_particle", json!({"entityId": "emitter-1"}));
-        assert_eq!(pending.particle_removals.len(), 1);
-        assert_eq!(pending.particle_removals[0].entity_id, "emitter-1");
+        assert!(matches!(only_change(&pending), ParticleEffectChange::Remove));
     }
 
     #[test]
@@ -364,9 +323,7 @@ mod tests {
                 "toggle_particle",
                 json!({"entityId": "emitter-1", "enabled": enabled}),
             );
-            assert_eq!(pending.particle_toggles.len(), 1);
-            assert_eq!(pending.particle_toggles[0].entity_id, "emitter-1");
-            assert_eq!(pending.particle_toggles[0].enabled, enabled);
+            assert!(matches!(only_change(&pending), ParticleEffectChange::Switch(on) if *on == enabled));
         }
     }
 
@@ -389,10 +346,7 @@ mod tests {
                 "set_particle_preset",
                 json!({"entityId": "emitter-1", "preset": preset}),
             );
-            assert_eq!(pending.particle_updates.len(), 1);
-            let update = &pending.particle_updates[0];
-            assert_eq!(update.entity_id, "emitter-1");
-            let ParticleChange::Preset(queued) = &update.change else { panic!("`{preset}` queued no preset") };
+            let ParticleEffectChange::Set(ParticleChange::Preset(queued)) = only_change(&pending) else { panic!("`{preset}` queued no preset") };
             assert_eq!(Some(queued), ParticlePreset::from_str(preset).as_ref());
         }
     }
@@ -451,7 +405,7 @@ mod tests {
             }
             other => panic!("get_particle queued the wrong query: {other:?}"),
         }
-        assert!(pending.particle_updates.is_empty());
+        assert!(pending.object_changes.is_empty());
         assert!(pending.particle_playback.is_empty());
     }
 
@@ -556,7 +510,7 @@ mod tests {
         );
         assert!(result.is_err());
         assert!(
-            pending.particle_updates.is_empty(),
+            pending.object_changes.is_empty(),
             "a refused command must not leave work in the queue"
         );
     }
@@ -566,7 +520,7 @@ mod tests {
     #[test]
     fn set_particle_queues_only_the_fields_it_was_given() {
         let pending = queue_after("set_particle", json!({"entityId": "emitter-1", "maxParticles": 2000}));
-        let ParticleChange::Fields(change) = &pending.particle_updates[0].change else { panic!("no fields queued") };
+        let ParticleEffectChange::Set(ParticleChange::Fields(change)) = only_change(&pending) else { panic!("no fields queued") };
         assert_eq!(serde_json::Value::Object(change.0.clone()), json!({"maxParticles": 2000}));
     }
 

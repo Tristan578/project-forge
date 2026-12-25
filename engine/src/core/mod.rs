@@ -50,6 +50,7 @@ pub mod material;
 pub mod mesh_refusals;
 pub mod mesh_simplify;
 pub mod observability;
+pub mod object_changes;
 pub mod object_state;
 pub mod partial_change;
 pub mod particles;

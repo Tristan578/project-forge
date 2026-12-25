@@ -549,7 +549,10 @@ impl Plugin for SelectionPlugin {
                 physics::apply_physics_updates,
             ).chain().in_set(PlayCommandSet))
             .add_systems(Update, physics::apply_force_applications.in_set(PlayCommandSet))
-            .add_systems(Update, scripts::apply_script_changes.in_set(PlayCommandSet))
+            // After the systems that make objects, so that one can be made and changed in one frame.
+            .add_systems(Update, core::object_changes::apply_object_changes.in_set(PlayCommandSet)
+                .after(entity_factory::apply_spawn_requests)
+                .after(sprite::apply_spawn_sprite_requests))
             // 2D Physics systems (always-active, metadata-only).
             //
             // The toggle/update pair is `.chain()`ed, and the order is load-bearing:
@@ -597,11 +600,6 @@ impl Plugin for SelectionPlugin {
                 physics::read_collision_events_2d,
                 physics::apply_raycast_queries,
             ))
-            // Script and audio systems (always-active, split to stay under tuple limit)
-            .add_systems(Update, (
-                audio::apply_audio_updates.in_set(PlayCommandSet),
-                audio::apply_audio_removals.in_set(PlayCommandSet),
-            ))
             .add_systems(Update, (
                 audio::apply_audio_playback,
                 audio::apply_audio_bus_changes.in_set(PlayCommandSet),
@@ -630,9 +628,6 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, entity_factory::apply_delete_requests
                 .in_set(PlayCommandSet)
                 .before(entity_factory::apply_undo_requests))
-            .add_systems(Update, particles::apply_particle_updates.in_set(PlayCommandSet))
-            .add_systems(Update, particles::apply_particle_toggles.in_set(PlayCommandSet))
-            .add_systems(Update, particles::apply_particle_removals.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_playback.in_set(PlayCommandSet));
 
         // WebGPU-only: sync ParticleData to bevy_hanabi GPU effects
@@ -993,11 +988,6 @@ impl Plugin for SelectionPlugin {
                     scene_io::apply_delete_asset,
                     scene_io::apply_audio_import,
                     mesh_ops::apply_instantiate_prefab,
-                ).in_set(PlayCommandSet))
-                .add_systems(Update, (
-                    game::apply_game_component_adds,
-                    game::apply_game_component_updates,
-                    game::apply_game_component_removals,
                 ).in_set(PlayCommandSet))
                 .add_systems(Update, (
                     edit_mode::apply_edit_mode_requests,
