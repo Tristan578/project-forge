@@ -64,7 +64,6 @@ let mockEngineMode = 'edit';
 const mockAllScripts = { hero: { source: '', enabled: true } };
 const mockAddScriptLog = vi.fn();
 const mockSetHudElements = vi.fn();
-const mockSetEngineMode = vi.fn();
 const mockSetGameCamera = vi.fn();
 const mockCameraShake = vi.fn();
 const mockStartSceneTransition = vi.fn();
@@ -105,7 +104,6 @@ vi.mock('@/stores/editorStore', () => ({
       getState: () => ({
         engineMode: mockEngineMode,
         setHudElements: mockSetHudElements,
-        setEngineMode: mockSetEngineMode,
         setGameCamera: mockSetGameCamera,
         cameraShake: mockCameraShake,
         startSceneTransition: mockStartSceneTransition,
@@ -1039,7 +1037,7 @@ describe('useScriptRunner', () => {
         // explains why Play just stopped, and it belongs to no single entity.
         entityId: '*',
         level: 'error',
-        message: expect.stringContaining('timed out'),
+        message: expect.stringContaining('took too long'),
       }),
     );
     expectPlayStopped(mockWasmModule);
@@ -1062,7 +1060,7 @@ describe('useScriptRunner', () => {
       vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS + 1);
     });
 
-    // `mockSetEngineMode` is a bare vi.fn, so no 'edit' render follows: what is
+    // the engine of this test answers nothing, so no 'edit' render follows: what is
     // asserted here is only what the watchdog did on its own. It nulls the
     // worker ref, so the edit-mode branch (guarded on that ref) skips the rest
     // of the teardown — the watchdog has to do all of it.
@@ -1106,7 +1104,7 @@ describe('useScriptRunner', () => {
       vi.advanceTimersByTime(5000);
     });
 
-    // setEngineMode should NOT have been called to switch back to edit
+    // Play should NOT have been stopped
     expect(mockWasmModule.handle_command).not.toHaveBeenCalledWith('stop', {});
   });
 
@@ -1131,7 +1129,7 @@ describe('useScriptRunner', () => {
     }
     // Four acknowledged ticks span 16 s, over three watchdog periods.
     expect(mockWasmModule.handle_command).not.toHaveBeenCalledWith('stop', {});
-    expect(mockAddScriptLog).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('timed out') }));
+    expect(mockAddScriptLog).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('took too long') }));
 
     // A tick that never returns is still caught.
     act(() => {
@@ -1722,7 +1720,7 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
     act(() => {
       vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS);
     });
-    expect(scriptLogMessages()).toContain('Script execution timed out (possible infinite loop). Play mode stopped.');
+    expect(scriptLogMessages()).toContain('The script on "hero" took too long, so Play stopped. It may have an endless loop.');
     expectPlayStopped(mockWasmModule);
     unmount();
   });
@@ -1817,12 +1815,12 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
   });
 
   // Sentry review thread on #10256: the boot-failure branch used to call
-  // setEngineMode('edit') with the failed host still in `workerRef`, leaving
+  // stop() with the failed host still in `workerRef`, leaving
   // it to the edit-mode branch to release. The play-mode branch is guarded on
   // `!workerRef.current`, so a play-mode effect run landing before that
   // teardown found the dead host "running" and started nothing.
   //
-  // How the race is modelled: `mockSetEngineMode` is a bare vi.fn, so the
+  // How the race is modelled: the engine of this test answers nothing, so the
   // store never re-renders with 'edit' and the edit-mode teardown does NOT
   // run. The play-mode effect is then re-run with engineMode still 'play' by
   // giving it a new `wasmModule` identity (one of its real dependencies). That

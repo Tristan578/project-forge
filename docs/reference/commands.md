@@ -325,12 +325,12 @@ Scope: `scene:read` | Token cost: 0
 
 ### `load_scene`
 
-Load a scene from a JSON string (.forge format). Replaces the entire current scene. UI screens and dialogue trees in it are joined with the project's; see "menus".
+Load a scene from a JSON string (.forge format). Replaces the entire current scene. Its scripts arrive turned off, and the person turns on those they trust in the Scripts panel. UI screens and dialogue trees in it are joined with the project's; see "menus".
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `json` | string | Yes | Complete scene JSON in .forge format |
 | `menus` | `"both"` \| `"project"` \| `"incoming"` | No | What to do with the UI screens and dialogue trees in the file, when they differ from the project's. "both" (default) keeps everything, and the project's own theme, "project" leaves out the file's, "incoming" replaces the project's for good. |
+| `json` | string | Yes | Complete scene JSON in .forge format |
 
 **Example:**
 ```json
@@ -714,8 +714,8 @@ Restore a recovery checkpoint by ID, replacing the active project with its snaps
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `checkpointId` | string | Yes | ID of the checkpoint to restore |
 | `menus` | `"both"` \| `"project"` \| `"incoming"` | No | What to do with the UI screens and dialogue trees in the checkpoint, when they differ from the project's. "both" (default) keeps everything, and the project's own theme, "project" leaves out the checkpoint's, "incoming" replaces the project's for good. |
+| `checkpointId` | string | Yes | ID of the checkpoint to restore |
 
 **Example:**
 ```json
@@ -2525,7 +2525,7 @@ Copy a script from the library and attach it to an entity
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `scriptId` | string | Yes | Library script ID or name |
+| `scriptId` | string | Yes | Library script ID, from list_library_scripts. A name is not accepted |
 | `entityId` | string | Yes | Entity to attach the script to |
 
 **Example:**
@@ -2899,7 +2899,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `delete_audio_bus`
 
-Delete a custom audio bus (cannot delete master/default buses)
+Delete an audio bus. The master and sfx buses cannot be deleted. Sounds of a deleted bus play on sfx.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -5469,9 +5469,7 @@ Set which entity is the active game camera for play mode
 ```json
 {
   "command": "set_active_game_camera",
-  "params": {
-    "entityId": "entity_1"
-  }
+  "params": {}
 }
 ```
 
@@ -6141,6 +6139,7 @@ Create a new UI screen (menu or HUD) for the game. Screens belong to the project
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
+| `scenes` | undefined | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 | `name` | string | Yes | Screen name (e.g., 'HUD', 'Pause Menu') |
 | `preset` | `"blank"` \| `"hud"` \| `"main_menu"` \| `"pause_menu"` \| `"game_over"` \| `"inventory"` \| `"dialog"` | No | Optional screen preset with pre-built widgets |
 | `showOnStart` | boolean | No | Auto-show when Play mode starts |
@@ -6148,7 +6147,6 @@ Create a new UI screen (menu or HUD) for the game. Screens belong to the project
 | `backgroundColor` | string | No | Screen backdrop color (CSS color string) |
 | `blockInput` | boolean | No | Make it a menu: it has the keys and clicks while it is open. Leave it off for a HUD. |
 | `pausesGame` | boolean | No | The game stands still while the screen is open, as in a pause menu. |
-| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 
 **Example:**
 ```json
@@ -6230,6 +6228,7 @@ Update screen properties (name, transition, visibility settings, and the scenes 
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
+| `scenes` | undefined | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 | `screenId` | string | Yes | Screen ID or name |
 | `name` | string | No |  |
 | `showOnStart` | boolean | No |  |
@@ -6239,7 +6238,6 @@ Update screen properties (name, transition, visibility settings, and the scenes 
 | `pausesGame` | boolean | No | The game stands still while the screen is open, as in a pause menu. |
 | `transition` | object | No |  |
 | `zIndex` | number | No |  |
-| `scenes` | `"all"` \| string[] | No | Scenes the screen shows in: "all" (the default), or a list of scene names or IDs. Use a list for a main menu, which does not belong in every level. |
 
 **Example:**
 ```json
@@ -6271,7 +6269,7 @@ Add a widget to a UI screen
 | `anchor` | `"top_left"` \| `"top_center"` \| `"top_right"` \| `"center_left"` \| `"center"` \| `"center_right"` \| `"bottom_left"` \| `"bottom_center"` \| `"bottom_right"` | No |  |
 | `constraints` | object | No | Responsive layout constraints (ui.FR-1.OP-01). Pixel offsets from the anchor plus optional min/max pixel size bounds. Omitted sub-fields are preserved when updating an existing widget; bounds keep core actions tappable (e.g. 44px) from mobile to desktop. |
 | `parentWidgetId` | string | No | Parent widget ID for nesting |
-| `config` | object | No | Settings of the widget's type. Texts can name values of forge.state as {{score}}. text: content. button: label, action, one of {type:'show_screen'\|'hide_screen'\|'toggle_screen', screenId}, {type:'set_state', key, value}, {type:'call_function', functionName} (a script answers with forge.ui.onButton(functionName, callback)), {type:'scene_reset'} (starts the game again), {type:'none'}. progress_bar: min, max, direction, fillColor, trackColor, showLabel, labelFormat such as '{value}/{max}'. slider: min, max, step, orientation. toggle: onLabel, offLabel. grid: columns, rows, cellWidth, cellHeight, gap, cellTemplate (a widget; its texts name the fields of an entry). image: src (a data: address), fit, alt. To let a widget follow a value, use set_ui_binding. |
+| `config` | object | No | Settings of the widget's type. Texts can name values of forge.state as {{score}}. text: content. button: label, action, one of {type:'show_screen'|'hide_screen'|'toggle_screen', screenId}, {type:'set_state', key, value}, {type:'call_function', functionName} (a script answers with forge.ui.onButton(functionName, callback)), {type:'scene_reset'} (starts the game again), {type:'none'}. progress_bar: min, max, direction, fillColor, trackColor, showLabel, labelFormat such as '{value}/{max}'. slider: min, max, step, orientation. toggle: onLabel, offLabel. grid: columns, rows, cellWidth, cellHeight, gap, cellTemplate (a widget; its texts name the fields of an entry). image: src (a data: address), fit, alt. To let a widget follow a value, use set_ui_binding. |
 | `style` | object | No | Style overrides |
 
 **Example:**

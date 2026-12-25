@@ -954,24 +954,26 @@ pub struct GameComponentsPlugin;
 
 impl Plugin for GameComponentsPlugin {
     fn build(&self, app: &mut App) {
-        use super::engine_mode::{ModeRestoreSet, PlaySystemSet};
+        use super::engine_mode::{ModeFollowSet, ModeRestoreSet, PlaySystemSet};
 
-        // The mode changes in `ModeRestoreSet`. Everything here must see one mode for the
-        // whole frame: a contact that is tracked as played, and then not looked at because
-        // the game was paused in between, would never count, and the other way round it
-        // would count twice.
-        app.configure_sets(Update, PlaySystemSet.after(ModeRestoreSet));
-
-        // Lifecycle systems (always active), before the tracking, which drops contacts
-        // when there is no runtime.
+        // Lifecycle systems (always active)
         app.add_systems(Update, (
             init_game_component_runtime,
             cleanup_game_component_runtime,
-        ).after(ModeRestoreSet).before(system_track_collisions));
+        ).in_set(ModeFollowSet));
 
-        // Collision tracking must run first so game component systems see fresh data.
+        // Collision tracking must run first so game component systems see fresh data, and
+        // `capture_input` before all of them: a game must act on the input of this frame.
         // Not in PlaySystemSet: a contact that ends as the game is paused would be missed.
-        app.add_systems(Update, system_track_collisions.after(ModeRestoreSet));
+        //
+        // The mode changes in `ModeRestoreSet`, after all of them (`ModeOrderPlugin`). They
+        // must see one mode for the whole frame: a contact that is tracked as played, and
+        // then not looked at because the game was paused in between, would never count, and
+        // the other way round it would count twice.
+        app.add_systems(
+            Update,
+            system_track_collisions.after(super::input::capture_input).before(ModeRestoreSet),
+        );
 
         // Game component systems (PlaySystemSet only) - split into groups of 4
         // These run after collision tracking
@@ -1012,7 +1014,7 @@ impl Plugin for GameComponentsPlugin {
 // ---- Lifecycle Systems ----
 
 /// Create the runtime when a game starts, but not when it goes on after a pause: then it
-/// is still there (#10583).
+/// is still there (#10583). Stop takes it away: see `restore_scene`.
 fn init_game_component_runtime(
     mut commands: Commands,
     mode: Res<super::engine_mode::EngineMode>,
@@ -1053,7 +1055,7 @@ fn init_game_component_runtime(
     }
 }
 
-/// Drop the runtime when the game stops. The bridge drops it too, because a Stop and a
+/// Drop the runtime when the game stops. `restore_scene` drops it too, because a Stop and a
 /// Play in one frame never show this system the Edit mode between them.
 fn cleanup_game_component_runtime(
     mut commands: Commands,
@@ -2266,7 +2268,7 @@ mod dialogue_trigger_tests {
         CollectibleData, DialogueTriggerData, GameComponentData, GameComponentRuntime,
         GameComponents, GameComponentsPlugin, TriggerZoneData,
     };
-    use crate::core::engine_mode::{in_play_mode, EngineMode, ModeRestoreSet, PlaySystemSet};
+    use crate::core::engine_mode::{in_play_mode, EngineMode, ModeFollowSet, ModeOrderPlugin, ModeRestoreSet, PlaySystemSet};
     use crate::core::entity_id::EntityId;
     use crate::core::input::{ActionValue, InputState};
     use bevy::prelude::*;
@@ -2361,7 +2363,7 @@ mod dialogue_trigger_tests {
             .add_message::<CollisionEvent2d>()
             .add_message::<CollisionEvent3d>()
             .configure_sets(Update, PlaySystemSet.run_if(in_play_mode))
-            .add_plugins(GameComponentsPlugin);
+            .add_plugins((ModeOrderPlugin, GameComponentsPlugin));
         app.world_mut().spawn((
             EntityId::new("player"),
             components(GameComponentData::CharacterController(CharacterControllerData::default())),
@@ -2512,7 +2514,7 @@ mod dialogue_trigger_tests {
     /// Bevy runs systems that nothing orders in any order, so the test above can pass by
     /// luck. An order is there when its opposite makes a circle.
     #[test]
-    fn the_mode_changes_before_everything_that_reads_it() {
+    fn the_mode_changes_after_everything_that_plays() {
         let has_circle = |opposite: fn(&mut App)| {
             let mut app = game();
             app.init_resource::<Requested>()
@@ -2522,28 +2524,41 @@ mod dialogue_trigger_tests {
         };
         assert!(!has_circle(|_| {}));
         assert!(has_circle(|app| {
-            app.configure_sets(Update, ModeRestoreSet.after(system_track_collisions));
+            app.configure_sets(Update, ModeRestoreSet.before(system_track_collisions));
         }));
         assert!(has_circle(|app| {
-            app.configure_sets(Update, ModeRestoreSet.after(system_dialogue_trigger));
+            app.configure_sets(Update, ModeRestoreSet.before(system_dialogue_trigger));
+        }));
+        assert!(has_circle(|app| {
+            app.configure_sets(Update, ModeRestoreSet.before(PlaySystemSet));
         }));
         assert!(has_circle(|app| {
             app.configure_sets(Update, ModeRestoreSet.after(init_game_component_runtime));
         }));
         assert!(has_circle(|app| {
-            app.configure_sets(Update, ModeRestoreSet.after(PlaySystemSet));
+            app.configure_sets(Update, ModeRestoreSet.after(ModeFollowSet));
         }));
     }
 
-    /// The bridge is not compiled here, so this reads its source. Without this line, a Stop
-    /// and a Play in one frame start the next game with the memory of the last one.
+    /// A key that goes down must count in the same frame. Tested as above: in the whole
+    /// game, the opposite order makes a circle.
     #[test]
-    fn the_bridge_drops_the_runtime_when_it_stops_a_game() {
-        const BRIDGE: &str = include_str!("../bridge/core_systems.rs");
-        let stop = BRIDGE.split("ModeChangeRequest::Stop =>").nth(1).expect("no Stop arm");
-        let stop = stop.split("ModeChangeRequest::").next().unwrap_or_default();
-        let line = "commands.remove_resource::<crate::core::game_components::GameComponentRuntime>();";
-        assert_eq!(stop.lines().filter(|code| code.trim() == line).count(), 1);
+    fn the_input_is_read_before_the_systems_that_act_on_it() {
+        use crate::core::input::capture_input;
+        #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+        struct Between;
+        let has_circle = |opposite: fn(&mut App)| {
+            let mut app = crate::core::schedule_smoke::build_full_app();
+            opposite(&mut app);
+            app.world_mut().schedule_scope(Update, |world, schedule| schedule.initialize(world).is_err())
+        };
+        assert!(!has_circle(|_| {}));
+        assert!(has_circle(|app| {
+            app.configure_sets(Update, Between.after(super::system_character_controller).before(capture_input));
+        }));
+        assert!(has_circle(|app| {
+            app.configure_sets(Update, Between.after(system_dialogue_trigger).before(capture_input));
+        }));
     }
 
     /// Physics reports the contacts of its last step in the first paused frame.
