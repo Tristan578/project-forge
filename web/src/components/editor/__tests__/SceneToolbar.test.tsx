@@ -8,6 +8,7 @@ import { requestProjectSave, SAVE_PROJECT_EVENT } from '@/lib/projects/requestSa
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 
 vi.mock('@/stores/editorStore', () => ({
+  getCommandDispatcher: () => null,
   useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})) }),
 }));
 

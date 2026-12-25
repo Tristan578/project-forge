@@ -14,7 +14,7 @@ import { noticeFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts'
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, type SceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
 import { stripControlChars } from '@/lib/chat/sanitizer';
-import { requestSceneExport } from '@/stores/slices/sceneSlice';
+import { commitEditsBeforeCapture, requestSceneExport } from '@/stores/slices/sceneSlice';
 import { validateSceneFile, type SceneValidation } from '@/lib/scenes/sceneValidation';
 import { COMPLETION_MODE_INFO } from '@/lib/playMode/completionMode';
 
@@ -50,6 +50,8 @@ function sceneLoadRefusalForModel(refusal: SceneLoadRefusal | null): string {
 async function captureBeforeMutating(): Promise<SceneCapture> {
   const { loadPrefabInstances, stagePrefabInstancesForExport, discardStagedPrefabInstancesForExport } =
     await import('@/lib/prefabs/prefabStore');
+  const edits = commitEditsBeforeCapture();
+  if (edits) await edits;
   const requestId = newSceneExportRequestId();
   stagePrefabInstancesForExport(requestId, loadPrefabInstances());
   const capture = await captureActiveScene(() => requestSceneExport(requestId));
