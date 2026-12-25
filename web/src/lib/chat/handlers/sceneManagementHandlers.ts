@@ -14,7 +14,7 @@ import { noticeFileScripts, turnOffFileScripts } from '@/lib/scenes/fileScripts'
 import { describeNewSceneRefusal } from '@/lib/scenes/newSceneRefusal';
 import { describeSceneLoadRefusal, type SceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
 import { stripControlChars } from '@/lib/chat/sanitizer';
-import { requestSceneExport } from '@/stores/slices/sceneSlice';
+import { commitEditsBeforeCapture, requestSceneExport } from '@/stores/slices/sceneSlice';
 import { validateSceneFile, type SceneValidation } from '@/lib/scenes/sceneValidation';
 import { COMPLETION_MODE_INFO } from '@/lib/playMode/completionMode';
 
@@ -50,6 +50,8 @@ function sceneLoadRefusalForModel(refusal: SceneLoadRefusal | null): string {
 async function captureBeforeMutating(): Promise<SceneCapture> {
   const { loadPrefabInstances, stagePrefabInstancesForExport, discardStagedPrefabInstancesForExport } =
     await import('@/lib/prefabs/prefabStore');
+  const edits = commitEditsBeforeCapture();
+  if (edits) await edits;
   const requestId = newSceneExportRequestId();
   stagePrefabInstancesForExport(requestId, loadPrefabInstances());
   const capture = await captureActiveScene(() => requestSceneExport(requestId));
@@ -111,7 +113,15 @@ export const sceneManagementHandlers: Record<string, ToolHandler> = {
       return { success: false, error: `${ctx.store.sceneLoadError.reason} Nothing was exported.` };
     }
     ctx.store.saveScene();
-    return { success: true, result: { message: 'Scene export triggered' } };
+    const running = ctx.store.engineMode === 'play' || ctx.store.engineMode === 'paused';
+    return {
+      success: true,
+      result: {
+        message: running
+          ? 'Scene export triggered. A game is running, so this is the scene as it was before Play. Changes made during Play are not in it.'
+          : 'Scene export triggered',
+      },
+    };
   },
 
   load_scene: async (args, ctx): Promise<ExecutionResult> => {

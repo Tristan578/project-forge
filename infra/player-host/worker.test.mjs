@@ -1,5 +1,5 @@
 // Run with `node --test infra/player-host/worker.test.mjs`. No network, wrangler or R2.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { SCRIPT_WORKER_POLICY, pathToKey, siteOrigins } from './worker.js';
 
@@ -122,4 +122,19 @@ test('refuses other paths without asking the bucket, and every write', async () 
   const head = await ask(`/${SHA}/player.js`, 'HEAD');
   assert.equal(head.status, 200);
   assert.equal(await head.text(), '');
+});
+
+test('says that it cannot answer now when the bucket fails, and keeps the policy', async () => {
+  const log = mock.method(console, 'error', () => {});
+  const PLAYER_BUCKET = { get: async () => { throw new Error('internal: account 1234'); } };
+  const env = { PLAYER_DOMAIN: 'player.test', PLAYER_BUCKET };
+  for (const file of files) {
+    const response = await worker.fetch(new Request(`https://${GAME}.player.test/${file}`), env);
+    assert.equal(response.status, 503);
+    assert.equal(await response.text(), 'Service Unavailable');
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('content-security-policy'), "default-src 'none'; frame-ancestors 'none'");
+  }
+  assert.equal(log.mock.callCount(), files.length);
+  log.mock.restore();
 });
