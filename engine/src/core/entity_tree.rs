@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::entity_id::EntityId;
 use super::history::{DeletedEntity, EntitySnapshot, MovedChild, ReplacedSources, TransformSnapshot};
+use super::reparent::place_in;
 use super::selection::{Selection, SelectionChangedEvent};
 
 /// The objects of one delete, parents before their children.
@@ -24,12 +25,14 @@ use super::selection::{Selection, SelectionChangedEvent};
 /// imported model), and nothing a person made can be put under them. `is_recordable` says no for what a
 /// delete must leave alone; nothing under such an object is collected.
 ///
-/// Returns each entity with its position among its siblings, for the objects at
-/// the top of a tree. The others are restored in the order they are listed in.
+/// Returns each entity with its place among the siblings that `is_shown`, for the objects
+/// at the top of a tree. Hidden parts of the parent are made anew, so they do not count. The others are
+/// restored in the order they are listed in.
 pub fn collect_trees(
     requested: &[Entity],
     hierarchy: &Query<(Option<&ChildOf>, Option<&Children>)>,
     is_recordable: impl Fn(Entity) -> bool,
+    is_shown: impl Fn(Entity) -> bool,
 ) -> Vec<(Entity, Option<usize>)> {
     let wanted: HashSet<Entity> = requested.iter().copied().collect();
     let parent_of = |entity: Entity| hierarchy.get(entity).ok().and_then(|(parent, _)| parent.map(ChildOf::parent));
@@ -42,7 +45,7 @@ pub fn collect_trees(
         }
         let index = parent_of(root)
             .and_then(|parent| hierarchy.get(parent).ok())
-            .and_then(|(_, siblings)| siblings?.iter().position(|e| e == root));
+            .and_then(|(_, siblings)| Some(siblings?.iter().take_while(|e| *e != root).filter(|e| is_shown(*e)).count()));
         let mut stack = vec![(root, index)];
         while let Some((entity, index)) = stack.pop() {
             if !is_recordable(entity) || !seen.insert(entity) {
@@ -80,10 +83,10 @@ pub struct SourceHierarchy<'w, 's> {
 }
 
 impl SourceHierarchy<'_, '_> {
-    /// The parent, if it has an id, and the position among its children.
+    /// The parent, if it has an id, and the place among its children that have one too.
     fn place(&self, entity: Entity) -> Option<(String, usize)> {
         let parent = self.links.get(entity).ok()?.0?.parent();
-        let index = self.links.get(parent).ok()?.1?.iter().position(|e| e == entity)?;
+        let index = self.links.get(parent).ok()?.1?.iter().filter(|e| self.ids.contains(*e)).position(|e| e == entity)?;
         Some((self.ids.get(parent).ok()?.0.clone(), index))
     }
 
@@ -117,7 +120,7 @@ impl SourceHierarchy<'_, '_> {
             });
 
             let children = self.links.get(entity).ok().and_then(|(_, children)| children);
-            for (sibling_index, child) in children.into_iter().flat_map(|c| c.iter()).enumerate() {
+            for (sibling_index, child) in children.into_iter().flat_map(|c| c.iter()).filter(|e| self.ids.contains(*e)).enumerate() {
                 if doomed.contains(&child) {
                     continue;
                 }
@@ -174,8 +177,8 @@ pub fn replace_sources(commands: &mut Commands, replaced: &ReplacedSources, resu
 /// under its old parent is where it was in the world. A parent that is gone
 /// leaves the object at the top level: see [`snapshot_to_restore`].
 ///
-/// Moving an object in the hierarchy is not a history step, so the old parent of a
-/// `moved` child can be under that child by now. That link would make a loop, and
+/// After a move that was not recorded, the old parent of a `moved` child can be under
+/// that child by now. That link would make a loop, and
 /// a scene with a loop cannot be opened. Such a child stays where it is in the
 /// world. The links of `deleted` cannot make one: nothing is under an object that
 /// was spawned just now, except what this links to it.
@@ -224,8 +227,10 @@ pub fn attach_restored(
         }
         // Stable, so objects without a position keep the order they were recorded in.
         links.sort_by_key(|(_, _, index)| *index);
-        for (parent, child, index) in links {
-            // An index past the end appends.
+        for (parent, child, wanted) in links {
+            let index = place_in(world, parent, Some(wanted));
+            // Something else in this frame can have removed the parent. A panic in a queued
+            // closure would end the engine.
             if let Ok(mut parent) = world.get_entity_mut(parent) {
                 parent.insert_children(index, &[child]);
             }
@@ -328,9 +333,9 @@ pub fn restore_hierarchy(
 
 /// Despawn exactly the objects with these ids, and take them out of the selection.
 ///
-/// Despawning is recursive, and `ids` may not be all there is under them: moving
-/// an object in the hierarchy is not a history step, so the person can have put
-/// one there since, and the editor camera can never be deleted. Such an object
+/// Despawning is recursive, and `ids` may not be all there is under them: a move that
+/// was not recorded can have put an object there since, and the editor camera can never
+/// be deleted. The author's own moves are steps, and are undone before this. Such an object
 /// moves to the top level, where it is in the world. Children without an
 /// `EntityId` (tile sprites, particle emitters) belong to their parent and go.
 pub fn despawn_recorded(commands: &mut Commands, ids: Vec<String>) {

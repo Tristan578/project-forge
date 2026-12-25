@@ -237,12 +237,32 @@ impl EntitySnapshot {
     }
 }
 
+/// Where an object is in the hierarchy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HierarchyPlace {
+    /// `None` is the top level, which has no order.
+    pub parent_id: Option<String>,
+    /// The place among the children that the hierarchy shows, which have an `EntityId`. The
+    /// hidden children of a tilemap or an effect are made anew, so counting them would mislead.
+    pub index: usize,
+}
+
+/// One object that moved in the hierarchy.
+#[derive(Debug, Clone)]
+pub struct HierarchyMove {
+    pub entity_id: String,
+    /// For the Undo button.
+    pub name: String,
+    pub from: HierarchyPlace,
+    pub to: HierarchyPlace,
+}
+
 /// One object of a delete, with what undo needs to put it back in its place.
 #[derive(Debug, Clone)]
 pub struct DeletedEntity {
     /// `snapshot.parent_id` names the parent it had, deleted with it or not.
     pub snapshot: EntitySnapshot,
-    /// Position among its siblings, for an object whose parent was not deleted.
+    /// Place among the siblings that have an `EntityId`, for an object whose parent was not deleted.
     pub sibling_index: Option<usize>,
     /// Its pose in the world, for the same objects, in case that parent is gone
     /// when they come back.
@@ -289,6 +309,11 @@ pub enum UndoableAction {
         entity_id: String,
         old_name: String,
         new_name: String,
+    },
+
+    /// Objects were moved in the hierarchy, in this order
+    Reparent {
+        moves: Vec<HierarchyMove>,
     },
 
     /// Entity was spawned (stores snapshot for deletion on undo)
@@ -538,6 +563,10 @@ impl UndoableAction {
             UndoableAction::MultiTransformChange { transforms } => {
                 format!("Transform {} objects", transforms.len())
             }
+            UndoableAction::Reparent { moves } => match moves.as_slice() {
+                [only] => format!("Move '{}' in the hierarchy", only.name),
+                _ => format!("Move {} objects in the hierarchy", moves.len()),
+            },
             UndoableAction::Rename { new_name, .. } => format!("Rename to '{}'", new_name),
             UndoableAction::Spawn { snapshot } => format!("Create '{}'", snapshot.name),
             UndoableAction::Delete { deleted } => {
@@ -645,6 +674,11 @@ impl Default for HistoryStack {
 }
 
 impl HistoryStack {
+    /// Whether a game runs, or has stopped in this frame.
+    pub fn is_playing(&self) -> bool {
+        self.playing
+    }
+
     /// Push a new action onto the undo stack.
     /// Clears the redo stack (you can't redo after a new action).
     ///

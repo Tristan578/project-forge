@@ -645,8 +645,12 @@ const OWN_QUEUE_ARMS: [(&str, &str); 2] = [
 ///   `spawn_from_snapshot` moves the whole entity, and the scene-graph event
 ///   plus `resyncs_for_snapshot` cover it — the latter pinned by
 ///   [`spawn_from_snapshot_queues_re_reports`] below.
-const EXEMPT_ARMS: [(&str, &str); 13] = [
+const EXEMPT_ARMS: [(&str, &str); 14] = [
     ("Group", "never reaches execute_undo/execute_redo: `single_steps` takes it apart, and each part reports itself"),
+    (
+        "Reparent",
+        "changes ChildOf and Children; scene_graph::build_scene_graph sends the browser the new tree",
+    ),
     (
         "QualityChange",
         "apply_undo_requests/apply_redo_requests write the global QualitySettings resource; bridge::query::emit_quality_on_change uses resource change detection without a selection gate",

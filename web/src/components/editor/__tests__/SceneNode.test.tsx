@@ -159,7 +159,7 @@ describe('SceneNode', () => {
     expect(screen.queryByRole('group')).toBeNull();
   });
 
-  it('calls onDragStart with entityId and name when drag begins', () => {
+  it('calls onDragStart with the entityId when drag begins', () => {
     const mockOnDragStart = vi.fn();
     const { container } = render(
       <SceneNode
@@ -181,7 +181,7 @@ describe('SceneNode', () => {
       },
     });
 
-    expect(mockOnDragStart).toHaveBeenCalledWith('e1', 'Test Cube');
+    expect(mockOnDragStart).toHaveBeenCalledExactlyOnceWith('e1');
   });
 
   it('calls onDragEnd when drag finishes', () => {
