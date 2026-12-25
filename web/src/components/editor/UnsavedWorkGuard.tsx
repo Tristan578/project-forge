@@ -44,7 +44,8 @@ function watchHistory(): () => void {
     if (isLeavingOnPurpose() || !(isAsking || hasUnsavedMark('project'))) return;
     event.stopImmediatePropagation();
     const now = historyIndex();
-    // Where the browser does not say, it was most likely Back.
+    // Before Chrome and Edge 102, Firefox 147 and Safari 26.2 the browser does not say. Every step is then
+    // taken for Back, which most are. After Forward the address can then be another than the page's.
     const steps = (now !== undefined && index !== undefined && now - index) || -1;
     isReturning = true;
     window.history.go(-steps);

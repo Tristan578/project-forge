@@ -75,7 +75,7 @@ const LEAVES_WITHOUT_A_QUESTION: Readonly<Record<string, string>> = {
   'lib/navigation/leaveOnPurpose.ts': 'called after the question, or to repair the page',
   'app/editor/[id]/page.tsx': 'the project could not be opened, so there is nothing to lose',
   'components/editor/HelpMenu.tsx': 'loads the page, so the browser asks',
-  'components/editor/EditorErrorBoundary.tsx': 'loads the page, so the browser asks',
+  'components/editor/EditorErrorBoundary.tsx': 'NOT asked: the editor has crashed, and the guard and the ways to save are gone with it',
   'components/settings/TokenDashboard.tsx': 'loads the page, so the browser asks',
 };
 

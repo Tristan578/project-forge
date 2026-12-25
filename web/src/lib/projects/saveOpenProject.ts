@@ -105,8 +105,9 @@ async function store(projectId: string, { json, name }: SceneExportedDetail, qui
     if (!quiet) showPersistentError(message, { id: CLOUD_SAVE_TOAST });
     return { status: 'failed', message };
   }
-  if (await useSaveConflictStore.getState().ask({ projectId, ...result.conflict }) === 'cancel') return { status: 'cancelled' };
+  const choice = await useSaveConflictStore.getState().ask({ projectId, ...result.conflict });
   if (useEditorStore.getState().projectId !== projectId) return { status: 'failed', message: 'Another project was opened before this one was saved.' };
+  if (choice === 'cancel') return { status: 'cancelled' };
   replaceNewerSave(projectId, result.conflict.newest);
   // Exported again, because the author can have gone on working.
   return saveOpenProject({ quiet });
