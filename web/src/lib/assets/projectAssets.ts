@@ -8,7 +8,8 @@
 
 import { create } from 'zustand';
 import type { ProjectAssetKind } from '@/lib/config/projectAssets';
-import { boundDisplayName, textureMimeTypeForFile } from '@/lib/engine/textureFormatGuard';
+import { textureMimeTypeForFile } from '@/lib/engine/textureFormatGuard';
+import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { showInfo, showPersistentError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import type { AssetCommandResult } from '@/stores/slices/assetSlice';
