@@ -64,6 +64,9 @@ export interface GameLevel {
   scene: unknown;
 }
 
+/** What a game has under the name of a scene. */
+export type FoundLevel = { level: GameLevel | null } | string;
+
 export interface GameSessionHost {
   /** Send a command to the engine. */
   send: Dispatch;
@@ -84,9 +87,10 @@ export interface GameSessionHost {
   levels?: {
     /**
      * The scene with this name, for `forge.scene.load`. `level` is `null` for the one that Play
-     * started with. A text says why it cannot be played.
+     * started with. A text says why it cannot be played. The game stands still while a promise
+     * waits, and goes on when it is rejected.
      */
-    find: (name: string) => { level: GameLevel | null } | string;
+    find: (name: string) => FoundLevel | Promise<FoundLevel>;
     /** From now on `ui`, `scripts` and `valueOfCollectible` are about this level, or about the scene that Play started with. */
     enter: (level: GameLevel | null) => void;
     /** Tell the person that a scene cannot be played. The script console says so as well. */
@@ -530,7 +534,7 @@ export function createGameSession(host: GameSessionHost): GameSession {
   };
 
   /** Why this scene cannot be played. Asked before the game that runs is given up. */
-  const refusalOfLevel = (found: ReturnType<NonNullable<GameSessionHost['levels']>['find']>): string | null => {
+  const refusalOfLevel = (found: FoundLevel): string | null => {
     if (typeof found === 'string') return found;
     if (!found.level) return null;
     try {
@@ -541,10 +545,8 @@ export function createGameSession(host: GameSessionHost): GameSession {
       return `The scene "${found.level.name}" cannot be played.`;
     }
   };
-  /** `forge.scene.load`. The score and `forge.state` go on, everything else begins anew. */
-  const loadScene = (name: string, transition: Partial<SceneTransitionConfig>, state: string) => {
-    if (!takesInput() || isLeaving || refusedLevels.has(name)) return;
-    const found = host.levels?.find(name) ?? NO_LEVELS;
+  /** Returns `false` when the game goes on in the scene that runs, or has ended. */
+  const openLevel = (name: string, found: FoundLevel, transition: Partial<SceneTransitionConfig>, state: string): boolean => {
     const refusal = refusalOfLevel(found);
     if (typeof found === 'string' || refusal !== null) {
       if (refusedLevels.size < MAX_REFUSED_LEVELS && refusal !== null) {
@@ -552,9 +554,9 @@ export function createGameSession(host: GameSessionHost): GameSession {
         host.levels?.refused(refusal);
       }
       refusedLevels.add(name);
-      return;
+      return false;
     }
-    if (!mayStartAgain()) return;
+    if (!mayStartAgain()) return false;
     const go = () => {
       handedOn = { score, state };
       startAgain(found.level);
@@ -562,6 +564,35 @@ export function createGameSession(host: GameSessionHost): GameSession {
     isLeaving = true;
     const mine = attempt;
     void Promise.resolve(host.levels?.cover(name, transition)).then(() => { if (mine === attempt && isPlaying()) go(); });
+    return true;
+  };
+  /** `forge.scene.load`. The score and `forge.state` go on, everything else begins anew. */
+  const loadScene = (name: string, transition: Partial<SceneTransitionConfig>, state: string) => {
+    if (!takesInput() || isLeaving || refusedLevels.has(name)) return;
+    const answer = host.levels?.find(name) ?? NO_LEVELS;
+    if (!(answer instanceof Promise)) return void openLevel(name, answer, transition, state);
+    // The scene is on its way. The game stands still, so that its score stays that of `state`.
+    isLeaving = true;
+    const mine = attempt;
+    const holds = !paused;
+    if (holds) sendPause('pause');
+    const isOver = () => mine !== attempt || !isPlaying();
+    const goOn = () => {
+      isLeaving = false;
+      if (holds) sendPause('resume');
+    };
+    answer.then((found) => {
+      if (isOver() || openLevel(name, found, transition, state) || isOver()) return;
+      goOn();
+    }, (error: unknown) => {
+      if (isOver()) return;
+      console.error('[GameSession] A scene could not be loaded:', error);
+      const message = `The scene "${name.slice(0, 60)}" could not be loaded.`;
+      reportOnce(message);
+      // Not refused for good: the next try can work.
+      host.levels?.refused(message);
+      goOn();
+    });
   };
 
   const callFunction = (name: string): boolean => {

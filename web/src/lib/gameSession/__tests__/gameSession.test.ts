@@ -180,6 +180,88 @@ describe('another scene as a level', () => {
     expect(session.isRestarting()).toBe(false);
   });
 
+  describe('that is still on its way', () => {
+    /** The host answers when the test says so. */
+    const setUpWaiting = (changes: Parameters<typeof setUp>[0] = {}) => {
+      const game = setUp(changes);
+      let come: (found: { level: typeof LEVEL_2 } | string) => void = () => {};
+      let fail: (error: Error) => void = () => {};
+      const find = vi.fn((_name: string) => new Promise<{ level: typeof LEVEL_2 } | string>((resolve, reject) => { come = resolve; fail = reject; }));
+      Object.assign(game.host.levels!, { find });
+      game.session.engineMode('play');
+      const answer = async (act: () => void) => {
+        act();
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      return { ...game, find, come: (found: Parameters<typeof come>[0]) => answer(() => come(found)), fail: () => answer(() => fail(new Error('offline'))) };
+    };
+
+    it('holds the game, takes no other wish, and then plays with the score of the call', async () => {
+      const { session, host, worker, commands, find, come, engineDoes, posted } = setUpWaiting();
+      session.gameEvent({ eventName: 'collectible_collected', sourceEntityId: 'gem', targetEntityId: null });
+      worker().say(toLevel('Two', '{"lives":2}'));
+      // Before and after the engine has said that it stands still.
+      for (const wish of [toLevel('Three'), { type: 'scene_restart' }]) worker().say(wish);
+      expect(commands()).toEqual(['pause']);
+      session.engineMode('paused');
+      for (const wish of [toLevel('Three'), { type: 'scene_restart' }]) worker().say(wish);
+      expect(find).toHaveBeenCalledOnce();
+      await come({ level: LEVEL_2 });
+      expect(commands()).toEqual(['pause', 'validate_scene', 'stop']);
+      await engineDoes('edit');
+      await engineDoes('play');
+      expect(host.begin).toHaveBeenLastCalledWith(true, 5);
+      expect(posted('init')[0].state).toBe('{"lives":2}');
+    });
+
+    it('lets the game go on when it does not come, and can be asked for again', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { session, host, worker, commands, find, fail, come } = setUpWaiting();
+      for (const time of [1, 2]) {
+        worker().say(toLevel('Two'));
+        session.engineMode('paused');
+        await fail();
+        expect(host.levels!.refused).toHaveBeenCalledTimes(time);
+        session.engineMode('play');
+      }
+      expect(host.levels!.refused).toHaveBeenLastCalledWith('The scene "Two" could not be loaded.');
+      expect(commands()).toEqual(['pause', 'resume', 'pause', 'resume']);
+      // One that the game does not have is refused for good.
+      worker().say(toLevel('Tow'));
+      session.engineMode('paused');
+      await come('There is no scene "Tow".');
+      session.engineMode('play');
+      worker().say(toLevel('Tow'));
+      expect(find).toHaveBeenCalledTimes(3);
+      expect(commands().slice(-2)).toEqual(['pause', 'resume']);
+      log.mockRestore();
+    });
+
+    it.each(['Stop', 'a restart'])('does nothing after %s', async (what) => {
+      const { session, worker, commands, come } = setUpWaiting();
+      worker().say(toLevel('Two'));
+      if (what === 'Stop') session.stop();
+      else session.restart();
+      const before = commands();
+      await come({ level: LEVEL_2 });
+      expect(commands()).toEqual(before);
+      expect(before).not.toContain('validate_scene');
+    });
+
+    it('leaves the pause of a menu alone', async () => {
+      const pausing = screen('Pausing', { pausesGame: true, blockInput: true });
+      const { session, worker, commands, fail } = setUpWaiting({ ui: () => ({ ui: { screens: [HUD, pausing] }, sceneId: 'main' }) });
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      session.press({ type: 'show_screen', screenId: 'Pausing' });
+      await vi.advanceTimersByTimeAsync(1);
+      session.engineMode('paused');
+      worker().say(toLevel('Two'));
+      await fail();
+      expect(commands()).toEqual(['pause']);
+      log.mockRestore();
+    });
+  });
+
   it('comes when the game is covered, once, and not after Stop', async () => {
     let covered = () => {};
     const { session, host, commands, worker } = setUp();
