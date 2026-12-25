@@ -39,6 +39,29 @@ describe('2D or 3D, in the scene settings', () => {
     expect(screen.queryByText(/Only an empty scene/)).toBeNull();
   });
 
+  it('marks the scene as changed', () => {
+    fireEvent.click(open(['Main Camera']));
+    expect(useEditorStore.getState().sceneModified).toBe(true);
+  });
+
+  it('takes away what a new 3D scene starts with, if nobody has worked on it', () => {
+    fireEvent.click(open(['Main Camera', 'Sun', 'Ground']));
+    expect(dispatch.mock.calls.map(([command]) => command)).toEqual(['new_scene', 'set_project_type']);
+  });
+
+  it('keeps a ground that somebody has worked on', () => {
+    useEditorStore.setState({ canUndo: true });
+    expect(open(['Main Camera', 'Sun', 'Ground']).disabled).toBe(true);
+  });
+
+  it('offers no choice before the scene is there, or while a game runs', () => {
+    expect(open([]).disabled).toBe(true);
+    cleanup();
+    useEditorStore.setState({ engineMode: 'play' });
+    expect(open(['Main Camera']).disabled).toBe(true);
+    expect(screen.getByText('Stop the game to choose.')).toBeTruthy();
+  });
+
   it('keeps the type of a scene with objects, which would disappear, and says why', () => {
     const flat = open(['Main Camera', 'Cube']);
     expect(flat.disabled).toBe(true);

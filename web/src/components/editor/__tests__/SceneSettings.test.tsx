@@ -28,7 +28,8 @@ vi.mock('@/components/editor/SceneStatistics', () => ({
   SceneStatistics: () => <div data-testid="scene-statistics">Stats</div>,
 }));
 
-vi.mock('@/components/editor/SceneTypeSection', () => ({ SceneTypeSection: () => null }));
+// So does the choice of 2D or 3D (SceneTypeSection.test.tsx).
+vi.mock('@/components/editor/SceneTypeSection', () => ({ SceneTypeSection: () => <div data-testid="scene-type-section" /> }));
 // The picker drives the real store in its own suite (CompletionModeSection.test.tsx).
 vi.mock('@/components/editor/CompletionModeSection', () => ({
   CompletionModeSection: () => <div data-testid="completion-mode-section">Completion mode</div>,
@@ -171,6 +172,7 @@ describe('SceneSettings', () => {
     // may reintroduce a `data-a11y-defer` subtree the audits would skip.
     setupStore();
     const { container } = render(<SceneSettings />);
+    expect(screen.getByTestId('scene-type-section')).toBeTruthy();
     const picker = screen.getByTestId('completion-mode-section');
     expect(picker.closest('[data-a11y-defer]')).toBeNull();
     expect(container.querySelector('[data-a11y-defer]')).toBeNull();
