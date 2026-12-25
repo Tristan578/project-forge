@@ -41,7 +41,7 @@ test.describe('Animation Workflow @engine', () => {
 
   test('play controls are visible', async ({ page }) => {
     // Play/Pause/Stop buttons should be in toolbar
-    const playBtn = page.locator('button[title*="Play"], button[title*="play"]').first();
+    const playBtn = page.getByRole('button', { name: 'Play', exact: true }).first();
     await expect(playBtn).toBeVisible();
   });
 
