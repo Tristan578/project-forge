@@ -4,17 +4,50 @@
  */
 
 import { z } from 'zod';
-import { zEntityId, parseArgs } from './types';
+import { zEntityId, zF32, zVec3, parseArgs } from './types';
+import { askAbout, changeObject, changeResult } from './objectTools';
 import type { ToolHandler } from './types';
-import type { ParticlePreset } from '@/stores/editorStore';
+import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
+
+/** Without an id, the selected object. */
+const zAskedEntity = z.object({ entityId: zEntityId.optional() });
 
 export const animationParticleHandlers: Record<string, ToolHandler> = {
   set_particle: async (args, ctx) => {
-    const p = parseArgs(z.object({ entityId: zEntityId }).passthrough(), args);
+    const p = parseArgs(
+      z.object({
+        entityId: zEntityId,
+        preset: z.enum(['fire', 'smoke', 'sparks', 'rain', 'snow', 'explosion', 'magic_sparkle', 'dust', 'trail', 'custom']).optional(),
+        maxParticles: z.number().int().min(1).max(50_000).optional(),
+        lifetimeMin: zF32.optional(),
+        lifetimeMax: zF32.optional(),
+        velocityMin: zVec3.optional(),
+        velocityMax: zVec3.optional(),
+        acceleration: zVec3.optional(),
+        linearDrag: zF32.optional(),
+        sizeStart: zF32.optional(),
+        sizeEnd: zF32.optional(),
+        blendMode: z.enum(['additive', 'alpha_blend', 'premultiply']).optional(),
+        orientation: z.enum(['billboard', 'velocity_aligned', 'fixed']).optional(),
+        worldSpace: z.boolean().optional(),
+      }),
+      args,
+    );
     if (p.error) return p.error;
-    const { entityId, ...rest } = p.data as { entityId: string } & Record<string, unknown>;
-    ctx.store.setParticle(entityId, rest);
-    return { success: true, result: { message: `Set particles on entity: ${entityId}` } };
+    const { entityId, preset, ...fields } = p.data;
+    // A named preset replaces every other value, as the tool describes.
+    const isPreset = preset !== undefined && preset !== 'custom';
+    const change = omitUndefinedValues(fields);
+    const changed = isPreset
+      ? await changeObject(ctx, 'set_particle_preset', entityId, { preset })
+      : await changeObject(ctx, 'set_particle', entityId, omitUndefinedValues({ preset, ...fields }));
+    const replaced = isPreset ? Object.keys(change) : [];
+    return changeResult(changed, {
+      message: isPreset ? `Applied ${preset} preset to entity: ${entityId}` : `Set particles on entity: ${entityId}`,
+      ...(replaced.length > 0 && {
+        warning: `The preset sets every value, so these were not used: ${replaced.join(', ')}. Send them again without preset.`,
+      }),
+    });
   },
 
   remove_particle: async (args, ctx) => {
@@ -37,8 +70,8 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
   set_particle_preset: async (args, ctx) => {
     const p = parseArgs(z.object({ entityId: zEntityId, preset: z.string().min(1) }), args);
     if (p.error) return p.error;
-    ctx.store.setParticlePreset(p.data.entityId, p.data.preset as ParticlePreset);
-    return { success: true, result: { message: `Applied ${p.data.preset} preset to entity: ${p.data.entityId}` } };
+    const changed = await changeObject(ctx, 'set_particle_preset', p.data.entityId, { preset: p.data.preset });
+    return changeResult(changed, { message: `Applied ${p.data.preset} preset to entity: ${p.data.entityId}` });
   },
 
   play_particle: async (args, ctx) => {
@@ -65,10 +98,12 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
     };
   },
 
-  get_particle: async (_args, ctx) => {
-    const particle = ctx.store.primaryParticle;
-    const enabled = ctx.store.particleEnabled;
-    return { success: true, result: { particle, enabled } };
+  get_particle: async (args, ctx) => {
+    const p = parseArgs(zAskedEntity, args);
+    if (p.error) return p.error;
+    const { object, error } = await askAbout(ctx, p.data.entityId);
+    if (error) return error;
+    return { success: true, result: { particle: object.particle, enabled: object.particleEnabled } };
   },
 
   play_animation: async (args, ctx) => {
@@ -107,14 +142,14 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
   },
 
   seek_animation: async (args, ctx) => {
-    const p = parseArgs(z.object({ entityId: zEntityId, timeSecs: z.number().finite() }), args);
+    const p = parseArgs(z.object({ entityId: zEntityId, timeSecs: zF32 }), args);
     if (p.error) return p.error;
     ctx.store.seekAnimation(p.data.entityId, p.data.timeSecs);
     return { success: true, result: { message: `Seeked to ${p.data.timeSecs}s on ${p.data.entityId}` } };
   },
 
   set_animation_speed: async (args, ctx) => {
-    const p = parseArgs(z.object({ entityId: zEntityId, speed: z.number().finite() }), args);
+    const p = parseArgs(z.object({ entityId: zEntityId, speed: zF32 }), args);
     if (p.error) return p.error;
     ctx.store.setAnimationSpeed(p.data.entityId, p.data.speed);
     return {
@@ -133,14 +168,22 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
     };
   },
 
-  get_animation_state: async (_args, ctx) => {
-    const anim = ctx.store.primaryAnimation;
+  get_animation_state: async (args, ctx) => {
+    const p = parseArgs(zAskedEntity, args);
+    if (p.error) return p.error;
+    const { object, error } = await askAbout(ctx, p.data.entityId);
+    if (error) return error;
+    const anim = object.animation;
     if (!anim) return { success: true, result: { hasAnimation: false } };
     return { success: true, result: { hasAnimation: true, ...anim } };
   },
 
-  list_animations: async (_args, ctx) => {
-    const anim = ctx.store.primaryAnimation;
+  list_animations: async (args, ctx) => {
+    const p = parseArgs(zAskedEntity, args);
+    if (p.error) return p.error;
+    const { object, error } = await askAbout(ctx, p.data.entityId);
+    if (error) return error;
+    const anim = object.animation;
     if (!anim || anim.availableClips.length === 0) {
       return { success: true, result: { clips: [], count: 0 } };
     }
@@ -157,7 +200,7 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
 
   set_animation_blend_weight: async (args, ctx) => {
     const p = parseArgs(
-      z.object({ entityId: zEntityId, clipName: z.string().min(1), weight: z.number().finite() }),
+      z.object({ entityId: zEntityId, clipName: z.string().min(1), weight: zF32 }),
       args,
     );
     if (p.error) return p.error;
@@ -172,7 +215,7 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
 
   set_clip_speed: async (args, ctx) => {
     const p = parseArgs(
-      z.object({ entityId: zEntityId, clipName: z.string().min(1), speed: z.number().finite() }),
+      z.object({ entityId: zEntityId, clipName: z.string().min(1), speed: zF32 }),
       args,
     );
     if (p.error) return p.error;
@@ -183,20 +226,34 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
     };
   },
 
-  get_animation_graph: async (args, _ctx) => {
-    const p = parseArgs(z.object({ entityId: zEntityId }), args);
+  get_animation_graph: async (args, ctx) => {
+    const p = parseArgs(zAskedEntity, args);
     if (p.error) return p.error;
-    return { success: true, result: { message: `Querying animation graph for ${p.data.entityId}` } };
+    const { object, error } = await askAbout(ctx, p.data.entityId);
+    if (error) return error;
+    return { success: true, result: object.animationGraph ?? { message: 'The object has no animation' } };
   },
 
   // --- Keyframe animation clip commands (Phase D-2) ---
   create_animation_clip: async (args, ctx) => {
     const p = parseArgs(
-      z.object({ entityId: zEntityId, duration: z.number().positive().optional(), playMode: z.string().optional() }),
+      z.object({
+        entityId: zEntityId,
+        duration: z.number().positive().optional(),
+        playMode: z.string().optional(),
+        speed: zF32.optional(),
+        autoplay: z.boolean().optional(),
+      }),
       args,
     );
     if (p.error) return p.error;
-    ctx.store.createAnimationClip(p.data.entityId, p.data.duration, p.data.playMode);
+    const { entityId, duration, playMode, speed, autoplay } = p.data;
+    ctx.store.createAnimationClip(entityId, duration, playMode);
+    // The engine's create command has no speed or autoplay. It applies clip
+    // properties after new clips, so both reach the clip that was just made.
+    if (speed !== undefined || autoplay !== undefined) {
+      ctx.store.setClipProperty(entityId, undefined, undefined, speed, autoplay);
+    }
     return { success: true, result: { message: 'Animation clip created' } };
   },
 
@@ -205,8 +262,8 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
       z.object({
         entityId: zEntityId,
         target: z.string().min(1),
-        time: z.number().finite(),
-        value: z.number().finite(),
+        time: zF32,
+        value: zF32,
         interpolation: z.string().optional(),
       }),
       args,
@@ -218,7 +275,7 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
 
   remove_clip_keyframe: async (args, ctx) => {
     const p = parseArgs(
-      z.object({ entityId: zEntityId, target: z.string().min(1), time: z.number().finite() }),
+      z.object({ entityId: zEntityId, target: z.string().min(1), time: zF32 }),
       args,
     );
     if (p.error) return p.error;
@@ -231,10 +288,10 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
       z.object({
         entityId: zEntityId,
         target: z.string().min(1),
-        time: z.number().finite(),
-        value: z.number().finite().optional(),
+        time: zF32,
+        value: zF32.optional(),
         interpolation: z.string().optional(),
-        newTime: z.number().finite().optional(),
+        newTime: zF32.optional(),
       }),
       args,
     );
@@ -256,7 +313,7 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
         entityId: zEntityId,
         duration: z.number().positive().optional(),
         playMode: z.string().optional(),
-        speed: z.number().finite().optional(),
+        speed: zF32.optional(),
         autoplay: z.boolean().optional(),
       }),
       args,
@@ -271,7 +328,7 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
       z.object({
         entityId: zEntityId,
         action: z.enum(['play', 'stop', 'seek']),
-        seekTime: z.number().finite().optional(),
+        seekTime: zF32.optional(),
       }),
       args,
     );
@@ -287,8 +344,11 @@ export const animationParticleHandlers: Record<string, ToolHandler> = {
     return { success: true, result: { message: 'Animation clip removed' } };
   },
 
-  get_animation_clip: async (_args, ctx) => {
-    const clipState = ctx.store.primaryAnimationClip;
-    return { success: true, result: clipState ?? { message: 'No animation clip on selected entity' } };
+  get_animation_clip: async (args, ctx) => {
+    const p = parseArgs(zAskedEntity, args);
+    if (p.error) return p.error;
+    const { object, error } = await askAbout(ctx, p.data.entityId);
+    if (error) return error;
+    return { success: true, result: object.animationClip ?? { message: 'The object has no animation clip' } };
   },
 };

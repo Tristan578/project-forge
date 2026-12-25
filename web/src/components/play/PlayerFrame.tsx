@@ -21,6 +21,7 @@ const SANDBOX = 'allow-scripts allow-same-origin allow-pointer-lock';
 
 /** Reports beyond this many from one frame are dropped, so that a fault that repeats cannot flood Sentry. */
 const MAX_REPORTS = 20;
+const MAX_COMMAND_ERRORS = 5;
 
 /** `unreachable`: it never became ready. `version`: it is not the one this page was made with. */
 export type FrameFailure = PlayerFailure | 'unreachable' | 'version';
@@ -44,6 +45,7 @@ export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene,
   useEffect(() => {
     let started = false;
     let reports = 0;
+    let commandErrors = 0;
     const fail = (reason: FrameFailure) => {
       stop();
       onFailed(reason);
@@ -69,6 +71,8 @@ export function PlayerFrame({ player: { origin, url, engineRoot }, title, scene,
         const isReport = message.type === 'render-error' || message.type === 'origin-skipped' || message.type === 'refused'
           || message.type === 'scripts-stopped';
         if (isReport && ++reports > MAX_REPORTS) return;
+        // Counted apart, so that they never keep a render error from being shown.
+        if (message.type === 'command-error' && ++commandErrors > MAX_COMMAND_ERRORS) return;
         onMessage(message);
       }
     };

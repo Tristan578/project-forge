@@ -83,6 +83,12 @@ export function describeToolAction(
       return `Delete ${ids.length} ${ids.length === 1 ? 'entity' : 'entities'} from the scene: ${entityListLabel(ids, lookup)}`;
     }
 
+    // Gated as a whole, because the gate knows only the tool's name.
+    case 'import_gltf':
+      return input.targetEntityId === undefined
+        ? `Add the 3D model ${quoted(input.name, '')} to the scene`.replace('  ', ' ')
+        : `Replace the model of ${entityLabel(input.targetEntityId, lookup)} with ${quoted(input.name, 'an imported one')}`;
+
     // --- replaces the whole scene ----------------------------------------
     case 'new_scene':
       return 'Discard the current scene and start an empty one';
