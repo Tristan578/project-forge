@@ -264,8 +264,8 @@ fn undo_does_not_add_a_second_copy_of_an_object_that_is_there() {
 
 #[test]
 fn redo_keeps_an_object_that_was_moved_under_the_tree_after_the_undo() {
-    // Moving an object in the hierarchy is not an undo step, so nothing could
-    // bring the chair back if redo removed it.
+    // A move that was not recorded: nothing could bring the chair back if redo
+    // removed it. The author's own moves are steps (#10680).
     let mut world = furnished();
     delete(&mut world, &["table"]);
     undo(&mut world);

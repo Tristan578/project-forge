@@ -647,7 +647,7 @@ const OWN_QUEUE_ARMS: [(&str, &str); 2] = [
 const EXEMPT_ARMS: [(&str, &str); 13] = [
     (
         "Reparent",
-        "changes ChildOf and Children; scene_graph::build_scene_graph rebuilds the whole tree every frame",
+        "changes ChildOf and Children; scene_graph::build_scene_graph sends the browser the new tree",
     ),
     (
         "QualityChange",
