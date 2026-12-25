@@ -10,7 +10,7 @@ import { SceneLoadCancelled } from '@/lib/engine/playSceneLoad';
 import { envelope, PROTOCOL_VERSION, readPageMessage, type FrameMessage, type PageMessage, type PlayerFailure } from '@/lib/play/playerMessages';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
 import { readSceneScripts } from '@/lib/scripting/sceneScripts';
-import { megabytes, percentOf, type DownloadProgress } from '@/lib/wasm/progressNumbers';
+import { describeDownload, type DownloadProgress } from '@/lib/wasm/progressNumbers';
 import { createPlayedGame, type PlayedGame } from './playedGame';
 import type { Insets } from '@/lib/gameUi/uiRenderer';
 import { createScreen, LOADING, STARTED } from './screen';
@@ -49,15 +49,20 @@ export function runPlayer(siteOrigins: readonly string[]): void {
 
   const bar = document.getElementById('download') as HTMLProgressElement;
   const size = document.getElementById('download-size') as HTMLElement;
+  let progress: DownloadProgress | null = null;
   let saidQuarter = 0;
-  /** What is seen moves all the time. A screen reader hears each quarter. */
-  const showProgress = (progress: DownloadProgress | null) => {
-    const percent = progress && percentOf(progress);
-    if (percent === null) bar.removeAttribute('value');
+  /** What is seen moves all the time. A screen reader hears each quarter, and when the connection was lost. */
+  const showProgress = (next: DownloadProgress | null) => {
+    const wasRetrying = progress?.state === 'retrying';
+    progress = next;
+    const { label, amount, percent, isDone } = describeDownload(next);
+    const isRetrying = next?.state === 'retrying';
+    if (percent === null || isDone) bar.removeAttribute('value');
     else bar.value = percent;
-    size.textContent = progress === null ? '' : percent === null ? `${megabytes(progress.receivedBytes)} MB` : `${percent}%`;
+    size.textContent = next === null ? '' : isRetrying ? label : amount;
+    if (isRetrying && !wasRetrying) screen.say(label);
     const quarter = Math.floor((percent ?? 0) / 25);
-    if (quarter > saidQuarter && quarter < 4) screen.say(`${LOADING.replace('...', '')}, ${quarter * 25}%`);
+    if (!isRetrying && quarter > saidQuarter && quarter < 4) screen.say(`${LOADING.replace('...', '')}, ${quarter * 25}%`);
     saidQuarter = quarter;
   };
 
@@ -88,7 +93,8 @@ export function runPlayer(siteOrigins: readonly string[]): void {
         engine: {
           cdnRoot: engineRoot,
           onOriginSkipped: () => post({ type: 'origin-skipped' }),
-          onProgress: showProgress,
+          onProgress: (receivedBytes, totalBytes) => showProgress({ receivedBytes, totalBytes, state: 'running' }),
+          onState: (state) => showProgress({ receivedBytes: 0, totalBytes: null, ...progress, state }),
           onOriginUsed: (path) => post({ type: 'engine', backend: backendOf(path), fromCdn: isCdnOrigin(path) }),
         },
         onEvent: (type, payload) => played?.onEvent(type, payload),

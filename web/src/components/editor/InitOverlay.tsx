@@ -51,8 +51,7 @@ function TimeoutWarning({
   if (phase === 'wasm_loading') {
     return (
       <InlineAlert variant="warning" className="mt-4 text-sm">
-        Slow network? The download has stopped for the moment. It starts again by itself, or
-        press Retry.
+        Slow network? Nothing has arrived for a while. Wait a little longer, or press Retry.
       </InlineAlert>
     );
   }
@@ -194,7 +193,7 @@ export function InitOverlay() {
               ))}
             </div>
 
-            {currentPhase === 'wasm_loading' && <DownloadBar label="Downloading the engine" />}
+            {currentPhase === 'wasm_loading' && <DownloadBar />}
 
             {isTimedOut && (
               <TimeoutWarning phase={timeoutPhase} retryCount={retryCount} />

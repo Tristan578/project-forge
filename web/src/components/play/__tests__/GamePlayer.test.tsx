@@ -351,7 +351,7 @@ describe('GamePlayer', () => {
     it('waits for the engine as long as it takes, shows how far it is, and offers a retry when it fails', async () => {
       global.fetch = okFetch();
       let giveUp: (error: Error) => void = () => {};
-      let onProgress: ((progress: { receivedBytes: number; totalBytes: number | null }) => void) | undefined;
+      let onProgress: ((receivedBytes: number, totalBytes: number | null) => void) | undefined;
       vi.mocked(loadPlayEngine).mockImplementation((options) => {
         onProgress = options?.onProgress;
         return new Promise((_resolve, reject) => { giveUp = reject; });
@@ -364,8 +364,8 @@ describe('GamePlayer', () => {
       expect(screen.getByTestId('loader-icon')).toHaveAttribute('aria-hidden', 'true');
 
       await advance(3 * 60_000);
-      act(() => onProgress!({ receivedBytes: 7_000_000, totalBytes: 14_000_000 }));
-      expect(screen.getByRole('progressbar', { name: 'Loading' })).toHaveAttribute('aria-valuenow', '50');
+      act(() => onProgress!(7_000_000, 14_000_000));
+      expect(screen.getByRole('progressbar', { name: 'Downloading the engine' })).toHaveAttribute('aria-valuenow', '50');
       expect(captureException).not.toHaveBeenCalled();
 
       giveUp(new Error('The game engine could not be loaded. Check your connection and try again.'));

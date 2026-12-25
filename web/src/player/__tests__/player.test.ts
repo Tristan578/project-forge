@@ -150,15 +150,20 @@ it('shows how far the download is, and says each quarter to a screen reader', as
   say(START);
   button().click();
   await vi.waitFor(() => expect(startPublishedGame).toHaveBeenCalled());
-  const { onProgress } = vi.mocked(startPublishedGame).mock.lastCall![0].engine;
+  const { onProgress, onState } = vi.mocked(startPublishedGame).mock.lastCall![0].engine;
   const bar = document.getElementById('download') as HTMLProgressElement;
   const size = () => document.getElementById('download-size')!.textContent;
-  onProgress!({ receivedBytes: 3_000_000, totalBytes: null });
+  onProgress!(3_000_000, null);
   expect([bar.hasAttribute('value'), size(), said()]).toEqual([false, '3 MB', 'Loading game...']);
-  onProgress!({ receivedBytes: 4_000_000, totalBytes: 14_000_000 });
+  onProgress!(4_000_000, 14_000_000);
   expect([bar.value, size(), said()]).toEqual([28, '28%', 'Loading game, 25%']);
-  onProgress!({ receivedBytes: 14_000_000, totalBytes: 14_000_000 });
-  expect([size(), said()]).toEqual(['100%', 'Loading game, 25%']);
+  onState!('retrying');
+  expect([size(), said()]).toEqual(['Connection lost, starting again', 'Connection lost, starting again']);
+  onProgress!(1_000_000, 14_000_000);
+  expect([bar.value, size()]).toEqual([7, '7%']);
+  onState!('done');
+  // Compiling takes a while, and nobody knows how long.
+  expect([bar.hasAttribute('value'), size()]).toEqual([false, '100%']);
   say({ type: 'stop' });
 });
 

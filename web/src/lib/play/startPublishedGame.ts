@@ -17,7 +17,7 @@ export interface StartPublishedGameOptions {
   scene: unknown;
   /** Ends every wait. The game does not start after it. */
   signal: AbortSignal;
-  engine: Pick<PlayEngineLoadOptions, 'cdnRoot' | 'onOriginSkipped' | 'onOriginUsed' | 'onProgress'>;
+  engine: Pick<PlayEngineLoadOptions, 'cdnRoot' | 'onOriginSkipped' | 'onOriginUsed' | 'onProgress' | 'onState'>;
   /** From here the engine owns the canvas, and a second start on the same page is not safe. */
   onCanvasTaken?: () => void;
   /** Every other event of the engine. It takes no command while it reports one. */

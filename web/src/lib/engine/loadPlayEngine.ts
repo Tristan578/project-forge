@@ -16,8 +16,8 @@
  */
 
 import { withTimeout } from '@/lib/async/withTimeout';
-import { compileSteadily, DownloadFailedError, downloadSteadily, unpackedSize } from '@/lib/wasm/steadyDownload';
-import type { DownloadProgress } from '@/lib/wasm/progressNumbers';
+import { compileEngine, isImmutablePath, withFreshStarts, type DownloadListener } from '@/lib/wasm/engineDownload';
+import { DownloadFailedError, downloadSteadily } from '@/lib/wasm/steadyDownload';
 import { GPU_INIT_TIMEOUT_MS, PLAY_ENGINE_ORIGIN_TIMEOUT_MS } from '@/lib/config/timeouts';
 
 /** The engine starts without the manifest, so nobody waits long for it. */
@@ -146,18 +146,25 @@ export type GlueImporter = (specifier: string) => Promise<GlueModule>;
 const importGlue: GlueImporter = (specifier) =>
   import(/* webpackIgnore: true */ specifier) as Promise<GlueModule>;
 
-/** The unpacked size of the engine, which only the manifest knows. A missing answer costs only the percentage. */
-async function readStatedSize(basePath: string): Promise<number | undefined> {
+/**
+ * What the manifest says of the engine in this folder: its unpacked size, and the build, which
+ * makes the addresses of another build new ones. The engine starts without either.
+ */
+async function readManifest(basePath: string): Promise<{ wasmBytes?: number; version: string }> {
   try {
-    const response = await fetch(`${basePath}wasm-manifest.json`, { signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS) });
-    const { wasmBytes } = await response.json() as { wasmBytes?: unknown };
-    return typeof wasmBytes === 'number' && wasmBytes > 0 ? wasmBytes : undefined;
+    const response = await fetch(`${basePath}wasm-manifest.json`, { signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS), cache: 'no-store' });
+    const { wasmBytes, buildId, wasmHash } = await response.json() as Record<string, unknown>;
+    const build = [buildId, wasmHash].find((value) => typeof value === 'string' && value !== '') as string | undefined;
+    return {
+      ...(typeof wasmBytes === 'number' && wasmBytes > 0 ? { wasmBytes } : {}),
+      version: build === undefined ? '' : `?v=${encodeURIComponent(build)}`,
+    };
   } catch {
-    return undefined;
+    return { version: '' };
   }
 }
 
-export interface PlayEngineLoadOptions {
+export interface PlayEngineLoadOptions extends DownloadListener {
   /**
    * The CDN directory to try first, or `null` for none. The page's own by default. The
    * player's frame is built without these settings, so the page sends it this address.
@@ -173,8 +180,6 @@ export interface PlayEngineLoadOptions {
   onOriginSkipped?: (basePath: string, error: unknown) => void;
   /** Called once, with the origin that produced the runtime. */
   onOriginUsed?: (basePath: string) => void;
-  /** How far the download is. It starts again at 0 with a new attempt or another origin. */
-  onProgress?: (progress: DownloadProgress) => void;
   /** Test seam: replaces the dynamic `import()`. */
   load?: GlueImporter;
   /** Per-origin deadline for the GLUE import; defaults to PLAY_ENGINE_ORIGIN_TIMEOUT_MS. */
@@ -214,26 +219,28 @@ export async function instantiateFromPaths(
   for (let i = 0; i < paths.length; i++) {
     const basePath = paths[i];
     const origin = describeOrigin(basePath);
-    const glueImport = load(`${basePath}forge_engine.js`);
-    // A glue import abandoned by its deadline may still reject later; that
-    // rejection is ours, not the page's.
-    glueImport.catch(() => {});
-    try {
+    const loadOnce = async (): Promise<GlueModule> => {
+      const manifest = readManifest(basePath);
+      // Where another build can come, the script has to be that of the same build as the engine.
+      const version = isImmutablePath(basePath) ? '' : (await manifest).version;
+      const glueImport = load(`${basePath}forge_engine.js${version}`);
+      // A glue import abandoned by its deadline may still reject later; that
+      // rejection is ours, not the page's.
+      glueImport.catch(() => {});
       const wasm = await withTimeout(glueImport, originTimeoutMs, `Engine glue from ${origin}`);
-      let totalBytes: number | null = null;
-      // Beside the download, which does not wait for it.
-      const stated = readStatedSize(basePath);
-      await compileSteadily(async (callbacks) => {
-        const response = await downloadSteadily(`${basePath}forge_engine_bg.wasm`, {
-          // Three attempts over a broken line are enough. The next origin gets one, in case it is only that server.
-          ...(brokenDownload ? { maxAttempts: 1 } : {}),
-          onProgress: (receivedBytes) => options.onProgress?.({ receivedBytes, totalBytes }),
-          ...callbacks,
-        });
-        totalBytes = unpackedSize(undefined, response);
-        void stated.then((bytes) => { totalBytes = bytes ?? totalBytes; });
-        return response;
-      }, (response) => wasm.default(response));
+      await compileEngine({
+        basePath,
+        statedBytes: (await manifest).wasmBytes,
+        // Three attempts over a broken line are enough. The next origin gets one, in case it is only that server.
+        download: (limits) => downloadSteadily(`${basePath}forge_engine_bg.wasm${version}`, { ...(brokenDownload ? { maxAttempts: 1 } : {}), ...limits }),
+        compile: (response) => wasm.default(response),
+        ...(options.onProgress && { onProgress: options.onProgress }),
+        ...(options.onState && { onState: options.onState }),
+      });
+      return wasm;
+    };
+    try {
+      const wasm = await withFreshStarts(loadOnce, options.onState);
       options.onOriginUsed?.(basePath);
       return wasm as unknown as PlayEngineRuntime;
     } catch (err) {

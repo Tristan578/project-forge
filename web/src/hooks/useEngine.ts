@@ -7,8 +7,9 @@ import { showError } from '@/lib/toast';
 import { fetchWasmWithMetrics } from '@/lib/monitoring/cdnAnalytics';
 import { GPU_INIT_TIMEOUT_MS } from '@/lib/config/timeouts';
 import { withTimeout } from '@/lib/async/withTimeout';
-import { clearDownloadProgress, setDownloadProgress } from '@/lib/wasm/downloadProgress';
-import { compileSteadily, DownloadFailedError, unpackedSize } from '@/lib/wasm/steadyDownload';
+import { clearDownloadProgress, setDownloadProgress, setDownloadState } from '@/lib/wasm/downloadProgress';
+import { compileEngine, withFreshStarts } from '@/lib/wasm/engineDownload';
+import { DownloadFailedError } from '@/lib/wasm/steadyDownload';
 import { checkCommandBatch, checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
 import { resetPlayTickSnapshot } from '@/hooks/events/playTickSnapshot';
 
@@ -374,7 +375,11 @@ export async function fetchWasmManifest(basePath: string, signal?: AbortSignal):
   }
 }
 
-async function loadWasmFromPath(
+/** Load the engine from one folder, and again when another build has taken its place meanwhile. */
+const loadWasmFromPath = (basePath: string, jsFile: string, wasmFile: string, signal?: AbortSignal, onProgress?: (pct: number) => void) =>
+  withFreshStarts(() => loadWasmOnce(basePath, jsFile, wasmFile, signal, onProgress), setDownloadState);
+
+async function loadWasmOnce(
   basePath: string,
   jsFile: string,
   wasmFile: string,
@@ -392,24 +397,17 @@ async function loadWasmFromPath(
 
   const backend: 'webgpu' | 'webgl2' = basePath.includes('webgpu') ? 'webgpu' : 'webgl2';
 
-  // The download has no limit of its own, only one for standing still (#10688). The compiler
-  // reads along, and gets its limit once the last byte is there.
-  let total: number | null = null;
-  const initOutput = await compileSteadily(
-    async (callbacks) => {
-      const response = await fetchWasmWithMetrics(wasmUrl, backend, performance.now(), {
-        signal,
-        onProgress: (received) => {
-          setDownloadProgress(received, total);
-          onProgress?.(total ? Math.min(Math.round((received / total) * 100), 99) : 0);
-        },
-        ...callbacks,
-      });
-      total = unpackedSize(manifest?.wasmBytes, response);
-      return response;
+  const initOutput = await compileEngine({
+    basePath,
+    statedBytes: manifest?.wasmBytes,
+    download: (options) => fetchWasmWithMetrics(wasmUrl, backend, performance.now(), { signal, ...options }),
+    compile: (response) => wasm.default(response) as Promise<{ memory?: { buffer?: { byteLength?: unknown } } } | undefined>,
+    onProgress: (received, total) => {
+      setDownloadProgress(received, total);
+      onProgress?.(total ? Math.min(Math.round((received / total) * 100), 99) : 0);
     },
-    (response) => wasm.default(response) as Promise<{ memory?: { buffer?: { byteLength?: unknown } } } | undefined>,
-  );
+    onState: setDownloadState,
+  });
   const memory = initOutput?.memory;
   engineWasmMemory =
     memory && memory.buffer && typeof memory.buffer.byteLength === 'number'
@@ -484,7 +482,6 @@ async function loadWasm(): Promise<WasmModule> {
 
     setLoadingState({ phase: 'detecting', progress: 100 });
 
-    clearDownloadProgress();
     // Phase 2: Download WASM module — try each base path (CDN then same-origin) (#8247)
     setLoadingState({ phase: 'downloading', progress: 0 });
     emitEvent('wasm_loading', `Fetching WASM module (${backend})...`);
@@ -501,6 +498,7 @@ async function loadWasm(): Promise<WasmModule> {
         const basePath = paths[i];
         const isCdn = basePath.startsWith('http');
         try {
+          clearDownloadProgress();
           setLoadingState({ phase: 'downloading', progress: 0 });
           const mod = await loadWasmFromPath(basePath, jsFile, wasmFile, signal, (pct) => {
             setLoadingState({ phase: 'downloading', progress: pct });

@@ -27,7 +27,7 @@ vi.mock('@/hooks/useEngine', () => ({
 import { useEngineStatus, type EngineStatus, type PhaseStatus } from '@/hooks/useEngineStatus';
 import type { InitPhase } from '@/lib/initLog';
 import { setPreferredBackend } from '@/hooks/useEngine';
-import { clearDownloadProgress, setDownloadProgress } from '@/lib/wasm/downloadProgress';
+import { clearDownloadProgress, setDownloadProgress, setDownloadState } from '@/lib/wasm/downloadProgress';
 
 const basePhases: PhaseStatus[] = [
   { phase: 'wasm_loading', status: 'done', duration: 1500 },
@@ -99,6 +99,19 @@ describe('InitOverlay', () => {
     vi.mocked(useEngineStatus).mockReturnValue(baseStatus);
     rerender(<InitOverlay />);
     expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
+  it('says when the connection was lost, and when the engine is being prepared (#10688)', () => {
+    clearDownloadProgress();
+    setDownloadProgress(25_000_000, 100_000_000);
+    vi.mocked(useEngineStatus).mockReturnValue({ ...baseStatus, currentPhase: 'wasm_loading' });
+    render(<InitOverlay />);
+    act(() => setDownloadState('retrying'));
+    expect(screen.getByRole('progressbar', { name: 'Connection lost, starting again' })).not.toBeNull();
+    act(() => setDownloadProgress(1_000_000, 100_000_000));
+    expect(screen.getByRole('progressbar', { name: 'Downloading the engine' }).getAttribute('aria-valuenow')).toBe('1');
+    act(() => setDownloadState('done'));
+    expect(screen.getByRole('progressbar', { name: 'Preparing the engine' }).getAttribute('aria-valuenow')).toBe('100');
   });
 
   it('shows timeout warning for wasm_loading phase', () => {

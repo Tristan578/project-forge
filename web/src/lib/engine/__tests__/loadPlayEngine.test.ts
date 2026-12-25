@@ -20,12 +20,14 @@ async function freshLoader() {
 /** Each file that is fetched, but for the manifest. */
 let fetched: string[] = [];
 let answerFor: (url: string) => Response | Promise<Response>;
+let manifest: object;
 beforeEach(() => {
   fetched = [];
   answerFor = () => new Response(new Uint8Array(10));
+  manifest = { wasmBytes: 10 };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input);
-    if (url.endsWith('wasm-manifest.json')) return new Response(JSON.stringify({ wasmBytes: 10 }));
+    if (url.endsWith('wasm-manifest.json')) return new Response(JSON.stringify(manifest));
     fetched.push(url);
     return answerFor(url);
   });
@@ -320,22 +322,48 @@ describe('instantiateFromPaths', () => {
     await expect(pending).resolves.toBeDefined();
     expect(onOriginSkipped).not.toHaveBeenCalled();
     expect(calls).toEqual([`wasm:${CDN}forge_engine_bg.wasm`]);
-    expect(onProgress.mock.calls.map(([{ receivedBytes }]) => receivedBytes)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    expect(onProgress).toHaveBeenLastCalledWith({ receivedBytes: 10, totalBytes: 10 });
+    expect(onProgress.mock.calls.map(([received]) => received)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(onProgress).toHaveBeenLastCalledWith(10, 10);
   });
 
-  it('starts again after a break, and gives the compiler the whole file once', async () => {
+  it('takes the script and the engine of another build that came in the middle, both', async () => {
     vi.useFakeTimers();
     const { instantiateFromPaths } = await import('../loadPlayEngine');
-    let attempts = 0;
-    answerFor = () => slowly(10, (attempts += 1) === 1 ? 4 : Infinity);
+    manifest = { wasmBytes: 10, buildId: 'one' };
+    answerFor = (url) => {
+      if (url.endsWith('=two')) return slowly(10);
+      // The deployment is over when the first download breaks off, and the answer has no proof of its version.
+      manifest = { wasmBytes: 10, buildId: 'two' };
+      return slowly(10, fetched.length === 1 ? 4 : Infinity);
+    };
+    const load = vi.fn(async (_specifier: string) => glue([]));
+    const onState = vi.fn();
+    const pending = instantiateFromPaths([SAME], { load, onState });
+    await vi.advanceTimersByTimeAsync(20_000);
+    await pending;
+    expect(load.mock.calls.map(([specifier]) => specifier)).toEqual(['one', 'two'].map((build) => `${SAME}forge_engine.js?v=${build}`));
+    expect(fetched).toEqual(['one', 'one', 'two'].map((build) => `${SAME}forge_engine_bg.wasm?v=${build}`));
+    expect(onState).toHaveBeenLastCalledWith('done');
+  });
+
+  it('joins a new attempt to the first where the address names the build, and compiles the whole file once', async () => {
+    vi.useFakeTimers();
+    const { instantiateFromPaths } = await import('../loadPlayEngine');
+    const base = `https://cdn.test/${'a1'.repeat(20)}/engine-pkg-webgpu/`;
+    manifest = { wasmBytes: 10, buildId: 'one' };
+    answerFor = () => slowly(10, fetched.length === 1 ? 4 : Infinity);
     let size = 0;
     const engine = { ...glue([]), default: vi.fn(async (wasm: Response) => { size = (await wasm.arrayBuffer()).byteLength; }) };
-    const pending = instantiateFromPaths([CDN, SAME], { load: vi.fn(async () => engine) });
-    await vi.advanceTimersByTimeAsync(10_000);
+    const load = vi.fn(async (_specifier: string) => engine);
+    const onState = vi.fn();
+    const pending = instantiateFromPaths([base], { load, onState });
+    await vi.advanceTimersByTimeAsync(20_000);
     await pending;
-    expect([attempts, size]).toEqual([2, 10]);
+    expect(load).toHaveBeenCalledExactlyOnceWith(`${base}forge_engine.js`);
+    expect(fetched).toHaveLength(2);
     expect(engine.default).toHaveBeenCalledOnce();
+    expect(size).toBe(10);
+    expect(onState.mock.calls).toEqual([['retrying'], ['done']]);
   });
 
   it('gives up after three attempts, and one at the next address, and names the broken line as the cause', async () => {

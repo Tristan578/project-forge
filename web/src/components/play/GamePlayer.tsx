@@ -1,7 +1,7 @@
 'use client';
 
 import { DownloadBar } from '@/components/engine/DownloadBar';
-import { clearDownloadProgress, setDownloadProgress } from '@/lib/wasm/downloadProgress';
+import { clearDownloadProgress, setDownloadProgress, setDownloadState } from '@/lib/wasm/downloadProgress';
 import { useEffect, useState, useRef, useCallback, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Maximize, Minimize, Loader2, RotateCw } from 'lucide-react';
@@ -282,7 +282,8 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
             setTag('wasm.source', isCdnOrigin(basePath) ? 'cdn' : 'same-origin');
             engineBackendRef.current = backendOf(basePath);
           },
-          onProgress: ({ receivedBytes, totalBytes }) => setDownloadProgress(receivedBytes, totalBytes),
+          onProgress: setDownloadProgress,
+          onState: setDownloadState,
         },
         onCanvasTaken: () => {
           engineOwnsCanvasRef.current = true;
@@ -556,7 +557,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950">
             <Loader2 aria-hidden="true" size={32} className="mb-3 animate-spin text-zinc-400" />
             <p className="text-sm text-zinc-400">Starting engine...</p>
-            <div className="w-64"><DownloadBar label="Loading" /></div>
+            <div className="w-64"><DownloadBar /></div>
           </div>
         )}
 

@@ -10,14 +10,14 @@ import {
   clearInitEvents,
 } from '@/lib/initLog';
 
-import { ENGINE_GLOBAL_TIMEOUT_MS } from '@/lib/config/timeouts';
-import { useDownloadProgress } from '@/lib/wasm/downloadProgress';
-import { DOWNLOAD_STALL_TIMEOUT_MS } from '@/lib/wasm/steadyDownload';
+import { DOWNLOAD_STALL_TIMEOUT_MS, ENGINE_GLOBAL_TIMEOUT_MS } from '@/lib/config/timeouts';
+import { useDownloadProgress, type DownloadProgress } from '@/lib/wasm/downloadProgress';
 
 // Timeout thresholds in milliseconds
 const PHASE_TIMEOUTS: Partial<Record<InitPhase, number>> = {
-  // Since the last byte. The download tries again by itself after standing still for so long.
-  wasm_loading: DOWNLOAD_STALL_TIMEOUT_MS,
+  // Since the last news of the download. A little longer than the download itself waits before it
+  // starts again, so this is for what comes before it, which does not start again by itself.
+  wasm_loading: DOWNLOAD_STALL_TIMEOUT_MS + 5_000,
   renderer_init: 15_000,
 };
 const GLOBAL_TIMEOUT = ENGINE_GLOBAL_TIMEOUT_MS;
@@ -80,8 +80,8 @@ export function useEngineStatus(): EngineStatus & {
   const [events, setEvents] = useState<InitEvent[]>([]);
   const [retryCount, setRetryCount] = useState(0);
   const [timedOut, setIsTimedOut] = useState(false);
-  const receivedBytes = useDownloadProgress()?.receivedBytes ?? 0;
-  const [stalledAtBytes, setStalledAtBytes] = useState(0);
+  const download = useDownloadProgress();
+  const [stalledAt, setStalledAt] = useState<DownloadProgress | null>(null);
   const [timeoutPhase, setTimeoutPhase] = useState<InitPhase | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const phaseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -91,7 +91,7 @@ export function useEngineStatus(): EngineStatus & {
   const isReady = currentPhase === 'ready';
   // A download that goes on again has not timed out after all.
   const isTimedOut = timedOut
-    && (timeoutPhase !== 'wasm_loading' || (currentPhase === 'wasm_loading' && receivedBytes === stalledAtBytes));
+    && (timeoutPhase !== 'wasm_loading' || (currentPhase === 'wasm_loading' && download === stalledAt));
   const hasError = events.some((e) => e.phase === 'error');
   const error = events.find((e) => e.error)?.error ?? null;
 
@@ -143,11 +143,13 @@ export function useEngineStatus(): EngineStatus & {
     }
 
     // Phase-specific timeout
-    if (currentPhase && PHASE_TIMEOUTS[currentPhase]) {
+    // The compiler, which works on after the last byte, has a limit of its own in `useEngine`.
+    const preparing = currentPhase === 'wasm_loading' && download?.state === 'done';
+    if (currentPhase && PHASE_TIMEOUTS[currentPhase] && !preparing) {
       phaseTimeoutRef.current = setTimeout(() => {
         setIsTimedOut(true);
         setTimeoutPhase(currentPhase);
-        setStalledAtBytes(receivedBytes);
+        setStalledAt(download);
         if (currentPhase !== 'wasm_loading') logEvent('error', `Phase "${currentPhase}" timed out`);
       }, PHASE_TIMEOUTS[currentPhase]);
     }
@@ -155,9 +157,11 @@ export function useEngineStatus(): EngineStatus & {
     // A download may take as long as it takes.
     if (currentPhase === 'wasm_loading') return clearTimeouts;
 
-    // Global timeout based on latest event
+    // Global timeout for everything after the download, or since the start when there was none
     const lastEventTime = events.length > 0 ? events[events.length - 1].timestamp : 0;
-    const remaining = GLOBAL_TIMEOUT - lastEventTime;
+    const downloadEvent = events.findLastIndex((e) => e.phase === 'wasm_loading');
+    const startedAt = downloadEvent === -1 ? 0 : events[downloadEvent + 1]?.timestamp ?? lastEventTime;
+    const remaining = GLOBAL_TIMEOUT - (lastEventTime - startedAt);
     if (remaining > 0) {
       timeoutRef.current = setTimeout(() => {
         setIsTimedOut(true);
@@ -167,7 +171,7 @@ export function useEngineStatus(): EngineStatus & {
     }
 
     return clearTimeouts;
-  }, [currentPhase, isReady, hasError, isTimedOut, clearTimeouts, logEvent, events, receivedBytes]);
+  }, [currentPhase, isReady, hasError, isTimedOut, clearTimeouts, logEvent, events, download]);
 
   // Build phase status list
   const phases: PhaseStatus[] = PHASE_ORDER.map((phase) => {
