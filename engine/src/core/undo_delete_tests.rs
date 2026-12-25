@@ -454,6 +454,29 @@ fn an_object_moved_out_of_a_model_comes_back_to_its_place_after_the_model_was_de
 }
 
 #[test]
+fn deleted_objects_return_to_their_rows_at_the_top_level() {
+    use crate::core::pending_commands::ReparentRequest;
+    use crate::core::root_order::{shown_roots, RootOrder};
+    let mut world = base_world();
+    world.init_resource::<RootOrder>();
+    for id in ["a", "b", "c", "d"] {
+        spawn(&mut world, id, 0.0, None);
+    }
+    delete(&mut world, &["b", "c"]);
+    world.resource_mut::<PendingCommands>().queue_reparent(ReparentRequest {
+        entity_id: "a".into(), new_parent_id: None, insert_index: None, request_id: None,
+    });
+    world.run_system_cached(crate::core::reparent::apply_reparent_requests).unwrap();
+    assert_eq!(shown_roots(&mut world), ["d", "a"]);
+    undo(&mut world);
+    undo(&mut world);
+    assert_eq!(shown_roots(&mut world), ["a", "b", "c", "d"]);
+    redo(&mut world);
+    redo(&mut world);
+    assert_eq!(shown_roots(&mut world), ["d", "a"]);
+}
+
+#[test]
 fn undo_survives_a_parent_that_is_removed_before_the_children_are_attached() {
     use crate::core::entity_tree::attach_restored;
     use crate::core::history::DeletedEntity;

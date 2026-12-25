@@ -100,6 +100,18 @@ pub struct SceneMetadata {
     /// explicit `null` (which reads back as `None` too).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_type: Option<ProjectType>,
+    /// How many top-level objects stand above the editor camera in the hierarchy (#10709).
+    ///
+    /// The camera is a row that can be moved, but it is not one of `entities`: it stays when a
+    /// scene is opened. `None`, as in files from before, puts it first. So does a value that is
+    /// no row: a scene must not stay closed because of it.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "row_or_none")]
+    pub editor_camera_row: Option<usize>,
+}
+
+fn row_or_none<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<usize>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value.as_u64().and_then(|row| usize::try_from(row).ok()))
 }
 
 /// Serializable representation of Bevy's AmbientLight.
@@ -165,6 +177,7 @@ pub fn build_scene_file(
             created_at: String::new(),
             modified_at: String::new(),
             project_type: Some(project_type),
+            editor_camera_row: None,
         },
         environment: env.clone(),
         ambient_light: AmbientLightData {
@@ -337,6 +350,17 @@ mod validation_tests {
     /// Backward compatibility: a scene written before quality was persisted (no
     /// `quality` key) loads as the default profile rather than failing, so no
     /// format-version bump is required.
+    #[test]
+    fn a_row_of_the_editor_camera_that_makes_no_sense_counts_as_absent() {
+        for (row, expected) in [("2", Some(2)), ("-1", None), ("1.5", None), ("null", None), ("\"first\"", None), ("1e30", None)] {
+            let mut scene: serde_json::Value = serde_json::from_str(&test_scene_json()).unwrap();
+            scene["metadata"]["editorCameraRow"] = serde_json::from_str(row).unwrap();
+            let parsed = parse_scene_file(&scene.to_string()).unwrap_or_else(|error| panic!("{row}: {error}"));
+            assert_eq!(parsed.metadata.editor_camera_row, expected, "{row}");
+        }
+        assert_eq!(parse_scene_file(&test_scene_json()).unwrap().metadata.editor_camera_row, None);
+    }
+
     #[test]
     fn a_scene_without_a_quality_field_loads_as_the_default_profile() {
         use crate::core::quality::QualityPreset;

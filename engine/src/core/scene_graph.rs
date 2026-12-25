@@ -12,6 +12,7 @@ use super::entity_id::{EntityId, EntityName, EntityVisible};
 use super::game_components::GameComponents;
 use super::particles::{ParticleData, ParticleEnabled};
 use super::physics::{PhysicsData, PhysicsEnabled};
+use super::root_order::RootOrder;
 use super::scripting::ScriptData;
 use super::terrain::TerrainEnabled;
 
@@ -89,6 +90,7 @@ pub fn build_scene_graph(
     parent_query: Query<&EntityId>,
     visual_query: Query<VisualHit<'static>>,
     gameplay_query: Query<GameplayHit<'static>>,
+    order: Option<Res<RootOrder>>,
     mut cache: ResMut<SceneGraphCache>,
 ) {
     let mut nodes = HashMap::new();
@@ -134,6 +136,9 @@ pub fn build_scene_graph(
         nodes.insert(id, node);
     }
 
+    if let Some(order) = order {
+        order.sort(&mut root_ids);
+    }
     cache.data = SceneGraphData { nodes, root_ids };
     cache.dirty = true;
 }
@@ -258,6 +263,19 @@ mod tests {
             enabled: true,
             template: None,
         }
+    }
+
+    #[test]
+    fn the_top_level_is_sent_in_its_order() {
+        let mut world = world_with_cache();
+        let mut order = RootOrder::default();
+        order.put("b", 0);
+        order.put("a", 1);
+        world.insert_resource(order);
+        world.spawn(EntityId("a".to_string()));
+        world.spawn((EntityId("b".to_string()), PhysicsEnabled));
+        components_for(&mut world, "a");
+        assert_eq!(world.resource::<SceneGraphCache>().data.root_ids, ["b", "a"]);
     }
 
     #[test]

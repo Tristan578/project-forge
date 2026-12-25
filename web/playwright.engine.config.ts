@@ -100,6 +100,8 @@ export default defineConfig({
   // and shares a single engine boot for all transitions under the default cap.
   // e2e/engine/saveWhileTyping.spec.ts (#10643) types a value, presses Ctrl+S and
   // opens the saved file in a new page: two engine boots under the default cap.
+  // e2e/engine/sceneOrder.spec.ts (#10709, #10626) arranges objects, plays, saves and
+  // opens the scene in a new page: two engine boots, under E2E_TIMEOUT_PIPELINE_LIVE_MS.
   // e2e/engine/gameUiPersistence.spec.ts (#10557, #10562, #10571, #10563, #10570) saves a
   // HUD, a dialogue tree, a HUD that two scenes share, and a scripted game that it then plays,
   // in a test each, reloads the page and opens it again: two engine boots for each, under the
