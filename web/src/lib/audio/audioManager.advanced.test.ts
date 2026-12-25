@@ -946,5 +946,112 @@ describe('audioManager - Advanced', () => {
       expect(musicBus.volume).toBe(0.3);
       expect(musicBus.muted).toBe(true);
     });
+
+    // The engine answers every step of a slider with the whole mixer (#10627).
+    it('keeps the effects of a bus while a volume is dragged, and builds them again when they change', () => {
+      const reverb = (wet: number) => [{ effectType: 'delay', params: { time: 0.5, wet }, enabled: true }];
+      const mixer = (volume: number, wet: number) => ({
+        buses: [
+          { name: 'master', volume: 1, muted: false, soloed: false, effects: [] },
+          { name: 'music', volume, muted: false, soloed: false, effects: reverb(wet) },
+        ],
+      });
+      audioManager.applyBusConfig(mixer(0.5, 0.25));
+      const music = getInternal().buses.get('music')!;
+      const first = music.effects[0];
+      audioManager.applyBusConfig(mixer(0.4, 0.25));
+      expect(music.effects[0]).toBe(first);
+      expect(music.gainNode.gain.value).toBe(0.4);
+      audioManager.applyBusConfig(mixer(0.4, 0.75));
+      expect(music.effects[0]).not.toBe(first);
+    });
+
+    it('lets a fade go on when the answer holds nothing new, also with the rounding of the engine', () => {
+      audioManager.ensureContext();
+      const buses = [...getInternal().buses.values()].map(({ name, volume, muted, soloed }) => ({
+        name, volume: Math.fround(volume), muted, soloed, effects: [],
+      }));
+      const music = getInternal().buses.get('music')!;
+      music.gainNode.gain.value = 0.123; // on its way to `volume`
+      audioManager.applyBusConfig({ buses });
+      expect(music.gainNode.gain.value).toBe(0.123);
+      audioManager.applyBusConfig({ buses: buses.filter(({ name }) => name !== 'voice') });
+      expect(music.gainNode.gain.value).toBe(Math.fround(0.8));
+    });
+  });
+
+  // Losing the bus must never silence a sound (#10627). `ends` follows the connections
+  // that are left at the end, so a node that was cut off leads nowhere.
+  describe('sounds whose bus is gone', () => {
+    const links = new Map<unknown, unknown>();
+    const track = <T extends { connect(to: unknown): unknown; disconnect(): void }>(make: () => T) => vi.fn(() => {
+      const node = make();
+      node.connect = (to) => { links.set(node, to); return to; };
+      node.disconnect = () => { links.delete(node); };
+      return node;
+    });
+    const mixer = (...names: string[]) => ({
+      buses: names.map((name) => ({ name, volume: 1, muted: false, soloed: false, effects: [] })),
+    });
+    /** The bus that a node leads to, or undefined. That bus must lead to the speakers. */
+    const busOf = (from: unknown) => {
+      const buses = [...getInternal().buses.values()];
+      let node: unknown = from;
+      while (node && !buses.some(({ gainNode }) => gainNode === node)) node = links.get(node);
+      const bus = buses.find(({ gainNode }) => gainNode === node);
+      let end: unknown = node;
+      while (links.has(end)) end = links.get(end);
+      expect(end, 'the bus does not reach the speakers').toBe(getInternal().ctx!.destination);
+      return bus?.name;
+    };
+    const sound = (id: string) => getInternal().instances.get(id) as { gainNode: unknown };
+    const play = (id: string, bus: string, spatial = false) => {
+      audioManager.createInstance(id, 'clip', {
+        volume: 1, pitch: 1, loopAudio: true, spatial, maxDistance: 50, refDistance: 1, rolloffFactor: 1, bus,
+      });
+      audioManager.play(id);
+    };
+
+    beforeEach(async () => {
+      links.clear();
+      const ctx = new MockAudioContext();
+      ctx.createGain = track(() => new MockGainNode());
+      ctx.createPanner = track(() => new MockPannerNode());
+      ctx.createBufferSource = track(() => new MockAudioBufferSourceNode());
+      ctx.createBiquadFilter = track(() => new MockBiquadFilterNode());
+      global.AudioContext = function FakeContext() { return ctx; } as unknown as typeof AudioContext;
+      getInternal().ctx = null;
+      getInternal().buses.clear();
+      await audioManager.loadBuffer('clip', new ArrayBuffer(8));
+    });
+
+    it('go on when their bus is deleted, and come back when it is made again', () => {
+      play('radio', 'voice');
+      play('bird', 'voice', true);
+      audioManager.setOcclusion('bird', true);
+      const shot = getInternal().oneShotInstances.get(audioManager.playOneShot('clip', { bus: 'voice', position: [1, 2, 3] })) as { gainNode: unknown };
+      const buses = () => [sound('radio').gainNode, sound('bird').gainNode, shot.gainNode].map(busOf);
+      expect(buses()).toEqual(['voice', 'voice', 'voice']);
+      audioManager.applyBusConfig(mixer('master', 'sfx', 'music'));
+      expect(buses()).toEqual(['sfx', 'sfx', 'sfx']);
+      expect(links.get((sound('bird') as unknown as { pannerNode: unknown }).pannerNode), 'the muffling is lost').toBeInstanceOf(MockBiquadFilterNode);
+      audioManager.applyBusConfig(mixer('master', 'sfx', 'music', 'voice'));
+      expect(buses()).toEqual(['voice', 'voice', 'voice']);
+    });
+
+    it.each([['a scene without sfx', ['master', 'music']], ['a scene with only master', ['master']], ['an empty mixer', []]])('play on master in %s', (_what, names) => {
+      play('before', 'sfx');
+      audioManager.applyBusConfig(mixer(...names));
+      play('after', 'sfx');
+      play('unknown', 'no such bus');
+      const shot = getInternal().oneShotInstances.get(audioManager.playOneShot('clip')) as { gainNode: unknown };
+      expect([sound('before').gainNode, sound('after').gainNode, sound('unknown').gainNode, shot.gainNode].map(busOf))
+        .toEqual(['master', 'master', 'master', 'master']);
+    });
+
+    it('play on sfx when they name a bus that never was', () => {
+      play('unknown', 'no such bus');
+      expect(busOf(sound('unknown').gainNode)).toBe('sfx');
+    });
   });
 });

@@ -170,6 +170,7 @@ const REGISTERED_PLUGINS: &[&str] = &[
     "InputPlugin",
     "LightingPlugin",
     "MaterialPlugin",
+    "ModeOrderPlugin",
     "ObservabilityPlugin",
     "Physics2dPlugin",
     "PhysicsPlugin",
@@ -280,7 +281,7 @@ fn assert_exclusion_list_is_exhaustive() {
 /// exist" panic — a different (and uninteresting, for this test) panic class
 /// from the B0002 conflicts under test. Mirrors `bridge::init_engine`'s and
 /// `bridge::SelectionPlugin::build`'s registrations; nothing here is invented.
-fn build_full_app() -> App {
+pub(super) fn build_full_app() -> App {
     let mut app = App::new();
 
     // Runtime substrate `App::new()` doesn't provide (see bevy_app::App::default):
@@ -362,6 +363,7 @@ fn build_full_app() -> App {
     // is already full. Its only ordering edge is `.before(TimeSystems)`, which
     // `TimePlugin` above has already declared, so the position is immaterial.
     app.add_plugins(SimulationClockPlugin);
+    app.add_plugins(super::engine_mode::ModeOrderPlugin);
     app.add_plugins((
         AnimationPlugin,
         ForgeMaterialPlugin,
@@ -540,19 +542,48 @@ fn scene_graph_emit_is_ordered_after_the_build() {
     );
 }
 
-/// The 2D physics command systems must be ordered after the mode-restore.
+/// A move must run after every system that makes objects under a chosen id (#10629). Without
+/// the edge Bevy may run it first, and it is refused: the object is not there yet.
+#[test]
+fn moves_in_the_hierarchy_follow_the_systems_that_make_objects() {
+    let code = bridge_code_without_comments();
+    let at = code.find("core::reparent::apply_reparent_requests").expect("registered");
+    let registration = code[at..].split(".add_systems(").next().unwrap();
+    // Each system that asks `is_valid_override_id` takes an id from its caller.
+    let mut makers = 0;
+    for (module, source) in [
+        ("entity_factory", include_str!("entity_factory.rs")),
+        ("sprite", include_str!("../bridge/sprite.rs")),
+        ("procedural", include_str!("../bridge/procedural.rs")),
+        ("mesh_ops", include_str!("../bridge/mesh_ops.rs")),
+        ("scene_io", include_str!("../bridge/scene_io.rs")),
+    ] {
+        let production = source.split("#[cfg(test)]").next().unwrap();
+        for function in production.split("\npub").skip(1) {
+            let Some(name) = function.split("fn apply_").nth(1).and_then(|rest| rest.split('(').next()) else { continue };
+            if function.contains("is_valid_override_id(id) =>") {
+                makers += 1;
+                let edge = format!(".after({module}::apply_{name})");
+                assert!(registration.contains(&edge), "missing {edge} in:\n{registration}");
+            }
+        }
+    }
+    assert!(makers >= 2, "found only {makers} systems that take an id");
+}
+
+/// The 2D physics command systems must run before the mode change.
 ///
 /// `apply_physics2d_toggles` and `apply_physics2d_updates` are `.chain()`ed so
 /// that enabling and configuring a body in the same frame is deterministic. But
-/// `bridge::core_systems::apply_mode_change_requests` inserts and removes the
-/// SAME `Physics2dData` / `Physics2dEnabled` on a Play->Edit snapshot restore,
-/// and carried no ordering relationship to either — so a mode transition landing
-/// in the same frame as a 2D physics edit was exactly the coin flip the
-/// `.chain()` was added to remove (PF-1172 / #9274).
+/// `bridge::core_systems::apply_mode_change_requests` reads the SAME
+/// `Physics2dData` / `Physics2dEnabled` for the snapshot of Play, and writes them
+/// back on Stop. Without an edge between them, a mode change in the frame of a 2D
+/// physics edit is the coin flip the `.chain()` was added to remove (PF-1172 / #9274).
 ///
-/// The chosen precedence is restore-then-edit: the snapshot establishes the
-/// baseline and a same-frame user edit applies on top. Restore-last would
-/// silently obliterate a change the user just made, with no feedback.
+/// #9274 chose the other order, to keep an edit that is sent in the frame of Stop.
+/// But the engine cannot tell it from a command of the game, which then stayed in
+/// the authored scene (#10616), and an edit sent with Play missed the snapshot, so
+/// Stop undid it (#10641).
 ///
 /// The 2D writer roster is DERIVED from `bridge/physics.rs` rather than listed
 /// here, so a future `apply_physics2d_*` system that writes these components and
@@ -560,12 +591,11 @@ fn scene_graph_emit_is_ordered_after_the_build() {
 /// the guarantee — a set nobody orders constrains nothing — so the edge itself is
 /// asserted too.
 #[test]
-fn physics2d_writers_are_ordered_after_the_mode_restore() {
+fn physics2d_writers_run_before_the_mode_change() {
     assert!(
-        BRIDGE_SRC.contains("configure_sets(Update, Physics2dWriteSet.after(ModeRestoreSet))"),
-        "bridge/mod.rs no longer orders `Physics2dWriteSet` after `ModeRestoreSet`, so \
-         membership in the set constrains nothing and a Play->Edit restore can again \
-         race a same-frame 2D physics edit.",
+        bridge_code_without_comments().contains("configure_sets(Update, Physics2dWriteSet.in_set(PlayCommandSet))"),
+        "`Physics2dWriteSet` left `PlayCommandSet`, whose edge puts it before \
+         `ModeRestoreSet`. A mode change can again race a 2D physics edit of the same frame.",
     );
 
     assert!(
@@ -651,7 +681,7 @@ fn physics2d_writers_are_ordered_after_the_mode_restore() {
 /// The three 2D **joint** appliers must carry `Physics2dWriteSet` membership AND
 /// be chained in create -> update -> remove order.
 ///
-/// Sibling to `physics2d_writers_are_ordered_after_the_mode_restore` rather than
+/// Sibling to `physics2d_writers_run_before_the_mode_change` rather than
 /// an extension of it: that test's roster is deliberately scoped to the systems
 /// writing `Physics2dData`/`Physics2dEnabled` ("the joint/force/raycast 2D
 /// systems are deliberately NOT here"), so it never looked at this tuple at all.
@@ -736,8 +766,8 @@ fn joint2d_appliers_carry_the_physics2d_write_set() {
         assert!(
             members.contains(name),
             "`{name}` is registered in bridge/mod.rs OUTSIDE any group carrying \
-             `.in_set(Physics2dWriteSet)`, so the `Physics2dWriteSet.after(ModeRestoreSet)` \
-             edge does not apply to it. It writes `PhysicsJoint2d`, which \
+             `.in_set(Physics2dWriteSet)`, so its order against `ModeRestoreSet` \
+             is not fixed. It writes `PhysicsJoint2d`, which \
              `apply_mode_change_requests` inserts and removes on a Play->Edit restore, so \
              a Stop landing in the same frame as a 2D joint command resolves by \
              topological accident. 2D joint systems found: {appliers:?}.",
@@ -1019,6 +1049,7 @@ fn script_commands_are_applied_before_the_mode_restore() {
         "core_systems::apply_pending_transforms",
         "core_systems::apply_pending_visibility",
         "audio::apply_audio_updates",
+        "audio::apply_audio_bus_changes",
         "particles::apply_particle_toggles",
         "particles::apply_particle_preset_requests",
         "sprite::apply_paint_tile_requests",
@@ -1071,4 +1102,321 @@ fn the_history_follows_the_engine_mode() {
     let scene_io = include_str!("../bridge/scene_io.rs");
     assert!(!scene_io.contains("*history = "), "use `HistoryStack::clear`");
     assert_eq!(scene_io.lines().filter(|line| line.trim() == "history.clear();").count(), 2);
+}
+
+/// The body of `name` in `bridge/<file>`, without comments and white space.
+fn bridge_system_body(file: &str, name: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bridge").join(file);
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+    super::parity_util::block_of(&source, &format!("fn {name}(")).split_whitespace().collect()
+}
+
+/// A save while a game runs must hold the author's scene (#10615). Every save,
+/// recovery copy, publish and export is an answer of this one system.
+#[test]
+fn an_export_during_play_takes_the_authored_scene() {
+    let body = bridge_system_body("scene_io.rs", "apply_scene_export");
+    assert!(body.contains("snapshot.authored(*mode,requests.iter().any(|request|request.editing))"), "apply_scene_export does not look at the engine mode");
+    // The live objects and buses may only be read on the other branch.
+    for live in ["entity_query.iter()", "&*bus_config"] {
+        assert_eq!(body.matches(live).count(), 1, "`{live}` must be read once in apply_scene_export");
+    }
+    assert!(body.contains("authored.is_none().then(||entity_query.iter())"), "live objects are read during Play");
+    assert!(body.contains("authored.map_or(&*bus_config,|scene|&scene.audio_buses)"), "live buses are read during Play");
+}
+
+/// Between a scene load and the mode change, after what the author sent before it.
+/// Later, the restore of Stop is still queued and half of the game would be saved.
+#[test]
+fn an_export_runs_before_the_mode_change() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(
+        "scene_io::apply_scene_export.after(sprite::apply_project_type_changes).after(PlayCommandSet).before(ModeRestoreSet)"
+    ));
+    assert!(code.contains("scene_io::apply_scene_load.before(audio::apply_audio_bus_changes).before(ModeRestoreSet)"));
+    assert!(code.contains("scene_io::apply_new_scene.before(audio::apply_audio_bus_changes).before(ModeRestoreSet)"));
+}
+
+/// Stop would otherwise put the last scene back over the new one, and a save
+/// would store the objects of the one with the settings of the other.
+#[test]
+fn a_scene_opened_during_play_becomes_the_authored_scene() {
+    for system in ["apply_scene_load", "apply_new_scene"] {
+        let body = bridge_system_body("scene_io.rs", system);
+        assert!(body.contains("*snapshot=SceneSnapshot::of_opened_scene("), "`{system}` keeps the old snapshot");
+    }
+}
+
+/// A Stop and a Play can be drained together. The restore is still queued then, so
+/// a new snapshot would hold what the game left.
+#[test]
+fn a_restart_in_one_frame_keeps_the_snapshot_and_stop_restores_the_buses() {
+    let body = bridge_system_body("core_systems.rs", "apply_mode_change_requests");
+    assert!(body.contains("if!restored{"));
+    assert!(body.contains("*bus_config=snapshot.audio_buses.clone();"));
+}
+
+/// Stop must have the last word (#10641). A play system that runs after the restore
+/// changes the authored scene, and one whose spawn is still queued leaves its object
+/// behind, because the restore did not see it.
+#[test]
+fn no_play_system_changes_the_scene_after_the_restore() {
+    use super::engine_mode::{AnimationStepSet, ModeRestoreSet, PlayCommandSet, PlaySystemSet};
+
+    #[derive(Resource)]
+    struct Probe {
+        stop: bool,
+        spawned: u32,
+        value: u32,
+    }
+    #[derive(Component)]
+    struct MadeByTheGame;
+
+    fn game(mut probe: ResMut<Probe>, mut commands: Commands) {
+        probe.value += 1;
+        probe.spawned += 1;
+        commands.spawn(MadeByTheGame);
+    }
+    fn stop(mut probe: ResMut<Probe>, mut mode: ResMut<EngineMode>, made: Query<Entity, With<MadeByTheGame>>, mut commands: Commands) {
+        if probe.stop {
+            probe.value = 0;
+            made.iter().for_each(|entity| commands.entity(entity).despawn());
+            *mode = EngineMode::Edit;
+        }
+    }
+
+    // Without an edge, the order of registration decides.
+    let sets = [0, 1, 2].into_iter().flat_map(|set| [(set, true), (set, false)]);
+    for (set, stop_first) in sets {
+        let mut app = build_full_app();
+        app.insert_resource(EngineMode::Play).insert_resource(Probe { stop: false, spawned: 0, value: 0 });
+        if stop_first {
+            app.add_systems(Update, stop.in_set(ModeRestoreSet));
+        }
+        match set {
+            0 => app.add_systems(Update, game.in_set(PlaySystemSet)),
+            1 => app.add_systems(Update, game.in_set(PlayCommandSet)),
+            _ => app.add_systems(Update, game.in_set(AnimationStepSet)),
+        };
+        if !stop_first {
+            app.add_systems(Update, stop.in_set(ModeRestoreSet));
+        }
+        app.update();
+        assert_eq!(app.world().resource::<Probe>().spawned, 1);
+        app.world_mut().resource_mut::<Probe>().stop = true;
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(world.resource::<Probe>().spawned, 2, "inert fixture: the game must also run in the frame of Stop");
+        assert_eq!(world.resource::<Probe>().value, 0, "set {set}, stop_first: {stop_first}");
+        assert_eq!(world.query::<&MadeByTheGame>().iter(world).count(), 0, "set {set}, stop_first: {stop_first}");
+    }
+}
+
+/// Systems of the bridge without a place around the change of mode, by the reason why
+/// they need none.
+const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
+    (
+        "reads only, or answers a query",
+        &[
+            "query::process_query_requests", "query::process_terrain_queries", "query::process_quality_queries",
+            "query::process_reverb_zone_queries", "query::process_play_state_queries", "query::process_joint_queries",
+            "query::process_joint2d_queries", "physics::handle_physics2d_query", "physics::read_collision_events",
+            "physics::read_collision_events_2d", "physics::apply_raycast_queries",
+            "sprite::handle_sprite_and_camera2d_queries", "sprite::handle_sprite_sheet_state_queries",
+            "sprite::handle_sprite_animator_state_queries", "skeleton2d::handle_skeleton2d_query",
+            "game::process_game_component_queries", "game::process_game_camera_queries",
+        ],
+    ),
+    (
+        "only sends events",
+        &[
+            "render_errors::emit_render_error_reports", "render_errors::emit_command_error_reports", "scripts::emit_play_tick_system", "game::emit_game_events_system",
+            "game::emit_character_grounded_system", "game::emit_character_controller_diagnostics_system",
+            "query::emit_quality_on_change", "skeleton2d::emit_skeletal_animation2d_changes", "audio::apply_audio_playback",
+            "performance::collect_performance_metrics", "edit_mode::emit_edit_mode_selection",
+            "core_systems::emit_scene_graph_updates", "core_systems::emit_history_updates",
+            "animation::poll_animation_state", "core_systems::process_pick_buffer", "core_systems::emit_selection_events",
+            "core_systems::emit_transform_on_selection", "material::emit_material_on_selection",
+            "material::emit_light_on_selection", "physics::emit_physics_on_selection", "physics::emit_joint_on_selection",
+            "scripts::emit_script_on_selection", "audio::emit_audio_on_selection", "audio::emit_reverb_zone_on_selection",
+            "particles::emit_particle_on_selection", "material::emit_shader_on_selection",
+            "animation::emit_animation_on_selection", "animation::emit_animation_clip_on_selection",
+            "game::emit_game_camera_on_selection", "skeleton2d::emit_skeleton2d_on_selection",
+            "sprite::emit_sprite_on_selection", "sprite::emit_tilemap_on_selection",
+            "observability_bridge::begin_transform_apply_timing", "observability_bridge::end_transform_apply_timing",
+            "observability_bridge::begin_physics_timing", "observability_bridge::end_physics_timing",
+        ],
+    ),
+    (
+        "derives what is drawn from the authored components, and writes none of them",
+        &[
+            "visibility::sync_visibility", "material::sync_extended_material_data", "material::sync_custom_wgsl_uniforms",
+            "material::sync_forge_shader_time", "sprite::sync_sprite_sheet_atlas", "sprite::sync_tilemap_rendering",
+            "sprite::sync_camera_2d_rendering", "skeleton2d::init_skinned_meshes_2d", "skeleton2d::render_skeleton_bones",
+            "sprite::render_2d_grid", "performance::regenerate_missing_lod_meshes", "particles::sync_hanabi_effects",
+            "scene_graph::detect_entity_added", "scene_graph::detect_entity_removed", "scene_graph::detect_name_changed",
+            "scene_graph::detect_visibility_changed", "scene_graph::detect_parent_changed", "scene_graph::build_scene_graph",
+        ],
+    ),
+    (
+        "writes the depth of a sprite, and leaves a `JustRestored` one alone",
+        &["sprite::sync_sprite_rendering"],
+    ),
+    (
+        "writes the depth of sprites only when the author changes the sorting layers",
+        &["sprite::sync_sprite_z_with_sorting_config"],
+    ),
+    (
+        "changes a setting of the project or of the view, which Stop keeps",
+        &[
+            "physics::apply_debug_physics_toggle", "physics::apply_debug_physics2d_toggle",
+            "query::apply_quality_presets", "material::apply_custom_wgsl_source_updates", "sprite::apply_set_grid_2d_requests",
+            "sprite::apply_project_type_changes", "sprite::apply_camera_2d_updates",
+        ],
+    ),
+    (
+        "is not in the snapshot, so Stop does not undo it wherever it runs. A script can send it: #10693",
+        &["physics::apply_gravity2d_updates"],
+    ),
+    (
+        "works on the parts and players of an imported model, which are not saved",
+        &["scene_io::apply_gltf_scene_spawn", "animation::register_gltf_animations", "animation::apply_animation_requests"],
+    ),
+    ("works on the vertex editor, which is closed during Play", &["edit_mode::apply_edit_mode_requests"]),
+];
+
+/// The modifiers (`.in_set(..)`, `.before(..)`) on the system that ends at `at`, and on
+/// every tuple around it.
+fn modifiers_around(code: &[u8], mut at: usize) -> String {
+    let mut found = String::new();
+    loop {
+        // The chain of `.name(args)` that starts here.
+        while code.get(at) == Some(&b'.') {
+            let start = at;
+            while code[at] != b'(' {
+                at += 1;
+            }
+            let mut depth = 0;
+            loop {
+                depth += match code[at] { b'(' => 1, b')' => -1, _ => 0 };
+                at += 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            found.push_str(std::str::from_utf8(&code[start..at]).unwrap());
+        }
+        // On to the end of the tuple around it.
+        let mut depth = 0;
+        loop {
+            match code.get(at) {
+                None | Some(b';') => return found,
+                Some(b'(') => depth += 1,
+                Some(b')') if depth == 0 => break,
+                Some(b')') => depth -= 1,
+                _ => {}
+            }
+            at += 1;
+        }
+        at += 1;
+        // `.add_systems(..)` ended: what follows is the next registration.
+        if code[at..].starts_with(b".add_") || code[at..].starts_with(b".configure_") || code[at..].starts_with(b".init_") {
+            return found;
+        }
+    }
+}
+
+/// A system that writes the scene, and has no order against the change of mode, runs
+/// before or after it as it happens. Before Play its edit then misses the snapshot, and
+/// at Stop it changes the restored scene (#10641, #10658). So a new system of the bridge
+/// must have a place, or a reason to have none.
+#[test]
+fn every_bridge_system_has_a_place_around_the_mode_change() {
+    const PLACES: &[&str] = &[
+        "PlayCommandSet", "Physics2dWriteSet", "EditorApplySet", "PlaySystemSet", "AnimationStepSet", "ModeRestoreSet",
+        "ModeFollowSet", "ComponentResyncSet",
+    ];
+    let code: String = bridge_code_without_comments()
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("#["))
+        .collect::<String>()
+        .split_whitespace()
+        .collect();
+    let excused: Vec<&str> = NO_PLACE_NEEDED.iter().flat_map(|(_, systems)| systems.iter().copied()).collect();
+    let is_name = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == ':';
+
+    let (mut placed, mut unplaced) = (Vec::new(), Vec::new());
+    for schedule in ["Update,", "PostUpdate,"] {
+        for (start, _) in code.match_indices(&format!(".add_systems({schedule}")) {
+            let from = start + ".add_systems(".len() + schedule.len();
+            let mut depth = 1;
+            let end = from + code[from..].find(|c| {
+                depth += match c { '(' => 1, ')' => -1, _ => 0 };
+                depth == 0
+            }).expect("add_systems has no end");
+            let mut at = from;
+            while at < end {
+                let name: String = code[at..end].chars().take_while(|c| is_name(*c)).collect();
+                // The end of a type name, as in `PhysicsSet::SyncBackend`.
+                let in_a_type = code[..at].ends_with(|c: char| c.is_ascii_alphanumeric());
+                let anchor = in_a_type || ["before(", "after(", "in_set(", "run_if("].iter().any(|m| code[..at].ends_with(m));
+                if name.contains("::") && !anchor {
+                    let system = name.trim_start_matches("crate::").trim_start_matches("core::").to_string();
+                    let modifiers = modifiers_around(code.as_bytes(), at + name.len());
+                    if PLACES.iter().any(|set| modifiers.contains(&format!("({set})"))) {
+                        placed.push(system);
+                    } else {
+                        unplaced.push(system);
+                    }
+                }
+                at += name.len().max(1);
+            }
+        }
+    }
+    assert!(placed.len() > 60, "only {} systems have a place: the scan is broken", placed.len());
+
+    let missing: Vec<_> = unplaced.iter().filter(|name| !excused.contains(&name.as_str())).collect();
+    assert!(missing.is_empty(), "no place around the change of mode, and no reason in NO_PLACE_NEEDED: {missing:?}");
+    let stale: Vec<_> = excused.iter().filter(|name| !unplaced.iter().any(|found| found == *name)).collect();
+    assert!(stale.is_empty(), "NO_PLACE_NEEDED names systems that have a place now, or are gone: {stale:?}");
+}
+
+/// The systems in `NO_PLACE_NEEDED` can run before the restore, which removes what the
+/// game made. A plain `insert` on such an object ends a debug build when it is applied (a
+/// release build for the web skips it and reports it: `core::command_errors`), and
+/// a child that is spawned for it stays in the scene without a parent.
+#[test]
+fn a_system_without_a_place_expects_that_its_object_is_gone() {
+    let mut checked = 0;
+    for system in NO_PLACE_NEEDED.iter().flat_map(|(_, systems)| systems.iter()) {
+        let (module, name) = system.split_once("::").unwrap();
+        let read = |folder: &str| {
+            std::fs::read_to_string(format!("{}/src/{folder}/{module}.rs", env!("CARGO_MANIFEST_DIR"))).unwrap_or_default()
+        };
+        let source = [read("bridge"), read("core")].join("\n").replace("\r\n", "\n");
+        let start = source.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("no source for {system}"));
+        // `switch_cameras_for` works on the cameras of the editor, which nothing removes.
+        let body = source[start..].split("\n}\n").next().unwrap().replace("switch_cameras_for(resolved, &mut commands,", "");
+        for (at, _) in body.match_indices("commands") {
+            let before = body[..at].trim_end();
+            assert!(
+                !before.ends_with('=') && !before.ends_with("&mut"),
+                "{system} keeps the commands of an object, or passes them on. Use them at once: this test reads one statement at a time",
+            );
+        }
+        for part in body.split("commands").skip(1) {
+            let part = part.split(';').next().unwrap();
+            if !part.trim_start().starts_with(".entity(") {
+                assert!(!part.contains("ChildOf("), "{system} spawns a child for an object that can be gone");
+                continue;
+            }
+            checked += 1;
+            // What is in `queue_silenced` runs only if the object is there.
+            let direct = part.split(".queue_silenced(").next().unwrap();
+            for method in [".insert(", ".add_child(", ".with_child(", "ChildOf("] {
+                assert!(!direct.contains(method), "{system}: use try_insert or queue_silenced, not {method}");
+            }
+        }
+    }
+    assert!(checked > 15, "only {checked} commands found: the scan is broken");
 }

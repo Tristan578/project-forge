@@ -187,7 +187,7 @@ pub(super) fn register_gltf_animations(
 
         if gltf.named_animations.is_empty() {
             // No animations in this glTF, mark as processed to avoid rechecking
-            commands.entity(player_entity).insert(HasAnimations);
+            commands.entity(player_entity).try_insert(HasAnimations);
             continue;
         }
 
@@ -227,9 +227,9 @@ pub(super) fn register_gltf_animations(
 
         // Insert AnimationGraphHandle and AnimationTransitions on the player entity
         commands.entity(player_entity)
-            .insert(AnimationGraphHandle(graph_handle.clone()))
-            .insert(AnimationTransitions::new())
-            .insert(HasAnimations);
+            .try_insert(AnimationGraphHandle(graph_handle.clone()))
+            .try_insert(AnimationTransitions::new())
+            .try_insert(HasAnimations);
 
         // Register in the animation registry
         let entry = crate::core::animation::EntityAnimationData {
