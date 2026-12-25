@@ -28,12 +28,12 @@ use crate::core::{
     physics_2d::PhysicsJoint2d,
 };
 
-// Editor-only imports: `Selection`/`SelectionChangedEvent` serve only the
+// Editor-only imports: `Selection`/`SelectionReported` serve only the
 // selection-emit systems, which stay `#[cfg(not(feature = "runtime"))]`. Split
 // out of the group above rather than gating it whole: the names left behind
 // stay live in a runtime build.
 #[cfg(not(feature = "runtime"))]
-use crate::core::selection::{Selection, SelectionChangedEvent};
+use crate::core::selection::{Selection, SelectionReported};
 
 use super::events;
 
@@ -949,7 +949,7 @@ pub(super) fn emit_physics_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &PhysicsData, Option<&PhysicsEnabled>), Changed<PhysicsData>>,
     selection_query: Query<(&EntityId, Option<&PhysicsData>, Option<&PhysicsEnabled>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {
@@ -981,7 +981,7 @@ pub(super) fn emit_joint_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &crate::core::physics::JointData), Changed<crate::core::physics::JointData>>,
     selection_query: Query<(&EntityId, Option<&crate::core::physics::JointData>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {

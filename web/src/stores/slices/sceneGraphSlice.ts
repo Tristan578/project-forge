@@ -113,8 +113,10 @@ export interface SceneGraphSlice {
   reparentEntity: (
     entityId: string,
     newParentId: string | null,
-    insertIndex?: number
-  ) => void;
+    insertIndex?: number,
+    /** Comes back with the engine's answer (`lib/engine/reparentResults.ts`). */
+    requestId?: string
+  ) => boolean;
 
   /**
    * Undo/redo stacks for the completion mode. Reset at every scene boundary
@@ -454,14 +456,15 @@ export const createSceneGraphSlice: StateCreator<
     }
   },
 
-  reparentEntity: (entityId, newParentId, insertIndex) => {
-    if (dispatchCommand) {
-      dispatchCommand('reparent_entity', {
-        entityId,
-        newParentId,
-        insertIndex,
-      });
-    }
+  reparentEntity: (entityId, newParentId, insertIndex, requestId) => {
+    if (!dispatchCommand) return false;
+    const response = dispatchCommand('reparent_entity', {
+      entityId,
+      newParentId,
+      insertIndex,
+      ...(requestId !== undefined && { requestId }),
+    });
+    return (response as { success?: boolean } | undefined)?.success !== false;
   },
 
   // ---------------------------------------------------------------------------
