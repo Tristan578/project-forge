@@ -77,7 +77,7 @@ function wireOf(store: TestStore, entityId: string): unknown {
  * DERIVED from `arcade_classic` (`DEFAULT_PRESET_KEY`), not a fourth hardcoded
  * table. The executor's own fallback used to be `{ speed: 5, jumpHeight: 2,
  * gravityScale: 1 }`, which had drifted from both `PHYSICS_PRESETS` and the
- * engine's `CharacterControllerData::default()` (`jump_height: 8.0`) — so the
+ * engine's `CharacterControllerData::default()` — so the
  * no-directive player and the unrecognized-feel player moved differently for no
  * designed reason.
  *

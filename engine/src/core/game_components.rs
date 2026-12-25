@@ -89,17 +89,19 @@ impl GameComponentData {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CharacterControllerData {
-    pub speed: f32,             // units/sec, default 5.0
+    pub speed: f32,             // units/sec
     /// Apex height in units on the kinematic path; an impulse magnitude on the
-    /// legacy path. Default 8.0. See the struct doc comment above.
+    /// legacy path. See the struct doc comment above.
     pub jump_height: f32,
-    pub gravity_scale: f32,     // multiplier, default 1.0
-    pub can_double_jump: bool,  // default false
+    pub gravity_scale: f32,     // multiplier
+    pub can_double_jump: bool,
 }
 
+/// The same numbers as `CHARACTER_CONTROLLER_DEFAULTS` in `gameComponentWire.ts`, whose test
+/// reads them here. A saved scene holds every value, so a change here changes no scene.
 impl Default for CharacterControllerData {
     fn default() -> Self {
-        Self { speed: 5.0, jump_height: 8.0, gravity_scale: 1.0, can_double_jump: false }
+        Self { speed: 7.0, jump_height: 1.03, gravity_scale: 1.0, can_double_jump: false }
     }
 }
 
@@ -3294,7 +3296,8 @@ mod build_game_component_tests {
             panic!("wrong variant");
         };
         assert_eq!(data.speed, 9.0);
-        assert_eq!(data.jump_height, 8.0);
+        // A metre, and not over a house (#10772).
+        assert_eq!(data.jump_height, 1.03);
         assert_eq!(data.gravity_scale, 1.0);
         assert!(!data.can_double_jump);
     }
@@ -3324,7 +3327,7 @@ mod build_game_component_tests {
         let GameComponentData::CharacterController(data) = built else {
             panic!("wrong variant");
         };
-        assert_eq!(data.speed, 5.0, "the unusable value falls back to the default");
+        assert_eq!(data.speed, 7.0, "the unusable value falls back to the default");
         assert_eq!(data.jump_height, 3.0, "the usable sibling still applies");
     }
 

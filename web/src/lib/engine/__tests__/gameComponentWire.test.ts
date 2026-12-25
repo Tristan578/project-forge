@@ -179,6 +179,19 @@ describe('gameComponentWire', () => {
       expect(buildStoreComponent('not_a_component', { speed: 5 })).toBeNull();
     });
 
+    // A character from the assistant jumped 8 metres high, from the editor one (#10772).
+    it('gives a character what the engine and the manifest say', () => {
+      const root = resolve(__dirname, '../../../../..');
+      const rust = readFileSync(resolve(root, 'engine/src/core/game_components.rs'), 'utf8');
+      const [, speed, jump, gravity, double] = /impl Default for CharacterControllerData \{[^}]*Self \{ speed: ([\d.]+), jump_height: ([\d.]+), gravity_scale: ([\d.]+), can_double_jump: (\w+) \}/.exec(rust)!;
+      const engine = { speed: Number(speed), jumpHeight: Number(jump), gravityScale: Number(gravity), canDoubleJump: double === 'true' };
+      expect(toWireComponent(buildStoreComponent('character_controller')!).properties).toEqual(engine);
+
+      const manifest = JSON.parse(readFileSync(resolve(root, 'mcp-server/manifest/commands.json'), 'utf8')) as { commands: { name: string; parameters: { properties: Record<string, { properties?: Record<string, { default?: unknown }> }> } }[] };
+      const { controller } = manifest.commands.find(({ name }) => name === 'setup_character')!.parameters.properties;
+      expect(Object.fromEntries(Object.entries(controller.properties!).map(([name, { default: value }]) => [name, value]))).toEqual(engine);
+    });
+
     it('merges supplied properties over the defaults', () => {
       const component = buildStoreComponent('character_controller', {
         speed: 12,
@@ -186,7 +199,7 @@ describe('gameComponentWire', () => {
       });
       expect(toWireComponent(component!).properties).toEqual({
         speed: 12,
-        jumpHeight: 8,
+        jumpHeight: 1.03,
         gravityScale: 1,
         canDoubleJump: true,
       });
@@ -197,7 +210,7 @@ describe('gameComponentWire', () => {
       // Coercing to the default keeps the payload deserializable instead of
       // failing the whole component.
       const component = buildStoreComponent('character_controller', { speed: 'fast' });
-      expect(toWireComponent(component!).properties.speed).toBe(5);
+      expect(toWireComponent(component!).properties.speed).toBe(7);
     });
 
     it('keeps null in the nullable slots the engine models as Option<T>', () => {
@@ -713,7 +726,7 @@ describe('gameComponentWire', () => {
       // Rust `Default` stands. Clamping a `1e300` to `max` would look like the
       // careful thing to do and would put the two sides on different numbers.
       expect(wireValue('projectile', 'speed', 1e300)).toBe(15);
-      expect(wireValue('character_controller', 'speed', 1e300)).toBe(5);
+      expect(wireValue('character_controller', 'speed', 1e300)).toBe(7);
     });
 
     it('defaults currentHp to a maxHp that has already been clamped', () => {
@@ -1299,7 +1312,7 @@ describe('parseGameComponentWire properties handling', () => {
 
     expect(buildStoreComponent('characterController', properties)).toEqual({
       type: 'characterController',
-      characterController: { speed: 5, jumpHeight: 12, gravityScale: 1, canDoubleJump: false },
+      characterController: { speed: 7, jumpHeight: 12, gravityScale: 1, canDoubleJump: false },
     });
   });
 

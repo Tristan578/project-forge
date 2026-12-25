@@ -1,8 +1,5 @@
-import { PHYSICS_PRESETS, maxApexHeightForAirtime } from '@/lib/ai/physicsFeel';
-import {
-  characterControllerFromProfile,
-  DEFAULT_PRESET_KEY,
-} from '@/lib/game-creation/physicsProfileResolution';
+import { maxApexHeightForAirtime } from '@/lib/ai/physicsFeel';
+import { CHARACTER_CONTROLLER_DEFAULTS } from '@/lib/engine/gameComponentWire';
 import type { CharacterControllerData } from '@/stores/slices/types';
 
 /**
@@ -10,25 +7,17 @@ import type { CharacterControllerData } from '@/stores/slices/types';
  * how far the Jump Height slider goes.
  *
  * `jumpHeight` is the height of the jump in metres: for a 3D character with a collider,
- * and for a 2D character on a dynamic 2D physics body (#10378). The engine's own
- * default is 8, which is 2.6 seconds in the air.
+ * and for a 2D character on a dynamic 2D physics body (#10378).
  *
  * A character without such a body has no gravity to jump against, and gets a small hop
  * whatever the number is (`system_character_controller` in the engine).
  *
- * The values are DERIVED from the preset that every generated player is built from
- * (`characterSetupExecutor`'s `DEFAULT_CONTROLLER`), not hand-picked: a number here
- * would be a fourth movement table, and two of the last three had drifted. So a
- * character added by hand and one that the pipeline rigs start out feeling the same.
+ * The values are those of the engine and of the assistant (`CHARACTER_CONTROLLER_DEFAULTS`).
+ * The test compares them with the preset that every generated player is built from
+ * (`characterSetupExecutor`), so all of them start out feeling the same.
  */
-const DEFAULT: CharacterControllerData = {
-  ...characterControllerFromProfile(PHYSICS_PRESETS[DEFAULT_PRESET_KEY]),
-  canDoubleJump: false,
-};
-
-/** The controller a manually-added component starts with. */
 export function defaultCharacterController(): CharacterControllerData {
-  return { ...DEFAULT };
+  return { ...CHARACTER_CONTROLLER_DEFAULTS };
 }
 
 /**

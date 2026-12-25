@@ -1040,8 +1040,8 @@ describe('gameplayHandlers', () => {
       expect(store.addGameComponent).toHaveBeenCalledWith('player', {
         type: 'characterController',
         characterController: {
-          speed: 5,
-          jumpHeight: 8,
+          speed: 7,
+          jumpHeight: 1.03,
           gravityScale: 1,
           canDoubleJump: false,
         },

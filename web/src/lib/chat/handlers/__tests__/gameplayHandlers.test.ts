@@ -116,7 +116,7 @@ describe('add_game_component', () => {
     const [entityId, comp] = (store.addGameComponent as ReturnType<typeof vi.fn>).mock.calls[0] as [string, { type: string; characterController: { speed: number } }];
     expect(entityId).toBe('ent-1');
     expect(comp.type).toBe('characterController');
-    expect(comp.characterController.speed).toBe(5);
+    expect(comp.characterController.speed).toBe(7);
   });
 
   it('adds health component with custom maxHealth', async () => {

@@ -18,8 +18,7 @@ import {
  * DERIVED, not hardcoded. This used to be a third table of movement numbers
  * (`{ speed: 5, jumpHeight: 2, gravityScale: 1 }`) sitting alongside
  * `PHYSICS_PRESETS` and `CharacterControllerData::default()` in Rust, and it had
- * already drifted from both — its `jumpHeight` of 2 against the engine's 8 and
- * `arcade_classic`'s 10. Deriving it from `DEFAULT_PRESET_KEY` means the
+ * already drifted from both. Deriving it from `DEFAULT_PRESET_KEY` means the
  * no-directive fallback and the unrecognized-feel fallback produce the same
  * player, which is the property the shared resolver exists to guarantee.
  */
@@ -115,9 +114,7 @@ export const characterSetupExecutor: ExecutorDefinition = {
     // to assume. `build_game_component` does NOT strict-deserialize it: it starts
     // from `CharacterControllerData::default()` and merges each key it recognises
     // via `prop_f32`, so a missing field is not rejected — it silently keeps the
-    // ENGINE's default, which is a different table from the resolved one
-    // (`jump_height` defaults to 8.0 there against the 10 `arcade_classic`
-    // yields). A dropped key therefore produces a player that moves with numbers
+    // ENGINE's default, which is not what the feel directive asked for. A dropped key therefore produces a player that moves with numbers
     // no one chose, and `dispatchCommand` returns void so nothing reports the
     // divergence. Building the store value and converting keeps every field
     // accounted for by the typechecker.

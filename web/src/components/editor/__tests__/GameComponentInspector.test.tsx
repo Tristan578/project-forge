@@ -160,8 +160,8 @@ describe('GameComponentInspector', () => {
   });
 
   /**
-   * The manual Add Component path used to hand every project the engine's own
-   * `CharacterControllerData::default()` — `jumpHeight: 8`, which is a height in
+   * The manual Add Component path used to hand every project the engine's former
+   * default, `jumpHeight: 8`, which is a height in
    * metres and 2.6 seconds in the air (PF-1228, #10378).
    *
    * Asserted as a full shape rather than `objectContaining`, because the failure
