@@ -52,6 +52,7 @@ vi.mock('../InitOverlay', () => ({
 vi.mock('../NoWayToWinNote', () => ({
   NoWayToWinNote: () => <p>no way to win</p>,
 }));
+vi.mock('@/lib/audio/gameSounds', () => ({ startGameSounds: vi.fn(), pauseGameSounds: vi.fn(), stopGameSounds: vi.fn() }));
 vi.mock('../OnboardingChecklist', () => ({ OnboardingChecklist: () => <p>getting started</p> }));
 vi.mock('../PerformanceProfiler', () => ({ PerformanceProfiler: () => <p>performance</p> }));
 
@@ -69,6 +70,7 @@ vi.mock('../ui-builder/UIRuntimeRenderer', () => ({
 
 import { useEditorStore } from '@/stores/editorStore';
 import { useViewport } from '@/hooks/useViewport';
+import { pauseGameSounds, startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { useRenderErrorStore } from '@/stores/renderErrorStore';
 
@@ -119,8 +121,25 @@ describe('CanvasArea', () => {
     expect(useScriptRunner).toHaveBeenCalledTimes(1);
   });
 
-  // #8887: the render-error notice must be mounted over the viewport, or a
-  // stopped viewport is back to freezing with no explanation.
+  it('starts the sounds of the game with Play, holds them with Pause, and ends them with Stop (#10673)', () => {
+    mockEditorStore();
+    const { rerender } = render(<CanvasArea />);
+    expect(startGameSounds).not.toHaveBeenCalled();
+
+    mockEditorStore({ engineMode: 'play' });
+    rerender(<CanvasArea />);
+    expect(startGameSounds).toHaveBeenCalledTimes(1);
+
+    vi.mocked(stopGameSounds).mockClear();
+    mockEditorStore({ engineMode: 'paused' });
+    rerender(<CanvasArea />);
+    expect(pauseGameSounds).toHaveBeenCalledTimes(1);
+    expect(stopGameSounds).not.toHaveBeenCalled();
+    mockEditorStore({ engineMode: 'edit' });
+    rerender(<CanvasArea />);
+    expect(stopGameSounds).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the Getting Started list while editing, and gives the view to the game in Play (#10805)', () => {
     mockEditorStore();
     const { getByText, rerender } = render(<CanvasArea />);
@@ -138,6 +157,8 @@ describe('CanvasArea', () => {
     expect(list).toBeVisible();
   });
 
+  // #8887: the render-error notice must be mounted over the viewport, or a
+  // stopped viewport is back to freezing with no explanation.
   it('shows the render-error notice over the viewport when the engine reports one', () => {
     mockEditorStore();
     useRenderErrorStore.getState().reset();

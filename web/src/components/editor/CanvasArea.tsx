@@ -9,6 +9,7 @@ import { getWasmModule } from '@/hooks/useEngine';
 import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
+import { pauseGameSounds, startGameSounds, stopGameSounds } from '@/lib/audio/gameSounds';
 import { InitOverlay } from './InitOverlay';
 import { NoWayToWinNote } from './NoWayToWinNote';
 import { OnboardingChecklist } from './OnboardingChecklist';
@@ -85,6 +86,13 @@ export function CanvasArea() {
     if (engineMode === 'play' && !isTextField(document.activeElement)) {
       canvasRef.current?.focus({ preventScroll: true });
     }
+  }, [engineMode]);
+
+  // By the mode, so also after a stop that the engine reports, such as Esc.
+  useEffect(() => {
+    if (engineMode === 'play') startGameSounds();
+    else if (engineMode === 'paused') pauseGameSounds();
+    else stopGameSounds();
   }, [engineMode]);
 
   // Build key→action map from customizable registry (re-reads on each render
