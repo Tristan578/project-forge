@@ -67,7 +67,7 @@ async function POST_impl(req: NextRequest, { params }: { params: Promise<{ id: s
       case 'over_quota':
         return apiError(
           403,
-          `Your plan stores ${megabytes(result.limitBytes)}, and ${megabytes(result.usedBytes)} are in use. Delete projects you do not need, or upgrade.`,
+          `Your plan stores ${megabytes(result.limitBytes)}, and ${megabytes(result.usedBytes)} are in use. The files of your published games count, also after you unpublish them. Delete projects you do not need, or upgrade.`,
           'STORAGE_LIMIT',
           { usedBytes: result.usedBytes, limitBytes: result.limitBytes },
         );

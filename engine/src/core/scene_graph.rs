@@ -468,7 +468,7 @@ mod tests {
         // Nothing comes or goes when an empty scene follows an empty one.
         let mut world = world_with_cache();
         world.insert_resource(PendingCommands::default());
-        world.resource_mut::<PendingCommands>().new_scene_requests.push(crate::core::pending::scene::NewSceneRequest);
+        world.resource_mut::<PendingCommands>().new_scene_requests.push(crate::core::pending::scene::NewSceneRequest { forget_files: false });
         let mut schedule = Schedule::default();
         schedule.add_systems((send_graph_of_next_scene, build_scene_graph).chain());
         schedule.run(&mut world);

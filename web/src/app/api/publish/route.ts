@@ -19,9 +19,11 @@ import {
   writePublishedGameBundle, deletePublishedGameBundle, isPublishedSceneData,
 } from '@/lib/storage/publishedGameStorage';
 import { commitPublication } from '@/lib/publishing/commitPublication';
+import { isFileId } from '@/lib/publishing/sceneFileIds';
 import { filesOfGame, type GameFiles } from '@/lib/publishing/gameFiles';
 import { releaseAssetBlobs } from '@/lib/projectAssets/store';
 import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
+import { isProjectAssetStorageEnabled } from '@/lib/config/projectAssetStorage';
 
 const publishSchema = z.object({
   projectId: z.string().trim().min(1).max(100),
@@ -37,7 +39,7 @@ const publishSchema = z.object({
   // The scene that the game consists of. Without it, the project's start scene (#10600).
   sceneId: z.string().max(64).optional(),
   // Files that the scene uses and nobody has stored: the creator has agreed to go without them.
-  withoutFiles: z.array(z.string().uuid()).max(PROJECT_ASSET_LIMITS.filesPerProject).optional(),
+  withoutFiles: z.array(z.string().refine(isFileId)).max(PROJECT_ASSET_LIMITS.filesPerProject).optional(),
 });
 
 // projects.id and published_games.project_id are uuid columns, but publishSchema
@@ -292,6 +294,8 @@ async function POST_impl(request: NextRequest) {
         error: `This game uses ${missing.length === 1 ? 'a file that is' : `${missing.length} files that are`} not stored with your project, so visitors would not get ${missing.length === 1 ? 'it' : 'them'}. Nothing has been published yet.`,
         code: 'FILES_NOT_STORED',
         missingFiles: missing,
+        // Where nothing is stored, importing them again would not help.
+        canImport: isProjectAssetStorageEnabled(),
       }, { status: 409 }) };
     }
     if (found.bytes > PROJECT_ASSET_LIMITS.publishedGameBytes) {

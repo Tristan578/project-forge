@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { apiError, internalError } from '@/lib/api/errors';
 import { captureException } from '@/lib/monitoring/sentry-server';
+import { isFileId } from '@/lib/publishing/sceneFileIds';
 import { filesForVisitor } from '@/lib/publishing/visitorFiles';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
 import { withEgressGuard } from '@/lib/security/egressGuard';
@@ -14,7 +15,7 @@ const UNSAFE_SEGMENT = /[/\\%\p{Cc}]/u;
 const query = z.object({
   // Required: without it, an old scene could get the files of a newer one.
   version: z.string().regex(/^[1-9]\d{0,8}$/).transform(Number),
-  after: z.string().uuid().nullable(),
+  after: z.string().refine(isFileId).nullable(),
 });
 
 /**

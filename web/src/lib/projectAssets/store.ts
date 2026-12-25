@@ -166,6 +166,10 @@ export async function beginAssetUpload(
         AND EXISTS (
           SELECT 1 FROM project_assets mine JOIN projects q ON q.id = mine.project_id
           WHERE mine.blob_id = b.id AND q.user_id = ${user.id}::uuid AND mine.origin <> 'remix'
+          -- Or only a game of this person still has it.
+          UNION ALL
+          SELECT 1 FROM published_game_assets ga JOIN published_games g ON g.id = ga.game_id
+          WHERE ga.blob_id = b.id AND g.user_id = ${user.id}::uuid AND ga.origin <> 'remix'
         )
         AND (SELECT count(*) FROM project_assets WHERE project_id = p.id) < ${PROJECT_ASSET_LIMITS.filesPerProject}
       ON CONFLICT (project_id, asset_id) DO NOTHING`,

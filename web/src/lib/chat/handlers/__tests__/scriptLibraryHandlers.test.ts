@@ -53,7 +53,7 @@ vi.mock('@/stores/userStore', () => ({
 // ---------------------------------------------------------------------------
 
 const mockPublishGame = vi.fn();
-const mockPublishState = { publishError: null as string | null, missingFiles: [] as { id: string; name: string }[] };
+const mockPublishState = { publishError: null as string | null, missingFiles: [] as { id: string; name: string }[], canImportMissing: true };
 const mockUnpublishGame = vi.fn();
 const mockFetchPublications = vi.fn();
 

@@ -261,8 +261,9 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   const assetBlobsStatement = statements.length;
   statements.push(blobs.blobs);
   statements.push(neonSql`SELECT id FROM asset_uploads WHERE user_id = ${userId}`);
-  // The only ones so far, and those that a database without these tables leaves out.
+  // Those that a database without these tables leaves out: these, and `lateFiles` below.
   const fileStatements = [...statements];
+  let lateFilesStatement: number | undefined;
 
   // 1. Community data on user's games (per-game deletes)
   for (const gameId of gameIds) {
@@ -341,6 +342,12 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   if (projectIds.length > 0) {
     // In the order in which uploads and saves lock them (`storage` in lib/projects/scenes.ts), or the two could wait for each other for ever.
     statements.push(neonSql`SELECT id FROM projects WHERE user_id = ${userId} ORDER BY id FOR UPDATE`);
+    // An upload can have ended since the files were read above. Nothing can add one now.
+    lateFilesStatement = statements.length;
+    const lateFiles = markBlobsOfProjects(neonSql, neonSql`SELECT id FROM projects WHERE user_id = ${userId}`);
+    statements.push(lateFiles.blobs);
+    statements.push(lateFiles.mark);
+    fileStatements.push(lateFiles.blobs, lateFiles.mark);
     statements.push(neonSql`DELETE FROM projects WHERE user_id = ${userId}`);
   }
 
@@ -383,7 +390,8 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   // operator can reconcile them. Marketplace keys use assets/{internalUserUUID}/;
   // publication keys use games/{ClerkID}/{slug}/{revision}/bundle.json.
   // Both object families can have .status.json sidecars under the same prefixes.
-  await releaseAssetBlobs([...new Set((results?.[assetBlobsStatement] ?? []).map((row) => row.blob_id as string))]);
+  const files = [assetBlobsStatement, lateFilesStatement].flatMap((index) => (index === undefined ? [] : results?.[index] ?? []));
+  await releaseAssetBlobs([...new Set(files.map((row) => row.blob_id as string))]);
   await emptyUploadObjects((results?.[assetBlobsStatement + 1] ?? []).map((row) => row.id as string));
   await deleteUserStorageObjects(userId, [...withStatusSidecars(gameKeys), ...storageKeys], assetReadTruncated);
 }
