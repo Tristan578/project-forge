@@ -49,14 +49,16 @@ describe('set_ui_binding', () => {
 });
 
 describe('the other tools', () => {
-  it('let new health end the game once there is a screen for that', async () => {
+  it('let new health of the player end the game once there is a screen for that, and that of an enemy come back', async () => {
     const addGameComponent = vi.fn();
-    const add = (properties?: object) => gameplayHandlers.add_game_component({ entityId: 'hero', componentType: 'health', properties }, { store: { addGameComponent } } as unknown as ToolCallContext);
+    const store = { addGameComponent, allGameComponents: { hero: [{ type: 'characterController' }] }, activeSceneId: 'one' };
+    const add = (properties?: object, entityId = 'hero') => gameplayHandlers.add_game_component({ entityId, componentType: 'health', properties }, { store } as unknown as ToolCallContext);
     await add();
     await call('create_ui_screen', { name: 'Lost', preset: 'game_over' });
     await add({ maxHp: 5 });
     await add({ respawnOnDeath: true });
-    expect(addGameComponent.mock.calls.map(([, { health }]) => health.respawnOnDeath)).toEqual([true, false, true]);
+    await add({}, 'enemy');
+    expect(addGameComponent.mock.calls.map(([, { health }]) => health.respawnOnDeath)).toEqual([true, false, true, true]);
   });
 
   it('make end screens that open on their own', async () => {

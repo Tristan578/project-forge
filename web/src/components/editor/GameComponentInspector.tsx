@@ -400,6 +400,7 @@ interface HealthSectionProps {
 
 function HealthSection({ data, onChange, onRemove, isPlayer }: HealthSectionProps) {
   const screens = useUIBuilderStore((s) => s.screens);
+  const sceneId = useEditorStore((s) => s.activeSceneId);
   return (
     <ComponentSection title="Health" onRemove={onRemove}>
       <NumberInputRow label="Max HP" value={data.maxHp} min={1} max={1000} onChange={(v) => onChange({ ...data, maxHp: v })} tooltipTerm="gcMaxHP" field="maxHp" />
@@ -407,7 +408,7 @@ function HealthSection({ data, onChange, onRemove, isPlayer }: HealthSectionProp
       <CheckboxRow label="Respawn" checked={data.respawnOnDeath} onChange={(v) => onChange({ ...data, respawnOnDeath: v })} tooltipTerm="gcRespawn" field="respawnOnDeath" />
       <Vec3Row label="Respawn Pt" tooltipTerm="gcRespawnPoint" value={data.respawnPoint} onChange={(v) => onChange({ ...data, respawnPoint: v })} field="respawnPoint" />
       <CheckboxRow label="Despawn" checked={data.despawnOnDeath} onChange={(v) => onChange({ ...data, despawnOnDeath: v })} tooltipTerm="gcDespawnOnDeath" field="despawnOnDeath" />
-      <p className="text-[10px] text-zinc-400">{healthAtZero(data, isPlayer, screens)}</p>
+      <p className="text-[10px] text-zinc-400">{healthAtZero(data, isPlayer, screens, sceneId)}</p>
     </ComponentSection>
   );
 }
@@ -748,6 +749,7 @@ export function GameComponentInspector() {
   const primaryId = useEditorStore((s) => s.primaryId);
   const projectType: ControllerProjectType = useEditorStore((s) => s.projectType);
   const primaryGameComponents = useEditorStore((s) => s.primaryGameComponents);
+  const activeSceneId = useEditorStore((s) => s.activeSceneId);
   const addGameComponent = useEditorStore((s) => s.addGameComponent);
   const updateGameComponent = useEditorStore((s) => s.updateGameComponent);
   const removeGameComponent = useEditorStore((s) => s.removeGameComponent);
@@ -792,7 +794,7 @@ export function GameComponentInspector() {
         };
         break;
       case 'health':
-        component = { type: 'health', health: { maxHp: 100, currentHp: 100, invincibilitySecs: 0.5, respawnOnDeath: respawnsAtFirst(useUIBuilderStore.getState().screens), respawnPoint: [0, 1, 0], despawnOnDeath: true } };
+        component = { type: 'health', health: { maxHp: 100, currentHp: 100, invincibilitySecs: 0.5, respawnOnDeath: respawnsAtFirst((primaryGameComponents ?? []).some((c) => c.type === 'characterController'), useUIBuilderStore.getState().screens, activeSceneId), respawnPoint: [0, 1, 0], despawnOnDeath: true } };
         break;
       case 'collectible':
         component = { type: 'collectible', collectible: { value: 1, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 90 } };
@@ -833,7 +835,7 @@ export function GameComponentInspector() {
 
     addGameComponent(primaryId, component);
     setAddMenuOpen(false);
-  }, [primaryId, addGameComponent, projectType]);
+  }, [primaryId, primaryGameComponents, addGameComponent, projectType, activeSceneId]);
 
   const handleUpdate = useCallback((component: GameComponentData) => {
     if (primaryId) {

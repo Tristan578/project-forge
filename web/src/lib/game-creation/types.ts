@@ -12,6 +12,7 @@ import { z } from 'zod';
 import type { GddScope } from '@/lib/config/enums';
 import type { EditorState } from '@/stores/editorStore';
 import type { CompletionMode } from '@/stores/slices/types';
+import type { UIScreen } from '@/stores/uiBuilderTypes';
 import type { Behavior } from './behaviorVocabulary';
 
 // ---------------------------------------------------------------------------
@@ -349,6 +350,8 @@ export interface ExecutorContext {
    * mistake is a type error, not a comment someone has to notice.
    */
   getStore: () => EditorState;
+  /** The project's own menus and HUDs, live and supplied for the same reason. */
+  getScreens?: () => readonly UIScreen[];
   projectType: '2d' | '3d';
   userTier: UserTier;
   signal: AbortSignal;

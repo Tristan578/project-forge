@@ -239,6 +239,16 @@ describe('gameComponentExecutor', () => {
     });
   });
 
+  it('does not let the player respawn where a Game Over screen of the project would open', async () => {
+    const screens = [{ name: 'Lost', showOnNoHealth: true, sceneIds: null }] as unknown as ReturnType<NonNullable<ExecutorContext['getScreens']>>;
+    const ctx = makeCtx({ getScreens: () => screens });
+    await gameComponentExecutor.execute({
+      ...PLAN_INJECTED, type: 'health', entityId: 'id-hero', maxHp: 100, currentHp: 100, invincibilitySecs: 0.5,
+      respawnOnDeath: true, respawnPoint: [0, 1, 0], despawnOnDeath: false,
+    }, ctx);
+    expect(storeOf(ctx).addGameComponent).toHaveBeenCalledWith('id-hero', expect.objectContaining({ health: expect.objectContaining({ respawnOnDeath: false }) }));
+  });
+
   it('rejects a health component missing a field the engine would default', async () => {
     const ctx = makeCtx();
     const result = await gameComponentExecutor.execute(
