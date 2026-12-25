@@ -38,7 +38,7 @@ const pick = (value: Fields, keys: readonly string[]): Fields =>
  * `tilesets` is here for #10566, which adds it to the scene file.
  *
  * The files of a published game are those whose ids are in what this lets through
- * (`lib/publishing/gameFiles.ts`). A new key can bring new files, and games have to be
+ * (`lib/publishing/sceneFileIds.ts`). A new key can bring new files, and games have to be
  * published again to get them.
  *
  * The list covers top-level keys only. A new field INSIDE an entity or a tileset is

@@ -8,7 +8,7 @@ Models and textures imported in the editor are stored in the private assets buck
 
 Only the owner can do these steps. None of them has been done or tested on the production bucket.
 
-1. **Database.** Migration `0017_project_assets.sql` adds three tables, and `0018_published_game_assets.sql` one for the files of published games. They change nothing else. The production deploy applies it by itself, before the new code is live. Any other database needs `npm run db:migrate` first, even while the feature is off: the code that deletes projects and accounts reads these tables. A development or preview database that ran an earlier draft of this migration lacks two columns: drop the three tables there, remove its row from `drizzle.__drizzle_migrations`, and migrate again.
+1. **Database.** Migration `0017_project_assets.sql` adds three tables, and `0018_published_game_assets.sql` one for the files of published games. They change nothing else. The production deploy applies it by itself, before the new code is live. No deploy migrates any other database, so run `npm run db:migrate` there before the code with these migrations runs: publishing a game reads the last of these tables, even while the feature is off. Without any of the tables projects and accounts can still be deleted, and Sentry gets `projectAssets.tablesMissing` each time. With `0017` but without `0018` they cannot, because files could be left behind. A development or preview database that ran an earlier draft of this migration lacks two columns: drop the three tables there, remove its row from `drizzle.__drizzle_migrations`, and migrate again.
 2. **Bucket CORS.** In Cloudflare, open the assets bucket, then Settings, then CORS policy. Add this rule to those already there:
 
    ```json
@@ -30,7 +30,20 @@ Only the owner can do these steps. None of them has been done or tested on the p
 
 **No way back.** Older code does not know the files of published games, and would delete those that their project no longer has, whether the switch is on or off. Once a game with files is published, do not deploy a version from before `0018`. Fix a problem with a new version. Turning the switch off is always possible: nothing new is stored then.
 
-Then check by hand, on staging first: import a GLB and a PNG, save, open the project in a private window, and see both. Delete the project, and see that its objects under `blobs/` are gone. CI cannot check the real bucket's CORS rule or how it treats checksums.
+Then check by hand, on staging first (see below): import a GLB and a PNG, save, open the project in a private window, and see both. Delete the project, and see that its objects under `blobs/` are gone. CI cannot check the real bucket's CORS rule or how it treats checksums.
+
+## Trying it on staging first
+
+Staging is the separate Vercel project `spawnforge-staging`, at `https://spawnforge-staging.vercel.app`. Nobody has done these steps yet.
+
+1. **Its database.** In Vercel, compare the host in `DATABASE_URL` of the staging project's Production environment with that of the production project. Neon has two host names for one database, with and without `-pooler`. If it is the same database, stop: give staging one of its own first.
+2. **Migrate it.** The deploy to staging does not do this. In `web/`, with `DATABASE_URL` set to staging's for these commands only, run `npm run db:migrate`, then `npm run db:drift`.
+3. **A bucket of its own.** Create a second private bucket, with the CORS rule and the expiry rule from above. The only origin is `https://spawnforge-staging.vercel.app`.
+4. **A token of its own**, with Object Read & Write on that bucket only.
+5. **Switch.** Set the four `ASSET_…` variables and `PROJECT_ASSETS_ENABLED=true` in the staging project, and deploy it again. Marketplace uploads and publication snapshots of staging use the same variables, so they go to this bucket, too.
+6. **Check** as above, and see the files in the new bucket.
+
+To undo it, set `PROJECT_ASSETS_ENABLED=false` in the staging project and deploy again. Then the bucket and its token can go.
 
 ## What stays behind
 

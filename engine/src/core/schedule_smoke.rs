@@ -399,6 +399,22 @@ fn full_schedule_has_no_b0002_conflicts() {
     app.update();
 }
 
+/// The live test (`e2e/engine/selectAndDelete.spec.ts`) reads the browser's selection, which a
+/// delete empties by itself. This is the engine's, in the real app (#10735). A published game has no
+/// selection.
+#[cfg(not(feature = "runtime"))]
+#[test]
+fn the_app_forgets_a_selected_object_that_is_deleted() {
+    use super::{entity_id::EntityId, selection::Selection};
+
+    let mut app = build_full_app();
+    let object = app.world_mut().spawn(EntityId("gone".into())).id();
+    app.world_mut().resource_mut::<Selection>().add(object, "gone".into());
+    app.world_mut().despawn(object);
+    app.update();
+    assert!(app.world().resource::<Selection>().entities.is_empty());
+}
+
 /// Every bridge system that drains a `*_resyncs` queue must be ordered after
 /// the undo/redo arms that fill it.
 ///
@@ -481,6 +497,45 @@ fn every_resync_drain_is_ordered_after_the_undo_arms() {
     );
 }
 
+/// Every report about the selected object must come after the browser was told which
+/// object that is (#10665).
+///
+/// The browser empties the Inspector when it hears of a new selection, so a report that
+/// came first would be lost: the object would show no physics though it has some. The
+/// reports therefore listen to `SelectionReported`, which only `emit_selection_events`
+/// writes, and they stand after it in the same chained tuple.
+///
+/// The roster is every `fn emit_*_on_selection` in `bridge/`.
+#[test]
+fn every_selection_report_follows_the_selection_event() {
+    let bridge_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bridge");
+    let first = BRIDGE_SRC
+        .find("core_systems::emit_selection_events,")
+        .expect("`emit_selection_events` is not registered in a tuple in bridge/mod.rs");
+    let end = first + BRIDGE_SRC[first..].find(").chain().in_set(EditorEmitSet)")
+        .expect("the selection tuple is no longer chained in `EditorEmitSet`");
+    let tuple = &BRIDGE_SRC[first..end];
+    assert!(!tuple.contains(".add_systems("), "the slice runs past its own registration:\n{tuple}");
+
+    let mut found = 0;
+    for entry in std::fs::read_dir(&bridge_dir).expect("cannot read src/bridge") {
+        let src = std::fs::read_to_string(entry.expect("unreadable dir entry").path()).expect("unreadable source");
+        for function in src.split("pub(super) fn ").skip(1) {
+            let name = function.split('(').next().unwrap_or_default();
+            if !(name.starts_with("emit_") && name.ends_with("_on_selection")) {
+                continue;
+            }
+            found += 1;
+            let parameters = function.split("\n) {").next().unwrap_or_default();
+            assert!(parameters.contains("MessageReader<SelectionReported>"),
+                "`{name}` must listen to `SelectionReported`, not `SelectionChangedEvent`");
+            assert!(tuple.contains(&format!("::{name},")),
+                "`{name}` must stand after `emit_selection_events` in the chained tuple");
+        }
+    }
+    assert!(found >= 14, "found only {found} selection reports: the scan is broken");
+}
+
 /// The scene-graph emit must be ordered after the scene-graph build.
 ///
 /// `build_scene_graph` (core) rebuilds `SceneGraphCache::data` and raises
@@ -540,6 +595,21 @@ fn scene_graph_emit_is_ordered_after_the_build() {
          Restore `.after({BUILD})` on the emit group, or chain both systems into one tuple \
          with the build first. Registration found:\n{stmt}",
     );
+}
+
+/// Nothing takes the scene graph in a published game, so nothing would clear the mark that it
+/// changed, and it would be built again in every frame (#10628). And the browser waits for a
+/// graph after each load, which `send_graph_of_next_scene` has sent.
+#[test]
+fn the_scene_graph_is_only_built_in_the_editor() {
+    let source = bridge_code_without_comments();
+    let editor = source
+        .rfind("#[cfg(not(feature = \"runtime\"))]\n        {")
+        .expect("bridge/mod.rs has no editor-only block");
+    for system in ["scene_graph::build_scene_graph)", "scene_graph::send_graph_of_next_scene"] {
+        let first = source.find(system).unwrap_or_else(|| panic!("`{system}` is not registered"));
+        assert!(first > editor, "`{system}` is registered outside of the editor-only block");
+    }
 }
 
 /// A move must run after every system that makes objects under a chosen id (#10629). Without
@@ -1051,7 +1121,7 @@ fn script_commands_are_applied_before_the_mode_restore() {
         "audio::apply_audio_updates",
         "audio::apply_audio_bus_changes",
         "particles::apply_particle_toggles",
-        "particles::apply_particle_preset_requests",
+        "particles::apply_particle_updates",
         "sprite::apply_paint_tile_requests",
         "sprite::apply_erase_tile_requests",
         "sprite::apply_fill_tiles_requests",
@@ -1094,6 +1164,16 @@ fn deletes_are_applied_before_undo() {
     ));
 }
 
+/// Physics that is switched on and changed in one frame keeps the change: the toggle adds
+/// the data that the update writes to (#10666).
+#[test]
+fn physics_is_switched_on_before_it_is_changed() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    assert!(code.contains(
+        "physics::apply_physics_toggles,physics::apply_physics_updates,).chain().in_set(PlayCommandSet)"
+    ));
+}
+
 /// Without it, the steps of a running game stay in the history after Stop (#10608).
 #[test]
 fn the_history_follows_the_engine_mode() {
@@ -1116,7 +1196,7 @@ fn bridge_system_body(file: &str, name: &str) -> String {
 #[test]
 fn an_export_during_play_takes_the_authored_scene() {
     let body = bridge_system_body("scene_io.rs", "apply_scene_export");
-    assert!(body.contains("snapshot.authored(*mode,requests.iter().any(|request|request.editing))"), "apply_scene_export does not look at the engine mode");
+    assert!(body.contains("snapshot.authored(*mode,mode_changed,requests.iter().any(|request|request.editing))"), "apply_scene_export does not look at the engine mode");
     // The live objects and buses may only be read on the other branch.
     for live in ["entity_query.iter()", "&*bus_config"] {
         assert_eq!(body.matches(live).count(), 1, "`{live}` must be read once in apply_scene_export");
@@ -1125,14 +1205,16 @@ fn an_export_during_play_takes_the_authored_scene() {
     assert!(body.contains("authored.map_or(&*bus_config,|scene|&scene.audio_buses)"), "live buses are read during Play");
 }
 
-/// Between a scene load and the mode change, after what the author sent before it.
-/// Later, the restore of Stop is still queued and half of the game would be saved.
+/// After all of `Update`, so that a save holds every edit of its frame, also one sent
+/// just before it (#10628). `the_type_drain_runs_after_the_load_and_before_the_export` pins
+/// the place. A save together with Stop or Play therefore finds the new mode and a scene that
+/// was just put back or that has run for a frame, and must take the author's scene (#10615).
 #[test]
-fn an_export_runs_before_the_mode_change() {
+fn an_export_together_with_a_mode_change_takes_the_authored_scene() {
+    let body = bridge_system_body("scene_io.rs", "apply_scene_export");
+    // A resource that was just added counts as changed. No game has run then.
+    assert!(body.contains("letmode_changed=mode.is_changed()&&!mode.is_added();"), "apply_scene_export does not see a mode change");
     let code: String = bridge_code_without_comments().split_whitespace().collect();
-    assert!(code.contains(
-        "scene_io::apply_scene_export.after(sprite::apply_project_type_changes).after(PlayCommandSet).before(ModeRestoreSet)"
-    ));
     assert!(code.contains("scene_io::apply_scene_load.before(audio::apply_audio_bus_changes).before(ModeRestoreSet)"));
     assert!(code.contains("scene_io::apply_new_scene.before(audio::apply_audio_bus_changes).before(ModeRestoreSet)"));
 }
@@ -1255,9 +1337,12 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
             "material::sync_forge_shader_time", "sprite::sync_tilemap_rendering",
             "sprite::sync_camera_2d_rendering", "skeleton2d::init_skinned_meshes_2d", "skeleton2d::render_skeleton_bones",
             "sprite::render_2d_grid", "performance::regenerate_missing_lod_meshes", "particles::sync_hanabi_effects",
-            "scene_graph::detect_entity_added", "scene_graph::detect_entity_removed", "scene_graph::detect_name_changed",
-            "scene_graph::detect_visibility_changed", "scene_graph::detect_parent_changed", "scene_graph::build_scene_graph",
+            "scene_graph::build_scene_graph", "scene_graph::send_graph_of_next_scene",
         ],
+    ),
+    (
+        "runs at the end of the frame, and takes the scene of the author when the mode has changed in it",
+        &["scene_io::apply_scene_export"],
     ),
     (
         "writes the depth of a sprite, and leaves a `JustRestored` one alone",

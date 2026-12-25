@@ -118,6 +118,10 @@ describe('saving a project', () => {
     expect(await storedVersions()).toEqual(['a', 'b']);
   });
 
+  it('knows the project by its id in capitals, too', async () => {
+    expect(await storeSceneVersion(ana.id, id.toUpperCase(), v('d'), scene('x'))).toBe('stored');
+  });
+
   it('does nothing for anyone else', async () => {
     expect(await saveProject(ben.id, id, save({ scenes: LIST.slice(0, 2) }))).toEqual({ status: 'not_found' });
     expect(await storeSceneVersion(ben.id, id, v('d'), scene('x'))).toBe('not_found');
@@ -214,6 +218,23 @@ describe('the limits', () => {
   const MB = 1_000_000;
   const sized = (version: string, bytes: number) => sql()`
     INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${id}, ${version}, '{}'::jsonb, ${bytes})`;
+
+  // An editor that could not load the list leaves it out, and the stored one stays (#10719).
+  it.each([
+    ['with the list', true, true, 'storage_full'],
+    ['without the list', false, true, 'storage_full'],
+    ['with the list', true, false, 'saved'],
+    ['without the list', false, false, 'saved'],
+  ])('do not count the last content of the open scene as freed %s (%s) while another scene has the same (%s)', async (_name, sendsList, isShared, status) => {
+    const list = [LIST[0], { ...LIST[1], version: isShared ? v('a') : v('b') }];
+    expect(await saveProject(ana.id, id, save({ scenes: list }))).toMatchObject({ status: 'saved' });
+    // "a" and "b" take 1,000 each, so there is no room for another one.
+    await sized(v('1'), LIMIT - 2000);
+    const next = { baseRevision: 1, openVersion: v('2'), scenes: sendsList ? [{ ...list[0], version: v('2') }, list[1]] : undefined };
+    expect((await saveProject(ana.id, id, save(next))).status).toBe(status);
+    const [{ used }] = await sql()`SELECT sum(GREATEST(byte_size, 1000)) AS used FROM project_scenes WHERE project_id = ${id}`;
+    expect(Number(used)).toBeLessThanOrEqual(LIMIT);
+  });
 
   it('refuse content when the project is full, also what no list names', async () => {
     await sized(v('1'), LIMIT - 1500);

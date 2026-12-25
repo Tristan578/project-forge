@@ -5,7 +5,7 @@
 
 import { eq, and, desc, count, isNull, sql } from 'drizzle-orm';
 import { getDb, getNeonSql, queryWithResilience } from '../db/client';
-import { emptyUploadObjects, markBlobsOfProjects, releaseAssetBlobs } from '../projectAssets/store';
+import { deleteWithFiles, emptyUploadObjects, markBlobsOfProjects, releaseAssetBlobs } from '../projectAssets/store';
 import { deletePublishedGameBundle } from '../storage/publishedGameStorage';
 import { projects, users, type Project } from '../db/schema';
 import { PROJECT_LIMITS } from './limits';
@@ -160,14 +160,15 @@ export async function deleteProject(
         SELECT 1 FROM published_games g WHERE g.project_id = p.id AND g.status IN ('published', 'processing')))`;
   const games = sql`SELECT id FROM published_games WHERE project_id IN (${target})`;
   const blobs = markBlobsOfProjects(sql, target);
-  const [, ...results] = await queryWithResilience(() => sql.transaction([
+  const uploadIds = sql`SELECT id FROM asset_uploads WHERE project_id IN (${target})`;
+  const [, ...results] = await deleteWithFiles(sql, [
     blobs.lock,
     sql`SELECT id FROM projects WHERE id = ${projectId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`,
     sql`
       SELECT flagged_at IS NOT NULL AS held FROM published_games
       WHERE project_id = ${projectId}::uuid AND user_id = ${userId}::uuid ORDER BY id FOR UPDATE`,
     blobs.blobs,
-    sql`SELECT id FROM asset_uploads WHERE project_id IN (${target})`,
+    uploadIds,
     blobs.mark,
     // None of these cascades from published_games or projects.
     sql`DELETE FROM game_ratings WHERE game_id IN (${games})`,
@@ -185,7 +186,7 @@ export async function deleteProject(
       DELETE FROM published_games WHERE project_id IN (SELECT id FROM target)
       RETURNING cdn_bundle_key, slug, (SELECT clerk_id FROM users WHERE id = ${userId}::uuid) AS clerk_id`,
     sql`DELETE FROM projects WHERE id IN (${target}) RETURNING id`,
-  ]));
+  ], [blobs.lock, blobs.mark, blobs.blobs, uploadIds]);
   if (results[0].length === 0) return 'not_found';
   if (results.at(-1)!.length === 0) return results[1].some((game) => game.held) ? 'held' : 'published';
 

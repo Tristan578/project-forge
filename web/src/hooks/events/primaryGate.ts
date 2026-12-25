@@ -31,17 +31,28 @@
 import { useEditorStore } from '@/stores/editorStore';
 
 /**
+ * Is `entityId` the primary selection, and do the `primary*` fields already describe it?
+ * Right after a click they still describe the object before (`describedId`). A report that
+ * comes in between is dropped, because the engine's answer to the click reports everything
+ * again (#10665).
+ */
+function isDescribed(entityId: string): boolean {
+  const { primaryId, describedId } = useEditorStore.getState();
+  return primaryId === entityId && describedId === entityId;
+}
+
+/**
  * Run `apply` only if `entityId` is (or becomes, this microtask) the primary
  * selection.
  */
 export function applyWhenPrimary(entityId: string, apply: () => void): void {
-  if (useEditorStore.getState().primaryId === entityId) {
+  if (isDescribed(entityId)) {
     apply();
     return;
   }
 
   queueMicrotask(() => {
-    if (useEditorStore.getState().primaryId === entityId) {
+    if (isDescribed(entityId)) {
       apply();
     }
   });

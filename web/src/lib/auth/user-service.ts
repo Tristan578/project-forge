@@ -13,7 +13,7 @@ import {
   withStatusSidecars,
   MAX_R2_SWEEP_KEYS,
 } from '../storage/r2';
-import { emptyUploadObjects, markBlobsOfProjects, releaseAssetBlobs } from '../projectAssets/store';
+import { deleteWithFiles, emptyUploadObjects, markBlobsOfProjects, releaseAssetBlobs } from '../projectAssets/store';
 import { resolveOwnedPublishedGameKey } from '../storage/publishedGameStorage';
 import { captureException, captureMessage } from '../monitoring/sentry-server';
 
@@ -261,6 +261,8 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   const assetBlobsStatement = statements.length;
   statements.push(blobs.blobs);
   statements.push(neonSql`SELECT id FROM asset_uploads WHERE user_id = ${userId}`);
+  // The only ones so far, and those that a database without these tables leaves out.
+  const fileStatements = [...statements];
 
   // 1. Community data on user's games (per-game deletes)
   for (const gameId of gameIds) {
@@ -337,6 +339,8 @@ export async function deleteUserAccount(userId: string): Promise<void> {
 
   // 8. Projects (after generation_jobs)
   if (projectIds.length > 0) {
+    // In the order in which uploads and saves lock them (`storage` in lib/projects/scenes.ts), or the two could wait for each other for ever.
+    statements.push(neonSql`SELECT id FROM projects WHERE user_id = ${userId} ORDER BY id FOR UPDATE`);
     statements.push(neonSql`DELETE FROM projects WHERE user_id = ${userId}`);
   }
 
@@ -358,10 +362,10 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   statements.push(neonSql`DELETE FROM users WHERE id = ${userId}`);
 
   // Execute all statements atomically
-  const results = await queryWithResilience(() => neonSql.transaction(statements));
+  const results = await deleteWithFiles(neonSql, statements, fileStatements);
   const gameKeys: string[] = [];
   for (const row of results?.[deletedGamesStatement] ?? []) {
-    const key = resolveOwnedPublishedGameKey(row.cdn_bundle_key, row.clerk_id, row.slug);
+    const key = resolveOwnedPublishedGameKey(row.cdn_bundle_key as string | null, row.clerk_id as string, row.slug as string);
     if (key) gameKeys.push(key);
   }
 

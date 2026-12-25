@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use crate::core::{
     entity_id::EntityId,
     history::HistoryStack,
-    pending_commands::PendingCommands,
+    pending_commands::{EntityType, PendingCommands},
     physics::{PhysicsData, PhysicsEnabled},
     physics_2d::{Physics2dData, Physics2dEnabled},
     engine_mode::EngineMode,
@@ -28,12 +28,12 @@ use crate::core::{
     physics_2d::PhysicsJoint2d,
 };
 
-// Editor-only imports: `Selection`/`SelectionChangedEvent` serve only the
+// Editor-only imports: `Selection`/`SelectionReported` serve only the
 // selection-emit systems, which stay `#[cfg(not(feature = "runtime"))]`. Split
 // out of the group above rather than gating it whole: the names left behind
 // stay live in a runtime build.
 #[cfg(not(feature = "runtime"))]
-use crate::core::selection::{Selection, SelectionChangedEvent};
+use crate::core::selection::{Selection, SelectionReported};
 
 use super::events;
 
@@ -113,11 +113,12 @@ pub(super) fn apply_physics_updates(
 pub(super) fn apply_physics_toggles(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&PhysicsData>, Option<&PhysicsEnabled>)>,
+    query: Query<(Entity, &EntityId, Option<&EntityType>, Option<&PhysicsData>, Option<&PhysicsEnabled>)>,
+    transforms: TransformHelper,
 ) {
     for toggle in pending.physics_toggles.drain(..) {
         let mut matched = false;
-        for (entity, entity_id, physics_data, phys_enabled) in query.iter() {
+        for (entity, entity_id, entity_type, physics_data, phys_enabled) in query.iter() {
             if entity_id.0 == toggle.entity_id {
                 matched = true;
                 if toggle.enabled {
@@ -126,7 +127,10 @@ pub(super) fn apply_physics_toggles(
                         commands.entity(entity).insert(PhysicsEnabled);
                     }
                     if physics_data.is_none() {
-                        let default_data = PhysicsData::default();
+                        let scale = transforms
+                            .compute_global_transform(entity)
+                            .map_or(Vec3::ONE, |global| global.to_scale_rotation_translation().0);
+                        let default_data = PhysicsData::for_object(entity_type.copied(), scale);
                         events::emit_physics_changed(&toggle.entity_id, &default_data, true);
                         commands.entity(entity).insert(default_data);
                     } else if let Some(pd) = physics_data {
@@ -945,7 +949,7 @@ pub(super) fn emit_physics_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &PhysicsData, Option<&PhysicsEnabled>), Changed<PhysicsData>>,
     selection_query: Query<(&EntityId, Option<&PhysicsData>, Option<&PhysicsEnabled>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {
@@ -977,7 +981,7 @@ pub(super) fn emit_joint_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &crate::core::physics::JointData), Changed<crate::core::physics::JointData>>,
     selection_query: Query<(&EntityId, Option<&crate::core::physics::JointData>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {
