@@ -508,6 +508,8 @@ export function EditorLayout() {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).__EDITOR_STORE = useEditorStore;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (window as any).__DIALOGUE_STORE = useDialogueStore;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).__CHAT_STORE = useChatStore;
       // Expose command dispatcher for agent viewport integration.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -38,6 +38,9 @@ declare global {
      */
     __EDITOR_STORE?: unknown;
 
+    /** The conversations of the project, under the same condition as `__EDITOR_STORE`. */
+    __DIALOGUE_STORE?: unknown;
+
     /**
      * Reference to the Zustand chat store. Available only when E2E hooks are
      * enabled (`e2eHooksEnabled()`). Used by the interactive-journey gate to

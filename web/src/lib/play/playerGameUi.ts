@@ -11,7 +11,7 @@ import { readGameUi } from '@/lib/gameUi/readGameUi';
 import { isBinding, readStateValue } from '@/lib/gameUi/values';
 import { GAME_UI_SCENE_KEY, PLAYER_UI_KEY, readSceneId } from '@/lib/scenes/sceneSetKeys';
 import { makePlayerDialogue } from './playerDialogue';
-import { fields, isRecord, list, type Fields, type KeysOfUnion, type Rule, type Rules } from './sentFields';
+import { fields, isRecord, list, type KeysOfUnion, type Rule, type Rules } from './sentFields';
 import { showsInScene } from '@/lib/ui/screenScenes';
 import type {
   BindingTransform, ButtonAction, ButtonWidgetConfig, DataBinding, GridWidgetConfig, ImageWidgetConfig, MinimapWidgetConfig, PanelWidgetConfig,
