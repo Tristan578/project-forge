@@ -189,8 +189,10 @@ describe('choices', () => {
     toChoices();
     wait();
     choose();
-    next();
     expect(at()).toBe('d');
+    // The press is not one for the next line as well.
+    expect(dialogue.get().runtime.typewriterComplete).toBe(false);
+    next();
     expect(spoken()).toBe('Guard: Pass.');
     expect(document.activeElement).toBe(box());
   });
