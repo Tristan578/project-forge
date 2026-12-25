@@ -1767,8 +1767,8 @@ describe('buildPlan — per-entity behaviour (PF-1114)', () => {
   it('behaviour steps are OPTIONAL, so a behaviour that will not attach cannot cost the win condition', () => {
     // Phase 2.6 runs before Phase 3b's win-condition guarantee, and
     // `runPipeline` skips every remaining step after a NON-optional failure. A
-    // required behaviour step therefore used to leave a scene the pre-play
-    // winnability gate refuses to Play. See the runner test for the executed
+    // required behaviour step therefore used to leave a scene that nobody
+    // can win. See the runner test for the executed
     // proof; this pins the plan-side property that makes it possible.
     const plan = buildPlan(
       gddWith({ Player: undefined, Rabbit: 'flee', Bat: 'chase', Guard: 'patrol' }),

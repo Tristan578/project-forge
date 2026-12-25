@@ -65,7 +65,7 @@ describe('checkpoint recovery transaction', () => {
 
   // #9998: the checkpoint read-back skips the SCENE_EXPORTED fold on purpose,
   // so the capture must add the live completion mode itself — or restoring a
-  // sandbox checkpoint would reopen it as a win game that refuses to Play.
+  // sandbox checkpoint would reopen it as a win game that nobody can win.
   it('records the live completion mode in a checkpoint and hands it to SCENE_LOADED on restore', async () => {
     store.setState({ sceneGraph: { nodes: {}, rootIds: [], completionMode: 'sandbox' } });
 

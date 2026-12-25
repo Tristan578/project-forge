@@ -65,8 +65,8 @@ export interface GameTemplate {
   scripts: Record<string, { source: string; enabled: boolean }>;
 
   /**
-   * How the game ends. Left out, it is won, and Play refuses to start without a
-   * `winCondition` that the player can meet (#10670).
+   * How the game ends. Left out, it is won, and Play says so when there is no
+   * `winCondition` that the player can meet (#10670, #10668).
    */
   completionMode?: CompletionMode;
 

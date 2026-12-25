@@ -1344,7 +1344,7 @@ describe('runPipeline', () => {
      * Before the fix the behaviour step was required, `runPipeline` marked the
      * plan `failed` on its first failure and skipped every later step —
      * including Phase 3b's win-condition guarantee — so the user was handed a
-     * scene the pre-play winnability gate refuses to Play, over a decoration.
+     * scene that nobody can win, over a decoration.
      */
     function registryFor(
       plan: OrchestratorPlan,
