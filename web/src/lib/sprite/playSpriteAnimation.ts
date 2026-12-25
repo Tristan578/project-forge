@@ -36,3 +36,14 @@ export function spriteAnimationAtModeChange(
   }
   return {};
 }
+
+/**
+ * Call when another scene is opened. One that is opened during Play is what Stop goes back
+ * to (#10615), so the authored entries are its own from then on.
+ * @param opened What the scene file holds.
+ */
+export function sceneSpriteAnimationOpened(opened: PlayedState): void {
+  if (authored === null) return;
+  const { spriteSheets, spriteAnimators, animationStateMachines } = opened;
+  authored = { spriteSheets, spriteAnimators, animationStateMachines };
+}

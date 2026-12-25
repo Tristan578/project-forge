@@ -60,7 +60,7 @@ fn sync_sprite_sheet_atlas(
     for entity in removed_sheets.read() {
         if let Ok(mut sprite) = without_sheet.get_mut(entity) {
             sprite.texture_atlas = None;
-            commands.entity(entity).remove::<AtlasLayoutHandle>();
+            commands.entity(entity).try_remove::<AtlasLayoutHandle>();
         }
     }
 
@@ -109,7 +109,8 @@ fn sync_sprite_sheet_atlas(
         };
 
         let layout = atlas_layouts.add(layout);
-        commands.entity(entity).insert(AtlasLayoutHandle(layout.clone()));
+        // Stop can remove the object before this is applied.
+        commands.entity(entity).try_insert(AtlasLayoutHandle(layout.clone()));
         sprite.texture_atlas = Some(TextureAtlas { layout, index: 0 });
     }
 }

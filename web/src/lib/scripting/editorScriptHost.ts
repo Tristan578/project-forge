@@ -25,6 +25,7 @@ import {
 } from '@/lib/scripting/sandboxOrigin';
 import type { GameCameraData, ScriptLogEntry } from '@/stores/slices/types';
 import { connectDialogue, dialogueVariables } from './dialogueBridge';
+import { scriptTimeoutMessage } from './scriptTimeoutMessage';
 import type { Dispatch, ScriptDialogue, ScriptGameState, ScriptRunnerHost, ScriptRunnerOutput } from './scriptRunner';
 
 type Log = (entry: ScriptLogEntry) => void;
@@ -280,5 +281,9 @@ export const createEditorScriptHost = (
   game,
   dialogue,
   output: { ...output, log, failed },
+  timeoutMessage: () => {
+    const { allScripts, sceneGraph } = useEditorStore.getState();
+    return scriptTimeoutMessage(allScripts, sceneGraph.nodes);
+  },
   hasEnded: () => useEditorStore.getState().engineMode === 'edit',
 });

@@ -154,7 +154,7 @@ test('a saved game with a script and a goal plays after a reload, with nothing s
   await expect.poll(() => inGraph(entityId), { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(true);
   expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().primaryId)).toBeNull();
 
-  await page.locator('button[title*="Play"], button[title*="play"]').first().click();
+  await page.getByRole('button', { name: 'Play', exact: true }).first().click();
   await expect.poll(playing, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe('play');
   // Two, because the first frame of a run is a full one and the rest are deltas.
   await expect.poll(markers, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBeGreaterThanOrEqual(2);

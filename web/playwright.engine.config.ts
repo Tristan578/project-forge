@@ -108,6 +108,8 @@ export default defineConfig({
   // it through the real bridge: one engine boot, under the default cap.
   // e2e/engine/stopRestores.spec.ts (#10608) lets a script delete a child and presses
   // Stop: one engine boot, under the default cap.
+  // e2e/engine/saveDuringPlay.spec.ts (#10615) saves while a script changes the scene,
+  // while the game is paused, and after Stop: one engine boot, under the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,
