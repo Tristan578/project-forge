@@ -63,7 +63,7 @@ function example(schema: Schema, key: string, form = 0): unknown {
 /** Why a call that follows the manifest can still be refused here. A crash is not among them. */
 const EXPECTED_REFUSAL = new RegExp([
   'not found', 'No library script has', 'No .+ (for|on) entity', 'has no .+ component', 'is not a terrain', 'No idea with id', // B has only what `start` gives it
-  'No (2D camera|world data|performance|cutscene)', 'Already in edit mode', 'Not (in play mode|paused)', 'Start Play first', 'in Play', "can't be won yet",
+  'No (2D camera|world data|performance|cutscene)', 'Already in edit mode', 'kept the open scene', 'Not (in play mode|paused)', 'Start Play first', 'in Play', "can't be won yet",
   'has no physics', 'no audio bus named', 'already a bus named',
   'The template is taking longer', // the engine here opens no scene
   'not available yet', 'not yet implemented',

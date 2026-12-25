@@ -25,6 +25,7 @@ import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast'
 import { useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
 import { recoveryProjectOpening } from '@/lib/storage/autoSave';
 import { useEditorStore } from '@/stores/editorStore';
+import { useUnsavedWorkStore } from '@/stores/unsavedWorkStore';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
@@ -141,6 +142,8 @@ beforeEach(async () => {
   vi.clearAllMocks();
   localStorage.clear();
   sessionStorage.clear();
+  // Whether the open scene may go has tests of its own (`UnsavedWorkGuard.test.tsx`).
+  useUnsavedWorkStore.setState({ ask: async () => 'lose' });
   idb.clear();
   engine = { scene: sceneFixture('Start') as unknown as Record<string, unknown>, answer: 'apply' };
   attachEngine();
