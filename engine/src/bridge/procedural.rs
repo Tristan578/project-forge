@@ -39,6 +39,15 @@ extern "C" {
     fn log(s: &str);
 }
 
+/// Refuse the cuts that did not start before the game did. The refusal also takes the
+/// message about their work away (#10760).
+#[cfg(not(feature = "runtime"))]
+pub(super) fn refuse_cuts_of_a_running_game(mut pending: ResMut<PendingCommands>, mode: Res<core::engine_mode::EngineMode>) {
+    for request in pending.take_cuts_of_a_running_game(*mode) {
+        events::emit_csg_error(core::mesh_refusals::GAME_STARTED, request.request_id.as_deref());
+    }
+}
+
 /// System that processes pending CSG boolean operation requests (editor-only).
 #[cfg(not(feature = "runtime"))]
 pub(super) fn apply_csg_requests(

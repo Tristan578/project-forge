@@ -99,6 +99,12 @@ impl PendingCommands {
         self.csg_requests.push(request);
     }
 
+    /// The cuts that a running game keeps from starting. One that waits for its message
+    /// (`core::slow_cut`) would else wait until Stop, with the message on the screen.
+    pub fn take_cuts_of_a_running_game(&mut self, mode: crate::core::engine_mode::EngineMode) -> Vec<CsgRequest> {
+        if mode.is_edit() { Vec::new() } else { std::mem::take(&mut self.csg_requests) }
+    }
+
     pub fn queue_terrain_spawn(&mut self, request: TerrainSpawnRequest) {
         self.terrain_spawn_requests.push(request);
     }
@@ -160,4 +166,33 @@ pub fn queue_array_from_bridge(request: ArrayRequest) -> bool {
 
 pub fn queue_combine_from_bridge(request: CombineRequest) -> bool {
     super::with_pending(|pc| pc.queue_combine(request)).is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::engine_mode::EngineMode;
+
+    #[test]
+    fn a_cut_that_waits_as_the_game_starts_is_taken_out() {
+        let cut = |id: &str| CsgRequest {
+            entity_id_a: "a".into(),
+            entity_id_b: "b".into(),
+            operation: crate::core::csg::CsgOperation::Union,
+            delete_sources: true,
+            result_name: None,
+            request_id: Some(id.into()),
+            announcement: Default::default(),
+        };
+        for mode in [EngineMode::Play, EngineMode::Paused] {
+            let mut pending = PendingCommands::default();
+            pending.queue_csg(cut("1"));
+            pending.queue_csg(cut("2"));
+            assert!(pending.take_cuts_of_a_running_game(EngineMode::Edit).is_empty());
+            assert_eq!(pending.csg_requests.len(), 2, "a cut goes on waiting while the author edits");
+            let taken = pending.take_cuts_of_a_running_game(mode);
+            assert_eq!(taken.iter().filter_map(|cut| cut.request_id.as_deref()).collect::<Vec<_>>(), ["1", "2"]);
+            assert!(pending.csg_requests.is_empty());
+        }
+    }
 }

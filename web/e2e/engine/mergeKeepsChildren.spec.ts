@@ -317,6 +317,28 @@ test('a detailed union says so on the screen before it starts @engine-smoke', as
   });
   await expect.poll(async () => (await saved(page)).Sun.transform, soon).toMatchObject({ scale: [5, 5, 5] });
 
+  // Play before the work starts: the cut is refused, and its message goes.
+  await page.evaluate(() => {
+    const { sceneGraph, csgUnion, setCompletionMode } = (window.__EDITOR_STORE as Store).getState();
+    setCompletionMode('sandbox');
+    const id = (wanted: string) => Object.values(sceneGraph.nodes).find(({ name }) => name === wanted)!.entityId;
+    csgUnion(id('Moon'), id('Sun'));
+    const log = console.log;
+    console.log = (...line: unknown[]) => {
+      log(...line);
+      if (!String(line[0]).startsWith('CSG started')) return;
+      console.log = log;
+      // Not from inside the engine's own report.
+      setTimeout(() => { (window.__EDITOR_STORE as Store).getState().play(); });
+    };
+  });
+  await expect(page.getByText('The game started first, so nothing was changed.', { exact: false })).toBeVisible(soon);
+  await expect(page.getByText('Uniting "Moon" and "Sun"', { exact: false })).toHaveCount(0, soon);
+  await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().stop(); });
+  await expect.poll(() => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().engineMode), soon).toBe('edit');
+  await expect.poll(() => parents(page), soon).toMatchObject({ Moon: null, Sun: null });
+  expect(await parents(page)).not.toHaveProperty('Union Result');
+
   // Each frame notes whether the message can be read, and the end of the work is noted too.
   const seen = await page.evaluateHandle(() => {
     const notes = { frames: [] as { at: number; readable: boolean }[], done: 0 };

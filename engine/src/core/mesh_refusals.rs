@@ -76,6 +76,9 @@ pub fn empty_result(operation: CsgOperation, a: &str, b: &str) -> String {
     }
 }
 
+/// The game started while a cut waited for its message.
+pub const GAME_STARTED: &str = "The game started first, so nothing was changed. Stop the game and try again.";
+
 /// Before a cut that blocks the tab. See `core::slow_cut`.
 pub fn working(operation: CsgOperation, a: &str, b: &str) -> String {
     let (a, b) = (short(a), short(b));
