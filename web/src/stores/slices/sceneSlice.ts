@@ -60,6 +60,7 @@ import {
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
 import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
+import { starterSceneFile } from '@/lib/scenes/starterScene';
 import { sceneAccepted } from '@/lib/scenes/deletedEntities';
 import {
   adoptOpenScene, describeScreensWithoutScene, keepProjectSet, planCheckpointSet, planFileSet, showScreensInCopy, takeFileSet, UNCHANGED,
@@ -305,11 +306,14 @@ export interface SceneSlice {
    *   that clears the outgoing scene's mode, so writing it any earlier would be
    *   wiped. `scene_create` passes the brief's mode here; omitted, the new
    *   scene is legacy `win`.
+   * @param opts.starter Give a 3D scene light and solid ground, for a person who starts to
+   *   build (#10674). They come in one load instead of `new_scene`, so nothing can happen
+   *   between an empty scene and its ground.
    * @returns Whether the engine accepted a new scene.
    * @throws {EngineDispatchThrewError} The engine call threw; prefab rollback
    *   may remain partial.
    */
-  newScene: (opts?: { completionMode?: CompletionMode | undefined }) => boolean;
+  newScene: (opts?: { completionMode?: CompletionMode | undefined; starter?: boolean }) => boolean;
   /**
    * Why the most recent {@link newScene} call answered `false`, or `null` if
    * it answered `true`, threw, or has not been called.
@@ -438,7 +442,7 @@ export interface SceneSlice {
    * @returns Resolves after the accepted switch is recorded or an error is surfaced.
    */
   switchScene: (sceneId: string) => Promise<void>;
-  /** Add an empty scene to the project scene list. */
+  /** Add a scene to the project scene list: in 3D with light and ground, in 2D empty. */
   createNewScene: (name?: string) => void;
   /**
    * Store the open scene in the project's list as it is now, before something takes its place (#10746).
@@ -1428,6 +1432,7 @@ export const createSceneSlice: StateCreator<
         console.error(`[Scenes] Failed to restore prefab instances after ${after}; storage may be inconsistent:`, rollbackError);
       }
     };
+    const starter = opts?.starter && get().projectType === '3d' ? starterSceneFile('New Scene') : null;
     let response: DispatchResult;
     try {
       // Same conversion as `dispatchSceneLoad` (#10202): the `catch` below is
@@ -1436,7 +1441,9 @@ export const createSceneSlice: StateCreator<
       // has accepted sits below it, so a failure there is not mistaken for the
       // engine throwing and does not undo state that now describes the empty
       // scene the engine holds (#10202 review, round 2).
-      response = dispatchSceneCommand(dispatchCommand, 'new_scene', {});
+      response = starter
+        ? dispatchSceneCommand(dispatchCommand, 'load_scene', { json: JSON.stringify(starter) })
+        : dispatchSceneCommand(dispatchCommand, 'new_scene', {});
     } catch (error) {
       // Mirrors `loadScene`'s `strandOnThrow` default (Sentry, #10079): a
       // THROWN `new_scene` dispatch can have despawned the outgoing scene
@@ -1487,7 +1494,7 @@ export const createSceneSlice: StateCreator<
     // The menus, HUDs and dialogue belong to the project, and stay (#10571).
     useMusicArrangementStore.getState().hydrate(null);
     sceneAccepted();
-    setOpenedScene(set, null);
+    setOpenedScene(set, starter);
     recoverySceneReplaced();
     return true;
   },

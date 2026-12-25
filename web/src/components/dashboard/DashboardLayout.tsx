@@ -7,8 +7,7 @@ import { BarChart3, Settings, Plus } from 'lucide-react';
 import { Button } from '@spawnforge/ui';
 import { ProjectCard } from './ProjectCard';
 import { NewProjectDialog } from './NewProjectDialog';
-import { emptySceneFile } from '@/lib/scenes/sceneValidation';
-import { FRESH_ENGINE_PROJECT_TYPE } from '@/lib/scenes/sceneProjectType';
+import { starterSceneFile } from '@/lib/scenes/starterScene';
 
 export interface Project {
   id: string;
@@ -67,10 +66,9 @@ export function DashboardLayout({ initialProjects }: DashboardLayoutProps = {}) 
       const res = await fetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        // The engine's own empty scene, stating its dimension (#10374): a
-        // dashboard project starts in 3D, the type a fresh engine starts in,
-        // so it says so and opens the same way whatever the tab did before.
-        body: JSON.stringify({ name, sceneData: emptySceneFile(name, FRESH_ENGINE_PROJECT_TYPE) }),
+        // Light and ground, so that the first view is not plain grey (#10674). The scene
+        // states that it is 3D and opens the same way whatever the tab did before (#10374).
+        body: JSON.stringify({ name, sceneData: starterSceneFile(name) }),
       });
       if (res.ok) {
         const { id } = await res.json();

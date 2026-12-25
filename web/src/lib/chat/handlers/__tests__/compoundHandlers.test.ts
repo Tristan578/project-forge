@@ -687,6 +687,22 @@ describe('create_scene_from_description', () => {
       expect(store.setInputPreset).toHaveBeenCalledWith('platformer');
     });
 
+    // #10674: a new 3D scene starts with a ground, and two at one height would flicker.
+    it('uses the ground that is there instead of laying a second one', async () => {
+      const node = { entityId: 'g1', name: 'Ground', parentId: null, children: [], components: [], visible: true };
+      const { result, store } = await invoke('create_level_layout', {
+        levelName: 'Level1', ground: { width: 40, depth: 30 },
+      }, { spawnEntity: vi.fn(() => 'root-1'), sceneGraph: { nodes: { g1: node }, rootIds: ['g1'] } });
+      expect(store.spawnEntity).toHaveBeenCalledExactlyOnceWith('cube', 'Level1');
+      expect(store.updateTransform).toHaveBeenCalledWith('g1', 'scale', [40, 0.5, 30]);
+      expect((result.result as Record<string, unknown>).entityIds).toMatchObject({ Ground: 'g1' });
+
+      const other = await invoke('create_level_layout', { levelName: 'Level1', ground: {} }, {
+        spawnEntity: vi.fn(() => 'root-1'), sceneGraph: { nodes: {}, rootIds: [] },
+      });
+      expect(other.store.spawnEntity).toHaveBeenCalledWith('plane', 'Ground');
+    });
+
     // #8749: the terrain ground used to be built from a `primaryId` read, which
     // is only written by the async SELECTION_CHANGED event — null on a fresh
     // scene, so the ground was always reported as a failure. `spawnTerrain` now
