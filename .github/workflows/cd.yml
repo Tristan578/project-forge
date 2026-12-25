@@ -1351,6 +1351,16 @@ jobs:
         # type. Node warns about that, which looks like a problem with the player here.
         run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-player-host.mjs
 
+      # A rollback by hand does not wait for this run (#10845), and it wins. Asked here,
+      # so that the database is not changed for a version that will not go live.
+      - name: Stop before the migrations when somebody rolled production back
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: bash scripts/cd-rolling-release.sh stop-after-rollback
+
       # ---------------------------------------------------------------------
       # Production schema-migration safety (#9456)
       #
@@ -1577,7 +1587,7 @@ jobs:
             --build-env NEXT_PUBLIC_ENGINE_VERSION="$ENGINE_VERSION" > vercel-upload.json
           bash scripts/assert-vercel-engine-manifest.sh vercel-upload.json
 
-      # A rollback by hand does not wait for this run (#10845), and it wins.
+      # The migrations take minutes, so once more.
       - name: Stop when somebody rolled production back
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1607,8 +1617,10 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Deployed to production: $url"
 
-      # Again, because the build takes minutes and the next step starts the rollout.
+      # Again, because the build takes minutes and the next step starts the rollout. Vercel
+      # may have started it already, so a stop from here on goes through the rollback below.
       - name: Stop when production was rolled back during the build
+        id: rollback-during-build
         env:
           GH_TOKEN: ${{ github.token }}
           VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
@@ -1631,6 +1643,16 @@ jobs:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: bash scripts/cd-rolling-release.sh ensure-canary "$DEPLOY_URL"
+
+      # And once more: a rollback between the last question and the start would be undone.
+      - name: Stop when production was rolled back at the start of the rollout
+        id: rollback-during-start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: bash scripts/cd-rolling-release.sh stop-after-rollback
 
       # Probe the build this run made, through the public domain. The deployment
       # URL is SSO-protected and the old `vercel curl` path could never
@@ -1697,7 +1719,7 @@ jobs:
       # ensure-canary refused without touching anything) neither fires.
       - name: Was this run superseded by a later deployment?
         id: superseded
-        if: ${{ failure() && (steps.health-check-production.outcome == 'failure' || steps.smoke-tests.outcome == 'failure' || (steps.canary.outcome == 'failure' && steps.canary.outputs.disposition != 'untouched')) }}
+        if: ${{ failure() && (steps.health-check-production.outcome == 'failure' || steps.smoke-tests.outcome == 'failure' || steps.rollback-during-build.outcome == 'failure' || steps.rollback-during-start.outcome == 'failure' || (steps.canary.outcome == 'failure' && steps.canary.outputs.disposition != 'untouched')) }}
         env:
           DEPLOY_URL: ${{ steps.deploy.outputs.url }}
           VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
@@ -1716,6 +1738,32 @@ jobs:
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: bash scripts/cd-rolling-release.sh rolled-back
+
+      - name: Leave production to the rollback by hand
+        id: yield
+        if: ${{ failure() && steps.by-hand.outputs.rolled_back == 'true' }}
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+          VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: bash scripts/cd-rolling-release.sh yield "$DEPLOY_URL"
+
+      - name: Say that the rollback by hand may be undone
+        if: ${{ failure() && steps.yield.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTIFY_KEY: prod-rollback-manual
+          NOTIFY_TITLE: 'Production was manually rolled back'
+          NOTIFY_LABELS: priority-p0,area-infra
+          NOTIFY_BODY: |
+            A deployment that was running during the rollback could not make sure that it is not live.
+
+            **Deployment:** ${{ steps.deploy.outputs.url }}
+            **Run:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Check which version is live, and roll back again if it is this one.
+        run: bash scripts/notify-workflow-failure.sh
 
       - name: Superseded by a later deployment (no rollback)
         if: ${{ failure() && steps.superseded.outputs.superseded == 'true' }}

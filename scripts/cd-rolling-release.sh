@@ -76,15 +76,22 @@
 # `owner=<id>`; a lookup that cannot answer says `false` with a warning — a
 # probe failure whose cause cannot be established is still rolled back.
 #
-# WHY `rolled-back` AND `stop-after-rollback` EXIST (#10845)
+# WHY `stop-after-rollback`, `rolled-back` AND `yield` EXIST (#10845)
 #
 # A rollback by hand is a workflow of its own, so it does not wait for a running
 # deployment. That deployment would undo it: it starts its rollout itself, and when its
-# checks fail it goes back to the version it found at its start. Both commands ask GitHub
-# for runs of rollback-production.yml since this run started, whatever became of them.
-# `stop-after-rollback` fails when there is one, and when GitHub does not answer: then
-# nothing goes live. `rolled-back` writes rolled_back=true|false, and without an answer
-# says false, like `superseded`: a failed deployment is still rolled back.
+# checks fail it goes back to the version it found at its start. So it asks GitHub for
+# runs of rollback-production.yml since it started:
+#
+#   stop-after-rollback   before the migrations, before the deployment, and before and
+#                         after the start of the rollout. Any such run stops this one,
+#                         also a failed one, and so does no answer from GitHub.
+#   rolled-back           before this run rolls back by itself. Writes
+#                         rolled_back=true only for a rollback that succeeded, and waits
+#                         for one that is still working. Without an answer it is false: a
+#                         failed deployment is rolled back.
+#   yield                 when rolled_back is true: makes sure that this deployment is
+#                         not live and stops its rollout. Fails when it cannot.
 #
 # WHAT `disposition` TELLS cd.yml WHEN ensure-canary FAILS
 #
@@ -120,6 +127,8 @@
 #   VERCEL_API_URL        test seam (default https://api.vercel.com)
 #   RR_POLL_ATTEMPTS      ensure-canary polling budget (default 20)
 #   RR_POLL_INTERVAL_S    seconds between polls (default 6)
+#   RR_ROLLBACK_WAIT_ATTEMPTS   how often rolled-back looks at a rollback that is still
+#                         working (default 40, so 4 minutes)
 #   GH_TOKEN GITHUB_REPOSITORY GITHUB_RUN_ID   for the two commands about a rollback
 #                         by hand; the token needs actions: read
 #   GITHUB_OUTPUT         when set: `lkg` appends prev_url=<url>;
@@ -143,6 +152,7 @@ arg="${2:-}"
 api_base="${VERCEL_API_URL:-https://api.vercel.com}"
 poll_attempts="${RR_POLL_ATTEMPTS:-20}"
 poll_interval="${RR_POLL_INTERVAL_S:-6}"
+rollback_wait_attempts="${RR_ROLLBACK_WAIT_ATTEMPTS:-40}"
 
 # ---------- HTTP helpers --------------------------------------------------
 
@@ -520,18 +530,18 @@ cmd_superseded() {
 
 # ---------- a rollback by hand ----------------------------------------------
 
-# Sets BY_HAND to the address of the newest run of rollback-production.yml since this
-# run started, or to nothing. Fails when GitHub does not say.
+# Sets BY_HAND to one line for each run of rollback-production.yml since this run started:
+# status, conclusion, address. Fails when GitHub does not say.
 BY_HAND=""
-rollback_by_hand() {
+rollbacks_by_hand() {
   local since answer attempt
   for attempt in 1 2 3; do
     if since=$(gh api "repos/${GITHUB_REPOSITORY:?}/actions/runs/${GITHUB_RUN_ID:?}" --jq .run_started_at 2>/dev/null) \
       && [[ "$since" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]+Z$ ]] \
       && answer=$(SINCE="$since" gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/rollback-production.yml/runs?event=workflow_dispatch&per_page=20" \
-        --jq '(.workflow_runs | arrays | "asked"), (.workflow_runs[] | select(.created_at >= env.SINCE) | .html_url)' 2>/dev/null) \
+        --jq '(.workflow_runs | arrays | "asked"), (.workflow_runs[] | select(.created_at >= env.SINCE) | "\(.status) \(.conclusion) \(.html_url)")' 2>/dev/null) \
       && [ "${answer%%$'\n'*}" = "asked" ]; then
-      BY_HAND=$(sed -n 2p <<<"$answer")
+      BY_HAND=$(sed 1d <<<"$answer")
       return 0
     fi
     [ "$attempt" -eq 3 ] || sleep "$poll_interval"
@@ -539,28 +549,73 @@ rollback_by_hand() {
   return 1
 }
 
+# The strict question: whatever became of the rollback, somebody wants another version.
 cmd_stop_after_rollback() {
-  if ! rollback_by_hand; then
-    echo "::error::GitHub did not say whether somebody rolled production back, so this deployment does not go live. Start this run again." >&2
+  if ! rollbacks_by_hand; then
+    echo "::error::GitHub did not say whether somebody rolled production back, so this run stops. Start it again." >&2
     exit 1
   fi
   if [ -n "$BY_HAND" ]; then
-    echo "::error::Somebody rolled production back while this deployment was running (${BY_HAND}), so it does not go live. The next merge deploys again; to deploy this commit, start this run again." >&2
+    echo "::error::Somebody started a rollback of production while this run was working (${BY_HAND##* }), so this run stops. The next merge deploys again; to deploy this commit, start this run again." >&2
     exit 1
   fi
   echo "Nobody rolled production back since this run started"
 }
 
+# The question before this run rolls back by itself: only a rollback that succeeded
+# replaces it, so one that is still working gets time to finish.
 cmd_rolled_back() {
-  if ! rollback_by_hand; then
-    echo "::warning::GitHub did not say whether somebody rolled production back; answering rolled_back=false so the rollback proceeds"
-    emit_output rolled_back false
-  elif [ -n "$BY_HAND" ]; then
-    echo "::notice::Somebody rolled production back (${BY_HAND}). This run changes nothing any more."
-    emit_output rolled_back true
-  else
-    emit_output rolled_back false
-  fi
+  local attempt=0
+  while rollbacks_by_hand; do
+    if grep -q '^completed success ' <<<"$BY_HAND"; then
+      echo "::notice::Somebody rolled production back ($(sed -n 's/^completed success //p' <<<"$BY_HAND" | head -1)). This run does not roll back as well."
+      emit_output rolled_back true
+      return 0
+    fi
+    if ! grep -qv '^completed ' <<<"${BY_HAND:-completed none}"; then
+      emit_output rolled_back false
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    if [ "$attempt" -ge "$rollback_wait_attempts" ]; then
+      echo "::warning::A rollback by hand has not finished in time; answering rolled_back=false so the automatic rollback proceeds"
+      emit_output rolled_back false
+      return 0
+    fi
+    sleep "$poll_interval"
+  done
+  echo "::warning::GitHub did not say whether somebody rolled production back; answering rolled_back=false so the automatic rollback proceeds"
+  emit_output rolled_back false
+}
+
+# Somebody rolled back, and this run's deployment must not take production again. A
+# rollout can still start from it: Vercel starts one when a deployment becomes ready, and
+# this run may have started its own a moment before. Its base is the version somebody
+# chose, so going back to the base stops the rollout and keeps that version.
+cmd_yield() {
+  local url="$1" ours ours_id base looked=0 aborted=false
+  [ -n "$url" ] || { echo "::error::yield needs the deployment url" >&2; exit 2; }
+  ours=$(deployment_identity "$url") || exit 1
+  ours_id="${ours%% *}"
+  while [ "$looked" -lt 3 ]; do
+    if ! production_owner; then
+      echo "::error::Vercel did not say which deployment is live. Check that production still serves the version you rolled back to." >&2
+      exit 1
+    fi
+    if [ "$OWNER_ID" = "$ours_id" ]; then
+      base=""
+      if [ "$RR_KIND" = active ]; then base=$(jqr "$RR_DOC" '.currentDeployment.id'); fi
+      if [ "$aborted" = true ] || [ -z "$base" ] || [ "$base" = "$ours_id" ]; then
+        echo "::error::Production serves this deployment (${url}) although somebody rolled back. Roll back again." >&2
+        exit 1
+      fi
+      abort_rolling_release "$base" || exit 1
+      aborted=true
+    fi
+    looked=$((looked + 1))
+    [ "$looked" -eq 3 ] || sleep "$poll_interval"
+  done
+  echo "This deployment is not live, and no rollout of it is running"
 }
 
 # ---------- dispatch -------------------------------------------------------
@@ -571,8 +626,9 @@ case "$cmd" in
   superseded) cmd_superseded "$arg" ;;
   stop-after-rollback) cmd_stop_after_rollback ;;
   rolled-back) cmd_rolled_back ;;
+  yield) cmd_yield "$arg" ;;
   *)
-    echo "usage: $0 lkg | ensure-canary <deployment-url> | superseded <deployment-url> | stop-after-rollback | rolled-back" >&2
+    echo "usage: $0 lkg | ensure-canary <deployment-url> | superseded <deployment-url> | stop-after-rollback | rolled-back | yield <deployment-url>" >&2
     exit 2
     ;;
 esac

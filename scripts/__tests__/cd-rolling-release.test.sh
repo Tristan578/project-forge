@@ -740,44 +740,100 @@ fi
 echo ""
 echo "--- a rollback by hand wins over a running deployment (#10845) ---"
 # The real --jq runs on real documents. This run started at 10:00.
+# The Nth question for rollbacks gets the Nth line of $ROLLBACKS, later ones the last line.
 cat > "$TMP/bin/gh" <<'STUB'
 #!/usr/bin/env bash
-echo "$*" >> "$GH_LOG"
 case "$2" in
   repos/o/r/actions/runs/7) doc='{"run_started_at":"2026-01-01T10:00:00Z"}' ;;
-  "repos/o/r/actions/workflows/rollback-production.yml/runs?event=workflow_dispatch&per_page=20") doc="$ROLLBACKS" ;;
+  "repos/o/r/actions/workflows/rollback-production.yml/runs?event=workflow_dispatch&per_page=20")
+    echo asked >> "$GH_LOG"
+    doc="$(sed -n "$(wc -l < "$GH_LOG" | tr -d ' ')p" <<<"$ROLLBACKS")"
+    [ -n "$doc" ] || doc="$(tail -n 1 <<<"$ROLLBACKS")" ;;
   *) exit 1 ;;
 esac
 [ "$doc" != ERROR ] || exit 1
 jq -r "$4" <<<"$doc" | tr -d '\r'
 STUB
 chmod +x "$TMP/bin/gh"
-# by_hand <command> <runs of rollback-production.yml> -> BH_RC, BH_OUT and the outputs in $TMP/out
+# by_hand <command> <answers> -> BH_RC, BH_OUT, BH_ASKED and the outputs in $TMP/out
 by_hand() {
   : > "$TMP/out"; : > "$TMP/gh.log"
   BH_RC=0
-  BH_OUT="$(GH_LOG="$TMP/gh.log" ROLLBACKS="$2" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=7 run "$1")" || BH_RC=$?
+  BH_OUT="$(GH_LOG="$TMP/gh.log" ROLLBACKS="$2" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=7 RR_ROLLBACK_WAIT_ATTEMPTS=4 run "$1")" || BH_RC=$?
+  BH_ASKED="$(wc -l < "$TMP/gh.log" | tr -d ' ')"
 }
 readonly -f by_hand
-at_time() { printf '{"created_at":"2026-01-01T%s:00Z","status":"%s","conclusion":%s,"html_url":"https://example.test/run"}' "$1" "$2" "$3"; }
-readonly -f at_time
+# runs [<time> <status> <conclusion>]...: one answer of GitHub
+runs() {
+  local list="" conclusion
+  while [ $# -gt 0 ]; do
+    conclusion="\"$3\""; if [ "$3" = null ]; then conclusion=null; fi
+    list="$list${list:+,}{\"created_at\":\"2026-01-01T$1:00Z\",\"status\":\"$2\",\"conclusion\":$conclusion,\"html_url\":\"https://example.test/run\"}"
+    shift 3
+  done
+  printf '{"workflow_runs":[%s]}\n' "$list"
+}
+readonly -f runs
+# expect_by_hand <label> <answers> <exit of stop-after-rollback> <rolled_back> <questions for it>
 expect_by_hand() {
-  local label="$1" runs="$2" stops="$3" output="$4"
-  by_hand stop-after-rollback "$runs"
-  if [ "$BH_RC" -eq "$stops" ]; then pass "$label: stop-after-rollback exits $stops"; else fail "$label: stop-after-rollback exited $BH_RC, expected $stops: $BH_OUT"; fi
-  by_hand rolled-back "$runs"
-  if [ "$BH_RC" -eq 0 ] && [ "$(cat "$TMP/out")" = "rolled_back=$output" ]; then pass "$label: rolled_back=$output"; else fail "$label: expected rolled_back=$output, got rc=$BH_RC [$(cat "$TMP/out")]"; fi
+  by_hand stop-after-rollback "$2"
+  if [ "$BH_RC" -eq "$3" ]; then pass "$1: stop-after-rollback exits $3"; else fail "$1: stop-after-rollback exited $BH_RC, expected $3: $BH_OUT"; fi
+  by_hand rolled-back "$2"
+  if [ "$BH_RC" -eq 0 ] && [ "$(cat "$TMP/out")" = "rolled_back=$4" ] && [ "$BH_ASKED" -eq "$5" ]; then
+    pass "$1: rolled_back=$4 after $5 question(s)"
+  else
+    fail "$1: expected rolled_back=$4 after $5, got rc=$BH_RC [$(cat "$TMP/out")] after $BH_ASKED"
+  fi
 }
 readonly -f expect_by_hand
-expect_by_hand "no rollback ever" '{"workflow_runs":[]}' 0 false
-expect_by_hand "one before this run" "{\"workflow_runs\":[$(at_time 09:59 completed '"success"')]}" 0 false
-expect_by_hand "one since this run started" "{\"workflow_runs\":[$(at_time 10:01 completed '"success"'),$(at_time 08:00 completed '"success"')]}" 1 true
-expect_by_hand "one that is still running" "{\"workflow_runs\":[$(at_time 10:01 in_progress null)]}" 1 true
-expect_by_hand "one that failed" "{\"workflow_runs\":[$(at_time 10:01 completed '"failure"')]}" 1 true
-expect_by_hand "GitHub does not answer" ERROR 1 false
-expect_by_hand "an answer that is no list" '{"message":"Not Found"}' 1 false
-by_hand stop-after-rollback ERROR
-if [ "$(grep -c 'rollback-production.yml' "$TMP/gh.log")" -eq 3 ]; then pass "it asks three times before it gives up"; else fail "it asked $(grep -c 'rollback-production.yml' "$TMP/gh.log") times, expected 3"; fi
+done_before="$(runs 09:59 completed success)"
+working="$(runs 10:01 in_progress null)"
+expect_by_hand "no rollback ever" "$(runs)" 0 false 1
+expect_by_hand "one before this run" "$done_before" 0 false 1
+expect_by_hand "one that succeeded" "$(runs 10:01 completed success 08:00 completed success)" 1 true 1
+expect_by_hand "one that succeeded and a later one that failed" "$(runs 10:05 completed failure 10:01 completed success)" 1 true 1
+expect_by_hand "one that failed" "$(runs 10:01 completed failure)" 1 false 1
+expect_by_hand "one that was cancelled" "$(runs 10:01 completed cancelled)" 1 false 1
+expect_by_hand "one that is working and then succeeds" "$working"$'\n'"$(runs 10:01 queued null)"$'\n'"$(runs 10:01 completed success)" 1 true 3
+expect_by_hand "one that is working and then fails" "$working"$'\n'"$(runs 10:01 completed failure)" 1 false 2
+expect_by_hand "one that does not end" "$working" 1 false 4
+expect_by_hand "GitHub does not answer" ERROR 1 false 3
+expect_by_hand "an answer that is no list" '{"message":"Not Found"}' 1 false 3
+
+# yield <label> <rc> <POSTs to the base> <words in the output>
+expect_yield() {
+  local out rc=0
+  out="$(run yield "https://$OURS")" || rc=$?
+  if [ "$rc" -eq "$2" ] && [ "$(count "POST $ROLLBACK_BASE")" -eq "$3" ] && [ "$(grep -c '^POST ' "$TMP/log")" -eq "$3" ] && grep -qF "$4" <<<"$out"; then
+    pass "yield, $1"
+  else
+    fail "yield, $1: rc=$rc, requests: $(tr '\n' ';' <"$TMP/log"), out: $out"
+  fi
+}
+readonly -f expect_yield
+yield_fixtures() {
+  reset_fixtures
+  fixture GET "$DEPLOYMENT" 200 '{"id":"dpl_ours","createdAt":2000}'
+  fixture POST "$ROLLBACK_BASE" 201 '{}'
+  fixture GET "$PROJECT" 200 '{"targets":{"production":{"id":"dpl_base","createdAt":1000}}}'
+  fixture GET "$RR" 200 "$(wrap '{"state":"ABORTED"}')"
+}
+readonly -f yield_fixtures
+our_rollout="$(wrap '{"state":"ACTIVE","currentDeployment":{"id":"dpl_base"},"canaryDeployment":{"id":"dpl_ours","createdAt":2000}}')"
+yield_fixtures
+expect_yield "the chosen version is live: nothing is changed" 0 0 "is not live"
+yield_fixtures; fixture_nth 1 GET "$RR" 200 "$our_rollout"
+expect_yield "our rollout is running: back to its base, once" 0 1 "is not live"
+yield_fixtures; fixture_nth 2 GET "$RR" 200 "$our_rollout"
+expect_yield "our rollout starts a moment later: stopped too" 0 1 "is not live"
+yield_fixtures; fixture GET "$RR" 200 "$our_rollout"
+expect_yield "our rollout does not stop: said aloud" 1 1 "Roll back again"
+yield_fixtures; fixture GET "$PROJECT" 200 '{"targets":{"production":{"id":"dpl_ours","createdAt":2000}}}'
+expect_yield "this deployment is live for everybody: said aloud" 1 0 "Roll back again"
+yield_fixtures; fixture GET "$RR" 500 '{}'
+expect_yield "Vercel does not answer: said aloud" 1 0 "did not say"
+yield_fixtures; fixture_nth 1 GET "$RR" 200 "$our_rollout"; fixture POST "$ROLLBACK_BASE" 500 '{}'
+expect_yield "Vercel refuses to stop the rollout" 1 1 "Could not abort"
 
 if [ -f "$ROLLBACK_WF" ] && grep -qxF '  group: rollback-production' "$ROLLBACK_WF" && grep -qxF '  cancel-in-progress: false' "$ROLLBACK_WF"; then
   pass "a rollback by hand has a queue of its own"
@@ -790,13 +846,26 @@ else
   fail "another workflow is in the rollback's queue and could replace it"
 fi
 # shellcheck disable=SC2016  # the sed expression is about the text of the workflow
-# Asked before the deployment, again before the rollout, and before this run rolls back.
+# Asked before the migrations, the deployment, the rollout, after its start, and before this run rolls back.
 order="$(grep -nE '^        run: bash scripts/cd-rolling-release\.sh |^      - name: (Deploy to production \(remote build\)|Rollback production on failed verification)$' "$CD" | sed -E 's/^[0-9]+: *(run: bash scripts\/cd-rolling-release\.sh|- name:) //; s/ "\$DEPLOY_URL"//')"
-want=$'lkg\nstop-after-rollback\nDeploy to production (remote build)\nstop-after-rollback\nensure-canary\nsuperseded\nrolled-back\nRollback production on failed verification'
+want=$'lkg\nstop-after-rollback\nstop-after-rollback\nDeploy to production (remote build)\nstop-after-rollback\nensure-canary\nstop-after-rollback\nsuperseded\nrolled-back\nyield\nRollback production on failed verification'
 if [ "$order" = "$want" ]; then
-  pass "cd.yml asks before it goes live, before its rollout and before it rolls back"
+  pass "cd.yml asks at every step that changes production"
 else
   fail "cd.yml asks at other places: $(tr '\n' ';' <<<"$order")"
+fi
+# A stop after the deployment leads to the rollback below, like a failed health check.
+taken_back="$(grep -A2 'id: superseded$' "$CD" | grep '^        if: ')"
+if grep -qF "steps.rollback-during-build.outcome == 'failure'" <<<"$taken_back" && grep -qF "steps.rollback-during-start.outcome == 'failure'" <<<"$taken_back" \
+  && [ "$(grep -cE '^        id: rollback-during-(build|start)$' "$CD")" -eq 2 ]; then
+  pass "a stop after the deployment leads to the automatic rollback"
+else
+  fail "a stop after the deployment leaves a version live that nobody checked: $taken_back"
+fi
+if grep -qxF "        if: \${{ failure() && steps.by-hand.outputs.rolled_back == 'true' }}" "$CD" && grep -qxF "        if: \${{ failure() && steps.yield.outcome == 'failure' }}" "$CD"; then
+  pass "after a rollback by hand, this run makes sure that it is not live, and an issue says so when it cannot"
+else
+  fail "yield or its issue is not wired"
 fi
 if [ "$(grep -cF "steps.by-hand.outputs.rolled_back != 'true'" "$CD")" -eq 2 ]; then
   pass "neither the automatic rollback nor its issue follows a rollback by hand"
