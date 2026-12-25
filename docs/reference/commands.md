@@ -5420,7 +5420,7 @@ Set or update game camera configuration on an entity
 | `entityId` | string | Yes | Entity ID to configure camera on |
 | `mode` | `"thirdPersonFollow"` \| `"firstPerson"` \| `"sideScroller"` \| `"topDown"` \| `"fixed"` \| `"orbital"` | Yes | Camera mode. Selects which of the parameters below apply; every parameter is optional and an omitted one keeps the camera's value, or takes the engine's default for that mode when there is none |
 | `targetEntity` | string | No | Entity ID to follow/track (optional) |
-| `offset` | number[3] | No | Camera offset from target as [x, y, z] (thirdPersonFollow, default [0, 2, -5]) |
+| `offset` | number[3] | No | Camera offset from target as [x, y, z] (thirdPersonFollow, default [0, 2, 5]) |
 | `damping` | number | No | Movement smoothing (thirdPersonFollow / sideScroller / topDown, default 5) |
 | `minDistance` | number | No | Closest the camera may sit to its target (thirdPersonFollow, default 2) |
 | `maxDistance` | number | No | Furthest the camera may sit from its target; must not be below minDistance (thirdPersonFollow, default 10) |

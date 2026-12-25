@@ -32,7 +32,7 @@ import type { GameCameraData, GameCameraMode } from '@/stores/slices/types';
  * can express.
  */
 export interface GameCameraWireParams {
-  /** thirdPersonFollow: camera offset from the target, engine default `[0, 2, -5]`. */
+  /** thirdPersonFollow: camera offset from the target, engine default `[0, 2, 5]`. */
   offset?: [number, number, number];
   /** thirdPersonFollow / sideScroller / topDown: follow damping, engine default 5. */
   damping?: number;
@@ -483,7 +483,7 @@ export function buildSetGameCameraPayload(
       // `offset` is a single vector, so it is all-or-nothing on the wire: sending
       // it with only one component known would reset the others to 0 rather than
       // leave them alone. Fill each gap with the engine's own default — which is
-      // exactly `[0, 2, -5]`, i.e. this UI's height 2 / distance 5.
+      // exactly `[0, 2, 5]`, i.e. this UI's height 2 / distance 5.
       //
       // The X slot was a literal `0` until PF-1125: it is the one component this
       // vocabulary has no control for, so a shoulder offset from an MCP client or
@@ -493,7 +493,7 @@ export function buildSetGameCameraPayload(
         payload.offset = [
           offsetX ?? DEFAULT_FOLLOW_OFFSET_X,
           height ?? DEFAULT_FOLLOW_HEIGHT,
-          -(distance ?? DEFAULT_FOLLOW_DISTANCE),
+          distance ?? DEFAULT_FOLLOW_DISTANCE,
         ];
       }
       // `followSmoothing` -> `damping` is written below the switch, for every
@@ -677,7 +677,7 @@ export function parseGameCameraWire(payload: Record<string, unknown>): GameCamer
         const [x, y, z] = offset as unknown[];
         if (typeof x === 'number' && Number.isFinite(x)) data.followOffsetX = x;
         if (typeof y === 'number' && Number.isFinite(y)) data.followHeight = y;
-        if (typeof z === 'number' && Number.isFinite(z)) data.followDistance = -z;
+        if (typeof z === 'number' && Number.isFinite(z)) data.followDistance = z;
       }
       // `damping` -> `followSmoothing` is read below the switch for every mode
       // in `MODE_READS_DAMPING`, mirroring the builder.

@@ -94,3 +94,50 @@ test('the player stands on the visible ground every time Play is pressed @engine
   }
   expect(wrong, `${wrong.length} of ${PRESSES} presses`).toEqual([]);
 });
+
+// #10666. The script's call goes through the bridge, which no native test compiles. In the air
+// and without gravity, nothing but the rule can stop the crate.
+test('a crate that a script puts back stays there @engine-smoke', async ({ page, editor }) => {
+  await editor.load();
+  const id = await page.evaluate(() => {
+    const { spawnEntity, setCompletionMode } = (window.__EDITOR_STORE as Store).getState();
+    if (!setCompletionMode('sandbox').ok) throw new Error('The scene did not become a sandbox');
+    return spawnEntity('cube', 'Crate', [0, 5, 0]);
+  });
+  if (!id) throw new Error('The engine did not spawn the crate');
+  await expect.poll(() => page.evaluate((crate) =>
+    Object.hasOwn((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes, crate), id), soon).toBe(true);
+  await page.evaluate((crate) => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    state.togglePhysics(crate, true);
+    // By place and time, not by a number of updates: some machines draw one frame a second.
+    state.setScript(crate, `let pushed = false, back = 0, done = false;
+      function onUpdate() {
+        const x = forge.getTransform('${crate}').position[0];
+        if (!pushed) {
+          pushed = true;
+          forge.physics.applyImpulse('${crate}', 3, 0, 0);
+        } else if (!back) {
+          if (x < 0.5) return;
+          back = forge.time.elapsed;
+          forge.setPosition('${crate}', -8, 5, 0);
+        } else if (!done && forge.time.elapsed - back >= 0.5) {
+          done = true;
+          forge.log('put back at ' + x.toFixed(2));
+        }
+      }`, true);
+  }, id);
+  // The first change makes the physics, and only the next frame can change it.
+  await expect.poll(async () => {
+    const { entities } = JSON.parse(await save(page)) as { entities: { entityId: string; physicsEnabled?: boolean }[] };
+    return entities.find(({ entityId }) => entityId === id)?.physicsEnabled;
+  }, soon).toBe(true);
+  await page.evaluate((crate) => { window.__FORGE_DISPATCH?.('update_physics', { entityId: crate, gravityScale: 0 }); }, id);
+  await expect.poll(async () => (await save(page)).replace(/\s/g, ''), soon).toMatch(/"gravity_?[sS]cale":0(\.0)?[,}]/);
+
+  expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().play()), 'Play was refused').toBe(true);
+  const place = () => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().scriptLogs
+    .filter(({ message }) => message.startsWith('put back at ')).map(({ message }) => Number(message.slice(12))));
+  await expect.poll(async () => (await place()).length, { timeout: E2E_TIMEOUT_INTERACTION_MS * 6 }).toBe(1);
+  expect((await place())[0]).toBeCloseTo(-8, 1);
+});

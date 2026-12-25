@@ -1388,7 +1388,7 @@ describe('gameplayHandlers', () => {
         entityId: 'cam1',
         mode: 'thirdPersonFollow',
         targetEntity: 'player',
-        offset: [0, 3, -8],
+        offset: [0, 3, 8],
       });
       expect(result.success).toBe(true);
       // Full object, not `objectContaining` — the latter is blind to any extra

@@ -25,7 +25,7 @@ namespace set).
 | Function | Returns | Description |
 |----------|---------|-------------|
 | `forge.getTransform(entityId)` | `{position, rotation, scale} \| null` | Get entity transform |
-| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position. In Play, a jump of more than half a unit stops a physics object: it stays where you put it, until something moves it again. Small steps in every frame do not stop it, so it still falls. |
+| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position. In Play, a jump of more than half a unit takes the speed away from a physics object. In the air it then falls. An object that a script also moved in the last quarter second is not stopped: a crate that a script moves in every frame keeps its speed when you put it back, unless the script lets it rest for that long first, or in 2D sets its velocity to zero as well. An impulse that you apply in the same frame still counts. |
 | `forge.setRotation(entityId, x, y, z)` | `void` | Set absolute rotation (euler degrees) |
 | `forge.setScale(entityId, x, y, z)` | `void` | Set absolute scale |
 | `forge.translate(entityId, dx, dy, dz)` | `void` | Move relative to current position |
@@ -131,6 +131,10 @@ whenever it is non-zero — that is, for **both** of its directions — so
 | `forge.physics2d.applyImpulse(entityId, impulseX, impulseY)` | `void` | Apply instant impulse (2D) |
 | `forge.physics2d.getVelocity(entityId)` | `{x, y} \| null` | Current velocity (2D) |
 | `forge.physics2d.getAngularVelocity(entityId)` | `number \| null` | Current angular velocity (rad/s) |
+| `forge.physics2d.setVelocity(entityId, vx, vy)` | `void` | Set both parts of the velocity |
+| `forge.physics2d.setVelocityX(entityId, vx)` | `void` | Set the horizontal part, and leave jump and gravity alone |
+| `forge.physics2d.setVelocityY(entityId, vy)` | `void` | Set the vertical part, and leave the horizontal one alone |
+| `forge.physics2d.setAngularVelocity(entityId, omega)` | `void` | Set the turning speed (rad/s) |
 | `forge.physics2d.raycast(ox, oy, dx, dy, maxDistance?)` | `Promise<hit \| null>` | First hit `{entityId, point, normal, distance}` |
 | `forge.physics2d.isGrounded(entityId, distance?)` | `Promise<boolean>` | Downward-raycast ground check. **Returns a Promise** — `await` it. The 3D `forge.physics.isGrounded(entityId)` of the same name is synchronous; see the note below |
 | `forge.physics2d.setGravity(x, y)` | `void` | Set global gravity (default `[0, −9.81]`) |
