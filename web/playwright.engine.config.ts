@@ -120,6 +120,7 @@ export default defineConfig({
   // raises its cap to twice E2E_TIMEOUT_PIPELINE_LIVE_MS.
   // e2e/engine/playerStands.spec.ts (#10666) presses Play six times on the first game of
   // a beginner: one engine boot, under the default cap. PLAY_PRESSES=50 is the full proof.
+  // A second test has a script put a drifting crate back: one more boot.
   // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:
   // one engine boot, under the default cap.
   testMatch: '**/*.spec.ts',

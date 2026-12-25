@@ -85,3 +85,44 @@ test('the player stands on the visible ground every time Play is pressed @engine
   }
   expect(wrong, `${wrong.length} of ${PRESSES} presses`).toEqual([]);
 });
+
+// #10666. The script's call goes through the bridge, which no native test compiles. In the air
+// and without gravity, nothing but the rule can stop the crate.
+test('a crate that a script puts back stays there @engine-smoke', async ({ page, editor }) => {
+  await editor.load();
+  const id = await page.evaluate(() => {
+    const { spawnEntity, setCompletionMode } = (window.__EDITOR_STORE as Store).getState();
+    if (!setCompletionMode('sandbox').ok) throw new Error('The scene did not become a sandbox');
+    return spawnEntity('cube', 'Crate', [0, 5, 0]);
+  });
+  if (!id) throw new Error('The engine did not spawn the crate');
+  await expect.poll(() => page.evaluate((crate) =>
+    Object.hasOwn((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes, crate), id), soon).toBe(true);
+  await page.evaluate((crate) => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    state.togglePhysics(crate, true);
+    state.setScript(crate, `let n = 0;
+      const x = () => forge.getTransform('${crate}').position[0].toFixed(2);
+      function onUpdate() {
+        n += 1;
+        if (n === 5) forge.physics.applyImpulse('${crate}', 3, 0, 0);
+        if (n === 60) { forge.log('pushed to ' + x()); forge.setPosition('${crate}', -8, 5, 0); }
+        if (n === 120) forge.log('put back at ' + x());
+      }`, true);
+  }, id);
+  // The first change makes the physics, and only the next frame can change it.
+  await expect.poll(async () => {
+    const { entities } = JSON.parse(await save(page)) as { entities: { entityId: string; physicsEnabled?: boolean }[] };
+    return entities.find(({ entityId }) => entityId === id)?.physicsEnabled;
+  }, soon).toBe(true);
+  await page.evaluate((crate) => { window.__FORGE_DISPATCH?.('update_physics', { entityId: crate, gravityScale: 0 }); }, id);
+  await expect.poll(async () => (await save(page)).replace(/\s/g, ''), soon).toMatch(/"gravity_?[sS]cale":0(\.0)?[,}]/);
+
+  expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().play()), 'Play was refused').toBe(true);
+  const said = (start: string) => page.evaluate((text) => {
+    const line = (window.__EDITOR_STORE as Store).getState().scriptLogs.find(({ message }) => message.startsWith(text));
+    return line ? Number(line.message.slice(text.length)) : null;
+  }, start);
+  await expect.poll(() => said('put back at '), { timeout: E2E_TIMEOUT_INTERACTION_MS * 6 }).toBeCloseTo(-8, 1);
+  expect(await said('pushed to ')).toBeGreaterThan(0.5);
+});
