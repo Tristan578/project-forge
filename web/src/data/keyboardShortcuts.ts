@@ -50,6 +50,8 @@ export const KEYBOARD_SHORTCUTS: ShortcutEntry[] = [
   { key: 'Escape', action: 'Deselect all', category: 'Selection' },
 
   // Transform
+  { key: 'Up / Down', modifiers: ['Alt'], action: 'Move the object up or down in the hierarchy', category: 'Transform' },
+  { key: 'Right / Left', modifiers: ['Alt'], action: 'Move it into the object before it, or out again', category: 'Transform' },
   { key: 'W', action: 'Translate mode', category: 'Transform' },
   { key: 'E', action: 'Rotate mode', category: 'Transform' },
   { key: 'R', action: 'Scale mode', category: 'Transform' },
