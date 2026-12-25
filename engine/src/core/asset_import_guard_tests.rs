@@ -725,3 +725,18 @@ fn apply_texture_load_takes_its_mime_type_from_the_allowlist_exactly_once() {
          reflow of that statement onto several lines fails this loudly; keep it on one."
     );
 }
+
+/// Bevy's default sampler does not repeat, so Scale in the Material Inspector showed the
+/// texture once, with its last pixels drawn out to the edge (#10804).
+#[test]
+fn a_texture_on_a_material_repeats_and_a_sprite_does_not() {
+    use bevy::image::{ImageAddressMode, ImageSampler};
+    for slot in MATERIAL_TEXTURE_SLOTS {
+        let ImageSampler::Descriptor(sampler) = texture_slot_owner(slot).unwrap().sampler() else {
+            panic!("{slot} has the default sampler");
+        };
+        assert_eq!(sampler.address_mode_u, ImageAddressMode::Repeat, "{slot}");
+        assert_eq!(sampler.address_mode_v, ImageAddressMode::Repeat, "{slot}");
+    }
+    assert!(matches!(texture_slot_owner("sprite").unwrap().sampler(), ImageSampler::Default));
+}

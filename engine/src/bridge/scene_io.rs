@@ -952,7 +952,8 @@ pub(super) fn apply_texture_load(
         // registered: a texture whose target cannot take it changes nothing
         // and is reported, instead of leaving behind an asset that no command
         // can assign yet (#10398, #10399).
-        let target_problem = match asset_import_guard::texture_slot_owner(&request.slot) {
+        let owner = asset_import_guard::texture_slot_owner(&request.slot);
+        let target_problem = match owner {
             Some(asset_import_guard::TextureSlotOwner::Sprite) => (!sprite_query
                 .iter()
                 .any(|(eid, _)| eid.0 == request.entity_id))
@@ -986,7 +987,7 @@ pub(super) fn apply_texture_load(
             ImageType::MimeType(mime_type),
             CompressedImageFormats::NONE,
             is_srgb,
-            ImageSampler::Default,
+            owner.map_or(ImageSampler::Default, asset_import_guard::TextureSlotOwner::sampler),
             RenderAssetUsages::RENDER_WORLD,
         );
 

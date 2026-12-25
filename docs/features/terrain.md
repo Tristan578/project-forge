@@ -93,6 +93,7 @@ Shape terrain by hand with sculpt tools:
 - Low **frequency** + high **amplitude** = large rolling hills; high frequency + low amplitude = rough surface
 - Use **Flatten** tool to create level areas for buildings or paths
 - **Smooth** tool removes harsh edges from sculpting
+- A texture covers the whole terrain once, so on a large terrain it looks stretched. Repeat it with **Scale X** and **Scale Y** in the Material Inspector: 10 means ten times along each side
 - Terrain supports **undo/redo** for both parameter changes and sculpting
 - Terrain data is saved in `.forge` files (including sculpt modifications)
 
