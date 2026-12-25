@@ -18,10 +18,7 @@
 import { withTimeout } from '@/lib/async/withTimeout';
 import { compileEngine, isImmutablePath, withFreshStarts, type DownloadListener } from '@/lib/wasm/engineDownload';
 import { DownloadFailedError, downloadSteadily } from '@/lib/wasm/steadyDownload';
-import { GPU_INIT_TIMEOUT_MS, PLAY_ENGINE_ORIGIN_TIMEOUT_MS } from '@/lib/config/timeouts';
-
-/** The engine starts without the manifest, so nobody waits long for it. */
-const MANIFEST_TIMEOUT_MS = 5_000;
+import { GPU_INIT_TIMEOUT_MS, PLAY_ENGINE_MANIFEST_TIMEOUT_MS, PLAY_ENGINE_ORIGIN_TIMEOUT_MS } from '@/lib/config/timeouts';
 
 /** The subset of the wasm-bindgen surface `/play` actually calls. */
 export interface PlayEngineRuntime {
@@ -152,7 +149,7 @@ const importGlue: GlueImporter = (specifier) =>
  */
 async function readManifest(basePath: string): Promise<{ wasmBytes?: number; version: string }> {
   try {
-    const response = await fetch(`${basePath}wasm-manifest.json`, { signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS), cache: 'no-store' });
+    const response = await fetch(`${basePath}wasm-manifest.json`, { signal: AbortSignal.timeout(PLAY_ENGINE_MANIFEST_TIMEOUT_MS), cache: 'no-store' });
     const { wasmBytes, buildId, wasmHash } = await response.json() as Record<string, unknown>;
     const build = [buildId, wasmHash].find((value) => typeof value === 'string' && value !== '') as string | undefined;
     return {

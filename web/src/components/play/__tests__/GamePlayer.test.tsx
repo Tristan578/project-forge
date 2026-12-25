@@ -379,19 +379,22 @@ describe('GamePlayer', () => {
 
     it('waits for a large scene over a slow line', async () => {
       const scene = new TextEncoder().encode(JSON.stringify({ game: { id: 'g', title: 'Big game', slug: 'my-awesome-game', sceneData: {} } }));
-      const stream = (pieces: number) => new Response(new ReadableStream<Uint8Array>({
+      const stream = (pieces: number, signal: AbortSignal) => new Response(new ReadableStream<Uint8Array>({
+        // As in a browser: an answer that nobody waits for any more breaks off.
+        start(controller) { signal.addEventListener('abort', () => controller.error(signal.reason)); },
         async pull(controller) {
           if (pieces === 0) return new Promise<void>(() => {});
           pieces -= 1;
           // eslint-disable-next-line no-restricted-syntax -- the clock is fake; the server is the one that waits
           await new Promise((resolve) => setTimeout(resolve, PLAY_GAME_FETCH_TIMEOUT_MS - 1000));
+          if (signal.aborted) return;
           const at = Math.floor(scene.length / 4);
           const from = (3 - pieces) * at;
           controller.enqueue(scene.slice(from, pieces === 0 ? undefined : from + at));
           if (pieces === 0) controller.close();
         },
       }, { highWaterMark: 0 }));
-      global.fetch = vi.fn(async () => stream(4)) as unknown as typeof global.fetch;
+      global.fetch = vi.fn(async (_url: unknown, init: RequestInit) => stream(4, init.signal!)) as unknown as typeof global.fetch;
       render(<GamePlayer userId="user-1" slug="my-awesome-game" />);
       await advance(4 * PLAY_GAME_FETCH_TIMEOUT_MS);
       expect(screen.getByText('Click to play')).toBeDefined();
