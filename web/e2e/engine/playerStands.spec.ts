@@ -110,13 +110,21 @@ test('a crate that a script puts back stays there @engine-smoke', async ({ page,
   await page.evaluate((crate) => {
     const state = (window.__EDITOR_STORE as Store).getState();
     state.togglePhysics(crate, true);
-    state.setScript(crate, `let n = 0;
-      const x = () => forge.getTransform('${crate}').position[0].toFixed(2);
+    // By place and time, not by a number of updates: some machines draw one frame a second.
+    state.setScript(crate, `let pushed = false, back = 0, done = false;
       function onUpdate() {
-        n += 1;
-        if (n === 5) forge.physics.applyImpulse('${crate}', 3, 0, 0);
-        if (n === 60) { forge.log('pushed to ' + x()); forge.setPosition('${crate}', -8, 5, 0); }
-        if (n === 120) forge.log('put back at ' + x());
+        const x = forge.getTransform('${crate}').position[0];
+        if (!pushed) {
+          pushed = true;
+          forge.physics.applyImpulse('${crate}', 3, 0, 0);
+        } else if (!back) {
+          if (x < 0.5) return;
+          back = forge.time.elapsed;
+          forge.setPosition('${crate}', -8, 5, 0);
+        } else if (!done && forge.time.elapsed - back >= 0.5) {
+          done = true;
+          forge.log('put back at ' + x.toFixed(2));
+        }
       }`, true);
   }, id);
   // The first change makes the physics, and only the next frame can change it.
@@ -128,10 +136,8 @@ test('a crate that a script puts back stays there @engine-smoke', async ({ page,
   await expect.poll(async () => (await save(page)).replace(/\s/g, ''), soon).toMatch(/"gravity_?[sS]cale":0(\.0)?[,}]/);
 
   expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().play()), 'Play was refused').toBe(true);
-  const said = (start: string) => page.evaluate((text) => {
-    const line = (window.__EDITOR_STORE as Store).getState().scriptLogs.find(({ message }) => message.startsWith(text));
-    return line ? Number(line.message.slice(text.length)) : null;
-  }, start);
-  await expect.poll(() => said('put back at '), { timeout: E2E_TIMEOUT_INTERACTION_MS * 6 }).toBeCloseTo(-8, 1);
-  expect(await said('pushed to ')).toBeGreaterThan(0.5);
+  const place = () => page.evaluate(() => (window.__EDITOR_STORE as Store).getState().scriptLogs
+    .filter(({ message }) => message.startsWith('put back at ')).map(({ message }) => Number(message.slice(12))));
+  await expect.poll(async () => (await place()).length, { timeout: E2E_TIMEOUT_INTERACTION_MS * 6 }).toBe(1);
+  expect((await place())[0]).toBeCloseTo(-8, 1);
 });

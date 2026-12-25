@@ -9,7 +9,7 @@ export const FORGE_TYPE_DEFINITIONS = `
 declare namespace forge {
   /** Get transform of an entity */
   function getTransform(entityId: string): { position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] } | null;
-  /** Set absolute position. In Play, a jump of more than half a unit takes the speed away from a physics object. In the air it then falls. An object that a script also moved in the last quarter second is not stopped: a crate that a script moves in every frame keeps its speed when you put it back, unless the script lets it rest for that long first. An impulse that you apply in the same frame still counts. */
+  /** Set absolute position. In Play, a jump of more than half a unit takes the speed away from a physics object. In the air it then falls. An object that a script also moved in the last quarter second is not stopped: a crate that a script moves in every frame keeps its speed when you put it back, unless the script lets it rest for that long first, or in 2D sets its velocity to zero as well. An impulse that you apply in the same frame still counts. */
   function setPosition(entityId: string, x: number, y: number, z: number): void;
   /** Set absolute rotation (euler degrees) */
   function setRotation(entityId: string, x: number, y: number, z: number): void;
