@@ -29,7 +29,7 @@ export function setMaterialDispatcher(dispatcher: (command: string, payload: unk
 }
 
 export const createMaterialSlice: StateCreator<
-  MaterialSlice,
+  MaterialSlice & { primaryId: string | null },
   [],
   [],
   MaterialSlice
@@ -41,7 +41,7 @@ export const createMaterialSlice: StateCreator<
   setPrimaryMaterial: (material) => set({ primaryMaterial: material }),
 
   updateMaterial: (entityId, material) => {
-    set({ primaryMaterial: material });
+    set((state) => (state.primaryId === entityId ? { primaryMaterial: material } : {}));
     if (dispatchCommand) {
       // Filter out texture fields (managed separately via load_texture)
       const { baseColorTexture: _bct, normalMapTexture: _nmt, metallicRoughnessTexture: _mrt,

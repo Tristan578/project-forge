@@ -3,13 +3,20 @@
  */
 
 import { StateCreator } from 'zustand';
-import type { SceneGraph } from './types';
+import { unreportedObject } from './selectedObject';
+import type { EngineMode, GameComponentData, SceneGraph, ScriptData } from './types';
 
 export interface SelectionSlice {
   // State
   selectedIds: Set<string>;
   primaryId: string | null;
   primaryName: string | null;
+  /**
+   * The object that the `primary*` fields describe: the one the engine last reported
+   * on. Right after a click it is still the object before, until the engine answers.
+   * So a null `primary*` field means "has none" only while this equals the object asked about.
+   */
+  describedId: string | null;
   hierarchyFilter: string;
 
   // Actions
@@ -21,6 +28,8 @@ export interface SelectionSlice {
     primaryId: string | null,
     primaryName: string | null
   ) => void;
+  /** Forget the object the `primary*` fields describe; the engine now reports on this one. */
+  describeObject: (entityId: string | null) => void;
   setHierarchyFilter: (filter: string) => void;
   clearHierarchyFilter: () => void;
 }
@@ -32,8 +41,30 @@ export function setSelectionDispatcher(dispatcher: (command: string, payload: un
   dispatchCommand = dispatcher;
 }
 
+type SelectionStore = SelectionSlice & {
+  sceneGraph: SceneGraph;
+  engineMode?: EngineMode;
+  allScripts?: Record<string, ScriptData>;
+  allGameComponents?: Record<string, GameComponentData[]>;
+};
+
+/**
+ * While a game runs the engine does not answer a selection, so nothing would replace
+ * the values of the object before. In Edit mode the answer comes in the next frame,
+ * and emptying the Inspector until then would make it jump.
+ */
+function describeSelectionOutsideEdit(
+  set: (partial: Partial<SelectionStore>) => void,
+  get: () => SelectionStore,
+): void {
+  const state = get();
+  if (state.engineMode !== undefined && state.engineMode !== 'edit' && state.primaryId !== state.describedId) {
+    set(unreportedObject(state.primaryId, state));
+  }
+}
+
 export const createSelectionSlice: StateCreator<
-  SelectionSlice & { sceneGraph: SceneGraph },
+  SelectionStore,
   [],
   [],
   SelectionSlice
@@ -42,6 +73,7 @@ export const createSelectionSlice: StateCreator<
   selectedIds: new Set<string>(),
   primaryId: null,
   primaryName: null,
+  describedId: null,
   hierarchyFilter: '',
 
   // Actions
@@ -94,6 +126,8 @@ export const createSelectionSlice: StateCreator<
       }
     }
 
+    describeSelectionOutsideEdit(set, get);
+
     // Send command to Rust
     if (dispatchCommand) {
       dispatchCommand('select_entity', { entityId: id, mode });
@@ -133,6 +167,8 @@ export const createSelectionSlice: StateCreator<
       primaryName: nodes[toId]?.name ?? null,
     });
 
+    describeSelectionOutsideEdit(set, get);
+
     // Send command to Rust
     if (dispatchCommand) {
       dispatchCommand('select_entities', { entityIds: rangeIds, mode: 'replace' });
@@ -145,6 +181,8 @@ export const createSelectionSlice: StateCreator<
       primaryId: null,
       primaryName: null,
     });
+
+    describeSelectionOutsideEdit(set, get);
 
     // Send command to Rust
     if (dispatchCommand) {
@@ -159,6 +197,8 @@ export const createSelectionSlice: StateCreator<
       primaryName,
     });
   },
+
+  describeObject: (entityId) => set(unreportedObject(entityId, get())),
 
   setHierarchyFilter: (filter) => {
     set({ hierarchyFilter: filter });
