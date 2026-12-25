@@ -53,9 +53,18 @@ test('the player stands on the visible ground every time Play is pressed @engine
       type: 'characterController',
       characterController: { speed: 5, jumpHeight: 2, gravityScale: 1, canDoubleJump: false },
     });
-    state.setScript(playerId, `let n = 0;
+    // At rest: the same height for ten updates, a second and a half after the start or later. A
+    // fixed number of updates took longer than the test waits on a machine with one frame a
+    // second. A player that falls is never at rest and is reported at the 90th update.
+    state.setScript(playerId, `let n = 0, still = 0, last = null, done = false;
       function onUpdate() {
-        if (++n === 90) forge.log('height ' + forge.getTransform('${playerId}').position[1]);
+        const height = forge.getTransform('${playerId}').position[1];
+        still = last !== null && Math.abs(height - last) < 0.0001 ? still + 1 : 0;
+        last = height;
+        n += 1;
+        if (done || !((still >= 10 && forge.time.elapsed >= 1.5) || n >= 90)) return;
+        done = true;
+        forge.log('height ' + height);
       }`, true);
   }, [ground, player] as const);
 
