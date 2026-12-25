@@ -119,7 +119,7 @@ function attachFakeEngine(harness: TestHarness): Recorded[] {
       return;
     }
 
-    if (command !== 'spawn_entity') return;
+    if (command !== 'spawn_entity' && command !== 'spawn_sprite') return;
 
     const rawId = Object.hasOwn(bag, 'id') ? bag['id'] : undefined;
     const rawName = Object.hasOwn(bag, 'name') ? bag['name'] : undefined;
@@ -390,7 +390,7 @@ function wireComponentsOfType(recorded: Recorded[], componentType: string): Reco
  */
 function spawnedIdByName(recorded: Recorded[], name: string): string | undefined {
   for (const entry of recorded) {
-    if (entry.command !== 'spawn_entity') continue;
+    if (entry.command !== 'spawn_entity' && entry.command !== 'spawn_sprite') continue;
     const bag = (entry.payload ?? {}) as Record<string, unknown>;
     if (bag['name'] !== name) continue;
     const id = bag['id'];
@@ -402,7 +402,7 @@ function spawnedIdByName(recorded: Recorded[], name: string): string | undefined
 function spawnedNames(recorded: Recorded[]): string[] {
   const names: string[] = [];
   for (const entry of recorded) {
-    if (entry.command !== 'spawn_entity') continue;
+    if (entry.command !== 'spawn_entity' && entry.command !== 'spawn_sprite') continue;
     const bag = (entry.payload ?? {}) as Record<string, unknown>;
     const name = Object.hasOwn(bag, 'name') ? bag['name'] : undefined;
     if (typeof name === 'string') names.push(name);
@@ -539,7 +539,7 @@ describe('generated game is playable (end to end)', () => {
     expect(plan.steps.filter(s => s.status !== 'completed')).toEqual([]);
 
     const names = spawnedNames(recorded);
-    expect(names).toEqual(expect.arrayContaining(['Player', 'Exit Portal', 'Coin', 'Main Camera']));
+    expect(names).toEqual(expect.arrayContaining(['Player', 'Exit Portal', 'Coin', 'Game Camera']));
     expect(names).toContain('Ground');
 
     const controllers = wireComponentsOfType(recorded, 'character_controller');

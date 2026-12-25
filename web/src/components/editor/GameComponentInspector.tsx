@@ -10,8 +10,6 @@ import { InfoTooltip } from '@/components/ui/InfoTooltip';
 import {
   defaultCharacterController,
   jumpHeightSliderMax,
-  jumpHeightUnit,
-  type ControllerProjectType,
 } from '@/lib/game/characterControllerDefaults';
 import {
   componentAdjustmentsOf,
@@ -363,11 +361,11 @@ interface CharacterControllerSectionProps {
 }
 
 function CharacterControllerSection({ data, onChange, onRemove }: CharacterControllerSectionProps) {
-  // Jump Height is the one control here whose number changes meaning with the
-  // project type: an apex height in metres on the 3D kinematic path, a rise rate
-  // on the 2D legacy path. Both the range and the unit follow from that, so
-  // both come from the same module the Add Component default does.
-  const projectType: ControllerProjectType = useEditorStore((s) => s.projectType);
+  // A 2D character falls by its 2D physics body, so the Gravity Scale of the
+  // controller does nothing there (#10378).
+  const is2d = useEditorStore((s) => s.projectType === '2d');
+  const bodyGravity = useEditorStore((s) =>
+    s.primaryId !== null && Object.hasOwn(s.physics2d, s.primaryId) ? s.physics2d[s.primaryId].gravityScale : 1);
   return (
     <ComponentSection title="Character Controller" onRemove={onRemove}>
       <SliderRow label="Speed" value={data.speed} min={0} max={20} step={0.1} precision={1} onChange={(v) => onChange({ ...data, speed: v })} tooltipTerm="gcSpeed" field="speed" />
@@ -375,14 +373,18 @@ function CharacterControllerSection({ data, onChange, onRemove }: CharacterContr
         label="Jump Height"
         value={data.jumpHeight}
         min={0}
-        max={jumpHeightSliderMax(projectType, data.gravityScale, data.jumpHeight)}
+        max={jumpHeightSliderMax(is2d ? bodyGravity : data.gravityScale, data.jumpHeight)}
         step={0.1}
         precision={1}
         onChange={(v) => onChange({ ...data, jumpHeight: v })}
         tooltipTerm="gcJumpHeight" field="jumpHeight"
-        unit={jumpHeightUnit(projectType)}
+        unit="m"
       />
-      <SliderRow label="Gravity Scale" value={data.gravityScale} min={0} max={5} step={0.1} precision={1} onChange={(v) => onChange({ ...data, gravityScale: v })} tooltipTerm="gcGravityScale" field="gravityScale" />
+      {is2d ? (
+        <p className="text-xs text-zinc-400">Gravity is set under 2D Physics. At 0 the character moves in all four directions and does not jump.</p>
+      ) : (
+        <SliderRow label="Gravity Scale" value={data.gravityScale} min={0} max={5} step={0.1} precision={1} onChange={(v) => onChange({ ...data, gravityScale: v })} tooltipTerm="gcGravityScale" field="gravityScale" />
+      )}
       <CheckboxRow label="Double Jump" checked={data.canDoubleJump} onChange={(v) => onChange({ ...data, canDoubleJump: v })} tooltipTerm="gcDoubleJump" field="canDoubleJump" />
     </ComponentSection>
   );
@@ -740,7 +742,6 @@ function DialogueTriggerSection({ data, onChange, onRemove }: DialogueTriggerSec
 // Main inspector
 export function GameComponentInspector() {
   const primaryId = useEditorStore((s) => s.primaryId);
-  const projectType: ControllerProjectType = useEditorStore((s) => s.projectType);
   const primaryGameComponents = useEditorStore((s) => s.primaryGameComponents);
   const addGameComponent = useEditorStore((s) => s.addGameComponent);
   const updateGameComponent = useEditorStore((s) => s.updateGameComponent);
@@ -782,7 +783,7 @@ export function GameComponentInspector() {
         // eight-metre apex — a 2.6-second hang time (PF-1228).
         component = {
           type: 'characterController',
-          characterController: defaultCharacterController(projectType),
+          characterController: defaultCharacterController(),
         };
         break;
       case 'health':
@@ -827,7 +828,7 @@ export function GameComponentInspector() {
 
     addGameComponent(primaryId, component);
     setAddMenuOpen(false);
-  }, [primaryId, addGameComponent, projectType]);
+  }, [primaryId, addGameComponent]);
 
   const handleUpdate = useCallback((component: GameComponentData) => {
     if (primaryId) {

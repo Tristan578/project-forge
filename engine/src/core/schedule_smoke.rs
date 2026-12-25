@@ -1271,7 +1271,7 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
         &[
             "physics::apply_debug_physics_toggle", "physics::apply_debug_physics2d_toggle",
             "query::apply_quality_presets", "material::apply_custom_wgsl_source_updates", "sprite::apply_set_grid_2d_requests",
-            "sprite::apply_project_type_changes", "sprite::apply_camera_2d_updates",
+            "sprite::apply_project_type_changes", "camera_2d::apply_camera_2d_updates",
         ],
     ),
     (

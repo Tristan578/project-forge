@@ -15,7 +15,7 @@
  *
  * RSC boundary: this file is reachable from `/api/game/decompose` through the
  * executor/system barrels, so it must never take a VALUE import on `@/stores/…`
- * or `@/hooks/useEngine`. It currently imports nothing at all.
+ * or `@/hooks/useEngine`.
  *
  * Three constraints from the engine shape every number that leaves here:
  *
@@ -34,6 +34,8 @@
  * side view a 2D game uses; a cube reads correctly from every angle and takes a
  * real scale on all three axes.
  */
+
+import { safeGap, safeRise, type JumpReach } from './layout2d';
 
 // ---------------------------------------------------------------------------
 // Descriptor shape
@@ -62,6 +64,12 @@ export interface WorldGeometryInput {
   worldType?: unknown;
   worldConfig?: unknown;
   projectType: '2d' | '3d';
+  /**
+   * How a 2D game is seen, with what its player can do. Set by the plan
+   * builder for every generated 2D game; without it a 2D world is laid out
+   * the way it was before #10464 (platforms at fixed heights, no end walls).
+   */
+  view2d?: { view: 'side' | 'top'; reach: JumpReach } | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -89,6 +97,15 @@ const DEFAULT_PLATFORM_DEPTH = 6;
 const DEFAULT_WALL_HEIGHT = 4;
 const MAX_WALL_HEIGHT = 100;
 const WALL_THICKNESS = 1;
+
+/** Deep enough that a side view shows earth below the floor, not a gap. */
+const SIDE_VIEW_GROUND_THICKNESS = 10;
+/** A thin shelf: the player walks under the lowest one. */
+const SIDE_VIEW_PLATFORM_HEIGHT = 0.5;
+/** No generated step asks for more than this, however high the player jumps. */
+const MAX_PLATFORM_STEP = 2;
+/** A top-view room is wider than it is tall, like the screen. */
+const TOP_VIEW_ASPECT = 0.6;
 
 /** A world type that reads as a platformer gets a run of platforms for free. */
 const INFERRED_PLATFORM_COUNT = 5;
@@ -424,6 +441,38 @@ function generatePlatforms(count: number, groundWidth: number, is2d: boolean): P
   return specs;
 }
 
+/**
+ * The same run of platforms for a side view, sized to the player.
+ *
+ * Every step up is one the player can jump, and every gap one the player can
+ * clear, so the run is a route rather than scenery overhead.
+ */
+function generateSideViewPlatforms(
+  count: number,
+  groundWidth: number,
+  reach: JumpReach,
+): PlatformSpec[] {
+  const specs: PlatformSpec[] = [];
+  const step = Math.min(MAX_PLATFORM_STEP, safeRise(reach) * 0.95);
+  const spacing = groundWidth / (count + 1);
+  // A little inside the limit: positions are rounded, and a gap that comes out a
+  // thousandth too wide would cut the rest of the run off.
+  const gap = Math.min(4, safeGap(reach, step) * 0.95);
+  const width = Math.min(12, Math.max(2, spacing - gap));
+  for (let i = 0; i < count; i += 1) {
+    const top = step * (1 + (i % 3));
+    specs.push({
+      x: -groundWidth / 2 + (i + 1) * spacing,
+      y: top - SIDE_VIEW_PLATFORM_HEIGHT / 2,
+      z: 0,
+      width,
+      height: SIDE_VIEW_PLATFORM_HEIGHT,
+      depth: 1,
+    });
+  }
+  return specs;
+}
+
 function toDescriptor(spec: PlatformSpec, index: number): WorldEntityDescriptor {
   return {
     role: 'platform',
@@ -478,7 +527,7 @@ export function buildWorldGeometry(input: WorldGeometryInput): WorldGeometryResu
 
   let groundDepth = GROUND_THICKNESS;
   if (is2d) {
-    if (rawDepth !== null) {
+    if (rawDepth !== null && input.view2d?.view !== 'top') {
       warnings.push(
         'The world depth was left out: a 2D game is seen from the side, so only width and height are visible.',
       );
@@ -487,9 +536,28 @@ export function buildWorldGeometry(input: WorldGeometryInput): WorldGeometryResu
     groundDepth = clamp(rawDepth ?? keywordSize ?? defaultGround, MIN_GROUND, MAX_GROUND);
   }
 
-  const descriptors: WorldEntityDescriptor[] = [
-    makeGroundDescriptor(groundWidth, groundDepth),
-  ];
+  const view2d = is2d ? input.view2d : undefined;
+  let groundDescriptor = makeGroundDescriptor(groundWidth, groundDepth);
+  if (view2d?.view === 'side') {
+    groundDescriptor = {
+      ...groundDescriptor,
+      position: [0, round3(-SIDE_VIEW_GROUND_THICKNESS / 2), 0],
+      scale: [scaleAxis(groundWidth), SIDE_VIEW_GROUND_THICKNESS, 1],
+    };
+  } else if (view2d?.view === 'top') {
+    // Seen from above the ground IS the room: a floor in the XY plane.
+    const roomHeight = clamp(
+      rawDepth ?? rawHeight ?? groundWidth * TOP_VIEW_ASPECT,
+      MIN_GROUND,
+      MAX_GROUND,
+    );
+    groundDescriptor = {
+      ...groundDescriptor,
+      position: [0, 0, 0],
+      scale: [scaleAxis(groundWidth), scaleAxis(roomHeight), 1],
+    };
+  }
+  const descriptors: WorldEntityDescriptor[] = [groundDescriptor];
 
   // --- platforms ----------------------------------------------------------
   let specs: PlatformSpec[] = [];
@@ -544,11 +612,20 @@ export function buildWorldGeometry(input: WorldGeometryInput): WorldGeometryResu
       count = MAX_PLATFORMS;
     }
 
-    if (count === 0 && rawCount === null && PLATFORMER_WORLD_TYPE.test(worldType)) {
+    if (
+      count === 0
+      && rawCount === null
+      && view2d?.view !== 'top'
+      && (view2d?.view === 'side' || PLATFORMER_WORLD_TYPE.test(worldType))
+    ) {
       count = INFERRED_PLATFORM_COUNT;
     }
 
-    if (count > 0) specs = generatePlatforms(count, groundWidth, is2d);
+    if (count > 0) {
+      specs = view2d?.view === 'side'
+        ? generateSideViewPlatforms(count, groundWidth, view2d.reach)
+        : generatePlatforms(count, groundWidth, is2d);
+    }
   }
 
   for (let i = 0; i < specs.length; i += 1) {
@@ -557,7 +634,30 @@ export function buildWorldGeometry(input: WorldGeometryInput): WorldGeometryResu
 
   // --- bounds -------------------------------------------------------------
   const wantsBounds = readBoolean(config, BOUNDS_KEYS, consumed, warnings, 'walls around the level');
-  if (wantsBounds) {
+  if (view2d) {
+    // A 2D level always ends in walls: past the end of the floor there is
+    // nothing to land on and no way back.
+    const [roomWidth, roomHeight] = groundDescriptor.scale;
+    const halfWidth = roomWidth / 2;
+    if (view2d.view === 'side') {
+      let highest = 0;
+      for (const spec of specs) highest = Math.max(highest, spec.y + spec.height / 2);
+      const wallHeight = clamp(
+        Math.max(rawHeight ?? 0, highest + view2d.reach.jumpHeight + 3),
+        DEFAULT_WALL_HEIGHT,
+        MAX_WALL_HEIGHT,
+      );
+      const y = wallHeight / 2;
+      descriptors.push(wall('Wall East', halfWidth, y, 0, WALL_THICKNESS, wallHeight, 1));
+      descriptors.push(wall('Wall West', -halfWidth, y, 0, WALL_THICKNESS, wallHeight, 1));
+    } else {
+      const halfHeight = roomHeight / 2;
+      descriptors.push(wall('Wall North', 0, halfHeight, 0, roomWidth, WALL_THICKNESS, 1));
+      descriptors.push(wall('Wall South', 0, -halfHeight, 0, roomWidth, WALL_THICKNESS, 1));
+      descriptors.push(wall('Wall East', halfWidth, 0, 0, WALL_THICKNESS, roomHeight, 1));
+      descriptors.push(wall('Wall West', -halfWidth, 0, 0, WALL_THICKNESS, roomHeight, 1));
+    }
+  } else if (wantsBounds) {
     const wallHeight = clamp(rawHeight ?? DEFAULT_WALL_HEIGHT, MIN_SCALE, MAX_WALL_HEIGHT);
     const halfWidth = groundWidth / 2;
     const y = round3(wallHeight / 2);

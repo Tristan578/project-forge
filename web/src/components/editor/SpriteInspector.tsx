@@ -6,6 +6,7 @@ import { useEditorStore, type SpriteData, type SpriteAnchor } from '@/stores/edi
 import { PixelArtEditor } from './PixelArtEditor';
 import { readTextureFile, fileReadFailureMessage, textureLoadFailureMessage } from '@/lib/engine/textureFormatGuard';
 import { showError } from '@/lib/toast';
+import { BUILTIN_SPRITES, builtinSpriteId, isBuiltinSpriteId } from '@/lib/sprite/builtinSprites';
 
 /** Anchor point grid positions */
 const ANCHOR_GRID: SpriteAnchor[][] = [
@@ -157,6 +158,25 @@ export function SpriteInspector() {
               )}
             </div>
           )}
+
+          {/* Pictures that ship with the engine, so a game needs no art to begin with */}
+          <label htmlFor={fieldId('builtin')} className="block text-xs text-zinc-400">
+            Built-in picture
+          </label>
+          <select
+            id={fieldId('builtin')}
+            value={spriteData.textureAssetId && isBuiltinSpriteId(spriteData.textureAssetId) ? spriteData.textureAssetId : ''}
+            onChange={(e) => {
+              if (e.target.value) handleSelectTexture(e.target.value);
+              else handleClearTexture();
+            }}
+            className="w-full rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300"
+          >
+            <option value="">None</option>
+            {BUILTIN_SPRITES.map((sprite) => (
+              <option key={sprite.name} value={builtinSpriteId(sprite.name)}>{sprite.label}</option>
+            ))}
+          </select>
 
           <input
             ref={fileRef}

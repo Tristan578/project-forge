@@ -55,7 +55,7 @@ Reference for all 383 registered MCP commands. Registration does not imply that 
 
 ### `spawn_entity`
 
-Create a new entity in the scene (mesh primitive or light)
+Create a new entity in the scene (mesh primitive or light). In a 2D project use create_sprite: its view draws no 3D shapes
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -7209,10 +7209,10 @@ Create a new 2D sprite entity with optional texture, sorting layer, and position
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `entityType` | `"plane"` \| `"cube"` \| `"sphere"` \| `"cylinder"` \| `"capsule"` | No | Carrier mesh spawned to hold the sprite (default plane) |
 | `name` | string | No | Entity name |
 | `position` | number[3] | No | [x, y, z] position |
-| `textureAssetId` | string | No | Asset ID for sprite texture |
+| `textureAssetId` | string | No | Asset ID of an uploaded texture, or a built-in picture: builtin:hero, builtin:fox, builtin:person, builtin:slime, builtin:berry, builtin:coin, builtin:gem, builtin:star, builtin:flag, builtin:door, builtin:spikes, builtin:crate, builtin:tree |
+| `size` | number[2] | No | [width, height] in world units (default: about one object at the current 2D zoom) |
 | `sortingLayer` | `"Background"` \| `"Default"` \| `"Foreground"` \| `"UI"` | No | Sorting layer for draw order |
 | `sortingOrder` | integer | No | Order within sorting layer (higher = drawn on top) |
 
@@ -7235,7 +7235,7 @@ Assign or change a sprite's texture
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `entityId` | string | Yes | Target entity ID |
-| `textureAssetId` | string | Yes | Asset ID for texture |
+| `textureAssetId` | string | Yes | Asset ID of an uploaded texture, or a built-in picture: builtin:hero, builtin:fox, builtin:person, builtin:slime, builtin:berry, builtin:coin, builtin:gem, builtin:star, builtin:flag, builtin:door, builtin:spikes, builtin:crate, builtin:tree |
 
 **Example:**
 ```json
@@ -7568,7 +7568,7 @@ Configure 2D physics on an entity
 | `mass` | number | No | Mass (dynamic bodies only) |
 | `friction` | number | No | Surface friction (0-2) |
 | `restitution` | number | No | Bounciness (0-1) |
-| `gravityScale` | number | No | Gravity multiplier |
+| `gravityScale` | number | No | Gravity multiplier. Use 0 for a game seen from above: a character then moves in all four directions and does not jump |
 | `isSensor` | boolean | No | Trigger volume (no collision response) |
 | `lockRotation` | boolean | No | Prevent rotation |
 | `continuousDetection` | boolean | No | CCD for fast objects |

@@ -59,7 +59,7 @@ Detailed guides for every editor capability:
 - [Multi-Scene](./features/multi-scene.md) — multiple scenes per project, scene switching
 
 ### 2D Engine
-- [Sprites & Camera 2D](./features/sprites.md) — sprite rendering, sorting layers, orthographic camera
+- [Sprites & 2D View](./features/sprites.md) — built-in pictures, sorting layers, zoom and bounds
 - [Sprite Animation](./features/sprite-animation.md) — sprite sheets, animation clips, state machines
 - [Tilemaps](./features/tilemaps.md) — multi-layer tilemaps, paint/erase/fill tools, tile palette
 - [2D Physics](./features/physics-2d.md) — Rapier2D rigid bodies, colliders, joints, forces

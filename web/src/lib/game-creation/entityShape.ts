@@ -64,8 +64,8 @@ export function shapeFromAppearance(appearance: string | undefined): SpawnShape 
 /**
  * The entityType a blueprint entity is spawned as.
  *
- * 2D entities are textured planes — a capsule in a 2D scene is not a style
- * choice, it is a broken sprite — so the appearance override is 3D only.
+ * A 2D entity is a sprite and spawns no mesh at all (`executors/sprite2d.ts`),
+ * so for 2D the answer is only a neutral label and the appearance never counts.
  */
 export function resolveEntityShape(
   role: string,

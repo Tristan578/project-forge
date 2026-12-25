@@ -278,3 +278,120 @@ impl Default for AnimationStateMachineData {
         }
     }
 }
+/// Spawn the sprites `spawn_sprite` asked for.
+///
+/// Lives here rather than in the bridge so the id handling can be tested
+/// natively. A valid caller id becomes the entity's id, as in
+/// `entity_factory::apply_spawn_requests`: the caller has to be able to address
+/// the sprite in its next command, long before the engine reports a new entity
+/// (#10464).
+pub fn apply_spawn_sprite_requests(
+    mut pending: ResMut<super::pending_commands::PendingCommands>,
+    mut commands: Commands,
+    mut name_counter: Local<super::entity_factory::EntityNameCounter>,
+    mut history: ResMut<super::history::HistoryStack>,
+) {
+    use super::entity_id::{EntityId, EntityName, EntityVisible};
+    use super::history::{EntitySnapshot, TransformSnapshot, UndoableAction};
+    use super::pending_commands::EntityType;
+
+    for request in pending.spawn_sprite_requests.drain(..) {
+        let name = request
+            .name
+            .unwrap_or_else(|| name_counter.next_name(EntityType::Sprite));
+        let entity_id = match request.id.as_deref().map(str::trim) {
+            Some(id) if super::entity_factory::is_valid_override_id(id) => EntityId::new(id),
+            _ => EntityId::default(),
+        };
+        let eid_str = entity_id.0.clone();
+        let position = request.position.unwrap_or([0.0, 0.0, 0.0]);
+
+        let mut sprite_data = SpriteData {
+            texture_asset_id: request.texture_asset_id,
+            custom_size: request.custom_size,
+            ..Default::default()
+        };
+        if let Some(tint) = request.color_tint {
+            sprite_data.color_tint = tint;
+        }
+        if let Some(layer) = request.sorting_layer {
+            sprite_data.sorting_layer = layer;
+        }
+        if let Some(order) = request.sorting_order {
+            sprite_data.sorting_order = order;
+        }
+        let z = z_from_sorting(&sprite_data);
+
+        commands.spawn((
+            EntityType::Sprite,
+            entity_id,
+            EntityName::new(&name),
+            EntityVisible(true),
+            sprite_data.clone(),
+            SpriteEnabled,
+            Transform::from_xyz(position[0], position[1], z),
+        ));
+
+        // The calculated z, so undo and redo restore the right depth.
+        let mut snapshot = EntitySnapshot::new(
+            eid_str,
+            EntityType::Sprite,
+            name,
+            TransformSnapshot {
+                position: [position[0], position[1], z],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [1.0, 1.0, 1.0],
+            },
+        );
+        snapshot.sprite_data = Some(sprite_data);
+        history.push(UndoableAction::Spawn { snapshot });
+    }
+}
+
+#[cfg(test)]
+mod spawn_tests {
+    use super::*;
+    use crate::core::entity_id::EntityId;
+    use crate::core::history::HistoryStack;
+    use crate::core::pending_commands::{PendingCommands, SpawnSpriteRequest};
+
+    fn spawn(id: Option<&str>) -> (String, SpriteData, Transform) {
+        let mut app = App::new();
+        app.init_resource::<PendingCommands>();
+        app.init_resource::<HistoryStack>();
+        app.add_systems(Update, apply_spawn_sprite_requests);
+        app.world_mut().resource_mut::<PendingCommands>().spawn_sprite_requests.push(SpawnSpriteRequest {
+            id: id.map(str::to_string),
+            name: Some("Fox".into()),
+            texture_asset_id: Some("builtin:fox".into()),
+            position: Some([-3.0, 0.5, 0.0]),
+            sorting_layer: None,
+            sorting_order: Some(10),
+            custom_size: Some([1.0, 1.0]),
+            color_tint: Some([1.0, 0.5, 0.5, 1.0]),
+        });
+        app.update();
+        let mut query = app.world_mut().query::<(&EntityId, &SpriteData, &Transform)>();
+        let (id, data, transform) = query.single(app.world()).expect("one sprite");
+        (id.0.clone(), data.clone(), *transform)
+    }
+
+    #[test]
+    fn a_sprite_takes_the_callers_id_and_look() {
+        let (id, data, transform) = spawn(Some("fox-1"));
+        assert_eq!(id, "fox-1");
+        assert_eq!(data.texture_asset_id.as_deref(), Some("builtin:fox"));
+        assert_eq!(data.custom_size, Some([1.0, 1.0]));
+        assert_eq!(data.color_tint, [1.0, 0.5, 0.5, 1.0]);
+        assert_eq!(transform.translation, Vec3::new(-3.0, 0.5, z_from_sorting(&data)));
+    }
+
+    #[test]
+    fn an_unusable_id_falls_back_to_a_generated_one() {
+        for bad in [None, Some(""), Some("a\u{0}b")] {
+            let (id, ..) = spawn(bad);
+            assert!(!id.is_empty() && Some(id.as_str()) != bad, "{bad:?} gave {id:?}");
+        }
+    }
+}
+

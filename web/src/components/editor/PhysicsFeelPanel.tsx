@@ -17,7 +17,8 @@ import {
   applyPhysicsProfile,
   generateCustomProfile,
 } from '@/lib/ai/physicsFeel';
-import type { PhysicsProfile, PhysicsAnalysis, PhysicsSceneContext } from '@/lib/ai/physicsFeel';
+import type { CommandDispatcher, PhysicsProfile, PhysicsAnalysis, PhysicsSceneContext } from '@/lib/ai/physicsFeel';
+import { useShallow } from 'zustand/react/shallow';
 import { useEditorStore } from '@/stores/editorStore';
 import { getCommandDispatcher } from '@/stores/editorStore';
 
@@ -53,12 +54,19 @@ export function PhysicsFeelPanel() {
   const sceneGraph = useEditorStore((s) => s.sceneGraph);
   const primaryPhysics = useEditorStore((s) => s.primaryPhysics);
   const physicsEnabled = useEditorStore((s) => s.physicsEnabled);
-  const physics2dEntityIds = useEditorStore((s) =>
+  // Compared by content: a new list on every read made the panel fail to open.
+  const physics2dEntityIds = useEditorStore(useShallow((s) =>
     Object.keys(s.physics2d).filter(id => s.physics2dEnabled[id])
-  );
+  ));
   // `applyPhysicsProfile` merges the profile onto each entity's existing character
   // controller rather than replacing it, so it needs the live component map.
   const allGameComponents = useEditorStore((s) => s.allGameComponents);
+  // A game seen from above has no gravity: its moving bodies say so. The controls are
+  // no sign of it, because a creator can choose any for any game.
+  const view2d = useEditorStore((s) => {
+    const moving = Object.keys(s.physics2d).filter((id) => s.physics2dEnabled[id] && s.physics2d[id].bodyType === 'dynamic');
+    return moving.length > 0 && moving.every((id) => s.physics2d[id].gravityScale === 0) ? 'top' : 'side';
+  });
 
   // --- Local state ---
   const [selectedPresetA, setSelectedPresetA] = useState<string>(PRESET_KEYS[0]);
@@ -106,6 +114,16 @@ export function PhysicsFeelPanel() {
     return physics2dEntityIds;
   }, [sceneGraph, physics2dEntityIds]);
 
+  // A body lives in one of the two simulations and only its own commands reach
+  // it, so the 2D bodies and the 3D ones are tuned separately (#10464).
+  const applyProfile = useCallback((profile: PhysicsProfile, dispatch: CommandDispatcher) => {
+    const in2d = new Set(physics2dEntityIds);
+    applyPhysicsProfile(profile, dispatch, physicsEntityIds.filter(id => !in2d.has(id)), allGameComponents);
+    if (physics2dEntityIds.length > 0) {
+      applyPhysicsProfile(profile, dispatch, physics2dEntityIds, allGameComponents, view2d);
+    }
+  }, [physicsEntityIds, physics2dEntityIds, allGameComponents, view2d]);
+
   // --- Handlers ---
   const handleAnalyze = useCallback(() => {
     const entities: PhysicsSceneContext['entities'] = [];
@@ -128,7 +146,7 @@ export function PhysicsFeelPanel() {
   const handleApply = useCallback(() => {
     const dispatch = getCommandDispatcher();
     if (!dispatch) return;
-    applyPhysicsProfile(currentProfile, dispatch, physicsEntityIds, allGameComponents);
+    applyProfile(currentProfile, dispatch);
     setApplied(true);
     // Reset the "applied" indicator after 2 seconds
     if (appliedTimerRef.current !== null) {
@@ -138,7 +156,7 @@ export function PhysicsFeelPanel() {
       setApplied(false);
       appliedTimerRef.current = null;
     }, 2000);
-  }, [currentProfile, physicsEntityIds, allGameComponents]);
+  }, [currentProfile, applyProfile]);
 
   const handleCustomGenerate = useCallback(() => {
     if (!customDescription.trim()) return;
@@ -150,9 +168,9 @@ export function PhysicsFeelPanel() {
     // Apply the custom profile directly
     const dispatch = getCommandDispatcher();
     if (dispatch) {
-      applyPhysicsProfile(profile, dispatch, physicsEntityIds, allGameComponents);
+      applyProfile(profile, dispatch);
     }
-  }, [customDescription, physicsEntityIds, allGameComponents]);
+  }, [customDescription, applyProfile]);
 
   return (
     <div className="flex flex-col gap-4 p-3 text-sm text-zinc-300 overflow-y-auto max-h-full">

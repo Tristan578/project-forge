@@ -255,7 +255,7 @@ describe('runPipeline', () => {
       const result = await pending;
       expect(result.status).toBe('failed');
       expect(result.steps[0].error?.code).toBe('EFFECT_TIMED_OUT');
-      expect(vi.mocked(ctx.dispatchCommand).mock.calls.filter(([command]) => command === 'spawn_entity')).toHaveLength(1);
+      expect(vi.mocked(ctx.dispatchCommand).mock.calls.filter(([command]) => command.startsWith('spawn_'))).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }

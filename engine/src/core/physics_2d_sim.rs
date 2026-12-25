@@ -9,10 +9,13 @@
 use bevy::prelude::*;
 use bevy_rapier2d::prelude::*;
 
+use super::character_controller::{has_character_controller, CharacterMotionState};
 use super::component_resync::ComponentResync;
 use super::engine_mode::{ComponentResyncSet, EngineMode, ModeFollowSet, ModeRestoreSet};
 use super::entity_id::EntityId;
+use super::game_components::GameComponents;
 use super::pending_commands::PendingCommands;
+use super::project_type::ProjectType;
 use super::physics_2d::{BodyType2d, ColliderShape2d, JointType2d, Physics2dData, Physics2dEnabled, PhysicsJoint2d};
 
 // ---------------------------------------------------------------------------
@@ -100,8 +103,12 @@ pub fn make_collider_2d(data: &Physics2dData) -> Collider {
 /// Handles Edit->Play (attach), Play->Edit (detach), and Paused states.
 fn manage_physics2d_lifecycle(
     engine_mode: Res<EngineMode>,
+    project_type: Option<Res<ProjectType>>,
     mut commands: Commands,
-    to_attach: Query<(Entity, &Physics2dData, &Transform), (With<Physics2dEnabled>, Without<RigidBody>)>,
+    to_attach: Query<
+        (Entity, &Physics2dData, &Transform, Option<&GameComponents>),
+        (With<Physics2dEnabled>, Without<RigidBody>),
+    >,
     // Not only those that are enabled now: a script can have disabled one.
     to_detach: Query<Entity, With<RigidBody>>,
     mut rapier_config: Query<&mut RapierConfiguration>,
@@ -124,12 +131,22 @@ fn manage_physics2d_lifecycle(
     let entering_play = current == EngineMode::Play
         && prev.map_or(true, |p| p == EngineMode::Edit);
     if entering_play {
-        for (entity, physics_data, _transform) in to_attach.iter() {
+        // Absent until the first `set_project_type`, and absent means 3D.
+        let is_2d = matches!(project_type.as_deref(), Some(ProjectType::TwoD));
+        for (entity, physics_data, _transform, components) in to_attach.iter() {
             let collider = make_collider_2d(physics_data);
             let rigid_body = to_rapier_body_2d(&physics_data.body_type);
 
+            // A 2D character on a DYNAMIC body is moved through that body's
+            // velocity by `system_character_controller` (#10378).
+            let is_character = is_2d
+                && matches!(physics_data.body_type, BodyType2d::Dynamic)
+                && components.is_some_and(has_character_controller);
+
+            // A character stays upright: walking against an edge would tip it over,
+            // and lying on its side it stands on another part of its shape.
             let mut locked_axes = LockedAxes::empty();
-            if physics_data.lock_rotation {
+            if physics_data.lock_rotation || is_character {
                 locked_axes |= LockedAxes::ROTATION_LOCKED;
             }
 
@@ -175,6 +192,14 @@ fn manage_physics2d_lifecycle(
             if physics_data.continuous_detection {
                 ec.insert(Ccd::enabled());
             }
+
+            // Its jump budget, coyote time and input buffer. Inserted fresh each
+            // Play so no fall speed or spent jump survives a Stop; `insert_if_new`
+            // because a 3D lifecycle may already own one. A kinematic or static 2D
+            // character gets none and keeps the legacy direct-translation path.
+            if is_character {
+                ec.insert_if_new(CharacterMotionState::default());
+            }
         }
         tracing::info!("Physics2D attached: {} entities", to_attach.iter().count());
     }
@@ -199,7 +224,8 @@ fn manage_physics2d_lifecycle(
                 .remove::<ExternalImpulse>()
                 .remove::<ActiveEvents>()
                 .remove::<ActiveCollisionTypes>()
-                .remove::<ImpulseJoint>();
+                .remove::<ImpulseJoint>()
+                .remove::<CharacterMotionState>();
         }
         tracing::info!("Physics2D detached");
     }
@@ -270,6 +296,479 @@ mod kinematic_contact_types {
         assert!(world.get::<RigidBody>(entity).is_none());
         assert!(world.get::<ActiveEvents>(entity).is_none());
         assert!(world.get::<ActiveCollisionTypes>(entity).is_none());
+    }
+}
+
+#[cfg(test)]
+mod dynamic_character_jump {
+    //! #10378: a 2D character could not jump. Its body is a DYNAMIC
+    //! `bevy_rapier2d` body, and the character controller used to write the
+    //! jump straight into the transform as a one-frame nudge of
+    //! `jump_height * 0.5 * dt` (~0.03 units here), with no vertical velocity
+    //! and no ground contact, so no 2D platformer with a gap or a raised
+    //! platform could be finished.
+    //!
+    //! These run the REAL 2D simulation — `RapierPhysicsPlugin`, this module's
+    //! own lifecycle and gravity sync, and the real `system_character_controller`
+    //! — on a manual 60 Hz clock, with a player box standing on a static floor.
+    //! A contact-free unit world cannot answer the question: the grounded gate
+    //! reads Rapier's narrow phase, which only a stepped simulation fills.
+    use super::*;
+    use crate::core::game_components::{
+        system_character_controller, system_moving_platform, CharacterControllerData, GameComponentData,
+        GameComponentRuntime, GameComponents, MovingPlatformData, PlatformLoopMode,
+    };
+    use crate::core::input::{ActionValue, InputState};
+    use bevy::time::TimeUpdateStrategy;
+    use std::time::Duration;
+
+    const FLOOR_TOP: f32 = 0.0;
+    /// The player box is 1x1, so standing on the floor its centre is here.
+    const STANDING_Y: f32 = FLOOR_TOP + 0.5;
+
+    fn sim(controller: CharacterControllerData) -> (App, Entity) {
+        let mut app = App::new();
+        // The same baseline `schedule_smoke.rs` builds by hand, minus what a
+        // physics step does not read.
+        app.add_plugins((
+            bevy::app::TaskPoolPlugin::default(),
+            bevy::time::TimePlugin,
+            bevy::transform::TransformPlugin,
+            RapierPhysicsPlugin::<NoUserData>::default(),
+        ));
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 60.0)));
+        app.insert_resource(EngineMode::Play);
+        app.insert_resource(ProjectType::TwoD);
+        app.init_resource::<Gravity2d>();
+        app.insert_resource(GameComponentRuntime::default());
+        app.insert_resource(InputState::default());
+        app.add_systems(
+            Update,
+            (manage_physics2d_lifecycle, sync_gravity2d, system_moving_platform, system_character_controller).chain(),
+        );
+
+        app.world_mut().spawn((
+            EntityId::new("floor"),
+            Physics2dData {
+                body_type: BodyType2d::Static,
+                size: [40.0, 1.0],
+                ..Default::default()
+            },
+            Physics2dEnabled,
+            Transform::from_xyz(0.0, FLOOR_TOP - 0.5, 0.0),
+        ));
+        let mut gc = GameComponents::default();
+        gc.components.push(GameComponentData::CharacterController(controller));
+        let player = app
+            .world_mut()
+            .spawn((
+                EntityId::new("player"),
+                Physics2dData {
+                    body_type: BodyType2d::Dynamic,
+                    lock_rotation: true,
+                    friction: 0.2,
+                    ..Default::default()
+                },
+                Physics2dEnabled,
+                gc,
+                Transform::from_xyz(0.0, STANDING_Y + 0.02, 0.0),
+            ))
+            .id();
+        app.finish();
+        // Let the body settle onto the floor so the contact exists.
+        for _ in 0..60 {
+            app.update();
+        }
+        (app, player)
+    }
+
+    fn input(jump_just_pressed: bool, right: bool) -> InputState {
+        let mut input = InputState::default();
+        input.actions.insert(
+            "jump".to_string(),
+            ActionValue {
+                pressed: jump_just_pressed,
+                just_pressed: jump_just_pressed,
+                just_released: false,
+                axis_value: if jump_just_pressed { 1.0 } else { 0.0 },
+            },
+        );
+        input.actions.insert(
+            "move_right".to_string(),
+            ActionValue {
+                pressed: right,
+                just_pressed: false,
+                just_released: false,
+                axis_value: if right { 1.0 } else { 0.0 },
+            },
+        );
+        input
+    }
+
+    /// One frame with the given input; returns the player's centre height.
+    fn frame(app: &mut App, player: Entity, jump: bool, right: bool) -> Vec3 {
+        app.insert_resource(input(jump, right));
+        app.update();
+        app.world().get::<Transform>(player).expect("player exists").translation
+    }
+
+    /// Highest centre height reached over `frames` frames of no input.
+    fn apex_over(app: &mut App, player: Entity, frames: usize) -> f32 {
+        let mut apex = f32::MIN;
+        for _ in 0..frames {
+            apex = apex.max(frame(app, player, false, false).y);
+        }
+        apex
+    }
+
+    fn controller(jump_height: f32, can_double_jump: bool) -> CharacterControllerData {
+        CharacterControllerData { speed: 5.0, jump_height, gravity_scale: 1.0, can_double_jump }
+    }
+
+    #[test]
+    fn the_player_settles_on_the_floor_with_a_motion_state() {
+        let (app, player) = sim(controller(2.0, false));
+        let y = app.world().get::<Transform>(player).unwrap().translation.y;
+        assert!((y - STANDING_Y).abs() < 0.05, "the fixture must start standing, got y={y}");
+        assert!(
+            app.world().get::<CharacterMotionState>(player).is_some(),
+            "a dynamic 2D character gets the motion state that gates its jump"
+        );
+    }
+
+    /// The #10378 regression: a grounded jump press reaches the authored apex.
+    /// On the old path this rose about 0.03 units.
+    #[test]
+    fn a_grounded_jump_reaches_the_authored_apex() {
+        let jump_height = 2.0;
+        let (mut app, player) = sim(controller(jump_height, false));
+        let start = app.world().get::<Transform>(player).unwrap().translation.y;
+        frame(&mut app, player, true, false);
+        let apex = apex_over(&mut app, player, 120);
+        let rise = apex - start;
+        // Discrete integration at 60 Hz undershoots the analytic apex by about
+        // one frame of launch speed (~0.1 units at 6.3 u/s).
+        assert!(
+            (rise - jump_height).abs() < 0.3,
+            "jumpHeight {jump_height} must be the apex; rose {rise}"
+        );
+    }
+
+    /// Gravity brings the player back down and it can jump again from the
+    /// floor — the landing refills the budget.
+    #[test]
+    fn the_player_lands_and_can_jump_again() {
+        let (mut app, player) = sim(controller(2.0, false));
+        frame(&mut app, player, true, false);
+        apex_over(&mut app, player, 120);
+        let landed = app.world().get::<Transform>(player).unwrap().translation.y;
+        assert!((landed - STANDING_Y).abs() < 0.05, "landed back on the floor, got y={landed}");
+
+        frame(&mut app, player, true, false);
+        let rise = apex_over(&mut app, player, 120) - landed;
+        assert!(rise > 1.5, "a second jump from the floor must launch too; rose {rise}");
+    }
+
+    /// Without `canDoubleJump` a press in mid-air does nothing: the jump is
+    /// gated on ground contact, not on the key.
+    #[test]
+    fn a_mid_air_press_does_not_jump_again_without_double_jump() {
+        let (mut app, player) = sim(controller(2.0, false));
+        frame(&mut app, player, true, false);
+        // Rise for a while, then press again while still airborne.
+        let before_second = apex_over(&mut app, player, 20);
+        frame(&mut app, player, true, false);
+        let apex = before_second.max(apex_over(&mut app, player, 120));
+        let start = STANDING_Y;
+        assert!(
+            apex - start < 2.3,
+            "a mid-air press must not add height without canDoubleJump; apex rose {}",
+            apex - start
+        );
+    }
+
+    /// `canDoubleJump` grants exactly one air jump: the second press lifts the
+    /// player above a single jump's apex, a third does not lift it further.
+    #[test]
+    fn can_double_jump_grants_exactly_one_air_jump() {
+        let single = {
+            let (mut app, player) = sim(controller(2.0, true));
+            frame(&mut app, player, true, false);
+            apex_over(&mut app, player, 120)
+        };
+
+        let (mut app, player) = sim(controller(2.0, true));
+        frame(&mut app, player, true, false);
+        apex_over(&mut app, player, 20);
+        frame(&mut app, player, true, false);
+        // 40 frames is just past the air jump's own apex (~0.64 s).
+        let double = apex_over(&mut app, player, 40);
+        assert!(
+            double > single + 0.5,
+            "the air jump must lift the player above a single jump's apex ({single}), got {double}"
+        );
+
+        frame(&mut app, player, true, false);
+        let triple = apex_over(&mut app, player, 120).max(double);
+        let double_full = {
+            let (mut app2, player2) = sim(controller(2.0, true));
+            frame(&mut app2, player2, true, false);
+            apex_over(&mut app2, player2, 20);
+            frame(&mut app2, player2, true, false);
+            apex_over(&mut app2, player2, 120)
+        };
+        assert!(
+            triple <= double_full + 0.05,
+            "a third press must not jump again: double apex {double_full}, after a third press {triple}"
+        );
+    }
+
+    /// Jumping against a wall and holding toward it must not leave the player
+    /// hanging there. The controller writes the horizontal speed every frame,
+    /// which presses the body into the wall, and friction from that pressure is
+    /// stronger than gravity unless an airborne character has none.
+    #[test]
+    fn holding_toward_a_wall_in_the_air_does_not_hold_the_player_up() {
+        let (mut app, player) = sim(controller(2.0, false));
+        app.world_mut().spawn((
+            EntityId::new("wall"),
+            RigidBody::Fixed,
+            Collider::cuboid(0.5, 10.0),
+            Friction::coefficient(0.6),
+            Transform::from_xyz(1.05, 10.0, 0.0),
+        ));
+        frame(&mut app, player, false, true);
+        frame(&mut app, player, true, true);
+        let mut apex = f32::MIN;
+        let mut end = f32::MAX;
+        for _ in 0..120 {
+            end = frame(&mut app, player, false, true).y;
+            apex = apex.max(end);
+        }
+        assert!(apex - STANDING_Y > 1.7, "the wall must not shorten the jump, rose {}", apex - STANDING_Y);
+        assert!((end - STANDING_Y).abs() < 0.05, "back on the floor after two seconds, got y={end}");
+    }
+
+    /// A platform in the scene, 4 units long, at `x` with its top at the height of the floor.
+    fn platform(app: &mut App, x: f32, waypoints: Vec<[f32; 3]>, speed: f32) -> Entity {
+        let mut components = GameComponents::default();
+        components.components.push(GameComponentData::MovingPlatform(MovingPlatformData {
+            speed,
+            waypoints,
+            pause_duration: 0.0,
+            loop_mode: PlatformLoopMode::PingPong,
+        }));
+        app.world_mut()
+            .spawn((
+                EntityId::new("platform"),
+                RigidBody::KinematicPositionBased,
+                Collider::cuboid(2.0, 0.5),
+                Friction::coefficient(0.5),
+                components,
+                Transform::from_xyz(x, FLOOR_TOP + 0.5, 0.0),
+            ))
+            .id()
+    }
+
+    fn place(app: &mut App, player: Entity, x: f32, y: f32) {
+        app.world_mut().get_mut::<Transform>(player).unwrap().translation = Vec3::new(x, y, 0.0);
+        app.world_mut().get_mut::<Velocity>(player).unwrap().linear = Vec2::ZERO;
+    }
+
+    /// The controller writes the horizontal speed every frame. With 0 for "no key", a
+    /// platform slid away from under its rider (#10378).
+    #[test]
+    fn a_standing_player_rides_a_platform_that_moves_sideways_and_turns_around() {
+        let (mut app, player) = sim(controller(2.0, false));
+        let platform = platform(&mut app, 5.0, vec![[0.0; 3], [6.0, 0.0, 0.0]], 3.0);
+        place(&mut app, player, 5.0, STANDING_Y + 1.02);
+        let x = |app: &App, entity| app.world().get::<Transform>(entity).unwrap().translation.x;
+        for _ in 0..20 {
+            frame(&mut app, player, false, false);
+        }
+        let offset = x(&app, player) - x(&app, platform);
+        let (mut far, mut back) = (f32::MIN, f32::MAX);
+        // There and back again takes four seconds.
+        for i in 0..240 {
+            let at = frame(&mut app, player, false, false);
+            let now = at.x - x(&app, platform);
+            assert!((now - offset).abs() < 0.3, "frame {i}: the player slid from {offset} to {now}");
+            assert!((at.y - STANDING_Y - 1.0).abs() < 0.05, "frame {i}: fell off, y={}", at.y);
+            far = far.max(x(&app, platform));
+            if far > 10.9 {
+                back = back.min(x(&app, platform));
+            }
+        }
+        assert!(far > 10.9 && back < 6.0, "inert fixture: the platform went to {far} and back to {back}");
+    }
+
+    #[test]
+    fn walking_on_a_moving_platform_adds_to_its_speed() {
+        let (mut app, player) = sim(controller(2.0, false));
+        platform(&mut app, 5.0, vec![[0.0; 3], [60.0, 0.0, 0.0]], 3.0);
+        place(&mut app, player, 3.6, STANDING_Y + 1.02);
+        for _ in 0..20 {
+            frame(&mut app, player, false, false);
+        }
+        let start = frame(&mut app, player, false, false).x;
+        let mut end = start;
+        // At 5 units a second on 4 units of platform, before the edge comes.
+        for _ in 0..24 {
+            end = frame(&mut app, player, false, true).x;
+        }
+        assert!((end - start - 0.4 * 8.0).abs() < 0.35, "0.4 s at 3 + 5 units a second, covered {}", end - start);
+    }
+
+    #[test]
+    fn a_player_jumps_again_and_again_on_a_lift_that_goes_up() {
+        let (mut app, player) = sim(controller(3.0, false));
+        platform(&mut app, 5.0, vec![[0.0; 3], [0.0, 60.0, 0.0]], 3.0);
+        place(&mut app, player, 5.0, STANDING_Y + 1.02);
+        for _ in 0..20 {
+            frame(&mut app, player, false, false);
+        }
+        for jump in 0..3 {
+            frame(&mut app, player, true, false);
+            let mut fastest = f32::MIN;
+            for _ in 0..90 {
+                frame(&mut app, player, false, false);
+                fastest = fastest.max(app.world().get::<Velocity>(player).unwrap().linear.y);
+            }
+            assert!(fastest > 6.0, "jump {jump} did not launch, fastest {fastest}");
+        }
+    }
+
+    #[test]
+    fn a_player_jumps_from_a_slope_and_from_a_floor_that_was_made_after_it() {
+        for angle in [0.0_f32, 0.5] {
+            let (mut app, player) = sim(controller(2.0, false));
+            app.world_mut().spawn((
+                EntityId::new("ground"),
+                RigidBody::Fixed,
+                Collider::cuboid(6.0, 0.5),
+                Friction::coefficient(1.0),
+                Transform::from_xyz(10.0, 5.0, 0.0).with_rotation(Quat::from_rotation_z(angle)),
+            ));
+            place(&mut app, player, 10.0, 6.4);
+            for _ in 0..60 {
+                frame(&mut app, player, false, false);
+            }
+            let start = frame(&mut app, player, false, false).y;
+            assert!(start > 5.0, "inert fixture: at {angle} the player stands at {start}");
+            frame(&mut app, player, true, false);
+            let rise = apex_over(&mut app, player, 60) - start;
+            assert!((rise - 2.0).abs() < 0.35, "at {angle} the jump rose {rise}");
+        }
+    }
+
+    /// A coin or a zone is not something to stand on.
+    #[test]
+    fn a_sensor_under_the_player_gives_no_jump() {
+        let (mut app, player) = sim(controller(2.0, false));
+        app.world_mut().spawn((
+            EntityId::new("zone"),
+            RigidBody::Fixed,
+            Collider::cuboid(3.0, 20.0),
+            Sensor,
+            Transform::from_xyz(10.0, 30.0, 0.0),
+        ));
+        place(&mut app, player, 10.0, 40.0);
+        for _ in 0..30 {
+            frame(&mut app, player, false, false);
+        }
+        frame(&mut app, player, true, false);
+        assert!(app.world().get::<Velocity>(player).unwrap().linear.y < -3.0, "it must go on falling");
+    }
+
+    /// Nor is a wall: a press beside one in the air does nothing.
+    #[test]
+    fn a_press_while_falling_along_a_wall_does_nothing() {
+        let (mut app, player) = sim(controller(2.0, false));
+        app.world_mut().spawn((
+            EntityId::new("wall"),
+            RigidBody::Fixed,
+            Collider::cuboid(0.5, 20.0),
+            Friction::coefficient(0.6),
+            Transform::from_xyz(11.0, 30.0, 0.0),
+        ));
+        place(&mut app, player, 9.98, 40.0);
+        for _ in 0..30 {
+            frame(&mut app, player, false, true);
+        }
+        frame(&mut app, player, true, true);
+        assert!(app.world().get::<Velocity>(player).unwrap().linear.y < -3.0, "it must go on falling");
+    }
+
+    /// A top-down game: no gravity on the body, so both axes are steered, and a press
+    /// of the jump key moves nothing.
+    #[test]
+    fn a_body_without_gravity_is_steered_and_does_not_jump() {
+        let (mut app, player) = sim(controller(2.0, false));
+        app.world_mut().get_mut::<GravityScale>(player).unwrap().0 = 0.0;
+        place(&mut app, player, 0.0, 10.0);
+        frame(&mut app, player, true, false);
+        let mut at = Vec3::ZERO;
+        for _ in 0..60 {
+            at = frame(&mut app, player, false, true);
+        }
+        assert!((at.x - 5.0).abs() < 0.2 && (at.y - 10.0).abs() < 0.01, "ended at {at}");
+    }
+
+    /// Walking into an edge must not tip a character over, whatever its physics say.
+    #[test]
+    fn a_character_stays_upright_and_starts_each_game_fresh() {
+        let (mut app, player) = sim(controller(2.0, true));
+        app.world_mut().insert_resource(EngineMode::Edit);
+        app.world_mut().get_mut::<Physics2dData>(player).unwrap().lock_rotation = false;
+        app.world_mut().get_mut::<CharacterMotionState>(player).unwrap().jumps_used = 2;
+        app.update();
+        assert!(app.world().get::<CharacterMotionState>(player).is_none(), "Stop leaves nothing of the game");
+        app.world_mut().insert_resource(EngineMode::Play);
+        app.update();
+        assert_eq!(app.world().get::<LockedAxes>(player), Some(&LockedAxes::ROTATION_LOCKED));
+        assert!(app.world().get::<CharacterMotionState>(player).unwrap().jumps_used < 2, "a spent jump is not kept");
+    }
+
+    /// A scene file is not checked. One body at no finite place ends the simulation.
+    #[test]
+    fn a_speed_from_a_scene_file_that_is_no_number_leaves_the_player_where_it_is() {
+        for speed in [f32::NAN, f32::INFINITY, f32::MAX] {
+            let (mut app, player) = sim(CharacterControllerData { speed, ..controller(f32::MAX, false) });
+            for _ in 0..5 {
+                frame(&mut app, player, true, true);
+            }
+            assert!(app.world().get::<Transform>(player).unwrap().translation.is_finite(), "speed {speed}");
+        }
+    }
+
+    /// On the floor the authored friction still applies, so a character keeps
+    /// the grip its physics settings give it.
+    #[test]
+    fn a_standing_character_keeps_its_authored_friction() {
+        let (app, player) = sim(controller(2.0, false));
+        let friction = app.world().get::<Friction>(player).expect("a body has friction");
+        assert!((friction.coefficient - 0.2).abs() < 1e-6, "got {}", friction.coefficient);
+    }
+
+    /// Walking goes through the body's velocity, so the simulation (and its
+    /// collisions) moves the player at the authored speed.
+    #[test]
+    fn holding_right_drives_the_body_at_the_authored_speed() {
+        let (mut app, player) = sim(controller(2.0, false));
+        let start = app.world().get::<Transform>(player).unwrap().translation.x;
+        let mut end = start;
+        for _ in 0..60 {
+            end = frame(&mut app, player, false, true).x;
+        }
+        // Read after the step, so floor friction has shaved a little off the
+        // speed the controller wrote; the legacy path wrote no velocity at all.
+        let velocity = app.world().get::<Velocity>(player).unwrap().linear.x;
+        assert!(velocity > 4.5 && velocity <= 5.0 + 1e-4, "the controller drives vx at speed 5, got {velocity}");
+        assert!(
+            (end - start - 5.0).abs() < 0.3,
+            "one second at speed 5 covers about 5 units, covered {}",
+            end - start
+        );
     }
 }
 

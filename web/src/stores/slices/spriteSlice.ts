@@ -2,6 +2,7 @@
  * Sprite slice - manages 2D sprites, tilemaps, sprite animations, and sorting layers.
  */
 
+import { newSpriteSize } from '@/lib/sprite/builtinSprites';
 import { StateCreator } from 'zustand';
 import type { CommandResponse } from '@/hooks/useEngine';
 import { buildSetSpriteDataPayload } from '@/lib/sprite/sprite2dPayload';
@@ -84,7 +85,13 @@ export interface SpriteSlice {
   applyTilemapFromEngine: (entityId: string, data: TilemapData | null) => void;
   removeTilemapData: (entityId: string) => void;
   setActiveTileset: (assetId: string | null) => void;
-  spawnSprite: (opts?: { name?: string; textureAssetId?: string; position?: [number, number] | [number, number, number]; sortingLayer?: string; sortingOrder?: number }) => void;
+  /**
+   * Create a sprite and answer with its id, so the caller can address it in the
+   * next command. `undefined` when no engine is connected or it refuses.
+   * Without a `size` the sprite is as large as one thing of the scene should be
+   * at the current 2D zoom (`newSpriteSize`).
+   */
+  spawnSprite: (opts?: { name?: string | undefined; textureAssetId?: string | undefined; position?: [number, number] | [number, number, number] | undefined; sortingLayer?: string | undefined; sortingOrder?: number | undefined; size?: [number, number] | undefined }) => string | undefined;
   setTilemapActiveTool: (tool: 'paint' | 'erase' | 'fill' | 'rectangle' | 'picker' | null) => void;
   setTilemapActiveLayerIndex: (index: number | null) => void;
 }
@@ -265,23 +272,46 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
     if (dispatchCommand) dispatchCommand('remove_tilemap_data', { entityId });
   },
   spawnSprite: (opts) => {
-    if (dispatchCommand) {
-      const pos = opts?.position;
-      const position3d =
-        Array.isArray(pos) && pos.length === 2
-          ? [pos[0], pos[1], 0]
-          : Array.isArray(pos) && pos.length === 3
-            ? pos
-            : undefined;
+    if (!dispatchCommand) return undefined;
+    const pos = opts?.position;
+    const position3d =
+      Array.isArray(pos) && pos.length === 2
+        ? [pos[0], pos[1], 0]
+        : Array.isArray(pos) && pos.length === 3
+          ? pos
+          : undefined;
 
-      dispatchCommand('spawn_sprite', {
-        name: opts?.name,
-        textureAssetId: opts?.textureAssetId,
-        position: position3d,
-        sortingLayer: opts?.sortingLayer,
-        sortingOrder: opts?.sortingOrder,
-      });
-    }
+    const id = crypto.randomUUID();
+    const customSize = opts?.size ?? newSpriteSize(get().camera2dData?.zoom);
+    const response = dispatchCommand('spawn_sprite', {
+      id,
+      name: opts?.name,
+      textureAssetId: opts?.textureAssetId,
+      position: position3d,
+      customSize,
+      sortingLayer: opts?.sortingLayer,
+      sortingOrder: opts?.sortingOrder,
+    });
+    if (response && response.success === false) return undefined;
+    // The engine reports a sprite's data only once it is selected. Without this
+    // entry the next edit of the new sprite would start from the defaults and
+    // wipe its picture and size.
+    set(state => ({
+      sprites: {
+        ...state.sprites,
+        [id]: {
+          textureAssetId: opts?.textureAssetId ?? null,
+          colorTint: [1, 1, 1, 1],
+          flipX: false,
+          flipY: false,
+          customSize,
+          sortingLayer: opts?.sortingLayer ?? 'Default',
+          sortingOrder: opts?.sortingOrder ?? 0,
+          anchor: 'center',
+        },
+      },
+    }));
+    return id;
   },
   setActiveTileset: (assetId) => set({ activeTilesetId: assetId }),
   setTilemapActiveTool: (tool) => set({ tilemapActiveTool: tool }),
