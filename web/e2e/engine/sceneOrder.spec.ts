@@ -1,4 +1,6 @@
 import { test, expect, type EditorPage } from '../fixtures/editor.fixture';
+import { E2E_TIMEOUT_PIPELINE_LIVE_MS } from '../constants';
+import { save } from '../lib/saveScene';
 
 const row = (editor: EditorPage, id: string) => editor.page.locator(`[data-tree-entity-id="${id}"]`);
 
@@ -18,6 +20,8 @@ async function order(editor: EditorPage, parent: string | null) {
  * so that they keep the order shows only here.
  */
 test('objects stay where they were arranged, also after undo, Play and opening the scene again @engine-smoke', async ({ page, editor }, testInfo) => {
+  // Two engine boots and a game between them took a minute on a fast machine.
+  test.setTimeout(E2E_TIMEOUT_PIPELINE_LIVE_MS);
   await editor.load();
   // Different kinds have different components, which used to decide the row.
   const kinds = { 'order-a': 'cube', 'order-b': 'point_light', 'order-c': 'sphere', 'order-d': 'cube' };
@@ -41,6 +45,10 @@ test('objects stay where they were arranged, also after undo, Play and opening t
   await expect.poll(() => order(editor, null)).toEqual(arranged);
   await dispatch(editor, 'play', {});
   await expect.poll(() => editor.getStoreState('engineMode')).toBe('play');
+  // The recovery copy is saved while the game runs too, from what the engine remembers of the scene.
+  const { entities } = JSON.parse(await save(page)) as { entities: { entityId: string }[] };
+  expect(entities.map(({ entityId }) => entityId).filter((id) => id.startsWith('order-')))
+    .toEqual([...arranged, 'order-y', 'order-z', 'order-x']);
   await dispatch(editor, 'stop', {});
   await expect.poll(() => editor.getStoreState('engineMode')).toBe('edit');
   expect(await order(editor, null)).toEqual(arranged);
