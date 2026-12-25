@@ -31,18 +31,19 @@
  * a navigation, and the attempt must survive both (see that store).
  */
 
-import { lazy, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { lazyPart } from '@/components/editor/PartBoundary';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { isOrchestratorRunLive } from '@/stores/slices/orchestratorSlice';
 import { useOnboardingAttemptStore } from '@/stores/onboardingAttemptStore';
 import { safeGetItem, safeSetItem } from '@/lib/storage/safeLocalStorage';
 
-const WelcomeModal = lazy(() =>
-  import('../editor/WelcomeModal').then((m) => ({ default: m.WelcomeModal })),
+const WelcomeModal = lazyPart('The welcome', () =>
+  import('../editor/WelcomeModal').then((m) => ({ default: m.WelcomeModal })), 'dialog',
 );
-const OnboardingWizard = lazy(() =>
-  import('./OnboardingWizard').then((m) => ({ default: m.OnboardingWizard })),
+const OnboardingWizard = lazyPart('The welcome', () =>
+  import('./OnboardingWizard').then((m) => ({ default: m.OnboardingWizard })), 'dialog',
 );
 
 // No-op subscribe — localStorage doesn't fire events in the same tab

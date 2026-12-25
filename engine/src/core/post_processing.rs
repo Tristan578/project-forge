@@ -250,6 +250,18 @@ impl Default for PostProcessingSettings {
     }
 }
 
+impl PostProcessingSettings {
+    /// Every effect with its default values, to complete a change that turns one on.
+    pub fn all_effects() -> Self {
+        Self {
+            ssao: Some(SsaoSettings::default()),
+            depth_of_field: Some(DepthOfFieldSettings::default()),
+            motion_blur: Some(MotionBlurSettings::default()),
+            ..Self::default()
+        }
+    }
+}
+
 /// Plugin that registers the PostProcessingSettings resource
 /// and the sync system.
 pub struct PostProcessingPlugin;

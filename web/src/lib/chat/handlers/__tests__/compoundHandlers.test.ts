@@ -2,7 +2,7 @@
  * Tests for compoundHandlers — 8 multi-step AI compound tools.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createMockStore } from './handlerTestUtils';
+import { createMockStore, fakeEngine } from './handlerTestUtils';
 import { compoundHandlers } from '../compoundHandlers';
 import { generationHandlers } from '../generationHandlers';
 import type { ToolCallContext, ExecutionResult } from '../types';
@@ -84,7 +84,7 @@ async function invoke(
   storeOverrides: Record<string, unknown> = {},
 ): Promise<{ result: ExecutionResult; store: ToolCallContext['store']; dispatchCommand: ReturnType<typeof vi.fn> }> {
   const store = makeStore(storeOverrides);
-  const dispatchCommand = vi.fn();
+  const dispatchCommand = fakeEngine(store);
   const result = await compoundHandlers[name](args, { store, dispatchCommand });
   return { result, store, dispatchCommand };
 }
@@ -378,6 +378,13 @@ describe('create_scene_from_description', () => {
       const data = result.result as Record<string, unknown>;
       const operations = (data as Record<string, unknown>).operations as Array<Record<string, unknown>>;
       expect(operations).toHaveLength(2);
+    });
+
+    it('takes a rotation in degrees, as update_transform does', async () => {
+      const { store } = await invoke('create_scene_from_description', {
+        entities: [{ type: 'cube', name: 'Ramp', rotation: [0, 90, 0] }],
+      }, { spawnEntity: vi.fn(() => 'ramp') });
+      expect(store.updateTransform).toHaveBeenCalledWith('ramp', 'rotation', [0, Math.PI / 2, 0]);
     });
 
     it('clears scene when clearExisting is true', async () => {
@@ -886,6 +893,21 @@ describe('create_scene_from_description', () => {
       expect(store.addGameComponent).toHaveBeenCalled();
     });
 
+    it('uses physicsDefaults for entities that do not set the value themselves', async () => {
+      mockFindEntityByName.mockReturnValue('e1');
+      const { dispatchCommand } = await invoke('configure_game_mechanics', {
+        physicsDefaults: { gravity: 0.5 },
+        entityConfigs: [
+          { entityName: 'Feather', physics: { bodyType: 'dynamic' } },
+          { entityName: 'Stone', physics: { bodyType: 'dynamic', gravityScale: 2 } },
+        ],
+      });
+      expect(dispatchCommand.mock.calls).toEqual([
+        ['update_physics', { entityId: 'e1', bodyType: 'dynamic', gravityScale: 0.5 }],
+        ['update_physics', { entityId: 'e1', bodyType: 'dynamic', gravityScale: 2 }],
+      ]);
+    });
+
     it('sets a script that is text, and nothing else', async () => {
       mockFindEntityByName.mockReturnValue('e1');
       const run = (source: unknown) => invoke('configure_game_mechanics', { entityConfigs: [{ entityName: 'Player', script: { source } }] });
@@ -938,7 +960,7 @@ describe('create_scene_from_description', () => {
         e2: makeSceneNode({ entityId: 'e2', name: 'B', components: ['Mesh3d'] }),
         e3: makeSceneNode({ entityId: 'e3', name: 'C', components: ['Mesh3d'] }),
       };
-      const { result, store } = await invoke('apply_style', {
+      const { result, dispatchCommand } = await invoke('apply_style', {
         targetEntityIds: ['e1', 'e2', 'e3'],
         palette: {
           primary: [1, 0, 0, 1] as [number, number, number, number],
@@ -950,7 +972,12 @@ describe('create_scene_from_description', () => {
       });
 
       expect(result.success).toBe(true);
-      expect(store.updateMaterial).toHaveBeenCalledTimes(3);
+      // The colour alone, so that each object keeps the rest of its material.
+      expect(dispatchCommand.mock.calls).toEqual([
+        ['update_material', { entityId: 'e1', baseColor: [1, 0, 0, 1] }],
+        ['update_material', { entityId: 'e2', baseColor: [0, 1, 0, 1] }],
+        ['update_material', { entityId: 'e3', baseColor: [0, 0, 1, 1] }],
+      ]);
     });
 
     it('updates ambient light from lighting settings', async () => {
@@ -989,30 +1016,38 @@ describe('create_scene_from_description', () => {
     });
 
     it('updates post-processing when provided', async () => {
-      const { store } = await invoke('apply_style', {
+      const { dispatchCommand } = await invoke('apply_style', {
         targetEntityIds: [],
-        postProcessing: { bloomEnabled: true },
+        postProcessing: {
+          bloomEnabled: true, bloomIntensity: 0.4, chromaticAberrationStrength: 0.1,
+          colorGradingExposure: 1, colorGradingSaturation: 0.5, sharpeningEnabled: false,
+        },
       });
 
-      expect(store.updatePostProcessing).toHaveBeenCalledWith({ bloomEnabled: true });
+      // In the engine's names: it ignores any other, and this used to report success.
+      expect(dispatchCommand).toHaveBeenCalledWith('update_post_processing', {
+        bloom: { enabled: true, intensity: 0.4 },
+        chromaticAberration: { intensity: 0.1 },
+        colorGrading: { enabled: true, global: { exposure: 1, postSaturation: 0.5 } },
+        sharpening: { enabled: false },
+      });
     });
 
     it('applies material overrides to all targets', async () => {
       const nodes = {
         e1: makeSceneNode({ entityId: 'e1', name: 'A', components: ['Mesh3d'] }),
       };
-      const { store } = await invoke('apply_style', {
+      const { dispatchCommand } = await invoke('apply_style', {
         targetEntityIds: ['e1'],
-        materialOverrides: { metallic: 0.9, roughness: 0.1 },
+        materialOverrides: { metallic: 0.9, roughness: 0.1, emissiveMultiplier: 2 },
       }, {
         sceneGraph: { nodes, rootIds: ['e1'] },
+        primaryMaterial: { emissive: [0.25, 0, 0.5, 1] },
       });
 
-      expect(store.updateMaterial).toHaveBeenCalled();
-      const matCall = (store.updateMaterial as ReturnType<typeof vi.fn>).mock.calls[0];
-      expect(matCall[0]).toBe('e1');
-      expect(matCall[1].metallic).toBe(0.9);
-      expect(matCall[1].perceptualRoughness).toBe(0.1);
+      expect(dispatchCommand).toHaveBeenLastCalledWith('update_material', {
+        entityId: 'e1', metallic: 0.9, perceptualRoughness: 0.1, emissive: [0.5, 0, 1, 1],
+      });
     });
 
     it('auto-discovers mesh entities when no targetEntityIds provided', async () => {
