@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import dynamic from 'next/dynamic';
+import { Suspense, useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import { Trash2, Save, FileCode } from 'lucide-react';
 import { CodeEditor } from './CodeEditor';
+import { lazyPart } from './PartBoundary';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useEditorStore } from '@/stores/editorStore';
 import { SCRIPT_TEMPLATES } from '@/lib/scripting/scriptTemplates';
@@ -15,10 +15,9 @@ import { compileGraph } from '@/lib/scripting/graphCompiler';
 import { ownEntry } from '@/lib/scripting/scriptDrafts';
 import { dropScriptDrafts, keepScriptDraft, useScriptDraftStore } from '@/stores/scriptDraftStore';
 
-// Dynamic import VisualScriptEditor with SSR disabled (React Flow doesn't support SSR)
-const VisualScriptEditor = dynamic(
-  () => import('./VisualScriptEditor').then(mod => ({ default: mod.VisualScriptEditor })),
-  { ssr: false, loading: () => <div className="flex h-full items-center justify-center text-zinc-400 text-xs">Loading graph editor...</div> }
+// Only when it is shown. React Flow cannot be drawn on a server, and this panel never is.
+const VisualScriptEditor = lazyPart('The graph editor', () =>
+  import('./VisualScriptEditor').then((mod) => ({ default: mod.VisualScriptEditor })),
 );
 
 export function ScriptEditorPanel() {
@@ -306,20 +305,22 @@ export function ScriptEditorPanel() {
       {/* Editor area */}
       <div className="flex-1 overflow-hidden">
         {viewMode === 'graph' ? (
-          <VisualScriptEditor
-            graph={graphData}
-            onGraphChange={setGraphData}
-            onCompile={() => {
-              const result = compileGraph(graphData);
-              if (result.success && primaryId) {
-                dropScriptDrafts([primaryId]);
-                setScript(primaryId, result.code, enabled);
-              }
-              if (result.errors.length > 0) {
-                result.errors.forEach((e) => console.warn('[VisualScript]', e.message));
-              }
-            }}
-          />
+          <Suspense fallback={<div className="flex h-full items-center justify-center text-xs text-zinc-400">Loading graph editor...</div>}>
+            <VisualScriptEditor
+              graph={graphData}
+              onGraphChange={setGraphData}
+              onCompile={() => {
+                const result = compileGraph(graphData);
+                if (result.success && primaryId) {
+                  dropScriptDrafts([primaryId]);
+                  setScript(primaryId, result.code, enabled);
+                }
+                if (result.errors.length > 0) {
+                  result.errors.forEach((e) => console.warn('[VisualScript]', e.message));
+                }
+              }}
+            />
+          </Suspense>
         ) : (
           <CodeEditor
             entityId={primaryId}

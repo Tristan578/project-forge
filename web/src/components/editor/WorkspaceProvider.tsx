@@ -1,7 +1,7 @@
 'use client';
 
 import type React from 'react';
-import { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
+import { Suspense, useCallback, useEffect, useMemo } from 'react';
 import {
   DockviewReact,
   type DockviewReadyEvent,
@@ -21,119 +21,120 @@ import { ScriptExplorerPanel } from './ScriptExplorerPanel';
 import { SceneSettings } from './SceneSettings';
 import { AssetPanel } from './AssetPanel';
 import { DocsPanel } from './DocsPanel';
+import { lazyPart, PartBoundary } from './PartBoundary';
 
 // ---- Heavy supplemental panels — lazy imports (not in default layout, opened on demand) ----
-const AudioMixerPanel = lazy(() =>
+const AudioMixerPanel = lazyPart('Audio Mixer', () =>
   import('./AudioMixerPanel').then((m) => ({ default: m.AudioMixerPanel }))
 );
-const MusicArrangementPanel = lazy(() =>
+const MusicArrangementPanel = lazyPart('Music Arrangement', () =>
   import('./MusicArrangementPanel').then((m) => ({ default: m.MusicArrangementPanel }))
 );
 
 // ---- AI / advanced panels — lazy imports (opened on demand) ----
-const UIBuilderPanel = lazy(() =>
+const UIBuilderPanel = lazyPart('UI Builder', () =>
   import('./UIBuilderPanel').then((m) => ({ default: m.UIBuilderPanel }))
 );
-const DialogueTreeEditor = lazy(() =>
+const DialogueTreeEditor = lazyPart('Dialogue Editor', () =>
   import('./DialogueTreeEditor').then((m) => ({ default: m.DialogueTreeEditor }))
 );
-const TilesetPanel = lazy(() =>
+const TilesetPanel = lazyPart('Tileset', () =>
   import('./TilesetPanel').then((m) => ({ default: m.TilesetPanel }))
 );
-const TimelinePanel = lazy(() =>
+const TimelinePanel = lazyPart('Timeline', () =>
   import('./TimelinePanel').then((m) => ({ default: m.TimelinePanel }))
 );
-const TaskboardPanel = lazy(() =>
+const TaskboardPanel = lazyPart('Tasks', () =>
   import('./TaskboardPanel').then((m) => ({ default: m.TaskboardPanel }))
 );
-const ProceduralAnimPanel = lazy(() =>
+const ProceduralAnimPanel = lazyPart('Procedural Animation', () =>
   import('./ProceduralAnimPanel').then((m) => ({ default: m.ProceduralAnimPanel }))
 );
-const EffectBindingsPanel = lazy(() =>
+const EffectBindingsPanel = lazyPart('Effects', () =>
   import('./EffectBindingsPanel').then((m) => ({ default: m.EffectBindingsPanel }))
 );
-const TutorialPanel = lazy(() =>
+const TutorialPanel = lazyPart('Tutorial Generator', () =>
   import('./TutorialPanel').then((m) => ({ default: m.TutorialPanel }))
 );
-const AccessibilityPanel = lazy(() =>
+const AccessibilityPanel = lazyPart('Accessibility', () =>
   import('./AccessibilityPanel').then((m) => ({ default: m.AccessibilityPanel }))
 );
-const ReviewPanel = lazy(() =>
+const ReviewPanel = lazyPart('AI Review', () =>
   import('./ReviewPanel').then((m) => ({ default: m.ReviewPanel }))
 );
-const BehaviorTreePanel = lazy(() =>
+const BehaviorTreePanel = lazyPart('Behavior Tree', () =>
   import('./BehaviorTreePanel').then((m) => ({ default: m.BehaviorTreePanel }))
 );
-const LevelGeneratorPanel = lazy(() =>
+const LevelGeneratorPanel = lazyPart('Level Generator', () =>
   import('./LevelGeneratorPanel').then((m) => ({ default: m.LevelGeneratorPanel }))
 );
-const SaveSystemPanel = lazy(() =>
+const SaveSystemPanel = lazyPart('Save System', () =>
   import('./SaveSystemPanel').then((m) => ({ default: m.SaveSystemPanel }))
 );
-const NarrativePanel = lazy(() =>
+const NarrativePanel = lazyPart('Narrative Arc', () =>
   import('./NarrativePanel').then((m) => ({ default: m.NarrativePanel }))
 );
-const AutoIterationPanel = lazy(() =>
+const AutoIterationPanel = lazyPart('Auto-Iteration', () =>
   import('./AutoIterationPanel').then((m) => ({ default: m.default }))
 );
-const GameAnalyticsPanel = lazy(() =>
+const GameAnalyticsPanel = lazyPart('Game Analytics', () =>
   import('./GameAnalyticsPanel').then((m) => ({ default: m.GameAnalyticsPanel }))
 );
-const ArtStylePanel = lazy(() =>
+const ArtStylePanel = lazyPart('Art Style', () =>
   import('./ArtStylePanel').then((m) => ({ default: m.ArtStylePanel }))
 );
-const PlaytestPanel = lazy(() =>
+const PlaytestPanel = lazyPart('Playtest Bot', () =>
   import('./PlaytestPanel').then((m) => ({ default: m.PlaytestPanel }))
 );
-const PhysicsFeelPanel = lazy(() =>
+const PhysicsFeelPanel = lazyPart('Physics Feel', () =>
   import('./PhysicsFeelPanel').then((m) => ({ default: m.PhysicsFeelPanel }))
 );
-const DifficultyPanel = lazy(() =>
+const DifficultyPanel = lazyPart('Dynamic Difficulty', () =>
   import('./DifficultyPanel').then((m) => ({ default: m.DifficultyPanel }))
 );
-const AutoRiggingPanel = lazy(() =>
+const AutoRiggingPanel = lazyPart('Auto-Rigging', () =>
   import('./AutoRiggingPanel').then((m) => ({ default: m.AutoRiggingPanel }))
 );
-const DesignTeacherPanel = lazy(() =>
+const DesignTeacherPanel = lazyPart('Design Teacher', () =>
   import('./DesignTeacherPanel').then((m) => ({ default: m.DesignTeacherPanel }))
 );
-const EconomyPanel = lazy(() =>
+const EconomyPanel = lazyPart('Economy Designer', () =>
   import('./EconomyPanel').then((m) => ({ default: m.EconomyPanel }))
 );
-const SmartCameraPanel = lazy(() =>
+const SmartCameraPanel = lazyPart('Smart Camera', () =>
   import('./SmartCameraPanel').then((m) => ({ default: m.SmartCameraPanel }))
 );
-const WorldBuilderPanel = lazy(() =>
+const WorldBuilderPanel = lazyPart('World Builder', () =>
   import('./WorldBuilderPanel').then((m) => ({ default: m.WorldBuilderPanel }))
 );
-const TexturePainterPanel = lazy(() =>
+const TexturePainterPanel = lazyPart('Texture Painter', () =>
   import('./TexturePainterPanel').then((m) => ({ default: m.TexturePainterPanel }))
 );
-const IdeaGeneratorPanel = lazy(() =>
+const IdeaGeneratorPanel = lazyPart('Idea Generator', () =>
   import('./IdeaGeneratorPanel').then((m) => ({ default: m.IdeaGeneratorPanel }))
 );
-const QuestGeneratorPanel = lazy(() =>
+const QuestGeneratorPanel = lazyPart('Quest Generator', () =>
   import('./QuestGeneratorPanel').then((m) => ({ default: m.QuestGeneratorPanel }))
 );
-const GDDPanel = lazy(() =>
+const GDDPanel = lazyPart('GDD Generator', () =>
   import('./GDDPanel').then((m) => ({ default: m.GDDPanel }))
 );
-const PacingAnalyzerPanel = lazy(() =>
+const PacingAnalyzerPanel = lazyPart('Pacing Analyzer', () =>
   import('./PacingAnalyzerPanel').then((m) => ({ default: m.PacingAnalyzerPanel }))
 );
-const VoiceProfilePanel = lazy(() =>
+const VoiceProfilePanel = lazyPart('Voice Profiles', () =>
   import('./VoiceProfilePanel').then((m) => ({ default: m.VoiceProfilePanel }))
 );
-const ShaderEditorPanel = lazy(() =>
+const ShaderEditorPanel = lazyPart('Shader Editor', () =>
   import('./ShaderEditorPanel').then((m) => ({ default: m.ShaderEditorPanel }))
 );
-const OrchestratorPanel = lazy(() =>
+const OrchestratorPanel = lazyPart('Game Creator', () =>
   import('./OrchestratorPanel').then((m) => ({ default: m.OrchestratorPanel }))
 );
 
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useUserStore } from '@/stores/userStore';
-import { UNCLOSABLE_PANELS } from '@/lib/workspace/panelRegistry';
+import { PANEL_DEFINITIONS, UNCLOSABLE_PANELS } from '@/lib/workspace/panelRegistry';
 import { LAYOUT_PRESETS } from '@/lib/workspace/presets';
 import { canAccessPanel, canAccessPanelBeforeProfileLoad, effectiveTier } from '@/lib/ai/tierAccess';
 import { LockedPanelOverlay } from './LockedPanelOverlay';
@@ -349,6 +350,17 @@ const PANEL_COMPONENTS: Record<string, React.FunctionComponent<IDockviewPanelPro
   'auto-rigging': withTierGate('auto-rigging', AutoRiggingPanel),
 };
 
+/**
+ * Every panel fails alone, also one that is added later without `lazyPart` (#10789). Not the
+ * viewport: `WasmErrorBoundary` is for what happens to the engine.
+ */
+const PANELS_ALONE = Object.fromEntries(Object.entries(PANEL_COMPONENTS).map(([id, Panel]) => [
+  id,
+  id === 'scene-viewport' ? Panel : function PanelAlone(props: IDockviewPanelProps) {
+    return <PartBoundary name={PANEL_DEFINITIONS[id]?.title ?? 'This panel'}><Panel {...props} /></PartBoundary>;
+  },
+]));
+
 // ---- Custom tab that hides close button for unclosable panels ----
 function DefaultTab(props: IDockviewPanelHeaderProps) {
   const { api } = props;
@@ -429,7 +441,7 @@ export function WorkspaceProvider() {
   return (
     <div className="h-full w-full dockview-theme-forge">
       <DockviewReact
-        components={PANEL_COMPONENTS}
+        components={PANELS_ALONE}
         defaultTabComponent={DefaultTab}
         onReady={handleReady}
         className="h-full w-full"

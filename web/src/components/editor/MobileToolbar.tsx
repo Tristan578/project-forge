@@ -78,7 +78,7 @@ export function MobileToolbar({ onToggleLeft, onToggleRight, onQuickStart }: Mob
           </button>
         ))}
         <div className="h-6 w-px shrink-0 bg-zinc-700" />
-        <AddEntityMenu above onSpawn={(type) => spawnEntityWithFeedback(spawnEntity, type)} />
+        <AddEntityMenu opensUp onSpawn={(type) => spawnEntityWithFeedback(spawnEntity, type)} />
         <div className="h-6 w-px shrink-0 bg-zinc-700" />
         <Button
           size="sm"

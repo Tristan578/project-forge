@@ -7,5 +7,5 @@ The tutorials describe the editor that is there. Each step can be done as it is 
 Along the way:
 
 - The Inspector shows the physics of the selected object. After an object with physics, it showed those settings for every object without any, as if physics were on.
-- On a small window the "Add Entity" menu opens inside the window, and an open panel has a button that closes it.
+- On a small window an open panel has a button that closes it, and the "Add Entity" menu scrolls instead of filling the window.
 - Play brings the scene to the front when the script editor covers it.

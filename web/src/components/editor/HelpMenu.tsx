@@ -5,6 +5,7 @@ import { HelpCircle, Keyboard, BookOpen, Compass, GraduationCap, RotateCcw, Mess
 import { TUTORIALS } from '@/data/tutorials';
 import { useOnboardingStore } from '@/stores/onboardingStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { fitInWindow } from '@/lib/dom/fitInWindow';
 
 const WELCOMED_KEY = 'forge-welcomed';
 
@@ -157,6 +158,7 @@ export function HelpMenu({ onOpenShortcuts, onOpenFeedback }: HelpMenuProps) {
 
       {open && (
         <div
+          ref={fitInWindow}
           role="menu"
           className="absolute right-0 top-full mt-1 z-[60] w-64 rounded-lg border border-zinc-700 bg-zinc-900 py-1 shadow-xl"
           onKeyDown={handleMenuKeyDown}

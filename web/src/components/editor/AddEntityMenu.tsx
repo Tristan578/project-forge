@@ -3,13 +3,14 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Plus, Box, Circle, Square, Cylinder, Triangle, Donut, Pill, Lightbulb, Sun, Flashlight, Mountain, RotateCcw } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
+import { fitInWindow, fitInWindowAbove } from '@/lib/dom/fitInWindow';
 
 export type EntityType = 'cube' | 'sphere' | 'plane' | 'cylinder' | 'cone' | 'torus' | 'capsule' | 'terrain' | 'point_light' | 'directional_light' | 'spot_light';
 
 interface AddEntityMenuProps {
   onSpawn: (type: EntityType) => void;
-  /** The button is at the bottom of a small window: open the menu above it, inside the window. */
-  above?: boolean;
+  /** For a button at the lower edge of the window. */
+  opensUp?: boolean;
 }
 
 interface MenuItem {
@@ -47,7 +48,7 @@ const allActionItems = [
   ...lightItems.map((item) => ({ id: item.type, label: item.label })),
 ];
 
-export function AddEntityMenu({ onSpawn, above = false }: AddEntityMenuProps) {
+export function AddEntityMenu({ onSpawn, opensUp = false }: AddEntityMenuProps) {
   const [open, setOpen] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -200,7 +201,7 @@ export function AddEntityMenu({ onSpawn, above = false }: AddEntityMenuProps) {
           MobileToolbar's fixed 320px-budget row, where it also needs
           `shrink-0` from the parent) and in Sidebar's 56px-wide desktop rail,
           where extra headroom is harmless. The dropdown below positions off
-          this button's own box (`left-full top-0 ml-2`), so growing the
+          this button's own box, so growing the
           trigger does not shift it. */}
       <button
         onClick={() => setOpen(!open)}
@@ -219,12 +220,11 @@ export function AddEntityMenu({ onSpawn, above = false }: AddEntityMenuProps) {
 
       {open && (
         <div
+          ref={opensUp ? fitInWindowAbove : fitInWindow}
           role="menu"
           aria-label="Add entity"
           onKeyDown={handleMenuKeyDown}
-          className={`z-50 min-w-[160px] rounded-lg border border-zinc-700 bg-zinc-800 py-1 shadow-xl ${
-            above ? 'fixed bottom-14 left-1/2 max-h-[50dvh] -translate-x-1/2 overflow-y-auto' : 'absolute left-full top-0 ml-2'
-          }`}
+          className={`absolute z-50 min-w-[160px] ${opensUp ? 'bottom-full right-0 mb-2 max-h-[50dvh] overflow-y-auto' : 'left-full top-0 ml-2'} rounded-lg border border-zinc-700 bg-zinc-800 py-1 shadow-xl`}
         >
           {/* Mesh primitives */}
           <div role="group" aria-label="Meshes">
