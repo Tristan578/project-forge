@@ -1,15 +1,15 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
 import { setDialogueReporter, useDialogueStore } from '@/stores/dialogueStore';
-import { useUIBuilderStore } from '@/stores/uiBuilderStore';
-import { showError } from '@/lib/toast';
+import { createGameSession, type GameSession } from '@/lib/gameSession/gameSession';
+import { setRunningSession } from '@/lib/gameSession/runningSession';
 import { resetPlayTickBus } from '@/lib/playtest/playTickBus';
 import { getScriptIsolationMode, resolveScriptTransport } from '@/lib/scripting/sandboxConfig';
 import { loadSandboxWorkerSource } from '@/lib/scripting/sandboxOrigin';
-import { createEditorScriptHost } from './editorScriptHost';
+import { createEditorSessionHost, resetEditorSession } from './editorScriptHost';
 import {
-  resetScriptRegistries, startScriptRunner,
-  type PlayFrame, type ScriptCollisionEvent, type ScriptGameEvent, type ScriptRunner, type ScriptRunnerHost,
+  resetScriptRegistries,
+  type PlayFrame, type ScriptCollisionEvent, type ScriptGameEvent, type ScriptRunnerHost,
 } from './scriptRunner';
 
 export { SANDBOX_RUNTIME_ERROR_CONSOLE_LIMIT } from './editorScriptHost';
@@ -34,23 +34,24 @@ interface ScriptRunnerOptions {
   wasmModule: ScriptRunnerHost['engine'] | null;
 }
 
-/** Runs the scene's scripts while the editor plays it. The work is in `scriptRunner.ts`. */
+/**
+ * Runs the game while the editor plays it: its screens, and its scripts when it has any.
+ * The work is in `gameSession.ts`. A restart stays inside the session (`transformEvents.ts`).
+ */
 export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
   const engineMode = useEditorStore((s) => s.engineMode);
   const addScriptLog = useEditorStore((s) => s.addScriptLog);
-  const runnerRef = useRef<ScriptRunner | null>(null);
+  const sessionRef = useRef<GameSession | null>(null);
 
-  /** End the session's scripts, if there is one, and what the editor keeps for them. */
+  /** End the game, if there is one, and what the editor keeps for it. */
   const endPlaySession = useCallback(() => {
-    // Nulled first, so that the next Play never finds a runner that has stopped.
-    const runner = runnerRef.current;
-    runnerRef.current = null;
+    // Nulled first, so that the next Play never finds a game that has ended.
+    const session = sessionRef.current;
+    sessionRef.current = null;
     setPlayTickCallback(null);
-    runner?.stop();
-    resetPlayTickBus();
-    useEditorStore.getState().setHudElements([]);
-    useUIBuilderStore.getState().resetRuntimeScreens();
-    useDialogueStore.getState().resetRuntime();
+    setRunningSession(null);
+    session?.stop();
+    resetEditorSession();
   }, []);
 
   // A dialogue that had to be stopped says why in the script console.
@@ -69,45 +70,35 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
   }, []);
 
   useEffect(() => {
-    if (engineMode === 'play' && !runnerRef.current && wasmModule) {
-      // A message from the last session can arrive after it was reset at Stop.
-      useUIBuilderStore.getState().resetRuntimeScreens();
-      const runner = startScriptRunner(createEditorScriptHost(wasmModule, addScriptLog, ({ notice, log }) => {
-        // Here, not left to the edit-mode branch below: an effect that runs in play
-        // mode before it would find a runner and start nothing.
-        endPlaySession();
-        addScriptLog({ entityId: '*', level: 'error', message: log, timestamp: Date.now() });
-        showError(notice);
-        // The engine must stop too: a save while it still plays stores the
-        // scene from before Play. Its answer sets the mode.
-        useEditorStore.getState().stop();
-      }));
-      if (!runner.isStopped()) {
-        runnerRef.current = runner;
-        setPlayTickCallback((data: unknown) => runner.tick(data as PlayFrame));
-      }
+    if (engineMode === 'play' && !sessionRef.current && wasmModule) {
+      const session = createGameSession(createEditorSessionHost(wasmModule, addScriptLog, endPlaySession));
+      sessionRef.current = session;
+      setPlayTickCallback((data: unknown) => session.tick(data as PlayFrame));
+      setRunningSession(session);
     }
-
-    if (engineMode === 'paused') runnerRef.current?.pause();
-
-    if (engineMode === 'edit' && runnerRef.current) endPlaySession();
+    if (engineMode === 'edit') {
+      if (sessionRef.current) endPlaySession();
+      return;
+    }
+    sessionRef.current?.engineMode(engineMode);
   }, [engineMode, wasmModule, addScriptLog, endPlaySession]);
 
   // Export the callbacks via module-level variables (not window globals).
   // They stay through a pause: the engine's last step before one is reported after it.
   useEffect(() => {
-    const runner = engineMode === 'edit' ? null : runnerRef.current;
-    _scriptCollisionCallback = runner?.collision ?? null;
-    _scriptGameEventCallback = runner?.gameEvent ?? null;
+    const session = engineMode === 'edit' ? null : sessionRef.current;
+    _scriptCollisionCallback = session?.collision ?? null;
+    _scriptGameEventCallback = session?.gameEvent ?? null;
   }, [engineMode]);
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
-      if (runnerRef.current) {
+      if (sessionRef.current) {
         setPlayTickCallback(null);
-        runnerRef.current.stop();
-        runnerRef.current = null;
+        setRunningSession(null);
+        sessionRef.current.stop();
+        sessionRef.current = null;
       }
       useDialogueStore.getState().resetRuntime();
       resetScriptRegistries();

@@ -50,8 +50,11 @@ pub mod json_guard;
 pub mod lighting;
 pub mod lod;
 pub mod material;
+pub mod mesh_refusals;
 pub mod mesh_simplify;
 pub mod observability;
+pub mod object_state;
+pub mod partial_change;
 pub mod particles;
 /// Shared primitives for the source-parity gates. Test-only: it is never
 /// compiled into the wasm build, and nothing outside a `#[cfg(test)]` module
@@ -64,6 +67,7 @@ pub mod pending_commands {
     pub use super::pending::*;
 }
 pub mod physics;
+pub mod player_health;
 pub mod physics_2d;
 pub mod physics_2d_sim;
 pub mod play_tick_delta;
@@ -106,6 +110,7 @@ pub mod tileset;
 /// Undoing a delete restores the whole tree (#10579). Carries its own
 /// `#![cfg(test)]`, like the modules above.
 mod undo_delete_tests;
+mod undo_merge_tests;
 pub mod viewport;
 pub mod visibility;
 

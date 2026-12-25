@@ -144,6 +144,7 @@ describe('create_ui_screen', () => {
 // ===========================================================================
 
 describe('delete_ui_screen', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when screenId is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'delete_ui_screen', {});
     expect(result.success).toBe(false);
@@ -151,10 +152,10 @@ describe('delete_ui_screen', () => {
 
   it('calls deleteScreen with the given screenId', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'delete_ui_screen', {
-      screenId: 'screen_abc',
+      screenId: 's1',
     });
     expect(result.success).toBe(true);
-    expect(mockDeleteScreen).toHaveBeenCalledWith('screen_abc');
+    expect(mockDeleteScreen).toHaveBeenCalledWith('s1');
   });
 });
 
@@ -233,6 +234,7 @@ describe('get_ui_screen', () => {
 // ===========================================================================
 
 describe('update_ui_screen', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when screenId is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'update_ui_screen', {});
     expect(result.success).toBe(false);
@@ -256,6 +258,17 @@ describe('update_ui_screen', () => {
     const [, updates] = mockUpdateScreen.mock.calls[0] as [string, Record<string, unknown>];
     expect(Object.keys(updates)).toEqual(['showOnStart']);
   });
+
+  it('takes a transition as a name or in parts, and refuses a part that it does not know', async () => {
+    const update = (transition: unknown) => invokeHandler(uiBuilderHandlers, 'update_ui_screen', { screenId: 's1', transition });
+    for (const transition of ['fade', { type: 'fade' }]) {
+      expect((await update(transition)).result.success).toBe(true);
+      expect(mockUpdateScreen).toHaveBeenLastCalledWith('s1', { transition: { type: 'fade', durationMs: 300, easing: 'ease_out' } });
+    }
+    mockUpdateScreen.mockClear();
+    expect((await update({ type: 'fade', duration: 500 })).result.success).toBe(false);
+    expect(mockUpdateScreen).not.toHaveBeenCalled();
+  });
 });
 
 // ===========================================================================
@@ -263,6 +276,7 @@ describe('update_ui_screen', () => {
 // ===========================================================================
 
 describe('add_ui_widget', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when screenId is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'add_ui_widget', {
       type: 'text',
@@ -412,6 +426,7 @@ describe('add_ui_widget', () => {
 // ===========================================================================
 
 describe('update_ui_widget', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when screenId is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'update_ui_widget', {
       widgetId: 'w1',
@@ -592,6 +607,7 @@ describe('update_ui_widget', () => {
 // ===========================================================================
 
 describe('remove_ui_widget', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when screenId is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'remove_ui_widget', {
       widgetId: 'w1',
@@ -621,6 +637,7 @@ describe('remove_ui_widget', () => {
 // ===========================================================================
 
 describe('set_ui_binding', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when screenId is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'set_ui_binding', {
       widgetId: 'w1',
@@ -647,7 +664,7 @@ describe('set_ui_binding', () => {
       stateKey: 'playerScore',
     });
     expect(result.success).toBe(true);
-    expect(mockSetBinding).toHaveBeenCalledWith('s1', 'w1', 'text', {
+    expect(mockSetBinding).toHaveBeenCalledWith('s1', 'w1', 'binding', {
       stateKey: 'playerScore',
       direction: 'read',
       transform: null,
@@ -672,6 +689,7 @@ describe('set_ui_binding', () => {
 // ===========================================================================
 
 describe('remove_ui_binding', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when property is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'remove_ui_binding', {
       screenId: 's1',
@@ -687,7 +705,7 @@ describe('remove_ui_binding', () => {
       property: 'text',
     });
     expect(result.success).toBe(true);
-    expect(mockRemoveBinding).toHaveBeenCalledWith('s1', 'w1', 'text');
+    expect(mockRemoveBinding).toHaveBeenCalledWith('s1', 'w1', 'binding');
   });
 });
 
@@ -720,6 +738,7 @@ describe('set_ui_theme', () => {
 // ===========================================================================
 
 describe('duplicate_ui_screen', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when screenId is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'duplicate_ui_screen', {});
     expect(result.success).toBe(false);
@@ -757,6 +776,7 @@ describe('duplicate_ui_screen', () => {
 // ===========================================================================
 
 describe('duplicate_ui_widget', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when screenId is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'duplicate_ui_widget', {
       widgetId: 'w1',
@@ -782,6 +802,7 @@ describe('duplicate_ui_widget', () => {
 // ===========================================================================
 
 describe('reorder_ui_widget', () => {
+  beforeEach(() => { mockScreens = [{ id: 's1', name: 'HUD', widgets: [{ id: 'w1', name: 'score', type: 'text' }] }]; });
   it('returns error when direction is missing', async () => {
     const { result } = await invokeHandler(uiBuilderHandlers, 'reorder_ui_widget', {
       screenId: 's1',

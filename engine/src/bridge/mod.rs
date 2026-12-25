@@ -402,6 +402,7 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, query::process_quality_queries)
             .add_systems(Update, query::process_reverb_zone_queries)
             .add_systems(Update, query::process_play_state_queries)
+            .add_systems(Last, query::process_object_state_queries)
             .add_systems(Update, render_errors::emit_command_error_reports)
             // Render-error reports (#8887). Always-active: a published game can
             // hit a GPU error as easily as the editor can.
@@ -524,6 +525,13 @@ impl Plugin for SelectionPlugin {
                 game::emit_character_grounded_system
                     .after(crate::core::game_components::system_character_controller),
             )
+            // The health bar. After both systems that change health, so that it is this frame's.
+            .add_systems(
+                Update,
+                game::emit_player_health_system
+                    .after(crate::core::game_components::system_health)
+                    .after(crate::core::game_components::system_damage_zone),
+            )
             // Tell the creator when a character could not be driven at all
             // (PF-1214). `.after(...)` is load-bearing for the same reason as
             // above: the lifecycle writes the diagnostics resource on the
@@ -631,7 +639,6 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, particles::apply_particle_updates.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_toggles.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_removals.in_set(PlayCommandSet))
-            .add_systems(Update, particles::apply_particle_preset_requests.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_playback.in_set(PlayCommandSet));
 
         // WebGPU-only: sync ParticleData to bevy_hanabi GPU effects

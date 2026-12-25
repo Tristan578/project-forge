@@ -67,7 +67,6 @@ export const audioHandlers: Record<string, ToolHandler> = {
     try {
       const p = parseArgs(z.object({
         segment: z.string().min(1),
-        crossfadeDurationMs: z.number().nonnegative().optional(),
       }), args);
       if (p.error) return p.error;
 
@@ -75,7 +74,7 @@ export const audioHandlers: Record<string, ToolHandler> = {
 
       return {
         success: true,
-        result: `Transitioned to music segment: ${p.data.segment}${p.data.crossfadeDurationMs ? ` (${p.data.crossfadeDurationMs}ms crossfade)` : ''}`,
+        result: `Set the current music segment to ${p.data.segment}. This is only a name that scripts and the music panel show: it does not change what plays.`,
       };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : 'Failed to transition music segment' };

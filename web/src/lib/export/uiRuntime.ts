@@ -109,9 +109,8 @@ export function generateUIRuntimeCode(uiData: string): string {
     return el;
   }
 
-  // Anchor + constraint resolution. Mirrors widgetRenderer.ts's
-  // widgetPositionCSS so an exported/played game renders identically to the
-  // in-editor preview: 9-point anchors, fixed pixel offsets folded into
+  // Anchor + constraint resolution. The same rules as resolveWidgetRect in
+  // lib/gameUi/widgetRenderer.ts, as CSS: 9-point anchors, fixed pixel offsets folded into
   // calc(), and pixel min/max size bounds so screens adapt from 360px mobile
   // to desktop without clipping core actions.
   function finiteOr(v, fallback) {
@@ -214,9 +213,8 @@ export function generateUIRuntimeCode(uiData: string): string {
       toggleScreen(action.screenId);
     } else if (action.type === 'set_state' && window.forge) {
       window.forge.state.set(action.key, action.value);
-    } else if (action.type === 'call_function' && window.forge) {
-      const fn = window.forge.state.get('__ui_callback_' + action.functionName);
-      if (typeof fn === 'function') fn();
+    } else if (action.type === 'call_function' && window.__forgeCallButton) {
+      window.__forgeCallButton(action.functionName);
     } else if (action.type === 'scene_reset' && window.forge) {
       window.forge.scene.reset();
     }

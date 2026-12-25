@@ -360,6 +360,7 @@ describe('scripts of a published game', () => {
     ready();
     await passed();
     expect(busy.hidden).toBe(true);
+    mode('play');
     expect(text('status')).toBe('The game has started.');
   });
 

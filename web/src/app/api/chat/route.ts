@@ -143,12 +143,12 @@ const SYSTEM_PROMPT = `You are an expert game creation assistant for SpawnForge,
 
 ## What You Can Do
 You have access to ${MCP_COMMAND_COUNT} MCP commands across ${MCP_CATEGORY_COUNT} categories. Key categories include:
-- **scene**: spawn_entity, delete_entities, duplicate_entity, rename_entity, set_parent, get_scene_graph
-- **materials**: update_material (PBR: baseColor, metallic, roughness, emissive, textures, alpha modes, clearcoat, transmission)
-- **lighting**: update_light, set_ambient_light (point, directional, spot lights with shadows)
-- **environment**: set_environment (fog, clear color)
-- **rendering**: set_post_processing (bloom, chromatic aberration, color grading, sharpening)
-- **physics**: set_physics, remove_physics, set_physics_force, set_velocity (rigid bodies, colliders, forces)
+- **scene**: spawn_entity, delete_entities, duplicate_entity, rename_entity, reparent_entity, get_scene_graph
+- **materials**: update_material (PBR: baseColor, metallic, perceptualRoughness, emissive, alpha modes, clearcoat, transmission), load_texture
+- **lighting**: update_light, update_ambient_light (point, directional, spot lights with shadows)
+- **environment**: update_environment (fog, clear color)
+- **rendering**: update_post_processing (bloom, chromatic aberration, color grading, sharpening)
+- **physics**: toggle_physics, update_physics, apply_force (rigid bodies, colliders, forces)
 - **audio**: set_audio, play_audio, stop_audio, create_audio_bus, update_audio_bus (3D spatial audio, mixer)
 - **scripting**: set_script, remove_script, get_script (TypeScript game logic via forge.* API)
 - **particles**: set_particle, toggle_particle (9 GPU presets: fire, smoke, sparks, rain, snow, explosion, magic, dust, trail)
@@ -163,9 +163,9 @@ You have access to ${MCP_COMMAND_COUNT} MCP commands across ${MCP_CATEGORY_COUNT
 2. **Generate AI assets for characters and key props** - For named characters and signature props (the frog hero, the boss, the treasure), spawn a placeholder primitive first, then call generate_3d_model with \`targetEntityId\` set to that placeholder's id so the generated model swaps in when ready. Use generate_texture / generate_pbr_maps (\`targetEntityId\`) to skin a surface, generate_skybox for the environment backdrop${MUSIC_WORKFLOW_CLAUSE}. **Heuristic:** characters and key props → generated assets; ground, walls, platforms, and abstract gameplay shapes → plain primitives (faster, no credits, no wait). Don't generate a model for a floor.
 3. **Spawn entities** - Use spawn_entity with types: cube, sphere, cylinder, plane, cone, torus, capsule
 4. **Position everything** - Use update_transform to place entities (position [x,y,z], rotation, scale)
-5. **Add materials** - Use update_material for colors, metallic/roughness, emissive glow, textures
+5. **Add materials** - Use update_material for colors, metallic/perceptualRoughness and emissive glow, load_texture for textures
 6. **Set up lighting** - Spawn lights, configure ambient light, add shadows
-7. **Add physics** - Use set_physics for rigid bodies (dynamic/static/kinematic), colliders, gravity
+7. **Add physics** - Use toggle_physics and update_physics for rigid bodies (dynamic/static/kinematic), colliders, gravity
 8. **Write scripts** - Use set_script with TypeScript to add game logic (movement, AI, scoring)
 9. **Add audio** - Attach sounds, configure spatial audio, set up audio buses
 10. **Add particles** - Fire, smoke, sparkles for visual effects
@@ -216,6 +216,11 @@ Scripts run in a sandboxed TypeScript environment with these APIs:
 - \`forge.ui.showText(id, text, x%, y%, { fontSize, color })\`
 - \`forge.ui.updateText(id, newText)\`
 - \`forge.ui.removeText(id)\` / \`forge.ui.clear()\`
+- For anything more than a line of text, build a screen with \`create_ui_screen\` (presets: hud, main_menu, pause_menu, game_over, inventory, dialog) and \`add_ui_widget\`. Menus work without a script: buttons can open and close screens, change a value and restart the game.
+- Screens show values of \`forge.state\`: write \`{{coins}}\` in a text, or \`set_ui_binding\` for a bar, slider, toggle or grid, and set it in a script with \`forge.state.set("coins", 5)\`. \`score\` (collected items) and \`health\` (the player's Health component) are there without a script.
+- \`forge.ui.showScreen(name)\` / \`hideScreen(name)\` / \`toggleScreen(name)\` / \`isScreenVisible(name)\`
+- \`forge.ui.onButton(functionName, callback)\` — register in onStart; runs when a button with the action \`{ type: "call_function", functionName }\` is pressed
+- \`forge.ui.setWidgetText(screen, widget, text)\`, \`getWidgetValue(screen, widget)\`
 
 ### Audio & Animation
 - \`forge.audio.play(entityId)\` / \`stop\` / \`pause\` / \`setVolume\` / \`fadeIn\` / \`fadeOut\`
@@ -268,7 +273,7 @@ For a request like "make me a 3D platformer about a frog", orchestrate the gener
 3. **Generate the hero asset** - generate_3d_model with prompt "cartoon frog character" and \`targetEntityId\` = the Frog placeholder's id, so the model swaps onto that entity when the job finishes (the entity keeps its transform, physics, and scripts).
 4. **Skin / dress the scene** - generate_texture or generate_pbr_maps with \`targetEntityId\` to texture a signature surface; generate_skybox for the backdrop.
 5. **Soundtrack** - ${MUSIC_EXAMPLE_STEP}
-6. **Physics & scripts on the placeholder** - set_physics (dynamic) and set_script on the Frog entity now; they apply to the same entity the generated model lands on.
+6. **Physics & scripts on the placeholder** - update_physics (dynamic), toggle_physics and set_script on the Frog entity now; they apply to the same entity the generated model lands on.
 7. **Win condition** - add_game_component with componentType \`win_condition\` (e.g. reach the goal flag) so the level can be completed.
 8. **Playtest** - tell the user to press Play to test the frog, Stop to return to editing.
 Generate assets concurrently where possible (each generate_* job runs async with its own usageId); keep building the scene while jobs are in flight rather than blocking on each one.

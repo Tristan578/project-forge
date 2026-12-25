@@ -2,6 +2,7 @@
  * Event handlers for game components, game cameras, input bindings, play tick.
  */
 
+import { setPlayerHealth } from '@/lib/gameSession/playerHealth';
 import { useEditorStore, firePlayTick } from '@/stores/editorStore';
 // The camera payload no longer needs a `GameCameraData` cast here: PF-1126 gave
 // the camera its own parser, which owns the flat engine vocabulary and answers
@@ -140,6 +141,10 @@ export function handleGameEvent(
       getScriptGameEventCallback()?.(payload);
       return true;
     }
+
+    case 'PLAYER_HEALTH_CHANGED':
+      setPlayerHealth(castPayload<{ current: unknown; max: unknown }>(data));
+      return true;
 
     case 'CHARACTER_GROUNDED_CHANGED': {
       // Rapier decides ground contact inside the character sweep (PF-1214) and

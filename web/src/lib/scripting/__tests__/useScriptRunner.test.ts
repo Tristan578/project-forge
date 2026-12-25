@@ -60,14 +60,13 @@ vi.stubGlobal('Worker', TestWorker);
 // ---------------------------------------------------------------------------
 
 let mockEngineMode = 'edit';
+// A game without scripts needs no worker.
+const mockAllScripts = { hero: { source: '', enabled: true } };
 const mockAddScriptLog = vi.fn();
 const mockSetHudElements = vi.fn();
-const mockStop = vi.fn();
 const mockSetGameCamera = vi.fn();
 const mockCameraShake = vi.fn();
 const mockStartSceneTransition = vi.fn();
-// Win/score state — `mockGameWon` drives the `!gameWon` loop-prevention guard.
-let mockGameWon = false;
 const mockSetGameWon = vi.fn();
 const mockSetGameScore = vi.fn();
 let mockPlayTickCallback: ((data: unknown) => void) | null = null;
@@ -89,7 +88,7 @@ vi.mock('@/stores/editorStore', () => ({
         addScriptLog: mockAddScriptLog,
         primaryId: null,
         primaryScript: null,
-        allScripts: {},
+        allScripts: mockAllScripts,
         sceneGraph: { nodes: {}, rootIds: [] },
         tilemaps: {},
         skeletons2d: {},
@@ -101,19 +100,18 @@ vi.mock('@/stores/editorStore', () => ({
       return selector(state);
     },
     {
+      setState: vi.fn(),
       getState: () => ({
         engineMode: mockEngineMode,
         setHudElements: mockSetHudElements,
-        stop: mockStop,
         setGameCamera: mockSetGameCamera,
         cameraShake: mockCameraShake,
         startSceneTransition: mockStartSceneTransition,
-        gameWon: mockGameWon,
         setGameWon: mockSetGameWon,
         setGameScore: mockSetGameScore,
         primaryId: null,
         primaryScript: null,
-        allScripts: {},
+        allScripts: mockAllScripts,
         sceneGraph: { nodes: {}, rootIds: [] },
         tilemaps: {},
         skeletons2d: {},
@@ -193,6 +191,7 @@ import {
   type SandboxedScriptHostOptions,
 } from '../sandboxOrigin';
 import { showError } from '@/lib/toast';
+import { getRunningSession } from '@/lib/gameSession/runningSession';
 import { AST_FALLBACK_NOTICE } from '../sandboxConfig';
 import { audioManager } from '@/lib/audio/audioManager';
 // Deliberately NOT mocked: the module singleton IS the thing under test here,
@@ -202,6 +201,12 @@ import {
   getGroundedStates,
   clearGroundedStates,
 } from '@/lib/scripting/groundedRegistry';
+
+/** The engine is told to stop, and the editor follows when it says that it has (`transformEvents.ts`). */
+function expectPlayStopped(engine: { handle_command: unknown }) {
+  act(() => { vi.advanceTimersByTime(1); });
+  expect(engine.handle_command).toHaveBeenCalledWith('stop', {});
+}
 
 describe('useScriptRunner', () => {
   afterAll(() => vi.unstubAllGlobals());
@@ -214,7 +219,6 @@ describe('useScriptRunner', () => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     mockEngineMode = 'edit';
-    mockGameWon = false;
     latestWorker = null;
     workerPostMessages = [];
     workerTerminated = false;
@@ -396,7 +400,7 @@ describe('useScriptRunner', () => {
     expect(mockAddScriptLog).not.toHaveBeenCalled();
     expect(warnSpy).not.toHaveBeenCalled();
     expect(errorSpy).not.toHaveBeenCalled();
-    expect(mockStop).not.toHaveBeenCalled();
+    expect(mockWasmModule.handle_command).not.toHaveBeenCalledWith('stop', {});
     warnSpy.mockRestore();
     errorSpy.mockRestore();
   });
@@ -863,13 +867,16 @@ describe('useScriptRunner', () => {
 
   it('handles scene_restart message', () => {
     mockEngineMode = 'play';
+    mockWasmModule.handle_command.mockReturnValue({ success: true });
     renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
 
     act(() => {
       latestWorker!.simulateMessage({ type: 'scene_restart' });
     });
 
-    expect(mockStartSceneTransition).toHaveBeenCalledWith('Main', { type: 'instant' });
+    // The engine puts the scene back, and the session plays it again (gameSession.test.ts).
+    expect(mockWasmModule.handle_command).toHaveBeenCalledWith('stop', {});
+    expect(getRunningSession()?.isRestarting()).toBe(true);
   });
 
   // ---------------------------------------------------------------------------
@@ -907,7 +914,6 @@ describe('useScriptRunner', () => {
     // flips the store flag and re-broadcasts GAME_EVENT so EVERY script's onWin
     // fires. This is the script-initiated half of the win path.
     mockEngineMode = 'play';
-    mockGameWon = false;
     renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
 
     act(() => {
@@ -930,15 +936,18 @@ describe('useScriptRunner', () => {
     // forge.game.win() again → infinite loop. The `!gameWon` guard breaks it:
     // once won, a second game_win message must NOT re-flip or re-broadcast.
     mockEngineMode = 'play';
-    mockGameWon = true;
+    // The engine can have won it first (#10634).
     renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    act(() => getScriptGameEventCallback()!({ eventName: 'game_win', sourceEntityId: null, targetEntityId: null }));
+    expect(gameWinBroadcasts()).toHaveLength(1);
+    mockSetGameWon.mockClear();
 
     act(() => {
       latestWorker!.simulateMessage({ type: 'game_win' });
     });
 
     expect(mockSetGameWon).not.toHaveBeenCalled();
-    expect(gameWinBroadcasts()).toHaveLength(0);
+    expect(gameWinBroadcasts()).toHaveLength(1);
   });
 
   it('game_set_score forwards a numeric score to the store', () => {
@@ -1031,7 +1040,7 @@ describe('useScriptRunner', () => {
         message: expect.stringContaining('took too long'),
       }),
     );
-    expect(mockStop).toHaveBeenCalledOnce();
+    expectPlayStopped(mockWasmModule);
   });
 
   it('a watchdog stop runs the whole teardown itself, because the edit-mode branch will find no worker to tear down', () => {
@@ -1051,7 +1060,7 @@ describe('useScriptRunner', () => {
       vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS + 1);
     });
 
-    // `mockStop` is a bare vi.fn, so no 'edit' render follows: what is
+    // the engine of this test answers nothing, so no 'edit' render follows: what is
     // asserted here is only what the watchdog did on its own. It nulls the
     // worker ref, so the edit-mode branch (guarded on that ref) skips the rest
     // of the teardown — the watchdog has to do all of it.
@@ -1067,7 +1076,7 @@ describe('useScriptRunner', () => {
     const worker = latestWorker!;
     act(() => { for (let i = 0; i < 12_000 && worker.onmessage; i += 1) worker.simulateMessage({ type: 'ui', elements: [] }); });
     expect(worker.onmessage).toBeNull();
-    expect(mockStop).toHaveBeenCalledOnce();
+    expectPlayStopped(mockWasmModule);
     expect(showError).toHaveBeenCalledExactlyOnceWith('A script sent messages without end. Play mode stopped.');
   });
 
@@ -1096,7 +1105,7 @@ describe('useScriptRunner', () => {
     });
 
     // Play should NOT have been stopped
-    expect(mockStop).not.toHaveBeenCalled();
+    expect(mockWasmModule.handle_command).not.toHaveBeenCalledWith('stop', {});
   });
 
   // A script that never calls forge.* sends no commands, logs or errors, so
@@ -1119,7 +1128,7 @@ describe('useScriptRunner', () => {
       });
     }
     // Four acknowledged ticks span 16 s, over three watchdog periods.
-    expect(mockStop).not.toHaveBeenCalled();
+    expect(mockWasmModule.handle_command).not.toHaveBeenCalledWith('stop', {});
     expect(mockAddScriptLog).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('took too long') }));
 
     // A tick that never returns is still caught.
@@ -1127,7 +1136,7 @@ describe('useScriptRunner', () => {
       tick();
       vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS + 1);
     });
-    expect(mockStop).toHaveBeenCalledOnce();
+    expectPlayStopped(mockWasmModule);
   });
 
   it("ignores the worker's tick_done: no command, no script-console entry, no warning", () => {
@@ -1145,7 +1154,7 @@ describe('useScriptRunner', () => {
     expect(mockAddScriptLog).not.toHaveBeenCalled();
     expect(warnSpy).not.toHaveBeenCalled();
     expect(errorSpy).not.toHaveBeenCalled();
-    expect(mockStop).not.toHaveBeenCalled();
+    expect(mockWasmModule.handle_command).not.toHaveBeenCalledWith('stop', {});
     warnSpy.mockRestore();
     errorSpy.mockRestore();
   });
@@ -1430,13 +1439,10 @@ describe('useScriptRunner', () => {
   });
 
   // #10557: screens as scripts changed them must not outlive the Play session.
-  it('drops what scripts did to the game UI when play starts and when it stops', () => {
+  it('starts each game with the screens that the author made', () => {
     const ui = useUIBuilderStore.getState();
     ui.loadScreens(null);
-    ui.createScreen('HUD');
-    ui.handleRuntimeScreenAction('show', 'HUD');
-    expect(useUIBuilderStore.getState().runtimeScreens).not.toBeNull();
-
+    const id = ui.createScreen('HUD');
     const { rerender } = renderHook(
       ({ mode }) => {
         mockEngineMode = mode;
@@ -1444,12 +1450,16 @@ describe('useScriptRunner', () => {
       },
       { initialProps: { mode: 'play' as string } },
     );
-    expect(useUIBuilderStore.getState().runtimeScreens).toBeNull();
+    const open = () => getRunningSession()!.ui()!.screens.open().map((screen) => screen.id);
+    expect(open()).toEqual([]);
+    act(() => latestWorker!.simulateMessage({ type: 'ui_screen', action: 'show', target: 'HUD', count: 1 }));
+    expect(open()).toEqual([id]);
 
-    ui.handleRuntimeScreenAction('show', 'HUD');
     rerender({ mode: 'edit' });
-    expect(useUIBuilderStore.getState().runtimeScreens).toBeNull();
+    expect(getRunningSession()).toBeNull();
     expect(useUIBuilderStore.getState().screens[0].visible).toBe(false);
+    rerender({ mode: 'play' });
+    expect(open()).toEqual([]);
   });
 
   it('resets the record/replay bus on unmount', () => {
@@ -1573,7 +1583,7 @@ describe('useScriptRunner — script isolation transport', () => {
       expect(logged).toEqual([SCRIPT_SANDBOX_UNAVAILABLE_MESSAGE]);
       expect(errorSpy).not.toHaveBeenCalledWith(expect.stringMatching(/timeout|infinite loop/i));
       // Play is stopped, and no further tick can re-arm the watchdog.
-      expect(mockStop).toHaveBeenCalledOnce();
+      expectPlayStopped(mockWasmModule);
       expect(mockPlayTickCallback).toBeNull();
       // Fail CLOSED: a sandbox that cannot start is never replaced by the
       // weaker same-origin transport. The same teardown serves WebKit's
@@ -1674,7 +1684,7 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
     expect(warnSpy).not.toHaveBeenCalled();
     expect(errorSpy).not.toHaveBeenCalled();
     expect(mockShowError).not.toHaveBeenCalled();
-    expect(mockStop).not.toHaveBeenCalled();
+    expect(mockWasmModule.handle_command).not.toHaveBeenCalledWith('stop', {});
     expect(host.terminate).not.toHaveBeenCalled();
     warnSpy.mockRestore();
     unmount();
@@ -1701,7 +1711,7 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
     // The raw detail is for the devtools.
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('worker-error: TypeError: late'));
     // Play keeps running: no stop, no teardown of the tick callback.
-    expect(mockStop).not.toHaveBeenCalled();
+    expect(mockWasmModule.handle_command).not.toHaveBeenCalledWith('stop', {});
     expect(mockPlayTickCallback).not.toBeNull();
     expect(host.terminate).not.toHaveBeenCalled();
 
@@ -1710,8 +1720,8 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
     act(() => {
       vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS);
     });
-    expect(scriptLogMessages()).toContain('One of your scripts took too long, so Play stopped. It may have an endless loop.');
-    expect(mockStop).toHaveBeenCalledOnce();
+    expect(scriptLogMessages()).toContain('The script on "hero" took too long, so Play stopped. It may have an endless loop.');
+    expectPlayStopped(mockWasmModule);
     unmount();
   });
 
@@ -1793,7 +1803,7 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
     expect(errorSpy).toHaveBeenCalledWith(`[ScriptRunner] Script sandbox boot failure (${reason}): ${detail}`);
     // Fail closed, identically for both reasons: Play stops, the tick callback
     // is gone, the watchdog never fires, and no same-origin Worker is built.
-    expect(mockStop).toHaveBeenCalledOnce();
+    expectPlayStopped(mockWasmModule);
     expect(mockPlayTickCallback).toBeNull();
     act(() => {
       vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS + 1000);
@@ -1810,7 +1820,7 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
   // `!workerRef.current`, so a play-mode effect run landing before that
   // teardown found the dead host "running" and started nothing.
   //
-  // How the race is modelled: `mockStop` is a bare vi.fn, so the
+  // How the race is modelled: the engine of this test answers nothing, so the
   // store never re-renders with 'edit' and the edit-mode teardown does NOT
   // run. The play-mode effect is then re-run with engineMode still 'play' by
   // giving it a new `wasmModule` identity (one of its real dependencies). That
@@ -1831,7 +1841,7 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
     tick();
 
     act(() => first.onError('Script sandbox did not start within 4000 ms.', 'boot', 'timeout'));
-    expect(mockStop).toHaveBeenCalledOnce();
+    expectPlayStopped(wasmA);
 
     rerender({ mode: 'play', wasm: wasmB });
 

@@ -411,8 +411,10 @@ declare namespace forge {
     function setWidgetVisible(screenNameOrId: string, widgetNameOrId: string, visible: boolean): void;
     /** Update a widget's style property at runtime */
     function setWidgetStyle(screenNameOrId: string, widgetNameOrId: string, style: Record<string, unknown>): void;
-    /** Get a widget's current bound value */
+    /** Get what a widget shows now: the number of a bar or slider, true or false of a switch, the text of a text or button. null for others */
     function getWidgetValue(screenNameOrId: string, widgetNameOrId: string): unknown;
+    /** Run a callback when a button whose action is "Run a script function" with this name is pressed. One for each name in a script: a second replaces the first */
+    function onButton(functionName: string, callback: () => void): void;
   }
 
   namespace time {
@@ -423,9 +425,9 @@ declare namespace forge {
   }
 
   namespace state {
-    /** Get a shared state value */
+    /** Get a value that all scripts and the UI Builder's screens share */
     function get(key: string): any;
-    /** Set a shared state value */
+    /** Set a value that all scripts share. Screens show it where they name it, as in {{score}}, or are bound to it */
     function set(key: string, value: any): void;
   }
 

@@ -13,6 +13,7 @@ paths:
 - **CSG trait:** `union()`, `difference()`, `intersection()` are on `csgrs::traits::CSG` trait, not inherent. Must `use csgrs::traits::CSG;`
 - **Module paths:** `csgrs::mesh::polygon::Polygon` (NOT `csgrs::polygon`), `csgrs::mesh::vertex::Vertex` (NOT `csgrs::vertex`). Vertex field is `pos` (NOT `position`)
 - **from_polygons:** `Mesh::from_polygons(&[Polygon<S>], metadata: Option<S>)` — requires both args. Use `None`
+- **Never call csgrs' `triangulate()`:** its `earcutr` panics on some small valid pieces, which ends the engine (#10697). `csg_to_bevy_mesh` in `core/csg.rs` fills each piece with a fan, which is right because the pieces are convex
 - **earcut feature:** Must enable `"earcut"` for triangulation. Without it, `compile_error!`
 - **doc-image-embed:** csgrs pulls this proc-macro. Compiles natively — needs Windows SDK LIB paths. `build_wasm.ps1` auto-detects
 

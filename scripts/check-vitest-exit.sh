@@ -82,6 +82,8 @@
 #       before the summary.
 #     - it is not an exhausted heap, which also aborts with 134 but is a fault
 #       of the code under test.
+#   The output of the crashed run is kept as <output_file>.node-crash, and the
+#   Web Tests jobs upload it as "vitest-node-crash", so crashes can be counted.
 #   A test that was still running when Node crashed has reported nothing. The
 #   repeat runs it again, so a real failure is reported there.
 #   Why Node crashes at all: web/vitest.wasm-code-gc.ts.
@@ -176,11 +178,18 @@ run_is_complete() {
 
 if [ "${#REPEAT_COMMAND[@]}" -gt 0 ] && node_crashed_without_failed_test && ! run_is_complete; then
   echo "::notice title=Node crashed, tests repeated::Node itself crashed (exit $EXIT_CODE) and no test had failed, so the tests run once more. A failed test is never repeated (#10664)."
+  cp "$OUTPUT_FILE" "$OUTPUT_FILE.node-crash" || echo "::warning::could not keep the output of the crashed run"
   "${REPEAT_COMMAND[@]}" 2>&1 | tee "$OUTPUT_FILE"
   REPEAT_EXIT=${PIPESTATUS[0]}
   SECOND_VERDICT=("$REPEAT_EXIT" "$OUTPUT_FILE")
   [ "$COVERAGE_MODE" -eq 0 ] || SECOND_VERDICT+=(--coverage)
-  exec bash "${BASH_SOURCE[0]}" "${SECOND_VERDICT[@]}"
+  FIRST_NODE_CRASH="$EXIT_CODE" exec bash "${BASH_SOURCE[0]}" "${SECOND_VERDICT[@]}"
+fi
+
+# The repeat crashed too. Say so: "killed mid-run" below would hide the cause.
+if [ -n "${FIRST_NODE_CRASH:-}" ] && node_crashed_without_failed_test && ! run_is_complete; then
+  echo "::error::Node itself crashed twice (exit $FIRST_NODE_CRASH, then $EXIT_CODE) and no test had failed. The tests are not repeated again: see web/vitest.wasm-code-gc.ts for the known cause (#10664)"
+  exit "$EXIT_CODE"
 fi
 
 # (4) No failure markers — but that alone is NOT enough to swallow: any abnormal

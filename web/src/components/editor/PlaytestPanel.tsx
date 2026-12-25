@@ -1,5 +1,6 @@
 'use client';
 
+import { onGameRestart } from '@/lib/gameSession/runningSession';
 import { useState, useCallback, useRef, useMemo, useEffect, useSyncExternalStore } from 'react';
 import {
   Play,
@@ -332,7 +333,16 @@ function RuntimeReplaySection({ botRunning }: { botRunning: boolean }) {
 
   useEffect(() => {
     if (!isPlaying) return;
+    // What was recorded before belongs to another game than what would follow.
+    const endRestarts = onGameRestart(() => {
+      if (!recorderRef.current?.isRecording()) return;
+      recorderRef.current.cancel();
+      recorderRef.current = null;
+      setIsRecording(false);
+      setError('The recording was cancelled, because the game started again. Select Record to record this game.');
+    });
     return () => {
+      endRestarts();
       recorderRef.current?.cancel();
       recorderRef.current = null;
     };

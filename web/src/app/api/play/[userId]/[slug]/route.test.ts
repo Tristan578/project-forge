@@ -312,7 +312,6 @@ describe('GET /api/play/[userId]/[slug]', () => {
   });
 
   it('returns game data with scene data on success', async () => {
-    // The second screen belongs to a scene that is not in the game (#10571).
     const sceneData = { entities: [], metadata: {}, sceneId: 's', gameUi: JSON.stringify({ screens: [{ id: 'a', sceneIds: null }, { id: 'secret', sceneIds: ['other'] }] }) };
     const userChain = mockDbChain([{ id: 'db-user-1', displayName: 'GameMaker' }]);
     const gameChain = mockDbChain([{
@@ -342,7 +341,7 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(data.game.slug).toBe('awesome-game');
     expect(data.game.version).toBe(3);
     expect(data.game.creatorName).toBe('GameMaker');
-    // Neither the screens nor the scene's id: the player does not use them yet (#10569).
+    // The player does not draw menus yet (#10650), so it gets none.
     expect(data.game.sceneData).toEqual({ entities: [], metadata: {} });
   });
 
