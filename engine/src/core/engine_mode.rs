@@ -448,6 +448,10 @@ pub fn restore_scene(
     meshes: &mut ResMut<Assets<Mesh>>,
     materials: &mut ResMut<Assets<StandardMaterial>>,
 ) {
+    // The state of the game ends here. A Stop and a Play can come in one update, and then
+    // no later system sees Edit.
+    commands.remove_resource::<super::game_components::GameComponentRuntime>();
+
     // 1. Collect existing entity IDs
     let existing_ids: Vec<String> = entity_query.iter().map(|(_, eid, ..)| eid.0.clone()).collect();
 

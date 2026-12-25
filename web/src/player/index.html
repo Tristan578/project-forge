@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>SpawnForge game player</title>
+    <link rel="stylesheet" href="player.css" />
+  </head>
+  <body>
+    <canvas id="play-canvas" tabindex="0" role="application" aria-label="Game"></canvas>
+    <button id="start" type="button" class="overlay" hidden>
+      <span class="play" aria-hidden="true"></span>
+      <span>Click to play</span>
+    </button>
+    <!-- The words are said by #status, which also takes the focus while the button is gone. -->
+    <div id="busy" class="overlay" aria-hidden="true" hidden>
+      <span class="spinner"></span>
+      <span>Starting engine...</span>
+    </div>
+    <p id="status" role="status" tabindex="-1"></p>
+    <script src="player.js"></script>
+  </body>
+</html>
