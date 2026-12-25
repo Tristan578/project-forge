@@ -4,13 +4,17 @@ import { useEffect, useState, useCallback } from 'react';
 import { AlertTriangle, Loader2, RefreshCw, X } from 'lucide-react';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { useEditorStore } from '@/stores/editorStore';
+import { isSetEditedSinceOpen, planFileSet, type SetChoice } from '@/lib/scenes/projectSet';
+import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { getWasmModule } from '@/hooks/useEngine';
 import { sceneDispatchFailureMessage } from '@/lib/scenes/engineDispatchThrew';
 import { describeSceneLoadRefusal, showSceneLoadRefusal } from '@/lib/scenes/sceneLoadRefusal';
-import { showError } from '@/lib/toast';
+import { cloudSession, keepRecoveryCopyHere } from '@/lib/projects/cloudScenes';
+import { showError, showPersistentInfo } from '@/lib/toast';
 import {
   loadAutoSaveEntry,
   deleteAutoSaveEntry,
+  holdRecoveryCopy,
   type AutoSaveEntry,
 } from '@/lib/storage/autoSave';
 
@@ -25,6 +29,8 @@ const STALE_THRESHOLD_MS = 24 * 60 * 60 * 1000; // 24 hours
 export function AutoSaveRecovery() {
   const projectId = useEditorStore((s) => s.projectId);
   const lastCloudSave = useEditorStore((s) => s.lastCloudSave);
+  const scenes = useEditorStore((s) => s.scenes);
+  const activeSceneId = useEditorStore((s) => s.activeSceneId);
   const loadScene = useEditorStore((s) => s.loadScene);
   const sceneLoadRefusal = useEditorStore((s) => s.sceneLoadRefusal);
   const setSceneName = useEditorStore((s) => s.setSceneName);
@@ -66,6 +72,35 @@ export function AutoSaveRecovery() {
         return;
       }
 
+      // The copy is based on an older version than the cloud's, whichever of the two is later.
+      const session = cloudSession(projectId);
+      const isLaterThanCloud = !lastCloudSave || savedAt > new Date(lastCloudSave).getTime();
+      // By another tab, which had an older version of the project open when it kept the copy.
+      const isOfOldTab = session !== null && loaded.basedOn !== undefined && loaded.basedOn !== session.revision && isLaterThanCloud;
+      if (session?.savedElsewhere || isOfOldTab) {
+        try {
+          const kept = keepRecoveryCopyHere(projectId, loaded);
+          if (kept === 'nothing new') {
+            void deleteAutoSaveEntry(projectId);
+            return;
+          }
+          if (kept === 'kept') {
+            void deleteAutoSaveEntry(projectId);
+            showPersistentInfo(
+              'The project was saved somewhere else after your last changes here. They are kept in this browser: '
+              + 'see "Only in this browser" in the Scene Browser, and the offers in the UI Builder and the Dialogue Editor.',
+              { id: 'recovery-kept' },
+            );
+            return;
+          }
+        } catch (error) {
+          console.error('[Scenes] The recovery copy could not be kept apart:', error);
+        }
+        // Never deleted unseen: the person decides about it below.
+        setEntry(loaded);
+        return;
+      }
+
       // Only offer recovery if the auto-save is newer than the last cloud save
       if (lastCloudSave) {
         const cloudSaveTime = new Date(lastCloudSave).getTime();
@@ -83,7 +118,10 @@ export function AutoSaveRecovery() {
     };
   }, [projectId, lastCloudSave]);
 
-  const handleRecover = useCallback(() => {
+  // Until the person answers, the stored copy may be the only one of their work.
+  useEffect(() => (entry ? holdRecoveryCopy() : undefined), [entry]);
+
+  const handleRecover = useCallback(async () => {
     if (!entry) return;
     // Guard: do not dispatch load_scene before the engine is initialised.
     // If we delete the auto-save entry before the engine is ready the backup is
@@ -100,9 +138,19 @@ export function AutoSaveRecovery() {
     // untouched when the restore is rejected, so this must not raise the
     // save-locking `sceneLoadError` banner over a working editor — the toast
     // below is the whole report and the current scene stays savable (#10056).
+    //
+    // The copy is this project as it was later, so its menus, HUDs and dialogue replace the
+    // ones that were opened. If the author has edited those since, they decide (#10571).
+    let projectSet: SetChoice | 'own' = 'own';
+    const plan = isSetEditedSinceOpen() ? planFileSet(entry.sceneJson, 'both', { scenes, activeSceneId }, 'recovery') : null;
+    if (plan?.differs) {
+      const choice = await useProjectSetChoiceStore.getState().ask({ source: 'recovery', ...plan });
+      if (choice === null) return;
+      projectSet = choice;
+    }
     let accepted: boolean;
     try {
-      accepted = loadScene(entry.sceneJson, { rejectionStrandsEditor: false });
+      accepted = loadScene(entry.sceneJson, { rejectionStrandsEditor: false, projectSet, isRecoveryCopy: true });
     } catch (error) {
       // A THROWN dispatch is re-raised after `loadScene` has locked saving
       // (#10079, #10202): the restore may have half-applied over the current
@@ -130,7 +178,7 @@ export function AutoSaveRecovery() {
     // Only delete the auto-save entry after successfully dispatching the load.
     void deleteAutoSaveEntry(entry.projectId);
     setEntry(null);
-  }, [entry, engineReady, loadScene, sceneLoadRefusal, setSceneName]);
+  }, [entry, engineReady, loadScene, sceneLoadRefusal, setSceneName, scenes, activeSceneId]);
 
   const handleDismiss = useCallback(() => {
     if (entry) {

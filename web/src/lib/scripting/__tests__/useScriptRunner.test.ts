@@ -8,6 +8,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import type { MockInstance } from 'vitest';
+import { useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { renderHook, act } from '@testing-library/react';
 
 // ---------------------------------------------------------------------------
@@ -79,11 +81,6 @@ const { mockPublishPlayTick, mockResetPlayTickBus } = vi.hoisted(() => ({
   mockResetPlayTickBus: vi.fn(),
 }));
 
-// Dialogue trees the `dialogue_set_variable` branch looks up. Held in a `let` so a
-// test can seed a tree without re-mocking the store.
-let mockDialogueTrees: Record<string, unknown> = {};
-const mockUpdateTree = vi.fn();
-
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: Object.assign(
     (selector: (s: Record<string, unknown>) => unknown) => {
@@ -105,6 +102,7 @@ vi.mock('@/stores/editorStore', () => ({
     },
     {
       getState: () => ({
+        engineMode: mockEngineMode,
         setHudElements: mockSetHudElements,
         setEngineMode: mockSetEngineMode,
         setGameCamera: mockSetGameCamera,
@@ -134,27 +132,6 @@ vi.mock('@/stores/editorStore', () => ({
   setPlayTickCallback: vi.fn((cb: ((data: unknown) => void) | null) => {
     mockPlayTickCallback = cb;
   }),
-}));
-
-// `getTree` is pulled through `importActual` rather than stubbed: it is the guard
-// under test for the `dialogue_set_variable` branch below, and a hand-written stub
-// is free to drift away from the real one. Its absence here was also latent — the
-// module imports `getTree`, so vitest's proxy would have thrown "No getTree export
-// is defined on the mock" the moment any test drove that branch.
-vi.mock('@/stores/dialogueStore', async () => ({
-  getTree: (await vi.importActual<typeof import('@/stores/dialogueStore')>(
-    '@/stores/dialogueStore',
-  )).getTree,
-  useDialogueStore: {
-    getState: () => ({
-      startDialogue: vi.fn(),
-      endDialogue: vi.fn(),
-      advanceDialogue: vi.fn(),
-      skipTypewriter: vi.fn(),
-      dialogueTrees: mockDialogueTrees,
-      updateTree: mockUpdateTree,
-    }),
-  },
 }));
 
 vi.mock('@/lib/audio/audioManager', () => ({
@@ -242,7 +219,7 @@ describe('useScriptRunner', () => {
     workerPostMessages = [];
     workerTerminated = false;
     mockPlayTickCallback = null;
-    mockDialogueTrees = {};
+    useDialogueStore.getState().loadTrees({});
     // The grounded registry is a module singleton shared by every test in this
     // file; a leftover entry would make a later assertion pass for the wrong
     // reason. Cleared through the hook's own export, not a private reset.
@@ -593,41 +570,53 @@ describe('useScriptRunner', () => {
     expect(mockWasmModule.handle_command).not.toHaveBeenCalled();
   });
 
-  it('writes dialogue_set_variable through for a real tree', () => {
+  it('starts Play without the dialogue that was open in the editor', () => {
+    const { rerender } = renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    const treeId = useDialogueStore.getState().addTree('Preview');
+    useDialogueStore.getState().startDialogue(treeId);
+    useDialogueStore.getState().setRuntimeVariable(treeId, 'gold', 2);
     mockEngineMode = 'play';
-    // `startNodeId` is required by `DialogueTree` and `getTree` refuses a tree
-    // missing it — a fixture without one is not a smaller tree, it is one the
-    // guard correctly declines, which would make this assertion fail for a
-    // reason that has nothing to do with the write it is pinning.
-    mockDialogueTrees = {
-      'tree-1': { id: 'tree-1', nodes: [], variables: { gold: 1 }, startNodeId: 'n1' },
-    };
-    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
-
-    act(() => {
-      latestWorker!.simulateMessage({
-        type: 'dialogue_set_variable', treeId: 'tree-1', key: 'gold', value: 2,
-      });
-    });
-
-    expect(mockUpdateTree).toHaveBeenCalledWith('tree-1', { variables: { gold: 2 } });
+    rerender();
+    expect(useDialogueStore.getState().runtime.isActive).toBe(false);
+    expect(useDialogueStore.getState().runtimeVariables).toEqual({});
   });
 
-  it('ignores a dialogue_set_variable naming an inherited tree id', () => {
-    // `treeId` comes out of a user script, so `dialogueTrees['__proto__']` is
-    // reachable. It is truthy, so the `if (tree)` gate alone let it through and the
-    // spread read `Object.prototype.variables` — undefined, so the write landed on
-    // a tree that does not exist. `getTree` gates on `Object.hasOwn` instead.
-    mockEngineMode = 'play';
+  it('says in the script console why a dialogue was stopped', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    useDialogueStore.getState().loadTrees({ t: {
+      id: 't', name: 'Loop', startNodeId: 'n', variables: {}, nodes: [{ id: 'n', type: 'action', actions: [], next: 'n' }],
+    } });
+    useDialogueStore.getState().startDialogue('t');
+    expect(mockAddScriptLog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      entityId: '*', level: 'error', message: expect.stringContaining('Dialogue "Loop" stopped at node "n"'),
+    }));
+  });
+
+  it('keeps what a script does to a dialogue in the running game, until Stop', () => {
+    mockEngineMode = 'play';
+    const tree = {
+      id: 'tree-1', name: 'T', variables: { gold: 1 }, startNodeId: 'n1',
+      nodes: [{ id: 'n1', type: 'text', speaker: 'N', text: 'Hi', next: null }],
+    } as DialogueTree;
+    const { rerender } = renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    useDialogueStore.getState().loadTrees({ 'tree-1': tree });
 
     act(() => {
-      latestWorker!.simulateMessage({
-        type: 'dialogue_set_variable', treeId: '__proto__', key: 'gold', value: 2,
-      });
+      latestWorker!.simulateMessage({ type: 'dialogue_set_variable', treeId: 'tree-1', key: 'gold', value: 2 });
+      // An id that names no tree must not make one.
+      latestWorker!.simulateMessage({ type: 'dialogue_set_variable', treeId: '__proto__', key: 'gold', value: 2 });
+      latestWorker!.simulateMessage({ type: 'dialogue_start', treeId: 'tree-1' });
     });
+    expect(useDialogueStore.getState().runtimeVariables).toEqual({ 'tree-1': { gold: 2 } });
+    expect(useDialogueStore.getState().runtime.isActive).toBe(true);
+    expect(useDialogueStore.getState().editedSinceLoad()).toBe(false);
 
-    expect(mockUpdateTree).not.toHaveBeenCalled();
+    mockEngineMode = 'edit';
+    rerender();
+    expect(useDialogueStore.getState().runtimeVariables).toEqual({});
+    expect(useDialogueStore.getState().runtime.isActive).toBe(false);
+    expect(useDialogueStore.getState().dialogueTrees['tree-1'].variables).toEqual({ gold: 1 });
   });
 
   it('routes audio_crossfade to audioManager', () => {
@@ -800,6 +789,27 @@ describe('useScriptRunner', () => {
       'cam-1',
       expect.objectContaining({ mode: 'firstPerson' }),
     );
+  });
+
+  it('ignores what a script sent before Stop, except its log', () => {
+    mockEngineMode = 'play';
+    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    const worker = latestWorker!;
+    mockEngineMode = 'edit';
+    mockWasmModule.handle_command.mockClear();
+
+    act(() => {
+      worker.simulateMessage({ type: 'camera_set_mode', mode: 'firstPerson' });
+      worker.simulateMessage({
+        type: 'commands',
+        commands: [{ cmd: 'camera_follow', entityId: 'player-1' }, { cmd: 'update_transform', entityId: 'e1' }],
+      });
+      worker.simulateMessage({ type: 'log', entityId: 'e1', level: 'info', message: 'the last words' });
+    });
+
+    expect(mockSetGameCamera).not.toHaveBeenCalled();
+    expect(mockWasmModule.handle_command).not.toHaveBeenCalled();
+    expect(mockAddScriptLog).toHaveBeenCalledWith(expect.objectContaining({ message: 'the last words' }));
   });
 
   it('handles camera_set_target message', () => {
@@ -1418,6 +1428,29 @@ describe('useScriptRunner', () => {
     rerender({ mode: 'edit' });
 
     expect(mockResetPlayTickBus).toHaveBeenCalledTimes(1);
+  });
+
+  // #10557: screens as scripts changed them must not outlive the Play session.
+  it('drops what scripts did to the game UI when play starts and when it stops', () => {
+    const ui = useUIBuilderStore.getState();
+    ui.loadScreens(null);
+    ui.createScreen('HUD');
+    ui.handleRuntimeScreenAction('show', 'HUD');
+    expect(useUIBuilderStore.getState().runtimeScreens).not.toBeNull();
+
+    const { rerender } = renderHook(
+      ({ mode }) => {
+        mockEngineMode = mode;
+        return useScriptRunner({ wasmModule: mockWasmModule });
+      },
+      { initialProps: { mode: 'play' as string } },
+    );
+    expect(useUIBuilderStore.getState().runtimeScreens).toBeNull();
+
+    ui.handleRuntimeScreenAction('show', 'HUD');
+    rerender({ mode: 'edit' });
+    expect(useUIBuilderStore.getState().runtimeScreens).toBeNull();
+    expect(useUIBuilderStore.getState().screens[0].visible).toBe(false);
   });
 
   it('resets the record/replay bus on unmount', () => {

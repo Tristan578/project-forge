@@ -19,7 +19,13 @@ use crate::bridge::events::emit_event;
 /// It has the world to itself, so that each request is checked against what the ones before
 /// it have done. With `Commands`, "A under B" and "B under A" in one frame both passed, and
 /// made a loop (#10629).
+///
+/// In the frame of Stop it leaves them for the next one. The history still belongs to the game
+/// then, and a move that the author made during Play could not be undone.
 pub fn apply_reparent_requests(world: &mut World) {
+    if world.get_resource::<HistoryStack>().is_some_and(HistoryStack::is_playing) {
+        return;
+    }
     let mut pending = world.resource_mut::<PendingCommands>();
     let requests = std::mem::take(&mut pending.reparent_requests);
     if requests.is_empty() {
@@ -129,7 +135,7 @@ fn process_reparent(world: &mut World, ids: &HashMap<String, Entity>, request: &
 /// Where in the `Children` of `parent` the place `wanted` is. A place counts only what the
 /// hierarchy shows, which has an `EntityId`. An imported model, a tilemap and an effect also
 /// have children without one. No place, or one past the end, is after all of them.
-fn place_in(world: &World, parent: Entity, wanted: Option<usize>) -> usize {
+pub(super) fn place_in(world: &World, parent: Entity, wanted: Option<usize>) -> usize {
     let children = world.get::<Children>(parent).map_or(&[][..], |children| children);
     let mut shown = (0..children.len()).filter(|index| world.entity(children[*index]).contains::<EntityId>());
     wanted.and_then(|wanted| shown.nth(wanted)).unwrap_or(children.len())
@@ -272,6 +278,25 @@ mod tests {
         world.insert_resource(HistoryStack::default());
         ask(&mut world, &[("a", Some("b"), None), ("b", Some("a"), None), ("a", None, None)]);
         assert!(!world.resource::<HistoryStack>().can_undo());
+    }
+
+    #[test]
+    fn a_move_in_the_frame_of_stop_waits_and_can_be_undone() {
+        use crate::core::engine_mode::EngineMode;
+        use crate::core::history::follow_engine_mode;
+        let (mut world, e) = world(&["a", "b"]);
+        world.insert_resource(HistoryStack::default());
+        world.insert_resource(EngineMode::Play);
+        world.run_system_cached(follow_engine_mode).unwrap();
+        // Stop comes after `First`, and the editor's systems run in the same frame.
+        world.insert_resource(EngineMode::Edit);
+        ask(&mut world, &[("b", Some("a"), None)]);
+        assert_eq!(parent(&world, e[1]), None);
+        world.run_system_cached(follow_engine_mode).unwrap();
+        ask(&mut world, &[]);
+        assert_eq!(parent(&world, e[1]), Some(e[0]));
+        step(&mut world, true);
+        assert_eq!(parent(&world, e[1]), None);
     }
 
     /// Neither can happen while the history is whole: these steps are made up.

@@ -32,7 +32,10 @@ paths:
 - Struct fields: `SelectionChangedEvent { selected_ids, primary_id, primary_name }` — NOT a unit struct. New systems must construct it properly
 
 ## History System
-- `UndoableAction` enum (31 variants): TransformChange, MultiTransformChange, Rename, Reparent, Spawn, Delete, Duplicate, VisibilityChange, MaterialChange, LightChange, PhysicsChange, ScriptChange, AudioChange, ReverbZoneChange, ParticleChange, ShaderChange, CsgOperation, TerrainChange, ExtrudeShape, LatheShape, ArrayEntity, CombineMeshes, JointChange, GameComponentChange, AnimationClipChange, SpriteChange, Physics2dChange, Physics2dToggle, Joint2dChange, TilemapChange, SkeletonChange
+- `UndoableAction` enum: TransformChange, MultiTransformChange, Rename, Reparent, Spawn, Delete, Duplicate, VisibilityChange, MaterialChange, LightChange, PhysicsChange, ScriptChange, AudioChange, ReverbZoneChange, ParticleChange, ShaderChange, CsgOperation, TerrainChange, ExtrudeShape, LatheShape, ArrayEntity, CombineMeshes, JointChange, GameComponentChange, AnimationClipChange, SpriteChange, Physics2dChange, Physics2dToggle, Joint2dChange, TilemapChange, SkeletonChange, GameCameraChange, ActiveGameCameraChange, QualityChange
+- **Despawning a parent despawns its children (#10579).** `Delete` records the whole tree, each object with its parent and its place (`core/entity_tree.rs`), as one step per delete request. A history arm that removes an entity calls `despawn_recorded(ids)`, never `despawn()`: a move that was not recorded (sent by a script, or lost) can leave an object under it that no step holds, and that object moves to the top level instead. A move by the author is a `Reparent` step (#10680)
+- While a game runs, `HistoryStack::push` keeps nothing but `QualityChange` (#10608), because Stop reverts the scene. `history::follow_engine_mode` sets that in `First`
+- A stream of camera commands (a slider, a cutscene preview) folds into one step per camera
 - Entity IDs preserved on undo/redo for reference stability
 - `GizmoInteractionState` tracks drag start/end for transform history
 
