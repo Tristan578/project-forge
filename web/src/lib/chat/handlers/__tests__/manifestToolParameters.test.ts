@@ -75,8 +75,8 @@ const NOT_USED: Record<string, readonly string[]> = {
  * compared. A new one needs a schema, or a place here.
  */
 const INNER_NAMES_NOT_COMPARED: Record<string, readonly string[]> = {
-  // These read the inner values by name from an untyped object, or hand it to
-  // `buildMaterialFromPartial` and `buildStoreComponent`. Compared by hand in #10647.
+  // These read the inner values one by one from an untyped object.
+  // `compoundInnerNames.test.ts` compares what they read.
   create_scene_from_description: ['entities', 'environment'],
   create_level_layout: ['ground', 'walls', 'obstacles', 'spawnPoints', 'goals'],
   configure_game_mechanics: ['customBindings', 'entityConfigs', 'physicsDefaults'],
