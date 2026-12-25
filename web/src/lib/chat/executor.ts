@@ -197,9 +197,10 @@ export async function executeToolCall(
       dispatchCommand: dispatch ?? (() => ({ success: false, error: 'The engine is not ready yet.' })),
       dispatchCommandBatch: batchDispatch ?? undefined,
     };
-    const handler = handlerRegistry[toolName];
+    // The name comes from the model. `constructor` and the like are no tools.
+    const handler = Object.hasOwn(handlerRegistry, toolName) ? handlerRegistry[toolName] : undefined;
 
-    if (handler) {
+    if (typeof handler === 'function') {
       const missing = await missingObjects(ctx, input);
       if (missing.length > 0) {
         return { success: false, error: `There is no object with id ${missing.join(', ')}. Nothing was changed. Take the ids from get_scene_graph.` };

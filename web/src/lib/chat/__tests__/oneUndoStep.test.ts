@@ -57,6 +57,13 @@ describe('what a tool of the assistant makes is one step of Undo', () => {
     expect(await undo('apply_style', { targetEntityIds: [], postProcessing: { bloomEnabled: true } })).toContain('effects such as bloom');
   });
 
+  it('takes no name for a tool that every object has', async () => {
+    for (const name of ['constructor', 'toString', '__proto__']) {
+      expect(await run(name, {})).toEqual({ success: false, error: `Unknown tool: ${name}` });
+    }
+    expect(commands()).toEqual([]);
+  });
+
   // Tools with many commands for one wish. One that is left out needs an Undo for each part.
   it('holds these tools', () => {
     expect([...ONE_UNDO_STEP.keys()].sort()).toEqual([
