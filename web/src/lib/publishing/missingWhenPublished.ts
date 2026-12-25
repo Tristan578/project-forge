@@ -9,7 +9,7 @@
 import { createImageCheck } from '@/lib/gameUi/images';
 
 export type MissingPart =
-  | 'models' | 'textures' | 'sound' | 'scripts' | 'menus' | 'conversations' | 'minimap' | 'keyScreens'
+  | 'models' | 'textures' | 'sound' | 'scripts' | 'menus' | 'minimap' | 'keyScreens'
   | 'menuImages' | 'otherScenes' | 'keyboard';
 
 export interface MissingWhenPublished {
@@ -22,6 +22,9 @@ export interface PublishedGamesToday {
   /** Whether published games run scripts now (`arePublishedScriptsOn`). Menus and conversations follow the same switch. */
   scriptsOn: boolean;
 }
+
+/** What the page of a published game can do. The pull requests that teach it more change this. */
+export const PUBLISHED_GAMES_TODAY: PublishedGamesToday = { scriptsOn: false };
 
 type Fields = Record<string, unknown>;
 const isRecord = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -39,7 +42,7 @@ function addTextures(found: Set<string>, value: unknown, depth = 0): void {
   }
 }
 
-/** Menus and conversations are stored as text inside the scene. What cannot be read counts as none. */
+/** Menus are stored as text inside the scene. What cannot be read counts as none. */
 function parsed(value: unknown): Fields {
   if (typeof value !== 'string') return isRecord(value) ? value : {};
   try {
@@ -77,8 +80,9 @@ export function missingWhenPublished(scene: unknown, { scriptsOn }: PublishedGam
     }
     for (const part of [materialData, spriteData, skeleton2dData]) addTextures(textures, part);
   }
+  if (isRecord(scene.environment) && typeof scene.environment.skyboxAssetId === 'string') textures.add(scene.environment.skyboxAssetId);
   if (models.size > 0) say('models', `${counted(models.size, 'imported model', 'imported models')} will be missing. Imported files are not published yet.`);
-  if (textures.size > 0) say('textures', `${counted(textures.size, 'image', 'images')} on objects, sprites or tiles will be missing. Imported files are not published yet.`);
+  if (textures.size > 0) say('textures', `${counted(textures.size, 'image', 'images')} on objects, sprites or tiles, or as the sky, will be missing. Imported files are not published yet.`);
 
   const scripts = entities.map(({ scriptData }) => scriptData)
     .flatMap((script) => (isRecord(script) && script.enabled === true && typeof script.source === 'string' ? [script.source] : []));
@@ -87,8 +91,6 @@ export function missingWhenPublished(scene: unknown, { scriptsOn }: PublishedGam
 
   const screens = ownScreens(scene);
   if (screens.length > 0 && !scriptsOn) say('menus', 'Menus and HUDs do not show in published games yet.');
-  const { trees } = parsed(scene.dialogue);
-  if (isRecord(trees) && Object.keys(trees).length > 0 && !scriptsOn) say('conversations', 'Conversations do not show in published games yet.');
 
   if (isRecord(scene.musicArrangement) || uses(/\bforge\s*\.\s*audio\b/) || entities.some(({ audioData }) => isRecord(audioData))) {
     say('sound', 'Sound and music do not play in published games yet.');

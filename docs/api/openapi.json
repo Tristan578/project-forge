@@ -92,6 +92,7 @@
           "status": { "type": "string", "enum": ["published", "unpublished", "processing"] },
           "version": { "type": "integer" },
           "url": { "type": "string", "example": "/play/user_xxx/my-awesome-game" },
+          "tags": { "type": "array", "items": { "type": "string" }, "description": "Only in the list of publications" },
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" }
         }
@@ -950,7 +951,9 @@
                   "description": { "type": "string" },
                   "sceneId": { "type": "string", "maxLength": 64, "description": "The scene that the game consists of. Default: the start scene of the project" },
                   "thumbnail": { "type": "string", "nullable": true, "description": "A data URL of a JPEG, PNG or WebP image, at most 200 KB. Without one, a game of the same scene keeps the image it has" },
-                  "thumbnailSceneId": { "type": "string", "maxLength": 64, "description": "The scene that the thumbnail shows. The image is dropped when the game consists of another one" }
+                  "thumbnailSceneId": { "type": "string", "maxLength": 64, "description": "The scene that the thumbnail shows. The image is dropped when the game consists of another one" },
+                  "saveRevision": { "type": "integer", "minimum": 0, "description": "The save to publish. Refused with 409 PROJECT_CHANGED when there is a newer one. Default: the last save" },
+                  "linesArePublic": { "type": "boolean", "description": "The person has been told that visitors can read every line of the conversations of the game, also those that no path reaches. Without true, a game that can start conversations is refused with 409 LINES_NOT_CONFIRMED" }
                 }
               }
             }
@@ -974,7 +977,7 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "description": "Publish limit reached for tier" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "description": "SCENE_NOT_READY: the scene is not in the cloud yet, or is empty" },
+          "409": { "description": "SCENE_NOT_READY: the scene is not in the cloud yet, or is empty. PROJECT_CHANGED: the project was saved again since. LINK_TAKEN: another published game of this person has the slug. LINES_NOT_CONFIRMED: visitors can read every line of its conversations, and the request does not say linesArePublic" },
           "413": { "description": "GAME_TOO_BIG: the scene, with the menus and conversations of the project, is over 4.4 MB. GAME_UI_TOO_LARGE: the menus and HUDs alone are over 2 MB" }
         }
       }
@@ -1010,13 +1013,20 @@
       "get": {
         "tags": ["Publishing"],
         "summary": "Check slug availability",
-        "description": "Checks whether a slug is available for the authenticated user (slugs are scoped per-user, not globally).",
+        "description": "Checks whether a slug is available for the authenticated user (slugs are scoped per-user, not globally). A slug that is taken, reserved or not valid comes with a free one.",
         "security": [{ "ClerkSession": [] }],
         "parameters": [
           {
             "name": "slug",
             "in": "query",
             "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "description": "The project to publish. The slug of its own game is available to it",
             "schema": { "type": "string" }
           }
         ],
@@ -1028,7 +1038,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "available": { "type": "boolean" }
+                    "available": { "type": "boolean" },
+                    "isThisGame": { "type": "boolean", "description": "The game of this project has the slug already" },
+                    "suggestion": { "type": "string", "description": "A free slug, when this one is not available" },
+                    "address": { "type": "string", "example": "/play/user_xxx/my-awesome-game" }
                   }
                 }
               }

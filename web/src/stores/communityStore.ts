@@ -222,8 +222,9 @@ export const useCommunityStore = create<CommunityState>((set, get) => ({
         method: 'POST',
       });
       if (!res.ok) {
-        const error = await res.json().then((body: { error?: unknown } | null) => body?.error, () => undefined);
-        throw new Error(typeof error === 'string' && error !== '' ? error : 'This game could not be copied. Try again.');
+        // It says why, such as a game that is too big or a plan without room for another project.
+        const answer = await res.json().catch(() => null) as { error?: unknown } | null;
+        throw new Error(typeof answer?.error === 'string' && answer.error !== '' ? answer.error : 'The game could not be copied. Try again.');
       }
 
       const data: { projectId: string; quarantinedScripts?: unknown } = await res.json();

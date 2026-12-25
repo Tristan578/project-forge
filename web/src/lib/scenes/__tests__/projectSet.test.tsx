@@ -23,6 +23,7 @@ import { exportGame } from '@/lib/export/exportEngine';
 import { openSceneFilePicker } from '@/lib/sceneFile';
 import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import { useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
+import { recoveryProjectOpening } from '@/lib/storage/autoSave';
 import { useEditorStore } from '@/stores/editorStore';
 import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { setSceneDispatcher } from '@/stores/slices/sceneSlice';
@@ -122,8 +123,9 @@ const oldList = (scenes: Record<string, SceneFileData | null>, updatedAt = OLD):
 /** Open a project the way the editor page does. */
 async function open(sceneData: unknown, projectId = P) {
   useEditorStore.setState({ projectId: null });
+  recoveryProjectOpening();
   editor().setProjectId(projectId);
-  editor().loadScene(JSON.stringify(sceneData), { projectSet: 'own' });
+  editor().loadScene(JSON.stringify(sceneData), { deferUntilEngineAttaches: true, projectSet: 'own' });
   openProjectSet({ projectId, sceneData, setScenes: editor().setScenes });
   await Promise.resolve();
 }

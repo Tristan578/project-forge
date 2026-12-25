@@ -111,6 +111,12 @@ vi.mock('@/lib/storage/publishedGameStorage', async (importOriginal) => ({
   readPublishedGameBundle: vi.fn(),
 }));
 
+vi.mock('@/lib/auth/api-auth', () => ({ authenticateClerkSession: async () => ({ ok: true, clerkId: currentUser.value.clerkId }) }));
+vi.mock('@/lib/auth/user-service', () => ({ getUserByClerkId: async () => currentUser.value }));
+vi.mock('@/lib/rateLimit', async (original) => ({ ...(await original<typeof import('@/lib/rateLimit')>()), rateLimit: async () => ({ allowed: true, remaining: 1, resetAt: 0 }) }));
+
+import { NextRequest } from 'next/server';
+import { GET as CHECK_LINK } from './check-slug/route';
 import { POST } from './route';
 
 interface PublishResponse {
@@ -365,7 +371,7 @@ describe('POST /api/publish — moderation hold against real Postgres', () => {
       );
 
       expect(res.status).toBe(403);
-      expect(res.json.error).toContain('Publish limit reached');
+      expect(res.json.error).toContain('Your plan has room for');
 
       // The 403 has to mean nothing was written. A refusal alongside a fresh
       // 'published' row is the bug wearing the fix's response body.
@@ -644,6 +650,37 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     expect((await stored(owner.id))[0].published_scene_data).toEqual({});
   });
 
+  it('publishes the save that the author means, and never over another game', async () => {
+    const owner = await seedUser(harness().neonSql, { tier: 'creator' });
+    const projectId = await seedProject(owner.id);
+    await harness().neonSql`UPDATE projects SET save_revision = 4 WHERE id = ${projectId}::uuid`;
+    expect(await publish(owner, validBody({ projectId, saveRevision: 3 }))).toMatchObject({ status: 409, json: { code: 'PROJECT_CHANGED' } });
+    expect(await stored(owner.id)).toEqual([]);
+    expect((await publish(owner, validBody({ projectId, saveRevision: 4 }))).status).toBe(200);
+    const other = await seedProject(owner.id);
+    expect(await publish(owner, validBody({ projectId: other }))).toMatchObject({ status: 409, json: { code: 'LINK_TAKEN' } });
+    expect(await stored(owner.id)).toHaveLength(1);
+    expect((await publish(owner, validBody({ projectId }))).status).toBe(200);
+    await harness().neonSql`UPDATE published_games SET status = 'unpublished' WHERE user_id = ${owner.id}::uuid`;
+    expect((await publish(owner, validBody({ projectId: other }))).status).toBe(200);
+  });
+
+  it('knows which links are free: not of other people, nor of games that were taken down', async () => {
+    const owner = await seedUser(harness().neonSql, { tier: 'creator' });
+    const other = await seedUser(harness().neonSql, { tier: 'creator' });
+    const projectId = await seedProject(owner.id);
+    const check = async (user: SeededUser, project: string) => {
+      currentUser.value = user;
+      return (await CHECK_LINK(new NextRequest(`http://localhost/api/publish/check-slug?slug=my-awesome-game&projectId=${project}`))).json();
+    };
+    await publish(owner, validBody({ projectId }));
+    expect(await check(owner, projectId)).toMatchObject({ available: true, isThisGame: true });
+    expect(await check(owner, randomUUID())).toMatchObject({ available: false, suggestion: 'my-awesome-game-2' });
+    expect(await check(other, randomUUID())).toEqual({ available: true, address: `/play/${other.clerkId}/my-awesome-game` });
+    await harness().neonSql`UPDATE published_games SET status = 'unpublished' WHERE user_id = ${owner.id}::uuid`;
+    expect(await check(owner, randomUUID())).toEqual({ available: true, address: `/play/${owner.clerkId}/my-awesome-game` });
+  });
+
   it('has a picture only of the scene that it consists of', async () => {
     const owner = await seedUser(harness().neonSql, { tier: 'creator' });
     const projectId = await seedProject(owner.id);
@@ -656,6 +693,11 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     };
     // Without a list the project has one scene, whatever the editor calls it.
     expect(await shown({ thumbnail: picture('only') })).toBe(picture('only'));
+    expect(await shown({ thumbnail: picture('same'), thumbnailSceneId: 'a' })).toBe(picture('same'));
+    // Unless both say which one it is, and they differ.
+    await harness().neonSql`UPDATE projects SET scene_data = '{"entities":[],"sceneId":"a"}'::jsonb WHERE id = ${projectId}::uuid`;
+    expect(await shown({ thumbnail: picture('a'), thumbnailSceneId: 'a' })).toBe(picture('a'));
+    expect(await shown({ thumbnail: picture('b'), thumbnailSceneId: 'b' })).toBe(picture('a'));
     await harness().neonSql`UPDATE projects SET scene_data = '{"entities":[],"sceneId":"a"}'::jsonb,
       scenes = ${JSON.stringify({ saveId: 's', openId: 'a', savedAt: 0, items })}::jsonb WHERE id = ${projectId}::uuid`;
     await harness().neonSql`INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${projectId}::uuid, ${version}, '{"entities":[]}'::jsonb, 15)`;
@@ -681,7 +723,7 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities: [], sceneId: 'a', dialogue })}::jsonb,
       scenes = ${JSON.stringify({ saveId: 's', openId: 'a', savedAt: 0, items })}::jsonb WHERE id = ${projectId}::uuid`;
     await harness().neonSql`INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${projectId}::uuid, ${version}, ${JSON.stringify({ entities: [talks, half] })}::jsonb, 2300100)`;
-    expect(await publish(owner, validBody({ projectId, linesArePublic: true }))).toMatchObject({ status: 413, json: { code: 'GAME_TOO_BIG', error: expect.stringContaining('4.4 MB') } });
+    expect(await publish(owner, validBody({ projectId, linesArePublic: true }))).toMatchObject({ status: 413, json: { code: 'GAME_TOO_BIG', error: expect.stringMatching(/4\.4 MB.*or shorten its menus and conversations/) } });
     expect(await stored(owner.id)).toEqual([]);
     expect((await publish(owner, validBody({ projectId, sceneId: 'a' }))).status).toBe(200);
   });

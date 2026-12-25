@@ -1,10 +1,12 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { missingInExport } from '@/lib/export/missingInExport';
-import { LINES_ARE_PUBLIC } from '@/lib/publishing/linesArePublic';
-import { useDialogueStore } from '@/stores/dialogueStore';
+import { conversationsInGame } from '@/lib/publishing/gameContents';
+import type { PublicConversation } from '@/lib/publishing/linesArePublic';
 import { useEditorStore } from '@/stores/editorStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { PublicLinesNotice } from './PublicLinesNotice';
 
 /** What will be missing in the exported game, and what its players can read, so that its creator knows it first. */
 export function ExportLimits({ id }: { id: string }) {
@@ -12,14 +14,17 @@ export function ExportLimits({ id }: { id: string }) {
   const audio = useEditorStore((s) => s.entityAudio);
   const sceneId = useEditorStore((s) => s.activeSceneId);
   const screens = useUIBuilderStore((s) => s.screens);
-  const components = useEditorStore((s) => s.allGameComponents);
-  const hasTrees = useDialogueStore((s) => Object.keys(s.dialogueTrees).length > 0);
-  const talks = hasTrees && (Object.values(scripts ?? {}).some(({ enabled, source }) => enabled && /dialogue/i.test(source))
-    || Object.values(components ?? {}).flat().some(({ type }) => type === 'dialogueTrigger'));
+  const [conversations, setConversations] = useState<PublicConversation[]>([]);
+  useEffect(() => {
+    let isOpen = true;
+    // By the function that publishing uses, which asks the engine for the scene.
+    void conversationsInGame(sceneId ?? undefined).then((names) => { if (isOpen) setConversations(names); });
+    return () => { isOpen = false; };
+  }, [sceneId]);
   const missing = missingInExport({
     scripts: scripts ?? {}, sounds: Object.keys(audio ?? {}).length, screens, sceneId: sceneId ?? null,
   });
-  if (missing.length === 0 && !talks) return null;
+  if (missing.length === 0 && conversations.length === 0) return null;
   return (
     <div id={id} role="note" className="rounded border border-amber-700/60 bg-amber-950/40 p-3 text-xs text-amber-100">
       {missing.length > 0 && (
@@ -30,7 +35,9 @@ export function ExportLimits({ id }: { id: string }) {
           </ul>
         </>
       )}
-      {talks && <p className={missing.length > 0 ? 'mt-2' : undefined}>{LINES_ARE_PUBLIC}</p>}
+      {conversations.length > 0 && (
+        <div className={missing.length > 0 ? 'mt-2' : undefined}><PublicLinesNotice conversations={conversations} button="Export" isExport /></div>
+      )}
     </div>
   );
 }

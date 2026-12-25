@@ -8,8 +8,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act, waitFor } from '@/test/utils/componentTestUtils';
 import { ExportDialog } from '../ExportDialog';
-import { LINES_ARE_PUBLIC } from '@/lib/publishing/linesArePublic';
-import { useDialogueStore } from '@/stores/dialogueStore';
+import { conversationsInGame } from '@/lib/publishing/gameContents';
 import { useEditorStore } from '@/stores/editorStore';
 
 vi.mock('@/stores/editorStore', () => ({
@@ -20,6 +19,8 @@ vi.mock('@/lib/export/exportEngine', () => ({
   exportGame: vi.fn(() => Promise.resolve(new Blob(['test']))),
   downloadBlob: vi.fn(),
 }));
+
+vi.mock('@/lib/publishing/gameContents', () => ({ conversationsInGame: vi.fn(async () => []) }));
 
 vi.mock('@/lib/export/presets', () => ({
   EXPORT_PRESETS: {
@@ -71,15 +72,13 @@ describe('ExportDialog', () => {
     cleanup();
   });
 
-  it('says that players can read the conversations that the game has', () => {
-    useDialogueStore.setState({ dialogueTrees: { talk: { id: 'talk', name: 'Talk', nodes: [], startNodeId: '', variables: {} } } });
-    for (const [source, isTold] of [['forge.dialogue.start("talk")', true], ['forge.log("x")', false]] as const) {
-      setupStore({ allScripts: { hero: { source, enabled: true } } });
-      render(<ExportDialog isOpen onClose={vi.fn()} />);
-      expect(screen.queryByText(LINES_ARE_PUBLIC) !== null).toBe(isTold);
-      cleanup();
-    }
-    useDialogueStore.setState({ dialogueTrees: {} });
+  it('names the conversations that players can read', async () => {
+    vi.mocked(conversationsInGame).mockResolvedValueOnce([{ id: 'talk', name: 'At the gate' }]);
+    setupStore();
+    render(<ExportDialog isOpen onClose={vi.fn()} />);
+    expect(await screen.findByText('At the gate')).toBeInTheDocument();
+    // Whatever published games do today.
+    expect(screen.getByRole('note')).toHaveTextContent('Players can read every line of these conversations');
   });
 
   it('says what of this game will be missing in the file', () => {

@@ -79,6 +79,8 @@ export function createConversationBox({ root, game, session, escape, opened, clo
   choices.setAttribute('role', 'group');
   choices.tabIndex = -1;
   const history = make('div', { display: 'none', marginBottom: '8px', paddingBottom: '8px', borderBottom: '1px solid #3f3f46', color: '#d4d4d8' });
+  // Whoever reads it, or scrolls with a tap, does not go on.
+  history.addEventListener('click', (event) => event.stopPropagation());
   const words = make('div', { overflowY: 'auto', minHeight: '0', padding: '12px 16px' }, history, speaker, line, choices);
   // Screen readers hear these from `spoken` and from the name of the group: once, and whole.
   for (const element of [speaker, line]) element.setAttribute('aria-hidden', 'true');

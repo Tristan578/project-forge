@@ -14,7 +14,7 @@ interface ChatMessageProps {
 export function ChatMessage({ message }: ChatMessageProps) {
   const [thinkingOpen, setThinkingOpen] = useState(false);
   /** toolCallId → the user's answer, held until every blocked call is answered. */
-  const [gatedDecisions, setGatedDecisions] = useState<Record<string, boolean>>({});
+  const [gatedDecisions, setGatedDecisions] = useState<Record<string, { approved: boolean; conversations?: string[] | undefined }>>({});
   const setMessageFeedback = useChatStore((s) => s.setMessageFeedback);
   const batchUndoMessage = useChatStore((s) => s.batchUndoMessage);
   const approveToolCalls = useChatStore((s) => s.approveToolCalls);
@@ -38,14 +38,14 @@ export function ChatMessage({ message }: ChatMessageProps) {
   // early would force the store's "an undecided gated call is denied" default
   // onto calls the user simply had not clicked yet.
   const gatedCalls = toolCalls.filter((tc) => tc.status === 'approval-required');
-  const recordGatedDecision = (id: string, approved: boolean) => {
-    const next = { ...gatedDecisions, [id]: approved };
+  const recordGatedDecision = (id: string, approved: boolean, conversations?: string[]) => {
+    const next = { ...gatedDecisions, [id]: { approved, conversations } };
     setGatedDecisions(next);
     if (gatedCalls.every((tc) => tc.id in next)) {
       setGatedDecisions({});
       void resumeAfterApproval(
         message.id,
-        gatedCalls.map((tc) => ({ toolCallId: tc.id, approved: next[tc.id] })),
+        gatedCalls.map((tc) => ({ toolCallId: tc.id, ...next[tc.id] })),
       );
     }
   };
@@ -128,9 +128,9 @@ export function ChatMessage({ message }: ChatMessageProps) {
               toolCall={tc}
               onApprove={() => approveToolCalls(message.id)}
               onReject={() => rejectToolCalls(message.id)}
-              onApproveGated={(id) => recordGatedDecision(id, true)}
+              onApproveGated={(id, conversations) => recordGatedDecision(id, true, conversations)}
               onDenyGated={(id) => recordGatedDecision(id, false)}
-              gatedDecision={gatedDecisions[tc.id]}
+              gatedDecision={gatedDecisions[tc.id]?.approved}
             />
           ))}
 

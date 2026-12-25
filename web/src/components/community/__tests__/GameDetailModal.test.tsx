@@ -5,6 +5,9 @@ import * as toasts from '@/lib/toast';
 import { GameDetailModal } from '../GameDetailModal';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
+import { showError } from '@/lib/toast';
+
+vi.mock('@/lib/toast', () => ({ showError: vi.fn() }));
 
 vi.mock('lucide-react', () => ({
   X: (props: Record<string, unknown>) => <span data-testid="x-icon" {...props} />,
@@ -206,6 +209,22 @@ describe('GameDetailModal', () => {
     // exact regression this guards against.
     expect(href).not.toMatch(/^https?:\/\//);
     expect(href).not.toContain('bundle.json');
+  });
+
+  it('says why a game could not be copied, and stays open', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const game = {
+      id: 'game-1', title: 'Big Game', description: null, authorName: 'Author', authorId: 'author-1', playCount: 0, likeCount: 0, avgRating: 0, ratingCount: 0,
+      ratingBreakdown: [], tags: [], cdnUrl: null, createdAt: '2024-01-01', comments: [],
+    };
+    mockFetch
+      .mockResolvedValueOnce(new Response(JSON.stringify({ game })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'This game is too big to copy.' }), { status: 413 }));
+    const onClose = vi.fn();
+    render(<GameDetailModal gameId="game-1" onClose={onClose} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Fork' }));
+    await waitFor(() => expect(showError).toHaveBeenCalledWith('This game is too big to copy.'));
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it.each([

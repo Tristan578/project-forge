@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures/editor.fixture';
 
+// The Publish button and its dialog are in publish-button.spec.ts.
 test.describe('Publish Flow @engine', () => {
   test.beforeEach(async ({ editor }) => {
     await editor.load();
@@ -13,22 +14,6 @@ test.describe('Publish Flow @engine', () => {
     });
     // Should start empty or be an array
     expect(Array.isArray(publications) || publications === undefined).toBe(true);
-  });
-
-  test('publish dialog can be opened from toolbar', async ({ page }) => {
-    // Look for publish/share button — must be present
-    const publishBtn = page
-      .locator('button[title*="Publish"], button[title*="Share"], button[title*="publish"]')
-      .first();
-
-    await expect(publishBtn).toBeVisible();
-    await publishBtn.click();
-
-    // Should see a dialog with publish-related content
-    const dialog = page
-      .locator('[class*="fixed"]')
-      .filter({ hasText: /publish|share|deploy/i });
-    await expect(dialog).toBeVisible();
   });
 
   test('publish store has required actions', async ({ page }) => {
@@ -58,57 +43,6 @@ test.describe('Publish Flow @engine', () => {
     expect(sceneName).toBeTruthy();
     expect(typeof sceneName).toBe('string');
     expect(sceneName.length).toBeGreaterThan(0);
-  });
-
-  test('publish flow validates slug length', async ({ page }) => {
-    // Open publish-related dialog — button must be present
-    const publishBtn = page
-      .locator('button[title*="Publish"], button[title*="Share"]')
-      .first();
-
-    await expect(publishBtn).toBeVisible();
-    await publishBtn.click();
-
-    // Find slug input and try short slug — must be present
-    const slugInput = page
-      .locator('input[placeholder*="slug"], input[name*="slug"]')
-      .first();
-    await expect(slugInput).toBeVisible();
-    await slugInput.fill('ab');
-
-    // Publish button should be disabled with slug < 3 chars
-    const publishActionBtn = page
-      .locator('button')
-      .filter({ hasText: /^publish$/i })
-      .first();
-    await expect(publishActionBtn).toBeVisible();
-    const isDisabled = await publishActionBtn.isDisabled();
-    expect(isDisabled).toBe(true);
-  });
-
-  test('publish flow auto-generates slug from title', async ({ page }) => {
-    const publishBtn = page
-      .locator('button[title*="Publish"], button[title*="Share"]')
-      .first();
-
-    await expect(publishBtn).toBeVisible();
-    await publishBtn.click();
-
-    // Find title input and enter a title — must be present
-    const titleInput = page
-      .locator('input[placeholder*="title"], input[name*="title"]')
-      .first();
-    const slugInput = page
-      .locator('input[placeholder*="slug"], input[name*="slug"]')
-      .first();
-
-    await expect(titleInput).toBeVisible();
-    await expect(slugInput).toBeVisible();
-    await titleInput.fill('My Awesome Game');
-
-    const slugValue = await slugInput.inputValue();
-    // Slug should be auto-generated (lowercased, hyphenated)
-    expect(slugValue).toMatch(/^[a-z0-9-]+$/);
   });
 
   test('scene can be exported via store action', async ({ page, editor }) => {

@@ -44,6 +44,7 @@ const OUTSIDE_HANDLERS: Readonly<Record<string, string>> = {
   'lib/chat/destructiveCommands.ts': 'the list of gated tools',
   'lib/mcp/bridgeAllowlist.ts': 'refuses load_scene over the MCP bridge',
   'lib/chat/approvalSummary.ts': 'describes them to the person',
+  'lib/scenes/sceneEdits.ts': 'compares the names of commands, and sends only an export',
   'lib/scenes/fileScripts.ts': 'turns the scripts of a picked file back on, from the button of its notice; load_scene shows that notice without the button',
 };
 

@@ -76,7 +76,7 @@ function onStart() {
 - Images have to be part of the project, and animated ones are not shown.
 - Minimaps do not work in Play yet.
 - A screen draws at most 1,000 widgets and grid cells at a time.
-- In a published game, menus and HUDs work as in Play, once scripts in published games are switched on. Conversations do not show there yet.
+- In a published game, menus, HUDs and [conversations](dialogue-system.md#in-a-published-game) work as in Play, once scripts in published games are switched on.
 
 ## Related
 - [Scripting](./scripting.md)

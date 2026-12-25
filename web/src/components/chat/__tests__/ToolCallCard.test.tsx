@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@/test/utils/componentTestUtils';
 import { ToolCallCard } from '../ToolCallCard';
+import { usePublishStore } from '@/stores/publishStore';
 import { TOOL_CALL_STATUSES, type ToolCallStatus, type ToolCallStatusName } from '@/stores/chatStore';
 
 vi.mock('lucide-react', () => ({
@@ -16,6 +17,10 @@ vi.mock('lucide-react', () => ({
   ShieldAlert: (props: Record<string, unknown>) => <span data-testid="shield-alert-icon" {...props} />,
   Ban: (props: Record<string, unknown>) => <span data-testid="ban-icon" {...props} />,
 }));
+
+const missingFromGame = vi.hoisted(() => vi.fn(async (_sceneId?: string): Promise<Array<{ part: string; text: string }> | null> => []));
+const conversationsInGame = vi.hoisted(() => vi.fn(async (_sceneId?: string): Promise<Array<{ id: string; name: string }>> => []));
+vi.mock('@/lib/publishing/gameContents', () => ({ missingFromGame, conversationsInGame, MISSING_IN_ANY_GAME: 'Some things are missing.' }));
 
 const sceneNodes: Record<string, { entityId: string; name: string }> = {
   'e-1': { entityId: 'e-1', name: 'Player' },
@@ -436,5 +441,74 @@ describe('ToolCallCard', () => {
       expect(document.querySelectorAll('button button')).toHaveLength(0);
       cleanup();
     });
+  });
+});
+
+describe('the question whether to publish', () => {
+  const toolCall = {
+    id: 'tc-p', name: 'publish_game', input: { title: 'Maze', slug: ' maze ' }, status: 'approval-required' as const, undoable: false, approvalId: 'a',
+    approvalPin: { game: { projectId: 'p', projectName: 'My project', startScene: null } },
+  };
+  const approve = () => screen.getByRole('button', { name: /^Approve/ });
+  const live = [{ projectId: 'p', slug: 'maze', status: 'published' }, { projectId: 'other', slug: 'maze', status: 'published' }];
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); usePublishStore.setState({ publications: [] }); });
+
+  it('cannot be approved until it is known whether people play a version now', async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => { answer = resolve; }));
+    const onApproveGated = vi.fn();
+    render(<ToolCallCard toolCall={toolCall} onApproveGated={onApproveGated} />);
+    expect(screen.getByTestId('approval-action').textContent).toContain('Checking whether');
+    expect(approve()).toHaveProperty('disabled', true);
+    // It can always be refused.
+    expect(screen.getByRole('button', { name: /^Deny/ })).toHaveProperty('disabled', false);
+    answer(new Response('{}', { status: 500 }));
+    const again = await screen.findByRole('button', { name: 'Check again' });
+    expect(screen.getByTestId('approval-action').textContent).toContain('It is not known whether');
+    expect(approve()).toHaveProperty('disabled', true);
+    fireEvent.click(again);
+    answer(new Response(JSON.stringify({ publications: live })));
+    await vi.waitFor(() => expect(approve()).toHaveProperty('disabled', false));
+    expect(screen.getByTestId('approval-action').textContent).toBe(
+      'Save the project "My project" and publish the game publicly as "Maze", at the link ending in "maze". This replaces the version that people play now',
+    );
+    fireEvent.click(approve());
+    expect(onApproveGated).toHaveBeenCalledExactlyOnceWith('tc-p');
+  });
+
+  it.each([
+    [[{ part: 'sound', text: 'Sound does not play.' }], 'Sound does not play.'],
+    [null, 'Some things are missing.'],
+  ])('says what the game will lack, and cannot be approved before that is known', async (parts, text) => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ publications: live })));
+    let answer: (missing: typeof parts) => void = () => {};
+    missingFromGame.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    render(<ToolCallCard toolCall={{ ...toolCall, approvalPin: { game: { ...toolCall.approvalPin.game, startScene: { id: 's1', name: 'One' } } } }} />);
+    await vi.waitFor(() => expect(screen.getByTestId('approval-action').textContent).toContain('This replaces the version'));
+    expect(missingFromGame).toHaveBeenLastCalledWith('s1');
+    expect(approve()).toHaveProperty('disabled', true);
+    expect(screen.getByRole('status').textContent).toBe('Checking what the published game will lack…');
+    answer(parts);
+    expect((await screen.findByTestId('approval-missing')).textContent).toContain(text);
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(approve()).toHaveProperty('disabled', false);
+  });
+
+  it('lists the conversations that others can read, and passes on which it has listed', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ publications: [] })));
+    conversationsInGame.mockResolvedValueOnce([{ id: 'gate', name: 'At the gate' }]);
+    const onApproveGated = vi.fn();
+    render(<ToolCallCard toolCall={toolCall} onApproveGated={onApproveGated} />);
+    await vi.waitFor(() => expect(approve()).toHaveProperty('disabled', false));
+    expect(screen.getByTestId('approval-lines').textContent).toMatch(/read every line.*At the gate.*you agree/);
+    fireEvent.click(approve());
+    expect(onApproveGated).toHaveBeenCalledExactlyOnceWith('tc-p', ['gate']);
+  });
+
+  it('is about the project that was open when it was asked', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ publications: live.slice(1) })));
+    render(<ToolCallCard toolCall={toolCall} />);
+    await vi.waitFor(() => expect(approve()).toHaveProperty('disabled', false));
+    expect(screen.getByTestId('approval-action').textContent).not.toContain('replaces');
   });
 });

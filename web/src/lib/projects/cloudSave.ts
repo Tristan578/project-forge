@@ -19,6 +19,10 @@ export interface CloudSaveResult {
   message?: string;
   /** Saved, but other scenes that the cloud lacks were left out. */
   isPartial?: boolean;
+  /** Which scenes the cloud has in another version than the author: these, or all but the open one. */
+  leftOut?: 'others' | string[];
+  /** The number of this save. Missing when a server from before has stored it. */
+  revision?: number;
   /** The project was saved in another tab or on another computer since. The author decides. */
   conflict?: {
     /** Pass it to `replaceNewerSave` to replace that save. */
@@ -46,8 +50,9 @@ async function send(url: string, body: string, tooBig: string): Promise<Response
   return response;
 }
 
-const tooBig = (name: string, more = '') =>
-  `${TRY_AGAIN} The scene ${quoted(name)} is too big${more}. Split it into smaller scenes, or remove large terrains and meshes.`;
+const tooBig = (name: string, isWithProject = false) =>
+  `${TRY_AGAIN} The scene ${quoted(name)} is too big${isWithProject ? ', together with the menus and conversations of the project' : ''}. `
+  + `Split it into smaller scenes, ${isWithProject ? 'remove large terrains and meshes, or shorten its menus and conversations' : 'or remove large terrains and meshes'}.`;
 
 /** Which part of a scene holds text that the database refuses, in words for the author. */
 function describeUnstorable(scene: { entities?: unknown }): string {
@@ -96,7 +101,7 @@ function take(projectId: string, name: string, sceneData: SceneFileData): Taken 
   }
 }
 
-async function saveAll(session: CloudSession, name: string, { sceneData, mine, list, before, reason }: Taken): Promise<CloudSaveResult> {
+async function saveAll(session: CloudSession, { sceneData, mine, list, before, reason }: Taken): Promise<CloudSaveResult> {
   const { projectId } = session;
   const openId = readSceneId(sceneData);
   // Without a list this only finds out who has saved, or stores the open scene when nothing else fits here.
@@ -150,8 +155,8 @@ async function saveAll(session: CloudSession, name: string, { sceneData, mine, l
     session.unconfirmed.add(saveId);
     const response = await send(
       `/api/projects/${projectId}`,
-      JSON.stringify({ name, sceneData, baseRevision: session.revision, baseUpdatedAt: session.updatedAt, saveId, openVersion, scenes }),
-      tooBig(mine.name, ', together with the menus and conversations of the project'),
+      JSON.stringify({ sceneData, baseRevision: session.revision, baseUpdatedAt: session.updatedAt, saveId, openVersion, scenes }),
+      tooBig(mine.name, true),
     );
     const answer = await response.json().catch(() => null) as {
       saveRevision?: number; updatedAt?: string; code?: string;
@@ -181,7 +186,7 @@ async function saveAll(session: CloudSession, name: string, { sceneData, mine, l
         + 'See the Scene Browser.';
       if (scenes === undefined) {
         return {
-          ok: true, savedAt, isPartial: true,
+          ok: true, savedAt, isPartial: true, leftOut: 'others', revision: answer.saveRevision,
           message: isUpdating ? `${BY_OLD_SERVER} ${leftOut}`.trim() : `Only the open scene, ${quoted(mine.name)}, and the menus and conversations were saved. Changes to other scenes are not in the cloud. ${reason} ${leftOut}`.trim(),
         };
       }
@@ -191,13 +196,13 @@ async function saveAll(session: CloudSession, name: string, { sceneData, mine, l
         isFirst ? `All ${scenes.length} scenes of this project are now in the cloud. Until now it had only the open one.` : '',
         leftOut === '' ? '' : `The project was saved, but not everything that this browser has. ${leftOut}`,
       ].filter(Boolean).join(' ');
-      return { ok: true, savedAt, ...(leftOut === '' ? {} : { isPartial: true }), ...(message === '' ? {} : { message }) };
+      return { ok: true, savedAt, revision: answer.saveRevision, ...(leftOut === '' ? {} : { isPartial: true, leftOut: withoutRoom.map(({ id }) => id) }), ...(message === '' ? {} : { message }) };
     }
     if (response.ok) {
       // A server from before, while a release is rolled out or back. It has stored the open scene and nothing else.
       session.unconfirmed.clear();
       session.updatedAt = Date.parse(answer?.updatedAt ?? '');
-      return { ok: true, savedAt: answer?.updatedAt ?? new Date().toISOString(), isPartial: true, message: BY_OLD_SERVER };
+      return { ok: true, savedAt: answer?.updatedAt ?? new Date().toISOString(), isPartial: true, leftOut: 'others', message: BY_OLD_SERVER };
     }
     // From 500 on, nobody knows whether it was stored.
     if (response.status < 500) session.unconfirmed.delete(saveId);
@@ -242,14 +247,14 @@ function hasOtherScenes(projectId: string): boolean {
 }
 
 /** A server from before, which stores the open scene and nothing else. */
-async function saveOpenScene(projectId: string, name: string, sceneData: unknown): Promise<CloudSaveResult> {
+async function saveOpenScene(projectId: string, sceneData: unknown): Promise<CloudSaveResult> {
   const res = await fetch(`/api/projects/${projectId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, sceneData }),
+    body: JSON.stringify({ sceneData }),
   });
   if (res.ok) {
-    return { ok: true, savedAt: new Date().toISOString(), ...(hasOtherScenes(projectId) ? { isPartial: true, message: BY_OLD_SERVER } : {}) };
+    return { ok: true, savedAt: new Date().toISOString(), ...(hasOtherScenes(projectId) ? { isPartial: true, leftOut: 'others' as const, message: BY_OLD_SERVER } : {}) };
   }
   const text = await res.text().catch(() => '');
   return {
@@ -268,7 +273,7 @@ let last: Promise<unknown> = Promise.resolve();
  * Save the open scene, and all other scenes of the project that have changed.
  *
  * @param projectId - The project's database ID
- * @param name - Scene/project name to store
+ * @param name - The name of the open scene, for messages. The project keeps its own, which the dashboard changes (#10669).
  * @param sceneJson - Serialized scene JSON string from the engine
  * @param arrangement - The music arrangement to persist alongside the scene (#9854), under a
  *   namespaced key in the same `sceneData`; `null`/empty leaves no arrangement behind.
@@ -297,9 +302,9 @@ export async function saveSceneToCloud(
   if (session && isScene) {
     // Now, because the author can go on to another scene while this save waits or runs.
     const taken = take(projectId, name, sceneData as SceneFileData);
-    run = () => saveAll(session, name, taken);
+    run = () => saveAll(session, taken);
   } else {
-    run = () => saveOpenScene(projectId, name, sceneData);
+    run = () => saveOpenScene(projectId, sceneData);
   }
   const result = last.then(run).catch((error: unknown): CloudSaveResult => ({
     ok: false,
