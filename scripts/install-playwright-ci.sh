@@ -2,8 +2,8 @@
 # Bound and retry Playwright's apt/browser installation in CI (#9303).
 #
 # Usage: install-playwright-ci.sh browsers|deps [browser ...]
-# The browser list defaults to chromium; the cross-browser job passes
-# `chromium firefox webkit` (#9610).
+# The browser list defaults to chromium; each cross-browser job passes the one
+# engine of its project (#9610).
 #
 # Environment:
 #   PLAYWRIGHT_INSTALL_BUDGET_SECONDS  wall-clock budget for all attempts and
@@ -51,9 +51,9 @@ MAX_ATTEMPTS=5
 # refused for want of five.
 #
 # 660s is the default for the 12-minute steps (660 + 45 <= 720). The
-# cross-browser job installs the apt deps of three engines, so it sets
-# PLAYWRIGHT_INSTALL_BUDGET_SECONDS on its two install steps ("Install
-# Playwright browsers (chromium, firefox, webkit)" and "Install Playwright OS
+# cross-browser job installs WebKit's many apt deps, so it sets
+# PLAYWRIGHT_INSTALL_BUDGET_SECONDS on its two install steps ("Install the
+# Playwright browser of this project" and "Install Playwright OS
 # deps (cache hit)" in the E2E Cross-Browser job of .github/workflows/ci.yml),
 # each with a step timeout sized to match. Set it on the step, never at job or
 # workflow level: the suite pairs each budget with its own step's timeout and
@@ -112,6 +112,30 @@ LOCK_LOG_EVERY_SECONDS=30
 # probe and apt-get taking the lock.
 APT_CONF_DIR="${APT_CONF_DIR:-/etc/apt/apt.conf.d}"
 APT_LOCK_TIMEOUT_SECONDS="${APT_LOCK_TIMEOUT_SECONDS:-180}"
+
+# WHY THE PACKAGES ARE DOWNLOADED FIRST, ON THEIR OWN (2026-12-24)
+#
+# In jobs 159079228435 and 159258831657 the holder that "still held the dpkg
+# lock after 600s" was this script's own apt-get, from attempt 1. It was not
+# installing yet: Azure's Ubuntu mirror sent a 3.7 MB package in 140 s and more,
+# and 140 MB were due. The runner image lists a second mirror in
+# /etc/apt/apt-mirrors.txt, but apt moves on only from a mirror that sends
+# NOTHING for 15 s, and this one kept trickling. (No update service is
+# involved: the image has unattended-upgrades and the apt timers removed.)
+#
+# So the download is its own step, with a short limit: of 110 measured install
+# steps, 109 were done within 41 s, download and all, and the other took 531 s.
+# A download that reaches the limit is stopped, the first mirror is taken off
+# the list, and the next one continues; what has arrived stays in apt's cache.
+# Stopping apt-get HERE is safe, unlike in "options weighed and rejected"
+# above: with --download-only it unpacks nothing. And `timeout` runs as root,
+# so no orphan is left with the lock.
+#
+# This step only makes the install faster. Whatever it could not fetch, the
+# attempts below fetch, and their result is the only one that counts.
+APT_MIRRORS_FILE="${APT_MIRRORS_FILE:-/etc/apt/apt-mirrors.txt}"
+APT_UPDATE_SECONDS=60
+APT_DOWNLOAD_SECONDS=120
 
 mode="${1:-}"
 if [ $# -gt 0 ]; then shift; fi
@@ -257,6 +281,69 @@ wait_for_dpkg_lock() {
   done
 }
 
+as_root() {
+  if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo -n "$@"; fi
+}
+
+bounded_apt() {
+  local limit="$1"
+  shift
+  as_root timeout --signal=TERM --kill-after=15s "${limit}s" apt-get "$@"
+}
+
+# Take the first mirror off the list. Fails when no other one would be left.
+drop_first_mirror() {
+  local mirrors rest
+  mirrors="$(grep -E '^[[:space:]]*https?://' "$APT_MIRRORS_FILE")"
+  rest="$(sed 1d <<<"$mirrors")"
+  if [ -z "$rest" ]; then return 1; fi
+  if ! printf '%s\n' "$rest" | as_root tee "$APT_MIRRORS_FILE" >/dev/null; then return 1; fi
+  echo "::notice::install-playwright-ci: ${mirrors%%[[:space:]]*} did not deliver in time; going on with ${rest%%[[:space:]]*}"
+}
+
+# Fetch the packages Playwright is about to install into apt's cache. Always
+# returns 0: see "WHY THE PACKAGES ARE DOWNLOADED FIRST" above.
+download_packages() {
+  local report packages=() begun
+  if [ ! -r "$APT_MIRRORS_FILE" ]; then
+    echo "install-playwright-ci: no $APT_MIRRORS_FILE; not downloading ahead (no second mirror to switch to)"
+    return 0
+  fi
+  if [ "$(id -u)" -ne 0 ] && ! sudo -n true >/dev/null 2>&1; then
+    echo "::warning::install-playwright-ci: no root and no passwordless sudo; not downloading ahead"
+    return 0
+  fi
+  while :; do
+    if [ $(( $(now) - started_at + APT_UPDATE_SECONDS + APT_DOWNLOAD_SECONDS + MIN_ATTEMPT_SECONDS )) -gt "$TOTAL_BUDGET_SECONDS" ]; then
+      echo "install-playwright-ci: too little of the budget is left to download ahead"
+      return 0
+    fi
+    begun="$(now)"
+    if bounded_apt "$APT_UPDATE_SECONDS" update; then
+      # Exits 1 and lists the packages, indented, when any is missing.
+      report="$(npx playwright install-deps --dry-run "${browsers[@]}" 2>&1)"
+      read -r -d '' -a packages < <(sed -nE 's/^  ([a-z0-9][a-z0-9.+-]*(:[a-z0-9]+)?)$/\1/p' <<<"$report")
+      if [ "${#packages[@]}" -eq 0 ]; then
+        if grep -q '^All system dependencies are installed' <<<"$report"; then
+          echo "install-playwright-ci: every OS package is already installed"
+        else
+          echo "::warning::install-playwright-ci: could not read the list of missing OS packages; not downloading ahead"
+          printf '%s\n' "$report"
+        fi
+        return 0
+      fi
+      if bounded_apt "$APT_DOWNLOAD_SECONDS" install -y --no-install-recommends --download-only "${packages[@]}"; then
+        echo "install-playwright-ci: ${#packages[@]} OS packages downloaded in $(( $(now) - begun ))s"
+        return 0
+      fi
+    fi
+    if ! drop_first_mirror; then
+      echo "::warning::install-playwright-ci: the OS packages could not be downloaded ahead, and there is no other mirror"
+      return 0
+    fi
+  done
+}
+
 configure_apt_lock_wait
 
 cd "$REPO_ROOT/web" || {
@@ -274,6 +361,7 @@ for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
     echo "::error::Playwright ${mode} install: the dpkg lock is still held by ${LOCK_HOLDERS} after waiting ${max_wait}s, leaving under ${MIN_ATTEMPT_SECONDS}s of the ${TOTAL_BUDGET_SECONDS}s budget; not starting an apt-get that would fight it" >&2
     break
   fi
+  if [ "$attempt" -eq 1 ]; then download_packages; fi
   elapsed=$(( $(now) - started_at ))
   remaining=$((TOTAL_BUDGET_SECONDS - elapsed))
   if [ "$attempt" -gt 1 ] && [ "$remaining" -lt "$MIN_ATTEMPT_SECONDS" ]; then
