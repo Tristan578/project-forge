@@ -8249,16 +8249,22 @@
             "description": "Character controller settings",
             "properties": {
               "speed": {
-                "type": "number"
+                "type": "number",
+                "description": "Metres per second (default: 7)",
+                "default": 7
               },
               "jumpHeight": {
-                "type": "number"
+                "type": "number",
+                "description": "Height of a jump in metres (default: 1.03)",
+                "default": 1.03
               },
               "canDoubleJump": {
-                "type": "boolean"
+                "type": "boolean",
+                "default": false
               },
               "gravityScale": {
-                "type": "number"
+                "type": "number",
+                "default": 1
               }
             }
           },

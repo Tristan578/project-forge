@@ -777,10 +777,6 @@ export function GameComponentInspector() {
     let component: GameComponentData;
     switch (typeName) {
       case 'character_controller':
-        // Project-type aware: the engine's own `Default` (jumpHeight 8) is the
-        // value the 2D legacy path's rise-rate arithmetic was tuned against, and
-        // shipping it into a 3D project asked the kinematic path for an
-        // eight-metre apex — a 2.6-second hang time (PF-1228).
         component = {
           type: 'characterController',
           characterController: defaultCharacterController(),

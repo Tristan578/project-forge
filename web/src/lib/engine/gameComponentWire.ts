@@ -306,7 +306,7 @@ export function parseGameComponentWire(payload: {
  * component arrives FLAT, with the struct's own camelCase fields sitting beside a
  * `type` discriminant:
  *
- *     { type: 'characterController', speed: 5, jumpHeight: 8, gravityScale: 1, canDoubleJump: false }
+ *     { type: 'characterController', speed: 7, jumpHeight: 1.03, gravityScale: 1, canDoubleJump: false }
  *
  * That is neither of this module's two vocabularies. It carries the store's
  * discriminant and the engine's field names, and the payload is not nested under a
@@ -973,6 +973,15 @@ export function buildStoreComponentWithReport(
     : { component, corrections: sink.corrections, supplied: sink.supplied };
 }
 
+/**
+ * What a character has when nobody says otherwise: in the inspector, from the assistant, and in
+ * the engine, whose `CharacterControllerData::default()` the test compares with this. The jump is
+ * in metres.
+ */
+export const CHARACTER_CONTROLLER_DEFAULTS: Readonly<CharacterControllerData> = {
+  speed: 7, jumpHeight: 1.03, gravityScale: 1, canDoubleJump: false,
+};
+
 function buildComponent(
   name: string,
   rawProps: Record<string, unknown>,
@@ -985,10 +994,10 @@ function buildComponent(
       return {
         type: 'characterController',
         characterController: {
-          speed: f.num('speed', 5, ENGINE_PROP_RANGES.character_controller.speed),
-          jumpHeight: f.num('jumpHeight', 8, ENGINE_PROP_RANGES.character_controller.jumpHeight),
-          gravityScale: f.num('gravityScale', 1, ENGINE_PROP_RANGES.character_controller.gravityScale),
-          canDoubleJump: f.bool('canDoubleJump', false),
+          speed: f.num('speed', CHARACTER_CONTROLLER_DEFAULTS.speed, ENGINE_PROP_RANGES.character_controller.speed),
+          jumpHeight: f.num('jumpHeight', CHARACTER_CONTROLLER_DEFAULTS.jumpHeight, ENGINE_PROP_RANGES.character_controller.jumpHeight),
+          gravityScale: f.num('gravityScale', CHARACTER_CONTROLLER_DEFAULTS.gravityScale, ENGINE_PROP_RANGES.character_controller.gravityScale),
+          canDoubleJump: f.bool('canDoubleJump', CHARACTER_CONTROLLER_DEFAULTS.canDoubleJump),
         },
       };
     }

@@ -3,7 +3,9 @@ import {
   defaultCharacterController,
   jumpHeightSliderMax,
 } from '../characterControllerDefaults';
+import { DEFAULT_PRESET_KEY, characterControllerFromProfile } from '@/lib/game-creation/physicsProfileResolution';
 import {
+  PHYSICS_PRESETS,
   jumpAirtimeSeconds,
   maxApexHeightForAirtime,
   MAX_JUMP_AIRTIME_SECONDS,
@@ -12,11 +14,11 @@ import {
 /**
  * What a manually-added CharacterController starts with, and how far its Jump
  * Height slider goes (PF-1228, #10378). The number is a height in metres, so the
- * engine's default of 8 is a jump with 2.6 seconds in the air. Nothing could
+ * engine's former default of 8 was a jump with 2.6 seconds in the air. Nothing could
  * report it: a large height is a perfectly valid height.
  */
 describe('defaultCharacterController', () => {
-  it('gives a jump that lands soon, derived from the default preset', () => {
+  it('gives a jump that lands soon, and the character of the default preset', () => {
     const d = defaultCharacterController();
 
     // Full key set, not `objectContaining`: an invented key sitting alongside
@@ -35,6 +37,10 @@ describe('defaultCharacterController', () => {
     // v^2/2g = 1.032 m. Computed here by hand rather than by calling the same
     // helper the module calls, so this is a pin and not a restatement.
     expect(d.jumpHeight).toBeCloseTo(1.03, 2);
+    const generated = characterControllerFromProfile(PHYSICS_PRESETS[DEFAULT_PRESET_KEY]);
+    expect(d.speed).toBe(generated.speed);
+    expect(d.gravityScale).toBe(generated.gravityScale);
+    expect(d.jumpHeight).toBeCloseTo(generated.jumpHeight, 2);
   });
 
   it('keeps the jump inside the airtime cap the generated path enforces', () => {

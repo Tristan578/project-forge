@@ -1130,7 +1130,7 @@ describe('create_scene_from_description', () => {
         'id-Player',
         {
           type: 'characterController',
-          characterController: { speed: 5, jumpHeight: 8, gravityScale: 1, canDoubleJump: false },
+          characterController: { speed: 7, jumpHeight: 1.03, gravityScale: 1, canDoubleJump: false },
         },
       );
       // The Player must be a DYNAMIC body — that is what generates the collision
@@ -1548,7 +1548,7 @@ describe('create_scene_from_description', () => {
         spawnEntity: vi.fn(() => 'char-1'),
       });
 
-      expect(controllerFrom(store).speed).toBe(5);
+      expect(controllerFrom(store).speed).toBe(7);
     });
 
     // Each compound tool reaches the builders by its own path, and the defect
