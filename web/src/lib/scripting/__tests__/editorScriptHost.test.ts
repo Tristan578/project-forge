@@ -6,6 +6,7 @@ import { getLatestPlayTick, publishPlayTick, resetPlayTickBus } from '@/lib/play
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
 import type { GameCameraData } from '@/stores/slices/types';
+import * as toasts from '@/lib/toast';
 import { createEditorSessionHost, resetEditorSession } from '../editorScriptHost';
 
 const store = () => useEditorStore.getState();
@@ -34,6 +35,24 @@ describe('the editor as a place to play in', () => {
     useDialogueStore.setState({ runtime: { ...useDialogueStore.getState().runtime, isActive: true } });
     publishPlayTick({ entities: {}, inputState: { pressed: {}, axes: {} }, elapsedMs: 1 });
   };
+
+  it('takes the messages about slow scripts away with the next Play', () => {
+    const warning = vi.spyOn(toasts, 'showPersistentWarning').mockImplementation(() => {});
+    const dismiss = vi.spyOn(toasts, 'dismissToast').mockImplementation(() => {});
+    host.begin(false);
+    dismiss.mockClear();
+    host.scripts()!.output.scriptsSlow!(['Hero']);
+    host.scripts()!.output.scriptsSlow!(['Hero', 'Door']);
+    expect(warning.mock.calls.map(([message]) => message)).toEqual([expect.stringContaining('The script of "Hero" is slow'), expect.stringContaining('Those of "Hero" and "Door" take the most time')]);
+    const ids = warning.mock.calls.map(([, { id }]) => id);
+    host.begin(false);
+    expect(dismiss.mock.calls.map(([id]) => id)).toEqual(expect.arrayContaining(ids));
+    dismiss.mockClear();
+    host.begin(false);
+    expect(dismiss.mock.calls.map(([id]) => id)).toEqual(['stopped-scripts']);
+    warning.mockRestore();
+    dismiss.mockRestore();
+  });
 
   it('starts again with nothing of the last game', () => {
     play();

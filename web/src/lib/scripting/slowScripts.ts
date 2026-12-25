@@ -4,6 +4,7 @@
  * - A script is stopped when, over five seconds of play, it took nearly all of the time itself
  *   and the game managed fewer than four updates a second.
  * - One that is only a burden is reported once, and goes on.
+ * - Scripts that are a burden only together are reported once too, the slowest first.
  *
  * What is not play does not count: a pause, a tab in the background and a computer that sleeps
  * are at most one long update, and one is never enough. A script that never answers is for the
@@ -20,8 +21,15 @@ export const MIN_UPDATES_PER_SECOND = 4;
 /** The share at which the author hears of it. */
 export const WARN_SHARE = 0.5;
 
+/** Scripts are slow together only when the game shows it. */
+export const SMOOTH_UPDATES_PER_SECOND = 30;
+/** How many of the scripts that are slow together are named. */
+export const NAMED_TOGETHER = 3;
+
 export interface SlowScript {
   entityId: string;
+  /** The next slowest, when no script is slow alone. */
+  others?: string[];
   isStopped: boolean;
   /** The updates that the game managed in a second. */
   updatesPerSecond: number;
@@ -45,6 +53,7 @@ export function createSlowScripts(): SlowScripts {
   /** In all of the time that is judged next. */
   let taken = new Map<string, number>();
   const reported = new Set<string>();
+  let isSumReported = false;
 
   const startWindow = () => {
     played = updates = 0;
@@ -72,6 +81,13 @@ export function createSlowScripts(): SlowScripts {
         reported.add(entityId);
         return [{ entityId, isStopped: false, updatesPerSecond }];
       });
+      const slowest = [...taken].sort((a, b) => b[1] - a[1]);
+      const sum = slowest.reduce((all, [, ms]) => all + ms, 0);
+      if (!isSumReported && updatesPerSecond < SMOOTH_UPDATES_PER_SECOND && sum >= WARN_SHARE * played && slowest[0][1] < WARN_SHARE * played) {
+        isSumReported = true;
+        const [first, ...others] = slowest.slice(0, NAMED_TOGETHER).map(([entityId]) => entityId);
+        found.push({ entityId: first, others, isStopped: false, updatesPerSecond });
+      }
       startWindow();
       return found;
     },
@@ -79,6 +95,7 @@ export function createSlowScripts(): SlowScripts {
       lastTick = null;
       running = new Map();
       reported.clear();
+      isSumReported = false;
       startWindow();
     },
   };

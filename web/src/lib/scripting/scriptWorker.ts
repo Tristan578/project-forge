@@ -424,14 +424,16 @@ function runLimited(entityId: string, name: string, run: () => void): boolean {
 
 /** Stop the scripts that leave the game no time, and name those that are a burden. */
 function judgeSlowScripts() {
-  for (const { entityId, isStopped, updatesPerSecond } of slowScripts.tick(performance.now())) {
+  for (const { entityId, others, isStopped, updatesPerSecond } of slowScripts.tick(performance.now())) {
     const post = (message: Record<string, unknown>) => (self as unknown as Worker).postMessage({ entityId, ...message });
     const rate = `${updatesPerSecond.toFixed(1)} updates a second`;
     if (isStopped) {
       post({ type: 'script_timeout', hookName: 'onUpdate or a callback', message: `For five seconds it took nearly all the time, and the game managed only ${rate}.` });
       removeScripts([entityId]);
     } else {
-      post({ type: 'script_slow', message: `It takes more than half of the time, and the game manages ${rate}. A game runs smoothly at 60.` });
+      post(others
+        ? { type: 'script_slow', others, message: `All scripts together take more than half of the time, and the game manages ${rate}. These take the most. A game runs smoothly at 60.` }
+        : { type: 'script_slow', message: `It takes more than half of the time, and the game manages ${rate}. A game runs smoothly at 60.` });
     }
   }
 }

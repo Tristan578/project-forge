@@ -8,6 +8,7 @@
  * arguments of an async request.
  */
 
+import { NAMED_TOGETHER } from './slowScripts';
 import type {
   GameCameraMode, HudElement, SceneTransitionConfig, ScriptLogEntry,
 } from '@/stores/slices/types';
@@ -19,7 +20,8 @@ export type WorkerMessage =
   | { type: 'log'; entityId: string; level: ScriptLogEntry['level']; message: string }
   | { type: 'error'; entityId: string; line: number; message: string }
   | { type: 'script_timeout'; entityId: string; hookName: string; message: string }
-  | { type: 'script_slow'; entityId: string; message: string }
+  /** `others` are the next slowest, when the scripts are slow only together. */
+  | { type: 'script_slow'; entityId: string; others: string[]; message: string }
   | { type: 'ui'; elements: HudElement[] }
   /** `count` numbers what scripts ask of the screens, so that they know what has been done. */
   | { type: 'ui_screen'; action: string; target: string; count: number }
@@ -122,7 +124,7 @@ export function readWorkerMessage(data: unknown): WorkerMessage | null {
     case 'script_timeout':
       return { type: data.type, entityId: readEntityId(data.entityId), hookName: readText(data.hookName), message: readText(data.message) };
     case 'script_slow':
-      return { type: data.type, entityId: readEntityId(data.entityId), message: readText(data.message) };
+      return { type: data.type, entityId: readEntityId(data.entityId), others: Array.isArray(data.others) ? data.others.slice(0, NAMED_TOGETHER - 1).map(readEntityId) : [], message: readText(data.message) };
     case 'ui': {
       const elements = Array.isArray(data.elements) ? data.elements.slice(0, MAX_HUD_ELEMENTS) : [];
       return { type: data.type, elements: elements.map(readHudElement).filter((element) => element !== null) };

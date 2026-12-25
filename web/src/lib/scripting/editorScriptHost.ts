@@ -246,6 +246,8 @@ function putCamerasBack(): void {
 }
 
 const STOPPED_SCRIPTS = 'stopped-scripts';
+/** The messages about slow scripts since the last Play. */
+const slowMessages = new Set<string>();
 /** Names for a message, and how many more there are. */
 const listed = (names: readonly string[]) => {
   const shown = names.slice(0, 5).map((name) => `"${name}"`);
@@ -274,7 +276,13 @@ const output: Omit<SessionScripts['output'], 'log'> = {
     `${names.length === 1 ? 'The script of' : 'The scripts of'} ${listed(names)} ${names.length === 1 ? 'was' : 'were'} too slow or never ended, and ${names.length === 1 ? 'was' : 'were'} stopped. The rest of the game goes on. Select the object and open its script to see why.`,
     { id: STOPPED_SCRIPTS },
   ),
-  scriptSlow: (name) => showPersistentWarning(`The script of "${name}" is slow, and the game stutters. Select the object and open its script to see how slow.`, { id: `slow-script:${name}` }),
+  scriptsSlow: (names) => {
+    const id = `slow-script:${names.join()}`;
+    slowMessages.add(id);
+    showPersistentWarning(names.length === 1
+      ? `The script of "${names[0]}" is slow, and the game stutters. Select the object and open its script to see how slow.`
+      : `Your scripts are slow together, and the game stutters. Those of ${listed(names)} take the most time.`, { id });
+  },
 };
 
 /**
@@ -309,6 +317,8 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
     restarting: announceRestart,
     begin: (again) => {
       dismissToast(STOPPED_SCRIPTS);
+      slowMessages.forEach(dismissToast);
+      slowMessages.clear();
       // Play does this itself for the first start (`gameSlice.ts`, `transformEvents.ts`).
       if (!again) return;
       putCamerasBack();

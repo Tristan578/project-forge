@@ -28,7 +28,7 @@ function setUp(changes: Partial<ScriptRunnerHost> = {}) {
   };
   const output = {
     log: vi.fn(), localCommand: vi.fn(() => false), hud: vi.fn(), uiScreen: vi.fn(), uiWidget: vi.fn(), uiState: vi.fn(), camera: vi.fn(),
-    cameraShake: vi.fn(), loadScene: vi.fn(), restartScene: vi.fn(), win: vi.fn(() => true), score: vi.fn(), scriptsStopped: vi.fn(), scriptSlow: vi.fn(), frame: vi.fn(), failed: vi.fn(),
+    cameraShake: vi.fn(), loadScene: vi.fn(), restartScene: vi.fn(), win: vi.fn(() => true), score: vi.fn(), scriptsStopped: vi.fn(), scriptsSlow: vi.fn(), frame: vi.fn(), failed: vi.fn(),
   } satisfies ScriptRunnerOutput;
   const engine = { handle_command: vi.fn((): unknown => ({ success: true })) };
   let fail: (message: string) => void = () => {};
@@ -301,8 +301,11 @@ describe('startScriptRunner', () => {
     expect(output.scriptsStopped.mock.calls).toEqual([[['Hero']], [['Hero', 'b']]]);
     expect(output.log).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'a', level: 'error', message: 'The script of "Hero" was stopped in onUpdate. Too slow.' }));
     for (const entityId of ['a', 'a', 'other']) await say({ type: 'script_slow', entityId, message: 'Slow.' });
-    expect(output.scriptSlow.mock.calls).toEqual([['Hero']]);
+    expect(output.scriptsSlow.mock.calls).toEqual([[['Hero']]]);
     expect(output.log).toHaveBeenLastCalledWith(expect.objectContaining({ entityId: 'a', level: 'warn', message: 'The script of "Hero" is slow. Slow.' }));
+    for (const others of [['other'], ['b'], ['b']]) await say({ type: 'script_slow', entityId: 'a', others, message: 'Slow.' });
+    expect(output.scriptsSlow.mock.calls.slice(1)).toEqual([[['Hero', 'b']]]);
+    expect(output.log).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Scripts are slow together: "Hero", "b". Slow.' }));
   });
 
   it('answers a call on a channel that the host does not have with a reason', async () => {

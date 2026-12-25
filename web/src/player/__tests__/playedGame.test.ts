@@ -294,6 +294,17 @@ describe('scripts of a published game', () => {
     expect(notice.hidden).toBe(true);
   });
 
+  it('that stop after the notice was closed are told again', () => {
+    const screen = createScreen(() => {});
+    const notice = document.getElementById('notice')!;
+    screen.scriptsStopped(['Hero']);
+    document.getElementById('notice-close')!.click();
+    expect(notice.hidden).toBe(true);
+    screen.scriptsStopped(['Hero', 'Door']);
+    expect(notice.hidden).toBe(false);
+    expect(text('notice-text')).toContain('2 parts of this game were too slow');
+  });
+
   it('that send messages without end stop the game', async () => {
     const { tick } = await playing();
     tick();

@@ -48,9 +48,40 @@ describe('a slow script', () => {
     expect(found).toEqual([{ entityId: 'a', isStopped: true, updatesPerSecond: 2 }]);
   });
 
+  it('is named from half of the time on', () => {
+    expect(play(times(500, [49, 100]))).toEqual([]);
+    expect(play(times(500, [50, 100]))).toHaveLength(1);
+  });
+
   it('is found after at most three updates when each takes seconds', () => {
     expect(play(times(2, [4900, 4900]))).toEqual([]);
     expect(isStopped(play(times(3, [4900, 4900])))).toBe(true);
+  });
+});
+
+describe('scripts that are slow only together', () => {
+  /** Each script runs for its time in every update. */
+  const together = (ms: Record<string, number>, span: number) => {
+    const scripts = createSlowScripts();
+    const found = scripts.tick(0);
+    for (let now = span; now <= 30_000; now += span) {
+      for (const [id, time] of Object.entries(ms)) scripts.ran(id, time);
+      found.push(...scripts.tick(now));
+    }
+    return found;
+  };
+
+  it('are named once, the slowest first, and go on', () => {
+    expect(together({ a: 100, b: 300, c: 200, d: 250, e: 100 }, 1000)).toEqual([{ entityId: 'b', others: ['d', 'c'], isStopped: false, updatesPerSecond: 1 }]);
+  });
+
+  it('are not named when they take less than half of the time, or the game runs smoothly', () => {
+    expect(together({ a: 24, b: 24 }, 100)).toEqual([]);
+    expect(together({ a: 6, b: 6 }, 20)).toEqual([]);
+  });
+
+  it('are not named beside one that is slow alone', () => {
+    expect(together({ a: 60, b: 20 }, 100)).toEqual([{ entityId: 'a', isStopped: false, updatesPerSecond: 10 }]);
   });
 });
 

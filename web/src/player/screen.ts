@@ -34,14 +34,11 @@ export function createScreen(onPlayAgain: () => void): Screen {
     ['hud', 'win', 'win-again', 'notice', 'notice-text', 'notice-again', 'notice-close', 'busy', 'status', 'stopped', 'stopped-reason', 'again'].map(byId);
   let shownAt = -Infinity;
   let wonAt = -Infinity;
-  let hasClosed = false;
   /** Games in which a part was stopped. */
   let slowGames = 0;
   noticeAgain.addEventListener('click', onPlayAgain);
-  noticeClose.addEventListener('click', () => {
-    hasClosed = true;
-    notice.hidden = true;
-  });
+  // Until another part stops.
+  noticeClose.addEventListener('click', () => { notice.hidden = true; });
   // Not for a press that was meant for the game.
   winAgain.addEventListener('click', () => { if (performance.now() - wonAt >= MENU_WAIT_MS) onPlayAgain(); });
   again.addEventListener('click', (event) => {
@@ -73,7 +70,6 @@ export function createScreen(onPlayAgain: () => void): Screen {
     },
     scriptsStopped: (names) => {
       if (names.length === 0) {
-        hasClosed = false;
         notice.hidden = true;
         noticeText.textContent = '';
         return;
@@ -81,7 +77,7 @@ export function createScreen(onPlayAgain: () => void): Screen {
       if (names.length === 1) slowGames += 1;
       const what = names.length === 1 ? `A part of this game ("${names[0]}") was too slow and has stopped.` : `${names.length} parts of this game were too slow and have stopped.`;
       noticeText.textContent = `${what} The game may not work as it should.${slowGames > 1 ? ' It may run better on another device.' : ''}`;
-      notice.hidden = hasClosed;
+      notice.hidden = false;
       status.textContent = noticeText.textContent;
     },
     loading: (loading) => { busy.hidden = !loading; },
