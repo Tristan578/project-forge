@@ -31,7 +31,7 @@ pub fn apply_reparent_requests(world: &mut World) {
     }
     for request in requests {
         let error = process_reparent(world, &ids, &request).err();
-        emit_reparent_result(&request.entity_id, error.is_none(), error);
+        emit_reparent_result(&request, error);
     }
 }
 
@@ -89,10 +89,11 @@ fn is_in(world: &World, entity: Entity, container: Entity) -> bool {
 
 /// Emit reparent result event to JavaScript.
 #[cfg(target_arch = "wasm32")]
-fn emit_reparent_result(entity_id: &str, success: bool, error: Option<String>) {
+fn emit_reparent_result(request: &ReparentRequest, error: Option<String>) {
     let payload = serde_json::json!({
-        "success": success,
-        "entityId": entity_id,
+        "success": error.is_none(),
+        "entityId": request.entity_id,
+        "requestId": request.request_id,
         "error": error,
     });
 
@@ -101,7 +102,7 @@ fn emit_reparent_result(entity_id: &str, success: bool, error: Option<String>) {
 
 /// No-op on non-wasm targets.
 #[cfg(not(target_arch = "wasm32"))]
-fn emit_reparent_result(_entity_id: &str, _success: bool, _error: Option<String>) {}
+fn emit_reparent_result(_request: &ReparentRequest, _error: Option<String>) {}
 
 #[cfg(test)]
 mod tests {
@@ -121,6 +122,7 @@ mod tests {
                 entity_id: entity.to_string(),
                 new_parent_id: parent.map(str::to_string),
                 insert_index: *index,
+                request_id: None,
             });
         }
         world.run_system_cached(apply_reparent_requests).unwrap();
@@ -160,7 +162,7 @@ mod tests {
         let ids = HashMap::from([("a".to_string(), e[0]), ("b".to_string(), e[1])]);
         let mut refusal = |entity: &str, parent: &str| {
             let request = ReparentRequest {
-                entity_id: entity.into(), new_parent_id: Some(parent.into()), insert_index: None,
+                entity_id: entity.into(), new_parent_id: Some(parent.into()), insert_index: None, request_id: None,
             };
             process_reparent(&mut world, &ids, &request).unwrap_err()
         };
@@ -204,7 +206,7 @@ mod tests {
     fn the_editor_camera_outlives_the_scene() {
         let (mut world, e) = world(&["a", "camera"]);
         world.entity_mut(e[1]).insert(Undeletable);
-        let request = ReparentRequest { entity_id: "camera".into(), new_parent_id: Some("a".into()), insert_index: None };
+        let request = ReparentRequest { entity_id: "camera".into(), new_parent_id: Some("a".into()), insert_index: None, request_id: None };
         let ids = HashMap::from([("a".to_string(), e[0]), ("camera".to_string(), e[1])]);
         let reason = process_reparent(&mut world, &ids, &request).unwrap_err();
         assert_eq!(reason, "The editor camera cannot be put into an object");
