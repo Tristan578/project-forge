@@ -11,7 +11,7 @@ import { setCharacterGrounded, clearGroundedStates } from '../groundedRegistry';
 import { createPlayTickFrames, type PlayTickDeltaPayload } from '../playTickFrames';
 import { readSceneScripts } from '../sceneScripts';
 import { MAX_COMMANDS_PER_FRAME, MAX_DIALOGUE_WORK, MAX_DROPPED_MESSAGES, MAX_MESSAGES_PER_FRAME } from '../scriptLimits';
-import { startScriptRunner, WATCHDOG_TIMEOUT_MS, type ScriptRunnerHost, type ScriptRunnerOutput } from '../scriptRunner';
+import { SCRIPTS_LOAD_TIMEOUT_MS, startScriptRunner, WATCHDOG_TIMEOUT_MS, type ScriptRunnerHost, type ScriptRunnerOutput } from '../scriptRunner';
 
 type Posted = Record<string, unknown> & { type: string };
 
@@ -236,6 +236,44 @@ describe('startScriptRunner', () => {
       vi.advanceTimersByTime(100);
     }
     expect(output.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'timeout' }));
+  });
+
+  // On a slow connection the first Play ended after five seconds, with the words for an
+  // endless loop, before any script had run.
+  it('waits for the code of the worker, and starts the clock of the scripts after it', async () => {
+    let arrived = () => {};
+    const { runner, of, output } = setUp({ loading: () => new Promise((resolve) => { arrived = resolve; }) });
+    for (let ms = 0; ms < 2 * WATCHDOG_TIMEOUT_MS; ms += 100) {
+      vi.advanceTimersByTime(100);
+      runner.tick(frame());
+    }
+    expect(of('tick')).toEqual([]);
+    expect(output.frame).toHaveBeenCalled();
+    arrived();
+    await vi.advanceTimersByTimeAsync(100);
+    runner.tick(frame({ a: { position: [1, 2, 3] } }));
+    expect(of('tick')).toEqual([expect.objectContaining({ elapsed: expect.closeTo(0.1, 5) })]);
+    expect(output.failed).not.toHaveBeenCalled();
+    // From here on, a script that hangs is found as before.
+    vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS);
+    expect(output.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'timeout' }));
+  });
+
+  it.each([
+    ['does not arrive', () => new Promise<void>(() => {}), SCRIPTS_LOAD_TIMEOUT_MS],
+    ['cannot be loaded', () => Promise.reject(new Error('404')), 0],
+  ])('says that the scripts could not be loaded when the code of the worker %s', async (_what, loading, ms) => {
+    const { output } = setUp({ loading });
+    await vi.advanceTimersByTimeAsync(ms);
+    expect(output.failed).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ reason: 'worker', notice: expect.stringContaining('could not be loaded') }));
+  });
+
+  it('forgets the wait when the game is stopped', async () => {
+    const { runner, output } = setUp({ loading: () => new Promise<void>(() => {}) });
+    runner.stop();
+    await vi.advanceTimersByTimeAsync(SCRIPTS_LOAD_TIMEOUT_MS);
+    expect(output.failed).not.toHaveBeenCalled();
   });
 
   it('answers a call on a channel that the host does not have with a reason', async () => {

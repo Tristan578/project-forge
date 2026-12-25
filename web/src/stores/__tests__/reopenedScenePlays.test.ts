@@ -28,6 +28,12 @@ import { useChatStore } from '@/stores/chatStore';
 import { useEditorStore } from '@/stores/editorStore';
 import { cancelDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
 
+vi.mock('@/lib/scripting/scriptWorkerLoader', () => ({
+  newScriptWorker: () => new Worker(new URL('http://localhost/worker.js')),
+  // Loaded. `scriptWorkerLoader.test.ts` and `scriptRunner.test.ts` cover the wait.
+  loadScriptWorker: () => null,
+}));
+
 vi.mock('@/lib/sceneFile', async (original) => ({
   ...(await original<typeof import('@/lib/sceneFile')>()), openSceneFilePicker: vi.fn(),
 }));

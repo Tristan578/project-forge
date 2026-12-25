@@ -26,6 +26,7 @@ import {
 import type { GameCameraData, ScriptLogEntry } from '@/stores/slices/types';
 import { connectDialogue, dialogueVariables } from './dialogueBridge';
 import { scriptTimeoutMessage } from './scriptTimeoutMessage';
+import { loadScriptWorker, newScriptWorker } from './scriptWorkerLoader';
 import type { Dispatch, ScriptDialogue, ScriptGameState, ScriptRunnerHost, ScriptRunnerOutput } from './scriptRunner';
 
 type Log = (entry: ScriptLogEntry) => void;
@@ -108,10 +109,7 @@ function createEditorWorker(log: Log, fail: (message: string) => void): ScriptWo
             fail(creatorMessage);
           },
         })
-      : new Worker(
-          new URL('./scriptWorker.ts', import.meta.url),
-          { type: 'module' }
-        );
+      : newScriptWorker();
   if (notice) {
     if (noticeDetail) console.warn(`[ScriptRunner] ${noticeDetail}`);
     log({ entityId: '*', level: 'warn', message: notice, timestamp: Date.now() });
@@ -277,6 +275,8 @@ export const createEditorScriptHost = (
 ): ScriptRunnerHost => ({
   engine,
   createWorker: (fail) => createEditorWorker(log, fail),
+  // The sandbox has a limit and words of its own for a worker that does not start.
+  loading: () => (resolveScriptTransport(getScriptIsolationMode()).transport === 'revoke' ? loadScriptWorker() : null),
   channels: editorChannels,
   game,
   dialogue,

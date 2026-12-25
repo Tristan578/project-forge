@@ -12,6 +12,12 @@ import { useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { renderHook, act } from '@testing-library/react';
 
+vi.mock('@/lib/scripting/scriptWorkerLoader', () => ({
+  newScriptWorker: () => new Worker(new URL('http://localhost/worker.js')),
+  // Loaded. `scriptWorkerLoader.test.ts` and `scriptRunner.test.ts` cover the wait.
+  loadScriptWorker: () => null,
+}));
+
 // ---------------------------------------------------------------------------
 // Mock Worker
 // ---------------------------------------------------------------------------
