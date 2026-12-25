@@ -5,8 +5,10 @@ import { onGameRestart } from '@/lib/gameSession/runningSession';
 import { getLatestPlayTick, publishPlayTick, resetPlayTickBus } from '@/lib/playtest/playTickBus';
 import { useEditorStore } from '@/stores/editorStore';
 import type { GameCameraData } from '@/stores/slices/types';
+import * as audioGraph from '@/lib/audio/entityAudioGraph';
 import * as toasts from '@/lib/toast';
 import { createInitialProject, createScene, type ProjectScenes } from '@/lib/scenes/sceneManager';
+import { rememberEntitiesBeforePlay } from '@/lib/scenes/deletedEntities';
 import { emptySceneFile } from '@/lib/scenes/sceneValidation';
 import { createEditorSessionHost, resetEditorSession } from '../editorScriptHost';
 
@@ -96,7 +98,7 @@ describe('another scene of the project as a level', () => {
     ...emptySceneFile('Cave', '3d'),
     entities: [
       { entityId: 'hero', name: 'Diver', scriptData: { source: 'dive()', enabled: true }, gameCameraData: null },
-      { entityId: 'pearl', name: 'Pearl', gameComponents: { components: [{ type: 'collectible', value: 20, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 0 }] } },
+      { entityId: 'pearl', name: 'Pearl', audioData: { assetId: 'ding', volume: 0.5 }, gameComponents: { components: [{ type: 'collectible', value: 20, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 0 }] } },
     ],
   };
   const withLevels = () => {
@@ -132,9 +134,11 @@ describe('another scene of the project as a level', () => {
   it('plays with what is in its file, writes nothing to the open scene, and gives way to it whole', () => {
     const [, second] = withLevels();
     host.begin(false, 0);
-    const first = host.scripts()!.game;
+    // Copied, because it is read from the store each time.
+    const first = structuredClone(host.scripts()!.game.scripts());
     const { level } = host.levels!.find('Cave') as { level: NonNullable<Parameters<NonNullable<typeof host.levels>['enter']>[0]> };
     vi.useFakeTimers();
+    const sounds = vi.spyOn(audioGraph, 'playSoundsOfLevel');
     const loading = vi.spyOn(toasts, 'showLoading').mockImplementation(() => {});
     host.levels!.enter(level);
     vi.advanceTimersByTime(600);
@@ -157,11 +161,46 @@ describe('another scene of the project as a level', () => {
       sceneGraph: { rootIds: [], nodes: {} },
       allScripts: { ...store().allScripts, pearl: { source: 'shine()', enabled: true } },
     });
+    expect(sounds).toHaveBeenLastCalledWith(expect.objectContaining({ pearl: expect.objectContaining({ assetId: 'ding', volume: 0.5 }) }), {});
     host.levels!.enter(null);
+    expect(sounds).toHaveBeenLastCalledWith(null, {});
     expect(store().playedLevel).toBeNull();
     host.begin(true, 0);
     const again = host.scripts()!.game;
-    expect(again.scripts()).toEqual(first.scripts());
+    expect(first.map(({ entityId }) => entityId)).toEqual(['hero']);
+    expect(again.scripts()).toEqual(first);
     expect(again.entities()).toEqual([{ entityId: 'hero', name: 'Hero', type: 'unknown' }]);
+  });
+
+  it('leaves out the script of an object that was deleted in the frame of Play, also after a level', () => {
+    withLevels();
+    const { sceneGraph, allScripts } = store();
+    const { hero } = sceneGraph.nodes;
+    rememberEntitiesBeforePlay({ rootIds: ['hero', 'ghost'], nodes: { hero, ghost: { ...hero, entityId: 'ghost' } } });
+    useEditorStore.setState({ allScripts: { ...allScripts, ghost: { source: 'haunt()', enabled: true } } });
+    host.begin(false, 0);
+    const ids = () => host.scripts()!.game.scripts().map(({ entityId }) => entityId);
+    expect(ids()).toEqual(['hero']);
+    host.levels!.enter({ name: 'Cave', scene: cave });
+    host.begin(true, 0);
+    host.levels!.enter(null);
+    host.begin(true, 0);
+    expect(ids()).toEqual(['hero']);
+  });
+
+  it('covers the game for half of the transition, and for at most five seconds of it', async () => {
+    withLevels();
+    vi.useFakeTimers();
+    const covered = vi.fn();
+    void host.levels!.cover('Cave', { duration: 1e9 }).then(covered);
+    expect(store().sceneTransition.config).toMatchObject({ type: 'fade', duration: 5000 });
+    await vi.advanceTimersByTimeAsync(2499);
+    expect(covered).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(covered).toHaveBeenCalledOnce();
+    void host.levels!.cover('Cave', { type: 'instant' }).then(covered);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(covered).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
   });
 });

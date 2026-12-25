@@ -4,6 +4,7 @@
  * nothing here writes to them.
  */
 import { audioManager } from '@/lib/audio/audioManager';
+import { parseSceneAudio } from '@/lib/audio/sceneAudioManifest';
 import { buildSetGameCameraPayload } from '@/lib/game/gameCameraPayload';
 import type { GameLevel, SessionScripts } from '@/lib/gameSession/gameSession';
 import { loadProjectScenes, type SceneEntry } from '@/lib/scenes/sceneManager';
@@ -95,6 +96,7 @@ export function openEditorLevel({ name, scene }: GameLevel, send: Dispatch) {
     allScripts: data.allScripts,
     objectIds: objects.map(({ entityId }) => entityId),
     components: data.allGameComponents,
+    sounds: parseSceneAudio(JSON.stringify(scene)),
     begin: () => { cameras = { ...data.allGameCameras }; },
     game,
     output,

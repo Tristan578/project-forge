@@ -85,7 +85,8 @@ for (const type of ['3d', '2d'] as const) test(`a ${type} game goes to another s
   await expect.poll(() => music(page), soon).toBeCloseTo(0.2, 3);
   expect(await stored(page), 'a save in the other scene').toEqual(before);
 
-  await spawn(page, 'Go');
+  // The scene with this object is left as soon as the script sees it, so nothing here can wait for it.
+  await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().spawnEntity('cube', 'Go', [1, 2, 3]); });
   await expect.poll(() => logs(page), soon).toContain('Start in Main with 1');
   await expect.poll(async () => (await names(page)).filter((name) => ['Crate', 'Pearl', 'Go'].includes(name)), soon).toEqual(['Crate']);
   expect(await stored(page), 'a save back in the first scene').toEqual(before);
