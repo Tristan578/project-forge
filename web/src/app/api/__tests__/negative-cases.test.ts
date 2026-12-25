@@ -33,6 +33,7 @@ const mockCaptureException = vi.fn();
 const mockResolveApiKey = vi.fn();
 const mockGetTokenCost = vi.fn();
 
+vi.mock('server-only', () => ({}));
 vi.mock('@/lib/auth/api-auth', () => ({
   authenticateRequest: () => mockAuthenticateRequest(),
   authenticateClerkSession: () => mockAuthenticateClerkSession(),

@@ -166,7 +166,7 @@ export async function deleteProject(
     sql`
       SELECT flagged_at IS NOT NULL AS held FROM published_games
       WHERE project_id = ${projectId}::uuid AND user_id = ${userId}::uuid ORDER BY id FOR UPDATE`,
-    sql`SELECT blob_id FROM project_assets WHERE project_id IN (${target})`,
+    blobs.blobs,
     sql`SELECT id FROM asset_uploads WHERE project_id IN (${target})`,
     blobs.mark,
     // None of these cascades from published_games or projects.

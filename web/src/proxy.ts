@@ -251,6 +251,8 @@ export function buildPublicRoutes({ includeDev }: { includeDev: boolean }): stri
     // `proxy.test.ts` walks the route files and fails if a second route under
     // /api/play ever matches this shape.
     '/api/play/:userId/:slug',
+    // The files of the same game, for the same visitors (#10654).
+    '/api/play/:userId/:slug/files',
     '/terms',
     '/terms/(.*)',
     '/privacy',

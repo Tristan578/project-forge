@@ -32,7 +32,9 @@ vi.mock('@/lib/rateLimit/distributed', () => ({
   distributedRateLimit: vi.fn().mockResolvedValue({ allowed: true, remaining: 9, resetAt: Date.now() + 60_000 }),
 }));
 
-const atomicQuery = vi.hoisted(() => vi.fn());
+const atomicQuery = vi.hoisted(() => Object.assign(vi.fn(), {
+  transaction: (queries: unknown[]) => Promise.all(queries),
+}));
 vi.mock('@/lib/db/client', () => ({
   queryWithResilience: vi.fn((fn: () => unknown) => fn()),
   getDb: vi.fn(),
@@ -606,7 +608,7 @@ describe('POST /api/publish', () => {
       const body = await res.json();
       expect(body).toHaveProperty('publication');
       expect(body.publication.version).toBe(3);
-      expect(atomicQuery).toHaveBeenCalledTimes(1);
+      expect(atomicQuery.mock.calls.filter(([strings]) => strings.join('').includes('INSERT INTO published_games'))).toHaveLength(1);
     });
 
     it('refuses to republish a game under a moderation hold (#8354)', async () => {

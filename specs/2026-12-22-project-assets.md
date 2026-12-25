@@ -158,7 +158,7 @@ A small status shows "Loading files, 3 of 12". A failure names the file and offe
 
 ## 8. Published games
 
-> Publishing and reading are replaced by `specs/2026-12-24-published-game-files.md`, a draft (#10654). Remix and fork below still hold.
+> Publishing and reading are replaced by `specs/2026-12-24-published-game-files.md` (#10654). Remix and fork below still hold.
 
 **Publishing** copies the rows of the files that the scene uses into `published_game_assets`, inside the single statement in `commitPublication`. A file is used if its id appears anywhere in the scene as a string value. That needs no list of fields to maintain. A later edit or deletion in the project does not affect the published game.
 

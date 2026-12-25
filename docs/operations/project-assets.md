@@ -8,7 +8,7 @@ Models and textures imported in the editor are stored in the private assets buck
 
 Only the owner can do these steps. None of them has been done or tested on the production bucket.
 
-1. **Database.** Migration `0017_project_assets.sql` adds three tables and changes nothing else. The production deploy applies it by itself, before the new code is live. Any other database needs `npm run db:migrate` first, even while the feature is off: the code that deletes projects and accounts reads these tables. A development or preview database that ran an earlier draft of this migration lacks two columns: drop the three tables there, remove its row from `drizzle.__drizzle_migrations`, and migrate again.
+1. **Database.** Migration `0017_project_assets.sql` adds three tables, and `0018_published_game_assets.sql` one for the files of published games. They change nothing else. The production deploy applies it by itself, before the new code is live. Any other database needs `npm run db:migrate` first, even while the feature is off: the code that deletes projects and accounts reads these tables. A development or preview database that ran an earlier draft of this migration lacks two columns: drop the three tables there, remove its row from `drizzle.__drizzle_migrations`, and migrate again.
 2. **Bucket CORS.** In Cloudflare, open the assets bucket, then Settings, then CORS policy. Add this rule to those already there:
 
    ```json
@@ -22,11 +22,13 @@ Only the owner can do these steps. None of them has been done or tested on the p
    ]
    ```
 
-   A preview or staging site needs its own origin here, and should have its own bucket. The bucket stays private: every address is signed and lasts 5 minutes for an upload and 15 for a download.
+   A preview or staging site needs its own origin here, and should have its own bucket. The bucket stays private: every address is signed and lasts 5 minutes for an upload, 15 for a download in the editor and 5 for one in a published game.
 3. **Expiry of `uploads/`.** Under Object lifecycle rules, add a rule that deletes objects with the prefix `uploads/` after 1 day. Abandoned uploads are stored there. Do not give the rule an empty prefix, which would delete everything.
 4. **`infra/asset-postprocess`.** If this Worker is deployed, limit the bucket's event notification to the prefix `assets/`. Otherwise it reads every project file and writes a `.status.json` beside it. Deletion removes those as well, so this saves cost and is not needed for safety.
 5. **Token.** The existing R2 token needs Object Read & Write on this bucket. Marketplace uploads already use it to write.
-6. **Switch.** Set `PROJECT_ASSETS_ENABLED=true` beside the four `ASSET_…` variables, then deploy again. A new build is needed, because the bucket's address is written into the `Content-Security-Policy` header at build time.
+6. **Switch.** Set `PROJECT_ASSETS_ENABLED=true` beside the four `ASSET_…` variables, then deploy again. A new build is needed, because the bucket's address is written into the `Content-Security-Policy` header at build time. Do this only when every running instance has the code that knows `published_game_assets`.
+
+**No way back.** Older code does not know the files of published games, and would delete those that their project no longer has, whether the switch is on or off. Once a game with files is published, do not deploy a version from before `0018`. Fix a problem with a new version. Turning the switch off is always possible: nothing new is stored then.
 
 Then check by hand, on staging first: import a GLB and a PNG, save, open the project in a private window, and see both. Delete the project, and see that its objects under `blobs/` are gone. CI cannot check the real bucket's CORS rule or how it treats checksums.
 
@@ -37,14 +39,16 @@ Then check by hand, on staging first: import a GLB and a PNG, save, open the pro
 ```sql
 SELECT b.id, b.object_key, b.deleting_at FROM asset_blobs b
 WHERE b.created_at < now() - interval '1 hour'
-  AND NOT EXISTS (SELECT 1 FROM project_assets pa WHERE pa.blob_id = b.id);
+  AND NOT EXISTS (SELECT 1 FROM project_assets pa WHERE pa.blob_id = b.id)
+  AND NOT EXISTS (SELECT 1 FROM published_game_assets ga WHERE ga.blob_id = b.id);
 ```
 
 These rows cost only storage. Leave them for the clean-up. To remove one by hand, delete its object in the bucket first, then the row:
 
 ```sql
 DELETE FROM asset_blobs b WHERE b.id = '…' AND b.deleting_at IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM project_assets pa WHERE pa.blob_id = b.id);
+  AND NOT EXISTS (SELECT 1 FROM project_assets pa WHERE pa.blob_id = b.id)
+  AND NOT EXISTS (SELECT 1 FROM published_game_assets ga WHERE ga.blob_id = b.id);
 ```
 
 A row that is found without `deleting_at` can still be used by an upload that is ending. Set it first (`UPDATE asset_blobs SET deleting_at = now() WHERE …`, with the same `NOT EXISTS`).

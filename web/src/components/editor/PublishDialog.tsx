@@ -3,6 +3,8 @@
 import { useState, useCallback, useId } from 'react';
 import { X, Globe, Loader2, Check, AlertCircle, Copy, Tag } from 'lucide-react';
 import { InlineAlert } from '@spawnforge/ui';
+import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
+import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { usePublishStore } from '@/stores/publishStore';
 import { useEditorStore } from '@/stores/editorStore';
@@ -38,10 +40,12 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
   const [tagInput, setTagInput] = useState('');
   const [slugAvailable, setSlugAvailable] = useState<boolean | null>(null);
   const [publishedUrl, setPublishedUrl] = useState<string | null>(null);
+  const [fileBytes, setFileBytes] = useState(0);
   const [copied, setCopied] = useState(false);
 
   const isPublishing = usePublishStore((s) => s.isPublishing);
   const publishError = usePublishStore((s) => s.publishError);
+  const missingFiles = usePublishStore((s) => s.missingFiles);
   const publishGame = usePublishStore((s) => s.publishGame);
   const checkSlug = usePublishStore((s) => s.checkSlug);
 
@@ -91,11 +95,12 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
     }
   }, []);
 
-  const handlePublish = useCallback(async () => {
+  const handlePublish = useCallback(async (withoutFiles?: string[]) => {
     if (!projectId || !title || !slug) return;
     const picture = isPublishedSceneOpen ? { thumbnail: await captureCanvasThumbnail(EDITOR_CANVAS_ID), thumbnailSceneId: activeSceneId ?? undefined } : undefined;
-    const result = await publishGame(projectId, title, slug, description, tags, startScene?.id, picture);
+    const result = await publishGame(projectId, title, slug, description, tags, startScene?.id, picture, withoutFiles);
     if (result) {
+      setFileBytes(result.fileBytes ?? 0);
       if (startScene && !startScene.isStartScene) setStartScene(startScene.id);
       setPublishedUrl(result.url);
     }
@@ -124,6 +129,11 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
               <Check size={20} />
               <span>Game published successfully!</span>
             </div>
+            {fileBytes > PROJECT_ASSET_LIMITS.publishedGameWarnBytes && (
+              <InlineAlert variant="warning">
+                Every visitor downloads {Math.round(fileBytes / (1024 * 1024))} MB of files for this game. On a phone or a slow line that takes long. Smaller images and sounds help.
+              </InlineAlert>
+            )}
             <div className="rounded bg-zinc-800 p-3">
               <p className="mb-1 text-xs text-zinc-400">Share this URL:</p>
               <div className="flex items-center gap-2">
@@ -244,9 +254,29 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
               sound are missing, scripts may not run, and there are no on-screen controls for phones.
             </p>
 
+            <p className="text-xs text-zinc-400">
+              Visitors get the files that your game uses. A photo can hold the place where it was taken, and models and
+              sounds can hold the name of their author. Use files without them if you do not want to share that.
+            </p>
+
             {publishError && (
-              <div className="rounded bg-red-900/30 p-2 text-xs text-red-400">
+              <div role="alert" className="rounded bg-red-900/30 p-2 text-xs text-red-300">
                 {publishError}
+                {missingFiles.length > 0 && (
+                  <>
+                    <ul className="mt-1 max-h-32 list-inside list-disc overflow-y-auto">
+                      {missingFiles.map(({ id, name }) => <li key={id} className="break-words">{boundDisplayName(name)}</li>)}
+                    </ul>
+                    <p className="mt-1">You can import them again in the Assets panel, or publish the game without them.</p>
+                    <button
+                      type="button" disabled={isPublishing}
+                      onClick={() => void handlePublish(missingFiles.map(({ id }) => id))}
+                      className="mt-2 rounded bg-zinc-700 px-3 py-1.5 text-zinc-100 hover:bg-zinc-600 disabled:opacity-50"
+                    >
+                      Publish without them
+                    </button>
+                  </>
+                )}
               </div>
             )}
 
@@ -255,7 +285,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
                 className="flex-1 rounded border border-zinc-700 py-2 text-sm text-zinc-400 hover:bg-zinc-800">
                 Cancel
               </button>
-              <button onClick={handlePublish}
+              <button onClick={() => void handlePublish()}
                 disabled={isPublishing || !title || slug.length < 3 || slugAvailable === false}
                 className="flex flex-1 items-center justify-center gap-2 rounded bg-blue-600 py-2 text-sm text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50">
                 {isPublishing ? <Loader2 size={14} className="animate-spin" /> : <Globe size={14} />}

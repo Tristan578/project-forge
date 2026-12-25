@@ -6,6 +6,15 @@ import { z } from 'zod';
 import type { ToolHandler } from './types';
 import { ownEntry, zEntityId, parseArgs } from './types';
 
+/** Only the person decides to publish without files, so this names them and offers no way around. */
+function publishFailure({ publishError, missingFiles }: { publishError: string | null; missingFiles: { name: string }[] }): string {
+  const reason = publishError ?? 'Publish failed';
+  if (missingFiles.length === 0) return reason;
+  const names = missingFiles.slice(0, 5).map(({ name }) => JSON.stringify(name.slice(0, 80))).join(', ');
+  return `${reason} Not stored: ${names}${missingFiles.length > 5 ? ` and ${missingFiles.length - 5} more` : ''}. `
+    + 'Import them again in the Assets panel, or publish without them in the Publish dialog.';
+}
+
 export const scriptLibraryHandlers: Record<string, ToolHandler> = {
   create_script: async (args, ctx) => {
     const p = parseArgs(z.object({
@@ -231,7 +240,7 @@ export const scriptLibraryHandlers: Record<string, ToolHandler> = {
     const start = ctx.store.scenes.length > 1 ? ctx.store.scenes.find(({ isStartScene }) => isStartScene) : undefined;
     return result
       ? { success: true, result: { message: `Published: ${result.url}${start ? `. The game is the start scene, ${JSON.stringify(start.name.slice(0, 80))}, as last saved.` : ''}`, url: result.url } }
-      : { success: false, error: usePublishStore.getState().publishError ?? 'Publish failed' };
+      : { success: false, error: publishFailure(usePublishStore.getState()) };
   },
 
   unpublish_game: async (args, _ctx) => {

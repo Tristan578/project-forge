@@ -77,11 +77,17 @@ const lockQuota = (sql: Sql, userId: string) =>
 const lockHash = (sql: Sql, sha256: string) =>
   sql`SELECT pg_advisory_xact_lock(hashtextextended('asset-blob:' || ${sha256}, 0))`;
 
-/** What a person stores: each distinct file once, plus uploads in progress. */
+/**
+ * What a person stores: each distinct file once, plus uploads in progress. The files of
+ * published games count too, or publishing and then deleting a file would store it for free.
+ */
 const usedBytes = (sql: Sql, userId: string) => sql`
   (SELECT COALESCE(SUM(byte_size), 0) FROM asset_blobs WHERE id IN (
     SELECT pa.blob_id FROM project_assets pa JOIN projects p ON p.id = pa.project_id
     WHERE p.user_id = ${userId}::uuid AND pa.origin <> 'remix'
+    UNION
+    SELECT ga.blob_id FROM published_game_assets ga JOIN published_games g ON g.id = ga.game_id
+    WHERE g.user_id = ${userId}::uuid AND ga.origin <> 'remix'
   )) + (SELECT COALESCE(SUM(byte_size), 0) FROM asset_uploads WHERE user_id = ${userId}::uuid)`;
 
 /**
@@ -312,36 +318,70 @@ export async function listProjectAssets(userId: string, projectId: string): Prom
   }))()])));
 }
 
+/** Nothing links to this content. Ask under the lock on its hash. */
+const isUnused = (sql: Sql) => sql`
+  NOT EXISTS (SELECT 1 FROM project_assets WHERE blob_id = b.id)
+  AND NOT EXISTS (SELECT 1 FROM published_game_assets WHERE blob_id = b.id)`;
+
 /**
- * For the transaction that deletes projects: put `lock` first and `mark` before the
- * projects go. `target` selects the ids of those projects.
+ * Lock the hashes of these blobs, as everything does that links content or decides that it
+ * is unused. In one order, so that two of them cannot wait for each other.
+ */
+export const lockBlobs = (sql: Sql, blobIds: string[]) => sql`
+  SELECT pg_advisory_xact_lock(hashtextextended('asset-blob:' || sha256, 0)) FROM (
+    SELECT DISTINCT sha256 FROM asset_blobs
+    WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(blobIds)}::jsonb))
+    ORDER BY sha256
+  ) hashes`;
+
+/**
+ * Mark those of these blobs that nothing uses any more, in the transaction that took their
+ * links away. `releaseAssetBlobs` deletes them after it.
+ */
+export const markUnusedBlobs = (sql: Sql, blobIds: string[]) => sql`
+  UPDATE asset_blobs b SET deleting_at = now()
+  WHERE b.deleting_at IS NULL
+    AND b.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${JSON.stringify(blobIds)}::jsonb))
+    AND ${isUnused(sql)}`;
+
+/**
+ * For the transaction that deletes projects with the games made of them: put `lock` first,
+ * and `blobs` and `mark` before the games and projects go. `target` selects the ids of
+ * those projects.
  *
- * It marks the content that no other project uses, so that a file which is still there
- * when the function dies is known. `releaseAssetBlobs` deletes it after the commit.
+ * `mark` marks the content that nothing else uses, so that a file which is still there when
+ * the function dies is known. `releaseAssetBlobs` deletes it after the commit: give it what
+ * `blobs` returned.
  *
  * The mark is not a permission to delete: a file that is linked between the two can be
  * marked and in use. Whoever deletes has to look for its use again, as `releaseSome` does.
  */
-export function markBlobsOfProjects(sql: Sql, target: ReturnType<Sql>): { lock: ReturnType<Sql>; mark: ReturnType<Sql> } {
+export function markBlobsOfProjects(
+  sql: Sql, target: ReturnType<Sql>,
+): { lock: ReturnType<Sql>; blobs: ReturnType<Sql>; mark: ReturnType<Sql> } {
+  const games = sql`SELECT id FROM published_games WHERE project_id IN (${target})`;
+  const used = sql`
+    SELECT blob_id FROM project_assets WHERE project_id IN (${target})
+    UNION SELECT blob_id FROM published_game_assets WHERE game_id IN (${games})`;
   return {
-    // Linking a file takes the same lock before it looks for its content. In one order, so
-    // that two deletions cannot wait for each other.
+    // Linking a file takes the same lock before it looks for its content.
     lock: sql`
       SELECT pg_advisory_xact_lock(hashtextextended('asset-blob:' || sha256, 0)) FROM (
-        SELECT DISTINCT b.sha256 FROM asset_blobs b JOIN project_assets pa ON pa.blob_id = b.id
-        WHERE pa.project_id IN (${target}) ORDER BY b.sha256
+        SELECT DISTINCT sha256 FROM asset_blobs WHERE id IN (${used}) ORDER BY sha256
       ) hashes`,
+    blobs: used,
     mark: sql`
       UPDATE asset_blobs b SET deleting_at = now()
-      WHERE b.deleting_at IS NULL
-        AND b.id IN (SELECT blob_id FROM project_assets WHERE project_id IN (${target}))
+      WHERE b.deleting_at IS NULL AND b.id IN (${used})
         AND NOT EXISTS (SELECT 1 FROM project_assets other
-          WHERE other.blob_id = b.id AND other.project_id NOT IN (${target}))`,
+          WHERE other.blob_id = b.id AND other.project_id NOT IN (${target}))
+        AND NOT EXISTS (SELECT 1 FROM published_game_assets other
+          WHERE other.blob_id = b.id AND other.game_id NOT IN (${games}))`,
   };
 }
 
 /**
- * Delete each of these blobs that no project uses. Call it after the rows that used them
+ * Delete each of these blobs that no project and no game uses. Call it after the rows that used them
  * are gone. Never throws: what could not be deleted keeps its mark in the database.
  */
 export async function releaseAssetBlobs(blobIds: string[]): Promise<void> {
@@ -358,17 +398,11 @@ async function releaseSome(blobIds: string[]): Promise<void> {
   const sql = getNeonSql();
   const ids = JSON.stringify(blobIds);
   const results = await queryWithResilience(() => sql.transaction([
-    // In one order, so that two of these cannot wait for each other.
-    sql`
-      SELECT pg_advisory_xact_lock(hashtextextended('asset-blob:' || sha256, 0)) FROM (
-        SELECT DISTINCT sha256 FROM asset_blobs
-        WHERE id IN (SELECT value::uuid FROM jsonb_array_elements_text(${ids}::jsonb))
-        ORDER BY sha256
-      ) hashes`,
+    lockBlobs(sql, blobIds),
     sql`
       UPDATE asset_blobs b SET deleting_at = COALESCE(b.deleting_at, now())
       WHERE b.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${ids}::jsonb))
-        AND NOT EXISTS (SELECT 1 FROM project_assets WHERE blob_id = b.id)
+        AND ${isUnused(sql)}
       RETURNING b.id, b.object_key`,
   ]));
   const unused = results[1];

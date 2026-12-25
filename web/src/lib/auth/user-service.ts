@@ -251,6 +251,17 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   // If any statement errors, Postgres rolls back the entire transaction.
   const statements: ReturnType<typeof neonSql>[] = [];
 
+  // 0. Files stored with projects and published games (#10565, #10654). Their rows cascade
+  //    from the games, projects and users below, so read what they use first; the objects go
+  //    after the commit, like the others. The locks come before any row, as in every other
+  //    transaction that takes them: two that waited for each other would fail.
+  const blobs = markBlobsOfProjects(neonSql, neonSql`SELECT id FROM projects WHERE user_id = ${userId}`);
+  statements.push(blobs.lock);
+  statements.push(blobs.mark);
+  const assetBlobsStatement = statements.length;
+  statements.push(blobs.blobs);
+  statements.push(neonSql`SELECT id FROM asset_uploads WHERE user_id = ${userId}`);
+
   // 1. Community data on user's games (per-game deletes)
   for (const gameId of gameIds) {
     statements.push(neonSql`DELETE FROM game_ratings  WHERE game_id  = ${gameId}`);
@@ -323,16 +334,6 @@ export async function deleteUserAccount(userId: string): Promise<void> {
   //     The schema-driven test in user-service.test.ts derives this list from
   //     schema.ts, so the next such table cannot be forgotten here.
   statements.push(neonSql`DELETE FROM provider_job_owners WHERE user_id = ${userId}`);
-
-  // 7c. Files stored with projects (#10565). Their rows cascade from projects and users,
-  //     so read what they use first; the objects go after the commit, like the others.
-  const blobs = markBlobsOfProjects(neonSql, neonSql`SELECT id FROM projects WHERE user_id = ${userId}`);
-  statements.push(blobs.lock);
-  statements.push(blobs.mark);
-  const assetBlobsStatement = statements.length;
-  statements.push(neonSql`
-    SELECT blob_id FROM project_assets WHERE project_id IN (SELECT id FROM projects WHERE user_id = ${userId})`);
-  statements.push(neonSql`SELECT id FROM asset_uploads WHERE user_id = ${userId}`);
 
   // 8. Projects (after generation_jobs)
   if (projectIds.length > 0) {

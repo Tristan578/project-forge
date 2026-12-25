@@ -55,7 +55,7 @@ function buildSelectChain(rows: Record<string, unknown>[]): unknown {
 const mockSelect = vi.fn().mockImplementation(() => buildSelectChain(mockUser ? [mockUser] : []));
 
 const mockNeonSql = Object.assign(
-  vi.fn((_strings: TemplateStringsArray, ..._values: unknown[]) => ({ query: 'mock' })),
+  vi.fn((strings: TemplateStringsArray, ..._values: unknown[]) => ({ query: strings.join('') })),
   { transaction: vi.fn().mockResolvedValue(undefined) }
 );
 
@@ -437,9 +437,9 @@ describe('deleteUserAccount', () => {
     });
   });
 
-  function deletedGameRows(key: string): unknown[] {
-    return mockNeonSql.mock.calls.map(([strings]) =>
-      strings.join('').includes('RETURNING cdn_bundle_key')
+  function deletedGameRows(key: string, statements: { query: string }[]): unknown[] {
+    return statements.map(({ query }) =>
+      query.includes('RETURNING cdn_bundle_key')
         ? [{ cdn_bundle_key: key, slug: 'my-game', clerk_id: 'clerk_abc' }]
         : [],
     );
@@ -450,9 +450,9 @@ describe('deleteUserAccount', () => {
     // Initial reads contain no key; RETURNING supplies the key actually removed.
     mockSelect.mockImplementation(() => buildSelectChain([{ id: 'game-1' }]));
     const order: string[] = [];
-    mockNeonSql.transaction.mockImplementation(async () => {
+    mockNeonSql.transaction.mockImplementation(async (statements: { query: string }[]) => {
       order.push('db');
-      return deletedGameRows(key);
+      return deletedGameRows(key, statements);
     });
     mockDeleteManyFromR2.mockImplementation(async () => {
       order.push('storage');
@@ -465,8 +465,8 @@ describe('deleteUserAccount', () => {
 
   it('never deletes another creator’s game object from a poisoned stored key', async () => {
     mockSelect.mockImplementation(() => buildSelectChain([]));
-    mockNeonSql.transaction.mockImplementation(async () =>
-      deletedGameRows('games/clerk_other/my-game/7179eeca-ffba-48b3-9897-c598813a8bd5/bundle.json'));
+    mockNeonSql.transaction.mockImplementation(async (statements: { query: string }[]) =>
+      deletedGameRows('games/clerk_other/my-game/7179eeca-ffba-48b3-9897-c598813a8bd5/bundle.json', statements));
     await deleteUserAccount('user-uuid-1');
     expect(mockDeleteManyFromR2).not.toHaveBeenCalled();
   });

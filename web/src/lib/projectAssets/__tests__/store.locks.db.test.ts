@@ -2,7 +2,7 @@
 // The locks of stored files, with real connections to a real Postgres. PGlite has only one,
 // so `store.db.test.ts` would pass without them. Runs where the engine-journeys job of
 // ci.yml has set up its database, and is skipped everywhere else.
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { neon } from '@neondatabase/serverless';
 import { drizzle } from 'drizzle-orm/neon-http';
@@ -41,7 +41,8 @@ vi.mock('@/lib/storage/r2', async (importOriginal) => ({
 }));
 
 import { deleteProject } from '@/lib/projects/service';
-import { beginAssetUpload, completeAssetUpload } from '../store';
+import { commitPublication } from '@/lib/publishing/commitPublication';
+import { beginAssetUpload, completeAssetUpload, releaseAssetBlobs } from '../store';
 import { png } from './files';
 
 const available = Boolean(process.env.E2E_NEON_HTTP_ENDPOINT);
@@ -103,6 +104,37 @@ describe.skipIf(!available)('two connections', () => {
     }
     reading.takes = 0;
   }, 60_000);
+
+  // Without the lock, a game could point to an object that is deleted at the same moment.
+  it('publish a game with its file, or not at all, while the file is given up', async () => {
+    const outcomes = new Set<boolean>();
+    // It takes the database a while to write, which leaves room for the other in between.
+    const sceneData = { text: randomBytes(3 * MB).toString('base64') };
+    for (let round = 0; round < ROUNDS * 2; round += 1) {
+      const owner = await seed();
+      await (await send(owner, newImage()))();
+      const [file] = await sql`SELECT pa.asset_id, pa.blob_id, b.object_key FROM project_assets pa
+        JOIN asset_blobs b ON b.id = pa.blob_id WHERE pa.project_id = ${owner.project}::uuid`;
+      const giveUp = async () => {
+        await sleep(round * 4);
+        await sql`DELETE FROM project_assets WHERE project_id = ${owner.project}::uuid`;
+        await releaseAssetBlobs([file.blob_id as string]);
+      };
+      const [game] = await Promise.all([commitPublication({
+        userId: owner.user.id, projectId: owner.project, slug: 'game', title: 'Game', description: null, thumbnail: null,
+        gameUrl: '/play', expectedVersion: 0, bundleKey: null, sceneData, tags: [], previousBlobIds: [],
+        files: [{ assetId: file.asset_id as string, blobId: file.blob_id as string }],
+      }), giveUp()]);
+      const linked = await sql`SELECT b.deleting_at FROM published_games g
+        JOIN published_game_assets ga ON ga.game_id = g.id JOIN asset_blobs b ON b.id = ga.blob_id
+        WHERE g.project_id = ${owner.project}::uuid`;
+      expect(linked).toEqual(game ? [{ deleting_at: null }] : []);
+      expect(bucket.has(file.object_key as string)).toBe(game !== null);
+      outcomes.add(game !== null);
+    }
+    // Both orders have to come up, or this proves nothing.
+    expect(outcomes.size).toBe(2);
+  }, 120_000);
 
   // Without the lock on its hash, content could be deleted while another project links it.
   it('keep content that one project gets while another gives it up', async () => {

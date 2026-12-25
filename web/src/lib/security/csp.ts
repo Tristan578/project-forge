@@ -1,5 +1,6 @@
 import { SWAGGER_UI_CDN_ORIGIN } from './swagger-assets';
 import { POSTHOG_ORIGINS } from './posthog-origins';
+import { projectAssetOrigin } from '../config/projectAssetStorage';
 import { playerFrameSource } from '../play/playerOrigin';
 export { POSTHOG_API_ORIGIN, POSTHOG_ASSET_ORIGIN, POSTHOG_ORIGINS } from './posthog-origins';
 export {
@@ -306,6 +307,12 @@ export interface PlayCspOptions {
   /** Clerk publishable key, used to derive the Clerk host to allowlist. */
   clerkPublishableKey?: string | undefined;
   /**
+   * Where the files of games are stored (`projectAssetOrigin()`), for `connect-src`. The page
+   * loads them and hands the bytes to the game. Never put it into the policy of the frame that
+   * runs the game: a script there could send data to a signed upload address that it was given.
+   */
+  assetOrigin?: string | null | undefined;
+  /**
    * Admit `'unsafe-eval'` for the dev server's Fast Refresh runtime only.
    * Callers pass {@link isDevEvalAllowed}; never `true` in a production build.
    */
@@ -376,6 +383,7 @@ export function buildPlayContentSecurityPolicy({
   clerkPublishableKey,
   devUnsafeEval = false,
   playerSource,
+  assetOrigin,
 }: PlayCspOptions = {}): string {
   // Fail closed rather than emit a header built from an unexpected value: the
   // nonce is interpolated directly into the directive.
@@ -397,7 +405,7 @@ export function buildPlayContentSecurityPolicy({
   return [
     "default-src 'self'",
     `script-src 'self'${scriptAuth}${devEval} 'wasm-unsafe-eval'${clerk} ${POSTHOG_SOURCES}${cdn}`,
-    `connect-src 'self'${clerk} ${POSTHOG_SOURCES}${cdn}`,
+    `connect-src 'self'${clerk} ${POSTHOG_SOURCES}${cdn}${assetOrigin ? ` ${assetOrigin}` : ''}`,
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: https://img.clerk.com${clerk}`,
     "font-src 'self' data:",
@@ -486,6 +494,7 @@ export function playCspOptionsFromEnv(): Omit<PlayCspOptions, 'nonce'> {
     clerkPublishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
     devUnsafeEval: isDevEvalAllowed(),
     playerSource: playerFrameSource(),
+    assetOrigin: projectAssetOrigin(),
   };
 }
 
@@ -514,7 +523,7 @@ export function buildCspRouteRules({
   devUnsafeEval = isDevEvalAllowed(),
   assetOrigin,
   playerSource,
-}: Omit<PlayCspOptions, 'nonce'> & { assetOrigin?: string | null | undefined } = {}): CspRouteRule[] {
+}: Omit<PlayCspOptions, 'nonce'> = {}): CspRouteRule[] {
   // `assetOrigin` is not limited to `/editor`: the editor is opened by navigating inside
   // the app, and the browser keeps the policy of the page that was loaded first.
   const globalCsp = buildContentSecurityPolicy({
@@ -542,7 +551,7 @@ export function buildCspRouteRules({
   });
   // No nonce: a static `headers()` rule cannot carry a per-request value. The
   // proxy emits the nonce-bearing policy that supersedes this one on /play.
-  const playCsp = buildPlayContentSecurityPolicy({ engineCdn, clerkPublishableKey, devUnsafeEval, playerSource });
+  const playCsp = buildPlayContentSecurityPolicy({ engineCdn, clerkPublishableKey, devUnsafeEval, playerSource, assetOrigin });
   const csp = (value: string): CspRouteRule['headers'] => [
     { key: 'Content-Security-Policy', value },
   ];

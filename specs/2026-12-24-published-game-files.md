@@ -1,6 +1,6 @@
 # Spec: Visitors get the files of a published game
 
-> **Status:** Draft, for review by architect and security
+> **Status:** Accepted on 2026-12-24, after review by architect and security
 > **Date:** 2026-12-24
 > **Ticket:** #10654 (parent #10565). The player's half is #10691 for sounds
 > **Builds on:** `specs/2026-12-22-project-assets.md`. This replaces its §8 on publishing and reading, and PR 3 in its §13
@@ -38,7 +38,7 @@ One additive migration.
 
 - **A used file is not stored:** the answer is 409 `FILES_NOT_STORED` with the id and name of each. The names come from the scene and go only to the creator. Nothing is published yet. The dialog names them, and "Publish without them" sends the same request again, with those ids and the same `saveRevision` if the request has one. If another file is missing by then, it asks again.
 - **The assistant** (`publish_game`) reports `FILES_NOT_STORED` to the person. It never sends "without them" itself.
-- **Size:** each distinct file counts once. Above 100 MB the dialog warns, above 250 MB the answer is 413.
+- **Size:** each distinct file counts once. Above 250 MB the answer is 413. Above 100 MB the dialog says after publishing how much every visitor downloads.
 - **Rows decide, not the switch.** If storage is off, files with rows are still recorded, so publishing during a mistake does not drop them. Files without rows are asked about as always, because the game lacks them either way.
 
 **Writing.** The request first reads the pairs `(asset_id, blob_id)` that it will publish, and in one query the game's version and the blobs it uses now. All statements of a transaction are sent at once, so none can use what an earlier one returned. Then one transaction does this:
@@ -51,18 +51,20 @@ So the result is a complete game or none. If the version has changed, the answer
 
 ## 4. Reading
 
-`GET /api/play/[userId]/[slug]/files?version=7`
+`GET /api/play/[userId]/[slug]/files?version=7&after=<id>`
 
 ```json
-{ "files": [{ "id": "…", "kind": "audio", "contentType": "audio/mpeg", "size": 48213, "url": "https://…" }] }
+{ "files": [{ "id": "…", "kind": "audio", "contentType": "audio/mpeg", "size": 48213, "url": "https://…" }], "next": null }
 ```
 
+- **Pages:** 100 files, in the order of their ids. `next` is the `after` of the next page. Anyone may ask, so one answer must not sign 2,000 addresses, and on a slow line they would expire unused.
+
 - **Who:** anyone, as for the game. One query reads the game and its rows, and requires `status = 'published'`. A game that is missing, unpublished or held gives the same 404.
-- **Which version:** if the game has been published again since, the answer is 409 and the player loads the game again. An old scene never gets new files.
+- **Which version:** `version` is required and a whole number. Whether the game is public is decided first, so a held game never gives a 409. If the game has been published again since, the answer is 409 and the player loads the game again. An old scene never gets new files.
 - **No way to other files:** the request names no file and no project. Only rows of this game are read.
 - **Addresses:** signed for reading one object, for 5 minutes. When one has expired, the player asks this route again. That checks the status again and does not count as another play.
 - **Answer:** `private, no-store`, behind the egress guard. A test must show that the guard leaves signed addresses intact. Limit: 300 requests in 5 minutes for each address, as for `/api/play`, because a school can share one.
-- **Policy and CORS:** the page policy for `/play` gets the bucket's origin in `connect-src`, in both places that write it: the proxy, with a nonce, and `next.config.ts`. The bucket's CORS rule already allows our own site. The page on our site loads the files and passes the bytes to the game's frame, so the frame never holds an address.
+- **Policy and CORS:** the page policy for `/play` gets the bucket's origin in `connect-src`, in both places that write it: the proxy, with a nonce, and `next.config.ts`. The bucket's CORS rule already allows our own site. The page on our site loads the files and passes the bytes to the game's frame, so the frame never holds an address. The bucket's origin must never go into the policy of that frame: a script could send data out to a signed upload address that somebody gave it.
 
 **What an address shows:** the bucket's name, our access key id (not the secret), and the object key with the file's SHA-256. It shows no file name, project or person. The same content in two games has the same key, so somebody can see that both use it.
 
@@ -123,7 +125,7 @@ Tests, besides those for each row of §5:
 - Given an unknown id in the scene that belongs to an object, when the game is published, then nobody is asked about it.
 - Given a published game with a texture, a model and a sound, when a signed-out visitor opens it in a real browser with local storage, then all three arrive.
 
-## 7. Open until security has answered
+## 7. Decided
 
-1. **Five minutes after unpublishing.** #10654 says that the files "cannot be loaded any more". The architect accepts up to 5 minutes; the wording in the issue then has to change. Only streaming through our server would make it immediate.
-2. **What is inside a file.** We remove file names, but a photo can hold the place where it was taken, which can be someone's home. Models and sounds can hold an author's name. Publishing gives these to strangers. The dialog says so from the start. A separate issue removes them in the browser, before the hash is made, so that the stored file and its hash match. For photos that comes before the public launch.
+1. **Five minutes after unpublishing** are accepted, and #10654 says so. Taking a file away at once, for moderation, has an issue of its own.
+2. **What is inside a file.** We remove file names, but a photo can hold the place where it was taken, which can be someone's home. Models and sounds can hold an author's name. The dialog says so. #10714 removes it from photos, also from those stored before, and is a condition for the public launch.

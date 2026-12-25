@@ -176,6 +176,19 @@ describe('publishStore', () => {
       expect(state.publishError).toBeNull();
     });
 
+    it('keeps the names of the files that are missing until the next attempt', async () => {
+      const missingFiles = [{ id: 'f1', name: 'jump.wav' }];
+      (global.fetch as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'Not stored.', code: 'FILES_NOT_STORED', missingFiles }) })
+        .mockResolvedValueOnce({ ok: false, json: async () => ({ error: 'Slug taken' }) });
+      const { publishGame } = usePublishStore.getState();
+      expect(await publishGame('proj-1', 'My Game', 'my-game')).toBeNull();
+      expect(usePublishStore.getState()).toMatchObject({ publishError: 'Not stored.', missingFiles });
+      await publishGame('proj-1', 'My Game', 'my-game', undefined, undefined, undefined, undefined, ['f1']);
+      expect(JSON.parse(vi.mocked(global.fetch).mock.calls[1][1]!.body as string).withoutFiles).toEqual(['f1']);
+      expect(usePublishStore.getState()).toMatchObject({ publishError: 'Slug taken', missingFiles: [] });
+    });
+
     it('should publish without description', async () => {
       (global.fetch as ReturnType<typeof vi.fn>)
         .mockResolvedValueOnce({

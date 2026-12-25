@@ -41,6 +41,7 @@ describe('PublishDialog', () => {
     projectId = 'proj-1',
     isPublishing = false,
     publishError = null as string | null,
+    missingFiles = [] as { id: string; name: string }[],
     scenes = [] as Array<{ id: string; name: string; isStartScene: boolean }>,
     cloudModified = false,
     activeSceneId = 'b' as string | null,
@@ -55,6 +56,7 @@ describe('PublishDialog', () => {
       const state = {
         isPublishing,
         publishError,
+        missingFiles,
         publishGame: mockPublishGame,
         checkSlug: mockCheckSlug,
       };
@@ -91,7 +93,7 @@ describe('PublishDialog', () => {
     mockPublishGame.mockResolvedValue({ url: '/play/x' });
     fireEvent.click(screen.getByRole('button', { name: /^Publish$/ }));
     await vi.waitFor(() => expect(mockSetStartScene).toHaveBeenCalledWith('a'));
-    expect(mockPublishGame.mock.calls[0].slice(5)).toEqual(['a', undefined]);
+    expect(mockPublishGame.mock.calls[0].slice(5, 7)).toEqual(['a', undefined]);
     unmount();
     setupStore({ scenes: scenes.slice(1) });
     render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
@@ -111,7 +113,7 @@ describe('PublishDialog', () => {
       fireEvent.click(screen.getByRole('button', { name: /^Publish$/ }));
       await vi.waitFor(() => expect(mockPublishGame).toHaveBeenCalled());
       unmount();
-      return { isTold, captures: vi.mocked(captureCanvasThumbnail).mock.calls.length, sent: mockPublishGame.mock.calls[0].slice(5) };
+      return { isTold, captures: vi.mocked(captureCanvasThumbnail).mock.calls.length, sent: mockPublishGame.mock.calls[0].slice(5, 7) };
     };
     expect(await publish('a')).toEqual({ isTold: true, captures: 0, sent: ['b', undefined] });
     expect(await publish('b')).toEqual({ isTold: false, captures: 1, sent: ['b', { thumbnail: 'data:image/png;base64,x', thumbnailSceneId: 'b' }] });
@@ -194,6 +196,18 @@ describe('PublishDialog', () => {
     setupStore({ publishError: 'Slug already taken' });
     render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
     expect(screen.getByText('Slug already taken')).toBeInTheDocument();
+  });
+
+  it('names the files that visitors would not get, and publishes without them when told to (#10654)', async () => {
+    setupStore({ publishError: 'This game uses a file that is not stored.', missingFiles: [{ id: 'f1', name: 'jump.wav' }] });
+    mockPublishGame.mockResolvedValue({ url: '/play/me/my-game', fileBytes: 120 * 1024 * 1024 });
+    const { rerender } = render(<PublishDialog isOpen={false} onClose={mockOnClose} />);
+    rerender(<PublishDialog isOpen={true} onClose={mockOnClose} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('jump.wav');
+    expect(screen.getByText(/A photo can hold the place where it was taken/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Publish without them' }));
+    expect(await screen.findByText(/Every visitor downloads 120 MB of files/)).toBeInTheDocument();
+    expect(mockPublishGame.mock.calls[0][7]).toEqual(['f1']);
   });
 
   it('adds tag when Add button is clicked', () => {

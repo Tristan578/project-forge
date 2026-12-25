@@ -32,7 +32,9 @@ vi.mock('@/lib/rateLimit/distributed', () => ({
   distributedRateLimit: vi.fn().mockResolvedValue({ allowed: true, remaining: 9, resetAt: Date.now() + 60_000 }),
 }));
 
-const atomicQuery = vi.hoisted(() => vi.fn());
+const atomicQuery = vi.hoisted(() => Object.assign(vi.fn(), {
+  transaction: (queries: unknown[]) => Promise.all(queries),
+}));
 vi.mock('@/lib/db/client', () => ({
   queryWithResilience: vi.fn((fn: () => unknown) => fn()),
   getDb: vi.fn(),

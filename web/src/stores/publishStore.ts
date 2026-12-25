@@ -20,6 +20,8 @@ export interface PublicationListItem {
 
 export interface PublishedGameInfo extends PublicationListItem {
   playCount: number;
+  /** What every visitor downloads besides the engine and the scene. */
+  fileBytes?: number;
 }
 
 /** A picture for the list of games, and the scene that it shows. */
@@ -28,14 +30,19 @@ export interface GamePicture {
   thumbnailSceneId: string | undefined;
 }
 
+/** A file that the game uses and that is not stored with the project. */
+export interface MissingFile { id: string; name: string }
+
 interface PublishState {
   publications: PublicationListItem[];
   isPublishing: boolean;
   publishError: string | null;
+  /** Why the last attempt stopped, when files are missing. The person can publish without them. */
+  missingFiles: MissingFile[];
 
   // Actions
   fetchPublications: () => Promise<void>;
-  publishGame: (projectId: string, title: string, slug: string, description?: string, tags?: string[], sceneId?: string, picture?: GamePicture) => Promise<PublishedGameInfo | null>;
+  publishGame: (projectId: string, title: string, slug: string, description?: string, tags?: string[], sceneId?: string, picture?: GamePicture, withoutFiles?: string[]) => Promise<PublishedGameInfo | null>;
   unpublishGame: (id: string) => Promise<boolean>;
   checkSlug: (slug: string) => Promise<boolean>;
 }
@@ -44,6 +51,7 @@ export const usePublishStore = create<PublishState>((set, get) => ({
   publications: [],
   isPublishing: false,
   publishError: null,
+  missingFiles: [],
 
   fetchPublications: async () => {
     try {
@@ -56,17 +64,17 @@ export const usePublishStore = create<PublishState>((set, get) => ({
     }
   },
 
-  publishGame: async (projectId, title, slug, description, tags, sceneId, picture) => {
-    set({ isPublishing: true, publishError: null });
+  publishGame: async (projectId, title, slug, description, tags, sceneId, picture, withoutFiles) => {
+    set({ isPublishing: true, publishError: null, missingFiles: [] });
     try {
       const res = await fetch('/api/publish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId, title, slug, description, tags, sceneId, ...picture }),
+        body: JSON.stringify({ projectId, title, slug, description, tags, sceneId, ...picture, withoutFiles }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: 'Publish failed' }));
-        set({ isPublishing: false, publishError: err.error });
+        set({ isPublishing: false, publishError: err.error, missingFiles: err.code === 'FILES_NOT_STORED' ? err.missingFiles : [] });
         return null;
       }
       const data = await res.json();

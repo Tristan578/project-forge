@@ -53,6 +53,7 @@ vi.mock('@/stores/userStore', () => ({
 // ---------------------------------------------------------------------------
 
 const mockPublishGame = vi.fn();
+const mockPublishState = { publishError: null as string | null, missingFiles: [] as { id: string; name: string }[] };
 const mockUnpublishGame = vi.fn();
 const mockFetchPublications = vi.fn();
 
@@ -67,6 +68,7 @@ vi.mock('@/stores/publishStore', () => ({
   usePublishStore: {
     getState: () => ({
       publications: mockPublications,
+      ...mockPublishState,
       publishGame: (...args: unknown[]) => mockPublishGame(...args),
       unpublishGame: (...args: unknown[]) => mockUnpublishGame(...args),
       fetchPublications: (...args: unknown[]) => mockFetchPublications(...args),
@@ -757,6 +759,18 @@ describe('publish_game', () => {
     });
     expect(result.success).toBe(false);
     expect(result.error).toBe('Publish failed');
+  });
+
+  it('names the files that are missing, and does not publish without them itself (#10654)', async () => {
+    mockPublishGame.mockReset().mockResolvedValue(null);
+    Object.assign(mockPublishState, { publishError: 'Nothing has been published yet.', missingFiles: [{ id: 'f1', name: 'jump.wav' }] });
+    const { result } = await invokeHandler(scriptLibraryHandlers, 'publish_game', { title: 'My Game', slug: 'my-game' });
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('Not stored: "jump.wav".');
+    expect(result.error).toContain('publish without them in the Publish dialog');
+    expect(mockPublishGame).toHaveBeenCalledOnce();
+    expect(mockPublishGame.mock.calls[0]).toHaveLength(4);
+    Object.assign(mockPublishState, { publishError: null, missingFiles: [] });
   });
 });
 

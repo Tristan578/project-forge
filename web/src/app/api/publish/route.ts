@@ -19,6 +19,9 @@ import {
   writePublishedGameBundle, deletePublishedGameBundle, isPublishedSceneData,
 } from '@/lib/storage/publishedGameStorage';
 import { commitPublication } from '@/lib/publishing/commitPublication';
+import { filesOfGame, type GameFiles } from '@/lib/publishing/gameFiles';
+import { releaseAssetBlobs } from '@/lib/projectAssets/store';
+import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
 
 const publishSchema = z.object({
   projectId: z.string().trim().min(1).max(100),
@@ -33,11 +36,14 @@ const publishSchema = z.object({
   tags: z.unknown().optional(),
   // The scene that the game consists of. Without it, the project's start scene (#10600).
   sceneId: z.string().max(64).optional(),
+  // Files that the scene uses and nobody has stored: the creator has agreed to go without them.
+  withoutFiles: z.array(z.string().uuid()).max(PROJECT_ASSET_LIMITS.filesPerProject).optional(),
 });
 
 // projects.id and published_games.project_id are uuid columns, but publishSchema
 // accepts any 1-100 char string for projectId (legacy callers). Used to decide
 // whether a projectId is safe to compare against a uuid column.
+const MB = 1024 * 1024;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function POST_impl(request: NextRequest) {
@@ -192,6 +198,9 @@ async function POST_impl(request: NextRequest) {
       slug: publishedGames.slug,
       version: publishedGames.version,
       cdnBundleKey: publishedGames.cdnBundleKey,
+      // Read with the version, so that both are of the same publication.
+      blobIds: sql<string[]>`(SELECT COALESCE(jsonb_agg(blob_id), '[]'::jsonb) FROM published_game_assets
+        WHERE game_id = ${publishedGames.id})`,
       flaggedAt: publishedGames.flaggedAt,
     })
     .from(publishedGames)
@@ -273,6 +282,28 @@ async function POST_impl(request: NextRequest) {
     }, { status: 413 });
   }
   const previous = existingSlug[0];
+  const agreed = new Set((body.withoutFiles ?? []).map((id) => id.toLowerCase()));
+  /** Whether the game would be complete, and small enough. */
+  const checkFiles = async () => {
+    const found = await filesOfGame(projectId, publishedScene);
+    const missing = found.missing.filter(({ id }) => !agreed.has(id));
+    if (missing.length > 0) {
+      return { refusal: NextResponse.json({
+        error: `This game uses ${missing.length === 1 ? 'a file that is' : `${missing.length} files that are`} not stored with your project, so visitors would not get ${missing.length === 1 ? 'it' : 'them'}. Nothing has been published yet.`,
+        code: 'FILES_NOT_STORED',
+        missingFiles: missing,
+      }, { status: 409 }) };
+    }
+    if (found.bytes > PROJECT_ASSET_LIMITS.publishedGameBytes) {
+      return { refusal: NextResponse.json({
+        error: `The files of this game are ${Math.ceil(found.bytes / MB)} MB together, and the most is ${PROJECT_ASSET_LIMITS.publishedGameBytes / MB} MB, because every visitor downloads them. Use smaller files, or fewer.`,
+        code: 'GAME_FILES_TOO_BIG',
+      }, { status: 413 }) };
+    }
+    return found;
+  };
+  let gameFiles = await checkFiles();
+  if ('refusal' in gameFiles) return gameFiles.refusal;
   // A picture of another scene would show something that is not published. An editor from before
   // does not say which one it shows: that is the scene to publish only in a project without a list.
   const publishedId = readSceneId(startScene);
@@ -290,6 +321,7 @@ async function POST_impl(request: NextRequest) {
     thumbnail = kept?.thumbnail ?? null;
   }
   const expectedVersion = previous?.version ?? 0;
+  const previousBlobIds = previous?.blobIds ?? [];
   let bundle: { key: string } | null = null;
   if (isPublishToR2Enabled()) {
     try {
@@ -316,11 +348,21 @@ async function POST_impl(request: NextRequest) {
 
   let publication;
   try {
-    publication = await commitPublication({
+    const commit = (files: GameFiles['files']) => commitPublication({
       userId: user.id, projectId, slug, title, description, thumbnail, gameUrl,
       expectedVersion, bundleKey: bundle?.key ?? null, sceneData: publishedScene,
-      tags: [...new Set(validTags)],
+      tags: [...new Set(validTags)], files, previousBlobIds,
     });
+    publication = await commit(gameFiles.files);
+    if (!publication && gameFiles.files.length > 0) {
+      // Perhaps a file was deleted from the project meanwhile, or stored again with other content.
+      gameFiles = await checkFiles();
+      if ('refusal' in gameFiles) {
+        await deletePublishedGameBundle(bundle?.key, clerkId, slug);
+        return gameFiles.refusal;
+      }
+      publication = await commit(gameFiles.files);
+    }
   } catch (error) {
     if (bundle) {
       // A lost database response does not prove rollback. Confirm the candidate
@@ -349,8 +391,9 @@ async function POST_impl(request: NextRequest) {
 
   // Only a committed winner can delete the previously referenced object.
   await deletePublishedGameBundle(previous?.cdnBundleKey, clerkId, slug);
+  await releaseAssetBlobs(previousBlobIds);
   reqLogAuth.info('Game published', { projectId, slug, version: publication.version });
-  return NextResponse.json({ publication: { ...publication, url: gameUrl } });
+  return NextResponse.json({ publication: { ...publication, url: gameUrl, fileBytes: gameFiles.bytes } });
   } catch (err) {
     captureException(err, { route: '/api/publish', method: 'POST' });
     return redactedJson({ error: 'Failed to publish game' }, { status: 500 });

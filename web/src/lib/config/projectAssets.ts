@@ -15,6 +15,8 @@ export const PROJECT_ASSET_LIMITS = {
   totalBytes: { starter: 500 * MB, hobbyist: 5 * GB, creator: 25 * GB, pro: 100 * GB },
   /** Everything one published game makes a visitor download. */
   publishedGameBytes: 250 * MB,
+  /** From here on, the creator is told how much that is. */
+  publishedGameWarnBytes: 100 * MB,
   filesPerProject: 2_000,
   /** The most the engine accepts for one file (`asset_import_guard.rs`). */
   fileBytes: 50 * MB,

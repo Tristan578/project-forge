@@ -532,12 +532,26 @@ describe('PLAY_ROUTE_SOURCE — one definition of the /play scope', () => {
   });
 });
 
+describe('the files of published games (#10654)', () => {
+  it('may be loaded from the bucket, by the page only', () => {
+    const assetOrigin = 'https://bucket.account.r2.cloudflarestorage.com';
+    const directives = buildPlayContentSecurityPolicy({ assetOrigin, nonce: 'abc' }).split('; ');
+    expect(directives.filter((directive) => directive.includes(assetOrigin))).toEqual([
+      directives.find((directive) => directive.startsWith('connect-src')),
+    ]);
+    const [play] = buildCspRouteRules({ assetOrigin }).filter(({ source }) => source.startsWith('/play'));
+    expect(play.headers[0].value).toContain(assetOrigin);
+    expect(buildPlayContentSecurityPolicy()).not.toContain('r2.cloudflarestorage.com');
+  });
+});
+
 describe('playCspOptionsFromEnv — shared by both writers of the /play header', () => {
   it('supplies every PlayCspOptions field except the nonce', () => {
     // A field present on the options type but missing here would be silently
     // dropped from BOTH writers; a field wired into only one writer is exactly
     // the divergence this function exists to prevent.
     expect(Object.keys(playCspOptionsFromEnv()).sort()).toEqual([
+      'assetOrigin',
       'clerkPublishableKey',
       'devUnsafeEval',
       'engineCdn',

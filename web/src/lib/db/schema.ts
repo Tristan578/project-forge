@@ -726,6 +726,26 @@ export const projectAssets = pgTable(
   ]
 );
 
+/**
+ * The files that a published game gives to its visitors. Publishing writes them, so a
+ * later change in the project does not reach the game. Without names, on purpose.
+ */
+export const publishedGameAssets = pgTable(
+  'published_game_assets',
+  {
+    gameId: uuid('game_id').notNull().references(() => publishedGames.id, { onDelete: 'cascade' }),
+    assetId: uuid('asset_id').notNull(),
+    blobId: uuid('blob_id').notNull().references(() => assetBlobs.id),
+    kind: text('kind').notNull(),
+    // As in `project_assets`.
+    origin: text('origin').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.gameId, table.assetId] }),
+    index('idx_published_game_assets_blob').on(table.blobId),
+  ]
+);
+
 /** Uploads in progress. They count towards the quota until their objects are gone. */
 export const assetUploads = pgTable(
   'asset_uploads',

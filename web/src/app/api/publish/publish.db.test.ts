@@ -54,18 +54,23 @@ const databaseFaults = vi.hoisted(() => ({
 
 vi.mock('@/lib/db/client', () => ({
   getDb: () => harness().db,
-  getNeonSql: () => async (strings: TemplateStringsArray, ...values: unknown[]) => {
-    // Execute the real atomic SQL first. Losing the response must not undo the
-    // committed row, snapshot, or tags as a pre-write rejection mock would.
-    databaseFaults.commitAttempts += 1;
-    const rows = await harness().neonSql(strings, ...values);
-    if (databaseFaults.loseNextCommitResponse) {
-      databaseFaults.loseNextCommitResponse = false;
-      databaseFaults.awaitingReferenceCheck = true;
-      throw new Error('Database commit response lost');
-    }
-    return rows;
-  },
+  getNeonSql: () => Object.assign(
+    (strings: TemplateStringsArray, ...values: unknown[]) => harness().neonSql(strings, ...values),
+    {
+      transaction: async (queries: Parameters<TestHarness['neonSql']['transaction']>[0]) => {
+        // Execute the real atomic SQL first. Losing the response must not undo the
+        // committed row, snapshot, or tags as a pre-write rejection mock would.
+        databaseFaults.commitAttempts += 1;
+        const rows = await harness().neonSql.transaction(queries);
+        if (databaseFaults.loseNextCommitResponse) {
+          databaseFaults.loseNextCommitResponse = false;
+          databaseFaults.awaitingReferenceCheck = true;
+          throw new Error('Database commit response lost');
+        }
+        return rows;
+      },
+    },
+  ),
   queryWithResilience: vi.fn((fn: () => Promise<unknown>, _options?: { maxAttempts?: number }) => {
     if (databaseFaults.awaitingReferenceCheck) {
       databaseFaults.awaitingReferenceCheck = false;

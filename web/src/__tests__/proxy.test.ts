@@ -270,6 +270,7 @@ describe('proxy auth decision (applyAuthDecision, real matcher)', () => {
     ['GET', '/api/play/user_1/my-game/leaderboard'],
     ['POST', '/api/play/user_1/my-game/leaderboard'],
     ['GET', '/api/play/user_1/my-game/anything/deeper'],
+    ['GET', '/api/play/user_1/my-game/files/deeper'],
     ['GET', '/api/play/user_1'],
     ['GET', '/api/play'],
     ['GET', '/api/playtest/user_1/my-game'],
@@ -394,9 +395,9 @@ describe('proxy auth decision (applyAuthDecision, real matcher)', () => {
 /**
  * `/api/play/:userId/:slug` matches by shape, so a new route file of the same
  * shape (`api/play/featured/list`) would become public without anyone deciding
- * it. This walks the real tree and pins the public set to one route.
+ * it. This walks the real tree and pins the public set: the game, and its files.
  */
-describe('exposes exactly one route under /api/play (#10560)', () => {
+describe('exposes only the game and its files under /api/play (#10560, #10654)', () => {
   const playDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../app/api/play');
   const isPublic = createRouteMatcher(buildPublicRoutes({ includeDev: false }));
 
@@ -409,9 +410,9 @@ describe('exposes exactly one route under /api/play (#10560)', () => {
     expect(routes).toEqual(expect.arrayContaining(['[userId]/[slug]', '[userId]/[slug]/remix']));
   });
 
-  it('is only the published game itself', () => {
+  it('is only the published game and its files', () => {
     const open = routes.filter((route) => isPublic(reqFor(`/api/play/${route.replace(/\[(\w+)\]/g, '$1')}`)));
-    expect(open).toEqual(['[userId]/[slug]']);
+    expect(open.sort()).toEqual(['[userId]/[slug]', '[userId]/[slug]/files']);
   });
 });
 
