@@ -38,3 +38,24 @@ export function validateCssColor(color: string): string {
   if (HEX_RE.test(color) || RGB_RE.test(color) || HSL_RE.test(color)) return color;
   return '#000000';
 }
+
+/**
+ * The policy of an exported page, as a tag for its head. The script worker starts from a `blob:`
+ * address and gets the policy of the page, which keeps what the worker cannot take away itself,
+ * such as `import()` and fonts, from reaching other websites.
+ * @param hasFiles Whether the game has files beside the page. Then it may load those, and no others.
+ */
+export function contentPolicyTag(hasFiles: boolean): string {
+  const own = hasFiles ? "'self' " : '';
+  const policy = [
+    "default-src 'none'",
+    `script-src ${own}'unsafe-inline' 'unsafe-eval' blob:`,
+    "style-src 'unsafe-inline'",
+    ...['img-src', 'font-src', 'media-src', 'connect-src'].map((kind) => `${kind} ${own}data: blob:`),
+    `worker-src ${own}blob:`,
+    ...(hasFiles ? ["manifest-src 'self'"] : []),
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
+  return `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
+}

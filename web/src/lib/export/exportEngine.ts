@@ -1,6 +1,7 @@
-import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
+import { makePlayerUi } from '@/lib/play/playerGameUi';
+import { GAME_UI_SCENE_KEY } from '@/lib/scenes/sceneSetKeys';
+import { toPlayerScene } from '@/lib/security/sceneForOthers';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
-import { ARRANGEMENT_SCENE_DATA_KEY } from '@/lib/music/arrangementTypes';
 import { loadExportedPlayer } from './playFragment';
 import { generateGameHTML, type GameTemplateOptions, type EmbeddedWasmData } from './gameTemplate';
 import { useEditorStore } from '@/stores/editorStore';
@@ -28,6 +29,8 @@ export interface ExportOptions {
   textureCompressionConfig?: CompressionConfig | undefined;
   signal?: AbortSignal | undefined;
 }
+
+class SceneTooLarge extends Error {}
 
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
@@ -103,7 +106,7 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
 async function getSceneData(signal?: AbortSignal): Promise<unknown> {
   // Checked BEFORE any listener is armed. `store.saveScene` below refuses while
   // a scene load stands rejected (#10056), so without this the export would sit
-  // through the full 5 s timeout and then blame the engine for not responding —
+  // through the full 5 s timeout and then blame the engine for not responding.
   const sceneLoadError = useEditorStore.getState().sceneLoadError;
   if (sceneLoadError) {
     throw new Error(`${sceneLoadError.reason} Load the scene successfully before exporting.`);
@@ -137,16 +140,9 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
       cleanup();
       try {
         const sceneData = JSON.parse(customEvent.detail.json);
-        // The shared export event also feeds autosave and recovery. Strip
-        // editor metadata only from this consumer's parsed game-bundle copy.
-        delete sceneData.prefabInstances;
-        delete sceneData.prefabDefinitions;
-        delete sceneData[ARRANGEMENT_SCENE_DATA_KEY];
-        // Exported games have no dialogue player yet, so the trees would only add size (#10562).
-        delete sceneData[DIALOGUE_SCENE_KEY];
-        const uiData = injectUIData(sceneData);
-        resolve(uiData);
+        resolve(sceneForPlayers(sceneData));
       } catch (err) {
+        if (err instanceof SceneTooLarge) return reject(err);
         console.error('[Export] Failed to parse scene data:', err);
         reject(new Error('The scene could not be read for the export. Save the project, reload the page and try again.'));
       }
@@ -191,8 +187,14 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
   });
 }
 
-function injectUIData(sceneData: Record<string, unknown>): unknown {
-  return withOwnScreensOnly({ ...sceneData, [GAME_UI_SCENE_KEY]: JSON.stringify(useUIBuilderStore.getState().serialize()) });
+/**
+ * What a player of the file may have, which is what a visitor of a published game gets: no names
+ * of uploaded files, no prompts, and only the screens of this scene.
+ */
+function sceneForPlayers(sceneData: Record<string, unknown>): Record<string, unknown> {
+  const playerUi = makePlayerUi({ ...sceneData, [GAME_UI_SCENE_KEY]: JSON.stringify(useUIBuilderStore.getState().serialize()) });
+  if (!playerUi) throw new SceneTooLarge('The menus and HUDs of this scene are too big to export. Use smaller or fewer images in them.');
+  return { ...toPlayerScene(sceneData), ...playerUi.keys };
 }
 
 /**

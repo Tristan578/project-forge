@@ -75,7 +75,11 @@ const TOUCH: MobileTouchConfig = {
 
 /** One HTML file from a server or a disk, or the files of a ZIP on a server. */
 type Way = 'server' | 'disk' | 'zip';
-interface World { open: (page: Page, from: Way, source: string) => Promise<void> }
+interface World {
+  open: (page: Page, from: Way, source: string, change?: (html: string) => string) => Promise<void>;
+  /** Another website, and what it was asked for. */
+  stranger: { origin: string; asked: string[] };
+}
 
 const test = base.extend<object, { world: World }>({
   world: [async ({}, use) => {
@@ -89,18 +93,25 @@ const test = base.extend<object, { world: World }>({
       response.writeHead(200, { 'content-type': type }).end(files[name]);
     });
     await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    const asked: string[] = [];
+    const strangerServer = createServer((request, response) => {
+      asked.push(request.url ?? '');
+      response.writeHead(200, { 'content-type': 'text/javascript', 'access-control-allow-origin': '*' }).end('');
+    });
+    await new Promise<void>((resolve) => { strangerServer.listen(0, '127.0.0.1', resolve); });
     let count = 0;
     const base64 = (text: string) => Buffer.from(text).toString('base64');
     await use({
-      open: async (tab, way, source) => {
+      stranger: { origin: `http://127.0.0.1:${(strangerServer.address() as AddressInfo).port}`, asked },
+      open: async (tab, way, source, change = (same) => same) => {
         const scene = sceneWith(source);
         const look = { title: 'My "game"', bgColor: '#000000', resolution: '1280x720', includeDebug: false } as const;
-        const html = way === 'zip'
+        const html = change(way === 'zip'
           ? generateZipIndexHtml({ ...look, loadingScreenHtml: '', loadingScript: '', hasWebGPU: false, hasWebGL2: true })
           : generateGameHTML({
             ...look, sceneData: JSON.stringify(scene), player: code, mobileTouchConfig: JSON.stringify(TOUCH),
             embeddedWasm: { webgl2: { jsBase64: base64(ENGINE), wasmBase64: '' } },
-          });
+          }));
         if (way === 'disk') {
           const file = path.join(folder, `game-${count += 1}.html`);
           await writeFile(file, html);
@@ -109,12 +120,16 @@ const test = base.extend<object, { world: World }>({
           files = { 'index.html': html, 'player.js': code, 'game.json': JSON.stringify(scene), 'engine-pkg-webgl2/forge_engine.js': ENGINE };
           await tab.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
         }
+        // A ZIP loads its scene first, and listens after that.
+        await tab.waitForFunction(() => '__forgeSceneData' in window);
         // Click to start.
         await tab.locator('body').click();
       },
     });
-    server.closeAllConnections();
-    server.close();
+    for (const each of [server, strangerServer]) {
+      each.closeAllConnections();
+      each.close();
+    }
     await rm(folder, { recursive: true, force: true });
   }, { scope: 'worker', timeout: 120_000 }],
 });
@@ -179,6 +194,34 @@ for (const from of ['server', 'disk', 'zip'] as const) {
     await world.open(tab, from, 'function onUpdate() { while (true) {} }');
     await expect(tab.locator('#notice, #stopped').filter({ visible: true })).toBeVisible({ timeout: 15_000 });
     expect(await tab.evaluate(() => 1 + 1)).toBe(2);
+  });
+
+  test(`menus, HUD and messages lie over the game in a window that is wider (from a ${from})`, async ({ page: tab, world }) => {
+    await tab.setViewportSize({ width: 1920, height: 1000 });
+    await world.open(tab, from, SCRIPT);
+    await expect(tab.locator('#hud')).toHaveText('Hello from the script');
+    const game = await tab.locator('#game-canvas').boundingBox();
+    expect(game).toMatchObject({ width: 1280, height: 720 });
+    for (const part of ['#ui', '#hud']) expect(await tab.locator(part).boundingBox(), part).toEqual(game);
+  });
+
+  test(`a script that gets around the worker still reaches no other website (from a ${from})`, async ({ page: tab, world, browserName }) => {
+    const { origin, asked } = world.stranger;
+    const attempt = (mark: string) => `function onStart() {
+      const all = (0).constructor.constructor('return globalThis')();
+      const tried = [
+        (0).constructor.constructor('return import("${origin}/import-${mark}")'),
+        () => new all.FontFace('x', 'url(${origin}/font-${mark})').load(),
+      ].map((attempt) => { try { return attempt(); } catch (error) { return null; } });
+      Promise.allSettled(tried).then(() => forge.ui.showText('done', 'Tried', 0, 0));
+    }`;
+    await world.open(tab, from, attempt('kept'));
+    await expect(tab.locator('#hud')).toHaveText('Tried');
+    expect(asked.filter((url) => url.endsWith('-kept'))).toEqual([]);
+    // Without the policy of the page it does, so the attempts are real ones.
+    if (browserName !== 'chromium') return;
+    await world.open(tab, from, attempt('free'), (html) => html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, ''));
+    await expect.poll(() => asked.filter((url) => url.endsWith('-free')).sort()).toEqual(['/font-free', '/import-free']);
   });
 
   test(`scripts of an exported game have no network, page or storage (from a ${from})`, async ({ page: tab, world }) => {

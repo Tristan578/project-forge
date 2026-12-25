@@ -73,6 +73,7 @@ describe('ExportDialog', () => {
     setupStore({ allScripts: { hero: { source: 'forge.leaderboard.getTop("x")', enabled: true } } });
     render(<ExportDialog isOpen onClose={vi.fn()} />);
     expect(screen.getByRole('note')).toHaveTextContent('Leaderboards do not work');
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/Leaderboards do not work/);
     cleanup();
     setupStore();
     render(<ExportDialog isOpen onClose={vi.fn()} />);

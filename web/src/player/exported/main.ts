@@ -44,10 +44,10 @@ export interface ExportedGame {
 /** The parts of the published player's page that lie over the game. */
 const PARTS = ['ui', 'hud', 'won', 'notice', 'busy', 'stopped', 'status'];
 
-/** Put the canvas in a box with everything that is drawn over it. */
+/** Put the canvas in a box of the same size, with everything that is drawn over it. */
 function addScreen(canvas: HTMLCanvasElement): void {
   const style = document.createElement('style');
-  style.textContent = `${styles}\n#spawnforge-game { position: relative; overflow: hidden; }`;
+  style.textContent = `${styles}\n#spawnforge-game { position: relative; overflow: hidden; width: fit-content; }`;
   // First, so that the page's own rules win.
   document.head.prepend(style);
   const box = document.createElement('div');

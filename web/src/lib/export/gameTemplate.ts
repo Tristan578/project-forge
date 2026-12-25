@@ -1,6 +1,6 @@
 import { generateTouchCSS, generateTouchJS } from './touchControls';
 import type { MobileTouchConfig } from './touchControls';
-import { escapeHtml, escapeScriptContent, validateCssColor } from './exportUtils';
+import { contentPolicyTag, escapeHtml, escapeScriptContent, validateCssColor } from './exportUtils';
 import { generatePlayFragment } from './playFragment';
 import { generatePerfHarnessBootstrap } from './perfHarnessFragment';
 
@@ -82,6 +82,7 @@ export function generateGameHTML(options: GameTemplateOptions): string {
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  ${contentPolicyTag(!embeddedWasm)}
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>${escapeHtml(title)}</title>
   <style>

@@ -10,7 +10,7 @@ import { generateLoadingHtml, generateLoadingScript, type LoadingScreenConfig } 
 import { generatePostMessageBridge } from './embedGenerator';
 import type { ExportFormat } from './presets';
 import { compressTexture, COMPRESSION_PRESETS, type CompressionConfig } from './textureCompression';
-import { escapeHtml, escapeScriptContent, validateCssColor } from './exportUtils';
+import { contentPolicyTag, escapeHtml, escapeScriptContent, validateCssColor } from './exportUtils';
 import { generatePlayFragment, loadExportedPlayer } from './playFragment';
 import { generatePerfHarnessBootstrap } from './perfHarnessFragment';
 
@@ -291,6 +291,7 @@ export function generateZipIndexHtml(options: {
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  ${contentPolicyTag(true)}
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
