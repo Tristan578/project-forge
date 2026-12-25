@@ -1,0 +1,63 @@
+name: Nightly Coverage
+
+# Measures the web test coverage of main once a night, for coverage-ratchet.yml.
+#
+# The ratchet raises the thresholds from what a run on main measured. A push whose files
+# already passed CI in the pull request does not run the web tests again on main
+# (scripts/resolve-ci-diff-range.sh), so without this run the thresholds would rise only
+# after the other pushes, and nothing would say so.
+#
+# It calls the same Quality Gates jobs as CI, so there is no second copy of the test step.
+# They also save the caches that pull requests read from main.
+#
+# scripts/__tests__/production-ci-contract.test.mjs pins this file and the ratchet together.
+on:
+  schedule:
+    - cron: '20 4 * * *'
+  # By hand, to see that it works. The ratchet does not use such a run.
+  workflow_dispatch:
+
+concurrency:
+  group: coverage-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  quality-gates:
+    name: Quality Gates
+    uses: ./.github/workflows/quality-gates.yml
+    with:
+      web-changed: true
+      web-build-inputs-changed: false
+      mcp-changed: false
+      engine-changed: false
+      ci-changed: false
+      design-changed: false
+      can-commit-ratchet: false
+
+  # A red run at night has no reader, and the ratchet would stand still again.
+  report:
+    name: Report a failure
+    needs: [quality-gates]
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTIFY_KEY: coverage-nightly
+          NOTIFY_TITLE: 'The nightly web tests on main fail'
+          NOTIFY_LABELS: bug
+          NOTIFY_BODY: |
+            The nightly run of the web tests on `main` failed: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Until it passes, the coverage thresholds rise only after pushes that run all of CI on `main`.
+        run: bash scripts/notify-workflow-failure.sh

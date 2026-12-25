@@ -1,0 +1,533 @@
+/**
+ * One running game, from Play to Stop: its screens and the values they show, its scripts
+ * when it has any, winning, and starting again.
+ *
+ * A plain module, used by the editor's Play and by the player of published games. What is
+ * different between the two comes in as a {@link GameSessionHost}.
+ */
+import { refusalOf } from '@/lib/engine/playSceneLoad';
+import { createGameScreens, type GameScreens } from '@/lib/gameUi/gameScreens';
+import { createGameState, type GameState } from '@/lib/gameUi/gameState';
+import { getPlayerHealth, onPlayerHealth } from './playerHealth';
+import type { StateValue } from '@/lib/gameUi/values';
+import { MAX_SCREENS, MAX_WIDGETS, withinLimits } from '@/lib/gameUi/limits';
+import { describeScreens, keysOfScreens, MAX_HEALTH, showsHealth } from '@/lib/gameUi/widgetValues';
+import {
+  startScriptRunner,
+  type Dispatch, type PlayFrame, type ScriptCollisionEvent, type ScriptGameEvent, type ScriptRunner,
+  type ScriptRunnerFailure, type ScriptRunnerHost, type ScriptRunnerOutput,
+} from '@/lib/scripting/scriptRunner';
+import type { GameUIData } from '@/stores/uiBuilderTypes';
+
+/** How long the engine may take to stop, and to play again. */
+export const RESTART_TIMEOUT_MS = 5000;
+/** A restart that a script asks for this soon after the start is one of a row, and this many in a row end the game. */
+export const QUICK_RESTART_MS = 1000;
+/** By then the engine has reported the health of the player, if they have any. */
+export const HEALTH_DUE_MS = 1000;
+const NO_HEALTH = 'A health bar is hidden, because the player has no health. Add a Health component to the object with the Character Controller, or set "health" with forge.state in a script.';
+/** How long scripts have to show an end screen of their own after a win. */
+export const SHOW_WIN_AFTER_MS = 300;
+export const MAX_QUICK_RESTARTS = 5;
+
+const NO_SCREENS = 'This game has no menus or HUDs here.';
+
+/** Why a game ended by itself. `restarts`: it kept starting again. `start`: the engine did not play. */
+export interface SessionFailure {
+  reason: ScriptRunnerFailure['reason'] | 'restarts' | 'start';
+  /** For the person. */
+  notice: string;
+  /** For the script console. */
+  log: string;
+}
+
+/** The scripts of a game. The session answers the rest of the output itself. */
+export type SessionScripts = Omit<ScriptRunnerHost, 'output' | 'ui'> & {
+  output: Omit<ScriptRunnerOutput, 'uiScreen' | 'uiWidget' | 'uiState' | 'restartScene' | 'win' | 'frame' | 'failed'>;
+};
+
+export interface GameSessionHost {
+  /** Send a command to the engine. */
+  send: Dispatch;
+  /** What the author made, and the scene that plays. Read for each start. */
+  ui: () => { ui: Pick<GameUIData, 'screens'> | null; sceneId: string | null };
+  /** `null` for a game without scripts, which then needs no worker. Read for each start. */
+  scripts: () => SessionScripts | null;
+  /** Wait for what the next start needs. Returns `false` when it cannot start: the host has said why. */
+  ready?: () => Promise<boolean>;
+  /** A game starts. Forget what the last one left, which `again` says there was. */
+  begin: (again: boolean) => void;
+  /** The game starts again, and the engine goes through Edit. What follows the last game has to end. */
+  restarting?: () => void;
+  /** The game was won. */
+  won: () => void;
+  /** How much the score grows when this object is collected. */
+  valueOfCollectible: (entityId: string) => number;
+  /** Each full frame of the engine, and the time in the game. */
+  frame: (frame: PlayFrame, elapsedMs: number) => void;
+  /** Tell the author about a problem, once for each. */
+  report: (message: string) => void;
+  /** The game cannot go on, and has been stopped. */
+  failed: (failure: SessionFailure) => void;
+  /** The engine is in Edit and does not report it again: the restart that it was in has ended. */
+  leave: () => void;
+}
+
+/** What the screens are drawn from. A new one for each start. */
+export interface SessionUi {
+  screens: GameScreens;
+  state: Pick<GameState, 'get'>;
+}
+
+export interface GameSession {
+  /**
+   * The engine is in another mode.
+   * @returns Whether that is part of a restart, which is not a Stop.
+   */
+  engineMode: (mode: string) => boolean;
+  isRestarting: () => boolean;
+  /** The game stands still because of a menu, and not because the person paused it. */
+  isPausedByMenu: () => boolean;
+  /** The game was won, and has shown no menu of its own since. */
+  showsWin: () => boolean;
+  tick: (frame: PlayFrame) => void;
+  collision: (event: ScriptCollisionEvent) => void;
+  gameEvent: (event: ScriptGameEvent) => void;
+  /** Play from the beginning, because the visitor asked for it. */
+  restart: () => void;
+  /** End a restart that is under way, and anything else that runs. The session can start again. */
+  stop: () => void;
+  /** `null` while no game runs. */
+  ui: () => SessionUi | null;
+  /** Called when something on the screens is different. Returns a function that ends it. */
+  onChange: (listener: () => void) => () => void;
+  /** The visitor changed a value. Returns `false` when the game does not take it now. */
+  write: (key: string, value: unknown) => boolean;
+  /** The visitor pressed a button with this action. Returns `false` when the game does not take it now. */
+  press: (action: unknown) => boolean;
+  /** Tell the author about a problem, once for each game. */
+  report: (message: string) => void;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+export function createGameSession(host: GameSessionHost): GameSession {
+  /** `stopping`: a restart waits for the engine to stop. `starting`: it waits for the engine to play. */
+  let phase: 'idle' | 'playing' | 'stopping' | 'starting' = 'idle';
+  let paused = false;
+  /** The engine reported Edit last. */
+  let inEdit = false;
+  let runner: ScriptRunner | null = null;
+  let ui: SessionUi | null = null;
+  let state: GameState | null = null;
+  let post: ((message: object) => void) | null = null;
+  /** What has changed on the screens since the scripts last heard of them. */
+  let screenNews: (() => object | null) | null = null;
+  let won = false;
+  /** What the player has collected, or what a script has said last. */
+  let score = 0;
+  /** Ends the listening to the health of the player. */
+  let endHealth = () => {};
+  /** The pause is that of a menu, and closing it ends the pause. */
+  let pausedByMenu = false;
+  /** The engine has reported that pause. */
+  let menuPauseSeen = false;
+  /** The game was paused for the menu that is open, or need not be. */
+  let menuIsHandled = false;
+  /** The win is announced, unless the game does that itself with a menu. */
+  let winShown = false;
+  let winTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Menus that were open at the win, such as an inventory. The announcement waits until they close. `null` before a win. */
+  let menusAtWin: Set<string> | null = null;
+  let winMayShow = false;
+  /** The game has shown an end screen of its own. */
+  let hasEndScreen = false;
+  let healthTimer: ReturnType<typeof setTimeout> | undefined;
+  let pauseTimer: ReturnType<typeof setTimeout> | undefined;
+  let startedAt = 0;
+  let quickRestarts = 0;
+  let elapsed = 0;
+  let lastFrame: number | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Grows when a wait is over, so that what it waited for does nothing any more. */
+  let attempt = 0;
+  const listeners = new Set<() => void>();
+  const isPlaying = () => phase === 'playing';
+  const takesInput = () => isPlaying() && (!paused || pausedByMenu);
+  const sendPause = (command: 'pause' | 'resume') => {
+    try {
+      const refusal = refusalOf(host.send(command, {}));
+      if (refusal !== null) console.error(`[GameSession] The engine refused to ${command}:`, refusal);
+    } catch (error) {
+      console.error(`[GameSession] The engine could not ${command}:`, error);
+    }
+  };
+  /**
+   * Pause while a menu that asks for it is open. The person has the last word: their own pause
+   * stays when the menu closes, and a game that they resume behind it is not paused again.
+   */
+  const followMenus = () => {
+    if (!isPlaying()) return;
+    if (!ui?.screens.open().some(({ pausesGame }) => pausesGame)) {
+      menuIsHandled = false;
+      if (!pausedByMenu) return;
+      // At once, because another menu can open before the engine answers.
+      pausedByMenu = menuPauseSeen = paused = false;
+      sendPause('resume');
+      return;
+    }
+    if (menuIsHandled) return;
+    menuIsHandled = true;
+    if (paused) return;
+    pausedByMenu = true;
+    menuPauseSeen = false;
+    sendPause('pause');
+  };
+  const openMenus = () => (ui?.screens.open() ?? []).filter(({ blockInput }) => blockInput).map(({ id }) => id);
+  const followWin = () => {
+    if (!menusAtWin) return;
+    const menus = openMenus();
+    if (menus.some((id) => !menusAtWin?.has(id))) hasEndScreen = true;
+    // One that opens again later is new.
+    for (const id of menusAtWin) if (!menus.includes(id)) menusAtWin.delete(id);
+    winShown = winMayShow && !hasEndScreen && menus.length === 0;
+  };
+  const changed = () => {
+    followWin();
+    for (const listener of listeners) listener();
+    // Not from inside the engine's own report, which this can be, and once for all of a task.
+    clearTimeout(pauseTimer);
+    pauseTimer = setTimeout(followMenus);
+  };
+  const setScore = (next: number) => {
+    if (next === score) return;
+    score = next;
+    changed();
+  };
+
+  const endRun = () => {
+    attempt += 1;
+    clearTimeout(timer);
+    clearTimeout(pauseTimer);
+    clearTimeout(winTimer);
+    pausedByMenu = false;
+    menuIsHandled = false;
+    clearTimeout(healthTimer);
+    menusAtWin = null;
+    winShown = winMayShow = hasEndScreen = false;
+    endHealth();
+    runner?.stop();
+    runner = null;
+    post = null;
+    screenNews = null;
+    state = null;
+  };
+  const clear = () => {
+    endRun();
+    phase = 'idle';
+    paused = false;
+    ui = null;
+    changed();
+  };
+
+  /** Send the engine out of Play, unless it is not there. Not from inside its own report, which this can be. */
+  const stopEngine = () => {
+    if (inEdit) return host.leave();
+    setTimeout(() => {
+      if (phase !== 'idle' || inEdit) return;
+      try {
+        // Its answer sets the mode. An editor that shows Edit while the engine plays loses work (#10615).
+        const refusal = refusalOf(host.send('stop', {}));
+        if (refusal !== null) console.error('[GameSession] The engine refused to stop:', refusal);
+      } catch (error) {
+        console.error('[GameSession] The engine could not stop:', error);
+      }
+    });
+  };
+  const fail = (failure: SessionFailure) => {
+    clear();
+    stopEngine();
+    host.failed(failure);
+  };
+  const failToStart = () => fail({
+    reason: 'start',
+    notice: 'The game could not be started again. Press Play to try again.',
+    log: 'The engine did not start the game again. Play mode stopped.',
+  });
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(failToStart, RESTART_TIMEOUT_MS);
+  };
+
+  /** Returns `false` when the game was already won, by a script or by the engine. */
+  const win = (): boolean => {
+    if (won) return false;
+    won = true;
+    host.won();
+    // Its scripts hear of the win and may open a screen for it.
+    menusAtWin = new Set(openMenus());
+    winTimer = setTimeout(() => {
+      winMayShow = true;
+      changed();
+    }, SHOW_WIN_AFTER_MS);
+    return true;
+  };
+
+  const reported = new Set<string>();
+  const reportOnce = (message: string) => {
+    if (reported.has(message)) return;
+    reported.add(message);
+    host.report(message);
+  };
+
+  const startRun = (again: boolean) => {
+    clearTimeout(timer);
+    phase = 'playing';
+    paused = false;
+    won = false;
+    score = 0;
+    startedAt = performance.now();
+    elapsed = 0;
+    lastFrame = startedAt;
+    reported.clear();
+    host.begin(again);
+
+    const scripts = host.scripts();
+    const { ui: authored, sceneId } = host.ui();
+    const { screens: all, whole } = withinLimits(authored?.screens ?? []);
+    if (!whole) reportOnce(`A game can have ${MAX_SCREENS} screens with ${MAX_WIDGETS.toLocaleString('en')} widgets. The others are left out.`);
+    const screens = createGameScreens(all, sceneId, changed);
+    const keys = keysOfScreens(all);
+    const values = createGameState(keys, scripts && ((write) => post?.({ type: 'UI_WRITE', ...write })), changed);
+    state = values;
+    // What every game has without a script, unless a script gives the name another value. The
+    // highest health belongs to the health of the engine, not to one that a script counts.
+    const provided = (): Record<string, StateValue> => {
+      const health = getPlayerHealth();
+      return {
+        score,
+        ...(health ? { health: health.current, ...(values.get('health') === undefined ? { [MAX_HEALTH]: health.max } : {}) } : {}),
+      };
+    };
+    ui = {
+      screens,
+      state: {
+        get: (key) => {
+          const own = values.get(key);
+          if (own !== undefined) return own;
+          const all = provided();
+          return Object.hasOwn(all, key) ? all[key] : undefined;
+        },
+      },
+    };
+    endHealth = onPlayerHealth(changed);
+    changed();
+    healthTimer = setTimeout(() => {
+      if (ui?.state.get('health') === undefined && screens.open().some(({ widgets }) => widgets.some(showsHealth))) reportOnce(NO_HEALTH);
+    }, HEALTH_DUE_MS);
+    if (!scripts) return;
+
+    /** The number of the last thing that scripts asked of the screens. */
+    let seen = 0;
+    let sentVersion = 0;
+    let sentSeen = 0;
+    let sentProvided = '';
+    const { output, ...rest } = scripts;
+    const started = startScriptRunner({
+      ...rest,
+      ui: {
+        init: () => {
+          const given = provided();
+          sentProvided = JSON.stringify(given);
+          return { keys, screens: describeScreens(all), sceneId, visible: screens.visible(), provided: given };
+        },
+        beforeTick: screenNews = () => {
+          const given = provided();
+          const written = JSON.stringify(given);
+          if (screens.version() === sentVersion && seen === sentSeen && written === sentProvided) return null;
+          sentVersion = screens.version();
+          sentSeen = seen;
+          sentProvided = written;
+          return { type: 'UI_SCREENS', visible: screens.visible(), seen, provided: given };
+        },
+      },
+      output: {
+        ...output,
+        score: (next) => {
+          setScore(next);
+          output.score(next);
+        },
+        uiScreen: ({ action, target, count }) => {
+          seen = Math.max(seen, count);
+          if (!authored) reportOnce(NO_SCREENS);
+          else if (!screens.act(action, target)) reportOnce(`There is no screen "${target.slice(0, 60)}". Check the name in forge.ui.`);
+        },
+        uiWidget: ({ count, ...change }) => {
+          seen = Math.max(seen, count);
+          if (!authored) reportOnce(NO_SCREENS);
+          else if (!screens.change(change)) reportOnce(`There is no "${change.widget.slice(0, 60)}" in a screen "${change.screen.slice(0, 60)}". Check the names in forge.ui.`);
+        },
+        uiState: ({ changed: list, seen: takenWrites }) => values.fromWorker(list, takenWrites),
+        restartScene: () => {
+          // Not when the person has paused the game since the script asked.
+          if (!takesInput()) return;
+          quickRestarts = performance.now() - startedAt < QUICK_RESTART_MS ? quickRestarts + 1 : 0;
+          if (quickRestarts < MAX_QUICK_RESTARTS) return startAgain();
+          fail({
+            reason: 'restarts',
+            notice: 'The game kept starting again. Play mode stopped.',
+            log: 'Scripts started the game again and again, each time within a second. Play mode stopped.',
+          });
+        },
+        win,
+        frame: host.frame,
+        failed: fail,
+      },
+    });
+    // It can fail while it starts, and the session is then over.
+    if (started.isStopped()) return;
+    runner = started;
+    post = started.post;
+  };
+
+  /** The engine has stopped, or was never started again. Let it play. */
+  const playAgain = async () => {
+    const mine = attempt;
+    const mayPlay = await (host.ready?.() ?? true);
+    if (mine !== attempt || phase !== 'starting') return;
+    if (!mayPlay) return clear();
+    wait();
+    try {
+      const refusal = refusalOf(host.send('play', {}));
+      if (refusal === null) return;
+      console.error('[GameSession] The engine refused to play again:', refusal);
+    } catch (error) {
+      console.error('[GameSession] The engine could not play again:', error);
+    }
+    failToStart();
+  };
+  const startAgain = () => {
+    const wasPlaying = isPlaying();
+    endRun();
+    phase = wasPlaying ? 'stopping' : 'starting';
+    host.restarting?.();
+    if (!wasPlaying) return void playAgain();
+    wait();
+    try {
+      if (refusalOf(host.send('stop', {})) === null) return;
+    } catch (error) {
+      console.error('[GameSession] The engine could not stop:', error);
+    }
+    failToStart();
+  };
+
+  const callFunction = (name: string): boolean => {
+    if (!post) {
+      reportOnce(`A button calls "${name.slice(0, 60)}", but this game has no scripts.`);
+      return false;
+    }
+    const count = state?.number() ?? null;
+    if (count === null) return false;
+    // While a menu pauses the game no frame tells the scripts which screens are open.
+    const screens = screenNews?.();
+    if (screens) post(screens);
+    post({ type: 'UI_BUTTON', functionName: name, count });
+    return true;
+  };
+  const restart = () => {
+    if (phase === 'stopping' || phase === 'starting') return;
+    quickRestarts = 0;
+    startAgain();
+  };
+  /** Screens open and close at once, and the scripts hear of it with the next frame. */
+  const SCREEN_ACTIONS: Record<string, string> = { show_screen: 'show', hide_screen: 'hide', toggle_screen: 'toggle' };
+
+  return {
+    report: reportOnce,
+    isRestarting: () => phase === 'stopping' || phase === 'starting',
+    isPausedByMenu: () => pausedByMenu,
+    showsWin: () => winShown,
+    engineMode: (mode) => {
+      inEdit = mode === 'edit';
+      if (mode === 'play') {
+        if (phase === 'playing') {
+          paused = false;
+          // Not the menu, which would have closed. The next pause is the person's own.
+          if (menuPauseSeen) pausedByMenu = menuPauseSeen = false;
+        }
+        if (phase === 'playing' || phase === 'stopping') return phase === 'stopping';
+        const again = phase === 'starting';
+        if (!again) quickRestarts = 0;
+        try {
+          startRun(again);
+        } catch (error) {
+          console.error('[GameSession] The game could not be started:', error);
+          failToStart();
+        }
+        return again;
+      }
+      if (mode === 'paused') {
+        paused = true;
+        menuPauseSeen = pausedByMenu;
+        lastFrame = null;
+        runner?.pause();
+        return phase === 'stopping';
+      }
+      if (phase === 'stopping') {
+        phase = 'starting';
+        clearTimeout(timer);
+        const mine = attempt;
+        setTimeout(() => { if (mine === attempt) void playAgain(); });
+      }
+      if (phase === 'starting') return true;
+      clear();
+      return false;
+    },
+    tick: (frame) => {
+      if (!isPlaying()) return;
+      if (runner) return runner.tick(frame);
+      // Without scripts nobody else keeps the time. The first frame after a pause has no length.
+      const now = performance.now();
+      elapsed += lastFrame === null ? 0 : now - lastFrame;
+      lastFrame = now;
+      host.frame(frame, elapsed);
+    },
+    collision: (event) => runner?.collision(event),
+    gameEvent: (event) => {
+      if (!isPlaying()) return;
+      if (event.eventName === 'collectible_collected' && event.sourceEntityId !== null) setScore(score + host.valueOfCollectible(event.sourceEntityId));
+      // Everyone hears of it once, whether a script or the engine won first.
+      if (event.eventName === 'game_win' && !win()) return;
+      runner?.gameEvent(event);
+    },
+    restart,
+    stop: () => {
+      const restarting = phase === 'stopping' || phase === 'starting';
+      clear();
+      if (restarting && inEdit) host.leave();
+    },
+    ui: () => ui,
+    onChange: (listener) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    write: (key, value) => takesInput() && (state?.write(key, value) ?? false),
+    press: (action) => {
+      if (!takesInput() || !isRecord(action)) return false;
+      const { type } = action;
+      if (typeof type === 'string' && Object.hasOwn(SCREEN_ACTIONS, type)) {
+        const done = typeof action.screenId === 'string' && (ui?.screens.act(SCREEN_ACTIONS[type], action.screenId) ?? false);
+        if (!done) reportOnce('A button opens or closes a screen that is not there any more. Choose its screen again.');
+        return done;
+      }
+      if (type === 'scene_reset') {
+        restart();
+        return true;
+      }
+      if (type === 'call_function' && typeof action.functionName === 'string') return callFunction(action.functionName);
+      if (type === 'set_state' && typeof action.key === 'string') return state?.write(action.key, action.value) ?? false;
+      return false;
+    },
+  };
+}
+

@@ -1,7 +1,7 @@
 'use client';
 
 import type React from 'react';
-import { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   DockviewReact,
   type DockviewReadyEvent,
@@ -167,6 +167,25 @@ function withSuspense(Component: React.ComponentType): React.FunctionComponent<I
   };
 }
 
+/** A tab that is behind another one stays mounted, and the UI Builder has to know which it is. */
+function UIBuilderDockPanel({ api }: IDockviewPanelProps) {
+  const isShown = useSyncExternalStore(
+    useCallback((changed: () => void) => {
+      const listening = api.onDidVisibilityChange(changed);
+      return () => listening.dispose();
+    }, [api]),
+    () => api.isVisible,
+    () => false,
+  );
+  return (
+    <div className="h-full w-full overflow-hidden bg-[var(--sf-bg-surface)]">
+      <Suspense fallback={<PanelLoadingSkeleton />}>
+        <UIBuilderPanel isShown={isShown} />
+      </Suspense>
+    </div>
+  );
+}
+
 // ---- Tier-gated lazy panel wrapper ----
 // Wraps a lazy component with both Suspense and a tier access check.
 // If the user's tier is insufficient, renders LockedPanelOverlay instead.
@@ -305,7 +324,7 @@ const PANEL_COMPONENTS: Record<string, React.FunctionComponent<IDockviewPanelPro
   'music-arrangement': withSuspense(MusicArrangementPanel),
   docs: DocsPanelWrapper,
   // AI / advanced — lazy, no tier restriction
-  'ui-builder': withSuspense(UIBuilderPanel),
+  'ui-builder': UIBuilderDockPanel,
   'dialogue-editor': withSuspense(DialogueTreeEditor),
   tileset: withSuspense(TilesetPanel),
   timeline: withSuspense(TimelinePanel),

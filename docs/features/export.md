@@ -41,6 +41,7 @@ The exported game uses a **runtime build** of the engine:
 - No undo/redo or debug visualization
 - No scene hierarchy panel
 - Physics, scripts, input, and audio all work normally
+- Menus can do less than in Play: see the limits in [Menus and HUDs](./menus-and-huds.md#limits)
 - Significantly smaller than the editor WASM binary
 
 ## Tips

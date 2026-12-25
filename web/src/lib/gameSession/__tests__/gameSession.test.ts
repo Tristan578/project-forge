@@ -1,0 +1,540 @@
+/** One game from Play to Stop, with the real script runner and stand-ins for the worker and the engine. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createWidget } from '@/stores/uiBuilderPresets';
+import type { UIScreen } from '@/stores/uiBuilderTypes';
+import { winsOncePerGame } from '@/lib/scripting/__tests__/winOnceContract';
+import { setPlayerHealth } from '../playerHealth';
+import { createGameSession, MAX_QUICK_RESTARTS, RESTART_TIMEOUT_MS, SHOW_WIN_AFTER_MS, HEALTH_DUE_MS, type GameSession, type GameSessionHost, type SessionScripts } from '../gameSession';
+
+type Posted = Record<string, unknown> & { type: string };
+
+const screen = (id: string, extra: Partial<UIScreen> = {}): UIScreen => ({
+  id, name: id, widgets: [], visible: false, showOnStart: false, showOnKey: null,
+  transition: { type: 'none', durationMs: 0, easing: 'linear' }, zIndex: 0, backgroundColor: 'transparent',
+  blockInput: false, sceneIds: null, ...extra,
+});
+const HUD = screen('HUD', { showOnStart: true, widgets: [createWidget('text', { id: 'score', config: { content: '{{score}}' } })] });
+const MENU = screen('Menu');
+const BUY = { type: 'call_function', functionName: 'buy' };
+const frame = { entities: {}, entityInfos: {}, inputState: {} };
+
+function setUp({ scripts = true, ...changes }: Partial<Omit<GameSessionHost, 'scripts'>> & { scripts?: boolean } = {}) {
+  const workers: { posted: Posted[]; say: (message: object) => void; terminate: ReturnType<typeof vi.fn> }[] = [];
+  const createWorker = () => {
+    const worker = {
+      onmessage: null as ((event: MessageEvent) => void) | null,
+      posted: [] as Posted[],
+      postMessage: (message: unknown) => { worker.posted.push(structuredClone(message) as Posted); },
+      terminate: vi.fn(),
+      say: (message: object) => worker.onmessage?.({ data: message } as MessageEvent),
+    };
+    workers.push(worker);
+    return worker;
+  };
+  const game: SessionScripts = {
+    engine: {}, createWorker, channels: () => ({}), hasEnded: () => false,
+    game: {
+      scripts: () => [{ entityId: 'a', source: '', enabled: true }], entities: () => [], scenes: () => ({ current: 'Main', all: ['Main'] }),
+      localization: () => ({ locales: {}, sourceLocale: 'en', previewLocale: null }),
+      skeletons2d: () => ({}), tilemaps: () => ({}), physics2d: () => ({}),
+    },
+    output: { log: vi.fn(), localCommand: () => false, hud: vi.fn(), camera: vi.fn(), cameraShake: vi.fn(), loadScene: vi.fn(), score: vi.fn() },
+  };
+  const host = {
+    send: vi.fn((_command: string, _payload: unknown): unknown => ({ success: true })),
+    ui: () => ({ ui: { screens: [HUD, MENU] }, sceneId: 'main' }),
+    begin: vi.fn(), valueOfCollectible: (id: string) => (id === 'gem' ? 5 : 1), won: vi.fn(), frame: vi.fn(), report: vi.fn(), failed: vi.fn(), leave: vi.fn(),
+    ...changes,
+    scripts: () => (scripts ? game : null),
+  } satisfies GameSessionHost;
+  const session = createGameSession(host);
+  const commands = () => vi.mocked(host.send).mock.calls.map(([command]) => command);
+  /** The engine does what it was told, and reports it. */
+  const engineDoes = async (mode: 'edit' | 'play') => {
+    const mine = session.engineMode(mode);
+    await vi.advanceTimersByTimeAsync(0);
+    return mine;
+  };
+  const worker = () => workers.at(-1)!;
+  const posted = (type: string) => worker().posted.filter((message) => message.type === type);
+  const open = () => session.ui()?.screens.open().map(({ id }) => id);
+  return { session, host, commands, engineDoes, workers, worker, posted, open };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('a game', () => {
+  it('without scripts shows its screens and takes what the visitor does, and starts no worker', () => {
+    const { session, host, workers, open } = setUp({ scripts: false });
+    expect([session.ui(), session.write('score', 1)]).toEqual([null, false]);
+    session.engineMode('play');
+    expect(open()).toEqual(['HUD']);
+    expect(session.write('score', 7)).toBe(true);
+    expect(session.ui()!.state.get('score')).toBe(7);
+    session.tick(frame);
+    expect(host.frame).toHaveBeenCalledOnce();
+    expect(workers).toHaveLength(0);
+    session.press(BUY);
+    session.press(BUY);
+    expect(host.report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('"buy"'));
+  });
+
+  it('gives its scripts the screens and the names that these use, and carries out what they ask', () => {
+    const { session, worker, posted, open, host } = setUp();
+    const changed = vi.fn();
+    session.onChange(changed);
+    session.engineMode('play');
+    expect(posted('init')[0].ui).toMatchObject({ keys: ['score'], sceneId: 'main', visible: { HUD: true, Menu: false } });
+    changed.mockClear();
+    worker().say({ type: 'ui_state', changed: [['score', 3], ['other', 1]], seen: 0 });
+    expect(session.ui()!.state.get('score')).toBe(3);
+    expect(session.ui()!.state.get('other')).toBeUndefined();
+    worker().say({ type: 'ui_screen', action: 'show', target: 'Menu', count: 1 });
+    expect(open()).toEqual(['HUD', 'Menu']);
+    expect(changed).toHaveBeenCalledTimes(2);
+    session.tick(frame);
+    session.tick(frame);
+    // Once for each change, and with the number of the last request that is done.
+    expect(posted('UI_SCREENS')).toEqual([{ type: 'UI_SCREENS', visible: { HUD: true, Menu: true }, seen: 1, provided: { score: 0 } }]);
+    worker().say({ type: 'ui_screen', action: 'show', target: 'Mnu', count: 2 });
+    expect(host.report).toHaveBeenCalledWith(expect.stringContaining('"Mnu"'));
+  });
+
+  it('is won once, whoever says it first', () => {
+    const { session, host, worker, posted } = setUp();
+    session.engineMode('play');
+    const event = { eventName: 'game_win', sourceEntityId: null, targetEntityId: null };
+    worker().say({ type: 'game_win' });
+    session.gameEvent(event);
+    expect(host.won).toHaveBeenCalledOnce();
+    expect(posted('GAME_EVENT')).toHaveLength(1);
+  });
+
+  it('takes nothing from the visitor while it is paused', () => {
+    const { session } = setUp();
+    session.engineMode('play');
+    session.engineMode('paused');
+    expect([session.write('score', 1), session.press(BUY)]).toEqual([false, false]);
+    session.engineMode('play');
+    expect(session.write('score', 1)).toBe(true);
+  });
+});
+
+describe('the announcement of a win', () => {
+  const END = screen('End', { blockInput: true });
+  const win = (game: ReturnType<typeof setUp>) => game.session.gameEvent({ eventName: 'game_win', sourceEntityId: null, targetEntityId: null });
+  const start = () => {
+    const game = setUp({ ui: () => ({ ui: { screens: [HUD, END] }, sceneId: 'main' }) });
+    game.session.engineMode('play');
+    return game;
+  };
+
+  it('comes a moment after the win, and goes with the game', async () => {
+    const game = start();
+    const changed = vi.fn();
+    game.session.onChange(changed);
+    win(game);
+    expect(game.session.showsWin()).toBe(false);
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(game.session.showsWin()).toBe(true);
+    expect(changed).toHaveBeenCalled();
+    game.session.restart();
+    expect(game.session.showsWin()).toBe(false);
+    await game.engineDoes('edit');
+    await game.engineDoes('play');
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(game.session.showsWin()).toBe(false);
+  });
+
+  it.each([['at once', 0], ['later', SHOW_WIN_AFTER_MS + 100]])('leaves the place to a menu that opens %s, for good', (_when, wait) => {
+    const game = start();
+    win(game);
+    vi.advanceTimersByTime(wait);
+    game.session.press({ type: 'show_screen', screenId: 'End' });
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(game.session.showsWin()).toBe(false);
+    game.session.press({ type: 'hide_screen', screenId: 'End' });
+    vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+    expect(game.session.showsWin()).toBe(false);
+  });
+});
+
+describe('a win while a menu is open', () => {
+  it('is announced when that menu closes, unless the end screen opens after it', () => {
+    for (const hasOwn of [false, true]) {
+      const game = setUp({ ui: () => ({ ui: { screens: [HUD, screen('Bag', { blockInput: true }), screen('End', { blockInput: true })] }, sceneId: 'main' }) });
+      const { session } = game;
+      session.engineMode('play');
+      session.press({ type: 'show_screen', screenId: 'Bag' });
+      session.gameEvent({ eventName: 'game_win', sourceEntityId: null, targetEntityId: null });
+      if (hasOwn) session.press({ type: 'show_screen', screenId: 'End' });
+      vi.advanceTimersByTime(SHOW_WIN_AFTER_MS);
+      expect(session.showsWin()).toBe(false);
+      session.press({ type: 'hide_screen', screenId: 'End' });
+      session.press({ type: 'hide_screen', screenId: 'Bag' });
+      expect(session.showsWin()).toBe(!hasOwn);
+      session.stop();
+    }
+  });
+});
+
+describe('a health bar', () => {
+  it('without any health is explained to the author once, and not when there is some', () => {
+    const bar = createWidget('progress_bar', { config: { valueBinding: { stateKey: 'health', direction: 'read', transform: null } } });
+    const start = () => {
+      const game = setUp({ scripts: false, ui: () => ({ ui: { screens: [screen('HUD', { showOnStart: true, widgets: [bar] })] }, sceneId: 'main' }) });
+      game.session.engineMode('play');
+      return game;
+    };
+    const { host } = start();
+    vi.advanceTimersByTime(HEALTH_DUE_MS);
+    expect(host.report).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Add a Health component'));
+    const other = start();
+    setPlayerHealth({ current: 5, max: 5 });
+    vi.advanceTimersByTime(HEALTH_DUE_MS);
+    expect(other.host.report).not.toHaveBeenCalled();
+    setPlayerHealth({});
+  });
+});
+
+describe('the score', () => {
+  const collect = (sourceEntityId: string) => ({ eventName: 'collectible_collected', sourceEntityId, targetEntityId: null });
+  const score = (session: GameSession) => session.ui()!.state.get('score');
+
+  it('counts what the player collects, without a script, and starts at 0 in each game', async () => {
+    const { session, engineDoes } = setUp({ scripts: false });
+    session.engineMode('play');
+    expect(score(session)).toBe(0);
+    session.gameEvent(collect('coin'));
+    session.gameEvent(collect('gem'));
+    expect(score(session)).toBe(6);
+    session.restart();
+    await engineDoes('edit');
+    await engineDoes('play');
+    expect(score(session)).toBe(0);
+  });
+
+  it('is the one of the scripts when they set one, and they see what the visitor sees', () => {
+    const { session, worker, posted } = setUp();
+    session.engineMode('play');
+    session.gameEvent(collect('coin'));
+    session.tick(frame);
+    expect(posted('UI_SCREENS').at(-1)).toMatchObject({ provided: { score: 1 } });
+    worker().say({ type: 'game_set_score', score: 40 });
+    expect(score(session)).toBe(40);
+    worker().say({ type: 'ui_state', changed: [['score', 'High']], seen: 0 });
+    expect(score(session)).toBe('High');
+  });
+});
+
+describe('the health of the player', () => {
+  const at = (session: GameSession, key: string) => session.ui()!.state.get(key);
+
+  it('is there without a script, also when it was reported before the game began', () => {
+    setPlayerHealth({ current: 50, max: 50 });
+    const { session } = setUp({ scripts: false });
+    const changed = vi.fn();
+    session.onChange(changed);
+    session.engineMode('play');
+    expect([at(session, 'health'), at(session, 'maxHealth')]).toEqual([50, 50]);
+    changed.mockClear();
+    // Damage over time leaves fractions.
+    setPlayerHealth({ current: 12.2, max: 50 });
+    expect(at(session, 'health')).toBe(13);
+    expect(changed).toHaveBeenCalledOnce();
+    setPlayerHealth({ current: null, max: null });
+    expect(at(session, 'health')).toBeUndefined();
+    session.stop();
+    changed.mockClear();
+    setPlayerHealth({ current: 1, max: 1 });
+    expect(changed).not.toHaveBeenCalled();
+    setPlayerHealth({});
+  });
+
+  it('is the one of the scripts when they set one, and they see what the visitor sees', () => {
+    setPlayerHealth({ current: 20, max: 40 });
+    const bar = createWidget('progress_bar', { id: 'bar', config: { valueBinding: { stateKey: 'health', direction: 'read', transform: null } } });
+    const { session, worker, posted } = setUp({ ui: () => ({ ui: { screens: [screen('HUD', { showOnStart: true, widgets: [bar] })] }, sceneId: 'main' }) });
+    session.engineMode('play');
+    setPlayerHealth({ current: 10, max: 40 });
+    session.tick(frame);
+    expect(posted('UI_SCREENS').at(-1)).toMatchObject({ provided: { score: 0, health: 10, maxHealth: 40 } });
+    worker().say({ type: 'ui_state', changed: [['health', 3]], seen: 0 });
+    // The highest health of the engine does not belong to it.
+    expect([at(session, 'health'), at(session, 'maxHealth')]).toEqual([3, undefined]);
+    setPlayerHealth({});
+  });
+});
+
+describe('a menu that pauses the game', () => {
+  const PAUSE = screen('Pause', { pausesGame: true, blockInput: true });
+  const setUpPause = () => {
+    const game = setUp({ scripts: false, ui: () => ({ ui: { screens: [HUD, PAUSE] }, sceneId: 'main' }) });
+    game.session.engineMode('play');
+    const press = async (type: 'show_screen' | 'hide_screen') => {
+      const done = game.session.press({ type, screenId: 'Pause' });
+      await vi.advanceTimersByTimeAsync(1);
+      return done;
+    };
+    return { ...game, press };
+  };
+
+  it('holds the engine while it is open, and still takes presses', async () => {
+    const { session, commands, press } = setUpPause();
+    await press('show_screen');
+    expect(commands()).toEqual(['pause']);
+    session.engineMode('paused');
+    expect(session.write('score', 1)).toBe(true);
+    expect(await press('hide_screen')).toBe(true);
+    expect(commands()).toEqual(['pause', 'resume']);
+  });
+
+  it('leaves the pause of the person alone, and their resume', async () => {
+    const { session, commands, press } = setUpPause();
+    await press('show_screen');
+    session.engineMode('paused');
+    session.engineMode('play');
+    session.write('score', 2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(commands()).toEqual(['pause']);
+    await press('hide_screen');
+    session.engineMode('paused');
+    expect(await press('show_screen')).toBe(false);
+  });
+
+  it('leaves alone a pause that the person made after resuming', async () => {
+    const { session, commands, press } = setUpPause();
+    await press('show_screen');
+    session.engineMode('paused');
+    expect(session.isPausedByMenu()).toBe(true);
+    session.engineMode('play');
+    session.engineMode('paused');
+    expect(session.isPausedByMenu()).toBe(false);
+    session.ui()!.screens.act('hide', 'Pause');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(commands()).toEqual(['pause']);
+  });
+
+  it('does not pause suddenly when a script opened it during a pause of the person', async () => {
+    const { session, commands, press } = setUpPause();
+    session.engineMode('paused');
+    session.ui()!.screens.act('show', 'Pause');
+    await vi.advanceTimersByTimeAsync(1);
+    session.engineMode('play');
+    session.write('score', 1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(commands()).toEqual([]);
+    // The next time it opens is another matter.
+    await press('hide_screen');
+    await press('show_screen');
+    expect(commands()).toEqual(['pause']);
+  });
+
+  it('takes the answer to its own resume for no wish of the person', async () => {
+    const { session, commands, press } = setUpPause();
+    await press('show_screen');
+    session.engineMode('paused');
+    await press('hide_screen');
+    await press('show_screen');
+    session.engineMode('play');
+    session.engineMode('paused');
+    await press('hide_screen');
+    expect(commands()).toEqual(['pause', 'resume', 'pause', 'resume']);
+  });
+
+  it('tells the scripts which screens are open before a button runs one of them', async () => {
+    const { session, posted, worker } = setUp({ ui: () => ({ ui: { screens: [HUD, PAUSE] }, sceneId: 'main' }) });
+    session.engineMode('play');
+    session.press({ type: 'show_screen', screenId: 'Pause' });
+    session.press(BUY);
+    expect(posted('UI_SCREENS').at(-1)).toMatchObject({ visible: { Pause: true } });
+    expect(worker().posted.slice(-2).map(({ type }) => type)).toEqual(['UI_SCREENS', 'UI_BUTTON']);
+  });
+
+  it('can start the game again', async () => {
+    const { session, commands, press, engineDoes } = setUpPause();
+    await press('show_screen');
+    session.engineMode('paused');
+    session.press({ type: 'scene_reset' });
+    await engineDoes('edit');
+    await engineDoes('play');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(commands()).toEqual(['pause', 'stop', 'play']);
+  });
+});
+
+describe('forge.game.onWin', () => {
+  winsOncePerGame(() => {
+    const { session, worker, posted, engineDoes } = setUp();
+    session.engineMode('play');
+    return {
+      engineWins: () => session.gameEvent({ eventName: 'game_win', sourceEntityId: null, targetEntityId: null }),
+      scriptWins: () => worker().say({ type: 'game_win' }),
+      playAgain: async () => {
+        session.restart();
+        await engineDoes('edit');
+        await engineDoes('play');
+      },
+      timesHeard: () => posted('GAME_EVENT').length,
+    };
+  });
+});
+
+describe('what a visitor does', () => {
+  it('goes to the scripts with a number, and an older frame does not undo it', () => {
+    const { session, worker, posted } = setUp();
+    session.engineMode('play');
+    session.write('score', 50);
+    session.press(BUY);
+    expect(posted('UI_WRITE')).toEqual([{ type: 'UI_WRITE', key: 'score', value: 50, count: 1 }]);
+    expect(posted('UI_BUTTON')).toEqual([{ type: 'UI_BUTTON', functionName: 'buy', count: 2 }]);
+    const score = () => session.ui()!.state.get('score');
+    worker().say({ type: 'ui_state', changed: [['score', 10]], seen: 0 });
+    expect(score()).toBe(50);
+    worker().say({ type: 'ui_state', changed: [['score', 60]], seen: 1 });
+    expect(score()).toBe(60);
+  });
+
+  it('is refused when 100 things wait for a busy worker', () => {
+    const { session, worker } = setUp();
+    session.engineMode('play');
+    for (let i = 1; i <= 100; i += 1) expect(session.write('score', i)).toBe(true);
+    expect([session.write('score', 101), session.press(BUY)]).toEqual([false, false]);
+    expect(session.ui()!.state.get('score')).toBe(100);
+    // A number that was never given out is not believed.
+    worker().say({ type: 'ui_state', changed: [], seen: 1e9 });
+    expect(session.write('score', 1)).toBe(true);
+    for (let i = 0; i < 99; i += 1) session.write('score', i);
+    expect(session.write('score', 5)).toBe(false);
+  });
+});
+
+describe('starting again', () => {
+  it('goes through Edit without being a Stop, and everything is as at the start', async () => {
+    const { session, host, commands, engineDoes, open, workers } = setUp();
+    session.engineMode('play');
+    session.write('score', 9);
+    workers[0].say({ type: 'ui_screen', action: 'show', target: 'Menu', count: 1 });
+    session.restart();
+    expect(session.isRestarting()).toBe(true);
+    // What the old worker had not taken goes with it.
+    expect(workers[0].terminate).toHaveBeenCalledOnce();
+    expect([session.write('score', 1), commands()]).toEqual([false, ['stop']]);
+    expect(await engineDoes('edit')).toBe(true);
+    expect(commands()).toEqual(['stop', 'play']);
+    expect(await engineDoes('play')).toBe(true);
+    expect(session.isRestarting()).toBe(false);
+    expect(vi.mocked(host.begin).mock.calls).toEqual([[false], [true]]);
+    expect(open()).toEqual(['HUD']);
+    expect(session.ui()!.state.get('score')).toBe(0);
+    expect(workers).toHaveLength(2);
+    expect(await engineDoes('edit')).toBe(false);
+    expect([host.failed, host.leave].map((call) => vi.mocked(call).mock.calls)).toEqual([[], []]);
+  });
+
+  it.each(['stop', 'play'])('is a Stop with a message when the engine does not answer %s', async (command) => {
+    const { session, host, engineDoes, commands } = setUp();
+    session.engineMode('play');
+    session.restart();
+    if (command === 'play') await engineDoes('edit');
+    await vi.advanceTimersByTimeAsync(RESTART_TIMEOUT_MS - 1);
+    expect(host.failed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(host.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'start' }));
+    expect(session.isRestarting()).toBe(false);
+    // The engine is in Edit already and will not say it again.
+    await vi.advanceTimersByTimeAsync(1);
+    if (command === 'play') expect(host.leave).toHaveBeenCalledOnce();
+    else expect(commands()).toEqual(['stop', 'stop']);
+  });
+
+  it.each([() => ({ success: false, error: 'no' }), () => { throw new Error('no'); }])('is a Stop with a message when the engine refuses', async (answer) => {
+    const { session, host, engineDoes } = setUp();
+    session.engineMode('play');
+    session.restart();
+    vi.mocked(host.send).mockImplementation(answer);
+    await engineDoes('edit');
+    expect(host.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'start' }));
+    expect(host.leave).toHaveBeenCalledOnce();
+  });
+
+  it('says so before the engine leaves the game', () => {
+    const order: string[] = [];
+    const { session } = setUp({ restarting: () => order.push('told'), send: (command) => { order.push(command); return { success: true }; } });
+    session.engineMode('play');
+    session.restart();
+    expect(order).toEqual(['told', 'stop']);
+  });
+
+  it('does not happen when the person has paused the game since the script asked', () => {
+    const { session, worker } = setUp();
+    session.engineMode('play');
+    session.engineMode('paused');
+    worker().say({ type: 'scene_restart' });
+    expect(session.isRestarting()).toBe(false);
+  });
+
+  it('ends when the person presses Stop meanwhile', async () => {
+    const { session, host, engineDoes, commands } = setUp();
+    session.engineMode('play');
+    session.restart();
+    session.engineMode('edit');
+    session.stop();
+    expect(host.leave).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(RESTART_TIMEOUT_MS * 2);
+    expect(commands()).toEqual(['stop']);
+    expect(host.failed).not.toHaveBeenCalled();
+    expect(await engineDoes('edit')).toBe(false);
+  });
+
+  async function restartOften(ask: 'script' | 'person', apartMs: number) {
+    const game = setUp();
+    game.session.engineMode('play');
+    for (let i = 0; i < 10; i += 1) {
+      await vi.advanceTimersByTimeAsync(apartMs);
+      if (ask === 'person') game.session.restart();
+      else game.worker().say({ type: 'scene_restart' });
+      if (!game.session.isRestarting()) break;
+      await game.engineDoes('edit');
+      await game.engineDoes('play');
+    }
+    return game;
+  }
+  it('ends the game when scripts do it again and again at once', async () => {
+    const { host, commands, workers } = await restartOften('script', 10);
+    expect(host.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'restarts' }));
+    expect(workers).toHaveLength(MAX_QUICK_RESTARTS);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(commands().at(-1)).toBe('stop');
+  });
+  it.each([['script', 1001], ['person', 10]] as const)('goes on when a %s does it every %i ms', async (ask, apartMs) => {
+    const { host, workers } = await restartOften(ask, apartMs);
+    expect(host.failed).not.toHaveBeenCalled();
+    expect(workers).toHaveLength(11);
+  });
+});
+
+describe('scripts that cannot go on', () => {
+  it('end the game, and the engine is stopped', async () => {
+    const { session, host, commands, worker } = setUp();
+    session.engineMode('play');
+    session.tick(frame);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(host.failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reason: 'timeout' }));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(commands()).toEqual(['stop']);
+    expect(worker().terminate).toHaveBeenCalled();
+    expect(session.ui()).toBeNull();
+    // It can be played again.
+    session.engineMode('edit');
+    session.engineMode('play');
+    expect(session.ui()).not.toBeNull();
+  });
+});

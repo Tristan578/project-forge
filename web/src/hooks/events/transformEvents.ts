@@ -27,6 +27,7 @@ import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 import { DEBOUNCE_TRANSFORM_AUTOSAVE_MS } from '@/lib/config/timeouts';
+import { getRunningSession } from '@/lib/gameSession/runningSession';
 import { recordEntityObservation } from '@/lib/game-creation/engineObservation';
 import { foldExportedSceneJson } from '@/lib/prefabs/prefabSceneFold';
 import { spriteAnimationAtModeChange } from '@/lib/sprite/playSpriteAnimation';
@@ -103,9 +104,12 @@ export function handleTransformEvent(
       }
       useEditorStore.getState().setFullGraph(payload);
       useEditorStore.getState().recomputeLightState(payload);
-      // Mark scene as modified and trigger debounced auto-save
-      useEditorStore.setState({ sceneModified: true });
-      scheduleAutoSave();
+      // Mark scene as modified and trigger debounced auto-save. What a running game does to
+      // the scene is no change of the author's, and Stop takes it back.
+      if (before.engineMode === 'edit') {
+        useEditorStore.setState({ sceneModified: true });
+        scheduleAutoSave();
+      }
       // Invalidate scene context cache so the next AI call rebuilds it
       invalidateSceneCache();
       return true;
@@ -229,11 +233,23 @@ export function handleTransformEvent(
     case 'ENGINE_MODE_CHANGED': {
       const payload = castPayload<{ mode: EngineMode }>(data);
       const state = useEditorStore.getState();
+      const spriteAnimation = spriteAnimationAtModeChange(state, payload.mode);
+      // A game that starts again goes through Edit. For the editor it plays on: nothing is
+      // saved, and the toolbar stays as it is.
+      const session = getRunningSession();
+      if (session?.isRestarting()) {
+        // The engine has the authored sprite animation again, and so must the scripts.
+        if (spriteAnimation) useEditorStore.setState(spriteAnimation);
+        session.engineMode(payload.mode);
+        // The last game may have been paused, by a menu or by the person. The new one plays.
+        if (payload.mode === 'play') useEditorStore.setState({ engineMode: 'play' });
+        return true;
+      }
       if (state.engineMode === 'edit' && payload.mode !== 'edit') rememberEntitiesBeforePlay(state.sceneGraph);
       // Here, and not where the scripts start: a trigger the player stands on fires in
       // the first frame, which can be earlier. Resuming from a pause keeps the dialogue.
       if (payload.mode === 'play' && state.engineMode === 'edit') useDialogueStore.getState().resetRuntime();
-      useEditorStore.setState({ engineMode: payload.mode, ...spriteAnimationAtModeChange(state, payload.mode) });
+      useEditorStore.setState({ engineMode: payload.mode, ...spriteAnimation });
       return true;
     }
 
@@ -334,6 +350,7 @@ export function handleTransformEvent(
       sceneOpened();
       useEditorStore.setState({
         sceneName: payload.name,
+        sceneLoadCount: useEditorStore.getState().sceneLoadCount + 1,
         // The game UI and dialogue belong to the project, and can hold edits that are
         // not saved anywhere, whichever scene was opened (#10557, #10571).
         sceneModified: editorDataEditedSinceLoad(),

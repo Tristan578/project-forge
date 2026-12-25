@@ -7,13 +7,14 @@ import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
 import { usePointerLock } from '@/hooks/usePointerLock';
 import { getWasmModule } from '@/hooks/useEngine';
 import { useEditorStore } from '@/stores/editorStore';
-import { useChatStore } from '@/stores/chatStore';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
 import { InitOverlay } from './InitOverlay';
 import { RenderErrorNotice } from './RenderErrorNotice';
 import { ViewPresetButtons } from './ViewPresetButtons';
 import { UICanvasOverlay } from './ui-builder/UICanvasOverlay';
-import { UIRuntimeRenderer } from './ui-builder/UIRuntimeRenderer';
+import { GameUi } from './GameUi';
+import { WinOverlay } from './WinOverlay';
 import { EDITOR_CANVAS_ID } from '@/lib/engine/canvasId';
 
 // Shared with engine recovery and the replay runner: see `lib/engine/canvasId`.
@@ -53,8 +54,8 @@ export function CanvasArea() {
   const { dimensions, isReady } = useViewport(CANVAS_ID);
   const hudElements = useEditorStore((s) => s.hudElements);
   const engineMode = useEditorStore((s) => s.engineMode);
-  const gameWon = useEditorStore((s) => s.gameWon);
-  const rightPanelTab = useChatStore((s) => s.rightPanelTab);
+  const stop = useEditorStore((s) => s.stop);
+  const isDesigningUi = useUIBuilderStore((s) => s.isPanelShown);
 
   // Connect engine events to Zustand store
   useEngineEvents({ wasmModule: getWasmModule() });
@@ -78,7 +79,7 @@ export function CanvasArea() {
     if (engineMode === 'play' || engineMode === 'paused') {
       if (e.key === 'Escape') {
         // Not for a key that is held since it closed a dialogue.
-        if (!e.repeat) getWasmModule()?.handle_command('stop', {});
+        if (!e.repeat) stop();
         e.preventDefault();
       }
       return;
@@ -99,7 +100,7 @@ export function CanvasArea() {
       handler(getWasmModule());
       e.preventDefault();
     }
-  }, [engineMode, keyMap]);
+  }, [engineMode, keyMap, stop]);
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-zinc-900">
@@ -112,6 +113,12 @@ export function CanvasArea() {
         onKeyDown={handleKeyDown}
         className={`block h-full w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-purple-500/50${isReady ? '' : ' invisible'}`}
       />
+
+      {/* The game's menus and HUDs. First, so that everything below is above them. */}
+      {engineMode !== 'edit' && <GameUi canvasId={CANVAS_ID} />}
+
+      {/* The screen that is being designed, while the UI Builder is on show */}
+      {engineMode === 'edit' && isDesigningUi && <UICanvasOverlay />}
 
       {/* Game HUD overlay - visible during play mode */}
       {engineMode !== 'edit' && hudElements.length > 0 && (
@@ -139,30 +146,8 @@ export function CanvasArea() {
         </div>
       )}
 
-      {/* Win overlay — the visible "you won" surface for the core journey.
-          Driven by the gameWon store flag, which is flipped by the engine
-          GAME_EVENT ('game_win') handler or forge.game.win() from a script.
-          Reset to false on every play()/stop() so a replay starts clean. */}
-      {engineMode !== 'edit' && gameWon && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none absolute inset-0 flex items-center justify-center"
-        >
-          <div className="rounded-2xl bg-zinc-900/85 px-10 py-6 text-center shadow-2xl ring-1 ring-purple-500/40">
-            <p className="text-4xl font-extrabold tracking-wide text-purple-300">
-              You Win!
-            </p>
-            <p className="mt-1 text-sm text-zinc-400">Press Esc to return to the editor</p>
-          </div>
-        </div>
-      )}
-
-      {/* UI Builder Canvas Overlay - visible in edit mode when UI tab active */}
-      {engineMode === 'edit' && rightPanelTab === 'ui' && <UICanvasOverlay />}
-
-      {/* UI Runtime Renderer - visible in play/paused mode */}
-      {engineMode !== 'edit' && <UIRuntimeRenderer />}
+      {/* The visible "you won" surface for the core journey */}
+      {engineMode !== 'edit' && <WinOverlay />}
 
       {/* Initialization overlay with progress and error handling */}
       <InitOverlay />

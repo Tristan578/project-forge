@@ -17,24 +17,25 @@ let authored: PlayedState | null = null;
 
 /**
  * Call for each mode the engine reports, before the store takes it over.
- * @param state The store as it is now, still in the previous mode.
+ * @param state The store as it is now, before it takes over the mode.
  * @param mode The mode the engine has changed to.
- * @returns What the store must also take over: the authored entries on Stop.
+ * @returns What the store must also take over: the authored entries on Stop, otherwise null.
  */
 export function spriteAnimationAtModeChange(
-  state: PlayedState & { engineMode: EngineMode },
+  state: PlayedState,
   mode: EngineMode,
-): Partial<PlayedState> {
+): PlayedState | null {
   if (mode === 'edit') {
     const restored = authored;
     authored = null;
-    return restored ?? {};
+    return restored;
   }
-  if (state.engineMode === 'edit') {
+  // Also when a game starts again: the editor stays in Play then, but the engine was in Edit.
+  if (authored === null) {
     const { spriteSheets, spriteAnimators, animationStateMachines } = state;
     authored = { spriteSheets, spriteAnimators, animationStateMachines };
   }
-  return {};
+  return null;
 }
 
 /**

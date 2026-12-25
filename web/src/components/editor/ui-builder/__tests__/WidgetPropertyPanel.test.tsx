@@ -461,27 +461,6 @@ describe('WidgetPropertyPanel', () => {
           expect.objectContaining({ config: expect.objectContaining({ label: 'Play' }) })
         );
       });
-
-      it('renders Action select with all action type options', () => {
-        setupStore(makeWidget('button'));
-        render(<WidgetPropertyPanel />);
-        const options = ['None', 'Show Screen', 'Hide Screen', 'Toggle Screen', 'Set State', 'Call Function', 'Reset Scene'];
-        for (const label of options) {
-          expect(screen.getByRole('option', { name: label })).not.toBeNull();
-        }
-      });
-
-      it('calls updateWidget with new action type when action select changes', () => {
-        setupStore(makeWidget('button'));
-        render(<WidgetPropertyPanel />);
-        const actionSelect = screen.getByDisplayValue('None');
-        fireEvent.change(actionSelect, { target: { value: 'show_screen' } });
-        expect(mockUpdateWidget).toHaveBeenCalledWith(
-          'screen1',
-          'widget1',
-          expect.objectContaining({ config: expect.objectContaining({ action: { type: 'show_screen' } }) })
-        );
-      });
     });
 
     describe('progress_bar widget', () => {

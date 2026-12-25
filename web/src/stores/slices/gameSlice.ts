@@ -24,6 +24,7 @@ import {
   type GameComponentFieldCorrection,
   type GameComponentWriteReport,
 } from '@/lib/engine/gameComponentCorrections';
+import { endRestart } from '@/lib/gameSession/runningSession';
 import { buildSetGameCameraPayload } from '@/lib/game/gameCameraPayload';
 
 export interface GameSlice {
@@ -410,6 +411,8 @@ export const createGameSlice: StateCreator<GameSlice, [], [], GameSlice> = (set,
   },
   stop: () => {
     set({ gameWon: false, gameScore: 0 });
+    // One that is starting again would otherwise go on once the engine has stopped.
+    endRestart();
     if (dispatchCommand) dispatchCommand('stop', {});
   },
   pause: () => {

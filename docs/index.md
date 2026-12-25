@@ -69,6 +69,7 @@ Detailed guides for every editor capability:
 - [Asset Pipeline](./features/asset-pipeline.md) — import glTF, textures, audio
 - [Save & Load](./features/save-load.md) — .forge files, auto-save, cloud storage
 - [Export](./features/export.md) — standalone HTML game export
+- [Menus and HUDs](./features/menus-and-huds.md) — screens, buttons and the score on the screen
 
 ## API Documentation
 

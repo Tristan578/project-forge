@@ -699,7 +699,7 @@ function toProjectScenes(set: ProjectSet, fileId: string | null, { activeSceneId
 }
 
 /** The engine refuses a scene that nests deeper than this, and copying it here could overflow the stack. */
-const MAX_FILE_DEPTH = 128;
+export const MAX_FILE_DEPTH = 128;
 
 /**
  * What opening a scene file does to the project's set.
