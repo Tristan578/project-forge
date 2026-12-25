@@ -3,6 +3,9 @@ import { test, expect } from '../fixtures/editor.fixture';
 
 type Store = typeof useEditorStore;
 
+// The app's own service worker would load the code past `page.route`.
+test.use({ serviceWorkers: 'block' });
+
 // #10789: one panel whose code could not be loaded replaced the whole editor with an error page.
 test.describe('A panel that cannot be loaded [substituted: engine] [substituted: server] @ui', {
   annotation: [
@@ -35,7 +38,7 @@ test.describe('A panel that cannot be loaded [substituted: engine] [substituted:
     const code = '**/_next/static/chunks/**';
     await page.route(code, (route) => route.abort());
     await page.getByRole('button', { name: 'Panels' }).click();
-    await page.getByRole('button', { name: 'Timeline' }).click();
+    await page.getByRole('button', { name: 'Timeline', exact: true }).click();
     const note = page.getByRole('alert').filter({ hasText: 'Timeline could not be shown' });
     await expect(note).toBeVisible();
     await expect(page.locator('#game-canvas')).toBeAttached();
