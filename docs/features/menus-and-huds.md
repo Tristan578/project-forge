@@ -30,7 +30,7 @@ A menu that does not show on start needs something that opens it: a button, a sc
 Add a screen with the **Victory** or **Game Over** preset. No script is needed.
 
 - **Victory** opens when the game is won. Without a screen of your own, SpawnForge says "You Win!" with **Play again** and **Stop**. That message waits until a menu that is open, such as an inventory, closes.
-- **Game Over** opens when the player has no health left. The player is the object with a Character Controller, and it needs a Health component. Turn **Respawn** off in it, which is on from the start: with it the player comes back and the screen does not open.
+- **Game Over** opens when the player has no health left. The player is the object with a Character Controller, and it needs a Health component. If you add the component after the screen, **Respawn** is off. Turn it off in one that you had before: with it the player comes back and the screen does not open. The inspector says what happens at 0.
 
 A script can do it too: `forge.game.onWin(() => forge.ui.showScreen('Victory'))`.
 

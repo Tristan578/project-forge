@@ -49,6 +49,27 @@
           "sceneData": { "type": "object", "description": "Serialized .forge scene format" },
           "thumbnail": { "type": "string", "nullable": true, "description": "Base64 or URL thumbnail" },
           "entityCount": { "type": "integer", "minimum": 0 },
+          "saveRevision": { "type": "integer", "minimum": 0, "description": "Counts the saves of scenes" },
+          "scenes": {
+            "type": "object",
+            "nullable": true,
+            "description": "All scenes of the project. null until an editor that knows it has saved",
+            "properties": {
+              "saveId": { "type": "string" },
+              "openId": { "type": "string", "description": "The scene that sceneData held at that save" },
+              "savedAt": { "type": "integer", "description": "updatedAt at that save, in milliseconds" },
+              "items": { "type": "array", "items": {
+                  "type": "object",
+                  "required": ["id", "name", "isStart", "version"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "isStart": { "type": "boolean" },
+                    "version": { "type": "string", "nullable": true, "description": "SHA-256 of the content. null for a scene that is still empty" }
+                  }
+                } }
+            }
+          },
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" }
         }
@@ -502,7 +523,22 @@
             "description": "Full project with scene data",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Project" }
+                "schema": {
+                  "allOf": [
+                    { "$ref": "#/components/schemas/Project" },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "publishedScene": {
+                          "type": "object",
+                          "nullable": true,
+                          "description": "Only while scenes is null: the scene that people play now",
+                          "properties": { "id": { "type": "string", "nullable": true }, "name": { "type": "string", "nullable": true } }
+                        }
+                      }
+                    }
+                  ]
+                }
               }
             }
           },
@@ -522,9 +558,23 @@
                 "type": "object",
                 "properties": {
                   "name": { "type": "string" },
-                  "sceneData": { "type": "object" },
+                  "sceneData": { "type": "object", "description": "The open scene, with the menus and conversations of the project" },
                   "thumbnail": { "type": "string", "nullable": true },
-                  "entityCount": { "type": "integer", "minimum": 0 }
+                  "entityCount": { "type": "integer", "minimum": 0 },
+                  "baseRevision": { "type": "integer", "minimum": 0, "description": "The saveRevision that this save is based on. Send it with baseUpdatedAt, openVersion, saveId and sceneData. Without it, sceneData is refused for a project that has a list of scenes." },
+                  "baseUpdatedAt": { "type": "integer", "description": "updatedAt of that version, in milliseconds since 1970" },
+                  "openVersion": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of sceneData without gameUi, dialogue and sceneId. The list has it as the version of the open scene" },
+                  "saveId": { "type": "string", "maxLength": 64, "description": "A new id for this save. A conflict names the id of the stored save." },
+                  "scenes": { "type": "array", "description": "All scenes in order. Leave it out to keep the stored list.", "items": {
+                  "type": "object",
+                  "required": ["id", "name", "isStart", "version"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "name": { "type": "string" },
+                    "isStart": { "type": "boolean" },
+                    "version": { "type": "string", "nullable": true, "description": "SHA-256 of the content. null for a scene that is still empty" }
+                  }
+                } }
                 }
               }
             }
@@ -532,12 +582,29 @@
         },
         "responses": {
           "200": {
-            "description": "Updated project",
+            "description": "The updated project. After a save with baseRevision, only its new saveRevision and updatedAt",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Project" }
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/Project" },
+                    {
+                      "type": "object",
+                      "required": ["saveRevision", "updatedAt"],
+                      "additionalProperties": false,
+                      "properties": { "saveRevision": { "type": "integer" }, "updatedAt": { "type": "string", "format": "date-time" } }
+                    }
+                  ]
+                }
               }
             }
+          },
+          "413": { "description": "PROJECT_TOO_BIG: all scenes together are. STORAGE_FULL: the storage of the plan is used up", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "The body is not valid. BAD_TEXT: a NUL character or half of an emoji. WRONG_VERSION: openVersion is not the hash of sceneData", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "429": { "description": "Rate limit exceeded" },
+          "409": {
+            "description": "Nothing was stored. SAVE_CONFLICT: someone else has saved since (details.saveRevision, details.saveId, details.updatedAt). SCENES_MISSING: send the contents in details.versions first. SCENES_REQUIRED: send the list of scenes. EDITOR_OUTDATED: sceneData without baseRevision for a project that has a list.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
           },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "404": { "$ref": "#/components/responses/NotFound" }
@@ -549,6 +616,43 @@
         "security": [{ "ClerkSession": [] }],
         "responses": {
           "204": { "description": "Deleted successfully" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
+    "/api/projects/{id}/scenes/{version}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+        { "name": "version", "in": "path", "required": true, "description": "SHA-256 of the content", "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" } }
+      ],
+      "get": {
+        "tags": ["Projects"],
+        "summary": "Get the content of one scene of a project",
+        "security": [{ "ClerkSession": [] }],
+        "responses": {
+          "200": {
+            "description": "The scene",
+            "content": { "application/json": { "schema": { "type": "object", "required": ["data"], "properties": { "data": { "type": "object" } } } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "description": "Rate limit exceeded" }
+        }
+      },
+      "put": {
+        "tags": ["Projects"],
+        "summary": "Store the content of one scene, before the save that lists it",
+        "security": [{ "ClerkSession": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["data"], "properties": { "data": { "type": "object" } } } } }
+        },
+        "responses": {
+          "204": { "description": "Stored" },
+          "413": { "description": "SCENE_TOO_BIG, or STORAGE_FULL: the storage of the plan is used up", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "422": { "description": "WRONG_VERSION: the content has another hash. BAD_TEXT: a NUL character or half of an emoji", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "429": { "description": "Rate limit exceeded" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "404": { "$ref": "#/components/responses/NotFound" }
         }
@@ -843,7 +947,10 @@
                     "pattern": "^[a-z0-9][a-z0-9-]*[a-z0-9]$",
                     "description": "URL-safe identifier. Lowercase alphanumeric and hyphens only."
                   },
-                  "description": { "type": "string" }
+                  "description": { "type": "string" },
+                  "sceneId": { "type": "string", "maxLength": 64, "description": "The scene that the game consists of. Default: the start scene of the project" },
+                  "thumbnail": { "type": "string", "nullable": true, "description": "A data URL of a JPEG, PNG or WebP image, at most 200 KB. Without one, a game of the same scene keeps the image it has" },
+                  "thumbnailSceneId": { "type": "string", "maxLength": 64, "description": "The scene that the thumbnail shows. The image is dropped when the game consists of another one" }
                 }
               }
             }
@@ -867,7 +974,8 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "description": "Publish limit reached for tier" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "413": { "description": "The menus and HUDs of the game are larger than a published game may have (code GAME_UI_TOO_LARGE)" }
+          "409": { "description": "SCENE_NOT_READY: the scene is not in the cloud yet, or is empty" },
+          "413": { "description": "GAME_TOO_BIG: the scene, with the menus and conversations of the project, is over 4.4 MB. GAME_UI_TOO_LARGE: the menus and HUDs alone are over 2 MB" }
         }
       }
     },

@@ -115,7 +115,7 @@ beforeEach(async () => {
   loadWorker = () => { (self as unknown as { onmessage: unknown }).onmessage = handlers.shift(); };
   vi.stubGlobal('Worker', RealWorker);
   RealWorker.limits = {};
-  useEditorStore.setState({ engineMode: 'edit' });
+  useEditorStore.setState({ engineMode: 'edit', gameWon: false });
   useEditorStore.getState().clearScriptLogs();
   useDialogueStore.getState().loadTrees({ gate: GATE, other: tree('other', [text('o', 'Other')]) });
   // Without a script there is no worker.
@@ -400,7 +400,11 @@ describe('limits on scripts', () => {
   const commandsSent = () => engine.mock.calls.filter(([command]) => command === 'update_transform').length;
   const MOVE = 'function move(n) { for (var i = 0; i < n; i++) forge.setPosition("e" + i, 0, 0, 0); }';
   const collide = (entityA = 'e0') => act(() => { getScriptCollisionCallback()!({ entityA, entityB: 'wall', started: true }); deliver(); });
-  const win = () => send('GAME_EVENT', { eventName: 'game_win', sourceEntityId: null, targetEntityId: null });
+  const win = () => {
+    // The scripts hear of a win once per game (#10704), and one test needs the callback more often.
+    useEditorStore.setState({ gameWon: false });
+    send('GAME_EVENT', { eventName: 'game_win', sourceEntityId: null, targetEntityId: null });
+  };
 
   it('share one command budget between the hooks and the callbacks of a tick', () => {
     setScripts(`${MOVE}

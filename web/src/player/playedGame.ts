@@ -203,6 +203,8 @@ export function createPlayedGame(
         score: () => {},
         scriptsStopped: screen.scriptsStopped,
       },
+      // The engine's report that the game has ended stops the runner at once (`onEvent`).
+      hasEnded: () => false,
     };
   };
 

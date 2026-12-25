@@ -136,9 +136,18 @@ function attachEngine() {
   /** Undo of a delete, or Stop: `spawn_from_snapshot` re-reports what `resyncs_for_snapshot` lists. */
   const bringBack = (from: string, id: string) => frame.push(() => {
     const back = (JSON.parse(from) as typeof current).entities.find(({ entityId }) => entityId === id)!;
-    const { scriptData, gameComponents } = back as unknown as { scriptData?: unknown; gameComponents?: { components: unknown[] } };
+    const { scriptData, gameComponents, gameCameraData, activeGameCamera } = back as unknown as {
+      scriptData?: unknown; gameComponents?: { components: unknown[] }; gameCameraData?: unknown; activeGameCamera?: boolean;
+    };
     if (scriptData) report('SCRIPT_CHANGED', { entityId: id, script: scriptData });
     if (gameComponents) report('GAME_COMPONENT_CHANGED', { entityId: id, components: gameComponents.components });
+    // The flat form of the camera in GAME, as `GameCameraMode::to_flat` writes it.
+    if (gameCameraData) {
+      report('GAME_CAMERA_CHANGED', {
+        entityId: id, targetEntity: 'player', mode: 'firstPerson', eyeHeight: 1.5, mouseSensitivity: 0.2, fov: 80, pitchClamp: [-80, 80],
+      });
+    }
+    if (activeGameCamera) report('ACTIVE_GAME_CAMERA_CHANGED', { entityId: id });
     current = { ...current, entities: [...current.entities, back] };
     reportGraph();
   });
@@ -227,8 +236,8 @@ describe('reopening a project and pressing Play', () => {
       { entityId: 'player', source: 'onUpdate = 1', enabled: true },
       { entityId: 'coin', source: 'onStart = 1', enabled: true },
     ]);
-    // The engine already has all of this: only the load and Play went to it.
-    expect(engine.sent.filter((command) => !['load_scene', 'play'].includes(command))).toEqual([]);
+    // The engine already has all of this: only the load and Play went to it. `get_mode` asks if it takes commands.
+    expect(engine.sent.filter((command) => !['get_mode', 'load_scene', 'play'].includes(command))).toEqual([]);
   });
 
   it('shows the win check the saved components, with their values', async () => {
@@ -477,7 +486,7 @@ describe('a scene file from outside', () => {
     const engine = attachEngine();
     const quiet = FILE.replaceAll('"enabled":true', '"enabled":false');
     expect(await pick(engine, quiet)).not.toHaveBeenCalled();
-    expect(engine.payloads[0].json).toBe(quiet);
+    expect(engine.payloads.find(({ command }) => command === 'load_scene')!.json).toBe(quiet);
   });
 
   it('says nothing about scripts when the engine refuses the file', async () => {
@@ -623,7 +632,7 @@ describe('deleting an object (#10574)', () => {
     expect(releaseEntityAudio).toHaveBeenCalledWith('map');
   });
 
-  it('brings back a camera, which the engine does not report', async () => {
+  it('takes a camera that comes back from the engine', async () => {
     const engine = await openGame();
     const camera = state().allGameCameras.camera;
     engine.remove('camera');

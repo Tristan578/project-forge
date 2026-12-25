@@ -156,6 +156,11 @@ export interface ScriptRunnerHost {
   output: ScriptRunnerOutput;
   dialogue?: ScriptDialogue;
   ui?: ScriptUi;
+  /**
+   * Whether the game is over although `stop` has not been called yet. Then what the scripts
+   * still ask for is ignored. `() => false` where the host calls `stop` as the game ends.
+   */
+  hasEnded: () => boolean;
 }
 
 export interface PlayFrame {
@@ -213,7 +218,7 @@ function mergeInput(missed: InputFrame | null, next: unknown): InputFrame {
 }
 
 /** Start the scripts of a game. One runner is one session: from Play to Stop. */
-export function startScriptRunner({ engine, createWorker, channels, game, output, dialogue, ui }: ScriptRunnerHost): ScriptRunner {
+export function startScriptRunner({ engine, createWorker, channels, game, output, dialogue, ui, hasEnded }: ScriptRunnerHost): ScriptRunner {
   // What was already reported this session. `dispatchCommand` runs inside the
   // per-frame command drain, so a bad call in `onUpdate` would otherwise log at
   // 60Hz and bury every other line in the script console.
@@ -402,6 +407,9 @@ export function startScriptRunner({ engine, createWorker, channels, game, output
       reportLimit('message', `A script sent something that could not be read${type}. It was ignored.`);
       return;
     }
+    // The game has ended, but a message sent before that can still arrive. Its
+    // commands would change the authored scene (#10579). Logs still count.
+    if (hasEnded() && msg.type !== 'log' && msg.type !== 'error') return;
     // What was done before was not asked for by this script message.
     dialogue?.takeWork();
     try {

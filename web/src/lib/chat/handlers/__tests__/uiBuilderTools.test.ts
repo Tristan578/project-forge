@@ -1,9 +1,10 @@
 /** What the assistant builds with its tools, in the real store, read the way that Play reads it. */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { widgetValue } from '@/lib/gameUi/widgetValues';
 import type { StateValue } from '@/lib/gameUi/values';
 import type { ToolCallContext } from '../types';
+import { gameplayHandlers } from '../gameplayHandlers';
 import { uiBuilderHandlers } from '../uiBuilderHandlers';
 
 const ctx = { store: { scenes: [] } } as unknown as ToolCallContext;
@@ -65,6 +66,16 @@ describe('the other tools', () => {
     }
     expect(useUIBuilderStore.getState().screens).toEqual(before);
     expect(await call('get_ui_screen', { screenId: second.id })).toMatchObject({ success: true, result: { id: second.id } });
+  });
+
+  it('let new health end the game once there is a screen for that', async () => {
+    const addGameComponent = vi.fn();
+    const add = (properties?: object) => gameplayHandlers.add_game_component({ entityId: 'hero', componentType: 'health', properties }, { store: { addGameComponent } } as unknown as ToolCallContext);
+    await add();
+    await call('create_ui_screen', { name: 'Lost', preset: 'game_over' });
+    await add({ maxHp: 5 });
+    await add({ respawnOnDeath: true });
+    expect(addGameComponent.mock.calls.map(([, { health }]) => health.respawnOnDeath)).toEqual([true, false, true]);
   });
 
   it('make end screens that open on their own', async () => {

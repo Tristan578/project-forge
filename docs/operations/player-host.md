@@ -56,7 +56,9 @@ Nothing else deploys the host. When `worker.js` or `wrangler.toml` changes later
 
 From step 2 until the merge, and from a merge until the command has run, a production deployment stops at the check, because the host and the repository differ. The running site is not touched, and running the deployment again is enough. The host's new policy counts at once for the players that are already deployed as well, so it must also fit them.
 
-**To undo a bad deployment of the host,** run this in `infra/player-host`. It does not need the deployment to production, and every game uses the old host again within moments:
+#### Undo a bad deployment of the host
+
+Sign in to Cloudflare first, as at the top of this page (`npx wrangler@4.116.0 login`, then `whoami`). Then run this in `infra/player-host`. It does not need the deployment to production, and every game uses the old host again within moments:
 
 ```bash
 npx wrangler@4.116.0 deployments list           # the newest is last; copy the version id of the one before it
@@ -95,6 +97,10 @@ From that deployment on, every visitor uses the new player, also while you check
 If games do not start, turn it off as below, and look for the cause afterwards.
 
 ## Turn it off
+
+**If you have just deployed the host, [undo that first](#undo-a-bad-deployment-of-the-host).** It is quicker, and the player stays on.
+
+If "The game player could not be reached" appears for every game, look at the host (steps 4 and 5); if "The game engine could not be loaded" appears, look at the engine address (step 1); if games stopped after a deployment of the site, turn the player off here.
 
 - **For something urgent,** roll back to a deployment from before: `vercel rollback <that deployment's address> --yes --scope tnolan`. Games then run in our own page. Delete the variable as well, or the next deployment turns it on again. A rollback also stops new deployments from going live by themselves until a rolling release completes, and it does not undo a database change: see [deploy-migration-rollback.md](deploy-migration-rollback.md).
 - **Otherwise,** delete the repository variable `PLAYER_ORIGIN` and deploy again.

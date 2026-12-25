@@ -5,11 +5,12 @@ import { eq } from 'drizzle-orm';
 import { withApiMiddleware } from '@/lib/api/middleware';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { PROJECT_LIMITS } from '@/lib/projects/limits';
+import { isTooBigToSend } from '@/lib/projects/scenes';
 import { withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { redactedJson } from '@/lib/api/errors';
 import { withEgressGuard } from '@/lib/security/egressGuard';
 import { isPublishedSceneData } from '@/lib/storage/publishedGameStorage';
-import { quarantineRemixedScripts } from '@/lib/security/remixSanitizer';
+import { toRemixScene } from '@/lib/security/sceneForOthers';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,8 +49,12 @@ async function POST_impl(
     const entityCount = Array.isArray(sourceScene.entities) ? sourceScene.entities.length : 0;
     const formatVersion = typeof sourceScene.formatVersion === 'number' && Number.isSafeInteger(sourceScene.formatVersion)
       && sourceScene.formatVersion > 0 ? sourceScene.formatVersion : 1;
-    // #10575 adds `toRemixScene` here. It leaves out other things, so both are needed.
-    const { sceneData, quarantined } = quarantineRemixedScripts(withOwnScreensOnly(sourceScene));
+    // Both leave something out: the screens of other scenes, and the creator's file names and prompts.
+    const { sceneData, quarantined } = toRemixScene(withOwnScreensOnly(sourceScene));
+    // The editor could not open the copy.
+    if (isTooBigToSend(sceneData)) {
+      return NextResponse.json({ error: 'This game is too big to copy.' }, { status: 413 });
+    }
 
     // Check project limit for user's tier
     const [user] = await queryWithResilience(() => getDb()

@@ -32,7 +32,7 @@ function setUp({ scripts = true, ...changes }: Partial<Omit<GameSessionHost, 'sc
     return worker;
   };
   const game: SessionScripts = {
-    engine: {}, createWorker, channels: () => ({}),
+    engine: {}, createWorker, channels: () => ({}), hasEnded: () => false,
     game: {
       scripts: () => [{ entityId: 'a', source: '', enabled: true }], entities: () => [], scenes: () => ({ current: 'Main', all: ['Main'] }),
       localization: () => ({ locales: {}, sourceLocale: 'en', previewLocale: null }),

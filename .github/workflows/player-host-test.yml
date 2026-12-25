@@ -7,6 +7,8 @@ name: Player Host Test
 # without a test. scripts/__tests__/check-ci-success.test.sh pins that.
 on:
   workflow_call:
+  # By hand, on any branch. CI Success does not look at such a run.
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -1,5 +1,7 @@
 'use client';
 
+import { healthAtZero, respawnsAtFirst } from '@/lib/game/healthAtZero';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { createContext, useCallback, useContext, useId, useMemo, useState } from 'react';
 import { Badge, InlineAlert } from '@spawnforge/ui';
 import { useEditorStore, type GameComponentData, type DialogueTriggerData, GAME_COMPONENT_TYPES } from '@/stores/editorStore';
@@ -392,9 +394,12 @@ interface HealthSectionProps {
   data: import('@/stores/editorStore').HealthData;
   onChange: (data: import('@/stores/editorStore').HealthData) => void;
   onRemove: () => void;
+  /** The object that the player moves. */
+  isPlayer: boolean;
 }
 
-function HealthSection({ data, onChange, onRemove }: HealthSectionProps) {
+function HealthSection({ data, onChange, onRemove, isPlayer }: HealthSectionProps) {
+  const screens = useUIBuilderStore((s) => s.screens);
   return (
     <ComponentSection title="Health" onRemove={onRemove}>
       <NumberInputRow label="Max HP" value={data.maxHp} min={1} max={1000} onChange={(v) => onChange({ ...data, maxHp: v })} tooltipTerm="gcMaxHP" field="maxHp" />
@@ -402,6 +407,7 @@ function HealthSection({ data, onChange, onRemove }: HealthSectionProps) {
       <CheckboxRow label="Respawn" checked={data.respawnOnDeath} onChange={(v) => onChange({ ...data, respawnOnDeath: v })} tooltipTerm="gcRespawn" field="respawnOnDeath" />
       <Vec3Row label="Respawn Pt" tooltipTerm="gcRespawnPoint" value={data.respawnPoint} onChange={(v) => onChange({ ...data, respawnPoint: v })} field="respawnPoint" />
       <CheckboxRow label="Despawn" checked={data.despawnOnDeath} onChange={(v) => onChange({ ...data, despawnOnDeath: v })} tooltipTerm="gcDespawnOnDeath" field="despawnOnDeath" />
+      <p className="text-[10px] text-zinc-400">{healthAtZero(data, isPlayer, screens)}</p>
     </ComponentSection>
   );
 }
@@ -786,7 +792,7 @@ export function GameComponentInspector() {
         };
         break;
       case 'health':
-        component = { type: 'health', health: { maxHp: 100, currentHp: 100, invincibilitySecs: 0.5, respawnOnDeath: true, respawnPoint: [0, 1, 0], despawnOnDeath: true } };
+        component = { type: 'health', health: { maxHp: 100, currentHp: 100, invincibilitySecs: 0.5, respawnOnDeath: respawnsAtFirst(useUIBuilderStore.getState().screens), respawnPoint: [0, 1, 0], despawnOnDeath: true } };
         break;
       case 'collectible':
         component = { type: 'collectible', collectible: { value: 1, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 90 } };
@@ -846,7 +852,7 @@ export function GameComponentInspector() {
       return <CharacterControllerSection key="cc" data={comp.characterController} onChange={(d) => handleUpdate({ type: 'characterController', characterController: d })} onRemove={() => handleRemove('character_controller')} />;
     }
     if (comp.type === 'health') {
-      return <HealthSection key="health" data={comp.health} onChange={(d) => handleUpdate({ type: 'health', health: d })} onRemove={() => handleRemove('health')} />;
+      return <HealthSection key="health" data={comp.health} onChange={(d) => handleUpdate({ type: 'health', health: d })} onRemove={() => handleRemove('health')} isPlayer={attachedTypes.includes('character_controller')} />;
     }
     if (comp.type === 'collectible') {
       return <CollectibleSection key="collectible" data={comp.collectible} onChange={(d) => handleUpdate({ type: 'collectible', collectible: d })} onRemove={() => handleRemove('collectible')} />;
