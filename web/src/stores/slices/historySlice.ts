@@ -3,6 +3,7 @@
  */
 
 import { StateCreator } from 'zustand';
+import { UNDO_STEP_LIMIT_MS } from '@/lib/config/timeouts';
 
 export interface HistorySlice {
   // State
@@ -17,7 +18,8 @@ export interface HistorySlice {
   /**
    * Run a change that is made of several commands, so that one Undo takes all of it back.
    * `label` is what the undo button names. Wait inside `change` until the engine has done
-   * the last part: what it does later is a step of its own.
+   * the last part: what it does later is a step of its own, and so is what it does after
+   * ten seconds.
    */
   asOneUndoStep: <T>(label: string, change: () => T | Promise<T>) => Promise<T>;
   setHistoryState: (
@@ -78,11 +80,20 @@ export const createHistorySlice: StateCreator<
   asOneUndoStep: async (label, change) => {
     if (openSteps === 0 && dispatchCommand) dispatchCommand('begin_undo_group', { label });
     openSteps += 1;
+    let isOpen = true;
+    const end = () => {
+      if (!isOpen) return;
+      isOpen = false;
+      openSteps -= 1;
+      if (openSteps === 0 && dispatchCommand) dispatchCommand('end_undo_group', {});
+    };
+    // A change that never finishes would otherwise keep every later one out of a group.
+    const limit = setTimeout(end, UNDO_STEP_LIMIT_MS);
     try {
       return await change();
     } finally {
-      openSteps -= 1;
-      if (openSteps === 0 && dispatchCommand) dispatchCommand('end_undo_group', {});
+      clearTimeout(limit);
+      end();
     }
   },
 

@@ -388,5 +388,11 @@ export const CIRCUIT_BREAKER_HALF_OPEN_MS = 60_000;
 // Webhook retry timing
 // ---------------------------------------------------------------------------
 
+/**
+ * A change that is one step of Undo is given up after this time. The engine ends its group
+ * then as well (`GROUP_TIME_LIMIT` in `engine/src/core/history.rs`).
+ */
+export const UNDO_STEP_LIMIT_MS = 10_000;
+
 /** Default max delay for exponential backoff in webhook retries */
 export const WEBHOOK_RETRY_MAX_DELAY_MS = 60_000;

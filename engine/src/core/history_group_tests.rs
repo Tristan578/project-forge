@@ -223,14 +223,31 @@ fn undo_in_an_open_group_takes_back_the_group_so_far() {
 }
 
 #[test]
-fn a_group_that_nobody_ends_does_not_swallow_everything() {
-    let mut app = app();
-    begin("Forgotten");
-    spawn(&mut app, "a");
-    for _ in 0..700 {
+fn a_group_that_nobody_ends_is_ended_after_ten_seconds_at_any_frame_rate() {
+    for frame in [1.0 / 144.0, 1.0 / 60.0, 1.0] {
+        let mut app = app();
+        app.init_resource::<Time<Real>>();
+        begin("Broken");
+        spawn(&mut app, "a");
+        let mut seconds = 0.0;
+        while seconds < 9.0 {
+            app.world_mut().resource_mut::<Time<Real>>().advance_by(std::time::Duration::from_secs_f64(frame));
+            app.update();
+            seconds += frame;
+        }
+        spawn(&mut app, "b");
         app.update();
+        while seconds < 12.0 {
+            app.world_mut().resource_mut::<Time<Real>>().advance_by(std::time::Duration::from_secs_f64(frame));
+            app.update();
+            seconds += frame;
+        }
+        // No longer a part of it.
+        spawn(&mut app, "c");
+        app.update();
+        let history = app.world().resource::<HistoryStack>();
+        assert_eq!(history.undo_description().as_deref(), Some("Create 'c'"), "frames of {frame} s");
+        undo(&mut app);
+        assert_eq!(app.world().resource::<HistoryStack>().undo_description().as_deref(), Some("Broken"));
     }
-    spawn(&mut app, "b");
-    app.update();
-    assert_eq!(next_undo(&app).as_deref(), Some("Create 'b'"));
 }

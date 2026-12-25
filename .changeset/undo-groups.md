@@ -2,4 +2,4 @@
 "web": patch
 ---
 
-Turning physics on or off can be undone. A change that is made of several parts can now be one step, so that one Undo takes all of it back.
+Turning physics on or off can be undone. What the assistant builds with one tool, such as a level, a character or a style, is taken back with one Undo.

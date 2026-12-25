@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { UNDO_STEP_LIMIT_MS } from '@/lib/config/timeouts';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createSliceStore, createMockDispatch } from './sliceTestTemplate';
 import { createHistorySlice, setHistoryDispatcher, type HistorySlice } from '../historySlice';
 
@@ -137,6 +138,22 @@ describe('historySlice', () => {
       finishOuter();
       await outer;
       expect(commands()).toEqual(['begin_undo_group', 'end_undo_group']);
+    });
+
+    it('gives up a change that never finishes, and the next one is a step again', async () => {
+      vi.useFakeTimers();
+      try {
+        const { asOneUndoStep } = store.getState();
+        let finish = () => {};
+        const stuck = asOneUndoStep('Stuck', () => new Promise<void>((resolve) => { finish = resolve; }));
+        vi.advanceTimersByTime(UNDO_STEP_LIMIT_MS);
+        expect(commands()).toEqual(['begin_undo_group', 'end_undo_group']);
+        await asOneUndoStep('Next', () => { finish(); return stuck; });
+        expect(commands()).toEqual(['begin_undo_group', 'end_undo_group', 'begin_undo_group', 'end_undo_group']);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

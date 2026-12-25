@@ -3,6 +3,8 @@
 //! This module provides a command history for undoing and redoing editor actions.
 //! All undoable actions are stored in a stack with their reverse operations.
 
+use std::time::Duration;
+
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -621,12 +623,13 @@ pub struct HistoryStack {
 struct OpenGroup {
     label: String,
     actions: Vec<UndoableAction>,
-    frames: u32,
+    open_for: Duration,
 }
 
-/// Frames after which a group that nobody ends is ended, about ten seconds. Without it, a
-/// page that failed between begin and end would fold everything that follows into one step.
-const GROUP_FRAME_LIMIT: u32 = 600;
+/// A group that nobody ends is ended after this time. Without it, a page that failed between
+/// begin and end would fold everything that follows into one step. The browser gives a change
+/// up after the same time (`UNDO_STEP_LIMIT_MS` in `timeouts.ts`).
+const GROUP_TIME_LIMIT: Duration = Duration::from_secs(10);
 
 impl Default for HistoryStack {
     fn default() -> Self {
@@ -828,11 +831,11 @@ pub fn open_history_group(mut history: ResMut<HistoryStack>) {
 }
 
 /// End the group when that was asked for, after every command of this frame.
-pub fn close_history_group(mut history: ResMut<HistoryStack>) {
+pub fn close_history_group(time: Option<Res<Time<Real>>>, mut history: ResMut<HistoryStack>) {
     let requests = take_group_requests();
     let Some(group) = &mut history.bypass_change_detection().open_group else { return };
-    group.frames += 1;
-    if group.frames > GROUP_FRAME_LIMIT {
+    group.open_for += time.map_or(Duration::ZERO, |time| time.delta());
+    if group.open_for > GROUP_TIME_LIMIT {
         tracing::warn!("Undo group '{}' was never ended", group.label);
         history.end_group();
         return;

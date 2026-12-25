@@ -121,6 +121,21 @@ export const handlerRegistry: Record<string, (args: Record<string, unknown>, ctx
 };
 
 /**
+ * Tools that send many commands for one wish of the creator, and what the Undo button calls
+ * them. One Undo takes all of it back (#10680). Not here: a tool that waits for a provider,
+ * because what the creator does meanwhile would become a part of its step.
+ */
+export const ONE_UNDO_STEP: ReadonlyMap<string, string> = new Map([
+  ['arrange_entities', 'Arrange objects'],
+  ['create_scene_from_description', 'Create scene'],
+  ['create_level_layout', 'Create level'],
+  ['setup_character', 'Add character'],
+  ['configure_game_mechanics', 'Set up game mechanics'],
+  ['apply_style', 'Apply style'],
+  ['setup_game_from_description', 'Set up game'],
+]);
+
+/**
  * Notes which arguments a handler looks at. One that it never looks at is one that it does
  * not know: the assistant wrote `roughness` where the tool has `perceptualRoughness`, and
  * was told that all went well (#10647).
@@ -175,7 +190,9 @@ export async function executeToolCall(
         return { success: false, error: `There is no object with id ${missing.join(', ')}. Nothing was changed. Take the ids from get_scene_graph.` };
       }
       const { args, unread } = watchArguments(input);
-      return withUnreadArguments(await handler(args, ctx), toolName, unread());
+      const step = ONE_UNDO_STEP.get(toolName);
+      const answer = step === undefined ? await handler(args, ctx) : await store.asOneUndoStep(step, () => handler(args, ctx));
+      return withUnreadArguments(answer, toolName, unread());
     }
 
     return { success: false, error: `Unknown tool: ${toolName}` };
