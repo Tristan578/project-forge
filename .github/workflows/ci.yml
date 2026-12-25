@@ -57,7 +57,7 @@ jobs:
       # Read by scripts/ci-tree-already-validated.sh on a push to main.
       pull-requests: read
       checks: read
-      # Read by scripts/resolve-ci-diff-range.sh for a manual run on main.
+      # Read by scripts/resolve-ci-diff-range.sh: on which commit of main CI last passed.
       actions: read
     outputs:
       needs-web: ${{ steps.changes.outputs.web }}
