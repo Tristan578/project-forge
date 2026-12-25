@@ -118,13 +118,18 @@ const [IHDR, ICCP, IDAT] = ['IHDR', 'iCCP', 'IDAT'].map(chunkType);
 function pngWork(bytes: Uint8Array): number {
   const view = viewOf(bytes);
   let [cost, beforePixels, hasProfile] = [0, true, false];
-  const pixels: Uint8Array[] = [];
+  // One buffer, as large as they can be together. A file of 50 MB can hold millions of them,
+  // and a view of each took ten times its size.
+  let [pixels, pixelBytes] = [new Uint8Array(0), 0];
   for (let at = 8; at + 8 <= bytes.length;) {
     const [length, type] = [view.getUint32(at), view.getUint32(at + 4)];
     if (type === IDAT) {
       beforePixels = false;
       cost += PIXEL_CHUNK_COST;
-      if (length > 0) pixels.push(bytes.subarray(at + 8, at + 8 + length));
+      if (pixels.length === 0) pixels = new Uint8Array(bytes.length - at);
+      const data = bytes.subarray(at + 8, at + 8 + length);
+      pixels.set(data, pixelBytes);
+      pixelBytes += data.length;
     } else {
       cost += CHUNK_COST;
       // The decoder looks at the first, and at none after the pixels.
@@ -136,7 +141,7 @@ function pngWork(bytes: Uint8Array): number {
     at += 12 + length;
   }
   // The decoder reads what they hold together as one.
-  return cost + deflateCost(pixels.length === 1 ? pixels[0] : Buffer.concat(pixels), MAX_IMAGE_BYTES);
+  return cost + deflateCost(pixels.subarray(0, pixelBytes), MAX_IMAGE_BYTES);
 }
 
 /** @param data Can be shorter than the chunk says. */
@@ -198,8 +203,9 @@ function jpegSizeOf(bytes: Uint8Array): Size | null {
 
 /** A marker is 0xff and a byte that is not 0x00 or 0xff. @returns Where the next one is, or -1. */
 function nextMarker(bytes: Uint8Array, from: number): number {
-  for (let at = bytes.indexOf(0xff, from); at >= 0; at = bytes.indexOf(0xff, at + 1)) {
-    if (at + 1 < bytes.length && bytes[at + 1] !== 0 && bytes[at + 1] !== 0xff) return at;
+  // Not `indexOf`, which is slow when nearly every byte is 0xff.
+  for (let at = from; at + 1 < bytes.length; at += 1) {
+    if (bytes[at] === 0xff && bytes[at + 1] !== 0 && bytes[at + 1] !== 0xff) return at;
   }
   return -1;
 }
