@@ -30,13 +30,14 @@ Constructive Solid Geometry (CSG) creates complex shapes by combining simple one
 **Note:** For subtract, entity A is the base shape and entity B is cut from it. Order matters!
 
 ## Result
-CSG operations create a **new entity** (type: CsgResult) containing the resulting mesh. The original entities are preserved — you can hide or delete them.
+CSG operations create a **new entity** (type: CsgResult) containing the resulting mesh. The original entities are deleted, unless you pass `deleteSources: false`. Their children move under the new entity and keep their place in the world. The new entity is always at the top level of the hierarchy, also when an original was inside another object. Both entities need a shape of their own: with a light or an imported model, nothing happens, and a message says why. The same goes for a cut that would leave nothing, for two shapes that are too detailed (more than 3,100 faces near each other, or thin shapes that cross in very many places; use fewer segments), and for a cut while the game runs: stop it first. Undo brings the original entities back, with their children.
 
 ## Tips
 - CSG works best with **primitive shapes** (cubes, spheres, cylinders) — complex meshes may produce artifacts
 - Position shapes to overlap before applying the operation
 - The result entity gets a default material — you can change it afterward
 - **Subtract** is the most useful for architectural modeling (windows, doors, holes)
+- If an original has a different scale on each axis, a rotated child of it can change shape slightly when it moves to the new entity
 - CSG operations support **undo/redo** (including the mesh data)
 - Multiple CSG results can be combined with further CSG operations
 
