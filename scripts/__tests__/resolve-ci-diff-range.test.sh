@@ -49,9 +49,11 @@ mkdir -p "$FIXTURE"
   git init --quiet --initial-branch=main .
   git config user.email test@example.com
   git config user.name test
-  echo one > file.txt
+  echo zero > file.txt
   git add file.txt
-  git commit --quiet -m one
+  git commit --quiet -m zero
+  echo one > file.txt
+  git commit --quiet -am one
   # Mirror the shape checkout leaves behind: a remote-tracking ref for the
   # default branch. No real remote is needed.
   git update-ref refs/remotes/origin/main HEAD
@@ -166,14 +168,18 @@ echo "just a name" >"$PROVEN/repo/web/my-package-lock.json"
 git -C "$PROVEN/repo" add -A && git -C "$PROVEN/repo" commit --quiet -m "feat: four (#7)"
 expect_push "a file that only ends like a lockfile" empty "$(rev HEAD^)"
 # deploy-drift-dispatch.sh dispatches CI at main's tip after a merge that got no push run.
-# The commit is a proven one, but nobody asked, so nothing may call it proven.
+# The commit is a proven one, but nobody asked, so nothing may call it proven. And its
+# own changes have to be in the range, or the run tests nothing (#10750).
+echo "from a bot" >"$PROVEN/repo/web/file.ts"
+git -C "$PROVEN/repo" commit --quiet -am "chore(deps): five (#7)"
 git -C "$PROVEN/repo" update-ref refs/remotes/origin/main HEAD
 : >"$PROVEN/out"
 (cd "$PROVEN/repo" && env GH_CLI="$PROVEN/bin/gh" GITHUB_REPOSITORY=o/r GITHUB_EVENT_NAME=workflow_dispatch \
   STUB_ORIGIN="o/r someone" STUB_CONCLUSION=success STUB_TREE="$(rev 'HEAD^{tree}')" GITHUB_OUTPUT="$PROVEN/out" \
   EVENT_NAME=workflow_dispatch DISPATCH_SHA="$(rev HEAD)" DEFAULT_BRANCH=main bash "$SCRIPT") >/dev/null 2>&1
-if grep -q '^base-sha=' "$PROVEN/out" && ! grep -q 'proven' "$PROVEN/out"; then
-  pass "workflow_dispatch on main's tip: a range, and no claim of a proof"
+dispatched="$(git -C "$PROVEN/repo" diff --name-only "$(sed -n 's/^base-sha=//p' "$PROVEN/out")" "$(sed -n 's/^head-sha=//p' "$PROVEN/out")")"
+if [ "$dispatched" = "web/file.ts" ] && ! grep -q 'proven' "$PROVEN/out"; then
+  pass "workflow_dispatch on main's tip: the files of that merge, and no claim of a proof"
 else
   fail "workflow_dispatch on main's tip: [$(tr '\n' ' ' <"$PROVEN/out")]"
 fi
@@ -193,15 +199,19 @@ else
   fail "workflow_dispatch: expected base=$MAIN_SHA head=$TOPIC_SHA, got rc=$RESOLVE_RC [$RESOLVE_OUT]"
 fi
 
-# A dispatch on the default-branch tip is a degenerate but legal range
-# (merge-base == head, empty diff). It must still resolve rather than error, so
-# a manual re-run on main does not read as a broken gate.
-run_resolve EVENT_NAME=workflow_dispatch DISPATCH_SHA="$MAIN_SHA" DEFAULT_BRANCH=main
-if [ "$RESOLVE_RC" -eq 0 ] && grep -qx "base-sha=${MAIN_SHA}" <<<"$RESOLVE_OUT"; then
-  pass "workflow_dispatch: dispatch on the default-branch tip resolves to itself"
-else
-  fail "workflow_dispatch on main tip: expected rc=0, got rc=$RESOLVE_RC [$RESOLVE_OUT]"
-fi
+# On the default branch the merge-base is the dispatched commit itself. That empty
+# range made CI for merges by a bot test almost nothing and turn green (#10750), so
+# the parent is the base there: at the tip, and also when main has moved on since.
+MAIN_PARENT="$(git -C "$FIXTURE" rev-parse main^)"
+git -C "$FIXTURE" update-ref refs/remotes/origin/newer "$TOPIC_SHA"
+for branch in main newer; do
+  run_resolve EVENT_NAME=workflow_dispatch DISPATCH_SHA="$MAIN_SHA" DEFAULT_BRANCH="$branch"
+  if [ "$RESOLVE_RC" -eq 0 ] && [ "$RESOLVE_OUT" = "base-sha=${MAIN_PARENT}"$'\n'"head-sha=${MAIN_SHA}" ]; then
+    pass "workflow_dispatch: a commit of the default branch is compared with its parent (branch at '$branch')"
+  else
+    fail "workflow_dispatch on the default branch ('$branch'): expected base=$MAIN_PARENT, got rc=$RESOLVE_RC [$RESOLVE_OUT]"
+  fi
+done
 
 # ---- Failure posture: never emit a range the script is unsure of -----------
 assert_hard_failure() {
@@ -232,6 +242,8 @@ assert_hard_failure "workflow_dispatch with empty github.sha" \
   EVENT_NAME=workflow_dispatch DISPATCH_SHA= DEFAULT_BRANCH=main
 assert_hard_failure "workflow_dispatch against an unknown default branch" \
   EVENT_NAME=workflow_dispatch DISPATCH_SHA="$TOPIC_SHA" DEFAULT_BRANCH=nonexistent-branch
+assert_hard_failure "workflow_dispatch on a commit without a parent" \
+  EVENT_NAME=workflow_dispatch DISPATCH_SHA="$MAIN_PARENT" DEFAULT_BRANCH=main
 assert_hard_failure "unset event name" \
   EVENT_NAME=
 assert_hard_failure "unsupported event name" \

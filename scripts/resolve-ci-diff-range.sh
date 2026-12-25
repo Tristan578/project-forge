@@ -34,8 +34,8 @@
 #   GH_TOKEN        github.token, to ask what CI already proved   (push only)
 # Writes: `base-sha=` and `head-sha=` to $GITHUB_OUTPUT, and `proven=true` for a push
 # that CI has already proved (see THE ONE DELIBERATE EMPTY RANGE). Read `proven`, never
-# base = head: a workflow_dispatch on main's tip gives the same pair without any proof,
-# and deploy-drift-dispatch.sh starts exactly that for merges that got no push run.
+# base = head: until #10750 a workflow_dispatch on main's tip gave the same pair without
+# any proof.
 #
 # FAILURE POSTURE — the important part. Every ci-gate output is a grep over the
 # resolved diff. An EMPTY diff is not a safe default: it sets all fourteen
@@ -139,6 +139,15 @@ case "$EVENT_NAME" in
     base_sha="$(git merge-base "refs/remotes/origin/${DEFAULT_BRANCH}" "$head_sha" 2>/dev/null)"
     [ -n "$base_sha" ] \
       || die "no merge-base between origin/${DEFAULT_BRANCH} and ${head_sha} — refusing to emit an empty diff range"
+
+    # A commit of the default branch is its own merge-base. deploy-drift-dispatch.sh
+    # starts CI on exactly such a commit, for a merge by a bot that got no push run
+    # (#9640), and with an empty range that run tested almost nothing and was green
+    # (#10750). Its parent is the base: every merge here is one squashed commit.
+    if [ "$base_sha" = "$(git rev-parse --verify --quiet "${head_sha}^{commit}")" ]; then
+      base_sha="$(git rev-parse --verify --quiet "${head_sha}^")" \
+        || die "${head_sha} is on ${DEFAULT_BRANCH} and has no parent — refusing to emit an empty diff range"
+    fi
     ;;
   "")
     die "EVENT_NAME is unset"
