@@ -729,12 +729,12 @@ impl Plugin for SelectionPlugin {
             // in one frame.
             .add_systems(Update, core::camera_2d::apply_camera_2d_updates.after(sprite::apply_project_type_changes))
             .add_systems(Update, sprite::sync_camera_2d_rendering)
-            // 2D play-mode systems: camera bounds clamping + pixel-perfect snapping
-            .add_systems(Update, sprite::clamp_camera_2d_bounds
+            // 2D play-mode systems: camera bounds clamping, then whole pixels for the view
+            .add_systems(Update, (sprite::clamp_camera_2d_bounds, core::camera_2d::hold_view_on_pixels)
+                .chain()
                 .after(core::camera_2d::follow_with_2d_camera)
                 .in_set(PlaySystemSet))
             .add_systems(Update, core::camera_2d::restore_2d_camera_after_play.in_set(ModeFollowSet))
-            .add_systems(Update, sprite::apply_pixel_perfect_snapping.in_set(PlaySystemSet))
             .add_systems(PostUpdate, (
                 scene_graph::detect_entity_added,
                 scene_graph::detect_entity_removed,

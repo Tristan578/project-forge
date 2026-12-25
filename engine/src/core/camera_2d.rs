@@ -17,7 +17,7 @@ use super::project_type::ProjectType;
 pub struct Camera2dData {
     /// Zoom level (1.0 = default, <1.0 = zoomed out, >1.0 = zoomed in)
     pub zoom: f32,
-    /// Enable pixel-perfect rendering (snaps to whole pixels)
+    /// In Play the view moves in whole pixels of the screen ([`hold_view_on_pixels`])
     pub pixel_perfect: bool,
     /// Optional camera movement bounds
     pub bounds: Option<CameraBounds>,
@@ -198,6 +198,31 @@ pub fn follow_with_2d_camera(
     }
 }
 
+/// `centre`, moved to the nearest whole pixel of a screen that shows a unit as so many pixels.
+fn on_whole_pixels(centre: Vec2, pixels_per_unit: f32) -> Vec2 {
+    (centre * pixels_per_unit).round() / pixels_per_unit
+}
+
+/// With Pixel Perfect, the view stands on whole pixels, so what stands still in the level does
+/// not shimmer while the view follows somebody.
+///
+/// Only the view: a sprite's position belongs to the game. It used to be rounded here, to whole
+/// units, so a character moved in jumps of a metre or not at all (#10773). The smooth centre of
+/// the view is in [`Play2dView`], so slow movement is not rounded away either.
+pub fn hold_view_on_pixels(mut views: Query<(&Camera2dData, Option<&Camera>, &mut Transform), With<Managed2dCamera>>) {
+    for (settings, camera, mut view) in &mut views {
+        if !settings.pixel_perfect {
+            continue;
+        }
+        // The canvas can have several pixels for one of the page.
+        let density = camera.and_then(Camera::target_scaling_factor).unwrap_or(1.0);
+        let held = on_whole_pixels(view.translation.truncate(), settings.zoom.max(0.01) * density);
+        if held.is_finite() {
+            view.translation = held.extend(view.translation.z);
+        }
+    }
+}
+
 /// Give the editor its own view back after Stop.
 pub fn restore_2d_camera_after_play(
     mut commands: Commands,
@@ -232,7 +257,7 @@ mod tests {
         app.insert_resource(EngineMode::Play);
         app.add_systems(
             Update,
-            (follow_with_2d_camera.run_if(|mode: Res<EngineMode>| *mode == EngineMode::Play), restore_2d_camera_after_play).chain(),
+            ((follow_with_2d_camera, hold_view_on_pixels).chain().run_if(|mode: Res<EngineMode>| *mode == EngineMode::Play), restore_2d_camera_after_play).chain(),
         );
         let player = app
             .world_mut()
@@ -262,6 +287,41 @@ mod tests {
             app.update();
         }
         assert!((position(&app, view).x - 12.0).abs() < 0.1, "got {}", position(&app, view).x);
+    }
+
+    /// Walk with the fox at 5 units in a second, and return where the view was in each frame.
+    fn walk(zoom: f32, pixel_perfect: bool) -> Vec<f32> {
+        let (mut app, player, view) = app(side_scroller(Some("fox")));
+        *app.world_mut().get_mut::<Camera2dData>(view).unwrap() = Camera2dData { zoom, pixel_perfect, bounds: None };
+        (0..240)
+            .map(|_| {
+                app.world_mut().get_mut::<Transform>(player).unwrap().translation.x += 5.0 * 0.016;
+                app.world_mut().resource_mut::<Time>().advance_by(std::time::Duration::from_millis(16));
+                app.update();
+                position(&app, view).x
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_pixel_perfect_view_follows_in_steps_of_a_pixel() {
+        for zoom in [1.0, 48.0] {
+            let (smooth, held) = (walk(zoom, false), walk(zoom, true));
+            for (smooth, held) in smooth.iter().zip(&held) {
+                let pixel = held * zoom;
+                assert!((pixel - pixel.round()).abs() < 1e-2, "zoom {zoom}: {pixel} is no whole pixel");
+                assert!((smooth - held).abs() * zoom < 0.51, "zoom {zoom}: {held} is not next to {smooth}");
+            }
+        }
+        // 48 pixels for one unit, so it moves in nearly every frame, and not once in a unit.
+        let held = walk(48.0, true);
+        assert!(held.windows(2).skip(60).all(|pair| pair[1] - pair[0] > 0.0 && pair[1] - pair[0] < 0.15));
+    }
+
+    #[test]
+    fn whole_pixels_are_those_of_the_screen() {
+        // Two pixels of the screen for one of the page, at zoom 48.
+        assert_eq!(on_whole_pixels(Vec2::new(0.013, -1.0), 96.0), Vec2::new(1.0 / 96.0, -1.0));
     }
 
     #[test]

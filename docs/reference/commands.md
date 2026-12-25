@@ -1474,7 +1474,7 @@ Configure 2D camera settings (zoom, pixel-perfect rendering, bounds)
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `zoom` | number | No | Camera zoom level (1.0 = default) |
-| `pixelPerfect` | boolean | No | Enable pixel-perfect rendering |
+| `pixelPerfect` | boolean | No | Move the view in whole pixels of the screen while the game runs |
 | `bounds` | object,null | No | Where the camera may go, in world units; null for everywhere |
 
 **Example:**
