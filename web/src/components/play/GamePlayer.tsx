@@ -11,7 +11,8 @@ import { PlayerFrame, type FrameFailure } from './PlayerFrame';
 import type { GamePlayerAddress } from '@/lib/play/gamePlayer';
 import { backendOf, describeOrigin, describeSkippedOrigin, isCdnOrigin, PLAY_ENGINE_LOAD_FAILED_MESSAGE } from '@/lib/engine/loadPlayEngine';
 import { SceneLoadCancelled } from '@/lib/engine/playSceneLoad';
-import type { FrameMessage } from '@/lib/play/playerMessages';
+import { GAME_FAULTS, type FrameMessage } from '@/lib/play/playerMessages';
+import { trackPublishedGameStopped } from '@/lib/analytics/events';
 import { startPublishedGame } from '@/lib/play/startPublishedGame';
 import { addBreadcrumb, captureException, captureMessage, setTag } from '@/lib/monitoring/sentry-client';
 import {
@@ -52,6 +53,8 @@ interface GameData {
   version: number;
   creatorName: string;
   sceneData: unknown;
+  /** Whether published games run their scripts now. Only the player's frame does. */
+  scripts?: boolean;
 }
 
 interface GamePlayerProps {
@@ -304,13 +307,24 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
         // The player has two addresses to try, and only one of them can be skipped.
         reportSkippedOrigin(`${describeOrigin(player?.engineRoot ?? '')}, in the player`);
         break;
+      case 'scripts-stopped':
+        // The frame tells the visitor. What a game did itself is counted, because each of its
+        // visitors would report it again. The rest, above all an unprotected worker, is ours.
+        if ((GAME_FAULTS as readonly string[]).includes(message.reason)) {
+          trackPublishedGameStopped(message.reason);
+          break;
+        }
+        captureException(new Error(`Scripts of a published game stopped: ${message.reason}`), {
+          surface: 'play', phase: 'scripts', reason: message.reason, userId, slug,
+        });
+        break;
       case 'refused':
         reportRefused(message.command, new Error(`Engine refused ${message.command}`));
         break;
       default:
         break;
     }
-  }, [handleRenderError, reportSkippedOrigin, reportRefused, player]);
+  }, [handleRenderError, reportSkippedOrigin, reportRefused, player, userId, slug]);
 
   const onFrameFailed = useCallback((reason: FrameFailure) => {
     captureException(new Error(`Game player failed: ${reason}`), { surface: 'play', phase: 'player-frame', reason, userId, slug });
@@ -488,6 +502,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
             player={player}
             title={gameData.title}
             scene={gameData.sceneData}
+            scripts={gameData.scripts === true}
             onMessage={onFrameMessage}
             onFailed={onFrameFailed}
           />

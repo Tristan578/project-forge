@@ -9,6 +9,13 @@
   </head>
   <body>
     <canvas id="play-canvas" tabindex="0" role="application" aria-label="Game"></canvas>
+    <div id="hud"></div>
+    <!-- Always there, so that a screen reader hears its text when it comes. -->
+    <div id="won">
+      <p id="win" role="status"></p>
+      <button id="win-again" type="button" class="again" hidden>Play again</button>
+    </div>
+    <p id="no-scripts" hidden>This game's controls and rules may not work here yet.</p>
     <button id="start" type="button" class="overlay" hidden>
       <span class="play" aria-hidden="true"></span>
       <span>Click to play</span>
@@ -16,7 +23,11 @@
     <!-- The words are said by #status, which also takes the focus while the button is gone. -->
     <div id="busy" class="overlay" aria-hidden="true" hidden>
       <span class="spinner"></span>
-      <span>Starting engine...</span>
+      <span>Loading game...</span>
+    </div>
+    <div id="stopped" class="overlay" role="alert" hidden>
+      <p id="stopped-reason"></p>
+      <button id="again" type="button" class="again">Play again</button>
     </div>
     <p id="status" role="status" tabindex="-1"></p>
     <script src="player.js"></script>

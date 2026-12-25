@@ -112,6 +112,8 @@ export default defineConfig({
   // Stop: one engine boot, under the default cap.
   // e2e/engine/addScript.spec.ts (#10689) follows the start script's own instruction and
   // presses Play without saving: one engine boot, under the default cap.
+  // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:
+  // one engine boot, under the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,
