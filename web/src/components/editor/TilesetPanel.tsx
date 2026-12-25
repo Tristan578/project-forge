@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState, useRef } from 'react';
+import { useCallback, useMemo, useState, useRef } from 'react';
 import { Upload } from 'lucide-react';
 import { useEditorStore } from '@/stores/editorStore';
 
@@ -12,11 +12,23 @@ interface TileSelection {
   endY: number;
 }
 
+/** A scene file can claim any grid, and each tile is an element on the page. */
+const MAX_TILES_SHOWN = 10_000;
+
+/** The whole value, so that nothing after the image can be read as more CSS. */
+const IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
 export function TilesetPanel() {
   const tilesets = useEditorStore((s) => s.tilesets ?? {});
   const activeTilesetId = useEditorStore((s) => s.activeTilesetId);
   const setActiveTileset = useEditorStore((s) => s.setActiveTileset);
   const setTileset = useEditorStore((s) => s.setTileset);
+  const setTilesetImage = useEditorStore((s) => s.setTilesetImage);
+  const image = useEditorStore((s) => (s.activeTilesetId ? s.tilesetImages[s.activeTilesetId] : undefined));
+  const backgroundImage = useMemo(
+    () => (image && IMAGE_DATA_URL.test(image) ? `url("${image}")` : 'none'),
+    [image],
+  );
 
   const [selection, setSelection] = useState<TileSelection | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -24,6 +36,7 @@ export function TilesetPanel() {
 
   const activeTileset = activeTilesetId ? tilesets[activeTilesetId] : null;
   const tilesetEntries = Object.entries(tilesets);
+  const tileCount = activeTileset ? activeTileset.gridSize[0] * activeTileset.gridSize[1] : 0;
 
   const handleImportClick = useCallback(() => {
     fileInputRef.current?.click();
@@ -39,7 +52,7 @@ export function TilesetPanel() {
       const dataUrl = reader.result as string;
       const assetId = `tileset_${Date.now()}`;
       setTileset(assetId, {
-        assetId: dataUrl,
+        assetId,
         name: file.name.replace(/\.[^.]+$/, ''),
         tileSize: [32, 32],
         gridSize: [8, 8],
@@ -47,6 +60,7 @@ export function TilesetPanel() {
         margin: 0,
         tiles: [],
       });
+      setTilesetImage(assetId, dataUrl);
       setActiveTileset(assetId);
     };
     reader.readAsDataURL(file);
@@ -55,7 +69,7 @@ export function TilesetPanel() {
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
-  }, [setTileset, setActiveTileset]);
+  }, [setTileset, setTilesetImage, setActiveTileset]);
 
   const handleTileMouseDown = useCallback((tilesetId: string, tileX: number, tileY: number) => {
     setIsDragging(true);
@@ -151,7 +165,7 @@ export function TilesetPanel() {
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseUp}
           >
-            {Array.from({ length: activeTileset.gridSize[0] * activeTileset.gridSize[1] }).map((_, i) => {
+            {Array.from({ length: Math.min(tileCount, MAX_TILES_SHOWN) }).map((_, i) => {
               const tileX = i % activeTileset.gridSize[0];
               const tileY = Math.floor(i / activeTileset.gridSize[0]);
               const tileId = i;
@@ -174,9 +188,7 @@ export function TilesetPanel() {
                   onMouseDown={() => activeTilesetId && handleTileMouseDown(activeTilesetId, tileX, tileY)}
                   onMouseMove={() => handleTileMouseMove(tileX, tileY)}
                   style={{
-                    backgroundImage: activeTileset.assetId
-                      ? `url(${activeTileset.assetId})`
-                      : 'none',
+                    backgroundImage,
                     backgroundPosition: `-${tileX * activeTileset.tileSize[0]}px -${tileY * activeTileset.tileSize[1]}px`,
                     backgroundSize: `${activeTileset.gridSize[0] * activeTileset.tileSize[0]}px ${activeTileset.gridSize[1] * activeTileset.tileSize[1]}px`,
                     imageRendering: 'pixelated',
@@ -185,6 +197,14 @@ export function TilesetPanel() {
               );
             })}
           </div>
+          {backgroundImage === 'none' && (
+            <p className="mt-2 text-xs text-zinc-400">The image for this tileset is not available. Import it again to see the tiles.</p>
+          )}
+          {tileCount > MAX_TILES_SHOWN && (
+            <p className="mt-2 text-xs text-zinc-400">
+              Showing the first {MAX_TILES_SHOWN.toLocaleString('en-US')} of {tileCount.toLocaleString('en-US')} tiles.
+            </p>
+          )}
         </div>
       )}
     </div>

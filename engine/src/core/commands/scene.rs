@@ -1,11 +1,12 @@
 //! Scene, asset, and script command handlers.
 
+use crate::core::asset_restore::RestoreAssetRequest;
 use bevy::math::Vec3;
 use serde::Deserialize;
 use crate::core::asset_import_guard::{self, MAX_GLTF_BASE64_LEN, MAX_TEXTURE_BASE64_LEN};
 use crate::core::pending::scene::{
     queue_scene_export_from_bridge, queue_scene_load_from_bridge, queue_new_scene_from_bridge,
-    queue_gltf_import_from_bridge, queue_texture_load_from_bridge, queue_place_asset_from_bridge,
+    queue_asset_restore_from_bridge, queue_gltf_import_from_bridge, queue_texture_load_from_bridge, queue_place_asset_from_bridge,
     queue_delete_asset_from_bridge, queue_remove_texture_from_bridge, queue_audio_import_from_bridge,
     SceneExportRequest, SceneLoadRequest, GltfImportRequest, TextureLoadRequest, RemoveTextureRequest,
     PlaceAssetRequest, DeleteAssetRequest, AudioImportRequest,
@@ -25,6 +26,7 @@ pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::Com
         "new_scene" => Some(handle_new_scene(payload.clone())),
         "import_gltf" => Some(handle_import_gltf(payload.clone())),
         "load_texture" => Some(handle_load_texture(payload.clone())),
+        "restore_asset" => Some(handle_restore_asset(payload.clone())),
         "remove_texture" => Some(handle_remove_texture(payload.clone())),
         "place_asset" => Some(handle_place_asset(payload.clone())),
         "delete_asset" => Some(handle_delete_asset(payload.clone())),
@@ -212,6 +214,7 @@ fn handle_import_gltf(payload: serde_json::Value) -> super::CommandResult {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LoadTexturePayload {
+    id: Option<String>,
     #[serde(alias = "data")]
     data_base64: String,
     name: String,
@@ -237,6 +240,7 @@ fn handle_load_texture(payload: serde_json::Value) -> super::CommandResult {
     }
 
     let request = TextureLoadRequest {
+        asset_id: data.id,
         data_base64: data.data_base64,
         name: data.name.clone(),
         entity_id: data.entity_id.clone(),
@@ -245,6 +249,20 @@ fn handle_load_texture(payload: serde_json::Value) -> super::CommandResult {
 
     if queue_texture_load_from_bridge(request) {
         tracing::info!("Queued texture load for entity: {}", data.entity_id);
+        Ok(())
+    } else {
+        Err("PendingCommands resource not initialized".to_string())
+    }
+}
+
+/// Handle restore_asset command: put a stored file back under the id the scene uses.
+/// Payload: { assetId, kind: "model" | "texture" | "data_texture", dataBase64 }
+fn handle_restore_asset(payload: serde_json::Value) -> super::CommandResult {
+    let request: RestoreAssetRequest = serde_json::from_value(payload)
+        .map_err(|e| format!("Invalid restore_asset payload: {}", e))?;
+    request.check().map_err(|reason| format!("restore_asset refused: {reason}"))?;
+
+    if queue_asset_restore_from_bridge(request) {
         Ok(())
     } else {
         Err("PendingCommands resource not initialized".to_string())
@@ -836,7 +854,7 @@ mod tests {
     #[test]
     fn import_gltf_accepts_a_glb_with_a_png_image() {
         let data = glb_base64(
-            r#"{"asset":{"version":"2.0"},"images":[{"mimeType":"image/png","bufferView":0}]}"#,
+            r#"{"asset":{"version":"2.0"},"images":[{"uri":"data:image/png;base64,iVBORw0KGgo="}]}"#,
         );
         let pending = run_with_queue("import_gltf", json!({
             "dataBase64": format!("data:model/gltf-binary;base64,{data}"),

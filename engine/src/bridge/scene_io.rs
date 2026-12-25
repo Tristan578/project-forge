@@ -21,6 +21,7 @@ use bevy::prelude::*;
 use crate::core::engine_mode::{EngineMode, SceneSnapshot};
 use crate::core::{
     asset_manager::AssetRegistry,
+    asset_restore::AssetStores,
     audio::AudioBusConfig,
     custom_wgsl::CustomWgslSource,
     entity_factory,
@@ -43,6 +44,7 @@ use super::events;
 use crate::core::{
     animation_clip::AnimationClipData,
     asset_manager::AssetRef,
+    asset_restore::decode_texture,
     audio::{AudioData, AudioEnabled},
     csg::CsgMeshData,
     entity_id::{EntityName, EntityVisible},
@@ -63,7 +65,7 @@ use crate::core::{
     shader_effects::ShaderEffectData,
     skeletal_animation2d::SkeletalAnimation2d,
     skeleton2d::{SkeletonData2d, SkeletonEnabled2d},
-    sprite::SpriteData,
+    sprite::{AnimationStateMachineData, SpriteAnimatorData, SpriteData, SpriteSheetData},
     terrain::{TerrainData, TerrainMeshData},
     tilemap::{TilemapData, TilemapEnabled},
 };
@@ -90,7 +92,7 @@ pub(super) fn apply_scene_export(
     // Bundled: this system is at Bevy's 16-parameter cap. The project type is
     // the live resource, written into `metadata.projectType` so the dimension a
     // scene was authored in travels with it (#10227).
-    (custom_wgsl_source, project_type, mode, snapshot): (Res<CustomWgslSource>, Res<ProjectType>, Res<EngineMode>, Res<SceneSnapshot>),
+    (custom_wgsl_source, project_type, tilesets, mode, snapshot): (Res<CustomWgslSource>, Res<ProjectType>, Res<TilesetRegistry>, Res<EngineMode>, Res<SceneSnapshot>),
     entity_query: Query<(
         Entity,
         &EntityId,
@@ -119,6 +121,9 @@ pub(super) fn apply_scene_export(
         Option<&SpriteData>,
         Option<&Physics2dData>,
         Option<&Physics2dEnabled>,
+        Option<&SpriteSheetData>,
+        Option<&SpriteAnimatorData>,
+        Option<&AnimationStateMachineData>,
     )>,
     audio_2d_query: Query<(
         &EntityId,
@@ -183,9 +188,12 @@ pub(super) fn apply_scene_export(
             sprite_data,
             physics2d_data,
             physics2d_enabled,
+            sprite_sheet_data,
+            sprite_animator_data,
+            animation_state_machine_data,
         ) = script_reverb_anim_query.iter()
             .find(|(script_eid, ..)| script_eid.0 == eid.0)
-            .map(|(_, sd, rzd, rze, acd, spd, p2d, p2e)| (
+            .map(|(_, sd, rzd, rze, acd, spd, p2d, p2e, sheet, animator, machine)| (
                 sd.cloned(),
                 rzd.cloned(),
                 rze.is_some(),
@@ -193,8 +201,11 @@ pub(super) fn apply_scene_export(
                 spd.cloned(),
                 p2d.cloned(),
                 p2e.is_some(),
+                sheet.cloned(),
+                animator.cloned(),
+                machine.cloned(),
             ))
-            .unwrap_or((None, None, false, None, None, None, false));
+            .unwrap_or((None, None, false, None, None, None, false, None, None, None));
 
         // Look up audio + 2D joint + tilemap + skeleton data
         let (
@@ -269,6 +280,9 @@ pub(super) fn apply_scene_export(
         snap.game_camera_data = game_camera_data;
         snap.active_game_camera = active_game_camera;
         snap.sprite_data = sprite_data;
+        snap.sprite_sheet_data = sprite_sheet_data;
+        snap.sprite_animator_data = sprite_animator_data;
+        snap.animation_state_machine_data = animation_state_machine_data;
         snap.physics2d_data = physics2d_data;
         snap.physics2d_enabled = physics2d_enabled;
         snap.joint2d_data = joint2d_data;
@@ -309,6 +323,7 @@ pub(super) fn apply_scene_export(
         &ambient,
         &input_map,
         asset_registry.assets.clone(),
+        tilesets.0.clone(),
         &post_processing_settings,
         &quality,
         audio_buses,
@@ -443,10 +458,9 @@ pub(super) fn apply_scene_load(
     // 6b. Load asset registry
     *asset_registry = AssetRegistry { assets: scene_file.assets };
 
-    // 6c. Drop the outgoing scene's tilesets. They are keyed by asset id and are
-    // not part of the scene file, so a survivor would silently supply the WRONG
-    // grid/spacing to a same-named tileset in the scene being loaded.
-    *tilesets = TilesetRegistry::default();
+    // 6c. Replace the tilesets. One left over from the outgoing scene would
+    // supply the WRONG grid and spacing to a tilemap that names the same asset.
+    *tilesets = TilesetRegistry::from_scene(scene_file.tilesets);
 
     // 7. Spawn entities from snapshots
     // Sort by hierarchy: roots first (no parent_id), then children
@@ -652,7 +666,7 @@ pub(super) fn apply_gltf_import(
     mut commands: Commands,
     mut asset_registry: ResMut<AssetRegistry>,
     asset_server: Res<AssetServer>,
-    memory_dir: Res<crate::core::asset_manager::GltfMemoryDir>,
+    mut memory_dir: ResMut<crate::core::asset_manager::GltfMemoryDir>,
     // Read-only lookup of childless, deletable entities by EntityId — the candidates
     // eligible for replace-in-place. Two guards:
     //   Without<Children>          — a fresh placeholder primitive is a leaf; an entity
@@ -672,7 +686,9 @@ pub(super) fn apply_gltf_import(
     // Read-only, so no B0001 conflict with Commands.
     target_candidates: Query<(Entity, &EntityId), (Without<Children>, Without<entity_factory::Undeletable>)>,
 ) {
-    use crate::core::asset_manager::{AssetKind, AssetMetadata, AssetSource, GltfSourceHandle};
+    use crate::core::asset_manager::{
+        AssetKind, AssetMetadata, AssetSource, GltfBytesMissing, GltfSceneSpawned, GltfSourceHandle,
+    };
     use base64::Engine as _;
 
     for request in pending.gltf_import_requests.drain(..) {
@@ -700,7 +716,7 @@ pub(super) fn apply_gltf_import(
 
         // Decode base64 to raw bytes
         let bytes = match base64::engine::general_purpose::STANDARD.decode(raw_base64) {
-            Ok(b) => b,
+            Ok(b) => crate::core::gltf_file::with_known_image_types(b),
             Err(e) => {
                 tracing::warn!("Failed to decode base64 glTF data: {}", e);
                 continue;
@@ -715,20 +731,13 @@ pub(super) fn apply_gltf_import(
             continue;
         }
 
-        // Determine the in-memory asset path using a unique name. The
-        // extension is what tells bevy_gltf to parse JSON or GLB, and it is
-        // decided without regard to case: a picked `MODEL.GLTF` used to be
-        // stored as `.glb`, where the loader could not read it (#10396).
-        let ext = asset_import_guard::gltf_memory_extension(&request.name);
-        let memory_path = format!("{}.{}", asset_id, ext);
-
-        // Write the decoded bytes to the in-memory asset directory
-        let path = std::path::Path::new(&memory_path);
-        memory_dir.0.insert_asset(path, bytes);
+        if crate::core::gltf_file::has_cameras(&bytes) {
+            events::emit_model_cameras_left_out(&request.name);
+        }
+        let memory_path = memory_dir.store(&asset_id, bytes);
 
         // Load the glTF asset via AssetServer from the "memory" source
-        let asset_path = format!("memory://{}", memory_path);
-        let gltf_handle: Handle<bevy::gltf::Gltf> = asset_server.load(&asset_path);
+        let gltf_handle = crate::core::asset_manager::load_model(&asset_server, &memory_path);
 
         // Register in asset registry
         asset_registry.assets.insert(asset_id.clone(), AssetMetadata {
@@ -769,7 +778,10 @@ pub(super) fn apply_gltf_import(
                     GltfSourceHandle(gltf_handle),
                 ))
                 .remove::<Mesh3d>()
-                .remove::<MeshMaterial3d<StandardMaterial>>();
+                .remove::<MeshMaterial3d<StandardMaterial>>()
+                // Set when an earlier model of this entity was missing, failed or empty. With
+                // either, `apply_gltf_scene_spawn` would never show the new one.
+                .remove::<(GltfSceneSpawned, GltfBytesMissing)>();
 
             events::emit_asset_imported(&asset_id, &request.name, "gltf_model", file_size);
             tracing::info!(
@@ -798,6 +810,18 @@ pub(super) fn apply_gltf_import(
     }
 }
 
+/// System that puts stored files back under their ids (always-active: a published game
+/// needs it too).
+pub(super) fn apply_asset_restores(mut pending: ResMut<PendingCommands>, mut stores: AssetStores) {
+    for request in pending.asset_restore_requests.drain(..) {
+        let result = stores.restore(&request);
+        if let Err(reason) = &result {
+            tracing::warn!("Asset {} was not restored: {}", request.asset_id, reason);
+        }
+        events::emit_asset_restore_result(&request.asset_id, result.err().as_deref());
+    }
+}
+
 /// System that watches for entities with GltfSourceHandle and spawns the glTF scene
 /// once the asset has finished loading. Also handles GltfModel entities spawned from
 /// snapshots (undo/redo, scene load) that have an AssetRef but no GltfSourceHandle —
@@ -806,7 +830,12 @@ pub(super) fn apply_gltf_scene_spawn(
     mut commands: Commands,
     // Query 1: Entities with GltfSourceHandle waiting for asset to load
     gltf_entities: Query<
-        (Entity, &crate::core::asset_manager::GltfSourceHandle, &crate::core::entity_id::EntityId),
+        (
+            Entity,
+            &crate::core::asset_manager::GltfSourceHandle,
+            &crate::core::entity_id::EntityId,
+            Option<&crate::core::asset_manager::AssetRef>,
+        ),
         Without<crate::core::asset_manager::GltfSceneSpawned>,
     >,
     // Query 2: GltfModel entities with AssetRef but no GltfSourceHandle (from snapshots)
@@ -815,22 +844,38 @@ pub(super) fn apply_gltf_scene_spawn(
         (
             Without<crate::core::asset_manager::GltfSourceHandle>,
             Without<crate::core::asset_manager::GltfSceneSpawned>,
+            Without<crate::core::asset_manager::GltfBytesMissing>,
         ),
     >,
     gltf_assets: Res<Assets<bevy::gltf::Gltf>>,
     asset_server: Res<AssetServer>,
     memory_dir: Res<crate::core::asset_manager::GltfMemoryDir>,
 ) {
-    use crate::core::asset_manager::{AssetKind, GltfSceneSpawned, GltfSourceHandle};
+    use crate::core::asset_manager::{AssetKind, GltfBytesMissing, GltfSceneSpawned, GltfSourceHandle};
     // Bevy 0.19 renamed the old scene crate to `bevy_world_serialization`
     // (`SceneRoot` -> `WorldAssetRoot`); glTF scenes still spawn through it.
     use bevy::world_serialization::WorldAssetRoot;
 
     // Phase 1: Spawn scenes for entities that already have GltfSourceHandle
-    for (entity, gltf_handle, eid) in gltf_entities.iter() {
+    for (entity, gltf_handle, eid, asset_ref) in gltf_entities.iter() {
         // Check if the Gltf asset has finished loading
         let Some(gltf) = gltf_assets.get(&gltf_handle.0) else {
-            continue; // Not loaded yet, try next frame
+            // Not loaded yet: try again next frame, unless it never will be.
+            if let Some(bevy::asset::LoadState::Failed(error)) =
+                asset_server.get_load_state(&gltf_handle.0)
+            {
+                tracing::warn!("glTF asset for entity {} could not be loaded: {}", eid.0, error);
+                // `restore_asset` or another import can still bring bytes that work.
+                commands.entity(entity).try_remove::<GltfSourceHandle>().try_insert(GltfBytesMissing);
+                if let Some(asset_ref) = asset_ref {
+                    events::emit_model_load_failed(
+                        asset_ref,
+                        "a part of it, such as a texture, could not be read. Save its textures again \
+                         as PNG or JPEG, and export it again",
+                    );
+                }
+            }
+            continue;
         };
 
         // Get the scene handle: prefer default_scene, fall back to first scene
@@ -842,6 +887,9 @@ pub(super) fn apply_gltf_scene_spawn(
             tracing::warn!("glTF asset for entity {} has no scenes", eid.0);
             // Mark as processed even if no scene, to avoid re-checking
             commands.entity(entity).try_insert(GltfSceneSpawned);
+            if let Some(asset_ref) = asset_ref {
+                events::emit_model_load_failed(asset_ref, "it has no scene, so there is nothing to show. Export it again with its objects in a scene");
+            }
             continue;
         };
 
@@ -866,24 +914,13 @@ pub(super) fn apply_gltf_scene_spawn(
             continue;
         }
 
-        // Check if the asset data is still in the memory dir by trying to load it.
-        // The memory dir path uses the asset ID as the filename.
-        let glb_path = std::path::Path::new(&asset_ref.asset_id).with_extension("glb");
-        let gltf_path = std::path::Path::new(&asset_ref.asset_id).with_extension("gltf");
-
-        let has_asset = memory_dir.0.get_asset(&glb_path).is_some()
-            || memory_dir.0.get_asset(&gltf_path).is_some();
-
-        if has_asset {
-            // Determine which extension the asset was stored with
-            let ext = if memory_dir.0.get_asset(&glb_path).is_some() { "glb" } else { "gltf" };
-            let asset_path = format!("memory://{}.{}", asset_ref.asset_id, ext);
-            let gltf_handle: Handle<bevy::gltf::Gltf> = asset_server.load(&asset_path);
+        if let Some(path) = memory_dir.stored_model(&asset_ref.asset_id) {
+            let gltf_handle = crate::core::asset_manager::load_model(&asset_server, path);
             commands.entity(entity).try_insert(GltfSourceHandle(gltf_handle));
-            tracing::info!("Re-loading glTF asset from memory for entity: {}", eid.0);
+            tracing::info!("Loading glTF asset from memory for entity: {}", eid.0);
         } else {
-            // Asset data not in memory — mark as spawned to avoid re-checking every frame
-            commands.entity(entity).try_insert(GltfSceneSpawned);
+            // Not looked for again until `restore_asset` brings the bytes.
+            commands.entity(entity).try_insert(GltfBytesMissing);
             tracing::warn!("No in-memory data for glTF asset {} on entity {}", asset_ref.asset_id, eid.0);
         }
     }
@@ -904,8 +941,6 @@ pub(super) fn apply_texture_load(
 ) {
     use crate::core::asset_manager::{AssetKind, AssetMetadata, AssetSource};
     use base64::Engine as _;
-    use bevy::image::{ImageType, CompressedImageFormats, ImageSampler};
-    use bevy::asset::RenderAssetUsages;
 
     for request in pending.texture_load_requests.drain(..) {
         // Every failure below goes through `fail`, which reports it to the
@@ -931,7 +966,8 @@ pub(super) fn apply_texture_load(
             continue;
         }
 
-        let asset_id = uuid::Uuid::new_v4().to_string();
+        let asset_id =
+            crate::core::asset_manager::resolve_import_asset_id(request.asset_id.as_deref());
         let file_size = request.data_base64.len() as u64;
 
         // The allowlist the handler already applied, repeated on the payload
@@ -978,22 +1014,12 @@ pub(super) fn apply_texture_load(
         };
 
         // Determine sRGB based on slot (normal maps, depth maps, and roughness maps are linear)
-        let is_srgb = !matches!(request.slot.as_str(), "normal_map" | "depth_map" | "clearcoat_normal" | "clearcoat_roughness" | "metallic_roughness");
+        let is_srgb = asset_import_guard::texture_slot_holds_colour(&request.slot);
 
-        // Create Bevy Image from raw bytes
-        let image_result = Image::from_buffer(
-            &bytes,
-            ImageType::MimeType(mime_type),
-            CompressedImageFormats::NONE,
-            is_srgb,
-            ImageSampler::Default,
-            RenderAssetUsages::RENDER_WORLD,
-        );
-
-        let image = match image_result {
+        let image = match decode_texture(&bytes, mime_type, is_srgb) {
             Ok(img) => img,
-            Err(e) => {
-                fail(&format!("the {mime_type} data could not be decoded ({e})"));
+            Err(reason) => {
+                fail(&reason);
                 continue;
             }
         };
@@ -1115,16 +1141,8 @@ pub(super) fn apply_place_asset(
                     ));
 
                     // Try to load the glTF from the in-memory asset source
-                    let glb_path = std::path::Path::new(&request.asset_id).with_extension("glb");
-                    let gltf_path = std::path::Path::new(&request.asset_id).with_extension("gltf");
-                    if memory_dir.0.get_asset(&glb_path).is_some() {
-                        let asset_path = format!("memory://{}.glb", request.asset_id);
-                        let gltf_handle: Handle<bevy::gltf::Gltf> = asset_server.load(&asset_path);
-                        ec.insert(GltfSourceHandle(gltf_handle));
-                    } else if memory_dir.0.get_asset(&gltf_path).is_some() {
-                        let asset_path = format!("memory://{}.gltf", request.asset_id);
-                        let gltf_handle: Handle<bevy::gltf::Gltf> = asset_server.load(&asset_path);
-                        ec.insert(GltfSourceHandle(gltf_handle));
+                    if let Some(path) = memory_dir.stored_model(&request.asset_id) {
+                        ec.insert(GltfSourceHandle(crate::core::asset_manager::load_model(&asset_server, path)));
                     }
 
                     tracing::info!("Placed asset: {}", metadata.name);

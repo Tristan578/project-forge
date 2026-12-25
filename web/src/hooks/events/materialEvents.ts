@@ -5,8 +5,9 @@
 import { useEditorStore, type MaterialData, type EnvironmentData, type PostProcessingData } from '@/stores/editorStore';
 import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
-import { showPersistentError } from '@/lib/toast';
-import { textureApplyFailureMessage } from '@/lib/engine/textureFormatGuard';
+import { showInfo, showPersistentError } from '@/lib/toast';
+import { modelLoadFailureMessage, textureApplyFailureMessage } from '@/lib/engine/textureFormatGuard';
+import { boundDisplayName } from '@/lib/text/boundDisplayName';
 
 export function handleMaterialEvent(
   type: string,
@@ -80,6 +81,31 @@ export function handleMaterialEvent(
       showPersistentError(textureApplyFailureMessage(payload.name, payload.reason), {
         id: `load_texture-failed:${payload.name}`,
       });
+      return true;
+    }
+
+    case 'MODEL_LOAD_FAILED': {
+      // For an import and for a stored model alike. Every object that uses the model
+      // reports it, and each import has its own id, so the notice is keyed by the name.
+      const payload = castPayload<{ assetId: string; name: string; reason: string }>(data);
+      showPersistentError(modelLoadFailureMessage(payload.name, payload.reason), {
+        id: `model-load-failed:${payload.name}`,
+      });
+      return true;
+    }
+
+    case 'MODEL_CAMERAS_LEFT_OUT': {
+      const payload = castPayload<{ name: string }>(data);
+      showInfo(`The cameras in "${boundDisplayName(payload.name)}" were left out. Add a camera in the editor instead.`);
+      return true;
+    }
+
+    case 'SPRITE_SHEET_LEFT_WHOLE': {
+      const { name } = castPayload<{ name: string }>(data);
+      showPersistentError(
+        `The sprite sheet of "${boundDisplayName(name)}" was not cut into frames, because it or the scene has too many. Use fewer rows and columns.`,
+        { id: `sprite-sheet-left-whole:${name}` },
+      );
       return true;
     }
 

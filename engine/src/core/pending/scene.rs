@@ -19,6 +19,8 @@ pub struct GltfImportRequest {
 
 #[derive(Debug, Clone)]
 pub struct TextureLoadRequest {
+    /// Chosen by the caller, so that it can store the file under the same id.
+    pub asset_id: Option<String>,
     pub data_base64: String,
     pub name: String,
     pub entity_id: String,
@@ -107,6 +109,10 @@ impl PendingCommands {
         self.gltf_import_requests.push(request);
     }
 
+    pub fn queue_asset_restore(&mut self, request: crate::core::asset_restore::RestoreAssetRequest) {
+        self.asset_restore_requests.push(request);
+    }
+
     pub fn queue_texture_load(&mut self, request: TextureLoadRequest) {
         self.texture_load_requests.push(request);
     }
@@ -152,6 +158,10 @@ pub fn queue_new_scene_from_bridge() -> bool {
 
 pub fn queue_gltf_import_from_bridge(request: GltfImportRequest) -> bool {
     super::with_pending(|pc| pc.queue_gltf_import(request)).is_some()
+}
+
+pub fn queue_asset_restore_from_bridge(request: crate::core::asset_restore::RestoreAssetRequest) -> bool {
+    super::with_pending(|pc| pc.queue_asset_restore(request)).is_some()
 }
 
 pub fn queue_texture_load_from_bridge(request: TextureLoadRequest) -> bool {

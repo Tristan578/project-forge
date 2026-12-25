@@ -456,6 +456,18 @@ describe('handleTransformEvent', () => {
       );
     });
 
+    // A new colour changes no name and no list of components, so no other event reports it.
+    it.each([
+      ['an edit', 'edit', true, true], ['an emptied history', 'edit', false, false], ['a change by the running game', 'play', true, false],
+    ])('marks the scene as changed for %s only', (_what, engineMode, canUndo, marks) => {
+      Object.assign(actions, { engineMode });
+      vi.mocked(useEditorStore.setState).mockClear();
+      handleTransformEvent(
+        'HISTORY_CHANGED', { canUndo, canRedo: false, undoDescription: null, redoDescription: null }, mockSetGet.set, mockSetGet.get,
+      );
+      expect(vi.mocked(useEditorStore.setState).mock.calls).toEqual(marks ? [[{ sceneModified: true }]] : []);
+    });
+
     it('handles both undo and redo available', () => {
       const payload = {
         canUndo: true,

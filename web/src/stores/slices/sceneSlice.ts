@@ -59,6 +59,8 @@ import {
   stageSceneCompletionMode,
   withCompletionMode,
 } from '@/lib/scenes/sceneCompletionMode';
+import { sceneSpriteAnimationOpened } from '@/lib/sprite/playSpriteAnimation';
+import { readSpriteAnimationFromSceneData, type SceneSpriteAnimation } from '@/lib/sprite/spriteAnimationWire';
 import { readPlayDataFromSceneData, type ScenePlayData } from '@/lib/scenes/scenePlayData';
 import { sceneAccepted } from '@/lib/scenes/deletedEntities';
 import {
@@ -672,12 +674,13 @@ export const TEMPLATE_APPLY_TIMEOUT_MS = 10_000;
 
 /**
  * State this slice reads and writes across slice boundaries. A scene load replaces
- * the `ScenePlayData` fields, which belong to the slices of each kind of data.
+ * the `ScenePlayData` and `SceneSpriteAnimation` fields, which belong to the slices of
+ * each kind of data.
  *
  * Widening the generic is how a slice reaches a neighbour without depending on
  * its whole interface — `createScriptSlice` does the same for `primaryId`.
  */
-export type SceneSliceDeps = ScenePlayData & {
+export type SceneSliceDeps = ScenePlayData & SceneSpriteAnimation & {
   sceneGraph: SceneGraph;
   nodeCount: number;
   /**
@@ -784,7 +787,9 @@ type OpenedSceneSetter = (update: (state: SceneSliceDeps & SceneSlice) => Partia
 
 /** Replace the per-entity data with that of `scene`, which the engine now has instead of the last one. */
 function setOpenedScene(set: OpenedSceneSetter, scene: unknown): void {
-  set((state) => ({ ...readPlayDataFromSceneData(scene), openedSceneCount: state.openedSceneCount + 1 }));
+  const spriteAnimation = readSpriteAnimationFromSceneData(scene);
+  sceneSpriteAnimationOpened(spriteAnimation);
+  set((state) => ({ ...readPlayDataFromSceneData(scene), ...spriteAnimation, openedSceneCount: state.openedSceneCount + 1 }));
 }
 
 /**
@@ -792,7 +797,8 @@ function setOpenedScene(set: OpenedSceneSetter, scene: unknown): void {
  * scene has none. Without this, `loadScene`/`newScene` left whatever was in that store
  * from the PREVIOUS scene, which then rode along into the new scene's next cloud save
  * (#10058). The game UI and dialogue belong to the project: see `projectSet.ts`.
- * The scripts, components and other per-entity data that Play reads come along (#10563).
+ * The scripts, components and other per-entity data that Play reads come along (#10563), and so
+ * do the sprite animation data and the tilesets (#10559).
  *
  * Call it only once the engine has accepted the scene. After a refusal the last scene is
  * still open, so its data stays. If the engine throws, this does not run either: the store

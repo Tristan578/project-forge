@@ -31,7 +31,7 @@ export const assetHandlers: Record<string, ToolHandler> = {
     // image and what to convert it to.
     const refusal = refusedBy(store.importGltf(p.data.dataBase64, p.data.name, p.data.targetEntityId));
     if (refusal !== null) return { success: false, error: refusal };
-    return { success: true, result: { message: `Importing glTF: ${p.data.name}` } };
+    return { success: true, result: { message: `Importing glTF: ${p.data.name}. The editor shows a notice if it turns out that the model cannot be shown.` } };
   },
 
   load_texture: async (args, { store }) => {

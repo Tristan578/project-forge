@@ -63,6 +63,12 @@ pub struct GltfSourceHandle(pub Handle<Gltf>);
 #[derive(Component)]
 pub struct GltfSceneSpawned;
 
+/// Marker for a glTF entity whose bytes are not here yet, or failed to load.
+/// `restore_asset` removes it
+/// when they arrive, so an entity is never given up on.
+#[derive(Component)]
+pub struct GltfBytesMissing;
+
 /// Preserve a valid caller-supplied asset UUID so JS can correlate retries and
 /// re-imports. Legacy, blank, and malformed ids retain the generated fallback.
 /// UUID-only acceptance also prevents untrusted ids from becoming paths in the
@@ -79,16 +85,65 @@ pub(crate) fn resolve_import_asset_id(requested: Option<&str>) -> String {
 #[derive(Resource, Default)]
 pub struct TextureHandleMap(pub HashMap<String, Handle<Image>>);
 
-/// Resource wrapping Bevy's in-memory asset Dir for glTF loading.
-/// The Dir is shared with the "memory" AssetSource registered at startup.
-/// Systems insert decoded glTF bytes here, and AssetServer loads from "memory://path".
-#[derive(Resource, Clone)]
-pub struct GltfMemoryDir(pub bevy::asset::io::memory::Dir);
+/// The files of models, in the memory that the "memory" asset source reads.
+#[derive(Resource, Default)]
+pub struct GltfMemoryDir {
+    dir: bevy::asset::io::memory::Dir,
+    /// Where the file of each asset id is.
+    paths: HashMap<String, String>,
+    stored: u64,
+}
 
-impl Default for GltfMemoryDir {
-    fn default() -> Self {
-        Self(bevy::asset::io::memory::Dir::default())
+impl GltfMemoryDir {
+    /// `dir` is shared with the reader of the asset source.
+    pub fn new(dir: bevy::asset::io::memory::Dir) -> Self {
+        Self { dir, ..Default::default() }
     }
+
+    #[cfg(test)]
+    pub fn dir(&self) -> &bevy::asset::io::memory::Dir {
+        &self.dir
+    }
+
+    /// The path of a stored model, if its bytes are here.
+    pub fn stored_model(&self, asset_id: &str) -> Option<&str> {
+        self.paths.get(asset_id).map(String::as_str)
+    }
+
+    /// Store a model that has passed `inspect_gltf_bytes`, and return its path.
+    ///
+    /// Other bytes under the same id get another path. Bevy would answer with the model it
+    /// has loaded from the old one, which can be of another project.
+    pub fn store(&mut self, asset_id: &str, bytes: Vec<u8>) -> String {
+        if let Some(path) = self.paths.get(asset_id) {
+            let old = std::path::Path::new(path);
+            if self.dir.get_asset(old).is_some_and(|stored| stored.value() == bytes) {
+                return path.clone();
+            }
+            self.dir.remove_asset(old);
+        }
+        self.stored += 1;
+        // The extension tells Bevy how to parse the file.
+        let extension = if bytes.starts_with(b"glTF") { "glb" } else { "gltf" };
+        let path = format!("{asset_id}-{}.{extension}", self.stored);
+        self.dir.insert_asset(std::path::Path::new(&path), bytes);
+        self.paths.insert(asset_id.to_string(), path.clone());
+        path
+    }
+}
+
+/// Load the model at `path` in [`GltfMemoryDir`]. Every model must be loaded here.
+pub fn load_model(asset_server: &AssetServer, path: &str) -> Handle<Gltf> {
+    asset_server
+        .load_builder()
+        .with_settings(|settings: &mut bevy::gltf::GltfLoaderSettings| {
+            // One in a model would be a second active camera beside the editor's, and could
+            // take over the view.
+            settings.load_cameras = false;
+            // The images only. Otherwise each stays in memory after the GPU has it.
+            settings.load_materials = bevy::asset::RenderAssetUsages::RENDER_WORLD;
+        })
+        .load(format!("memory://{path}"))
 }
 
 /// Return the decoded byte length of a padded standard-base64 payload without

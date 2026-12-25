@@ -229,7 +229,7 @@ pub fn init_engine(canvas_id: &str) -> Result<(), JsValue> {
     app.add_plugins(RenderErrorReportingPlugin);
 
     // Insert the glTF memory directory resource (shared with the "memory" asset source reader)
-    app.insert_resource(core::asset_manager::GltfMemoryDir(gltf_memory_dir));
+    app.insert_resource(core::asset_manager::GltfMemoryDir::new(gltf_memory_dir));
 
     // Picking and other plugins
     app.add_plugins(MeshPickingPlugin)
@@ -647,7 +647,12 @@ impl Plugin for SelectionPlugin {
 
         app
             // glTF scene spawn system (always-active): spawns loaded glTF scenes as children
-            .add_systems(Update, scene_io::apply_gltf_scene_spawn)
+            // A restore first: otherwise an entity spawned this frame could be marked as
+            // having no bytes just after they arrived.
+            .add_systems(Update, (
+                scene_io::apply_asset_restores,
+                scene_io::apply_gltf_scene_spawn,
+            ).chain())
             // Scene load (always-active): an exported game boots by handing its
             // scene to the runtime engine through `load_scene`, so the drain
             // must exist in a `runtime` build too (#10195).
@@ -677,9 +682,15 @@ impl Plugin for SelectionPlugin {
                 sprite::apply_animation_state_machine_updates,
                 sprite::apply_animation_state_machine_removals,
             ).in_set(PlayCommandSet))
-            .add_systems(Update, sprite::sync_sprite_sheet_atlas)
-            .add_systems(Update, sprite::evaluate_animation_state_machine.in_set(AnimationStepSet))
-            .add_systems(Update, sprite::animate_sprite_frames.in_set(AnimationStepSet))
+            // After playback starts, or starting it would drop the parameter.
+            .add_systems(Update, sprite::apply_animation_param_updates
+                .in_set(PlayCommandSet)
+                .after(core::sprite_animation::start_sprite_playback))
+            .add_systems(Update, core::sprite_animation::sprite_animation_systems()
+                .in_set(AnimationStepSet)
+                .after(sprite::apply_animation_state_machine_updates))
+            .init_resource::<core::sprite_animation::SheetLeftWhole>()
+            .add_systems(Update, sprite::report_sheet_left_whole)
             // Tilemap rendering pipeline (always-active): apply updates, build tile sprites
             .add_systems(Update, sprite::apply_tilemap_data_updates.in_set(PlayCommandSet))
             .add_systems(Update, sprite::apply_tilemap_data_removals.in_set(PlayCommandSet))

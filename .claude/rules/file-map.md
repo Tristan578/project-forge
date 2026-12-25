@@ -88,7 +88,14 @@ paths:
 | `scripting.rs` | `ScriptData` (metadata — execution is JS-side Web Worker) |
 | `post_processing.rs` | `PostProcessingSettings` (Bloom, ChromAb, ColorGrade, Sharpen) |
 | `particles.rs` | `ParticleData`/`ParticleEnabled`, 9 presets |
-| `asset_manager.rs` | `AssetRef`, `AssetRegistry`, `TextureHandleMap` |
+| `sprite_animation.rs` | Sprite sheet slicing, frame playback, animation state machines. Playback is kept apart from the authored components |
+| `finite.rs` | Replaces numbers too large for `f32` when a scene loads, so that the next save does not write `null` |
+| `asset_manager.rs` | `AssetRef`, `AssetRegistry`, `TextureHandleMap`, `GltfMemoryDir` (the bytes of models), and `load_model`, the only place that loads a model |
+| `asset_import_guard.rs` | What a texture or model payload must be before it is queued: formats, then `gltf_inspect` |
+| `gltf_inspect.rs` | Refuses models that would stop Bevy's glTF loader or what runs after it, by a panic, the 4 GB of memory or the 1 MB stack of the web build. Reasons, limits and broken models are in `gltf_cases.json` |
+| `gltf_file.rs` | What happens to a model file before that: the size of its JSON, and `image/jpg` corrected to `image/jpeg` |
+| `image_inspect.rs` | The size of an image, read from its header before it is decoded |
+| `asset_restore.rs` | `restore_asset`: puts the bytes of a stored file back under its id. `decode_texture`, the only place that decodes an image which is not in a model |
 | `scene_file.rs` | `SceneName`, `.forge` format serialization |
 
 ## Web Structure (`web/src/`)

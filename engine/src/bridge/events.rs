@@ -312,6 +312,39 @@ pub fn emit_texture_load_error(name: &str, entity_id: &str, slot: &str, reason: 
     }));
 }
 
+/// A model passed every check and still could not be loaded: its entity shows nothing.
+/// Bevy loads it later, so no command can answer with this. `reason` is for the person.
+pub fn emit_model_load_failed(asset: &crate::core::asset_manager::AssetRef, reason: &str) {
+    emit_event("MODEL_LOAD_FAILED", &serde_json::json!({
+        "assetId": asset.asset_id,
+        "name": asset.asset_name,
+        "reason": reason,
+    }));
+}
+
+/// The model of this name has cameras, which are not imported.
+pub fn emit_model_cameras_left_out(name: &str) {
+    emit_event("MODEL_CAMERAS_LEFT_OUT", &serde_json::json!({ "name": name }));
+}
+
+/// A sprite sheet was accepted, and not cut into frames: it, or the scene, has too many.
+/// `name` is that of the object.
+pub fn emit_sprite_sheet_left_whole(name: &str) {
+    emit_event("SPRITE_SHEET_LEFT_WHOLE", &serde_json::json!({ "name": name }));
+}
+
+/// Emit the outcome of a `restore_asset`: `reason` is why it failed. The command only
+/// answers that the request was queued.
+pub fn emit_asset_restore_result(asset_id: &str, reason: Option<&str>) {
+    match reason {
+        None => emit_event("ASSET_RESTORED", &serde_json::json!({ "assetId": asset_id })),
+        Some(reason) => emit_event(
+            "ASSET_RESTORE_FAILED",
+            &serde_json::json!({ "assetId": asset_id, "reason": reason }),
+        ),
+    }
+}
+
 /// Emit an asset deleted event.
 pub fn emit_asset_deleted(asset_id: &str) {
     #[derive(Serialize)]
@@ -1077,6 +1110,31 @@ pub fn emit_sprite_changed(entity_id: &str, sprite_data: Option<&crate::core::sp
     emit_event("SPRITE_CHANGED", &SpritePayload {
         entity_id,
         sprite: sprite_data,
+    });
+}
+
+/// Emit an entity's sprite sheet, animator and state machine. The fields are named as
+/// in a saved scene, so the browser reads both with the same code.
+pub fn emit_sprite_animation_changed(
+    entity_id: &str,
+    sheet: Option<crate::core::sprite::SpriteSheetData>,
+    animator: Option<crate::core::sprite::SpriteAnimatorData>,
+    machine: Option<crate::core::sprite::AnimationStateMachineData>,
+) {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SpriteAnimationPayload<'a> {
+        entity_id: &'a str,
+        sprite_sheet_data: Option<crate::core::sprite::SpriteSheetData>,
+        sprite_animator_data: Option<crate::core::sprite::SpriteAnimatorData>,
+        animation_state_machine_data: Option<crate::core::sprite::AnimationStateMachineData>,
+    }
+
+    emit_event("SPRITE_ANIMATION_CHANGED", &SpriteAnimationPayload {
+        entity_id,
+        sprite_sheet_data: sheet,
+        sprite_animator_data: animator,
+        animation_state_machine_data: machine,
     });
 }
 

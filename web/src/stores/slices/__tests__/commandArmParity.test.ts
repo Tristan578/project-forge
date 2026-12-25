@@ -89,12 +89,15 @@ const UNDISPATCHED_AT_BASELINE = [
   'despawn_entity', 'orbit_camera', 'get_input_bindings', 'get_input_state',
 ] as const;
 
-const ALLOWED_UNDISPATCHED: Record<string, string> = Object.fromEntries(
-  UNDISPATCHED_AT_BASELINE.map((name) => [
-    name,
-    'PF-1189 — implemented and routed, but no literal production browser dispatch at baseline',
-  ]),
-);
+const ALLOWED_UNDISPATCHED: Record<string, string> = {
+  ...Object.fromEntries(
+    UNDISPATCHED_AT_BASELINE.map((name) => [
+      name,
+      'PF-1189 — implemented and routed, but no literal production browser dispatch at baseline',
+    ]),
+  ),
+  restore_asset: '#10565 — the engine half ships first; the editor sends it once files are stored',
+};
 
 interface StoreDispatches {
   /** Command name -> the slice file that dispatches it. */

@@ -11,6 +11,7 @@ vi.mock('@/stores/editorStore', () => ({
 
 import { useEditorStore } from '@/stores/editorStore';
 import { handleSpriteEvent } from '../spriteEvents';
+import wire from '@/lib/sprite/__tests__/spriteAnimationWire.fixture.json';
 
 describe('handleSpriteEvent', () => {
   let actions: ReturnType<typeof createMockActions>;
@@ -27,6 +28,18 @@ describe('handleSpriteEvent', () => {
 
   it('returns false for unknown event types', () => {
     expect(dispatch('UNKNOWN', {})).toBe(false);
+  });
+
+  it('takes over the sprite animation of an entity the engine restored or copied', () => {
+    expect(dispatch('SPRITE_ANIMATION_CHANGED', {
+      entityId: 'copy', spriteSheetData: null, spriteAnimatorData: wire.animator, animationStateMachineData: null,
+    })).toBe(true);
+    expect(actions.applySpriteAnimationFromEngine).toHaveBeenCalledWith('copy', {
+      sheet: null,
+      animator: { spriteSheetId: 'hero', currentClip: 'run', frameIndex: 1, playing: true, speed: 1.5 },
+      machine: null,
+    });
+    expect(actions.setSpriteAnimator).not.toHaveBeenCalled();
   });
 
   /**

@@ -29,6 +29,7 @@ import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sce
 import { DEBOUNCE_TRANSFORM_AUTOSAVE_MS } from '@/lib/config/timeouts';
 import { recordEntityObservation } from '@/lib/game-creation/engineObservation';
 import { foldExportedSceneJson } from '@/lib/prefabs/prefabSceneFold';
+import { spriteAnimationAtModeChange } from '@/lib/sprite/playSpriteAnimation';
 import { CHECKPOINT_EXPORT_PREFIX, SCENE_LOADED_EVENT } from '@/lib/scenes/checkpointRecovery';
 
 const TRANSFORM_DEBOUNCE_MS = DEBOUNCE_TRANSFORM_AUTOSAVE_MS;
@@ -185,6 +186,12 @@ export function handleTransformEvent(
         payload.undoDescription,
         payload.redoDescription
       );
+      // Something can be undone, so something was edited: this is the only event that
+      // reports a change of a component's values. Opening a scene empties the history.
+      if (payload.canUndo && useEditorStore.getState().engineMode === 'edit') {
+        useEditorStore.setState({ sceneModified: true });
+        scheduleAutoSave();
+      }
       return true;
     }
 
@@ -221,12 +228,12 @@ export function handleTransformEvent(
 
     case 'ENGINE_MODE_CHANGED': {
       const payload = castPayload<{ mode: EngineMode }>(data);
-      const { engineMode, sceneGraph } = useEditorStore.getState();
-      if (engineMode === 'edit' && payload.mode !== 'edit') rememberEntitiesBeforePlay(sceneGraph);
+      const state = useEditorStore.getState();
+      if (state.engineMode === 'edit' && payload.mode !== 'edit') rememberEntitiesBeforePlay(state.sceneGraph);
       // Here, and not where the scripts start: a trigger the player stands on fires in
       // the first frame, which can be earlier. Resuming from a pause keeps the dialogue.
-      if (payload.mode === 'play' && engineMode === 'edit') useDialogueStore.getState().resetRuntime();
-      useEditorStore.setState({ engineMode: payload.mode });
+      if (payload.mode === 'play' && state.engineMode === 'edit') useDialogueStore.getState().resetRuntime();
+      useEditorStore.setState({ engineMode: payload.mode, ...spriteAnimationAtModeChange(state, payload.mode) });
       return true;
     }
 
