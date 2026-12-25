@@ -6,7 +6,8 @@ import { useEditorStore, type MaterialData, type EnvironmentData, type PostProce
 import { castPayload, type SetFn, type GetFn } from './types';
 import { applyWhenPrimary } from './primaryGate';
 import { showInfo, showPersistentError } from '@/lib/toast';
-import { boundDisplayName, modelLoadFailureMessage, textureApplyFailureMessage } from '@/lib/engine/textureFormatGuard';
+import { modelLoadFailureMessage, textureApplyFailureMessage } from '@/lib/engine/textureFormatGuard';
+import { boundDisplayName } from '@/lib/text/boundDisplayName';
 
 export function handleMaterialEvent(
   type: string,
