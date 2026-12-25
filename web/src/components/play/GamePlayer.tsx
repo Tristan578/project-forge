@@ -68,6 +68,8 @@ interface GamePlayerProps {
 export function GamePlayer({ userId, slug, isAuthenticated = false, player = null }: GamePlayerProps) {
   const [gameData, setGameData] = useState<GameData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The server's answer when it had no game to give (413: too big, which only its creator can change). */
+  const [refusedWith, setRefusedWith] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [engineState, setEngineState] = useState<'idle' | 'loading' | 'ready'>('idle');
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -145,6 +147,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
           const data = await res.json().catch(() => ({ error: 'Failed to load game' }));
           // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank API error message falls back to a generic one, same as an absent one
           setError(data.error || 'Game not found');
+          setRefusedWith(res.status);
           setLoading(false);
           return;
         }
@@ -223,6 +226,19 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
     });
   }, [userId, slug]);
 
+  // The engine skipped a command for an object that was deleted and goes on, so there is
+  // nothing for the visitor to do (#10721).
+  const reportCommandError = useCallback((command: string) => {
+    captureException(new Error('Engine command for a deleted object'), {
+      surface: 'play',
+      source: 'command_error_handler',
+      command,
+      engineBackend: engineBackendRef.current,
+      userId,
+      slug,
+    });
+  }, [userId, slug]);
+
   // A CDN that fails or stalls falls back to same-origin and the player
   // never notices — which is the point, and also why it must be
   // reported: a broken CDN prefix would otherwise route every player
@@ -262,6 +278,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
           engineOwnsCanvasRef.current = true;
         },
         onRenderError: handleRenderError,
+        onCommandError: reportCommandError,
         onRefused: reportRefused,
       });
       if (runtime) setEngineState('ready');
@@ -291,13 +308,16 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
         failure.message || 'Failed to initialize game engine'
       );
     }
-  }, [gameData, userId, slug, handleRenderError, reportSkippedOrigin, reportRefused]);
+  }, [gameData, userId, slug, handleRenderError, reportCommandError, reportSkippedOrigin, reportRefused]);
 
   // What the player's frame tells this page, already checked by `readFrameMessage`.
   const onFrameMessage = useCallback((message: FrameMessage) => {
     switch (message.type) {
       case 'render-error':
         handleRenderError(message.payload);
+        break;
+      case 'command-error':
+        reportCommandError(message.command);
         break;
       case 'engine':
         engineBackendRef.current = message.backend;
@@ -324,7 +344,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
       default:
         break;
     }
-  }, [handleRenderError, reportSkippedOrigin, reportRefused, player, userId, slug]);
+  }, [handleRenderError, reportCommandError, reportSkippedOrigin, reportRefused, player, userId, slug]);
 
   const onFrameFailed = useCallback((reason: FrameFailure) => {
     captureException(new Error(`Game player failed: ${reason}`), { surface: 'play', phase: 'player-frame', reason, userId, slug });
@@ -398,7 +418,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false, player = nul
             {/* There is no engine to restart: the game never arrived (too many
                 requests, no connection, a server error), or the engine failed
                 after it took the canvas. Load the page again. */}
-            {!canRetry && error !== 'Game not found' && (
+            {!canRetry && error !== 'Game not found' && refusedWith !== 413 && (
               <button
                 onClick={() => window.location.reload()}
                 className="inline-flex items-center gap-2 rounded bg-zinc-700 px-4 py-2 text-sm text-zinc-100 hover:bg-zinc-600"

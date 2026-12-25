@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AssetRefusedError, inspectAsset, withinTime } from '../inspect';
 import { deflateSync, inflateRawSync } from 'node:zlib';
 import { deflateCost, DEFLATE_COSTS } from '../deflateWork';
@@ -378,9 +378,20 @@ describe('models', () => {
     const [, data] = (base.buffers as { uri: string }[])[0].uri.split(',');
     const long = `data:application/octet-stream;base6%34,${data.replace(/=+$/, '')}${'A'.repeat(20 * 1024 * 1024)}`;
     const file = encode(changed({ '/buffers/0/uri': long.slice(0, long.length - ((long.length - long.indexOf(',') - 1) % 4)) }));
-    const before = process.memoryUsage().rss;
+    // The heap of this thread alone, while the decoded address is made into text. The memory of
+    // the process has that of other tests in it, and has lost the numbers again by the end.
+    const heap = () => process.memoryUsage().heapUsed;
+    const decode = TextDecoder.prototype.decode;
+    let most = 0;
+    const spy = vi.spyOn(TextDecoder.prototype, 'decode').mockImplementation(function (this: TextDecoder, ...args) {
+      most = Math.max(most, heap());
+      return decode.apply(this, args);
+    });
+    const before = heap();
     expect(refusal(file, 'model')).toBeNull();
-    expect(process.memoryUsage().rss - before).toBeLessThan(400 * 1024 * 1024);
+    spy.mockRestore();
+    expect(most).toBeGreaterThan(0);
+    expect(most - before).toBeLessThan(100 * 1024 * 1024);
   });
 
   it('reads the binary part of a GLB', () => {

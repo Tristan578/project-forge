@@ -53,6 +53,7 @@ paths:
 - **Same-origin WASM in production** — Requires CD pipeline to copy WASM artifacts to `web/public/` before `next build`. Already done in `cd.yml` lines 400-409.
 
 ## UI & Frontend
+- **An edit that only the browser knows must set `sceneModified` itself (#10628).** The engine sends its scene graph only when it changes, so nothing marks the scene as unsaved by the way any more. A command from the editor marks it (`noteCommand` in `web/src/lib/scenes/sceneEdits.ts`), unless its name is in `NOT_AN_EDIT` there. Menus, dialogue, music, the completion mode and prefabs send no command: their store sets `sceneModified: true`. Forget it, and "New scene" and closing the tab lose the edit without a question. What a script of the running game asks for through the editor's store is no edit: wrap it in `asGameCommand`.
 - **Dockview CSS class** — `.dv-dockview` (NOT `.dv-dockview-container`).
 - **`aria-controls` requires target in DOM** — Use `<div hidden={!show}>` instead of conditional rendering.
 - **SHADOWED_GLOBALS shared module** — `sandboxGlobals.ts` is single source of truth. Import, never duplicate.
@@ -69,6 +70,7 @@ paths:
   - **`type="application/ld+json"` is a CSP data block, not executable script** — `script-src` never gates it, so JSON-LD needs no nonce (verified in production: un-nonced ld+json tags produce zero violations). Don't cite it as evidence a nonce is working.
   - **A nonce forces dynamic rendering**, which is why the statically-cached marketing pages keep `'unsafe-inline'` instead. Only add a nonce to a route that is already dynamic (`/play` awaits `safeAuth()`).
   - **Repro against a PRODUCTION build, never `next dev`** — the dev server keeps `'unsafe-eval'`/inline for Fast Refresh, so the bug is invisible: `cd web && npm run build && npx next start`, then load `/play/<userId>/<slug>` in a real browser and check for CSP violations in the console.
+- **A menu that opens from a button takes `fitInWindow` (or `fitInWindowAbove`, when it opens upwards) from `web/src/lib/dom/fitInWindow.ts` as its `ref`.** It ends the menu inside the window and lets it scroll. Without it the Panels menu went on below the edge of a small window, where nobody could reach its last entries (#10790).
 
 ## E2E & Scripts
 - **`test.use({ trace | video | screenshot })` inside a `test.describe` is a LOAD error that empties the whole run.** All three are worker-scoped options; Playwright refuses them in a describe ("it forces a new worker"). The error aborts collection for the entire config, so `npx playwright test --list --config playwright.engine.config.ts` printed `Total: 0 tests in 0 files`, and not just one missing spec. Set them at file level, as `describeJourney()` in `web/e2e/fixtures/journey.fixture.ts` does, and run `--list` against a config after touching any fixture it loads (#10157).

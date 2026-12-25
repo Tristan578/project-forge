@@ -3,7 +3,7 @@
  */
 
 import { StateCreator, StoreApi } from 'zustand';
-import type { CompletionMode, GameComponentData, ProjectType, SceneGraph, SceneTransitionConfig, TerrainDataState } from './types';
+import type { CompletionMode, EngineMode, GameComponentData, ProjectType, SceneGraph, SceneTransitionConfig, TerrainDataState } from './types';
 import type { LoosePartial } from '@/lib/types/looseOptional';
 import { DEFAULT_TRANSITION } from './types';
 import {
@@ -12,6 +12,7 @@ import {
   createScene as createSceneIn,
   deleteScene as deleteSceneIn,
   duplicateScene as duplicateSceneIn,
+  renameScene,
   setStartScene as setStartSceneIn,
   switchScene as switchSceneIn,
   saveCurrentSceneData,
@@ -30,6 +31,7 @@ import {
 import { captureActiveScene, type SceneCapture } from '@/lib/scenes/captureScene';
 import { applyPendingEdits } from '@/lib/workspace/pendingEdits';
 import { newSceneExportRequestId } from '@/lib/engine/sceneExportWire';
+import type { MeshOperationSent } from '@/lib/engine/meshOperations';
 import { ENGINE_GAVE_NO_DETAIL, boundEngineError, describeSceneRefusal, emptySceneFile, setSceneValidator } from '@/lib/scenes/sceneValidation';
 import {
   EngineDispatchThrewError,
@@ -73,7 +75,7 @@ import { withDialogue } from '@/lib/scenes/sceneDialogue';
 import { withGameUi } from '@/lib/scenes/sceneGameUi';
 import { useDialogueStore } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
-import { recoverySceneReplaced } from '@/lib/storage/autoSave';
+import { recoverySceneReplaced, recoverySceneSwitched } from '@/lib/storage/autoSave';
 import { SceneListError } from '@/lib/scenes/sceneListTab';
 import { showError, showPersistentError, showPersistentInfo } from '@/lib/toast';
 import {
@@ -139,11 +141,13 @@ function isEngineLoadThrewLockout(error: SceneLoadError | null): boolean {
 export interface SceneSlice {
   /** Name displayed for the active viewport. */
   sceneName: string;
+  /** The name that the author gave the open scene since it was loaded. The engine does not know it. */
+  newSceneName: string | null;
   /** Whether the active viewport has unsaved edits. */
   sceneModified: boolean;
   /**
-   * The project has changes that the cloud lacks (#10600). `sceneModified` cannot say that: every
-   * automatic export for the recovery copy clears it.
+   * The project has changes that the cloud lacks (#10600) or, without a project, that no downloaded
+   * file has. `sceneModified` cannot say that: every automatic export for the recovery copy clears it.
    */
   cloudModified: boolean;
   /** The open scene has changes that the author has not saved: to the cloud or, without a project, as a file. */
@@ -309,11 +313,12 @@ export interface SceneSlice {
    *   that clears the outgoing scene's mode, so writing it any earlier would be
    *   wiped. `scene_create` passes the brief's mode here; omitted, the new
    *   scene is legacy `win`.
+   * @param opts.isSwitch It is a scene of the project that has no content yet.
    * @returns Whether the engine accepted a new scene.
    * @throws {EngineDispatchThrewError} The engine call threw; prefab rollback
    *   may remain partial.
    */
-  newScene: (opts?: { completionMode?: CompletionMode | undefined }) => boolean;
+  newScene: (opts?: { completionMode?: CompletionMode | undefined; isSwitch?: boolean | undefined }) => boolean;
   /**
    * Why the most recent {@link newScene} call answered `false`, or `null` if
    * it answered `true`, threw, or has not been called.
@@ -362,6 +367,8 @@ export interface SceneSlice {
   isEngineAttached: () => boolean;
   /** Update the displayed scene name. */
   setSceneName: (name: string) => void;
+  /** The author renames the open scene: here, in the list of scenes, and in the next export. @returns Whether the list could be stored. */
+  renameOpenScene: (name: string) => boolean;
   /** Update the active scene dirty flag. */
   setSceneModified: (modified: boolean) => void;
   setCloudModified: (modified: boolean) => void;
@@ -391,12 +398,15 @@ export interface SceneSlice {
   sculptTerrain: (entityId: string, position: [number, number], radius: number, strength: number) => void;
   /** Mirror terrain metadata received from the engine. */
   setTerrainData: (entityId: string, data: TerrainDataState) => void;
+  // `csgUnion`, `csgSubtract`, `csgIntersect` and `combineMeshes` answer
+  // whether the engine took the command. Whether it then did it comes on an event, which
+  // echoes `requestId`: see `lib/engine/meshOperations.ts`.
   /** Dispatch a union of two mesh entities. */
-  csgUnion: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgUnion: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch subtraction of the second mesh from the first. */
-  csgSubtract: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgSubtract: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch intersection of two mesh entities. */
-  csgIntersect: (entityIdA: string, entityIdB: string, deleteSources?: boolean) => void;
+  csgIntersect: (entityIdA: string, entityIdB: string, deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Dispatch extrusion using the supplied shape parameters. */
   extrudeShape: (shape: string, params: Record<string, unknown>) => void;
   /** Dispatch a lathe mesh from the supplied profile. */
@@ -404,7 +414,7 @@ export interface SceneSlice {
   /** Dispatch a procedural array of an entity. */
   arrayEntity: (entityId: string, params: Record<string, unknown>) => void;
   /** Dispatch mesh combination with optional source deletion. */
-  combineMeshes: (entityIds: string[], deleteSources?: boolean, name?: string) => void;
+  combineMeshes: (entityIds: string[], deleteSources?: boolean, name?: string, requestId?: string) => MeshOperationSent;
   /** Update the export UI progress flag. */
   setExporting: (value: boolean) => void;
   /** Select a project and invalidate old project work. */
@@ -444,6 +454,13 @@ export interface SceneSlice {
   switchScene: (sceneId: string) => Promise<void>;
   /** Add an empty scene to the project scene list. */
   createNewScene: (name?: string) => void;
+  /**
+   * Store the open scene in the project's list as it is now, before something takes its place (#10746).
+   *
+   * @returns `null` once it is stored, or when there is no engine and so no open scene. Otherwise
+   *   why not, for the author: then nothing may replace the scene.
+   */
+  storeOpenScene: () => Promise<string | null>;
   /** Delete a stored project scene when allowed. */
   deleteScene: (sceneId: string) => void;
   /** Persist the live scene first, so duplicating the ACTIVE scene copies its current contents. */
@@ -635,6 +652,8 @@ export interface LoadSceneOptions {
   projectSet?: SetChoice | 'ignore' | 'own';
   /** The file is this project's recovery copy, so it can be another of its scenes. */
   isRecoveryCopy?: boolean;
+  /** Another scene of the project, as it is stored: not a change of the project. */
+  isSwitch?: boolean;
 }
 
 /**
@@ -657,6 +676,8 @@ function changeSceneList(change: () => void): boolean {
     throw error;
   }
 }
+
+const OPEN_SCENE_NOT_STORED = 'It could not be stored in this browser. Save the project, then try again.';
 
 /** The stored list, or `null` when this tab must not use it. The author has been told then. */
 function openSceneList(projectId: string | null): ReturnType<typeof loadProjectScenes> | null {
@@ -696,6 +717,7 @@ export type SceneSliceDeps = ScenePlayData & SceneSpriteAnimation & {
    * scene created in a 2D project is a 2D scene (#10227).
    */
   projectType: ProjectType;
+  engineMode?: EngineMode;
   setScript: (entityId: string, source: string, enabled: boolean, template?: string) => void;
   setInputPreset: (preset: 'fps' | 'platformer' | 'topdown' | 'racing') => void;
   addGameComponent: (entityId: string, component: GameComponentData) => void;
@@ -754,6 +776,25 @@ function watchForSceneApplied(
   return { applied, abandon: () => finish(false) };
 }
 
+/** The engine keeps a merge or a cut that is sent during Play until Stop. */
+const STOP_FIRST = 'Stop the game first. Shapes can be merged and cut only while you edit.';
+
+/** Without a `requestId` a button sent it, so the author has to see why nothing happens. */
+function sendMeshOperation(
+  mode: EngineMode | undefined,
+  requestId: string | undefined,
+  send: (dispatchCommand: SceneDispatcher, id: { requestId?: string }) => DispatchResult,
+): MeshOperationSent {
+  if (mode && mode !== 'edit') {
+    if (!requestId) showError(STOP_FIRST);
+    return { success: false, error: STOP_FIRST };
+  }
+  if (!dispatchCommand) return { success: false, error: 'The engine is not ready yet.' };
+  const answer = send(dispatchCommand, requestId ? { requestId } : {});
+  if (answer?.success !== false) return { success: true };
+  return { success: false, error: answer.error === undefined ? undefined : boundEngineError(answer.error) };
+}
+
 /**
  * Give the engine what the author is still typing, script drafts included, before the
  * scene is read out and left (#10643). A draft does not survive the scene it belongs to.
@@ -794,6 +835,17 @@ function withCapturedScene(project: ProjectScenes, capture: SceneCapture): Proje
 }
 
 let lastSetOutcome: SetOutcome = UNCHANGED;
+
+/** The engine accepted another scene in place of the open one. Unless it is the project's own, the project in the cloud lacks it. */
+function noteReplaced(get: () => SceneSlice, set: (partial: Partial<SceneSlice>) => void, isSwitch = false): void {
+  if (isSwitch) {
+    recoverySceneSwitched();
+    return;
+  }
+  recoverySceneReplaced();
+  // Without a project the author still has the file it came from.
+  set({ cloudModified: get().projectId !== null });
+}
 
 type OpenedSceneSetter = (update: (state: SceneSliceDeps & SceneSlice) => Partial<SceneSliceDeps & SceneSlice>) => void;
 
@@ -1192,6 +1244,7 @@ export const createSceneSlice: StateCreator<
   SceneSlice
 > = (set, get, api) => ({
   sceneName: 'Untitled',
+  newSceneName: null,
   sceneModified: false,
   sceneOperationRevision: 0,
   sceneLoadCount: 0,
@@ -1380,7 +1433,7 @@ export const createSceneSlice: StateCreator<
       if (opts?.isRecoveryCopy) adoptOpenScene(json, get().projectId, get().setScenes);
     }
     // Only the editor page opens the project, and only it asks for a deferred load.
-    if (!opts?.deferUntilEngineAttaches) recoverySceneReplaced();
+    if (!opts?.deferUntilEngineAttaches) noteReplaced(get, set, opts?.isSwitch);
     return true;
   },
   newScene: (opts) => {
@@ -1500,7 +1553,7 @@ export const createSceneSlice: StateCreator<
     useMusicArrangementStore.getState().hydrate(null);
     sceneAccepted();
     setOpenedScene(set, null);
-    recoverySceneReplaced();
+    noteReplaced(get, set, opts?.isSwitch);
     return true;
   },
   newSceneRefusal: () => lastNewSceneRefusal,
@@ -1508,6 +1561,18 @@ export const createSceneSlice: StateCreator<
   sceneSetOutcome: () => lastSetOutcome,
   isEngineAttached: () => dispatchCommand !== null,
   setSceneName: (name) => set({ sceneName: name }),
+  renameOpenScene: (name) => {
+    const { projectId, activeSceneId } = get();
+    if (activeSceneId !== null) {
+      const list = openSceneList(projectId);
+      if (!list) return false;
+      const project = renameScene(list, activeSceneId, name);
+      if (!changeSceneList(() => saveProjectScenes(project, projectId))) return false;
+      get().setScenes(toSceneList(project), project.activeSceneId);
+    }
+    set({ sceneName: name, newSceneName: name, sceneModified: true });
+    return true;
+  },
   cloudModified: false,
   openSceneModified: false,
   setSceneModified: (modified) => set({ sceneModified: modified }),
@@ -1565,15 +1630,15 @@ export const createSceneSlice: StateCreator<
   setTerrainData: (entityId, data) => {
     set(state => ({ terrainData: { ...state.terrainData, [entityId]: data } }));
   },
-  csgUnion: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_union', { entityIdA, entityIdB, deleteSources });
-  },
-  csgSubtract: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_subtract', { entityIdA, entityIdB, deleteSources });
-  },
-  csgIntersect: (entityIdA, entityIdB, deleteSources) => {
-    if (dispatchCommand) dispatchCommand('csg_intersect', { entityIdA, entityIdB, deleteSources });
-  },
+  csgUnion: (entityIdA, entityIdB, deleteSources, name, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('csg_union', { entityIdA, entityIdB, deleteSources, name, ...id })),
+  csgSubtract: (entityIdA, entityIdB, deleteSources, name, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('csg_subtract', { entityIdA, entityIdB, deleteSources, name, ...id })),
+  csgIntersect: (entityIdA, entityIdB, deleteSources, name, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('csg_intersect', { entityIdA, entityIdB, deleteSources, name, ...id })),
   extrudeShape: (shape, params) => {
     if (dispatchCommand) dispatchCommand('extrude_shape', { shape, ...params });
   },
@@ -1583,9 +1648,9 @@ export const createSceneSlice: StateCreator<
   arrayEntity: (entityId, params) => {
     if (dispatchCommand) dispatchCommand('array_entity', { entityId, ...params });
   },
-  combineMeshes: (entityIds, deleteSources, name) => {
-    if (dispatchCommand) dispatchCommand('combine_meshes', { entityIds, deleteSources, name });
-  },
+  combineMeshes: (entityIds, deleteSources, name, requestId) =>
+    sendMeshOperation(get().engineMode, requestId, (dispatchCommand, id) =>
+      dispatchCommand('combine_meshes', { entityIds, deleteSources, name, ...id })),
   setExporting: (value) => set({ isExporting: value }),
   setProjectId: (id) => {
     openProjectId = id;
@@ -1738,7 +1803,7 @@ export const createSceneSlice: StateCreator<
     // gives up on it, and must not land under the last scene's music (#10557).
     syncEditorDataFromLoadedScene(sceneJson, set);
     setPlan?.commit();
-    recoverySceneReplaced();
+    noteReplaced(get, set);
 
     /** Runs once the engine has the template, also when that takes longer than anyone waits (#10670). */
     const finish = () => {
@@ -1844,8 +1909,8 @@ export const createSceneSlice: StateCreator<
         // viewport rather than being folded into a no-op (#10079). `newScene()`
         // sets the same lockout on its own throw path, so both branches below
         // leave saving locked identically (#10079 follow-up, Sentry).
-        ? get().loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore' })
-        : get().newScene();
+        ? get().loadScene(JSON.stringify(result.sceneToLoad), { rejectionStrandsEditor: false, strandOnThrow: true, projectSet: 'ignore', isSwitch: true })
+        : get().newScene({ isSwitch: true });
     } catch (error) {
       // `loadScene`/`newScene` attempted audio and prefab registry rollback
       // before rethrowing; prefab storage restoration is best-effort — and
@@ -1892,6 +1957,25 @@ export const createSceneSlice: StateCreator<
     }
     saveProjectScenes(result.project, get().projectId);
     get().setScenes(toSceneList(result.project), result.project.activeSceneId);
+  },
+  storeOpenScene: async () => {
+    if (!dispatchCommand) return null;
+    const { projectId, sceneLoadError } = get();
+    // The engine does not hold this project's scene then (#10056).
+    if (sceneLoadError) return `${sceneLoadError.reason} Reload the page, then try again.`;
+    const captured = await capturePrefabAwareScene();
+    if (get().projectId !== projectId) return 'Another project was opened meanwhile.';
+    // In a browser there is an engine by now, so this means that it refused. Its scene is still there to lose.
+    if (captured.status === 'unavailable' && typeof window !== 'undefined') return OPEN_SCENE_NOT_STORED;
+    try {
+      if (captured.status === 'failed') throw new Error(captured.reason);
+      const list = openSceneList(projectId);
+      const project = list && withCapturedScene(list, captured);
+      if (project && changeSceneList(() => saveProjectScenes(project, projectId))) return null;
+    } catch (error) {
+      console.error('[Scenes] The open scene could not be stored:', error);
+    }
+    return OPEN_SCENE_NOT_STORED;
   },
   createNewScene: (name) => {
     if (!dispatchCommand) return;
@@ -2073,7 +2157,7 @@ export const createSceneSlice: StateCreator<
         syncEditorDataFromLoadedScene(json, set);
         putBackSet = keepProjectSet();
         commitSet();
-        recoverySceneReplaced();
+        noteReplaced(get, set);
       }
       return accepted;
     };

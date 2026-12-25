@@ -80,7 +80,7 @@ use crate::core::{
     scene,
     scene_file::SceneName,
     scene_graph::{self, SceneGraphCache},
-    selection::{Selection, SelectionChangedEvent},
+    selection::{Selection, SelectionChangedEvent, SelectionReported},
     shader_effects::ShaderEffectsPlugin,
     custom_wgsl::CustomWgslPlugin,
 };
@@ -389,7 +389,8 @@ impl Plugin for SelectionPlugin {
             .init_resource::<core::sprite::SortingLayerConfig>()
             .init_resource::<core::terrain::TerrainChangeEvents>()
             .init_resource::<scripts::PlayTickCache>()
-            .add_message::<SelectionChangedEvent>();
+            .add_message::<SelectionChangedEvent>()
+            .add_message::<SelectionReported>();
 
         #[cfg(not(feature = "runtime"))]
         app.init_resource::<PickBuffer>();
@@ -402,6 +403,7 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, query::process_quality_queries)
             .add_systems(Update, query::process_reverb_zone_queries)
             .add_systems(Update, query::process_play_state_queries)
+            .add_systems(Last, query::process_object_state_queries)
             .add_systems(Update, render_errors::emit_command_error_reports)
             // Render-error reports (#8887). Always-active: a published game can
             // hit a GPU error as easily as the editor can.
@@ -542,10 +544,13 @@ impl Plugin for SelectionPlugin {
             // resolve by topological accident (PF-1172 / #9274, #10616).
             .add_systems(Update, core_systems::apply_mode_change_requests.in_set(ModeRestoreSet))
             .add_systems(Update, scripts::apply_input_binding_updates.in_set(PlayCommandSet))
-            .add_systems(Update, physics::apply_physics_updates.in_set(PlayCommandSet))
-            .add_systems(Update, physics::apply_physics_toggles.in_set(PlayCommandSet))
+            // The toggle first: it adds the physics that the update changes.
+            .add_systems(Update, (
+                physics::apply_physics_toggles,
+                physics::apply_physics_updates,
+            ).chain().in_set(PlayCommandSet))
             .add_systems(Update, physics::apply_force_applications.in_set(PlayCommandSet))
-            .add_systems(Update, scripts::apply_script_updates.in_set(PlayCommandSet))
+            .add_systems(Update, scripts::apply_script_changes.in_set(PlayCommandSet))
             // 2D Physics systems (always-active, metadata-only).
             //
             // The toggle/update pair is `.chain()`ed, and the order is load-bearing:
@@ -559,8 +564,7 @@ impl Plugin for SelectionPlugin {
             // is applied second, resetting the patch. A bare tuple is UNORDERED with
             // no sync point at all, so leaving these unchained lets a
             // `set_physics_2d` + enable pair on a fresh entity resolve either way
-            // nondeterministically. The 3D pair needs no such ordering because
-            // `apply_physics_updates` never inserts.
+            // nondeterministically. The 3D pair above has the same order.
             //
             // `.in_set(Physics2dWriteSet)` closes the SECOND ambiguity on the
             // same components (PF-1172 / #9274). The chain above makes the pair
@@ -596,7 +600,6 @@ impl Plugin for SelectionPlugin {
             ))
             // Script and audio systems (always-active, split to stay under tuple limit)
             .add_systems(Update, (
-                scripts::apply_script_removals.in_set(PlayCommandSet),
                 audio::apply_audio_updates.in_set(PlayCommandSet),
                 audio::apply_audio_removals.in_set(PlayCommandSet),
             ))
@@ -631,7 +634,6 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, particles::apply_particle_updates.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_toggles.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_removals.in_set(PlayCommandSet))
-            .add_systems(Update, particles::apply_particle_preset_requests.in_set(PlayCommandSet))
             .add_systems(Update, particles::apply_particle_playback.in_set(PlayCommandSet));
 
         // WebGPU-only: sync ParticleData to bevy_hanabi GPU effects
@@ -724,7 +726,7 @@ impl Plugin for SelectionPlugin {
             // first, leaving the loaded scene's dimension unapplied for a
             // frame — long enough for the SCENE_LOADED handler's follow-up
             // export (`checkpointRecovery.matchesExpected`) to read the OLD
-            // type. `apply_scene_export` is ordered after this system below
+            // type. `apply_scene_export` runs after this system, in `PostUpdate`,
             // for the same reason. Pinned by `scene_file.rs`'s
             // `project_type_persistence_tests`.
             .add_systems(Update, sprite::apply_project_type_changes.after(scene_io::apply_scene_load))
@@ -733,14 +735,6 @@ impl Plugin for SelectionPlugin {
             // 2D play-mode systems: camera bounds clamping + pixel-perfect snapping
             .add_systems(Update, sprite::clamp_camera_2d_bounds.in_set(PlaySystemSet))
             .add_systems(Update, sprite::apply_pixel_perfect_snapping.in_set(PlaySystemSet))
-            .add_systems(PostUpdate, (
-                scene_graph::detect_entity_added,
-                scene_graph::detect_entity_removed,
-                scene_graph::detect_name_changed,
-                scene_graph::detect_visibility_changed,
-                scene_graph::detect_parent_changed,
-                scene_graph::build_scene_graph,
-            ).chain())
             // Skeletal 2D: init skinned meshes (runs when SkinnedMeshInitialized marker absent).
             // [Copilot mod.rs :399] Explicitly ordered before the skinning chain so that
             // newly-inserted SkinnedMesh2d and BoneWorldTransforms2d components are visible
@@ -977,20 +971,6 @@ impl Plugin for SelectionPlugin {
                     core::terrain::collect_terrain_changes,
                     procedural::emit_terrain_changes,
                 ).chain().in_set(EditorSystemSet).in_set(PlayCommandSet))
-                // `.after(apply_project_type_changes)` is load-bearing (#10227):
-                // the export writes `Res<ProjectType>` into `metadata.projectType`,
-                // and a load queued in the same frame must have been applied by
-                // the drain before the export reads the resource, or the
-                // exported scene carries the type of the scene it REPLACED.
-                //
-                // After `PlayCommandSet`, so that a save holds the edits sent before it.
-                // Before `ModeRestoreSet`, because the restore of Stop is queued: an
-                // export later in that frame would find half of what the game left
-                // (#10615). Before it, the mode still says that a game is running.
-                .add_systems(Update, scene_io::apply_scene_export
-                    .after(sprite::apply_project_type_changes)
-                    .after(PlayCommandSet)
-                    .before(ModeRestoreSet))
                 .add_systems(Update, scene_io::apply_new_scene
                     .before(audio::apply_audio_bus_changes)
                     .before(ModeRestoreSet))
@@ -1038,10 +1018,13 @@ impl Plugin for SelectionPlugin {
                     performance::apply_performance_budget_commands,
                 ).in_set(PlayCommandSet))
                 .add_systems(Update, sprite::render_2d_grid)
+                // Only the editor reads the graph. In a published game nothing would take it, so it
+                // would be built again in every frame (#10628).
+                .add_systems(PostUpdate, scene_graph::build_scene_graph)
                 // `.after(build_scene_graph)` is load-bearing, not tidiness.
                 //
-                // `build_scene_graph` rebuilds `cache.data` and sets
-                // `cache.dirty`; `emit_scene_graph_updates` emits when dirty.
+                // `build_scene_graph` rebuilds `cache.data` and sets `cache.dirty` when
+                // something changed; `emit_scene_graph_updates` emits when dirty.
                 // The two live in SEPARATE `add_systems(PostUpdate, ...)` calls
                 // and `.chain()` orders only within its own tuple, so nothing
                 // ordered the groups against each other. Bevy was free to run
@@ -1058,7 +1041,18 @@ impl Plugin for SelectionPlugin {
                 .add_systems(PostUpdate, (
                     core_systems::emit_scene_graph_updates,
                     core_systems::emit_history_updates,
-                ).chain().after(scene_graph::build_scene_graph));
+                    // Last, so that the export holds every edit of its frame, and no event
+                    // about such an edit follows it: the browser takes the scene as saved
+                    // when the export arrives (#10628). It also has to follow
+                    // `apply_project_type_changes` (#10227), which runs in `Update`. The mode has
+                    // changed already when a save comes with Play or Stop: see
+                    // `SceneSnapshot::authored` (#10615).
+                    scene_io::apply_scene_export,
+                ).chain().after(scene_graph::build_scene_graph))
+                // Before these two take their requests.
+                .add_systems(Update, scene_graph::send_graph_of_next_scene
+                    .before(scene_io::apply_scene_load)
+                    .before(scene_io::apply_new_scene));
         }
     }
 }

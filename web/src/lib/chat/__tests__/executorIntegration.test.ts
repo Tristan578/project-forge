@@ -123,7 +123,7 @@ describe('Chat executor integration: executeToolCall → handler → store', () 
     const store = makeStore();
     const result = await executeToolCall(
       'update_transform',
-      { entityId: 'entity-1', position: { x: 1, y: 2, z: 3 } },
+      { entityId: 'entity-1', position: [1, 2, 3] },
       store,
     );
 
@@ -131,7 +131,7 @@ describe('Chat executor integration: executeToolCall → handler → store', () 
     expect(store.updateTransform).toHaveBeenCalledWith(
       'entity-1',
       'position',
-      { x: 1, y: 2, z: 3 },
+      [1, 2, 3],
     );
   });
 

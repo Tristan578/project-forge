@@ -25,7 +25,9 @@ import { attachFixtureValidator, projectFixture, sceneFixture } from '@/lib/scen
 import { quarantineRemixedScripts } from '@/lib/security/remixSanitizer';
 import { releaseEntityAudio } from '@/lib/audio/entityAudioGraph';
 import { useChatStore } from '@/stores/chatStore';
+import { useDialogueStore } from '@/stores/dialogueStore';
 import { useEditorStore } from '@/stores/editorStore';
+import { useProjectSetChoiceStore } from '@/stores/projectSetChoiceStore';
 import { cancelDeferredSceneLoad, setSceneDispatcher } from '@/stores/slices/sceneSlice';
 
 vi.mock('@/lib/sceneFile', async (original) => ({
@@ -327,6 +329,25 @@ describe('the store follows the scene', () => {
     for (const id of [...holds().scripts, ...holds().components]) expect(state().sceneGraph.nodes).toHaveProperty(id);
   });
 
+  it('has none of the goals and components of the template before (#10795)', async () => {
+    const engine = attachEngine();
+    let loads = 0;
+    const open = async (id: string) => {
+      const loading = state().loadTemplate(id);
+      loads += 1;
+      await vi.waitFor(() => expect(engine.sent.filter((command) => command === 'load_scene')).toHaveLength(loads));
+      await engine.tick();
+      expect(await loading).toMatchObject({ success: true });
+      return state().allGameComponents;
+    };
+    const alone = await open('runner');
+    expect(Object.values(await open('platformer')).flat().map(({ type }) => type)).toContain('winCondition');
+    // Both have an object with this id, so it does not go with the last scene's objects.
+    expect(alone).toHaveProperty('player');
+    state().addGameComponent('player', { type: 'winCondition', winCondition: { conditionType: 'score', targetScore: 5, targetEntityId: null } });
+    expect(await open('runner')).toEqual(alone);
+  });
+
   it.each(['load_scene', 'new_scene'])('is unchanged when the engine refuses %s', async (command) => {
     const engine = attachEngine();
     state().loadScene(GAME);
@@ -418,6 +439,22 @@ describe('a scene file from outside', () => {
     state().play();
     await engine.tick();
     expect(started()).toEqual({ a: true, b: true, off: false });
+  });
+
+  it('turns on a script that names a conversation which got a new id', async () => {
+    const tree = (text: string) => ({ id: 'talk', name: 'Talk', startNodeId: 'n', variables: {}, nodes: [{ id: 'n', type: 'text', speaker: 'Guard', text, next: null }] });
+    useDialogueStore.setState({ dialogueTrees: { talk: tree('Mine') } as never });
+    const file = JSON.stringify({
+      ...JSON.parse(scene('File', [entity('a', script("forge.dialogue.start('talk')"))])),
+      dialogue: JSON.stringify({ version: 1, trees: { talk: tree('Theirs') } }),
+    });
+    const engine = attachEngine();
+    vi.spyOn(useProjectSetChoiceStore.getState(), 'ask').mockResolvedValue('both');
+    const notice = await pick(engine, file);
+    const renamed = Object.keys(useDialogueStore.getState().dialogueTrees).find((id) => id !== 'talk')!;
+    (notice.mock.calls[0][1] as unknown as Notice).action.onClick();
+    expect(state().allScripts.a).toMatchObject({ source: `forge.dialogue.start('${renamed}')`, enabled: true });
+    useDialogueStore.setState({ dialogueTrees: {} });
   });
 
   it.each(['play', 'paused'] as const)('turns them on after Stop when the person says so in %s', async (mode) => {

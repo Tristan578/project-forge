@@ -1,8 +1,8 @@
 /**
  * Periodic auto-save to IndexedDB with crash recovery support.
  *
- * Saves serialized scene state every 30 seconds using the existing
- * IndexedDB wrapper (forge-backup / crash-backups store).
+ * Keeps the scene two seconds after the last edit (`lib/scenes/sceneEdits.ts`), and at the
+ * latest every 30 seconds while editing goes on, using the existing IndexedDB wrapper (forge-backup / crash-backups store).
  *
  * Key format: `forge:autosave:<projectId>` with a sibling timestamp key.
  */
@@ -96,37 +96,49 @@ function isRecoveryCopyDue(state: AutoSaveState): state is AutoSaveState & { pro
 }
 
 /**
- * Opening a project spawns its entities, which the engine reports like any edit.
- * Without a way to tell them apart, a project that was only looked at would replace
- * its real recovery copy, or offer one that holds nothing new.
+ * A project that was only looked at must not replace its real recovery copy, or offer
+ * one that holds nothing new.
  *
  * - `opening`: the project's scene is not in the engine yet. Nothing is kept.
  * - `settling`: it is. The next export shows the project as it was opened.
  * - `open`: every export that differs from that one is kept.
- *
- * Known limit: an entity edited while the project settles, about two seconds, is
- * not kept until the next edit. Edits to the game UI and dialogue are (see `editorDataEdited`).
  */
 let phase: 'opening' | 'settling' | 'open' = 'open';
 /** The project as it was opened, until a copy is kept. */
 let openedScene: string | null = null;
 /** Set while the editor is offering a stored copy, which must not be replaced. */
 let copyOffered = false;
+/** Something else took the place of the project's scene, and no copy of it was kept yet. */
+let isReplaced = false;
 
 /** A project is about to be opened. */
 export function recoveryProjectOpening(): void {
   phase = 'opening';
   openedScene = null;
+  isReplaced = false;
 }
 
 /**
  * Something other than opening the project replaced its scene: a restored copy, an
  * imported file, a template, a checkpoint or a new scene. That is an unsaved change,
- * even when it happens before the project has settled.
+ * even when it happens before the project has settled and nothing in it is edited.
  */
 export function recoverySceneReplaced(): void {
   phase = 'open';
   openedScene = null;
+  isReplaced = true;
+}
+
+/** Another scene of the project was opened. It is stored already. */
+export function recoverySceneSwitched(): void {
+  phase = 'open';
+  openedScene = null;
+  isReplaced = false;
+}
+
+/** Whether an export is needed although nothing was edited. */
+export function isRecoveryExportNeeded(): boolean {
+  return phase === 'settling' || isReplaced;
 }
 
 /** The engine has applied a scene. */
@@ -161,14 +173,17 @@ export function keepRecoveryCopy(sceneJson: string, sceneName: string, state: Au
   if (phase === 'opening') return;
   if (phase === 'settling') {
     phase = 'open';
-    if (!editorDataEdited) openedScene = sceneJson;
+    if (!editorDataEdited && !state.sceneModified) openedScene = sceneJson;
   }
-  if (copyOffered || sceneJson === openedScene || !isRecoveryCopyDue(state)) return;
+  if (copyOffered) return;
+  const due = { ...state, sceneModified: state.sceneModified || isReplaced };
+  isReplaced = false;
+  if (sceneJson === openedScene || !isRecoveryCopyDue(due)) return;
   // From here even going back to the opened scene is worth keeping: the stored copy is older.
   openedScene = null;
   const tab = sceneListTab(state.projectId);
   void saveAutoSaveEntry({
-    sceneJson, sceneName, savedAt: new Date().toISOString(), projectId: state.projectId,
+    sceneJson, sceneName, savedAt: new Date().toISOString(), projectId: due.projectId,
     // Which version of the project it belongs to, when tabs have different ones.
     ...(tab ? { basedOn: tab.revision } : {}),
   });

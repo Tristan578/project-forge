@@ -6,6 +6,7 @@ import { assetPresent, forgetAsset, restoreFailed } from '@/lib/assets/projectAs
 import { useEditorStore, type ScriptData, type AudioData, type AudioBusDef, type ReverbZoneData, type ReverbShape, type InputBinding, type InputPreset, type AssetMetadata } from '@/stores/editorStore';
 import { forgetImportedAudioAsset, ingestImportedAudioAsset, syncEntityAudioInstance } from '@/lib/audio/entityAudioGraph';
 import { castPayload, type SetFn, type GetFn } from './types';
+import { applyWhenPrimary } from './primaryGate';
 
 export function handleAudioEvent(
   type: string,
@@ -37,6 +38,9 @@ export function handleAudioEvent(
         }
         : null;
       useEditorStore.getState().setEntityScript(payload.entityId, script);
+      applyWhenPrimary(payload.entityId, () => {
+        useEditorStore.getState().setPrimaryScript(script);
+      });
       return true;
     }
 
