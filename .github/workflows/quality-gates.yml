@@ -1,8 +1,9 @@
 name: Quality Gates
 
-# Reusable workflow — called by ci.yml (on PR) and cd.yml (on manual dispatch).
-# On push to main, cd.yml skips calling this because CI already ran quality
-# gates on the same commit before the merge.
+# Reusable workflow with two callers: ci.yml (pull requests, pushes to main and manual
+# runs) and coverage-nightly.yml (main, every night). cd.yml does not call it; it has
+# its own copies of these checks, and skips them when CI already passed on the same tree
+# (scripts/ci-tree-already-validated.sh).
 
 on:
   workflow_call:

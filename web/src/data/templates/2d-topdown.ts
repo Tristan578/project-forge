@@ -27,6 +27,7 @@ export const TOPDOWN_2D_TEMPLATE: GameTemplate = {
   description: 'Explore a walled garden, talk to people and find every gem.',
   category: '2d_topdown',
   difficulty: 'beginner',
+  completionMode: 'sandbox',
   thumbnail: {
     gradient: 'linear-gradient(135deg, #10b981, #059669)',
     icon: 'Map',

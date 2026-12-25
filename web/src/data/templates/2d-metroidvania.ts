@@ -29,6 +29,7 @@ export const METROIDVANIA_2D_TEMPLATE: GameTemplate = {
   description: 'Find the star that teaches a second jump, then reach the door on the cliff.',
   category: '2d_metroidvania',
   difficulty: 'intermediate',
+  completionMode: 'sandbox',
   thumbnail: {
     gradient: 'linear-gradient(135deg, #06b6d4, #0891b2)',
     icon: 'Layers',
