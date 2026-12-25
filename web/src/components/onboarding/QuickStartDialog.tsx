@@ -62,6 +62,8 @@ import {
 import type { ApprovalGate, OrchestratorPlan } from '@/lib/game-creation/types';
 import type { SceneProjectType } from '@/lib/scenes/sceneProjectType';
 import { useUserStore } from '@/stores/userStore';
+import { describeNewGameIn, dimensionFromDescription } from '@/lib/onboarding/gameDimension';
+import { GameLook } from './GameLook';
 import { PlanningCost } from './PlanningCost';
 import { ApprovalGateActions, ApprovalGateSummary } from '@/components/editor/ApprovalGateDialog';
 import { TokenCostBar, TokenCostTotal } from '@/components/editor/TokenCostBar';
@@ -181,6 +183,8 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
   const [prompt, setPrompt] = useState(idea?.text ?? '');
   // The describe step without a game type. Going back to the types leaves it.
   const [isFreeForm, setIsFreeForm] = useState(idea !== null);
+  /** `null` until the person chooses. Until then the description decides. */
+  const [ownLook, setOwnLook] = useState<SceneProjectType | null>(idea?.projectType ?? null);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(() => open && isToBePlanned(idea));
   // The plan whose "Build it" was pressed, from the press until that run
@@ -283,6 +287,7 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
       if (idea !== null || next !== 'running') {
         setSelectedId(null);
         setPrompt(idea?.text ?? '');
+        setOwnLook(idea?.projectType ?? null);
         setIsFreeForm(idea !== null);
       }
     }
@@ -348,6 +353,10 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
 
   const selected = findQuickStartGameType(selectedId);
   const promptMax = selected ? quickStartPromptMaxLength(selected) : QUICK_START_PROMPT_MAX;
+  const openType = useEditorStore((s) => s.projectType);
+  const projectType = ownLook ?? dimensionFromDescription(selected ? buildQuickStartPrompt(selected, prompt) : prompt, openType);
+  // A project that was just made for this description has nothing in it that could change.
+  const changes = useEditorStore((s) => (phase === 'describe' && idea === null ? describeNewGameIn(s, projectType) : null));
 
   const handlePick = useCallback((id: QuickStartGameType) => {
     const card = findQuickStartGameType(id);
@@ -360,7 +369,7 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
   }, []);
 
   /** The caller shows the running view first. */
-  const runPlanning = useCallback(async (description: string, projectType?: SceneProjectType) => {
+  const runPlanning = useCallback(async (description: string, look: SceneProjectType) => {
     try {
       // The server would refuse, in words that are not for people. The tokens may have been
       // bought in another tab since the profile was loaded, so ask again before saying so.
@@ -378,7 +387,7 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
       const editor = useEditorStore.getState();
       const started = await editor.startQuickStart(
         description,
-        projectType ?? editor.projectType
+        look
       );
 
       // Refused: a run was already live and starting a second one would have
@@ -418,11 +427,11 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
     }
   }, []);
 
-  const planGame = useCallback(async (description: string, projectType?: SceneProjectType) => {
+  const planGame = useCallback(async (description: string, look: SceneProjectType) => {
     setError(null);
     setStarting(true);
     setPhase('running');
-    await runPlanning(description, projectType);
+    await runPlanning(description, look);
   }, [runPlanning]);
 
   const handleSubmit = useCallback(async () => {
@@ -432,7 +441,7 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
         promptRef.current?.focus();
         return;
       }
-      await planGame(prompt.trim(), idea?.projectType);
+      await planGame(prompt.trim(), projectType);
       return;
     }
     const card = findQuickStartGameType(selectedId);
@@ -441,8 +450,8 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
       setPhase('pick');
       return;
     }
-    await planGame(buildQuickStartPrompt(card, prompt));
-  }, [planGame, prompt, selectedId, isFreeForm, idea]);
+    await planGame(buildQuickStartPrompt(card, prompt), projectType);
+  }, [planGame, prompt, selectedId, isFreeForm, projectType]);
 
   // The person agreed to the price on the dashboard. The running view is already there: opening
   // with such an idea shows it. The project type is the one that the
@@ -793,6 +802,8 @@ export function QuickStartDialog({ open, onClose, idea = null }: QuickStartDialo
             {prompt.length} / {promptMax}
           </p>
           <PlanningCost id="quick-start-cost" />
+          <GameLook value={projectType} onChoose={setOwnLook} />
+          <div role="status">{changes && <InlineAlert variant="info">{changes}</InlineAlert>}</div>
         </div>
       )}
 

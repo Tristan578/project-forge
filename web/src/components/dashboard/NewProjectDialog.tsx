@@ -1,7 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import { Button, Dialog, InlineAlert, Input, Label, Textarea, cn } from '@spawnforge/ui';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Button, Dialog, InlineAlert, Input, Label, Textarea } from '@spawnforge/ui';
+import { Choice } from '@/components/onboarding/Choice';
+import { GameLook } from '@/components/onboarding/GameLook';
 import { PlanningCost } from '@/components/onboarding/PlanningCost';
 import { useFreshProfile, usePlanningAccess } from '@/hooks/usePlanningAccess';
 import { QUICK_START_PROMPT_MAX } from '@/lib/game-creation/quickStart';
@@ -41,71 +43,6 @@ const WAYS: ReadonlyArray<{ kind: StartKind; label: string; description: string;
 
 /** The longest name that the server takes. */
 const NAME_MAX = 200;
-
-/** How a game looks. The pictures are a level from the side, and a block with depth. */
-const LOOKS: ReadonlyArray<{ projectType: SceneProjectType; label: string; description: string; picture: ReactNode }> = [
-  {
-    projectType: '2d',
-    label: 'Flat (2D)',
-    description: 'Seen from the side or from above, like a drawing.',
-    picture: <path d="M3 28h34M20 18h14M7 28v-8h6v8M24.5 11a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0" />,
-  },
-  {
-    projectType: '3d',
-    label: 'With depth (3D)',
-    description: 'A world that you can move around in and see from all sides.',
-    picture: <path d="M20 3l13 7v13l-13 7-13-7V10zM7 10l13 7 13-7M20 17v13" />,
-  },
-];
-
-interface ChoiceProps {
-  name: string;
-  label: string;
-  description: string;
-  checked: boolean;
-  disabled: boolean;
-  onChoose: () => void;
-  testId: string;
-  picture?: ReactNode;
-}
-
-/** One of several ways, as a radio button that can be hit anywhere on its card. */
-function Choice({ name, label, description, checked, disabled, onChoose, testId, picture }: ChoiceProps) {
-  const id = useId();
-  return (
-    <label
-      htmlFor={id}
-      className={cn(
-        'flex cursor-pointer items-start gap-3 rounded-[var(--sf-radius-md)] border bg-[var(--sf-bg-app)] p-3',
-        'focus-within:ring-2 focus-within:ring-[var(--sf-accent)]',
-        checked ? 'border-[var(--sf-accent)]' : 'border-[var(--sf-border)] hover:border-[var(--sf-text-muted)]',
-        disabled && 'cursor-not-allowed opacity-60',
-      )}
-    >
-      <input
-        id={id}
-        type="radio"
-        name={name}
-        checked={checked}
-        disabled={disabled}
-        onChange={onChoose}
-        data-testid={testId}
-        aria-labelledby={`${id}-label`}
-        aria-describedby={`${id}-description`}
-        className="mt-0.5 shrink-0 accent-[var(--sf-accent)] focus-visible:outline-none"
-      />
-      <span className="min-w-0">
-        <span id={`${id}-label`} className="block text-sm font-medium text-[var(--sf-text)]">{label}</span>
-        <span id={`${id}-description`} className="block text-xs text-[var(--sf-text-secondary)]">{description}</span>
-      </span>
-      {picture && (
-        <svg viewBox="0 0 40 32" aria-hidden="true" className="ml-auto h-8 w-10 shrink-0 fill-none stroke-[var(--sf-text-secondary)] stroke-2">
-          {picture}
-        </svg>
-      )}
-    </label>
-  );
-}
 
 /**
  * Starts a project (#10149, #10150). It stays mounted while it is closed, so that a long
@@ -273,24 +210,7 @@ export function NewProjectDialog({ isOpen, initialKind = 'description', onClose,
               {description.length} / {QUICK_START_PROMPT_MAX}
             </p>
             <PlanningCost id={`${id}-cost`} />
-            <fieldset className="pt-2">
-              <legend className="mb-2 text-sm font-medium text-[var(--sf-text)]">How should it look?</legend>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {LOOKS.map((look) => (
-                  <Choice
-                    key={look.projectType}
-                    name={`${id}-look`}
-                    label={look.label}
-                    description={look.description}
-                    picture={look.picture}
-                    checked={projectType === look.projectType}
-                    disabled={creating}
-                    onChoose={() => setOwnLook(look.projectType)}
-                    testId={`new-project-look-${look.projectType}`}
-                  />
-                ))}
-              </div>
-            </fieldset>
+            <GameLook value={projectType} disabled={creating} onChoose={setOwnLook} />
           </div>
         )}
 

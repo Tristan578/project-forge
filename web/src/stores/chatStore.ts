@@ -951,28 +951,29 @@ export const useChatStore = create<ChatState>((set, get) => ({
       intent.intent === 'game_creation' &&
       intent.confidence >= GAME_CREATION_CONFIDENCE_THRESHOLD
     ) {
-      const ack: ChatMessage = {
-        id: nextId(),
-        role: 'assistant',
-        content: 'Starting game creation — follow along in the Game Creator panel.',
-        timestamp: Date.now(),
-      };
-      set({
-        messages: [...messages, userMessage, ack],
-        error: null,
-        hasUnreadMessages: rightPanelTab !== 'chat',
-      });
-
+      set({ messages: [...messages, userMessage], error: null });
       try {
-        const [{ useEditorStore }, { useWorkspaceStore }] = await Promise.all([
+        const [{ useEditorStore }, { useWorkspaceStore }, { describeNewGameIn, dimensionForChat }] = await Promise.all([
           import('./editorStore'),
           import('./workspaceStore'),
+          import('@/lib/onboarding/gameDimension'),
         ]);
+        const editor = useEditorStore.getState();
+        const projectType = dimensionForChat(text, editor);
+        // Which kind it is, and what it changes, stands here before the plan can be built.
+        const content = [
+          `Planning a ${projectType.toUpperCase()} game. Follow along in the Game Creator panel.`,
+          `If you want it in ${projectType === '2d' ? '3D' : '2D'}, discard the plan and ask for that. Planning again costs tokens again.`,
+          describeNewGameIn(editor, projectType),
+        ].filter(Boolean).join(' ');
+        set((state) => ({
+          messages: [...state.messages, { id: nextId(), role: 'assistant', content, timestamp: Date.now() }],
+          hasUnreadMessages: rightPanelTab !== 'chat',
+        }));
         // The panel owns the approval gate, so a plan produced without it on
         // screen strands the user at `awaiting_approval` with no way forward.
         useWorkspaceStore.getState().openPanel('orchestrator');
-        const editor = useEditorStore.getState();
-        await editor.startDecomposition(intent.extractedPrompt ?? text, editor.projectType);
+        await editor.startDecomposition(intent.extractedPrompt ?? text, projectType);
       } catch (err) {
         set({ error: err instanceof Error ? err.message : 'Failed to start game creation.' });
       }

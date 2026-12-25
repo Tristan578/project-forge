@@ -89,6 +89,31 @@ describe('chatStore — game-creation routing', () => {
     expect(messages[1].content).toMatch(/Game Creator/);
   });
 
+  it.each([
+    ['make me a 2D platformer', '2d'],
+    ['make me a platformer with cats', '2d'],
+    ['make me a game about racing', '3d'],
+  ])('takes the kind of game from the words in an empty project: %s', async (text, projectType) => {
+    await useChatStore.getState().sendMessage(text);
+    expect(startDecomposition).toHaveBeenCalledExactlyOnceWith(expect.any(String), projectType);
+    expect(useChatStore.getState().messages[1].content).toContain(`Planning a ${projectType.toUpperCase()} game.`);
+  });
+
+  it('says what changes in a project with objects, and turns it around only when asked outright', async () => {
+    const node = { entityId: 'a', name: 'Rock', parentId: null, children: [], components: [], visible: true };
+    useEditorStore.setState({ sceneGraph: { nodes: { a: node }, rootIds: ['a'] } });
+    try {
+      await useChatStore.getState().sendMessage('make me a platformer with cats');
+      await useChatStore.getState().sendMessage('make me a 2D platformer with cats');
+    } finally {
+      useEditorStore.setState({ sceneGraph: { nodes: {}, rootIds: [] } });
+    }
+    expect(startDecomposition.mock.calls.map(([, projectType]) => projectType)).toEqual(['3d', '2d']);
+    const answers = useChatStore.getState().messages.filter(({ role }) => role === 'assistant').map(({ content }) => content);
+    expect(answers[0]).not.toContain('The scene that is open now');
+    expect(answers[1]).toContain('The scene that is open now is 3D.');
+  });
+
   it('leaves editing requests on the normal chat path', async () => {
     await useChatStore.getState().sendMessage('change the player color to red');
 

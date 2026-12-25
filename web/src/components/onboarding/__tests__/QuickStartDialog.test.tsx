@@ -89,6 +89,9 @@ function setState(overrides: Record<string, unknown> = {}) {
     orchestratorError: null,
     pendingGate: null,
     projectType: '3d',
+    sceneGraph: { nodes: {} },
+    sceneModified: false,
+    openSceneModified: false,
     startQuickStart,
     resolveGate,
     cancelPipeline,
@@ -244,7 +247,7 @@ describe('QuickStartDialog', () => {
     }
   });
 
-  it('starts a quick-start run with the typed prompt and the current project type', async () => {
+  it('starts a quick-start run with the typed prompt, as the kind of game the card is', async () => {
     render(<QuickStartDialog open onClose={vi.fn()} />);
     await pickPlatformer();
 
@@ -257,7 +260,7 @@ describe('QuickStartDialog', () => {
     expect(hoisted.openPanel).toHaveBeenCalledWith('orchestrator');
     expect(startQuickStart).toHaveBeenCalledWith(
       'Platformer: lava caves with three gems',
-      '3d',
+      '2d',
     );
   });
 
@@ -269,7 +272,7 @@ describe('QuickStartDialog', () => {
     const card = QUICK_START_GAME_TYPES[0];
     expect(startQuickStart).toHaveBeenCalledWith(
       `${card.label}: ${card.placeholder}`,
-      '3d',
+      '2d',
     );
   });
 
@@ -443,6 +446,8 @@ describe('QuickStartDialog', () => {
     // focused element, and a programmatic focus leaves that record stale, so
     // the first `tab()` is spent resyncing instead of moving focus.
     await userEvent.click(screen.getByLabelText(/what happens in your platformer/i));
+    // Past the choice between 2D and 3D, and Back.
+    await userEvent.tab();
     await userEvent.tab();
     await userEvent.tab();
 
@@ -1634,6 +1639,34 @@ describe('QuickStartDialog', () => {
 
     expect(await screen.findByText(copy)).toBeTruthy();
     expect(screen.queryByText(/Building\. You can keep working/)).toBeNull();
+  });
+
+  describe('2D or 3D (#10149)', () => {
+    const look = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name });
+    const plan = () => userEvent.click(screen.getByRole('button', { name: 'Plan my game' }));
+
+    it('chooses from the card and the words, until the person does', async () => {
+      render(<QuickStartDialog open onClose={vi.fn()} />);
+      await pickPlatformer();
+      expect(look('Flat (2D)').checked).toBe(true);
+      await userEvent.type(screen.getByRole('textbox'), 'in 3D');
+      expect(look('With depth (3D)').checked).toBe(true);
+      await userEvent.click(look('Flat (2D)'));
+      await userEvent.type(screen.getByRole('textbox'), ' again');
+      expect(look('Flat (2D)').checked).toBe(true);
+      await plan();
+      await waitFor(() => expect(startQuickStart).toHaveBeenCalledExactlyOnceWith(expect.any(String), '2d'));
+    });
+
+    it('says what changes in a project of the other kind, before anything is planned', async () => {
+      setState({ sceneGraph: { nodes: { a: { name: 'Rock' } } } });
+      render(<QuickStartDialog open onClose={vi.fn()} />);
+      await pickPlatformer();
+      expect(screen.getByText(/The scene that is open now is 3D/)).toBeInTheDocument();
+      await userEvent.click(look('With depth (3D)'));
+      expect(screen.queryByText(/The scene that is open now/)).toBeNull();
+      expect(startQuickStart).not.toHaveBeenCalled();
+    });
   });
 
   describe('Play now (#10166)', () => {
