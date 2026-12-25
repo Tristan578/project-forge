@@ -454,3 +454,19 @@ impl Plugin for CustomWgslPlugin {
         app.init_resource::<CustomShaderRegistry>();
     }
 }
+
+#[cfg(test)]
+mod bind_group_tests {
+    /// Bevy moved materials to another bind group, and the shaders named the old one by its
+    /// number. The pipeline was refused, and each effect ended the drawing of the whole view.
+    #[test]
+    fn our_shaders_let_bevy_say_where_materials_are() {
+        for (name, shader) in [
+            ("custom_wgsl_template", include_str!("../shaders/custom_wgsl_template.wgsl")),
+            ("forge_effects", include_str!("../shaders/forge_effects.wgsl")),
+        ] {
+            assert_eq!(shader.matches("@group(").count(), 1, "{name}");
+            assert_eq!(shader.matches("@group(#{MATERIAL_BIND_GROUP})").count(), 1, "{name}");
+        }
+    }
+}
