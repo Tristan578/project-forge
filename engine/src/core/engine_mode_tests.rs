@@ -55,7 +55,10 @@ mod restore_scene_removal_tests {
     use crate::core::shader_effects::ShaderEffectData;
     use crate::core::skeletal_animation2d::SkeletalAnimation2d;
     use crate::core::skeleton2d::{SkeletonData2d, SkeletonEnabled2d};
-    use crate::core::sprite::SpriteData;
+    use crate::core::sprite::{
+        AnimationStateMachineData, AnimationStateMachineRuntime, SpriteAnimationPlayback,
+        SpriteAnimatorData, SpriteData, SpriteSheetData,
+    };
     use crate::core::terrain::{TerrainData, TerrainMeshData};
     use crate::core::tilemap::{TilemapData, TilemapEnabled};
     use bevy::prelude::*;
@@ -108,6 +111,9 @@ mod restore_scene_removal_tests {
             Option<&Physics2dData>,
             Option<&Physics2dEnabled>,
             Option<&PhysicsJoint2d>,
+            Option<&SpriteSheetData>,
+            Option<&SpriteAnimatorData>,
+            Option<&AnimationStateMachineData>,
         )>,
         procedural_joint_gc_camera_query: Query<(
             &EntityId,
@@ -648,6 +654,48 @@ mod restore_scene_removal_tests {
     // `restore_scene` never read them back. Both directions were broken.
     // ---------------------------------------------------------------------
 
+    /// One authored set and one a running script could have written over it.
+    fn sprite_animation(speed: f32) -> (SpriteSheetData, SpriteAnimatorData, AnimationStateMachineData) {
+        (
+            SpriteSheetData {
+                asset_id: format!("sheet-{speed}"),
+                slice_mode: crate::core::sprite::SliceMode::Manual { regions: Vec::new() },
+                frames: Vec::new(),
+                clips: Default::default(),
+            },
+            SpriteAnimatorData { speed, playing: true, ..Default::default() },
+            AnimationStateMachineData { current_state: format!("state-{speed}"), ..Default::default() },
+        )
+    }
+
+    #[test]
+    fn sprite_animation_goes_back_to_what_was_authored_on_stop() {
+        let mut world = test_world();
+        let entity = spawn_bare(&mut world);
+        let authored = sprite_animation(2.5);
+        world.entity_mut(entity).insert(authored.clone());
+        press_play(&mut world);
+        world.entity_mut(entity).insert(sprite_animation(9.0));
+        press_stop(&mut world);
+        assert_eq!(get(&world, entity), Some(authored.0));
+        assert_eq!(get(&world, entity), Some(authored.1));
+        assert_eq!(get(&world, entity), Some(authored.2));
+    }
+
+    #[test]
+    fn sprite_animation_created_during_play_does_not_survive_stop() {
+        let mut world = test_world();
+        let entity = spawn_bare(&mut world);
+        press_play(&mut world);
+        world.entity_mut(entity).insert(sprite_animation(9.0));
+        press_stop(&mut world);
+        assert!(!has::<SpriteSheetData>(&world, entity));
+        assert!(!has::<SpriteAnimatorData>(&world, entity));
+        assert!(!has::<SpriteAnimationPlayback>(&world, entity));
+        assert!(!has::<AnimationStateMachineData>(&world, entity));
+        assert!(!has::<AnimationStateMachineRuntime>(&world, entity));
+    }
+
     #[test]
     fn terrain_created_during_play_does_not_survive_stop() {
         assert!(
@@ -905,7 +953,7 @@ mod restore_scene_removal_tests {
 
     /// What a save stores of the objects, sorted by id.
     fn stored(snapshot: &SceneSnapshot, mode: EngineMode) -> Vec<serde_json::Value> {
-        let authored = snapshot.authored(mode, false).expect("a running game has an authored scene");
+        let authored = snapshot.authored(mode, false, false).expect("a running game has an authored scene");
         let mut entities = authored.entities.clone();
         entities.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
         entities.iter().map(|e| serde_json::to_value(e).unwrap()).collect()
@@ -933,7 +981,7 @@ mod restore_scene_removal_tests {
         }
         // After Stop the live scene is stored, and it is the same.
         press_stop(&mut world);
-        assert!(world.resource::<SceneSnapshot>().authored(EngineMode::Edit, false).is_none());
+        assert!(world.resource::<SceneSnapshot>().authored(EngineMode::Edit, false, false).is_none());
         press_play(&mut world);
         assert_eq!(stored(world.resource::<SceneSnapshot>(), EngineMode::Play), before);
     }
@@ -955,7 +1003,7 @@ mod restore_scene_removal_tests {
         world.insert_resource(SceneSnapshot::of_opened_scene(&opened, &buses));
 
         let snapshot = world.resource::<SceneSnapshot>();
-        assert_eq!(snapshot.authored(EngineMode::Play, false).unwrap().audio_buses.buses[0].volume, 0.25);
+        assert_eq!(snapshot.authored(EngineMode::Play, false, false).unwrap().audio_buses.buses[0].volume, 0.25);
         assert_eq!(stored(snapshot, EngineMode::Play).len(), opened.len());
         // Children are attached in the order of the file, so that is their order.
         for (parent, children) in &snapshot.children {
@@ -978,9 +1026,53 @@ mod restore_scene_removal_tests {
     fn a_save_from_an_editor_in_edit_mode_never_stores_the_scene_from_before_play() {
         let snapshot = SceneSnapshot::default();
         for mode in [EngineMode::Edit, EngineMode::Play, EngineMode::Paused] {
-            assert!(snapshot.authored(mode, true).is_none(), "{mode:?}");
-            assert_eq!(snapshot.authored(mode, false).is_some(), !mode.is_edit(), "{mode:?}");
+            assert!(snapshot.authored(mode, false, true).is_none(), "{mode:?}");
+            assert_eq!(snapshot.authored(mode, false, false).is_some(), !mode.is_edit(), "{mode:?}");
         }
+    }
+
+    /// Exports run at the end of the frame, after the mode change (#10628).
+    #[test]
+    fn a_save_together_with_play_or_stop_stores_the_scene_of_the_author() {
+        #[derive(Resource, Default)]
+        struct Saved(Vec<Option<Vec<serde_json::Value>>>);
+        fn save(mode: Res<EngineMode>, snapshot: Res<SceneSnapshot>, mut saved: ResMut<Saved>) {
+            let mode_changed = mode.is_changed() && !mode.is_added();
+            // As the editor sends it with Play, whose answer it has not seen yet.
+            let authored = snapshot.authored(*mode, mode_changed, mode.is_playing());
+            saved.0.push(authored.map(|scene| {
+                let mut entities = scene.entities.clone();
+                entities.sort_by(|a, b| a.entity_id.cmp(&b.entity_id));
+                entities.iter().map(|e| serde_json::to_value(e).unwrap()).collect()
+            }));
+        }
+        let mut world = village();
+        world.init_resource::<Saved>();
+        world.insert_resource(EngineMode::Edit);
+        let mut frame_end = Schedule::default();
+        frame_end.add_systems(save);
+
+        // The mode is there since the start, and nothing has run: the live scene.
+        frame_end.run(&mut world);
+        // An edit just before Play is in the save.
+        let window = entity(&mut world, "window");
+        world.entity_mut(window).insert(authored_material());
+        press_play(&mut world);
+        *world.resource_mut::<EngineMode>() = EngineMode::Play;
+        world.entity_mut(window).insert(Transform::from_xyz(99.0, 0.0, 0.0));
+        frame_end.run(&mut world);
+        press_stop(&mut world);
+        *world.resource_mut::<EngineMode>() = EngineMode::Edit;
+        frame_end.run(&mut world);
+        // A frame later the live scene is the author's again.
+        frame_end.run(&mut world);
+
+        let saved = &world.resource::<Saved>().0;
+        assert_eq!(saved.iter().map(Option::is_some).collect::<Vec<_>>(), [false, true, true, false]);
+        assert_eq!(saved[1], saved[2]);
+        let window = saved[1].as_ref().unwrap().iter().find(|e| e["entityId"] == "window").unwrap();
+        assert_eq!(window["materialData"], serde_json::to_value(authored_material()).unwrap());
+        assert_ne!(window["transform"]["position"][0], 99.0);
     }
 
     #[test]
@@ -989,7 +1081,7 @@ mod restore_scene_removal_tests {
         world.resource_mut::<AudioBusConfig>().buses[2].volume = 0.6;
         press_play(&mut world);
         world.resource_mut::<AudioBusConfig>().buses[2].volume = 0.05;
-        let authored = world.resource::<SceneSnapshot>().authored(EngineMode::Play, false).unwrap();
+        let authored = world.resource::<SceneSnapshot>().authored(EngineMode::Play, false, false).unwrap();
         assert_eq!(authored.audio_buses.buses[2].volume, 0.6);
     }
 

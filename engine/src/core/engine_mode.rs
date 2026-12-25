@@ -24,6 +24,10 @@ use super::scripting::ScriptData;
 use super::selection::Selection;
 use super::shader_effects::ShaderEffectData;
 use super::lod::LodData;
+use super::sprite::{
+    AnimationStateMachineData, AnimationStateMachineRuntime, SpriteAnimationPlayback, SpriteAnimatorData,
+    SpriteData, SpriteSheetData,
+};
 use super::physics_2d::{Physics2dData, Physics2dEnabled, PhysicsJoint2d};
 use super::tilemap::{TilemapData, TilemapEnabled};
 
@@ -83,7 +87,15 @@ impl SceneSnapshot {
     /// `editing` says that the editor shows Edit mode. The two can only disagree
     /// through a bug. The author then changes the live scene, so the snapshot would
     /// drop that work without a word: the live scene is the answer.
-    pub fn authored(&self, mode: EngineMode, editing: bool) -> Option<&Self> {
+    ///
+    /// `mode_changed` says that the mode changed in this very frame. Exports run at the end
+    /// of it. With Play the game has then moved things already, and the editor has not heard
+    /// of the mode yet. With Stop the objects have only just been put back. The snapshot holds
+    /// the author's scene in both cases, with the edits that were sent before.
+    pub fn authored(&self, mode: EngineMode, mode_changed: bool, editing: bool) -> Option<&Self> {
+        if mode_changed {
+            return Some(self);
+        }
         if editing && !mode.is_edit() {
             tracing::error!("The editor shows Edit mode, but the engine is in {:?}; saving the live scene", mode);
         }
@@ -288,7 +300,7 @@ pub fn snapshot_scene(
     // The hierarchy rides on this tuple for the reason given for the last one.
     script_audio_query: &Query<(&EntityId, Option<&ScriptData>, Option<&AudioData>, Option<&AudioEnabled>, Option<&ChildOf>, Option<&Children>)>,
     reverb_particle_shader_query: &Query<(&EntityId, Option<&super::reverb_zone::ReverbZoneData>, Option<&super::reverb_zone::ReverbZoneEnabled>, Option<&ParticleData>, Option<&ParticleEnabled>, Option<&ShaderEffectData>)>,
-    csg_sprite_physics2d_query: &Query<(&EntityId, Option<&CsgMeshData>, Option<&super::sprite::SpriteData>, Option<&Physics2dData>, Option<&Physics2dEnabled>, Option<&PhysicsJoint2d>)>,
+    csg_sprite_physics2d_query: &Query<(&EntityId, Option<&CsgMeshData>, Option<&SpriteData>, Option<&Physics2dData>, Option<&Physics2dEnabled>, Option<&PhysicsJoint2d>, Option<&SpriteSheetData>, Option<&SpriteAnimatorData>, Option<&AnimationStateMachineData>)>,
     procedural_joint_gc_camera_query: &Query<(&EntityId, Option<&super::procedural_mesh::ProceduralMeshData>, Option<&JointData>, Option<&super::game_components::GameComponents>, Option<&GameCameraData>, Option<&ActiveGameCamera>)>,
     // Terrain and the animation clip ride on this tuple rather than new params:
     // the calling system is one param short of the 16-param ECS limit, and the
@@ -319,9 +331,9 @@ pub fn snapshot_scene(
         .map(|(eid, rzd, rze, pd, pe, sed)| (eid.0.as_str(), (rzd.cloned(), rze.is_some(), pd.cloned(), pe.is_some(), sed.cloned())))
         .collect();
 
-    type CsgSpritePhysics2dRow = (Option<CsgMeshData>, Option<super::sprite::SpriteData>, Option<Physics2dData>, bool, Option<PhysicsJoint2d>);
+    type CsgSpritePhysics2dRow = (Option<CsgMeshData>, Option<SpriteData>, Option<Physics2dData>, bool, Option<PhysicsJoint2d>, Option<SpriteSheetData>, Option<SpriteAnimatorData>, Option<AnimationStateMachineData>);
     let csg_sprite_physics2d_map: HashMap<&str, CsgSpritePhysics2dRow> = csg_sprite_physics2d_query.iter()
-        .map(|(eid, cmd, sd, p2d, p2e, j2d)| (eid.0.as_str(), (cmd.cloned(), sd.cloned(), p2d.cloned(), p2e.is_some(), j2d.cloned())))
+        .map(|(eid, cmd, sd, p2d, p2e, j2d, sheet, animator, machine)| (eid.0.as_str(), (cmd.cloned(), sd.cloned(), p2d.cloned(), p2e.is_some(), j2d.cloned(), sheet.cloned(), animator.cloned(), machine.cloned())))
         .collect();
 
     type ProceduralJointGcCameraRow = (Option<super::procedural_mesh::ProceduralMeshData>, Option<JointData>, Option<super::game_components::GameComponents>, Option<GameCameraData>, bool);
@@ -361,9 +373,9 @@ pub fn snapshot_scene(
             .map(|(rzd, rze, pd, pe, sed)| (rzd.clone(), *rze, pd.clone(), *pe, sed.clone()))
             .unwrap_or((None, false, None, false, None));
 
-        let (csg_mesh_data, sprite_data, physics2d_data_pre, physics2d_enabled_pre, joint2d_data_pre) = csg_sprite_physics2d_map.get(eid.0.as_str())
-            .map(|(cmd, sd, p2d, p2e, j2d)| (cmd.clone(), sd.clone(), p2d.clone(), *p2e, j2d.clone()))
-            .unwrap_or((None, None, None, false, None));
+        let (csg_mesh_data, sprite_data, physics2d_data_pre, physics2d_enabled_pre, joint2d_data_pre, sprite_sheet_data, sprite_animator_data, animation_state_machine_data) = csg_sprite_physics2d_map.get(eid.0.as_str())
+            .map(|(cmd, sd, p2d, p2e, j2d, sheet, animator, machine)| (cmd.clone(), sd.clone(), p2d.clone(), *p2e, j2d.clone(), sheet.clone(), animator.clone(), machine.clone()))
+            .unwrap_or((None, None, None, false, None, None, None, None));
 
         let (procedural_mesh_data, joint_data, game_components, game_camera_data, active_game_camera) = procedural_joint_gc_camera_map.get(eid.0.as_str())
             .map(|(pmd, jd, gc, gcd, agc)| (pmd.clone(), jd.clone(), gc.clone(), gcd.clone(), *agc))
@@ -405,6 +417,9 @@ pub fn snapshot_scene(
         snap.game_camera_data = game_camera_data;
         snap.active_game_camera = active_game_camera;
         snap.sprite_data = sprite_data;
+        snap.sprite_sheet_data = sprite_sheet_data;
+        snap.sprite_animator_data = sprite_animator_data;
+        snap.animation_state_machine_data = animation_state_machine_data;
         snap.tilemap_data = tilemap_data;
         snap.tilemap_enabled = tilemap_enabled;
         snap.skeleton2d_data = skeleton2d_data;
@@ -608,6 +623,29 @@ pub fn restore_scene(
                 commands
                     .entity(entity)
                     .remove::<super::sprite::SpriteData>();
+            }
+            if let Some(ref sheet) = snap.sprite_sheet_data {
+                commands.entity(entity).insert(sheet.clone());
+            } else {
+                commands.entity(entity).remove::<SpriteSheetData>();
+            }
+            // Inserting these two also starts playback again from the authored
+            // values: see `sprite_animation::start_sprite_playback`.
+            if let Some(ref animator) = snap.sprite_animator_data {
+                commands
+                    .entity(entity)
+                    .insert((animator.clone(), SpriteAnimationPlayback::default()));
+            } else {
+                commands
+                    .entity(entity)
+                    .remove::<(SpriteAnimatorData, SpriteAnimationPlayback)>();
+            }
+            if let Some(ref machine) = snap.animation_state_machine_data {
+                commands.entity(entity).insert(machine.clone());
+            } else {
+                commands
+                    .entity(entity)
+                    .remove::<(AnimationStateMachineData, AnimationStateMachineRuntime)>();
             }
             if let Some(ref tmd) = snap.tilemap_data {
                 commands.entity(entity).insert(tmd.clone());
@@ -844,6 +882,9 @@ mod scene_round_trip_tests {
             Option<&Physics2dData>,
             Option<&Physics2dEnabled>,
             Option<&PhysicsJoint2d>,
+            Option<&SpriteSheetData>,
+            Option<&SpriteAnimatorData>,
+            Option<&AnimationStateMachineData>,
         )>,
         procedural_joint_gc_camera_query: Query<(
             &EntityId,

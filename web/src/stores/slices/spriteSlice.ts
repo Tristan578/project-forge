@@ -5,7 +5,8 @@
 import { StateCreator } from 'zustand';
 import type { CommandResponse } from '@/hooks/useEngine';
 import { buildSetSpriteDataPayload } from '@/lib/sprite/sprite2dPayload';
-import type { ProjectType, SpriteData, Camera2dData, SortingLayerData, Grid2dSettings, SpriteSheetData, SpriteAnimatorData, AnimationStateMachineData, TilesetData, TilemapData, CollisionShape } from './types';
+import { buildSetAnimationStateMachinePayload, buildSetSpriteSheetPayload, type EntitySpriteAnimation } from '@/lib/sprite/spriteAnimationWire';
+import type { ProjectType, SpriteData, Camera2dData, SortingLayerData, Grid2dSettings, SpriteSheetData, SpriteAnimatorData, AnimationStateMachineData, AnimParamData, TilesetData, TilemapData, CollisionShape } from './types';
 import { applyCollisionShapeToLayers } from '@/lib/tilemap/collisionShapes';
 
 export interface SpriteSlice {
@@ -18,6 +19,11 @@ export interface SpriteSlice {
   spriteAnimators: Record<string, SpriteAnimatorData>;
   animationStateMachines: Record<string, AnimationStateMachineData>;
   tilesets: Record<string, TilesetData>;
+  /**
+   * Pictures of the tilesets imported in this tab, as data URLs, by tileset id. The
+   * scene file does not hold them, so they are kept here when another scene is opened.
+   */
+  tilesetImages: Record<string, string>;
   tilemaps: Record<string, TilemapData>;
   activeTilesetId: string | null;
   tilemapActiveTool: 'paint' | 'erase' | 'fill' | 'rectangle' | 'picker' | null;
@@ -58,8 +64,17 @@ export interface SpriteSlice {
   removeSpriteAnimator: (entityId: string) => void;
   setAnimationStateMachine: (entityId: string, data: AnimationStateMachineData) => void;
   removeAnimationStateMachine: (entityId: string) => void;
+  /**
+   * Set one parameter without restarting the machine, which `setAnimationStateMachine`
+   * does. A trigger is a pulse: it is sent, and never kept as set.
+   * @returns False if there is no machine, or the engine refused the value.
+   */
+  setAnimationParam: (entityId: string, name: string, param: AnimParamData) => boolean;
+  /** State-only mirror of an entity the engine has restored or copied; null drops an entry. */
+  applySpriteAnimationFromEngine: (entityId: string, data: EntitySpriteAnimation) => void;
   setTileset: (assetId: string, data: TilesetData) => void;
   removeTileset: (assetId: string) => void;
+  setTilesetImage: (assetId: string, dataUrl: string) => void;
   setTilemapData: (entityId: string, data: TilemapData) => void;
   /**
    * Request an authored shape change. The mirror updates only when the engine
@@ -105,6 +120,16 @@ export function setSpriteDispatcher(dispatcher: SpriteDispatcher | null): void {
   dispatchCommand = dispatcher;
 }
 
+/** The parameter as authored: a trigger is never authored as set. */
+const authoredParam = (param: AnimParamData): AnimParamData =>
+  (param.type === 'trigger' ? { type: 'trigger', value: false } : param);
+
+/** `record` with `value` under `id`, or without `id` when there is none. */
+function withEntry<T>(record: Record<string, T>, id: string, value: T | null): Record<string, T> {
+  const { [id]: _, ...rest } = record;
+  return value === null ? rest : { ...rest, [id]: value };
+}
+
 export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> = (set, get) => ({
   projectType: '3d',
   sprites: {},
@@ -120,6 +145,7 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
   spriteAnimators: {},
   animationStateMachines: {},
   tilesets: {},
+  tilesetImages: {},
   tilemaps: {},
   activeTilesetId: null,
   tilemapActiveTool: null,
@@ -183,7 +209,7 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
   },
   setSpriteSheet: (entityId, data) => {
     set(state => ({ spriteSheets: { ...state.spriteSheets, [entityId]: data } }));
-    if (dispatchCommand) dispatchCommand('set_sprite_sheet', { entityId, ...data });
+    if (dispatchCommand) dispatchCommand('set_sprite_sheet', buildSetSpriteSheetPayload(entityId, data));
   },
   removeSpriteSheet: (entityId) => {
     set(state => {
@@ -204,8 +230,11 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
     if (dispatchCommand) dispatchCommand('remove_sprite_animator', { entityId });
   },
   setAnimationStateMachine: (entityId, data) => {
-    set(state => ({ animationStateMachines: { ...state.animationStateMachines, [entityId]: data } }));
-    if (dispatchCommand) dispatchCommand('set_animation_state_machine', { entityId, ...data });
+    const parameters = Object.fromEntries(
+      Object.entries(data.parameters).map(([name, param]) => [name, authoredParam(param)]),
+    );
+    set(state => ({ animationStateMachines: { ...state.animationStateMachines, [entityId]: { ...data, parameters } } }));
+    if (dispatchCommand) dispatchCommand('set_animation_state_machine', buildSetAnimationStateMachinePayload(entityId, data));
   },
   removeAnimationStateMachine: (entityId) => {
     set(state => {
@@ -214,14 +243,36 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
     });
     if (dispatchCommand) dispatchCommand('remove_animation_state_machine', { entityId });
   },
+  setAnimationParam: (entityId, name, param) => {
+    const machines = get().animationStateMachines;
+    if (!Object.hasOwn(machines, entityId)) return false;
+    const response = dispatchCommand ? dispatchCommand('set_animation_param', { entityId, name, param }) : undefined;
+    if (response?.success === false) return false;
+    const machine = machines[entityId];
+    const parameters = { ...machine.parameters, [name]: authoredParam(param) };
+    set({ animationStateMachines: { ...machines, [entityId]: { ...machine, parameters } } });
+    return true;
+  },
+  applySpriteAnimationFromEngine: (entityId, { sheet, animator, machine }) => {
+    set(state => ({
+      spriteSheets: withEntry(state.spriteSheets, entityId, sheet),
+      spriteAnimators: withEntry(state.spriteAnimators, entityId, animator),
+      animationStateMachines: withEntry(state.animationStateMachines, entityId, machine),
+    }));
+  },
+  setTilesetImage: (assetId, dataUrl) => {
+    set(state => ({ tilesetImages: { ...state.tilesetImages, [assetId]: dataUrl } }));
+  },
   setTileset: (assetId, data) => {
     set(state => ({ tilesets: { ...state.tilesets, [assetId]: data } }));
     if (dispatchCommand) dispatchCommand('set_tileset', { ...data, assetId });
   },
   removeTileset: (assetId) => {
     set(state => {
-      const { [assetId]: _, ...rest } = state.tilesets;
-      return { tilesets: rest };
+      return {
+        tilesets: withEntry(state.tilesets, assetId, null),
+        tilesetImages: withEntry(state.tilesetImages, assetId, null),
+      };
     });
     if (dispatchCommand) dispatchCommand('remove_tileset', { assetId });
   },

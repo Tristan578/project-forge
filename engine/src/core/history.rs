@@ -26,7 +26,7 @@ use super::shader_effects::ShaderEffectData;
 use super::lod::LodData;
 use super::skeletal_animation2d::SkeletalAnimation2d;
 use super::skeleton2d::SkeletonData2d;
-use super::sprite::SpriteData;
+use super::sprite::{AnimationStateMachineData, SpriteAnimatorData, SpriteData, SpriteSheetData};
 use super::terrain::{TerrainData, TerrainMeshData};
 use super::tilemap::TilemapData;
 
@@ -155,6 +155,15 @@ pub struct EntitySnapshot {
     /// Sprite data (if entity is a 2D sprite)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sprite_data: Option<SpriteData>,
+    /// Sprite sheet slicing and clips (if entity has a sheet)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sprite_sheet_data: Option<SpriteSheetData>,
+    /// Sprite animator settings (if entity has an animator)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sprite_animator_data: Option<SpriteAnimatorData>,
+    /// Animation state machine (if entity has one)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animation_state_machine_data: Option<AnimationStateMachineData>,
     /// 2D physics data (if entity has 2D physics configured)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub physics2d_data: Option<Physics2dData>,
@@ -222,6 +231,9 @@ impl EntitySnapshot {
             game_camera_data: None,
             active_game_camera: false,
             sprite_data: None,
+            sprite_sheet_data: None,
+            sprite_animator_data: None,
+            animation_state_machine_data: None,
             physics2d_data: None,
             physics2d_enabled: false,
             joint2d_data: None,

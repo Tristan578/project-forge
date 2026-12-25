@@ -264,6 +264,7 @@ pub struct PendingCommands {
     pub sprite_animator_removals: Vec<SpriteAnimatorRemoval>,
     pub animation_state_machine_updates: Vec<AnimationStateMachineUpdate>,
     pub animation_state_machine_removals: Vec<AnimationStateMachineRemoval>,
+    pub animation_param_updates: Vec<AnimationParamUpdate>,
     pub spawn_sprite_requests: Vec<SpawnSpriteRequest>,
     pub set_sorting_layers_requests: Vec<SetSortingLayersRequest>,
     pub set_tileset_requests: Vec<SetTilesetRequest>,

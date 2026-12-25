@@ -55,7 +55,7 @@ function makeStore(overrides: Partial<LocalCommandStore> = {}): LocalCommandStor
     setAdaptiveMusicIntensity: vi.fn(),
     setGameCamera: vi.fn(),
     setSpriteAnimator: vi.fn(),
-    setAnimationStateMachine: vi.fn(),
+    setAnimationParam: vi.fn(() => true),
     ...overrides,
   };
 }
@@ -261,6 +261,27 @@ describe('play_sprite_animation', () => {
     expect(store.setSpriteAnimator).not.toHaveBeenCalled();
   });
 
+  it('ignores a message that arrives after Stop', () => {
+    const machine = { states: {}, transitions: [], currentState: 'idle', parameters: { go: { type: 'bool', value: false } } };
+    const store = makeStore({
+      engineMode: 'edit',
+      spriteAnimators: { hero: { ...animator } },
+      animationStateMachines: { hero: machine as never },
+    });
+    run('play_sprite_animation', { entityId: 'hero', clipName: 'run' }, store);
+    run('stop_sprite_animation', { entityId: 'hero' }, store);
+    run('set_sprite_anim_speed', { entityId: 'hero', speed: 9 }, store);
+    run('set_sprite_anim_param', { entityId: 'hero', paramName: 'go', value: true }, store);
+    expect(store.setSpriteAnimator).not.toHaveBeenCalled();
+    expect(store.setAnimationParam).not.toHaveBeenCalled();
+  });
+
+  it('does not restart a clip by setting the speed it already has', () => {
+    const store = makeStore({ spriteAnimators: { hero: { ...animator } } });
+    run('set_sprite_anim_speed', { entityId: 'hero', speed: animator.speed }, store);
+    expect(store.setSpriteAnimator).not.toHaveBeenCalled();
+  });
+
   // `spriteAnimators['constructor']` on a bare index read returns an inherited
   // function, which would then be spread into the store as an animator.
   it('does not read an inherited key as an existing animator', () => {
@@ -336,60 +357,38 @@ describe('set_sprite_anim_param', () => {
   it('coerces to a number for a float parameter', () => {
     const s = machineStore({ speed: { type: 'float', value: 0 } });
     run('set_sprite_anim_param', { entityId: 'hero', paramName: 'speed', value: '2.5' }, s);
-    expect(s.setAnimationStateMachine).toHaveBeenCalledWith(
-      'hero',
-      expect.objectContaining({ parameters: { speed: { type: 'float', value: 2.5 } } }),
-    );
+    expect(s.setAnimationParam).toHaveBeenCalledWith('hero', 'speed', { type: 'float', value: 2.5 });
   });
 
   it('refuses a float that does not parse, leaving the previous value in place', () => {
     const s = machineStore({ speed: { type: 'float', value: 1 } });
     run('set_sprite_anim_param', { entityId: 'hero', paramName: 'speed', value: 'fast' }, s);
-    expect(s.setAnimationStateMachine).not.toHaveBeenCalled();
+    expect(s.setAnimationParam).not.toHaveBeenCalled();
   });
 
   it('coerces to a boolean for a bool parameter, keeping the declared type', () => {
     const s = machineStore({ grounded: { type: 'bool', value: false } });
     run('set_sprite_anim_param', { entityId: 'hero', paramName: 'grounded', value: 1 }, s);
-    expect(s.setAnimationStateMachine).toHaveBeenCalledWith(
-      'hero',
-      expect.objectContaining({ parameters: { grounded: { type: 'bool', value: true } } }),
-    );
+    expect(s.setAnimationParam).toHaveBeenCalledWith('hero', 'grounded', { type: 'bool', value: true });
   });
 
   it('keeps the trigger type rather than collapsing it to bool', () => {
     const s = machineStore({ jump: { type: 'trigger', value: false } });
     run('set_sprite_anim_param', { entityId: 'hero', paramName: 'jump', value: 'yes' }, s);
-    expect(s.setAnimationStateMachine).toHaveBeenCalledWith(
-      'hero',
-      expect.objectContaining({ parameters: { jump: { type: 'trigger', value: true } } }),
-    );
-  });
-
-  it('leaves the other parameters untouched', () => {
-    const s = machineStore({
-      speed: { type: 'float', value: 0 },
-      grounded: { type: 'bool', value: true },
-    });
-    run('set_sprite_anim_param', { entityId: 'hero', paramName: 'speed', value: 3 }, s);
-    const written = (s.setAnimationStateMachine as ReturnType<typeof vi.fn>).mock.calls[0][1];
-    expect(written.parameters).toEqual({
-      speed: { type: 'float', value: 3 },
-      grounded: { type: 'bool', value: true },
-    });
+    expect(s.setAnimationParam).toHaveBeenCalledWith('hero', 'jump', { type: 'trigger', value: true });
   });
 
   it('does not create a parameter the machine never declared', () => {
     const s = machineStore({ speed: { type: 'float', value: 0 } });
     run('set_sprite_anim_param', { entityId: 'hero', paramName: 'invented', value: 1 }, s);
-    expect(s.setAnimationStateMachine).not.toHaveBeenCalled();
+    expect(s.setAnimationParam).not.toHaveBeenCalled();
   });
 
   // The parameter name comes off a user script and indexes a record.
   it('does not resolve an inherited key as an existing parameter', () => {
     const s = machineStore({ speed: { type: 'float', value: 0 } });
     run('set_sprite_anim_param', { entityId: 'hero', paramName: '__proto__', value: 1 }, s);
-    expect(s.setAnimationStateMachine).not.toHaveBeenCalled();
+    expect(s.setAnimationParam).not.toHaveBeenCalled();
   });
 });
 

@@ -47,6 +47,7 @@ The `.forge` file is a JSON document containing:
 - Scene name and metadata
 - All entities with their components (transforms, materials, lights, physics, audio, scripts, particles, etc.)
 - Asset references
+- Tilesets
 - Input bindings
 - Environment settings
 - Post-processing settings
@@ -108,6 +109,15 @@ Files can come from anyone, so the UI is checked on load. A widget without an id
 
 What scripts do to the UI during Play (`forge.ui`) is kept apart from what was authored. It is never saved, and it is dropped when Play stops. Once a script has changed the UI, edits made in the UI builder during that Play session are kept but appear in the game only after Stop.
 
+### Sprite animation and tilesets
+A sprite's sheet, its animator and its animation state machine are saved with the entity, as `spriteSheetData`, `spriteAnimatorData` and `animationStateMachineData`. They are also kept when a delete is undone and when the entity is duplicated, arrayed or made from a prefab. Tilesets are saved in the top-level `tilesets` key by asset id, and opening a scene replaces the tilesets of the scene that was open before.
+
+The file holds what you set up, not the moment you saved. The frame on screen and the state that a state machine has reached are not saved, so a reopened scene starts each animation from its first settings, as it does when you press Stop. What a script, the AI or the panel changes during Play is dropped on Stop.
+
+The keys are optional and need no `formatVersion` change. A file saved before they existed opens as before, without sheets, animators, state machines or tilesets. The images are not in the file: a sheet or a tileset names its image by asset id. When the image is missing, the sprite or the tilemap is blank, and the tileset panel says that the image is not available. Its settings are kept.
+
+A number too large for the engine is replaced by a usable one when a scene is loaded, and refused when it is set.
+
 ### Dialogue
 The dialogue trees are stored in the top-level `dialogue` key, as a JSON string: `{"version":1,"trees":{…}}`, by tree id. The engine ignores the key, so the editor adds the trees to every save and reads them back on every load: the `.forge` download, auto-save, cloud save and checkpoints. A file with no `dialogue` key has none.
 
@@ -120,7 +130,7 @@ Files can come from anyone, so the trees are checked on load. A tree that cannot
 What the game does to a tree's variables during Play, through action nodes or `forge.dialogue.setVariable`, lasts until Play stops. It is never saved. While the game runs, a dialogue keeps at most 1,000 items (`items`) and the latest 1,000 triggered events. Items past that are left out during Play only; the saved list is not changed.
 
 ## Auto-Save
-While a project has unsaved edits, the editor keeps a recovery copy in the browser, at most 30 seconds old. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play. The last one can miss what you changed in the seconds before Play.
+While a project has unsaved edits, the editor keeps a recovery copy in the browser: two seconds after your last edit, and at least every 30 seconds while you go on editing. If the tab closes before you save, the editor offers that copy when you open the project again. No copy is made during Play. The last one can miss what you changed in the two seconds before Play.
 
 ## Cloud Storage
 With a SpawnForge account, projects are stored in the cloud. **Save** (Ctrl+S) stores the whole project: all its scenes, with their names, their order and the start scene, and its menus and conversations. Opening the project on another computer brings all of it back.

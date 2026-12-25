@@ -3,6 +3,7 @@
  */
 
 import { useEditorStore, type ParticleData } from '@/stores/editorStore';
+import { applyWhenPrimary } from './primaryGate';
 import type { SetFn, GetFn } from './types';
 
 export function handleParticleEvent(
@@ -14,7 +15,9 @@ export function handleParticleEvent(
   switch (type) {
     case 'PARTICLE_CHANGED': {
       const payload = data as { entityId: string; enabled: boolean; particle: ParticleData | null };
-      useEditorStore.getState().setEntityParticle(payload.entityId, payload.particle, payload.enabled);
+      applyWhenPrimary(payload.entityId, () => {
+        useEditorStore.getState().setEntityParticle(payload.entityId, payload.particle, payload.enabled);
+      });
       return true;
     }
 

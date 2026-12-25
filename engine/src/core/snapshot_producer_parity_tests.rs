@@ -290,6 +290,18 @@ const FRESH_SPAWN_EXEMPT: &[(&str, &str)] = &[
         "skeletal_animations",
         "no SkeletalAnimation2d is inserted at spawn",
     ),
+    (
+        "sprite_sheet_data",
+        "no SpriteSheetData is inserted at spawn; a sheet is set on the sprite afterwards",
+    ),
+    (
+        "sprite_animator_data",
+        "no SpriteAnimatorData is inserted at spawn",
+    ),
+    (
+        "animation_state_machine_data",
+        "no AnimationStateMachineData is inserted at spawn",
+    ),
     ("lod_data", "no LodData is inserted at spawn"),
 ];
 
@@ -664,6 +676,7 @@ const SCENE_FILE_PARTS: &[(&str, DuringPlay)] = &[
     // The engine always writes `None`: the editor adds the UI to the file.
     ("game_ui", DuringPlay::Live(&[])),
     ("custom_wgsl_source", DuringPlay::Live(&["set_custom_wgsl_source"])),
+    ("tilesets", DuringPlay::Live(&["set_tileset", "remove_tileset"])),
 ];
 
 /// A new part of the scene file, or a new script command, must not let a game change

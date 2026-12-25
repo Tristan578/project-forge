@@ -604,7 +604,7 @@ const spriteAnimHandlers: Record<string, ToolHandler> = {
         return { success: false, error: `No animation state machine for entity ${entityId}` };
       }
 
-      const existingParam = existing.parameters[paramName];
+      const existingParam = ownEntry(existing.parameters, paramName);
       let updatedParam: AnimParamData;
 
       if (existingParam) {
@@ -626,10 +626,9 @@ const spriteAnimHandlers: Record<string, ToolHandler> = {
         }
       }
 
-      ctx.store.setAnimationStateMachine(entityId, {
-        ...existing,
-        parameters: { ...existing.parameters, [paramName]: updatedParam },
-      });
+      if (ctx.store.setAnimationParam(entityId, paramName, updatedParam) === false) {
+        return { success: false, error: `The engine refused the value for parameter "${paramName}"` };
+      }
 
       return { success: true, result: { message: `Set parameter "${paramName}"` } };
     } catch (err) {

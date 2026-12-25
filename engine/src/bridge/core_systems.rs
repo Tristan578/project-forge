@@ -21,6 +21,8 @@ use crate::core::gizmo::ActiveGizmoMode;
 use crate::core::pending::EntityType;
 use crate::core::selection::{Selection, SelectionChangedEvent};
 #[cfg(not(feature = "runtime"))]
+use crate::core::selection::SelectionReported;
+#[cfg(not(feature = "runtime"))]
 use crate::core::scene_graph::SceneGraphCache;
 use crate::core::history::HistoryStack;
 use crate::core::material::MaterialData;
@@ -100,7 +102,7 @@ pub(super) fn apply_mode_change_requests(
     )>,
     script_audio_query: Query<(&EntityId, Option<&ScriptData>, Option<&AudioData>, Option<&AudioEnabled>, Option<&ChildOf>, Option<&Children>)>,
     reverb_particle_shader_query: Query<(&EntityId, Option<&ReverbZoneData>, Option<&ReverbZoneEnabled>, Option<&ParticleData>, Option<&ParticleEnabled>, Option<&ShaderEffectData>)>,
-    csg_sprite_physics2d_query: Query<(&EntityId, Option<&crate::core::csg::CsgMeshData>, Option<&crate::core::sprite::SpriteData>, Option<&Physics2dData>, Option<&Physics2dEnabled>, Option<&PhysicsJoint2d>)>,
+    csg_sprite_physics2d_query: Query<(&EntityId, Option<&crate::core::csg::CsgMeshData>, Option<&crate::core::sprite::SpriteData>, Option<&Physics2dData>, Option<&Physics2dEnabled>, Option<&PhysicsJoint2d>, Option<&crate::core::sprite::SpriteSheetData>, Option<&crate::core::sprite::SpriteAnimatorData>, Option<&crate::core::sprite::AnimationStateMachineData>)>,
     procedural_joint_game_query: Query<(&EntityId, Option<&crate::core::procedural_mesh::ProceduralMeshData>, Option<&crate::core::physics::JointData>, Option<&GameComponents>, Option<&GameCameraData>, Option<&ActiveGameCamera>)>,
     tilemap_skeleton2d_query: Query<(&EntityId, Option<&crate::core::tilemap::TilemapData>, Option<&crate::core::tilemap::TilemapEnabled>, Option<&crate::core::skeleton2d::SkeletonData2d>, Option<&crate::core::skeleton2d::SkeletonEnabled2d>, Option<&crate::core::skeletal_animation2d::SkeletalAnimation2d>, Option<&crate::core::lod::LodData>, Option<&crate::core::terrain::TerrainData>, Option<&crate::core::terrain::TerrainMeshData>, Option<&crate::core::animation_clip::AnimationClipData>)>,
     runtime_query: Query<Entity, With<crate::core::engine_mode::RuntimeEntity>>,
@@ -240,6 +242,7 @@ pub(super) fn apply_selection_requests(
                 }
                 pending_commands::SelectionMode::Toggle => {
                     selection.toggle(entity, request.entity_id.clone());
+                    selection.repick_primary(|e| query.get(e).ok().map(|(_, id, _)| id.0.clone()));
                 }
             }
 
@@ -265,9 +268,10 @@ pub(super) fn apply_selection_requests(
 pub(super) fn emit_transform_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &Transform)>,
+    mut reported: MessageReader<SelectionReported>,
 ) {
-    // Only run when Selection resource changes
-    if !selection.is_changed() {
+    let just_reported = reported.read().count() > 0;
+    if !selection.is_changed() && !just_reported {
         return;
     }
 
@@ -327,6 +331,7 @@ pub(super) fn handle_picking_pressed(
 pub(super) fn process_pick_buffer(
     mut pick_buffer: ResMut<PickBuffer>,
     mut selection: ResMut<Selection>,
+    ids: Query<&EntityId>,
     mut selection_events: MessageWriter<SelectionChangedEvent>,
 ) {
     if pick_buffer.hits.is_empty() {
@@ -342,6 +347,7 @@ pub(super) fn process_pick_buffer(
 
         if ctrl_held {
             selection.toggle(hit.entity, hit.entity_id.clone());
+            selection.repick_primary(|e| ids.get(e).ok().map(|id| id.0.clone()));
         } else {
             selection.select_one(hit.entity, hit.entity_id.clone());
         }
@@ -360,6 +366,10 @@ pub(super) fn process_pick_buffer(
 #[cfg(not(feature = "runtime"))]
 pub(super) fn emit_selection_events(
     mut events: MessageReader<SelectionChangedEvent>,
+    mut selection: ResMut<Selection>,
+    objects: Query<(Entity, &EntityId)>,
+    mut waiting: Local<bool>,
+    mut reported: MessageWriter<SelectionReported>,
 ) {
     for event in events.read() {
         events::emit_selection_changed(
@@ -367,15 +377,21 @@ pub(super) fn emit_selection_events(
             event.primary_id.clone(),
             event.primary_name.clone(),
         );
+        *waiting = true;
+    }
+
+    if *waiting && Selection::primary_is_ready(&mut selection, &objects) {
+        reported.write(SelectionReported);
+        *waiting = false;
     }
 }
 
-/// System that emits scene graph updates when the graph is dirty.
+/// System that emits scene graph updates when the graph is dirty, or its listener is new.
 #[cfg(not(feature = "runtime"))]
 pub(super) fn emit_scene_graph_updates(
     mut cache: ResMut<SceneGraphCache>,
 ) {
-    if cache.dirty && events::has_event_callback() {
+    if events::has_event_callback() && (events::take_callback_is_new() || cache.dirty) {
         events::emit_scene_graph_update(&cache.data);
         cache.dirty = false;
     }

@@ -16,7 +16,7 @@ use crate::bridge::events;
 // already carry `#[cfg(not(feature = "runtime"))]`.
 // `events` stays ungated — `emit_play_tick_system` is always-active.
 #[cfg(not(feature = "runtime"))]
-use crate::bridge::{Selection, SelectionChangedEvent};
+use crate::bridge::{Selection, SelectionReported};
 
 use crate::core::play_tick_delta::{CachedEntityState, PlayTickDeltaCache};
 
@@ -314,7 +314,7 @@ pub(super) fn emit_script_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &ScriptData), Changed<ScriptData>>,
     selection_query: Query<(&EntityId, Option<&ScriptData>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {

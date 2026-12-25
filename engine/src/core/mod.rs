@@ -36,6 +36,7 @@ pub mod entity_factory;
 pub mod entity_id;
 pub mod entity_tree;
 pub mod environment;
+pub mod finite;
 pub mod game_camera;
 pub mod game_components;
 pub mod gizmo;
@@ -98,6 +99,7 @@ pub mod snap;
 /// with the file rather than with this declaration.
 mod snapshot_producer_parity_tests;
 pub mod sprite;
+pub mod sprite_animation;
 pub mod system_timing;
 pub mod teleport;
 pub mod terrain;

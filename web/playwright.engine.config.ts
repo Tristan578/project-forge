@@ -100,9 +100,9 @@ export default defineConfig({
   // and shares a single engine boot for all transitions under the default cap.
   // e2e/engine/saveWhileTyping.spec.ts (#10643) types a value, presses Ctrl+S and
   // opens the saved file in a new page: two engine boots under the default cap.
-  // e2e/engine/gameUiPersistence.spec.ts (#10557, #10562, #10571, #10563, #10570) saves a
-  // HUD, a dialogue tree, a HUD that two scenes share, and a scripted game that it then plays,
-  // in a test each, reloads the page and opens it again: two engine boots for each, under the
+  // e2e/engine/gameUiPersistence.spec.ts (#10557, #10562, #10571, #10563, #10570, #10559) saves a
+  // HUD, a dialogue tree, a HUD that two scenes share, a scripted game that it then plays, and
+  // a sprite animation with a tileset, in a test each, reloads the page and opens it again: two engine boots for each, under the
   // default cap. One more plays a Dialogue Trigger: one boot.
   // e2e/engine/openProject.spec.ts (#10659) opens the project page, not /dev: the only spec
   // here in which a stored scene waits for the engine. Two boots, for the reload.
@@ -114,12 +114,16 @@ export default defineConfig({
   // union: one engine boot each, under the default cap.
   // e2e/engine/stopRestores.spec.ts (#10608) lets a script delete a child and presses
   // Stop: one engine boot, under the default cap.
+  // e2e/engine/sceneChanged.spec.ts (#10628) checks that an idle scene sends no graph and that
+  // edits mark it as unsaved: two tests with one engine boot each, under the default cap.
   // e2e/engine/saveDuringPlay.spec.ts (#10615) saves while a script changes the scene,
   // while the game is paused, and after Stop: one engine boot, under the default cap.
   // e2e/engine/playerStands.spec.ts (#10666) presses Play six times on the first game of
   // a beginner: one engine boot, under the default cap. PLAY_PRESSES=50 is the full proof.
   // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:
   // one engine boot, under the default cap.
+  // e2e/engine/inspectorOwnObject.spec.ts (#10665) selects one object after another and
+  // gives both physics: one engine boot, under the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,

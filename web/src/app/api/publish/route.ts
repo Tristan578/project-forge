@@ -268,7 +268,7 @@ async function POST_impl(request: NextRequest) {
   if (isTooBigToSend(publishedScene)) {
     return NextResponse.json({
       error: `This scene, with the menus and conversations of the project, is too big for a published game. Together they can have ${SCENE_LIMITS.bytesPerRequest / 1_000_000} MB. `
-        + 'Make the scene smaller, or remove large terrains and meshes, save the project and publish again.',
+        + 'Make the scene smaller, remove large terrains and meshes, or shorten its menus and conversations. Then save the project and publish again.',
       code: 'GAME_TOO_BIG',
     }, { status: 413 });
   }
@@ -276,7 +276,8 @@ async function POST_impl(request: NextRequest) {
   // A picture of another scene would show something that is not published. An editor from before
   // does not say which one it shows: that is the scene to publish only in a project without a list.
   const publishedId = readSceneId(startScene);
-  const isOfThisScene = body.thumbnailSceneId === undefined ? project.scenes === null : project.scenes === null || body.thumbnailSceneId === publishedId;
+  const isOfThisScene = body.thumbnailSceneId === undefined ? project.scenes === null
+    : body.thumbnailSceneId === publishedId || (project.scenes === null && publishedId === null);
   if (!isOfThisScene) thumbnail = null;
   if (thumbnail === null && previous && publishedId !== null) {
     // The game keeps the picture that it has of the same scene.

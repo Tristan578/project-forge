@@ -118,6 +118,10 @@ describe('saving a project', () => {
     expect(await storedVersions()).toEqual(['a', 'b']);
   });
 
+  it('knows the project by its id in capitals, too', async () => {
+    expect(await storeSceneVersion(ana.id, id.toUpperCase(), v('d'), scene('x'))).toBe('stored');
+  });
+
   it('does nothing for anyone else', async () => {
     expect(await saveProject(ben.id, id, save({ scenes: LIST.slice(0, 2) }))).toEqual({ status: 'not_found' });
     expect(await storeSceneVersion(ben.id, id, v('d'), scene('x'))).toBe('not_found');

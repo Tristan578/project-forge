@@ -90,6 +90,8 @@ paths:
 | `scripting.rs` | `ScriptData` (metadata — execution is JS-side Web Worker) |
 | `post_processing.rs` | `PostProcessingSettings` (Bloom, ChromAb, ColorGrade, Sharpen) |
 | `particles.rs` | `ParticleData`/`ParticleEnabled`, 9 presets |
+| `sprite_animation.rs` | Sprite sheet slicing, frame playback, animation state machines. Playback is kept apart from the authored components |
+| `finite.rs` | Replaces numbers too large for `f32` when a scene loads, so that the next save does not write `null` |
 | `asset_manager.rs` | `AssetRef`, `AssetRegistry`, `TextureHandleMap` |
 | `scene_file.rs` | `SceneName`, `.forge` format serialization |
 
