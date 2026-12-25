@@ -122,7 +122,10 @@ const CAMERA_MODES_REQUIRING_TARGET: ReadonlySet<GameCameraMode> = new Set<GameC
   'orbital',
 ]);
 
-/** Whether `mode` is inert unless `targetEntity` names a live entity. */
+/**
+ * Whether `mode` tracks an object. Without `targetEntity` the engine takes the player
+ * (#10824), so such a camera stands still only in a game that has none.
+ */
 export function cameraModeNeedsTarget(mode: GameCameraMode): boolean {
   return CAMERA_MODES_REQUIRING_TARGET.has(mode);
 }
