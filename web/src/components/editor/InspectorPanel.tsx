@@ -56,6 +56,7 @@ export const InspectorPanel = memo(function InspectorPanel() {
   const sceneEmpty = useEditorStore((s) => s.sceneGraph.rootIds.length === 0);
   const primaryName = useEditorStore((s) => s.primaryName);
   const primaryTransform = useEditorStore((s) => s.primaryTransform);
+  const engineMode = useEditorStore((s) => s.engineMode);
   const primaryLight = useEditorStore((s) => s.primaryLight);
   const updateTransform = useEditorStore((s) => s.updateTransform);
   const renameEntity = useEditorStore((s) => s.renameEntity);
@@ -228,6 +229,17 @@ export const InspectorPanel = memo(function InspectorPanel() {
         <h2 className="mb-4 text-sm font-semibold text-zinc-300">Scene Settings</h2>
         <SceneSettings />
         <InputBindingsPanel />
+      </div>
+    );
+  }
+
+  // While a game runs, the engine reports nothing about a newly selected object. The
+  // sections would show an object without parts: an unticked Physics box, for example.
+  if ((engineMode === 'play' || engineMode === 'paused') && !primaryTransform) {
+    return (
+      <div role="region" aria-label="Inspector" className="flex h-full flex-col bg-zinc-900 px-3 py-4 overflow-y-auto">
+        <h2 className="mb-4 text-sm font-semibold text-zinc-300">{primaryName ?? 'Inspector'}</h2>
+        <p className="text-xs text-zinc-400">The details of this object come back when you press Stop.</p>
       </div>
     );
   }

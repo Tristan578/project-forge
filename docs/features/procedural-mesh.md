@@ -109,7 +109,10 @@ Merge multiple mesh entities into a single entity:
 ## Tips
 - Array creates independent copies — modify the original and re-array for changes
 - Lathe profiles should start from the bottom (Y=0) and go up
-- Combine merges geometry permanently — use undo if you need to separate again
+- Combine deletes the original entities, unless you pass `deleteSources: false`. Their children move under the combined entity and keep their place in the world. If an original has a different scale on each axis, a rotated child of it can change shape slightly
+- Lights, imported models and other entities without a shape of their own are left out of a combine. They stay in the scene, and the editor names them. With fewer than two shapes, Combine does nothing and says why
+- The combined entity is always at the top level of the hierarchy, also when an original was inside another object
+- Combine merges geometry permanently — use undo if you need to separate again. Undo brings the original entities back, with their children
 - All procedural operations support **undo/redo**
 
 ## Related

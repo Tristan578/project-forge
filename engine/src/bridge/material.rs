@@ -26,7 +26,7 @@ use crate::core::{
     shader_effects::ForgeShaderExtension,
 };
 #[cfg(not(feature = "runtime"))]
-use crate::bridge::{events, Selection, SelectionChangedEvent};
+use crate::bridge::{events, Selection, SelectionReported};
 
 /// System that emits material data when the primary selection has a MaterialData component.
 #[cfg(not(feature = "runtime"))]
@@ -34,7 +34,7 @@ pub(super) fn emit_material_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &MaterialData), Changed<MaterialData>>,
     selection_query: Query<(&EntityId, &MaterialData)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {
@@ -59,7 +59,7 @@ pub(super) fn emit_light_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &LightData), Changed<LightData>>,
     selection_query: Query<(&EntityId, &LightData)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {
@@ -348,26 +348,10 @@ pub(super) fn apply_post_processing_updates(
     mut settings: ResMut<PostProcessingSettings>,
 ) {
     for update in pending.post_processing_updates.drain(..) {
-        if let Some(bloom) = update.bloom {
-            settings.bloom = bloom;
-        }
-        if let Some(ca) = update.chromatic_aberration {
-            settings.chromatic_aberration = ca;
-        }
-        if let Some(cg) = update.color_grading {
-            settings.color_grading = cg;
-        }
-        if let Some(sharp) = update.sharpening {
-            settings.sharpening = sharp;
-        }
-        if let Some(ssao) = update.ssao {
-            settings.ssao = ssao;
-        }
-        if let Some(dof) = update.depth_of_field {
-            settings.depth_of_field = dof;
-        }
-        if let Some(mb) = update.motion_blur {
-            settings.motion_blur = mb;
+        match update.change.apply_to(&*settings, &PostProcessingSettings::all_effects()) {
+            Ok(changed) => *settings = changed,
+            // The command checked the types already.
+            Err(error) => tracing::warn!("update_post_processing was not applied: {error}"),
         }
 
         // Emit event back to React with full state
@@ -503,7 +487,7 @@ pub(super) fn emit_shader_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &ShaderEffectData), Changed<ShaderEffectData>>,
     selection_query: Query<(&EntityId, Option<&ShaderEffectData>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {

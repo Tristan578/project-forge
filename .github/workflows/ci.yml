@@ -57,12 +57,13 @@ jobs:
       # Read by scripts/ci-tree-already-validated.sh on a push to main.
       pull-requests: read
       checks: read
-      # Read by scripts/resolve-ci-diff-range.sh for a manual run on main.
+      # Read by scripts/resolve-ci-diff-range.sh: on which commit of main CI last passed.
       actions: read
     outputs:
       needs-web: ${{ steps.changes.outputs.web }}
       needs-web-build-inputs: ${{ steps.changes.outputs.web-build-inputs }}
       needs-engine: ${{ steps.changes.outputs.engine }}
+      needs-engine-build: ${{ steps.changes.outputs.engine-build }}
       needs-mcp: ${{ steps.changes.outputs.mcp }}
       needs-ci: ${{ steps.changes.outputs.ci }}
       needs-docs: ${{ steps.changes.outputs.docs }}
@@ -289,8 +290,19 @@ jobs:
           # scripts/resolve-ci-diff-range.sh can say so.
           if [ "$PROVEN" = "true" ]; then player=false; fi
 
+          # "WASM Build" takes about 20 minutes, so it runs only for the files it is made of.
+          # The same rules as for the player: the list is in the script, whose test derives it
+          # from the job and the Rust sources, and no answer fails this step. CI Success
+          # accepts a skipped build only with this output at false.
+          engine_build=$(node scripts/engine-build-changes.mjs <<<"$CHANGED") || engine_build=""
+          case "$engine_build" in true|false) ;; *) echo "::error::scripts/engine-build-changes.mjs did not say whether the engine has to be built."; exit 1 ;; esac
+          if [ "$PROVEN" = "true" ]; then engine_build=false; fi
+
+          # engine_build too: WASM Build is a job of Quality Gates, which runs only for
+          # any_code. A merge and its revert give an empty list, for which the engine is
+          # built, and CI Success would miss that build if Quality Gates were left out.
           any_code=false
-          if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
+          if [ "$web" = "true" ] || [ "$engine" = "true" ] || [ "$engine_build" = "true" ] || [ "$mcp" = "true" ] || [ "$ci" = "true" ] || [ "$docs" = "true" ] || [ "$design" = "true" ]; then
             any_code=true
           fi
 
@@ -298,6 +310,7 @@ jobs:
             echo "web=$web"
             echo "web-build-inputs=$web_build_inputs"
             echo "engine=$engine"
+            echo "engine-build=$engine_build"
             echo "mcp=$mcp"
             echo "ci=$ci"
             echo "docs=$docs"
@@ -316,7 +329,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
           echo "Changed paths detected:"
-          echo "  web=$web engine=$engine mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory player=$player any-code=$any_code"
+          echo "  web=$web engine=$engine engine-build=$engine_build mcp=$mcp ci=$ci docs=$docs design=$design hooks=$hooks deps=$deps agentic=$agentic onboarding=$onboarding codex=$codex ghaw=$ghaw api=$api skills=$skills observatory=$observatory player=$player any-code=$any_code"
           if [ "$any_code" = "false" ] && [ "$hooks" = "false" ] && [ "$deps" = "false" ] && [ "$api" = "false" ] && [ "$skills" = "false" ] && [ "$observatory" = "false" ] && [ "$player" = "false" ]; then
             echo "No relevant changes — downstream jobs will be skipped"
           fi
@@ -330,7 +343,7 @@ jobs:
     with:
       web-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-web) }}
       web-build-inputs-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-web-build-inputs) }}
-      engine-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-engine) }}
+      engine-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-engine-build) }}
       mcp-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-mcp) }}
       ci-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-ci) }}
       design-changed: ${{ fromJSON(needs.ci-gate.outputs.needs-design) }}

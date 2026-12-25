@@ -72,6 +72,7 @@ fn handle_csg(payload: serde_json::Value, operation: CsgOperation) -> super::Com
         operation,
         delete_sources,
         result_name,
+        request_id: super::scene::parse_request_id(&payload, "csg")?,
     };
 
     if queue_csg_from_bridge(request) {
@@ -420,11 +421,14 @@ fn handle_array_entity(payload: serde_json::Value) -> super::CommandResult {
 #[serde(rename_all = "camelCase")]
 struct CombineMeshesPayload {
     entity_ids: Vec<String>,
-    delete_sources: bool,
+    /// Deletes them by default, as the manifest says. The Combine button and the
+    /// chat send no value, which can arrive as null.
+    delete_sources: Option<bool>,
     name: Option<String>,
 }
 
 fn handle_combine_meshes(payload: serde_json::Value) -> super::CommandResult {
+    let request_id = super::scene::parse_request_id(&payload, "combine_meshes")?;
     let data: CombineMeshesPayload = serde_json::from_value(payload)
         .map_err(|e| format!("Invalid combine_meshes payload: {}", e))?;
 
@@ -434,8 +438,9 @@ fn handle_combine_meshes(payload: serde_json::Value) -> super::CommandResult {
 
     let request = CombineRequest {
         entity_ids: data.entity_ids,
-        delete_sources: data.delete_sources,
+        delete_sources: data.delete_sources.unwrap_or(true),
         name: data.name,
+        request_id,
     };
 
     if queue_combine_from_bridge(request) {
@@ -797,5 +802,40 @@ mod terrain_command_tests {
         assert_eq!(sculpt.position, [3.0, -4.0]);
         assert_eq!(sculpt.radius, 2.5);
         assert_eq!(sculpt.strength, -1.5);
+    }
+}
+
+#[cfg(test)]
+mod combine_tests {
+    use super::dispatch;
+    use crate::core::pending::{register_pending_commands, unregister_pending_commands, PendingCommands};
+    use serde_json::json;
+
+    /// Clears the thread-local pointer even if the test panics.
+    struct PendingGuard;
+
+    impl Drop for PendingGuard {
+        fn drop(&mut self) {
+            unregister_pending_commands();
+        }
+    }
+
+    #[test]
+    fn combine_deletes_its_sources_unless_told_not_to() {
+        let mut pending = PendingCommands::default();
+        register_pending_commands(&mut pending as *mut _);
+        let guard = PendingGuard;
+        for payload in [
+            json!({"entityIds": ["a", "b"]}),
+            json!({"entityIds": ["a", "b"], "deleteSources": null, "name": null}),
+            json!({"entityIds": ["a", "b"], "deleteSources": true}),
+            json!({"entityIds": ["a", "b"], "deleteSources": false}),
+        ] {
+            let result = dispatch("combine_meshes", &payload).expect("a known command");
+            assert!(result.is_ok(), "{payload} was refused: {result:?}");
+        }
+        drop(guard);
+        let deletes: Vec<bool> = pending.combine_requests.iter().map(|r| r.delete_sources).collect();
+        assert_eq!(deletes, [true, true, true, false]);
     }
 }
