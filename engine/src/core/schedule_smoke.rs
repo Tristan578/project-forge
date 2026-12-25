@@ -1326,6 +1326,15 @@ fn modifiers_around(code: &[u8], mut at: usize) -> String {
     }
 }
 
+/// The view goes to whole pixels last, after it has followed the player and stopped at its
+/// limits. The bridge is only compiled for the web, so this reads its source (#10773).
+#[test]
+fn the_view_goes_to_whole_pixels_last() {
+    let code: String = bridge_code_without_comments().split_whitespace().collect();
+    let registration = "(sprite::clamp_camera_2d_bounds,core::camera_2d::hold_view_on_pixels).chain().after(core::camera_2d::follow_with_2d_camera).in_set(PlaySystemSet)";
+    assert_eq!(code.matches(registration).count(), 1);
+}
+
 /// A system that writes the scene, and has no order against the change of mode, runs
 /// before or after it as it happens. Before Play its edit then misses the snapshot, and
 /// at Stop it changes the restored scene (#10641, #10658). So a new system of the bridge
