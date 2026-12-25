@@ -19,7 +19,7 @@ With nothing selected, the Inspector shows **2D Camera**:
 | Property | Description |
 |---|---|
 | Zoom | Pixels on the screen for one unit of the level. A game made from a description uses 48 |
-| Pixel Perfect | Keeps sprites on whole units while the game runs |
+| Pixel Perfect | The view moves in whole pixels of the screen while the game runs, so still objects do not shimmer |
 | Bounds | How far the view may move. Off: it follows everywhere |
 
 They are saved with the scene. In Play the view follows what the active [game camera](./game-cameras.md) follows.
