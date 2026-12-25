@@ -1230,7 +1230,7 @@ const NO_PLACE_NEEDED: &[(&str, &[&str])] = &[
     (
         "only sends events",
         &[
-            "render_errors::emit_render_error_reports", "scripts::emit_play_tick_system", "game::emit_game_events_system",
+            "render_errors::emit_render_error_reports", "render_errors::emit_command_error_reports", "scripts::emit_play_tick_system", "game::emit_game_events_system",
             "game::emit_character_grounded_system", "game::emit_character_controller_diagnostics_system",
             "query::emit_quality_on_change", "skeleton2d::emit_skeletal_animation2d_changes", "audio::apply_audio_playback",
             "performance::collect_performance_metrics", "edit_mode::emit_edit_mode_selection",
@@ -1389,7 +1389,8 @@ fn every_bridge_system_has_a_place_around_the_mode_change() {
 }
 
 /// The systems in `NO_PLACE_NEEDED` can run before the restore, which removes what the
-/// game made. A plain `insert` on such an object ends the engine when it is applied, and
+/// game made. A plain `insert` on such an object ends a debug build when it is applied (a
+/// release build for the web skips it and reports it: `core::command_errors`), and
 /// a child that is spawned for it stays in the scene without a parent.
 #[test]
 fn a_system_without_a_place_expects_that_its_object_is_gone() {

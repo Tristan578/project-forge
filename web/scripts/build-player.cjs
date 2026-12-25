@@ -17,16 +17,20 @@ const { bundleScriptWorker } = require('./sandbox-worker-loader.cjs');
 const WEB_ROOT = path.join(__dirname, '..');
 const SOURCE = path.join(WEB_ROOT, 'src', 'player');
 const OUTPUT = path.join(WEB_ROOT, 'player-dist');
+const WORKER = path.join(SOURCE, 'scriptWorkerEntry.ts');
 
 /**
  * @param {string} build The build id, a directory name: a commit in a deployment.
  * @param {string} [output] The directory to write it under.
+ * @param {{ workerPlugins?: import('esbuild').Plugin[] }} [options] For tests, which take a second layer away.
  * @returns {Promise<{ directory: string, inputs: string[], workerInputs: string[] }>} Where it is, and the files of our own in player.js and in script-worker.js.
  */
-async function buildPlayer(build, output = OUTPUT) {
+async function buildPlayer(build, output = OUTPUT, { workerPlugins = [] } = {}) {
   // The same rule as in src/lib/play/playerOrigin.ts and infra/player-host/worker.js.
   if (!/^(?!\.+$)[A-Za-z0-9._-]{1,64}$/.test(build)) throw new Error(`build-player: "${build}" is not a build id`);
   const directory = path.join(output, build);
+  // Readable in the browser's tools on this machine. A deployment never uses this name.
+  const dev = build === 'dev';
   const [player, worker] = await Promise.all([
     esbuild.build({
       absWorkingDir: WEB_ROOT,
@@ -35,7 +39,8 @@ async function buildPlayer(build, output = OUTPUT) {
       format: 'iife',
       platform: 'browser',
       target: 'es2022',
-      minify: true,
+      minify: !dev,
+      sourcemap: dev && 'inline',
       legalComments: 'none',
       write: false,
       metafile: true,
@@ -43,7 +48,7 @@ async function buildPlayer(build, output = OUTPUT) {
       // The page sends the engine's address, so the bundle needs no settings.
       define: { 'process.env.NEXT_PUBLIC_ENGINE_CDN_URL': '""', 'process.env.NEXT_PUBLIC_ENGINE_VERSION': '""' },
     }),
-    bundleScriptWorker(),
+    bundleScriptWorker({ entry: WORKER, plugins: workerPlugins, minify: !dev, sourcemap: dev && 'inline' }),
   ]);
   await fs.rm(directory, { recursive: true, force: true });
   await fs.mkdir(directory, { recursive: true });

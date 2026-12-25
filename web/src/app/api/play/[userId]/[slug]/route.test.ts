@@ -1,3 +1,4 @@
+vi.mock('@/lib/play/publishedScripts', () => ({ arePublishedScriptsOn: vi.fn(async () => false) }));
 vi.mock('server-only', () => ({}));
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -6,6 +7,7 @@ import path from 'node:path';
 import { NextRequest } from 'next/server';
 import { getDb } from '@/lib/db/client';
 import { rateLimitPublicRoute } from '@/lib/rateLimit';
+import { arePublishedScriptsOn } from '@/lib/play/publishedScripts';
 
 vi.mock('@/lib/db/client');
 vi.mock('@/lib/rateLimit', () => ({
@@ -155,9 +157,15 @@ describe('GET /api/play/[userId]/[slug]', () => {
     expect(await res.json()).toEqual({
       game: {
         id: 'game-1', title: 'A Game', description: 'Fun', slug: 'some-game',
-        version: 3, creatorName: 'GameMaker', sceneData: scene,
+        version: 3, creatorName: 'GameMaker', sceneData: scene, scripts: false,
       },
     });
+  });
+
+  it('says whether published games run their scripts, from the switch', async () => {
+    vi.mocked(arePublishedScriptsOn).mockResolvedValueOnce(true);
+    const { res } = await load([[creatorRow], [{ ...publishedRow, publishedSceneData: { formatVersion: 3, entities: [] } }]]);
+    expect((await res.json()).game.scripts).toBe(true);
   });
 
   it.each(['r2', 'postgres', 'legacy project'])(
