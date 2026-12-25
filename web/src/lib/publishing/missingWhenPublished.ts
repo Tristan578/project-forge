@@ -19,7 +19,7 @@ export interface MissingWhenPublished {
 }
 
 export interface PublishedGamesToday {
-  /** Whether published games run scripts now (`arePublishedScriptsOn`). Menus follow the same switch. */
+  /** Whether published games run scripts now (`arePublishedScriptsOn`). Menus and conversations follow the same switch. */
   scriptsOn: boolean;
 }
 
@@ -88,7 +88,7 @@ export function missingWhenPublished(scene: unknown, { scriptsOn }: PublishedGam
   const screens = ownScreens(scene);
   if (screens.length > 0 && !scriptsOn) say('menus', 'Menus and HUDs do not show in published games yet.');
   const { trees } = parsed(scene.dialogue);
-  if (isRecord(trees) && Object.keys(trees).length > 0) say('conversations', 'Conversations do not show in published games yet.');
+  if (isRecord(trees) && Object.keys(trees).length > 0 && !scriptsOn) say('conversations', 'Conversations do not show in published games yet.');
 
   if (isRecord(scene.musicArrangement) || uses(/\bforge\s*\.\s*audio\b/) || entities.some(({ audioData }) => isRecord(audioData))) {
     say('sound', 'Sound and music do not play in published games yet.');

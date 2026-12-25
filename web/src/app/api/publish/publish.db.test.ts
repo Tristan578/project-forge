@@ -683,6 +683,23 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     expect((await publish(owner, validBody({ projectId, sceneId: 'a' }))).status).toBe(200);
   });
 
+  it('needs the creator to agree that every line of its conversations can be read', async () => {
+    const owner = await seedUser(harness().neonSql, { tier: 'creator' });
+    const projectId = await seedProject(owner.id);
+    const dialogue = JSON.stringify({ version: 1, trees: { talk: { id: 'talk', startNodeId: 'n', nodes: [{ id: 'n', type: 'text', speaker: 'Guard', text: 'Halt!', next: null }] } } });
+    const entities = [{ entityId: 's', scriptData: { source: 'forge.dialogue.start("talk")', enabled: true } }];
+    await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities, dialogue })}::jsonb WHERE id = ${projectId}::uuid`;
+    for (const extra of [{}, { linesArePublic: false }]) {
+      expect(await publish(owner, validBody({ projectId, ...extra }))).toMatchObject({ status: 409, json: { code: 'LINES_NOT_CONFIRMED', error: expect.stringContaining('every line') } });
+    }
+    expect(await stored(owner.id)).toEqual([]);
+    expect((await publish(owner, validBody({ projectId, linesArePublic: true }))).status).toBe(200);
+    expect((await stored(owner.id))[0].published_scene_data).toMatchObject({ playerUi: { keys: { dialogue: expect.stringContaining('Halt!') } } });
+    // One that nothing starts is not sent, so there is nothing to agree to.
+    await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities: [], dialogue })}::jsonb WHERE id = ${projectId}::uuid`;
+    expect((await publish(owner, validBody({ projectId }))).status).toBe(200);
+  });
+
   it('publishes the start scene when another one was open at the last save (#10600)', async () => {
     const owner = await seedUser(harness().neonSql, { tier: 'creator' });
     const projectId = await seedProject(owner.id);

@@ -8,6 +8,7 @@ import { moderateContent } from '@/lib/moderation/contentFilter';
 import { checkTrademark } from '@/lib/moderation/trademarkFilter';
 import { MAX_PLAYER_UI_BYTES, makePlayerUi } from '@/lib/play/playerGameUi';
 import { getSceneToPublish, isTooBigToSend } from '@/lib/projects/scenes';
+import { LINES_ARE_PUBLIC, LINES_ARE_PUBLIC_CODE } from '@/lib/publishing/linesArePublic';
 import { PUBLISH_LIMITS, SCENE_LIMITS } from '@/lib/projects/limits';
 import { PLAYER_UI_KEY, readSceneId, SCENE_ID_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
 import { toPlayerScene } from '@/lib/security/sceneForOthers';
@@ -35,6 +36,8 @@ const publishSchema = z.object({
   tags: z.unknown().optional(),
   // The scene that the game consists of. Without it, the project's start scene (#10600).
   sceneId: z.string().max(64).optional(),
+  // The creator has been told that visitors can read every line of the conversations.
+  linesArePublic: z.boolean().optional(),
 });
 
 // projects.id and published_games.project_id are uuid columns, but publishSchema
@@ -276,6 +279,9 @@ async function POST_impl(request: NextRequest) {
       },
       { status: 413 },
     );
+  }
+  if (playerUi.keys.dialogue !== undefined && body.linesArePublic !== true) {
+    return NextResponse.json({ error: `Nothing was published. ${LINES_ARE_PUBLIC} Publish again and agree to that.`, code: LINES_ARE_PUBLIC_CODE }, { status: 409 });
   }
   // What a remix gets, and what a player gets. Each has to fit in one answer.
   if (isTooBigToSend(ownScene) || isTooBigToSend({ ...toPlayerScene(ownScene), ...playerUi.keys })) {
