@@ -110,6 +110,9 @@ export default defineConfig({
   // it through the real bridge: one engine boot, under the default cap.
   // e2e/engine/stopRestores.spec.ts (#10608) lets a script delete a child and presses
   // Stop: one engine boot, under the default cap.
+  // e2e/tests/generated-2d-game.spec.ts (#10464) builds a 2D game from a design, plays a
+  // platformer and a game seen from above to the win with keys, and opens one again: four
+  // engine boots, under a cap of its own.
   // e2e/engine/hiddenObjects.spec.ts (#10700) lets a script hide and show an object and
   // looks at the picture: one engine boot, under the default cap.
   // e2e/engine/saveDuringPlay.spec.ts (#10615) saves while a script changes the scene,

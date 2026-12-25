@@ -56,9 +56,9 @@ const SCENE_EXPORTED_EVENT = 'forge:scene-exported';
 /**
  * A software renderer draws a few frames a second, and the 2D simulation moves
  * on by at most a sixtieth of a second for each. A leg that takes a player one
- * second can take this test ten.
+ * second can take this test ten. Eight of them fit into the limit of a test.
  */
-const LEG_TIMEOUT_MS = 45_000;
+const LEG_TIMEOUT_MS = 35_000;
 
 /** The same fox and berries, seen from above. */
 const topDown = {
