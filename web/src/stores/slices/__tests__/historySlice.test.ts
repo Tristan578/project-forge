@@ -140,6 +140,25 @@ describe('historySlice', () => {
       expect(commands()).toEqual(['begin_undo_group', 'end_undo_group']);
     });
 
+    it('begins the next one only after the engine has seen the end of the last', async () => {
+      const frames: (() => void)[] = [];
+      vi.stubGlobal('requestAnimationFrame', (callback: () => void) => frames.push(callback));
+      try {
+        const { asOneUndoStep } = store.getState();
+        await asOneUndoStep('First', () => undefined);
+        const second = asOneUndoStep('Second', () => undefined);
+        await Promise.resolve();
+        expect(commands()).toEqual(['begin_undo_group', 'end_undo_group']);
+        while (frames.length > 0) frames.shift()!();
+        await second;
+        expect(commands()).toEqual(['begin_undo_group', 'end_undo_group', 'begin_undo_group', 'end_undo_group']);
+        while (frames.length > 0) frames.shift()!();
+        await Promise.resolve();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('gives up a change that never finishes, and the next one is a step again', async () => {
       vi.useFakeTimers();
       try {

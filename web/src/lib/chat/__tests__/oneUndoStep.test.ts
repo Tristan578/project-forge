@@ -44,6 +44,27 @@ describe('what a tool of the assistant makes is one step of Undo', () => {
     expect(commands()).not.toContain('begin_undo_group');
   });
 
+  it('says what Undo does not bring back, and nothing when it brings back all', async () => {
+    const undo = async (tool: string, input: Record<string, unknown>) => {
+      const answer = await run(tool, input);
+      expect(answer.error).toBeUndefined();
+      return (answer.result as { undo?: string }).undo;
+    };
+    const scene = { entities: [{ name: 'Box', type: 'cube' }] };
+    expect(await undo('create_scene_from_description', scene)).toBeUndefined();
+    expect(await undo('create_scene_from_description', { ...scene, clearExisting: true, environment: { ambientBrightness: 1 } }))
+      .toBe('One Undo takes the objects back, but not: the scene that was there before; light, sky and fog.');
+    expect(await undo('apply_style', { targetEntityIds: [], postProcessing: { bloomEnabled: true } })).toContain('effects such as bloom');
+  });
+
+  // Tools with many commands for one wish. One that is left out needs an Undo for each part.
+  it('holds these tools', () => {
+    expect([...ONE_UNDO_STEP.keys()].sort()).toEqual([
+      'apply_style', 'arrange_entities', 'configure_game_mechanics', 'create_level_layout',
+      'create_scene_from_description', 'setup_character', 'setup_game_from_description',
+    ]);
+  });
+
   it('names only tools that there are', () => {
     expect(ONE_UNDO_STEP.size).toBeGreaterThan(0);
     for (const tool of ONE_UNDO_STEP.keys()) expect(Object.hasOwn(handlerRegistry, tool), tool).toBe(true);

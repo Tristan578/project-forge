@@ -136,6 +136,21 @@ export const ONE_UNDO_STEP: ReadonlyMap<string, string> = new Map([
 ]);
 
 /**
+ * What one Undo does not bring back after such a tool, for the model to tell the creator. The
+ * engine's history holds objects, and none of these settings (#10844).
+ */
+function notUndone(toolName: string, input: Record<string, unknown>): string | undefined {
+  const kept = [
+    toolName === 'create_scene_from_description' && input.clearExisting === true && 'the scene that was there before',
+    (toolName === 'setup_game_from_description' || input.environment !== undefined || input.lighting !== undefined) && 'light, sky and fog',
+    input.postProcessing !== undefined && 'effects such as bloom',
+    toolName === 'setup_game_from_description' && 'the choice between 2D and 3D',
+    (input.inputPreset !== undefined || input.customBindings !== undefined) && 'the controls',
+  ].filter((what) => what !== false);
+  return kept.length === 0 ? undefined : `One Undo takes the objects back, but not: ${kept.join('; ')}.`;
+}
+
+/**
  * Notes which arguments a handler looks at. One that it never looks at is one that it does
  * not know: the assistant wrote `roughness` where the tool has `perceptualRoughness`, and
  * was told that all went well (#10647).
@@ -191,8 +206,12 @@ export async function executeToolCall(
       }
       const { args, unread } = watchArguments(input);
       const step = ONE_UNDO_STEP.get(toolName);
-      const answer = step === undefined ? await handler(args, ctx) : await store.asOneUndoStep(step, () => handler(args, ctx));
-      return withUnreadArguments(answer, toolName, unread());
+      if (step === undefined) return withUnreadArguments(await handler(args, ctx), toolName, unread());
+      const answer = withUnreadArguments(await store.asOneUndoStep(step, () => handler(args, ctx)), toolName, unread());
+      const undo = notUndone(toolName, input);
+      const { result } = answer;
+      if (!answer.success || undo === undefined || typeof result !== 'object' || result === null) return answer;
+      return { ...answer, result: { ...result, undo } };
     }
 
     return { success: false, error: `Unknown tool: ${toolName}` };

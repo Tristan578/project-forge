@@ -104,7 +104,7 @@ export function describeToolAction(
       return `Replace the current scene with the ${quoted(input.templateId, 'chosen')} template`;
     case 'create_scene_from_description':
       return input.clearExisting === true
-        ? 'Delete everything in the scene and build a new one from a description'
+        ? 'Delete everything in the scene and build a new one from a description. Undo does not bring the old scene back'
         : 'Build a scene from a description';
     case 'setup_game_from_description':
       return 'Replace the current project setup with a game built from a description';

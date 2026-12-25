@@ -740,8 +740,12 @@ impl HistoryStack {
 
     /// Forget every step, because another scene takes the place of this one.
     /// A game that is running keeps running, so its steps stay out of the history.
+    ///
+    /// An open group stays open, without what it has collected: the assistant clears the scene
+    /// and builds the new one in one step.
     pub fn clear(&mut self) {
-        *self = Self { dirty: true, playing: self.playing, ..Self::default() };
+        let open_group = self.open_group.take().map(|group| OpenGroup { actions: Vec::new(), ..group });
+        *self = Self { dirty: true, playing: self.playing, open_group, ..Self::default() };
     }
 
     /// Push an action onto the redo stack (after undo).

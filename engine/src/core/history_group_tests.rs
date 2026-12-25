@@ -251,3 +251,41 @@ fn a_group_that_nobody_ends_is_ended_after_ten_seconds_at_any_frame_rate() {
         assert_eq!(app.world().resource::<HistoryStack>().undo_description().as_deref(), Some("Broken"));
     }
 }
+
+#[test]
+fn a_scene_that_is_cleared_inside_a_group_leaves_one_step_for_the_new_one() {
+    let mut app = app();
+    // As `apply_new_scene`, before the commands of the frame.
+    #[derive(Resource)]
+    struct NewScene(bool);
+    app.insert_resource(NewScene(false)).add_systems(
+        Update,
+        (|mut asked: ResMut<NewScene>, mut history: ResMut<HistoryStack>| {
+            if std::mem::take(&mut asked.0) {
+                history.clear();
+            }
+        })
+        .before(apply_spawn_requests),
+    );
+    spawn(&mut app, "old");
+    app.update();
+
+    begin("Create scene");
+    app.world_mut().resource_mut::<NewScene>().0 = true;
+    spawn(&mut app, "a");
+    spawn(&mut app, "b");
+    end();
+    app.update();
+    assert_eq!(next_undo(&app).as_deref(), Some("Create scene"));
+    undo(&mut app);
+    assert_eq!(next_undo(&app), None, "the old scene is not in the history");
+    assert!(app.world_mut().query::<&EntityId>().iter(app.world()).all(|id| id.0 == "old"));
+    // A clear without a group ends nothing.
+    redo(&mut app);
+    app.world_mut().resource_mut::<NewScene>().0 = true;
+    app.update();
+    assert_eq!(next_undo(&app), None);
+    spawn(&mut app, "c");
+    app.update();
+    assert_eq!(next_undo(&app).as_deref(), Some("Create 'c'"));
+}

@@ -79,4 +79,28 @@ test('an object made in five steps is undone and redone as one @engine-smoke', a
   await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().undo(); });
   await expect.poll(there, soon).toBe(0);
   await expect.poll(async () => (await history()).undoDescription, soon).toBe('Add a player');
+
+  // The assistant replaces the whole scene: the end of the old one and all of the new one in one frame.
+  const boxes = await page.evaluate(() => {
+    const { asOneUndoStep, newScene, spawnEntity, updateAmbientLight } = (window.__EDITOR_STORE as Store).getState();
+    return asOneUndoStep('Create scene', () => {
+      if (!newScene()) throw new Error('The engine did not clear the scene');
+      updateAmbientLight({ color: [1, 1, 1], brightness: 1234 });
+      return ['One', 'Two', 'Three'].map((name) => {
+        const box = spawnEntity('cube', name);
+        if (!box) throw new Error(`The engine did not spawn ${name}`);
+        return box;
+      });
+    });
+  });
+  const present = () => page.evaluate((ids) => {
+    const { nodes } = (window.__EDITOR_STORE as Store).getState().sceneGraph;
+    return ids.filter((box) => Object.hasOwn(nodes, box)).length;
+  }, boxes);
+  await expect.poll(present, soon).toBe(3);
+  await expect.poll(async () => (JSON.parse(await save(page)) as { ambientLight: { brightness: number } }).ambientLight.brightness, soon).toBe(1234);
+  await expect.poll(async () => (await history()).undoDescription, soon).toBe('Create scene');
+  await page.evaluate(() => { (window.__EDITOR_STORE as Store).getState().undo(); });
+  await expect.poll(present, soon).toBe(0);
+  await expect.poll(async () => (await history()).canUndo, soon).toBe(false);
 });
