@@ -12,6 +12,7 @@ export const METROIDVANIA_2D_TEMPLATE: GameTemplate = {
   description: 'Exploration platformer. Unlock abilities, save progress, discover secrets.',
   category: '2d_metroidvania',
   difficulty: 'intermediate',
+  completionMode: 'sandbox',
   thumbnail: {
     gradient: 'linear-gradient(135deg, #06b6d4, #0891b2)',
     icon: 'Layers',
