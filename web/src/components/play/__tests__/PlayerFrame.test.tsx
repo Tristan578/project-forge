@@ -6,11 +6,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PLAYER_FRAME_READY_TIMEOUT_MS } from '@/lib/config/timeouts';
+import { trackPublishedGameStopped } from '@/lib/analytics/events';
 import { addBreadcrumb, captureException, captureMessage, setTag } from '@/lib/monitoring/sentry-client';
 import { envelope, PROTOCOL_VERSION, type FrameMessage } from '@/lib/play/playerMessages';
 import { GamePlayer } from '../GamePlayer';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('@/lib/analytics/events', () => ({ trackPublishedGameStopped: vi.fn() }));
 vi.mock('@/lib/monitoring/sentry-client', () => ({
   captureException: vi.fn(), captureMessage: vi.fn(), addBreadcrumb: vi.fn(), setTag: vi.fn(),
 }));
@@ -25,9 +27,9 @@ const say = (message: FrameMessage, from: { origin?: string; source?: Window | n
   }));
 });
 
-async function open() {
+async function open(game: { scripts?: boolean } = { scripts: true }) {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-    ok: true, json: async () => ({ game: { id: '1', title: 'My game', slug: 'g', creatorName: 'Ada', sceneData: SCENE } }),
+    ok: true, json: async () => ({ game: { id: '1', title: 'My game', slug: 'g', creatorName: 'Ada', sceneData: SCENE, ...game } }),
   }));
   render(<GamePlayer userId="u" slug="g" player={PLAYER} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
@@ -63,7 +65,7 @@ describe('a player on its own origin', () => {
     say(READY);
     say(READY);
     expect(post).toHaveBeenCalledExactlyOnceWith(
-      envelope({ type: 'start', title: 'My game', scene: SCENE, engineRoot: PLAYER.engineRoot }), PLAYER.origin,
+      envelope({ type: 'start', title: 'My game', scene: SCENE, engineRoot: PLAYER.engineRoot, scripts: true }), PLAYER.origin,
     );
     expect(screen.queryByText('Loading game...')).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(PLAYER_FRAME_READY_TIMEOUT_MS); });
@@ -77,6 +79,30 @@ describe('a player on its own origin', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     say({ type: 'failed', reason: 'scene' });
     expect(screen.getByRole('alert').textContent).toContain('The scene of this game could not be opened.');
+  });
+
+  it('reports scripts that stopped, and leaves the page as it is', async () => {
+    await open();
+    say(READY);
+    say({ type: 'scripts-stopped', reason: 'unprotected' });
+    expect(captureException).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ phase: 'scripts', reason: 'unprotected' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(frame()).not.toBeNull();
+  });
+
+  it.each(['timeout', 'flood', 'restarts'] as const)('counts a game that its own scripts stopped (%s), and reports no error', async (reason) => {
+    await open();
+    say(READY);
+    say({ type: 'scripts-stopped', reason });
+    expect(trackPublishedGameStopped).toHaveBeenCalledExactlyOnceWith(reason);
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('runs no scripts when the answer does not say that they may run', async () => {
+    await open({});
+    const post = vi.spyOn(frame().contentWindow!, 'postMessage').mockImplementation(() => {});
+    say(READY);
+    expect(post).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'start', scripts: false }), PLAYER.origin);
   });
 
   it('counts its first failure only', async () => {
