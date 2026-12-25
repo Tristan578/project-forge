@@ -10,6 +10,9 @@ vi.mock('@/hooks/useEngine', () => ({
   setPreferredBackend: vi.fn(),
 }));
 
+const askBeforeLosingWork = vi.hoisted(() => vi.fn((_scope: string): true | Promise<boolean> => true));
+vi.mock('@/lib/projects/unsavedWork', () => ({ askBeforeLosingWork }));
+
 import { getActiveEngineBackend, setPreferredBackend } from '@/hooks/useEngine';
 import { RenderErrorNotice, renderErrorNoticeActions } from '../RenderErrorNotice';
 import { useRenderErrorStore } from '@/stores/renderErrorStore';
@@ -41,6 +44,17 @@ describe('RenderErrorNotice', () => {
   afterEach(() => {
     reload.mockRestore();
     cleanup();
+  });
+
+  it.each(['Reload editor', 'Switch to WebGL2 and reload'])('asks about unsaved work first, because saving still works: %s', async (name) => {
+    render(<RenderErrorNotice />);
+    report('deviceLost', 'stopped');
+    for (const isAgreed of [false, true]) {
+      askBeforeLosingWork.mockReturnValueOnce(Promise.resolve(isAgreed));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
+      expect(reload).toHaveBeenCalledTimes(isAgreed ? 1 : 0);
+      expect(setPreferredBackend).toHaveBeenCalledTimes(isAgreed && name !== 'Reload editor' ? 1 : 0);
+    }
   });
 
   it('renders nothing until the engine reports an error', () => {

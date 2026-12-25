@@ -5,8 +5,10 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@/test/utils/componentTestUtils';
-import { waitFor } from '@testing-library/react';
+import { fireEvent, waitFor } from '@testing-library/react';
+import { useRouter } from 'next/navigation';
 import { BillingTab } from '../BillingTab';
+import { useUnsavedWorkStore } from '@/stores/unsavedWorkStore';
 import { useUserStore } from '@/stores/userStore';
 
 vi.mock('@/stores/userStore', () => ({
@@ -30,7 +32,22 @@ function setupUserStore(tier = 'starter', tokenBalance = { total: 1000, monthlyR
   });
 }
 
+const askBeforeLosingWork = vi.hoisted(() => vi.fn(async () => false));
+vi.mock('@/lib/projects/unsavedWork', () => ({ askBeforeLosingWork }));
+
 describe('BillingTab', () => {
+  it.each([true, false])('asks about unsaved work before it goes to the prices only in the editor (%s)', async (isEditor) => {
+    const push = vi.fn();
+    vi.mocked(useRouter).mockReturnValue({ push } as never);
+    useUnsavedWorkStore.setState({ isWatched: isEditor });
+    render(<BillingTab />);
+    fireEvent.click(await screen.findByRole('button', { name: /upgrade/i }));
+    await Promise.resolve();
+    expect(askBeforeLosingWork).toHaveBeenCalledTimes(isEditor ? 1 : 0);
+    expect(push.mock.calls).toEqual(isEditor ? [] : [['/pricing']]);
+    useUnsavedWorkStore.setState({ isWatched: false });
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     setupUserStore();

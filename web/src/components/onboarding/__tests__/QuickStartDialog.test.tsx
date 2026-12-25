@@ -62,6 +62,9 @@ vi.mock('@/stores/editorStore', () => ({
   ),
 }));
 
+const askBeforeLosingWork = vi.hoisted(() => vi.fn((_scope: string): true | Promise<boolean> => true));
+vi.mock('@/lib/projects/unsavedWork', () => ({ askBeforeLosingWork }));
+
 vi.mock('@/stores/workspaceStore', () => ({
   useWorkspaceStore: { getState: () => ({ openPanel: hoisted.openPanel }) },
 }));
@@ -919,6 +922,16 @@ describe('QuickStartDialog', () => {
       await reachPlanReview();
       await userEvent.click(screen.getByRole('button', { name: 'Build it' }));
       expect(runPipelineFromPlan).toHaveBeenCalledTimes(1);
+    });
+
+    it('builds nothing when the author keeps the open scene, and can be pressed again', async () => {
+      askBeforeLosingWork.mockReturnValueOnce(Promise.resolve(false));
+      await reachPlanReview();
+      const build = screen.getByRole('button', { name: 'Build it' });
+      await act(async () => { fireEvent.click(build); });
+      expect(askBeforeLosingWork).toHaveBeenLastCalledWith('scene');
+      expect(runPipelineFromPlan).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Build it' })).toHaveProperty('disabled', false);
     });
 
     it('starts one build however fast "Build it" is pressed twice', async () => {

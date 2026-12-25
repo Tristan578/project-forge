@@ -8,6 +8,9 @@ import { useEditorStore } from '@/stores/editorStore';
 import { usePublishStore } from '@/stores/publishStore';
 import { describeToolAction, type GameToPublish } from '@/lib/chat/approvalSummary';
 import { scriptsOf } from '@/lib/chat/approvalPin';
+import { hasUnsavedMark, saveWork } from '@/lib/projects/unsavedWork';
+import { useScriptDraftStore } from '@/stores/scriptDraftStore';
+import type { UnsavedScope } from '@/stores/unsavedWorkStore';
 import { missingFromGame, MISSING_IN_ANY_GAME } from '@/lib/publishing/gameContents';
 import { describeCorrection, readCorrections } from '@/lib/engine/gameComponentCorrections';
 
@@ -422,6 +425,34 @@ function useGameToPublish({ name, status, approvalPin }: ToolCallStatus): { game
   };
 }
 
+/** The tools that replace what is open, and how much of it. The person is asked when it is not saved. */
+function replacedBy({ name, input }: ToolCallStatus): UnsavedScope | null {
+  if (name === 'restore_checkpoint') return 'project';
+  if (name === 'create_scene_from_description') return input.clearExisting ? 'scene' : null;
+  return name === 'load_scene' || name === 'new_scene' || name === 'load_template' ? 'scene' : null;
+}
+
+/** Saving on the card, so that nobody has to be asked a second time. */
+function SaveBeforeApproving({ scope }: { scope: UnsavedScope }) {
+  useScriptDraftStore();
+  const isUnsaved = useEditorStore((s) => hasUnsavedMark(scope, s));
+  const hasProject = useEditorStore((s) => Boolean(s.projectId));
+  const [isSaving, setIsSaving] = useState(false);
+  if (!isUnsaved && !isSaving) return null;
+  const save = () => {
+    setIsSaving(true);
+    void saveWork(scope).finally(() => setIsSaving(false));
+  };
+  return (
+    <div data-testid="approval-unsaved" className="mb-1.5 text-[11px] text-zinc-300">
+      <p>{scope === 'scene' ? 'The open scene' : 'This project'} has changes that are not saved. If you approve before saving, you are asked about them.</p>
+      <button type="button" onClick={save} disabled={isSaving} className="min-h-11 rounded py-2 pr-3 text-[13px] text-zinc-200 underline disabled:opacity-40">
+        {isSaving ? 'Saving...' : hasProject ? 'Save now' : 'Download now'}
+      </button>
+    </div>
+  );
+}
+
 export function ToolCallCard({
   toolCall,
   onApprove,
@@ -442,6 +473,7 @@ export function ToolCallCard({
   const lookupEntityName = (entityId: string) => sceneNodes[entityId]?.name;
   const publishing = useGameToPublish(toolCall);
   const pin = toolCall.approvalPin;
+  const replacedScope = replacedBy(toolCall);
   const action = describeToolAction(
     toolCall.name,
     !pin?.entityId ? toolCall.input : { ...toolCall.input, entityId: pin.entityId },
@@ -594,6 +626,7 @@ export function ToolCallCard({
                 {action}
               </p>
             )}
+            {replacedScope !== null && <SaveBeforeApproving scope={replacedScope} />}
             {/* Always there, so that a screen reader hears what is put into it. */}
             {toolCall.name === 'publish_game' && (
               <p role="status" className="mb-1.5 text-[11px] text-zinc-300 empty:mb-0">{publishing.isLookingUp ? 'Checking what the published game will lack…' : ''}</p>

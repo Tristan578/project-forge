@@ -325,7 +325,7 @@ Scope: `scene:read` | Token cost: 0
 
 ### `load_scene`
 
-Load a scene from a JSON string (.forge format). Replaces the entire current scene. Its scripts arrive turned off, and the person turns on those they trust in the Scripts panel. UI screens and dialogue trees in it are joined with the project's; see "menus".
+Load a scene from a JSON string (.forge format). Replaces the entire current scene. Its scripts arrive turned off, and the person turns on those they trust in the Scripts panel. UI screens and dialogue trees in it are joined with the project's; see "menus". If the open work has unsaved changes, the person is asked first and may refuse; then nothing changes.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -348,7 +348,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `new_scene`
 
-Clear the current scene and start fresh with default settings. UI screens and dialogue trees belong to the project and are not changed.
+Clear the current scene and start fresh with default settings. UI screens and dialogue trees belong to the project and are not changed. If the open work has unsaved changes, the person is asked first and may refuse; then nothing changes.
 
 **Example:**
 ```json
@@ -710,7 +710,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `restore_checkpoint`
 
-Restore a recovery checkpoint by ID, replacing the active project with its snapshot. Its UI screens and dialogue trees are joined with the project's; see "menus".
+Restore a recovery checkpoint by ID, replacing the active project with its snapshot. Its UI screens and dialogue trees are joined with the project's; see "menus". If the open work has unsaved changes, the person is asked first and may refuse; then nothing changes.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -6526,7 +6526,7 @@ Scope: `ui:read` | Token cost: 0
 
 ### `create_scene_from_description`
 
-Create a complete scene with multiple entities, materials, lights, and positioning from a structured description. Use this instead of calling spawn_entity + update_transform + update_material repeatedly. Claude should convert the user's natural language description into the structured format before calling this tool.
+Create a complete scene with multiple entities, materials, lights, and positioning from a structured description. Use this instead of calling spawn_entity + update_transform + update_material repeatedly. Claude should convert the user's natural language description into the structured format before calling this tool. With clearExisting, when the open scene has unsaved changes, the person is asked first and may refuse; then nothing changes.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -6777,7 +6777,7 @@ Scope: `scene:read` | Token cost: 0
 
 ### `load_template`
 
-Load a game template as the current project. Replaces the current scene with a pre-built game.
+Load a game template as the current project. Replaces the current scene with a pre-built game. If the open work has unsaved changes, the person is asked first and may refuse; then nothing changes.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

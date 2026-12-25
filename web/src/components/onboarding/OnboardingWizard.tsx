@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { MessageSquare, LayoutGrid, Plus, Compass, Lock, X } from 'lucide-react';
+import { askBeforeLosingWork } from '@/lib/projects/unsavedWork';
 import { useOnboardingStore, type OnboardingPath } from '@/stores/onboardingStore';
 import { useUserStore } from '@/stores/userStore';
 import { useChatStore } from '@/stores/chatStore';
@@ -163,6 +164,11 @@ export function OnboardingWizard({ onComplete, onStartAi }: OnboardingWizardProp
   const handleTemplateChosen = useCallback(
     async (templateId: string) => {
       setLoadingTemplate(templateId);
+      const goesOn = askBeforeLosingWork('scene');
+      if (goesOn !== true && !await goesOn) {
+        if (mountedRef.current) setLoadingTemplate(null);
+        return;
+      }
       setTemplateError(null);
       let result: TemplateLoadResult;
       try {

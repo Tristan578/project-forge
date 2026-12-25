@@ -135,5 +135,5 @@ test('a scene that is opened counts as saved, also when it is opened twice @engi
   // The new scene is there without a question.
   await expect.poll(() => page.evaluate(() =>
     Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes).some((node) => node.name === 'Box'))).toBe(false);
-  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Save your changes first?' })).toHaveCount(0);
 });

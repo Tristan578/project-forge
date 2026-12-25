@@ -2,6 +2,7 @@
  * Saves script drafts before the scene is saved, played or left, and lets go of a draft
  * whose script was changed elsewhere, such as by the assistant (#10643).
  */
+import { entitiesGoneSincePlay } from '@/lib/scenes/deletedEntities';
 import { useEditorStore } from '@/stores/editorStore';
 import { dropScriptDrafts, useScriptDraftStore } from '@/stores/scriptDraftStore';
 import { showInfo, showSuccess } from '@/lib/toast';
@@ -12,6 +13,17 @@ type EditorState = ReturnType<typeof useEditorStore.getState>;
 /** Ids come from scene files, so an inherited key must not read as a script. */
 export function ownEntry<T>(entries: Record<string, T>, id: string): T | undefined {
   return Object.hasOwn(entries, id) ? entries[id] : undefined;
+}
+
+/**
+ * Whether some script code would be lost with the scene. Not the draft of a deleted object: no
+ * save can take it, so asking about it would never end. An object that the game deleted comes
+ * back at Stop.
+ */
+export function hasDraftsToLose(): boolean {
+  const { sceneGraph, engineMode } = useEditorStore.getState();
+  const comingBack = engineMode === 'edit' ? [] : entitiesGoneSincePlay(sceneGraph);
+  return [...useScriptDraftStore.getState().drafts.keys()].some((id) => Object.hasOwn(sceneGraph.nodes, id) || comingBack.includes(id));
 }
 
 function commitDrafts(event: Event): void {

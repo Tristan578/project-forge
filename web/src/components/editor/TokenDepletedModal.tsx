@@ -1,9 +1,9 @@
 'use client';
 
 import { useCallback } from 'react';
-import { useRouter } from 'next/navigation';
 import { AlertCircle, ArrowUpCircle, CreditCard, Key } from 'lucide-react';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
+import { useLeaveTo } from '@/hooks/useLeaveTo';
 import { useChatStore } from '@/stores/chatStore';
 import { useUserStore } from '@/stores/userStore';
 import { TIER_DISPLAY_NAMES } from '@/lib/billing/tierPlans';
@@ -17,7 +17,6 @@ export function TokenDepletedModal() {
   const showModal = useChatStore((s) => s.showTokenDepletedModal);
   const setShowModal = useChatStore((s) => s.setShowTokenDepletedModal);
   const tier = useUserStore((s) => s.tier);
-  const router = useRouter();
 
   const tierLabel = TIER_DISPLAY_NAMES[tier] ?? tier;
 
@@ -26,10 +25,12 @@ export function TokenDepletedModal() {
   // store slice on the way to a billing page the user is expected to come back
   // from. It is also what `@next/next/no-location-assign-relative-destination`
   // flags — the rule and the behaviour want the same thing here.
+  const leaveFor = useLeaveTo();
+
   const handleUpgrade = useCallback(() => {
     setShowModal(false);
-    router.push('/pricing');
-  }, [setShowModal, router]);
+    leaveFor('/pricing');
+  }, [setShowModal, leaveFor]);
 
   // `/settings?tab=tokens`: the Tokens tab is where the packs are sold (the
   // Billing tab only upgrades plans). Settings sections are TABS on /settings,
@@ -37,8 +38,8 @@ export function TokenDepletedModal() {
   // here strands a paying user.
   const handleBuyTokens = useCallback(() => {
     setShowModal(false);
-    router.push(SETTINGS_TOKENS_HREF);
-  }, [setShowModal, router]);
+    leaveFor(SETTINGS_TOKENS_HREF);
+  }, [setShowModal, leaveFor]);
 
   // The tab id is `keys`, NOT `api-keys` (SettingsPage TABS). This one matters
   // more than it looks: SettingsPage validates ?tab= against its tab ids and
@@ -46,8 +47,8 @@ export function TokenDepletedModal() {
   // render a page that looks fine while quietly failing the BYOK journey.
   const handleByok = useCallback(() => {
     setShowModal(false);
-    router.push(SETTINGS_KEYS_HREF);
-  }, [setShowModal, router]);
+    leaveFor(SETTINGS_KEYS_HREF);
+  }, [setShowModal, leaveFor]);
 
   const handleStay = useCallback(() => setShowModal(false), [setShowModal]);
 

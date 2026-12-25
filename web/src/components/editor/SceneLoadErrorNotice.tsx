@@ -1,6 +1,7 @@
 /** Persistent save-lockout notice and reload guidance for untrusted scene viewports. */
 'use client';
 
+import { reloadOnPurpose } from '@/lib/navigation/leaveOnPurpose';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from '@spawnforge/ui';
 import { useEditorStore } from '@/stores/editorStore';
@@ -65,7 +66,7 @@ export function SceneLoadErrorNotice() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => window.location.reload()}
+            onClick={() => reloadOnPurpose()}
           >
             Reload project
           </Button>

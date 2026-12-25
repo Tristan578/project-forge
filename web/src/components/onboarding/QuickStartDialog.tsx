@@ -38,6 +38,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { Compass, Crosshair, Gamepad2, Loader2, Puzzle, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button, Dialog, Label, Textarea, cn } from '@spawnforge/ui';
+import { askBeforeLosingWork } from '@/lib/projects/unsavedWork';
 import { useEditorStore } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import {
@@ -455,6 +456,9 @@ export function QuickStartDialog({ open, onClose }: QuickStartDialogProps) {
     setError(null);
     setConfirmingPlan(plan);
     try {
+      // The game is built in a new scene.
+      const goesOn = askBeforeLosingWork('scene');
+      if (goesOn !== true && !(await goesOn && isThisPlan())) return;
       await runPipelineFromPlan();
       const state = useEditorStore.getState();
       if (isThisPlan() && state.orchestratorStatus === 'failed') {

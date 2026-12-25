@@ -21,11 +21,13 @@
  * still works after the viewport stops and is the first thing the copy asks for.
  */
 
+import { reloadOnPurpose } from '@/lib/navigation/leaveOnPurpose';
 import { useCallback } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button, InlineAlert } from '@spawnforge/ui';
 import { getActiveEngineBackend, setPreferredBackend } from '@/hooks/useEngine';
 import { RENDER_ERROR_CLASS_LABEL, renderErrorCopy } from '@/lib/engine/renderErrorWire';
+import { askBeforeLosingWork } from '@/lib/projects/unsavedWork';
 import { useRenderErrorStore } from '@/stores/renderErrorStore';
 
 /** WCAG 2.5.5 target size, applied to every action (the library `md` size is 36px). */
@@ -33,8 +35,19 @@ const TARGET = 'min-h-[44px]';
 
 /** Indirection so tests can observe a reload without navigating jsdom. */
 export const renderErrorNoticeActions = {
-  reload: () => window.location.reload(),
+  reload: () => reloadOnPurpose(),
 };
+
+/** Saving still works here, so nothing needs to be lost. */
+function reloadWhenAgreed(before?: () => void) {
+  const reload = () => {
+    before?.();
+    renderErrorNoticeActions.reload();
+  };
+  const goesOn = askBeforeLosingWork('project');
+  if (goesOn === true) reload();
+  else void goesOn.then((isAgreed) => { if (isAgreed) reload(); });
+}
 
 export function RenderErrorNotice() {
   const notice = useRenderErrorStore((s) => s.notice);
@@ -42,12 +55,11 @@ export function RenderErrorNotice() {
   const dismiss = useRenderErrorStore((s) => s.dismiss);
 
   const handleReload = useCallback(() => {
-    renderErrorNoticeActions.reload();
+    reloadWhenAgreed();
   }, []);
 
   const handleSwitchToWebGL2 = useCallback(() => {
-    setPreferredBackend('webgl2');
-    renderErrorNoticeActions.reload();
+    reloadWhenAgreed(() => setPreferredBackend('webgl2'));
   }, []);
 
   if (!notice) return null;

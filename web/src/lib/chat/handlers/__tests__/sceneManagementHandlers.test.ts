@@ -65,6 +65,12 @@ vi.mock('@/lib/scenes/sceneManager', async (importOriginal) => ({
 // engine. Mocking the capture is what lets each test pick a status — the real
 // one is an async round trip that would just time out with no engine attached.
 const mockCaptureActiveScene = vi.fn();
+const askBeforeLosingWork = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('@/lib/projects/unsavedWork', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/projects/unsavedWork')>()),
+  askBeforeLosingWork,
+}));
+
 vi.mock('@/lib/scenes/captureScene', () => ({
   captureActiveScene: (...args: unknown[]) => mockCaptureActiveScene(...args),
 }));
@@ -1206,13 +1212,26 @@ describe('checkpoint shared-action wiring', () => {
     expect(result.error).toContain('could not be captured or saved');
   });
 
+  it.each([
+    ['load_scene', { json: '{}' }, 'loadScene'],
+    ['new_scene', {}, 'newScene'],
+    ['load_template', { templateId: 'platformer' }, 'loadTemplate'],
+    ['restore_checkpoint', { checkpointId: 'cp' }, 'restoreCheckpoint'],
+  ])('%s changes nothing when the user keeps the open scene', async (command, args, action) => {
+    askBeforeLosingWork.mockResolvedValueOnce(false);
+    const replace = vi.fn();
+    const { result } = await invokeHandler(sceneManagementHandlers, command, args, { [action]: replace });
+    expect(result).toEqual({ success: false, error: expect.stringContaining('The user kept the open scene') });
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it('waits for the shared restore action before reporting success', async () => {
     let finish!: (value: boolean) => void;
     const restoreCheckpoint = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
     const pending = invokeHandler(sceneManagementHandlers, 'restore_checkpoint', { checkpointId: 'cp' }, {
       restoreCheckpoint, sceneSetOutcome: () => ({ kind: 'unchanged', added: [], twice: [], shown: [], checkScripts: false }),
     });
-    expect(restoreCheckpoint).toHaveBeenCalledWith('cp', 'both');
+    await vi.waitFor(() => expect(restoreCheckpoint).toHaveBeenCalledWith('cp', 'both'));
     finish(true);
     expect((await pending).result.success).toBe(true);
     expect(mockRestoreCheckpoint).not.toHaveBeenCalled();

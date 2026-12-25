@@ -16,6 +16,9 @@ const mockCompleteOnboarding = vi.fn();
 const mockStartTutorial = vi.fn();
 const mockSetRightPanelTab = vi.fn();
 
+const askBeforeLosingWork = vi.hoisted(() => vi.fn((_scope: string): true | Promise<boolean> => true));
+vi.mock('@/lib/projects/unsavedWork', () => ({ askBeforeLosingWork }));
+
 vi.mock('@/stores/onboardingStore', () => ({
   useOnboardingStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({
@@ -301,6 +304,16 @@ describe('OnboardingWizard', () => {
     expect(templateDimension('platformer')).toBe('3D');
     expect(templateDimension('runner')).toBe('3D');
     expect(templateDimension('no-such-template')).toBeNull();
+  });
+
+  it('loads nothing when the author keeps the open scene, and can be asked again', async () => {
+    askBeforeLosingWork.mockReturnValueOnce(Promise.resolve(false));
+    render(<OnboardingWizard onComplete={onComplete} />);
+    fireEvent.click(screen.getByTestId('path-card-template'));
+    await act(async () => { fireEvent.click(screen.getByTestId('template-card-platformer')); });
+    expect(loadTemplate).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(screen.getByTestId('template-card-runner')).toHaveProperty('disabled', false);
   });
 
   it('loads the chosen template first, and completes onboarding only after the load settles', async () => {

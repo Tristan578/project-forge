@@ -16,6 +16,7 @@
 import type { ToolHandler, ExecutionResult, ToolCallContext } from './types';
 import type { EntityType, InputBinding, SceneNode } from './types';
 import { ownEntry, parseArgs, sceneDispatchThrewResult, zSetupGameFromDescription } from './types';
+import { askBeforeLosingWork, KEPT_OPEN_SCENE } from '@/lib/projects/unsavedWork';
 import { getPresetById } from '@/lib/materialPresets';
 import { getCapabilityUnavailability } from '@/lib/config/providers';
 import { EngineDispatchThrewError } from '@/lib/scenes/engineDispatchThrew';
@@ -455,6 +456,7 @@ export const compoundHandlers: Record<string, ToolHandler> = {
     // asked to replace, then report success — the same false-success class
     // `newScene` was made boolean to close (#10056). Stop before spawning.
     if (clearExisting) {
+      if (!await askBeforeLosingWork('scene', 'assistant')) return { success: false, error: KEPT_OPEN_SCENE };
       let cleared: boolean;
       try {
         cleared = ctx.store.newScene();

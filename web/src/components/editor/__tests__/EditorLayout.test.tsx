@@ -76,6 +76,7 @@ vi.mock('../UIBuilderPanel', () => ({ UIBuilderPanel: () => <div data-testid="ui
 vi.mock('../ShaderEditorPanel', () => ({ ShaderEditorPanel: () => null }));
 vi.mock('../PlayControls', () => ({ PlayControls: () => <div data-testid="play-controls">Play</div> }));
 vi.mock('../SaveConflictHost', () => ({ SaveConflictHost: () => <div data-testid="save-conflict-host" /> }));
+vi.mock('../UnsavedWorkGuard', () => ({ UnsavedWorkGuard: () => <div data-testid="unsaved-work-guard" /> }));
 vi.mock('../PublishDialog', () => ({ PublishDialog: () => <div role="dialog">Publish your game</div> }));
 vi.mock('../SceneToolbar', () => ({ SceneToolbar: () => <div data-testid="scene-toolbar">Toolbar</div> }));
 vi.mock('../LayoutMenu', () => ({ LayoutMenu: () => <div data-testid="layout-menu">Layout</div> }));
@@ -268,6 +269,12 @@ describe('EditorLayout', () => {
     render(<EditorLayout />);
     fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
     expect(screen.getByRole('dialog').textContent).toBe('Publish your game');
+  });
+
+  it.each(['desktop', 'compact'] as const)('can ask about unsaved work in the %s layout, once', (mode) => {
+    setupStores(mode);
+    render(<EditorLayout />);
+    expect(screen.getAllByTestId('unsaved-work-guard')).toHaveLength(1);
   });
 
   // Without it a save that finds a newer version would wait for an answer for good.

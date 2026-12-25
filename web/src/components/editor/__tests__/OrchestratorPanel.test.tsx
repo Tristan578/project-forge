@@ -4,7 +4,7 @@
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen, fireEvent } from '@/test/utils/componentTestUtils';
+import { render, cleanup, screen, fireEvent, act } from '@/test/utils/componentTestUtils';
 import { OrchestratorPanel, STEP_LABELS } from '../OrchestratorPanel';
 import { useEditorStore } from '@/stores/editorStore';
 import {
@@ -19,8 +19,11 @@ import {
 } from '@/stores/slices/orchestratorSlice';
 import type { OrchestratorPlan } from '@/lib/game-creation/types';
 
+const askBeforeLosingWork = vi.hoisted(() => vi.fn((_scope: string): true | Promise<boolean> => true));
+vi.mock('@/lib/projects/unsavedWork', () => ({ askBeforeLosingWork }));
+
 vi.mock('@/stores/editorStore', () => ({
-  useEditorStore: vi.fn(() => ({})),
+  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn(() => ({})) }),
 }));
 
 // The real hook reads window/visualViewport; the panel only branches on `mode`,
@@ -80,6 +83,7 @@ function mockStore(overrides: Record<string, unknown> = {}) {
       mockImplementation: (impl: (selector: (s: unknown) => unknown) => unknown) => void;
     }
   ).mockImplementation(selector => selector(state));
+  vi.mocked(useEditorStore.getState).mockReturnValue(state as never);
 }
 
 const MOCK_PLAN = {
@@ -487,6 +491,29 @@ describe('OrchestratorPanel', () => {
 
     fireEvent.click(screen.getByText('Start Building'));
     expect(mockRunPipelineFromPlan).toHaveBeenCalled();
+  });
+
+  it('builds only after the author agrees to lose the open scene', async () => {
+    mockStore({ orchestratorStatus: 'awaiting_approval', currentPlan: MOCK_PLAN, stepStatuses: {} });
+    render(<OrchestratorPanel />);
+    mockRunPipelineFromPlan.mockClear();
+    for (const isAgreed of [false, true]) {
+      askBeforeLosingWork.mockReturnValueOnce(Promise.resolve(isAgreed));
+      await act(async () => { fireEvent.click(screen.getByText('Start Building')); });
+      expect(mockRunPipelineFromPlan).toHaveBeenCalledTimes(isAgreed ? 1 : 0);
+    }
+  });
+
+  it('does not build another plan than the one that the author was asked about', async () => {
+    mockStore({ orchestratorStatus: 'awaiting_approval', currentPlan: MOCK_PLAN, stepStatuses: {} });
+    render(<OrchestratorPanel />);
+    mockRunPipelineFromPlan.mockClear();
+    let answer: (isAgreed: boolean) => void = () => {};
+    askBeforeLosingWork.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    fireEvent.click(screen.getByText('Start Building'));
+    mockStore({ orchestratorStatus: 'awaiting_approval', currentPlan: { ...MOCK_PLAN }, stepStatuses: {} });
+    await act(async () => { answer(true); });
+    expect(mockRunPipelineFromPlan).not.toHaveBeenCalled();
   });
 
   it('Cancel button during execution calls cancelPipeline', () => {

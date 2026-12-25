@@ -23,7 +23,7 @@ The Multi-Scene system lets you build a game with multiple distinct levels, menu
 
 ### Creating a New Scene
 - Click the **New Scene** icon (page with plus), or press **Ctrl+Shift+N**.
-- If you have unsaved changes, the editor will ask you to confirm before clearing the scene.
+- If the open scene has unsaved changes, the editor asks first: **Save first**, **Go on without saving** or **Cancel**. It asks the same when a file, a template, a checkpoint, a generated game or the assistant would replace the scene.
 - The Template Gallery opens when creating a new project, so you can pick a starting template or a blank scene.
 
 ### Exporting a Game
