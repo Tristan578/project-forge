@@ -1044,6 +1044,76 @@
         }
       }
     },
+    "/api/play/{userId}/{slug}/files": {
+      "get": {
+        "tags": ["Publishing"],
+        "summary": "List the files of a published game",
+        "description": "The stored files that a visitor of a public game may load, 100 at a time and in the order of their ids. The addresses last 5 minutes; ask again for new ones. No sign-in is needed. At most 300 requests in 5 minutes for each network address.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "description": "The creator, as in the address of the game"
+          },
+          { "name": "slug", "in": "path", "required": true, "schema": { "type": "string" } },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "integer", "minimum": 1 },
+            "description": "The version of the game whose scene is being played"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string" },
+            "description": "`next` of the page before"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["files", "next"],
+                  "properties": {
+                    "files": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["id", "kind", "contentType", "size", "url"],
+                        "properties": {
+                          "id": { "type": "string", "description": "The id by which the scene names the file" },
+                          "kind": { "type": "string", "enum": ["model", "texture", "data_texture"] },
+                          "contentType": { "type": "string" },
+                          "size": { "type": "integer", "description": "In bytes" },
+                          "url": { "type": "string", "format": "uri", "description": "Signed, lasts 5 minutes" }
+                        }
+                      }
+                    },
+                    "next": {
+                      "type": "string",
+                      "nullable": true,
+                      "description": "`after` of the next page, or null after the last one"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "VERSION_NEEDED: `version` or `after` is missing or not valid" },
+          "404": { "description": "There is no such game, or it is not public" },
+          "409": { "description": "OTHER_VERSION: the game was published again since. Load it again" },
+          "429": { "description": "Too many requests" }
+        }
+      }
+    },
     "/api/publish": {
       "post": {
         "tags": ["Publishing"],
@@ -1068,9 +1138,27 @@
                     "description": "URL-safe identifier. Lowercase alphanumeric and hyphens only."
                   },
                   "description": { "type": "string" },
-                  "sceneId": { "type": "string", "maxLength": 64, "description": "The scene that the game consists of. Default: the start scene of the project" },
-                  "thumbnail": { "type": "string", "nullable": true, "description": "A data URL of a JPEG, PNG or WebP image, at most 200 KB. Without one, a game of the same scene keeps the image it has" },
-                  "thumbnailSceneId": { "type": "string", "maxLength": 64, "description": "The scene that the thumbnail shows. The image is dropped when the game consists of another one" }
+                  "sceneId": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "The scene that the game consists of. Default: the start scene of the project"
+                  },
+                  "thumbnail": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "A data URL of a JPEG, PNG or WebP image, at most 200 KB. Without one, a game of the same scene keeps the image it has"
+                  },
+                  "thumbnailSceneId": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "The scene that the thumbnail shows. The image is dropped when the game consists of another one"
+                  },
+                  "withoutFiles": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "maxItems": 2000,
+                    "description": "Ids of files that the scene uses and that are not stored: publish the game without them. Take them from a FILES_NOT_STORED answer"
+                  }
                 }
               }
             }
@@ -1084,7 +1172,20 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "publication": { "$ref": "#/components/schemas/Publication" }
+                    "publication": {
+                      "allOf": [
+                        { "$ref": "#/components/schemas/Publication" },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "fileBytes": {
+                              "type": "integer",
+                              "description": "The size of the files that the game keeps, each once"
+                            }
+                          }
+                        }
+                      ]
+                    }
                   }
                 }
               }
@@ -1094,8 +1195,32 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "description": "Publish limit reached for tier" },
           "404": { "$ref": "#/components/responses/NotFound" },
-          "409": { "description": "SCENE_NOT_READY: the scene is not in the cloud yet, or is empty" },
-          "413": { "description": "GAME_TOO_BIG: the scene, with the menus and conversations of the project, is over 4.4 MB" }
+          "409": {
+            "description": "SCENE_NOT_READY: the scene is not in the cloud yet, or is empty. FILES_NOT_STORED: the scene uses files that are not stored with the project; nothing was published. Without a code: the game or its files changed meanwhile, try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": { "type": "string" },
+                    "code": { "type": "string", "enum": ["SCENE_NOT_READY", "FILES_NOT_STORED"] },
+                    "missingFiles": {
+                      "type": "array",
+                      "description": "With FILES_NOT_STORED",
+                      "items": { "type": "object", "properties": { "id": { "type": "string" }, "name": { "type": "string" } } }
+                    },
+                    "canImport": {
+                      "type": "boolean",
+                      "description": "With FILES_NOT_STORED: whether this server stores files, so that importing them again helps"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "GAME_TOO_BIG: the scene, with the menus and conversations of the project, is over 4.4 MB. GAME_FILES_TOO_BIG: the files that it uses are over 250 MB together"
+          }
         }
       }
     },

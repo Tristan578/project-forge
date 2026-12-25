@@ -13,6 +13,16 @@ const state = vi.hoisted(() => ({
   deleted: [] as string[],
   /** Runs once, just before the publication is written. */
   beforeCommit: null as (() => PromiseLike<unknown>) | null,
+  /** After so many transactions, no more reaches the database. */
+  dies: null as number | null,
+  /** Runs once, between the statements of a transaction and before the first with this text. */
+  between: null as { before: string; run: () => PromiseLike<unknown> } | null,
+}));
+const bundles = vi.hoisted(() => ({ write: vi.fn(), remove: vi.fn() }));
+vi.mock('@/lib/storage/publishedGameStorage', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/storage/publishedGameStorage')>(),
+  writePublishedGameBundle: bundles.write,
+  deletePublishedGameBundle: bundles.remove,
 }));
 vi.mock('@/lib/db/client', () => ({
   getDb: () => state.harness.db,
@@ -23,7 +33,18 @@ vi.mock('@/lib/db/client', () => ({
         const change = state.beforeCommit;
         state.beforeCommit = null;
         await change?.();
-        return state.harness.neonSql.transaction(queries);
+        if (state.dies === 0) throw new Error('The function has ended');
+        if (state.dies !== null) state.dies -= 1;
+        const { between } = state;
+        const text = ({ queryData }: (typeof queries)[number]) =>
+          ('query' in queryData ? queryData : queryData.toParameterizedQuery()).query;
+        const at = between ? queries.findIndex((query) => text(query).includes(between.before)) : -1;
+        if (!between || at < 0) return state.harness.neonSql.transaction(queries);
+        state.between = null;
+        // PGlite has one connection, so what another one does in between splits it in two.
+        const first = await state.harness.neonSql.transaction(queries.slice(0, at));
+        await between.run();
+        return [...first, ...await state.harness.neonSql.transaction(queries.slice(at))];
       },
     },
   ),
@@ -39,6 +60,7 @@ vi.mock('@/lib/rateLimit', () => ({ rateLimitPublicRoute: vi.fn(async () => null
 vi.mock('@/lib/monitoring/sentry-server', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 vi.mock('@/lib/storage/r2', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/storage/r2')>(),
+  presignUpload: async (key: string) => ({ url: key, headers: {} }),
   getSignedDownloadUrl: vi.fn(async (key: string, seconds: number) => 
     `https://bucket.test/${key}?X-Amz-Credential=${process.env.ASSET_R2_ACCESS_KEY_ID ?? ''}%2Fauto&X-Amz-Expires=${seconds}`),
   deleteManyFromR2: async (keys: string[]) => {
@@ -108,7 +130,8 @@ afterAll(async () => { await state.harness.close(); });
 beforeEach(async () => {
   await state.harness.truncateAll();
   vi.clearAllMocks();
-  Object.assign(state, { deleted: [], beforeCommit: null });
+  Object.assign(state, { deleted: [], beforeCommit: null, dies: null, between: null });
+  bundles.write.mockResolvedValue({ key: 'games/me/my-game/1/bundle.json' });
   ana = state.user = await seedUser(state.harness.neonSql, { tier: 'creator' });
   project = randomUUID();
   await sql`INSERT INTO projects (id, user_id, name, scene_data) VALUES (${project}, ${ana.id}, 'Game', '{}'::jsonb)`;
@@ -274,6 +297,40 @@ describe('publishing', () => {
     expect(await gameRows()).toEqual([]);
   });
 
+  it('leaves no copy of the scene behind when it is refused at the last moment', async () => {
+    vi.stubEnv('PUBLISH_TO_R2', 'true');
+    const file = await store();
+    await saveScene(sceneWith([file.assetId]));
+    state.beforeCommit = () => remove(file);
+    expect((await publish()).body.code).toBe('FILES_NOT_STORED');
+    vi.unstubAllEnvs();
+    expect(bundles.write).toHaveBeenCalledOnce();
+    expect(bundles.remove).toHaveBeenCalledExactlyOnceWith('games/me/my-game/1/bundle.json', ana.clerkId, 'my-game');
+  });
+
+  it('marks what the game no longer uses with the publication, so that it is found if the function ends then', async () => {
+    const [first, second] = [await store(), await store()];
+    await saveScene(sceneWith([first.assetId]));
+    await publish();
+    await remove(first);
+    await saveScene(sceneWith([second.assetId]));
+    state.dies = 1;
+    expect((await publish()).status).toBe(200);
+    expect(state.deleted).toEqual([]);
+    const marked = await sql`SELECT id FROM asset_blobs WHERE deleting_at IS NOT NULL`;
+    expect(marked).toEqual([{ id: first.blobId }]);
+  });
+
+  it('can go without a file whose id no standard allows, as old scenes have', async () => {
+    const old = '11111111-2222-0333-0444-555555555555';
+    await saveScene(sceneWith([old]));
+    vi.stubEnv('PROJECT_ASSETS_ENABLED', 'false');
+    const { body } = await publish();
+    vi.unstubAllEnvs();
+    expect(body).toMatchObject({ missingFiles: [{ id: old, name: '1111.mp3' }], canImport: false });
+    expect((await publish({ withoutFiles: [old] })).status).toBe(200);
+  });
+
   it('tries again when a file was replaced at the last moment', async () => {
     const old = await store();
     await saveScene(sceneWith([old.assetId]));
@@ -333,6 +390,33 @@ describe('the end of a file', () => {
     await deleteProject(ben.id, other);
     expect(state.deleted).toEqual([]);
     expect(await sql`SELECT deleting_at FROM asset_blobs`).toEqual([{ deleting_at: null }]);
+  });
+
+  it('comes with the account for a file that arrives while that is being deleted', async () => {
+    const early = await store();
+    let late: Stored | undefined;
+    state.between = { before: 'FOR UPDATE', run: async () => { late = await store(); } };
+    await deleteUserAccount(ana.id);
+    expect(state.deleted.sort()).toEqual([early.key, late!.key].sort());
+    expect(await sql`SELECT 1 FROM asset_blobs`).toHaveLength(0);
+  });
+
+  it('does not have to be sent again while only a game of this person has it', async () => {
+    const file = await store({ size: 240 * MB });
+    await saveScene(sceneWith([file.assetId]));
+    await sql`UPDATE asset_blobs SET content_type = 'image/png'`;
+    await publish();
+    await remove(file);
+    const [{ sha256 }] = await sql`SELECT sha256 FROM asset_blobs`;
+    const again = {
+      assetId: randomUUID(), kind: 'texture' as const, name: 'a.png', contentType: 'image/png', byteSize: 240 * MB, sha256: sha256 as string,
+    };
+    expect(await beginAssetUpload({ ...ana, tier: 'starter' }, project, again)).toEqual({ status: 'stored' });
+    // Another person who knows the hash gets nothing by it.
+    const ben = await seedUser(state.harness.neonSql);
+    const other = randomUUID();
+    await sql`INSERT INTO projects (id, user_id, name, scene_data) VALUES (${other}, ${ben.id}, 'Other', '{}'::jsonb)`;
+    expect((await beginAssetUpload({ ...ben, tier: 'starter' }, other, again)).status).toBe('upload');
   });
 
   it('is when it stops counting for the plan', async () => {

@@ -7,12 +7,16 @@ import type { ToolHandler } from './types';
 import { ownEntry, zEntityId, parseArgs } from './types';
 
 /** Only the person decides to publish without files, so this names them and offers no way around. */
-function publishFailure({ publishError, missingFiles }: { publishError: string | null; missingFiles: { name: string }[] }): string {
+function publishFailure(
+  { publishError, missingFiles, canImportMissing }: { publishError: string | null; missingFiles: { name: string }[]; canImportMissing: boolean },
+): string {
   const reason = publishError ?? 'Publish failed';
   if (missingFiles.length === 0) return reason;
   const names = missingFiles.slice(0, 5).map(({ name }) => JSON.stringify(name.slice(0, 80))).join(', ');
   return `${reason} Not stored: ${names}${missingFiles.length > 5 ? ` and ${missingFiles.length - 5} more` : ''}. `
-    + 'Import them again in the Assets panel, or publish without them in the Publish dialog.';
+    + (canImportMissing
+      ? 'Import them again in the Assets panel, or publish without them in the Publish dialog.'
+      : 'This server does not store files yet. The person can publish without them in the Publish dialog.');
 }
 
 export const scriptLibraryHandlers: Record<string, ToolHandler> = {

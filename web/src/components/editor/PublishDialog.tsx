@@ -4,6 +4,7 @@ import { useState, useCallback, useId } from 'react';
 import { X, Globe, Loader2, Check, AlertCircle, Copy, Tag } from 'lucide-react';
 import { InlineAlert } from '@spawnforge/ui';
 import { PROJECT_ASSET_LIMITS } from '@/lib/config/projectAssets';
+import { PLAYER_LOADS_FILES } from '@/lib/config/publishedFiles';
 import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { usePublishStore } from '@/stores/publishStore';
@@ -46,6 +47,7 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
   const isPublishing = usePublishStore((s) => s.isPublishing);
   const publishError = usePublishStore((s) => s.publishError);
   const missingFiles = usePublishStore((s) => s.missingFiles);
+  const canImport = usePublishStore((s) => s.canImportMissing);
   const publishGame = usePublishStore((s) => s.publishGame);
   const checkSlug = usePublishStore((s) => s.checkSlug);
 
@@ -129,7 +131,10 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
               <Check size={20} />
               <span>Game published successfully!</span>
             </div>
-            {fileBytes > PROJECT_ASSET_LIMITS.publishedGameWarnBytes && (
+            {fileBytes > 0 && !PLAYER_LOADS_FILES && (
+              <InlineAlert variant="info">Your game keeps its files, but does not show them yet.</InlineAlert>
+            )}
+            {PLAYER_LOADS_FILES && fileBytes > PROJECT_ASSET_LIMITS.publishedGameWarnBytes && (
               <InlineAlert variant="warning">
                 Every visitor downloads {Math.round(fileBytes / (1024 * 1024))} MB of files for this game. On a phone or a slow line that takes long. Smaller images and sounds help.
               </InlineAlert>
@@ -255,8 +260,11 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
             </p>
 
             <p className="text-xs text-zinc-400">
-              Visitors get the files that your game uses. A photo can hold the place where it was taken, and models and
-              sounds can hold the name of their author. Use files without them if you do not want to share that.
+              {PLAYER_LOADS_FILES
+                ? 'Visitors get the files that your game uses. '
+                : 'Your game keeps the files that it uses, but does not show them to visitors yet. When it does, they can download them. '}
+              A photo can hold the place where it was taken, and models and sounds can hold the name of their author.
+              Use files without them if you do not want to share that.
             </p>
 
             {publishError && (
@@ -267,7 +275,11 @@ export function PublishDialog({ isOpen, onClose }: PublishDialogProps) {
                     <ul className="mt-1 max-h-32 list-inside list-disc overflow-y-auto">
                       {missingFiles.map(({ id, name }) => <li key={id} className="break-words">{boundDisplayName(name)}</li>)}
                     </ul>
-                    <p className="mt-1">You can import them again in the Assets panel, or publish the game without them.</p>
+                    <p className="mt-1">
+                      {canImport
+                        ? 'You can import them again in the Assets panel, or publish the game without them.'
+                        : 'This server does not store files yet, so the game can only be published without them.'}
+                    </p>
                     <button
                       type="button" disabled={isPublishing}
                       onClick={() => void handlePublish(missingFiles.map(({ id }) => id))}

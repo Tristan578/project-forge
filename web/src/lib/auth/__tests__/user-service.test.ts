@@ -519,7 +519,10 @@ describe('deleteUserAccount', () => {
     // Locked first, in the order in which saves and uploads lock them.
     const statements = mockNeonSql.mock.calls.map(([strings]) => (strings as unknown as string[]).join('?'));
     const deletes = statements.findIndex((text) => text.startsWith('DELETE FROM projects'));
-    expect(statements[deletes - 1]).toBe('SELECT id FROM projects WHERE user_id = ? ORDER BY id FOR UPDATE');
+    const locks = statements.indexOf('SELECT id FROM projects WHERE user_id = ? ORDER BY id FOR UPDATE');
+    expect(locks).toBeGreaterThan(-1);
+    // Between the two, only the files are read once more.
+    expect(statements.slice(locks + 1, deletes).filter((text) => /\b(UPDATE|DELETE)\b/.test(text) && !text.includes('UPDATE asset_blobs'))).toEqual([]);
   });
 
   it('completes without error when user has no associated data', async () => {

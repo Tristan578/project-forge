@@ -39,6 +39,8 @@ interface PublishState {
   publishError: string | null;
   /** Why the last attempt stopped, when files are missing. The person can publish without them. */
   missingFiles: MissingFile[];
+  /** Whether importing them again would help: some servers store no files. */
+  canImportMissing: boolean;
 
   // Actions
   fetchPublications: () => Promise<void>;
@@ -52,6 +54,7 @@ export const usePublishStore = create<PublishState>((set, get) => ({
   isPublishing: false,
   publishError: null,
   missingFiles: [],
+  canImportMissing: true,
 
   fetchPublications: async () => {
     try {
@@ -74,7 +77,7 @@ export const usePublishStore = create<PublishState>((set, get) => ({
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: 'Publish failed' }));
-        set({ isPublishing: false, publishError: err.error, missingFiles: err.code === 'FILES_NOT_STORED' ? err.missingFiles : [] });
+        set({ isPublishing: false, publishError: err.error, missingFiles: err.code === 'FILES_NOT_STORED' ? err.missingFiles : [], canImportMissing: err.canImport !== false });
         return null;
       }
       const data = await res.json();

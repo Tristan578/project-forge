@@ -83,7 +83,7 @@ it('explains a full plan and a full project', async () => {
   const full = await POST(request(file), at());
   expect(full.status).toBe(403);
   expect(await full.json()).toMatchObject({
-    code: 'STORAGE_LIMIT', error: 'Your plan stores 500 MB, and 490 MB are in use. Delete projects you do not need, or upgrade.',
+    code: 'STORAGE_LIMIT', error: 'Your plan stores 500 MB, and 490 MB are in use. The files of your published games count, also after you unpublish them. Delete projects you do not need, or upgrade.',
   });
   mocks.begin.mockResolvedValue({ status: 'too_many_files' });
   expect((await (await POST(request(file), at())).json()).error).toBe('A project can hold 2000 files.');

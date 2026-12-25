@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@/test/utils/componentTestUtils';
+import { PLAYER_LOADS_FILES } from '@/lib/config/publishedFiles';
 import { PublishDialog } from '../PublishDialog';
 import { usePublishStore } from '@/stores/publishStore';
 import { useEditorStore } from '@/stores/editorStore';
@@ -42,6 +43,7 @@ describe('PublishDialog', () => {
     isPublishing = false,
     publishError = null as string | null,
     missingFiles = [] as { id: string; name: string }[],
+    canImportMissing = true,
     scenes = [] as Array<{ id: string; name: string; isStartScene: boolean }>,
     cloudModified = false,
     activeSceneId = 'b' as string | null,
@@ -57,6 +59,7 @@ describe('PublishDialog', () => {
         isPublishing,
         publishError,
         missingFiles,
+        canImportMissing,
         publishGame: mockPublishGame,
         checkSlug: mockCheckSlug,
       };
@@ -206,8 +209,26 @@ describe('PublishDialog', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('jump.wav');
     expect(screen.getByText(/A photo can hold the place where it was taken/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Publish without them' }));
-    expect(await screen.findByText(/Every visitor downloads 120 MB of files/)).toBeInTheDocument();
+    expect(await screen.findByText('Your game keeps its files, but does not show them yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/Every visitor downloads/)).toBeNull();
     expect(mockPublishGame.mock.calls[0][7]).toEqual(['f1']);
+  });
+
+  it('promises visitors the files only when the player loads them', () => {
+    // Whoever sets this to true changes what is expected here with it.
+    expect(PLAYER_LOADS_FILES).toBe(false);
+    setupStore();
+    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
+    expect(screen.getByText(/does not show them to visitors yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/Visitors get the files/)).toBeNull();
+  });
+
+  it('does not offer to import files again where none are stored', () => {
+    setupStore({ publishError: 'Not stored.', missingFiles: [{ id: 'f1', name: 'jump.wav' }], canImportMissing: false });
+    render(<PublishDialog isOpen={true} onClose={mockOnClose} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('This server does not store files yet');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('import them again');
+    expect(screen.getByRole('button', { name: 'Publish without them' })).toBeInTheDocument();
   });
 
   it('adds tag when Add button is clicked', () => {

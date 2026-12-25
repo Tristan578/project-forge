@@ -9,7 +9,8 @@ import { toPlayerScene } from '@/lib/security/sceneForOthers';
 
 type Fields = Record<string, unknown>;
 const UUID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
-const isUuid = (id: string) => id.length === 36 && id.search(UUID) === 0;
+/** Looser than the UUIDs that standards allow, as the database is: scenes hold ids of every age. */
+export const isFileId = (id: string) => id.length === 36 && id.toLowerCase().search(UUID) === 0;
 const fields = (value: unknown): Fields => (typeof value === 'object' && value !== null ? value as Fields : {});
 const text = (value: unknown, otherwise: string) => (typeof value === 'string' && value !== '' ? value.slice(0, 255) : otherwise);
 
@@ -31,7 +32,7 @@ export function filesNamedIn(scenes: readonly Fields[]): ReadonlyMap<string, str
   const named = new Map<string, string>();
   const add = (id: unknown, name: string) => {
     const known = typeof id === 'string' ? id.toLowerCase() : '';
-    if (isUuid(known) && !named.has(known)) named.set(known, name);
+    if (isFileId(known) && !named.has(known)) named.set(known, name);
   };
   for (const scene of scenes) {
     for (const [id, asset] of Object.entries(fields(scene.assets))) add(id, text(fields(asset).name, 'A file'));
