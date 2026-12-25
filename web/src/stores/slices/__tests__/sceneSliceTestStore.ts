@@ -10,10 +10,11 @@
  */
 import { create } from 'zustand';
 import { vi } from 'vitest';
-import { createSceneSlice, type SceneSlice, type TemplateApplyDeps } from '../sceneSlice';
+import { createSceneSlice, type SceneSlice, type SceneSliceDeps } from '../sceneSlice';
 import type { SceneNode } from '../types';
+import { readPlayDataFromSceneData } from '@/lib/scenes/scenePlayData';
 
-export type SceneTestState = SceneSlice & TemplateApplyDeps;
+export type SceneTestState = SceneSlice & SceneSliceDeps;
 
 export function createSceneTestStore() {
   const setScript = vi.fn();
@@ -26,6 +27,7 @@ export function createSceneTestStore() {
     nodeCount: 0,
     // The engine's default; a test that models a 2D project sets '2d'.
     projectType: '3d',
+    ...readPlayDataFromSceneData(null),
     setScript,
     setInputPreset,
     addGameComponent,
@@ -34,10 +36,16 @@ export function createSceneTestStore() {
   return { store, setScript, setInputPreset, addGameComponent };
 }
 
+/** The object that the engine keeps through every load (`Undeletable` in `engine/src/core/scene.rs`). */
+export const ENGINE_CAMERA: SceneNode = {
+  entityId: 'engine-main-camera', name: 'Main Camera', parentId: null, children: [], visible: true, components: [],
+};
+
 /**
  * A dispatcher that behaves like the engine for `load_scene`: it spawns the
  * entities the payload describes and the scene graph appears in the store,
- * exactly as SCENE_GRAPH_UPDATE would deliver it a frame later. Anything the
+ * exactly as SCENE_LOADED and SCENE_GRAPH_UPDATE would deliver it a frame later.
+ * Its Main Camera cannot be deleted, so it is in every graph (#10670). Anything the
  * scene file cannot express (an entity type the engine has no variant for)
  * never reaches this point, so what lands here is what the user would see.
  */
@@ -47,7 +55,7 @@ export function createFakeEngineDispatcher(store: ReturnType<typeof createSceneT
     const scene = JSON.parse((payload as { json: string }).json) as {
       entities: Array<{ entityId: string; name: string; parentId: string | null; visible: boolean }>;
     };
-    const nodes: Record<string, SceneNode> = {};
+    const nodes: Record<string, SceneNode> = { [ENGINE_CAMERA.entityId]: ENGINE_CAMERA };
     for (const entity of scene.entities) {
       nodes[entity.entityId] = {
         entityId: entity.entityId,
@@ -58,12 +66,13 @@ export function createFakeEngineDispatcher(store: ReturnType<typeof createSceneT
         components: [],
       };
     }
+    store.setState((state) => ({ sceneLoadCount: state.sceneLoadCount + 1 }));
     store.setState({
       sceneGraph: {
         nodes,
         rootIds: scene.entities.filter((e) => e.parentId === null).map((e) => e.entityId),
       },
-      nodeCount: scene.entities.length,
+      nodeCount: Object.keys(nodes).length,
     });
   });
 }

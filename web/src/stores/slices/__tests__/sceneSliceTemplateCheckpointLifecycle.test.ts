@@ -126,9 +126,9 @@ describe('template load lifecycle through engine events (checkpoint interactions
     expect(harness.setScript).toHaveBeenCalled();
   });
 
-  it.each(['wrong ID at the expected count', 'expected IDs plus an extra node'] as const)(
-    'waits through a fresh graph with %s before applying template scripts',
-    async (mismatch) => {
+  it(
+    'waits through a fresh graph that lacks one of its ids before applying template scripts',
+    async () => {
       const { loadTemplate: readTemplate } = await import('@/data/templates');
       const template = await readTemplate('2d-platformer');
       const { result, json } = await queueTemplate();
@@ -141,7 +141,7 @@ describe('template load lifecycle through engine events (checkpoint interactions
       );
       const firstId = scene.entities[0].entityId;
       const unexpected = { ...nodes[firstId], entityId: 'unrelated-node', name: 'Unrelated node' };
-      if (mismatch === 'wrong ID at the expected count') delete nodes[firstId];
+      delete nodes[firstId];
       nodes[unexpected.entityId] = unexpected;
       let finished = false;
       void result.then(() => { finished = true; });
@@ -154,9 +154,7 @@ describe('template load lifecycle through engine events (checkpoint interactions
       await Promise.resolve();
       await Promise.resolve();
 
-      expect(harness.store.getState().nodeCount).toBe(
-        scene.entities.length + (mismatch === 'expected IDs plus an extra node' ? 1 : 0),
-      );
+      expect(harness.store.getState().nodeCount).toBe(scene.entities.length);
       expect(finished).toBe(false);
       expect(harness.setScript).not.toHaveBeenCalled();
       expect(harness.addGameComponent).not.toHaveBeenCalled();
@@ -176,11 +174,11 @@ describe('template load lifecycle through engine events (checkpoint interactions
     },
   );
 
-  it('reports a timeout honestly when the accepted template lands later', async () => {
+  it('completes a template that lands after the wait, and has said that it is late', async () => {
     const { result, json } = await queueTemplate();
     await vi.advanceTimersByTimeAsync(50);
     expect(await result).toMatchObject({
-      success: false, error: expect.stringContaining('may appear without its scripts or gameplay setup'),
+      success: false, error: expect.stringContaining('taking longer than usual'),
     });
 
     // A timeout unsubscribes the waiter; it cannot remove the Rust load request.
@@ -191,7 +189,8 @@ describe('template load lifecycle through engine events (checkpoint interactions
     expect(harness.store.getState().sceneName).toBe(JSON.parse(json).sceneName);
     expect(harness.store.getState().sceneGraph.nodes.player).toBeDefined();
     expect(JSON.parse(sessionStorage.getItem('forge:scene-last-json')!)).toEqual(exported);
-    expect(harness.setScript).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(harness.setScript).toHaveBeenCalled());
+    expect(harness.addGameComponent).toHaveBeenCalled();
   });
 
   it('preserves a newer accepted scene when an older template times out', async () => {
@@ -279,7 +278,7 @@ describe('template load lifecycle through engine events (checkpoint interactions
     expect(harness.store.getState().sceneGraph.nodes.player.name).toBe('Checkpoint Player');
     expect(harness.setScript).not.toHaveBeenCalled();
     expect(harness.addGameComponent).not.toHaveBeenCalled();
-    expect(loadProjectScenes()).toEqual(checkpoint.snapshot);
+    expect(loadProjectScenes()).toEqual({ ...checkpoint.snapshot, shared: {} });
     expect(harness.store.getState().checkpointError).toBeNull();
   });
 

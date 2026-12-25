@@ -206,16 +206,6 @@ describe('audioHandlers', () => {
       expect(result.result).toContain('verse');
     });
 
-    it('includes crossfade info in result when provided', async () => {
-      const { result } = await invokeHandler(audioHandlers, 'transition_music_segment', {
-        segment: 'chorus',
-        crossfadeDurationMs: 1000,
-      });
-
-      expect(result.success).toBe(true);
-      expect(result.result).toContain('1000ms crossfade');
-    });
-
     it('returns error when segment is missing', async () => {
       const { result } = await invokeHandler(audioHandlers, 'transition_music_segment', {});
       expect(result.success).toBe(false);

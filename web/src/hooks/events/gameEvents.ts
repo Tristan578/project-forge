@@ -2,13 +2,14 @@
  * Event handlers for game components, game cameras, input bindings, play tick.
  */
 
-import { useEditorStore, type GameComponentData, firePlayTick } from '@/stores/editorStore';
+import { useEditorStore, firePlayTick } from '@/stores/editorStore';
 // The camera payload no longer needs a `GameCameraData` cast here: PF-1126 gave
 // the camera its own parser, which owns the flat engine vocabulary and answers
 // `null` for a payload it cannot read.
 import { parseGameCameraWire } from '@/lib/game/gameCameraPayload';
-import { parseEmittedGameComponent } from '@/lib/engine/gameComponentWire';
+import { parseEmittedGameComponents } from '@/lib/engine/gameComponentWire';
 import { pruneEntityAdjustments } from '@/lib/engine/gameComponentCorrections';
+import { useDialogueStore } from '@/stores/dialogueStore';
 import { getScriptGameEventCallback } from '@/lib/scripting/useScriptRunner';
 import { setCharacterGrounded } from '@/lib/scripting/groundedRegistry';
 import { parseSkippedCharacters, describeSkippedCharacters } from '@/lib/engine/characterDiagnostics';
@@ -27,36 +28,6 @@ import {
 // without an import cycle. Re-exported here for the hub and for tests.
 export { resetPlayTickSnapshot } from './playTickSnapshot';
 
-/**
- * Types already reported, so a per-frame event stream warns once rather than every tick.
- * Keyed by the raw discriminant, which is what a reader needs to identify the mismatch.
- */
-const reportedUnrepresentable = new Set<string>();
-
-/**
- * A component the engine holds but this bundle cannot represent must not vanish silently.
- *
- * The realistic trigger is a WASM build ahead of the web bundle: the engine emits a
- * component type this JS has never heard of, the entity still has it attached, and the
- * inspector simply stops listing it. `attachedTypes` is derived from the same store
- * slice, so the type also reappears in the "Add" menu and a second `add_game_component`
- * can be sent for a component the engine already holds. Dropping is still the right
- * call — a half-parsed component would crash the inspector section that renders it —
- * but it has to leave a trace someone can find.
- */
-function reportUnrepresentableComponent(entry: unknown): void {
-  const type =
-    typeof entry === 'object' && entry !== null && typeof (entry as { type?: unknown }).type === 'string'
-      ? (entry as { type: string }).type
-      : `<${entry === null ? 'null' : typeof entry}>`;
-  if (reportedUnrepresentable.has(type)) return;
-  reportedUnrepresentable.add(type);
-  console.warn(
-    `[gameEvents] Engine reported a game component this build cannot represent: "${type}". ` +
-      'It is not shown in the inspector. This usually means the engine binary is ahead of the web bundle.'
-  );
-}
-
 export function handleGameEvent(
   type: string,
   data: Record<string, unknown>,
@@ -69,14 +40,8 @@ export function handleGameEvent(
       // The engine sends its own `GameComponentData`, which is an internally-tagged
       // serde enum — flat, with engine field names. It is NOT the store's nested
       // shape, so it must not be cast into one — a cast type-checks and is wrong
-      // at runtime, which is the bug this replaced; see `parseEmittedGameComponent`.
-      const emitted = Array.isArray(raw.components) ? raw.components : [];
-      const components: GameComponentData[] = [];
-      for (const entry of emitted) {
-        const parsed = parseEmittedGameComponent(entry);
-        if (parsed === null) reportUnrepresentableComponent(entry);
-        else components.push(parsed);
-      }
+      // at runtime, which is the bug this replaced; see `parseEmittedGameComponents`.
+      const components = parseEmittedGameComponents(raw.components);
       const payload = { entityId: raw.entityId, components };
       const state = useEditorStore.getState();
       // Update allGameComponents
@@ -124,6 +89,13 @@ export function handleGameEvent(
       return true;
     }
 
+    case 'GAME_CAMERA_REMOVED': {
+      const payload = castPayload<{ entityId: string }>(data);
+      if (typeof payload.entityId !== 'string' || payload.entityId === '') return true;
+      useEditorStore.getState().setEntityGameCamera(payload.entityId, null);
+      return true;
+    }
+
     case 'ACTIVE_GAME_CAMERA_CHANGED': {
       const payload = castPayload<{ entityId: string | null }>(data);
       useEditorStore.getState().setActiveGameCameraId(payload.entityId);
@@ -135,6 +107,7 @@ export function handleGameEvent(
       // goes on unchanged. See `playTickSnapshot.ts`.
       const payload = castPayload<PlayTickFrame>(data);
       replacePlayTickSnapshot(payload);
+      useDialogueStore.getState().nextFrame();
       firePlayTick(payload);
       return true;
     }
@@ -144,6 +117,7 @@ export function handleGameEvent(
       // and handed on as the same full frame `PLAY_TICK` carries, so
       // `useScriptRunner` and `playTickBus` never see a delta. Fires for an
       // empty delta too — see `mergePlayTickDelta`.
+      useDialogueStore.getState().nextFrame();
       firePlayTick(mergePlayTickDelta(castPayload<PlayTickDeltaPayload>(data)));
       return true;
     }
@@ -154,7 +128,20 @@ export function handleGameEvent(
       // all events are forwarded to the script worker so forge.game.onWin fires.
       const payload = castPayload<{ eventName: string; sourceEntityId: string | null; targetEntityId: string | null }>(data);
       if (payload.eventName === 'game_win') {
-        useEditorStore.getState().setGameWon(true);
+        const { gameWon, setGameWon } = useEditorStore.getState();
+        // The scripts hear of a win once. One that won first has told them already
+        // (`game_win` in `useScriptRunner.ts`); `play()` and `stop()` clear the flag.
+        if (gameWon) return true;
+        setGameWon(true);
+      }
+      // A Dialogue Trigger names its tree as the target. One that fired in the last frame
+      // before Stop must not open a dialogue in the next session.
+      if (payload.eventName === 'dialogue_trigger' && payload.targetEntityId
+        && useEditorStore.getState().engineMode !== 'edit') {
+        const { nodes } = useEditorStore.getState().sceneGraph;
+        const { sourceEntityId } = payload;
+        const name = sourceEntityId !== null && Object.hasOwn(nodes, sourceEntityId) ? nodes[sourceEntityId].name : undefined;
+        useDialogueStore.getState().triggerDialogue(payload.targetEntityId, name);
       }
       getScriptGameEventCallback()?.(payload);
       return true;

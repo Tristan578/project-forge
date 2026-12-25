@@ -19,6 +19,9 @@ vi.mock('@/lib/audio/entityAudioGraph', () => ({
   resetEntityAudioGraphForScene: vi.fn(),
 }));
 
+vi.mock('@/lib/toast', async (importOriginal) => ({ ...await importOriginal<object>(), showError: vi.fn() }));
+
+import { showError } from '@/lib/toast';
 import { useEditorStore } from '@/stores/editorStore';
 import { releaseEntityAudio, resetEntityAudioGraphForScene } from '@/lib/audio/entityAudioGraph';
 import { handleTransformEvent } from '../transformEvents';
@@ -595,9 +598,23 @@ describe('handleTransformEvent', () => {
       expect(consoleErrorSpy).toHaveBeenCalledWith(
         'Failed to reparent entity entity-1: Circular dependency detected'
       );
+      expect(showError).toHaveBeenCalledExactlyOnceWith(
+        "Couldn't move the object in the hierarchy. Circular dependency detected.", { id: 'reparent-refused' });
 
       consoleErrorSpy.mockRestore();
     });
+  });
+
+  it('names the object that could not be moved', () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(showError).mockClear();
+    vi.mocked(useEditorStore.getState).mockReturnValue({
+      ...actions, sceneGraph: { nodes: { a: { name: 'x'.repeat(70) } }, rootIds: ['a'] },
+    } as unknown as StoreState);
+    handleTransformEvent('REPARENT_RESULT', { success: false, entityId: 'a', error: 'No' }, mockSetGet.set, mockSetGet.get);
+    expect(showError).toHaveBeenCalledExactlyOnceWith(
+      `Couldn't move "${'x'.repeat(60)}…" in the hierarchy. No.`, { id: 'reparent-refused' });
+    consoleErrorSpy.mockRestore();
   });
 
   describe('ENGINE_MODE_CHANGED', () => {
@@ -1190,6 +1207,7 @@ describe('handleTransformEvent', () => {
 
     it('resets scene state via setState', () => {
       const payload = { name: 'LoadedScene' };
+      vi.mocked(useEditorStore.getState).mockReturnValue({ sceneLoadCount: 4 } as unknown as ReturnType<typeof useEditorStore.getState>);
 
       const result = handleTransformEvent(
         'SCENE_LOADED',
@@ -1201,7 +1219,9 @@ describe('handleTransformEvent', () => {
       expect(result).toBe(true);
       expect(useEditorStore.setState).toHaveBeenCalledWith({
         sceneName: 'LoadedScene',
+        sceneLoadCount: 5,
         sceneModified: false,
+        openSceneModified: false,
         primaryMaterial: null,
         primaryLight: null,
         primaryPhysics: null,

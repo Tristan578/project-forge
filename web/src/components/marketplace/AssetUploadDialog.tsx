@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 
 interface AssetUploadDialogProps {
   onClose: () => void;
@@ -74,14 +75,17 @@ export function AssetUploadDialog({ onClose, onSuccess }: AssetUploadDialogProps
     }
   };
 
+  const dialogRef = useDialogA11y();
+
   return (
-    <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4">
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="asset-upload-title" className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4">
       <div className="bg-zinc-900 rounded-lg border border-zinc-700 w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-zinc-800">
-          <h2 className="text-xl font-bold text-zinc-200">Create Asset Listing</h2>
+          <h2 id="asset-upload-title" className="text-xl font-bold text-zinc-200">Create Asset Listing</h2>
           <button
             onClick={onClose}
+            aria-label="Close"
             className="p-2 hover:bg-zinc-800 rounded transition-colors"
           >
             <X className="w-5 h-5 text-zinc-400" />

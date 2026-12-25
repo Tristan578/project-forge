@@ -453,7 +453,7 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
 
   async function stored(ownerId: string): Promise<QueryRow[]> {
     return harness().neonSql`
-      SELECT slug, version, title, cdn_url, cdn_bundle_key, published_scene_data
+      SELECT slug, version, title, cdn_url, cdn_bundle_key, published_scene_data, thumbnail
       FROM published_games WHERE user_id = ${ownerId}::uuid ORDER BY slug
     `;
   }
@@ -642,5 +642,60 @@ describe('POST /api/publish — private snapshots against real Postgres', () => 
     await publish(owner, validBody({ projectId }));
     await harness().neonSql`UPDATE projects SET scene_data = '{"secretDraft":true}'::jsonb WHERE id = ${projectId}::uuid`;
     expect((await stored(owner.id))[0].published_scene_data).toEqual({});
+  });
+
+  it('has a picture only of the scene that it consists of', async () => {
+    const owner = await seedUser(harness().neonSql, { tier: 'creator' });
+    const projectId = await seedProject(owner.id);
+    const picture = (name: string) => `data:image/png;base64,${name}`;
+    const version = 'b'.repeat(64);
+    const items = [{ id: 'a', name: 'Level', isStart: true, version: null }, { id: 'b', name: 'Title', isStart: false, version }];
+    const shown = async (extra: object) => {
+      expect((await publish(owner, validBody({ projectId, ...extra }))).status).toBe(200);
+      return (await stored(owner.id))[0].thumbnail;
+    };
+    // Without a list the project has one scene, whatever the editor calls it.
+    expect(await shown({ thumbnail: picture('only') })).toBe(picture('only'));
+    await harness().neonSql`UPDATE projects SET scene_data = '{"entities":[],"sceneId":"a"}'::jsonb,
+      scenes = ${JSON.stringify({ saveId: 's', openId: 'a', savedAt: 0, items })}::jsonb WHERE id = ${projectId}::uuid`;
+    await harness().neonSql`INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${projectId}::uuid, ${version}, '{"entities":[]}'::jsonb, 15)`;
+    expect(await shown({ thumbnail: picture('a'), thumbnailSceneId: 'a' })).toBe(picture('a'));
+    // The same scene again keeps it, also when a picture of another one is sent, or one of nobody knows what.
+    expect(await shown({})).toBe(picture('a'));
+    expect(await shown({ thumbnail: picture('b'), thumbnailSceneId: 'b' })).toBe(picture('a'));
+    expect(await shown({ thumbnail: picture('unknown') })).toBe(picture('a'));
+    expect(await shown({ sceneId: 'b' })).toBeNull();
+    expect(await shown({ sceneId: 'b', thumbnail: picture('b'), thumbnailSceneId: 'b' })).toBe(picture('b'));
+    expect(await shown({ sceneId: 'a' })).toBeNull();
+  });
+
+  it('is refused when the scene and the project\'s menus are together too big to load', async () => {
+    const owner = await seedUser(harness().neonSql, { tier: 'creator' });
+    const projectId = await seedProject(owner.id);
+    const version = 'b'.repeat(64);
+    const items = [{ id: 'a', name: 'Level', isStart: false, version: null }, { id: 'b', name: 'Title', isStart: true, version }];
+    const half = 'x'.repeat(2_300_000);
+    await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities: [], sceneId: 'a', dialogue: half })}::jsonb,
+      scenes = ${JSON.stringify({ saveId: 's', openId: 'a', savedAt: 0, items })}::jsonb WHERE id = ${projectId}::uuid`;
+    await harness().neonSql`INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${projectId}::uuid, ${version}, ${JSON.stringify({ entities: [half] })}::jsonb, 2300015)`;
+    expect(await publish(owner, validBody({ projectId }))).toMatchObject({ status: 413, json: { code: 'GAME_TOO_BIG', error: expect.stringContaining('4.4 MB') } });
+    expect(await stored(owner.id)).toEqual([]);
+    expect((await publish(owner, validBody({ projectId, sceneId: 'a' }))).status).toBe(200);
+  });
+
+  it('publishes the start scene when another one was open at the last save (#10600)', async () => {
+    const owner = await seedUser(harness().neonSql, { tier: 'creator' });
+    const projectId = await seedProject(owner.id);
+    const version = 'b'.repeat(64);
+    const gameUi = JSON.stringify({ version: 1, screens: [{ id: 'all', sceneIds: null }, { id: 'open', sceneIds: ['a'] }, { id: 'start', sceneIds: ['b'] }] });
+    const items = [{ id: 'a', name: 'Level', isStart: false, version: null }, { id: 'b', name: 'Title', isStart: true, version }];
+    await harness().neonSql`UPDATE projects SET scene_data = ${JSON.stringify({ entities: [], sceneId: 'a', gameUi })}::jsonb,
+      scenes = ${JSON.stringify({ saveId: 's', openId: 'a', savedAt: 0, items })}::jsonb WHERE id = ${projectId}::uuid`;
+    await harness().neonSql`INSERT INTO project_scenes (project_id, version, data, byte_size) VALUES (${projectId}::uuid, ${version}, '{"entities":["title"]}'::jsonb, 22)`;
+    expect(await publish(owner, validBody({ projectId, sceneId: 'new' }))).toMatchObject({ status: 409, json: { code: 'SCENE_NOT_READY' } });
+    expect((await publish(owner, validBody({ projectId }))).status).toBe(200);
+    const published = (await stored(owner.id))[0].published_scene_data as { sceneId: string; entities: string[]; gameUi: string };
+    expect(published).toMatchObject({ sceneId: 'b', entities: ['title'] });
+    expect((JSON.parse(published.gameUi) as { screens: Array<{ id: string }> }).screens.map((screen) => screen.id)).toEqual(['all', 'start']);
   });
 });

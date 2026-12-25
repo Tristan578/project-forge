@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { invokeHandler, createMockStore } from './handlerTestUtils';
+import { buildSetGameCameraPayload } from '@/lib/game/gameCameraPayload';
 import { gameplayHandlers } from '../gameplayHandlers';
 import { buildStoreComponent } from '@/lib/engine/gameComponentWire';
 
@@ -536,7 +537,7 @@ describe('save_as_prefab', () => {
     expect(mockSavePrefab).toHaveBeenCalledWith('Ghost prefab', 'uncategorized', '', expect.objectContaining({
       entityType: 'cube', audio: undefined,
     }));
-    expect(inherited.dispatchCommand).not.toHaveBeenCalled();
+    expect(inherited.dispatchCommand.mock.calls.map(([command]) => command)).toEqual(['get_object_state']);
     expect(inherited.store.updateMaterial).not.toHaveBeenCalled();
 
     mockSavePrefab.mockClear();
@@ -606,21 +607,21 @@ describe('set_game_camera', () => {
   // follow rate, and `set_game_camera` is full-replace, so passing one through
   // would lose mode/targetEntity/offset with it. Rejecting here names the field
   // for the model instead of leaving it to guess why nothing moved (PF-1166).
-  it('rejects a negative followSmoothing instead of dispatching it', async () => {
+  it('rejects a negative damping instead of dispatching it', async () => {
     const { result, store } = await invokeHandler(gameplayHandlers, 'set_game_camera', {
       entityId: 'cam-1',
       mode: 'thirdPersonFollow',
-      followSmoothing: -3,
+      damping: -3,
     });
     expect(result.success).toBe(false);
     expect(store.setGameCamera).not.toHaveBeenCalled();
   });
 
-  it('accepts a followSmoothing of zero, which freezes the camera on purpose', async () => {
+  it('accepts a damping of zero, which freezes the camera on purpose', async () => {
     const { result, store } = await invokeHandler(gameplayHandlers, 'set_game_camera', {
       entityId: 'cam-1',
       mode: 'thirdPersonFollow',
-      followSmoothing: 0,
+      damping: 0,
     });
     expect(result.success).toBe(true);
     expect(store.setGameCamera).toHaveBeenCalledWith('cam-1', {
@@ -671,13 +672,13 @@ describe('set_game_camera', () => {
     const { store } = await invokeHandler(gameplayHandlers, 'set_game_camera', {
       entityId: 'cam-1',
       mode: 'firstPerson',
-      firstPersonHeight: 1.8,
+      eyeHeight: 1.8,
     }, {
       allGameCameras: {
         'cam-1': {
           mode: 'firstPerson',
           targetEntity: null,
-          engineParams: { fov: 100, near: 0.05 },
+          engineParams: { fov: 100, pitchClamp: [-45, 45] },
         },
       },
     });
@@ -685,7 +686,7 @@ describe('set_game_camera', () => {
       mode: 'firstPerson',
       targetEntity: null,
       firstPersonHeight: 1.8,
-      engineParams: { fov: 100, near: 0.05 },
+      engineParams: { fov: 100, pitchClamp: [-45, 45] },
     });
   });
 
@@ -698,7 +699,7 @@ describe('set_game_camera', () => {
     const { store } = await invokeHandler(gameplayHandlers, 'set_game_camera', {
       entityId: 'cam-1',
       mode: 'thirdPersonFollow',
-      followHeight: 4,
+      offset: [0, 4, -5],
     }, {
       allGameCameras: {
         'cam-1': {
@@ -710,6 +711,8 @@ describe('set_game_camera', () => {
     expect(store.setGameCamera).toHaveBeenCalledWith('cam-1', {
       mode: 'thirdPersonFollow',
       targetEntity: 'player-1',
+      followOffsetX: 0,
+      followDistance: 5,
       followHeight: 4,
     });
   });
@@ -776,7 +779,7 @@ describe('set_game_camera', () => {
     const { store } = await invokeHandler(gameplayHandlers, 'set_game_camera', {
       entityId: 'cam-1',
       mode: 'thirdPersonFollow',
-      followHeight: 4,
+      damping: 2,
     }, {
       allGameCameras: {
         'cam-1': {
@@ -793,10 +796,10 @@ describe('set_game_camera', () => {
       mode: 'thirdPersonFollow',
       targetEntity: null,
       followDistance: 8,
-      // The one field this call names is the one field that changes.
-      followHeight: 4,
+      followHeight: 3,
       followOffsetX: 1.5,
-      followSmoothing: 6,
+      // The one field this call names is the one field that changes.
+      followSmoothing: 2,
     });
   });
 
@@ -817,38 +820,45 @@ describe('set_game_camera', () => {
     expect(store.setGameCamera).toHaveBeenCalledWith('cam-1', {
       mode: 'thirdPersonFollow',
       targetEntity: null,
+      followOffsetX: 0,
+      followDistance: 5,
       followHeight: 3,
     });
   });
 
-  it('forwards every supported authoring parameter', async () => {
-    const { store } = await invokeHandler(gameplayHandlers, 'set_game_camera', {
-      entityId: 'cam-1',
-      mode: 'thirdPersonFollow',
-      targetEntity: 'player-1',
-      followDistance: 8,
-      followHeight: 3,
-      followSmoothing: 4,
-      firstPersonHeight: 1.8,
-      firstPersonMouseSensitivity: 0.2,
-      sideScrollerDistance: 12,
-      topDownHeight: 25,
-      orbitalDistance: 9,
-      orbitalAutoRotateSpeed: 15,
+  // Every camera value the manifest describes, as the engine receives it. The handler
+  // used to read the inspector's names, so all of these were dropped (#10647).
+  it.each([
+    ['thirdPersonFollow', { offset: [1, 3, -8], damping: 4, minDistance: 1, maxDistance: 20, lookAtTarget: false, collisionAvoidance: false }],
+    ['firstPerson', { eyeHeight: 1.8, mouseSensitivity: 0.2, fov: 90, pitchClamp: [-60, 60] }],
+    ['sideScroller', { zOffset: 12, followY: false, yBounds: [0, 10], damping: 3 }],
+    ['topDown', { height: 25, damping: 2, followRotation: true }],
+    ['fixed', { lookAt: [0, 1, 0] }],
+    ['orbital', { radius: 9, autoRotate: true, autoRotateSpeed: 20 }],
+  ])('brings every %s value to the engine', async (mode, params) => {
+    const { result, store } = await invokeHandler(gameplayHandlers, 'set_game_camera', {
+      entityId: 'cam-1', mode, targetEntity: 'player-1', ...params,
     });
-    expect(store.setGameCamera).toHaveBeenCalledWith('cam-1', {
-      mode: 'thirdPersonFollow',
-      targetEntity: 'player-1',
-      followDistance: 8,
-      followHeight: 3,
-      followSmoothing: 4,
-      firstPersonHeight: 1.8,
-      firstPersonMouseSensitivity: 0.2,
-      sideScrollerDistance: 12,
-      topDownHeight: 25,
-      orbitalDistance: 9,
-      orbitalAutoRotateSpeed: 15,
+    expect(result.success).toBe(true);
+    const [entityId, data] = vi.mocked(store.setGameCamera).mock.calls[0];
+    expect(buildSetGameCameraPayload(entityId, data)).toEqual({ entityId: 'cam-1', mode, targetEntity: 'player-1', ...params });
+  });
+
+  it('starts a stopped orbit again', async () => {
+    const { store } = await invokeHandler(gameplayHandlers, 'set_game_camera', { entityId: 'cam-1', mode: 'orbital', autoRotate: true }, {
+      allGameCameras: { 'cam-1': { mode: 'orbital', targetEntity: 'p', orbitalAutoRotateSpeed: 0 } },
     });
+    expect(store.setGameCamera).toHaveBeenCalledWith('cam-1', expect.objectContaining({ orbitalAutoRotateSpeed: 15 }));
+  });
+
+  it.each([
+    ['thirdPersonFollow', { minDistance: 12 }],
+    ['firstPerson', { pitchClamp: [30, -30] }],
+    ['sideScroller', { yBounds: [5, 0] }],
+  ])('names a range the engine would refuse (%s)', async (mode, params) => {
+    const { result, store } = await invokeHandler(gameplayHandlers, 'set_game_camera', { entityId: 'cam-1', mode, ...params });
+    expect(result.success).toBe(false);
+    expect(store.setGameCamera).not.toHaveBeenCalled();
   });
 
   it('drops parameters no engine camera variant has', async () => {
@@ -857,7 +867,7 @@ describe('set_game_camera', () => {
     const { result, store } = await invokeHandler(gameplayHandlers, 'set_game_camera', {
       entityId: 'cam-1',
       mode: 'topDown',
-      topDownHeight: 20,
+      height: 20,
       followLookAhead: 2,
       sideScrollerHeight: 6,
       topDownAngle: 45,
@@ -908,6 +918,12 @@ describe('set_active_game_camera', () => {
     });
     expect(result.success).toBe(true);
     expect(store.setActiveGameCamera).toHaveBeenCalledWith('cam-1');
+  });
+
+  it('leaves no camera active for null, as the manifest says', async () => {
+    const { result, store } = await invokeHandler(gameplayHandlers, 'set_active_game_camera', { entityId: null });
+    expect(result).toMatchObject({ success: true, result: { message: 'No game camera is active' } });
+    expect(store.setActiveGameCamera).toHaveBeenCalledWith(null);
   });
 });
 
@@ -1248,7 +1264,8 @@ describe('save_material_to_library', () => {
       gameplayHandlers,
       'save_material_to_library',
       { name: 'My Material' },
-      { primaryId: 'ent-1', primaryMaterial: null },
+      { primaryId: 'ent-1' },
+      { objects: { 'ent-1': { material: null } } },
     );
     expect(result.success).toBe(false);
     expect(result.error).toBe('Selected entity has no material');

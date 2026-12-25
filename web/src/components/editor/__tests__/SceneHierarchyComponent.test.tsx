@@ -40,7 +40,7 @@ vi.mock('../SceneNode', () => ({
     invalidTargetIds,
     dropTarget,
   }: {
-    node: { entityId: string; name: string };
+    node: { entityId: string; name: string; children: string[] };
     onContextMenu: (data: { entityId: string; entityName: string; position: { x: number; y: number } }) => void;
     isEditing?: boolean;
     editingEntityId?: string | null;
@@ -104,6 +104,15 @@ vi.mock('../SceneNode', () => ({
         data-testid={`drag-over-after-${node.entityId}`}
         onClick={() => onDragOver?.(node.entityId, 'after', 0)}
       />
+      {/* The real one renders its children, with the same callbacks. */}
+      {node.children.map((id) => (
+        <span key={id}>
+          <button data-testid={`drag-start-${id}`} onClick={() => onDragStart?.(id, id)} />
+          <button data-testid={`drag-over-before-${id}`} onClick={() => onDragOver?.(id, 'before', 1)} />
+          <button data-testid={`drag-over-after-${id}`} onClick={() => onDragOver?.(id, 'after', 1)} />
+          <button data-testid={`drop-on-${id}`} onClick={() => onDrop?.(id)} />
+        </span>
+      ))}
     </div>
   ),
 }));
@@ -723,6 +732,29 @@ describe('SceneHierarchy', () => {
 
     // Camera (a) is at index 0 in rootIds [a, c, d], 'after' means insertIndex = 1
     expect(mockReparentEntity).toHaveBeenCalledWith('d', null, 1);
+  });
+
+  // At the top level the engine does not keep a place (#10626).
+  it('drop further down inside a parent counts the places without the object itself', () => {
+    const child = (entityId: string) => ({ entityId, name: entityId, parentId: 'p', children: [], components: [], visible: true });
+    setupStore({
+      sceneGraph: {
+        nodes: { p: { ...child('p'), parentId: null, children: ['a', 'b', 'c'] }, a: child('a'), b: child('b'), c: child('c') },
+        rootIds: ['p'],
+      },
+    });
+    render(<SceneHierarchy />);
+    fireEvent.click(screen.getByTestId('drag-start-a'));
+    fireEvent.click(screen.getByTestId('drag-over-after-b'));
+    fireEvent.click(screen.getByTestId('drop-on-b'));
+    // [a, b, c] without a is [b, c], and after b is place 1.
+    expect(mockReparentEntity).toHaveBeenLastCalledWith('a', 'p', 1);
+
+    // Up, the object itself comes after the place.
+    fireEvent.click(screen.getByTestId('drag-start-c'));
+    fireEvent.click(screen.getByTestId('drag-over-before-b'));
+    fireEvent.click(screen.getByTestId('drop-on-b'));
+    expect(mockReparentEntity).toHaveBeenLastCalledWith('c', 'p', 1);
   });
 
   it('drop on invalid target does not reparent', () => {

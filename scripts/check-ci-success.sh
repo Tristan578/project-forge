@@ -173,6 +173,9 @@ check_triggered "observatory-tests"         "needs-observatory" "needs-ci" "need
 # caller's own `if:` (ci.yml), so this entry is one-armed by construction, and a
 # docs-only PR leaves it unfired rather than false-positive. PF-1010.
 check_triggered "quality-gates"             "needs-any-code"
+# player-tests is the only pre-merge proof that a published game cannot leave its frame,
+# and the only run of the player in Chromium, Firefox and WebKit (#10605).
+check_triggered "player-tests"              "needs-player"
 # The docs gate is the only required PR proof that the docs Vitest suite,
 # internal-command MDX gate, and manifest sync ran for docs changes.
 check_triggered "docs-internal-gate"        "needs-docs"

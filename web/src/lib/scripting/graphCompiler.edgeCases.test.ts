@@ -1499,4 +1499,57 @@ describe('graphCompiler - Edge Cases', () => {
       expect(result.code).toContain('(2 * 3)');
     });
   });
+
+  describe('graphs that would take forever', () => {
+    const tooLarge = { success: false, code: '', errors: [{ nodeId: '', message: expect.stringContaining('too large to compile') }] };
+    const start = node('s', 'OnStart');
+
+    it('stops at a value that is used twice at every step', () => {
+      const adds = Array.from({ length: 60 }, (_, i) => node(`a${i}`, 'Add', { a: 1, b: 2 }));
+      const edges = adds.slice(1).flatMap((_, i) => [
+        dataEdge(`l${i}`, `a${i}`, 'result', `a${i + 1}`, 'a'), dataEdge(`r${i}`, `a${i}`, 'result', `a${i + 1}`, 'b'),
+      ]);
+      const graph = { nodes: [start, node('v', 'SetVariable', { key: 'k' }), ...adds], edges: [execEdge('e', 's', 'v'), dataEdge('d', 'a59', 'result', 'v', 'value'), ...edges] };
+      expect(compileGraph(graph)).toMatchObject(tooLarge);
+    });
+
+    it('stops at an action that is reached twice at every step', () => {
+      const branches = Array.from({ length: 60 }, (_, i) => node(`b${i}`, 'Branch', { condition: true }));
+      const edges = branches.slice(1).flatMap((_, i) => [execEdge(`t${i}`, `b${i}`, `b${i + 1}`, 'exec_true'), execEdge(`f${i}`, `b${i}`, `b${i + 1}`, 'exec_false')]);
+      expect(compileGraph({ nodes: [start, ...branches], edges: [execEdge('e', 's', 'b0'), ...edges] })).toMatchObject(tooLarge);
+    });
+
+    it('stops at branches that all lead back, which make a long message each', () => {
+      const branches = Array.from({ length: 300 }, (_, i) => node(`${'b'.repeat(50)}${i}`, 'Branch', { condition: true }));
+      const ids = branches.map(({ id }) => id);
+      const edges = ids.flatMap((id, i) => [
+        ...(i + 1 < ids.length ? [execEdge(`t${i}`, id, ids[i + 1], 'exec_true')] : []),
+        ...ids.slice(0, i + 1).map((back, j) => execEdge(`f${i}-${j}`, id, back, 'exec_false')),
+      ]);
+      const result = compileGraph({ nodes: [start, ...branches], edges: [execEdge('e', 's', ids[0]), ...edges] });
+      expect(result).toMatchObject(tooLarge);
+      expect(result.errors).toHaveLength(1);
+    });
+
+    it('stops when indentation alone makes the code too long', () => {
+      const branches = Array.from({ length: 900 }, (_, i) => node(`b${i}`, 'Branch', { condition: true }));
+      const edges = branches.slice(1).map((_, i) => execEdge(`t${i}`, `b${i}`, `b${i + 1}`, 'exec_true'));
+      expect(compileGraph({ nodes: [start, ...branches], edges: [execEdge('e', 's', 'b0'), ...edges] })).toMatchObject(tooLarge);
+    });
+
+    it('says the same about a chain that is too long to follow', () => {
+      const actions = Array.from({ length: 19_000 }, (_, i) => node(`n${i}`, 'PlaySound', { entity: 'e' }));
+      const edges = actions.map((_, i) => execEdge(`e${i}`, i === 0 ? 's' : `n${i - 1}`, `n${i}`));
+      expect(compileGraph({ nodes: [start, ...actions], edges })).toMatchObject(tooLarge);
+    });
+
+    it('still compiles a graph far larger than anyone draws', () => {
+      const count = 1000;
+      const actions = Array.from({ length: count }, (_, i) => node(`n${i}`, 'SetVariable', { key: `k${i}`, value: i }));
+      const edges = actions.map((_, i) => execEdge(`e${i}`, i === 0 ? 's' : `n${i - 1}`, `n${i}`));
+      const result = compileGraph({ nodes: [start, ...actions], edges });
+      expect(result.success).toBe(true);
+      expect(result.code).toContain(`forge.state.set("k${count - 1}", ${count - 1})`);
+    });
+  });
 });

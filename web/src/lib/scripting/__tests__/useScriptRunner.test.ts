@@ -8,6 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import type { MockInstance } from 'vitest';
+import { useDialogueStore, type DialogueTree } from '@/stores/dialogueStore';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { renderHook, act } from '@testing-library/react';
 
@@ -61,7 +62,7 @@ vi.stubGlobal('Worker', TestWorker);
 let mockEngineMode = 'edit';
 const mockAddScriptLog = vi.fn();
 const mockSetHudElements = vi.fn();
-const mockSetEngineMode = vi.fn();
+const mockStop = vi.fn();
 const mockSetGameCamera = vi.fn();
 const mockCameraShake = vi.fn();
 const mockStartSceneTransition = vi.fn();
@@ -79,11 +80,6 @@ const { mockPublishPlayTick, mockResetPlayTickBus } = vi.hoisted(() => ({
   mockPublishPlayTick: vi.fn(),
   mockResetPlayTickBus: vi.fn(),
 }));
-
-// Dialogue trees the `dialogue_set_variable` branch looks up. Held in a `let` so a
-// test can seed a tree without re-mocking the store.
-let mockDialogueTrees: Record<string, unknown> = {};
-const mockUpdateTree = vi.fn();
 
 vi.mock('@/stores/editorStore', () => ({
   useEditorStore: Object.assign(
@@ -106,8 +102,9 @@ vi.mock('@/stores/editorStore', () => ({
     },
     {
       getState: () => ({
+        engineMode: mockEngineMode,
         setHudElements: mockSetHudElements,
-        setEngineMode: mockSetEngineMode,
+        stop: mockStop,
         setGameCamera: mockSetGameCamera,
         cameraShake: mockCameraShake,
         startSceneTransition: mockStartSceneTransition,
@@ -135,27 +132,6 @@ vi.mock('@/stores/editorStore', () => ({
   setPlayTickCallback: vi.fn((cb: ((data: unknown) => void) | null) => {
     mockPlayTickCallback = cb;
   }),
-}));
-
-// `getTree` is pulled through `importActual` rather than stubbed: it is the guard
-// under test for the `dialogue_set_variable` branch below, and a hand-written stub
-// is free to drift away from the real one. Its absence here was also latent — the
-// module imports `getTree`, so vitest's proxy would have thrown "No getTree export
-// is defined on the mock" the moment any test drove that branch.
-vi.mock('@/stores/dialogueStore', async () => ({
-  getTree: (await vi.importActual<typeof import('@/stores/dialogueStore')>(
-    '@/stores/dialogueStore',
-  )).getTree,
-  useDialogueStore: {
-    getState: () => ({
-      startDialogue: vi.fn(),
-      endDialogue: vi.fn(),
-      advanceDialogue: vi.fn(),
-      skipTypewriter: vi.fn(),
-      dialogueTrees: mockDialogueTrees,
-      updateTree: mockUpdateTree,
-    }),
-  },
 }));
 
 vi.mock('@/lib/audio/audioManager', () => ({
@@ -243,7 +219,7 @@ describe('useScriptRunner', () => {
     workerPostMessages = [];
     workerTerminated = false;
     mockPlayTickCallback = null;
-    mockDialogueTrees = {};
+    useDialogueStore.getState().loadTrees({});
     // The grounded registry is a module singleton shared by every test in this
     // file; a leftover entry would make a later assertion pass for the wrong
     // reason. Cleared through the hook's own export, not a private reset.
@@ -420,7 +396,7 @@ describe('useScriptRunner', () => {
     expect(mockAddScriptLog).not.toHaveBeenCalled();
     expect(warnSpy).not.toHaveBeenCalled();
     expect(errorSpy).not.toHaveBeenCalled();
-    expect(mockSetEngineMode).not.toHaveBeenCalled();
+    expect(mockStop).not.toHaveBeenCalled();
     warnSpy.mockRestore();
     errorSpy.mockRestore();
   });
@@ -594,41 +570,42 @@ describe('useScriptRunner', () => {
     expect(mockWasmModule.handle_command).not.toHaveBeenCalled();
   });
 
-  it('writes dialogue_set_variable through for a real tree', () => {
-    mockEngineMode = 'play';
-    // `startNodeId` is required by `DialogueTree` and `getTree` refuses a tree
-    // missing it — a fixture without one is not a smaller tree, it is one the
-    // guard correctly declines, which would make this assertion fail for a
-    // reason that has nothing to do with the write it is pinning.
-    mockDialogueTrees = {
-      'tree-1': { id: 'tree-1', nodes: [], variables: { gold: 1 }, startNodeId: 'n1' },
-    };
+  it('says in the script console why a dialogue was stopped', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
-
-    act(() => {
-      latestWorker!.simulateMessage({
-        type: 'dialogue_set_variable', treeId: 'tree-1', key: 'gold', value: 2,
-      });
-    });
-
-    expect(mockUpdateTree).toHaveBeenCalledWith('tree-1', { variables: { gold: 2 } });
+    useDialogueStore.getState().loadTrees({ t: {
+      id: 't', name: 'Loop', startNodeId: 'n', variables: {}, nodes: [{ id: 'n', type: 'action', actions: [], next: 'n' }],
+    } });
+    useDialogueStore.getState().startDialogue('t');
+    expect(mockAddScriptLog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      entityId: '*', level: 'error', message: expect.stringContaining('Dialogue "Loop" stopped at node "n"'),
+    }));
   });
 
-  it('ignores a dialogue_set_variable naming an inherited tree id', () => {
-    // `treeId` comes out of a user script, so `dialogueTrees['__proto__']` is
-    // reachable. It is truthy, so the `if (tree)` gate alone let it through and the
-    // spread read `Object.prototype.variables` — undefined, so the write landed on
-    // a tree that does not exist. `getTree` gates on `Object.hasOwn` instead.
+  it('keeps what a script does to a dialogue in the running game, until Stop', () => {
     mockEngineMode = 'play';
-    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    const tree = {
+      id: 'tree-1', name: 'T', variables: { gold: 1 }, startNodeId: 'n1',
+      nodes: [{ id: 'n1', type: 'text', speaker: 'N', text: 'Hi', next: null }],
+    } as DialogueTree;
+    const { rerender } = renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    useDialogueStore.getState().loadTrees({ 'tree-1': tree });
 
     act(() => {
-      latestWorker!.simulateMessage({
-        type: 'dialogue_set_variable', treeId: '__proto__', key: 'gold', value: 2,
-      });
+      latestWorker!.simulateMessage({ type: 'dialogue_set_variable', treeId: 'tree-1', key: 'gold', value: 2 });
+      // An id that names no tree must not make one.
+      latestWorker!.simulateMessage({ type: 'dialogue_set_variable', treeId: '__proto__', key: 'gold', value: 2 });
+      latestWorker!.simulateMessage({ type: 'dialogue_start', treeId: 'tree-1' });
     });
+    expect(useDialogueStore.getState().runtimeVariables).toEqual({ 'tree-1': { gold: 2 } });
+    expect(useDialogueStore.getState().runtime.isActive).toBe(true);
+    expect(useDialogueStore.getState().editedSinceLoad()).toBe(false);
 
-    expect(mockUpdateTree).not.toHaveBeenCalled();
+    mockEngineMode = 'edit';
+    rerender();
+    expect(useDialogueStore.getState().runtimeVariables).toEqual({});
+    expect(useDialogueStore.getState().runtime.isActive).toBe(false);
+    expect(useDialogueStore.getState().dialogueTrees['tree-1'].variables).toEqual({ gold: 1 });
   });
 
   it('routes audio_crossfade to audioManager', () => {
@@ -778,7 +755,7 @@ describe('useScriptRunner', () => {
     mockEngineMode = 'play';
     renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
 
-    const elements = [{ type: 'text', text: 'Score: 100' }];
+    const elements = [{ id: 'score', text: 'Score: 100', x: 5, y: 5, fontSize: 24, color: 'white', visible: true }];
     act(() => {
       latestWorker!.simulateMessage({ type: 'ui', elements });
     });
@@ -801,6 +778,27 @@ describe('useScriptRunner', () => {
       'cam-1',
       expect.objectContaining({ mode: 'firstPerson' }),
     );
+  });
+
+  it('ignores what a script sent before Stop, except its log', () => {
+    mockEngineMode = 'play';
+    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    const worker = latestWorker!;
+    mockEngineMode = 'edit';
+    mockWasmModule.handle_command.mockClear();
+
+    act(() => {
+      worker.simulateMessage({ type: 'camera_set_mode', mode: 'firstPerson' });
+      worker.simulateMessage({
+        type: 'commands',
+        commands: [{ cmd: 'camera_follow', entityId: 'player-1' }, { cmd: 'update_transform', entityId: 'e1' }],
+      });
+      worker.simulateMessage({ type: 'log', entityId: 'e1', level: 'info', message: 'the last words' });
+    });
+
+    expect(mockSetGameCamera).not.toHaveBeenCalled();
+    expect(mockWasmModule.handle_command).not.toHaveBeenCalled();
+    expect(mockAddScriptLog).toHaveBeenCalledWith(expect.objectContaining({ message: 'the last words' }));
   });
 
   it('handles camera_set_target message', () => {
@@ -1030,10 +1028,10 @@ describe('useScriptRunner', () => {
         // explains why Play just stopped, and it belongs to no single entity.
         entityId: '*',
         level: 'error',
-        message: expect.stringContaining('timed out'),
+        message: expect.stringContaining('took too long'),
       }),
     );
-    expect(mockSetEngineMode).toHaveBeenCalledWith('edit');
+    expect(mockStop).toHaveBeenCalledOnce();
   });
 
   it('a watchdog stop runs the whole teardown itself, because the edit-mode branch will find no worker to tear down', () => {
@@ -1053,7 +1051,7 @@ describe('useScriptRunner', () => {
       vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS + 1);
     });
 
-    // `mockSetEngineMode` is a bare vi.fn, so no 'edit' render follows: what is
+    // `mockStop` is a bare vi.fn, so no 'edit' render follows: what is
     // asserted here is only what the watchdog did on its own. It nulls the
     // worker ref, so the edit-mode branch (guarded on that ref) skips the rest
     // of the teardown — the watchdog has to do all of it.
@@ -1061,6 +1059,16 @@ describe('useScriptRunner', () => {
     expect(mockPlayTickCallback).toBeNull();
     expect(mockResetPlayTickBus).toHaveBeenCalled();
     expect(mockSetHudElements).toHaveBeenCalledWith([]);
+  });
+
+  it('ends Play when a script posts without end, and says so once', () => {
+    mockEngineMode = 'play';
+    renderHook(() => useScriptRunner({ wasmModule: mockWasmModule }));
+    const worker = latestWorker!;
+    act(() => { for (let i = 0; i < 12_000 && worker.onmessage; i += 1) worker.simulateMessage({ type: 'ui', elements: [] }); });
+    expect(worker.onmessage).toBeNull();
+    expect(mockStop).toHaveBeenCalledOnce();
+    expect(showError).toHaveBeenCalledExactlyOnceWith('A script sent messages without end. Play mode stopped.');
   });
 
   it('clears watchdog when worker responds', () => {
@@ -1079,7 +1087,7 @@ describe('useScriptRunner', () => {
     // Worker responds before timeout
     act(() => {
       vi.advanceTimersByTime(1000);
-      latestWorker!.simulateMessage({ type: 'commands', commands: [] });
+      latestWorker!.simulateMessage({ type: 'tick_done' });
     });
 
     // Advance past watchdog — should NOT trigger timeout
@@ -1087,8 +1095,8 @@ describe('useScriptRunner', () => {
       vi.advanceTimersByTime(5000);
     });
 
-    // setEngineMode should NOT have been called to switch back to edit
-    expect(mockSetEngineMode).not.toHaveBeenCalled();
+    // Play should NOT have been stopped
+    expect(mockStop).not.toHaveBeenCalled();
   });
 
   // A script that never calls forge.* sends no commands, logs or errors, so
@@ -1111,15 +1119,15 @@ describe('useScriptRunner', () => {
       });
     }
     // Four acknowledged ticks span 16 s, over three watchdog periods.
-    expect(mockSetEngineMode).not.toHaveBeenCalled();
-    expect(mockAddScriptLog).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('timed out') }));
+    expect(mockStop).not.toHaveBeenCalled();
+    expect(mockAddScriptLog).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('took too long') }));
 
     // A tick that never returns is still caught.
     act(() => {
       tick();
       vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS + 1);
     });
-    expect(mockSetEngineMode).toHaveBeenCalledWith('edit');
+    expect(mockStop).toHaveBeenCalledOnce();
   });
 
   it("ignores the worker's tick_done: no command, no script-console entry, no warning", () => {
@@ -1137,7 +1145,7 @@ describe('useScriptRunner', () => {
     expect(mockAddScriptLog).not.toHaveBeenCalled();
     expect(warnSpy).not.toHaveBeenCalled();
     expect(errorSpy).not.toHaveBeenCalled();
-    expect(mockSetEngineMode).not.toHaveBeenCalled();
+    expect(mockStop).not.toHaveBeenCalled();
     warnSpy.mockRestore();
     errorSpy.mockRestore();
   });
@@ -1565,7 +1573,7 @@ describe('useScriptRunner — script isolation transport', () => {
       expect(logged).toEqual([SCRIPT_SANDBOX_UNAVAILABLE_MESSAGE]);
       expect(errorSpy).not.toHaveBeenCalledWith(expect.stringMatching(/timeout|infinite loop/i));
       // Play is stopped, and no further tick can re-arm the watchdog.
-      expect(mockSetEngineMode).toHaveBeenCalledWith('edit');
+      expect(mockStop).toHaveBeenCalledOnce();
       expect(mockPlayTickCallback).toBeNull();
       // Fail CLOSED: a sandbox that cannot start is never replaced by the
       // weaker same-origin transport. The same teardown serves WebKit's
@@ -1666,7 +1674,7 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
     expect(warnSpy).not.toHaveBeenCalled();
     expect(errorSpy).not.toHaveBeenCalled();
     expect(mockShowError).not.toHaveBeenCalled();
-    expect(mockSetEngineMode).not.toHaveBeenCalled();
+    expect(mockStop).not.toHaveBeenCalled();
     expect(host.terminate).not.toHaveBeenCalled();
     warnSpy.mockRestore();
     unmount();
@@ -1693,7 +1701,7 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
     // The raw detail is for the devtools.
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('worker-error: TypeError: late'));
     // Play keeps running: no stop, no teardown of the tick callback.
-    expect(mockSetEngineMode).not.toHaveBeenCalled();
+    expect(mockStop).not.toHaveBeenCalled();
     expect(mockPlayTickCallback).not.toBeNull();
     expect(host.terminate).not.toHaveBeenCalled();
 
@@ -1702,8 +1710,8 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
     act(() => {
       vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS);
     });
-    expect(scriptLogMessages()).toContain('Script execution timed out (possible infinite loop). Play mode stopped.');
-    expect(mockSetEngineMode).toHaveBeenCalledWith('edit');
+    expect(scriptLogMessages()).toContain('One of your scripts took too long, so Play stopped. It may have an endless loop.');
+    expect(mockStop).toHaveBeenCalledOnce();
     unmount();
   });
 
@@ -1785,7 +1793,7 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
     expect(errorSpy).toHaveBeenCalledWith(`[ScriptRunner] Script sandbox boot failure (${reason}): ${detail}`);
     // Fail closed, identically for both reasons: Play stops, the tick callback
     // is gone, the watchdog never fires, and no same-origin Worker is built.
-    expect(mockSetEngineMode).toHaveBeenCalledWith('edit');
+    expect(mockStop).toHaveBeenCalledOnce();
     expect(mockPlayTickCallback).toBeNull();
     act(() => {
       vi.advanceTimersByTime(WATCHDOG_TIMEOUT_MS + 1000);
@@ -1797,12 +1805,12 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
   });
 
   // Sentry review thread on #10256: the boot-failure branch used to call
-  // setEngineMode('edit') with the failed host still in `workerRef`, leaving
+  // stop() with the failed host still in `workerRef`, leaving
   // it to the edit-mode branch to release. The play-mode branch is guarded on
   // `!workerRef.current`, so a play-mode effect run landing before that
   // teardown found the dead host "running" and started nothing.
   //
-  // How the race is modelled: `mockSetEngineMode` is a bare vi.fn, so the
+  // How the race is modelled: `mockStop` is a bare vi.fn, so the
   // store never re-renders with 'edit' and the edit-mode teardown does NOT
   // run. The play-mode effect is then re-run with engineMode still 'play' by
   // giving it a new `wasmModule` identity (one of its real dependencies). That
@@ -1823,7 +1831,7 @@ describe('useScriptRunner — sandbox runtime failures (fake sandboxed host)', (
     tick();
 
     act(() => first.onError('Script sandbox did not start within 4000 ms.', 'boot', 'timeout'));
-    expect(mockSetEngineMode).toHaveBeenCalledWith('edit');
+    expect(mockStop).toHaveBeenCalledOnce();
 
     rerender({ mode: 'play', wasm: wasmB });
 

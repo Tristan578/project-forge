@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createSceneTestStore, type SceneTestState } from './sceneSliceTestStore';
+import { createSceneTestStore, ENGINE_CAMERA, type SceneTestState } from './sceneSliceTestStore';
 import { setSceneDispatcher } from '../sceneSlice';
 import type { SceneGraph, SceneNode } from '../types';
 
@@ -99,7 +99,7 @@ describe('template load lifecycle through engine events', () => {
       sceneName: string;
       entities: Array<{ entityId: string; name: string; parentId: string | null; visible: boolean }>;
     };
-    const nodes: Record<string, SceneNode> = {};
+    const nodes: Record<string, SceneNode> = { [ENGINE_CAMERA.entityId]: ENGINE_CAMERA };
     for (const entity of scene.entities) {
       nodes[entity.entityId] = { ...entity, children: [], components: [] };
     }
@@ -154,9 +154,22 @@ describe('template load lifecycle through engine events', () => {
     expect(harness.setScript).toHaveBeenCalled();
   });
 
-  it.each(['wrong ID at the expected count', 'expected IDs plus an extra node'] as const)(
-    'waits through a fresh graph with %s before applying template scripts',
-    async (mismatch) => {
+  it('does not take a change in the outgoing scene for the template, when that is the same one', async () => {
+    const { loadTemplate: readTemplate } = await import('@/data/templates');
+    applyScene(buildTemplateSceneFile((await readTemplate('2d-platformer'))!).sceneJson);
+    const { result, json } = await queueTemplate();
+    // Every expected id is there, but the engine has not loaded anything yet.
+    applyScene(json, false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(harness.setScript).not.toHaveBeenCalled();
+    applyScene(json);
+    expect(await result).toMatchObject({ success: true });
+  });
+
+  it(
+    'waits through a fresh graph that lacks one of its ids before applying template scripts',
+    async () => {
       const { loadTemplate: readTemplate } = await import('@/data/templates');
       const template = await readTemplate('2d-platformer');
       const { result, json } = await queueTemplate();
@@ -169,7 +182,7 @@ describe('template load lifecycle through engine events', () => {
       );
       const firstId = scene.entities[0].entityId;
       const unexpected = { ...nodes[firstId], entityId: 'unrelated-node', name: 'Unrelated node' };
-      if (mismatch === 'wrong ID at the expected count') delete nodes[firstId];
+      delete nodes[firstId];
       nodes[unexpected.entityId] = unexpected;
       let finished = false;
       void result.then(() => { finished = true; });
@@ -182,9 +195,7 @@ describe('template load lifecycle through engine events', () => {
       await Promise.resolve();
       await Promise.resolve();
 
-      expect(harness.store.getState().nodeCount).toBe(
-        scene.entities.length + (mismatch === 'expected IDs plus an extra node' ? 1 : 0),
-      );
+      expect(harness.store.getState().nodeCount).toBe(scene.entities.length);
       expect(finished).toBe(false);
       expect(harness.setScript).not.toHaveBeenCalled();
       expect(harness.addGameComponent).not.toHaveBeenCalled();
@@ -204,13 +215,13 @@ describe('template load lifecycle through engine events', () => {
     },
   );
 
-  it('does not attach outgoing prefab links, UI or music to a template that lands after timeout', async () => {
+  it('does not attach outgoing prefab links or music to a template that lands after timeout, and keeps the project\'s UI', async () => {
     useUIBuilderStore.getState().createScreen('Outgoing HUD');
     useMusicArrangementStore.getState().addTrack('Outgoing music');
     const { result, json } = await queueTemplate();
     await vi.advanceTimersByTimeAsync(50);
     expect(await result).toMatchObject({
-      success: false, error: expect.stringContaining('may appear without its scripts or gameplay setup'),
+      success: false, error: expect.stringContaining('taking longer than usual'),
     });
 
     // A timeout unsubscribes the waiter; it cannot remove the Rust load request.
@@ -223,7 +234,7 @@ describe('template load lifecycle through engine events', () => {
     expect(loadPrefabInstances()).toEqual([]);
     expect(exported.prefabInstances).toBeUndefined();
     expect(exported.prefabDefinitions).toBeUndefined();
-    expect(exported.gameUi).toBeUndefined();
+    expect(exported.gameUi).toContain('Outgoing HUD');
     expect(useMusicArrangementStore.getState().arrangement.tracks).toEqual([]);
     expect(JSON.parse(sessionStorage.getItem('forge:scene-last-json')!)).toEqual(exported);
     expect(harness.setScript).not.toHaveBeenCalled();

@@ -17,7 +17,7 @@ namespace set).
 | Function | Called When | Parameter |
 |----------|-----------|-----------|
 | `onStart()` | Play mode starts | — |
-| `onUpdate(dt)` | Every frame | `dt`: seconds since last frame |
+| `onUpdate(dt)` | Every frame | `dt`: seconds since last frame, at most 0.1. On a slow device the game runs slower instead of making large steps |
 | `onDestroy()` | Play mode stops | — |
 
 ## forge (Core)
@@ -38,6 +38,25 @@ namespace set).
 | `forge.setColor(entityId, r, g, b, a?)` | `void` | Set base color (RGBA, 0–1 range) |
 | `forge.setVisibility(entityId, visible)` | `void` | Show or hide an entity |
 | `forge.setEmissive(entityId, r, g, b, intensity?)` | `void` | Set emissive glow (RGB + intensity) |
+
+## In a published game
+
+Published games run the same scripts, on a web domain of their own, once that is switched on. These parts do not work there yet:
+
+| Part | What happens |
+|---|---|
+| `forge.ai`, `forge.asset`, `forge.leaderboard`, `forge.audio.detectLoopPoints` and `getWaveform` | The call fails with a reason |
+| `forge.scene.load` | Nothing. Only the scene that was open when you published is in the game |
+| `forge.ui.showScreen` and other game UI, `forge.dialogue`, sound, `forge.sprite` animation | Nothing |
+| `forge.i18n` | Returns the source text |
+
+`forge.log` writes to the browser's console. These stop the game with a message, and the player can start it again:
+
+- a script that does not answer for 5 seconds
+- scripts that send messages without end, which also ends Play in the editor
+- a script that calls `forge.scene.restart()` within a second of the start, five times in a row
+
+`forge.scene.reset()` ends a published game, with a button to play it again.
 
 ## forge.scene
 
@@ -293,7 +312,7 @@ function onUpdate() {
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `forge.time.delta` | `number` | Seconds since last frame |
+| `forge.time.delta` | `number` | Seconds since last frame, at most 0.1 |
 | `forge.time.elapsed` | `number` | Seconds since Play started |
 
 ## forge.state
@@ -328,11 +347,13 @@ function onUpdate() {
 | `forge.dialogue.end()` | `void` | End the current dialogue |
 | `forge.dialogue.advance()` | `void` | Advance to the next node (text nodes only) |
 | `forge.dialogue.skip()` | `void` | Skip typewriter animation |
-| `forge.dialogue.setVariable(treeId, key, value)` | `void` | Set a dialogue variable |
-| `forge.dialogue.getVariable(treeId, key)` | `any` | Get a dialogue variable |
+| `forge.dialogue.setVariable(treeId, key, value)` | `void` | Set a dialogue variable: text, a number, true or false, or lists and objects of these |
+| `forge.dialogue.getVariable(treeId, key)` | `any` | Get a dialogue variable. You see your own change at once, and what a dialogue changed from the next frame or dialogue event |
 | `forge.dialogue.onStart(cb)` | `void` | Callback on dialogue start; `cb(treeId)` |
 | `forge.dialogue.onEnd(cb)` | `void` | Callback on dialogue end |
 | `forge.dialogue.onChoice(cb)` | `void` | Callback on choice; `cb(choiceId, choiceText)` |
+
+Each script has one callback of each kind. A second `onStart`, `onEnd` or `onChoice` in the same script replaces the first.
 
 ## forge.sprite
 

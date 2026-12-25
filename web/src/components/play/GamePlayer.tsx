@@ -7,22 +7,20 @@ import { ShareButtons } from './ShareButtons';
 import { RemixButton } from './RemixButton';
 import { ReportGameDialog } from './ReportGameDialog';
 import { PlayRenderErrorNotice } from './PlayRenderErrorNotice';
-import { withTimeout } from '@/lib/async/withTimeout';
-import { describeOrigin, isCdnOrigin, loadPlayEngine, type PlayEngineRuntime } from '@/lib/engine/loadPlayEngine';
-import { loadSceneWhenReady, refusalOf, settleDelay, SceneLoadCancelled } from '@/lib/engine/playSceneLoad';
-import { readProjectTypeFromSceneData } from '@/lib/scenes/sceneProjectType';
+import { PlayerFrame, type FrameFailure } from './PlayerFrame';
+import type { GamePlayerAddress } from '@/lib/play/gamePlayer';
+import { backendOf, describeOrigin, describeSkippedOrigin, isCdnOrigin, PLAY_ENGINE_LOAD_FAILED_MESSAGE } from '@/lib/engine/loadPlayEngine';
+import { SceneLoadCancelled } from '@/lib/engine/playSceneLoad';
+import { GAME_FAULTS, type FrameMessage } from '@/lib/play/playerMessages';
+import { trackPublishedGameStopped } from '@/lib/analytics/events';
+import { startPublishedGame } from '@/lib/play/startPublishedGame';
 import { addBreadcrumb, captureException, captureMessage, setTag } from '@/lib/monitoring/sentry-client';
 import {
   RENDER_ERROR_CLASS_LABEL,
-  RENDER_ERROR_EVENT,
   parseRenderErrorReport,
   type RenderErrorReport,
 } from '@/lib/engine/renderErrorWire';
-import {
-  ENGINE_GLOBAL_TIMEOUT_MS,
-  PLAY_GAME_FETCH_TIMEOUT_MS,
-  PLAY_ENGINE_SETTLE_MS,
-} from '@/lib/config/timeouts';
+import { PLAY_GAME_FETCH_TIMEOUT_MS } from '@/lib/config/timeouts';
 
 const CANVAS_ID = 'play-canvas';
 
@@ -38,6 +36,15 @@ function getServerShareUrlSnapshot(): string {
   return '';
 }
 
+/** The player's frame sends only a code, so the words are ours. */
+const FRAME_FAILURE_MESSAGE: Record<FrameFailure, string> = {
+  engine: PLAY_ENGINE_LOAD_FAILED_MESSAGE,
+  scene: 'The scene of this game could not be opened.',
+  start: 'The game could not start.',
+  unreachable: 'The game player could not be reached. Check your connection and try again. Our game server may be having trouble, or your network may be blocking it.',
+  version: 'SpawnForge was updated. Reload the page to play.',
+};
+
 interface GameData {
   id: string;
   title: string;
@@ -46,15 +53,19 @@ interface GameData {
   version: number;
   creatorName: string;
   sceneData: unknown;
+  /** Whether published games run their scripts now. Only the player's frame does. */
+  scripts?: boolean;
 }
 
 interface GamePlayerProps {
   userId: string;
   slug: string;
   isAuthenticated?: boolean;
+  /** The player on an origin of its own. Without it the game runs in this page. */
+  player?: GamePlayerAddress | null;
 }
 
-export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayerProps) {
+export function GamePlayer({ userId, slug, isAuthenticated = false, player = null }: GamePlayerProps) {
   const [gameData, setGameData] = useState<GameData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -118,10 +129,11 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
     // Bounded so a stalled request can't leave "Loading game..." spinning
     // forever. Aborting on unmount also stops the setState-after-unmount path.
     const controller = new AbortController();
-    const deadline = setTimeout(
-      () => controller.abort(new Error('timeout')),
-      PLAY_GAME_FETCH_TIMEOUT_MS,
-    );
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new Error('timeout'));
+    }, PLAY_GAME_FETCH_TIMEOUT_MS);
 
     async function fetchGame() {
       try {
@@ -142,9 +154,10 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
         setClickToStart(true);
       } catch (err) {
         // An abort raised by unmount must not paint an error over a gone view;
-        // an abort raised by the deadline must.
-        if (controller.signal.aborted && cancelledRef.current) return;
-        if (controller.signal.aborted) {
+        // an abort raised by the deadline must. `cancelledRef` cannot tell: in
+        // development React mounts twice, and it is reset before this runs.
+        if (controller.signal.aborted && !timedOut) return;
+        if (timedOut) {
           const timeoutErr = new Error(
             `Loading this game took longer than ${PLAY_GAME_FETCH_TIMEOUT_MS / 1000}s`,
           );
@@ -169,184 +182,89 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
     };
   }, [userId, slug]);
 
+  // A GPU error the engine reported. It did not quit (see
+  // `engine/src/core/render_errors.rs`): it either skipped a frame or stopped
+  // drawing, and a player must be told either way — the frozen, unexplained
+  // canvas is what this replaces. The raw wgpu text goes to Sentry and the
+  // collapsed details, never the headline.
+  const handleRenderError = useCallback((data: unknown) => {
+    const report = parseRenderErrorReport(data);
+    if (!report) {
+      console.warn('[SpawnForge Play] RENDER_ERROR payload was unreadable; no notice shown.', data);
+      captureException(new Error('RENDER_ERROR payload was unreadable'), {
+        surface: 'play',
+        phase: 'render',
+        source: 'render_error_handler',
+        userId,
+        slug,
+      });
+      return;
+    }
+    captureException(
+      new Error(`Engine render error: ${RENDER_ERROR_CLASS_LABEL[report.errorClass]} (${report.outcome})`),
+      {
+        surface: 'play',
+        phase: 'render',
+        source: 'render_error_handler',
+        errorClass: report.errorClass,
+        outcome: report.outcome,
+        occurrence: report.occurrence,
+        detail: report.detail,
+        engineBackend: engineBackendRef.current,
+        userId,
+        slug,
+      },
+    );
+    if (cancelledRef.current) return;
+    setRenderError((prev) => {
+      if (report.outcome === 'stopped') return { ...prev, notice: report };
+      if (prev.notice?.outcome === 'stopped') return prev;
+      return { notice: report, skippedCount: prev.skippedCount + 1 };
+    });
+  }, [userId, slug]);
+
+  // A CDN that fails or stalls falls back to same-origin and the player
+  // never notices — which is the point, and also why it must be
+  // reported: a broken CDN prefix would otherwise route every player
+  // through the slower origin with nothing in Sentry to show for it.
+  // Same signals the editor emits (`wasm.source`, breadcrumb, #8250).
+  const reportSkippedOrigin = useCallback((text: string) => {
+    addBreadcrumb({ category: 'wasm', message: `Play engine load skipped ${text}`, level: 'warning' });
+    captureMessage('Play engine origin skipped, falling back', 'warning');
+  }, []);
+  const reportRefused = useCallback((command: string, refused: Error) => {
+    console.error('[SpawnForge Play]', refused.message);
+    captureException(refused, { surface: 'play', phase: 'command', command, userId, slug });
+  }, [userId, slug]);
+
   // Initialize the WASM engine and start the game
   const initEngine = useCallback(async () => {
     if (!gameData || initStartedRef.current) return;
     initStartedRef.current = true;
     setClickToStart(false);
     setEngineState('loading');
-
-    // A GPU error the engine reported. It did not quit (see
-    // `engine/src/core/render_errors.rs`): it either skipped a frame or stopped
-    // drawing, and a player must be told either way — the frozen, unexplained
-    // canvas is what this replaces. The raw wgpu text goes to Sentry and the
-    // collapsed details, never the headline.
-    const handleRenderError = (data: unknown) => {
-      const report = parseRenderErrorReport(data);
-      if (!report) {
-        console.warn('[SpawnForge Play] RENDER_ERROR payload was unreadable; no notice shown.', data);
-        captureException(new Error('RENDER_ERROR payload was unreadable'), {
-          surface: 'play',
-          phase: 'render',
-          source: 'render_error_handler',
-          userId,
-          slug,
-        });
-        return;
-      }
-      captureException(
-        new Error(`Engine render error: ${RENDER_ERROR_CLASS_LABEL[report.errorClass]} (${report.outcome})`),
-        {
-          surface: 'play',
-          phase: 'render',
-          source: 'render_error_handler',
-          errorClass: report.errorClass,
-          outcome: report.outcome,
-          occurrence: report.occurrence,
-          detail: report.detail,
-          engineBackend: engineBackendRef.current,
-          userId,
-          slug,
-        },
-      );
-      if (cancelledRef.current) return;
-      setRenderError((prev) => {
-        if (report.outcome === 'stopped') return { ...prev, notice: report };
-        if (prev.notice?.outcome === 'stopped') return prev;
-        return { notice: report, skippedCount: prev.skippedCount + 1 };
-      });
-    };
+    const abort = new AbortController();
+    initAbortRef.current = abort;
 
     try {
-      // ONE deadline across the whole sequence. Bounding each await separately
-      // would let a slow-but-not-hung load spend the full budget twice over and
-      // leave "Starting engine..." on screen for double the intended time.
-      const runtime: PlayEngineRuntime = await withTimeout(
-        loadPlayEngine({
-          // A CDN that fails or stalls falls back to same-origin and the player
-          // never notices — which is the point, and also why it must be
-          // reported: a broken CDN prefix would otherwise route every player
-          // through the slower origin with nothing in Sentry to show for it.
-          // Same signals the editor emits (`wasm.source`, breadcrumb, #8250).
-          onOriginSkipped: (basePath, err) => {
-            // Browser import errors quote the full URL, which carries the
-            // build SHA; the loader's own messages use the host, and this
-            // scrub makes the breadcrumb host-only whichever produced it.
-            const reason = (err instanceof Error ? err.message : String(err))
-              .replace(/https?:\/\/\S+/g, '<url>');
-            addBreadcrumb({
-              category: 'wasm',
-              message: `Play engine load skipped ${describeOrigin(basePath)}: ${reason}`,
-              level: 'warning',
-            });
-            captureMessage('Play engine origin skipped, falling back', 'warning');
-          },
+      const runtime = await startPublishedGame({
+        canvasId: CANVAS_ID,
+        scene: gameData.sceneData,
+        signal: abort.signal,
+        engine: {
+          onOriginSkipped: (basePath, err) => reportSkippedOrigin(describeSkippedOrigin(basePath, err)),
           onOriginUsed: (basePath) => {
             setTag('wasm.source', isCdnOrigin(basePath) ? 'cdn' : 'same-origin');
-            engineBackendRef.current = basePath.includes('engine-pkg-webgpu')
-              ? 'webgpu'
-              : basePath.includes('engine-pkg-webgl2')
-                ? 'webgl2'
-                : 'unknown';
+            engineBackendRef.current = backendOf(basePath);
           },
-        }),
-        ENGINE_GLOBAL_TIMEOUT_MS,
-        'Game engine load',
-      );
-
-      if (cancelledRef.current) return;
-
-      // Engine events: input state for scripts, and render errors (#8887).
-      runtime.set_event_callback(function (eventPayload: unknown) {
-        try {
-          const payload =
-            typeof eventPayload === 'string'
-              ? JSON.parse(eventPayload)
-              : eventPayload;
-
-          if (payload?.type === 'INPUT_STATE_CHANGED') {
-            (window as unknown as Record<string, unknown>).__forgeInputState =
-              payload.data ?? payload;
-          } else if (payload?.type === RENDER_ERROR_EVENT) {
-            handleRenderError(payload.payload);
-          }
-        } catch {
-          // ignore parse errors
-        }
+        },
+        onCanvasTaken: () => {
+          engineOwnsCanvasRef.current = true;
+        },
+        onRenderError: handleRenderError,
+        onRefused: reportRefused,
       });
-
-      // Initialize the engine with the canvas. Past this point Bevy owns the
-      // canvas, so a retry is no longer safe.
-      engineOwnsCanvasRef.current = true;
-      runtime.init_engine(CANVAS_ID);
-
-      // A refused command used to be silent here: the response was never
-      // read, so a game that failed to load played the engine's default scene
-      // with nothing reporting it (#10196). Anything the engine refuses after
-      // the scene is in is reported — the game is still playable, so it is
-      // not an error screen — and the scene load itself throws below.
-      const sendReported = (command: string, payload: unknown) => {
-        const refusal = refusalOf(runtime.handle_command(command, payload));
-        if (refusal === null) return;
-        const refused = new Error(`Engine refused ${command}: ${refusal}`);
-        console.error('[SpawnForge Play]', refused.message);
-        captureException(refused, { surface: 'play', phase: 'command', command, userId, slug });
-      };
-
-      // Load scene data. The payload is an OBJECT carrying the scene JSON —
-      // the engine deserialises whatever JS value it is handed, so a JSON
-      // string has no `json` field and is refused — and the engine only
-      // accepts commands once its first frame has run, so this waits for that
-      // within a bound (#10196).
-      const abort = new AbortController();
-      initAbortRef.current = abort;
-      await loadSceneWhenReady(
-        (command, payload) => runtime.handle_command(command, payload),
-        gameData.sceneData,
-        { signal: abort.signal },
-      );
-
-      if (cancelledRef.current) return;
-
-      // A 2D game's sprites render only through the engine's 2D camera, which
-      // exists only in 2D mode — and `/play` never asked for it, so every
-      // published 2D game loaded in the default 3D mode, reached "ready", and
-      // showed nothing (#10227). The scene file carries the type now and the
-      // engine queues it on `load_scene`; it is ALSO sent here, after the scene
-      // is accepted and before `play`, so the step is observable without an
-      // engine and a refusal is a failed start, like `play`'s, rather than a
-      // blank canvas. A 3D or legacy scene (no key) needs nothing: 3D is the
-      // engine's default.
-      if (readProjectTypeFromSceneData(gameData.sceneData) === '2d') {
-        const refusal = refusalOf(runtime.handle_command('set_project_type', { projectType: '2d' }));
-        if (refusal !== null) {
-          throw new Error(`The game could not start: 2D mode was refused: ${refusal}`);
-        }
-      }
-
-      // Auto-reduce quality on mobile
-      const isMobile =
-        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-        'ontouchstart' in window ||
-        navigator.maxTouchPoints > 0;
-      if (isMobile) {
-        sendReported('set_quality', { preset: 'low' });
-      }
-
-      // Start play mode after a short delay for the engine to settle. An
-      // unmount aborts the delay so this function finishes instead of hanging.
-      await settleDelay(PLAY_ENGINE_SETTLE_MS, abort.signal);
-      if (cancelledRef.current) return;
-
-      // `play` is the game starting, not a tune-up like `set_quality`: the
-      // engine can refuse it (no camera, mode queue not ready), and a refusal
-      // used to be logged while the overlay came down over a canvas that was
-      // never going to play. It is a failed start, reported like one.
-      const playRefusal = refusalOf(runtime.handle_command('play', {}));
-      if (playRefusal !== null) {
-        throw new Error(`The game could not start: ${playRefusal}`);
-      }
-      setEngineState('ready');
+      if (runtime) setEngineState('ready');
     } catch (err) {
       if (cancelledRef.current || err instanceof SceneLoadCancelled) return;
 
@@ -373,7 +291,49 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
         failure.message || 'Failed to initialize game engine'
       );
     }
-  }, [gameData, userId, slug]);
+  }, [gameData, userId, slug, handleRenderError, reportSkippedOrigin, reportRefused]);
+
+  // What the player's frame tells this page, already checked by `readFrameMessage`.
+  const onFrameMessage = useCallback((message: FrameMessage) => {
+    switch (message.type) {
+      case 'render-error':
+        handleRenderError(message.payload);
+        break;
+      case 'engine':
+        engineBackendRef.current = message.backend;
+        setTag('wasm.source', message.fromCdn ? 'cdn' : 'same-origin');
+        break;
+      case 'origin-skipped':
+        // The player has two addresses to try, and only one of them can be skipped.
+        reportSkippedOrigin(`${describeOrigin(player?.engineRoot ?? '')}, in the player`);
+        break;
+      case 'scripts-stopped':
+        // The frame tells the visitor. What a game did itself is counted, because each of its
+        // visitors would report it again. The rest, above all an unprotected worker, is ours.
+        if ((GAME_FAULTS as readonly string[]).includes(message.reason)) {
+          trackPublishedGameStopped(message.reason);
+          break;
+        }
+        captureException(new Error(`Scripts of a published game stopped: ${message.reason}`), {
+          surface: 'play', phase: 'scripts', reason: message.reason, userId, slug,
+        });
+        break;
+      case 'refused':
+        reportRefused(message.command, new Error(`Engine refused ${message.command}`));
+        break;
+      default:
+        break;
+    }
+  }, [handleRenderError, reportSkippedOrigin, reportRefused, player, userId, slug]);
+
+  const onFrameFailed = useCallback((reason: FrameFailure) => {
+    captureException(new Error(`Game player failed: ${reason}`), { surface: 'play', phase: 'player-frame', reason, userId, slug });
+    setRenderError({ notice: null, skippedCount: 0 });
+    // A retry gets a new frame, and so a new engine. That is always safe, but it would
+    // get the same player, so another version needs the page to load again.
+    setCanRetry(reason !== 'version');
+    setError(FRAME_FAILURE_MESSAGE[reason]);
+  }, [userId, slug]);
 
   const dismissRenderError = useCallback(() => {
     setRenderError((prev) => (prev.notice?.outcome === 'stopped' ? prev : { ...prev, notice: null }));
@@ -383,8 +343,8 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
     initStartedRef.current = false;
     setCanRetry(false);
     setError(null);
-    void initEngine();
-  }, [initEngine]);
+    if (!player) void initEngine();
+  }, [initEngine, player]);
 
   // Fullscreen toggle
   const toggleFullscreen = useCallback(() => {
@@ -401,6 +361,8 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
   useEffect(() => {
     function onFullscreenChange() {
       setIsFullscreen(!!document.fullscreenElement);
+      // The button has the focus now, and the keys should go to the game.
+      containerRef.current?.querySelector('iframe')?.focus();
     }
 
     document.addEventListener('fullscreenchange', onFullscreenChange);
@@ -420,9 +382,7 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
         <div className="max-w-md text-center">
           <div aria-hidden="true" className="mb-4 text-6xl">:(</div>
           <h1 className="mb-2 text-xl font-semibold text-zinc-200">
-            {error === 'Game not found' || error === 'This game is not currently published'
-              ? 'Game Not Found'
-              : 'Something Went Wrong'}
+            {error === 'Game not found' ? 'Game Not Found' : 'Something Went Wrong'}
           </h1>
           <p className="mb-6 text-sm text-zinc-400">{error}</p>
           <div className="flex items-center justify-center gap-2">
@@ -433,6 +393,18 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
               >
                 <RotateCw size={14} />
                 Try again
+              </button>
+            )}
+            {/* There is no engine to restart: the game never arrived (too many
+                requests, no connection, a server error), or the engine failed
+                after it took the canvas. Load the page again. */}
+            {!canRetry && error !== 'Game not found' && (
+              <button
+                onClick={() => window.location.reload()}
+                className="inline-flex items-center gap-2 rounded bg-zinc-700 px-4 py-2 text-sm text-zinc-100 hover:bg-zinc-600"
+              >
+                <RotateCw size={14} />
+                Reload the page
               </button>
             )}
             <Link
@@ -525,10 +497,22 @@ export function GamePlayer({ userId, slug, isAuthenticated = false }: GamePlayer
 
       {/* Canvas area */}
       <div className="relative flex-1">
-        <canvas id={CANVAS_ID} className="block h-full w-full" />
+        {player && gameData ? (
+          <PlayerFrame
+            player={player}
+            title={gameData.title}
+            scene={gameData.sceneData}
+            scripts={gameData.scripts === true}
+            onMessage={onFrameMessage}
+            onFailed={onFrameFailed}
+          />
+        ) : (
+          <canvas id={CANVAS_ID} className="block h-full w-full" />
+        )}
 
-        {/* Click to start overlay (autoplay policy) */}
-        {clickToStart && (
+        {/* Click to start overlay (autoplay policy). The player's frame has its own:
+            a browser allows sound only after a click in the frame that plays it. */}
+        {clickToStart && !player && (
           <button
             onClick={initEngine}
             className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-950/80 transition-opacity"

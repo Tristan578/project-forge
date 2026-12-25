@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use crate::core::{
     entity_id::EntityId,
-    particles::{ParticleData, ParticleEnabled},
+    particles::{ParticleChange, ParticleData, ParticleEnabled},
     pending_commands::PendingCommands,
     history::HistoryStack,
 };
@@ -14,33 +14,46 @@ use crate::core::{
 use crate::core::selection::{Selection, SelectionReported};
 use super::events;
 
-/// System that applies pending particle updates (always-active).
+/// System that applies pending particle presets and single values (always-active), in the
+/// order they were sent.
 pub(super) fn apply_particle_updates(
     mut pending: ResMut<PendingCommands>,
     mut commands: Commands,
     query: Query<(Entity, &EntityId, Option<&ParticleData>, Option<&ParticleEnabled>)>,
     mut history: ResMut<HistoryStack>,
 ) {
+    // What the changes before made of an object, and whether it plays: `commands` puts both
+    // there after this system.
+    let mut changed: std::collections::HashMap<Entity, (ParticleData, bool)> = Default::default();
     for update in pending.particle_updates.drain(..) {
-        for (entity, entity_id, current_particle, _pe) in query.iter() {
-            if entity_id.0 == update.entity_id {
-                let old_particle = current_particle.cloned();
-
-                // Insert or update particle component
-                commands.entity(entity).insert(update.particle_data.clone());
-
-                // Record for undo
-                history.push(crate::core::history::UndoableAction::ParticleChange {
-                    entity_id: update.entity_id.clone(),
-                    old_particle,
-                    new_particle: Some(update.particle_data.clone()),
-                });
-
-                // Emit change event
-                events::emit_particle_changed(&update.entity_id, Some(&update.particle_data), true);
-                break;
+        let Some((entity, _, current, enabled)) = query.iter().find(|(_, id, ..)| id.0 == update.entity_id) else {
+            continue;
+        };
+        let (old_particle, played) = match changed.get(&entity) {
+            Some((data, plays)) => (Some(data.clone()), *plays),
+            None => (current.cloned(), enabled.is_some()),
+        };
+        let new_particle = match update.change.apply_to(old_particle.as_ref()) {
+            Ok(data) => data,
+            // The command checked the types already.
+            Err(error) => {
+                tracing::warn!("set_particle was not applied to {}: {error}", update.entity_id);
+                continue;
             }
+        };
+        // A preset and a new effect play; a change of values leaves a stopped one stopped.
+        let plays = played || old_particle.is_none() || matches!(update.change, ParticleChange::Preset(_));
+        commands.entity(entity).insert(new_particle.clone());
+        if plays {
+            commands.entity(entity).insert(ParticleEnabled);
         }
+        history.push(crate::core::history::UndoableAction::ParticleChange {
+            entity_id: update.entity_id.clone(),
+            old_particle,
+            new_particle: Some(new_particle.clone()),
+        });
+        events::emit_particle_changed(&update.entity_id, Some(&new_particle), plays);
+        changed.insert(entity, (new_particle, plays));
     }
 }
 
@@ -105,41 +118,6 @@ pub(super) fn apply_particle_removals(
                 // Emit change event
                 events::emit_particle_changed(&removal.entity_id, None, false);
                 break;
-            }
-        }
-    }
-}
-
-/// System that applies pending particle preset requests (always-active).
-pub(super) fn apply_particle_preset_requests(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId, Option<&ParticleData>, Option<&ParticleEnabled>)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    use crate::core::particles::ParticlePreset;
-
-    for request in pending.particle_preset_requests.drain(..) {
-        if let Some(preset) = ParticlePreset::from_str(&request.preset) {
-            for (entity, entity_id, current_particle, _pe) in query.iter() {
-                if entity_id.0 == request.entity_id {
-                    let old_particle = current_particle.cloned();
-                    let new_data = ParticleData::from_preset(&preset);
-
-                    commands.entity(entity)
-                        .insert(new_data.clone())
-                        .insert(ParticleEnabled);
-
-                    // Record for undo
-                    history.push(crate::core::history::UndoableAction::ParticleChange {
-                        entity_id: request.entity_id.clone(),
-                        old_particle,
-                        new_particle: Some(new_data.clone()),
-                    });
-
-                    events::emit_particle_changed(&request.entity_id, Some(&new_data), true);
-                    break;
-                }
             }
         }
     }
@@ -285,15 +263,19 @@ pub(super) fn sync_hanabi_effects(
     // --- Handle newly enabled particles: spawn child effect entity ---
     for (entity, data) in added_q.iter() {
         let handle = build_hanabi_effect(data, &mut effects);
-        let child = commands.spawn((
-            Name::new("particle_effect"),
-            bevy_hanabi::ParticleEffect::new(handle),
-            HanabiEffectParent(entity),
-            Transform::default(),
-            Visibility::default(),
-        )).id();
-        commands.entity(entity).insert(HanabiEffectLink(child));
-        commands.entity(entity).add_child(child);
+        // The object can be gone when this is applied. An effect without it would stay.
+        commands.entity(entity).queue_silenced(move |mut owner: EntityWorldMut| {
+            let child = owner.world_scope(|world| {
+                world.spawn((
+                    Name::new("particle_effect"),
+                    bevy_hanabi::ParticleEffect::new(handle),
+                    HanabiEffectParent(entity),
+                    Transform::default(),
+                    Visibility::default(),
+                )).id()
+            });
+            owner.insert(HanabiEffectLink(child)).add_child(child);
+        });
     }
 
     // --- Handle data changes: recreate effect asset ---
@@ -306,7 +288,7 @@ pub(super) fn sync_hanabi_effects(
         for (child_entity, parent_link) in effect_parent_q.iter() {
             if parent_link.0 == entity {
                 let new_handle = build_hanabi_effect(data, &mut effects);
-                commands.entity(child_entity).insert(
+                commands.entity(child_entity).try_insert(
                     bevy_hanabi::ParticleEffect::new(new_handle),
                 );
                 break;

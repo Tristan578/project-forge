@@ -1,0 +1,47 @@
+name: Player Host Test
+
+# The published-game player on its own domain (specs/2026-12-22-published-game-runtime.md):
+# the host's handler, its way to production, and what a game can reach in three browser
+# engines. ci.yml calls it when the player can be affected (scripts/player-changes.mjs), and
+# `CI Success` needs it. Every step runs: a condition here could turn that check green
+# without a test. scripts/__tests__/check-ci-success.test.sh pins that.
+on:
+  workflow_call:
+  # By hand, on any branch. CI Success does not look at such a run.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test the player on its own origin
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test the host
+        working-directory: infra/player-host
+        run: npm test
+
+      - name: Test the way to production
+        run: node --test scripts/__tests__/player-deploy.test.mjs
+
+      - name: Install Playwright browsers (chromium, firefox, webkit)
+        timeout-minutes: 18
+        working-directory: web
+        env:
+          PLAYWRIGHT_INSTALL_BUDGET_SECONDS: '1020'
+        run: bash ../scripts/install-playwright-ci.sh browsers chromium firefox webkit
+
+      - name: Test the player in three engines
+        working-directory: web
+        run: npx playwright test --config playwright.player.config.ts
