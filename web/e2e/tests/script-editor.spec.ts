@@ -1,4 +1,86 @@
+import type { Page } from '@playwright/test';
+import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
+import { CODE_EDITOR_PATH } from '../../src/lib/scripting/codeEditorFiles';
+
+/** Select an object that has a script and open the Script Editor from the Panels menu. */
+async function openScript(page: Page, source: string) {
+  await page.evaluate((script) => {
+    (window.__EDITOR_STORE as typeof useEditorStore).setState({
+      primaryId: 'player',
+      primaryName: 'Player',
+      allScripts: { player: { source: script, enabled: true } },
+    });
+  }, source);
+  const menu = page.getByTitle('Show/hide panels');
+  await menu.click();
+  await page.getByRole('button', { name: 'Script Editor' }).click();
+  await menu.click();
+}
+
+// #10687. The page's own policy refused the code editor's files, and every test either replaced
+// the editor or did not look. CI serves a production build, so the policy here is the real one.
+test.describe('Code editor under the production policy @ui', () => {
+  test('loads from our own site when a script is opened, colours the code and takes typing', async ({ page, editor }) => {
+    const refused: string[] = [];
+    page.on('console', (message) => {
+      if (/Content Security Policy/i.test(message.text())) refused.push(message.text());
+    });
+    const editorFiles: string[] = [];
+    page.on('request', (request) => {
+      if (/monaco/i.test(request.url()) && !request.url().includes('/_next/')) editorFiles.push(request.url());
+    });
+    const policy = (await page.request.get('/dev')).headers()['content-security-policy'];
+    expect(policy).toContain("script-src 'self'");
+    expect(policy).not.toContain('jsdelivr');
+
+    await editor.loadPage();
+    expect(editorFiles, 'nothing of the editor before a script is opened').toEqual([]);
+    await openScript(page, 'let score: number = 1;\n');
+
+    const code = page.locator('.monaco-editor .view-lines');
+    await expect(code).toContainText('score');
+    await expect.poll(() => code.evaluate((lines) =>
+      new Set([...lines.querySelectorAll('span[class^="mtk"]')].map((part) => getComputedStyle(part).color)).size,
+    ), 'keywords and names have different colours').toBeGreaterThan(1);
+
+    await code.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type("score = 'text';");
+    // "text" has an X in it, which is also a shortcut of the editor around the code.
+    await expect(code).toContainText("score = 'text';");
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Delete');
+    await expect(code).not.toContainText("'text';");
+    expect(await page.evaluate(() => (window.__EDITOR_STORE as typeof useEditorStore).getState().primaryId)).toBe('player');
+    await expect(page.getByText('unsaved', { exact: true })).toBeVisible();
+    // The language service runs in a worker, which the policy could refuse on its own.
+    await expect(page.locator('.monaco-editor .squiggly-error').first()).toBeVisible();
+
+    expect(editorFiles.length).toBeGreaterThan(0);
+    const own = new URL(CODE_EDITOR_PATH, page.url()).href;
+    expect(editorFiles.filter((url) => !url.startsWith(own))).toEqual([]);
+    expect(refused).toEqual([]);
+  });
+
+  test.describe('when its files do not arrive', () => {
+    // The service worker's requests would pass by `page.route`.
+    test.use({ serviceWorkers: 'block' });
+
+    test('gives a plain text field and the reason when the code editor cannot load', async ({ page, editor }) => {
+      await page.route(`**${CODE_EDITOR_PATH}/**`, (route) => route.abort());
+      await editor.loadPage();
+      await openScript(page, 'let score = 1;');
+      await expect(page.getByText('The code editor could not be loaded')).toBeVisible();
+      const field = page.getByRole('textbox', { name: 'Script code' });
+      await expect(field).toHaveValue('let score = 1;');
+      await field.fill('let score = 2;');
+      await page.getByTitle('Save (Ctrl+S, or Cmd+S on a Mac)').last().click();
+      expect(await page.evaluate(() =>
+        (window.__EDITOR_STORE as typeof useEditorStore).getState().allScripts['player']?.source)).toBe('let score = 2;');
+    });
+  });
+});
 
 test.describe('Script Editor @engine', () => {
   test('script editor panel can be opened', async ({ editor }) => {
@@ -6,18 +88,6 @@ test.describe('Script Editor @engine', () => {
 
     // Look for script editor panel in dockview
     await editor.expectPanelVisible('Script');
-  });
-
-  test('monaco editor loads in script panel', async ({ page, editor }) => {
-    await editor.load();
-
-    // Wait for Monaco to initialize
-
-
-    // Look for Monaco editor container
-    const monacoEditor = page.locator('.monaco-editor').first();
-    const visible = await monacoEditor.isVisible().catch(() => false);
-    expect(visible).toBe(true);
   });
 
   test('script panel has code/graph tab toggle', async ({ page, editor }) => {

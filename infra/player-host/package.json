@@ -1,0 +1,10 @@
+{
+  "name": "player-host",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker serving the published-game player.",
+  "scripts": {
+    "test": "node --test worker.test.mjs"
+  }
+}

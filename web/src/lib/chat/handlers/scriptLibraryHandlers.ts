@@ -228,7 +228,10 @@ export const scriptLibraryHandlers: Record<string, ToolHandler> = {
     const result = await usePublishStore.getState().publishGame(
       ctx.store.projectId ?? '', p.data.title, p.data.slug, p.data.description
     );
-    return result ? { success: true, result: { message: `Published: ${result.url}`, url: result.url } } : { success: false, error: 'Publish failed' };
+    const start = ctx.store.scenes.length > 1 ? ctx.store.scenes.find(({ isStartScene }) => isStartScene) : undefined;
+    return result
+      ? { success: true, result: { message: `Published: ${result.url}${start ? `. The game is the start scene, ${JSON.stringify(start.name.slice(0, 80))}, as last saved.` : ''}`, url: result.url } }
+      : { success: false, error: usePublishStore.getState().publishError ?? 'Publish failed' };
   },
 
   unpublish_game: async (args, _ctx) => {

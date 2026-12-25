@@ -109,8 +109,9 @@ mk() {
     --arg te2es "$te2es" --arg nengine "$nengine" --arg dig "$dig" --arg ndesign "$ndesign" \
     --arg bvt "$bvt" --arg pp "$pp" --arg alr "$alr" '
     {
-      "ci-gate":              { result: "success", outputs: { "needs-ci": $nci, "needs-deps": $ndeps, "needs-agentic": $nagentic, "needs-onboarding": $nonboarding, "needs-codex": $ncodex, "needs-ghaw": $nghaw, "needs-hooks": $nhooks, "needs-web": $nweb, "needs-engine": $nengine, "needs-skills": $nskills, "needs-api": $napi, "needs-design": $ndesign, "needs-docs": "false", "needs-mcp": "false", "needs-any-code": "true", "needs-observatory": "false" } },
+      "ci-gate":              { result: "success", outputs: { "needs-ci": $nci, "needs-deps": $ndeps, "needs-agentic": $nagentic, "needs-onboarding": $nonboarding, "needs-codex": $ncodex, "needs-ghaw": $nghaw, "needs-hooks": $nhooks, "needs-web": $nweb, "needs-engine": $nengine, "needs-skills": $nskills, "needs-api": $napi, "needs-design": $ndesign, "needs-docs": "false", "needs-mcp": "false", "needs-any-code": "true", "needs-observatory": "false", "needs-player": "false" } },
       "quality-gates":        { result: $qg },
+      "player-tests":         { result: "success" },
       "command-parity":       { result: "success" },
       "observatory-tests":    { result: "success" },
       "build-nextjs":         { result: "success" },
@@ -1057,6 +1058,25 @@ if [ "${res%%|*}" = "0" ]; then pass "both unconditional jobs succeeding still e
 # pass every fixture while shipping a dead gate. Pin the load-bearing bytes of
 # ci.yml / quality-gates.yml here (same pattern as check-native-bindings.test.sh).
 echo ""
+# The player's tests (#10605): required when the player changed, not waited for otherwise.
+for state in skipped absent failure cancelled; do
+  needs="$(mk false false success success | jq -c --arg state "$state" '
+    ."ci-gate".outputs."needs-player" = "true" |
+    if $state == "absent" then del(."player-tests") else ."player-tests".result = $state end')"
+  res="$(run_verify "$needs")"
+  if [ "${res%%|*}" = "1" ] && grep -q 'player-tests' <<<"${res#*|}"; then
+    pass "player tests $state fails when the player changed"
+  else
+    fail "player tests $state should fail when the player changed: $res"
+  fi
+done
+needs="$(mk false false success success | jq -c '."player-tests".result = "skipped"')"
+res="$(run_verify "$needs")"
+if [ "${res%%|*}" = "0" ]; then pass "skipped player tests pass when the player did not change"; else fail "skipped player tests rejected although the player did not change: $res"; fi
+needs="$(mk false false success success | jq -c 'del(."ci-gate".outputs."needs-player")')"
+res="$(run_verify "$needs")"
+if [ "${res%%|*}" = "1" ] && grep -q 'needs-player.*missing' <<<"$res"; then pass "a missing needs-player output is reported"; else fail "missing needs-player output was not reported: $res"; fi
+
 # Observatory: each trigger must independently require a successful gate.
 for trigger in needs-observatory needs-ci needs-deps; do
   for state in skipped absent failure cancelled; do
@@ -1134,6 +1154,60 @@ RUNS
   else
     pass "Observatory steps cannot skip or mask their required checks"
   fi
+
+  # The player's tests (#10605). player-deploy.test.mjs checks that workflow too, but runs
+  # inside it, so it cannot report that the workflow is no longer called or lost its steps.
+  if [ "$(grep -v '^[[:space:]]*#' "$SCRIPT" | grep -Ec '^check_triggered "player-tests"[[:space:]]+"needs-player"$')" -eq 1 ]; then
+    pass "verifier anti-tamper map covers player-tests <-> needs-player"
+  else
+    fail "verifier anti-tamper map lost its player-tests/needs-player entry — the only run of the player in three browsers stops being observed"
+  fi
+  player_block="$(awk '
+    /^  player-tests:/ {f=1; next}
+    f && /^  [A-Za-z_][A-Za-z0-9_-]*:/ {exit}
+    f {print}
+  ' "$CI_YML" | grep -vE '^[[:space:]]*(#|$)')"
+  player_expected="$(cat <<'JOB'
+    name: Player Tests
+    needs: [ci-gate]
+    if: ${{ needs.ci-gate.outputs.needs-player == 'true' }}
+    uses: ./.github/workflows/player-host-test.yml
+JOB
+)"
+  if [ "$player_block" = "$player_expected" ]; then
+    pass "ci.yml calls the player's workflow for every change to the player"
+  else
+    fail "ci.yml's player-tests job changed: $player_block"
+  fi
+  PLAYER_YML="$REPO_ROOT/.github/workflows/player-host-test.yml"
+  player_lines="$(grep -v '^[[:space:]]*#' "$PLAYER_YML" 2>/dev/null)"
+  player_runs="$(grep -E "^[[:space:]]*(- )?['\"]?run['\"]?:" <<<"$player_lines")"
+  player_expected_runs="$(cat <<'RUNS'
+        run: npm ci
+        run: npm test
+        run: node --test scripts/__tests__/player-deploy.test.mjs
+        run: bash ../scripts/install-playwright-ci.sh browsers chromium firefox webkit
+        run: npx playwright test --config playwright.player.config.ts
+RUNS
+)"
+  if [ "$player_runs" = "$player_expected_runs" ]; then
+    pass "the player's workflow runs the host, deployment and browser tests"
+  else
+    fail "the player's workflow lost or changed a command: $player_runs"
+  fi
+  if grep -qE "continue-on-error|^[[:space:]]*(- )?['\"]?if['\"]?:" <<<"$player_lines"; then
+    fail "the player's workflow must not skip a step or hide a failure: ci.yml decides whether it runs"
+  else
+    pass "the player's workflow cannot skip a step or hide a failure"
+  fi
+  # `shell: true {0}` runs nothing, and leaves every command above as it is.
+  if grep -qE "['\"]?shell['\"]?[[:space:]]*:" <<<"$player_lines"; then
+    fail "the player's workflow must not choose its shell: another one can leave a command out"
+  else
+    pass "the player's workflow uses the default shell"
+  fi
+  # The three browsers and the missing retries are pinned in player-deploy.test.mjs: a pull
+  # request that changes only web/playwright.player.config.ts runs that suite, and not this one.
 
   dig_block="$(awk -v j="  design-internal-gate:" '$0==j{f=1} f{print} f && /^  [a-z][a-z0-9-]*:[[:space:]]*$/ && $0!=j{exit}' "$CI_YML")"
   if [ -n "$dig_block" ]; then
@@ -1480,7 +1554,7 @@ RUNS
   # longer gates the job is decorative. Whole expression, on the `if:` line only,
   # comments stripped — so `!= 'true'` inversion and trailing-comment survival
   # both fail (the three vectors documented at the quality-gates pin).
-  for pair in "observatory-tests:needs-observatory:needs-ci:needs-deps" "command-parity:needs-web:needs-mcp" "build-nextjs:needs-web" "test-e2e-ui:needs-web" "test-e2e-api:needs-web" "test-e2e-auth:needs-web" "test-e2e-engine-journeys:needs-web:needs-engine"; do
+  for pair in "player-tests:needs-player" "observatory-tests:needs-observatory:needs-ci:needs-deps" "command-parity:needs-web:needs-mcp" "build-nextjs:needs-web" "test-e2e-ui:needs-web" "test-e2e-api:needs-web" "test-e2e-auth:needs-web" "test-e2e-engine-journeys:needs-web:needs-engine"; do
     pj="${pair%%:*}"; ptrigs="${pair#*:}"
     pblk="$(awk -v j="  $pj:" '$0==j{f=1} f{print} f && /^  ["'"'"']?[A-Za-z_][A-Za-z0-9_-]*["'"'"']?[[:space:]]*:/ && $0!=j{exit}' "$CI_YML")"
     pif="$(grep -v '^[[:space:]]*#' <<<"$pblk" | sed 's/#.*$//' | grep -E '^    ["'"'"']?if["'"'"']?[[:space:]]*:')"

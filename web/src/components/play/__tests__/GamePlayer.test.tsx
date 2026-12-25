@@ -3,6 +3,7 @@
  *
  * @vitest-environment jsdom
  */
+import { StrictMode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@/test/utils/componentTestUtils';
 import { waitFor, fireEvent, act } from '@testing-library/react';
@@ -321,6 +322,21 @@ describe('GamePlayer', () => {
 
       expect(screen.getByText('Something Went Wrong')).toBeDefined();
       expect(captureException).toHaveBeenCalledTimes(1);
+    });
+
+    it('loads in development, where React mounts everything twice', async () => {
+      let calls = 0;
+      global.fetch = vi.fn((_url: string, { signal }: RequestInit) => new Promise((resolve, reject) => {
+        calls += 1;
+        signal!.addEventListener('abort', () => reject(signal!.reason));
+        if (calls === 2) resolve({ ok: true, json: () => Promise.resolve({ game: mockGame }) });
+      })) as unknown as typeof global.fetch;
+      render(<StrictMode><GamePlayer userId="user-1" slug="my-awesome-game" /></StrictMode>);
+      await advance();
+      expect(calls).toBe(2);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByText('Click to play')).toBeDefined();
+      expect(captureException).not.toHaveBeenCalled();
     });
 
     it('does not report an abort caused by unmount', async () => {

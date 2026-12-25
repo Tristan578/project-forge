@@ -17,6 +17,7 @@
  * chunk on the ordinary path.
  */
 import { useSyncExternalStore } from 'react';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import { Button } from '@spawnforge/ui';
 import { useEditorBridge, type BridgeStatus } from '@/lib/mcp/useEditorBridge';
 import {
@@ -59,11 +60,14 @@ export function McpBridgeIndicator() {
     getLastBridgeActivity,
     noBridgeActivityOnServer,
   );
+  const dialogRef = useDialogA11y();
   if (status === 'off') return null;
 
   if (status === 'awaiting-consent') {
     return (
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="mcp-bridge-consent-title"

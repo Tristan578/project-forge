@@ -18,6 +18,7 @@ pub mod camera;
 pub mod camera_2d;
 pub mod camera_presets;
 pub mod character_controller;
+pub mod command_errors;
 pub mod commands;
 pub mod component_carry;
 pub mod component_resync;
@@ -31,6 +32,7 @@ pub mod edit_mode;
 pub mod engine_mode;
 pub mod entity_factory;
 pub mod entity_id;
+pub mod entity_tree;
 pub mod environment;
 pub mod game_camera;
 pub mod game_components;
@@ -95,6 +97,9 @@ pub mod system_timing;
 pub mod terrain;
 pub mod tilemap;
 pub mod tileset;
+/// Undoing a delete restores the whole tree (#10579). Carries its own
+/// `#![cfg(test)]`, like the modules above.
+mod undo_delete_tests;
 pub mod viewport;
 pub mod visibility;
 

@@ -4,7 +4,7 @@ A branching conversation editor for creating NPC dialogue, interactive story mom
 
 ## Overview
 
-The Dialogue System lets you build conversation trees with text, player choices, conditions, and scripted actions. During play mode, an overlay appears automatically when a dialogue starts, displaying the speaker name, the line of text with a typewriter effect, and choice buttons when the player must decide. Trees are saved with the scene and can be triggered by placing a **Dialogue Trigger** game component on any entity.
+The Dialogue System lets you build conversation trees with text, player choices, conditions, and scripted actions. During play mode, an overlay appears automatically when a dialogue starts, displaying the speaker name, the line of text with a typewriter effect, and choice buttons when the player must decide. Trees belong to the project: every scene can use them. They can be triggered by placing a **Dialogue Trigger** game component on any entity.
 
 ## Using the Dialogue Editor
 
@@ -81,7 +81,7 @@ forge.dialogue.end();
 forge.dialogue.setVariable("my_tree_id", "hasKey", true);
 const hasKey = forge.dialogue.getVariable("my_tree_id", "hasKey");
 
-// Listen for events
+// Listen for events. Each script has one callback of each kind: a second one replaces the first.
 forge.dialogue.onStart((treeId) => {
   forge.log("Dialogue started: " + treeId);
 });
@@ -95,9 +95,24 @@ forge.dialogue.onChoice((choiceId, choiceText) => {
 });
 ```
 
+## Keys
+
+While a dialogue is open, **Space** or **Enter** goes on, a number chooses, **H** shows the history and **Escape** closes the dialogue. The game does not get these keys, so Space does not make the character jump and Escape does not stop Play. It still gets all the others, so the player can keep walking. A second **Escape** within a second is for the game, even if a script has started the dialogue again, and stops Play in the editor.
+
 ## Limits
 
 A dialogue is stopped when it passes 1,000 Condition and Action nodes, or takes about a million small steps (actions, conditions, items looked at), before it reaches something to show. The script console says at which node. This is almost always a loop without a way out.
+
+In each frame:
+
+| What | Limit |
+|---|---|
+| Dialogues started by a Dialogue Trigger | 1. The others wait, up to 50, and start one after the other |
+| `forge.dialogue` calls, of all scripts together | 100 |
+| Of these, `start` | 10 |
+| Work that these calls cause together | About as much as one dialogue may take before it is stopped |
+
+Calls over a limit are ignored, and the script console says so once. A variable can hold text, numbers, true or false, and lists and objects of these, up to 10,000 values.
 
 ## Tips
 

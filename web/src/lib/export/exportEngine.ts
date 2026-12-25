@@ -1,8 +1,10 @@
-import { DIALOGUE_SCENE_KEY } from '@/lib/scenes/sceneDialogue';
+import { DIALOGUE_SCENE_KEY, GAME_UI_SCENE_KEY, withOwnScreensOnly } from '@/lib/scenes/sceneSetKeys';
+import { showsInScene } from '@/lib/ui/screenScenes';
+import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { ARRANGEMENT_SCENE_DATA_KEY } from '@/lib/music/arrangementTypes';
 import { bundleScripts } from './scriptBundler';
 import { generateGameHTML, type GameTemplateOptions, type EmbeddedWasmData } from './gameTemplate';
-import { useEditorStore } from '@/stores/editorStore';
+import { useEditorStore, type ScriptData } from '@/stores/editorStore';
 import {
   SCENE_EXPORTED_EVENT,
   isSceneExportResponseFor,
@@ -44,22 +46,16 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
 
   // 2. Bundle scripts
   throwIfAborted(signal);
-  const scripts = bundleScripts(store.allScripts);
+  // Those of the exported scene. During Play the store can hold newer ones (#10615).
+  const sceneScripts = scriptsOf(sceneData);
+  const scripts = bundleScripts(sceneScripts);
 
   throwIfAborted(signal);
 
-  // 3. Get UI data
-  let uiDataJson: string | undefined;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { useUIBuilderStore } = require('@/stores/uiBuilderStore');
-    const uiData = useUIBuilderStore.getState().serialize();
-    if (uiData && uiData.screens && uiData.screens.length > 0) {
-      uiDataJson = JSON.stringify(uiData);
-    }
-  } catch {
-    // uiBuilderStore not available yet
-  }
+  // 3. Get UI data. The game is this one scene, so it has only the screens that show there (#10571).
+  const ui = useUIBuilderStore.getState().serialize();
+  const screens = ui.screens.filter((screen) => showsInScene(screen, store.activeSceneId));
+  const uiDataJson = screens.length > 0 ? JSON.stringify({ ...ui, screens, sceneId: store.activeSceneId }) : undefined;
 
   // 4. Get mobile touch config
   const mobileTouchConfig = store.mobileTouchConfig;
@@ -86,7 +82,7 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
       signal,
     };
 
-    return await exportAsZip(sceneData, store.allScripts, zipOptions);
+    return await exportAsZip(sceneData, sceneScripts, zipOptions);
   }
 
   // Default: Single HTML export
@@ -117,6 +113,16 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
   });
 
   return new Blob([html], { type: 'text/html' });
+}
+
+function scriptsOf(sceneData: unknown): Record<string, ScriptData> {
+  const { scripts, entities } = sceneData as {
+    /** Only in the scene that `buildSceneFromStore` makes. */
+    scripts?: Record<string, ScriptData>;
+    entities?: { entityId: string; scriptData?: ScriptData | null }[];
+  };
+  if (scripts) return scripts;
+  return Object.fromEntries((entities ?? []).flatMap(({ entityId, scriptData }) => (scriptData ? [[entityId, scriptData]] : [])));
 }
 
 async function getSceneData(signal?: AbortSignal): Promise<unknown> {
@@ -169,6 +175,13 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
         resolve(uiData);
       } catch (err) {
         console.error('[Export] Failed to parse scene data:', err);
+        // The store follows the running game. Only the engine still knows the scene
+        // from before Play, so there is nothing to fall back to (#10615).
+        const { engineMode } = useEditorStore.getState();
+        if (engineMode === 'play' || engineMode === 'paused') {
+          reject(new Error('The scene could not be read while the game is running. Press Stop, then export again.'));
+          return;
+        }
         resolve(buildSceneFromStore());
       }
     };
@@ -212,19 +225,8 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
   });
 }
 
-function injectUIData(sceneData: unknown): unknown {
-  // Dynamically import uiBuilderStore to avoid circular dependency
-  const sceneObj = sceneData as Record<string, unknown>;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { useUIBuilderStore } = require('@/stores/uiBuilderStore');
-    const uiData = useUIBuilderStore.getState().serialize();
-    sceneObj.gameUi = JSON.stringify(uiData);
-  } catch {
-    // uiBuilderStore not available (no UI builder phase implemented yet)
-    sceneObj.gameUi = null;
-  }
-  return sceneObj;
+function injectUIData(sceneData: Record<string, unknown>): unknown {
+  return withOwnScreensOnly({ ...sceneData, [GAME_UI_SCENE_KEY]: JSON.stringify(useUIBuilderStore.getState().serialize()) });
 }
 
 function buildSceneFromStore(): unknown {

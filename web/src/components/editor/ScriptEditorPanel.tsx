@@ -3,15 +3,15 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import { Trash2, Save, FileCode } from 'lucide-react';
+import { CodeEditor } from './CodeEditor';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useEditorStore } from '@/stores/editorStore';
 import { SCRIPT_TEMPLATES } from '@/lib/scripting/scriptTemplates';
 import { FORGE_TYPE_DEFINITIONS } from '@/lib/scripting/forgeTypes';
 import type { VisualScriptGraph } from '@/lib/scripting/visualScriptTypes';
 import { compileGraph } from '@/lib/scripting/graphCompiler';
-
-// Dynamic import Monaco with SSR disabled (it accesses browser APIs)
-const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false });
+import { ownEntry } from '@/lib/scripting/scriptDrafts';
+import { dropScriptDrafts, keepScriptDraft, useScriptDraftStore } from '@/stores/scriptDraftStore';
 
 // Dynamic import VisualScriptEditor with SSR disabled (React Flow doesn't support SSR)
 const VisualScriptEditor = dynamic(
@@ -31,6 +31,7 @@ function onUpdate(dt) {
 export function ScriptEditorPanel() {
   const primaryId = useEditorStore((s) => s.primaryId);
   const primaryName = useEditorStore((s) => s.primaryName);
+  const activeSceneId = useEditorStore((s) => s.activeSceneId);
   const primaryScript = useEditorStore((s) => s.primaryScript);
   const allScripts = useEditorStore((s) => s.allScripts);
   const scriptLogs = useEditorStore((s) => s.scriptLogs);
@@ -41,26 +42,16 @@ export function ScriptEditorPanel() {
 
   const [viewMode, setViewMode] = useState<'code' | 'graph'>('code');
   const [graphData, setGraphData] = useState<VisualScriptGraph>({ nodes: [], edges: [] });
-  const [localSource, setLocalSource] = useState('');
-  const [localEnabled, setLocalEnabled] = useState(true);
-  const [isDirty, setIsDirty] = useState(false);
   const [showConsole, setShowConsole] = useState(true);
   const consoleRef = useRef<HTMLDivElement>(null);
   const monacoSetup = useRef(false);
 
-  // Derive local state from selection/script changes
-  const currentScript = primaryId ? allScripts[primaryId] ?? primaryScript : null;
-  const derivedSource = currentScript?.source ?? '';
-  const derivedEnabled = currentScript?.enabled ?? true;
-
-  // Reset local state when the derived values change (React-documented pattern)
-  const [prevDerived, setPrevDerived] = useState({ source: derivedSource, enabled: derivedEnabled });
-  if (prevDerived.source !== derivedSource || prevDerived.enabled !== derivedEnabled) {
-    setPrevDerived({ source: derivedSource, enabled: derivedEnabled });
-    if (localSource !== derivedSource) setLocalSource(derivedSource);
-    if (localEnabled !== derivedEnabled) setLocalEnabled(derivedEnabled);
-    if (isDirty) setIsDirty(false);
-  }
+  const currentScript = primaryId ? ownEntry(allScripts, primaryId) ?? primaryScript : null;
+  const storedSource = currentScript?.source ?? '';
+  const enabled = currentScript?.enabled ?? true;
+  const draft = useScriptDraftStore((s) => (primaryId ? s.drafts.get(primaryId) : undefined));
+  const isDirty = draft !== undefined && draft.base === storedSource;
+  const source = isDirty ? draft.source : storedSource;
 
   // Auto-scroll console
   useEffect(() => {
@@ -71,23 +62,20 @@ export function ScriptEditorPanel() {
 
   const handleSave = useCallback(() => {
     if (!primaryId) return;
-    setScript(primaryId, localSource, localEnabled);
-    setIsDirty(false);
-  }, [primaryId, localSource, localEnabled, setScript]);
+    dropScriptDrafts([primaryId]);
+    setScript(primaryId, source, enabled);
+  }, [primaryId, source, enabled, setScript]);
 
   const handleAddScript = useCallback(() => {
     if (!primaryId) return;
+    dropScriptDrafts([primaryId]);
     setScript(primaryId, DEFAULT_SCRIPT, true);
-    setLocalSource(DEFAULT_SCRIPT);
-    setLocalEnabled(true);
-    setIsDirty(false);
   }, [primaryId, setScript]);
 
   const handleRemoveScript = useCallback(() => {
     if (!primaryId) return;
+    dropScriptDrafts([primaryId]);
     removeScript(primaryId);
-    setLocalSource('');
-    setIsDirty(false);
   }, [primaryId, removeScript]);
 
   const handleApplyTemplate = useCallback(
@@ -95,10 +83,8 @@ export function ScriptEditorPanel() {
       if (!primaryId) return;
       const template = SCRIPT_TEMPLATES.find((t) => t.id === templateId);
       if (!template) return;
+      dropScriptDrafts([primaryId]);
       applyScriptTemplate(primaryId, templateId, template.source);
-      setLocalSource(template.source);
-      setLocalEnabled(true);
-      setIsDirty(false);
     },
     [primaryId, applyScriptTemplate]
   );
@@ -265,11 +251,11 @@ export function ScriptEditorPanel() {
           <label className="flex items-center gap-1 text-[10px] text-zinc-400">
             <input
               type="checkbox"
-              checked={localEnabled}
+              checked={enabled}
               onChange={(e) => {
-                setLocalEnabled(e.target.checked);
                 if (primaryId) {
-                  setScript(primaryId, localSource, e.target.checked);
+                  dropScriptDrafts([primaryId]);
+                  setScript(primaryId, source, e.target.checked);
                 }
               }}
               className="h-3 w-3"
@@ -282,7 +268,7 @@ export function ScriptEditorPanel() {
             onClick={handleSave}
             disabled={!isDirty}
             className="rounded p-1 text-zinc-400 hover:bg-zinc-700 hover:text-zinc-300 disabled:opacity-30"
-            title="Save (Ctrl+S)"
+            title="Save (Ctrl+S, or Cmd+S on a Mac)"
           >
             <Save size={14} />
           </button>
@@ -323,9 +309,8 @@ export function ScriptEditorPanel() {
             onCompile={() => {
               const result = compileGraph(graphData);
               if (result.success && primaryId) {
-                setScript(primaryId, result.code, localEnabled);
-                setLocalSource(result.code);
-                setIsDirty(false);
+                dropScriptDrafts([primaryId]);
+                setScript(primaryId, result.code, enabled);
               }
               if (result.errors.length > 0) {
                 result.errors.forEach((e) => console.warn('[VisualScript]', e.message));
@@ -333,18 +318,16 @@ export function ScriptEditorPanel() {
             }}
           />
         ) : (
-          <MonacoEditor
-          height="100%"
-          defaultLanguage="typescript"
-          value={localSource}
-          onChange={(value) => {
-            setLocalSource(value ?? '');
-            setIsDirty(true);
-          }}
-          onMount={handleEditorDidMount}
-          theme="vs-dark"
-          options={editorOptions}
-        />
+          <CodeEditor
+            documentId={`${activeSceneId ?? ''}/${primaryId}`}
+            value={source}
+            onChange={(code) => {
+              if (code === storedSource) dropScriptDrafts([primaryId]);
+              else keepScriptDraft(primaryId, { source: code, base: storedSource });
+            }}
+            onMount={handleEditorDidMount}
+            options={editorOptions}
+          />
         )}
       </div>
 

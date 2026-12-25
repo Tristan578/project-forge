@@ -26,9 +26,9 @@ describe('next.config.ts output file tracing (#10069)', () => {
     return source.slice(start, end);
   }
 
-  it('excludes the engine packages from EVERY function trace, not a per-route list', () => {
+  it('excludes the engine packages and the code editor from EVERY function trace, not a per-route list', () => {
     const block = excludesBlock();
-    expect(block).toMatch(/'\*':\s*\[\s*'\.\/public\/engine-pkg-\*\/\*\*'\s*\]/);
+    expect(block).toMatch(/'\*':\s*\[\s*'\.\/public\/engine-pkg-\*\/\*\*',\s*'\.\/public\/monaco\/\*\*'\s*\]/);
   });
 
   it('does not reintroduce a route-scoped exclusion that a new bridge route would miss', () => {
