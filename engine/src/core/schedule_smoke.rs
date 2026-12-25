@@ -170,6 +170,7 @@ const REGISTERED_PLUGINS: &[&str] = &[
     "InputPlugin",
     "LightingPlugin",
     "MaterialPlugin",
+    "MeshAttributesPlugin",
     "ModeOrderPlugin",
     "ObservabilityPlugin",
     "Physics2dPlugin",
@@ -364,6 +365,7 @@ pub(super) fn build_full_app() -> App {
     // `TimePlugin` above has already declared, so the position is immaterial.
     app.add_plugins(SimulationClockPlugin);
     app.add_plugins(super::engine_mode::ModeOrderPlugin);
+    app.add_plugins(super::mesh_attributes::MeshAttributesPlugin);
     app.add_plugins((
         AnimationPlugin,
         ForgeMaterialPlugin,

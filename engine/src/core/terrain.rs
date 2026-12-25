@@ -245,6 +245,7 @@ pub fn build_terrain_mesh(heights: &[f32], resolution: u32, size: f32) -> Mesh {
         // ATTRIBUTE_POSITION is not a valid render input; an empty one is.
         empty.insert_attribute(Mesh::ATTRIBUTE_POSITION, Vec::<[f32; 3]>::new());
         empty.insert_attribute(Mesh::ATTRIBUTE_NORMAL, Vec::<[f32; 3]>::new());
+        empty.insert_attribute(Mesh::ATTRIBUTE_UV_0, Vec::<[f32; 2]>::new());
         empty.insert_attribute(Mesh::ATTRIBUTE_COLOR, Vec::<[f32; 4]>::new());
         empty.insert_indices(Indices::U32(Vec::new()));
         return empty;
@@ -256,6 +257,7 @@ pub fn build_terrain_mesh(heights: &[f32], resolution: u32, size: f32) -> Mesh {
 
     let mut positions = Vec::with_capacity(vertex_count);
     let mut normals = Vec::with_capacity(vertex_count);
+    let mut uvs = Vec::with_capacity(vertex_count);
     let mut colors = Vec::with_capacity(vertex_count);
 
     // Track min/max height for color normalization
@@ -276,6 +278,8 @@ pub fn build_terrain_mesh(heights: &[f32], resolution: u32, size: f32) -> Mesh {
             let pz = -half_size + z as f32 * step;
             let py = heights[z * res + x];
             positions.push([px, py, pz]);
+            // A texture covers the whole terrain once.
+            uvs.push([x as f32 / (res - 1) as f32, z as f32 / (res - 1) as f32]);
 
             // Height-based vertex coloring
             let t = (py - min_h) / height_range; // 0.0 = lowest, 1.0 = highest
@@ -344,6 +348,7 @@ pub fn build_terrain_mesh(heights: &[f32], resolution: u32, size: f32) -> Mesh {
     );
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
     mesh.insert_indices(Indices::U32(indices));
     mesh

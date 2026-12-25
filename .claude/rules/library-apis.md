@@ -28,6 +28,7 @@ paths:
 ## Terrain Patterns
 - **TerrainData vs TerrainMeshData:** Separate components. `TerrainData` = noise config (serializable), `TerrainMeshData` = computed heightmap (serializable). Both in `EntitySnapshot`
 - **Vertex coloring:** `Mesh::ATTRIBUTE_COLOR` with `Vec<[f32; 4]>` (green->brown->white). `StandardMaterial` must have `base_color: Color::WHITE`
+- **One attribute set for all 3D meshes:** `core/mesh_attributes.rs` gives every new `Mesh3d` the `UV_0` (zeros) and `COLOR` (white) it lacks. A new set means a new shader, and Chrome on Windows stands still for about 10 seconds while it is made (#10804). Code that changes the number of vertices must resize every attribute
 
 ## Texture Pipeline
 - JS sends base64 data URL -> `apply_texture_load` decodes -> Bevy `Image` asset -> `TextureHandleMap` resource -> `sync_material_data` applies to `StandardMaterial` slots

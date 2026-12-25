@@ -239,6 +239,7 @@ pub fn init_engine(canvas_id: &str) -> Result<(), JsValue> {
         .add_plugins(core::engine_mode::ModeOrderPlugin)
         .add_plugins(SelectionPlugin)
         .add_plugins(MaterialPlugin)
+        .add_plugins(core::mesh_attributes::MeshAttributesPlugin)
         .add_plugins(LightingPlugin)
         .add_plugins(EnvironmentPlugin)
         .add_plugins(PostProcessingPlugin)

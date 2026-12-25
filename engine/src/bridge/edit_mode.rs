@@ -215,6 +215,12 @@ fn perform_subdivide(mesh: &mut Mesh, level: u32) {
             _ => None,
         };
 
+        // Every attribute must stay as long as the positions, or the renderer cuts the mesh off.
+        let mut colors = match mesh.attribute(Mesh::ATTRIBUTE_COLOR) {
+            Some(VertexAttributeValues::Float32x4(colors)) => Some(colors.clone()),
+            _ => None,
+        };
+
         let indices: Vec<usize> = match mesh.indices() {
             Some(Indices::U32(idx)) => idx.iter().map(|&i| i as usize).collect(),
             Some(Indices::U16(idx)) => idx.iter().map(|&i| i as usize).collect(),
@@ -247,6 +253,10 @@ fn perform_subdivide(mesh: &mut Mesh, level: u32) {
                     let ub = uv_vec[b];
                     uv_vec.push([(ua[0] + ub[0]) * 0.5, (ua[1] + ub[1]) * 0.5]);
                 }
+                if let Some(colors) = &mut colors {
+                    let (ca, cb) = (colors[a], colors[b]);
+                    colors.push(std::array::from_fn(|i| (ca[i] + cb[i]) * 0.5));
+                }
                 edge_midpoints.insert(key, idx);
                 idx
             };
@@ -272,6 +282,9 @@ fn perform_subdivide(mesh: &mut Mesh, level: u32) {
         mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, new_positions);
         if let Some(uv_vec) = new_uvs {
             mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv_vec);
+        }
+        if let Some(colors) = colors {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
         }
         mesh.insert_indices(Indices::U32(new_indices));
     }
