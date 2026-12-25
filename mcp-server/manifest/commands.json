@@ -4262,7 +4262,8 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
+      "destructiveUnless": { "deleteSources": false },
       "visibility": "public"
     },
     {
@@ -4296,7 +4297,8 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
+      "destructiveUnless": { "deleteSources": false },
       "visibility": "public"
     },
     {
@@ -4330,7 +4332,8 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
+      "destructiveUnless": { "deleteSources": false },
       "visibility": "public"
     },
     {
@@ -4550,7 +4553,8 @@
       },
       "tokenCost": 0,
       "requiredScope": "scene:write",
-      "destructive": false,
+      "destructive": true,
+      "destructiveUnless": { "deleteSources": false },
       "visibility": "public"
     },
     {

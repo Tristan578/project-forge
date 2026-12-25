@@ -23,7 +23,9 @@ const EXPECTED_CATEGORIES = [
  *      cutscene, dialogue tree, tilemap layer (or the tiles painted into one,
  *      including a resize that discards what falls outside the new bounds),
  *      UI screen or widget, library asset, animation clip, script source, or the
- *      model of an object (`import_gltf` with `targetEntityId`);
+ *      model of an object (`import_gltf` with `targetEntityId`), also when it puts
+ *      a new object in their place (`combine_meshes`, `csg_*`), except with the
+ *      arguments in `destructiveUnless`;
  *   2. it wholesale replaces the current scene — `new_scene`, `load_scene`,
  *      `switch_scene`, `load_template`, and the `*_from_description` /
  *      `start_from_idea` scaffolders;
@@ -77,9 +79,13 @@ const EXPECTED_DESTRUCTIVE_COMMANDS = [
   'attach_script_to_entity',
   'clear_tiles',
   'clear_world',
+  'combine_meshes',
   'configure_game_mechanics',
   'create_scene_from_description',
   'create_script',
+  'csg_intersect',
+  'csg_subtract',
+  'csg_union',
   'delete_asset',
   'delete_audio_bus',
   'delete_checkpoint',
@@ -308,6 +314,22 @@ describe('command manifest', () => {
           + 'EXPECTED_DESTRUCTIVE_COMMANDS here AND the mirrored client-side set '
           + 'in web/src/lib/chat/destructiveCommands.ts.',
       ).toEqual([...EXPECTED_DESTRUCTIVE_COMMANDS].sort());
+    });
+
+    it('names arguments that take the danger away only where they exist', () => {
+      type Conditional = { name: string; destructive?: boolean; destructiveUnless?: Record<string, unknown>; parameters: { properties: Record<string, unknown> } };
+      const conditional = (manifest.commands as unknown as Conditional[]).filter((c) => c.destructiveUnless !== undefined);
+      expect(conditional.map((c) => c.name).sort()).toEqual(['combine_meshes', 'csg_intersect', 'csg_subtract', 'csg_union']);
+      for (const cmd of conditional) {
+        expect(cmd.destructive, cmd.name).toBe(true);
+        for (const argument of Object.keys(cmd.destructiveUnless!)) expect(cmd.parameters.properties, cmd.name).toHaveProperty(argument);
+      }
+    });
+
+    it('asks for whatever deletes the objects that it is made from (#10842)', () => {
+      const deletes = manifest.commands.filter((c) => JSON.stringify(c.parameters).includes('"deleteSources"')).map((c) => c.name);
+      expect(deletes.length).toBeGreaterThan(3);
+      expect(flagged.map((c) => c.name)).toEqual(expect.arrayContaining(deletes));
     });
 
     it('covers the commands that destroy user content', () => {

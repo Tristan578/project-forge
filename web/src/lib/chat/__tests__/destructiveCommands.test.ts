@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import manifestJson from '@/data/commands.json';
-import { DESTRUCTIVE_COMMANDS, isDestructiveCommand } from '@/lib/chat/destructiveCommands';
+import { DESTRUCTIVE_COMMANDS, DESTRUCTIVE_UNLESS, isDestructiveCommand } from '@/lib/chat/destructiveCommands';
 import { AGENT_TOOL_APPROVAL } from '@/lib/ai/spawnforgeAgent';
 
 const manifest = manifestJson as {
-  commands: Array<{ name: string; destructive: boolean; requiredScope: string; category: string }>;
+  commands: Array<{ name: string; destructive: boolean; destructiveUnless?: Record<string, unknown>; requiredScope: string; category: string }>;
 };
 
 describe('DESTRUCTIVE_COMMANDS', () => {
@@ -20,6 +20,21 @@ describe('DESTRUCTIVE_COMMANDS', () => {
     expect([...DESTRUCTIVE_COMMANDS].sort()).toEqual([...flagged].sort());
   });
 
+  it('knows the same harmless arguments as the manifest', () => {
+    const conditional = manifest.commands.filter((c) => c.destructiveUnless).map((c) => [c.name, c.destructiveUnless]);
+    expect(conditional.length).toBeGreaterThan(0);
+    expect(DESTRUCTIVE_UNLESS).toEqual(Object.fromEntries(conditional));
+  });
+
+  it('lets a call through only with exactly those arguments of its own', () => {
+    expect(isDestructiveCommand('csg_union', { deleteSources: false })).toBe(false);
+    for (const input of [undefined, null, {}, { deleteSources: true }, { deleteSources: 0 }, Object.create({ deleteSources: false })]) {
+      expect(isDestructiveCommand('csg_union', input)).toBe(true);
+    }
+    // It says nothing about any other command.
+    expect(isDestructiveCommand('delete_entities', { deleteSources: false })).toBe(true);
+  });
+
   it('is non-empty (a set of zero would gate nothing and pass vacuously)', () => {
     expect(DESTRUCTIVE_COMMANDS.size).toBeGreaterThan(10);
   });
@@ -29,7 +44,7 @@ describe('DESTRUCTIVE_COMMANDS', () => {
     // 'user-approval' there but absent here would stall: the client would let
     // it through the drain, and the SDK would still be waiting.
     const gated = Object.entries(AGENT_TOOL_APPROVAL)
-      .filter(([, status]) => status === 'user-approval')
+      .filter(([, status]) => status !== 'not-applicable')
       .map(([name]) => name);
 
     expect(gated.length).toBeGreaterThan(0);

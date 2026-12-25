@@ -30,6 +30,7 @@ import {
 import { buildAnthropicCacheControl, type CacheTtlTier } from '@/lib/ai/cachedContext';
 import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import { isCommandAvailable } from '@/lib/config/providers';
+import { isDestructiveCommand } from '@/lib/chat/destructiveCommands';
 import manifestJson from '@/data/commands.json';
 
 // ---------------------------------------------------------------------------
@@ -49,7 +50,9 @@ interface ManifestEntry extends ManifestTool {
    *      cutscene, dialogue tree, tilemap layer (or the tiles painted into one,
    *      including a resize that discards what falls outside the new bounds),
    *      UI screen or widget, library asset, animation clip, script source, or the
-   *      model of an object (`import_gltf` with `targetEntityId`);
+   *      model of an object (`import_gltf` with `targetEntityId`), also when it puts
+   *      a new object in their place (`combine_meshes`, `csg_*`), except with the
+   *      arguments in `destructiveUnless`;
    *   2. it wholesale replaces the current scene — `new_scene`, `load_scene`,
    *      `switch_scene`, `load_template`, and the `*_from_description` /
    *      `start_from_idea` scaffolders;
@@ -69,6 +72,8 @@ interface ManifestEntry extends ManifestTool {
    * flagged nor exempted with a reason.
    */
   destructive: boolean;
+  /** Arguments with which it destroys nothing, so nobody is asked (#10842). */
+  destructiveUnless?: Record<string, unknown>;
 }
 
 const manifest = manifestJson as { version: string; commands: ManifestEntry[] };
@@ -128,6 +133,8 @@ function getAgentTools() {
  */
 export const AGENT_TOOLS = getAgentTools();
 
+type ToolApproval = 'user-approval' | 'not-applicable';
+
 /**
  * Per-tool approval statuses handed to the SDK as `toolApproval` (PF-8860).
  *
@@ -150,6 +157,9 @@ export const AGENT_TOOLS = getAgentTools();
  * `'not-applicable'` is the SDK's "no gate" status and leaves a call on
  * exactly today's path.
  *
+ * A tool with `destructiveUnless` decides for each call, by the function that the
+ * browser uses too (#10842).
+ *
  * Derived from the manifest's `destructive` flag rather than from
  * `requiredScope`: `:write` covers 284 of 383 commands, so scope-gating would
  * put an approval prompt in front of every `spawn_entity` in a normal
@@ -160,11 +170,15 @@ export const AGENT_TOOLS = getAgentTools();
  * `getAgentTools()` uses — so the map can never name a tool the agent does not
  * offer, and every offered tool has an explicit status.
  */
-function getAgentToolApproval(): Record<string, 'user-approval' | 'not-applicable'> {
-  const approval: Record<string, 'user-approval' | 'not-applicable'> = {};
+function getAgentToolApproval(): Record<string, ToolApproval | ((input: unknown) => ToolApproval)> {
+  const approval: ReturnType<typeof getAgentToolApproval> = {};
   for (const cmd of manifest.commands) {
     if (!isAgentAdvertised(cmd)) continue;
-    approval[cmd.name] = cmd.destructive === true ? 'user-approval' : 'not-applicable';
+    if (cmd.destructiveUnless) {
+      approval[cmd.name] = (input) => (isDestructiveCommand(cmd.name, input) ? 'user-approval' : 'not-applicable');
+    } else {
+      approval[cmd.name] = cmd.destructive === true ? 'user-approval' : 'not-applicable';
+    }
   }
   return approval;
 }

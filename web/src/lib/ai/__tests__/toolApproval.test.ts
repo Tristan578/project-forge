@@ -58,6 +58,12 @@ const advertised = manifest.commands.filter(
   (c) => (c.requiredScope.endsWith(':write') || c.category === 'query') && isCommandAvailable(c.name),
 );
 
+/** What the server answers for one call. */
+function statusOf(name: string, input: unknown = {}) {
+  const status = AGENT_TOOL_APPROVAL[name];
+  return typeof status === 'function' ? status(input) : status;
+}
+
 describe('AGENT_TOOL_APPROVAL', () => {
   it('covers exactly the advertised tool set — no drift in either direction', () => {
     // A key the tool set does not contain is dead config; a tool the map does
@@ -73,7 +79,16 @@ describe('AGENT_TOOL_APPROVAL', () => {
     const destructive = advertised.filter((c) => c.destructive === true).map((c) => c.name);
     expect(destructive.length).toBeGreaterThan(0);
     for (const name of destructive) {
-      expect(AGENT_TOOL_APPROVAL[name], `${name} must be gated`).toBe('user-approval');
+      expect(statusOf(name), `${name} must be gated`).toBe('user-approval');
+    }
+  });
+
+  it('asks about combining and cutting only when the originals are deleted (#10842)', () => {
+    for (const name of ['combine_meshes', 'csg_union', 'csg_subtract', 'csg_intersect']) {
+      expect(statusOf(name, { deleteSources: false }), name).toBe('not-applicable');
+      for (const input of [{}, { deleteSources: true }, { deleteSources: 'false' }, { deleteSources: null }, undefined]) {
+        expect(statusOf(name, input), `${name} ${JSON.stringify(input)}`).toBe('user-approval');
+      }
     }
   });
 

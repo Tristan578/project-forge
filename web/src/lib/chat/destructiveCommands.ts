@@ -21,15 +21,21 @@
  * Tools that can turn a script on belong in it too, although they destroy nothing:
  * the script runs as the person who presses Play (#10581).
  * `__tests__/scriptToolApproval.test.ts` finds those in the handlers' source.
+ *
+ * Some ask only for some arguments: see `DESTRUCTIVE_UNLESS`.
  */
 export const DESTRUCTIVE_COMMANDS: ReadonlySet<string> = new Set([
   'apply_script_template',
   'attach_script_to_entity',
   'clear_tiles',
   'clear_world',
+  'combine_meshes',
   'configure_game_mechanics',
   'create_scene_from_description',
   'create_script',
+  'csg_intersect',
+  'csg_subtract',
+  'csg_union',
   'delete_asset',
   'delete_audio_bus',
   'delete_checkpoint',
@@ -64,7 +70,26 @@ export const DESTRUCTIVE_COMMANDS: ReadonlySet<string> = new Set([
   'update_library_script',
 ]);
 
-/** Whether a tool name is gated server-side and must never run unapproved. */
-export function isDestructiveCommand(name: string): boolean {
-  return DESTRUCTIVE_COMMANDS.has(name);
+/**
+ * Arguments with which a destructive command destroys nothing, so nobody is asked (#10842).
+ * `destructiveUnless` in the manifest; the same test compares them.
+ */
+export const DESTRUCTIVE_UNLESS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  combine_meshes: { deleteSources: false },
+  csg_intersect: { deleteSources: false },
+  csg_subtract: { deleteSources: false },
+  csg_union: { deleteSources: false },
+};
+
+/**
+ * Whether this call is gated server-side and must never run unapproved. The server asks the same
+ * function, so the two cannot disagree about one call.
+ *
+ * @param input The arguments of the call. Without them, as for what cannot be read, it asks.
+ */
+export function isDestructiveCommand(name: string, input?: unknown): boolean {
+  if (!DESTRUCTIVE_COMMANDS.has(name)) return false;
+  const harmless = Object.hasOwn(DESTRUCTIVE_UNLESS, name) ? DESTRUCTIVE_UNLESS[name] : undefined;
+  if (!harmless || typeof input !== 'object' || input === null) return true;
+  return !Object.entries(harmless).every(([key, value]) => Object.hasOwn(input, key) && (input as Record<string, unknown>)[key] === value);
 }

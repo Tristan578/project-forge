@@ -57,6 +57,19 @@ describe('describeToolAction', () => {
     expect(describeToolAction('load_scene', { json: '{}' }, noNames)).not.toMatch(replaced);
   });
 
+  it('names every object that combining or cutting deletes, and only then says so (#10842)', () => {
+    const names = (id: string) => ({ a: 'Wall', b: 'Door', c: 'Roof', d: 'Step', e: 'Bell' })[id];
+    const pair = { entityIdA: 'a', entityIdB: 'b' };
+    expect(describeToolAction('csg_subtract', pair, names)).toBe('Cut the shape of "Door" out of "Wall", as a new object, and delete "Wall" and "Door"');
+    for (const name of ['csg_union', 'csg_subtract', 'csg_intersect']) {
+      expect(describeToolAction(name, pair, names)).toMatch(/delete "Wall" and "Door"$/);
+      expect(describeToolAction(name, { ...pair, deleteSources: false }, names)).not.toMatch(/delete/);
+    }
+    const all = { entityIds: ['a', 'b', 'c', 'd', 'e'] };
+    expect(describeToolAction('combine_meshes', all, names)).toBe('Combine 5 objects into one new object, and delete the originals: "Wall", "Door", "Roof", "Step", "Bell". Lights and imported models stay');
+    expect(describeToolAction('combine_meshes', { ...all, deleteSources: false }, names)).not.toMatch(/delete/);
+  });
+
   it('says whether code will run, and on what', () => {
     const lookup = (id: string) => (id === 'e1' ? 'Door' : undefined);
     const describeCall = (name: string, input: Record<string, unknown>) => describeToolAction(name, input, lookup);

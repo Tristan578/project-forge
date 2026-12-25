@@ -34,9 +34,9 @@ function entityLabel(value: unknown, lookup: EntityNameLookup): string {
   return name ? `"${name}"` : `entity ${shortId(value)}`;
 }
 
-function entityListLabel(value: unknown, lookup: EntityNameLookup): string {
+function entityListLabel(value: unknown, lookup: EntityNameLookup, most = MAX_LISTED_ENTITIES): string {
   if (!Array.isArray(value) || value.length === 0) return 'no entities';
-  const labels = value.slice(0, MAX_LISTED_ENTITIES).map((id) => entityLabel(id, lookup));
+  const labels = value.slice(0, most).map((id) => entityLabel(id, lookup));
   const rest = value.length - labels.length;
   const joined = labels.join(', ');
   return rest > 0 ? `${joined} and ${rest} more` : joined;
@@ -81,6 +81,26 @@ export function describeToolAction(
     case 'delete_entities': {
       const ids = Array.isArray(input.entityIds) ? input.entityIds : [];
       return `Delete ${ids.length} ${ids.length === 1 ? 'entity' : 'entities'} from the scene: ${entityListLabel(ids, lookup)}`;
+    }
+
+    // Asked only when the originals go (`DESTRUCTIVE_UNLESS`), so each says which those are (#10842).
+    case 'csg_union':
+    case 'csg_subtract':
+    case 'csg_intersect': {
+      const [a, b] = [entityLabel(input.entityIdA, lookup), entityLabel(input.entityIdB, lookup)];
+      const what = {
+        csg_union: `Join ${a} and ${b} into one new object`,
+        csg_subtract: `Cut the shape of ${b} out of ${a}, as a new object`,
+        csg_intersect: `Make a new object of what ${a} and ${b} share`,
+      }[name];
+      return input.deleteSources === false ? what : `${what}, and delete ${a} and ${b}`;
+    }
+    case 'combine_meshes': {
+      const ids = Array.isArray(input.entityIds) ? input.entityIds : [];
+      const what = `Combine ${ids.length} objects into one new object`;
+      return input.deleteSources === false
+        ? `${what}: ${entityListLabel(ids, lookup)}`
+        : `${what}, and delete the originals: ${entityListLabel(ids, lookup, Infinity)}. Lights and imported models stay`;
     }
 
     // Gated as a whole, because the gate knows only the tool's name.

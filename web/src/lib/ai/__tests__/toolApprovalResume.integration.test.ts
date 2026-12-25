@@ -135,6 +135,16 @@ async function drainUiChunks(model: MockLanguageModelV4, messages: ModelMessage[
 }
 
 describe('tool approval — real SDK', () => {
+  it.each([[{}, true], [{ deleteSources: true }, true], [{ deleteSources: false }, false]])('asks about cutting with %o: %s (#10842)', async (extra, asks) => {
+    const { parts, errors } = await drain(
+      toolCallingModel('csg_subtract', { entityIdA: 'a', entityIdB: 'b', ...extra }),
+      [{ role: 'user', content: 'cut a hole' }],
+    );
+    expect(errorNames(errors)).toEqual([]);
+    expect(parts.some((p) => p.type === 'tool-call')).toBe(true);
+    expect(parts.some((p) => p.type === 'tool-approval-request')).toBe(asks);
+  });
+
   it('blocks a destructive tool call with an approval request instead of running it', async () => {
     const { parts, errors } = await drain(
       toolCallingModel('delete_entities', { entityIds: ['1'] }),
