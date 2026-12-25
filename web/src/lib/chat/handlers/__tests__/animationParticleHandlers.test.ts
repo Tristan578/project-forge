@@ -4,19 +4,36 @@
  * @vitest-environment jsdom
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { animationParticleHandlers } from '../animationParticleHandlers';
 import { invokeHandler } from './handlerTestUtils';
 
 describe('animationParticleHandlers', () => {
   // --- Particle handlers ---
   describe('set_particle', () => {
-    it('calls setParticle with entityId stripped from data', async () => {
-      const { result, store } = await invokeHandler(animationParticleHandlers, 'set_particle', {
+    it('applies a named preset, and names the values that it replaces', async () => {
+      const { result, dispatchCommand } = await invokeHandler(animationParticleHandlers, 'set_particle', {
         entityId: 'ent-1', preset: 'fire', maxParticles: 500,
       });
-      expect(result.success).toBe(true);
-      expect(store.setParticle).toHaveBeenCalledWith('ent-1', { preset: 'fire', maxParticles: 500 });
+      expect(dispatchCommand).toHaveBeenCalledWith('set_particle_preset', { entityId: 'ent-1', preset: 'fire' });
+      expect(result).toMatchObject({ success: true, result: { warning: expect.stringContaining('maxParticles') } });
+    });
+
+    it('refuses more particles than the manifest allows', async () => {
+      const { result } = await invokeHandler(animationParticleHandlers, 'set_particle', { entityId: 'e', maxParticles: 4_000_000_000 });
+      expect(result.success).toBe(false);
+    });
+  });
+
+
+  describe('create_animation_clip speed and autoplay', () => {
+    it('sets them on the new clip, and only when they are given', async () => {
+      const given = await invokeHandler(animationParticleHandlers, 'create_animation_clip', { entityId: 'e', speed: 2, autoplay: false },
+        { createAnimationClip: vi.fn(), setClipProperty: vi.fn() });
+      expect(given.store.setClipProperty).toHaveBeenCalledWith('e', undefined, undefined, 2, false);
+      const plain = await invokeHandler(animationParticleHandlers, 'create_animation_clip', { entityId: 'e' },
+        { createAnimationClip: vi.fn(), setClipProperty: vi.fn() });
+      expect(plain.store.setClipProperty).not.toHaveBeenCalled();
     });
   });
 
@@ -36,13 +53,6 @@ describe('animationParticleHandlers', () => {
     });
   });
 
-  describe('set_particle_preset', () => {
-    it('calls setParticlePreset', async () => {
-      const { result, store } = await invokeHandler(animationParticleHandlers, 'set_particle_preset', { entityId: 'ent-1', preset: 'smoke' });
-      expect(result.success).toBe(true);
-      expect(store.setParticlePreset).toHaveBeenCalledWith('ent-1', 'smoke');
-    });
-  });
 
   describe('play_particle', () => {
     it('calls playParticle', async () => {
@@ -214,14 +224,12 @@ describe('animationParticleHandlers', () => {
   });
 
   describe('get_animation_graph', () => {
-    it('returns message', async () => {
-      const { result } = await invokeHandler(animationParticleHandlers, 'get_animation_graph', { entityId: 'ent-1' });
-      expect(result.success).toBe(true);
-    });
-
-    it('fails without entityId', async () => {
-      const { result } = await invokeHandler(animationParticleHandlers, 'get_animation_graph', {});
-      expect(result.success).toBe(false);
+    it('answers with the blend of the object, or that it has none', async () => {
+      const animationGraph = { nodes: [{ clipName: 'Walk', nodeIndex: 1, weight: 0.5, speed: 1, isActive: true }] };
+      const objects = { hero: { animationGraph }, rock: { animationGraph: null } };
+      const ask = async (entityId: string) => (await invokeHandler(animationParticleHandlers, 'get_animation_graph', { entityId }, {}, { objects })).result.result;
+      expect(await ask('hero')).toEqual(animationGraph);
+      expect(await ask('rock')).toEqual({ message: 'The object has no animation' });
     });
   });
 
