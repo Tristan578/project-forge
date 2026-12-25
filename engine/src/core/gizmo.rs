@@ -34,7 +34,8 @@ impl Plugin for ForgeGizmoPlugin {
                 handle_coordinate_mode_shortcut,
                 track_gizmo_interaction,
                 emit_transform_changes,
-            ));
+            ))
+            .add_systems(PostUpdate, super::selection::forget_deleted_objects);
     }
 }
 
@@ -174,7 +175,9 @@ fn sync_gizmo_targets(
     // Add gizmo to ALL selected entities that have transforms
     for &entity in selection.entities.iter() {
         if transforms.get(entity).is_ok() && !gizmo_targets.contains(entity) {
-            commands.entity(entity).insert(GizmoTarget::default());
+            // `try_`: an object that is deleted in this frame can still be selected here, and
+            // a plain insert into it ends the engine (#10721).
+            commands.entity(entity).try_insert(GizmoTarget::default());
         }
     }
 }
@@ -478,5 +481,29 @@ mod gizmo_view_key_tests {
         let cache = ViewKeyCache::default();
         let view = extracted_view(main, TextureFormat::Rgba8UnormSrgb);
         assert!(transform_gizmo_bevy::gizmo_view_key(&cache, &view).is_none());
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+
+    #[test]
+    fn an_object_deleted_in_the_frame_it_is_selected_does_not_stop_the_engine() {
+        let mut world = World::new();
+        let object = world.spawn(Transform::default()).id();
+        let mut selection = Selection::default();
+        selection.select_one(object, "object".into());
+        world.insert_resource(selection);
+
+        let mut schedule = Schedule::default();
+        // The despawn is queued before the insert, and both are applied at the end.
+        schedule.set_build_settings(bevy::ecs::schedule::ScheduleBuildSettings {
+            auto_insert_apply_deferred: false,
+            ..default()
+        });
+        schedule.add_systems((move |mut commands: Commands| commands.entity(object).despawn(), sync_gizmo_targets).chain());
+        schedule.run(&mut world);
+        assert!(world.get_entity(object).is_err());
     }
 }
