@@ -120,8 +120,6 @@ export function DrawerPanel({ side, open, onClose, width = 280, children }: Draw
         inert={!open}
         aria-label={label}
         tabIndex={-1}
-        // Moved out of the window, but still there: Tab must not walk through it.
-        inert={!open}
         className={`fixed top-0 z-50 h-full bg-zinc-900 border-zinc-700 shadow-xl transition-transform duration-200 ease-in-out overflow-hidden focus:outline-none ${
           side === 'left' ? 'left-0 border-r' : 'right-0 border-l'
         } ${
