@@ -98,6 +98,8 @@ export default defineConfig({
   // preset history, export/load/reset and the QUALITY_CHANGED editor mirror.
   // It uses real commands and engine exports, never optimistic store writes,
   // and shares a single engine boot for all transitions under the default cap.
+  // e2e/engine/saveWhileTyping.spec.ts (#10643) types a value, presses Ctrl+S and
+  // opens the saved file in a new page: two engine boots under the default cap.
   // e2e/engine/gameUiPersistence.spec.ts (#10557, #10562, #10571, #10563, #10570) saves a
   // HUD, a dialogue tree, a HUD that two scenes share, and a scripted game that it then plays,
   // in a test each, reloads the page and opens it again: two engine boots for each, under the
@@ -114,6 +116,8 @@ export default defineConfig({
   // a beginner: one engine boot, under the default cap. PLAY_PRESSES=50 is the full proof.
   // e2e/engine/undoGroups.spec.ts (#10680) makes an object in several commands and undoes
   // and redoes it as one step: one engine boot, under the default cap.
+  // e2e/engine/selectAndDelete.spec.ts (#10721) changes and deletes an object in one frame:
+  // one engine boot, under the default cap.
   testMatch: '**/*.spec.ts',
   grep: /@engine-smoke|@engine-ui/,
   fullyParallel: true,

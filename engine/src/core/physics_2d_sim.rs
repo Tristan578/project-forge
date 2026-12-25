@@ -307,6 +307,46 @@ mod kinematic_contact_types {
         }
     }
 
+    /// Where a body is after half a second, that flew off and was then put at 0, 0. `after`
+    /// is the velocity that a script gives it in the same frame.
+    fn put_back(after: Option<Vec2>) -> Vec2 {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, TransformPlugin))
+            .add_plugins(RapierPhysicsPlugin::<NoUserData>::default())
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(16)))
+            .insert_resource(EngineMode::Play)
+            .add_systems(Update, manage_physics2d_lifecycle)
+            .add_systems(PostUpdate, stop_teleported_bodies_2d.before(PhysicsSet::SyncBackend));
+        let body = app
+            .world_mut()
+            .spawn((Transform::default(), Physics2dData { gravity_scale: 0.0, ..Default::default() }, Physics2dEnabled))
+            .id();
+        app.finish();
+        app.cleanup();
+        app.update();
+        app.world_mut().get_mut::<Velocity>(body).unwrap().linear = Vec2::new(5.0, 0.0);
+        for _ in 0..30 {
+            app.update();
+        }
+        assert!(app.world().get::<Transform>(body).unwrap().translation.x > 1.0, "it flies");
+        app.world_mut().get_mut::<Transform>(body).unwrap().translation = Vec3::ZERO;
+        if let Some(after) = after {
+            app.world_mut().get_mut::<Velocity>(body).unwrap().linear = after;
+        }
+        for _ in 0..30 {
+            app.update();
+        }
+        app.world().get::<Transform>(body).unwrap().translation.truncate()
+    }
+
+    #[test]
+    fn a_2d_body_that_is_put_back_stays_there_unless_it_gets_a_new_velocity() {
+        let at = put_back(None);
+        assert!(at.length() < 0.01, "{at}");
+        let at = put_back(Some(Vec2::new(0.0, 2.0)));
+        assert!(at.x.abs() < 0.01 && at.y > 0.8, "{at}");
+    }
+
     #[test]
     fn a_dynamic_body_keeps_rapier_defaults() {
         let (app, entity) = enter_play_with(BodyType2d::Dynamic);
@@ -325,6 +365,40 @@ mod kinematic_contact_types {
         assert!(world.get::<RigidBody>(entity).is_none());
         assert!(world.get::<ActiveEvents>(entity).is_none());
         assert!(world.get::<ActiveCollisionTypes>(entity).is_none());
+    }
+}
+
+/// Stop a body that something other than Rapier has put somewhere else: see
+/// [`super::teleport::TeleportWatch`]. Runs before Rapier takes over the new place.
+fn stop_teleported_bodies_2d(
+    time: Res<Time>,
+    mut watch: Local<super::teleport::TeleportWatch>,
+    mut contexts: Query<&mut RapierRigidBodySet>,
+    mut bodies: Query<(
+        Entity,
+        &RapierContextEntityLink,
+        &RapierRigidBodyHandle,
+        Option<&mut Velocity>,
+    )>,
+    transforms: TransformHelper,
+) {
+    let now = time.elapsed_secs();
+    for (entity, context, body, velocity) in &mut bodies {
+        let Ok(mut raw_bodies) = contexts.get_mut(context.0) else { continue };
+        let Some(raw) = raw_bodies.bodies.get_mut(body.0).filter(|raw| raw.is_dynamic()) else { continue };
+        let Ok(there) = transforms.compute_global_transform(entity) else { continue };
+        let there = there.translation().truncate();
+        if !watch.is_teleport(entity, raw.translation().distance(there), now) {
+            continue;
+        }
+        // A velocity that differs from the body's own was set by a script for the new place.
+        match velocity {
+            Some(velocity) if velocity.linear != raw.linvel() || velocity.angular != raw.angvel() => {}
+            Some(mut velocity) => *velocity = Velocity::zero(),
+            None => {}
+        }
+        raw.set_linvel(Vec2::ZERO, true);
+        raw.set_angvel(0.0, true);
     }
 }
 
@@ -492,6 +566,12 @@ impl Plugin for Physics2dPlugin {
             .init_resource::<Gravity2d>()
             .init_resource::<DebugPhysics2dEnabled>()
             .add_systems(Update, (sync_debug_physics2d, sync_gravity2d))
+            .add_systems(
+                PostUpdate,
+                stop_teleported_bodies_2d
+                    .before(PhysicsSet::SyncBackend)
+                    .run_if(super::engine_mode::in_play_mode),
+            )
             .add_systems(
                 Update,
                 (manage_physics2d_lifecycle, manage_joint2d_lifecycle)

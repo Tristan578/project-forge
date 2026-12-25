@@ -668,11 +668,13 @@ fn push_out(position: &Pose, own: &RapierCollider, other: &RapierCollider, conta
     }
 }
 
-/// Register [`separate_characters`] between the movement of the frame and Rapier's sweep.
+/// Register [`separate_characters`], and what has to run before it, between the movement of the frame and Rapier's sweep.
 pub(crate) fn add_separation_system(app: &mut App) {
     app.add_systems(
         PostUpdate,
-        separate_characters
+        // First to the new place, then out of what is there.
+        (super::physics::stop_teleported_bodies, separate_characters)
+            .chain()
             .before(PhysicsSet::SyncBackend)
             .run_if(|mode: Res<EngineMode>| mode.is_playing()),
     );

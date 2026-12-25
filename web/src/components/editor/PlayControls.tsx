@@ -1,11 +1,11 @@
 'use client';
 
 import { useEditorStore } from '@/stores/editorStore';
+import { playWithPendingEdits } from '@/lib/workspace/commitPendingEdits';
 import { Play, Pause, Square } from 'lucide-react';
 
 export function PlayControls() {
   const engineMode = useEditorStore((s) => s.engineMode);
-  const play = useEditorStore((s) => s.play);
   const stop = useEditorStore((s) => s.stop);
   const pause = useEditorStore((s) => s.pause);
   const resume = useEditorStore((s) => s.resume);
@@ -29,7 +29,7 @@ export function PlayControls() {
         </button>
       ) : (
         <button
-          onClick={play}
+          onClick={playWithPendingEdits}
           disabled={!isEdit}
           className="flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:bg-zinc-700 hover:text-green-400 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-zinc-400"
           title="Play (Ctrl+P)"
