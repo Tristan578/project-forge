@@ -34,7 +34,6 @@ vi.mock('@/lib/toast', () => ({
   showError: vi.fn(),
   showInfo: vi.fn(),
   showPersistentError: vi.fn(),
-  showInfo: vi.fn(),
   dismissToast: vi.fn(),
 }));
 
