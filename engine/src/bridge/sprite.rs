@@ -43,7 +43,7 @@ use super::events;
 // already carry `#[cfg(not(feature = "runtime"))]`.
 // `events` stays ungated — the sprite/tilemap query handlers are always-active.
 #[cfg(not(feature = "runtime"))]
-use super::{Selection, SelectionChangedEvent};
+use super::{Selection, SelectionReported};
 
 /// Marker component for child entities that represent individual tile sprites.
 #[derive(Component)]
@@ -286,7 +286,7 @@ pub(super) fn emit_sprite_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &SpriteData), Changed<SpriteData>>,
     selection_query: Query<(&EntityId, Option<&SpriteData>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {
@@ -1239,7 +1239,7 @@ pub(super) fn emit_tilemap_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &TilemapData), Changed<TilemapData>>,
     selection_query: Query<(&EntityId, Option<&TilemapData>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {

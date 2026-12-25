@@ -26,7 +26,7 @@ use crate::core::{
     shader_effects::ForgeShaderExtension,
 };
 #[cfg(not(feature = "runtime"))]
-use crate::bridge::{events, Selection, SelectionChangedEvent};
+use crate::bridge::{events, Selection, SelectionReported};
 
 /// System that emits material data when the primary selection has a MaterialData component.
 #[cfg(not(feature = "runtime"))]
@@ -34,7 +34,7 @@ pub(super) fn emit_material_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &MaterialData), Changed<MaterialData>>,
     selection_query: Query<(&EntityId, &MaterialData)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {
@@ -59,7 +59,7 @@ pub(super) fn emit_light_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &LightData), Changed<LightData>>,
     selection_query: Query<(&EntityId, &LightData)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {
@@ -487,7 +487,7 @@ pub(super) fn emit_shader_on_selection(
     selection: Res<Selection>,
     query: Query<(&EntityId, &ShaderEffectData), Changed<ShaderEffectData>>,
     selection_query: Query<(&EntityId, Option<&ShaderEffectData>)>,
-    mut selection_events: MessageReader<SelectionChangedEvent>,
+    mut selection_events: MessageReader<SelectionReported>,
 ) {
     // Emit on selection change
     for _event in selection_events.read() {

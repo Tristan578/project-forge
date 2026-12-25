@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, act } from '@/test/utils/componentTestUtils';
+import { render, screen, cleanup, act, fireEvent } from '@/test/utils/componentTestUtils';
 import { SceneToolbar } from '../SceneToolbar';
 import { SCENE_EXPORTED_EVENT, type SceneExportedDetail } from '@/lib/engine/sceneExportWire';
 
@@ -136,6 +136,20 @@ describe('SceneToolbar', () => {
     mockEditorStore({ sceneModified: true });
     render(<SceneToolbar />);
     expect(screen.getByText('*')).toBeInTheDocument();
+  });
+
+  it.each([[null, true], ['p1', false]])('shows it for what only auto-save has kept, until a download without a project (%s)', (projectId, isSaved) => {
+    const setCloudModified = vi.fn();
+    const saveScene = vi.fn();
+    mockEditorStore({ projectId, cloudModified: true, setCloudModified, saveScene });
+    render(<SceneToolbar />);
+    expect(screen.getByText('*')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: projectId ? 'Download as a file' : 'Save' }));
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SCENE_EXPORTED_EVENT, { detail: { json: '{}', name: 'Mine', requestId: saveScene.mock.calls[0][0] } }));
+    });
+    expect(downloadSceneFile).toHaveBeenCalledOnce();
+    expect(setCloudModified.mock.calls).toEqual(isSaved ? [[false]] : []);
   });
 
   describe('scene-export correlation (PF-1103)', () => {
