@@ -2336,6 +2336,7 @@ STEPS_EOF
   check-deployment-drift:
   build-wasm:
   e2e:
+  e2e-engine:
   security:
   upload-wasm-cdn:
   deploy-staging:
@@ -2575,6 +2576,7 @@ STEPS_EOF
       (needs.test-engine.result == 'success' || (needs.test-engine.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.security.result == 'success' || needs.security.result == 'skipped') &&
       (needs.e2e.result == 'success' || (needs.e2e.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
+      (needs.e2e-engine.result == 'success' || (needs.e2e-engine.result == 'skipped' && needs.check-validated.outputs.validated == 'true')) &&
       (needs.build-wasm.result == 'success' || needs.build-wasm.result == 'skipped') &&
       (needs.upload-wasm-cdn.result == 'success' || needs.upload-wasm-cdn.result == 'skipped')" ;;
       deploy-production) cd_dj_expect="    if: |
@@ -2590,6 +2592,7 @@ STEPS_EOF
          needs.test-engine.result == 'success' &&
          (needs.build-wasm.result == 'success' || needs.build-wasm.result == 'skipped') &&
          (needs.e2e.result == 'success' || needs.e2e.result == 'skipped') &&
+         needs.e2e-engine.result == 'success' &&
          needs.security.result == 'success' &&
          (needs.upload-wasm-cdn.result == 'success' || needs.upload-wasm-cdn.result == 'skipped'))
       )" ;;

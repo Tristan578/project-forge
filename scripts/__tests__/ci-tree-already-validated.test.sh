@@ -297,7 +297,7 @@ else
   # skipped dependency cascade-skip it, and the audit is 0.8 of the 24.8 job-min
   # on offer -- not worth trading that guardrail for. It still runs on every
   # push to main, and deploy-staging keeps its original clause for it.
-  for job in lint typecheck test-web test-mcp test-engine e2e; do
+  for job in lint typecheck test-web test-mcp test-engine e2e e2e-engine; do
     block="$(awk -v j="  ${job}:" '$0 == j {f=1; next} f && /^  [a-z][a-z0-9-]*:$/ {exit} f' "$CD_YML")"
     if [ -z "$block" ]; then
       fail "cd.yml has no '${job}:' job to gate"
@@ -325,6 +325,24 @@ else
     fail "cd.yml runs [$got_tests], but CI runs [$want_tests]"
   fi
 
+  smoke_run() { grep -oE 'npx playwright test --config playwright\.engine\.config\.ts( --shard=.*)?$'; }
+  readonly -f smoke_run
+  smoke_job() { awk -v j="  $1:" '$0 == j {f=1; next} f && /^  [a-z][a-z0-9-]*:$/ {exit} f' "$2"; }
+  readonly -f smoke_job
+  ci_smoke="$(smoke_job test-e2e-engine-smoke "$HERE/../../.github/workflows/ci.yml" | smoke_run)"
+  cd_smoke="$(smoke_job e2e-engine "$CD_YML" | smoke_run)"
+  # shellcheck disable=SC2016  # the expression is text in the workflow
+  if [ -n "$ci_smoke" ] && [ "$cd_smoke" = "$ci_smoke"' --shard=${{ matrix.shard }}' ]; then
+    pass "cd.yml runs the same engine specs as CI, in parts"
+  else
+    fail "cd.yml runs [$cd_smoke], but CI runs [$ci_smoke]"
+  fi
+  if smoke_job e2e-engine "$CD_YML" | grep -qxF '        shard: [1/3, 2/3, 3/3]'; then
+    pass "the parts of the engine specs are all there"
+  else
+    fail "the parts of e2e-engine do not add up to all of the specs"
+  fi
+
   # --- the cascade-skip rule -------------------------------------------------
   #
   # Making a job skippable is not a local change. GitHub prepends an implicit
@@ -341,7 +359,7 @@ else
   # pinning structurally rather than fixing one site at a time.
   echo ""
   echo "=== a skippable job's dependents must survive the skip ==="
-  for skippable in lint typecheck test-web test-mcp test-engine e2e; do
+  for skippable in lint typecheck test-web test-mcp test-engine e2e e2e-engine; do
     # Same flow-list element idiom check-npm-audit.test.sh uses for `security`:
     # anchored to a list delimiter so `lint` cannot match inside `lint-extra`.
     dependents="$(awk '
