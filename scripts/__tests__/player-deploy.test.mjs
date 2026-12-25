@@ -233,7 +233,7 @@ test('the list of changes knows every file that the browser tests are made of', 
   const { metafile } = await require('esbuild').build({
     absWorkingDir: path.join(ROOT, 'web'), outdir: 'unused', bundle: true, write: false, metafile: true, packages: 'external', platform: 'node', format: 'esm', logLevel: 'silent',
     // The spec bundles the second one itself, so it does not import it.
-    entryPoints: ['e2e/player/player-origin.spec.ts', 'src/components/play/PlayerFrame.tsx', 'playwright.player.config.ts'],
+    entryPoints: ['e2e/player/player-origin.spec.ts', 'e2e/player/exported-game.spec.ts', 'src/components/play/PlayerFrame.tsx', 'playwright.player.config.ts'],
   });
   const files = Object.keys(metafile.inputs).map((input) => `web/${input}`);
   assert.ok(files.includes('web/src/lib/security/csp.ts'));

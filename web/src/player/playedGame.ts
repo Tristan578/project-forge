@@ -22,6 +22,7 @@ import { GAME_UI_SCENE_KEY, readSceneId } from '@/lib/scenes/sceneSetKeys';
 import { readGameUi } from '@/lib/gameUi/readGameUi';
 import { createUiRenderer, type Insets } from '@/lib/gameUi/uiRenderer';
 import { readSceneScripts } from '@/lib/scripting/sceneScripts';
+import type { PlayFrame } from '@/lib/scripting/scriptRunner';
 import type { ScriptWorkerLike } from '@/lib/scripting/sandboxOrigin';
 import { createGameSession, type SessionScripts } from '@/lib/gameSession/gameSession';
 import type { ScriptFailure } from '@/lib/play/playerMessages';
@@ -51,6 +52,17 @@ const isRecord = (value: unknown): value is Fields => typeof value === 'object' 
 const entitiesOf = (scene: unknown): Fields[] =>
   (isRecord(scene) && Array.isArray(scene.entities) ? scene.entities.filter(isRecord) : []);
 
+/** What is different between the places where such a game runs. */
+export interface PlayedGameHost {
+  /** Where the game is, as in "Sound is not available in a published game". */
+  place: string;
+  loadWorker: () => LoadingWorker;
+  /** Add to a frame what the engine does not know. */
+  frame?: (frame: PlayFrame) => PlayFrame;
+}
+
+const PUBLISHED: PlayedGameHost = { place: 'a published game', loadWorker: () => loadLockedWorker('script-worker.js') };
+
 export interface PlayedGame {
   /** The parts of the game's area that a notch covers. */
   setInsets: (insets: Insets) => void;
@@ -76,6 +88,7 @@ export interface PlayedGame {
  */
 export function createPlayedGame(
   scene: unknown, game: HTMLElement, getEngine: () => Pick<PlayEngineRuntime, 'handle_command'> | null, screen: Screen, failed: (reason: ScriptFailure) => void,
+  { place, loadWorker, frame = (same) => same }: PlayedGameHost = PUBLISHED,
 ): PlayedGame {
   const send = (command: string, payload: unknown) => getEngine()?.handle_command(command, payload);
   const frames = createPlayTickFrames();
@@ -88,7 +101,7 @@ export function createPlayedGame(
 
   const { scripts, tooLarge } = readSceneScripts(scene);
   const hasScripts = scripts.length > 0;
-  const load = () => (loading ??= loadLockedWorker('script-worker.js'));
+  const load = () => (loading ??= loadWorker());
   const dropWorker = () => {
     loading?.cancel();
     loading = null;
@@ -159,10 +172,10 @@ export function createPlayedGame(
       channels: (dispatchCommand) => ({
         physics: createPhysicsHandler({ dispatchCommand }),
         animation: createAnimationHandler({ dispatchCommand }),
-        ai: unavailable('forge.ai is not available in a published game.'),
-        asset: unavailable('forge.asset is not available in a published game.'),
-        audio: unavailable('Sound is not available in a published game yet.'),
-        leaderboard: unavailable('forge.leaderboard is not available in a published game yet.'),
+        ai: unavailable(`forge.ai is not available in ${place}.`),
+        asset: unavailable(`forge.asset is not available in ${place}.`),
+        audio: unavailable(`Sound is not available in ${place} yet.`),
+        leaderboard: unavailable(`forge.leaderboard is not available in ${place} yet.`),
         multiplayer: unavailable('forge.multiplayer is not available yet.'),
       }),
       game: {
@@ -198,7 +211,7 @@ export function createPlayedGame(
         cameraShake: (intensity, duration) => {
           if (cameraId !== null) send('camera_shake', { entityId: cameraId, intensity, duration });
         },
-        loadScene: () => sayOnce('forge.scene.load does not work in a published game yet: it has only the scene that was open when it was published.'),
+        loadScene: () => sayOnce(`forge.scene.load does not work in ${place} yet: it has only the scene that was open when it was made.`),
         // The score is shown by the scripts themselves, as in the editor.
         score: () => {},
         scriptsStopped: screen.scriptsStopped,
@@ -300,7 +313,7 @@ export function createPlayedGame(
       if (type === 'CHARACTER_GROUNDED_CHANGED' && typeof payload.entityId === 'string') {
         setCharacterGrounded(payload.entityId, payload.grounded === true);
       }
-      if (type === 'PLAY_TICK_DELTA') session.tick(frames.merge(payload as unknown as PlayTickDeltaPayload));
+      if (type === 'PLAY_TICK_DELTA') session.tick(frame(frames.merge(payload as unknown as PlayTickDeltaPayload)));
       if (type === 'COLLISION_EVENT') {
         session.collision({ entityA: String(payload.entityA), entityB: String(payload.entityB), started: payload.started === true });
       }

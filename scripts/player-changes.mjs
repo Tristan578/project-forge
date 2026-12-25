@@ -28,6 +28,7 @@ export const PLAYER_PATHS = [
   'web/next.config.ts',
   'web/playwright.player.config.ts',
   'web/scripts/build-player.cjs',
+  'web/scripts/exported-player-loader.cjs',
   'web/scripts/sandbox-worker-loader.cjs',
   'web/scripts/serve-player.mjs',
   'web/src/app/api/play/',

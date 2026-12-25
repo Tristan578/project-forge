@@ -26,6 +26,11 @@ const SANDBOX_WORKER_LOADER = path.join(process.cwd(), "scripts", "sandbox-worke
 const SANDBOX_WORKER_PLACEHOLDER = "scriptWorkerSource.bundle.ts";
 const SANDBOX_WORKER_PLACEHOLDER_RE = /[\\/]src[\\/]lib[\\/]scripting[\\/]scriptWorkerSource\.bundle\.ts$/;
 
+// The player inside exported games, as text (#10756).
+const EXPORTED_PLAYER_LOADER = path.join(process.cwd(), "scripts", "exported-player-loader.cjs");
+const EXPORTED_PLAYER_PLACEHOLDER = "exportedPlayer.bundle.ts";
+const EXPORTED_PLAYER_PLACEHOLDER_RE = /[\\/]src[\\/]lib[\\/]export[\\/]exportedPlayer\.bundle\.ts$/;
+
 const analyzer = withBundleAnalyzer({
   enabled: process.env.ANALYZE === "true",
 });
@@ -155,6 +160,10 @@ const nextConfig: NextConfig = {
         loaders: [SANDBOX_WORKER_LOADER],
         as: '*.js',
       },
+      [EXPORTED_PLAYER_PLACEHOLDER]: {
+        loaders: [EXPORTED_PLAYER_LOADER],
+        as: '*.js',
+      },
     },
   },
   webpack: (config) => {
@@ -162,6 +171,11 @@ const nextConfig: NextConfig = {
       test: SANDBOX_WORKER_PLACEHOLDER_RE,
       enforce: 'pre',
       use: [{ loader: SANDBOX_WORKER_LOADER }],
+    });
+    config.module.rules.push({
+      test: EXPORTED_PLAYER_PLACEHOLDER_RE,
+      enforce: 'pre',
+      use: [{ loader: EXPORTED_PLAYER_LOADER }],
     });
     return config;
   },

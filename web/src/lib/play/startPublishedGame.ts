@@ -17,7 +17,10 @@ export interface StartPublishedGameOptions {
   scene: unknown;
   /** Ends every wait. The game does not start after it. */
   signal: AbortSignal;
-  engine: Pick<PlayEngineLoadOptions, 'cdnRoot' | 'onOriginSkipped' | 'onOriginUsed' | 'onProgress' | 'onState'>;
+  /** Where to get the engine. */
+  engine?: Pick<PlayEngineLoadOptions, 'cdnRoot' | 'onOriginSkipped' | 'onOriginUsed' | 'onProgress' | 'onState'>;
+  /** Brings the engine itself, in place of `engine`. */
+  loadEngine?: () => Promise<PlayEngineRuntime>;
   /** From here the engine owns the canvas, and a second start on the same page is not safe. */
   onCanvasTaken?: () => void;
   /** Every other event of the engine. It takes no command while it reports one. */
@@ -38,11 +41,11 @@ export interface StartPublishedGameOptions {
  * @throws {SceneLoadCancelled} When `signal` ends the start during the scene load.
  */
 export async function startPublishedGame({
-  canvasId, scene, signal, engine, onCanvasTaken, onEvent, onRenderError, onRefused, beforePlay, onStage,
+  canvasId, scene, signal, engine, loadEngine = () => loadPlayEngine(engine), onCanvasTaken, onEvent, onRenderError, onRefused, beforePlay, onStage,
 }: StartPublishedGameOptions): Promise<PlayEngineRuntime | null> {
   // No deadline for all of it: the engine is large, and a slow line needs minutes (#10712).
   // Each step inside ends by itself when nothing happens any more.
-  const runtime = await loadPlayEngine(engine);
+  const runtime = await loadEngine();
   if (signal.aborted) return null;
 
   // Engine events: input state for scripts, and render errors (#8887).
