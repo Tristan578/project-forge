@@ -626,7 +626,7 @@ test.describe('Save/Load round-trip — UI level @engine', () => {
 
   test('cloudSaveStatus is consistent when save button clicked without a project', async ({ page }) => {
     const saveBtn = page
-      .locator('button[title*="Save"]')
+      .getByRole('button', { name: 'Save', exact: true })
       .filter({ hasText: /save|cloud/i })
       .first();
 

@@ -10,7 +10,8 @@ import { create } from 'zustand';
 import { trackCommandDispatched } from '@/lib/analytics/events';
 import { addBreadcrumb, captureException } from '@/lib/monitoring/sentry-client';
 import { checkCommandBatch, checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
-import { showError } from '@/lib/toast';
+import { showError, showInfo } from '@/lib/toast';
+import { dropScriptDrafts, useScriptDraftStore } from './scriptDraftStore';
 // Namespace import so partial test mocks of `@/hooks/useEngine` (which omit
 // the snapshot setter) don't throw at module load. We feature-detect the
 // export at runtime instead of relying on the named binding being present.
@@ -367,6 +368,22 @@ function forgetOutgoingSceneAdjustments(): void {
 }
 
 /**
+ * Drop the scripts and the script drafts of the scene that is being replaced (#10643).
+ *
+ * Both are kept by entity id, and a copy of a scene has the same ids: a draft that
+ * outlived its scene was saved into the copy. At the same moment as the markers above,
+ * and for the same reason: a caller may write the incoming scene's scripts right after.
+ */
+function forgetOutgoingSceneScripts(): void {
+  // The drafts first: a script that goes with its scene was not changed by someone else.
+  const lost = [...useScriptDraftStore.getState().drafts.keys()];
+  dropScriptDrafts(lost);
+  if (lost.length > 0) showInfo('Another scene is open. Script changes that you had not saved in the last one are gone.');
+  const { allScripts, primaryScript } = useEditorStore.getState();
+  if (primaryScript || Object.keys(allScripts).length > 0) useEditorStore.setState({ allScripts: {}, primaryScript: null });
+}
+
+/**
  * Did the engine itself, or a guard in front of it, refuse the command?
  *
  * An explicit `success: false`, and not one the dispatcher built from a
@@ -376,6 +393,16 @@ function forgetOutgoingSceneAdjustments(): void {
  */
 function isEngineRefusal(response: CommandResponse | void): boolean {
   return !!response && response.success === false && response.threw !== true;
+}
+
+/**
+ * Tell the engine when the editor that asks for the scene shows Edit mode. The
+ * author then sees and changes the live scene, so that is what must come back, even
+ * if the engine still plays (#10615). Here, so that no caller can forget it.
+ */
+function withEditorMode(command: string, payload: unknown): unknown {
+  if (command !== 'export_scene' || useEditorStore.getState().engineMode !== 'edit') return payload;
+  return { ...(payload as object | null | undefined), editing: true };
 }
 
 // Command dispatcher type - will be set by useEngine hook.
@@ -407,7 +434,7 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
     }
     let response: CommandResponse | void = undefined;
     try {
-      response = dispatcher(command, payload);
+      response = dispatcher(command, withEditorMode(command, payload));
     } finally {
       // Anything but the engine's own refusal may have replaced the scene, and
       // a marker on a scene that may be gone is the false report this must not
@@ -420,6 +447,7 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
       // (`engine/src/bridge/mod.rs`).
       if (SCENE_REPLACING_COMMANDS.has(command) && !isEngineRefusal(response)) {
         forgetOutgoingSceneAdjustments();
+        forgetOutgoingSceneScripts();
       }
     }
     // Only an explicit `success: false` is a rejection. A dispatcher that
@@ -496,7 +524,7 @@ export function setCommandBatchDispatcher(dispatcher: BatchCommandDispatcher | u
     }
     let result: BatchResult | undefined;
     try {
-      result = dispatcher(commands);
+      result = dispatcher(commands.map((item) => ({ ...item, payload: withEditorMode(item.command, item.payload) })));
       commands.forEach(({ command }, index) => {
         // Successful items still invalidate a capture when another batch item fails.
         if (result?.results[index]?.success !== false) observeCaptureCommand(command);
@@ -515,7 +543,10 @@ export function setCommandBatchDispatcher(dispatcher: BatchCommandDispatcher | u
       const outcomeUnknown = result === undefined || result.threw === true;
       const replaced = commands.some(({ command }, i) => SCENE_REPLACING_COMMANDS.has(command)
         && (outcomeUnknown || result?.results[i]?.success === true));
-      if (replaced) forgetOutgoingSceneAdjustments();
+      if (replaced) {
+        forgetOutgoingSceneAdjustments();
+        forgetOutgoingSceneScripts();
+      }
     }
   };
 }

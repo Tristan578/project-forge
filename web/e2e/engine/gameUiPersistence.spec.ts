@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { useEditorStore } from '@/stores/editorStore';
 import { test, expect } from '../fixtures/editor.fixture';
-import { E2E_TIMEOUT_INTERACTION_MS } from '../constants';
+import { E2E_TIMEOUT_INTERACTION_MS, E2E_TIMEOUT_LOAD_MS } from '../constants';
 import { save } from '../lib/saveScene';
 
 type Store = typeof useEditorStore;
@@ -92,7 +92,7 @@ test('a saved game with a script and a goal plays after a reload, with nothing s
   await expect.poll(() => inGraph(entityId), { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(true);
   expect(await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().primaryId)).toBeNull();
 
-  await page.locator('button[title*="Play"], button[title*="play"]').first().click();
+  await page.getByRole('button', { name: 'Play', exact: true }).first().click();
   await expect.poll(playing, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe('play');
   // Two, because the first frame of a run is a full one and the rest are deltas.
   await expect.poll(markers, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBeGreaterThanOrEqual(2);
@@ -117,6 +117,74 @@ test('a dialogue tree is still there after save, reload and open @engine-smoke',
   await expect(page.getByRole('option', { name: 'Gate guard' })).toHaveCount(1);
   // Exported again by the engine after the load, not echoed from the first save.
   expect(JSON.parse(JSON.parse(await save(page)).dialogue)).toEqual(savedDialogue);
+});
+
+async function waitForMode(page: Page, mode: string) {
+  await expect.poll(() => page.evaluate(() =>
+    (window.__EDITOR_STORE as Store).getState().engineMode), { timeout: E2E_TIMEOUT_LOAD_MS }).toBe(mode);
+}
+
+/** Let the engine run a few frames, which it does in the browser's own. */
+async function frames(page: Page, count: number) {
+  await page.evaluate((left) => new Promise<void>((resolve) => {
+    const next = (n: number) => { if (n === 0) resolve(); else requestAnimationFrame(() => next(n - 1)); };
+    next(left);
+  }), count);
+}
+
+// #10570, #10583. The engine decides when a trigger fires and what it remembers through a
+// pause. It used to forget everything, so a one-shot dialogue opened again.
+test('a one-shot Dialogue Trigger opens its dialogue once, also after a pause @engine-smoke', async ({ page, editor }) => {
+  await editor.load();
+  await openDialogueEditor(page);
+  await page.getByTitle('New Tree').click();
+  await page.getByLabel('Tree Name').fill('Gate guard');
+  const [treeId] = Object.keys(JSON.parse(JSON.parse(await save(page)).dialogue).trees);
+
+  const ids = await page.evaluate(() => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    // No goal, so that Play does not ask for one.
+    state.setCompletionMode('sandbox');
+    const player = state.spawnEntity('capsule', 'Player', [0, 1, 0]);
+    const guard = state.spawnEntity('cube', 'Guard', [1, 1, 0]);
+    if (!player || !guard) throw new Error('The engine did not take the spawn');
+    return { player, guard };
+  });
+  await editor.waitForEntityCount(2);
+  await page.evaluate(({ player, guard, tree }) => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    state.addGameComponent(player, {
+      type: 'characterController',
+      characterController: { speed: 5, jumpHeight: 2, gravityScale: 1, canDoubleJump: false },
+    });
+    state.addGameComponent(guard, {
+      type: 'dialogueTrigger',
+      dialogueTrigger: { treeId: tree, triggerRadius: 3, requireInteract: false, interactKey: 'interact', oneShot: true },
+    });
+  }, { ...ids, tree: treeId });
+  await frames(page, 5);
+
+  const close = page.getByRole('button', { name: 'Esc — Close' });
+  await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().play());
+  await waitForMode(page, 'play');
+  await expect(close).toBeVisible();
+  await close.click();
+  await expect(close).toHaveCount(0);
+
+  await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().pause());
+  await waitForMode(page, 'paused');
+  await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().resume());
+  await waitForMode(page, 'play');
+  await frames(page, 30);
+  await expect(close).toHaveCount(0);
+
+  // A new game starts over, also when it starts in the frame in which the last one stops.
+  await page.evaluate(() => {
+    const state = (window.__EDITOR_STORE as Store).getState();
+    state.stop();
+    state.play();
+  });
+  await expect(close).toBeVisible();
 });
 
 // #10571. One set for the whole project: the engine loads each scene, and neither its answer

@@ -208,12 +208,6 @@ const CSG_SOURCE_EXEMPT: &[(&str, &str)] = &[(
     "spawn_from_snapshot ignores parent_id and the CSG undo arm runs no reparent pass, so a recorded value would be dead data",
 )];
 
-/// The Edit -> Play scene snapshot taken by `engine_mode::snapshot_scene`.
-const ENGINE_MODE_EXEMPT: &[(&str, &str)] = &[(
-    "parent_id",
-    "restore_scene runs no reparent pass, so a recorded parent_id could never be applied on the way back to Edit",
-)];
-
 /// Fields that NO fresh-spawn producer records, because the entity is being
 /// created in the same block and nothing inserts the corresponding component.
 ///
@@ -359,7 +353,7 @@ const ENGINE_MODE: Producer = Producer {
     source: ENGINE_MODE_SOURCE,
     marker: "pub fn snapshot_scene(",
     prefix: "snap.",
-    exempt: &[ENGINE_MODE_EXEMPT],
+    exempt: &[],
     delegate: None,
 };
 
@@ -608,6 +602,97 @@ fn engine_mode_snapshot_records_every_snapshot_field() {
 #[test]
 fn engine_mode_snapshot_exemptions_are_still_accurate() {
     assert_exemptions_are_accurate(&ENGINE_MODE);
+}
+
+/// During Play a save is made from the snapshot, and in Edit mode from the live
+/// objects (#10615). A component in only one of the two is lost by the other kind of
+/// save, so neither may leave out what the other has.
+#[test]
+fn a_save_during_play_holds_the_same_components_as_a_save_in_edit_mode() {
+    let fields = snapshot_fields();
+    assert_eq!(sorted(ENGINE_MODE.assigned(&fields)), sorted(SCENE_IO.assigned(&fields)));
+}
+
+/// Fields that Stop does not write back to an object that is still there.
+const NOT_WRITTEN_BACK: &[(&str, &str)] = &[
+    ("entity_id", "it finds the object"),
+    ("entity_type", "nothing changes the type of an object"),
+    ("parent_id", "`entity_tree::restore_hierarchy` does it"),
+    ("asset_ref", "only an import by the author changes it, together with the model"),
+    ("csg_mesh_data", "only a cut makes one, on a new object, and not during Play"),
+    ("procedural_mesh_data", "only the mesh tools make one, on a new object, and not during Play"),
+];
+
+/// Taking a component into the snapshot is half of it. The three of 2D physics were
+/// taken and never written back, so what a script did to them stayed (#10616).
+#[test]
+fn stop_writes_back_every_component_that_play_recorded() {
+    let restore = block_of(ENGINE_MODE_SOURCE, "pub fn restore_scene(");
+    // Up to the respawn, which writes everything.
+    let existing = &restore[..restore.find("if !existing_ids.contains(").expect("the respawn step moved")];
+    let fields = snapshot_fields();
+    let mut accounted = names_in(existing, "snap.", &fields);
+    for (field, _) in NOT_WRITTEN_BACK {
+        assert!(!accounted.contains(&field.to_string()), "`{field}` is written back now");
+        accounted.push(field.to_string());
+    }
+    assert_eq!(sorted(accounted), sorted(fields));
+}
+
+/// Where a save during Play takes each part of the scene file from.
+enum DuringPlay {
+    /// From before Play. A running game can change it.
+    Snapshot,
+    /// Live. Only these commands change it, and no script may send them.
+    Live(&'static [&'static str]),
+}
+
+const SCENE_FILE_PARTS: &[(&str, DuringPlay)] = &[
+    ("format_version", DuringPlay::Live(&[])),
+    ("metadata", DuringPlay::Live(&["set_project_type", "rename_scene"])),
+    (
+        "environment",
+        DuringPlay::Live(&["update_environment", "set_skybox", "remove_skybox", "update_skybox", "set_custom_skybox"]),
+    ),
+    ("ambient_light", DuringPlay::Live(&["update_ambient_light"])),
+    ("input_bindings", DuringPlay::Live(&["set_input_binding", "remove_input_binding", "set_input_preset"])),
+    ("assets", DuringPlay::Live(&["import_gltf", "load_texture", "import_audio", "delete_asset"])),
+    ("post_processing", DuringPlay::Live(&["update_post_processing"])),
+    ("quality", DuringPlay::Live(&["set_quality_preset"])),
+    ("audio_buses", DuringPlay::Snapshot),
+    ("entities", DuringPlay::Snapshot),
+    // The engine always writes `None`: the editor adds the UI to the file.
+    ("game_ui", DuringPlay::Live(&[])),
+    ("custom_wgsl_source", DuringPlay::Live(&["set_custom_wgsl_source"])),
+];
+
+/// A new part of the scene file, or a new script command, must not let a game change
+/// what is saved.
+#[test]
+fn a_running_game_can_change_no_part_of_a_save() {
+    let fields = fields_of(include_str!("scene_file.rs"), "pub struct SceneFile {");
+    let listed: Vec<String> = SCENE_FILE_PARTS.iter().map(|(field, _)| field.to_string()).collect();
+    assert_eq!(sorted(fields), sorted(listed), "say for each part of SceneFile where a save during Play takes it from");
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/src/lib/scripting/scriptAllowlist.ts");
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+    let start = source.find("SCRIPT_ALLOWED_COMMANDS").expect("the list of script commands has a new name");
+    let allowed = &source[start..start + source[start..].find("]);").expect("the list has no end")];
+    assert!(allowed.contains("'update_audio_bus'"), "the list is not read");
+    let commands: String = ["material", "scene", "transform", "procedural", "sprites"]
+        .iter()
+        .map(|file| {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("src/core/commands/{file}.rs"));
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
+        })
+        .collect();
+    for (field, part) in SCENE_FILE_PARTS {
+        let DuringPlay::Live(changed_by) = part else { continue };
+        for command in *changed_by {
+            assert!(commands.contains(&format!("\"{command}\" =>")), "`{command}` is not a command any more");
+            assert!(!allowed.contains(&format!("'{command}'")), "a script can change `{field}` with `{command}`: put it in SceneSnapshot");
+        }
+    }
 }
 
 #[test]
