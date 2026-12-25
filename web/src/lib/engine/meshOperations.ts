@@ -6,7 +6,7 @@
  * Free of `@/stores` and `@/hooks`, because an API route can import it.
  */
 import { newRequestId } from './requestId';
-import { boundDisplayName } from './textureFormatGuard';
+import { boundDisplayName } from '@/lib/text/boundDisplayName';
 
 export type MeshOperationAnswer =
   /** `leftOut` names the objects without a shape, and is empty when there are none. `gone` counts ids of no object. */

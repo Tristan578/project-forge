@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { ownEntry, zEntityId, zVec3, zVec2, parseArgs } from './types';
 import type { ExecutionResult, ToolHandler } from './types';
 import { runMeshOperation, type MeshOperationSent } from '@/lib/engine/meshOperations';
-import { boundDisplayName } from '@/lib/engine/textureFormatGuard';
+import { boundDisplayName } from '@/lib/text/boundDisplayName';
 import { buildPhysicsPatch } from '@/lib/physics/updatePhysicsPayload';
 import type { JointData } from '@/stores/editorStore';
 
