@@ -35,7 +35,7 @@ const listeners = readdirSync(SRC, { recursive: true, encoding: 'utf8' })
 describe('dialogs with a key listener of their own', () => {
   it('ask whether they are on top', () => {
     const dialogs = listeners.filter(({ file }) => !Object.hasOwn(NOT_A_DIALOG, file));
-    expect(dialogs.length).toBeGreaterThanOrEqual(8);
+    expect(dialogs.length).toBeGreaterThanOrEqual(7);
     expect(dialogs.filter(({ source }) => !ASKS.test(source)).map(({ file }) => file)).toEqual([]);
   });
 

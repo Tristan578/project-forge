@@ -167,7 +167,8 @@ const test = base.extend<object, { world: World }>({
       server.close();
     }
     await rm(files, { recursive: true, force: true });
-  }, { scope: 'worker' }],
+    // Builds the player several times, which on a busy machine takes longer than one test may.
+  }, { scope: 'worker', timeout: 180_000 }],
 });
 
 test.beforeEach(({ world }) => { world.stranger.received.length = 0; });
