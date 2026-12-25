@@ -12,7 +12,7 @@ vi.mock('@monaco-editor/react', () => ({
   ),
 }));
 
-const props = { value: 'let a = 1;', onChange: vi.fn(), onMount: vi.fn(), options: {} };
+const props = { documentId: 'scene/a', value: 'let a = 1;', onChange: vi.fn(), onMount: vi.fn(), options: {} };
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
 
 describe('CodeEditor (#10687)', () => {
@@ -25,6 +25,18 @@ describe('CodeEditor (#10687)', () => {
     cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  // Undo would otherwise put the code of the last object into this one.
+  it('starts a new editor for another script', async () => {
+    monaco.init.mockResolvedValue({});
+    const { rerender } = render(<CodeEditor {...props} />);
+    await settle();
+    const first = screen.getByTestId('monaco');
+    rerender(<CodeEditor {...props} value="let b;" />);
+    expect(screen.getByTestId('monaco')).toBe(first);
+    rerender(<CodeEditor {...props} documentId="scene/b" />);
+    expect(screen.getByTestId('monaco')).not.toBe(first);
   });
 
   it('loads the editor from our own site, then shows it', async () => {
