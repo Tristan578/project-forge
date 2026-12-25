@@ -30,3 +30,5 @@ button.overlay:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
 .spinner { width: 32px; height: 32px; border: 3px solid #3f3f46; border-top-color: #a1a1aa; border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 4s; } }
+#download { width: 200px; height: 8px; accent-color: #a1a1aa; }
+#download-size { font-size: 12px; font-variant-numeric: tabular-nums; min-height: 17px; }

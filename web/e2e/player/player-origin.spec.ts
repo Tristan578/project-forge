@@ -54,7 +54,7 @@ const SCENE = { formatVersion: 3, metadata: { name: 'Game' }, entities: [] };
  */
 const ENGINE = `
 let emit = () => {}; let playing = false; let first = true; let pressed = false; let tapped = false;
-export default async function () {}
+export default async function (wasm) { window.wasmBytes = (await wasm.arrayBuffer()).byteLength; }
 export function init_engine(id) {
   window.canvasId = id;
   addEventListener('keydown', (event) => { if (event.code === 'Space' && !event.repeat) pressed = tapped = true; });
@@ -97,6 +97,8 @@ const withoutRevocation: esbuild.Plugin = {
   },
 };
 
+const WASM_BYTES = 300_000;
+
 const listen = async (server: Server, host: string) => {
   await new Promise<void>((resolve) => { server.listen(0, host, resolve); });
   return (server.address() as AddressInfo).port;
@@ -119,6 +121,8 @@ const test = base.extend<object, { world: World }>({
     for (const backend of ['webgpu', 'webgl2']) {
       await mkdir(path.join(files, `engine-pkg-${backend}`));
       await writeFile(path.join(files, `engine-pkg-${backend}`, 'forge_engine.js'), ENGINE);
+      await writeFile(path.join(files, `engine-pkg-${backend}`, 'forge_engine_bg.wasm'), Buffer.alloc(WASM_BYTES));
+      await writeFile(path.join(files, `engine-pkg-${backend}`, 'wasm-manifest.json'), JSON.stringify({ wasmBytes: WASM_BYTES }));
     }
 
     const received: string[] = [];
@@ -530,6 +534,21 @@ function onUpdate() {
   forge.ui.showText('score', 'Jumps: ' + jumps, 5, 5);
   if (jumps === 2) forge.game.win();
 }`;
+
+test('a download that breaks off starts again by itself (#10712)', async ({ page, world }) => {
+  let requests = 0;
+  await page.route('**/forge_engine_bg.wasm', (route) => {
+    requests += 1;
+    return requests === 1 ? route.abort('connectionreset') : route.continue();
+  });
+  const frame = await open(page, world);
+  await frame.getByRole('button', { name: 'Click to play' }).click();
+  await expect(frame.locator('#download')).toBeVisible();
+  await expect.poll(() => states(page)).toEqual(['waiting', 'loading', 'playing']);
+  expect(requests).toBe(2);
+  expect(await frame.evaluate(() => (window as unknown as { wasmBytes: number }).wasmBytes)).toBe(WASM_BYTES);
+  await expect(frame.locator('#busy')).toBeHidden();
+});
 
 test('a visitor plays a game with a script: input, movement, HUD and the win message', async ({ page, world }) => {
   const frame = await playScript(page, world, JUMPER);

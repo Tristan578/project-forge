@@ -11,7 +11,6 @@ import { GamePlayer } from '../GamePlayer';
 import { loadPlayEngine } from '@/lib/engine/loadPlayEngine';
 import { addBreadcrumb, captureException, captureMessage, setTag } from '@/lib/monitoring/sentry-client';
 import {
-  ENGINE_GLOBAL_TIMEOUT_MS,
   PLAY_GAME_FETCH_TIMEOUT_MS,
   PLAY_ENGINE_SETTLE_MS,
   PLAY_SCENE_LOAD_RETRY_MS,
@@ -349,27 +348,73 @@ describe('GamePlayer', () => {
       expect(captureException).not.toHaveBeenCalled();
     });
 
-    it('bounds engine init and offers a retry when the load never settles', async () => {
+    it('waits for the engine as long as it takes, shows how far it is, and offers a retry when it fails', async () => {
       global.fetch = okFetch();
-      vi.mocked(loadPlayEngine).mockReturnValue(new Promise(() => {}));
+      let giveUp: (error: Error) => void = () => {};
+      let onProgress: ((receivedBytes: number, totalBytes: number | null) => void) | undefined;
+      vi.mocked(loadPlayEngine).mockImplementation((options) => {
+        onProgress = options?.onProgress;
+        return new Promise((_resolve, reject) => { giveUp = reject; });
+      });
 
       render(<GamePlayer userId="user-1" slug="my-awesome-game" />);
       await advance();
-      expect(screen.getByText('Click to play')).toBeDefined();
-
       fireEvent.click(screen.getByText('Click to play'));
       expect(screen.getByText('Starting engine...')).toBeDefined();
       expect(screen.getByTestId('loader-icon')).toHaveAttribute('aria-hidden', 'true');
 
-      await advance(ENGINE_GLOBAL_TIMEOUT_MS);
+      await advance(3 * 60_000);
+      act(() => onProgress!(7_000_000, 14_000_000));
+      expect(screen.getByRole('progressbar', { name: 'Downloading the engine' })).toHaveAttribute('aria-valuenow', '50');
+      expect(captureException).not.toHaveBeenCalled();
 
-      expect(
-        screen.getByText(`Game engine load timed out after ${ENGINE_GLOBAL_TIMEOUT_MS}ms`),
-      ).toBeDefined();
-      // Exactly one report — not one per await in the init sequence.
+      giveUp(new Error('The game engine could not be loaded. Check your connection and try again.'));
+      await advance();
+      expect(screen.getByText(/Check your connection and try again/)).toBeDefined();
+      // Exactly one report.
       expect(captureException).toHaveBeenCalledTimes(1);
       // init_engine never ran, so restarting is safe and must be offered.
       expect(screen.getByText('Try again')).toBeDefined();
+    });
+
+    it('waits for a large scene over a slow line', async () => {
+      const scene = new TextEncoder().encode(JSON.stringify({ game: { id: 'g', title: 'Big game', slug: 'my-awesome-game', sceneData: {} } }));
+      const stream = (pieces: number, signal: AbortSignal) => new Response(new ReadableStream<Uint8Array>({
+        // As in a browser: an answer that nobody waits for any more breaks off.
+        start(controller) { signal.addEventListener('abort', () => controller.error(signal.reason)); },
+        async pull(controller) {
+          if (pieces === 0) return new Promise<void>(() => {});
+          pieces -= 1;
+          // eslint-disable-next-line no-restricted-syntax -- the clock is fake; the server is the one that waits
+          await new Promise((resolve) => setTimeout(resolve, PLAY_GAME_FETCH_TIMEOUT_MS - 1000));
+          if (signal.aborted) return;
+          const at = Math.floor(scene.length / 4);
+          const from = (3 - pieces) * at;
+          controller.enqueue(scene.slice(from, pieces === 0 ? undefined : from + at));
+          if (pieces === 0) controller.close();
+        },
+      }, { highWaterMark: 0 }));
+      global.fetch = vi.fn(async (_url: unknown, init: RequestInit) => stream(4, init.signal!)) as unknown as typeof global.fetch;
+      render(<GamePlayer userId="user-1" slug="my-awesome-game" />);
+      await advance(4 * PLAY_GAME_FETCH_TIMEOUT_MS);
+      expect(screen.getByText('Click to play')).toBeDefined();
+      expect(screen.getByText('Big game')).toBeDefined();
+    });
+
+    it('gives up on a scene whose answer began and then stands still', async () => {
+      const silent = new Response(new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new TextEncoder().encode('{"game":')) }));
+      global.fetch = vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const reader = silent.body!.getReader();
+        return new Response(new ReadableStream<Uint8Array>({
+          start(controller) { init?.signal?.addEventListener('abort', () => controller.error(init.signal!.reason)); },
+          async pull(controller) { controller.enqueue((await reader.read()).value!); },
+        }));
+      }) as unknown as typeof global.fetch;
+      render(<GamePlayer userId="user-1" slug="my-awesome-game" />);
+      await advance(PLAY_GAME_FETCH_TIMEOUT_MS - 1000);
+      expect(screen.queryByText(/stopped for/)).toBeNull();
+      await advance(2000);
+      expect(screen.getByText(/Loading this game stopped for 15 seconds/)).toBeDefined();
     });
 
     it('reports a skipped engine origin and tags the one that served', async () => {

@@ -120,7 +120,7 @@ One file per panel/inspector — `ls web/src/components/editor/` for the current
 - `LandingPage.tsx` — the `/` landing page body (`'use cache'` + `cacheLife('days')`), rendered by `app/page.tsx`
 
 ### Key Hooks
-- `useEngine.ts` — WASM loading singleton (WebGPU detect, fallback)
+- `useEngine.ts` — WASM loading singleton (WebGPU detect, fallback). The download and its limits are in `lib/wasm/engineDownload.ts`, shared with `lib/engine/loadPlayEngine.ts` for published games
 - `useEngineEvents.ts` — Event delegation hub (~85 lines), delegates to `hooks/events/` domain handlers
 - `hooks/events/` — Domain event handlers (10 files: transform, material, physics, audio, animation, game, sprite, particle, editMode, performance + index/types)
 - `useResponsiveLayout.ts` — Layout mode from viewport breakpoints (compact/condensed/full)

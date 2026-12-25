@@ -4,8 +4,7 @@
  * Used by the `/play` page itself, and by the player's frame when the player has an
  * origin of its own. Keep it free of React, stores and monitoring: the frame has none.
  */
-import { withTimeout } from '@/lib/async/withTimeout';
-import { ENGINE_GLOBAL_TIMEOUT_MS, PLAY_ENGINE_SETTLE_MS } from '@/lib/config/timeouts';
+import { PLAY_ENGINE_SETTLE_MS } from '@/lib/config/timeouts';
 import { loadPlayEngine, type PlayEngineLoadOptions, type PlayEngineRuntime } from '@/lib/engine/loadPlayEngine';
 import { loadSceneWhenReady, refusalOf, settleDelay } from '@/lib/engine/playSceneLoad';
 import { RENDER_ERROR_EVENT } from '@/lib/engine/renderErrorWire';
@@ -18,7 +17,7 @@ export interface StartPublishedGameOptions {
   scene: unknown;
   /** Ends every wait. The game does not start after it. */
   signal: AbortSignal;
-  engine: Pick<PlayEngineLoadOptions, 'cdnRoot' | 'onOriginSkipped' | 'onOriginUsed'>;
+  engine: Pick<PlayEngineLoadOptions, 'cdnRoot' | 'onOriginSkipped' | 'onOriginUsed' | 'onProgress' | 'onState'>;
   /** From here the engine owns the canvas, and a second start on the same page is not safe. */
   onCanvasTaken?: () => void;
   /** Every other event of the engine. It takes no command while it reports one. */
@@ -43,10 +42,9 @@ export interface StartPublishedGameOptions {
 export async function startPublishedGame({
   canvasId, scene, signal, engine, onCanvasTaken, onEvent, onRenderError, onCommandError, onRefused, beforePlay, onStage,
 }: StartPublishedGameOptions): Promise<PlayEngineRuntime | null> {
-  // ONE deadline across the whole sequence. Bounding each await separately
-  // would let a slow-but-not-hung load spend the full budget twice over and
-  // leave "Starting engine..." on screen for double the intended time.
-  const runtime = await withTimeout(loadPlayEngine(engine), ENGINE_GLOBAL_TIMEOUT_MS, 'Game engine load');
+  // No deadline for all of it: the engine is large, and a slow line needs minutes (#10712).
+  // Each step inside ends by itself when nothing happens any more.
+  const runtime = await loadPlayEngine(engine);
   if (signal.aborted) return null;
 
   // Engine events: input state for scripts, and render errors (#8887).

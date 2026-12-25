@@ -49,6 +49,7 @@ export const PLAYER_PATHS = [
   'web/src/lib/skeleton2d/',
   'web/src/lib/sprite/',
   'web/src/lib/tilemap/',
+  'web/src/lib/wasm/',
   'web/src/player/',
   'web/src/proxy.ts',
   'web/src/stores/slices/types.ts',

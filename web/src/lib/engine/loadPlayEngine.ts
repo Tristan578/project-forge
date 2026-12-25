@@ -16,7 +16,9 @@
  */
 
 import { withTimeout } from '@/lib/async/withTimeout';
-import { GPU_INIT_TIMEOUT_MS, PLAY_ENGINE_ORIGIN_TIMEOUT_MS } from '@/lib/config/timeouts';
+import { compileEngine, isImmutablePath, withFreshStarts, type DownloadListener } from '@/lib/wasm/engineDownload';
+import { DownloadFailedError, downloadSteadily } from '@/lib/wasm/steadyDownload';
+import { GPU_INIT_TIMEOUT_MS, PLAY_ENGINE_MANIFEST_TIMEOUT_MS, PLAY_ENGINE_ORIGIN_TIMEOUT_MS } from '@/lib/config/timeouts';
 
 /** The subset of the wasm-bindgen surface `/play` actually calls. */
 export interface PlayEngineRuntime {
@@ -132,7 +134,7 @@ export async function selectPlayEngineBackend(): Promise<'webgpu' | 'webgl2'> {
 
 /** The wasm-bindgen glue module: `default()` instantiates the binary. */
 interface GlueModule {
-  default: (wasmUrl: string) => Promise<unknown>;
+  default: (wasm: Response) => Promise<unknown>;
 }
 
 /** Loads the glue module at `specifier`; the default is the real dynamic import. */
@@ -141,7 +143,25 @@ export type GlueImporter = (specifier: string) => Promise<GlueModule>;
 const importGlue: GlueImporter = (specifier) =>
   import(/* webpackIgnore: true */ specifier) as Promise<GlueModule>;
 
-export interface PlayEngineLoadOptions {
+/**
+ * What the manifest says of the engine in this folder: its unpacked size, and the build, which
+ * makes the addresses of another build new ones. The engine starts without either.
+ */
+async function readManifest(basePath: string): Promise<{ wasmBytes?: number; version: string }> {
+  try {
+    const response = await fetch(`${basePath}wasm-manifest.json`, { signal: AbortSignal.timeout(PLAY_ENGINE_MANIFEST_TIMEOUT_MS), cache: 'no-store' });
+    const { wasmBytes, buildId, wasmHash } = await response.json() as Record<string, unknown>;
+    const build = [buildId, wasmHash].find((value) => typeof value === 'string' && value !== '') as string | undefined;
+    return {
+      ...(typeof wasmBytes === 'number' && wasmBytes > 0 ? { wasmBytes } : {}),
+      version: build === undefined ? '' : `?v=${encodeURIComponent(build)}`,
+    };
+  } catch {
+    return { version: '' };
+  }
+}
+
+export interface PlayEngineLoadOptions extends DownloadListener {
   /**
    * The CDN directory to try first, or `null` for none. The page's own by default. The
    * player's frame is built without these settings, so the page sends it this address.
@@ -174,11 +194,9 @@ export interface PlayEngineLoadOptions {
  * would join the same hung attempt.
  *
  * The deadline deliberately covers ONLY the glue file (a few KB): that is the
- * stall signal, and a stalled origin never delivers it. The binary that
- * `wasm.default()` then fetches is ~23 MiB and runs under the page's global
- * budget alone, exactly as it did before the CDN was in front — bounding it
- * per origin would turn a slow-but-working link into a failed load, and a
- * Retry into the same failure with double the bytes.
+ * stall signal, and a stalled origin never delivers it. The binary has no limit in
+ * all, because a slow line takes minutes for it. It is ended, and started again,
+ * only when no byte arrives for a while (`steadyDownload.ts`, #10712).
  *
  * `withTimeout` bounds the wait, not the work: a glue import that arrives
  * after its deadline is simply never instantiated, because `default()` is
@@ -192,27 +210,45 @@ export async function instantiateFromPaths(
   const load = options.load ?? importGlue;
   const originTimeoutMs = options.originTimeoutMs ?? PLAY_ENGINE_ORIGIN_TIMEOUT_MS;
   let lastErr: unknown = new Error('No engine base path to load from');
+  /** Says more than a backup that is not there. */
+  let brokenDownload: DownloadFailedError | null = null;
 
   for (let i = 0; i < paths.length; i++) {
     const basePath = paths[i];
     const origin = describeOrigin(basePath);
-    const glueImport = load(`${basePath}forge_engine.js`);
-    // A glue import abandoned by its deadline may still reject later; that
-    // rejection is ours, not the page's.
-    glueImport.catch(() => {});
-    try {
+    const loadOnce = async (): Promise<GlueModule> => {
+      const manifest = readManifest(basePath);
+      // Where another build can come, the script has to be that of the same build as the engine.
+      const version = isImmutablePath(basePath) ? '' : (await manifest).version;
+      const glueImport = load(`${basePath}forge_engine.js${version}`);
+      // A glue import abandoned by its deadline may still reject later; that
+      // rejection is ours, not the page's.
+      glueImport.catch(() => {});
       const wasm = await withTimeout(glueImport, originTimeoutMs, `Engine glue from ${origin}`);
-      await wasm.default(`${basePath}forge_engine_bg.wasm`);
+      await compileEngine({
+        basePath,
+        statedBytes: (await manifest).wasmBytes,
+        // Three attempts over a broken line are enough. The next origin gets one, in case it is only that server.
+        download: (limits) => downloadSteadily(`${basePath}forge_engine_bg.wasm${version}`, { ...(brokenDownload ? { maxAttempts: 1 } : {}), ...limits }),
+        compile: (response) => wasm.default(response),
+        ...(options.onProgress && { onProgress: options.onProgress }),
+        ...(options.onState && { onState: options.onState }),
+      });
+      return wasm;
+    };
+    try {
+      const wasm = await withFreshStarts(loadOnce, options.onState);
       options.onOriginUsed?.(basePath);
       return wasm as unknown as PlayEngineRuntime;
     } catch (err) {
       lastErr = err;
+      if (err instanceof DownloadFailedError) brokenDownload ??= err;
       if (i < paths.length - 1) options.onOriginSkipped?.(basePath, err);
     }
   }
   // Every origin failed. The last origin's error is the diagnosis and travels
   // as `cause` (Sentry links it); the message is for the person on /play.
-  throw new Error(PLAY_ENGINE_LOAD_FAILED_MESSAGE, { cause: lastErr });
+  throw new Error(PLAY_ENGINE_LOAD_FAILED_MESSAGE, { cause: brokenDownload ?? lastErr });
 }
 
 /**
@@ -236,15 +272,12 @@ let loadLatch: Promise<PlayEngineRuntime> | null = null;
 /**
  * Load the engine at most once per page.
  *
- * The caller bounds this with a deadline, and a deadline does NOT cancel the
- * work it gave up on — `withTimeout` races a timer against the promise, it
- * cannot abort a dynamic `import()` or a wasm-bindgen instantiation. So a
- * timeout leaves the previous attempt still running, and the retry it offers
+ * A caller can go away, and come back, while a load is running: nothing here can
+ * abort a dynamic `import()` or a wasm-bindgen instantiation. The next call
  * would otherwise call `wasm.default()` a second time on the same glue module
  * while the first instantiation is still in flight: two WASM instances racing
  * to overwrite the module-level binding the exports close over, at double the
- * memory. The latch makes the retry *join* the attempt already running and
- * grant it another deadline's worth of time, rather than starting a rival one.
+ * memory. The latch makes it *join* the attempt already running.
  *
  * A rejection clears the latch — that attempt produced no instance, so the next
  * call must genuinely retry. Fulfilment is cached forever: wasm-bindgen's init
