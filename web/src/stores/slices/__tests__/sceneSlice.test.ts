@@ -90,6 +90,29 @@ describe('sceneSlice', () => {
       expect(mockDispatch).toHaveBeenCalledWith('new_scene', {});
     });
 
+    it('gives a new 3D scene light and ground in one command, and leaves a 2D one empty (#10674)', () => {
+      store.setState({ projectType: '3d' });
+      expect(store.getState().newScene({ starter: true })).toBe(true);
+      const [[command, payload]] = mockDispatch.mock.calls;
+      expect(mockDispatch).toHaveBeenCalledTimes(1);
+      expect(command).toBe('load_scene');
+      const file = JSON.parse((payload as { json: string }).json);
+      expect(file.metadata.name).toBe('New Scene');
+      expect(file.entities.map(({ name }: { name: string }) => name)).toEqual(['Sun', 'Ground']);
+
+      mockDispatch.mockClear();
+      store.setState({ projectType: '2d' });
+      store.getState().newScene({ starter: true });
+      expect(mockDispatch.mock.calls).toEqual([['new_scene', {}]]);
+    });
+
+    it('answers false for a starting scene that the engine refuses', () => {
+      store.setState({ projectType: '3d' });
+      mockDispatch.mockReturnValue({ success: false, error: 'Refused' });
+      expect(store.getState().newScene({ starter: true })).toBe(false);
+      expect(store.getState().newSceneRefusal()).toBe('engine_refused');
+    });
+
     it('locks saving and preserves the engine error when new-scene rollback storage fails', () => {
       const engineError = new Error('engine despawned before failure');
       const saveInstances = prefabStoreModule.savePrefabInstancesToStorage;

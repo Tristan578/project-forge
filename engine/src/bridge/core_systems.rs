@@ -66,7 +66,8 @@ struct PickHit {
 pub(super) fn apply_mode_change_requests(
     mut pending: ResMut<PendingCommands>,
     mut mode: ResMut<EngineMode>,
-    mut snapshot: ResMut<SceneSnapshot>,
+    // One parameter for two: this system is at Bevy's limit of sixteen.
+    (mut snapshot, mut bus_config): (ResMut<SceneSnapshot>, ResMut<crate::core::audio::AudioBusConfig>),
     mut selection: ResMut<Selection>,
     mut queries: ParamSet<(
         Query<(
@@ -97,7 +98,7 @@ pub(super) fn apply_mode_change_requests(
             Option<&mut PhysicsData>,
         ), Without<entity_factory::Undeletable>>,
     )>,
-    script_audio_query: Query<(&EntityId, Option<&ScriptData>, Option<&AudioData>, Option<&AudioEnabled>)>,
+    script_audio_query: Query<(&EntityId, Option<&ScriptData>, Option<&AudioData>, Option<&AudioEnabled>, Option<&ChildOf>, Option<&Children>)>,
     reverb_particle_shader_query: Query<(&EntityId, Option<&ReverbZoneData>, Option<&ReverbZoneEnabled>, Option<&ParticleData>, Option<&ParticleEnabled>, Option<&ShaderEffectData>)>,
     csg_sprite_physics2d_query: Query<(&EntityId, Option<&crate::core::csg::CsgMeshData>, Option<&crate::core::sprite::SpriteData>, Option<&Physics2dData>, Option<&Physics2dEnabled>, Option<&PhysicsJoint2d>)>,
     procedural_joint_game_query: Query<(&EntityId, Option<&crate::core::procedural_mesh::ProceduralMeshData>, Option<&crate::core::physics::JointData>, Option<&GameComponents>, Option<&GameCameraData>, Option<&ActiveGameCamera>)>,
@@ -116,15 +117,18 @@ pub(super) fn apply_mode_change_requests(
     mut play_tick_cache: ResMut<super::scripts::PlayTickCache>,
 ) {
     let requests: Vec<ModeChangeRequest> = pending.mode_change_requests.drain(..).collect();
+    // A restore in this run is still queued, so the live scene is not the author's yet.
+    let mut restored = false;
     for request in requests {
         let current = *mode;
         match request {
             ModeChangeRequest::Play => {
                 if current != EngineMode::Edit { continue; }
-                // Snapshot the scene (uses read-only query p0)
-                {
+                // Snapshot the scene (uses read-only query p0). After a Stop in this same
+                // run, the last snapshot still is the author's scene.
+                if !restored {
                     let snapshot_query = queries.p0();
-                    *snapshot = crate::core::engine_mode::snapshot_scene(&snapshot_query, &script_audio_query, &reverb_particle_shader_query, &csg_sprite_physics2d_query, &procedural_joint_game_query, &tilemap_skeleton2d_query, &selection);
+                    *snapshot = crate::core::engine_mode::snapshot_scene(&snapshot_query, &script_audio_query, &reverb_particle_shader_query, &csg_sprite_physics2d_query, &procedural_joint_game_query, &tilemap_skeleton2d_query, &selection, &bus_config);
                 }
                 // Clear selection for play mode
                 selection.clear();
@@ -139,6 +143,10 @@ pub(super) fn apply_mode_change_requests(
             }
             ModeChangeRequest::Stop => {
                 if current == EngineMode::Edit { continue; }
+                restored = true;
+                // Scripts can change the mixer, and it is saved with the scene (#10615).
+                *bus_config = snapshot.audio_buses.clone();
+                events::emit_audio_buses_changed(&bus_config);
                 // Record the stop for the clock pin's release, which compares
                 // the mode across frames and cannot see a Stop and a Play
                 // drained in this one update (#10007; `core/simulation_clock.rs`).
@@ -181,33 +189,6 @@ pub(super) fn apply_mode_change_requests(
                                     *current_phys = snap_phys.clone();
                                 }
                                 break;
-                            }
-                        }
-                    }
-                }
-                // Restore 2D physics components for existing entities.
-                // These are not in the main restore query (tuple limit), so handled separately.
-                {
-                    let restore_query = queries.p1();
-                    let entity_map: std::collections::HashMap<&str, Entity> = restore_query.iter()
-                        .map(|(entity, eid, ..)| (eid.0.as_str(), entity))
-                        .collect();
-                    for snap in &snapshot.entities {
-                        if let Some(&entity) = entity_map.get(snap.entity_id.as_str()) {
-                            if let Some(p2d) = &snap.physics2d_data {
-                                commands.entity(entity).insert(p2d.clone());
-                            } else {
-                                commands.entity(entity).remove::<Physics2dData>();
-                            }
-                            if snap.physics2d_enabled {
-                                commands.entity(entity).insert(Physics2dEnabled);
-                            } else {
-                                commands.entity(entity).remove::<Physics2dEnabled>();
-                            }
-                            if let Some(j2d) = &snap.joint2d_data {
-                                commands.entity(entity).insert(j2d.clone());
-                            } else {
-                                commands.entity(entity).remove::<PhysicsJoint2d>();
                             }
                         }
                     }

@@ -368,7 +368,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `create_scene`
 
-Create a new empty scene in the project. UI screens and dialogue trees belong to the project and are not changed.
+Create a new scene in the project. A 3D scene starts with a light and a solid ground named "Ground", a 2D scene is empty. UI screens and dialogue trees belong to the project and are not changed.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -2903,7 +2903,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `delete_audio_bus`
 
-Delete a custom audio bus (cannot delete master/default buses)
+Delete an audio bus. The master and sfx buses cannot be deleted. Sounds of a deleted bus play on sfx.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -5473,9 +5473,7 @@ Set which entity is the active game camera for play mode
 ```json
 {
   "command": "set_active_game_camera",
-  "params": {
-    "entityId": "entity_1"
-  }
+  "params": {}
 }
 ```
 

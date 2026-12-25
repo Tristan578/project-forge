@@ -105,7 +105,7 @@ export function TemplateGallery({ isOpen, onClose }: TemplateGalleryProps) {
       // (#10202 review).
       let accepted: boolean;
       try {
-        accepted = newScene();
+        accepted = newScene({ starter: true });
       } catch (error) {
         // A THROWN `new_scene` is re-raised after the store has locked saving
         // (#10079, #10202): the outgoing scene may be half-despawned, so the
