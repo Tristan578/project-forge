@@ -28,6 +28,8 @@ vi.mock('@/components/editor/SceneStatistics', () => ({
   SceneStatistics: () => <div data-testid="scene-statistics">Stats</div>,
 }));
 
+// So does the choice of 2D or 3D (SceneTypeSection.test.tsx).
+vi.mock('@/components/editor/SceneTypeSection', () => ({ SceneTypeSection: () => <div data-testid="scene-type-section" /> }));
 // The picker drives the real store in its own suite (CompletionModeSection.test.tsx).
 vi.mock('@/components/editor/CompletionModeSection', () => ({
   CompletionModeSection: () => <div data-testid="completion-mode-section">Completion mode</div>,
@@ -165,17 +167,17 @@ describe('SceneSettings', () => {
     expect(screen.getByTestId('scene-statistics')).toBeInTheDocument();
   });
 
-  it('renders the completion-mode picker first, where the axe audits can see it (#9998)', () => {
+  it('renders the completion-mode picker after what a beginner needs, where the axe audits can see it (#9998, #10667)', () => {
     // #10188 dropped the Scene Settings axe exemption, so no part of this panel
     // may reintroduce a `data-a11y-defer` subtree the audits would skip.
     setupStore();
     const { container } = render(<SceneSettings />);
+    expect(screen.getByTestId('scene-type-section')).toBeTruthy();
     const picker = screen.getByTestId('completion-mode-section');
     expect(picker.closest('[data-a11y-defer]')).toBeNull();
     expect(container.querySelector('[data-a11y-defer]')).toBeNull();
-    // The picker leads the panel: it precedes the scene statistics in document order.
     const stats = screen.getByTestId('scene-statistics');
-    expect(picker.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(picker.compareDocumentPosition(stats) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   });
 
   it('renders Quality Preset section', () => {

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { invokeHandler } from './handlerTestUtils';
+import { REPARENT_ANSWER_TIMEOUT_MS, settleReparent } from '@/lib/engine/reparentResults';
 import { transformHandlers } from '../transformHandlers';
 import { create } from 'zustand';
 import { createSceneGraphSlice, type SceneGraphSlice } from '@/stores/slices/sceneGraphSlice';
@@ -181,7 +182,7 @@ describe('transformHandlers', () => {
       insertIndex: 2,
     });
     expect(result.success).toBe(true);
-    expect(store.reparentEntity).toHaveBeenCalledWith('child', 'parent', 2);
+    expect(store.reparentEntity).toHaveBeenCalledWith('child', 'parent', 2, expect.any(String));
   });
 
   it('reparent_entity calls reparentEntity without insertIndex', async () => {
@@ -190,7 +191,36 @@ describe('transformHandlers', () => {
       newParentId: 'parent2',
     });
     expect(result.success).toBe(true);
-    expect(store.reparentEntity).toHaveBeenCalledWith('child2', 'parent2', undefined);
+    expect(store.reparentEntity).toHaveBeenCalledWith('child2', 'parent2', undefined, expect.any(String));
+  });
+
+  it('reparent_entity gives the reason when the engine refuses the move', async () => {
+    const { result } = await invokeHandler(transformHandlers, 'reparent_entity', { entityId: 'a', newParentId: 'b' }, {
+      reparentEntity: (_id: string, _parent: string, _index: number | undefined, requestId: string) =>
+        settleReparent(requestId, false, 'An object cannot be put into itself, or into an object that it contains'),
+    });
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('cannot be put into itself');
+  });
+
+  it('reparent_entity does not claim a move that the engine has not confirmed', async () => {
+    vi.useFakeTimers();
+    const call = invokeHandler(transformHandlers, 'reparent_entity', { entityId: 'a', newParentId: 'b' }, { reparentEntity: vi.fn() });
+    await vi.advanceTimersByTimeAsync(REPARENT_ANSWER_TIMEOUT_MS);
+    const { result } = await call;
+    vi.useRealTimers();
+    expect(result.success).toBe(true);
+    expect(JSON.stringify(result.result)).toContain('not confirmed');
+  });
+
+  it('reparent_entity does not wait for an engine that is not there, or for the end of a game', async () => {
+    const reparentEntity = vi.fn(() => false);
+    const move = { entityId: 'a', newParentId: 'b' };
+    const absent = await invokeHandler(transformHandlers, 'reparent_entity', move, { reparentEntity });
+    expect(absent.result.error).toContain('not ready yet');
+    const playing = await invokeHandler(transformHandlers, 'reparent_entity', move, { reparentEntity: vi.fn(() => true), engineMode: 'play' });
+    expect(playing.result.success).toBe(true);
+    expect(JSON.stringify(playing.result.result)).toContain('when it stops');
   });
 
   it('set_visibility calls toggleVisibility when state differs', async () => {

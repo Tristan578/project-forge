@@ -548,7 +548,7 @@ impl Plugin for SelectionPlugin {
                 physics::apply_physics_updates,
             ).chain().in_set(PlayCommandSet))
             .add_systems(Update, physics::apply_force_applications.in_set(PlayCommandSet))
-            .add_systems(Update, scripts::apply_script_updates.in_set(PlayCommandSet))
+            .add_systems(Update, scripts::apply_script_changes.in_set(PlayCommandSet))
             // 2D Physics systems (always-active, metadata-only).
             //
             // The toggle/update pair is `.chain()`ed, and the order is load-bearing:
@@ -604,7 +604,6 @@ impl Plugin for SelectionPlugin {
             ))
             // Script and audio systems (always-active, split to stay under tuple limit)
             .add_systems(Update, (
-                scripts::apply_script_removals.in_set(PlayCommandSet),
                 audio::apply_audio_updates.in_set(PlayCommandSet),
                 audio::apply_audio_removals.in_set(PlayCommandSet),
             ))

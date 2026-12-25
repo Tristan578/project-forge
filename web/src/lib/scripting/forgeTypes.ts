@@ -33,7 +33,7 @@ declare namespace forge {
   // --- Visual control ---
   /** Set entity base color (RGBA, 0-1 range) */
   function setColor(entityId: string, r: number, g: number, b: number, a?: number): void;
-  /** Show or hide an entity */
+  /** Show or hide an entity and its children. A hidden one still blocks the way and can be touched. */
   function setVisibility(entityId: string, visible: boolean): void;
   /** Set entity emissive glow (RGB + intensity) */
   function setEmissive(entityId: string, r: number, g: number, b: number, intensity?: number): void;
