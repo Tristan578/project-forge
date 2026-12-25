@@ -15,9 +15,17 @@ function openRoom() {
   );
   const state = new Map<string, unknown>();
   let isEPressed = false;
+  let groundMoves = 0;
   const forge = {
     getTransform: (id: string) => (positions[id] ? { position: positions[id] } : null),
-    setPosition: (id: string, ...to: Position) => { positions[id] = to; },
+    setPosition: (id: string, ...to: Position) => {
+      if (id === 'player') {
+        const [x, y, z] = positions.player;
+        // The engine moves whatever is in the way of a player on the ground.
+        if (x !== to[0] || z !== to[2]) groundMoves += y < 3 || to[1] < 3 ? 1 : 0;
+      }
+      positions[id] = to;
+    },
     setColor: () => {},
     state: { get: (key: string) => state.get(key), set: (key: string, value: unknown) => { state.set(key, value); } },
     input: { isPressed: (action: string) => action === 'interact' && isEPressed },
@@ -39,7 +47,8 @@ return { onStart: typeof onStart === "function" ? onStart : undefined, onUpdate 
       positions[block] = [x + 0.2, 0.5, z - 0.2];
       run();
     },
-    pressE: () => { isEPressed = true; run(); isEPressed = false; },
+    pressE: () => { isEPressed = true; run(); isEPressed = false; for (let i = 0; i < 10; i += 1) run(); },
+    groundMoves: () => groundMoves,
     isDoorOpen: () => positions.door[1] < 0,
   };
 }
@@ -75,7 +84,22 @@ describe('Block Puzzle (#10670)', () => {
     room.pressE();
     expect(room.positions[BLOCKS[1]]).toEqual(start[BLOCKS[1]]);
     expect(room.positions.player).toEqual(start.player);
+    expect(room.groundMoves()).toBe(0);
     const [x, , z] = start[PLATES[0]];
     expect(room.positions[BLOCKS[0]]).toEqual([x, 0.5, z]);
+  });
+
+  it('holds a block that was still sliding, until the player is there to push it', () => {
+    const room = openRoom();
+    const [x, y, z] = room.positions[BLOCKS[0]];
+    room.pressE();
+    room.positions[BLOCKS[0]] = [x + 0.1, y, z];
+    room.run();
+    expect(room.positions[BLOCKS[0]]).toEqual([x, y, z]);
+    room.positions.player = [x - 0.8, 1, z];
+    room.run();
+    room.positions[BLOCKS[0]] = [x + 0.1, y, z];
+    room.run();
+    expect(room.positions[BLOCKS[0]]).toEqual([x + 0.1, y, z]);
   });
 });
