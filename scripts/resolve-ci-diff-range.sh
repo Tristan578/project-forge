@@ -156,8 +156,16 @@ case "$EVENT_NAME" in
   pull_request)
     [ -n "$PR_BASE_SHA" ] || die "pull_request event with an empty base SHA"
     [ -n "$PR_HEAD_SHA" ] || die "pull_request event with an empty head SHA"
-    base_sha="$PR_BASE_SHA"
     head_sha="$PR_HEAD_SHA"
+    # From where the branch left the default branch, not from its tip: a comparison with
+    # the tip counts everything that landed there since as a change of this pull request
+    # (#10834). What landed is tested by its own run. The files tested are the merge of
+    # both, and they differ from the tip only where the branch changed something.
+    base_sha="$(git merge-base "$PR_BASE_SHA" "$head_sha" 2>/dev/null)"
+    [ -n "$base_sha" ] \
+      || die "no merge-base between ${PR_BASE_SHA} and ${head_sha} — refusing to emit an unresolved diff range"
+    [ "$base_sha" != "$(git rev-parse --verify --quiet "${head_sha}^{commit}")" ] \
+      || die "${head_sha} is already on the base branch — refusing to emit an empty diff range"
     may_be_numbers=true
     ;;
   push)

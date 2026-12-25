@@ -79,7 +79,8 @@ jobs:
           # and no remote-tainted input path. Re-add it only if that changes;
           # do not re-litigate it as an oversight.
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")
+            # Three dots: what the branch changed, not what main did since it left (#10834).
+            CHANGED=$(git diff --name-only "$BASE_SHA...$HEAD_SHA")
             langs='[]'
             if grep -qE '^\.github/workflows/' <<< "$CHANGED"; then
               langs=$(jq -c '. + ["actions"]' <<< "$langs")
