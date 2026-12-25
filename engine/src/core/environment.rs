@@ -6,11 +6,13 @@
 //! - Skybox cubemap rendering with 5 built-in presets
 //! - Image-based lighting (IBL)
 
+use bevy::light::Skybox;
 use bevy::prelude::*;
 use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use serde::{Serialize, Deserialize};
 
+use super::asset_manager::TextureHandleMap;
 use super::camera::EditorCamera;
 
 /// User-editable environment settings, serializable for the bridge.
@@ -46,10 +48,17 @@ impl Default for EnvironmentSettings {
     }
 }
 
-/// Resource for caching generated preset cubemap handles.
+/// The skies that were drawn since the engine started: presets by their name, and pictures of
+/// the author by [`SkyboxHandles::of_asset`].
 #[derive(Resource, Default)]
 pub struct SkyboxHandles {
     pub handles: std::collections::HashMap<String, Handle<Image>>,
+}
+
+impl SkyboxHandles {
+    pub fn of_asset(asset_id: &str) -> String {
+        format!("asset:{asset_id}")
+    }
 }
 
 /// Generate a procedural cubemap for a built-in preset.
@@ -295,7 +304,58 @@ impl Plugin for EnvironmentPlugin {
         ));
         app.insert_resource(settings)
            .insert_resource(clear)
-           .add_systems(Update, sync_environment_settings);
+           .init_resource::<SkyboxHandles>()
+           .init_resource::<TextureHandleMap>()
+           .add_systems(Update, (sync_environment_settings, sync_sky));
+    }
+}
+
+/// Draw the sky that [`EnvironmentSettings`] names, or none.
+///
+/// The commands that choose a sky put it on the camera themselves, but only in Edit mode. A
+/// scene that is opened, a level that is played (`core::level`) and Stop write the settings
+/// alone, and the camera kept the sky of the scene before.
+pub fn sync_sky(
+    settings: Res<EnvironmentSettings>,
+    mut handles: ResMut<SkyboxHandles>,
+    textures: Res<TextureHandleMap>,
+    images: Option<ResMut<Assets<Image>>>,
+    cameras: Query<(Entity, Option<&Skybox>), With<EditorCamera>>,
+    mut commands: Commands,
+) {
+    if !settings.is_changed() {
+        return;
+    }
+    let Ok((camera, drawn)) = cameras.single() else { return };
+    let wanted = match (&settings.skybox_preset, &settings.skybox_asset_id) {
+        (Some(preset), _) => match (handles.handles.get(preset), images) {
+            (Some(handle), _) => Some(handle.clone()),
+            (None, Some(mut images)) => {
+                let handle = images.add(generate_preset_cubemap(preset));
+                handles.handles.insert(preset.clone(), handle.clone());
+                Some(handle)
+            }
+            (None, None) => None,
+        },
+        (None, Some(id)) => {
+            let known = handles.handles.get(&SkyboxHandles::of_asset(id)).or_else(|| textures.0.get(id)).cloned();
+            if known.is_none() {
+                tracing::warn!("The picture of the sky '{id}' is not loaded");
+            }
+            known
+        }
+        (None, None) => None,
+    };
+    match (wanted, drawn) {
+        (Some(image), drawn) => {
+            if drawn.is_none_or(|sky| sky.image.as_ref() != Some(&image) || sky.brightness != settings.skybox_brightness) {
+                commands.entity(camera).insert(Skybox { image: Some(image), brightness: settings.skybox_brightness, ..default() });
+            }
+        }
+        (None, Some(_)) => {
+            commands.entity(camera).remove::<Skybox>();
+        }
+        (None, None) => {}
     }
 }
 
@@ -349,5 +409,42 @@ pub fn sync_environment_settings(
         if let Ok((entity, _)) = fog_query.single_mut() {
             commands.entity(entity).remove::<DistanceFog>();
         }
+    }
+}
+
+#[cfg(test)]
+mod sky_tests {
+    use super::*;
+
+    /// Opening another scene used to leave the sky of the last one, and never drew its own.
+    #[test]
+    fn the_camera_shows_the_sky_that_the_settings_name() {
+        let mut app = App::new();
+        app.init_resource::<EnvironmentSettings>()
+            .init_resource::<SkyboxHandles>()
+            .init_resource::<TextureHandleMap>()
+            .init_resource::<Assets<Image>>()
+            .add_systems(Update, sync_sky);
+        let camera = app.world_mut().spawn(EditorCamera).id();
+        let picture = app.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
+        app.world_mut().resource_mut::<SkyboxHandles>().handles.insert(SkyboxHandles::of_asset("mine"), picture.clone());
+
+        let mut sky = |preset: Option<&str>, asset: Option<&str>, brightness: f32| {
+            *app.world_mut().resource_mut::<EnvironmentSettings>() = EnvironmentSettings {
+                skybox_preset: preset.map(str::to_string),
+                skybox_asset_id: asset.map(str::to_string),
+                skybox_brightness: brightness,
+                ..default()
+            };
+            app.update();
+            app.world().get::<Skybox>(camera).map(|sky| (sky.image.clone().unwrap(), sky.brightness))
+        };
+        assert_eq!(sky(None, None, 1000.0), None);
+        let sunset = sky(Some("sunset"), None, 1000.0).expect("a preset is drawn");
+        let studio = sky(Some("studio"), None, 1000.0).expect("so is another");
+        assert_ne!(sunset.0, studio.0);
+        assert_eq!(sky(Some("sunset"), None, 300.0), Some((sunset.0, 300.0)), "the same picture, not another copy");
+        assert_eq!(sky(None, Some("mine"), 300.0), Some((picture, 300.0)));
+        assert_eq!(sky(None, Some("gone"), 300.0), None, "rather none than that of another scene");
     }
 }

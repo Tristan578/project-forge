@@ -49,6 +49,7 @@ function setUp({ scripts = true, ...changes }: Partial<Omit<GameSessionHost, 'sc
     levels: {
       find: (name: string) => (name === 'Two' ? { level: LEVEL_2 } : name === 'main' ? { level: null } : `There is no scene "${name}".`),
       enter: vi.fn(),
+      refused: vi.fn(),
       cover: vi.fn(() => Promise.resolve()),
     },
     begin: vi.fn(), valueOfCollectible: (id: string) => (id === 'gem' ? 5 : 1), won: vi.fn(), frame: vi.fn(), report: vi.fn(), failed: vi.fn(), leave: vi.fn(),
@@ -147,6 +148,7 @@ describe('another scene as a level', () => {
       worker().say(toLevel('Two'));
     }
     expect(vi.mocked(host.report).mock.calls).toEqual([['There is no scene "Tow".'], ['The scene "Two" cannot be played: No entities']]);
+    expect(vi.mocked(host.levels!.refused).mock.calls).toEqual(vi.mocked(host.report).mock.calls);
     expect(commands()).toEqual(['validate_scene']);
     expect(session.isRestarting()).toBe(false);
   });

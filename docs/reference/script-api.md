@@ -56,7 +56,7 @@ Menus, HUDs and all of `forge.ui` work as in the editor's Play, except for minim
 
 - a script that does not answer for 5 seconds
 - scripts that send messages without end, which also ends Play in the editor
-- a script that calls `forge.scene.restart()` within a second of the start, five times in a row
+- scripts that call `forge.scene.restart()`, or `forge.scene.load()` in the editor, within a second of the start, five times in a row
 
 A script is stopped alone, here and in the editor, when for five seconds its `onUpdate` and callbacks take nearly all the time (80 %) and the game manages fewer than 4 updates a second. The message names its object, and the rest of the game goes on. One that takes more than half of the time is named in the editor, once. When only all scripts together take that much and the game manages fewer than 30 updates a second, the editor names the three slowest. One slow moment, a pause or a tab in the background never count. An endless loop stops the script at once.
 

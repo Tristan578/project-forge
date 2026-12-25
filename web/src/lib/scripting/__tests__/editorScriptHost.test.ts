@@ -127,6 +127,9 @@ describe('another scene of the project as a level', () => {
     expect(find('New')).toMatchObject({ level: { scene: { entities: [], metadata: { projectType: '3d' } } } });
     expect(find('Map')).toContain('is 2D, and this game is 3D');
     expect(find('Cav')).toContain('"Cave"');
+    stored.list = null;
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    expect(find('Cave')).toContain('could not be read');
   });
 
   it('plays with what is in its file, writes nothing to the open scene, and gives way to it whole', () => {
@@ -134,9 +137,16 @@ describe('another scene of the project as a level', () => {
     host.begin(false, 0);
     const first = host.scripts()!.game;
     const { level } = host.levels!.find('Cave') as { level: NonNullable<Parameters<NonNullable<typeof host.levels>['enter']>[0]> };
+    vi.useFakeTimers();
+    const loading = vi.spyOn(toasts, 'showLoading').mockImplementation(() => {});
     host.levels!.enter(level);
+    vi.advanceTimersByTime(600);
+    expect(loading).toHaveBeenCalledExactlyOnceWith('Loading Cave…', expect.anything());
+    const dismiss = vi.spyOn(toasts, 'dismissToast');
     host.begin(true, 7);
-    expect(store().gameScore).toBe(7);
+    expect(dismiss).toHaveBeenCalledWith(loading.mock.calls[0][1].id);
+    vi.useRealTimers();
+    expect([store().gameScore, store().playedLevel]).toEqual([7, 'Cave']);
     const { game, output } = host.scripts()!;
     expect(game.scripts()).toEqual([{ entityId: 'hero', source: 'dive()', enabled: true }]);
     expect(game.entities().map(({ name }) => name)).toEqual(['Diver', 'Pearl']);
@@ -151,6 +161,7 @@ describe('another scene of the project as a level', () => {
       allScripts: { ...store().allScripts, pearl: { source: 'shine()', enabled: true } },
     });
     host.levels!.enter(null);
+    expect(store().playedLevel).toBeNull();
     host.begin(true, 0);
     const again = host.scripts()!.game;
     expect(again.scripts()).toEqual(first.scripts());

@@ -1300,7 +1300,7 @@ mod restore_scene_removal_tests {
         )
     }
 
-    fn run_once<M>(world: &mut World, system: impl IntoSystem<(), (), M>) {
+    fn run_once<Out: 'static, M>(world: &mut World, system: impl IntoSystem<(), Out, M>) {
         let mut system = IntoSystem::into_system(system);
         system.initialize(world);
         let _ = system.run((), world);
@@ -1342,6 +1342,7 @@ mod restore_scene_removal_tests {
             let snapshot = world.resource::<SceneSnapshot>();
             assert_eq!(stored(snapshot, EngineMode::Play).len(), 7, "the objects of the village");
             let kept = snapshot.level.as_ref().expect("a level runs");
+            assert!(snapshot.authored(EngineMode::Play, true).is_some(), "also when the editor shows Edit mode by mistake");
             assert_eq!((kept.name.as_str(), kept.environment.clear_color), ("Level 1", [1.0, 0.0, 0.0]));
 
             stop_level(&mut world);

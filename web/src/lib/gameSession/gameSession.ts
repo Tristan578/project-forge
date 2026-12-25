@@ -82,6 +82,8 @@ export interface GameSessionHost {
     find: (name: string) => { level: GameLevel | null } | string;
     /** From now on `ui`, `scripts` and `valueOfCollectible` are about this level, or about the scene that Play started with. */
     enter: (level: GameLevel | null) => void;
+    /** Tell the person that a scene cannot be played. The script console says so as well. */
+    refused: (message: string) => void;
     /** Cover the game for the change to another scene. Resolves when it is covered. */
     cover: (name: string, transition: Partial<SceneTransitionConfig>) => Promise<void>;
   };
@@ -527,7 +529,10 @@ export function createGameSession(host: GameSessionHost): GameSession {
     const found = host.levels?.find(name) ?? NO_LEVELS;
     const refusal = refusalOfLevel(found);
     if (typeof found === 'string' || refusal !== null) {
-      if (refusedLevels.size < MAX_REFUSED_LEVELS) reportOnce(refusal ?? '');
+      if (refusedLevels.size < MAX_REFUSED_LEVELS && refusal !== null) {
+        reportOnce(refusal);
+        host.levels?.refused(refusal);
+      }
       refusedLevels.add(name);
       return;
     }

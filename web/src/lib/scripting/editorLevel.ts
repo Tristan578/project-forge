@@ -6,7 +6,7 @@
 import { audioManager } from '@/lib/audio/audioManager';
 import { buildSetGameCameraPayload } from '@/lib/game/gameCameraPayload';
 import type { GameLevel, SessionScripts } from '@/lib/gameSession/gameSession';
-import { loadProjectScenes } from '@/lib/scenes/sceneManager';
+import { loadProjectScenes, type SceneEntry } from '@/lib/scenes/sceneManager';
 import { readPlayDataFromSceneData } from '@/lib/scenes/scenePlayData';
 import { readSceneId } from '@/lib/scenes/sceneSetKeys';
 import { emptySceneFile } from '@/lib/scenes/sceneValidation';
@@ -27,7 +27,13 @@ export function findEditorLevel(name: string): { level: GameLevel | null } | str
     return `There is no scene "${name.slice(0, 60)}" in this project.${names ? ` It has ${names}.` : ''}`;
   }
   if (wanted.id === activeSceneId) return { level: null };
-  const stored = loadProjectScenes(projectId).scenes.find((scene) => scene.id === wanted.id);
+  let stored: SceneEntry | undefined;
+  try {
+    stored = loadProjectScenes(projectId).scenes.find((scene) => scene.id === wanted.id);
+  } catch (error) {
+    // What this browser has stored is damaged. The game that runs does not need it.
+    console.error('[Levels] The scenes of the project could not be read:', error);
+  }
   if (!stored) return `The scene "${wanted.name}" could not be read.`;
   const scene = stored.data ?? emptySceneFile(wanted.name, projectType);
   const type = isRecord(scene.metadata) ? scene.metadata.projectType : undefined;

@@ -86,12 +86,13 @@ impl SceneSnapshot {
     ///
     /// `editing` says that the editor shows Edit mode. The two can only disagree
     /// through a bug. The author then changes the live scene, so the snapshot would
-    /// drop that work without a word: the live scene is the answer.
+    /// drop that work without a word: the live scene is the answer. Not while a level
+    /// runs: the live scene is then another one, and would be saved over the author's.
     pub fn authored(&self, mode: EngineMode, editing: bool) -> Option<&Self> {
-        if editing && !mode.is_edit() {
+        if editing && !mode.is_edit() && self.level.is_none() {
             tracing::error!("The editor shows Edit mode, but the engine is in {:?}; saving the live scene", mode);
         }
-        (!mode.is_edit() && !editing).then_some(self)
+        (!mode.is_edit() && (!editing || self.level.is_some())).then_some(self)
     }
 
     /// For a scene that is opened while a game runs: from then on that is the
