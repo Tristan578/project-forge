@@ -634,7 +634,7 @@ describe('generated game is playable (end to end)', () => {
   // reporting a playability it never checked.
   // -------------------------------------------------------------------------
 
-  it('a design with nothing in the world has no goal to give, fails verification, and Play refuses', async () => {
+  it('a design with nothing in the world has no goal to give, fails verification, and Play says so', async () => {
     const gdd = designWithNothingInIt();
     const plan = await build(gdd);
 

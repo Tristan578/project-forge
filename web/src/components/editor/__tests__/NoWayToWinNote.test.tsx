@@ -12,30 +12,37 @@ import { NoWayToWinNote } from '../NoWayToWinNote';
 vi.mock('@/lib/gameParts/gamePartActions', () => ({ addWayToWin: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ showError: vi.fn(), showSuccess: vi.fn() }));
 
-const node = (entityId: string) => ({ entityId, name: entityId, parentId: null, children: [], components: [], visible: true });
-const player = componentsFor('player', 'player', [0, 0, 0]);
-const coin = componentsFor('coin', 'coin', [0, 0, 0]);
+const NONE = 'You can play, but there is no way to win yet.';
+const BROKEN_GOAL = {
+  flag: [{ type: 'winCondition' as const, winCondition: { conditionType: 'reachGoal' as const, targetScore: null, targetEntityId: 'gone' } }],
+};
 
-beforeEach(() => { localStorage.clear(); useEditorStore.setState({ projectId: 'one',
-  sceneGraph: { nodes: { player: node('player'), coin: node('coin') }, rootIds: ['player', 'coin'] },
-  allGameComponents: {}, projectType: '3d', noWayToWin: true,
-}); });
+beforeEach(() => {
+  localStorage.clear();
+  useEditorStore.setState({
+    sceneGraph: { nodes: {}, rootIds: [] }, allGameComponents: {}, projectType: '3d', projectId: 'p1', noWayToWin: true,
+  });
+});
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('NoWayToWinNote', () => {
   it.each([
-    ['Add a goal', { player }],
-    ['Win by collecting all coins', { player, coin }],
-    ['Add a player', { coin }],
-  ])('offers "%s"', (offer, allGameComponents) => {
-    useEditorStore.setState({ allGameComponents });
+    ['Win by collecting all coins', ['player', 'coin']],
+    ['Add a player', ['coin']],
+  ] as const)('offers "%s" when that is all it takes', (offer, parts) => {
+    const node = (entityId: string) => ({ entityId, name: entityId, parentId: null, children: [], components: [], visible: true });
+    useEditorStore.setState({
+      sceneGraph: { nodes: Object.fromEntries(parts.map((part) => [part, node(part)])), rootIds: [...parts] },
+      allGameComponents: Object.fromEntries(parts.map((part) => [part, componentsFor(part, part, [0, 0, 0])])),
+    });
     render(<NoWayToWinNote onDismiss={vi.fn()} />);
     expect(screen.getByRole('button', { name: offer })).toBeInTheDocument();
   });
 
-  it('does it with one click, says so and goes away', async () => {
-    vi.mocked(addWayToWin).mockResolvedValue({ ok: true, entityId: 'goal', message: 'Added a goal.' });
+  it('adds a goal with one click, says so and goes away', async () => {
+    vi.mocked(addWayToWin).mockResolvedValue({ ok: true, message: 'Added a goal.' });
     render(<NoWayToWinNote onDismiss={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent(NONE);
     fireEvent.click(screen.getByRole('button', { name: 'Add a goal' }));
     await waitFor(() => expect(showSuccess).toHaveBeenCalledWith('Added a goal.'));
     expect(useEditorStore.getState().noWayToWin).toBe(false);
@@ -50,23 +57,39 @@ describe('NoWayToWinNote', () => {
     expect(screen.getByRole('button', { name: 'Add a goal' })).toBeEnabled();
   });
 
-  it('stays closed in this project, but not in another one', () => {
-    const { unmount } = render(<NoWayToWinNote onDismiss={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Close this note' }));
-    unmount();
-    const again = render(<NoWayToWinNote onDismiss={vi.fn()} />);
+  it('lets a game go without a goal, which is saved with the scene', () => {
+    const onDismiss = vi.fn();
+    render(<NoWayToWinNote onDismiss={onDismiss} />);
+    fireEvent.click(screen.getByRole('button', { name: 'It needs no goal' }));
+    expect(useEditorStore.getState().sceneGraph.completionMode).toBe('sandbox');
+    expect(useEditorStore.getState().noWayToWin).toBe(false);
+    expect(onDismiss).toHaveBeenCalled();
+  });
+
+  it('is shown once for each project', () => {
+    const first = render(<NoWayToWinNote onDismiss={vi.fn()} />);
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    first.unmount();
+    render(<NoWayToWinNote onDismiss={vi.fn()} />).unmount();
     expect(screen.queryByRole('status')).toBeNull();
-    again.unmount();
-    useEditorStore.setState({ projectId: 'two' });
+    useEditorStore.setState({ projectId: 'p2' });
     render(<NoWayToWinNote onDismiss={vi.fn()} />);
     expect(screen.getByRole('status')).toBeInTheDocument();
   });
 
-  it('can be closed, and only tells in a 2D game', () => {
+  it('names a goal that is out of reach, also after the note about none', () => {
+    render(<NoWayToWinNote onDismiss={vi.fn()} />).unmount();
+    useEditorStore.setState({ allGameComponents: BROKEN_GOAL });
+    render(<NoWayToWinNote onDismiss={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent('the goal cannot be reached yet');
+    expect(screen.queryByRole('button', { name: 'It needs no goal' })).toBeNull();
+  });
+
+  it('can be closed, and offers no goal in a 2D game', () => {
     const onDismiss = vi.fn();
     useEditorStore.setState({ projectType: '2d' });
     render(<NoWayToWinNote onDismiss={onDismiss} />);
-    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Add a goal' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Close this note' }));
     expect(onDismiss).toHaveBeenCalled();
     expect(useEditorStore.getState().noWayToWin).toBe(false);

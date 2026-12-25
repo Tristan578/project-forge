@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '@spawnforge/ui';
 import { useEditorStore } from '@/stores/editorStore';
@@ -9,22 +9,28 @@ import { addWayToWin } from '@/lib/gameParts/gamePartActions';
 import { safeGetItem, safeSetItem } from '@/lib/storage/safeLocalStorage';
 import { showError, showSuccess } from '@/lib/toast';
 
-/** Closed once is closed for this project. */
-const closedKey = (projectId: string | null) => `forge-no-way-to-win-closed:${projectId ?? 'local'}`;
+/** Something is missing, or a goal is there and out of reach: each is said once per project. */
+const seenKey = (projectId: string | null, hasGoal: boolean) =>
+  `forge-no-way-to-win-seen:${projectId ?? 'local'}:${hasGoal ? 'unreachable' : 'none'}`;
 
-/** Shown in Play when the game has no end the player can reach. It never blocks Play (#10668). */
+/** Shown in Play when the player cannot reach an end of the game. It never blocks Play (#10668). */
 export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
   const setNoWayToWin = useEditorStore((s) => s.setNoWayToWin);
+  const setCompletionMode = useEditorStore((s) => s.setCompletionMode);
   const projectId = useEditorStore((s) => s.projectId);
-  const [wasClosed] = useState(() => safeGetItem(closedKey(projectId)) !== null);
-  // Parts are for 3D games so far. In a 2D game the note only tells.
+  // Parts are for 3D games so far.
   const canAdd = useEditorStore((s) => s.projectType !== '2d');
-  // Read once: Play removes collected coins from the scene, which would change the offer.
+  // Read once: Play removes collected objects, and their components, from the scene.
+  const [hasGoal] = useState(() => Object.values(useEditorStore.getState().allGameComponents)
+    .some((components) => components.some(({ type }) => type === 'winCondition')));
   const [missing] = useState(() => missingWayToWin(useEditorStore.getState()));
+  const [key] = useState(() => seenKey(projectId, hasGoal));
+  const [wasSeen] = useState(() => safeGetItem(key) !== null);
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => { safeSetItem(key, '1'); }, [key]);
+
   const dismiss = () => {
-    safeSetItem(closedKey(projectId), '1');
     setNoWayToWin(false);
     onDismiss();
   };
@@ -41,7 +47,12 @@ export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
     }
   };
 
-  if (wasClosed) return null;
+  const handleNoGoal = () => {
+    setCompletionMode('sandbox');
+    dismiss();
+  };
+
+  if (wasSeen) return null;
 
   let offer = 'Add a goal';
   if (missing && !missing.needsGoal) offer = missing.needsPlayer ? 'Add a player' : 'Win by collecting all coins';
@@ -49,11 +60,15 @@ export function NoWayToWinNote({ onDismiss }: { onDismiss: () => void }) {
   return (
     <div
       role="status"
-      className="absolute left-1/2 top-12 z-10 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-3 rounded-lg border border-[var(--sf-border)] bg-[var(--sf-bg-surface)] px-3 py-2 text-sm text-[var(--sf-text)] shadow-lg"
+      className="absolute left-1/2 top-12 z-10 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[var(--sf-border)] bg-[var(--sf-bg-surface)] px-3 py-2 text-sm text-[var(--sf-text)] shadow-lg"
     >
-      <span>You can play, but there is no way to win yet.</span>
+      <span>{hasGoal ? 'You can play, but the goal cannot be reached yet.' : 'You can play, but there is no way to win yet.'}</span>
       {canAdd && (
         <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={handleAdd} disabled={busy}>{offer}</Button>
+      )}
+      {/* A goal that is there was meant, so it is not offered to go without. */}
+      {!hasGoal && (
+        <Button size="sm" variant="ghost" className="shrink-0 whitespace-nowrap" onClick={handleNoGoal} disabled={busy}>It needs no goal</Button>
       )}
       <button
         type="button"

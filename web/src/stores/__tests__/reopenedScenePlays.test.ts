@@ -616,12 +616,16 @@ describe('deleting an object (#10574)', () => {
     engine.remove('goal');
     await engine.tick();
     expect(holds()).toMatchObject({ scripts: ['player'], components: ['player'] });
-    expect(state().play()).toBe(false);
+    state().play();
+    expect(state().noWayToWin).toBe(true);
+    state().stop();
+    await engine.tick();
 
     engine.bringBack(GAME, 'coin');
     engine.bringBack(GAME, 'goal');
     await engine.tick();
     expect(state().play()).toBe(true);
+    expect(state().noWayToWin).toBe(false);
     await engine.tick();
     expect((init()?.scripts as { entityId: string }[]).map(({ entityId }) => entityId)).toEqual(['player', 'coin']);
   });
