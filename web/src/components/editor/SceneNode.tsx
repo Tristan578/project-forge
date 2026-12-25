@@ -436,7 +436,7 @@ export function SceneNode({
           <button
             className="w-4 h-4 flex items-center justify-center rounded text-neutral-500 hover:text-neutral-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sf-accent)]"
             onClick={handleVisibilityClick}
-            title={node.visible ? 'Hide entity' : 'Show entity'}
+            title={node.visible ? 'Hide entity. Hidden objects still block the way' : 'Show entity'}
             aria-label={node.visible ? `Hide ${node.name}` : `Show ${node.name}`}
             aria-pressed={!node.visible}
             // Single-tab-stop tree: the eye toggle is not an independent Tab stop

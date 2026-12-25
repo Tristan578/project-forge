@@ -45,7 +45,7 @@ Double-click an entity name in the Hierarchy, or use the name field in the Inspe
 ## Scene Hierarchy
 - **Drag & drop** to reparent entities (create parent-child relationships). An object cannot be put into itself or into something inside it, and the editor camera cannot be put into an object
 - **Search bar** filters entities by name
-- **Eye icon** toggles visibility
+- **Eye icon** hides or shows an object and its children. Hidden objects still block the way and can be touched
 - **Context menu** (right-click) for quick actions
 
 ### MCP Commands

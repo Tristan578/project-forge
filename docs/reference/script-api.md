@@ -36,7 +36,7 @@ namespace set).
 | `forge.warn(message)` | `void` | Log warning |
 | `forge.error(message)` | `void` | Log error |
 | `forge.setColor(entityId, r, g, b, a?)` | `void` | Set base color (RGBA, 0–1 range) |
-| `forge.setVisibility(entityId, visible)` | `void` | Show or hide an entity |
+| `forge.setVisibility(entityId, visible)` | `void` | Show or hide an entity and its children. A child stays hidden while its parent is. A hidden entity still blocks the way and can be touched. Stop puts back what was visible before |
 | `forge.setEmissive(entityId, r, g, b, intensity?)` | `void` | Set emissive glow (RGB + intensity) |
 
 ## In a published game
