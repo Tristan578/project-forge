@@ -29,6 +29,10 @@ export interface ExportedGame {
   canvas: HTMLCanvasElement;
   /** The exported scene, as an object. */
   scene: unknown;
+  /** All scenes of the game, that one first. */
+  scenes: readonly { id: string; name: string }[];
+  /** Get the scene at this place of `scenes`. */
+  loadLevel: (index: number) => Promise<unknown>;
   projectType?: '2d' | '3d';
   reduceQuality?: boolean;
   /** Instantiates the engine that came with the file. */
@@ -80,7 +84,7 @@ function withTouch(frame: PlayFrame): PlayFrame {
  * Play the game. Called once, after a click, because a browser gives a page no sound before.
  * @throws When the game cannot start. The message is for the player to read.
  */
-export async function play({ canvas, scene, projectType, reduceQuality = false, loadEngine, onSceneAccepted, onEvent, onFrame }: ExportedGame): Promise<void> {
+export async function play({ canvas, scene, scenes, loadLevel, projectType, reduceQuality = false, loadEngine, onSceneAccepted, onEvent, onFrame }: ExportedGame): Promise<void> {
   addScreen(canvas);
   canvas.tabIndex = 0;
   let engine: PlayEngineRuntime | null = null;
@@ -92,6 +96,7 @@ export async function play({ canvas, scene, projectType, reduceQuality = false, 
   const played = createPlayedGame(scene, canvas, () => engine, screen, () => {}, {
     place: 'an exported game',
     loadWorker: loadWorkerFromText,
+    levels: { list: scenes, load: async (id) => ({ scene: await loadLevel(scenes.findIndex((each) => each.id === id)) }) },
     frame: withTouch,
   });
   let mayPlay = true;

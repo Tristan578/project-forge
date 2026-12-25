@@ -14,6 +14,10 @@ export interface GameTemplateOptions {
   bgColor: string;
   resolution: 'responsive' | '1920x1080' | '1280x720' | { width: number; height: number };
   sceneData: string;       // JSON scene data
+  /** All scenes of the game, the one in `sceneData` first. */
+  scenes?: readonly { id: string; name: string }[] | undefined;
+  /** The scenes after the first as JSON, in the order of `scenes`. */
+  levels?: readonly string[] | undefined;
   player: string;          // The player, from loadExportedPlayer()
   includeDebug: boolean;
   mobileTouchConfig?: string | undefined;  // JSON-encoded MobileTouchConfig
@@ -58,7 +62,7 @@ function generateBrandingHTML(): string {
 }
 
 export function generateGameHTML(options: GameTemplateOptions): string {
-  const { title, bgColor, resolution, sceneData, player, includeDebug, mobileTouchConfig, embeddedWasm, orientationLock, creatorTier, hideBranding, projectType } = options;
+  const { title, bgColor, resolution, sceneData, scenes = [{ id: 'main', name: 'Main' }], levels = [], player, includeDebug, mobileTouchConfig, embeddedWasm, orientationLock, creatorTier, hideBranding, projectType } = options;
 
   const canvasStyle = resolution === 'responsive'
     ? 'width: 100vw; height: 100vh;'
@@ -109,7 +113,7 @@ export function generateGameHTML(options: GameTemplateOptions): string {
     // Scene data
     window.__forgeSceneData = ${escapeScriptContent(sceneData)};
   </script>
-
+${levels.map((level, index) => `  <script type="application/json" id="forge-level-${index + 1}">${level.replace(/</g, '\\u003c')}</script>\n`).join('')}
   ${touchJS ? `<script>${touchJS}</script>` : ''}
 
   <script>
@@ -134,6 +138,8 @@ ${escapeScriptContent(player)}
           : '// No orientation lock requested'
         }
         ${generatePlayFragment({
+          scenes,
+          loadLevel: "async (index) => JSON.parse(document.getElementById('forge-level-' + index).textContent)",
           projectType,
           reduceQuality: touchConfig?.autoReduceQuality === true,
           loadEngine: `

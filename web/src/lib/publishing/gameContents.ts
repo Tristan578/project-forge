@@ -58,11 +58,12 @@ export async function missingFromGame(sceneId?: string): Promise<MissingWhenPubl
 }
 
 /**
+ * @param others The other scenes of the game, which can start conversations too.
  * @returns The conversations that are stored with the published game, and that others can read
  * therefore: the same that the server keeps. All of the project when the scene cannot be read. Never throws.
  */
-export async function conversationsInGame(sceneId?: string): Promise<PublicConversation[]> {
+export async function conversationsInGame(sceneId?: string, others: readonly unknown[] = []): Promise<PublicConversation[]> {
   const scene = await sceneOfGame(sceneId);
-  const trees = scene ? conversationsOfGame(scene[DIALOGUE_SCENE_KEY], [scene]).trees : useDialogueStore.getState().dialogueTrees;
+  const trees = scene ? conversationsOfGame(scene[DIALOGUE_SCENE_KEY], [scene, ...others]).trees : useDialogueStore.getState().dialogueTrees;
   return Object.values(trees).map(({ id, name }) => ({ id, name }));
 }

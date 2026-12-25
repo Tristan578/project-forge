@@ -125,10 +125,11 @@ export interface StoredPlayerUi {
  * Made once, when the game is published: it reads what a creator, or anyone else, wrote, and a
  * request of a visitor must not pay for that.
  * @param sceneData The scene to publish, from before anything was taken out of it.
+ * @param scenes Every scene of the game, when there are more. Each can start conversations.
  * @returns `null` when the menus are larger than a published game may have.
  */
-export function makePlayerUi(sceneData: Record<string, unknown>): StoredPlayerUi | null {
-  const { dialogue, isMissing: isDialogueMissing } = makePlayerDialogue(sceneData);
+export function makePlayerUi(sceneData: Record<string, unknown>, scenes: readonly unknown[] = [sceneData]): StoredPlayerUi | null {
+  const { dialogue, isMissing: isDialogueMissing } = makePlayerDialogue(sceneData, scenes);
   const talk = dialogue === undefined ? {} : { dialogue };
   let isMissing = isDialogueMissing;
   const sceneId = readSceneId(sceneData);

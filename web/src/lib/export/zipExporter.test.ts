@@ -23,6 +23,9 @@ vi.mock('./loadingScreen', () => ({
 // Mock fetch for WASM file loading
 const mockFetch = vi.fn();
 
+/** A game with one scene. */
+const gameOf = (scene: Record<string, unknown>) => ({ scene, list: [{ id: 'main', name: 'Main' }], levels: [] });
+
 describe('zipExporter', () => {
   const mockSceneData = {
     entities: [
@@ -54,13 +57,13 @@ describe('zipExporter', () => {
     });
 
     it('creates a valid ZIP blob', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       expect(blob).toBeInstanceOf(Blob);
       expect(blob.type).toBe('application/zip');
     });
 
     it('creates a ZIP with valid signature bytes', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const view = new DataView(buffer);
       // First 4 bytes should be PK\x03\x04 (local file header signature)
@@ -68,7 +71,7 @@ describe('zipExporter', () => {
     });
 
     it('includes game.json in the archive', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -76,7 +79,7 @@ describe('zipExporter', () => {
     });
 
     it('includes player.js in the archive', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -84,7 +87,7 @@ describe('zipExporter', () => {
     });
 
     it('includes index.html in the archive', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -92,7 +95,7 @@ describe('zipExporter', () => {
     });
 
     it('includes README.txt in the archive', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -100,7 +103,7 @@ describe('zipExporter', () => {
     });
 
     it('includes extracted assets', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -109,7 +112,7 @@ describe('zipExporter', () => {
     });
 
     it('generates HTML with correct title', async () => {
-      const blob = await exportAsZip(mockSceneData, {
+      const blob = await exportAsZip(gameOf(mockSceneData), {
         ...defaultOptions,
         title: 'My Awesome Game',
       });
@@ -120,7 +123,7 @@ describe('zipExporter', () => {
     });
 
     it('includes debug script when includeDebug is true', async () => {
-      const blob = await exportAsZip(mockSceneData, {
+      const blob = await exportAsZip(gameOf(mockSceneData), {
         ...defaultOptions,
         includeDebug: true,
       });
@@ -132,7 +135,7 @@ describe('zipExporter', () => {
     });
 
     it('excludes debug script when includeDebug is false', async () => {
-      const blob = await exportAsZip(mockSceneData, {
+      const blob = await exportAsZip(gameOf(mockSceneData), {
         ...defaultOptions,
         includeDebug: false,
       });
@@ -143,7 +146,7 @@ describe('zipExporter', () => {
     });
 
     it('applies responsive canvas style', async () => {
-      const blob = await exportAsZip(mockSceneData, {
+      const blob = await exportAsZip(gameOf(mockSceneData), {
         ...defaultOptions,
         resolution: 'responsive',
       });
@@ -154,7 +157,7 @@ describe('zipExporter', () => {
     });
 
     it('applies 1920x1080 canvas style', async () => {
-      const blob = await exportAsZip(mockSceneData, {
+      const blob = await exportAsZip(gameOf(mockSceneData), {
         ...defaultOptions,
         resolution: '1920x1080',
       });
@@ -165,7 +168,7 @@ describe('zipExporter', () => {
     });
 
     it('applies 1280x720 canvas style', async () => {
-      const blob = await exportAsZip(mockSceneData, {
+      const blob = await exportAsZip(gameOf(mockSceneData), {
         ...defaultOptions,
         resolution: '1280x720',
       });
@@ -183,7 +186,7 @@ describe('zipExporter', () => {
         title: 'Loading Custom',
       };
 
-      const blob = await exportAsZip(mockSceneData, {
+      const blob = await exportAsZip(gameOf(mockSceneData), {
         ...defaultOptions,
         customLoadingScreen: customLoading,
       });
@@ -192,7 +195,7 @@ describe('zipExporter', () => {
     });
 
     it('generates README with game title', async () => {
-      const blob = await exportAsZip(mockSceneData, {
+      const blob = await exportAsZip(gameOf(mockSceneData), {
         ...defaultOptions,
         title: 'Epic Adventure',
       });
@@ -204,7 +207,7 @@ describe('zipExporter', () => {
     });
 
     it('includes browser requirements in README', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -213,7 +216,7 @@ describe('zipExporter', () => {
     });
 
     it('includes local server instructions in README', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -223,7 +226,7 @@ describe('zipExporter', () => {
     });
 
     it('escapes HTML in title', async () => {
-      const blob = await exportAsZip(mockSceneData, {
+      const blob = await exportAsZip(gameOf(mockSceneData), {
         ...defaultOptions,
         title: '<script>alert("xss")</script>',
       });
@@ -235,7 +238,7 @@ describe('zipExporter', () => {
     });
 
     it('includes meta tags for mobile support', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -245,7 +248,7 @@ describe('zipExporter', () => {
     });
 
     it('includes canvas element', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -254,7 +257,7 @@ describe('zipExporter', () => {
     });
 
     it('includes real WASM loading code', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -266,7 +269,7 @@ describe('zipExporter', () => {
     });
 
     it('includes scene loading via game.json fetch', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -275,7 +278,7 @@ describe('zipExporter', () => {
     });
 
     it('includes click-to-start for audio autoplay policy', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -284,7 +287,7 @@ describe('zipExporter', () => {
     });
 
     it('fetches WASM engine files during export', async () => {
-      await exportAsZip(mockSceneData, defaultOptions);
+      await exportAsZip(gameOf(mockSceneData), defaultOptions);
       // Should attempt runtime variants first, then fall back to editor variants
       expect(mockFetch).toHaveBeenCalledWith('/engine-pkg-webgl2-runtime/forge_engine.js', { signal: undefined });
       expect(mockFetch).toHaveBeenCalledWith('/engine-pkg-webgl2-runtime/forge_engine_bg.wasm', { signal: undefined });
@@ -302,7 +305,7 @@ describe('zipExporter', () => {
         return { ok: false };
       });
 
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);
@@ -315,7 +318,7 @@ describe('zipExporter', () => {
     });
 
     it('produces a ZIP with valid end-of-central-directory record', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
 
@@ -338,12 +341,12 @@ describe('zipExporter', () => {
       });
 
       await expect(
-        exportAsZip(mockSceneData, { ...defaultOptions, signal: controller.signal }),
+        exportAsZip(gameOf(mockSceneData), { ...defaultOptions, signal: controller.signal }),
       ).rejects.toThrow('The operation was aborted');
     });
 
     it('includes the touch overlay element', async () => {
-      const blob = await exportAsZip(mockSceneData, defaultOptions);
+      const blob = await exportAsZip(gameOf(mockSceneData), defaultOptions);
       const buffer = await blob.arrayBuffer();
       const bytes = new Uint8Array(buffer);
       const text = new TextDecoder().decode(bytes);

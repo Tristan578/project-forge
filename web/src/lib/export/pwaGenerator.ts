@@ -58,8 +58,9 @@ export function generateManifest(options: PwaOptions): string {
 
 /**
  * Generate service worker for offline caching
+ * @param files What the game loads later, and needs without a connection too.
  */
-export function generateServiceWorker(version?: string): string {
+export function generateServiceWorker(version?: string, files: readonly string[] = []): string {
   // Use a version-specific cache name so republished games bust the old cache (PF-208).
   // Falls back to a timestamp if no version is provided.
   const cacheVersion = version ?? Date.now().toString(36);
@@ -69,7 +70,7 @@ const urlsToCache = [
   '.',
   './index.html',
   './game.json',
-  './player.js',
+${files.map((file) => `  './${file}',\n`).join('')}  './player.js',
   './manifest.json',
   './icon-192.png',
   './icon-512.png',

@@ -11,6 +11,10 @@ export async function loadExportedPlayer(): Promise<string> {
 }
 
 export interface PlayFragmentOptions {
+  /** All scenes of the game, the one that it starts with first. */
+  scenes: readonly { id: string; name: string }[];
+  /** A function that gets the scene at `index` of that list, which is never 0. Trusted code of ours. */
+  loadLevel: string;
   /** Statements that load the engine and return its module. Trusted code of ours, never from a scene. */
   loadEngine: string;
   projectType?: '2d' | '3d' | undefined;
@@ -18,11 +22,16 @@ export interface PlayFragmentOptions {
   reduceQuality: boolean;
 }
 
+/** Text of a creator cannot end the script that it stands in. */
+const jsonInPage = (value: unknown): string => JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+
 /** An `await` expression that ends when the game plays, and throws when it cannot start. */
-export function generatePlayFragment({ loadEngine, projectType, reduceQuality }: PlayFragmentOptions): string {
+export function generatePlayFragment({ scenes, loadLevel, loadEngine, projectType, reduceQuality }: PlayFragmentOptions): string {
   return `await SpawnForgeGame.play({
   canvas: document.getElementById('game-canvas'),
   scene: window.__forgeSceneData,
+  scenes: ${jsonInPage(scenes)},
+  loadLevel: ${loadLevel},
   ${projectType === '2d' ? "projectType: '2d'," : ''}
   reduceQuality: ${reduceQuality},
   loadEngine: async () => {

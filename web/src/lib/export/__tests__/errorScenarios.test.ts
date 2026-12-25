@@ -46,6 +46,7 @@ vi.mock('@/stores/uiBuilderStore', () => ({
 function makeStoreState(overrides: Record<string, unknown> = {}) {
   return {
     allScripts: {},
+    scenes: [],
     mobileTouchConfig: null,
     sceneName: 'Test Scene',
     sceneGraph: { nodes: {}, rootIds: [] },

@@ -23,6 +23,7 @@ function editorWithProjectType(projectType: '2d' | '3d') {
   const editor = {
     autoSaveEnabled: false,
     allScripts: {},
+    scenes: [],
     mobileTouchConfig: null,
     projectType,
     saveScene: vi.fn((id?: string) => {

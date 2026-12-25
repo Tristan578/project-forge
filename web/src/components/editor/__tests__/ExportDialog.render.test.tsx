@@ -6,7 +6,7 @@ import { render, screen, cleanup } from '@/test/utils/componentTestUtils';
 import { ExportDialog } from '../ExportDialog';
 
 vi.mock('@/stores/editorStore', () => ({
-  useEditorStore: vi.fn(() => ({})),
+  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn() }),
 }));
 
 vi.mock('lucide-react', async () => {
@@ -38,10 +38,12 @@ function mockEditorStore(overrides: Record<string, unknown> = {}) {
     sceneName: 'Test Game',
     isExporting: false,
     setExporting: vi.fn(),
+    scenes: [],
     ...overrides,
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   vi.mocked(useEditorStore).mockImplementation((selector: any) => selector(state));
+  vi.mocked(useEditorStore.getState).mockReturnValue(state as never);
 }
 
 describe('ExportDialog', () => {

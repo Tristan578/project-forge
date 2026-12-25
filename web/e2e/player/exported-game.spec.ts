@@ -65,6 +65,14 @@ const HUD = {
   widgets: [{ id: 'coins', type: 'text', name: 'Coins', x: 50, y: 50, width: 40, height: 10, anchor: 'center', visible: true, style: {}, config: { content: 'Coins: {{coins}}' } }],
 };
 const TALK = { id: 'talk', startNodeId: 'a', variables: {}, nodes: [{ id: 'a', type: 'text', speaker: 'Guard', text: 'Halt!', next: null }] };
+const LEVELS = [{ id: 'main', name: 'Main' }, { id: 'cave', name: 'Cave' }];
+const CAVE = {
+  sceneId: 'cave', metadata: { name: 'Cave </script>' },
+  entities: [{ entityId: 'bat', name: 'Bat', scriptData: { enabled: true, source: `function onStart() {
+    forge.ui.showText('where', forge.scene.getCurrent() + ' with ' + forge.state.get('coins') + ' coins', 10, 10);
+  }
+  function onUpdate() { if (forge.input.justPressed('jump')) forge.scene.load('Main'); }` } }],
+};
 const sceneWith = (source: string) => ({
   formatVersion: 3, metadata: { name: 'Game' }, sceneId: 'main', dialogue: JSON.stringify({ version: 1, trees: { talk: TALK } }), gameUi: JSON.stringify({ screens: [HUD] }),
   entities: [{ entityId: 'hero', name: 'Hero', scriptData: { source, enabled: true } }],
@@ -108,9 +116,9 @@ const test = base.extend<object, { world: World }>({
         const scene = sceneWith(source);
         const look = { title: 'My "game"', bgColor: '#000000', resolution: '1280x720', includeDebug: false } as const;
         const html = change(way === 'zip'
-          ? generateZipIndexHtml({ ...look, loadingScreenHtml: '', loadingScript: '', hasWebGPU: false, hasWebGL2: true })
+          ? generateZipIndexHtml({ ...look, scenes: LEVELS, loadingScreenHtml: '', loadingScript: '', hasWebGPU: false, hasWebGL2: true })
           : generateGameHTML({
-            ...look, sceneData: JSON.stringify(scene), player: code, mobileTouchConfig: JSON.stringify(TOUCH),
+            ...look, scenes: LEVELS, levels: [JSON.stringify(CAVE)], sceneData: JSON.stringify(scene), player: code, mobileTouchConfig: JSON.stringify(TOUCH),
             embeddedWasm: { webgl2: { jsBase64: base64(ENGINE), wasmBase64: '' } },
           }));
         if (way === 'disk') {
@@ -118,7 +126,7 @@ const test = base.extend<object, { world: World }>({
           await writeFile(file, html);
           await tab.goto(pathToFileURL(file).href);
         } else {
-          files = { 'index.html': html, 'player.js': code, 'game.json': JSON.stringify(scene), 'engine-pkg-webgl2/forge_engine.js': ENGINE };
+          files = { 'index.html': html, 'player.js': code, 'game.json': JSON.stringify(scene), 'levels/1.json': JSON.stringify(CAVE), 'engine-pkg-webgl2/forge_engine.js': ENGINE };
           await tab.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
         }
         // A ZIP loads its scene first, and listens after that.
@@ -196,6 +204,21 @@ for (const from of ['server', 'disk', 'zip'] as const) {
     await expect(tab.locator('#win')).toHaveText('');
   });
 
+  test(`a script opens another scene, which goes on with the state, and the first again (from a ${from})`, async ({ page: tab, world }) => {
+    await world.open(tab, from, `function onStart() { forge.ui.showText('hello', 'Start', 10, 10); }
+      function onUpdate() { if (forge.input.justPressed('jump')) { forge.state.set('coins', 7); forge.scene.load('Cave', { type: 'wipe', duration: 300 }); } }`);
+    await expect(tab.locator('#hud')).toHaveText('Start');
+    await tab.locator('#game-canvas').click();
+    await tab.keyboard.press('Space');
+    await expect(tab.locator('#hud')).toHaveText('Cave with 7 coins');
+    await expect(tab.locator('#cover')).toBeHidden();
+    const plays = async () => (await commands(tab)).filter(([command]) => command === 'play').map(([, payload]) => payload);
+    expect(JSON.parse((await plays())[1].level as string)).toEqual(CAVE);
+    await tab.keyboard.press('Space');
+    await expect(tab.locator('#hud')).toHaveText('Start');
+    expect((await plays())[2]).toEqual({});
+  });
+
   test(`an endless loop ends the game with a message, and the page goes on (from a ${from})`, async ({ page: tab, world }) => {
     await world.open(tab, from, 'function onUpdate() { while (true) {} }');
     await expect(tab.locator('#notice, #stopped').filter({ visible: true })).toBeVisible({ timeout: 15_000 });
@@ -238,3 +261,18 @@ for (const from of ['server', 'disk', 'zip'] as const) {
     await expect(tab.locator('#hud')).toHaveText(Array(6).fill('undefined').join());
   });
 }
+
+test('a scene that cannot be downloaded leaves the game as it was, and can be asked for again', async ({ page: tab, world }) => {
+  let isOffline = true;
+  await tab.route('**/levels/1.json', (route) => (isOffline ? route.abort() : route.continue()));
+  await world.open(tab, 'zip', `let presses = 0;
+    function onUpdate() { if (forge.input.justPressed('jump')) { presses += 1; forge.ui.showText('n', 'Pressed ' + presses, 10, 10); forge.scene.load('Cave'); } }`);
+  await expect.poll(async () => (await commands(tab)).map(([command]) => command)).toContain('play');
+  await tab.locator('#game-canvas').click();
+  await tab.keyboard.press('Space');
+  await expect(tab.locator('#notice-text')).toHaveText('The scene "Cave" could not be loaded.');
+  await expect(tab.locator('#hud')).toHaveText('Pressed 1');
+  isOffline = false;
+  await tab.keyboard.press('Space');
+  await expect(tab.locator('#hud')).toHaveText('Cave with undefined coins');
+});

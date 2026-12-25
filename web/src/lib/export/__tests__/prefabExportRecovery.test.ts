@@ -40,7 +40,7 @@ describe('game export and editor recovery isolation', () => {
     const expectedInstances = loadPrefabInstances();
     let requestId: string | undefined;
     const editor = {
-      autoSaveEnabled: false, allScripts: {}, mobileTouchConfig: null,
+      autoSaveEnabled: false, allScripts: {}, scenes: [], mobileTouchConfig: null,
       saveScene: vi.fn((id?: string) => {
         requestId = id;
         // The library changes before the engine answers the export request.
@@ -57,7 +57,7 @@ describe('game export and editor recovery isolation', () => {
     await exportGame({ title: 'Game', mode: 'zip', resolution: 'responsive', bgColor: '#000000', includeDebug: false });
 
     expect(exportAsZip).toHaveBeenCalledTimes(1);
-    const game = vi.mocked(exportAsZip).mock.calls[0][0] as Record<string, unknown>;
+    const game = vi.mocked(exportAsZip).mock.calls[0][0].scene;
     expect(game.entities).toEqual([{ id: 'entity-1' }]);
     expect(game).not.toHaveProperty('prefabInstances');
     expect(game).not.toHaveProperty('prefabDefinitions');

@@ -72,7 +72,9 @@ The other scenes play as you last left them in the editor. Your open scene is sa
 
 When a script calls `forge.scene.load()` more than once in a frame, the last call counts. Five changes in a row, each within a second, end the game.
 
-Published and exported games have only one scene for now, so `forge.scene.load` does nothing there.
+An exported game starts with the scene that is open when you export it. It also has every scene that a script opens, and the export dialog lists them. When a script works out the name, as in `forge.scene.load("Level " + n)`, all scenes of the project that are not empty are in the file.
+
+Published games have only one scene for now, so `forge.scene.load` does nothing there.
 
 ## Organizing Multiple Scenes
 

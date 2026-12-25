@@ -12,7 +12,7 @@ import { conversationsInGame } from '@/lib/publishing/gameContents';
 import { useEditorStore } from '@/stores/editorStore';
 
 vi.mock('@/stores/editorStore', () => ({
-  useEditorStore: vi.fn(() => ({})),
+  useEditorStore: Object.assign(vi.fn(() => ({})), { getState: vi.fn() }),
 }));
 
 vi.mock('@/lib/export/exportEngine', () => ({
@@ -50,16 +50,16 @@ function setupStore(overrides: {
   isExporting?: boolean;
   allScripts?: Record<string, { source: string; enabled: boolean }>;
 } = {}) {
+  const state = {
+    sceneName: overrides.sceneName ?? 'My Game',
+    isExporting: overrides.isExporting ?? false,
+    setExporting: mockSetExporting,
+    allScripts: overrides.allScripts,
+    scenes: [],
+  };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  vi.mocked(useEditorStore).mockImplementation((selector: any) => {
-    const state = {
-      sceneName: overrides.sceneName ?? 'My Game',
-      isExporting: overrides.isExporting ?? false,
-      setExporting: mockSetExporting,
-      allScripts: overrides.allScripts,
-    };
-    return selector(state);
-  });
+  vi.mocked(useEditorStore).mockImplementation((selector: any) => selector(state));
+  vi.mocked(useEditorStore.getState).mockReturnValue(state as never);
 }
 
 describe('ExportDialog', () => {

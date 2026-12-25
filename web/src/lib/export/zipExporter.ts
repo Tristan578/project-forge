@@ -5,6 +5,7 @@
  */
 
 import { extractAssets } from './assetExtractor';
+import type { GameForPlayers } from './gameForPlayers';
 import type { GameTemplateOptions } from './gameTemplate';
 import { generateLoadingHtml, generateLoadingScript, type LoadingScreenConfig } from './loadingScreen';
 import { generatePostMessageBridge } from './embedGenerator';
@@ -83,7 +84,7 @@ async function fetchWasmEngineFiles(signal?: AbortSignal): Promise<ZipEntry[]> {
  * Export game as ZIP archive with separated assets
  */
 export async function exportAsZip(
-  sceneData: unknown,
+  { scene, list, levels }: GameForPlayers,
   options: ZipExportOptions,
 ): Promise<Blob> {
   const { signal } = options;
@@ -91,7 +92,9 @@ export async function exportAsZip(
 
   // 1. Extract embedded assets
   if (signal?.aborted) throw new DOMException('Export cancelled', 'AbortError');
-  const { modifiedScene, assets } = await extractAssets(sceneData);
+  const scenes = await Promise.all([scene, ...levels].map(extractAssets));
+  // Scenes can have the same picture, which has the same path in each.
+  const assets = [...new Map(scenes.flatMap((each) => each.assets).map((asset) => [asset.relativePath, asset])).values()];
 
   // 2. The player, which has the script runner, menus and messages in it
   const player = await loadExportedPlayer();
@@ -102,8 +105,10 @@ export async function exportAsZip(
   // Add game.json (modified scene with relative asset paths)
   entries.push({
     path: 'game.json',
-    content: JSON.stringify(modifiedScene, null, 2),
+    content: JSON.stringify(scenes[0].modifiedScene, null, 2),
   });
+  const levelPaths = scenes.slice(1).map((_, index) => `levels/${index + 1}.json`);
+  levelPaths.forEach((path, index) => entries.push({ path, content: JSON.stringify(scenes[index + 1].modifiedScene) }));
 
   // Add player.js
   entries.push({
@@ -162,6 +167,7 @@ export async function exportAsZip(
   const isPwa = options.format === 'pwa';
   const html = generateZipIndexHtml({
     title: options.title,
+    scenes: list,
     bgColor: options.bgColor,
     resolution: options.resolution,
     includeDebug: options.includeDebug,
@@ -206,7 +212,7 @@ export async function exportAsZip(
     });
     entries.push({
       path: 'sw.js',
-      content: generateServiceWorker(),
+      content: generateServiceWorker(undefined, levelPaths),
     });
     // Placeholder icons — paths must match manifest.json and sw.js references:
     // manifest uses "icon-192.png" and "icon-512.png" at root level.
@@ -245,6 +251,8 @@ export async function exportAsZip(
  */
 export function generateZipIndexHtml(options: {
   title: string;
+  /** All scenes of the game, the one in `game.json` first. The others are in `levels/`. */
+  scenes?: GameForPlayers['list'] | undefined;
   bgColor: string;
   resolution: GameTemplateOptions['resolution'];
   includeDebug: boolean;
@@ -257,7 +265,7 @@ export function generateZipIndexHtml(options: {
   isPwa?: boolean | undefined;
   projectType?: '2d' | '3d' | undefined;
 }): string {
-  const { title, bgColor: rawBgColor, resolution, includeDebug, loadingScreenHtml, loadingScript, hasWebGPU, hasWebGL2, embedBridge, orientationLock, isPwa, projectType } = options;
+  const { title, scenes = [{ id: 'main', name: 'Main' }], bgColor: rawBgColor, resolution, includeDebug, loadingScreenHtml, loadingScript, hasWebGPU, hasWebGL2, embedBridge, orientationLock, isPwa, projectType } = options;
   const bgColor = validateCssColor(rawBgColor);
 
   const debugScript = includeDebug
@@ -351,6 +359,12 @@ export function generateZipIndexHtml(options: {
         : '// No orientation lock requested'
       }
       ${generatePlayFragment({
+        scenes,
+        loadLevel: `async (index) => {
+    var response = await fetch('levels/' + index + '.json');
+    if (!response.ok) throw new Error('levels/' + index + '.json: ' + response.status);
+    return response.json();
+  }`,
         projectType,
         reduceQuality: false,
         loadEngine: `

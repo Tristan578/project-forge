@@ -24,7 +24,7 @@ it('takes the scripts of the exported scene, not those of the store', async () =
     },
   });
   await exportGame({ title: 'Game', mode: 'zip', resolution: 'responsive', bgColor: '#000000', includeDebug: false });
-  expect(vi.mocked(exportAsZip).mock.calls[0][0]).toMatchObject({
+  expect(vi.mocked(exportAsZip).mock.calls[0][0].scene).toMatchObject({
     entities: [{ entityId: 'door', scriptData: script('old') }, { entityId: 'wall', scriptData: null }],
   });
 });

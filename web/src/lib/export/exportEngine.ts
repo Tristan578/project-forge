@@ -1,7 +1,4 @@
-import { makePlayerUi } from '@/lib/play/playerGameUi';
-import { GAME_UI_SCENE_KEY } from '@/lib/scenes/sceneSetKeys';
-import { toPlayerScene } from '@/lib/security/sceneForOthers';
-import { useUIBuilderStore } from '@/stores/uiBuilderStore';
+import { gameForPlayers } from './gameForPlayers';
 import { loadExportedPlayer } from './playFragment';
 import { generateGameHTML, type GameTemplateOptions, type EmbeddedWasmData } from './gameTemplate';
 import { useEditorStore } from '@/stores/editorStore';
@@ -30,8 +27,6 @@ export interface ExportOptions {
   signal?: AbortSignal | undefined;
 }
 
-class SceneTooLarge extends Error {}
-
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
     throw new DOMException('Export cancelled', 'AbortError');
@@ -44,7 +39,7 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
 
   // 1. Get scene data (trigger export from engine)
   throwIfAborted(signal);
-  const sceneData = await getSceneData(signal);
+  const game = gameForPlayers(await getSceneData(signal));
 
   // 4. Get mobile touch config
   const mobileTouchConfig = store.mobileTouchConfig;
@@ -71,7 +66,7 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
       signal,
     };
 
-    return await exportAsZip(sceneData, zipOptions);
+    return await exportAsZip(game, zipOptions);
   }
 
   // Default: Single HTML export
@@ -91,7 +86,9 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
     title: options.title,
     bgColor: options.bgColor,
     resolution: options.resolution,
-    sceneData: JSON.stringify(sceneData),
+    sceneData: JSON.stringify(game.scene),
+    scenes: game.list,
+    levels: game.levels.map((level) => JSON.stringify(level)),
     player: await loadExportedPlayer(),
     includeDebug: options.includeDebug,
     mobileTouchConfig: mobileTouchConfigJson,
@@ -103,7 +100,7 @@ export async function exportGame(options: ExportOptions): Promise<Blob> {
   return new Blob([html], { type: 'text/html' });
 }
 
-async function getSceneData(signal?: AbortSignal): Promise<unknown> {
+async function getSceneData(signal?: AbortSignal): Promise<Record<string, unknown>> {
   // Checked BEFORE any listener is armed. `store.saveScene` below refuses while
   // a scene load stands rejected (#10056), so without this the export would sit
   // through the full 5 s timeout and then blame the engine for not responding.
@@ -139,10 +136,10 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
       if (!isSceneExportResponseFor(requestId, customEvent.detail)) return;
       cleanup();
       try {
-        const sceneData = JSON.parse(customEvent.detail.json);
-        resolve(sceneForPlayers(sceneData));
+        const scene: unknown = JSON.parse(customEvent.detail.json);
+        if (typeof scene !== 'object' || scene === null || Array.isArray(scene)) throw new Error('It is not a scene');
+        resolve(scene as Record<string, unknown>);
       } catch (err) {
-        if (err instanceof SceneTooLarge) return reject(err);
         console.error('[Export] Failed to parse scene data:', err);
         reject(new Error('The scene could not be read for the export. Save the project, reload the page and try again.'));
       }
@@ -185,16 +182,6 @@ async function getSceneData(signal?: AbortSignal): Promise<unknown> {
       reject(error);
     }
   });
-}
-
-/**
- * What a player of the file may have, which is what a visitor of a published game gets: no names
- * of uploaded files, no prompts, and only the screens of this scene.
- */
-function sceneForPlayers(sceneData: Record<string, unknown>): Record<string, unknown> {
-  const playerUi = makePlayerUi({ ...sceneData, [GAME_UI_SCENE_KEY]: JSON.stringify(useUIBuilderStore.getState().serialize()) });
-  if (!playerUi) throw new SceneTooLarge('The menus and HUDs of this scene are too big to export. Use smaller or fewer images in them.');
-  return { ...toPlayerScene(sceneData), ...playerUi.keys };
 }
 
 /**

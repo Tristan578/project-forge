@@ -40,7 +40,7 @@ export const MAX_QUICK_RESTARTS = 5;
 /** A script can make up names of scenes. After so many the author hears of no more. */
 const MAX_REFUSED_LEVELS = 20;
 
-const NO_LEVELS = 'forge.scene.load does not work in published and exported games yet: they have only the scene that was open when they were made.';
+const NO_LEVELS = 'forge.scene.load does nothing here: this game has only one scene.';
 const NO_SCREENS = 'This game has no menus or HUDs here.';
 
 /** Why a game ended by itself. `restarts`: it kept starting again. `start`: the engine did not play. */

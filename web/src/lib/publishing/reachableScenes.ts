@@ -4,6 +4,7 @@
  * readable for everybody, so a scene that no script can open stays out.
  */
 import { parse, type AnyNode } from 'acorn';
+import { readSceneScripts } from '@/lib/scripting/sceneScripts';
 
 export interface ProjectScene {
   id: string;
@@ -24,6 +25,27 @@ export interface ReachableScenes {
   empty: string[];
   /** Names of scenes that are 2D in a 3D game, or the other way round. A game cannot change between them. */
   otherDimension: string[];
+}
+
+/** @param data The scene file, or `null` for a scene that is empty. It can hold anything. */
+export function toProjectScene(id: string, name: string, data: unknown): ProjectScene {
+  const metadata: unknown = typeof data === 'object' && data !== null ? (data as { metadata?: unknown }).metadata : null;
+  const type: unknown = typeof metadata === 'object' && metadata !== null ? (metadata as { projectType?: unknown }).projectType : null;
+  return {
+    id, name,
+    projectType: type === '2d' || type === '3d' ? type : null,
+    scripts: typeof data === 'object' && data !== null ? readSceneScripts(data).scripts.map(({ source }) => source) : null,
+  };
+}
+
+/** What the creator should know of the scenes that a script opens and the game does not have. */
+export function describeLeftOut({ unknown, empty, otherDimension }: ReachableScenes): string[] {
+  const quoted = (names: readonly string[]) => names.slice(0, 5).map((name) => `"${name.slice(0, 60)}"`).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '');
+  return [
+    ...(unknown.length > 0 ? [`Scripts open scenes that this project does not have: ${quoted(unknown)}.`] : []),
+    ...(empty.length > 0 ? [`Scenes that are empty: ${quoted(empty)}.`] : []),
+    ...(otherDimension.length > 0 ? [`Scenes that are 2D in a 3D game, or 3D in a 2D game: ${quoted(otherDimension)}.`] : []),
+  ];
 }
 
 /** The names that a script opens, or `any` when it works one out. */

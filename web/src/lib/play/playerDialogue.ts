@@ -46,9 +46,12 @@ export interface PlayerDialogue {
   isMissing: boolean;
 }
 
-/** @param scene The scene to publish, from before anything was taken out of it. It can hold anything. */
-export function makePlayerDialogue(scene: Record<string, unknown>): PlayerDialogue {
-  const { trees, hasUnreadable: isMissing } = conversationsOfGame(scene[DIALOGUE_SCENE_KEY], [scene]);
+/**
+ * @param scene The scene to publish, from before anything was taken out of it. It can hold anything.
+ * @param scenes Every scene of the game. Each can start conversations.
+ */
+export function makePlayerDialogue(scene: Record<string, unknown>, scenes: readonly unknown[] = [scene]): PlayerDialogue {
+  const { trees, hasUnreadable: isMissing } = conversationsOfGame(scene[DIALOGUE_SCENE_KEY], scenes);
   const sent = Object.entries(trees);
   if (sent.length === 0) return { isMissing };
   return { dialogue: JSON.stringify({ version: 1, trees: Object.fromEntries(sent.map(([id, value]) => [id, tree(value)])) }), isMissing };
