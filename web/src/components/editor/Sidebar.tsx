@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
+import { playWithPendingEdits } from '@/lib/workspace/commitPendingEdits';
+import { isOutsideTheScene } from '@/lib/workspace/pendingEdits';
 import { AddEntityMenu, EntityType } from './AddEntityMenu';
 import { spawnEntityWithFeedback } from './spawnFeedback';
 import { SettingsPanel } from '../settings/SettingsPanel';
@@ -58,7 +60,6 @@ export function Sidebar() {
   const coordinateMode = useEditorStore((s) => s.coordinateMode);
   const toggleCoordinateMode = useEditorStore((s) => s.toggleCoordinateMode);
   const engineMode = useEditorStore((s) => s.engineMode);
-  const play = useEditorStore((s) => s.play);
   const stop = useEditorStore((s) => s.stop);
   const openPanel = useWorkspaceStore((s) => s.openPanel);
   const rightPanelTab = useChatStore((s) => s.rightPanelTab);
@@ -73,6 +74,19 @@ export function Sidebar() {
   // Keyboard shortcuts for gizmo modes, delete, duplicate, undo, and redo
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Play/Stop toggle: Ctrl+P, also while typing. In a field it used to open the
+      // browser's print window (#10643).
+      if (e.key === 'p' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
+        e.preventDefault();
+        if (e.repeat || isOutsideTheScene(e.target)) return;
+        if (engineMode === 'edit') {
+          playWithPendingEdits();
+        } else {
+          stop();
+        }
+        return;
+      }
+
       // Don't trigger if typing in an input
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
@@ -82,17 +96,6 @@ export function Sidebar() {
       if (e.key === 'I' && (e.ctrlKey || e.metaKey) && e.shiftKey) {
         e.preventDefault();
         setRightPanelTab(rightPanelTab === 'inspector' ? 'chat' : 'inspector');
-        return;
-      }
-
-      // Play/Stop toggle: Ctrl+P
-      if (e.key === 'p' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
-        e.preventDefault();
-        if (engineMode === 'edit') {
-          play();
-        } else {
-          stop();
-        }
         return;
       }
 
@@ -174,7 +177,7 @@ export function Sidebar() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [setGizmoMode, deleteSelectedEntities, duplicateSelectedEntity, primaryId, undo, redo, toggleGrid, setCameraPreset, toggleCoordinateMode, rightPanelTab, setRightPanelTab, engineMode, play, stop]);
+  }, [setGizmoMode, deleteSelectedEntities, duplicateSelectedEntity, primaryId, undo, redo, toggleGrid, setCameraPreset, toggleCoordinateMode, rightPanelTab, setRightPanelTab, engineMode, stop]);
 
   const handleSpawnEntity = (type: EntityType) => {
     spawnEntityWithFeedback(spawnEntity, type);

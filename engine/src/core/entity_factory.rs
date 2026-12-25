@@ -4812,16 +4812,19 @@ mod bridge_registration_pin_tests {
 
     /// Byte offset of `needle`, asserting it appears exactly once. Uniqueness is
     /// load-bearing: with two occurrences the ordering assertion below would be
-    /// comparing whichever pair `find` happened to reach first.
+    /// comparing whichever pair `find` happened to reach first. Another system that
+    /// is ordered `.after(needle)` names it without registering it.
     fn sole_offset(needle: &str) -> usize {
-        let first = BRIDGE_SRC.find(needle).unwrap_or_else(|| {
+        let mut offsets = BRIDGE_SRC.match_indices(needle).map(|(at, _)| at)
+            .filter(|at| !BRIDGE_SRC[..*at].ends_with(".after("));
+        let first = offsets.next().unwrap_or_else(|| {
             panic!(
                 "`{needle}` is not registered in bridge/mod.rs — the terrain command it \
                  serves is accepted, acknowledged, and silently dropped",
             )
         });
         assert!(
-            BRIDGE_SRC[first + needle.len()..].find(needle).is_none(),
+            offsets.next().is_none(),
             "`{needle}` appears more than once in bridge/mod.rs; this pin assumes a single \
              registration site",
         );

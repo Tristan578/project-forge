@@ -2787,7 +2787,7 @@
     },
     {
       "name": "delete_audio_bus",
-      "description": "Delete a custom audio bus (cannot delete master/default buses)",
+      "description": "Delete an audio bus. The master and sfx buses cannot be deleted. Sounds of a deleted bus play on sfx.",
       "category": "audio",
       "parameters": {
         "type": "object",

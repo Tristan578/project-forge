@@ -385,6 +385,9 @@ export function AudioInspector() {
               className="flex-1 rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-200 outline-none
                 focus:ring-1 focus:ring-blue-500"
             >
+              {!audioBuses.some(({ name }) => name === (primaryAudio.bus ?? 'sfx')) && (
+                <option value={primaryAudio.bus ?? 'sfx'}>{primaryAudio.bus ?? 'sfx'} (no such bus)</option>
+              )}
               {audioBuses.filter((b) => b.name !== 'master').map((bus) => (
                 <option key={bus.name} value={bus.name}>
                   {bus.name}

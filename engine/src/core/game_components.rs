@@ -711,9 +711,10 @@ pub fn build_game_component(component_type: &str, properties_json: &str) -> Resu
     }
 }
 
-// ---- Runtime State (only exists during Play mode) ----
+// ---- Runtime State (exists from Play until Stop) ----
 
-/// Runtime state for game component systems. Created on Play, destroyed on Stop.
+/// Runtime state for game component systems. Created on Play, kept while the game is
+/// paused, destroyed on Stop.
 #[derive(Resource, Default)]
 pub struct GameComponentRuntime {
     pub score: u32,
@@ -749,6 +750,9 @@ pub struct GameComponentRuntime {
     pub projectile_states: std::collections::HashMap<String, ProjectileState>,
     /// Trigger fired flags (for one_shot triggers): entity_id -> bool
     pub trigger_fired: std::collections::HashMap<String, bool>,
+    /// Entities whose dialogue trigger has fired. Not `trigger_fired`, which a trigger
+    /// zone on the same entity uses.
+    pub dialogue_fired: std::collections::HashSet<String>,
     /// Double jump tracking: entity_id -> jumps_remaining
     pub double_jump_states: std::collections::HashMap<String, u32>,
     /// Named game events emitted this frame (consumed by scripts)
@@ -758,6 +762,9 @@ pub struct GameComponentRuntime {
     pub active_collisions: std::collections::HashSet<(String, String)>,
     /// Previous frame's active collisions (for detecting enter/exit transitions)
     pub prev_collisions: std::collections::HashSet<(String, String)>,
+    /// Contacts that began (`true`) or ended while the game was paused: those of the last
+    /// step before it. They count from the first frame after the pause.
+    pub held_collisions: Vec<((String, String), bool)>,
 }
 
 impl GameComponentRuntime {
@@ -947,16 +954,26 @@ pub struct GameComponentsPlugin;
 
 impl Plugin for GameComponentsPlugin {
     fn build(&self, app: &mut App) {
-        use super::engine_mode::PlaySystemSet;
+        use super::engine_mode::{ModeFollowSet, ModeRestoreSet, PlaySystemSet};
 
         // Lifecycle systems (always active)
         app.add_systems(Update, (
             init_game_component_runtime,
             cleanup_game_component_runtime,
-        ));
+        ).in_set(ModeFollowSet));
 
-        // Collision tracking must run first so game component systems see fresh data
-        app.add_systems(Update, system_track_collisions.in_set(PlaySystemSet));
+        // Collision tracking must run first so game component systems see fresh data, and
+        // `capture_input` before all of them: a game must act on the input of this frame.
+        // Not in PlaySystemSet: a contact that ends as the game is paused would be missed.
+        //
+        // The mode changes in `ModeRestoreSet`, after all of them (`ModeOrderPlugin`). They
+        // must see one mode for the whole frame: a contact that is tracked as played, and
+        // then not looked at because the game was paused in between, would never count, and
+        // the other way round it would count twice.
+        app.add_systems(
+            Update,
+            system_track_collisions.after(super::input::capture_input).before(ModeRestoreSet),
+        );
 
         // Game component systems (PlaySystemSet only) - split into groups of 4
         // These run after collision tracking
@@ -996,17 +1013,15 @@ impl Plugin for GameComponentsPlugin {
 
 // ---- Lifecycle Systems ----
 
-/// Initialize runtime on Edit -> Play transition
+/// Create the runtime when a game starts, but not when it goes on after a pause: then it
+/// is still there (#10583). Stop takes it away: see `restore_scene`.
 fn init_game_component_runtime(
     mut commands: Commands,
     mode: Res<super::engine_mode::EngineMode>,
-    mut was_playing: Local<bool>,
+    runtime: Option<Res<GameComponentRuntime>>,
     entities: Query<(&EntityId, &GameComponents, &Transform)>,
 ) {
-
-
-    let is_playing = mode.is_playing();
-    if is_playing && !*was_playing {
+    if mode.is_playing() && runtime.is_none() {
         let mut runtime = GameComponentRuntime::default();
 
         // Count collectibles and init states
@@ -1038,23 +1053,18 @@ fn init_game_component_runtime(
 
         commands.insert_resource(runtime);
     }
-    *was_playing = is_playing;
 }
 
-/// Clean up runtime on Play -> Edit transition
+/// Drop the runtime when the game stops. `restore_scene` drops it too, because a Stop and a
+/// Play in one frame never show this system the Edit mode between them.
 fn cleanup_game_component_runtime(
     mut commands: Commands,
     mode: Res<super::engine_mode::EngineMode>,
-    mut was_playing: Local<bool>,
     runtime: Option<Res<GameComponentRuntime>>,
 ) {
-    let is_playing = mode.is_playing();
-    if !is_playing && *was_playing {
-        if runtime.is_some() {
-            commands.remove_resource::<GameComponentRuntime>();
-        }
+    if mode.is_edit() && runtime.is_some() {
+        commands.remove_resource::<GameComponentRuntime>();
     }
-    *was_playing = is_playing;
 }
 
 // ---- Game Component Systems ----
@@ -1410,6 +1420,7 @@ fn system_track_collisions(
     mut collision_events: MessageReader<CollisionEvent>,
     mut collision_events_2d: MessageReader<bevy_rapier2d::prelude::CollisionEvent>,
     entity_id_query: Query<&EntityId>,
+    mode: Option<Res<super::engine_mode::EngineMode>>,
     runtime: Option<ResMut<GameComponentRuntime>>,
 ) {
     let Some(mut runtime) = runtime else {
@@ -1417,9 +1428,7 @@ fn system_track_collisions(
         collision_events_2d.clear();
         return;
     };
-
-    // Rotate: current -> prev, then rebuild current from events
-    runtime.prev_collisions = runtime.active_collisions.clone();
+    let playing = mode.is_none_or(|mode| mode.is_playing());
 
     let transitions_3d = collision_events.read().map(|event| match event {
         CollisionEvent::Started(a, b, _) => (*a, *b, true),
@@ -1430,7 +1439,7 @@ fn system_track_collisions(
         bevy_rapier2d::prelude::CollisionEvent::Stopped(a, b, _) => (*a, *b, false),
     });
 
-    // Process collision events: Started adds pairs, Stopped removes them
+    let mut transitions = std::mem::take(&mut runtime.held_collisions);
     for (a, b, started) in transitions_3d.chain(transitions_2d) {
         let (Ok(id_a), Ok(id_b)) = (entity_id_query.get(a), entity_id_query.get(b)) else {
             continue;
@@ -1441,6 +1450,18 @@ fn system_track_collisions(
         } else {
             (id_b.0.clone(), id_a.0.clone())
         };
+        transitions.push((pair, started));
+    }
+
+    // The systems that look for a new contact do not run now, and would never see it.
+    if !playing {
+        runtime.held_collisions = transitions;
+        return;
+    }
+
+    // Rotate: current -> prev, then rebuild current: Started adds pairs, Stopped removes them
+    runtime.prev_collisions = runtime.active_collisions.clone();
+    for (pair, started) in transitions {
         if started {
             runtime.active_collisions.insert(pair);
         } else {
@@ -2172,6 +2193,26 @@ fn system_win_condition(
     }
 }
 
+/// What a dialogue trigger does this frame, given whether its dialogue has `fired`.
+///
+/// Returns whether to start the dialogue now, and the new value of `fired`. With
+/// `auto_start` that means once for each time the player comes near, so it is forgotten
+/// when they leave, unless the trigger is `one_shot`.
+fn dialogue_trigger_step(auto_start: bool, one_shot: bool, in_range: bool, pressed: bool, fired: bool) -> (bool, bool) {
+    if !in_range {
+        return (false, fired && one_shot);
+    }
+    let start = if auto_start { !fired } else { pressed && !(one_shot && fired) };
+    (start, fired || start)
+}
+
+/// The input action a trigger waits for. The inspector used to ask for the key, and `e` was
+/// what it wrote itself, so older scenes name one. It means the interact action, unless the
+/// scene has an action of that name.
+fn interaction_action<'a>(name: &'a str, input: &super::input::InputState) -> &'a str {
+    if name.eq_ignore_ascii_case("e") && !input.actions.contains_key(name) { "interact" } else { name }
+}
+
 /// DialogueTrigger system: check player proximity to dialogue triggers
 fn system_dialogue_trigger(
     runtime: Option<ResMut<GameComponentRuntime>>,
@@ -2194,35 +2235,359 @@ fn system_dialogue_trigger(
 
             let distance = player_pos.distance(trigger_transform.translation);
 
-            if distance <= data.interaction_radius {
-                // Check if one-shot already fired
-                if data.one_shot && runtime.trigger_fired.get(&trigger_id.0).copied().unwrap_or(false) {
-                    continue;
-                }
+            let was_fired = runtime.dialogue_fired.contains(&trigger_id.0);
+            let (start, fired) = dialogue_trigger_step(
+                data.auto_start,
+                data.one_shot,
+                distance <= data.interaction_radius,
+                input.is_action_just_pressed(interaction_action(&data.interaction_key, &input)),
+                was_fired,
+            );
+            if fired && !was_fired {
+                runtime.dialogue_fired.insert(trigger_id.0.clone());
+            } else if was_fired && !fired {
+                runtime.dialogue_fired.remove(&trigger_id.0);
+            }
 
-                let should_trigger = if data.auto_start {
-                    // For auto_start, only trigger once per entry (use trigger_fired)
-                    !runtime.trigger_fired.get(&trigger_id.0).copied().unwrap_or(false)
-                } else {
-                    input.is_action_just_pressed(&data.interaction_key)
-                };
-
-                if should_trigger {
-                    runtime.pending_events.push(GameEvent {
-                        event_name: "dialogue_trigger".to_string(),
-                        source_entity_id: Some(trigger_id.0.clone()),
-                        target_entity_id: Some(data.dialogue_tree_id.clone()),
-                    });
-
-                    if data.one_shot || data.auto_start {
-                        runtime.trigger_fired.insert(trigger_id.0.clone(), true);
-                    }
-                }
-            } else if data.auto_start {
-                // Reset auto_start trigger when leaving radius
-                runtime.trigger_fired.remove(&trigger_id.0);
+            if start {
+                runtime.pending_events.push(GameEvent {
+                    event_name: "dialogue_trigger".to_string(),
+                    source_entity_id: Some(trigger_id.0.clone()),
+                    target_entity_id: Some(data.dialogue_tree_id.clone()),
+                });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod dialogue_trigger_tests {
+    use super::{
+        dialogue_trigger_step, init_game_component_runtime, interaction_action,
+        system_dialogue_trigger, system_track_collisions, CharacterControllerData,
+        CollectibleData, DialogueTriggerData, GameComponentData, GameComponentRuntime,
+        GameComponents, GameComponentsPlugin, TriggerZoneData,
+    };
+    use crate::core::engine_mode::{in_play_mode, EngineMode, ModeFollowSet, ModeOrderPlugin, ModeRestoreSet, PlaySystemSet};
+    use crate::core::entity_id::EntityId;
+    use crate::core::input::{ActionValue, InputState};
+    use bevy::prelude::*;
+    use bevy_rapier2d::prelude::CollisionEvent as CollisionEvent2d;
+    use bevy_rapier3d::prelude::CollisionEvent as CollisionEvent3d;
+    use bevy_rapier3d::rapier::geometry::CollisionEventFlags;
+
+    /// Which frames start the dialogue, for a list of `(in_range, pressed)`.
+    fn starts(auto_start: bool, one_shot: bool, frames: &[(bool, bool)]) -> Vec<bool> {
+        let mut fired = false;
+        frames
+            .iter()
+            .map(|&(in_range, pressed)| {
+                let (start, now) = dialogue_trigger_step(auto_start, one_shot, in_range, pressed, fired);
+                fired = now;
+                start
+            })
+            .collect()
+    }
+
+    /// Near, still near, away, near again.
+    const VISITS: [(bool, bool); 4] = [(true, false), (true, false), (false, false), (true, false)];
+    /// Two presses near, one press away, one more near.
+    const PRESSES: [(bool, bool); 5] =
+        [(true, true), (true, false), (true, true), (false, true), (true, true)];
+
+    #[test]
+    fn auto_start_fires_once_for_each_visit() {
+        assert_eq!(starts(true, false, &VISITS), [true, false, false, true]);
+    }
+
+    #[test]
+    fn one_shot_auto_start_never_fires_again() {
+        assert_eq!(starts(true, true, &VISITS), [true, false, false, false]);
+    }
+
+    #[test]
+    fn interaction_fires_for_each_press_in_range() {
+        assert_eq!(starts(false, false, &PRESSES), [true, false, true, false, true]);
+        assert_eq!(starts(false, false, &VISITS), [false; 4]);
+    }
+
+    #[test]
+    fn one_shot_interaction_fires_once() {
+        assert_eq!(starts(false, true, &PRESSES), [true, false, false, false, false]);
+    }
+
+    /// An input state with these actions, pressed or not.
+    fn input(actions: &[(&str, bool)]) -> InputState {
+        let mut state = InputState::default();
+        for &(name, just_pressed) in actions {
+            state.actions.insert(
+                name.to_string(),
+                ActionValue { pressed: just_pressed, just_pressed, ..Default::default() },
+            );
+        }
+        state
+    }
+
+    #[test]
+    fn old_scenes_that_name_the_key_use_the_action() {
+        let none = input(&[]);
+        assert_eq!(interaction_action("e", &none), "interact");
+        assert_eq!(interaction_action("E", &none), "interact");
+        assert_eq!(interaction_action("use", &none), "use");
+        // Someone can have named an action `e`.
+        assert_eq!(interaction_action("e", &input(&[("e", false)])), "e");
+    }
+
+    fn components(component: GameComponentData) -> GameComponents {
+        GameComponents { components: vec![component] }
+    }
+
+    fn trigger(tree: &str, auto_start: bool, one_shot: bool) -> GameComponents {
+        components(GameComponentData::DialogueTrigger(DialogueTriggerData {
+            dialogue_tree_id: tree.to_string(),
+            interaction_radius: 3.0,
+            auto_start,
+            one_shot,
+            interaction_key: "interact".to_string(),
+        }))
+    }
+
+    /// The real plugin, in the modes the bridge sets, with a player at the origin.
+    fn game() -> App {
+        let mut app = App::new();
+        app.init_resource::<EngineMode>()
+            .init_resource::<Time>()
+            .init_resource::<InputState>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .add_message::<CollisionEvent2d>()
+            .add_message::<CollisionEvent3d>()
+            .configure_sets(Update, PlaySystemSet.run_if(in_play_mode))
+            .add_plugins((ModeOrderPlugin, GameComponentsPlugin));
+        app.world_mut().spawn((
+            EntityId::new("player"),
+            components(GameComponentData::CharacterController(CharacterControllerData::default())),
+            Transform::default(),
+        ));
+        app
+    }
+
+    /// Set the mode and run two frames: one can be too early to see what the other made.
+    fn go(app: &mut App, mode: EngineMode) {
+        app.insert_resource(mode);
+        app.update();
+        app.update();
+    }
+
+    /// The trees that were started since the last call.
+    fn started(app: &mut App) -> Vec<String> {
+        app.world_mut()
+            .resource_mut::<GameComponentRuntime>()
+            .take_pending_events()
+            .into_iter()
+            .filter(|event| event.event_name == "dialogue_trigger")
+            .filter_map(|event| event.target_entity_id)
+            .collect()
+    }
+
+    #[test]
+    fn a_trigger_names_its_tree_when_the_player_is_near_or_presses_the_action() {
+        let mut world = World::new();
+        world.insert_resource(GameComponentRuntime::default());
+        world.insert_resource(input(&[("interact", true)]));
+        let player = components(GameComponentData::CharacterController(CharacterControllerData::default()));
+        world.spawn((EntityId::new("player"), player, Transform::default()));
+        let near = Transform::from_xyz(0.0, 0.0, 2.0);
+        world.spawn((EntityId::new("a"), trigger("auto", true, false), near));
+        world.spawn((EntityId::new("b"), trigger("press", false, false), near));
+        world.spawn((EntityId::new("c"), trigger("far", true, false), Transform::from_xyz(9.0, 0.0, 0.0)));
+        world.spawn((EntityId::new("d"), trigger("", true, false), near));
+        let mut schedule = Schedule::default();
+        schedule.add_systems(system_dialogue_trigger);
+
+        schedule.run(&mut world);
+        let events = world.resource_mut::<GameComponentRuntime>().take_pending_events();
+        let mut trees: Vec<_> = events
+            .iter()
+            .map(|event| (event.event_name.as_str(), event.source_entity_id.as_deref(), event.target_entity_id.as_deref()))
+            .collect();
+        trees.sort_unstable();
+        assert_eq!(trees, [
+            ("dialogue_trigger", Some("a"), Some("auto")),
+            ("dialogue_trigger", Some("b"), Some("press")),
+        ]);
+
+        // Still near, and nothing pressed.
+        world.insert_resource(input(&[("interact", false)]));
+        schedule.run(&mut world);
+        assert!(world.resource::<GameComponentRuntime>().pending_events.is_empty());
+    }
+
+    /// #10583: a pause used to end the game's memory, so everything started over.
+    #[test]
+    fn a_pause_keeps_what_the_game_remembers_and_stop_does_not() {
+        let mut app = game();
+        app.world_mut().spawn((EntityId::new("npc"), trigger("hello", true, true), Transform::default()));
+        app.world_mut().spawn((
+            EntityId::new("coin"),
+            components(GameComponentData::Collectible(CollectibleData::default())),
+            Transform::default(),
+        ));
+
+        go(&mut app, EngineMode::Play);
+        assert_eq!(started(&mut app), ["hello"]);
+        app.world_mut().resource_mut::<GameComponentRuntime>().score = 7;
+
+        go(&mut app, EngineMode::Paused);
+        go(&mut app, EngineMode::Play);
+        assert!(started(&mut app).is_empty(), "a one-shot trigger fired again after a pause");
+        let runtime = app.world().resource::<GameComponentRuntime>();
+        assert_eq!((runtime.score, runtime.total_collectibles), (7, 1));
+
+        go(&mut app, EngineMode::Edit);
+        assert!(!app.world().contains_resource::<GameComponentRuntime>());
+        go(&mut app, EngineMode::Play);
+        assert_eq!(started(&mut app), ["hello"]);
+        assert_eq!(app.world().resource::<GameComponentRuntime>().score, 0);
+    }
+
+    /// The mode that the bridge changes to in the next frame, as `apply_mode_change_requests`
+    /// does: in the middle of it, in `ModeRestoreSet`.
+    #[derive(Resource, Default)]
+    struct Requested(Option<EngineMode>);
+
+    fn change_mode(mut requested: ResMut<Requested>, mut mode: ResMut<EngineMode>, mut commands: Commands) {
+        let Some(next) = requested.0.take() else { return };
+        if next == EngineMode::Edit {
+            commands.remove_resource::<GameComponentRuntime>();
+        }
+        *mode = next;
+    }
+
+    /// How often a zone fires when the player enters it in the frame of each change of mode.
+    /// `changes` are the modes of the frames after that one.
+    fn zone_fires(first: EngineMode, changes: &[EngineMode]) -> usize {
+        let mut app = game();
+        app.init_resource::<Requested>()
+            .add_systems(Update, change_mode.in_set(ModeRestoreSet));
+        let zone = components(GameComponentData::TriggerZone(TriggerZoneData {
+            event_name: "zone".to_string(),
+            one_shot: false,
+        }));
+        let zone = app.world_mut().spawn((EntityId::new("zone"), zone, Transform::default())).id();
+        let guest = app.world_mut().spawn(EntityId::new("guest")).id();
+        go(&mut app, EngineMode::Play);
+        if first == EngineMode::Play {
+            // The change that is tested is the end of a pause.
+            go(&mut app, EngineMode::Paused);
+        }
+
+        app.world_mut().resource_mut::<Requested>().0 = Some(first);
+        app.world_mut().write_message(CollisionEvent3d::Started(guest, zone, CollisionEventFlags::empty()));
+        app.update();
+        let mut fired = 0;
+        let mut count = |app: &mut App| {
+            if let Some(mut runtime) = app.world_mut().get_resource_mut::<GameComponentRuntime>() {
+                fired += runtime.take_pending_events().iter().filter(|event| event.event_name == "zone_enter").count();
+            }
+        };
+        count(&mut app);
+        for &mode in changes {
+            app.world_mut().resource_mut::<Requested>().0 = Some(mode);
+            for _ in 0..3 {
+                app.update();
+                count(&mut app);
+            }
+        }
+        fired
+    }
+
+    #[test]
+    fn a_contact_in_the_frame_of_a_change_of_mode_counts_once() {
+        use EngineMode::{Edit, Paused, Play};
+        assert_eq!(zone_fires(Paused, &[Play]), 1, "it began as the game was paused");
+        assert_eq!(zone_fires(Paused, &[Play, Paused, Play]), 1, "a second pause must not repeat it");
+        assert_eq!(zone_fires(Play, &[Paused, Play]), 1, "it began as the game went on");
+        assert_eq!(zone_fires(Edit, &[Play]), 0, "it belongs to the game that was stopped");
+    }
+
+    /// Bevy runs systems that nothing orders in any order, so the test above can pass by
+    /// luck. An order is there when its opposite makes a circle.
+    #[test]
+    fn the_mode_changes_after_everything_that_plays() {
+        let has_circle = |opposite: fn(&mut App)| {
+            let mut app = game();
+            app.init_resource::<Requested>()
+                .add_systems(Update, change_mode.in_set(ModeRestoreSet));
+            opposite(&mut app);
+            app.world_mut().schedule_scope(Update, |world, schedule| schedule.initialize(world).is_err())
+        };
+        assert!(!has_circle(|_| {}));
+        assert!(has_circle(|app| {
+            app.configure_sets(Update, ModeRestoreSet.before(system_track_collisions));
+        }));
+        assert!(has_circle(|app| {
+            app.configure_sets(Update, ModeRestoreSet.before(system_dialogue_trigger));
+        }));
+        assert!(has_circle(|app| {
+            app.configure_sets(Update, ModeRestoreSet.before(PlaySystemSet));
+        }));
+        assert!(has_circle(|app| {
+            app.configure_sets(Update, ModeRestoreSet.after(init_game_component_runtime));
+        }));
+        assert!(has_circle(|app| {
+            app.configure_sets(Update, ModeRestoreSet.after(ModeFollowSet));
+        }));
+    }
+
+    /// A key that goes down must count in the same frame. Tested as above: in the whole
+    /// game, the opposite order makes a circle.
+    #[test]
+    fn the_input_is_read_before_the_systems_that_act_on_it() {
+        use crate::core::input::capture_input;
+        #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+        struct Between;
+        let has_circle = |opposite: fn(&mut App)| {
+            let mut app = crate::core::schedule_smoke::build_full_app();
+            opposite(&mut app);
+            app.world_mut().schedule_scope(Update, |world, schedule| schedule.initialize(world).is_err())
+        };
+        assert!(!has_circle(|_| {}));
+        assert!(has_circle(|app| {
+            app.configure_sets(Update, Between.after(super::system_character_controller).before(capture_input));
+        }));
+        assert!(has_circle(|app| {
+            app.configure_sets(Update, Between.after(system_dialogue_trigger).before(capture_input));
+        }));
+    }
+
+    /// Physics reports the contacts of its last step in the first paused frame.
+    #[test]
+    fn a_contact_that_changes_as_the_game_pauses_counts_after_it() {
+        let mut app = game();
+        let player = app.world_mut().spawn(EntityId::new("a")).id();
+        let zone = app.world_mut().spawn(EntityId::new("b")).id();
+        let lava = app.world_mut().spawn(EntityId::new("c")).id();
+        let pair = |other: &str| ("a".to_string(), other.to_string());
+        app.insert_resource(EngineMode::Play);
+        app.update();
+        app.world_mut().write_message(CollisionEvent3d::Started(player, lava, CollisionEventFlags::empty()));
+        app.update();
+        assert!(app.world().resource::<GameComponentRuntime>().active_collisions.contains(&pair("c")));
+
+        app.insert_resource(EngineMode::Paused);
+        app.world_mut().write_message(CollisionEvent3d::Stopped(player, lava, CollisionEventFlags::empty()));
+        app.world_mut().write_message(CollisionEvent3d::Started(player, zone, CollisionEventFlags::empty()));
+        for _ in 0..5 {
+            app.update();
+        }
+        app.insert_resource(EngineMode::Play);
+        app.update();
+        let runtime = app.world().resource::<GameComponentRuntime>();
+        assert!(!runtime.active_collisions.contains(&pair("c")), "the player still takes damage");
+        // New in this frame, which is what a trigger zone looks for.
+        assert!(runtime.active_collisions.contains(&pair("b")));
+        assert!(!runtime.prev_collisions.contains(&pair("b")));
     }
 }
 
