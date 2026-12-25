@@ -20,12 +20,6 @@ import { createSliceStore } from '@/stores/slices/__tests__/sliceTestTemplate';
 vi.mock('@/stores/editorStore', () => ({ useEditorStore: vi.fn(() => ({})) }));
 vi.mock('../PixelArtEditor', () => ({ PixelArtEditor: () => null }));
 
-vi.mock('lucide-react', () => ({
-  X: (props: Record<string, unknown>) => <span data-testid="x-icon" {...props} />,
-  Image: (props: Record<string, unknown>) => <span data-testid="image-icon" {...props} />,
-  Pencil: (props: Record<string, unknown>) => <span data-testid="pencil-icon" {...props} />,
-}));
-
 vi.mock('@/lib/toast', () => ({
   showError: vi.fn(),
   showPersistentError: vi.fn(),
