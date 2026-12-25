@@ -59,11 +59,12 @@ fn scene(app: &mut App) -> Scene {
     app.update();
     let world = app.world_mut();
     let name = |e: Entity| world.get::<EntityId>(e).expect("has an id").0.clone();
+    let shown = |e: &Entity| world.get::<EntityId>(*e).is_some();
     let mut query = world.try_query::<(&EntityId, &GlobalTransform, Option<&ChildOf>, Option<&Children>)>().unwrap();
     let mut scene: Scene = query
         .iter(world)
         .map(|(id, pose, parent, children)| {
-            let children = children.map(|c| c.iter().map(name).collect()).unwrap_or_default();
+            let children = children.map(|c| c.iter().filter(shown).map(name).collect()).unwrap_or_default();
             (id.0.clone(), parent.map(|p| name(p.parent())), children, pose.to_matrix())
         })
         .collect();
@@ -217,6 +218,10 @@ fn the_geometry_of_a_nested_source_is_placed_where_the_object_is_in_the_world() 
 #[test]
 fn a_source_under_another_source_is_recorded_as_deleted_and_not_as_moved() {
     let mut app = app();
+    // A hidden part has no place, for the children that move either.
+    let table = find(&mut app, "table");
+    let hidden = app.world_mut().spawn(Transform::default()).id();
+    app.world_mut().entity_mut(table).insert_children(0, &[hidden]);
     merge(&mut app, &["table", "leg"], true, false);
     let action = app.world_mut().resource_mut::<HistoryStack>().pop_undo();
     let Some(UndoableAction::CombineMeshes { replaced, .. }) = action else { panic!("no merge was recorded") };
@@ -231,8 +236,8 @@ fn put_under(app: &mut App, child: &str, parent: &str) {
     app.world_mut().entity_mut(child).insert(ChildOf(parent));
 }
 
-/// Moving an object is not a history step, so the old parent of a child can be under
-/// that child when the merge is undone. A scene with a loop cannot be opened.
+/// A move that was not recorded: the old parent of a child can be under that child when
+/// the merge is undone. A scene with a loop cannot be opened.
 #[test]
 fn undo_makes_no_loop_when_the_old_parent_is_under_the_child_now() {
     for cut in [false, true] {
@@ -278,11 +283,45 @@ fn a_delete_ends_when_the_hierarchy_has_a_loop() {
     for (child, parent) in [(a, b), (b, c), (c, b)] {
         world.entity_mut(child).insert(ChildOf(parent));
     }
-    let trees = world.run_system_once(move |tree: Query<(Option<&ChildOf>, Option<&Children>)>| collect_trees(&[a], &tree, |_| true));
+    let trees = world.run_system_once(move |tree: Query<(Option<&ChildOf>, Option<&Children>)>| collect_trees(&[a], &tree, |_| true, |_| true));
     assert_eq!(trees.unwrap().len(), 1);
     let pose = world.run_system_once(move |tree: SourceHierarchy| tree.world_transform(a));
     assert_eq!(pose.unwrap(), Transform::default());
     despawn_recorded(&mut world.commands(), vec!["a".into(), "b".into(), "c".into()]);
     world.flush();
     assert_eq!(world.query::<&EntityId>().iter(&world).count(), 0);
+}
+
+/// A move of the author is a step too (#10680), and both count places alike: without the
+/// hidden parts, which are made anew.
+#[test]
+fn a_child_that_was_moved_out_of_the_result_goes_back_with_the_merge() {
+    use crate::core::pending_commands::{PendingCommands, ReparentRequest};
+    use crate::core::reparent::apply_reparent_requests;
+    for cut in [false, true] {
+        let mut app = app();
+        app.init_resource::<PendingCommands>();
+        for parent in ["floor", "table"] {
+            let parent = find(&mut app, parent);
+            let hidden = app.world_mut().spawn(Transform::default()).id();
+            app.world_mut().entity_mut(parent).insert_children(0, &[hidden]);
+        }
+        let mut scenes = vec![scene(&mut app)];
+        merge(&mut app, &["table", "chair"], true, cut);
+        scenes.push(scene(&mut app));
+        for (id, parent, index) in [("leg", Some("rug"), None), ("cloth", Some("result"), Some(0)), ("vase", None, None)] {
+            app.world_mut().resource_mut::<PendingCommands>().queue_reparent(ReparentRequest {
+                entity_id: id.into(), new_parent_id: parent.map(str::to_string), insert_index: index, request_id: None,
+            });
+            app.world_mut().run_system_once(apply_reparent_requests).unwrap();
+            scenes.push(scene(&mut app));
+        }
+        assert_eq!(entry(&scenes[4], "result").2, ["cloth"]);
+        for before in scenes.iter().rev().skip(1) {
+            assert_same(&undo(&mut app), before);
+        }
+        for after in &scenes[1..] {
+            assert_same(&redo(&mut app), after);
+        }
+    }
 }
