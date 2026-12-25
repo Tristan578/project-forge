@@ -84,6 +84,59 @@ describe('actual engine backend reporting', () => {
     expect(engine.getActiveEngineBackend()).toBe('webgl2');
   });
 
+  // #10688. Both engines are the same size, and the line that broke would have to carry the other one too.
+  it('does not download the other engine when the connection broke, and says so in plain words', async () => {
+    const { DownloadFailedError, DOWNLOAD_FAILED_MESSAGE } = await import('@/lib/wasm/steadyDownload');
+    const { fetchWasmWithMetrics } = await import('@/lib/monitoring/cdnAnalytics');
+    vi.mocked(fetchWasmWithMetrics).mockRejectedValue(new DownloadFailedError(new Error('stalled')));
+    const { result } = renderHook(() => engine.useEngine(EDITOR_CANVAS_ID));
+    await waitFor(() => expect(result.current.error?.message).toBe(DOWNLOAD_FAILED_MESSAGE));
+    expect(vi.mocked(fetchWasmWithMetrics).mock.calls.map(([, backend]) => backend)).not.toContain('webgl2');
+    vi.mocked(fetchWasmWithMetrics).mockImplementation(async () => new Response());
+  });
+
+  it('reports the broken download, not what the compiler makes of it', async () => {
+    const { fetchWasmWithMetrics } = await import('@/lib/monitoring/cdnAnalytics');
+    const { DownloadFailedError, DOWNLOAD_FAILED_MESSAGE } = await import('@/lib/wasm/steadyDownload');
+    vi.mocked(fetchWasmWithMetrics).mockImplementation(async (_url, _backend, _start, options) => {
+      options?.onFailed?.(new DownloadFailedError(new Error('stalled')));
+      return new Response();
+    });
+    gpuDownload.mockRejectedValue(new TypeError('Failed to execute compile'));
+    const { result } = renderHook(() => engine.useEngine(EDITOR_CANVAS_ID));
+    await waitFor(() => expect(result.current.error?.message).toBe(DOWNLOAD_FAILED_MESSAGE));
+    expect(glDownload).not.toHaveBeenCalled();
+    vi.mocked(fetchWasmWithMetrics).mockImplementation(async () => new Response());
+  });
+
+  it('starts over with a fresh manifest when another build is under the address, and only twice', async () => {
+    const { fetchWasmWithMetrics } = await import('@/lib/monitoring/cdnAnalytics');
+    const { DownloadChangedError, DOWNLOAD_FAILED_MESSAGE } = await import('@/lib/wasm/steadyDownload');
+    let broken = 1;
+    vi.mocked(fetchWasmWithMetrics).mockImplementation(async (_url, _backend, _start, options) => {
+      if (broken > 0) options?.onFailed?.(new DownloadChangedError('another file'));
+      return new Response();
+    });
+    gpuDownload.mockImplementation(async () => { if (broken > 0) { broken -= 1; throw new TypeError('compile'); } });
+    const first = renderHook(() => engine.useEngine(EDITOR_CANVAS_ID));
+    await waitFor(() => expect(first.result.current.isReady).toBe(true));
+    const calls = vi.mocked(fetchWasmWithMetrics).mock.calls;
+    expect(calls.map(([, backend]) => backend)).toEqual(['webgpu', 'webgpu']);
+    expect(calls[0][3]?.maxBytes).toBe(200_000_000);
+    // The manifest names the build, so it is asked for again each time.
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('manifest'))).toHaveLength(2);
+    first.unmount();
+    engine.resetEngine();
+
+    calls.length = 0;
+    broken = 99;
+    const second = renderHook(() => engine.useEngine(EDITOR_CANVAS_ID));
+    await waitFor(() => expect(second.result.current.error?.message).toBe(DOWNLOAD_FAILED_MESSAGE));
+    expect(calls.filter(([url]) => url.includes('/latest/'))).toHaveLength(3);
+    expect(glDownload).not.toHaveBeenCalled();
+    vi.mocked(fetchWasmWithMetrics).mockImplementation(async () => new Response());
+  });
+
   it('returns unknown after a ready engine crashes and after reset', async () => {
     const { result } = renderHook(() => engine.useEngine(EDITOR_CANVAS_ID));
     await waitFor(() => expect(result.current.isReady).toBe(true));

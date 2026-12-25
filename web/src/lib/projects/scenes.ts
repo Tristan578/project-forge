@@ -172,7 +172,11 @@ export async function saveProject(userId: string, tier: SceneStorageTier, projec
   const frees = sql`COALESCE((
     SELECT GREATEST(s.byte_size, ${MIN_ROW_BYTES}::integer) FROM project_scenes s
     WHERE s.project_id = p.id AND s.version = ${lastOpen} AND s.version <> ${openVersion}
-      AND s.version NOT IN (SELECT jsonb_array_elements_text(${others}::jsonb))), 0)`;
+      AND s.version NOT IN (SELECT jsonb_array_elements_text(${others}::jsonb))
+      -- Without a list the stored one stays, and another scene in it can have the same content.
+      AND (${list}::jsonb IS NOT NULL OR NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(p.scenes->'items') AS item
+        WHERE item->>'id' IS DISTINCT FROM ${openId}::text AND item->>'version' = s.version))), 0)`;
   // Someone who has less than they store, after a change of plan, can still save what does not add to it.
   const fits = sql`(${used} - ${frees} + ${adds} <= ${limit}::integer OR ${adds} <= ${frees})`;
   // Without a list, only the time shows that a server from before has saved, or that the project was
