@@ -475,3 +475,22 @@ fn deleted_objects_return_to_their_rows_at_the_top_level() {
     redo(&mut world);
     assert_eq!(shown_roots(&mut world), ["d", "a"]);
 }
+
+#[test]
+fn undo_survives_a_parent_that_is_removed_before_the_children_are_attached() {
+    use crate::core::entity_tree::attach_restored;
+    use crate::core::history::DeletedEntity;
+    let mut world = base_world();
+    let parent = spawn(&mut world, "parent", 0.0, None);
+    let child = spawn(&mut world, "child", 0.0, None);
+    let mut snapshot = EntitySnapshot::new(
+        "child".into(), EntityType::Cube, "child".into(), TransformSnapshot::from(&Transform::default()),
+    );
+    snapshot.parent_id = Some("parent".into());
+    let deleted = [DeletedEntity { snapshot, sibling_index: Some(0), world_transform: None }];
+    world.commands().entity(parent).despawn();
+    attach_restored(&mut world.commands(), &deleted, &[("child", child)].into(), |_| Some(parent));
+    world.flush();
+    assert_eq!(ids(&mut world), ["child"]);
+    assert_eq!(parent_of(&mut world, "child"), None);
+}
