@@ -654,22 +654,22 @@ describe('physicsJointHandlers', () => {
     });
 
     it('performs union with default deleteSources=true', async () => {
-      const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_union', {
+      const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_union', {
         entityIdA: 'a',
         entityIdB: 'b',
       });
       expect(result.success).toBe(true);
-      expect(dispatchCommand).toHaveBeenCalledWith('csg_union', { entityIdA: 'a', entityIdB: 'b', deleteSources: true });
+      expect(store.csgUnion).toHaveBeenCalledWith('a', 'b', true, undefined, expect.any(String));
     });
 
     it('performs union with deleteSources=false', async () => {
-      const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_union', {
+      const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_union', {
         entityIdA: 'a',
         entityIdB: 'b',
         deleteSources: false,
       });
       expect(result.success).toBe(true);
-      expect(dispatchCommand).toHaveBeenCalledWith('csg_union', { entityIdA: 'a', entityIdB: 'b', deleteSources: false });
+      expect(store.csgUnion).toHaveBeenCalledWith('a', 'b', false, undefined, expect.any(String));
     });
   });
 
@@ -680,13 +680,13 @@ describe('physicsJointHandlers', () => {
     });
 
     it('performs subtraction', async () => {
-      const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_subtract', {
+      const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_subtract', {
         entityIdA: 'a',
         entityIdB: 'b',
         deleteSources: false,
       });
       expect(result.success).toBe(true);
-      expect(dispatchCommand).toHaveBeenCalledWith('csg_subtract', { entityIdA: 'a', entityIdB: 'b', deleteSources: false });
+      expect(store.csgSubtract).toHaveBeenCalledWith('a', 'b', false, undefined, expect.any(String));
     });
   });
 
@@ -697,12 +697,12 @@ describe('physicsJointHandlers', () => {
     });
 
     it('performs intersection', async () => {
-      const { result, dispatchCommand } = await invokeHandler(physicsJointHandlers, 'csg_intersect', {
+      const { result, store } = await invokeHandler(physicsJointHandlers, 'csg_intersect', {
         entityIdA: 'a',
         entityIdB: 'b',
       });
       expect(result.success).toBe(true);
-      expect(dispatchCommand).toHaveBeenCalledWith('csg_intersect', { entityIdA: 'a', entityIdB: 'b', deleteSources: true });
+      expect(store.csgIntersect).toHaveBeenCalledWith('a', 'b', true, undefined, expect.any(String));
     });
   });
 
@@ -1003,8 +1003,8 @@ describe('physicsJointHandlers', () => {
         name: 'Combined',
       });
       expect(result.success).toBe(true);
-      expect(store.combineMeshes).toHaveBeenCalledWith(['a', 'b', 'c'], false, 'Combined');
-      expect((result.result as { message: string }).message).toContain('3');
+      expect(store.combineMeshes).toHaveBeenCalledWith(['a', 'b', 'c'], false, 'Combined', expect.any(String));
+      expect(result.result).toEqual({ message: 'Combine made "Result".', entityId: 'result' });
     });
   });
 });

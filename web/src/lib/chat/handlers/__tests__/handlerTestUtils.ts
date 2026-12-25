@@ -5,6 +5,13 @@ import { vi } from 'vitest';
 import { offerEngineAnswer } from '@/lib/engine/engineAnswers';
 import type { ObjectState } from '@/lib/engine/objectState';
 import type { ToolCallContext, ExecutionResult } from '../types';
+import { answerMeshOperation } from '@/lib/engine/meshOperations';
+
+/** The engine takes the command and answers it on an event. The request id comes last. */
+const meshOperationThatWorks = () => vi.fn((...args: unknown[]) => {
+  answerMeshOperation(args.at(-1) as string, { status: 'done', name: 'Result', entityId: 'result', leftOut: '', gone: 0 });
+  return { success: true };
+});
 
 /**
  * Creates a mock store with vi.fn() for all commonly used actions.
@@ -164,13 +171,13 @@ export function createMockStore(overrides: Record<string, unknown> = {}): ToolCa
     sculptTerrain: vi.fn(),
 
     // CSG / Procedural
-    csgUnion: vi.fn(),
-    csgSubtract: vi.fn(),
-    csgIntersect: vi.fn(),
+    csgUnion: meshOperationThatWorks(),
+    csgSubtract: meshOperationThatWorks(),
+    csgIntersect: meshOperationThatWorks(),
     extrudeShape: vi.fn(),
     latheShape: vi.fn(),
     arrayEntity: vi.fn(),
-    combineMeshes: vi.fn(),
+    combineMeshes: meshOperationThatWorks(),
 
     // Particle
     primaryParticle: null,
@@ -297,7 +304,9 @@ export async function invokeHandler(
 }> {
   // A tool that reads one object and gets no id reads the selected one. The `primary*`
   // values in `storeOverrides` are what the fake engine says that it has.
-  const store = createMockStore({ ...(/^(get_(?!selection)|list_)/.test(name) && { primaryId: 'selected' }), ...storeOverrides });
+  const store = createMockStore({ ...(/^(get_(?!selection)|list_)/.test(name) && { primaryId: 'selected' }),
+    // Without physics the tool sends nothing.
+    ...(name === 'update_physics' && { primaryPhysics: {} }), ...storeOverrides });
   // Returned as well as passed: handlers that dispatch straight to the engine
   // (e.g. `update_physics`, whose payload IS its behaviour) have nothing
   // observable on the store, so a suite that can only see `store` would have to

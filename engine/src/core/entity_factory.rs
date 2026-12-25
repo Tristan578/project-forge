@@ -8,12 +8,14 @@ use super::asset_manager::AssetRef;
 use super::audio::{AudioData, AudioEnabled};
 use super::csg;
 use super::entity_id::{EntityId, EntityName, EntityVisible};
-use super::entity_tree::{attach_restored, collect_trees, despawn_recorded, snapshot_to_restore, world_transform};
+use super::entity_tree::{
+    attach_restored, collect_trees, despawn_recorded, replace_sources, snapshot_to_restore, world_transform,
+};
 use super::game_camera::ActiveGameCamera;
 use super::terrain::{self, TerrainEnabled};
 use super::tilemap::TilemapEnabled;
 // Re-export history types for backward compatibility (bridge/mod.rs accesses these via entity_factory::)
-pub use super::history::{DeletedEntity, EntitySnapshot, HistoryStack, TransformSnapshot, UndoableAction};
+pub use super::history::{DeletedEntity, EntitySnapshot, HistoryStack, MovedChild, TransformSnapshot, UndoableAction};
 use super::lighting::LightData;
 use super::material::MaterialData;
 use super::particles::{ParticleData, ParticleEnabled};
@@ -1797,6 +1799,31 @@ struct MarkerState {
     physics2d: bool,
 }
 
+/// Respawn everything with its original id, then rebuild the hierarchy.
+///
+/// An object that is there already is left alone: a second one with the same id
+/// could not be told apart from it.
+fn restore_deleted(
+    deleted: &[DeletedEntity],
+    moved: &[MovedChild],
+    commands: &mut Commands,
+    query: &Query<(Entity, &EntityId, &mut Transform, &mut EntityName, &mut EntityVisible)>,
+    meshes: &mut ResMut<Assets<Mesh>>,
+    materials: &mut ResMut<Assets<StandardMaterial>>,
+) {
+    let live: HashMap<&str, Entity> = query.iter().map(|row| (row.1 .0.as_str(), row.0)).collect();
+    let coming_back: HashSet<&str> = deleted.iter().map(|d| d.snapshot.entity_id.as_str()).collect();
+    let mut restored: HashMap<&str, Entity> = HashMap::new();
+    for entry in deleted {
+        let id = entry.snapshot.entity_id.as_str();
+        if !live.contains_key(id) {
+            let snapshot = snapshot_to_restore(entry, |p| live.contains_key(p) || coming_back.contains(p));
+            restored.insert(id, spawn_from_snapshot(commands, meshes, materials, &snapshot, ResyncReport::Each));
+        }
+    }
+    attach_restored(commands, deleted, moved, &restored, |id| live.get(id).copied());
+}
+
 /// Execute undo for an action.
 fn execute_undo(
     action: &UndoableAction,
@@ -1861,20 +1888,7 @@ fn execute_undo(
             despawn_recorded(commands, vec![snapshot.entity_id.clone()]);
         }
         UndoableAction::Delete { deleted } => {
-            // Respawn everything with its original id, then rebuild the hierarchy.
-            // An object that is there already is left alone: a second one with the
-            // same id could not be told apart from it.
-            let live: HashMap<&str, Entity> = query.iter().map(|row| (row.1 .0.as_str(), row.0)).collect();
-            let coming_back: HashSet<&str> = deleted.iter().map(|d| d.snapshot.entity_id.as_str()).collect();
-            let mut restored: HashMap<&str, Entity> = HashMap::new();
-            for entry in deleted {
-                let id = entry.snapshot.entity_id.as_str();
-                if !live.contains_key(id) {
-                    let snapshot = snapshot_to_restore(entry, |p| live.contains_key(p) || coming_back.contains(p));
-                    restored.insert(id, spawn_from_snapshot(commands, meshes, materials, &snapshot, ResyncReport::Each));
-                }
-            }
-            attach_restored(commands, deleted, &restored, |id| live.get(id).copied());
+            restore_deleted(deleted, &[], commands, query, meshes, materials);
         }
         UndoableAction::Duplicate { snapshot, .. } => {
             // Delete the duplicated entity
@@ -2022,24 +2036,10 @@ fn execute_undo(
                 }
             }
         }
-        UndoableAction::CsgOperation {
-            source_a_snapshot,
-            source_b_snapshot,
-            result_snapshot,
-            sources_deleted,
-        } => {
-            // 1. Delete the result entity
+        UndoableAction::CsgOperation { replaced, result_snapshot } => {
+            // The sources take their children back from the result.
             despawn_recorded(commands, vec![result_snapshot.entity_id.clone()]);
-
-            // 2. Restore source entities if they were deleted
-            if *sources_deleted {
-                if let Some(ref snap_a) = source_a_snapshot {
-                    spawn_from_snapshot(commands, meshes, materials, snap_a, ResyncReport::Each);
-                }
-                if let Some(ref snap_b) = source_b_snapshot {
-                    spawn_from_snapshot(commands, meshes, materials, snap_b, ResyncReport::Each);
-                }
-            }
+            restore_deleted(&replaced.deleted, &replaced.moved, commands, query, meshes, materials);
         }
         UndoableAction::TerrainChange { entity_id, old_terrain, old_mesh_data, .. } => {
             // Restore old terrain data and rebuild mesh
@@ -2067,13 +2067,9 @@ fn execute_undo(
             // Delete all created array copies
             despawn_recorded(commands, created_snapshots.iter().map(|snap| snap.entity_id.clone()).collect());
         }
-        UndoableAction::CombineMeshes { source_snapshots, result_snapshot } => {
-            // Delete the combined result entity
+        UndoableAction::CombineMeshes { replaced, result_snapshot } => {
             despawn_recorded(commands, vec![result_snapshot.entity_id.clone()]);
-            // Restore source entities
-            for snap in source_snapshots {
-                spawn_from_snapshot(commands, meshes, materials, snap, ResyncReport::Each);
-            }
+            restore_deleted(&replaced.deleted, &replaced.moved, commands, query, meshes, materials);
         }
         UndoableAction::JointChange { entity_id, old_joint, .. } => {
             for (entity, eid, _, _, _) in query.iter() {
@@ -2611,20 +2607,9 @@ fn execute_redo(
                 }
             }
         }
-        UndoableAction::CsgOperation {
-            source_a_snapshot,
-            source_b_snapshot,
-            result_snapshot,
-            sources_deleted,
-        } => {
-            // 1. Delete source entities if they were originally deleted
-            if *sources_deleted {
-                let sources = [source_a_snapshot, source_b_snapshot];
-                despawn_recorded(commands, sources.into_iter().flatten().map(|snap| snap.entity_id.clone()).collect());
-            }
-
-            // 2. Restore the result entity from snapshot
-            spawn_from_snapshot(commands, meshes, materials, result_snapshot, ResyncReport::Each);
+        UndoableAction::CsgOperation { replaced, result_snapshot } => {
+            let result = spawn_from_snapshot(commands, meshes, materials, result_snapshot, ResyncReport::Each);
+            replace_sources(commands, replaced, result);
         }
         UndoableAction::TerrainChange { entity_id, new_terrain, new_mesh_data, .. } => {
             // Apply new terrain data and rebuild mesh
@@ -2654,11 +2639,9 @@ fn execute_redo(
                 spawn_from_snapshot(commands, meshes, materials, snap, ResyncReport::Each);
             }
         }
-        UndoableAction::CombineMeshes { source_snapshots, result_snapshot } => {
-            // Delete source entities
-            despawn_recorded(commands, source_snapshots.iter().map(|snap| snap.entity_id.clone()).collect());
-            // Re-create the combined result entity
-            spawn_from_snapshot(commands, meshes, materials, result_snapshot, ResyncReport::Each);
+        UndoableAction::CombineMeshes { replaced, result_snapshot } => {
+            let result = spawn_from_snapshot(commands, meshes, materials, result_snapshot, ResyncReport::Each);
+            replace_sources(commands, replaced, result);
         }
         UndoableAction::JointChange { entity_id, new_joint, .. } => {
             for (entity, eid, _, _, _) in query.iter() {
