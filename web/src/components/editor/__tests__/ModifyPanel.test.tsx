@@ -190,6 +190,25 @@ describe('ModifyPanel', () => {
     ]);
   });
 
+  it('leaves an object alone whose id the plan gives to a new one, and names the new one', async () => {
+    mockStore({ sceneGraph: { nodes: { tree: { name: 'Old oak', children: [] } } } });
+    vi.mocked(planModification).mockResolvedValue({
+      steps: [
+        { action: 'add', command: 'spawn_entity', component: 'object', changes: { id: 'tree', name: 'Crate', entityType: 'cube' } },
+        { action: 'remove', command: 'delete_entities', component: 'object', changes: { entityIds: ['tree'] } },
+      ],
+      affectedEntities: ['tree'], summary: 'A crate that goes', confidence: 1,
+    });
+    render(<ModifyPanel />);
+    fireEvent.change(screen.getByLabelText('What would you like to change?'), { target: { value: 'crate' } });
+    fireEvent.click(screen.getByText('Plan Changes'));
+    expect(await screen.findByText('Deletes "Crate".')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Apply Changes'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The new object could not be made. Plan the changes again.');
+    expect(screen.queryByText(/Old oak/)).toBeNull();
+    expect(runTool).not.toHaveBeenCalled();
+  });
+
   describe('with "Selected"', () => {
     const plan = (text = 'paint it') => {
       render(<ModifyPanel />);
