@@ -248,6 +248,7 @@ fn published_games_ignore_changes_to_game_components_and_to_nothing_else() {
         let is_published = cfg!(feature = "runtime");
         assert_eq!(scene.state(&samples).is_none(), is_published, "{component}");
         assert_eq!(scene.reports().is_empty(), is_published, "{component}");
+        assert_eq!(scene.0.world().resource::<HistoryStack>().can_undo(), !is_published, "{component}: no step of undo");
         assert!(scene.0.world().resource::<PendingCommands>().object_changes.is_empty(), "{component}: nothing piles up");
     }
 }
