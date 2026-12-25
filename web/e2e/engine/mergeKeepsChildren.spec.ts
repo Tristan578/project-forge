@@ -306,11 +306,16 @@ test('a detailed union says so on the screen before it starts @engine-smoke', as
     for (const [name, x] of [['Moon', 0], ['Sun', 0.5]] as const) {
       const entityId = spawnEntity('sphere', name, [x, x / 2, x / 4]);
       if (!entityId) throw new Error(`The engine did not spawn ${name}`);
-      // Large, because a cut of large balls takes longest.
-      window.__FORGE_DISPATCH!('update_transform', { entityId, scale: [5, 5, 5] });
     }
   });
   await expect.poll(() => parents(page), soon).toMatchObject({ Moon: null, Sun: null });
+  // Large, because a cut of large balls takes longest.
+  await page.evaluate(() => {
+    for (const { name, entityId } of Object.values((window.__EDITOR_STORE as Store).getState().sceneGraph.nodes)) {
+      if (['Moon', 'Sun'].includes(name)) window.__FORGE_DISPATCH!('update_transform', { entityId, scale: [5, 5, 5] });
+    }
+  });
+  await expect.poll(async () => (await saved(page)).Sun.transform, soon).toMatchObject({ scale: [5, 5, 5] });
 
   // Each frame notes whether the message can be read, and the end of the work is noted too.
   const seen = await page.evaluateHandle(() => {
