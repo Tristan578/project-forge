@@ -32,7 +32,7 @@ const inputSchema = z.object({}).passthrough();
 function describeUnwinnable(report: WinnabilityReport): string {
   const bullets = report.issues.map(issue => `• [${issue.code}] ${issue.message}`);
   return [
-    "This game can't be won yet, so the Play button will refuse it:",
+    "You can play this game, but it can't be won yet:",
     ...bullets,
     'Add or repair a win condition, then build again.',
   ].join('\n');
@@ -168,9 +168,9 @@ export const verifyExecutor: ExecutorDefinition = {
     }
 
     // Check 6: winnability — the only check whose answer the user acts on.
-    // Everything above is cosmetic; a scene that fails this one cannot be
-    // played at all, so it is the one finding that must fail the step.
-    // Orchestrator verification reads the same completionMode the Play gate
+    // Everything above is cosmetic; a scene that fails this one can be played
+    // but never won, so it is the one finding that must fail the step.
+    // Orchestrator verification reads the same completionMode the check in Play
     // does, so both surfaces agree on whether a win condition is required (#9901).
     const report = validateWinnability(sceneGraph, allGameComponents ?? {}, sceneGraph.completionMode);
     const winnabilityIssues = report.issues.map(issue => issue.code);

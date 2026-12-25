@@ -424,7 +424,7 @@ describe('formatWinnabilityMessage', () => {
     expect(message).toContain("This game can't be won yet:");
     expect(message).toContain('•');
     expect(message).toContain('no longer exists');
-    expect(message).toContain('ask me to add or repair it');
+    expect(message).toContain('set_game_part');
   });
 
   it('sanitizes a malicious goal entity id before it reaches the AI tool result', () => {

@@ -1,8 +1,8 @@
 /**
- * Pre-play winnability validator.
+ * Winnability validator.
  *
- * Before a game enters Play mode we check that it is *actually* winnable: that
- * a player can drive at least one win condition to completion. A scene with no
+ * Checks whether a game can be won: that a player can drive at least one win
+ * condition to completion. The answer is advice. It never blocks Play (#10668). A scene with no
  * win condition (the most common failure) can never be won, and a malformed
  * win condition — a goal that points at a deleted entity, a "collect all" with
  * nothing to collect — is just as dead.
@@ -24,7 +24,7 @@
  * gate's reachGoal pass is satisfied natively) or via the collision-script API
  * (`forge.physics.onCollisionEnter` -> `forge.game.win()`), which already works
  * today. We deliberately do NOT mark such scenes unwinnable: that would be a false
- * negative blocking legitimate scripted games. The structural check is the stable
+ * alarm about legitimate scripted games. The structural check is the stable
  * contract regardless of which delivery path fires.
  */
 
@@ -96,7 +96,7 @@ function evaluateCondition(
       // and also arrives from saved `.forge` scenes, so a value like
       // "constructor" or "toString" resolves off `Object.prototype`, reads as
       // truthy, and declares a scene winnable whose goal entity does not exist
-      // — a fail-OPEN in the one gate that stands in front of Play.
+      // — and nobody is told that the game cannot be won.
       if (!target || !Object.hasOwn(facts.sceneGraph.nodes, target)) {
         issues.push({
           code: 'GOAL_TARGET_MISSING',
@@ -152,8 +152,8 @@ function evaluateCondition(
       // builds, so the runtime value is not guaranteed to be a member. The
       // engine collapses anything it cannot parse to `Score` with a target it
       // never accrues (`game_components.rs` `_ => WinConditionType::Score`),
-      // which is unwinnable — so returning no issues here would hand the
-      // player exactly the scene this gate exists to stop (PF-1123 / #8542).
+      // which is unwinnable — so returning no issues here would leave
+      // the creator without the note that says so (PF-1123 / #8542).
       const shown = typeof data.conditionType === 'string' && data.conditionType
         ? safeLabel(data.conditionType)
         : 'unset';
@@ -203,8 +203,8 @@ export function validateWinnability(
 
   if (winConditions.length === 0) {
     // A sandbox/endless/narrative game is COMPLETE without a win condition —
-    // the creator chose that. Only win-mode (and legacy, defaulted) scenes are
-    // blocked here.
+    // the creator chose that. Only win-mode (and legacy, defaulted) scenes
+    // need one.
     if (!requiresWinCondition(completionMode)) {
       return { winnable: true, issues: [] };
     }
@@ -212,7 +212,7 @@ export function validateWinnability(
       winnable: false,
       issues: [{
         code: 'NO_WIN_CONDITION',
-        // The last sentence (#9998): the Play toast and the AI tool result both
+        // The last sentence (#9998): the assistant's tool results
         // carry this text, and it is where a creator of a goal-free game first
         // learns the requirement is a choice, not a rule.
         message: 'This scene has no win condition, so the game can never be won. Add a Win Condition component — for example "reach goal" tied to a goal entity, or "collect all" with collectible items. If the game is not meant to be won, set its completion mode to endless, sandbox or narrative instead.',
@@ -249,6 +249,6 @@ export function formatWinnabilityMessage(report: WinnabilityReport): string {
   return [
     "This game can't be won yet:",
     ...bullets,
-    'Fix the win condition above, then press Play again — or ask me to add or repair it for you.',
+    'It can still be played. To make it winnable, add or repair a win condition. If it needs no goal, set its completion mode to sandbox.',
   ].join('\n');
 }

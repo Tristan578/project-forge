@@ -7,7 +7,7 @@
  * Two creators, one field. The manual picker calls `setCompletionMode`; the AI
  * calls the `set_completion_mode` tool through the real chat executor. Both
  * must land on the same `sceneGraph.completionMode`, be refused with the same
- * words, and be judged identically by the two gates that read it: the Play
+ * words, and be judged identically by the two checks that read it: the Play
  * button (`gameSlice.play()`) and orchestrator verification
  * (`verify_all_scenes`). Then the value has to survive save and reopen through
  * the real SCENE_EXPORTED / loadScene / SCENE_LOADED handlers.
@@ -74,11 +74,12 @@ function verifyCtx(): ExecutorContext {
   };
 }
 
-/** Press Play. True when the gate let the `play` command through. */
-function pressPlay(): boolean {
+/** Press Play, which always starts. True when it found a way to win, or none is needed. */
+function playIsHappy(): boolean {
   dispatch.mockClear();
   useEditorStore.getState().play();
-  return dispatch.mock.calls.some(([command]) => command === 'play');
+  expect(dispatch.mock.calls.some(([command]) => command === 'play')).toBe(true);
+  return !useEditorStore.getState().noWayToWin;
 }
 
 async function verify(): Promise<{ success: boolean; codes: string[] }> {
@@ -119,10 +120,10 @@ describe.each(['manual', 'ai'] as const)('the %s surface', (surface) => {
     await expect(setMode(surface, mode)).resolves.toEqual({ ok: true });
 
     expect(useEditorStore.getState().sceneGraph.completionMode).toBe(mode);
-    const played = pressPlay();
+    const played = playIsHappy();
     const verified = await verify();
     if (mode === 'win') {
-      // Win mode with no goal: both gates refuse, for the same reason.
+      // Win mode with no goal: both say so, for the same reason.
       expect(played).toBe(false);
       expect(verified.success).toBe(false);
       expect(verified.codes).toEqual(['NO_WIN_CONDITION']);
@@ -166,7 +167,7 @@ describe('a win goal that is missing fails both gates in every mode', () => {
     });
     await setMode('ai', mode);
 
-    expect(pressPlay()).toBe(false);
+    expect(playIsHappy()).toBe(false);
     const verified = await verify();
     expect(verified.success).toBe(false);
     expect(verified.codes).toContain('GOAL_TARGET_MISSING');
@@ -190,7 +191,7 @@ describe('a manual correction survives a later targeted AI edit', () => {
 
     expect(useEditorStore.getState().sceneGraph.nodes.ball.name).toBe('Beach ball');
     expect(useEditorStore.getState().sceneGraph.completionMode).toBe('narrative');
-    expect(pressPlay()).toBe(true);
+    expect(playIsHappy()).toBe(true);
   });
 });
 
@@ -250,7 +251,7 @@ describe('save and reopen', () => {
 
   it.each(['manual', 'ai'] as const)('a sandbox scene with no goal set by the %s surface plays both before and after save/reopen', async (surface) => {
     await setMode(surface, 'sandbox');
-    expect(pressPlay()).toBe(true);
+    expect(playIsHappy()).toBe(true);
 
     const saved = exportScene(engineExport('Saved'));
     reopen(saved);
@@ -259,7 +260,7 @@ describe('save and reopen', () => {
     seedSceneWithoutGoal();
     useEditorStore.getState().hydrateCompletionMode(completionMode);
 
-    expect(pressPlay()).toBe(true);
+    expect(playIsHappy()).toBe(true);
     expect(await verify()).toEqual({ success: true, codes: [] });
   });
 
@@ -270,7 +271,7 @@ describe('save and reopen', () => {
 
     expect(useEditorStore.getState().sceneGraph.completionMode).toBeUndefined();
     seedSceneWithoutGoal();
-    expect(pressPlay()).toBe(false);
+    expect(playIsHappy()).toBe(false);
 
     // Resaving writes exactly what the engine exported: nothing added, nothing dropped.
     expect(exportScene(legacy)).toBe(legacy);

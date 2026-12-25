@@ -1,10 +1,10 @@
 /**
- * #10159 — the two versioned reference games must pass the pre-play gate.
+ * #10159 — the two versioned reference games must be winnable.
  *
- * `gameSlice.play()` runs `validateWinnability` and RETURNS without playing when
+ * `gameSlice.play()` runs `validateWinnability` and shows a note when
  * a scene is not winnable, honouring the scene's `completionMode`. Every
  * release journey that loads a reference game therefore depends on these two
- * fixtures staying winnable in `win` mode, and on the gate still refusing them
+ * fixtures staying winnable in `win` mode, and on the check still reporting them
  * once their win-condition entity is gone. Both halves are pinned here against
  * the fixture data itself, so a fixture edit that breaks either one fails in
  * this suite before it can fail a slow engine journey.
@@ -22,7 +22,7 @@ import {
   withoutEntity,
 } from '../../../../e2e/fixtures/reference-games/referenceGame';
 
-describe('reference games pass the pre-play winnability gate (#10159)', () => {
+describe('reference games can be won (#10159)', () => {
   it('covers exactly the 2D and 3D members of the qa-score3-v1 set', () => {
     // A registry that silently lost a member would make every loop below
     // vacuous for it, so the membership is asserted, not assumed.

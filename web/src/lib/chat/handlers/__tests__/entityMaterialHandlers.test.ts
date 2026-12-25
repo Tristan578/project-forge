@@ -693,14 +693,14 @@ describe('entityHandlers', () => {
       expect((result.result as { message: string }).message).toContain('play');
     });
 
-    it('loops back when in edit mode but the scene is not winnable', async () => {
+    it('plays and says so when the scene is not winnable', async () => {
       const { result, store } = await invokeHandler(entityHandlers, 'play', {}, {
         engineMode: 'edit',
-        // Default empty scene → no win condition → blocked with guidance.
+        // Default empty scene → no win condition.
       });
-      expect(result.success).toBe(false);
-      expect(result.error).toContain("can't be won");
-      expect(store.play).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ success: true, result: { winnable: false } });
+      expect(JSON.stringify(result.result)).toContain("can't be won");
+      expect(store.play).toHaveBeenCalled();
     });
 
     it('returns error when already in play mode', async () => {

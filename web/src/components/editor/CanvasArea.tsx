@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useViewport } from '@/hooks/useViewport';
 import { useEngineEvents } from '@/hooks/useEngineEvents';
 import { useScriptRunner } from '@/lib/scripting/useScriptRunner';
@@ -10,6 +10,7 @@ import { useEditorStore } from '@/stores/editorStore';
 import { useChatStore } from '@/stores/chatStore';
 import { getCanvasKeyMap, eventToKeyCombo } from '@/lib/workspace/keybindings';
 import { InitOverlay } from './InitOverlay';
+import { NoWayToWinNote } from './NoWayToWinNote';
 import { RenderErrorNotice } from './RenderErrorNotice';
 import { ViewPresetButtons } from './ViewPresetButtons';
 import { UICanvasOverlay } from './ui-builder/UICanvasOverlay';
@@ -49,11 +50,17 @@ const ACTION_COMMANDS: Record<string, (wasm: ReturnType<typeof getWasmModule>) =
   'zoom-out': (w) => w?.handle_command('orbit_camera', { deltaRadius: ZOOM_STEP }),
 };
 
+const isTextField = (element: Element | null) =>
+  element instanceof HTMLElement
+  && (element.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName));
+
 export function CanvasArea() {
   const { dimensions, isReady } = useViewport(CANVAS_ID);
   const hudElements = useEditorStore((s) => s.hudElements);
   const engineMode = useEditorStore((s) => s.engineMode);
   const gameWon = useEditorStore((s) => s.gameWon);
+  const noWayToWin = useEditorStore((s) => s.noWayToWin);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const rightPanelTab = useChatStore((s) => s.rightPanelTab);
 
   // Connect engine events to Zustand store
@@ -68,6 +75,15 @@ export function CanvasArea() {
 
   // Pointer lock for FirstPerson camera mouse look
   usePointerLock(CANVAS_ID);
+
+  // The engine hears keys only while the canvas has the focus, and Play is pressed on a
+  // button, so without this the keys did nothing until the view was clicked (#10668).
+  // Someone who is typing, such as to the assistant that started the game, keeps the focus.
+  useEffect(() => {
+    if (engineMode === 'play' && !isTextField(document.activeElement)) {
+      canvasRef.current?.focus({ preventScroll: true });
+    }
+  }, [engineMode]);
 
   // Build key→action map from customizable registry (re-reads on each render
   // so localStorage changes take effect immediately)
@@ -104,6 +120,7 @@ export function CanvasArea() {
   return (
     <div className="relative h-full w-full overflow-hidden bg-zinc-900">
       <canvas
+        ref={canvasRef}
         id={CANVAS_ID}
         data-editor-region="canvas"
         tabIndex={isReady ? 0 : -1}
@@ -156,6 +173,10 @@ export function CanvasArea() {
             <p className="mt-1 text-sm text-zinc-400">Press Esc to return to the editor</p>
           </div>
         </div>
+      )}
+
+      {engineMode !== 'edit' && noWayToWin && (
+        <NoWayToWinNote onDismiss={() => canvasRef.current?.focus({ preventScroll: true })} />
       )}
 
       {/* UI Builder Canvas Overlay - visible in edit mode when UI tab active */}

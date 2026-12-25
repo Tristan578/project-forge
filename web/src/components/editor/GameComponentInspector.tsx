@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useId, useMemo, useState } from 'react';
 import { Badge, InlineAlert } from '@spawnforge/ui';
+import { ownEntry } from '@/lib/chat/handlers/types';
 import { useEditorStore, type GameComponentData, type DialogueTriggerData, GAME_COMPONENT_TYPES } from '@/stores/editorStore';
 import { useDialogueStore, listTrees } from '@/stores/dialogueStore';
 import { ChevronDown, ChevronRight, Trash2, Plus } from 'lucide-react';
@@ -741,7 +742,10 @@ function DialogueTriggerSection({ data, onChange, onRemove }: DialogueTriggerSec
 export function GameComponentInspector() {
   const primaryId = useEditorStore((s) => s.primaryId);
   const projectType: ControllerProjectType = useEditorStore((s) => s.projectType);
-  const primaryGameComponents = useEditorStore((s) => s.primaryGameComponents);
+  // By object, not `primaryGameComponents`: the engine reports the components of a newly
+  // selected object before the selection reaches the store, so that copy missed them (#10668).
+  const primaryGameComponents = useEditorStore((s) =>
+    (s.primaryId ? ownEntry(s.allGameComponents, s.primaryId) : undefined));
   const addGameComponent = useEditorStore((s) => s.addGameComponent);
   const updateGameComponent = useEditorStore((s) => s.updateGameComponent);
   const removeGameComponent = useEditorStore((s) => s.removeGameComponent);

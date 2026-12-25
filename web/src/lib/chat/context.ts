@@ -251,8 +251,8 @@ export function buildSceneContext(state: EditorSnapshot): string {
   const mode = isCompletionMode(sceneGraph.completionMode) ? sceneGraph.completionMode : undefined;
   const modeLabel = mode ?? `${DEFAULT_COMPLETION_MODE} (default, not set)`;
   const modeRule = requiresWinCondition(mode)
-    ? 'Play requires a win condition the player can complete'
-    : 'Play does not require a win condition';
+    ? 'needs a win condition the player can complete'
+    : 'needs no win condition';
   sections.push(`## Current Scene State${sceneLabel}\nEntities: ${nodeCount}\nCompletion mode: ${modeLabel} — ${modeRule}`);
 
   if (nodeCount === 0) {

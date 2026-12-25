@@ -107,20 +107,6 @@ type PipelineState = {
 
 type StoreHandle = { __EDITOR_STORE: { getState: () => PipelineState } };
 
-/** The chat surface the pre-play winnability gate writes its refusal into.
- *  `forge-globals.d.ts` declares `__CHAT_STORE` as `unknown`, so the shape has
- *  to be named here the same way `StoreHandle` names the editor store's. */
-type ChatHandle = {
-  __CHAT_STORE: {
-    getState: () => { messages: Array<{ role: string; content: string }> };
-  };
-};
-
-/** First line of `formatWinnabilityMessage` (`lib/playMode/winnabilityValidator.ts`),
- *  which `gameSlice.play()` hands to `surfaceWinnabilityMessage` before returning.
- *  NOT the `verifyExecutor` wording — that sentence is a different one. */
-const WINNABILITY_REFUSAL = "This game can't be won yet:";
-
 /**
  * The plan has at most three approval gates (`gate_plan`, `gate_assets`,
  * `gate_final` — planBuilder.ts). The cap is a real bound, not a guess: it stops
@@ -417,7 +403,7 @@ test.describe('Pipeline through the live engine @engine @engine-smoke', () => {
     expectNoEngineRejections(engineConsole);
   });
 
-  test('a game with nothing in the world fails verification and Play refuses', async ({
+  test('a game with nothing in the world fails verification, and Play starts and says so', async ({
     page,
   }) => {
     await stubPipelineRoutes(page, emptyWorldGdd);
@@ -448,36 +434,16 @@ test.describe('Pipeline through the live engine @engine @engine-smoke', () => {
       `verify_all_scenes did not fail: ${JSON.stringify(verify)}`
     ).toBe(true);
 
-    // The pre-play winnability gate (#8542) returns BEFORE dispatching, so the
-    // engine is never asked to change mode and stays in edit.
-    const playStatus = page.getByRole('status').filter({ hasText: 'Playing' });
+    // Play never refuses (#10668). The game runs, with a note that it cannot be won.
     const playBtn = page.locator('button[aria-label="Play"]');
     await expect(playBtn).toBeVisible({ timeout: E2E_TIMEOUT_ELEMENT_MS });
     await playBtn.click();
+    await expect(page.getByRole('status').filter({ hasText: 'Playing' })).toBeVisible({ timeout: E2E_TIMEOUT_INTERACTION_MS });
+    await expect(page.getByText('there is no way to win yet')).toBeVisible();
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    await page.waitForFunction(() => (window as unknown as StoreHandle).__EDITOR_STORE.getState().engineMode === 'edit');
 
-    // Wait on the POSITIVE signal the refusal produces, not on the absence of a
-    // transition. `play()` calls `surfaceWinnabilityMessage` before returning,
-    // which appends a `role: 'system'` message to the chat store through a
-    // DYNAMIC `import('@/stores/chatStore')` — hence a waitForFunction rather
-    // than a synchronous read. Sleeping and asserting nothing happened would
-    // pass just as readily against a dead engine or an unwired button.
-    await page.waitForFunction(
-      (needle) => {
-        const chat = (window as unknown as ChatHandle).__CHAT_STORE;
-        return (chat?.getState().messages ?? []).some(
-          (m) => m.role === 'system' && m.content.includes(needle)
-        );
-      },
-      WINNABILITY_REFUSAL,
-      { timeout: E2E_TIMEOUT_INTERACTION_MS }
-    );
-
-    // Only now is "still in edit" meaningful: the gate demonstrably ran.
-    await expect(playStatus).toHaveCount(0);
-    expect((await readOutcome(page)).engineMode).toBe('edit');
-
-    // ...and the refusal was a decision, not a casualty. A crashed WASM
-    // instance would satisfy everything above, so make the engine do real work:
+    // The engine still answers after Stop. Make it do real work:
     // `spawn_entity` is queued in Rust and only reaches `sceneGraph.nodes` when
     // the engine emits SCENE_GRAPH_UPDATE back. (`cube` is lowercase because
     // `EntityType::from_str` is — a wrong spelling would be a hard reject, which

@@ -65,7 +65,7 @@ export interface ReferenceGame {
   version: number;
   description: string;
   projectType: ProjectType;
-  /** The pre-play gate honours this; both games are goal-driven. */
+  /** The check for winning honours this; both games are goal-driven. */
   completionMode: CompletionMode;
   inputBindings: InputBinding[];
   entities: ReferenceEntity[];

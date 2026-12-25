@@ -451,6 +451,8 @@ export interface ObservedEntity {
     rotation: [number, number, number];
     scale: [number, number, number];
   };
+  /** Whether the object was ever given 3D physics, even if that is switched off now. */
+  hasPhysics?: boolean;
 }
 
 /**

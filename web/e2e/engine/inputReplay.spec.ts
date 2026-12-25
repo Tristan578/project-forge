@@ -200,7 +200,7 @@ test.describe('Runtime input replay on the pinned clock @engine @engine-smoke', 
         }
         for (const binding of fx.inputBindings) state.setInputBinding(binding);
         // A collectAll win condition on the one collectible makes the scene
-        // winnable so the pre-play gate (#8542) admits Play.
+        // winnable, so that Play shows no note about it (#10668).
         state.addGameComponent(ids[fx.entities[1].id], {
           type: 'winCondition',
           winCondition: { conditionType: 'collectAll', targetScore: null, targetEntityId: null },

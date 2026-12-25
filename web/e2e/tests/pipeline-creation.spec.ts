@@ -694,10 +694,7 @@ test.describe('Pipeline Game Creation Journey @journey', () => {
     expect(result.nodeCount).toBeGreaterThan(5);
 
     // -----------------------------------------------------------------------
-    // Play. `gameSlice.play()` runs the winnability gate FIRST and returns
-    // before dispatching anything when the scene can never be won — so a
-    // recorded `play` command is the assertion that the generated game is
-    // winnable, not merely that a button exists.
+    // Play. It always starts, and shows a note when the game cannot be won (#10668).
     // -----------------------------------------------------------------------
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await page.locator('button[aria-label="Play"]').click();
@@ -708,9 +705,11 @@ test.describe('Pipeline Game Creation Journey @journey', () => {
     const names = commands.map((c) => c.command);
 
     expect(names).toContain('play');
+    expect(await page.evaluate(() => (window as unknown as { __EDITOR_STORE: { getState: () => { noWayToWin: boolean } } })
+      .__EDITOR_STORE.getState().noWayToWin)).toBe(false);
     // The game was built through the engine, not written straight into the
     // store: a body for every spawned role, a camera the engine renders
-    // through, and the win condition the winnability gate above depends on.
+    // through, and the win condition the check above depends on.
     expect(names).toContain('spawn_entity');
     expect(names).toContain('toggle_physics');
     expect(names).toContain('update_physics');

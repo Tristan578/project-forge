@@ -130,7 +130,7 @@ describe('editorStore', () => {
 
   afterEach(() => {
     // setCommandDispatcher wires the cross-slice winnability reader at the
-    // editorStore singleton; clear it so the gate can't leak across tests.
+    // editorStore singleton; clear it so the check can't leak across tests.
     setWinnabilityStateReader(null);
   });
 
@@ -458,8 +458,6 @@ describe('editorStore', () => {
     });
 
     it('play() dispatches play command when the scene is winnable', () => {
-      // play() now runs a pre-play winnability gate, so the dispatch only
-      // happens for a scene that can actually be won.
       useEditorStore.setState({
         sceneGraph: {
           nodes: {
@@ -479,12 +477,11 @@ describe('editorStore', () => {
       expect(mockDispatch).toHaveBeenCalledWith('play', {});
     });
 
-    it('play() blocks dispatch when the scene is not winnable', () => {
-      // Empty scene from beforeEach → no win condition → gate blocks entry.
-      const state = useEditorStore.getState();
-      state.play();
+    it('play() starts a game that cannot be won, and leaves a note (#10668)', () => {
+      useEditorStore.getState().play();
 
-      expect(mockDispatch).not.toHaveBeenCalledWith('play', {});
+      expect(mockDispatch).toHaveBeenCalledWith('play', {});
+      expect(useEditorStore.getState().noWayToWin).toBe(true);
     });
 
     it('stop() dispatches stop command', () => {

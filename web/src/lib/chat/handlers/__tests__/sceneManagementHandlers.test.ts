@@ -1580,7 +1580,7 @@ describe('set_completion_mode', () => {
       result: {
         mode: 'endless',
         changed: true,
-        message: 'Completion mode set to Endless. Score-chasing or survival with no final win. Play does not require a win condition.',
+        message: 'Completion mode set to Endless. Go for a high score or survive as long as you can. There is no final win.',
       },
     });
     expect(real.getState().sceneGraph.completionMode).toBe('endless');
