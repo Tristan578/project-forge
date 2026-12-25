@@ -1,0 +1,181 @@
+// @vitest-environment jsdom
+/**
+ * What the Inspector says about the selected object must belong to that object, also
+ * when it has none of it (#10665). Driven with the events the engine sends: one for the
+ * selection, then one for each component the object HAS, all in one task.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { useEditorStore } from '@/stores/editorStore';
+import { useEngineEvents } from '@/hooks/useEngineEvents';
+import { PhysicsInspector } from '@/components/editor/PhysicsInspector';
+import { unreportedObject } from '../selectedObject';
+
+const PHYSICS = {
+  bodyType: 'fixed', colliderShape: 'auto', restitution: 0.3, friction: 0.5, density: 1, gravityScale: 1,
+  lockTranslationX: false, lockTranslationY: false, lockTranslationZ: false,
+  lockRotationX: false, lockRotationY: false, lockRotationZ: false, isSensor: false,
+};
+const JOINT = {
+  jointType: 'fixed', connectedEntityId: 'full', anchorSelf: [0, 0, 0], anchorOther: [0, 0, 0],
+  axis: [0, 1, 0], limits: null, motor: null,
+};
+
+type EngineEvent = { type: string; payload: Record<string, unknown> };
+const about = (entityId: string, type: string, payload: object): EngineEvent => ({ type, payload: { entityId, ...payload } });
+
+/** Every report the engine can make about a selected object. */
+const everyReport = (id: string): EngineEvent[] => [
+  about(id, 'TRANSFORM_CHANGED', { position: [1, 2, 3], rotation: [0, 0, 0], scale: [1, 1, 1] }),
+  about(id, 'MATERIAL_CHANGED', { baseColor: [1, 0, 0, 1] }),
+  about(id, 'LIGHT_CHANGED', { lightType: 'point' }),
+  about(id, 'PHYSICS_CHANGED', { ...PHYSICS, enabled: true }),
+  about(id, 'JOINT_CHANGED', JOINT),
+  about(id, 'SCRIPT_CHANGED', { script: { source: 'x', enabled: true, template: null } }),
+  about(id, 'PARTICLE_CHANGED', { particle: { preset: 'fire' }, enabled: true }),
+  about(id, 'SHADER_CHANGED', { data: { shaderType: 'toon' } }),
+  about(id, 'ANIMATION_STATE_CHANGED', { availableClips: [{ name: 'Walk' }] }),
+  about(id, 'ANIMATION_LIST_CHANGED', { availableClips: [{ name: 'Walk' }] }),
+  about(id, 'ANIMATION_CLIP_CHANGED', { duration: 1, tracks: [] }),
+  about(id, 'GAME_COMPONENT_CHANGED', { components: [{ type: 'collectible', value: 1, destroyOnCollect: true, pickupSoundAsset: null, rotateSpeed: 90 }] }),
+];
+
+/** The fields that describe the selected object, found in the store and not listed here. */
+function selectedObjectFields(): string[] {
+  const named = Object.keys(useEditorStore.getInitialState())
+    .filter((key) => /^primary[A-Z]/.test(key) && key !== 'primaryId' && key !== 'primaryName');
+  return [...named, 'physicsEnabled', 'particleEnabled'];
+}
+
+const values = () => {
+  const state = useEditorStore.getState() as unknown as Record<string, unknown>;
+  return Object.fromEntries(selectedObjectFields().map((key) => [key, state[key]]));
+};
+
+describe('the selected object', () => {
+  let send: (event: EngineEvent) => void;
+  const handleCommand = vi.fn(() => ({ success: true }));
+
+  /** One frame of the engine: it says what is selected, then what that object has. */
+  const engineSelects = async (id: string | null, reports: EngineEvent[]) => {
+    send({ type: 'SELECTION_CHANGED', payload: { selectedIds: id ? [id] : [], primaryId: id, primaryName: id } });
+    reports.forEach(send);
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+
+  beforeEach(() => {
+    useEditorStore.setState(useEditorStore.getInitialState(), true);
+    handleCommand.mockClear();
+    renderHook(() => useEngineEvents({
+      wasmModule: {
+        set_event_callback: (callback) => { send = callback as typeof send; },
+        handle_command: handleCommand,
+      },
+    }));
+  });
+  afterEach(cleanup);
+
+  const EMPTY = Object.fromEntries(selectedObjectFieldsAtStart());
+  function selectedObjectFieldsAtStart(): Array<[string, unknown]> {
+    const initial = useEditorStore.getInitialState() as unknown as Record<string, unknown>;
+    return selectedObjectFields().map((key) => [key, initial[key]]);
+  }
+
+  it('is forgotten field by field: no field that describes it is missing from the list', () => {
+    expect(Object.keys(unreportedObject(null, {})).sort()).toEqual([...selectedObjectFields(), 'describedId'].sort());
+  });
+
+  it.each([
+    ['clicked in the view', () => {}],
+    ['clicked in the hierarchy', () => useEditorStore.getState().selectEntity('bare', 'replace')],
+  ])('shows nothing of the last object when it has none of it, %s', async (_name, click) => {
+    await engineSelects('full', everyReport('full'));
+    for (const [key, value] of Object.entries(values())) {
+      expect(value, `the first object must show its ${key}, or this test proves nothing`).not.toEqual(EMPTY[key]);
+    }
+
+    click();
+    await engineSelects('bare', []);
+
+    expect(values()).toEqual(EMPTY);
+    expect(useEditorStore.getState().describedId).toBe('bare');
+    // Whatever its name: nothing else in the store may still hold what the reports wrote,
+    // except the records that keep a value for each object by its id.
+    const initial = useEditorStore.getInitialState() as unknown as Record<string, unknown>;
+    const left = Object.entries(useEditorStore.getState())
+      .filter(([key, value]) => typeof value !== 'function' && JSON.stringify(value) !== JSON.stringify(initial[key]))
+      .map(([key]) => key);
+    expect(left.filter((key) => !/^(selectedIds|primaryId|primaryName|describedId|all[A-Z]\w+)$/.test(key))).toEqual([]);
+  });
+
+  it.each([
+    ['clicked in the view', () => {}],
+    ['clicked in the hierarchy', () => useEditorStore.getState().selectEntity('full', 'replace')],
+  ])('shows everything it has, %s', async (_name, click) => {
+    await engineSelects('bare', []);
+    click();
+    await engineSelects('full', everyReport('full'));
+    for (const [key, value] of Object.entries(values())) expect(value, key).not.toEqual(EMPTY[key]);
+  });
+
+  it('shows what is already known about its script and game parts when the engine does not repeat it', async () => {
+    everyReport('full').forEach(send);
+    await engineSelects('bare', []);
+    await engineSelects('full', []);
+    expect(useEditorStore.getState().primaryScript?.source).toBe('x');
+    expect(useEditorStore.getState().primaryGameComponents).toHaveLength(1);
+  });
+
+  it('is not changed by a report or an edit that is about another object', async () => {
+    await engineSelects('bare', []);
+    await Promise.all(everyReport('full').map(async (event) => send(event)));
+    const store = useEditorStore.getState();
+    store.updatePhysics('full', PHYSICS as Parameters<typeof store.updatePhysics>[1]);
+    store.updateMaterial('full', { baseColor: [1, 0, 0, 1] } as Parameters<typeof store.updateMaterial>[1]);
+    store.updateLight('full', { lightType: 'point' } as Parameters<typeof store.updateLight>[1]);
+    await Promise.resolve();
+    expect(values()).toEqual(EMPTY);
+  });
+
+  it('shows nothing of the last object when another is clicked during Play, which the engine does not answer', async () => {
+    await engineSelects('full', everyReport('full'));
+    useEditorStore.setState({ engineMode: 'play' });
+    useEditorStore.getState().selectEntity('bare', 'replace');
+    expect(values()).toEqual(EMPTY);
+  });
+
+  it('ignores a report that comes before the engine has answered the click', async () => {
+    await engineSelects('full', everyReport('full'));
+    useEditorStore.getState().selectEntity('bare', 'replace');
+    const before = useEditorStore.getState().primaryPhysics;
+    send(about('bare', 'PHYSICS_CHANGED', { ...PHYSICS, enabled: true }));
+    await Promise.resolve();
+    expect(useEditorStore.getState().describedId).toBe('full');
+    // Checked here: the engine's answer below empties the fields in any case.
+    expect(useEditorStore.getState().primaryPhysics).toBe(before);
+    await engineSelects('bare', []);
+    expect(values()).toEqual(EMPTY);
+  });
+
+  it('keeps its own name after a Ctrl+click took another object out of the selection', async () => {
+    const node = (id: string, name: string) => ({ entityId: id, name, parentId: null, children: [], components: [], visible: true });
+    useEditorStore.setState({
+      sceneGraph: { nodes: { a: node('a', 'Ground'), b: node('b', 'Player') }, rootIds: ['a', 'b'] },
+    });
+    // The engine sends the name of the object that was clicked, which is no longer selected.
+    send({ type: 'SELECTION_CHANGED', payload: { selectedIds: ['a'], primaryId: 'a', primaryName: 'Player' } });
+    await Promise.resolve();
+    expect(useEditorStore.getState().primaryName).toBe('Ground');
+  });
+
+  it('can be given physics after an object that has physics was selected', async () => {
+    await engineSelects('full', everyReport('full'));
+    await engineSelects('bare', []);
+    render(<PhysicsInspector />);
+    const box = screen.getAllByRole('checkbox')[0] as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(handleCommand).toHaveBeenCalledWith('toggle_physics', { entityId: 'bare', enabled: true });
+  });
+});
