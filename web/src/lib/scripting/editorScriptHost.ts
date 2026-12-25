@@ -306,7 +306,9 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
   let level: ReturnType<typeof openEditorLevel> | null = null;
   let loading: ReturnType<typeof setTimeout> | undefined;
   const endLoading = () => {
+    if (loading === undefined) return;
     clearTimeout(loading);
+    loading = undefined;
     dismissToast(LOADING_LEVEL);
   };
   // The hierarchy shows the scene that plays. That of the open scene is not back yet when a
