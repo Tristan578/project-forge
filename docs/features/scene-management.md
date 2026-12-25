@@ -53,7 +53,7 @@ Double-click an entity name in the Hierarchy, or use the name field in the Inspe
 
 ### MCP Commands
 ```json
-{"command": "reparent_entity", "params": {"entityId": "entity_2", "newParentId": "entity_1"}}
+{"command": "reparent_entity", "params": {"entityId": "entity_2", "newParentId": "entity_1", "insertIndex": 0}}
 {"command": "set_visibility", "params": {"entityId": "entity_1", "visible": false}}
 {"command": "select_entity", "params": {"entityId": "entity_1"}}
 ```
@@ -61,7 +61,7 @@ Double-click an entity name in the Hierarchy, or use the name field in the Inspe
 ## Querying the Scene
 ```json
 {"command": "get_scene_graph", "params": {}}
-{"command": "get_entity_info", "params": {"entityId": "entity_1"}}
+{"command": "get_entity_details", "params": {"entityId": "entity_1"}}
 {"command": "get_selection", "params": {}}
 ```
 
