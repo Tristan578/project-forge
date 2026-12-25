@@ -322,6 +322,15 @@ test.describe('Pipeline through the live engine @engine @engine-smoke', () => {
       window.__FORGE_DISPATCH?.('spawn_entity', { id: 'own-rock', entityType: 'cube', name: 'Own Rock' })
     );
     await expect.poll(hasOwnRock).toBe(true);
+    // And the build begins while a game runs, which must neither be stored as the creator's scene,
+    // nor take the new game with it when it stops (#10746).
+    const mode = () =>
+      page.evaluate(() => (window as unknown as StoreHandle).__EDITOR_STORE.getState().engineMode);
+    await page.evaluate(() => window.__FORGE_DISPATCH?.('play', {}));
+    await expect.poll(mode).toBe('play');
+    await page.evaluate(() =>
+      window.__FORGE_DISPATCH?.('spawn_entity', { id: 'made-in-play', entityType: 'cube', name: 'Made in Play' })
+    );
 
     // Decompose resolves at `awaiting_approval`, so it CAN be awaited — unlike
     // runPipelineFromPlan below.
@@ -426,6 +435,11 @@ test.describe('Pipeline through the live engine @engine @engine-smoke', () => {
       await switchScene(scenes[0].id);
     });
     await expect.poll(hasOwnRock, { timeout: E2E_TIMEOUT_INTERACTION_MS }).toBe(true);
+    expect(
+      await page.evaluate(() =>
+        Object.hasOwn((window as unknown as StoreHandle).__EDITOR_STORE.getState().sceneGraph.nodes, 'made-in-play')
+      )
+    ).toBe(false);
 
     // Every step above reported `completed`, which on its own only means no
     // executor threw. This is the assertion that makes it mean the engine

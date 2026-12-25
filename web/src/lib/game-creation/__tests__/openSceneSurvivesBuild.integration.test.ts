@@ -3,7 +3,7 @@
  * A game that is built beside a scene with unsaved work (#10746, #10744): the real store, the real
  * scene list and the real pipeline, with an engine that holds one scene and one project type.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachFixtureValidator } from '@/lib/scenes/__tests__/sceneFixture';
 import { createInitialProject, loadProjectScenes, saveProjectScenes, type SceneFileData } from '@/lib/scenes/sceneManager';
 import { emptySceneFile, setSceneValidator } from '@/lib/scenes/sceneValidation';
@@ -17,13 +17,14 @@ const editor = () => useEditorStore.getState();
 
 /** Exports what it holds, as `build_scene_file` does: with its live type. */
 function startEngine() {
-  const engine = { type: '3d', names: ['Rock'], canExport: true };
+  const engine = { type: '3d', names: ['Rock'], canExport: true, onExport: () => {} };
   setCommandDispatcher((command: string, payload: unknown) => {
     if (command === 'set_project_type') engine.type = (payload as { projectType: string }).projectType;
     if (command === 'new_scene') engine.names = [];
     if (command === 'export_scene') {
       const { requestId } = payload as { requestId?: string };
       if (!engine.canExport) return { success: false, error: 'no' };
+      engine.onExport();
       const scene = {
         ...emptySceneFile('Main', engine.type as '2d' | '3d'),
         entities: engine.names.map((name) => ({
@@ -103,5 +104,50 @@ describe('building a 2D game beside an open 3D scene', () => {
     await build('approved');
     expect(engine).toMatchObject({ type: '3d', names: ['Rock'] });
     expect(loadProjectScenes(P).scenes).toHaveLength(1);
+  });
+
+  describe('and nothing takes its place when', () => {
+    const expectUntouched = (engine: ReturnType<typeof startEngine>, why: string | null) => {
+      expect(why).not.toBeNull();
+      expect(engine).toMatchObject({ type: '3d', names: ['Rock'] });
+    };
+    beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+    afterEach(() => { vi.restoreAllMocks(); useEditorStore.setState({ sceneLoadError: null }); });
+
+    it('the browser storage is full', async () => {
+      const engine = startEngine();
+      const before = localStorage.getItem('forge-project-scenes:v2:project:project');
+      expect(before).not.toBeNull();
+      const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError'); });
+      const why = await editor().storeOpenScene();
+      await build('approved');
+      write.mockRestore();
+      expect(why).toContain('could not be stored');
+      expectUntouched(engine, why);
+      expect(localStorage.getItem('forge-project-scenes:v2:project:project')).toBe(before);
+    });
+
+    it('another project was opened meanwhile', async () => {
+      const engine = startEngine();
+      saveProjectScenes(createInitialProject(), 'other');
+      const other = JSON.stringify(loadProjectScenes('other'));
+      engine.onExport = () => { useEditorStore.setState({ projectId: 'other' }); };
+      const why = await editor().storeOpenScene();
+      expect(why).toContain('Another project');
+      expectUntouched(engine, why);
+      expect(JSON.stringify(loadProjectScenes('other'))).toBe(other);
+      expect(loadProjectScenes(P).scenes[0].data).toBeNull();
+    });
+
+    it('the open scene had failed to load, so the engine holds something else', async () => {
+      const engine = startEngine();
+      useEditorStore.setState({ sceneLoadError: { reason: 'It could not be read.', at: 0 } });
+      const why = await editor().storeOpenScene();
+      await build('approved');
+      expect(why).toBe('It could not be read. Reload the page, then try again.');
+      expectUntouched(engine, why);
+      expect(loadProjectScenes(P).scenes).toHaveLength(1);
+      expect(loadProjectScenes(P).scenes[0].data).toBeNull();
+    });
   });
 });

@@ -656,6 +656,8 @@ function changeSceneList(change: () => void): boolean {
   }
 }
 
+const OPEN_SCENE_NOT_STORED = 'It could not be stored in this browser. Save the project, then try again.';
+
 /** The stored list, or `null` when this tab must not use it. The author has been told then. */
 function openSceneList(projectId: string | null): ReturnType<typeof loadProjectScenes> | null {
   let list: ReturnType<typeof loadProjectScenes> | null = null;
@@ -1861,11 +1863,11 @@ export const createSceneSlice: StateCreator<
     if (!dispatchCommand) return null;
     const { projectId, sceneLoadError } = get();
     // The engine does not hold this project's scene then (#10056).
-    if (sceneLoadError) return sceneLoadError.reason;
+    if (sceneLoadError) return `${sceneLoadError.reason} Reload the page, then try again.`;
     const captured = await capturePrefabAwareScene();
     if (get().projectId !== projectId) return 'Another project was opened meanwhile.';
     // In a browser there is an engine by now, so this means that it refused. Its scene is still there to lose.
-    if (captured.status === 'unavailable' && typeof window !== 'undefined') return 'The open scene could not be stored.';
+    if (captured.status === 'unavailable' && typeof window !== 'undefined') return OPEN_SCENE_NOT_STORED;
     try {
       if (captured.status === 'failed') throw new Error(captured.reason);
       const list = openSceneList(projectId);
@@ -1874,7 +1876,7 @@ export const createSceneSlice: StateCreator<
     } catch (error) {
       console.error('[Scenes] The open scene could not be stored:', error);
     }
-    return 'The open scene could not be stored.';
+    return OPEN_SCENE_NOT_STORED;
   },
   createNewScene: (name) => {
     if (!dispatchCommand) return;

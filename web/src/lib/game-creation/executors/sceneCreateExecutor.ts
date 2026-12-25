@@ -67,6 +67,22 @@ function newSceneRefusalDiagnostic(refusal: NewSceneRefusal | null): string {
  */
 const ENGINE_THREW_USER_MESSAGE = `The engine failed while creating the scene. ${ENGINE_THREW_RELOAD_GUIDANCE}`;
 
+/** How long the engine may take to leave Play. It needs a frame or two. */
+const STOP_DEADLINE_MS = 5_000;
+
+/** @returns Whether the engine is back in the editor. */
+async function stopRunningGame(ctx: ExecutorContext): Promise<boolean> {
+  const runs = () => ['play', 'paused'].includes(ctx.getStore().engineMode);
+  if (!runs()) return true;
+  ctx.getStore().stop();
+  const deadline = Date.now() + STOP_DEADLINE_MS;
+  while (runs()) {
+    if (ctx.signal.aborted || Date.now() > deadline) return false;
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+  }
+  return true;
+}
+
 export const sceneCreateExecutor: ExecutorDefinition = {
   name: 'scene_create',
   inputSchema,
@@ -110,6 +126,14 @@ export const sceneCreateExecutor: ExecutorDefinition = {
     // spawns real geometry, so every step reaching this executor is a real scene
     // creation (PF-1138).
     //
+    // A game that runs ends first. What is made during Play is gone after Stop, the new game with it.
+    if (!await stopRunningGame(ctx)) {
+      return failResult(
+        ctx.signal.aborted
+          ? makeStepError('ABORTED', 'Executor was aborted while the running game was stopped', this.userFacingErrorMessage)
+          : makeStepError('GAME_STILL_RUNS', 'The engine did not leave Play', 'The running game could not be stopped. Press Stop, then build again.'),
+      );
+    }
     // The scene that is open can have changes that are stored nowhere, and `newScene()` below ends it
     // (#10746). Before the snapshot, so that a step that fails later does not take them back.
     const notStored = await ctx.getStore().storeOpenScene();
@@ -118,7 +142,8 @@ export const sceneCreateExecutor: ExecutorDefinition = {
         makeStepError(
           'OPEN_SCENE_NOT_STORED',
           `The open scene was not stored, so no scene was made in its place: ${notStored}`,
-          `${notStored} Nothing was built, so that your changes to it are not lost. Save the project, then try again.`,
+          // With several scenes this can be the second one, so it does not say that nothing was built.
+          `The build stopped, so that your open scene is not lost. ${notStored}`,
         ),
       );
     }

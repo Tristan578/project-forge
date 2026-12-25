@@ -88,12 +88,35 @@ describe('sceneCreateExecutor', () => {
     });
 
     it('stays, with its kind, when it cannot be stored', async () => {
-      const { order, store } = track({ storeOpenScene: vi.fn(async () => 'The open scene could not be stored.') });
+      const { order, store } = track({ storeOpenScene: vi.fn(async () => 'There is no room.') });
       const before = localStorage.length;
       const result = await sceneCreateExecutor.execute({ name: 'Cave' }, makeCtx({ projectType: '2d', store }));
-      expect(result.error).toMatchObject({ code: 'OPEN_SCENE_NOT_STORED', userFacingMessage: expect.stringContaining('Nothing was built') });
+      expect(result.error).toMatchObject({ code: 'OPEN_SCENE_NOT_STORED', userFacingMessage: 'The build stopped, so that your open scene is not lost. There is no room.' });
       expect(order).toEqual([]);
       expect(localStorage.length).toBe(before);
+    });
+
+    it.each(['play', 'paused'])('is stored after the running game has ended (%s)', async (engineMode) => {
+      const { order, store } = track({ engineMode });
+      Object.assign(store, { stop: vi.fn(() => { queueMicrotask(() => { order.push('stopped'); Object.assign(store, { engineMode: 'edit' }); }); }) });
+      const ctx = makeCtx({ projectType: '2d', store });
+      ctx.getStore = () => ({ ...store }) as never;
+      const result = await sceneCreateExecutor.execute({ name: 'Cave' }, ctx);
+      expect(result.success).toBe(true);
+      expect(order).toEqual(['stopped', 'stored', 'replaced', '2d']);
+    });
+
+    it('stays when the game does not stop', async () => {
+      vi.useFakeTimers();
+      try {
+        const { order, store } = track({ engineMode: 'play', stop: vi.fn() });
+        const run = sceneCreateExecutor.execute({ name: 'Cave' }, makeCtx({ store }));
+        await vi.advanceTimersByTimeAsync(6_000);
+        expect((await run).error).toMatchObject({ code: 'GAME_STILL_RUNS', userFacingMessage: expect.stringContaining('Press Stop') });
+        expect(order).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('keeps its kind when the engine refuses a new one', async () => {
