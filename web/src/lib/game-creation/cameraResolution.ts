@@ -173,7 +173,7 @@ export function resolveCameraEntityId(nodes: readonly CameraCandidateNode[]): st
  * Almost every camera parameter is coherent across the whole real line, and this
  * module has no business refusing an unusual framing an author chose on purpose:
  * a negative `followDistance` frames from in front (the engine writes
- * `offset[2] = -distance`), a negative `firstPersonMouseSensitivity` is inverted
+ * `offset[2] = distance`), a negative `firstPersonMouseSensitivity` is inverted
  * look, a negative `orbitalDistance` is a 180-degree phase shift, and a negative
  * `orbitalAutoRotateSpeed` orbits the other way. Refusing those would substitute
  * this module's taste for the author's, which is the same silent substitution

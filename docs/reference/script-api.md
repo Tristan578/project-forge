@@ -17,7 +17,7 @@ namespace set).
 | Function | Called When | Parameter |
 |----------|-----------|-----------|
 | `onStart()` | Play mode starts | — |
-| `onUpdate(dt)` | Every frame | `dt`: seconds since last frame |
+| `onUpdate(dt)` | Every frame | `dt`: seconds since last frame, at most 0.1. On a slow device the game runs slower instead of making large steps |
 | `onDestroy()` | Play mode stops | — |
 
 ## forge (Core)
@@ -25,7 +25,7 @@ namespace set).
 | Function | Returns | Description |
 |----------|---------|-------------|
 | `forge.getTransform(entityId)` | `{position, rotation, scale} \| null` | Get entity transform |
-| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position. In Play, a jump of more than half a unit stops a physics object: it stays where you put it, until something moves it again. Small steps in every frame do not stop it, so it still falls. |
+| `forge.setPosition(entityId, x, y, z)` | `void` | Set absolute position. In Play, a jump of more than half a unit takes the speed away from a physics object. In the air it then falls. An object that a script also moved in the last quarter second is not stopped: a crate that a script moves in every frame keeps its speed when you put it back, unless the script lets it rest for that long first. An impulse that you apply in the same frame still counts. |
 | `forge.setRotation(entityId, x, y, z)` | `void` | Set absolute rotation (euler degrees) |
 | `forge.setScale(entityId, x, y, z)` | `void` | Set absolute scale |
 | `forge.translate(entityId, dx, dy, dz)` | `void` | Move relative to current position |
@@ -312,7 +312,7 @@ function onUpdate() {
 
 | Property | Type | Description |
 |----------|------|-------------|
-| `forge.time.delta` | `number` | Seconds since last frame |
+| `forge.time.delta` | `number` | Seconds since last frame, at most 0.1 |
 | `forge.time.elapsed` | `number` | Seconds since Play started |
 
 ## forge.state

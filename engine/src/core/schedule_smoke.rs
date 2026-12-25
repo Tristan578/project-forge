@@ -399,6 +399,46 @@ fn full_schedule_has_no_b0002_conflicts() {
     app.update();
 }
 
+/// The view follows the player in Play and is the author's again after Stop, in the real app:
+/// with its own order of systems, and with the camera's own controls (#10692).
+#[test]
+fn play_shows_the_player_and_stop_gives_the_view_back() {
+    use super::camera::EditorCamera;
+    use super::game_components::{CharacterControllerData, GameComponentData, GameComponents};
+    use bevy_panorbit_camera::PanOrbitCamera;
+
+    let mut app = build_full_app();
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(16)));
+    let components = GameComponents {
+        components: vec![GameComponentData::CharacterController(CharacterControllerData::default())],
+    };
+    let player = app.world_mut().spawn((components, Transform::from_xyz(30.0, 0.0, 0.0))).id();
+    let controls = PanOrbitCamera { radius: Some(12.0), ..default() };
+    let camera = app.world_mut().spawn((EditorCamera, controls, Transform::from_xyz(0.0, 5.0, 10.0))).id();
+    let run = |app: &mut App, mode: EngineMode| {
+        app.insert_resource(mode);
+        for _ in 0..3 {
+            app.update();
+        }
+        *app.world().get::<Transform>(camera).unwrap()
+    };
+    let before = run(&mut app, EngineMode::Edit);
+
+    // Twice: the second Play must not start from the place of the first.
+    for x in [30.0, -30.0] {
+        app.world_mut().get_mut::<Transform>(player).unwrap().translation.x = x;
+        app.update();
+        let playing = run(&mut app, EngineMode::Play);
+        assert!((playing.translation.x - x).abs() < 0.5, "at {} for a player at {x}", playing.translation);
+        assert!(!app.world().get::<PanOrbitCamera>(camera).unwrap().enabled);
+        assert_eq!(run(&mut app, EngineMode::Paused), playing, "a pause keeps the view");
+
+        let after = run(&mut app, EngineMode::Edit);
+        assert!(after.translation.distance(before.translation) < 0.01, "{} is not {}", after.translation, before.translation);
+        assert!(app.world().get::<PanOrbitCamera>(camera).unwrap().enabled);
+    }
+}
+
 /// Every bridge system that drains a `*_resyncs` queue must be ordered after
 /// the undo/redo arms that fill it.
 ///
@@ -1051,7 +1091,7 @@ fn script_commands_are_applied_before_the_mode_restore() {
         "audio::apply_audio_updates",
         "audio::apply_audio_bus_changes",
         "particles::apply_particle_toggles",
-        "particles::apply_particle_preset_requests",
+        "particles::apply_particle_updates",
         "sprite::apply_paint_tile_requests",
         "sprite::apply_erase_tile_requests",
         "sprite::apply_fill_tiles_requests",

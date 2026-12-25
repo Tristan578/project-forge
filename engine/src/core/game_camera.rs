@@ -5,6 +5,7 @@
 //! overrides PanOrbitCamera on the same entity.
 
 use bevy::prelude::*;
+use bevy_panorbit_camera::PanOrbitCamera;
 use serde::{Deserialize, Serialize};
 
 use super::component_resync::ComponentResync;
@@ -516,9 +517,9 @@ impl Plugin for GameCameraPlugin {
             .configure_sets(Update, PlayCommandSet.before(ModeRestoreSet))
             .add_systems(Update, report_cameras_after_stop.after(ModeRestoreSet).before(ComponentResyncSet));
 
-        // In the editor the web side does this, with the same numbers (`followCamera.ts`).
-        #[cfg(feature = "runtime")]
-        app.add_systems(Update, follow_player_without_camera.after(game_camera_system).in_set(PlaySystemSet));
+        app.init_resource::<PlayerView>()
+            .add_systems(Update, follow_player_without_camera.after(game_camera_system).in_set(PlaySystemSet))
+            .add_systems(Update, give_back_editor_view.after(ModeRestoreSet));
     }
 }
 
@@ -936,52 +937,80 @@ fn game_camera_system(
 
 /// Behind and above the player, on the positive Z side. A character moves along the world's
 /// axes, so from here the right key goes right and the up key goes away from the viewer.
-#[cfg(any(feature = "runtime", test))]
 const PLAYER_VIEW_OFFSET: Vec3 = Vec3::new(0.0, 6.0, 9.0);
 
-/// Outside the editor, a 3D game without an active camera shows its player (#10692).
+/// The engine's own camera while it follows the player.
+#[derive(Resource, Default)]
+struct PlayerView {
+    /// The object that it follows.
+    following: Option<Entity>,
+    /// The author's view from before Play, for Stop.
+    before: Option<(Transform, Option<PanOrbitCamera>)>,
+}
+
+/// A 3D game without an active camera shows its player, in the editor's Play too (#10692).
 ///
 /// The view then belongs to the engine's own camera, which is not saved with a scene. It
 /// follows the first object with a character controller, and stays where it is when there
 /// is none.
-#[cfg(any(feature = "runtime", test))]
 fn follow_player_without_camera(
     time: Res<Time>,
     project_type: Option<Res<super::project_type::ProjectType>>,
     chosen: Query<(), With<ActiveGameCamera>>,
     players: Query<(Entity, &super::game_components::GameComponents, &GlobalTransform)>,
-    mut view: Query<
-        (&mut Transform, Option<&mut bevy_panorbit_camera::PanOrbitCamera>),
-        With<super::camera::EditorCamera>,
-    >,
-    mut following: Local<Option<Entity>>,
+    mut camera: Query<(&mut Transform, Option<&mut PanOrbitCamera>), With<super::camera::EditorCamera>>,
+    mut view: ResMut<PlayerView>,
 ) {
     let is_2d = matches!(project_type.as_deref(), Some(super::project_type::ProjectType::TwoD));
     if is_2d || !chosen.is_empty() {
-        *following = None;
+        view.following = None;
         return;
     }
     let is_player = |components| super::character_controller::has_character_controller(components);
     // The same one as long as it is there. The order of a query can change during a game.
-    let target = following
+    let target = view
+        .following
         .and_then(|entity| players.get(entity).ok())
         .filter(|(_, components, _)| is_player(components))
         .or_else(|| players.iter().find(|(_, components, _)| is_player(components)));
-    let (Some((entity, _, player)), Ok((mut transform, orbit))) = (target, view.single_mut()) else {
-        *following = None;
+    let (Some((entity, _, player)), Ok((mut transform, orbit))) = (target, camera.single_mut()) else {
+        view.following = None;
         return;
     };
+    if view.before.is_none() {
+        view.before = Some((*transform, orbit.as_deref().copied()));
+    }
     if let Some(mut orbit) = orbit.filter(|orbit| orbit.enabled) {
         // It would turn the view back whenever the mouse is dragged.
         orbit.enabled = false;
     }
     let player = Transform::from_translation(player.translation());
     // In place at once. A view that flies in from somewhere else hides the start of the game.
-    let damping = if *following == Some(entity) { 5.0 } else { f32::INFINITY };
+    let damping = if view.following == Some(entity) { 5.0 } else { f32::INFINITY };
     if time.delta_secs() > 0.0 {
-        *following = Some(entity);
+        view.following = Some(entity);
     }
     update_third_person(&mut transform, &player, PLAYER_VIEW_OFFSET, damping, 2.0, true, true, time.delta_secs());
+}
+
+/// After Stop, the author looks at the scene from where they did before Play.
+fn give_back_editor_view(
+    mode: Res<EngineMode>,
+    mut view: ResMut<PlayerView>,
+    mut camera: Query<(&mut Transform, Option<&mut PanOrbitCamera>), With<super::camera::EditorCamera>>,
+) {
+    if !mode.is_edit() || (view.before.is_none() && view.following.is_none()) {
+        return;
+    }
+    // The next Play starts at its player, and does not glide there from this one.
+    view.following = None;
+    let (Some((place, controls)), Ok((mut transform, orbit))) = (view.before.take(), camera.single_mut()) else {
+        return;
+    };
+    *transform = place;
+    if let (Some(controls), Some(mut orbit)) = (controls, orbit) {
+        *orbit = controls;
+    }
 }
 
 /// System to update OrbitalState angle (separated to avoid query conflicts).
@@ -2309,7 +2338,9 @@ mod player_view_tests {
     /// A game with an object, then two players, and the engine's camera.
     fn game() -> (App, Entity, Entity) {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, TransformPlugin)).add_systems(Update, follow_player_without_camera);
+        app.init_resource::<PlayerView>()
+            .add_plugins((MinimalPlugins, TransformPlugin))
+            .add_systems(Update, follow_player_without_camera);
         app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(16)));
         app.world_mut().spawn((GameComponents::default(), Transform::from_xyz(50.0, 0.0, 0.0)));
         let player = app.world_mut().spawn((character(), Transform::from_xyz(3.0, 1.0, -4.0))).id();

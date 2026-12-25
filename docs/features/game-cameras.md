@@ -6,6 +6,10 @@ Six distinct camera modes that control how the player's view follows or observes
 
 The Game Camera component lets you define exactly how the camera behaves when your game is running. Attach it to any entity (typically the player character or a dedicated camera object), choose a mode, and tune the parameters. Only one camera is active at a time; toggle the **Active** checkbox to designate which entity controls the view.
 
+## Without a game camera
+
+A 3D game with no active game camera shows its player: the view follows the first object with a Character Controller, from behind and above, in the editor's Play and in the published game. From there, D goes right and W goes away from the viewer. After Stop, the editor's view is back where it was before Play. A game without such an object, and a 2D game, keep their view.
+
 ## Using Game Cameras in the Editor
 
 1. Select any entity in the **Scene Hierarchy**.
@@ -24,7 +28,7 @@ Follows the target entity from behind and above. The camera eases toward the tar
 
 | Property | Description |
 |---|---|
-| Distance | How far behind the target the camera sits |
+| Distance | How far behind the target the camera sits, on the positive Z side. A negative number puts it in front |
 | Height | How high above the target the camera floats |
 | Smoothing | Follow rate per second (see [Smoothing](#smoothing) below) |
 
