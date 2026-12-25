@@ -167,7 +167,8 @@ export function CanvasArea() {
       {engineMode !== 'edit' && <UIRuntimeRenderer />}
 
       {/* Inside the view, so that they never cover a control of the panels (#10805) */}
-      {engineMode === 'edit' && <OnboardingChecklist />}
+      {/* Hidden, not removed, in Play: it stays open and keeps what is done. */}
+      <div hidden={engineMode !== 'edit'}><OnboardingChecklist /></div>
       <PerformanceProfiler />
 
       {/* Initialization overlay with progress and error handling */}
