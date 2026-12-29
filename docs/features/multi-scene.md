@@ -15,6 +15,7 @@ The Multi-Scene system lets you build a game with multiple distinct levels, menu
 
 ### Saving a Scene
 - Click the **Save** icon (floppy disk) in the toolbar, or press **Ctrl+S** (**Cmd+S** on a Mac). This saves the project with all its scenes to the cloud, not only the open one.
+- On a phone or tablet, **Save** is a button in the small bar at the top. It also shows the state: **Save**, **Saving…**, **Saved**, or **Save again** when it did not work.
 - A cloud icon in the toolbar shows the save status (green = saved, spinning = saving, red = error).
 - Click **Download as a file** to get the open scene as a `.forge` file. That does not save the project.
 

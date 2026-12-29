@@ -9,6 +9,7 @@ import { SceneHierarchy } from './SceneHierarchy';
 import { InspectorPanel } from './InspectorPanel';
 import { PlayControls } from './PlayControls';
 import { ProjectName } from './ProjectName';
+import { CompactSaveButton } from './CompactSaveButton';
 import { PublishButton } from './PublishButton';
 import { SaveConflictHost } from './SaveConflictHost';
 import { SceneToolbar } from './SceneToolbar';
@@ -17,7 +18,7 @@ import { PanelsMenu } from './PanelsMenu';
 import { TokenBalance } from '../settings/TokenBalance';
 import { DrawerPanel } from './DrawerPanel';
 import { MobileToolbar } from './MobileToolbar';
-import { Button, useDialogLayer } from '@spawnforge/ui';
+import { Button, cn, useDialogLayer } from '@spawnforge/ui';
 
 // ThemeAmbient: SSR must be disabled — reads data-sf-theme from DOM at runtime
 const ThemeAmbient = dynamic(
@@ -677,17 +678,19 @@ export function EditorLayout() {
     return (
       <div className="relative h-dvh w-screen bg-zinc-950">
         {/* Top bar - simplified */}
-        <div className="flex h-8 items-center justify-between border-b border-zinc-800 bg-zinc-900 px-2">
+        <div className="flex h-8 items-center justify-between gap-1.5 border-b border-zinc-800 bg-zinc-900 px-2">
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="shrink-0 text-xs font-semibold text-zinc-400">SpawnForge</span>
+            {/* On a phone there is room for one of the two, and the name says more. */}
+            <span className={cn('shrink-0 text-xs font-semibold text-zinc-400', sceneName !== 'Untitled' && 'hidden sm:inline')}>SpawnForge</span>
             {sceneName !== 'Untitled' && (
               <>
-                <span className="text-zinc-700">/</span>
+                <span className="hidden text-zinc-700 sm:inline">/</span>
                 <SceneNameDisplay sceneName={sceneName} className="truncate text-[10px] text-zinc-400" />
               </>
             )}
           </div>
           <PlayControls />
+          <CompactSaveButton />
           <PublishButton />
           <HelpMenu onOpenShortcuts={() => setShortcutsOpen(true)} onOpenFeedback={() => setFeedbackOpen(true)} />
         </div>
