@@ -461,6 +461,16 @@ pub(super) fn emit_quality_on_change(quality: Res<QualitySettings>) {
     }
 }
 
+/// Re-report the settings of the scene whenever one changes, whoever wrote it: a command, or
+/// undo and redo, which live in `core/` and cannot emit.
+#[cfg(not(feature = "runtime"))]
+pub(super) fn emit_settings_on_change(ambient: Res<GlobalAmbientLight>) {
+    if ambient.is_changed() {
+        let color = ambient.color.to_linear();
+        events::emit_ambient_light_changed([color.red, color.green, color.blue], ambient.brightness);
+    }
+}
+
 /// System that applies quality preset requests.
 ///
 /// Records an undo entry so a preset change (manual UI or in-app AI — both

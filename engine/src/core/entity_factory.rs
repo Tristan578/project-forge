@@ -1614,13 +1614,25 @@ pub fn apply_undo_requests(world: &mut World) {
     if !super::history::take_undo_request() {
         return;
     }
+    finish_setting_changes(world);
     let Some(action) = world.resource_mut::<HistoryStack>().pop_undo() else { return };
     for part in single_steps(&action).into_iter().rev() {
+        if let UndoableAction::SettingsChange { old, new } = part {
+            old.restore(new, world);
+            continue;
+        }
         if let Err(error) = world.run_system_cached_with(undo_step, part) {
             tracing::error!("Undo failed: {error}");
         }
     }
     world.resource_mut::<HistoryStack>().push_redo(action);
+}
+
+/// A change of this frame, which would only become a step at its end, is undone first.
+fn finish_setting_changes(world: &mut World) {
+    if let Err(error) = world.run_system_cached(super::scene_settings::record_setting_changes) {
+        tracing::error!("The settings of the scene were not recorded: {error}");
+    }
 }
 
 /// Every single step of an action, with groups taken apart.
@@ -1669,8 +1681,13 @@ pub fn apply_redo_requests(world: &mut World) {
     if !super::history::take_redo_request() {
         return;
     }
+    finish_setting_changes(world);
     let Some(action) = world.resource_mut::<HistoryStack>().pop_redo() else { return };
     for part in single_steps(&action) {
+        if let UndoableAction::SettingsChange { old, new } = part {
+            new.restore(old, world);
+            continue;
+        }
         if let Err(error) = world.run_system_cached_with(redo_step, part) {
             tracing::error!("Redo failed: {error}");
         }
@@ -2416,6 +2433,7 @@ fn execute_undo(
         // delegates here — `execute_undo` carries no `ResMut<QualitySettings>`.
         // Present only to keep the match exhaustive.
         UndoableAction::QualityChange { .. } => {}
+        UndoableAction::SettingsChange { .. } => {}
         UndoableAction::PhysicsToggle { entity_id, old_physics, new_physics, old_enabled, .. } => {
             if let Some((entity, ..)) = query.iter().find(|row| &row.1 .0 == entity_id) {
                 write_physics(commands, entity, old_physics.as_ref(), *old_enabled);
@@ -2984,6 +3002,7 @@ fn execute_redo(
         }
         // See `execute_undo`: applied by `apply_redo_requests`, not here.
         UndoableAction::QualityChange { .. } => {}
+        UndoableAction::SettingsChange { .. } => {}
         UndoableAction::PhysicsToggle { entity_id, new_physics, new_enabled, .. } => {
             if let Some((entity, ..)) = query.iter().find(|row| &row.1 .0 == entity_id) {
                 write_physics(commands, entity, Some(new_physics), *new_enabled);

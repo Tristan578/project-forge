@@ -51,8 +51,12 @@ const seenByEngine = () => new Promise<void>((resolve) => {
   requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(limit); resolve(); }));
 });
 
-// The engine labels a quality-profile history entry with this description.
-const QUALITY_CHANGE_DESCRIPTION = 'Quality Change';
+// What the engine calls the steps that change the scene and none of its objects.
+const SETTINGS_STEPS: ReadonlySet<string | null> = new Set([
+  'Quality Change',
+  'Ambient Light Change',
+  'Scene Settings Change',
+]);
 
 export const createHistorySlice: StateCreator<
   HistorySlice & { sceneModified: boolean },
@@ -68,9 +72,9 @@ export const createHistorySlice: StateCreator<
 
   // Actions
   undo: () => {
-    // Undoing a quality change emits no scene-node event, so mark the scene
-    // modified here or autosave / New Scene would miss the reverted profile.
-    if (get().canUndo && get().undoDescription === QUALITY_CHANGE_DESCRIPTION) {
+    // Undoing one of these emits no scene-node event, so mark the scene
+    // modified here or autosave / New Scene would miss the reverted setting.
+    if (get().canUndo && SETTINGS_STEPS.has(get().undoDescription)) {
       set({ sceneModified: true });
     }
     if (dispatchCommand) {
@@ -79,7 +83,7 @@ export const createHistorySlice: StateCreator<
   },
 
   redo: () => {
-    if (get().canRedo && get().redoDescription === QUALITY_CHANGE_DESCRIPTION) {
+    if (get().canRedo && SETTINGS_STEPS.has(get().redoDescription)) {
       set({ sceneModified: true });
     }
     if (dispatchCommand) {

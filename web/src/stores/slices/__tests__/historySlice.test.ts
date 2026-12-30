@@ -86,16 +86,18 @@ describe('historySlice', () => {
     });
   });
 
-  describe('quality history entries', () => {
-    it('undoing a Quality Change marks the scene modified', () => {
-      store.getState().setHistoryState(true, false, 'Quality Change', null);
+  describe('history entries without a scene-node event', () => {
+    const steps = ['Quality Change', 'Ambient Light Change', 'Scene Settings Change'];
+
+    it.each(steps)('undoing a %s marks the scene modified', (step) => {
+      store.getState().setHistoryState(true, false, step, null);
       store.getState().undo();
       expect(mockDispatch).toHaveBeenCalledWith('undo', {});
       expect(store.getState().sceneModified).toBe(true);
     });
 
-    it('redoing a Quality Change marks the scene modified', () => {
-      store.getState().setHistoryState(false, true, null, 'Quality Change');
+    it.each(steps)('redoing a %s marks the scene modified', (step) => {
+      store.getState().setHistoryState(false, true, null, step);
       store.getState().redo();
       expect(mockDispatch).toHaveBeenCalledWith('redo', {});
       expect(store.getState().sceneModified).toBe(true);
