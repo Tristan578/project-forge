@@ -1,12 +1,12 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useEditorStore, setPlayTickCallback } from '@/stores/editorStore';
-import { setDialogueReporter, useDialogueStore } from '@/stores/dialogueStore';
+import { setDialogueLanguage, setDialogueReporter, useDialogueStore } from '@/stores/dialogueStore';
 import { createGameSession, type GameSession } from '@/lib/gameSession/gameSession';
 import { setRunningSession } from '@/lib/gameSession/runningSession';
 import { resetPlayTickBus } from '@/lib/playtest/playTickBus';
 import { getScriptIsolationMode, resolveScriptTransport } from '@/lib/scripting/sandboxConfig';
 import { loadSandboxWorkerSource } from '@/lib/scripting/sandboxOrigin';
-import { createEditorSessionHost, resetEditorSession } from './editorScriptHost';
+import { createEditorSessionHost, previewedBundle, resetEditorSession } from './editorScriptHost';
 import {
   resetScriptRegistries,
   type PlayFrame, type ScriptCollisionEvent, type ScriptGameEvent, type ScriptRunnerHost,
@@ -59,6 +59,13 @@ export function useScriptRunner({ wasmModule }: ScriptRunnerOptions) {
     setDialogueReporter((message) => addScriptLog({ entityId: '*', level: 'error', message, timestamp: Date.now() }));
     return () => setDialogueReporter(null);
   }, [addScriptLog]);
+
+  // Conversations are in the language that the author has chosen, as the screens are (`editorScriptHost.ts`).
+  const language = useEditorStore(previewedBundle);
+  useEffect(() => {
+    setDialogueLanguage(language);
+    return () => setDialogueLanguage(null);
+  }, [language]);
 
   // Sandboxed transport only: fetch the bundled worker text now, not at Play.
   // The 5 s watchdog starts on the first tick, and a cold chunk load of ~150 KB

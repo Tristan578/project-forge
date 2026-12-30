@@ -3,6 +3,7 @@ import { valueOfCollectible } from '@/lib/gameSession/collectibles';
 import { announceRestart } from '@/lib/gameSession/runningSession';
 import { useEditorStore } from '@/stores/editorStore';
 import { editorDialogue } from '@/stores/dialogueStore';
+import { translateScreens, type LocaleBundle } from '@/lib/i18n/gameLocalization';
 import { useUIBuilderStore } from '@/stores/uiBuilderStore';
 import { audioManager } from '@/lib/audio/audioManager';
 import { playSoundsOfLevel } from '@/lib/audio/entityAudioGraph';
@@ -162,6 +163,10 @@ const editorChannels = (dispatchCommand: Dispatch): ReturnType<ScriptRunnerHost[
   leaderboard: createLeaderboardHandler({ fetchJson, userId: null, slug: null }),
 });
 
+/** The texts of the language that the author has chosen to see the game in. */
+export const previewedBundle = ({ previewLocale, locales }: ReturnType<typeof useEditorStore.getState>): LocaleBundle | null =>
+  (previewLocale && Object.hasOwn(locales, previewLocale) ? locales[previewLocale] : null);
+
 /** The scene that the author has open. */
 const game: ScriptGameState = {
   soundsPlaying: () => audioManager.getPlayingStates(),
@@ -300,7 +305,12 @@ export function createEditorSessionHost(engine: ScriptRunnerHost['engine'], log:
   const playing = (): ScriptGameState => ({ ...game, ...openScene, ...level?.game });
   return {
     send,
-    ui: () => ({ ui: useUIBuilderStore.getState().serialize(), sceneId: level ? level.sceneId : useEditorStore.getState().activeSceneId }),
+    ui: () => {
+      const editor = useEditorStore.getState();
+      const ui = useUIBuilderStore.getState().serialize();
+      const bundle = previewedBundle(editor);
+      return { ui: bundle ? { ...ui, screens: translateScreens(ui.screens, bundle) } : ui, sceneId: level ? level.sceneId : editor.activeSceneId };
+    },
     scripts: () => {
       for (const id of level?.tooLarge ?? []) say('error', `The script of "${id}" is too large to run.`);
       if (!playing().scripts().some(({ enabled }) => enabled)) return null;

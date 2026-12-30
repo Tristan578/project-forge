@@ -344,6 +344,7 @@ describe('localizationHandlers — text outside the editor store', () => {
     const screen = ui.createScreen('Menu');
     const label = ui.addWidget(screen, 'text', { x: 0, y: 0 });
     const button = ui.addWidget(screen, 'button', { x: 0, y: 0 });
+    const toggle = ui.addWidget(screen, 'toggle', { x: 0, y: 0 });
 
     const ctx = buildCtx({ sceneGraph: { nodes: {}, rootIds: [] } });
     const result = await localizationHandlers['extract_translatable_strings']({}, ctx);
@@ -359,6 +360,8 @@ describe('localizationHandlers — text outside the editor store', () => {
       [`dialogue.${treeId}.ask.choice.pay`]: 'Pay',
       [`ui.${label}.text`]: 'Text',
       [`ui.${button}.label`]: 'Button',
+      [`ui.${toggle}.onLabel`]: 'ON',
+      [`ui.${toggle}.offLabel`]: 'OFF',
     });
     expect(strings[0].context).toContain('Narrator');
   });
