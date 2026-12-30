@@ -11,6 +11,8 @@ use bevy::prelude::*;
 use super::camera::EditorCamera;
 use super::environment::EnvironmentSettings;
 use super::history::{HistoryStack, UndoableAction};
+use super::input::InputMap;
+use super::post_processing::PostProcessingSettings;
 
 /// The settings that a step of the history holds.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,6 +24,9 @@ pub struct SceneSettings {
     /// The picture of the sky and its brightness. The picture itself, because one that the
     /// person uploaded is kept nowhere else.
     sky: Option<(Option<Handle<Image>>, f32)>,
+    /// Bloom and the others.
+    effects: PostProcessingSettings,
+    controls: InputMap,
 }
 
 /// The same settings where the engine keeps them.
@@ -30,12 +35,17 @@ pub struct LiveSettings<'w, 's> {
     ambient_light: Res<'w, GlobalAmbientLight>,
     environment: Res<'w, EnvironmentSettings>,
     sky: Query<'w, 's, &'static Skybox, With<EditorCamera>>,
+    effects: Res<'w, PostProcessingSettings>,
+    controls: Res<'w, InputMap>,
 }
 
 impl LiveSettings<'_, '_> {
     fn is_changed(&self) -> bool {
         // The sky never changes without the environment.
-        self.ambient_light.is_changed() || self.environment.is_changed()
+        self.ambient_light.is_changed()
+            || self.environment.is_changed()
+            || self.effects.is_changed()
+            || self.controls.is_changed()
     }
 
     fn read(&self) -> SceneSettings {
@@ -43,6 +53,8 @@ impl LiveSettings<'_, '_> {
             ambient_light: (self.ambient_light.color, self.ambient_light.brightness),
             environment: self.environment.clone(),
             sky: self.sky.iter().next().map(|sky| (sky.image.clone(), sky.brightness)),
+            effects: self.effects.clone(),
+            controls: self.controls.clone(),
         }
     }
 }
@@ -53,6 +65,8 @@ impl SceneSettings {
         let changed = [
             (old.ambient_light != new.ambient_light, "Ambient Light Change"),
             (old.environment != new.environment || old.sky != new.sky, "Environment Change"),
+            (old.effects != new.effects, "Effects Change"),
+            (old.controls != new.controls, "Controls Change"),
         ];
         let mut names = changed.into_iter().filter_map(|(is_changed, name)| is_changed.then_some(name));
         match (names.next(), names.next()) {
@@ -88,6 +102,18 @@ impl SceneSettings {
                 known.sky = self.sky.clone();
             }
         }
+        if self.effects != from.effects {
+            *world.resource_mut::<PostProcessingSettings>() = self.effects.clone();
+            if let Some(known) = &mut known {
+                known.effects = self.effects.clone();
+            }
+        }
+        if self.controls != from.controls {
+            *world.resource_mut::<InputMap>() = self.controls.clone();
+            if let Some(known) = &mut known {
+                known.controls = self.controls.clone();
+            }
+        }
         world.resource_mut::<HistoryStack>().known_settings = known;
     }
 }
@@ -116,6 +142,7 @@ mod tests {
         close_history_group, follow_engine_mode, open_history_group, queue_group_request_from_bridge,
         queue_redo_from_bridge, queue_undo_from_bridge, GroupRequest,
     };
+    use crate::core::input::InputPreset;
     use crate::core::pending_commands::{AmbientLightUpdate, PendingCommands};
     use crate::core::quality::QualitySettings;
 
@@ -130,6 +157,8 @@ mod tests {
             .insert_resource(QualitySettings::default())
             .insert_resource(GlobalAmbientLight { brightness: 300.0, ..default() })
             .insert_resource(EnvironmentSettings::default())
+            .insert_resource(PostProcessingSettings::default())
+            .insert_resource(InputMap::default())
             .add_systems(First, (follow_engine_mode, open_history_group).chain())
             .add_systems(Update, (apply_ambient_light_updates, apply_undo_requests, apply_redo_requests).chain())
             .add_systems(Last, (record_setting_changes, close_history_group).chain());
@@ -244,6 +273,27 @@ mod tests {
         assert_eq!(next_undo(&app), None);
         redo(&mut app);
         assert_eq!(sky(&mut app), (Some("first".into()), Some(first)));
+    }
+
+    #[test]
+    fn effects_and_controls_are_undone_and_redone() {
+        let mut app = app();
+        app.world_mut().resource_mut::<PostProcessingSettings>().bloom.enabled = true;
+        app.update();
+        assert_eq!(next_undo(&app).as_deref(), Some("Effects Change"));
+        app.world_mut().resource_mut::<InputMap>().apply_preset(1, InputPreset::Racing);
+        app.update();
+        assert_eq!(next_undo(&app).as_deref(), Some("Controls Change"));
+        let changed = app.world().resource::<InputMap>().clone();
+        undo(&mut app);
+        assert_eq!(*app.world().resource::<InputMap>(), InputMap::default());
+        assert!(app.world().resource::<PostProcessingSettings>().bloom.enabled);
+        undo(&mut app);
+        assert_eq!(*app.world().resource::<PostProcessingSettings>(), PostProcessingSettings::default());
+        redo(&mut app);
+        redo(&mut app);
+        assert!(app.world().resource::<PostProcessingSettings>().bloom.enabled);
+        assert_eq!(*app.world().resource::<InputMap>(), changed);
     }
 
     #[test]
