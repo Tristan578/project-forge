@@ -22,6 +22,8 @@ export interface HistorySlice {
    * ten seconds.
    */
   asOneUndoStep: <T>(label: string, change: () => T | Promise<T>) => Promise<T>;
+  /** A slider of the scene settings is being dragged (`true`), or was let go. One drag is one step. */
+  holdSceneSettings: (held: boolean) => void;
   setHistoryState: (
     canUndo: boolean,
     canRedo: boolean,
@@ -117,6 +119,10 @@ export const createHistorySlice: StateCreator<
       clearTimeout(limit);
       end();
     }
+  },
+
+  holdSceneSettings: (held) => {
+    if (dispatchCommand) dispatchCommand('hold_scene_settings', { held });
   },
 
   setHistoryState: (canUndo, canRedo, undoDescription, redoDescription) => {

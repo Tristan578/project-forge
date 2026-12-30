@@ -944,6 +944,7 @@ impl Plugin for SelectionPlugin {
                 .add_systems(Update, query::emit_settings_on_change.in_set(EditorEmitSet))
                 // After every command of the frame, and in time for the group that holds them.
                 .add_systems(Last, core::scene_settings::record_setting_changes
+                    .run_if(core::scene_settings::no_setting_is_held)
                     .before(core::history::close_history_group))
                 // Not in the selection-emit tuple above: that tuple is one entry
                 // short of Bevy's limit, and this emitter is not selection-scoped.

@@ -50,6 +50,7 @@ pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::Com
         "remove_skybox" => Some(handle_remove_skybox(payload.clone())),
         "update_skybox" => Some(handle_update_skybox(payload.clone())),
         "set_custom_skybox" => Some(handle_set_custom_skybox(payload.clone())),
+        "hold_scene_settings" => Some(handle_hold_scene_settings(payload)),
         "set_custom_wgsl_source" => Some(handle_set_custom_wgsl_source(payload.clone())),
         "validate_wgsl" => Some(handle_validate_wgsl(payload.clone())),
         // Mega-shader commands
@@ -193,6 +194,13 @@ fn handle_update_light(payload: serde_json::Value) -> super::CommandResult {
 struct UpdateAmbientLightPayload {
     color: Option<[f32; 3]>,
     brightness: Option<f32>,
+}
+
+/// A slider of the scene settings is dragged (`held`), or was let go. One drag is one step.
+fn handle_hold_scene_settings(payload: &serde_json::Value) -> super::CommandResult {
+    let held = payload.get("held").and_then(|held| held.as_bool()).ok_or("hold_scene_settings needs held")?;
+    crate::core::scene_settings::hold_scene_settings(held);
+    Ok(())
 }
 
 /// Handle update_ambient_light command from React.

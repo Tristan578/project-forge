@@ -1131,7 +1131,8 @@ fn the_history_follows_the_engine_mode() {
     // What it does not record is a change that Undo leaves out without a word (#10844).
     let code: String = bridge_code_without_comments().split_whitespace().collect();
     assert!(code.contains(
-        "add_systems(Last,core::scene_settings::record_setting_changes.before(core::history::close_history_group))"
+        "add_systems(Last,core::scene_settings::record_setting_changes.run_if(core::scene_settings::no_setting_is_held)\
+         .before(core::history::close_history_group))"
     ));
     // A scene that is loaded during Play must not make the history forget the game.
     let scene_io = include_str!("../bridge/scene_io.rs");

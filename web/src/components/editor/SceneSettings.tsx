@@ -8,6 +8,7 @@ import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { GenerateSkyboxDialog } from './GenerateSkyboxDialog';
 import { SceneStatistics } from './SceneStatistics';
 import { InfoTooltip } from '@/components/ui/InfoTooltip';
+import { useOneStepPerDrag } from '@/hooks/useOneStepPerDrag';
 import { linearToHex, hexToLinear } from '@/lib/colorUtils';
 import { BridgeToolsSection } from './BridgeToolsSection';
 import { CompletionModeSection } from './CompletionModeSection';
@@ -59,6 +60,8 @@ export function SceneSettings() {
   const setCustomSkybox = useEditorStore((s) => s.setCustomSkybox);
   const navigateDocs = useWorkspaceStore((s) => s.navigateDocs);
   const skyboxFileRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useOneStepPerDrag(panelRef);
   // useId, not literal ids: the panel can mount more than once, and a
   // repeated id sends the second <label for> to the first panel's control.
   const baseId = useId();
@@ -113,7 +116,7 @@ export function SceneSettings() {
   );
 
   return (
-    <div className="space-y-4" data-testid="scene-settings">
+    <div ref={panelRef} className="space-y-4" data-testid="scene-settings">
       {/* Completion mode (#9998) — the scene-wide rule for how the game ends. */}
       <CompletionModeSection />
 
