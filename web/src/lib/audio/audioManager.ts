@@ -70,6 +70,15 @@ interface StemConfig {
   intensityRange: [number, number];
 }
 
+/** A sound that stops when its fade has ended. */
+interface FadeOut {
+  /** What is left of it, in milliseconds, at `since`. */
+  left: number;
+  since: number;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  end: () => void;
+}
+
 interface AdaptiveMusicTrack {
   trackId: string;
   stems: Map<string, StemConfig>;
@@ -131,8 +140,7 @@ class AudioManager {
   private snapshots: Map<string, AudioSnapshot> = new Map();
   /** A paused game: the whole context stands still, and only `resumeAll` or `stopAll` starts it. */
   private isHeld = false;
-  /** Goes up with `stopAll`, so that the end of an old fade cannot stop a sound of the next game. */
-  private session = 0;
+  private fadeOuts: Set<FadeOut> = new Set();
 
   /**
    * Lazily initialize AudioContext (handles browser autoplay policy).
@@ -633,8 +641,17 @@ class AudioManager {
   }
 
   private stopLater(entityId: string, delayMs: number, slot?: string): void {
-    const { session } = this;
-    setTimeout(() => { if (session === this.session) this.stop(entityId, slot); }, delayMs);
+    const fade: FadeOut = {
+      left: delayMs, since: 0, timer: undefined,
+      end: () => { this.fadeOuts.delete(fade); this.stop(entityId, slot); },
+    };
+    this.fadeOuts.add(fade);
+    if (!this.isHeld) this.runFadeOut(fade);
+  }
+
+  private runFadeOut(fade: FadeOut): void {
+    fade.since = performance.now();
+    fade.timer = setTimeout(fade.end, fade.left);
   }
 
   /**
@@ -642,7 +659,9 @@ class AudioManager {
    * The instances stay, ready to play again, with their fades taken back.
    */
   stopAll(): void {
-    this.session += 1;
+    // The end of an old fade must not stop a sound of the next game.
+    for (const { timer } of this.fadeOuts) clearTimeout(timer);
+    this.fadeOuts.clear();
     for (const [key, { entityId, gainNode }] of this.instances) {
       this.stop(entityId, key === entityId ? undefined : key.slice(entityId.length + 1));
       gainNode.gain.cancelScheduledValues(0);
@@ -656,6 +675,13 @@ class AudioManager {
 
   /** Hold every sound where it is. New ones wait, too. */
   pauseAll(): void {
+    if (!this.isHeld) {
+      // The clock of the fades stands still with that of the sounds.
+      for (const fade of this.fadeOuts) {
+        clearTimeout(fade.timer);
+        fade.left -= performance.now() - fade.since;
+      }
+    }
     this.isHeld = true;
     this.ctx?.suspend().catch(() => { /* closed */ });
   }
@@ -663,12 +689,19 @@ class AudioManager {
   resumeAll(): void {
     if (!this.isHeld) return;
     this.isHeld = false;
+    for (const fade of this.fadeOuts) this.runFadeOut(fade);
     this.ctx?.resume().catch(() => { /* the browser still waits for a click or a key */ });
   }
 
   /** The tracks of adaptive music that are set up. */
   getAdaptiveTracks(): string[] {
     return Array.from(this.adaptiveTracks.keys());
+  }
+
+  /** What `setAdaptiveMusic` needs to set the track up as it is now. */
+  getAdaptiveMusic(trackId: string): Parameters<AudioManager['setAdaptiveMusic']> | undefined {
+    const track = this.adaptiveTracks.get(trackId);
+    return track && [trackId, Array.from(track.stems, ([name, stem]) => ({ name, ...stem })), { bus: track.bus, initialIntensity: track.intensity }];
   }
 
   /** Start the stems of a track that are not playing. */
