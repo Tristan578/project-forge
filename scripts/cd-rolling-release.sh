@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cd-rolling-release.sh
 #
-# The three Rolling Release questions cd.yml's production deploy has to
+# The questions about production that cd.yml's production deploy has to
 # answer truthfully, and could not (#9624, #9625):
 #
 #   lkg                              Which deployment is serving production
@@ -12,6 +12,18 @@
 #                                    a NEWER deployment own production, so the
 #                                    probe failed because this run was
 #                                    overtaken, not because the build is bad?
+#   no-rollback                      Has nobody rolled production back by hand
+#                                    since this run started? (#10845)
+#
+# A ROLLBACK BY HAND WINS (#10845)
+#
+# rollback-production.yml does not wait for a running deployment. A deployment
+# that started before it carries what the person rolled back from, or was made
+# without knowing of it, so it must not take production back: `no-rollback`
+# refuses before the migrations, `ensure-canary` before it touches the rollout,
+# and `superseded` answers true, or this run would go back to the version it
+# found at its start. "GitHub did not say" refuses as well, except in
+# `superseded`, where an unverified build would otherwise stay live.
 #
 # WHY `vercel ls | grep READY` COULD NOT ANSWER THE FIRST
 #
@@ -107,6 +119,9 @@
 #
 # Environment:
 #   VERCEL_TOKEN VERCEL_TEAM_ID VERCEL_PROJECT_ID   required
+#   GH_TOKEN              for `no-rollback`, `ensure-canary`, `superseded`: reads
+#                         workflow runs (GITHUB_REPOSITORY and GITHUB_RUN_ID
+#                         are set by the runner)
 #   VERCEL_API_URL        test seam (default https://api.vercel.com)
 #   RR_POLL_ATTEMPTS      ensure-canary polling budget (default 20)
 #   RR_POLL_INTERVAL_S    seconds between polls (default 6)
@@ -247,6 +262,44 @@ production_target_url() {
   jqr "$API_BODY" '.targets.production.url'
 }
 
+# ---------- a rollback by hand ---------------------------------------------
+
+# github <path> <jq filter>: the value, or non-zero when GitHub did not say.
+github() {
+  local out
+  out=$(curl -sS --retry 3 -w '\n%{http_code}' -H "Authorization: Bearer ${GH_TOKEN:-}" \
+    "${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY:-}$1" 2>/dev/null) || return 1
+  [ "$(tail -1 <<<"$out")" = 200 ] || return 1
+  sed '$d' <<<"$out" | jq -er "$2" 2>/dev/null
+}
+
+# Prints yes or no; non-zero when GitHub did not say. A run that is started again
+# counts from then: somebody decided that after the rollback.
+rolled_back_by_hand() {
+  local started newest
+  started=$(github "/actions/runs/${GITHUB_RUN_ID:-}" '.run_started_at') || return 1
+  newest=$(github '/actions/workflows/rollback-production.yml/runs?per_page=1' \
+    'if .total_count == 0 then "never" else .workflow_runs[0].created_at end') || return 1
+  # Both are UTC in the same form, so their order as text is their order in time.
+  if [ "$newest" = never ] || [[ "$newest" < "$started" ]]; then echo no; else echo yes; fi
+}
+
+cmd_no_rollback() {
+  local answer
+  answer=$(rolled_back_by_hand) || answer=unknown
+  case "$answer" in
+    no) echo "Nobody rolled production back since this run started" ;;
+    yes)
+      echo "::error::Somebody rolled production back by hand after this deployment started, so it stops here and production stays as it is. Deploy again when the fix is in." >&2
+      return 1
+      ;;
+    *)
+      echo "::error::GitHub did not say whether production was rolled back by hand, so this deployment does not go to production. Run it again." >&2
+      return 1
+      ;;
+  esac
+}
+
 # ---------- lkg -----------------------------------------------------------
 
 cmd_lkg() {
@@ -341,6 +394,7 @@ cmd_ensure_canary() {
   # Written BEFORE anything else so cd.yml can always read it: until this run
   # has seen the rollout state, the build may already be live via auto-assign.
   emit_output disposition unknown
+  cmd_no_rollback || exit 1
   ours=$(deployment_identity "$url") || exit 1
   ours_id="${ours%% *}"
   ours_created="${ours#* }"
@@ -476,6 +530,12 @@ production_owner() {
 cmd_superseded() {
   local url="$1" ours ours_id ours_created
   [ -n "$url" ] || { echo "::error::superseded needs the deployment url" >&2; exit 2; }
+  if [ "$(rolled_back_by_hand)" = yes ]; then
+    echo "::notice::Somebody rolled production back by hand after this run started. This run does not roll back on top of that."
+    emit_output owner "a rollback by hand"
+    emit_output superseded true
+    return 0
+  fi
   # Every "cannot tell" below answers false: a probe failure whose cause cannot
   # be established is still rolled back.
   if ! ours=$(deployment_identity "$url"); then
@@ -512,8 +572,9 @@ case "$cmd" in
   lkg) cmd_lkg ;;
   ensure-canary) cmd_ensure_canary "$arg" ;;
   superseded) cmd_superseded "$arg" ;;
+  no-rollback) cmd_no_rollback ;;
   *)
-    echo "usage: $0 lkg | ensure-canary <deployment-url> | superseded <deployment-url>" >&2
+    echo "usage: $0 lkg | ensure-canary <deployment-url> | superseded <deployment-url> | no-rollback" >&2
     exit 2
     ;;
 esac

@@ -86,7 +86,14 @@ fixture_nth() {
   printf '%s\n%s' "$5" "$4" > "$TMP/fx/$key.$1"
 }
 readonly -f fixture_nth
-reset_fixtures() { rm -f "$TMP/fx"/* "$TMP/cnt"/*; : > "$TMP/log"; : > "$TMP/out"; }
+# Every case starts with GitHub saying that nobody rolled back by hand (#10845).
+RUN_DOC=/repos/o/r/actions/runs/7
+ROLLBACK_RUNS=/repos/o/r/actions/workflows/rollback-production.yml/runs
+reset_fixtures() {
+  rm -f "$TMP/fx"/* "$TMP/cnt"/*; : > "$TMP/log"; : > "$TMP/out"
+  fixture GET "$RUN_DOC" 200 '{"run_started_at":"2026-12-25T10:00:00Z"}'
+  fixture GET "$ROLLBACK_RUNS" 200 '{"total_count":0,"workflow_runs":[]}'
+}
 readonly -f reset_fixtures
 count() { grep -c "^$1\$" "$TMP/log" || true; }
 readonly -f count
@@ -98,6 +105,7 @@ run() {
   (cd "$TMP" && PATH="$TMP/bin:$PATH" CURL_LOG="$TMP/log" FIXTURES="$TMP/fx" COUNTS="$TMP/cnt" \
     VERCEL_TOKEN=tok VERCEL_TEAM_ID=team_1 VERCEL_PROJECT_ID=prj_1 \
     VERCEL_API_URL=https://api.example.test RR_POLL_ATTEMPTS="${ATTEMPTS:-3}" RR_POLL_INTERVAL_S=0 \
+    GH_TOKEN=gh GITHUB_API_URL=https://github.example.test GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=7 \
     GITHUB_OUTPUT="$TMP/out" bash "$SCRIPT" "$@" 2>&1)
 }
 readonly -f run
@@ -467,7 +475,7 @@ fixture_nth 1 GET "$RR" 200 "$(wrap '{"state":"COMPLETE","currentDeployment":{"i
 fixture GET "$RR" 200 "$(wrap '{"state":"ACTIVE","currentCanaryPercentage":5,"currentDeployment":{"id":"dpl_base","createdAt":500},"canaryDeployment":{"id":"dpl_ours","createdAt":2000}}')"
 fixture POST "$START" 200 '{}'
 OUT="$(ATTEMPTS=3 run ensure-canary "https://$OURS")"; RC=$?
-if [ "$RC" = 0 ] && grep -q '^canary_state=canary$' "$TMP/out" && [ "$(count "POST $START")" = "1" ] && ! grep -q rollback "$TMP/log" && [ "$(last_disposition)" = "disposition=started" ]; then
+if [ "$RC" = 0 ] && grep -q '^canary_state=canary$' "$TMP/out" && [ "$(count "POST $START")" = "1" ] && ! grep -q "POST .*/rollback/" "$TMP/log" && [ "$(last_disposition)" = "disposition=started" ]; then
   pass "idle project, then the API reflects our start: exit 0 with canary_state=canary, one start, no rollback"
 else
   fail "idle start adopted: rc=$RC out=$(cat "$TMP/out") log=$(cat "$TMP/log") $OUT"
@@ -642,8 +650,68 @@ fi
 
 # ---------------------------------------------------------------------------
 echo ""
+echo "=== a rollback by hand wins over a deployment that started before it (#10845) ==="
+rolled_back_at() { fixture GET "$ROLLBACK_RUNS" 200 "{\"total_count\":3,\"workflow_runs\":[{\"created_at\":\"$1\"}]}"; }
+readonly -f rolled_back_at
+
+# no_rollback_case <label> <expected exit> <expected text>
+no_rollback_case() {
+  OUT="$(run no-rollback)"; RC=$?
+  if [ "$RC" = "$2" ] && grep -qF "$3" <<<"$OUT" && ! grep -q 'POST' "$TMP/log"; then pass "$1"; else fail "$1: rc=$RC $OUT"; fi
+}
+readonly -f no_rollback_case
+reset_fixtures
+no_rollback_case "never a rollback: the deployment goes on" 0 "Nobody rolled production back"
+reset_fixtures; rolled_back_at 2026-12-25T09:59:59Z
+no_rollback_case "a rollback from before this run started: the deployment goes on" 0 "Nobody rolled production back"
+reset_fixtures; rolled_back_at 2026-12-25T10:20:00Z
+no_rollback_case "a rollback since then: the deployment stops and says why" 1 "Somebody rolled production back by hand"
+reset_fixtures; rolled_back_at 2026-12-25T10:20:00Z; fixture GET "$RUN_DOC" 200 '{"run_started_at":"2026-12-25T11:00:00Z"}'
+no_rollback_case "a run that somebody started again after the rollback goes on" 0 "Nobody rolled production back"
+reset_fixtures; fixture GET "$ROLLBACK_RUNS" 502 '{}'
+no_rollback_case "GitHub does not answer about rollbacks: the deployment stops" 1 "GitHub did not say"
+reset_fixtures; fixture GET "$ROLLBACK_RUNS" 200 '{"message":"odd"}'
+no_rollback_case "an answer without a list of runs is no answer" 1 "GitHub did not say"
+reset_fixtures; fixture GET "$RUN_DOC" 200 '{}'
+no_rollback_case "this run's start is not known: the deployment stops" 1 "GitHub did not say"
+
+reset_fixtures; rolled_back_at 2026-12-25T10:20:00Z
+fixture GET "$DEPLOYMENT" 200 "$OURS_DOC"
+fixture GET "$RR" 200 "$(wrap '{"state":"ABORTED","currentDeployment":{"id":"dpl_base"}}')"
+OUT="$(run ensure-canary "https://$OURS")"; RC=$?
+if [ "$RC" = 1 ] && grep -qF "Somebody rolled production back by hand" <<<"$OUT" && ! grep -q 'POST' "$TMP/log"; then
+  pass "ensure-canary starts no rollout after a rollback by hand"
+else
+  fail "ensure-canary after a rollback by hand: rc=$RC log=$(cat "$TMP/log") $OUT"
+fi
+OUT="$(run superseded "https://$OURS")"; RC=$?
+if [ "$RC" = 0 ] && grep -qx 'superseded=true' "$TMP/out" && ! grep -q '^superseded=false' "$TMP/out"; then
+  pass "its failed checks do not roll back on top of the rollback by hand"
+else
+  fail "superseded after a rollback by hand: rc=$RC out=$(cat "$TMP/out") $OUT"
+fi
+
+# ---------------------------------------------------------------------------
+echo ""
 echo "=== wiring ==="
 CD="$HERE/../../.github/workflows/cd.yml"
+MANUAL="$HERE/../../.github/workflows/rollback-production.yml"
+deploy_job="$(awk '/^  deploy-production:$/{f=1; print; next} f && /^  [a-z]/{exit} f' "$CD")"
+stop_line="$(grep -nxF '        run: bash scripts/cd-rolling-release.sh no-rollback' <<<"$deploy_job" | cut -d: -f1)"
+migrate_line="$(grep -nxF '        run: npm run db:migrate' <<<"$deploy_job" | cut -d: -f1)"
+if [ -n "$stop_line" ] && [ -n "$migrate_line" ] && [ "$stop_line" -lt "$migrate_line" ] \
+  && grep -qxF '      actions: read' <<<"$deploy_job" \
+  && [ "$(grep -cF 'GH_TOKEN: ${{ github.token }}' <<<"$deploy_job")" -ge 3 ]; then
+  pass "a deployment asks for a rollback by hand before it changes the database, and may read the runs"
+else
+  fail "deploy-production does not ask for a rollback by hand before the migrations (step at ${stop_line:-none}, migrations at ${migrate_line:-none})"
+fi
+if ! grep -qE '^concurrency:|^    concurrency:|^  (push|pull_request|workflow_run|schedule):' "$MANUAL" \
+  && ! grep -qE '^    needs:' "$MANUAL" && [ "$(grep -cE '^  [a-z-]+:$' <<<"$(sed -n '/^jobs:/,$p' "$MANUAL")")" = 1 ]; then
+  pass "a rollback by hand waits for nothing and starts nothing else"
+else
+  fail "rollback-production.yml has a queue, another trigger or another job"
+fi
 # The single-quoted fragment intentionally matches the workflow's literal shell source.
 # shellcheck disable=SC2016
 WEB_FILTER="$(grep -F 'if echo "$CHANGED" | grep -qE' "$CD" | grep -F '^web/' | sed -E "s/.*grep -qE '([^']+)'.*/\1/")"
@@ -728,10 +796,11 @@ if ! grep -qF "grep -E 'READY'" "$CD"; then
 else
   fail "cd.yml still greps 'READY' out of 'vercel ls' — that never matched ('● Ready')"
 fi
-if ! grep -qE '^\s*vercel promote ' "$CD" && [ "$(grep -cE '^\s*vercel rollback "\$[A-Z_]+" --yes' "$CD")" -ge 2 ]; then
-  pass "no rollback path in cd.yml promotes: both the automatic and the manual rollback use Instant Rollback"
+if ! grep -qE '^\s*vercel promote ' "$CD" "$MANUAL" \
+  && grep -qE '^\s*vercel rollback "\$PREV_URL" --yes' "$CD" && grep -qE '^\s*vercel rollback "\$ROLLBACK_URL" --yes' "$MANUAL"; then
+  pass "no rollback path promotes: both the automatic and the manual rollback use Instant Rollback"
 else
-  fail "cd.yml still has a 'vercel promote' rollback path (promote starts a staged rollout of the old build, or no-ops mid-rollout) — automatic AND manual must use vercel rollback"
+  fail "there is a 'vercel promote' rollback path (promote starts a staged rollout of the old build, or no-ops mid-rollout) — automatic AND manual must use vercel rollback"
 fi
 
 echo ""
