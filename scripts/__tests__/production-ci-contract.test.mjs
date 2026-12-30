@@ -74,9 +74,9 @@ test('trusted coverage upload requires summary plus producer identity files', ()
   assert.match(upload.with.path, /coverage-artifact.json/);
 });
 test('every Vercel deployment uses the verified cached local CLI', () => {
-  const cd = read('.github/workflows/cd.yml');
+  const jobs = ['cd.yml', 'rollback-production.yml'].flatMap((file) => Object.values(read(`.github/workflows/${file}`).jobs));
   let installs = 0;
-  for (const job of Object.values(cd.jobs)) {
+  for (const job of jobs) {
     for (const step of job.steps ?? []) {
       assert.ok(!/npm (?:i|install) -g vercel/.test(step.run ?? ''));
       if (step.run === 'bash scripts/install-vercel-cli.sh') {

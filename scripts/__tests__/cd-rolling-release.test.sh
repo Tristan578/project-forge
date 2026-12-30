@@ -699,6 +699,7 @@ MANUAL="$HERE/../../.github/workflows/rollback-production.yml"
 deploy_job="$(awk '/^  deploy-production:$/{f=1; print; next} f && /^  [a-z]/{exit} f' "$CD")"
 stop_line="$(grep -nxF '        run: bash scripts/cd-rolling-release.sh no-rollback' <<<"$deploy_job" | cut -d: -f1)"
 migrate_line="$(grep -nxF '        run: npm run db:migrate' <<<"$deploy_job" | cut -d: -f1)"
+# shellcheck disable=SC2016  # workflow expressions are matched literally
 if [ -n "$stop_line" ] && [ -n "$migrate_line" ] && [ "$stop_line" -lt "$migrate_line" ] \
   && grep -qxF '      actions: read' <<<"$deploy_job" \
   && [ "$(grep -cF 'GH_TOKEN: ${{ github.token }}' <<<"$deploy_job")" -ge 3 ]; then
@@ -796,6 +797,7 @@ if ! grep -qF "grep -E 'READY'" "$CD"; then
 else
   fail "cd.yml still greps 'READY' out of 'vercel ls' — that never matched ('● Ready')"
 fi
+# shellcheck disable=SC2016  # the literal $PREV_URL and $ROLLBACK_URL ARE the text the workflows must carry
 if ! grep -qE '^\s*vercel promote ' "$CD" "$MANUAL" \
   && grep -qE '^\s*vercel rollback "\$PREV_URL" --yes' "$CD" && grep -qE '^\s*vercel rollback "\$ROLLBACK_URL" --yes' "$MANUAL"; then
   pass "no rollback path promotes: both the automatic and the manual rollback use Instant Rollback"
