@@ -5,6 +5,7 @@
 //! The bevy_hanabi integration (creating actual GPU particles) is WebGPU-only
 //! and lives in the bridge layer.
 
+use super::partial_change::PartialChange;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -219,6 +220,32 @@ impl Default for ParticleData {
             blend_mode: ParticleBlendMode::AlphaBlend,
             orientation: ParticleOrientation::Billboard,
             world_space: true,
+        }
+    }
+}
+
+/// One change to the effect of an object. A preset and single values go through the same
+/// queue, because their order matters: "fire, but with 500 particles".
+#[derive(Debug, Clone)]
+pub enum ParticleChange {
+    Preset(ParticlePreset),
+    Fields(PartialChange),
+}
+
+/// More would not make an effect better, and the count is allocated on the graphics card.
+pub const MAX_PARTICLES: u32 = 50_000;
+
+impl ParticleChange {
+    /// The effect afterwards. An object without one starts from the default effect.
+    pub fn apply_to(&self, current: Option<&ParticleData>) -> Result<ParticleData, String> {
+        match self {
+            Self::Preset(preset) => Ok(ParticleData::from_preset(preset)),
+            Self::Fields(change) => {
+                let default = ParticleData::default();
+                let mut data = change.apply_to(current.unwrap_or(&default), &default)?;
+                data.max_particles = data.max_particles.min(MAX_PARTICLES);
+                Ok(data)
+            }
         }
     }
 }
@@ -615,5 +642,31 @@ impl ParticleData {
             ParticlePreset::Trail => Self::trail(),
             ParticlePreset::Custom => Self::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod change_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn fields(value: serde_json::Value) -> ParticleChange {
+        let serde_json::Value::Object(map) = value else { panic!("fields are an object") };
+        ParticleChange::Fields(PartialChange(map))
+    }
+
+    #[test]
+    fn a_preset_and_then_one_value_gives_the_preset_with_that_value() {
+        let fire = ParticleChange::Preset(ParticlePreset::Fire).apply_to(None).unwrap();
+        let after = fields(json!({ "maxParticles": 500 })).apply_to(Some(&fire)).unwrap();
+        assert_eq!(after.max_particles, 500);
+        assert_eq!(after.color_gradient, fire.color_gradient);
+        assert_eq!(after.preset, ParticlePreset::Fire);
+    }
+
+    #[test]
+    fn the_count_is_limited() {
+        let after = fields(json!({ "maxParticles": 4_000_000_000u32 })).apply_to(None).unwrap();
+        assert_eq!(after.max_particles, MAX_PARTICLES);
     }
 }

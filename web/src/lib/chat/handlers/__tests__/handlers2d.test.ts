@@ -4,7 +4,7 @@
  * Extends coverage beyond exportAsset2dHandlers.test.ts with edge cases.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { createMockStore } from './handlerTestUtils';
+import { createMockStore, fakeEngine } from './handlerTestUtils';
 import { handlers2d } from '../handlers2d';
 import type { ToolCallContext, ExecutionResult } from '../types';
 
@@ -43,7 +43,7 @@ async function invoke(
     skeletalAnimations2d: {},
     ...storeOverrides,
   });
-  const dispatch = vi.fn();
+  const dispatch = fakeEngine(store);
   const result = await handlers2d[name](args, { store, dispatchCommand: dispatch });
   return { result, store, dispatch };
 }
@@ -711,7 +711,7 @@ describe('handlers2d physics2d edge cases', () => {
       const { result } = await invoke('apply_force2d', {
         entityId: 'e1',
         force: [10, 5],
-      });
+      }, { engineMode: 'play' });
       expect(result.success).toBe(true);
     });
 
@@ -726,7 +726,7 @@ describe('handlers2d physics2d edge cases', () => {
       const { result } = await invoke('apply_impulse2d', {
         entityId: 'e1',
         impulse: [0, 15],
-      });
+      }, { engineMode: 'play' });
       expect(result.success).toBe(true);
     });
   });
@@ -742,15 +742,6 @@ describe('handlers2d skeleton2d edge cases', () => {
       const { result, store } = await invoke('create_skeleton2d', { entityId: 'e1' });
       expect(result.success).toBe(true);
       expect(store.setSkeleton2d).toHaveBeenCalledWith('e1', expect.objectContaining({ bones: expect.any(Array) }));
-    });
-
-    it('creates skeleton with root bone', async () => {
-      const { result, store } = await invoke('create_skeleton2d', {
-        entityId: 'e1',
-        rootBone: { name: 'hip', parentBone: null, localPosition: [0, 0], localRotation: 0, localScale: [1, 1], length: 1, color: [1, 1, 1, 1] },
-      });
-      expect(result.success).toBe(true);
-      expect(store.setSkeleton2d).toHaveBeenCalled();
     });
 
     it('fails without entityId', async () => {

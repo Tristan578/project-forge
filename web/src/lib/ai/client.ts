@@ -11,6 +11,7 @@ import { aiQueue, type Priority } from './requestQueue';
 import { aiResponseCache } from './promptCache';
 import { AI_MODEL_PRIMARY } from './models';
 import type { DeepGenSurface } from './surfaces';
+import type { ChatTask } from './chatTasks';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -21,6 +22,8 @@ export interface AIClientOptions {
   model?: string;
   /** Override the system prompt for this request. */
   systemOverride?: string;
+  /** A request for which the server has the instructions. It works on every plan, unlike `systemOverride`. */
+  task?: ChatTask;
   /** Serialised scene context injected into the system prompt. */
   sceneContext?: string;
   /** Enable extended thinking mode (Claude 3.7+). */
@@ -134,7 +137,7 @@ export async function fetchAI(prompt: string, options?: AIClientOptions): Promis
     const effort = options?.effort ?? 'none';
     const surface = options?.surface;
     const cacheKey = await aiResponseCache.computeKey(
-      `${model}:${thinking ? 'thinking' : 'standard'}:effort=${effort}${surface !== undefined ? `:surface=${surface}` : ''}`,
+      `${model}:${thinking ? 'thinking' : 'standard'}:effort=${effort}${surface !== undefined ? `:surface=${surface}` : ''}${options?.task !== undefined ? `:task=${options.task}` : ''}`,
       systemOverride ?? '',
       `${sceneContext}\x00${prompt}`,
     );
@@ -173,6 +176,7 @@ async function fetchAIUncached(prompt: string, options?: AIClientOptions): Promi
           thinking,
           ...(effort !== undefined ? { effort } : {}),
           ...(systemOverride !== undefined ? { systemOverride } : {}),
+          ...(options?.task !== undefined ? { task: options.task } : {}),
           ...(surface !== undefined ? { surface } : {}),
         }),
         ...fetchOptions,
@@ -245,6 +249,7 @@ export async function streamAI(
           sceneContext,
           thinking,
           ...(systemOverride !== undefined ? { systemOverride } : {}),
+          ...(options?.task !== undefined ? { task: options.task } : {}),
           ...(surface !== undefined ? { surface } : {}),
           callbacks,
           // Note: streamChat does not yet accept signal — callers can cancel via

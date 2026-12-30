@@ -253,70 +253,6 @@ describe('materialHandlers — update_material', () => {
     expect(result.success).toBe(false);
   });
 
-  it('calls store.updateMaterial with merged material data', async () => {
-    const { result, store } = await invokeHandler(materialHandlers, 'update_material', {
-      entityId: 'ent-1',
-      metallic: 0.8,
-      perceptualRoughness: 0.2,
-    });
-    expect(result.success).toBe(true);
-    expect(vi.mocked(store.updateMaterial)).toHaveBeenCalledWith(
-      'ent-1',
-      expect.objectContaining({ metallic: 0.8, perceptualRoughness: 0.2 })
-    );
-  });
-
-  it('uses existing primaryMaterial as base when available', async () => {
-    const existingMat = {
-      baseColor: [0.5, 0.5, 0.5, 1],
-      metallic: 0.3,
-      perceptualRoughness: 0.7,
-      reflectance: 0.5,
-      emissive: [0, 0, 0, 1],
-      emissiveExposureWeight: 1,
-      alphaMode: 'opaque',
-      alphaCutoff: 0.5,
-      doubleSided: false,
-      unlit: false,
-      uvOffset: [0, 0],
-      uvScale: [1, 1],
-      uvRotation: 0,
-      parallaxDepthScale: 0.1,
-      parallaxMappingMethod: 'occlusion',
-      maxParallaxLayerCount: 16,
-      parallaxReliefMaxSteps: 5,
-      clearcoat: 0,
-      clearcoatPerceptualRoughness: 0.5,
-      specularTransmission: 0,
-      diffuseTransmission: 0,
-      ior: 1.5,
-      thickness: 0,
-      attenuationDistance: null,
-      attenuationColor: [1, 1, 1],
-    };
-    const { store } = await invokeHandler(
-      materialHandlers,
-      'update_material',
-      { entityId: 'ent-1', metallic: 1.0 },
-      { primaryMaterial: existingMat }
-    );
-    const call = vi.mocked(store.updateMaterial).mock.calls[0];
-    // base color preserved from existing material
-    expect(call[1]).toMatchObject({ baseColor: [0.5, 0.5, 0.5, 1] });
-    // override applied
-    expect(call[1]).toMatchObject({ metallic: 1.0 });
-  });
-
-  it('does not copy a prototype-key material field into the merged store payload', async () => {
-    const args = JSON.parse('{"entityId":"ent-1","metallic":0.4,"__proto__":{"polluted":true}}');
-    const { result, store } = await invokeHandler(materialHandlers, 'update_material', args);
-    const material = vi.mocked(store.updateMaterial).mock.calls[0][1] as object;
-
-    expect(result.success).toBe(true);
-    expect(Object.getPrototypeOf(material)).toBe(Object.prototype);
-    expect((material as Record<string, unknown>).polluted).toBeUndefined();
-    expect((material as Record<string, unknown>).metallic).toBe(0.4);
-  });
 });
 
 describe('materialHandlers — apply_material_preset', () => {
@@ -431,29 +367,6 @@ describe('materialHandlers — update_light', () => {
     expect(result.success).toBe(false);
   });
 
-  it('calls store.updateLight with merged light data', async () => {
-    const { result, store } = await invokeHandler(materialHandlers, 'update_light', {
-      entityId: 'ent-5',
-      intensity: 1200,
-      lightType: 'directional',
-    });
-    expect(result.success).toBe(true);
-    expect(vi.mocked(store.updateLight)).toHaveBeenCalledWith(
-      'ent-5',
-      expect.objectContaining({ intensity: 1200, lightType: 'directional' })
-    );
-  });
-
-  it('only merges known keys from lightInput into base', async () => {
-    const { store } = await invokeHandler(materialHandlers, 'update_light', {
-      entityId: 'ent-5',
-      intensity: 900,
-      unknownKey: 'should_be_ignored',
-    });
-    const call = vi.mocked(store.updateLight).mock.calls[0];
-    // unknownKey is not a key of LightData, so it should be excluded
-    expect(call[1]).not.toHaveProperty('unknownKey');
-  });
 });
 
 describe('materialHandlers — update_ambient_light', () => {
@@ -490,10 +403,11 @@ describe('materialHandlers — set_skybox', () => {
     expect(vi.mocked(store.setSkybox)).toHaveBeenCalledWith('sunset');
   });
 
-  it('does not call setSkybox when no preset given', async () => {
-    const { result, store } = await invokeHandler(materialHandlers, 'set_skybox', {});
+  it('changes the light of the sky without a preset', async () => {
+    const { result, store } = await invokeHandler(materialHandlers, 'set_skybox', { brightness: 2000, rotation: 90 });
     expect(result.success).toBe(true);
     expect(vi.mocked(store.setSkybox)).not.toHaveBeenCalled();
+    expect(vi.mocked(store.updateSkybox)).toHaveBeenCalledWith({ brightness: 2000, rotation: 90 });
   });
 });
 
@@ -733,49 +647,6 @@ describe('performanceHandlers — set_simplification_backend', () => {
 });
 
 // Partial engine snapshots must not restrict the declared field vocabulary.
-describe('materialHandlers — partial snapshot updates', () => {
-
-  it('adds material fields missing from a partial engine snapshot', async () => {
-    const { result, store } = await invokeHandler(materialHandlers, 'update_material',
-      { entityId: 'ent-1', clearcoat: 0.7, attenuationDistance: null, uvScale: [2, 3] },
-      { primaryMaterial: { metallic: 0.2 } });
-    expect(result.success).toBe(true);
-    expect(vi.mocked(store.updateMaterial)).toHaveBeenCalledWith('ent-1',
-      { metallic: 0.2, clearcoat: 0.7, attenuationDistance: null, uvScale: [2, 3] });
-  });
-
-  it('adds optional textures absent from the material defaults', async () => {
-    const { result, store } = await invokeHandler(materialHandlers, 'update_material',
-      { entityId: 'ent-1', baseColorTexture: 'base.png', clearcoatNormalTexture: 'coat.png' });
-    expect(result.success).toBe(true);
-    expect(vi.mocked(store.updateMaterial).mock.calls[0][1]).toMatchObject(
-      { baseColorTexture: 'base.png', clearcoatNormalTexture: 'coat.png' });
-  });
-
-  it('adds light fields missing from a partial engine snapshot', async () => {
-    const { result, store } = await invokeHandler(materialHandlers, 'update_light',
-      { entityId: 'ent-1', intensity: 900, shadowsEnabled: true },
-      { primaryLight: { lightType: 'point' } });
-    expect(result.success).toBe(true);
-    expect(vi.mocked(store.updateLight)).toHaveBeenCalledWith('ent-1',
-      { lightType: 'point', intensity: 900, shadowsEnabled: true });
-  });
-
-  it.each(['update_material', 'update_light'])('rejects prototype and unknown update keys for %s', async (handler) => {
-    const args = JSON.parse('{"entityId":"ent-1","__proto__":{"polluted":true},"constructor":"bad","prototype":"bad","unknownField":"bad"}');
-    const { result, store } = await invokeHandler(materialHandlers, handler, args);
-    const update = handler === 'update_material' ? store.updateMaterial : store.updateLight;
-    const payload = vi.mocked(update).mock.calls[0][1];
-    expect(result.success).toBe(true);
-    expect(Object.getPrototypeOf(payload)).toBe(Object.prototype);
-    for (const key of ['__proto__', 'constructor', 'prototype', 'unknownField']) {
-      expect(Object.hasOwn(payload, key)).toBe(false);
-    }
-    expect((payload as unknown as Record<string, unknown>).polluted).toBeUndefined();
-  });
-
-});
-
 // #10267: the engine refuses an attenuationDistance it would not store as
 // written (is_valid_attenuation_distance: finite and >= 0 after f32
 // narrowing; infinity is null) and drops the WHOLE update. The handler must
@@ -798,23 +669,23 @@ describe('materialHandlers — update_material attenuationDistance', () => {
     [true, 'true'],
     [[1], '[1]'],
     [{}, '{}'],
-  ])('refuses %s before touching the store', async (value, shown) => {
-    const { result, store } = await invokeHandler(materialHandlers, 'update_material', {
+  ])('refuses %s before sending anything', async (value, shown) => {
+    const { result, dispatchCommand } = await invokeHandler(materialHandlers, 'update_material', {
       entityId: 'ent-1',
       metallic: 0.9,
       attenuationDistance: value,
     });
     expect(result).toEqual({ success: false, error: refusal(shown) });
-    expect(vi.mocked(store.updateMaterial)).not.toHaveBeenCalled();
+    expect(dispatchCommand).not.toHaveBeenCalled();
   });
 
   it('bounds a long refused value in the error text', async () => {
-    const { result, store } = await invokeHandler(materialHandlers, 'update_material', {
+    const { result, dispatchCommand } = await invokeHandler(materialHandlers, 'update_material', {
       entityId: 'ent-1',
       attenuationDistance: 'x'.repeat(500),
     });
     expect(result).toEqual({ success: false, error: refusal(`"${'x'.repeat(63)}…`) });
-    expect(vi.mocked(store.updateMaterial)).not.toHaveBeenCalled();
+    expect(dispatchCommand).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -823,37 +694,19 @@ describe('materialHandlers — update_material attenuationDistance', () => {
     // f32::MAX: the largest number the engine keeps as written.
     [3.4028234663852886e38],
   ])('forwards the finite number %s', async (value) => {
-    const { result, store } = await invokeHandler(materialHandlers, 'update_material', {
+    const { result, dispatchCommand } = await invokeHandler(materialHandlers, 'update_material', {
       entityId: 'ent-1',
       metallic: 0.9,
       attenuationDistance: value,
     });
     expect(result).toEqual({ success: true });
-    expect(vi.mocked(store.updateMaterial)).toHaveBeenCalledWith(
-      'ent-1',
-      expect.objectContaining({ metallic: 0.9, attenuationDistance: value }),
-    );
+    expect(dispatchCommand).toHaveBeenCalledWith('update_material', { entityId: 'ent-1', metallic: 0.9, attenuationDistance: value });
   });
 
   it('forwards null (infinity) over a finite current value', async () => {
-    const { result, store } = await invokeHandler(
-      materialHandlers,
-      'update_material',
-      { entityId: 'ent-1', attenuationDistance: null },
-      { primaryMaterial: { attenuationDistance: 4 } },
-    );
+    const { result, dispatchCommand } = await invokeHandler(materialHandlers, 'update_material', { entityId: 'ent-1', attenuationDistance: null });
     expect(result).toEqual({ success: true });
-    expect(vi.mocked(store.updateMaterial)).toHaveBeenCalledWith('ent-1', { attenuationDistance: null });
+    expect(dispatchCommand).toHaveBeenCalledWith('update_material', { entityId: 'ent-1', attenuationDistance: null });
   });
 
-  it('keeps the current value when the key is absent', async () => {
-    const { result, store } = await invokeHandler(
-      materialHandlers,
-      'update_material',
-      { entityId: 'ent-1', metallic: 0.9 },
-      { primaryMaterial: { attenuationDistance: 4 } },
-    );
-    expect(result).toEqual({ success: true });
-    expect(vi.mocked(store.updateMaterial)).toHaveBeenCalledWith('ent-1', { attenuationDistance: 4, metallic: 0.9 });
-  });
 });

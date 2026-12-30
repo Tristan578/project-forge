@@ -4,6 +4,7 @@
  */
 
 import { z } from 'zod';
+import { omitUndefinedValues } from '@/lib/utils/omitUndefined';
 import type { ToolCallContext, ToolHandler } from './types';
 import { parseArgs } from './types';
 import type { UIScreen, WidgetConstraints } from '@/stores/uiBuilderStore';
@@ -154,7 +155,7 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
       backgroundColor: z.string().optional(),
       blockInput: z.boolean().optional(),
       scenes: zShowIn.optional(),
-      transition: z.union([zTransition.shape.type.transform((type) => ({ type })), zTransition.partial()]).optional(),
+      transition: z.union([zTransition.shape.type.transform((type) => ({ type })), zTransition.partial().strict()]).optional(),
       zIndex: z.number().optional(),
     }), args);
     if (p.error) return p.error;
@@ -170,7 +171,7 @@ export const uiBuilderHandlers: Record<string, ToolHandler> = {
     }
     if (p.data.transition) {
       const current = useUIBuilderStore.getState().screens.find((s) => s.id === p.data.screenId)?.transition;
-      updates.transition = { ...current, ...p.data.transition };
+      updates.transition = { type: 'none', durationMs: 300, easing: 'ease_out', ...current, ...omitUndefinedValues(p.data.transition) };
     }
     useUIBuilderStore.getState().updateScreen(p.data.screenId, updates);
     return { success: true };
