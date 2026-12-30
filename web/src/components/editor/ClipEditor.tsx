@@ -1,16 +1,15 @@
 'use client';
 
 /**
- * Standalone prototype for a native audio clip (#9903, operation
- * `audio.FR-1.OP-02`): trim window, gain, fade in/out and loop bounds, with
- * undo/redo. Every control is a keyboard-reachable numeric input backed by the
- * SAME validated, pure commands the AI parity slice will call, so manual and AI
- * edits share identical validation and errors. This component is deliberately
- * not mounted in AudioInspector until #9936 connects entity persistence,
- * playback and export. Its local document is discarded on unmount.
+ * Edits the sound of an object (#9903, operation `audio.FR-1.OP-02`): trim
+ * window, gain, fade in/out and loop bounds, with undo/redo. Every control is a
+ * keyboard-reachable numeric input backed by the SAME validated, pure commands
+ * the AI parity slice will call, so manual and AI edits share identical
+ * validation and errors. AudioInspector shows it, gives it the saved clip and
+ * sends every edit to the engine, which saves and plays it.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Undo2, Redo2 } from 'lucide-react';
 import { Button, Input, cn } from '@spawnforge/ui';
 import type { AssetMetadata } from '@/stores/slices/types';
@@ -18,6 +17,8 @@ import {
   AudioClipHistory,
   createAudioClipDocument,
   effectiveDurationSec,
+  fitClipToSource,
+  hashChannelData,
   setFade,
   setGain,
   setLoop,
@@ -122,22 +123,30 @@ function ClipNumberField({ id, label, value, min, max, step = 0.01, unit, invali
   );
 }
 
-/** Source identity and optional measured bounds for the standalone clip prototype. */
+/** What the clip editor shows, and where its edits go. */
 export interface ClipEditorProps {
   assetId: string;
   asset?: AssetMetadata;
   /** Decoded bounds supplied by a host that already owns the source buffer. */
   sourceBounds?: ClipBounds;
+  /** The decoded source itself, which also gives the waveform. */
+  sourceBuffer?: AudioBuffer;
+  /** The saved clip. When something else changes it, such as the editor's Undo, that one counts. */
+  clip?: AudioClipDocument | undefined;
+  /** Called with the clip after every accepted edit, undo and redo. */
+  onChange?: (clip: AudioClipDocument) => void;
 }
 
 /**
- * Render local clip edits once source bounds are known; edits are discarded on unmount.
- * @param props Source asset and optional bounds measured by its host.
+ * Render clip edits once source bounds are known.
+ * @param props Source asset with optional bounds or samples, the saved clip, and its host's callback.
  * @returns Clip controls, waveform metadata and source availability feedback.
  */
-export function ClipEditor({ assetId, asset, sourceBounds }: ClipEditorProps) {
-  const initialBounds = sourceBounds && Number.isFinite(sourceBounds.durationSec) && sourceBounds.durationSec > 0
-    && Number.isFinite(sourceBounds.sampleRate) && sourceBounds.sampleRate > 0 ? sourceBounds : undefined;
+export function ClipEditor({ assetId, asset, sourceBounds, sourceBuffer, clip, onChange }: ClipEditorProps) {
+  const baseId = useId();
+  const givenBounds = sourceBuffer ? { durationSec: sourceBuffer.duration, sampleRate: sourceBuffer.sampleRate } : sourceBounds;
+  const initialBounds = givenBounds && Number.isFinite(givenBounds.durationSec) && givenBounds.durationSec > 0
+    && Number.isFinite(givenBounds.sampleRate) && givenBounds.sampleRate > 0 ? givenBounds : undefined;
   const [boundsKnown, setBoundsKnown] = useState(Boolean(initialBounds));
   const [decodeState, setDecodeState] = useState<'loading' | 'ready' | 'unavailable'>(
     asset?.source.type === 'url' ? 'loading' : initialBounds ? 'ready' : 'unavailable',
@@ -146,15 +155,15 @@ export function ClipEditor({ assetId, asset, sourceBounds }: ClipEditorProps) {
     durationSec: DEFAULT_DURATION_SEC,
     sampleRate: DEFAULT_SAMPLE_RATE,
   });
-  const [doc, setDoc] = useState<AudioClipDocument>(() =>
-    createAudioClipDocument({
-      sourceAssetId: assetId,
-      sourceHash: '',
-      durationSec: initialBounds?.durationSec ?? DEFAULT_DURATION_SEC,
-      sampleRate: initialBounds?.sampleRate ?? DEFAULT_SAMPLE_RATE,
-    }),
-  );
-  const [peaks, setPeaks] = useState<number[]>([]);
+  const savedOrWhole = (): AudioClipDocument => (clip && fitClipToSource(clip, bounds)) ?? createAudioClipDocument({
+    sourceAssetId: assetId,
+    sourceHash: sourceBuffer
+      ? hashChannelData(Array.from({ length: sourceBuffer.numberOfChannels }, (_, channel) => sourceBuffer.getChannelData(channel)))
+      : '',
+    ...bounds,
+  });
+  const [doc, setDoc] = useState<AudioClipDocument>(savedOrWhole);
+  const [peaks, setPeaks] = useState<number[]>(() => (sourceBuffer ? extractWaveform(sourceBuffer, WAVEFORM_BUCKETS) : []));
   const [errors, setErrors] = useState<ValidationError[]>([]);
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
@@ -219,10 +228,34 @@ export function ClipEditor({ assetId, asset, sourceBounds }: ClipEditorProps) {
     };
   }, [asset, assetId]);
 
+  // The host answers every edit with the saved clip. Edits that were sent and not answered
+  // yet are known here, so that a late answer does not take back a newer edit.
+  const clipKey = clip ? JSON.stringify(clip) : '';
+  const answeredRef = useRef(clipKey);
+  const sentRef = useRef(new Set<string>());
+  const send = useCallback((next: AudioClipDocument) => {
+    if (!onChange) return;
+    sentRef.current.add(JSON.stringify(next));
+    onChange(next);
+  }, [onChange]);
+  useEffect(() => {
+    if (answeredRef.current === clipKey) return;
+    answeredRef.current = clipKey;
+    if (clipKey === JSON.stringify(doc)) sentRef.current.clear();
+    if (clipKey === JSON.stringify(doc) || sentRef.current.has(clipKey)) return;
+    historyRef.current = new AudioClipHistory();
+    setCanUndo(false);
+    setCanRedo(false);
+    setErrors([]);
+    setDoc(savedOrWhole());
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new answer counts
+  }, [clipKey]);
+
   const apply = useCallback((result: CommandResult): AudioClipDocument | null => {
     if (result.ok) {
       historyRef.current.push(doc, result.data);
       setDoc(result.data);
+      send(result.data);
       setErrors([]);
       userEditedRef.current = true;
       setCanUndo(historyRef.current.canUndo());
@@ -231,27 +264,29 @@ export function ClipEditor({ assetId, asset, sourceBounds }: ClipEditorProps) {
       setErrors(result.errors);
     }
     return result.ok ? result.data : null;
-  }, [doc]);
+  }, [doc, send]);
 
   const onUndo = useCallback(() => {
     const restored = historyRef.current.undo();
     if (restored) {
       setDoc(restored);
+      send(restored);
       setErrors([]);
       setCanUndo(historyRef.current.canUndo());
       setCanRedo(historyRef.current.canRedo());
     }
-  }, []);
+  }, [send]);
 
   const onRedo = useCallback(() => {
     const restored = historyRef.current.redo();
     if (restored) {
       setDoc(restored);
+      send(restored);
       setErrors([]);
       setCanUndo(historyRef.current.canUndo());
       setCanRedo(historyRef.current.canRedo());
     }
-  }, []);
+  }, [send]);
 
   const fieldInvalid = useCallback(
     (field: ValidationError['field']) => errors.some((e) => e.field === field),
@@ -344,7 +379,7 @@ export function ClipEditor({ assetId, asset, sourceBounds }: ClipEditorProps) {
       </div>
 
       <ClipNumberField
-        id="clip-trim-start"
+        id={`${baseId}-trim-start`}
         label="Trim start"
         unit="s"
         value={doc.trimStartSec}
@@ -355,7 +390,7 @@ export function ClipEditor({ assetId, asset, sourceBounds }: ClipEditorProps) {
         onCommit={(v) => apply(setTrim(doc, { startSec: v, endSec: doc.trimEndSec }, bounds))?.trimStartSec ?? null}
       />
       <ClipNumberField
-        id="clip-trim-end"
+        id={`${baseId}-trim-end`}
         label="Trim end"
         unit="s"
         value={doc.trimEndSec}
@@ -366,7 +401,7 @@ export function ClipEditor({ assetId, asset, sourceBounds }: ClipEditorProps) {
         onCommit={(v) => apply(setTrim(doc, { startSec: doc.trimStartSec, endSec: v }, bounds))?.trimEndSec ?? null}
       />
       <ClipNumberField
-        id="clip-gain"
+        id={`${baseId}-gain`}
         label="Gain"
         unit="dB"
         step={0.5}
@@ -378,7 +413,7 @@ export function ClipEditor({ assetId, asset, sourceBounds }: ClipEditorProps) {
         onCommit={(v) => apply(setGain(doc, { gainDb: v }))?.gainDb ?? null}
       />
       <ClipNumberField
-        id="clip-fade-in"
+        id={`${baseId}-fade-in`}
         label="Fade in"
         unit="s"
         value={doc.fadeInSec}
@@ -389,7 +424,7 @@ export function ClipEditor({ assetId, asset, sourceBounds }: ClipEditorProps) {
         onCommit={(v) => apply(setFade(doc, { fadeInSec: v, fadeOutSec: doc.fadeOutSec }, bounds))?.fadeInSec ?? null}
       />
       <ClipNumberField
-        id="clip-fade-out"
+        id={`${baseId}-fade-out`}
         label="Fade out"
         unit="s"
         value={doc.fadeOutSec}
@@ -400,7 +435,7 @@ export function ClipEditor({ assetId, asset, sourceBounds }: ClipEditorProps) {
         onCommit={(v) => apply(setFade(doc, { fadeInSec: doc.fadeInSec, fadeOutSec: v }, bounds))?.fadeOutSec ?? null}
       />
       <ClipNumberField
-        id="clip-loop-start"
+        id={`${baseId}-loop-start`}
         label="Loop start"
         unit="s"
         value={doc.loopStartSec}
@@ -411,7 +446,7 @@ export function ClipEditor({ assetId, asset, sourceBounds }: ClipEditorProps) {
         onCommit={(v) => apply(setLoop(doc, { loopStartSec: v, loopEndSec: doc.loopEndSec }, bounds))?.loopStartSec ?? null}
       />
       <ClipNumberField
-        id="clip-loop-end"
+        id={`${baseId}-loop-end`}
         label="Loop end"
         unit="s"
         value={doc.loopEndSec}

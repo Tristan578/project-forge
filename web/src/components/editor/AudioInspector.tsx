@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useId, useState, useSyncExternalStore } from 'react';
 import { SliderInput, NumberField } from '@spawnforge/ui';
 import { useEditorStore, type AudioData } from '@/stores/editorStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -12,6 +12,8 @@ import { useUserStore } from '@/stores/userStore';
 import { canAccessPanel, canAccessPanelBeforeProfileLoad, effectiveTier, getRequiredTier, TIER_LABELS } from '@/lib/ai/tierAccess';
 import { useGenerationGate, combineGenerationGates } from '@/hooks/useGenerationGate';
 import { resolveAudioAssetId } from '@/lib/audio/entityAudioGraph';
+import { audioManager } from '@/lib/audio/audioManager';
+import { ClipEditor } from './ClipEditor';
 
 // The shared SliderInput composite has no `term` tooltip slot, so where a row
 // carried one we compose the InfoTooltip alongside the composite rather than
@@ -221,6 +223,13 @@ export function AudioInspector() {
   // showing "None", which reads as "no sound attached".
   const selectedAssetMissing =
     selectedAssetId !== '' && !audioAssets.some((a) => a.id === selectedAssetId);
+
+  // Only a decoded sound can be edited. The name of a new one gets its id while it is decoded.
+  const audioBuffer = useSyncExternalStore(
+    audioManager.onBuffersChanged,
+    () => (primaryAudio?.assetId ? audioManager.getBuffer(resolveAudioAssetId(primaryAudio.assetId)) : undefined),
+    () => undefined,
+  );
 
   const handleUpdate = useCallback(
     (partial: Partial<AudioData>) => {
@@ -470,6 +479,20 @@ export function AudioInspector() {
             onChange={(v) => handleUpdate({ autoplay: v })}
             term="audioAutoplay"
           />
+
+          {/* Trim, gain, fades and loop points */}
+          {audioBuffer && (
+            <details>
+              <summary className="cursor-pointer py-1 text-xs text-[var(--sf-text-secondary)] hover:text-[var(--sf-text-primary)]">Trim and fade</summary>
+              <ClipEditor
+                key={`${primaryId}:${selectedAssetId}`}
+                assetId={selectedAssetId}
+                sourceBuffer={audioBuffer}
+                clip={primaryAudio.clip}
+                onChange={(clip) => handleUpdate({ clip })}
+              />
+            </details>
+          )}
 
           {/* Preview Buttons */}
           <div className="flex gap-2 pt-2">
