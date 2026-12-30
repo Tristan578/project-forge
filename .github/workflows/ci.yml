@@ -253,7 +253,7 @@ jobs:
           # (A skill SCRIPT change also matches `ci` above — editing a script warrants
           # the wider run; a SKILL.md-only change matches neither ci nor hooks, so
           # wiring it here is what makes the linter run on doc-only skill edits.)
-          echo "$CHANGED" | grep -qE '^\.claude/skills/|^scripts/check-skills\.sh$|^scripts/check-skills-baseline\.txt$|^scripts/__tests__/check-skills\.test\.sh$|^scripts/audit-pr-readiness\.ps1$|^scripts/__tests__/audit-pr-readiness\.test\.ps1$' && skills=true
+          echo "$CHANGED" | grep -qE '^\.claude/skills/|^scripts/check-skills\.sh$|^scripts/check-skills-baseline\.txt$|^scripts/__tests__/check-skills\.test\.sh$|^scripts/__tests__/deploy-engine-upload\.test\.sh$|^scripts/audit-pr-readiness\.ps1$|^scripts/__tests__/audit-pr-readiness\.test\.ps1$' && skills=true
           # gh-aw lock-drift gate (scripts/check-ghaw-lock-sync.sh). Fires on a
           # gh-aw workflow SOURCE (.github/workflows/*.md), its generated sibling
           # (.github/workflows/*.lock.yml), the SHA-pinned action manifest the
@@ -764,16 +764,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Shellcheck the linter + its test
+      - name: Shellcheck the linter + the test suites of this job
         # shellcheck is preinstalled on ubuntu-latest. The linter that enforces
         # script cleanliness on every skill must itself be clean.
-        run: shellcheck scripts/check-skills.sh scripts/__tests__/check-skills.test.sh
+        run: shellcheck scripts/check-skills.sh scripts/__tests__/check-skills.test.sh scripts/__tests__/deploy-engine-upload.test.sh
 
       - name: Unit-test the linter's ratchet logic
         # The baseline/anti-rot decision logic is non-trivial — test it
         # hermetically (temp skills tree via the $SKILLS_DIR seam) so a
         # regression in the ratchet fails here, not silently on a real PR.
         run: bash scripts/__tests__/check-skills.test.sh
+
+      - name: Unit-test the upload check of the deploy-engine skill
+        run: bash scripts/__tests__/deploy-engine-upload.test.sh
 
       - name: Unit-test PR readiness policy
         run: pwsh -NoProfile -File scripts/__tests__/audit-pr-readiness.test.ps1

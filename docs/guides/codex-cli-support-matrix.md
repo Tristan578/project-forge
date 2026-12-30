@@ -337,7 +337,7 @@ until someone decides where it belongs. That is deliberate: the first port wired
 
 ## Subagents
 
-Thirteen generated from `.claude/agents/*.md`, one hand-authored.
+Twelve generated from `.claude/agents/*.md`, one hand-authored.
 
 - The Markdown body becomes `developer_instructions` **unchanged**. Paths such as
   `.claude/rules/lessons-learned.md` are real paths shared by every assistant;

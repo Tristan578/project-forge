@@ -140,6 +140,18 @@ expect "7. a repository with no recorded symlinks fails rather than passing vacu
 mkdir -p "$TMP/norepo/links"
 expect "8. outside a git work tree exits 2" "$(run_gate "$TMP/norepo")" 2 "not inside a git work tree"
 
+# ---- 8b. realpath missing (macOS before 13) ---------------------------------
+# A PATH that holds git and nothing else, so realpath cannot be found.
+R="$(repo norealpath)"
+ln -s ../shared/file.md "$R/links/file.md"
+commit_all "$R"
+mkdir -p "$TMP/onlygit"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v git)" > "$TMP/onlygit/git"
+chmod +x "$TMP/onlygit/git"
+BASH_BIN="$(command -v bash)"
+res="$(cd "$R/links" && PATH="$TMP/onlygit" "$BASH_BIN" "$GATE" 2>&1; printf '|%s' "$?")"
+expect "8b. without realpath the gate exits 2 and names it" "${res##*|}|${res%|*}" 2 "realpath is required"
+
 # ---- 9. paths with spaces survive the -z parsing ------------------------------
 R="$(repo spaces)"
 ln -s "../shared/file.md" "$R/links/with space.md"

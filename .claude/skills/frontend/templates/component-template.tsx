@@ -42,7 +42,8 @@ export function MyComponent({ entityId, className }: MyComponentProps) {
 
   // --- Zustand store selectors (granular — never select the whole store) ---
   // const data = useEditorStore(s => s.myDataMap[entityId]);
-  // const dispatchCommand = getCommandDispatcher(); // from '@/stores/editorStore'
+  // const dispatchCommand = getCommandDispatcher(); // from '@/stores/editorStore'; null until the engine is ready
+  // dispatchCommand?.('my_command', { entityId });
 
   // --- Stable event handlers (wrapped in useCallback — deps listed exhaustively) ---
   const handleToggle = useCallback(() => {

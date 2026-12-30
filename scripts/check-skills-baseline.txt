@@ -20,8 +20,6 @@ arch-validator
 babysit-prs
 build
 db-migrate
-developer-experience
-kanban
 testing
 troubleshoot
 

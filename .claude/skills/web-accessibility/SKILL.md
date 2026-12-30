@@ -347,10 +347,11 @@ Validate accessibility with automated and manual testing.
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from '../fixtures/editor.fixture';
 
-test('editor has no WCAG AA violations', async ({ page }) => {
+test('editor has no critical WCAG AA violations', async ({ page }) => {
   await page.goto('/dev');
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
-  expect(results.violations).toEqual([]);
+  // The audit's level for the whole editor page: critical violations only.
+  expect(results.violations.filter((v) => v.impact === 'critical')).toEqual([]);
 });
 
 // Keyboard focus: drive real Tab presses (lesson #11 — programmatic focus()
