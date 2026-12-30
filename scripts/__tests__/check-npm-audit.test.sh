@@ -786,6 +786,29 @@ if [ "$rc" = "0" ]; then pass "waived id reported below threshold does not block
 if grep -qE '^ *ignore +\[low\] GHSA-mh99-v99m-4gvg' <<<"$out"; then pass "the below-threshold waived id is reported as ignore"; else fail "below-threshold waived id not on an ignore line"; fi
 if ! grep -qiF "not present" <<<"$out"; then pass "no anti-rot note for a waived id present only below threshold (seen_allowed is recorded before the severity gate)"; else fail "anti-rot note fired for an advisory that IS present — seen_allowed is being recorded inside the severity gate, so a below-threshold waiver reads as prunable"; fi
 
+# --- 6x. A waived advisory that became fixable → warning, still exit 0 -------
+# A waiver says "this cannot be relocked away". npm's `fixAvailable` says when
+# that stops being true (#10323); a fix that needs a major version is no relock.
+for fix_case in \
+  'true|true|npm audit fix' \
+  'a non-major object|{"name":"brace-expansion","version":"1.1.17","isSemVerMajor":false}|brace-expansion@1.1.17' \
+  'a major object|{"name":"eslint-config-next","version":"14.2.35","isSemVerMajor":true}|' \
+  'false|false|' \
+  'absent|null|'; do
+  IFS='|' read -r label fix_json offered <<<"$fix_case"
+  jq --argjson fix "$fix_json" '.vulnerabilities["brace-expansion"] |= (if $fix == null then . else .fixAvailable = $fix end)' \
+    "$FIX/waived.json" > "$FIX/fixable.json"
+  res="$(run_gate "cat $FIX/fixable.json")"; rc="${res%%|*}"; out="${res#*|}"
+  warnings="$(grep -F "::warning::" <<<"$out" || true)"
+  expected=''
+  [ -n "$offered" ] && expected="::warning::waived advisory $WAIVED_ID in ws at [$WAIVED_PIN] can be fixed without a major version change (npm offers: $offered) — relock and prune its ALLOWED_ADVISORIES entry"
+  if [ "$rc" = "0" ] && [ "$warnings" = "$expected" ]; then
+    pass "waived row with fixAvailable $label: exit 0, fix named in a warning: ${offered:-none}"
+  else
+    fail "waived row with fixAvailable $label: expected exit 0 and [$expected], got exit $rc and [$warnings]"
+  fi
+done
+
 # --- 7. Malformed JSON → fail-closed (exit 2) --------------------------------
 res="$(run_gate "printf 'not json{{{'")"; rc="${res%%|*}"; out="${res#*|}"
 if [ "$rc" = "2" ]; then pass "malformed audit JSON fails closed (exit 2)"; else fail "malformed JSON should exit 2, got $rc"; fi
