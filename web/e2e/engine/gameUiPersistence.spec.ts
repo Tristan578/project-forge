@@ -29,8 +29,8 @@ async function openDialogueEditor(page: Page) {
 test('a HUD made in the UI builder is still there after save, reload and open @engine-smoke', async ({ page, editor }) => {
   await editor.load();
   await openUiBuilder(page);
-  page.once('dialog', (dialog) => dialog.accept('My HUD'));
   await page.getByTitle('Create new screen').click();
+  await page.getByLabel('Name of the new screen').fill('My HUD');
   await page.getByRole('button', { name: 'HUD', exact: true }).click();
   await expect(page.getByRole('button', { name: 'My HUD', exact: true })).toBeVisible();
   const saved = await save(page);
@@ -203,8 +203,8 @@ test('a HUD made in one scene is in the others, and still one after save, reload
     await expect.poll(async () => (await state()).active).toBe(name);
   };
   await openUiBuilder(page);
-  page.once('dialog', (dialog) => dialog.accept('My HUD'));
   await page.getByTitle('Create new screen').click();
+  await page.getByLabel('Name of the new screen').fill('My HUD');
   await page.getByRole('button', { name: 'HUD', exact: true }).click();
   await page.evaluate(() => (window.__EDITOR_STORE as Store).getState().createNewScene('Level 2'));
   expect((await state()).names).toEqual(['Main', 'Level 2']);

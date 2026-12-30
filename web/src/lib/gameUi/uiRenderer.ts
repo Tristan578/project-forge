@@ -48,9 +48,14 @@ export interface UiRendererHost {
   hasPageAround?: boolean;
   /**
    * Show the screens to their author instead: at the size that they have in the game, with
-   * nothing that works, and a press selects a widget.
+   * nothing that works, and a press selects a widget. `grab` hears of the start of a press, with
+   * the element of the widget and the area that its place is a share of.
    */
-  design?: { select: (widgetId: string) => void; selected: () => string | null };
+  design?: {
+    select: (widgetId: string) => void;
+    selected: () => string | null;
+    grab: (widget: UIWidget, element: HTMLElement, area: HTMLElement, event: PointerEvent) => void;
+  };
 }
 
 export interface UiRenderer {
@@ -232,11 +237,13 @@ export function createUiRenderer({
       if (!design) watch(item, hit);
     }
     if (design && level === 0) {
-      Object.assign(outer.style, { pointerEvents: 'auto', cursor: 'pointer' });
+      Object.assign(outer.style, { pointerEvents: 'auto', cursor: 'move', touchAction: 'none' });
       // The author has to reach a button too that is turned off in the game.
       if (item.control) (item.control as HTMLButtonElement).disabled = false;
       if (item.hit) item.hit.style.pointerEvents = 'none';
-      outer.addEventListener('click', () => design.select(widget.id));
+      // Not for the list around it as well.
+      outer.addEventListener('click', (event) => { event.stopPropagation(); design.select(widget.id); });
+      outer.addEventListener('pointerdown', (event) => { event.stopPropagation(); design.grab(widget, outer, home.safe, event); });
     }
     item.update = maker(item, configOf(widget));
     return item;

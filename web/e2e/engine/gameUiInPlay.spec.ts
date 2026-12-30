@@ -21,8 +21,8 @@ function onUpdate() {
 async function addScreen(page: Page, name: string, preset: string) {
   // The view shows the screen that is being made, with buttons of its own.
   const panel = page.getByRole('tabpanel', { name: 'UI Builder' });
-  page.once('dialog', (dialog) => dialog.accept(name));
   await panel.getByTitle('Create new screen').click();
+  await panel.getByLabel('Name of the new screen').fill(name);
   await panel.getByRole('button', { name: preset, exact: true }).click();
   await expect(panel.getByRole('button', { name, exact: true })).toBeVisible();
 }

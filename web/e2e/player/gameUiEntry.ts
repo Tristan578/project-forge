@@ -38,7 +38,7 @@ function play(screens: UIScreen[]) {
 function design(one: UIScreen) {
   const root = document.getElementById('ui')!;
   return createUiRenderer({
-    root, game, escape: () => false, design: { select: () => {}, selected: () => null },
+    root, game, escape: () => false, design: { select: () => {}, selected: () => null, grab: () => {} },
     session: {
       ui: () => ({
         screens: { open: () => [one], override: () => undefined, act: () => false, change: () => false, visible: () => ({}), version: () => 0 },

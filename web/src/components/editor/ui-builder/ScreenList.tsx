@@ -9,18 +9,19 @@ export function ScreenList() {
   const screens = useUIBuilderStore((s) => s.screens);
   const activeScreenId = useUIBuilderStore((s) => s.activeScreenId);
   const setActiveScreen = useUIBuilderStore((s) => s.setActiveScreen);
+  const selectWidget = useUIBuilderStore((s) => s.selectWidget);
   const createScreen = useUIBuilderStore((s) => s.createScreen);
   const scenes = useEditorStore((s) => s.scenes);
   const [showDropdown, setShowDropdown] = useState(false);
   const [showPresetPicker, setShowPresetPicker] = useState(false);
+  const [newName, setNewName] = useState('');
 
   const activeScreen = screens.find((s) => s.id === activeScreenId);
 
-  const handleCreateScreen = (preset?: ScreenPreset) => {
-    const name = prompt('Screen name:', preset ? `${preset} screen` : 'New Screen');
-    if (!name) return;
-    const id = createScreen(name, preset);
+  const handleCreateScreen = (preset: ScreenPreset, label: string) => {
+    const id = createScreen(newName.trim() || label, preset);
     setActiveScreen(id);
+    setNewName('');
     setShowPresetPicker(false);
   };
 
@@ -38,7 +39,11 @@ export function ScreenList() {
     <div className="relative flex gap-1">
       {/* Screen selector dropdown */}
       <button
-        onClick={() => setShowDropdown(!showDropdown)}
+        onClick={() => {
+          setShowDropdown(!showDropdown);
+          // Its settings are back.
+          selectWidget(null);
+        }}
         className="flex-1 flex items-center justify-between gap-2 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-300 hover:border-zinc-600 transition-colors"
       >
         <span className="truncate">
@@ -90,10 +95,18 @@ export function ScreenList() {
       {/* Preset picker dropdown */}
       {showPresetPicker && (
         <div className="absolute top-full right-0 z-10 mt-1 w-40 rounded border border-zinc-700 bg-zinc-800 shadow-lg">
+          <input
+            type="text"
+            aria-label="Name of the new screen"
+            placeholder="Name"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            className="w-full border-b border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-300 placeholder:text-zinc-400"
+          />
           {presets.map((preset) => (
             <button
               key={preset.value}
-              onClick={() => handleCreateScreen(preset.value)}
+              onClick={() => handleCreateScreen(preset.value, preset.label)}
               className="w-full px-3 py-1.5 text-left text-xs text-zinc-400 hover:bg-zinc-700 hover:text-zinc-300 transition-colors"
             >
               {preset.label}
