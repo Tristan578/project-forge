@@ -1,17 +1,22 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createSliceStore, createMockDispatch } from './sliceTestTemplate';
 import { createHistorySlice, setHistoryDispatcher, type HistorySlice } from '../historySlice';
+import type { EngineMode } from '../types';
+import { showError } from '@/lib/toast';
+
+vi.mock('@/lib/toast', () => ({ showError: vi.fn() }));
 
 describe('historySlice', () => {
-  let store: ReturnType<typeof createSliceStore<HistorySlice & { sceneModified: boolean }>>;
+  let store: ReturnType<typeof createSliceStore<HistorySlice & { sceneModified: boolean; engineMode: EngineMode }>>;
   let mockDispatch: ReturnType<typeof createMockDispatch>;
 
   beforeEach(() => {
     mockDispatch = createMockDispatch();
     setHistoryDispatcher(mockDispatch);
-    store = createSliceStore<HistorySlice & { sceneModified: boolean }>((set, get, api) => ({
+    store = createSliceStore<HistorySlice & { sceneModified: boolean; engineMode: EngineMode }>((set, get, api) => ({
       ...createHistorySlice(set, get, api),
       sceneModified: false,
+      engineMode: 'edit',
     }));
   });
 
@@ -52,6 +57,29 @@ describe('historySlice', () => {
       setHistoryDispatcher(null as unknown as (command: string, payload: unknown) => void);
       store.getState().redo();
       expect(mockDispatch).not.toHaveBeenCalledWith('redo', {});
+    });
+  });
+
+  describe('while a game is open (#10623)', () => {
+    beforeEach(() => vi.mocked(showError).mockClear());
+
+    it.each([
+      ['undo', 'play'], ['undo', 'paused'], ['redo', 'play'], ['redo', 'paused'],
+    ] as const)('%s in %s does nothing, and says to stop the game first', (action, engineMode) => {
+      store.setState({ engineMode });
+      store.getState().setHistoryState(true, true, 'Quality Change', 'Quality Change');
+
+      expect(store.getState()[action]()).toMatch(/^Stop the game first\./);
+      expect(mockDispatch).not.toHaveBeenCalled();
+      expect(store.getState().sceneModified).toBe(false);
+      expect(showError).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Stop the game first\./), { id: 'undo-during-play' });
+    });
+
+    it('undoes again after Stop, without a message', () => {
+      expect(store.getState().undo()).toBeUndefined();
+      expect(store.getState().redo()).toBeUndefined();
+      expect(mockDispatch).toHaveBeenCalledTimes(2);
+      expect(showError).not.toHaveBeenCalled();
     });
   });
 

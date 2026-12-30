@@ -6,6 +6,7 @@ import { detectGameCreationIntent } from '@/lib/chat/intentDetector';
 import { applyPin, pinForApproval, type ApprovalPin } from '@/lib/chat/approvalPin';
 import { isDestructiveCommand } from '@/lib/chat/destructiveCommands';
 import { formatToolResultOutput } from '@/lib/chat/toolResultOutput';
+import type { EngineMode } from './slices/types';
 
 /**
  * Confidence at or above which a message is routed to the game-creation
@@ -74,6 +75,7 @@ export interface ToolCallStatus {
    * (`updateToolCall`, the resume's `applyToolCallUpdate`) rely on that.
    */
   error?: string | undefined;
+  /** Whether the card may offer Undo. False once the tool has run while a game was open: see `hasUndoStep`. */
   undoable: boolean;
   /**
    * Set when the server blocks this call (and retained after the decision, so
@@ -231,6 +233,15 @@ function nextId(): string {
   return crypto.randomUUID();
 }
 
+/**
+ * Whether Undo takes back what a tool has just done. A change during Play adds no step to the
+ * history, because Stop takes it back, so an Undo would take back an edit from before Play.
+ * Asked after the tool, because the slow ones make their change at the end.
+ */
+function hasUndoStep({ engineMode }: { engineMode?: EngineMode }): boolean {
+  return engineMode !== 'play' && engineMode !== 'paused';
+}
+
 // ---------------------------------------------------------------------------
 // Message index — O(1) lookup of a message's position in the messages array.
 // Maintained by useChatStore.subscribe() after store creation.
@@ -359,8 +370,9 @@ async function streamOneTurn(
       return;
     }
 
-    const currentEditorState = (await import('./editorStore')).useEditorStore.getState();
-    const result = await executeToolCall(name, parsedInput, currentEditorState);
+    const { useEditorStore } = await import('./editorStore');
+    const result = await executeToolCall(name, parsedInput, useEditorStore.getState());
+    const undoable = hasUndoStep(useEditorStore.getState());
     onUpdate((msg) => ({
       ...msg,
       toolCalls: (msg.toolCalls ?? []).map((t) =>
@@ -368,6 +380,7 @@ async function streamOneTurn(
           ? {
               ...t,
               input: parsedInput,
+              undoable,
               status: result.success ? ('success' as const) : ('error' as const),
               result: result.result,
               error: result.error,
@@ -1195,10 +1208,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const { useEditorStore } = await import('./editorStore');
 
     type ExecutionResult = Awaited<ReturnType<typeof executeToolCall>>;
-    const results = new Map<string, ExecutionResult>();
+    const results = new Map<string, ExecutionResult & { undoable: boolean }>();
     for (const tc of previewTools) {
-      const editorState = useEditorStore.getState();
-      results.set(tc.id, await executeToolCall(tc.name, tc.input, editorState));
+      const result = await executeToolCall(tc.name, tc.input, useEditorStore.getState());
+      results.set(tc.id, { ...result, undoable: hasUndoStep(useEditorStore.getState()) });
     }
 
     // Single set() with results applied to the targeted message only (PF-870)
@@ -1213,6 +1226,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         return r
           ? {
               ...t,
+              undoable: r.undoable,
               status: r.success ? 'success' as const : 'error' as const,
               result: r.result,
               error: r.error,
@@ -1313,6 +1327,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           ? { success: false, error: run.error }
           : await executeToolCall(tc.name, run.input, useEditorStore.getState());
         applyToolCallUpdate(tc.id, {
+          undoable: hasUndoStep(useEditorStore.getState()),
           status: result.success ? 'success' : 'error',
           result: result.result,
           error: result.error,
@@ -1403,7 +1418,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       let undoneCount = 0;
       for (let i = 0; i < undoableCompleted.length; i++) {
         if (!editorState.canUndo) break;
-        editorState.undo();
+        if (editorState.undo()) break;
         undoneCount++;
       }
 

@@ -212,8 +212,8 @@ export const transformHandlers: Record<string, ToolHandler> = {
       if (!store.undoCompletionMode()) return { success: false, error: 'No completion-mode change to undo.' };
       return { success: true, result: { scope: 'completion_mode' } };
     }
-    store.undo();
-    return { success: true };
+    const refusal = store.undo();
+    return refusal ? { success: false, error: refusal } : { success: true };
   },
 
   redo: async (args, { store }) => {
@@ -223,7 +223,7 @@ export const transformHandlers: Record<string, ToolHandler> = {
       if (!store.redoCompletionMode()) return { success: false, error: 'No completion-mode change to redo.' };
       return { success: true, result: { scope: 'completion_mode' } };
     }
-    store.redo();
-    return { success: true };
+    const refusal = store.redo();
+    return refusal ? { success: false, error: refusal } : { success: true };
   },
 };
