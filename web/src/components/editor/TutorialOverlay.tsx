@@ -8,8 +8,38 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useId, useSyncExternalStore } from 'react';
 import { X, ChevronRight, Trophy } from 'lucide-react';
 import { useOnboardingStore } from '@/stores/onboardingStore';
-import { useEditorStore } from '@/stores/editorStore';
+import { useEditorStore, type EditorState } from '@/stores/editorStore';
 import { TUTORIALS, type TutorialStep } from '@/data/tutorials';
+
+type RequiredAction = NonNullable<TutorialStep['actionRequired']>;
+
+/** The first match that can be seen. A drawer keeps its content while it is closed, beside the screen. */
+const findVisible = (selector: string) =>
+  [...document.querySelectorAll(selector)].find((element) => element.closest('[inert], [aria-hidden="true"]') === null);
+
+/** The engine sends the same values again with each selection, and that is no edit. */
+const isOther = (now: unknown, was: unknown) => now !== was && JSON.stringify(now) !== JSON.stringify(was);
+
+/**
+ * Whether the editor, which went from `was` to `now`, is as a step asks. The two are the same when
+ * nothing has changed, because what a step asks for can be there already.
+ */
+const IS_DONE: Record<RequiredAction['type'], (now: EditorState, was: EditorState, value?: string) => boolean> = {
+  'shows': (_now, _was, selector = '') => findVisible(selector) !== undefined,
+  'select-entity': (now) => now.primaryId !== null,
+  // Another selection brings other values too, and is not an edit.
+  'transform-change': (now, was) => isOther(now.primaryTransform, was.primaryTransform)
+    && now.primaryTransform !== null && now.primaryTransform.entityId === was.primaryTransform?.entityId,
+  'material-change': (now, was) => isOther(now.primaryMaterial, was.primaryMaterial) && was.primaryMaterial !== null && now.primaryId === was.primaryId,
+  'entity-created': (now, was) => Object.keys(now.sceneGraph.nodes).length > Object.keys(was.sceneGraph.nodes).length,
+  'play-mode': (now, was) => now.engineMode === 'play' && was.engineMode === 'edit',
+  'edit-mode': (now, was) => now.engineMode === 'edit' && was.engineMode !== 'edit',
+  'physics-enabled': (now) => now.physicsEnabled,
+  'script-edit': (now, was, template) => {
+    const script = now.primaryId === null ? undefined : now.allScripts[now.primaryId];
+    return template === undefined ? script !== undefined && now.allScripts !== was.allScripts : script?.template === template;
+  },
+};
 
 export function TutorialOverlay() {
   const activeTutorialId = useOnboardingStore((s) => s.activeTutorial);
@@ -125,109 +155,59 @@ export function TutorialOverlay() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeTutorialId]);
 
-  // Update highlight position via DOM query
+  // Keep the highlight on the target. A panel can open, close or move it at any time.
+  const target = currentStep?.target;
+  const opener = currentStep?.opener;
   useEffect(() => {
-    if (!currentStep?.target) return;
+    if (!target) return;
 
     const updateHighlight = () => {
-      const el = document.querySelector(currentStep.target!);
-      if (el) {
-        const rect = el.getBoundingClientRect();
-        setHighlightRect(rect);
-      } else {
-        setHighlightRect(null);
-      }
+      const rect = (findVisible(target) ?? (opener ? findVisible(opener) : undefined))?.getBoundingClientRect() ?? null;
+      setHighlightRect((shown) => (
+        shown && rect && shown.left === rect.left && shown.top === rect.top && shown.width === rect.width && shown.height === rect.height ? shown : rect
+      ));
     };
 
     updateHighlight();
     window.addEventListener('resize', updateHighlight, { passive: true });
-    return () => window.removeEventListener('resize', updateHighlight);
-  }, [currentStep?.target]);
+    const timer = setInterval(updateHighlight, LOOK_AGAIN_MS);
+    return () => {
+      window.removeEventListener('resize', updateHighlight);
+      clearInterval(timer);
+    };
+  }, [target, opener]);
 
-  // Action detection via subscription
+  // Notice that the person has done what the step asks for
   useEffect(() => {
-    if (!currentStep?.actionRequired) return;
+    const action = currentStep?.actionRequired;
+    if (!action) return;
 
-    const unsubscribe = useEditorStore.subscribe((state, prevState) => {
-      const { type, value: _value } = currentStep.actionRequired!;
-
-      switch (type) {
-        case 'select-entity':
-          if (state.primaryId && !prevState.primaryId) {
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
-            }
-          }
-          break;
-
-        case 'transform-change':
-          if (
-            state.primaryId &&
-            state.primaryTransform !== prevState.primaryTransform
-          ) {
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
-            }
-          }
-          break;
-
-        case 'material-change':
-          if (
-            state.primaryId &&
-            state.primaryMaterial !== prevState.primaryMaterial
-          ) {
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
-            }
-          }
-          break;
-
-        case 'entity-created':
-          if (Object.keys(state.sceneGraph.nodes).length > Object.keys(prevState.sceneGraph.nodes).length) {
-            // Check if correct entity type (simplified - just check count increase for now)
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
-            }
-          }
-          break;
-
-        case 'play-mode':
-          if (state.engineMode === 'play' && prevState.engineMode === 'edit') {
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), currentStep.delay ?? 500);
-            }
-          }
-          break;
-
-        case 'edit-mode':
-          if (state.engineMode === 'edit' && prevState.engineMode !== 'edit') {
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
-            }
-          }
-          break;
-
-        case 'script-edit':
-          if (
-            state.primaryId &&
-            state.primaryScript !== prevState.primaryScript
-          ) {
-            setActionCompleted(true);
-            if (currentStep.autoAdvance) {
-              setTimeout(() => advanceTutorial(), 500);
-            }
-          }
-          break;
+    let advance: ReturnType<typeof setTimeout> | undefined;
+    /** An object is selected, and the material in the store is still that of the one before. */
+    let isMaterialOld = false;
+    const check = (now: EditorState, was: EditorState) => {
+      if (now.primaryId !== was.primaryId) isMaterialOld = now.primaryMaterial === was.primaryMaterial;
+      else if (isMaterialOld && now.primaryMaterial !== was.primaryMaterial) {
+        // Its own arrives now, which is not an edit.
+        isMaterialOld = false;
+        was = now;
       }
-    });
-
-    return unsubscribe;
+      // Once: a drag changes the object many times, and each would skip a step.
+      if (!IS_DONE[action.type](now, was, action.value)) return;
+      stopWatching();
+      setActionCompleted(true);
+      if (currentStep.autoAdvance) advance = setTimeout(() => advanceTutorial(), currentStep.delay ?? 500);
+    };
+    const unsubscribe = useEditorStore.subscribe(check);
+    const timer = setInterval(() => { check(useEditorStore.getState(), useEditorStore.getState()); }, LOOK_AGAIN_MS);
+    const stopWatching = () => {
+      unsubscribe();
+      clearInterval(timer);
+    };
+    return () => {
+      stopWatching();
+      clearTimeout(advance);
+    };
   }, [currentStep, advanceTutorial]);
 
   // Early return after all hooks
@@ -286,6 +266,8 @@ export function TutorialOverlay() {
   );
 }
 
+/** How often to look for what a step points at or waits for. */
+const LOOK_AGAIN_MS = 250;
 /** Widest the bubble gets; narrower on small screens. */
 const BUBBLE_MAX_WIDTH = 400;
 /**

@@ -52,6 +52,8 @@ const EMPTY_COMPONENTS: string[] = [];
  */
 export const InspectorPanel = memo(function InspectorPanel() {
   const isSectionVisible = useComplexityStore((s) => s.isInspectorSectionVisible);
+  // The function stays the same when the level changes, and what it answers does not.
+  useComplexityStore((s) => s.level);
   const primaryId = useEditorStore((s) => s.primaryId);
   const sceneEmpty = useEditorStore((s) => s.sceneGraph.rootIds.length === 0);
   const primaryName = useEditorStore((s) => s.primaryName);

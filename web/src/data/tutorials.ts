@@ -9,12 +9,15 @@ export interface TutorialStep {
   description: string;
   /** CSS selector of element to highlight (empty for intro slides) */
   target?: string;
+  /** Highlighted while the target is not on the screen: what brings it there, such as the button of a drawer on a phone */
+  opener?: string;
   /** Position of instruction bubble relative to target */
   targetPosition?: 'top' | 'bottom' | 'left' | 'right';
   /** Action required from user before proceeding */
   actionRequired?: {
-    type: 'click' | 'select-entity' | 'transform-change' | 'material-change' | 'entity-created' | 'play-mode' | 'edit-mode' | 'script-edit';
-    value?: string; // Expected value (e.g., entity type)
+    /** `shows` is done as soon as something that matches the selector in `value` is on the screen. */
+    type: 'shows' | 'select-entity' | 'transform-change' | 'material-change' | 'entity-created' | 'play-mode' | 'edit-mode' | 'script-edit' | 'physics-enabled';
+    value?: string; // Expected value (an entity type, or the id of a script template)
   };
   /** Auto-advance to next step after action completes */
   autoAdvance?: boolean;
@@ -52,6 +55,14 @@ export interface TutorialFlow {
   blocksPage?: boolean;
 }
 
+const SCRIPT_TEMPLATE_MENU = '[aria-label="Apply script template"]';
+const ADD_ENTITY = '[aria-label="Add Entity"]';
+/** On a phone the Inspector and the Scene Hierarchy are drawers, with these buttons. */
+const OPENS_INSPECTOR = '#tab-inspector, [aria-label="Inspector"]';
+const OPENS_HIERARCHY = '[aria-label="Scene Hierarchy"]';
+/** The heading of a section of the Inspector. It is there when the section is closed, too. */
+const inspectorSection = (id: string) => `[aria-controls="collapsible-panel-${id}"]`;
+
 // Tutorial 1: Your First Scene
 export const TUTORIAL_FIRST_SCENE: TutorialFlow = {
   id: 'first-scene',
@@ -70,9 +81,9 @@ export const TUTORIAL_FIRST_SCENE: TutorialFlow = {
     {
       id: 'add-cube',
       title: 'Add a Cube',
-      description: 'Right-click in the canvas area and select "Add Entity > Cube" from the context menu.',
-      target: '.canvas-area',
-      targetPosition: 'top',
+      description: 'Press the plus button, "Add Entity", and choose "Cube".',
+      target: ADD_ENTITY,
+      targetPosition: 'right',
       actionRequired: {
         type: 'entity-created',
         value: 'cube',
@@ -82,9 +93,10 @@ export const TUTORIAL_FIRST_SCENE: TutorialFlow = {
     {
       id: 'move-cube',
       title: 'Transform Your Entity',
-      description: 'See the colored arrows? That\'s the transform gizmo. Try dragging the blue arrow (Z-axis) to move the cube up.',
-      target: '.canvas-area',
-      targetPosition: 'top',
+      description: 'With the cube selected, the Inspector shows its "Position": X, Y and Z. Raise the second number, Y, to move the cube up. Dragging the green arrow in the scene does the same.',
+      target: inspectorSection('transform'),
+      opener: OPENS_INSPECTOR,
+      targetPosition: 'left',
       actionRequired: {
         type: 'transform-change',
       },
@@ -93,8 +105,9 @@ export const TUTORIAL_FIRST_SCENE: TutorialFlow = {
     {
       id: 'change-color',
       title: 'Add Some Color',
-      description: 'In the Inspector panel, find the Material section and click the Base Color swatch to choose a color.',
-      target: '[data-testid="base-color-picker"]',
+      description: 'In the Inspector, find the "Material" section. Click the box beside "Color" and choose a color.',
+      target: inspectorSection('material'),
+      opener: OPENS_INSPECTOR,
       targetPosition: 'left',
       actionRequired: {
         type: 'material-change',
@@ -104,9 +117,9 @@ export const TUTORIAL_FIRST_SCENE: TutorialFlow = {
     {
       id: 'add-light',
       title: 'Let There Be Light',
-      description: 'Right-click in the canvas again and add a Directional Light to illuminate your scene.',
-      target: '.canvas-area',
-      targetPosition: 'top',
+      description: 'Press "Add Entity" again and choose "Directional Light" to light your scene.',
+      target: ADD_ENTITY,
+      targetPosition: 'right',
       actionRequired: {
         type: 'entity-created',
         value: 'directional_light',
@@ -151,9 +164,10 @@ export const TUTORIAL_MAKE_IT_MOVE: TutorialFlow = {
     {
       id: 'select-cube',
       title: 'Select Your Cube',
-      description: 'Click on the cube in your scene to select it.',
-      target: '.canvas-area',
-      targetPosition: 'top',
+      description: 'Click the cube in the scene, or its name in the "Scene Hierarchy", to select it.',
+      target: '[data-editor-region="hierarchy"]',
+      opener: OPENS_HIERARCHY,
+      targetPosition: 'right',
       actionRequired: {
         type: 'select-entity',
       },
@@ -161,23 +175,26 @@ export const TUTORIAL_MAKE_IT_MOVE: TutorialFlow = {
     },
     {
       id: 'open-script-tab',
-      title: 'Open Script Editor',
-      description: 'Look for the "Script" button in the Inspector panel and click it.',
-      target: '[data-tab="script"]',
+      title: 'Give It a Script',
+      description: 'In the Inspector, find the "Script" section and click "Add Script". The script opens. If the cube has one already, click "Open Script".',
+      target: inspectorSection('script'),
+      opener: OPENS_INSPECTOR,
       targetPosition: 'left',
       actionRequired: {
-        type: 'click',
+        type: 'shows',
+        value: SCRIPT_TEMPLATE_MENU,
       },
       autoAdvance: true,
     },
     {
       id: 'choose-template',
       title: 'Use a Script Template',
-      description: 'Click "Use Template" and select "Rotating Object" from the list.',
-      target: '[data-testid="script-template-button"]',
+      description: 'In the script panel, open the list "Template..." and choose "Rotating Object".',
+      target: SCRIPT_TEMPLATE_MENU,
       targetPosition: 'left',
       actionRequired: {
         type: 'script-edit',
+        value: 'rotating_object',
       },
       autoAdvance: true,
     },
@@ -219,29 +236,25 @@ export const TUTORIAL_AI_CHAT: TutorialFlow = {
     {
       id: 'open-chat',
       title: 'Open AI Chat',
-      description: 'Press Ctrl+K (or Cmd+K on Mac) to open the AI Chat overlay.',
+      description: 'Press Ctrl+K (or Cmd+K on Mac) to open the AI Chat. On a phone, open the Inspector and choose "AI Chat" at its top.',
+      target: '[title="AI Chat (Ctrl+K)"]',
+      opener: '#tab-chat, [aria-label="Inspector"]',
+      targetPosition: 'right',
       actionRequired: {
-        type: 'click',
+        type: 'shows',
+        value: '[aria-label="Chat message"]',
       },
       autoAdvance: true,
     },
     {
       id: 'first-prompt',
       title: 'Your First AI Command',
-      description: 'Type this message: "Create a scene with a red sphere on a green plane" and press Enter.',
-      actionRequired: {
-        type: 'click',
-      },
-      delay: 3000,
+      description: 'Type this message and press Enter: Create a scene with a red sphere on a green plane. It uses tokens. Click Next when the answer is there.',
     },
     {
       id: 'add-physics',
       title: 'Add Interactivity',
-      description: 'Now type: "Make the sphere bounce"',
-      actionRequired: {
-        type: 'click',
-      },
-      delay: 2000,
+      description: 'Now type: Make the sphere bounce. Click Next when it is done, and close the chat.',
     },
     {
       id: 'press-play',
@@ -276,14 +289,14 @@ export const TUTORIAL_PHYSICS: TutorialFlow = {
     {
       id: 'welcome',
       title: 'Build a Physics Scene',
-      description: 'Let\'s build a physics playground! You\'ll create a ramp and watch a sphere roll down.',
+      description: 'Let\'s build a physics playground! You\'ll create a ground and watch a ball fall.',
     },
     {
       id: 'add-plane',
       title: 'Create a Ground',
-      description: 'Right-click in the canvas and add a Plane entity.',
-      target: '.canvas-area',
-      targetPosition: 'top',
+      description: 'Press "Add Entity" and choose "Plane".',
+      target: ADD_ENTITY,
+      targetPosition: 'right',
       actionRequired: {
         type: 'entity-created',
         value: 'plane',
@@ -293,9 +306,9 @@ export const TUTORIAL_PHYSICS: TutorialFlow = {
     {
       id: 'add-sphere',
       title: 'Add a Ball',
-      description: 'Add a Sphere entity above the plane.',
-      target: '.canvas-area',
-      targetPosition: 'top',
+      description: 'Press "Add Entity" again and choose "Sphere".',
+      target: ADD_ENTITY,
+      targetPosition: 'right',
       actionRequired: {
         type: 'entity-created',
         value: 'sphere',
@@ -303,13 +316,26 @@ export const TUTORIAL_PHYSICS: TutorialFlow = {
       autoAdvance: true,
     },
     {
+      id: 'show-physics',
+      title: 'Show the Physics Section',
+      description: 'At first the Inspector shows only the basics. Click "Complexity Level" and choose "Intermediate". Physics is then in the Inspector.',
+      target: '[title="Complexity Level"]',
+      targetPosition: 'right',
+      actionRequired: {
+        type: 'shows',
+        value: inspectorSection('physics'),
+      },
+      autoAdvance: true,
+    },
+    {
       id: 'enable-physics',
       title: 'Enable Physics',
-      description: 'Select the sphere, open the Physics tab in the Inspector, and check "Enable Physics". Set Type to "Dynamic".',
-      target: '[data-tab="physics"]',
+      description: 'With the sphere selected, find the "Physics" section in the Inspector and check "Enabled". Its "Body Type" is then "Dynamic": it falls.',
+      target: inspectorSection('physics'),
+      opener: OPENS_INSPECTOR,
       targetPosition: 'left',
       actionRequired: {
-        type: 'click',
+        type: 'physics-enabled',
       },
       autoAdvance: true,
     },
@@ -328,7 +354,7 @@ export const TUTORIAL_PHYSICS: TutorialFlow = {
     {
       id: 'congratulations',
       title: 'Experiment',
-      description: 'Try changing Mass and Friction in the Physics panel to see different behaviors.',
+      description: 'Press Stop. Then try other values for "Friction" and "Restitution" in the "Physics" section, or enable physics for the plane too, so that the ball lands on it.',
     },
   ],
 };
