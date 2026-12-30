@@ -228,6 +228,8 @@ const zItemId = z.string().min(1).max(BRIEF_LIMITS.id);
  */
 const zBriefSystem = zGameSystem.extend({
   id: zItemId.optional(),
+  // Only what JSON can hold: `Infinity` or a function would be saved as something else.
+  config: z.record(z.string(), z.json()),
   dependsOn: zDependsOn.max(BRIEF_LIMITS.dependsOn).default([]),
 }).strict();
 
