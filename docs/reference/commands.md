@@ -646,7 +646,7 @@ Scope: `scene:write` | Token cost: 0
 
 ### `set_completion_mode`
 
-Set how the open scene's game counts as complete. "win" (what a scene with no mode plays as) lets Play start only when at least one win condition the player can complete exists; "endless", "sandbox" and "narrative" let a game with no win condition play and pass verification. A win condition the scene does have is still validated in every mode. Saved with the scene file and undoable from Scene Settings. Set it when the creator asks for a sandbox, endless or story game; never infer it from entity names.
+Set how the open scene's game counts as complete. "win" (what a scene with no mode plays as) needs at least one win condition the player can complete: without one, Play still starts and says that the game cannot be won, and verification fails. "endless", "sandbox" and "narrative" need none. A win condition the scene does have is still validated in every mode. Saved with the scene file and undoable from Scene Settings. Set it when the creator asks for a sandbox, endless or story game; never infer it from entity names.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
@@ -1871,7 +1871,7 @@ Scope: `performance:read` | Token cost: 0
 
 ### `play`
 
-Enter play mode — starts game simulation, snapshots scene state
+Enter play mode — starts game simulation, snapshots scene state. It starts whether or not the game can be won: `winnable` in the answer says which, and the message names what is missing
 
 **Example:**
 ```json

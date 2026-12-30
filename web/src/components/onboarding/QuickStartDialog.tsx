@@ -487,10 +487,7 @@ export function QuickStartDialog({ open, onClose }: QuickStartDialogProps) {
     onClose();
   }, [cancelPipeline, onClose]);
 
-  // Close whichever way play() went. A refusal (the winnability gate, or no
-  // engine) has already opened the chat overlay with its explanation, and
-  // that overlay and this Dialog are both z-50 modals listening for Escape,
-  // so keeping the dialog open would stack two. `engineMode` only moves when
+  // Close whichever way play() went, so that the game has the screen. `engineMode` only moves when
   // the engine emits ENGINE_MODE_CHANGED, so it is never set from here.
   const handlePlayNow = useCallback(() => {
     play();

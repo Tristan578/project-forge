@@ -96,18 +96,8 @@ test.describe('Engine Smoke Journey @engine @engine-smoke', () => {
     const positionInputs = page.locator('input[type="text"]');
     expect(await positionInputs.count()).toBeGreaterThan(0);
 
-    // Step 2b: satisfy the pre-play winnability gate (#8542) so Play can actually
-    // enter play mode. play() (gameSlice) runs validateWinnability BEFORE
-    // dispatching to the engine: a scene with no win condition can never be won,
-    // so the gate surfaces a message and RETURNS — leaving engineMode 'edit' and
-    // the Pause/Stop buttons disabled. A bare Cube is exactly that scene, so
-    // without this the Step-3 transition below never fires. Attach a minimal,
-    // genuinely-winnable condition — a `score` target > 0 needs no player or
-    // collectibles (winnabilityValidator.ts evaluateCondition 'score') — via the
-    // SAME store action the Game inspector calls (addGameComponent writes
-    // allGameComponents, which is exactly what the gate's reader inspects). This
-    // makes the gate pass on real state, so Step 3 exercises the genuine
-    // Edit -> Play engine transition rather than being silently short-circuited.
+    // Step 2b: give the scene a way to win, through the SAME store action the Game
+    // Components inspector calls, so that the round trip also covers a component.
     const targetId = await page.evaluate((): string => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const store = (window as any).__EDITOR_STORE;

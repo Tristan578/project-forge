@@ -1637,7 +1637,7 @@
     },
     {
       "name": "play",
-      "description": "Enter play mode — starts game simulation, snapshots scene state",
+      "description": "Enter play mode — starts game simulation, snapshots scene state. It starts whether or not the game can be won: `winnable` in the answer says which, and the message names what is missing",
       "category": "runtime",
       "parameters": {
         "type": "object",
@@ -5741,7 +5741,7 @@
     },
     {
       "name": "set_completion_mode",
-      "description": "Set how the open scene's game counts as complete. \"win\" (what a scene with no mode plays as) lets Play start only when at least one win condition the player can complete exists; \"endless\", \"sandbox\" and \"narrative\" let a game with no win condition play and pass verification. A win condition the scene does have is still validated in every mode. Saved with the scene file and undoable from Scene Settings. Set it when the creator asks for a sandbox, endless or story game; never infer it from entity names.",
+      "description": "Set how the open scene's game counts as complete. \"win\" (what a scene with no mode plays as) needs at least one win condition the player can complete: without one, Play still starts and says that the game cannot be won, and verification fails. \"endless\", \"sandbox\" and \"narrative\" need none. A win condition the scene does have is still validated in every mode. Saved with the scene file and undoable from Scene Settings. Set it when the creator asks for a sandbox, endless or story game; never infer it from entity names.",
       "category": "scene",
       "parameters": {
         "type": "object",

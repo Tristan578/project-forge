@@ -10,7 +10,7 @@
  * - the desktop dockview has no chat panel at all, so `rightPanelTab` renders
  *   nothing there and `ChatOverlay` is the only chat surface.
  *
- * Every caller that posts a message the user must see (a refused Play, an idea
+ * Every caller that posts a message the user must see (an idea
  * handed to the AI) used to set the tab and stop, which on desktop posts to a
  * panel nobody can open (#10166). This sets both, and it always SETS, never
  * toggles: revealing an already-open overlay must leave it open.

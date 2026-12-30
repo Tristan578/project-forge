@@ -2,24 +2,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createSliceStore, createMockDispatch } from './sliceTestTemplate';
 import { createGameSlice, setGameDispatcher, setWinnabilityStateReader, type GameSlice } from '../gameSlice';
 import type { GameComponentData, GameCameraData, MobileTouchConfig, HudElement, SceneGraph } from '../types';
-import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { buildStoreComponentWithReport } from '@/lib/engine/gameComponentWire';
 import { componentAdjustmentsOf } from '@/lib/engine/gameComponentCorrections';
 
-const { chatSetState, chatGetState, chatSetRightPanelTab, trackPlayModeStarted } = vi.hoisted(() => {
-  const chatSetRightPanelTab = vi.fn();
-  return {
-    chatSetState: vi.fn(),
-    chatSetRightPanelTab,
-    chatGetState: vi.fn(() => ({ messages: [] as unknown[], setRightPanelTab: chatSetRightPanelTab })),
-    trackPlayModeStarted: vi.fn(),
-  };
-});
-vi.mock('@/stores/chatStore', () => ({
-  useChatStore: { getState: chatGetState, setState: chatSetState },
-}));
+const { trackPlayModeStarted } = vi.hoisted(() => ({ trackPlayModeStarted: vi.fn() }));
 // play() reports a Play only after a real dispatch (#10166); the mock lets the
-// tests observe that it stays silent on a refusal.
+// tests observe that it stays silent without one.
 vi.mock('@/lib/analytics/events', () => ({
   trackPlayModeStarted,
   trackEditorPanelOpened: vi.fn(),
@@ -42,11 +30,7 @@ describe('gameSlice', () => {
     await vi.dynamicImportSettled();
     setGameDispatcher(null as unknown as (command: string, payload: unknown) => void);
     setWinnabilityStateReader(null);
-    chatSetState.mockClear();
-    chatGetState.mockClear();
-    chatSetRightPanelTab.mockClear();
     trackPlayModeStarted.mockClear();
-    useWorkspaceStore.setState({ chatOverlayOpen: false });
   });
 
   describe('Initial State', () => {
@@ -705,7 +689,7 @@ describe('gameSlice', () => {
     });
   });
 
-  describe('Pre-play winnability gate', () => {
+  describe('Play and the check for winning', () => {
     const player: GameComponentData = {
       type: 'characterController',
       characterController: { speed: 5, jumpHeight: 2, gravityScale: 1, canDoubleJump: false },
@@ -730,17 +714,13 @@ describe('gameSlice', () => {
       expect(store.getState().play()).toBe(true);
 
       expect(mockDispatch).toHaveBeenCalledWith('play', {});
-      // The winnable path reveals nothing: the overlay stays exactly as it was.
-      expect(useWorkspaceStore.getState().chatOverlayOpen).toBe(false);
+      expect(store.getState().noWayToWin).toBe(false);
       await vi.waitFor(() => expect(trackPlayModeStarted).toHaveBeenCalledTimes(1));
     });
 
     it('dispatches play for a sandbox scene with no win condition (#9901)', () => {
-      // The human Play gate must forward sceneGraph.completionMode into the
-      // validator, not just pass the default 'win'. A sandbox scene with a
-      // player and no win condition is intentionally complete and must play.
-      // A regression that stops forwarding the mode (or forwards the wrong
-      // property) would re-block this scene and turn this test red.
+      // The mode has to reach the validator, or a game that is not meant to be
+      // won would be told that it cannot be.
       setWinnabilityStateReader(() => ({
         sceneGraph: {
           nodes: {
@@ -757,96 +737,46 @@ describe('gameSlice', () => {
       store.getState().play();
 
       expect(mockDispatch).toHaveBeenCalledWith('play', {});
-      // No winnability message is surfaced on the winnable path.
-      expect(chatSetState).not.toHaveBeenCalled();
+      expect(store.getState().noWayToWin).toBe(false);
     });
 
-    it('still blocks a malformed win condition even under a sandbox completionMode (#9901)', async () => {
-      // The completionMode exemption only removes the "must have a win
-      // condition" requirement; a win condition that IS present is validated in
-      // every mode. A sandbox scene with a broken reachGoal target must still be
-      // blocked, proving the mode is not a blanket bypass at the Play gate.
+    it.each([
+      ['has no way to win', {}, undefined],
+      ['has a goal that was deleted', {
+        wc: [{ type: 'winCondition', winCondition: { conditionType: 'reachGoal', targetScore: null, targetEntityId: 'ghost' } }],
+      }, undefined],
+      // The mode only excuses a missing win condition, not a broken one (#9901).
+      ['has a goal that was deleted, in a sandbox', {
+        player: [player],
+        wc: [{ type: 'winCondition', winCondition: { conditionType: 'reachGoal', targetScore: null, targetEntityId: 'ghost' } }],
+      }, 'sandbox'],
+    ])('plays a game that %s, and leaves a note (#10668)', async (_name, components, completionMode) => {
       setWinnabilityStateReader(() => ({
-        sceneGraph: {
-          nodes: {
-            player: { entityId: 'player', name: 'Player', parentId: null, children: [], components: [], visible: true },
-          },
-          rootIds: ['player'],
-          completionMode: 'sandbox',
-        } as SceneGraph,
-        allGameComponents: {
-          player: [player],
-          wc: [{ type: 'winCondition', winCondition: { conditionType: 'reachGoal', targetScore: null, targetEntityId: 'ghost' } }] as GameComponentData[],
-        },
+        sceneGraph: { nodes: {}, rootIds: [], completionMode } as unknown as SceneGraph,
+        allGameComponents: components as Record<string, GameComponentData[]>,
       }));
 
+      expect(store.getState().play()).toBe(true);
+
+      expect(mockDispatch).toHaveBeenCalledWith('play', {});
+      expect(store.getState().noWayToWin).toBe(true);
+      await vi.waitFor(() => expect(trackPlayModeStarted).toHaveBeenCalledTimes(1));
+    });
+
+    it('forgets the note when the next Play can be won', () => {
+      store.getState().setNoWayToWin(true);
+      setWinnabilityStateReader(winnableReader);
       store.getState().play();
-
-      expect(mockDispatch).not.toHaveBeenCalledWith('play', {});
-      await vi.waitFor(() => expect(chatSetState).toHaveBeenCalled());
+      expect(store.getState().noWayToWin).toBe(false);
     });
 
-    it('blocks play and surfaces a chat message when the scene has no win condition', async () => {
-      setWinnabilityStateReader(() => ({
-        sceneGraph: { nodes: {}, rootIds: [] } as SceneGraph,
-        allGameComponents: {},
-      }));
-
-      // play() is synchronous, but surfaceWinnabilityMessage dynamically imports
-      // chatStore (a floating promise), so the chat write lands on a later
-      // microtask — vi.waitFor polls until that async surface completes.
-      expect(store.getState().play()).toBe(false);
-
-      expect(mockDispatch).not.toHaveBeenCalledWith('play', {});
-      await vi.waitFor(() => expect(chatSetState).toHaveBeenCalled());
-      // surfaceWinnabilityMessage uses the updater form: setState((state) => next)
-      const updater = chatSetState.mock.calls[0][0] as (
-        state: { messages: unknown[] },
-      ) => {
-        rightPanelTab: string;
-        hasUnreadMessages: boolean;
-        messages: Array<{ role: string; content: string }>;
-      };
-      const payload = updater({ messages: [] });
-      expect(payload.rightPanelTab).toBe('chat');
-      // Switching to the chat tab makes the message immediately visible, so it
-      // must NOT be flagged unread — that would badge the tab the user is now
-      // viewing and break chatStore's tab==='chat' ⟹ unread-false invariant.
-      expect(payload.hasUnreadMessages).toBe(false);
-      // role:'system' — visible to the user, filtered out of the AI request.
-      expect(payload.messages[0].role).toBe('system');
-      expect(payload.messages[0].content).toContain("can't be won");
-      // Desktop renders nothing from rightPanelTab, so the gate also opens the
-      // chat overlay — the one chat surface both layouts share (#10166).
-      await vi.waitFor(() => expect(useWorkspaceStore.getState().chatOverlayOpen).toBe(true));
-      expect(chatSetRightPanelTab).toHaveBeenCalledWith('chat');
-      // A refused Play never happened, so it is not counted as one.
-      expect(trackPlayModeStarted).not.toHaveBeenCalled();
-    });
-
-    it('blocks play when a goal win condition targets a missing entity', async () => {
-      setWinnabilityStateReader(() => ({
-        sceneGraph: { nodes: {}, rootIds: [] } as SceneGraph,
-        allGameComponents: {
-          wc: [{ type: 'winCondition', winCondition: { conditionType: 'reachGoal', targetScore: null, targetEntityId: 'ghost' } }] as GameComponentData[],
-        },
-      }));
-
-      store.getState().play();
-
-      expect(mockDispatch).not.toHaveBeenCalledWith('play', {});
-      await vi.waitFor(() => expect(chatSetState).toHaveBeenCalled());
-    });
-
-    it('skips the gate entirely when no reader is wired', () => {
-      // Default: reader is null (cleared in afterEach) — legacy behavior.
+    it('plays when no reader is wired', () => {
+      // Default: reader is null (cleared in afterEach).
       store.getState().play();
       expect(mockDispatch).toHaveBeenCalledWith('play', {});
     });
 
-    it('fails open and dispatches play when the winnability reader throws', () => {
-      // The gate is a UX safety net, never a lock: a bug in the reader or the
-      // validator must NOT trap the user out of Play. play() catches and proceeds.
+    it('plays when the winnability reader throws', () => {
       setWinnabilityStateReader(() => {
         throw new Error('reader boom');
       });

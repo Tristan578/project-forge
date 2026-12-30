@@ -73,8 +73,8 @@ vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 const startQuickStart = vi.fn().mockResolvedValue(true);
 const resolveGate = vi.fn();
 const cancelPipeline = vi.fn();
-// `play` reports whether it dispatched: false when the winnability gate
-// refused or no engine is attached (gameSlice.ts, #10166).
+// `play` reports whether it dispatched: false when no engine
+// is attached (gameSlice.ts, #10166).
 const play = vi.fn().mockReturnValue(true);
 const setEngineMode = vi.fn();
 const runPipelineFromPlan = vi.fn().mockResolvedValue(undefined);

@@ -44,7 +44,7 @@ test.describe('Completion mode controls @ui @dev', () => {
       expect(box!.width).toBeGreaterThanOrEqual(44);
     }
     // The description is part of the native label, not merely decorative text.
-    await group.getByText('A toy or creative space with no goal. Play does not require a win condition.', { exact: true }).click();
+    await group.getByText('A place to play around in, with no goal.', { exact: true }).click();
     await expect(group.getByRole('radio', { name: 'Sandbox', exact: true })).toBeChecked();
     for (const name of ['Undo completion mode change', 'Redo completion mode change']) {
       const box = await page.getByRole('button', { name }).boundingBox();

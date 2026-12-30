@@ -475,7 +475,7 @@ export function setCommandDispatcher(dispatcher: CommandDispatcher): void {
   setParticleDispatcher(tracked);
   setScriptDispatcher(tracked);
   setGameDispatcher(tracked);
-  // Wire the pre-play winnability gate's cross-slice reader. play() lives in
+  // Wire the cross-slice reader of the check for winning. play() lives in
   // gameSlice but the validator needs the scene graph from another slice.
   setWinnabilityStateReader(() => {
     const state = useEditorStore.getState();

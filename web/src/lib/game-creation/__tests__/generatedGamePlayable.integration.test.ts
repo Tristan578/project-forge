@@ -4,7 +4,7 @@
  * These suites drive the REAL pipeline: the real `buildPlan`, the real system
  * registry, the real `EXECUTOR_REGISTRY`, the real editor store (all 20 slices,
  * via the integration harness) and the real `validateWinnability` — the same
- * function `gameSlice.play()` calls before it will allow Edit -> Play. Nothing
+ * function `gameSlice.play()` asks whether the game can be won. Nothing
  * under test is mocked.
  *
  * Exactly two things are faked, and both sit outside the product:
@@ -21,7 +21,7 @@
  *
  * The negative case is the point of the file as much as the positive ones: a
  * GDD with no progression system plans no `winCondition`, `verify_all_scenes`
- * must say so, the plan must fail, and `play()` must refuse. A suite that can
+ * must say so, the plan must fail, and Play must report it. A suite that can
  * only go green is not a suite.
  */
 
@@ -524,6 +524,7 @@ describe('generated game is playable (end to end)', () => {
     const before = recorded.length;
     harness.getState().play();
     expect(recorded.slice(before).some(r => r.command === 'play')).toBe(true);
+    expect(harness.getState().noWayToWin).toBe(false);
 
     // No network was needed to build a playable game.
     expect(fetchAI).not.toHaveBeenCalled();
@@ -572,14 +573,15 @@ describe('generated game is playable (end to end)', () => {
     const before = recorded.length;
     harness.getState().play();
     expect(recorded.slice(before).some(r => r.command === 'play')).toBe(true);
+    expect(harness.getState().noWayToWin).toBe(false);
     expect(fetchAI).not.toHaveBeenCalled();
   });
 
   // -------------------------------------------------------------------------
   // (C) The shape EVERY generated game had before PF-1199: a design that never
   // said how it is won. Most GDDs declare no progression system, and until the
-  // plan-level guarantee existed that meant no win condition, so `play()`
-  // refused and the generated game could not be started at all.
+  // plan-level guarantee existed that meant no win condition, and the
+  // generated game could not be won.
   // -------------------------------------------------------------------------
 
   it('a GDD with no progression system still gets a winnable goal, and Play is permitted', async () => {
@@ -623,6 +625,7 @@ describe('generated game is playable (end to end)', () => {
     const before = recorded.length;
     harness.getState().play();
     expect(recorded.slice(before).some(r => r.command === 'play')).toBe(true);
+    expect(harness.getState().noWayToWin).toBe(false);
   });
 
   // -------------------------------------------------------------------------
@@ -631,7 +634,7 @@ describe('generated game is playable (end to end)', () => {
   // reporting a playability it never checked.
   // -------------------------------------------------------------------------
 
-  it('a design with nothing in the world has no goal to give, fails verification, and Play refuses', async () => {
+  it('a design with nothing in the world has no goal to give, fails verification, and Play says so', async () => {
     const gdd = designWithNothingInIt();
     const plan = await build(gdd);
 
@@ -688,11 +691,11 @@ describe('generated game is playable (end to end)', () => {
     expect(report.winnable).toBe(false);
     expect(report.issues.map(i => i.code)).toEqual(['NO_WIN_CONDITION']);
 
-    // ...and Play refuses. Asserted on the dispatch, not on a store flag: a
-    // blocked `play()` returns before it dispatches anything at all.
+    // ...and Play starts with a note that says so (#10668).
     const before = recorded.length;
     harness.getState().play();
-    expect(recorded.slice(before).some(r => r.command === 'play')).toBe(false);
+    expect(recorded.slice(before).some(r => r.command === 'play')).toBe(true);
+    expect(harness.getState().noWayToWin).toBe(true);
   });
 });
 

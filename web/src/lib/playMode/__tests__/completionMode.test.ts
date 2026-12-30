@@ -33,11 +33,9 @@ describe('completion mode vocabulary (idea.FR-1.OP-04)', () => {
       expect(COMPLETION_MODE_INFO[mode].label.length).toBeGreaterThan(0);
       expect(COMPLETION_MODE_INFO[mode].description.length).toBeGreaterThan(0);
     }
-    // Only win demands a win condition; the other three say so in words the
-    // creator can check against what Play does.
-    expect(COMPLETION_MODE_INFO.win.description).toMatch(/requires .*win condition/i);
-    for (const mode of ['endless', 'sandbox', 'narrative'] as const) {
-      expect(COMPLETION_MODE_INFO[mode].description).toMatch(/does not require a win condition/i);
+    // Only win tells the creator that something can be missing, as Play does.
+    for (const mode of COMPLETION_MODES) {
+      expect(COMPLETION_MODE_INFO[mode].description.includes('no way to win'), mode).toBe(mode === 'win');
     }
   });
 

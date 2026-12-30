@@ -22,8 +22,8 @@ export const COMPLETION_MODES = ['win', 'endless', 'sandbox', 'narrative'] as co
  * How a game is considered "complete", authored intentionally by the creator
  * rather than inferred from the scene's contents.
  *
- * - `win`       — a classic goal-driven game; the pre-play winnability gate
- *                 requires at least one satisfiable win condition (the legacy
+ * - `win`       — a classic goal-driven game; Play says so while it has no
+ *                 satisfiable win condition (the legacy
  *                 behaviour, and the default for every scene without the field).
  * - `endless`   — score-chasing / survival with no terminal win state.
  * - `sandbox`   — a toy or creative space with no win condition at all.
@@ -49,19 +49,19 @@ export const DEFAULT_COMPLETION_MODE: CompletionMode = 'win';
 export const COMPLETION_MODE_INFO: Readonly<Record<CompletionMode, { label: string; description: string }>> = {
   win: {
     label: 'Win',
-    description: 'Goal-driven. Play requires at least one win condition the player can complete.',
+    description: 'The player can win. If there is no way to win yet, Play tells you.',
   },
   endless: {
     label: 'Endless',
-    description: 'Score-chasing or survival with no final win. Play does not require a win condition.',
+    description: 'Go for a high score or survive as long as you can. There is no final win.',
   },
   sandbox: {
     label: 'Sandbox',
-    description: 'A toy or creative space with no goal. Play does not require a win condition.',
+    description: 'A place to play around in, with no goal.',
   },
   narrative: {
     label: 'Narrative',
-    description: 'A story or exploration piece that ends through authored progression. Play does not require a win condition.',
+    description: 'A story or a place to explore. It ends when the story does.',
   },
 };
 
@@ -71,9 +71,9 @@ export const COMPLETION_MODE_INFO: Readonly<Record<CompletionMode, { label: stri
  * Only `endless`, `sandbox` and `narrative` are exempt. EVERYTHING else returns
  * true — that deliberately includes `undefined` (a legacy scene written before
  * the field existed) and any unexpected value that a hand-edited or older
- * `.forge` file might carry. Both the pre-play gate (`validateWinnability`)
+ * `.forge` file might carry. Both the check in Play (`validateWinnability`)
  * and the plan builder's default-goal guarantee read this one predicate, so the
- * game the pipeline plans and the game Play accepts cannot disagree. Fail-CLOSED:
+ * game the pipeline plans and what Play says about it cannot disagree. Fail-CLOSED:
  * absence, or a value we do not recognise, is `win`, never "no goal needed".
  * @param mode The scene's or brief's mode, possibly absent or untrusted.
  * @returns False only for the three modes that intentionally have no goal.
