@@ -137,6 +137,7 @@ export function JointInspector() {
           <div className="mt-0.5 flex gap-1">
             {(['x', 'y', 'z'] as const).map((c, i) => (
               <input
+                aria-label={`Anchor (Self) ${c.toUpperCase()}`}
                 key={c}
                 type="number"
                 step="0.1"
@@ -161,6 +162,7 @@ export function JointInspector() {
           <div className="mt-0.5 flex gap-1">
             {(['x', 'y', 'z'] as const).map((c, i) => (
               <input
+                aria-label={`Anchor (Other) ${c.toUpperCase()}`}
                 key={c}
                 type="number"
                 step="0.1"
@@ -186,6 +188,7 @@ export function JointInspector() {
             <div className="mt-0.5 flex gap-1">
               {(['x', 'y', 'z'] as const).map((c, i) => (
                 <input
+                  aria-label={`Axis ${c.toUpperCase()}`}
                   key={c}
                   type="number"
                   step="0.1"

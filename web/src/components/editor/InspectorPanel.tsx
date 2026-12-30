@@ -1,7 +1,7 @@
 /** Selection-dependent entity Inspector chrome and deferred scene-wide settings. */
 'use client';
 
-import { useState, useRef, useCallback, memo } from 'react';
+import { useState, useRef, useCallback, memo, useId } from 'react';
 import { Copy, ClipboardPaste, MousePointerClick, Plus } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useEditorStore } from '@/stores/editorStore';
@@ -51,6 +51,7 @@ const EMPTY_COMPONENTS: string[] = [];
  * @returns The named Inspector region and controls appropriate to store selection.
  */
 export const InspectorPanel = memo(function InspectorPanel() {
+  const nameId = useId();
   const isSectionVisible = useComplexityStore((s) => s.isInspectorSectionVisible);
   const primaryId = useEditorStore((s) => s.primaryId);
   const sceneEmpty = useEditorStore((s) => s.sceneGraph.rootIds.length === 0);
@@ -259,11 +260,11 @@ export const InspectorPanel = memo(function InspectorPanel() {
 
       {/* Name field */}
       <div className="mb-4">
-        <label htmlFor="inspector-entity-name" className="mb-1 block text-xs font-medium text-zinc-400">
+        <label htmlFor={nameId} className="mb-1 block text-xs font-medium text-zinc-400">
           <span>Name <InfoTooltip term="name" /></span>
         </label>
         <input
-          id="inspector-entity-name"
+          id={nameId}
           ref={nameInputRef}
           type="text"
           value={localName}

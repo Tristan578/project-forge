@@ -192,6 +192,7 @@ export function SpriteInspector() {
             <label className="text-xs text-zinc-400">Color Tint</label>
             <div className="grid grid-cols-4 gap-1">
               <input
+                aria-label="Color Tint red"
                 type="number"
                 min={0}
                 max={1}
@@ -206,6 +207,7 @@ export function SpriteInspector() {
                 title="Red"
               />
               <input
+                aria-label="Color Tint green"
                 type="number"
                 min={0}
                 max={1}
@@ -220,6 +222,7 @@ export function SpriteInspector() {
                 title="Green"
               />
               <input
+                aria-label="Color Tint blue"
                 type="number"
                 min={0}
                 max={1}
@@ -234,6 +237,7 @@ export function SpriteInspector() {
                 title="Blue"
               />
               <input
+                aria-label="Color Tint alpha"
                 type="number"
                 min={0}
                 max={1}
@@ -287,6 +291,7 @@ export function SpriteInspector() {
               <div className="mt-1 flex items-center gap-2">
                 <label className="w-20 shrink-0 text-xs text-zinc-400">Width</label>
                 <input
+                  aria-label="Width"
                   type="number"
                   min={0.01}
                   step={0.1}
@@ -304,6 +309,7 @@ export function SpriteInspector() {
               <div className="mt-1 flex items-center gap-2">
                 <label className="w-20 shrink-0 text-xs text-zinc-400">Height</label>
                 <input
+                  aria-label="Height"
                   type="number"
                   min={0.01}
                   step={0.1}
@@ -347,6 +353,7 @@ export function SpriteInspector() {
               Order
             </label>
             <input
+              aria-label="Order"
               type="number"
               min={-1000}
               max={1000}

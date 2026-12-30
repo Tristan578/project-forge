@@ -58,6 +58,7 @@ function CheckboxRow({ label, checked, onChange, term }: CheckboxRowProps & { te
         {term && <InfoTooltip term={term} />}
       </label>
       <input
+        aria-label={label}
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
@@ -84,6 +85,7 @@ function Vec3InputRow({ label, value, onChange, step = 0.1, term }: Vec3InputRow
       </label>
       <div className="grid grid-cols-3 gap-2">
         <input
+          aria-label={`${label} X`}
           type="number"
           value={value[0]}
           step={step}
@@ -92,6 +94,7 @@ function Vec3InputRow({ label, value, onChange, step = 0.1, term }: Vec3InputRow
             focus:ring-1 focus:ring-blue-500"
         />
         <input
+          aria-label={`${label} Y`}
           type="number"
           value={value[1]}
           step={step}
@@ -100,6 +103,7 @@ function Vec3InputRow({ label, value, onChange, step = 0.1, term }: Vec3InputRow
             focus:ring-1 focus:ring-blue-500"
         />
         <input
+          aria-label={`${label} Z`}
           type="number"
           value={value[2]}
           step={step}
@@ -598,6 +602,7 @@ export function ParticleInspector() {
                   <div className="grid grid-cols-4 gap-1">
                     {[0, 1, 2, 3].map((i) => (
                       <input
+                        aria-label={`Stop ${index + 1} ${['red', 'green', 'blue', 'alpha'][i]}`}
                         key={i}
                         type="number"
                         value={stop.color[i]}

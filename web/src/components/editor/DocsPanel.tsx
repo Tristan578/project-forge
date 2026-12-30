@@ -162,6 +162,7 @@ export function DocsPanel() {
         <div className="flex items-center gap-1 rounded bg-zinc-800 px-1.5 py-1">
           <Search size={11} className="text-zinc-400" />
           <input
+            aria-label="Search docs"
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}

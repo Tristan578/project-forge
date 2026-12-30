@@ -207,6 +207,7 @@ export function SpriteAnimationInspector() {
                       <span className="text-xs text-white">{paramName}</span>
                       {param.type === 'bool' && (
                         <input
+                          aria-label={paramName}
                           type="checkbox"
                           checked={param.value}
                           onChange={(e) => handleSetAnimParam(paramName, e.target.checked)}
@@ -215,6 +216,7 @@ export function SpriteAnimationInspector() {
                       )}
                       {param.type === 'float' && (
                         <input
+                          aria-label={paramName}
                           type="number"
                           value={param.value}
                           onChange={(e) => handleSetAnimParam(paramName, parseFloat(e.target.value))}

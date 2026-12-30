@@ -186,6 +186,7 @@ export function GenerateMusicDialog({ isOpen, onClose, entityId }: GenerateMusic
               Prompt <span className="text-zinc-400">(3-500 chars)</span>
             </label>
             <textarea
+              aria-label="Prompt"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               disabled={isSubmitting || gate.blocked}
@@ -222,13 +223,13 @@ export function GenerateMusicDialog({ isOpen, onClose, entityId }: GenerateMusic
           <div className="flex items-center gap-2">
             <input
               type="checkbox"
-              id="instrumental"
+              id={fieldId('instrumental')}
               checked={instrumental}
               onChange={(e) => setInstrumental(e.target.checked)}
               disabled={isSubmitting || gate.blocked}
               className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-800 text-blue-500 focus:ring-1 focus:ring-blue-500 focus:ring-offset-0"
             />
-            <label htmlFor="instrumental" className="text-xs text-zinc-300">
+            <label htmlFor={fieldId('instrumental')} className="text-xs text-zinc-300">
               Instrumental (no vocals)
             </label>
           </div>
@@ -238,13 +239,13 @@ export function GenerateMusicDialog({ isOpen, onClose, entityId }: GenerateMusic
             <div className="flex items-center gap-2">
               <input
                 type="checkbox"
-                id="attach"
+                id={fieldId('attach')}
                 checked={attachToEntity}
                 onChange={(e) => setAttachToEntity(e.target.checked)}
                 disabled={isSubmitting || gate.blocked}
                 className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-800 text-blue-500 focus:ring-1 focus:ring-blue-500 focus:ring-offset-0"
               />
-              <label htmlFor="attach" className="text-xs text-zinc-300">
+              <label htmlFor={fieldId('attach')} className="text-xs text-zinc-300">
                 {/* eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- a blank primary entity name is unset; falls back to a display placeholder */}
                 Auto-attach to <span className="font-medium">{primaryName || 'selected entity'}</span>
               </label>

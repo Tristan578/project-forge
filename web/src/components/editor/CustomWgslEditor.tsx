@@ -165,6 +165,7 @@ export function CustomWgslEditor({ className = '' }: CustomWgslEditorProps) {
 
       {/* Shader name */}
       <input
+        aria-label="Shader name"
         type="text"
         value={localName}
         onChange={(e) => setLocalName(e.target.value)}
@@ -198,6 +199,7 @@ export function CustomWgslEditor({ className = '' }: CustomWgslEditorProps) {
 
       {/* WGSL code editor */}
       <textarea
+        aria-label="WGSL code"
         value={localCode}
         onChange={(e) => setLocalCode(e.target.value)}
         onKeyDown={handleKeyDown}

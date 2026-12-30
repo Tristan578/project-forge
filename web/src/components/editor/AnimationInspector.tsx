@@ -242,6 +242,7 @@ export function AnimationInspector() {
           <InfoTooltip term="animationLoop" />
         </div>
         <input
+          aria-label="Loop"
           type="checkbox"
           checked={animation.isLooping}
           onChange={(e) => handleLoopChange(e.target.checked)}

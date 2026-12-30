@@ -44,8 +44,11 @@
 
 import ts from 'typescript';
 
-/** The control shapes axe's `label` and `select-name` rules flag. */
-export type ControlKind = 'input[type=color]' | 'input[type=range]' | 'select';
+/** The controls that a label can name: `select`, `textarea`, or an input with its type. */
+export type ControlKind = 'select' | 'textarea' | `input[type=${string}]`;
+
+/** Inputs that take no label: they show their own text, or nothing. */
+const UNLABELLED_INPUT_TYPES = new Set(['hidden', 'button', 'submit', 'reset', 'image', 'file']);
 
 /** How a control gets its accessible name. */
 export type NamedBy = 'aria-label' | 'aria-labelledby' | 'label[for]' | 'wrapping label';
@@ -363,14 +366,14 @@ function wrappingLabel(control: Opening, sf: ts.SourceFile): ts.JsxElement | nul
 
 function controlKind(node: Opening, sf: ts.SourceFile): ControlKind | null {
   const tag = tagName(node, sf);
-  if (tag === 'select') return 'select';
+  if (tag === 'select' || tag === 'textarea') return tag;
   if (tag !== 'input') return null;
   const typeAttr = findAttr(node, 'type', sf);
-  if (!typeAttr?.initializer) return null;
-  const values = literalStrings(typeAttr.initializer);
-  if (values.includes('color')) return 'input[type=color]';
-  if (values.includes('range')) return 'input[type=range]';
-  return null;
+  // An input without a type is a text field, and so is one whose type is only known at run time.
+  const types = typeAttr?.initializer ? literalStrings(typeAttr.initializer) : [];
+  if (types.length === 0) return 'input[type=text]';
+  const type = types.find((value) => !UNLABELLED_INPUT_TYPES.has(value));
+  return type === undefined ? null : `input[type=${type}]`;
 }
 
 function lineOf(node: ts.Node, sf: ts.SourceFile): number {

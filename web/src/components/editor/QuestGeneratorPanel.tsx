@@ -212,6 +212,7 @@ export function QuestGeneratorPanel() {
             Quest Description / Theme
           </label>
           <textarea
+            aria-label="Quest Description / Theme"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Describe the quest theme, e.g. 'a brave knight seeking a lost artifact'"
@@ -250,6 +251,7 @@ export function QuestGeneratorPanel() {
             Quest Count (default: {selectedTemplate.questCount})
           </label>
           <input
+            aria-label="Quest Count"
             type="number"
             min={1}
             max={20}

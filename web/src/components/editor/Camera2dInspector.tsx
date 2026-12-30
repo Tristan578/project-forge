@@ -55,6 +55,7 @@ export function Camera2dInspector() {
         <div className="flex items-center gap-2">
           <label className="w-20 shrink-0 text-xs text-zinc-400">Pixel Perfect</label>
           <input
+            aria-label="Pixel Perfect"
             type="checkbox"
             checked={camera2dData.pixelPerfect}
             onChange={(e) => handleUpdate({ pixelPerfect: e.target.checked })}
@@ -84,6 +85,7 @@ export function Camera2dInspector() {
               <div className="flex items-center gap-2">
                 <label className="w-20 shrink-0 text-xs text-zinc-400">Min X</label>
                 <input
+                  aria-label="Min X"
                   type="number"
                   step={0.5}
                   value={camera2dData.bounds.minX}
@@ -98,6 +100,7 @@ export function Camera2dInspector() {
               <div className="flex items-center gap-2">
                 <label className="w-20 shrink-0 text-xs text-zinc-400">Max X</label>
                 <input
+                  aria-label="Max X"
                   type="number"
                   step={0.5}
                   value={camera2dData.bounds.maxX}
@@ -112,6 +115,7 @@ export function Camera2dInspector() {
               <div className="flex items-center gap-2">
                 <label className="w-20 shrink-0 text-xs text-zinc-400">Min Y</label>
                 <input
+                  aria-label="Min Y"
                   type="number"
                   step={0.5}
                   value={camera2dData.bounds.minY}
@@ -126,6 +130,7 @@ export function Camera2dInspector() {
               <div className="flex items-center gap-2">
                 <label className="w-20 shrink-0 text-xs text-zinc-400">Max Y</label>
                 <input
+                  aria-label="Max Y"
                   type="number"
                   step={0.5}
                   value={camera2dData.bounds.maxY}

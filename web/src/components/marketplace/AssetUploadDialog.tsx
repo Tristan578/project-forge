@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { X } from 'lucide-react';
 import { useDialogA11y } from '@/hooks/useDialogA11y';
 
@@ -76,6 +76,7 @@ export function AssetUploadDialog({ onClose, onSuccess }: AssetUploadDialogProps
   };
 
   const dialogRef = useDialogA11y();
+  const aiGeneratedId = useId();
 
   return (
     <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="asset-upload-title" className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4">
@@ -99,6 +100,7 @@ export function AssetUploadDialog({ onClose, onSuccess }: AssetUploadDialogProps
               Asset Name <span className="text-red-500">*</span>
             </label>
             <input
+              aria-label="Asset Name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -112,6 +114,7 @@ export function AssetUploadDialog({ onClose, onSuccess }: AssetUploadDialogProps
               Description <span className="text-red-500">*</span>
             </label>
             <textarea
+              aria-label="Description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Describe your asset, its features, and usage..."
@@ -124,6 +127,7 @@ export function AssetUploadDialog({ onClose, onSuccess }: AssetUploadDialogProps
             <div>
               <label className="block text-sm font-semibold text-zinc-300 mb-1">Category</label>
               <select
+                aria-label="Category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full px-3 py-2 bg-zinc-800 border border-zinc-700 rounded text-sm text-zinc-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -141,6 +145,7 @@ export function AssetUploadDialog({ onClose, onSuccess }: AssetUploadDialogProps
                 Price (Tokens)
               </label>
               <input
+                aria-label="Price (Tokens)"
                 type="number"
                 value={priceTokens}
                 onChange={(e) => setPriceTokens(Math.max(0, parseInt(e.target.value) || 0))}
@@ -154,6 +159,7 @@ export function AssetUploadDialog({ onClose, onSuccess }: AssetUploadDialogProps
           <div>
             <label className="block text-sm font-semibold text-zinc-300 mb-1">License</label>
             <select
+              aria-label="License"
               value={license}
               onChange={(e) => setLicense(e.target.value as 'standard' | 'extended')}
               className="w-full px-3 py-2 bg-zinc-800 border border-zinc-700 rounded text-sm text-zinc-200 focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -168,6 +174,7 @@ export function AssetUploadDialog({ onClose, onSuccess }: AssetUploadDialogProps
               Tags (comma-separated)
             </label>
             <input
+              aria-label="Tags (comma-separated)"
               type="text"
               value={tags}
               onChange={(e) => setTags(e.target.value)}
@@ -179,12 +186,12 @@ export function AssetUploadDialog({ onClose, onSuccess }: AssetUploadDialogProps
           <div className="flex items-center gap-3">
             <input
               type="checkbox"
-              id="ai-generated"
+              id={aiGeneratedId}
               checked={aiGenerated}
               onChange={(e) => setAiGenerated(e.target.checked)}
               className="w-4 h-4"
             />
-            <label htmlFor="ai-generated" className="text-sm text-zinc-300">
+            <label htmlFor={aiGeneratedId} className="text-sm text-zinc-300">
               This asset was AI-generated
             </label>
           </div>
@@ -195,6 +202,7 @@ export function AssetUploadDialog({ onClose, onSuccess }: AssetUploadDialogProps
                 AI Provider (optional)
               </label>
               <input
+                aria-label="AI Provider (optional)"
                 type="text"
                 value={aiProvider}
                 onChange={(e) => setAiProvider(e.target.value)}

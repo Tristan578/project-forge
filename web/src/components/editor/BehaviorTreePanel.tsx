@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useId } from 'react';
 import {
   TreePine,
   Play,
@@ -105,6 +105,7 @@ function VariableEditor({ variables }: { variables: BehaviorVariable[] }) {
 // ---- Main Panel ----
 
 export function BehaviorTreePanel() {
+  const descriptionId = useId();
   const [description, setDescription] = useState('');
   const [currentTree, setCurrentTree] = useState<BehaviorTree | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -168,11 +169,11 @@ export function BehaviorTreePanel() {
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
         {/* Description Input */}
         <div className="space-y-1.5">
-          <label htmlFor="bt-description" className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+          <label htmlFor={descriptionId} className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
             Describe NPC Behavior
           </label>
           <textarea
-            id="bt-description"
+            id={descriptionId}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="e.g. patrol between points A and B, chase the player when they get close, retreat when health is low"

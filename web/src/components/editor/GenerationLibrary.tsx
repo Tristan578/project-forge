@@ -91,6 +91,7 @@ export function GenerationLibrary({ onClose, onRegenerate }: GenerationLibraryPr
         <div className="relative">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
           <input
+            aria-label="Search prompts"
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}

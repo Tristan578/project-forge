@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useId } from 'react';
 import { Wand2, ChevronDown, ChevronUp, AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
 import { useEditorStore, getCommandDispatcher } from '@/stores/editorStore';
 import { readObject } from '@/lib/engine/objectState';
@@ -28,6 +28,7 @@ const inScene = (id: string) => Object.hasOwn(useEditorStore.getState().sceneGra
 type PanelState = 'idle' | 'planning' | 'planned' | 'executing' | 'done' | 'error';
 
 export function ModifyPanel() {
+  const descriptionId = useId();
   const [description, setDescription] = useState('');
   const [scope, setScope] = useState<ModificationScope>('scene');
   const [plan, setPlan] = useState<ModificationPlan | null>(null);
@@ -138,11 +139,11 @@ export function ModifyPanel() {
 
       {/* Description input */}
       <div>
-        <label htmlFor="modify-description" className="mb-1 block text-xs text-zinc-400">
+        <label htmlFor={descriptionId} className="mb-1 block text-xs text-zinc-400">
           What would you like to change?
         </label>
         <textarea
-          id="modify-description"
+          id={descriptionId}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="e.g. make the enemies faster, change the background to a sunset, add more lights..."

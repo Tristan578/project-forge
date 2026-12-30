@@ -336,6 +336,7 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
                   <div>
                     <label className="mb-1 block text-xs text-zinc-400">Columns</label>
                     <input
+                      aria-label="Columns"
                       type="number"
                       min={1}
                       max={64}
@@ -348,6 +349,7 @@ export function SpriteSheetImportDialog({ isOpen, onClose }: SpriteSheetImportDi
                   <div>
                     <label className="mb-1 block text-xs text-zinc-400">Rows</label>
                     <input
+                      aria-label="Rows"
                       type="number"
                       min={1}
                       max={64}

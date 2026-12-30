@@ -130,6 +130,7 @@ export function TexturePainterPanel() {
           Description
         </label>
         <textarea
+          aria-label="Description"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           placeholder="Describe the texture you want..."

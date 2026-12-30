@@ -1,14 +1,14 @@
 // @vitest-environment node
 /**
- * Every colour, range and select control in the editor has an accessible
- * name (#9677, acceptance criterion 1).
+ * Every form control in the editor and the marketplace has an accessible name
+ * (#9677 for colour, range and select; #10155 for the rest).
  *
  * The E2E axe audit only sees controls that are rendered when it runs, and
  * most editor controls are behind a toggle: a post-processing effect that is
  * off, a spot-only light setting, a collapsed material section. So this suite
  * reads the JSX instead of the DOM (see `controlNameScan.ts`) and fails on any
- * `<input type="color">`, `<input type="range">` or `<select>` under
- * `src/components/editor/` that nothing names, rendered or not.
+ * `<input>`, `<select>` or `<textarea>` under `src/components/editor/` or
+ * `src/components/marketplace/` that nothing names, rendered or not.
  *
  * The first block proves the scanner can tell named from unnamed on synthetic
  * sources — without it, "every control is named" could be a scanner that
@@ -58,12 +58,27 @@ describe('scanControls — synthetic sources', () => {
     ]);
   });
 
-  it('ignores inputs that are not colour or range', () => {
+  it('flags an unnamed text field, whichever way it is written', () => {
     const findings = scanControls(
       'x.tsx',
-      component('<input type="text" /><input type="number" /><input type="checkbox" /><input />'),
+      component(
+        '<input type="text" /><input type="number" /><input type="checkbox" /><input /><input type={kind} /><textarea />',
+        'const kind = useKind();',
+      ),
     );
-    expect(findings).toEqual([]);
+    expect(findings.map((f) => [f.kind, f.namedBy])).toEqual([
+      ['input[type=text]', null],
+      ['input[type=number]', null],
+      ['input[type=checkbox]', null],
+      ['input[type=text]', null],
+      ['input[type=text]', null],
+      ['textarea', null],
+    ]);
+  });
+
+  it('ignores inputs that take no label', () => {
+    const types = ['hidden', 'button', 'submit', 'reset', 'image', 'file'];
+    expect(scanControls('x.tsx', component(types.map((t) => `<input type="${t}" />`).join('')))).toEqual([]);
   });
 
   it('reads the type through a conditional expression', () => {
@@ -289,7 +304,7 @@ describe('scanLabels — synthetic sources', () => {
   });
 });
 
-/** Every non-test TSX source under src/components/editor/. */
+/** Every non-test TSX source under a directory. */
 function editorSources(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
     const full = path.join(dir, entry);
@@ -303,7 +318,7 @@ function editorSources(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-const files = editorSources(EDITOR_DIR);
+const files = [...editorSources(EDITOR_DIR), ...editorSources(path.resolve(EDITOR_DIR, '../marketplace'))];
 const sources = files.map((file) => ({
   file: path.relative(WEB_ROOT, file).split(path.sep).join('/'),
   text: readFileSync(file, 'utf8'),
@@ -315,7 +330,7 @@ function listing(items: ControlFinding[]): string {
   return items.map((f) => `  ${f.file}:${f.line} ${f.kind}`).join('\n');
 }
 
-describe('editor colour/range/select controls (#9677)', () => {
+describe('editor and marketplace form controls (#9677, #10155)', () => {
   it('walks the editor tree and finds its controls', () => {
     // A walk that finds nothing would pass the naming check vacuously
     // (lessons-learned #9). SceneSettings is the file the issue was raised
@@ -324,14 +339,17 @@ describe('editor colour/range/select controls (#9677)', () => {
     const sceneSettings = findings.filter((f) => f.file === 'src/components/editor/SceneSettings.tsx');
     expect(sceneSettings.length).toBeGreaterThanOrEqual(40);
     const kinds = new Set(findings.map((f) => f.kind));
-    expect([...kinds].sort()).toEqual(['input[type=color]', 'input[type=range]', 'select']);
+    for (const kind of ['color', 'range', 'text', 'number', 'checkbox']) expect(kinds).toContain(`input[type=${kind}]`);
+    expect(kinds).toContain('select');
+    expect(kinds).toContain('textarea');
+    expect(findings.some((f) => f.file.startsWith('src/components/marketplace/'))).toBe(true);
   });
 
   it('gives every control an accessible name', () => {
     const unnamed = findings.filter((f) => f.namedBy === null);
     expect(
       unnamed,
-      `Unnamed editor controls — add a <label htmlFor> pointing at a useId() id, or an aria-label:\n${listing(unnamed)}`,
+      `Unnamed controls — add a <label htmlFor> pointing at a useId() id, or an aria-label:\n${listing(unnamed)}`,
     ).toEqual([]);
   });
 

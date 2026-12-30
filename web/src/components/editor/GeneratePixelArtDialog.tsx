@@ -125,6 +125,7 @@ export function GeneratePixelArtDialog({ isOpen, onClose }: Props) {
           <div>
             <label className="block text-xs text-zinc-400 mb-1">Prompt</label>
             <textarea
+              aria-label="Prompt"
               placeholder="Describe your pixel art sprite..."
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}

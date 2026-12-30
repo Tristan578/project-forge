@@ -198,6 +198,7 @@ function NodeItem({ node, treeId, tree, isSelected, isStartNode, onSelect }: Nod
               <div>
                 <label className="block text-[10px] text-zinc-400">Speaker</label>
                 <input
+                  aria-label="Speaker"
                   type="text"
                   value={(node as TextNode).speaker}
                   onChange={(e) => updateNode(treeId, node.id, { speaker: e.target.value })}
@@ -207,6 +208,7 @@ function NodeItem({ node, treeId, tree, isSelected, isStartNode, onSelect }: Nod
               <div>
                 <label className="block text-[10px] text-zinc-400">Text</label>
                 <textarea
+                  aria-label="Text"
                   // The node's label already reads `(malformed text)`; handing the
                   // same non-string to React makes the field uncontrolled (`null`)
                   // or prints `[object Object]` as if it were the author's copy.
@@ -240,6 +242,7 @@ function NodeItem({ node, treeId, tree, isSelected, isStartNode, onSelect }: Nod
               <div>
                 <label className="block text-[10px] text-zinc-400">Prompt Text (optional)</label>
                 <input
+                  aria-label="Prompt Text (optional)"
                   type="text"
                   value={(node as ChoiceNode).text ?? ''}
                   onChange={(e) => updateNode(treeId, node.id, { text: e.target.value })}
@@ -322,6 +325,7 @@ function NodeItem({ node, treeId, tree, isSelected, isStartNode, onSelect }: Nod
                 <div>
                   <label className="block text-[10px] text-zinc-400">Variable</label>
                   <input
+                    aria-label="Variable"
                     type="text"
                     value={
                       condition.type === 'equals' || condition.type === 'not_equals' ||

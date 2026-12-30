@@ -153,6 +153,7 @@ export function SellerDashboard() {
               <div>
                 <label className="block text-sm text-zinc-400 mb-1">Display Name</label>
                 <input
+                  aria-label="Display Name"
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
@@ -162,6 +163,7 @@ export function SellerDashboard() {
               <div>
                 <label className="block text-sm text-zinc-400 mb-1">Bio</label>
                 <textarea
+                  aria-label="Bio"
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
                   className="w-full px-3 py-2 bg-zinc-900 border border-zinc-700 rounded text-sm text-zinc-200 focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
@@ -171,6 +173,7 @@ export function SellerDashboard() {
               <div>
                 <label className="block text-sm text-zinc-400 mb-1">Portfolio URL</label>
                 <input
+                  aria-label="Portfolio URL"
                   type="url"
                   value={portfolioUrl}
                   onChange={(e) => setPortfolioUrl(e.target.value)}

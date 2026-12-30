@@ -318,6 +318,7 @@ function AutoIterationPanel() {
               <div>
                 <label className="mb-0.5 block text-[10px] text-zinc-400">Quit Scene</label>
                 <input
+                  aria-label="Quit Scene"
                   type="text"
                   value={quitScene}
                   onChange={(e) => setQuitScene(e.target.value)}
@@ -330,6 +331,7 @@ function AutoIterationPanel() {
               <div>
                 <label className="mb-0.5 block text-[10px] text-zinc-400">Spike Scene</label>
                 <input
+                  aria-label="Spike Scene"
                   type="text"
                   value={spikeScene}
                   onChange={(e) => setSpikeScene(e.target.value)}
@@ -469,6 +471,7 @@ const MetricInput = memo(function MetricInput({ label, value, onChange, min, max
     <div>
       <label className="mb-0.5 block text-[10px] text-zinc-400">{label}</label>
       <input
+        aria-label={label}
         type="number"
         value={value}
         onChange={handleChange}

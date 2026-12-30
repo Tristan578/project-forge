@@ -215,11 +215,11 @@ export function GDDPanel() {
       <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
         {/* Prompt input */}
         <div>
-          <label htmlFor="gdd-prompt" className="block text-[10px] font-medium uppercase tracking-wider text-zinc-400 mb-1">
+          <label htmlFor={fieldId('gdd-prompt')} className="block text-[10px] font-medium uppercase tracking-wider text-zinc-400 mb-1">
             Game Idea
           </label>
           <textarea
-            id="gdd-prompt"
+            id={fieldId('gdd-prompt')}
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
             onKeyDown={handleKeyDown}

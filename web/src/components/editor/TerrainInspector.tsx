@@ -116,6 +116,7 @@ export function TerrainInspector() {
           <InfoTooltip term="terrainSize" />
         </label>
         <input
+          aria-label="Size"
           type="number"
           value={localData.size}
           onChange={(e) => handleChange('size', parseFloat(e.target.value))}
@@ -221,6 +222,7 @@ export function TerrainInspector() {
               <InfoTooltip term="terrainSeed" />
             </label>
             <input
+              aria-label="Seed"
               type="number"
               value={localData.seed}
               onChange={(e) => handleChange('seed', parseInt(e.target.value))}

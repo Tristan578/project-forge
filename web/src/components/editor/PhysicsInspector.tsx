@@ -17,6 +17,7 @@ function CheckboxRow({ label, checked, onChange }: CheckboxRowProps) {
     <div className="flex items-center gap-2">
       <label className="w-20 shrink-0 text-xs text-zinc-400">{label}</label>
       <input
+        aria-label={label}
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
@@ -232,6 +233,7 @@ export function PhysicsInspector() {
             <div className="flex items-center gap-2">
               <label className="w-20 shrink-0 text-xs text-zinc-400">Sensor<InfoTooltip term="sensor" /></label>
               <input
+                aria-label="Sensor"
                 type="checkbox"
                 checked={primaryPhysics.isSensor}
                 onChange={(e) => handleUpdate({ isSensor: e.target.checked })}

@@ -112,6 +112,7 @@ export function GenerateSkyboxDialog({ isOpen, onClose }: GenerateSkyboxDialogPr
               Prompt <span className="text-zinc-400">(3-500 chars)</span>
             </label>
             <textarea
+              aria-label="Prompt"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               disabled={isSubmitting || gate.blocked}

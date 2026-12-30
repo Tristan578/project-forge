@@ -110,6 +110,7 @@ export function SortingLayerPanel() {
       <div className="mt-4 border-t border-zinc-800 pt-4">
         <div className="flex items-center gap-2">
           <input
+            aria-label="New layer name"
             type="text"
             value={newLayerName}
             onChange={(e) => setNewLayerName(e.target.value)}

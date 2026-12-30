@@ -307,11 +307,11 @@ export function WorldBuilderPanel() {
       <div className="flex-1 overflow-y-auto p-3">
         {/* Input section */}
         <div className="mb-4 space-y-2">
-          <label className="block text-[11px] text-zinc-400" htmlFor="world-desc">
+          <label className="block text-[11px] text-zinc-400" htmlFor={fieldId('world-desc')}>
             Describe your world concept
           </label>
           <textarea
-            id="world-desc"
+            id={fieldId('world-desc')}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="A steampunk world where clockwork automatons have gained sentience..."
