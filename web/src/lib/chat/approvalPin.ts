@@ -91,6 +91,13 @@ export function applyPin(
   return { input };
 }
 
+/**
+ * What of the pin an answered question keeps: the object, which its card still names. The
+ * code can be 512 KB, and would stay in the saved conversation (#10588).
+ */
+export const pinAfterAnswer = (pin: ApprovalPin | undefined): ApprovalPin | undefined =>
+  (pin?.entityId === undefined ? undefined : { entityId: pin.entityId });
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 

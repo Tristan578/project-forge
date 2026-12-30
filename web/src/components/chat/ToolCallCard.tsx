@@ -377,6 +377,16 @@ function summarizeInput(name: string, input: Record<string, unknown>): string {
   }
 }
 
+/** The arguments as text, or `null` for lists nested so deeply that writing them overflows the stack. */
+function writeOut(value: unknown): string | null {
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return null;
+  }
+}
+const TOO_DEEP = 'Nested too deeply to show here.';
+
 export function ToolCallCard({
   toolCall,
   onApprove,
@@ -396,7 +406,8 @@ export function ToolCallCard({
   // described by its current name.
   const lookupEntityName = (entityId: string) => sceneNodes[entityId]?.name;
   const pin = toolCall.approvalPin;
-  const action = describeToolAction(
+  // With no object to act on, there is no action to name; the question says that instead.
+  const action = pin?.entityId === null ? '' : describeToolAction(
     toolCall.name,
     !pin?.entityId ? toolCall.input : { ...toolCall.input, entityId: pin.entityId },
     lookupEntityName,
@@ -435,6 +446,7 @@ export function ToolCallCard({
   const isUndone = toolCall.status === 'undone';
   const needsApproval = toolCall.status === 'approval-required';
   const isDenied = toolCall.status === 'denied';
+  const shownArguments = needsApproval || expanded ? writeOut(toolCall.input) : null;
 
   return (
     <div
@@ -564,7 +576,7 @@ export function ToolCallCard({
               data-testid="approval-input"
               className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-zinc-900/60 px-2 py-1.5 text-[11px] text-zinc-300"
             >
-              {JSON.stringify(toolCall.input, null, 2)}
+              {shownArguments ?? `${TOO_DEEP} You can only deny this action.`}
             </pre>
           </div>
           {/* min-h-11 / min-w-[88px] = 44px, the WCAG 2.5.5 (AAA) and
@@ -574,7 +586,7 @@ export function ToolCallCard({
           <div className="flex items-center gap-2 border-t border-rose-600/30 px-2 py-2">
             <button
               onClick={() => onApproveGated?.(toolCall.id)}
-              disabled={gatedDecision !== undefined}
+              disabled={gatedDecision !== undefined || shownArguments === null}
               aria-label={`Approve ${label}`}
               className={`flex min-h-11 min-w-[88px] items-center justify-center gap-1 rounded px-3 py-2 text-[13px] font-medium ${
                 gatedDecision === true
@@ -630,14 +642,14 @@ export function ToolCallCard({
       {expanded && (
         <div className="border-t border-zinc-700 px-2 py-1.5">
           <pre className="max-h-32 overflow-auto whitespace-pre-wrap text-zinc-400">
-            {JSON.stringify(toolCall.input, null, 2)}
+            {shownArguments ?? TOO_DEEP}
           </pre>
           {toolCall.error && (
             <p className="mt-1 text-red-400">{toolCall.error}</p>
           )}
           {toolCall.result != null && (
             <pre className="mt-1 max-h-20 overflow-auto whitespace-pre-wrap text-zinc-400">
-              {JSON.stringify(toolCall.result, null, 2)}
+              {writeOut(toolCall.result) ?? TOO_DEEP}
             </pre>
           )}
         </div>

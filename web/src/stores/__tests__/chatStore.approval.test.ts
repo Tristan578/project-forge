@@ -230,8 +230,27 @@ describe('chatStore — server-side tool approval (PF-8860)', () => {
     expect(executeToolCall).toHaveBeenCalledTimes(runs);
     const call = store.getState().messages[1].toolCalls?.[0];
     expect(call?.status).toBe(changed ? 'error' : 'success');
+    // The code of the question does not stay in the saved conversation (#10588).
+    expect(call?.approvalPin).toBeUndefined();
     // The server gets the arguments it signed.
     expect(JSON.stringify(requestBody(fetchSpy, 1).messages)).toContain(JSON.stringify(input));
+  });
+
+  it.each(['denied', 'left for a new message'])('drops the code of a question that was %s (#10588)', async (how) => {
+    const { saveScript } = await import('../scriptLibraryStore');
+    const { id } = saveScript('Helper', 'safe()');
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(mockSSEResponse(gatedTurn({ toolName: 'attach_script_to_entity', input: { scriptId: id, entityId: 'door' } })))
+      .mockResolvedValue(mockSSEResponse(makeChatSSEEvents({ text: 'Fine.' })));
+    const { useChatStore: store } = await import('../chatStore');
+    store.setState(INITIAL);
+    await store.getState().sendMessage('use the helper');
+    const asked = () => store.getState().messages[1];
+    expect(JSON.stringify(asked())).toContain('safe()');
+    if (how === 'denied') await store.getState().resumeAfterApproval(asked().id, [{ toolCallId: 'tc-del', approved: false }]);
+    else await store.getState().sendMessage('never mind');
+    expect(asked().toolCalls?.[0].status).not.toBe('approval-required');
+    expect(JSON.stringify(asked())).not.toContain('safe()');
   });
 
   it('puts a script on the object that was selected when the question was asked', async () => {
@@ -248,6 +267,8 @@ describe('chatStore — server-side tool approval (PF-8860)', () => {
     select('wall');
     await store.getState().resumeAfterApproval(store.getState().messages[1].id, [{ toolCallId: 'tc-del', approved: true }]);
     expect(executeToolCall).toHaveBeenCalledExactlyOnceWith('create_script', { source: 'x', entityId: 'door' }, expect.any(Object));
+    // The card still names that object.
+    expect(store.getState().messages[1].toolCalls?.[0].approvalPin).toEqual({ entityId: 'door' });
   });
 
   it('does not give an approved script to another object that got the name since (#10588)', async () => {

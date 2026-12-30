@@ -3,7 +3,7 @@ import { estimateMessageTokens } from '../lib/chat/tokenCounter';
 import { showError } from '@/lib/toast';
 import { AI_MODEL_PRIMARY, AI_MODEL_FAST, AI_MODEL_PREMIUM } from '@/lib/ai/models';
 import { detectGameCreationIntent } from '@/lib/chat/intentDetector';
-import { applyPin, pinForApproval, type ApprovalPin } from '@/lib/chat/approvalPin';
+import { applyPin, pinAfterAnswer, pinForApproval, type ApprovalPin } from '@/lib/chat/approvalPin';
 import { isDestructiveCommand } from '@/lib/chat/destructiveCommands';
 import { formatToolResultOutput } from '@/lib/chat/toolResultOutput';
 
@@ -1013,6 +1013,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
                         status: 'error' as const,
                         undoable: false,
                         error: 'Not executed: approval cancelled by a new message.',
+                        approvalPin: pinAfterAnswer(tc.approvalPin),
                       }
                     : tc,
                 ),
@@ -1304,7 +1305,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         const tc = gated.find((t) => t.id === decision.toolCallId);
         if (!tc) continue;
         if (!decision.approved) {
-          applyToolCallUpdate(tc.id, { status: 'denied' });
+          applyToolCallUpdate(tc.id, { status: 'denied', approvalPin: pinAfterAnswer(tc.approvalPin) });
           continue;
         }
         // `tc.input` itself stays as it was signed, because the resume sends it back.
@@ -1316,6 +1317,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           status: result.success ? 'success' : 'error',
           result: result.result,
           error: result.error,
+          approvalPin: pinAfterAnswer(tc.approvalPin),
         });
       }
 

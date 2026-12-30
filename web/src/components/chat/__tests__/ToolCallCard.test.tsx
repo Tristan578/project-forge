@@ -277,8 +277,23 @@ describe('ToolCallCard', () => {
       expect(screen.getByTestId('approval-action').textContent).toContain('"Player"');
       rerender(<ToolCallCard toolCall={{ ...gated, name: 'create_script', input: {}, approvalPin: { entityId: null } }} />);
       expect(screen.getByTestId('approval-script').textContent).toContain('No object is selected');
+      // Nor does it name one that is not there (#10588).
+      expect(screen.queryByTestId('approval-action')).toBeNull();
+      expect(document.body.textContent).not.toContain('the selected entity');
       rerender(<ToolCallCard toolCall={gated} />);
       expect(screen.queryByTestId('approval-script')).toBeNull();
+    });
+
+    it('can only be denied when its arguments are nested too deeply to write out (#10588)', () => {
+      let deep: unknown = [];
+      for (let level = 0; level < 20_000; level += 1) deep = [deep];
+      expect(() => JSON.stringify(deep, null, 2)).toThrow(RangeError);
+
+      render(<ToolCallCard toolCall={{ ...gated, input: { entityIds: deep }, result: deep }} />);
+      fireEvent.click(screen.getAllByRole('button')[0]);
+      expect(screen.getByTestId('approval-input').textContent).toBe('Nested too deeply to show here. You can only deny this action.');
+      expect(screen.getByRole('button', { name: /^Approve/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /^Deny/ })).toBeEnabled();
     });
 
     it('falls back to the id when the scene graph does not know the entity', () => {
