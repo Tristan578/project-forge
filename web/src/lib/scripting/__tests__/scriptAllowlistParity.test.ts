@@ -125,8 +125,8 @@ describe('SCRIPT_ALLOWED_COMMANDS names can actually run', () => {
       expect(arms.implemented.size).toBeGreaterThan(200);
       // A collapsed stub scan would score every `Not yet implemented` arm as
       // working, which is the precise blind spot that let `set_velocity` look
-      // one rename away from fixed when `set_linear_velocity` is a stub too.
-      expect(arms.stubbed.size).toBeGreaterThan(20);
+      // one rename away from fixed when `set_linear_velocity` was a stub too.
+      expect(arms.stubbed.size).toBeGreaterThanOrEqual(20);
       expect(arms.routed.size).toBeGreaterThan(200);
     });
 
@@ -168,25 +168,7 @@ describe('SCRIPT_ALLOWED_COMMANDS names can actually run', () => {
     );
 
     /**
-     * The 3D pair is still a near miss with nothing behind it.
-     *
-     * PF-1180 had to rule these out by NAME rather than by shape: each phantom
-     * sits beside a real-looking engine spelling, and renaming to it would have
-     * swapped one silent no-op for another because the near miss answered
-     * `Not yet implemented`.
-     */
-    it.each([
-      ['set_velocity', 'set_linear_velocity'],
-    ])('does not treat the stub %s#1 / %s#2 pair as a working arm', (phantom, nearMiss) => {
-      // The phantom is gone from the allowlist entirely…
-      expect(SCRIPT_ALLOWED_COMMANDS.has(phantom)).toBe(false);
-      // …and renaming to the near miss would not have helped.
-      expect(arms.stubbed.has(nearMiss)).toBe(true);
-      expect(arms.implemented.has(nearMiss)).toBe(false);
-    });
-
-    /**
-     * THE 2D PAIR IS NO LONGER A NEAR MISS — the rename became the right fix.
+     * THESE ARE NO LONGER NEAR MISSES — the rename became the right fix.
      *
      * `set_linear_velocity_2d` and `set_angular_velocity_2d` were
      * `Not yet implemented` stubs, which is why PF-1180 deleted the methods
@@ -195,10 +177,13 @@ describe('SCRIPT_ALLOWED_COMMANDS names can actually run', () => {
      * what its name says and `forge.physics2d.setVelocity` / `setVelocityX` /
      * `setVelocityY` / `setAngularVelocity` dispatch to it.
      *
-     * The PHANTOM spellings stay off the allowlist: `set_velocity2d` and
+     * The 3D `set_linear_velocity` followed with #10816.
+     *
+     * The PHANTOM spellings stay off the allowlist: `set_velocity`, `set_velocity2d` and
      * `set_angular_velocity2d` were never engine commands and still are not.
      */
     it.each([
+      ['set_velocity', 'set_linear_velocity'],
       ['set_velocity2d', 'set_linear_velocity_2d'],
       ['set_angular_velocity2d', 'set_angular_velocity_2d'],
     ])('routes %s#1 to the real arm %s#2 rather than the phantom', (phantom, real) => {

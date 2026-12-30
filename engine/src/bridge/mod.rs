@@ -552,6 +552,7 @@ impl Plugin for SelectionPlugin {
             .add_systems(Update, physics::apply_physics_updates.in_set(PlayCommandSet))
             .add_systems(Update, physics::apply_physics_toggles.in_set(PlayCommandSet))
             .add_systems(Update, physics::apply_force_applications.in_set(PlayCommandSet))
+            .add_systems(Update, crate::core::physics::apply_velocity_sets.in_set(PlayCommandSet))
             .add_systems(Update, scripts::apply_script_updates.in_set(PlayCommandSet))
             // 2D Physics systems (always-active, metadata-only).
             //

@@ -9,6 +9,8 @@ use bevy_rapier3d::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::engine_mode::EngineMode;
+use super::entity_id::EntityId;
+use super::pending_commands::PendingCommands;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -349,6 +351,8 @@ pub(crate) fn manage_physics_lifecycle(
             let mut ec = commands.entity(entity);
             ec.insert(rigid_body)
               .insert(collider)
+              // Without it, nothing outside the solver can read or set the speed.
+              .insert(Velocity::zero())
               .insert(Restitution::coefficient(physics_data.restitution))
               .insert(Friction::coefficient(physics_data.friction))
               .insert(ColliderMassProperties::Density(physics_data.density))
@@ -383,6 +387,29 @@ pub(crate) fn manage_physics_lifecycle(
                 .remove::<ActiveEvents>();
         }
         tracing::info!("Physics detached");
+    }
+}
+
+/// Give bodies the speeds and spins that scripts ask for (Play mode only).
+///
+/// A body at rest wakes up. One that is fixed, or that is moved by its position, does not move.
+pub fn apply_velocity_sets(
+    mut pending: ResMut<PendingCommands>,
+    engine_mode: Res<EngineMode>,
+    mut bodies: Query<(&EntityId, &mut Velocity)>,
+) {
+    for request in pending.velocity_sets.drain(..) {
+        if !engine_mode.is_playing() {
+            continue;
+        }
+        if let Some((_, mut body)) = bodies.iter_mut().find(|(id, _)| id.0 == request.entity_id) {
+            let velocity = Vec3::from(request.velocity);
+            if request.is_angular {
+                body.angular = velocity;
+            } else {
+                body.linear = velocity;
+            }
+        }
     }
 }
 

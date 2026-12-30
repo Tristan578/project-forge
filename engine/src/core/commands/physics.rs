@@ -71,8 +71,7 @@ pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::Com
             }
             Some(handle_apply_force(p))
         }
-        "set_linear_velocity" => Some(Err("Not yet implemented: set_linear_velocity".to_string())),
-        "set_angular_velocity" => Some(Err("Not yet implemented: set_angular_velocity".to_string())),
+        "set_linear_velocity" | "set_angular_velocity" => Some(handle_set_velocity(command, payload.clone())),
         "get_velocity" => Some(Err("Not yet implemented: get_velocity".to_string())),
         "raycast" => Some(handle_raycast_query(payload.clone())),
         "get_joint" => Some(super::handle_query(QueryRequest::ListJoints)),
@@ -225,6 +224,34 @@ fn handle_apply_force(payload: serde_json::Value) -> super::CommandResult {
 
     if queue_force_application_from_bridge(application) {
         tracing::info!("Queued force application for entity: {}", data.entity_id);
+        Ok(())
+    } else {
+        Err("PendingCommands resource not initialized".to_string())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetVelocityPayload {
+    entity_id: String,
+    velocity: [f32; 3],
+}
+
+/// Handle set_linear_velocity and set_angular_velocity (Play mode only).
+fn handle_set_velocity(command: &str, payload: serde_json::Value) -> super::CommandResult {
+    let data: SetVelocityPayload = serde_json::from_value(payload)
+        .map_err(|e| format!("Invalid {command} payload: {e}"))?;
+    // A number too large for an f32 arrives as infinity, and Rapier never recovers from one.
+    if !data.velocity.iter().all(|v| v.is_finite()) {
+        return Err(format!("{command}: velocity must be three finite numbers, got {:?}", data.velocity));
+    }
+
+    let request = VelocitySet {
+        entity_id: data.entity_id,
+        is_angular: command == "set_angular_velocity",
+        velocity: data.velocity,
+    };
+    if queue_velocity_set_from_bridge(request) {
         Ok(())
     } else {
         Err("PendingCommands resource not initialized".to_string())
@@ -1661,13 +1688,22 @@ mod tests {
         assert!(err.contains("Invalid set_angular_velocity_2d payload"), "got: {err}");
     }
 
-    /// The 3D counterpart is still a stub, and saying so here keeps the pair
-    /// honest: the next reader can see which half was done deliberately.
     #[test]
-    fn the_3d_linear_velocity_command_is_still_a_stub() {
-        let err = super::super::dispatch("set_linear_velocity", json!({ "entityId": "e" }))
-            .expect_err("it is not implemented");
-        assert!(err.contains("Not yet implemented"), "got: {err}");
+    fn both_3d_velocity_commands_are_routed_and_take_three_numbers() {
+        for command in ["set_linear_velocity", "set_angular_velocity"] {
+            assert_routed_and_reaches_handler(command, json!({ "entityId": "crate", "velocity": [1.0, 0.0, -2.5] }));
+            let err = run(command, json!({ "entityId": "crate", "velocity": [1.0, 2.0] })).expect_err("two numbers");
+            assert!(err.contains(&format!("Invalid {command} payload")), "got: {err}");
+        }
+    }
+
+    /// 1e300 is a finite number for a script and infinity for the engine.
+    #[test]
+    fn a_3d_velocity_that_is_not_finite_is_refused() {
+        for command in ["set_linear_velocity", "set_angular_velocity"] {
+            let err = run(command, json!({ "entityId": "crate", "velocity": [0.0, 1e300, 0.0] })).expect_err("infinite");
+            assert!(err.contains(command) && err.contains("finite"), "got: {err}");
+        }
     }
 
     // === raycast2d: exclude_entity_id ===

@@ -674,7 +674,7 @@ pub fn emit_quality_changed(settings: &crate::core::quality::QualitySettings) {
 /// removed (`removed`), and the current input state. The JS runtime merges this
 /// delta into its local entity-state cache rather than replacing it wholesale.
 pub fn emit_play_tick_delta(
-    changed: &[(String, [f32; 3], [f32; 3], [f32; 3], String, String, f32)],
+    changed: &[(String, crate::core::play_tick_delta::CachedEntityState)],
     removed: &[String],
     input_state: &crate::core::input::InputState,
 ) {
@@ -684,6 +684,10 @@ pub fn emit_play_tick_delta(
         position: [f32; 3],
         rotation: [f32; 3],
         scale: [f32; 3],
+        #[serde(skip_serializing_if = "Option::is_none")]
+        velocity: Option<[f32; 3]>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        angular_velocity: Option<[f32; 3]>,
     }
 
     #[derive(Serialize)]
@@ -718,16 +722,18 @@ pub fn emit_play_tick_delta(
     let mut changed_entities = std::collections::HashMap::new();
     let mut changed_entity_infos = std::collections::HashMap::new();
 
-    for (id, pos, rot, scale, name, etype, collider_r) in changed {
+    for (id, state) in changed {
         changed_entities.insert(id.clone(), EntityState {
-            position: *pos,
-            rotation: *rot,
-            scale: *scale,
+            position: state.position,
+            rotation: state.rotation,
+            scale: state.scale,
+            velocity: state.velocity,
+            angular_velocity: state.angular_velocity,
         });
         changed_entity_infos.insert(id.clone(), EntityInfo {
-            name: name.clone(),
-            entity_type: etype.clone(),
-            collider_radius: *collider_r,
+            name: state.name.clone(),
+            entity_type: state.entity_type.clone(),
+            collider_radius: state.collider_radius,
         });
     }
 
