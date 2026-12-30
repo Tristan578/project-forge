@@ -81,6 +81,18 @@ pub struct AnimationClipRemoval {
     pub entity_id: String,
 }
 
+/// One queue for all kinds, so that the last one sent counts (#10832).
+#[derive(Debug, Clone)]
+pub enum AnimationClipChange {
+    Create(AnimationClipUpdate),
+    AddKeyframe(AnimationClipAddKeyframe),
+    RemoveKeyframe(AnimationClipRemoveKeyframe),
+    UpdateKeyframe(AnimationClipUpdateKeyframe),
+    SetProperties(AnimationClipPropertyUpdate),
+    Preview(AnimationClipPreview),
+    Remove(AnimationClipRemoval),
+}
+
 // === Skeleton 2D Request Structs ===
 
 #[derive(Debug, Clone)]
@@ -188,31 +200,31 @@ impl PendingCommands {
     }
 
     pub fn queue_animation_clip_update(&mut self, update: AnimationClipUpdate) {
-        self.animation_clip_updates.push(update);
+        self.animation_clip_changes.push(AnimationClipChange::Create(update));
     }
 
     pub fn queue_animation_clip_add_keyframe(&mut self, request: AnimationClipAddKeyframe) {
-        self.animation_clip_add_keyframes.push(request);
+        self.animation_clip_changes.push(AnimationClipChange::AddKeyframe(request));
     }
 
     pub fn queue_animation_clip_remove_keyframe(&mut self, request: AnimationClipRemoveKeyframe) {
-        self.animation_clip_remove_keyframes.push(request);
+        self.animation_clip_changes.push(AnimationClipChange::RemoveKeyframe(request));
     }
 
     pub fn queue_animation_clip_update_keyframe(&mut self, request: AnimationClipUpdateKeyframe) {
-        self.animation_clip_update_keyframes.push(request);
+        self.animation_clip_changes.push(AnimationClipChange::UpdateKeyframe(request));
     }
 
     pub fn queue_animation_clip_property_update(&mut self, update: AnimationClipPropertyUpdate) {
-        self.animation_clip_property_updates.push(update);
+        self.animation_clip_changes.push(AnimationClipChange::SetProperties(update));
     }
 
     pub fn queue_animation_clip_preview(&mut self, preview: AnimationClipPreview) {
-        self.animation_clip_previews.push(preview);
+        self.animation_clip_changes.push(AnimationClipChange::Preview(preview));
     }
 
     pub fn queue_animation_clip_removal(&mut self, removal: AnimationClipRemoval) {
-        self.animation_clip_removals.push(removal);
+        self.animation_clip_changes.push(AnimationClipChange::Remove(removal));
     }
 
     pub fn queue_create_skeleton2d(&mut self, request: CreateSkeleton2dRequest) {

@@ -536,7 +536,7 @@ mod tests {
     use super::*;
     use crate::core::parity_util::assert_arm_coverage;
     use crate::core::pending::{
-        register_pending_commands, unregister_pending_commands, PendingCommands,
+        register_pending_commands, unregister_pending_commands, AnimationClipChange, PendingCommands,
     };
     use serde_json::json;
 
@@ -1042,21 +1042,26 @@ mod tests {
 
     // === Keyframe-clip authoring (PF-1174 / #9278) ===
 
+    /// How many requests of each kind are queued, in the order of `CLIP_ARMS`.
     fn clip_queue_depths(p: &PendingCommands) -> [usize; 7] {
-        [
-            p.animation_clip_updates.len(),
-            p.animation_clip_add_keyframes.len(),
-            p.animation_clip_remove_keyframes.len(),
-            p.animation_clip_update_keyframes.len(),
-            p.animation_clip_property_updates.len(),
-            p.animation_clip_previews.len(),
-            p.animation_clip_removals.len(),
-        ]
+        let mut depths = [0; 7];
+        for change in &p.animation_clip_changes {
+            depths[match change {
+                AnimationClipChange::Create(_) => 0,
+                AnimationClipChange::AddKeyframe(_) => 1,
+                AnimationClipChange::RemoveKeyframe(_) => 2,
+                AnimationClipChange::UpdateKeyframe(_) => 3,
+                AnimationClipChange::SetProperties(_) => 4,
+                AnimationClipChange::Preview(_) => 5,
+                AnimationClipChange::Remove(_) => 6,
+            }] += 1;
+        }
+        depths
     }
 
-    /// Each clip command lands on ITS queue and no other, exactly once.
+    /// Each clip command queues ITS kind of request and no other, exactly once.
     #[test]
-    fn every_clip_command_queues_exactly_one_request_on_its_own_queue() {
+    fn every_clip_command_queues_exactly_one_request_of_its_own_kind() {
         for (i, command) in CLIP_ARMS.iter().enumerate() {
             let pending = queue_after(command, valid_payload(command));
             let mut expected = [0usize; 7];
@@ -1069,7 +1074,8 @@ mod tests {
     #[test]
     fn create_animation_clip_carries_the_requested_duration_and_mode() {
         let pending = queue_after("create_animation_clip", valid_payload("create_animation_clip"));
-        let clip = &pending.animation_clip_updates[0].clip_data;
+        let AnimationClipChange::Create(update) = &pending.animation_clip_changes[0] else { panic!("not queued") };
+        let clip = &update.clip_data;
         assert_eq!(clip.duration, 3.0);
         assert_eq!(clip.play_mode, PlayMode::PingPong);
         assert!(clip.tracks.is_empty());
@@ -1079,7 +1085,8 @@ mod tests {
     #[test]
     fn create_animation_clip_defaults_when_only_the_entity_is_given() {
         let pending = queue_after("create_animation_clip", json!({ "entityId": "entity_1" }));
-        let clip = &pending.animation_clip_updates[0].clip_data;
+        let AnimationClipChange::Create(update) = &pending.animation_clip_changes[0] else { panic!("not queued") };
+        let clip = &update.clip_data;
         assert_eq!(clip.duration, AnimationClipData::default().duration);
         assert_eq!(clip.play_mode, PlayMode::Loop);
     }
@@ -1087,7 +1094,7 @@ mod tests {
     #[test]
     fn add_clip_keyframe_parses_the_snake_case_wire_vocabulary() {
         let pending = queue_after("add_clip_keyframe", valid_payload("add_clip_keyframe"));
-        let k = &pending.animation_clip_add_keyframes[0];
+        let AnimationClipChange::AddKeyframe(k) = &pending.animation_clip_changes[0] else { panic!("not queued") };
         assert_eq!(k.target, PropertyTarget::PositionY);
         assert_eq!(k.interpolation, Interpolation::EaseInOut);
         assert_eq!((k.time, k.value), (1.0, 2.5));
@@ -1099,7 +1106,8 @@ mod tests {
             "add_clip_keyframe",
             json!({ "entityId": "entity_1", "target": "scale_x", "time": 0.0, "value": 1.0 }),
         );
-        assert_eq!(pending.animation_clip_add_keyframes[0].interpolation, Interpolation::Linear);
+        let AnimationClipChange::AddKeyframe(queued) = &pending.animation_clip_changes[0] else { panic!("not queued") };
+        assert_eq!(queued.interpolation, Interpolation::Linear);
     }
 
     /// JSON cannot carry NaN or infinity (serde_json refuses to emit them and
@@ -1115,7 +1123,8 @@ mod tests {
         let pending = queue_after("update_clip_keyframe", payload);
         // The command layer forwards the request; the drain applies
         // `update_keyframe`, whose own test pins the `>= 0` refusal.
-        assert_eq!(pending.animation_clip_update_keyframes[0].new_time, Some(-0.5));
+        let AnimationClipChange::UpdateKeyframe(queued) = &pending.animation_clip_changes[0] else { panic!("not queued") };
+        assert_eq!(queued.new_time, Some(-0.5));
         let mut clip = AnimationClipData::default();
         clip.add_keyframe(PropertyTarget::PositionX, 1.0, 0.0, Interpolation::Linear).unwrap();
         assert!(clip.update_keyframe(&PropertyTarget::PositionX, 1.0, None, None, Some(-0.5)).is_err());
@@ -1134,7 +1143,7 @@ mod tests {
         let err = error_from("set_clip_property", json!({ "entityId": "e" }));
         assert!(err.contains("at least one"), "{err}");
         let pending = queue_after("set_clip_property", json!({ "entityId": "entity_1", "playMode": "once" }));
-        let u = &pending.animation_clip_property_updates[0];
+        let AnimationClipChange::SetProperties(u) = &pending.animation_clip_changes[0] else { panic!("not queued") };
         assert_eq!(u.play_mode, Some(PlayMode::Once));
         assert_eq!((u.duration, u.speed, u.autoplay), (None, None, None));
     }
@@ -1143,7 +1152,8 @@ mod tests {
     fn preview_clip_accepts_the_four_transport_actions_and_nothing_else() {
         for action in ["play", "pause", "stop"] {
             let pending = queue_after("preview_clip", json!({ "entityId": "entity_1", "action": action }));
-            assert_eq!(pending.animation_clip_previews[0].action, action);
+            let AnimationClipChange::Preview(queued) = &pending.animation_clip_changes[0] else { panic!("not queued") };
+            assert_eq!(queued.action, action);
         }
         let err = error_from("preview_clip", json!({ "entityId": "e", "action": "seek" }));
         assert!(err.contains("seekTime"), "{err}");

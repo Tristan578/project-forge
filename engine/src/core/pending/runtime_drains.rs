@@ -60,6 +60,7 @@ pub(super) mod scan {
         ("bridge/scripts.rs", include_str!("../../bridge/scripts.rs")),
         ("bridge/skeleton2d.rs", include_str!("../../bridge/skeleton2d.rs")),
         ("bridge/sprite.rs", include_str!("../../bridge/sprite.rs")),
+        ("core/animation_clip.rs", include_str!("../animation_clip.rs")),
         ("core/audio.rs", include_str!("../audio.rs")),
         ("core/camera.rs", include_str!("../camera.rs")),
         ("core/camera_presets.rs", include_str!("../camera_presets.rs")),
@@ -670,7 +671,8 @@ app.add_systems(Update, runtime_call);
     #[test]
     fn extraction_floors() {
         let fields = pending_fields();
-        assert!(fields.len() >= 120, "only {} PendingCommands fields parsed", fields.len());
+        // 115 since the queues for one thing were joined (#10832).
+        assert!(fields.len() >= 110, "only {} PendingCommands fields parsed", fields.len());
         let fns = all_functions();
         assert!(fns.len() >= 150, "only {} functions parsed across the drain sources", fns.len());
         let gated = fns.iter().filter(|f| f.gated_def).count();

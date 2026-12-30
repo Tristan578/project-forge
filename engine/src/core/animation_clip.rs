@@ -7,6 +7,12 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::{
+    entity_id::find_entity,
+    history::{HistoryStack, UndoableAction},
+    pending::{
+        AnimationClipAddKeyframe, AnimationClipChange, AnimationClipPreview, AnimationClipPropertyUpdate, AnimationClipRemoval,
+        AnimationClipRemoveKeyframe, AnimationClipUpdate, AnimationClipUpdateKeyframe, PendingCommands,
+    },
     engine_mode::{AnimationStepSet, EditorApplySet, EngineMode, JustRestored},
     lighting::LightData,
     material::MaterialData,
@@ -622,6 +628,75 @@ pub fn advance_animation_clips(
     }
 }
 
+/// Apply the commands about clips in the order in which they were sent, so that the last one
+/// counts (#10832). Returns what to tell the browser, in the same order.
+///
+/// A failed operation is logged with the reason: the command was answered `Ok` when it was
+/// queued, which is the general shape of this engine.
+pub fn apply_animation_clip_changes(world: &mut World) -> Vec<(String, Option<AnimationClipData>)> {
+    use AnimationClipChange::*;
+    let pending = &mut *world.resource_mut::<PendingCommands>();
+    let changes = std::mem::take(&mut pending.animation_clip_changes);
+    let mut applied = Vec::new();
+    for change in changes {
+        let (Create(AnimationClipUpdate { entity_id, .. })
+        | AddKeyframe(AnimationClipAddKeyframe { entity_id, .. })
+        | RemoveKeyframe(AnimationClipRemoveKeyframe { entity_id, .. })
+        | UpdateKeyframe(AnimationClipUpdateKeyframe { entity_id, .. })
+        | SetProperties(AnimationClipPropertyUpdate { entity_id, .. })
+        | Preview(AnimationClipPreview { entity_id, .. })
+        | Remove(AnimationClipRemoval { entity_id })) = &change;
+        let entity_id = entity_id.clone();
+        let Some(entity) = find_entity(world, &entity_id) else {
+            tracing::warn!("animation clip: no entity {entity_id}");
+            continue;
+        };
+        let old_clip = world.get::<AnimationClipData>(entity).cloned();
+        // `preview_clip` is transport, not authoring: it moves the playhead and is
+        // deliberately NOT recorded on the undo stack (an undo that rewinds a preview
+        // would evict the user's real edits).
+        let authored = !matches!(change, Preview(_));
+
+        let new_clip = match (change, old_clip.clone()) {
+            (Create(update), _) => Some(update.clip_data),
+            (_, None) => {
+                tracing::warn!("animation clip: entity {entity_id} has none");
+                continue;
+            }
+            (Remove(_), Some(_)) => None,
+            (change, Some(mut clip)) => {
+                let done = match change {
+                    AddKeyframe(r) => clip.add_keyframe(r.target, r.time, r.value, r.interpolation),
+                    RemoveKeyframe(r) => clip.remove_keyframe(&r.target, r.time),
+                    UpdateKeyframe(r) => clip.update_keyframe(&r.target, r.time, r.new_value, r.new_interpolation, r.new_time),
+                    SetProperties(r) => clip.apply_properties(r.duration, r.play_mode, r.speed, r.autoplay),
+                    Preview(r) => clip.preview(&r.action, r.seek_time),
+                    Create(_) | Remove(_) => unreachable!("answered above"),
+                };
+                if let Err(reason) = done {
+                    tracing::warn!("animation clip of {entity_id}: {reason}");
+                    continue;
+                }
+                Some(clip)
+            }
+        };
+
+        match &new_clip {
+            Some(clip) => { world.entity_mut(entity).insert(clip.clone()); }
+            None => { world.entity_mut(entity).remove::<AnimationClipData>(); }
+        }
+        if authored {
+            world.resource_mut::<HistoryStack>().push(UndoableAction::AnimationClipChange {
+                entity_id: entity_id.clone(),
+                old_clip,
+                new_clip: new_clip.clone(),
+            });
+        }
+        applied.push((entity_id, new_clip));
+    }
+    applied
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1036,5 +1111,73 @@ mod tests {
         clip.current_time = 4.0;
         let value = clip.evaluate_track(&track).unwrap();
         assert!((value - 10.0).abs() < 0.01); // Holds last value
+    }
+}
+
+#[cfg(test)]
+mod change_tests {
+    use super::*;
+    use crate::core::pending::world_with_object;
+
+    /// Send the changes in one frame: "new" makes an empty clip and "gone" removes it, "+5"
+    /// adds a keyframe at 1s with the value 5, "=7" changes its value and "-" removes it.
+    /// Returns the values of the keyframes, and how many steps of undo it took.
+    fn send(changes: &[&str]) -> (Option<Vec<f32>>, bool, usize) {
+        let (mut world, object) = world_with_object("a");
+        let mut pending = world.resource_mut::<PendingCommands>();
+        for change in changes {
+            let entity_id = "a".to_string();
+            let target = PropertyTarget::PositionX;
+            let (kind, value) = change.split_at(1);
+            match (*change, kind) {
+                ("new", _) => pending.queue_animation_clip_update(AnimationClipUpdate { entity_id, clip_data: AnimationClipData::default() }),
+                ("gone", _) => pending.queue_animation_clip_removal(AnimationClipRemoval { entity_id }),
+                ("play" | "stop", _) => pending.queue_animation_clip_preview(AnimationClipPreview { entity_id, action: change.to_string(), seek_time: None }),
+                (_, "+") => pending.queue_animation_clip_add_keyframe(AnimationClipAddKeyframe {
+                    entity_id, target, time: 1.0, value: value.parse().unwrap(), interpolation: Interpolation::Linear,
+                }),
+                (_, "=") => pending.queue_animation_clip_update_keyframe(AnimationClipUpdateKeyframe {
+                    entity_id, target, time: 1.0, new_value: value.parse().ok(), new_interpolation: None, new_time: None,
+                }),
+                _ => pending.queue_animation_clip_remove_keyframe(AnimationClipRemoveKeyframe { entity_id, target, time: 1.0 }),
+            }
+        }
+        let values = |clip: Option<&AnimationClipData>| {
+            clip.map(|clip| clip.tracks.iter().flat_map(|track| track.keyframes.iter().map(|key| key.value)).collect::<Vec<_>>())
+        };
+        let told = apply_animation_clip_changes(&mut world);
+        let clip = world.get::<AnimationClipData>(object);
+        let (has, playing) = (values(clip), clip.is_some_and(|clip| clip.playing));
+        assert_eq!(values(told.last().and_then(|(_, clip)| clip.as_ref())), has, "the browser is told something else");
+        let mut steps = 0;
+        while world.resource_mut::<HistoryStack>().pop_undo().is_some() {
+            steps += 1;
+        }
+        (has, playing, steps)
+    }
+
+    #[test]
+    fn the_last_of_making_and_removing_a_clip_in_a_frame_counts() {
+        assert_eq!(send(&["new", "+5", "gone"]), (None, false, 3));
+        assert_eq!(send(&["new", "+5", "gone", "new"]), (Some(vec![]), false, 4));
+        assert_eq!(send(&["new", "+5", "gone", "new", "+7"]), (Some(vec![7.0]), false, 5));
+        // There was none: no step of undo.
+        assert_eq!(send(&["gone"]), (None, false, 0));
+    }
+
+    #[test]
+    fn the_last_of_adding_changing_and_removing_a_keyframe_in_a_frame_counts() {
+        assert_eq!(send(&["new", "+5", "-"]).0, Some(vec![]));
+        assert_eq!(send(&["new", "+5", "-", "+7"]).0, Some(vec![7.0]));
+        assert_eq!(send(&["new", "+5", "=7"]).0, Some(vec![7.0]));
+        assert_eq!(send(&["new", "+5", "=7", "+9"]).0, Some(vec![9.0]));
+    }
+
+    #[test]
+    fn playing_and_stopping_a_clip_is_no_step_of_undo() {
+        assert_eq!(send(&["new", "play"]), (Some(vec![]), true, 1));
+        assert_eq!(send(&["new", "play", "stop"]), (Some(vec![]), false, 1));
+        // A new clip replaces the one that plays.
+        assert_eq!(send(&["new", "play", "new"]), (Some(vec![]), false, 2));
     }
 }
