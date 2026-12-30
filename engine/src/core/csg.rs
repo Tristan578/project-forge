@@ -14,6 +14,8 @@ use csgrs::traits::CSG;
 // Use nalgebra types re-exported through csgrs → parry3d to avoid version conflicts
 use csgrs::float_types::parry3d::{bounding_volume::BoundingVolume, na::{Point3, Vector3}};
 
+use super::cut_steps::Cut;
+
 /// Serializable mesh data for CSG results (stored in snapshots for undo/redo).
 #[derive(Debug, Clone, Serialize, Deserialize, Component)]
 pub struct CsgMeshData {
@@ -254,10 +256,10 @@ fn place(shape: &CsgMesh<()>, other: &CsgMesh<()>) -> Place {
     if inside { Place::Inside } else { Place::Outside }
 }
 
-/// The faces of `mesh` near `other`. Only they can be cut.
-fn faces_near(mesh: &CsgMesh<()>, other: &CsgMesh<()>) -> Vec<CsgPolygon<()>> {
+/// The faces of `mesh` near `other`, and the others. Only the first can be cut.
+fn split_near(mesh: &CsgMesh<()>, other: &CsgMesh<()>) -> (Vec<CsgPolygon<()>>, Vec<CsgPolygon<()>>) {
     let around = other.bounding_box();
-    mesh.polygons.iter().filter(|face| face.bounding_box().intersects(&around)).cloned().collect()
+    mesh.polygons.iter().cloned().partition(|face| face.bounding_box().intersects(&around))
 }
 
 /// More than a cut can take in a few seconds.
@@ -309,48 +311,63 @@ pub fn takes_long(mesh_a: &CsgMesh<()>, mesh_b: &CsgMesh<()>, operation: CsgOper
     if only_copies {
         return false;
     }
-    let (near_a, near_b) = (faces_near(mesh_a, mesh_b), faces_near(mesh_b, mesh_a));
+    let (near_a, near_b) = (split_near(mesh_a, mesh_b).0, split_near(mesh_b, mesh_a).0);
     near_a.len() + near_b.len() >= FACES_WORTH_A_MESSAGE && too_detailed(&near_a, &near_b).is_none()
 }
 
-/// Perform a CSG boolean operation on two meshes.
+/// Start a CSG boolean operation on two meshes. The caller does its steps.
 ///
-/// csgrs is used only where the surfaces meet. Elsewhere it is slow, and wrong for
+/// The planes of csgrs are used only where the surfaces meet. Elsewhere it is slow, and wrong for
 /// Subtract: it looks at the faces near the other shape, so it gives back a shape whole
 /// that is deep inside the other one (#10635).
+pub fn start_csg(
+    mesh_a: &CsgMesh<()>,
+    mesh_b: &CsgMesh<()>,
+    operation: CsgOperation,
+) -> Result<Cut, TooDetailed> {
+    if operation != CsgOperation::Union {
+        let nothing = || Cut::done(Vec::new());
+        let whole = |mesh: &CsgMesh<()>| Cut::done(mesh.polygons.clone());
+        let subtract = operation == CsgOperation::Subtract;
+        match (place(mesh_a, mesh_b), place(mesh_b, mesh_a)) {
+            (Place::Outside, _) | (_, Place::Outside) => return Ok(if subtract { whole(mesh_a) } else { nothing() }),
+            (Place::Inside, _) => return Ok(if subtract { nothing() } else { whole(mesh_a) }),
+            // B is a hollow in A.
+            (_, Place::Inside) if subtract => {
+                return Ok(Cut::done(mesh_a.polygons.iter().cloned().chain(mesh_b.inverse().polygons).collect()));
+            }
+            (_, Place::Inside) => return Ok(whole(mesh_b)),
+            (Place::Near, Place::Near) => {}
+        }
+    }
+
+    let ((near_a, mut far), (near_b, far_b)) = (split_near(mesh_a, mesh_b), split_near(mesh_b, mesh_a));
+    if let Some(reason) = too_detailed(&near_a, &near_b) {
+        return Err(reason);
+    }
+    // What is far from the other shape is in the result as it is, or not at all.
+    match operation {
+        CsgOperation::Union => far.extend(far_b),
+        CsgOperation::Subtract => {}
+        CsgOperation::Intersect => far.clear(),
+    }
+    Ok(Cut::new(operation, near_a, near_b, far))
+}
+
+/// The mesh of the faces that a cut leaves.
+pub fn from_faces(faces: &[CsgPolygon<()>]) -> CsgMesh<()> {
+    CsgMesh::from_polygons(faces, None)
+}
+
+/// [`start_csg`] with all of its steps. A detailed one takes seconds.
 pub fn perform_csg(
     mesh_a: &CsgMesh<()>,
     mesh_b: &CsgMesh<()>,
     operation: CsgOperation,
 ) -> Result<CsgMesh<()>, TooDetailed> {
-    if operation != CsgOperation::Union {
-        let nothing = || CsgMesh::from_polygons(&[], None);
-        let subtract = operation == CsgOperation::Subtract;
-        match (place(mesh_a, mesh_b), place(mesh_b, mesh_a)) {
-            (Place::Outside, _) | (_, Place::Outside) => return Ok(if subtract { mesh_a.clone() } else { nothing() }),
-            (Place::Inside, _) => return Ok(if subtract { nothing() } else { mesh_a.clone() }),
-            // B is a hollow in A.
-            (_, Place::Inside) if subtract => {
-                let faces: Vec<_> = mesh_a.polygons.iter().cloned().chain(mesh_b.inverse().polygons).collect();
-                return Ok(CsgMesh::from_polygons(&faces, None));
-            }
-            (_, Place::Inside) => return Ok(mesh_b.clone()),
-            (Place::Near, Place::Near) => {}
-        }
-    }
-
-    let (near_a, near_b) = (faces_near(mesh_a, mesh_b), faces_near(mesh_b, mesh_a));
-    if let Some(reason) = too_detailed(&near_a, &near_b) {
-        return Err(reason);
-    }
-    Ok(match operation {
-        CsgOperation::Union => mesh_a.union(mesh_b),
-        CsgOperation::Subtract => mesh_a.difference(mesh_b),
-        // csgrs takes all faces here. Those that are not near cannot be in the result.
-        CsgOperation::Intersect => {
-            CsgMesh::from_polygons(&near_a, None).intersection(&CsgMesh::from_polygons(&near_b, None))
-        }
-    })
+    let mut cut = start_csg(mesh_a, mesh_b, operation)?;
+    while cut.step() {}
+    Ok(from_faces(&cut.result()))
 }
 
 #[cfg(test)]

@@ -27,6 +27,7 @@ pub mod component_resync;
 /// build without a duplicated attribute here.
 mod component_resync_tests;
 pub mod csg;
+pub mod cut_steps;
 pub mod custom_wgsl;
 pub mod edit_mode;
 pub mod engine_mode;
