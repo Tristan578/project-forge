@@ -92,14 +92,20 @@ impl PendingCommands {
 
     /// A mixer change that was sent before belongs to the scene that goes away. One
     /// that is sent after it is for the new scene, and is applied after the load.
+    ///
+    /// Only the last scene that was asked for in a frame opens (#10269). `new_scene` is applied by
+    /// another system, with no order between the two, and the browser keeps the sounds and the
+    /// completion mode of the last one until `SCENE_LOADED`.
     pub fn queue_scene_load(&mut self, request: SceneLoadRequest) {
         self.audio_bus_changes.clear();
+        self.new_scene_requests.clear();
         self.scene_load_requests.push(request);
     }
 
-    /// See [`Self::queue_scene_load`] for the mixer.
+    /// See [`Self::queue_scene_load`] for the mixer, and for a load in the same frame.
     pub fn queue_new_scene(&mut self) {
         self.audio_bus_changes.clear();
+        self.scene_load_requests.clear();
         self.new_scene_requests.push(NewSceneRequest);
     }
 
