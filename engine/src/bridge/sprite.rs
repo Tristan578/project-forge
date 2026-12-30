@@ -32,7 +32,7 @@ use crate::core::{
         z_from_sorting, z_from_sorting_with_config,
     },
     tilemap::{
-        apply_tile_collision_shape_edit, tile_flat_index, Grid2dConfig, TilemapData, TilemapEnabled,
+        apply_tile_collision_shape_edit, paint_terrain_region, tile_flat_index, Grid2dConfig, TilemapData, TilemapEnabled,
         TilemapOrigin,
     },
     tileset::{TilesetData, TilesetRegistry},
@@ -1189,6 +1189,32 @@ pub(super) fn apply_set_tile_collision_shape_requests(
         ) {
             events::emit_tilemap_changed(&request.entity_id, Some(&tilemap_data));
         }
+    }
+}
+
+/// System that applies pending `paint_terrain_region` requests, and answers each one.
+///
+/// The rules are in `core::tilemap`. As above, the browser is told of the whole map, because
+/// the request can come from a script or name an object that is not selected.
+pub(super) fn apply_paint_terrain_region_requests(
+    mut pending: ResMut<PendingCommands>,
+    mut query: Query<(&EntityId, &mut TilemapData)>,
+    tilesets: Res<TilesetRegistry>,
+    mut history: ResMut<HistoryStack>,
+) {
+    for request in pending.paint_terrain_region_requests.drain(..) {
+        let result = match query.iter_mut().find(|(eid, _)| eid.0 == request.entity_id) {
+            Some((_, mut tilemap)) => {
+                let tileset = tilesets.0.get(&tilemap.tileset_asset_id);
+                let result = paint_terrain_region(&mut tilemap, tileset, &request, &mut history);
+                if result.as_ref().is_ok_and(|changed| *changed > 0) {
+                    events::emit_tilemap_changed(&request.entity_id, Some(&tilemap));
+                }
+                result
+            }
+            None => Err(format!("There is no tilemap on object '{}'", request.entity_id)),
+        };
+        events::emit_terrain_painted(&request.entity_id, request.request_id.as_deref(), result);
     }
 }
 

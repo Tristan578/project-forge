@@ -1121,6 +1121,16 @@ pub fn emit_tilemap_changed(entity_id: &str, tilemap_data: Option<&crate::core::
     });
 }
 
+/// Answer a `paint_terrain_region` request: how many cells changed, or why none did.
+pub fn emit_terrain_painted(entity_id: &str, request_id: Option<&str>, result: Result<usize, String>) {
+    emit_event("TERRAIN_PAINTED", &serde_json::json!({
+        "entityId": entity_id,
+        "requestId": request_id,
+        "changedCells": result.as_ref().copied().unwrap_or(0),
+        "error": result.err(),
+    }));
+}
+
 /// Emit a skeleton 2D removed event.
 ///
 /// `SKELETON2D_UPDATED` cannot express a removal: it requires a `&SkeletonData2d`

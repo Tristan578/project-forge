@@ -1089,6 +1089,7 @@ pub fn dispatch(command: &str, payload: &serde_json::Value) -> Option<super::Com
         "erase_tile" => Some(handle_erase_tile(payload.clone())),
         "fill_tiles" => Some(handle_fill_tiles(payload.clone())),
         "set_tile_collision_shape" => Some(handle_set_tile_collision_shape(payload.clone())),
+        "paint_terrain_region" => Some(handle_paint_terrain_region(&payload)),
         "set_grid_2d" => Some(handle_set_grid_2d(payload.clone())),
         _ => None,
     }
@@ -1324,6 +1325,39 @@ fn parse_set_tile_collision_shape(
 /// Payload: { entityId, layer, x, y, shape }
 fn handle_set_tile_collision_shape(payload: serde_json::Value) -> super::CommandResult {
     if queue_set_tile_collision_shape_from_bridge(parse_set_tile_collision_shape(&payload)?) {
+        Ok(())
+    } else {
+        Err("PendingCommands resource not initialized".to_string())
+    }
+}
+
+/// Parse a `paint_terrain_region` payload:
+/// `{ entityId, layer, x, y, width, height, ruleSetId, requestId? }`.
+///
+/// Whether the layer, the rule set and the cells are there is known only to the system that
+/// paints. It answers on `TERRAIN_PAINTED`.
+fn parse_paint_terrain_region(payload: &serde_json::Value) -> Result<PaintTerrainRegionRequest, String> {
+    let text = |key: &str| payload.get(key).and_then(|v| v.as_str()).map(str::to_string);
+    let number = |key: &str| {
+        tile_field_u32(payload.get(key)).map(|v| v as usize).ok_or_else(|| format!("Missing or invalid {key}"))
+    };
+    Ok(PaintTerrainRegionRequest {
+        entity_id: text("entityId").ok_or("Missing entityId")?,
+        layer: number("layer")?,
+        region: crate::core::tilemap::TileRegion {
+            x: number("x")?,
+            y: number("y")?,
+            width: number("width")?,
+            height: number("height")?,
+        },
+        rule_set_id: text("ruleSetId").ok_or("Missing ruleSetId")?,
+        request_id: text("requestId"),
+    })
+}
+
+/// Handle paint_terrain_region command.
+fn handle_paint_terrain_region(payload: &serde_json::Value) -> super::CommandResult {
+    if queue_paint_terrain_region_from_bridge(parse_paint_terrain_region(payload)?) {
         Ok(())
     } else {
         Err("PendingCommands resource not initialized".to_string())
@@ -1809,6 +1843,36 @@ mod tile_field_bounds_tests {
         assert_eq!(tiles[0].x, u32::MAX as usize);
         assert_eq!(tiles[0].y, u32::MAX as usize);
         assert_eq!(tiles[0].tile_index, Some(u32::MAX));
+    }
+}
+
+#[cfg(test)]
+mod paint_terrain_region_tests {
+    use super::parse_paint_terrain_region;
+    use crate::core::tilemap::TileRegion;
+    use serde_json::json;
+
+    #[test]
+    fn a_whole_payload_is_read_and_every_field_but_the_request_id_is_needed() {
+        let whole = json!({
+            "entityId": "map", "layer": 1, "x": 2, "y": 3, "width": 4, "height": 5, "ruleSetId": "grass", "requestId": "r",
+        });
+        let request = parse_paint_terrain_region(&whole).unwrap();
+        assert_eq!((request.entity_id.as_str(), request.layer, request.rule_set_id.as_str()), ("map", 1, "grass"));
+        assert_eq!(request.region, TileRegion { x: 2, y: 3, width: 4, height: 5 });
+        assert_eq!(request.request_id.as_deref(), Some("r"));
+        for key in ["entityId", "layer", "x", "y", "width", "height", "ruleSetId"] {
+            let mut payload = whole.clone();
+            payload.as_object_mut().unwrap().remove(key);
+            assert!(parse_paint_terrain_region(&payload).unwrap_err().contains(key), "{key}");
+        }
+        // Would become 3 as a 32-bit index.
+        let mut payload = whole.clone();
+        payload["x"] = json!(4_294_967_299_u64);
+        assert!(parse_paint_terrain_region(&payload).unwrap_err().contains("invalid x"));
+        payload = whole;
+        payload.as_object_mut().unwrap().remove("requestId");
+        assert_eq!(parse_paint_terrain_region(&payload).unwrap().request_id, None);
     }
 }
 

@@ -11,6 +11,7 @@ vi.mock('@/stores/editorStore', () => ({
 
 import { useEditorStore } from '@/stores/editorStore';
 import { handleSpriteEvent } from '../spriteEvents';
+import { runMeshOperation } from '@/lib/engine/meshOperations';
 
 describe('handleSpriteEvent', () => {
   let actions: ReturnType<typeof createMockActions>;
@@ -24,6 +25,25 @@ describe('handleSpriteEvent', () => {
 
   const dispatch = (type: string, payload: unknown) =>
     handleSpriteEvent(type, payload as Record<string, unknown>, mockSetGet.set, mockSetGet.get);
+
+  describe('TERRAIN_PAINTED', () => {
+    const answerTo = (answer: { changedCells: number; error: string | null }) => runMeshOperation((requestId) => {
+      expect(dispatch('TERRAIN_PAINTED', { entityId: 'map', requestId, ...answer })).toBe(true);
+      return { success: true };
+    });
+
+    it('hands the answer of the engine to the one who asked', async () => {
+      expect(await answerTo({ changedCells: 4, error: null })).toMatchObject({ status: 'done', entityId: 'map' });
+      expect(await answerTo({ changedCells: 0, error: 'no rule set' })).toEqual({ status: 'refused', reason: 'no rule set' });
+    });
+
+    it('puts a refusal that nobody waits for into the console', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      dispatch('TERRAIN_PAINTED', { entityId: 'map', requestId: null, changedCells: 0, error: 'no rule set' });
+      expect(warn).toHaveBeenCalledWith('Terrain was not painted: no rule set');
+      warn.mockRestore();
+    });
+  });
 
   it('returns false for unknown event types', () => {
     expect(dispatch('UNKNOWN', {})).toBe(false);

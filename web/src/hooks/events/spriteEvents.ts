@@ -29,6 +29,7 @@ import {
   parseTilemapWire,
 } from '@/lib/sprite/sprite2dPayload';
 import { isSceneProjectType } from '@/lib/scenes/sceneProjectType';
+import { answerMeshOperation } from '@/lib/engine/meshOperations';
 import { castPayload, type SetFn, type GetFn } from './types';
 
 export function handleSpriteEvent(
@@ -94,6 +95,16 @@ export function handleSpriteEvent(
         return true;
       }
       useEditorStore.getState().applyTilemapFromEngine(payload.entityId, tilemap);
+      return true;
+    }
+
+    // The answer to `paint_terrain_region`. A script does not wait for one, so it reads the reason here.
+    case 'TERRAIN_PAINTED': {
+      const { entityId, requestId, error } = castPayload<{ entityId: string; requestId: string | null; error: string | null }>(data);
+      if (error !== null && requestId === null) console.warn(`Terrain was not painted: ${error}`);
+      answerMeshOperation(requestId, error === null
+        ? { status: 'done', name: '', entityId, leftOut: '', gone: 0 }
+        : { status: 'refused', reason: error });
       return true;
     }
 

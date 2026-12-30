@@ -7,6 +7,7 @@ import type { CommandResponse } from '@/hooks/useEngine';
 import { buildSetSpriteDataPayload } from '@/lib/sprite/sprite2dPayload';
 import type { ProjectType, SpriteData, Camera2dData, SortingLayerData, Grid2dSettings, SpriteSheetData, SpriteAnimatorData, AnimationStateMachineData, TilesetData, TilemapData, CollisionShape } from './types';
 import { applyCollisionShapeToLayers } from '@/lib/tilemap/collisionShapes';
+import { runMeshOperation, type MeshOperationResult } from '@/lib/engine/meshOperations';
 
 export interface SpriteSlice {
   projectType: ProjectType;
@@ -73,6 +74,17 @@ export interface SpriteSlice {
    * @throws If the target or shape is invalid, or the engine is unavailable or rejects the request.
    */
   setTileCollisionShape: (entityId: string, layerIndex: number, x: number, y: number, shape: CollisionShape) => 'queued';
+  /**
+   * Paint a region of a layer with one of its terrain rule sets. The engine resolves the
+   * tiles, and refuses the whole region when a part of it cannot be painted. It answers in
+   * the way of a mesh operation, after TILEMAP_CHANGED has updated the mirror.
+   */
+  paintTerrainRegion: (
+    entityId: string,
+    layerIndex: number,
+    region: { x: number; y: number; width: number; height: number },
+    ruleSetId: string,
+  ) => Promise<MeshOperationResult>;
   /**
    * State-only mirror of what the engine reports. `null` means the entity has
    * no tilemap (the engine's `Option<&TilemapData>` is `None`), so the entry is
@@ -248,6 +260,10 @@ export const createSpriteSlice: StateCreator<SpriteSlice, [], [], SpriteSlice> =
     }
     return 'queued';
   },
+  paintTerrainRegion: (entityId, layerIndex, region, ruleSetId) => runMeshOperation((requestId) => {
+    if (!dispatchCommand) return { success: false, error: 'The engine is not ready. Try again after it finishes loading.' };
+    return dispatchCommand('paint_terrain_region', { entityId, layer: layerIndex, ...region, ruleSetId, requestId }) ?? { success: true };
+  }),
   applyTilemapFromEngine: (entityId, data) => {
     set(state => {
       if (data === null) {

@@ -698,6 +698,11 @@ impl Plugin for SelectionPlugin {
                 sprite::apply_fill_tiles_requests,
                 sprite::apply_set_tile_collision_shape_requests,
             ).in_set(PlayCommandSet))
+            // After the map and the tileset that were sent with it in the same frame.
+            .add_systems(Update, sprite::apply_paint_terrain_region_requests
+                .in_set(PlayCommandSet)
+                .after(sprite::apply_tilemap_data_updates)
+                .after(sprite::apply_set_tileset_requests))
             // Animated tiles (always-active)
             .add_systems(Update, sprite::animate_tilemap_tiles.in_set(AnimationStepSet))
             // Grid 2D config (always-active)
