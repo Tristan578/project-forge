@@ -43,6 +43,7 @@ pub mod gizmo;
 mod gltf_reflection_tests;
 pub mod history;
 pub mod input;
+pub mod joint_changes;
 pub mod json_guard;
 pub mod lighting;
 pub mod lod;

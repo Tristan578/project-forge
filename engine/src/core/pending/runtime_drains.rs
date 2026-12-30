@@ -67,10 +67,12 @@ pub(super) mod scan {
         ("core/environment.rs", include_str!("../environment.rs")),
         ("core/game_camera.rs", include_str!("../game_camera.rs")),
         ("core/game_components.rs", include_str!("../game_components.rs")),
+        ("core/joint_changes.rs", include_str!("../joint_changes.rs")),
         ("core/particles.rs", include_str!("../particles.rs")),
         ("core/reparent.rs", include_str!("../reparent.rs")),
         ("core/shader_effects.rs", include_str!("../shader_effects.rs")),
         ("core/simulation_clock.rs", include_str!("../simulation_clock.rs")),
+        ("core/skeleton2d.rs", include_str!("../skeleton2d.rs")),
         ("core/sprite_changes.rs", include_str!("../sprite_changes.rs")),
     ];
 
@@ -509,12 +511,10 @@ mod tests {
         ("shader_changes", "editor-authoring: set_shader, apply_custom_shader, remove_shader"),
         ("register_custom_shader_requests", "editor-authoring: register_custom_shader"),
         ("remove_custom_shader_requests", "editor-authoring: remove_custom_shader_slot"),
-        ("remove_skeleton2d_requests", "editor-authoring: remove_skeleton2d"),
         ("create_skeletal_animation2d_requests", "editor-authoring: create_skeletal_animation2d"),
         ("add_keyframe2d_requests", "editor-authoring: add_keyframe2d"),
         ("create_ik_chain2d_requests", "editor-authoring: create_ik_chain2d (no script path at all since set_ik_target2d left the allowlist)"),
         ("auto_weight_skeleton2d_requests", "editor-authoring: auto_weight_skeleton2d"),
-        ("skeleton2d_resyncs", "editor-authoring: undo/redo mirror resync, editor-only by construction"),
         ("csg_requests", "editor-authoring: csg_boolean"),
         ("terrain_spawn_requests", "editor-authoring: create_terrain"),
         ("terrain_updates", "editor-authoring: update_terrain"),
@@ -565,12 +565,8 @@ mod tests {
     /// cannot re-absorb them: these MUST be drained in a runtime build.
     const FIXED_BY_9550: &[&str] = &[
         "debug_physics_toggles",
-        "create_joint_requests",
-        "update_joint_requests",
-        "remove_joint_requests",
-        "create_joint2d_requests",
-        "update_joint2d_requests",
-        "remove_joint2d_requests",
+        "joint_changes",
+        "joint2d_changes",
         "gravity2d_updates",
         "debug_physics2d_toggles",
     ];

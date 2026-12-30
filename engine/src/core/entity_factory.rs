@@ -2330,7 +2330,7 @@ fn execute_undo(
                     } else {
                         commands.entity(entity).remove::<super::skeleton2d::SkeletonData2d>();
                         commands.entity(entity).remove::<super::skeleton2d::SkeletonEnabled2d>();
-                        // Mirror `apply_skeleton2d_removes`: the two derived
+                        // Mirror `apply_skeleton2d_changes`: the two derived
                         // components have to go with the rig that produced them.
                         // `SkinnedMeshInitialized` is the one that bites — it is a
                         // `Without<>` guard on `init_skinned_meshes_2d`, so a stale
@@ -2879,7 +2879,7 @@ fn execute_redo(
                     } else {
                         commands.entity(entity).remove::<super::skeleton2d::SkeletonData2d>();
                         commands.entity(entity).remove::<super::skeleton2d::SkeletonEnabled2d>();
-                        // Mirror `apply_skeleton2d_removes`: the two derived
+                        // Mirror `apply_skeleton2d_changes`: the two derived
                         // components have to go with the rig that produced them.
                         // `SkinnedMeshInitialized` is the one that bites — it is a
                         // `Without<>` guard on `init_skinned_meshes_2d`, so a stale
@@ -5946,7 +5946,7 @@ mod tilemap_skeleton2d_history_tests {
     /// Leaving it behind when the rig is removed does not just strand old data: it
     /// permanently suppresses re-initialization, so the NEXT undo restores
     /// `SkeletonData2d` onto an entity the init system can no longer match, and the
-    /// skinned mesh never renders again. `apply_skeleton2d_removes` clears both
+    /// skinned mesh never renders again. `apply_skeleton2d_changes` clears both
     /// derived components; these two arms are the other two paths that remove a rig
     /// and they must agree with it.
     #[test]
@@ -5992,7 +5992,7 @@ mod tilemap_skeleton2d_history_tests {
 
     /// The full sequence the guard actually breaks, end to end: remove the rig,
     /// undo (rig back), redo (rig gone again), undo (rig back again). Only the
-    /// second undo is at risk — the first is fed by `apply_skeleton2d_removes`,
+    /// second undo is at risk — the first is fed by `apply_skeleton2d_changes`,
     /// which already cleaned up. Asserting on the second is what distinguishes a
     /// fixed redo arm from an unfixed one.
     #[test]

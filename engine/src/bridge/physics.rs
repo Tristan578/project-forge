@@ -6,6 +6,7 @@ use bevy::prelude::*;
 
 use crate::core::{
     entity_id::EntityId,
+    joint_changes,
     history::HistoryStack,
     pending_commands::{EntityType, PendingCommands},
     physics::{PhysicsData, PhysicsEnabled},
@@ -13,8 +14,8 @@ use crate::core::{
     engine_mode::EngineMode,
 };
 
-// `DebugPhysicsEnabled`, `PhysicsJoint2d` and `pending_commands` serve the
-// joint / gravity / debug-toggle drains, which run in BOTH builds since #9550:
+// `DebugPhysicsEnabled` and `pending_commands` serve the
+// gravity / debug-toggle drains, which run in BOTH builds since #9550:
 // `core::commands::physics::dispatch` queues those commands unconditionally,
 // so a runtime build with no drain grew the queues for the life of the process
 // (a script calling `forge.physics2d.setGravity` every frame leaked one entry
@@ -22,11 +23,7 @@ use crate::core::{
 // `sync_gravity2d` / `manage_joint2d_lifecycle`, `PhysicsPlugin`'s
 // `DebugPhysicsEnabled`, and `HistoryStack` — was always registered in both
 // builds; only the drains were missing.
-use crate::core::{
-    pending_commands,
-    physics::DebugPhysicsEnabled,
-    physics_2d::PhysicsJoint2d,
-};
+use crate::core::{pending_commands, physics::DebugPhysicsEnabled};
 
 // Editor-only imports: `Selection`/`SelectionChangedEvent` serve only the
 // selection-emit systems, which stay `#[cfg(not(feature = "runtime"))]`. Split
@@ -229,106 +226,12 @@ pub(super) fn apply_force_applications(
     }
 }
 
-/// System that applies pending create joint requests.
-pub(super) fn apply_create_joint_requests(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    for request in pending.create_joint_requests.drain(..) {
-        // Find the entity to add the joint to
-        for (entity, entity_id) in query.iter() {
-            if entity_id.0 == request.entity_id {
-                commands.entity(entity).insert(request.joint_data.clone());
-
-                // Record for undo
-                history.push(crate::core::history::UndoableAction::JointChange {
-                    entity_id: request.entity_id.clone(),
-                    old_joint: None,
-                    new_joint: Some(request.joint_data.clone()),
-                });
-
-                // Emit change event
-                events::emit_joint_changed(&request.entity_id, &request.joint_data);
-                break;
-            }
-        }
-    }
-}
-
-/// System that applies pending update joint requests.
-pub(super) fn apply_update_joint_requests(
-    mut pending: ResMut<PendingCommands>,
-    mut query: Query<(&EntityId, &mut crate::core::physics::JointData)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    for update in pending.update_joint_requests.drain(..) {
-        for (entity_id, mut current_joint) in query.iter_mut() {
-            if entity_id.0 == update.entity_id {
-                let old_joint = current_joint.clone();
-
-                // Apply updates
-                if let Some(joint_type) = update.joint_type {
-                    current_joint.joint_type = joint_type;
-                }
-                if let Some(connected_entity_id) = update.connected_entity_id {
-                    current_joint.connected_entity_id = connected_entity_id;
-                }
-                if let Some(anchor_self) = update.anchor_self {
-                    current_joint.anchor_self = anchor_self;
-                }
-                if let Some(anchor_other) = update.anchor_other {
-                    current_joint.anchor_other = anchor_other;
-                }
-                if let Some(axis) = update.axis {
-                    current_joint.axis = axis;
-                }
-                if let Some(limits) = update.limits {
-                    current_joint.limits = limits;
-                }
-                if let Some(motor) = update.motor {
-                    current_joint.motor = motor;
-                }
-
-                // Record for undo
-                history.push(crate::core::history::UndoableAction::JointChange {
-                    entity_id: update.entity_id.clone(),
-                    old_joint: Some(old_joint),
-                    new_joint: Some(current_joint.clone()),
-                });
-
-                // Emit change event
-                events::emit_joint_changed(&update.entity_id, &current_joint);
-                break;
-            }
-        }
-    }
-}
-
-/// System that applies pending remove joint requests.
-pub(super) fn apply_remove_joint_requests(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId, &crate::core::physics::JointData)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    for request in pending.remove_joint_requests.drain(..) {
-        for (entity, entity_id, joint_data) in query.iter() {
-            if entity_id.0 == request.entity_id {
-                let old_joint = joint_data.clone();
-                commands.entity(entity).remove::<crate::core::physics::JointData>();
-
-                // Record for undo
-                history.push(crate::core::history::UndoableAction::JointChange {
-                    entity_id: request.entity_id.clone(),
-                    old_joint: Some(old_joint),
-                    new_joint: None,
-                });
-
-                // No event needed — removal is implicit
-                break;
-            }
+/// System that makes, changes and removes joints, in the order that was sent.
+pub(super) fn apply_joint_changes(world: &mut World) {
+    for (entity_id, joint) in joint_changes::apply_joint_changes(world) {
+        match joint {
+            Some(joint) => events::emit_joint_changed(&entity_id, &joint),
+            None => events::emit_joint_removed(&entity_id),
         }
     }
 }
@@ -500,84 +403,12 @@ pub(super) fn apply_physics2d_toggles(
     }
 }
 
-/// System that applies 2D joint creation requests (both builds — see #9550).
-pub(super) fn apply_create_joint2d_requests(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    for request in pending.create_joint2d_requests.drain(..) {
-        // Find the entity to add the joint to
-        for (entity, entity_id) in query.iter() {
-            if entity_id.0 == request.entity_id {
-                commands.entity(entity).insert(request.joint_data.clone());
-
-                // Record for undo
-                history.push(crate::core::history::UndoableAction::Joint2dChange {
-                    entity_id: request.entity_id.clone(),
-                    old_joint: None,
-                    new_joint: Some(request.joint_data.clone()),
-                });
-
-                // Emit change event
-                events::emit_joint2d_changed(&request.entity_id, &request.joint_data);
-                break;
-            }
-        }
-    }
-}
-
-/// System that applies 2D joint update requests (both builds — see #9550).
-pub(super) fn apply_update_joint2d_requests(
-    mut pending: ResMut<PendingCommands>,
-    mut query: Query<(&EntityId, &mut PhysicsJoint2d)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    for update in pending.update_joint2d_requests.drain(..) {
-        for (entity_id, mut current_joint) in query.iter_mut() {
-            if entity_id.0 == update.entity_id {
-                let old_joint = current_joint.clone();
-                *current_joint = update.joint_data.clone();
-
-                // Record for undo
-                history.push(crate::core::history::UndoableAction::Joint2dChange {
-                    entity_id: update.entity_id.clone(),
-                    old_joint: Some(old_joint),
-                    new_joint: Some(update.joint_data.clone()),
-                });
-
-                // Emit change event
-                events::emit_joint2d_changed(&update.entity_id, &update.joint_data);
-                break;
-            }
-        }
-    }
-}
-
-/// System that applies 2D joint removal requests (both builds — see #9550).
-pub(super) fn apply_remove_joint2d_requests(
-    mut pending: ResMut<PendingCommands>,
-    mut commands: Commands,
-    query: Query<(Entity, &EntityId, &PhysicsJoint2d)>,
-    mut history: ResMut<HistoryStack>,
-) {
-    for request in pending.remove_joint2d_requests.drain(..) {
-        for (entity, entity_id, joint_data) in query.iter() {
-            if entity_id.0 == request.entity_id {
-                let old_joint = joint_data.clone();
-                commands.entity(entity).remove::<PhysicsJoint2d>();
-
-                // Record for undo
-                history.push(crate::core::history::UndoableAction::Joint2dChange {
-                    entity_id: request.entity_id.clone(),
-                    old_joint: Some(old_joint),
-                    new_joint: None,
-                });
-
-                // No event needed — removal is implicit
-                break;
-            }
+/// System that makes, changes and removes 2D joints, in the order that was sent.
+pub(super) fn apply_joint2d_changes(world: &mut World) {
+    for (entity_id, joint) in joint_changes::apply_joint2d_changes(world) {
+        match joint {
+            Some(joint) => events::emit_joint2d_changed(&entity_id, &joint),
+            None => events::emit_joint2d_removed(&entity_id),
         }
     }
 }

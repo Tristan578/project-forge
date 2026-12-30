@@ -117,6 +117,16 @@ pub struct UpdateBone2dRequest {
     pub color: Option<[f32; 4]>,
 }
 
+/// One queue for all kinds, so that the last one sent counts (#10832).
+#[derive(Debug, Clone)]
+pub enum Skeleton2dChange {
+    Create(CreateSkeleton2dRequest),
+    Remove(RemoveSkeleton2dRequest),
+    AddBone(AddBone2dRequest),
+    RemoveBone(RemoveBone2dRequest),
+    UpdateBone(UpdateBone2dRequest),
+}
+
 #[derive(Debug, Clone)]
 pub struct CreateSkeletalAnimation2dRequest {
     pub entity_id: String,
@@ -206,11 +216,11 @@ impl PendingCommands {
     }
 
     pub fn queue_create_skeleton2d(&mut self, request: CreateSkeleton2dRequest) {
-        self.create_skeleton2d_requests.push(request);
+        self.skeleton2d_changes.push(Skeleton2dChange::Create(request));
     }
 
     pub fn queue_remove_skeleton2d(&mut self, request: RemoveSkeleton2dRequest) {
-        self.remove_skeleton2d_requests.push(request);
+        self.skeleton2d_changes.push(Skeleton2dChange::Remove(request));
     }
 
     pub fn queue_skeleton2d_resync(&mut self, resync: Skeleton2dResync) {
@@ -218,15 +228,15 @@ impl PendingCommands {
     }
 
     pub fn queue_add_bone2d(&mut self, request: AddBone2dRequest) {
-        self.add_bone2d_requests.push(request);
+        self.skeleton2d_changes.push(Skeleton2dChange::AddBone(request));
     }
 
     pub fn queue_remove_bone2d(&mut self, request: RemoveBone2dRequest) {
-        self.remove_bone2d_requests.push(request);
+        self.skeleton2d_changes.push(Skeleton2dChange::RemoveBone(request));
     }
 
     pub fn queue_update_bone2d(&mut self, request: UpdateBone2dRequest) {
-        self.update_bone2d_requests.push(request);
+        self.skeleton2d_changes.push(Skeleton2dChange::UpdateBone(request));
     }
 
     pub fn queue_create_skeletal_animation2d(&mut self, request: CreateSkeletalAnimation2dRequest) {

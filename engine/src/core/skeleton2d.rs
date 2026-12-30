@@ -7,6 +7,13 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+use super::entity_id::find_entity;
+use super::history::{HistoryStack, UndoableAction};
+use super::pending::{
+    AddBone2dRequest, CreateSkeleton2dRequest, PendingCommands, RemoveBone2dRequest, RemoveSkeleton2dRequest,
+    Skeleton2dChange, UpdateBone2dRequest,
+};
+
 /// Component containing skeleton definition data.
 #[derive(Component, Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -240,6 +247,74 @@ pub struct Skeleton2dResync {
     pub enabled: bool,
 }
 
+/// Make, change and remove skeletons and their bones in the order in which the changes were
+/// sent, so that the last one counts (#10832). Returns what to tell the browser, in the same
+/// order: the skeleton, and whether it is enabled.
+pub fn apply_skeleton2d_changes(world: &mut World) -> Vec<(String, Option<SkeletonData2d>, bool)> {
+    let pending = &mut *world.resource_mut::<PendingCommands>();
+    let changes = std::mem::take(&mut pending.skeleton2d_changes);
+    let mut applied = Vec::new();
+    for change in changes {
+        let (Skeleton2dChange::Create(CreateSkeleton2dRequest { entity_id, .. })
+        | Skeleton2dChange::Remove(RemoveSkeleton2dRequest { entity_id })
+        | Skeleton2dChange::AddBone(AddBone2dRequest { entity_id, .. })
+        | Skeleton2dChange::RemoveBone(RemoveBone2dRequest { entity_id, .. })
+        | Skeleton2dChange::UpdateBone(UpdateBone2dRequest { entity_id, .. })) = &change;
+        let entity_id = entity_id.clone();
+        let Some(entity) = find_entity(world, &entity_id) else { continue };
+        let mut object = world.entity_mut(entity);
+        let old_skeleton = object.get::<SkeletonData2d>().cloned();
+        let old_enabled = object.contains::<SkeletonEnabled2d>();
+
+        match change {
+            Skeleton2dChange::Create(request) => {
+                object.insert((request.skeleton_data, SkeletonEnabled2d));
+            }
+            Skeleton2dChange::Remove(_) => {
+                object.remove::<(SkeletonData2d, SkeletonEnabled2d, BoneWorldTransforms2d, SkinnedMeshInitialized)>();
+            }
+            Skeleton2dChange::AddBone(request) => {
+                let Some(mut skeleton) = object.get_mut::<SkeletonData2d>() else { continue };
+                skeleton.bones.push(request.bone);
+                // Clear the init guard so vertex_bone_indices are rebuilt with the new bone list.
+                object.remove::<SkinnedMeshInitialized>();
+            }
+            Skeleton2dChange::RemoveBone(request) => {
+                let Some(mut skeleton) = object.get_mut::<SkeletonData2d>() else { continue };
+                skeleton.bones.retain(|bone| bone.name != request.bone_name);
+                // Clear the init guard so `init_skinned_meshes_2d` re-runs and recomputes
+                // vertex_bone_indices with the updated (shorter) bone list. Without this,
+                // the skinning system would panic on stale out-of-bounds indices.
+                object.remove::<SkinnedMeshInitialized>();
+            }
+            Skeleton2dChange::UpdateBone(request) => {
+                let Some(mut skeleton) = object.get_mut::<SkeletonData2d>() else { continue };
+                let Some(bone) = skeleton.bones.iter_mut().find(|bone| bone.name == request.bone_name) else { continue };
+                if let Some(v) = request.local_position { bone.local_position = v; }
+                if let Some(v) = request.local_rotation { bone.local_rotation = v; }
+                if let Some(v) = request.local_scale { bone.local_scale = v; }
+                if let Some(v) = request.length { bone.length = v; }
+                if let Some(v) = request.color { bone.color = v; }
+            }
+        }
+
+        let new_skeleton = object.get::<SkeletonData2d>().cloned();
+        let new_enabled = object.contains::<SkeletonEnabled2d>();
+        if old_skeleton.is_none() && new_skeleton.is_none() {
+            continue;
+        }
+        world.resource_mut::<HistoryStack>().push(UndoableAction::SkeletonChange {
+            entity_id: entity_id.clone(),
+            old_skeleton,
+            old_enabled,
+            new_skeleton: new_skeleton.clone(),
+            new_enabled,
+        });
+        applied.push((entity_id, new_skeleton, new_enabled));
+    }
+    applied
+}
+
 #[cfg(test)]
 mod bone_world_position_tests {
     use super::*;
@@ -310,5 +385,72 @@ mod bone_world_position_tests {
         let bones = vec![bone("orphan", Some("ghost"), 4.0, 4.0)];
         let positions = compute_bone_world_positions(&bones);
         assert_eq!(positions["orphan"], [4.0, 4.0]);
+    }
+}
+
+#[cfg(test)]
+mod change_tests {
+    use super::*;
+    use crate::core::pending::world_with_object;
+
+    /// Send the changes in one frame: "+hip" adds a bone, "hip 5" gives it a length, "-hip"
+    /// removes it, "new" makes a skeleton without bones and "gone" removes it. Returns the
+    /// bones with their lengths, and how many steps of undo it took.
+    fn send(changes: &[&str]) -> (Option<Vec<(String, f32)>>, usize) {
+        let (mut world, object) = world_with_object("a");
+        world.entity_mut(object).insert(SkinnedMeshInitialized);
+        let mut pending = world.resource_mut::<PendingCommands>();
+        for change in changes {
+            let entity_id = "a".to_string();
+            let bone_name = change[1..].to_string();
+            match *change {
+                "new" => pending.queue_create_skeleton2d(CreateSkeleton2dRequest { entity_id, skeleton_data: SkeletonData2d { bones: vec![], ..Default::default() } }),
+                "gone" => pending.queue_remove_skeleton2d(RemoveSkeleton2dRequest { entity_id }),
+                bone if bone.starts_with('+') => pending.queue_add_bone2d(AddBone2dRequest { entity_id, bone: Bone2dDef {
+                    name: bone_name, parent_bone: None, local_position: [0.0; 3], local_rotation: 0.0, local_scale: [1.0; 2],
+                    length: 1.0, color: [1.0; 4],
+                } }),
+                bone if bone.starts_with('-') => pending.queue_remove_bone2d(RemoveBone2dRequest { entity_id, bone_name }),
+                bone => {
+                    let (name, length) = bone.split_once(' ').unwrap();
+                    pending.queue_update_bone2d(UpdateBone2dRequest {
+                        entity_id, bone_name: name.into(), length: length.parse().ok(), local_position: None,
+                        local_rotation: None, local_scale: None, color: None,
+                    });
+                }
+            }
+        }
+        let bones = |skeleton: Option<&SkeletonData2d>| {
+            skeleton.map(|it| it.bones.iter().map(|bone| (bone.name.clone(), bone.length)).collect::<Vec<_>>())
+        };
+        let told = apply_skeleton2d_changes(&mut world);
+        let has = bones(world.get::<SkeletonData2d>(object));
+        if let Some((_, skeleton, enabled)) = told.last() {
+            assert_eq!(bones(skeleton.as_ref()), has, "the browser is told something else");
+            assert_eq!((*enabled, world.get::<SkeletonEnabled2d>(object).is_some()), (has.is_some(), has.is_some()));
+        }
+        assert!(changes.len() < 2 || world.get::<SkinnedMeshInitialized>(object).is_none(), "the mesh keeps the old bones");
+        let mut steps = 0;
+        while world.resource_mut::<HistoryStack>().pop_undo().is_some() {
+            steps += 1;
+        }
+        (has, steps)
+    }
+
+    #[test]
+    fn the_last_of_adding_changing_and_removing_a_bone_in_a_frame_counts() {
+        let hip = |length| Some(vec![("hip".to_string(), length)]);
+        assert_eq!(send(&["new", "+hip", "-hip"]), (Some(vec![]), 3));
+        assert_eq!(send(&["new", "+hip", "hip 5", "-hip", "+hip"]), (hip(1.0), 5));
+        assert_eq!(send(&["new", "+hip", "hip 5"]), (hip(5.0), 3));
+        // A bone that is gone cannot be changed: no step of undo.
+        assert_eq!(send(&["new", "+hip", "-hip", "hip 5"]), (Some(vec![]), 3));
+    }
+
+    #[test]
+    fn the_last_of_making_and_removing_a_skeleton_in_a_frame_counts() {
+        assert_eq!(send(&["new", "+hip", "gone"]), (None, 3));
+        assert_eq!(send(&["new", "+hip", "gone", "new"]), (Some(vec![]), 4));
+        assert_eq!(send(&["gone"]), (None, 0));
     }
 }
