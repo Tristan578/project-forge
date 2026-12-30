@@ -8,6 +8,7 @@ import { useConfirmDialog } from '@/hooks/useConfirmDialog';
 import { TILE_COLLISION_SHAPES } from '@/stores/slices/types';
 import type { CollisionShape } from '@/stores/slices/types';
 import { resizeTilemap } from '@/lib/tilemap/resizeTilemap';
+import { AutotileRuleSets } from './AutotileRuleSets';
 import { getCollisionShapeFromLayers, isCollisionShape } from '@/lib/tilemap/collisionShapes';
 
 interface _TilemapLayer {
@@ -38,6 +39,8 @@ export function TilemapInspector() {
   const setTilemapData = useEditorStore((s) => s.setTilemapData);
   const removeTilemapData = useEditorStore((s) => s.removeTilemapData);
   const setTileCollisionShape = useEditorStore((s) => s.setTileCollisionShape);
+  const activeLayerIndex = useEditorStore((s) => s.tilemapActiveLayerIndex ?? 0);
+  const setActiveLayerIndex = useEditorStore((s) => s.setTilemapActiveLayerIndex);
   const { confirm, ConfirmDialogPortal } = useConfirmDialog();
 
   // Per-tile collision-shape authoring (OP-04). A single cell is targeted by
@@ -329,6 +332,21 @@ export function TilemapInspector() {
               </div>
             ))}
           </div>
+        </div>
+
+        {/* Terrains */}
+        <div className="space-y-2">
+          <Select
+            className="min-h-[44px] sm:min-h-0"
+            aria-label="Layer for terrains"
+            value={tilemapData.layers[activeLayerIndex] ? activeLayerIndex : 0}
+            onChange={(event) => setActiveLayerIndex(Number(event.target.value))}
+            options={tilemapData.layers.map((layer, index) => ({
+              value: String(index),
+              label: layer.name || `Layer ${index + 1}`,
+            }))}
+          />
+          <AutotileRuleSets />
         </div>
 
         {/* Stored shape authoring; runtime collider generation remains unavailable. */}
