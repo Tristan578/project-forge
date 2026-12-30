@@ -16,11 +16,20 @@
  */
 import {
   loadPrefabInstances,
+  loadPrefabs,
+  getBuiltInPrefabs,
+  mergeImportedPrefabDefinitions,
+  savePrefabInstancesToStorage,
+  savePrefabsToStorage,
   takeStagedPrefabDataForExport,
   collectTransitivePrefabDefinitions,
+  type Prefab,
   type PrefabExportSnapshot,
 } from '@/lib/prefabs/prefabStore';
-import { writePrefabInstances, writePrefabDefinitions, type SceneFileData } from '@/lib/scenes/sceneManager';
+import type { PrefabInstance } from '@/lib/prefabs/prefabInstance';
+import {
+  readPrefabDefinitions, readPrefabInstances, writePrefabInstances, writePrefabDefinitions, type SceneFileData,
+} from '@/lib/scenes/sceneManager';
 
 /**
  * Fold the prefab registry into an exported scene JSON, preferring the snapshot
@@ -57,5 +66,92 @@ export function foldExportedSceneJson(json: string, requestId: string | undefine
     return JSON.stringify(writePrefabDefinitions(writePrefabInstances(data, snapshot.instances), snapshot.definitions));
   } catch {
     return json;
+  }
+}
+
+/** The prefab-store state a scene-load mutates, snapshotted so it can be rolled back. */
+interface PrefabRestoreSnapshot {
+  instances: PrefabInstance[];
+  prefabs: Prefab[];
+}
+
+/**
+ * Restore a loaded scene's prefab-instance registry into the prefab store
+ * (scene.FR-1 N1) so `PrefabLibraryPanel` and the AI instance commands see the
+ * instances the scene was saved with. The registry mirrors the ACTIVE scene, so
+ * a scene with no instances resets it to empty rather than
+ * carrying the previous scene's instances forward. Also merges any prefab
+ * DEFINITIONS the scene embedded (`readPrefabDefinitions`) into the local
+ * library first, so a linked instance from a portable scene (another browser,
+ * a remixed project) resolves instead of dangling.
+ *
+ * Returns how to put BOTH storage keys back as they stood BEFORE this call, or
+ * `null` when the scene cannot be opened, or storage refused, and nothing changed.
+ * `stageEditorData` installs the new state eagerly — before the engine confirms the
+ * load, for the same reason audio is staged early — so a caller whose dispatch
+ * then REJECTS can put the previous
+ * scene's registry AND library back, rather than leave either one installed
+ * over a scene that never actually changed (scene.FR-1 N1 BUG-2/BUG-5): the
+ * library snapshot matters too, because `mergeImportedPrefabDefinitions` is
+ * NOT part of the rejected dispatch and would otherwise permanently install a
+ * foreign scene's definitions even though the engine never loaded it.
+ */
+export function installScenePrefabs(scene: unknown): (() => void) | null {
+  const snapshot: PrefabRestoreSnapshot = { instances: loadPrefabInstances(), prefabs: loadPrefabs() };
+  try {
+    const parsed = scene as SceneFileData;
+    if (parsed.prefabDefinitions !== undefined && !Array.isArray(parsed.prefabDefinitions)) {
+      throw new Error('Invalid prefab definitions');
+    }
+    // Sanitize/bound the embedded definitions through `readPrefabDefinitions`
+    // BEFORE merging. That funnel is fail-SOFT on an individual entry (a
+    // malformed or oversized definition is dropped, e.g. a prefab snapshot
+    // carrying a >256 KiB `script`), so one bad entry no longer rejects the
+    // ENTIRE scene load the way passing the raw array to
+    // `mergeImportedPrefabDefinitions` did (`prepareImportedDefinitions`
+    // returns null on the first `sanitizePrefabDefinition` rejection). The
+    // merge still fail-HARD rejects graph-level problems (missing references,
+    // cycles); a dropped entry that others depend on surfaces there.
+    if (!mergeImportedPrefabDefinitions(readPrefabDefinitions(parsed))) {
+      throw new Error('Invalid prefab dependency graph');
+    }
+    const availableIds = new Set([...loadPrefabs(), ...getBuiltInPrefabs()].map((prefab) => prefab.id));
+    // Deleted and otherwise missing sources cannot become dangling scene links.
+    savePrefabInstancesToStorage(readPrefabInstances(parsed).filter((instance) => availableIds.has(instance.prefabId)));
+  } catch (error) {
+    console.error('[Scenes] The prefab registry of a scene could not be put in place:', error);
+    rollbackPrefabState(snapshot);
+    return null;
+  }
+  return () => rollbackPrefabState(snapshot);
+}
+
+/**
+ * Roll BOTH prefab-store storage keys back to a snapshot `installScenePrefabs`
+ * took. It is called either inside a
+ * `catch` block or right before returning a rejection — no caller expects
+ * (or is wrapped to handle) a SECOND exception from the rollback write
+ * itself, so a `localStorage.setItem` failure here (quota exceeded, private
+ * browsing) must not propagate: that would replace the original, already
+ * diagnosed rejection with an unhandled exception loadScene's own callers
+ * never see coming. Logged, not silent, so a real storage failure is still
+ * visible; the prefab store may be left only partially rolled back.
+ */
+function rollbackPrefabState(snapshot: PrefabRestoreSnapshot): void {
+  // Guarded INDEPENDENTLY so a throw from the instances write does not skip the
+  // library rollback. Wrapping both in one `try` let a `localStorage.setItem`
+  // failure on the first write abandon the second, leaving a rejected scene's
+  // embedded prefab DEFINITIONS installed permanently even though the engine
+  // never loaded it (scene.FR-1 N1 BUG-5 / #10079). Each write logs its own
+  // failure so a real storage fault is still visible.
+  try {
+    savePrefabInstancesToStorage(snapshot.instances);
+  } catch (error) {
+    console.error('[Scenes] Failed to roll back prefab instances after a scene was refused; storage may be inconsistent:', error);
+  }
+  try {
+    savePrefabsToStorage(snapshot.prefabs);
+  } catch (error) {
+    console.error('[Scenes] Failed to roll back prefab library; storage may be inconsistent:', error);
   }
 }
