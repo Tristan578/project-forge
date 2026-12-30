@@ -2,6 +2,7 @@ vi.mock('server-only', () => ({}));
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
+import { safeAuth } from '@/lib/auth/safe-auth';
 import { getDb, getNeonSql } from '@/lib/db/client';
 import { LEADERBOARD_METADATA_MAX_BYTES } from '@/lib/config/databaseLimits';
 import { MAX_COMMAND_PAYLOAD_DEPTH } from '@/lib/engine/commandPayloadGuard';
@@ -11,6 +12,7 @@ vi.mock('@/lib/rateLimit', () => ({
   rateLimitPublicRoute: vi.fn().mockResolvedValue(null),
   getClientIp: vi.fn().mockReturnValue('127.0.0.1'),
 }));
+vi.mock('@/lib/auth/safe-auth', () => ({ safeAuth: vi.fn(async () => ({ userId: 'clerk_player' })) }));
 vi.mock('@/lib/monitoring/sentry-server', () => ({
   captureException: vi.fn(),
 }));
@@ -79,6 +81,19 @@ const BOARD_DESC: {
   id: 'board-1', gameId: 'game-1', name: 'highscore',
   sortOrder: 'desc', maxEntries: 100, minScore: null, maxScore: null,
 };
+
+describe('without a session, when a request gets past the proxy (#10567)', () => {
+  it.each([['GET', undefined], ['POST', JSON.stringify({ name: 'highscore', playerName: 'Ada', score: 1 })]] as const)(
+    'answers 401 to %s and reads nothing', async (method, body) => {
+      vi.mocked(safeAuth).mockResolvedValueOnce({ userId: null });
+      vi.mocked(getDb).mockClear();
+      const route = await import('./route');
+      const request = new NextRequest('http://localhost/api/play/clerk_1/game/leaderboard', { method, ...(body && { body }) });
+      const response = await route[method](request, { params: Promise.resolve({ userId: 'clerk_1', slug: 'game' }) });
+      expect([response.status, await response.json()]).toEqual([401, { error: 'Unauthorized' }]);
+      expect(getDb).not.toHaveBeenCalled();
+    });
+});
 
 // ---------------------------------------------------------------------------
 // GET tests

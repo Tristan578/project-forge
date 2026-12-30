@@ -3,6 +3,7 @@ import { createHash } from 'crypto';
 import { getDb, getNeonSql, queryWithResilience } from '@/lib/db/client';
 import { publishedGames, users, leaderboards, leaderboardEntries } from '@/lib/db/schema';
 import { eq, and, desc, asc, gt, count, lt } from 'drizzle-orm';
+import { safeAuth } from '@/lib/auth/safe-auth';
 import { rateLimitPublicRoute, getClientIp } from '@/lib/rateLimit';
 import { captureException } from '@/lib/monitoring/sentry-server';
 import { checkCommandPayload } from '@/lib/engine/commandPayloadGuard';
@@ -131,6 +132,9 @@ async function GET_impl(
     const limitParam = parseInt(searchParams.get('limit') ?? '10', 10);
     const limit = Math.min(Math.max(Number.isFinite(limitParam) ? limitParam : 10, 1), 100);
 
+    // The proxy asks for a session too. This holds when a request gets past it (#10567).
+    if (!(await safeAuth()).userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
     const game = await resolvePublishedGame(clerkId, slug);
     if (!game) {
       return NextResponse.json({ error: 'Game not found' }, { status: 404 });
@@ -175,7 +179,7 @@ async function GET_impl(
         createdAt: e.createdAt,
       })),
     });
-    response.headers.set('Cache-Control', 'public, s-maxage=30, stale-while-revalidate=60');
+    response.headers.set('Cache-Control', 'private, max-age=30');
     return response;
   } catch (error) {
     captureException(error, { route: '/api/play/[userId]/[slug]/leaderboard GET' });
@@ -252,6 +256,9 @@ async function POST_impl(
       return NextResponse.json({ error: metadataCheck.reason }, { status: 400 });
     }
     const metadataJson = metadataCheck.serialized;
+
+    // The proxy asks for a session too. This holds when a request gets past it (#10567).
+    if (!(await safeAuth()).userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const game = await resolvePublishedGame(clerkId, slug);
     if (!game) {
